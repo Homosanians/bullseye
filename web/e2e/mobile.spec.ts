@@ -380,6 +380,29 @@ test('on a touch screen every button, link and field on the main screens is at l
   }
 });
 
+test('the View options open as a sheet, with a 48 px button and no sideways scroll', async ({
+  page,
+}) => {
+  await page.goto('./#/live');
+  const button = page.getByRole('button', { name: 'View options' });
+  await expect(button).toBeVisible();
+  expect((await button.boundingBox())?.width).toBeGreaterThanOrEqual(44);
+  await button.tap();
+
+  const sheet = page.getByRole('dialog', { name: 'View options' });
+  await expect(sheet).toBeVisible();
+  const box = await sheet.boundingBox();
+  // A sheet from the bottom edge, as wide as the screen.
+  expect(box?.x).toBe(0);
+  expect(box?.width).toBe(390);
+  await expectNoSidewaysScroll(page, 'live, View options');
+  expect(await sheet.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+
+  await sheet.getByRole('radio', { name: 'Off' }).check({ force: true });
+  await sheet.getByRole('button', { name: 'Close' }).tap();
+  await expect(sheet).toHaveCount(0);
+});
+
 test('in Playback a long press on a step or the speed opens its menu above, and a tap on a row picks', async ({
   page,
 }) => {

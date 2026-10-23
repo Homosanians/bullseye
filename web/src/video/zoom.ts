@@ -219,3 +219,44 @@ export function normalizedAt(view: View, point: Point, content: Rect): Point | n
 export function wheelFactor(deltaY: number, pinch: boolean): number {
   return Math.exp(-deltaY * (pinch ? 0.01 : 0.0015));
 }
+
+/*
+ * How a picture fills its tile (`liveview.fit`, Task 63). The picture's own element is always
+ * the whole box and the browser draws the picture into it (`object-fit`), so the zoom, a
+ * transform of the box, works within whatever is drawn:
+ *
+ * - contain: the whole picture, bars round it; the zoom may not show the bars as empty room
+ *   it can leave (see `clampAxis`), and below the box a picture stays in the middle.
+ * - cover: the picture fills the box and the edges are cropped, centred. The cropped part is
+ *   never drawn, so what can be panned to is the box itself.
+ * - stretch: the picture is distorted to the box; again the box is all there is.
+ */
+export const PICTURE_FITS = ['contain', 'cover', 'stretch'] as const;
+export type PictureFit = (typeof PICTURE_FITS)[number];
+export const DEFAULT_FIT: PictureFit = 'contain';
+
+/** A fit from a settings value; anything unknown is the default. */
+export function asFit(value: unknown): PictureFit {
+  return PICTURE_FITS.find((known) => known === value) ?? DEFAULT_FIT;
+}
+
+/**
+ * Where the visible picture is in the box for a fit: the letterboxed rectangle for `contain`,
+ * the whole box for `cover` and `stretch` (the picture fills it, and what is cropped is not
+ * there to be shown). The pan limits, the zoom point and the minimap all follow this rectangle.
+ */
+export function fitRect(fit: PictureFit, box: Size, media: Size | null): Rect {
+  if (fit === 'contain') return containRect(box, media);
+  return { x: 0, y: 0, width: Math.max(0, box.width), height: Math.max(0, box.height) };
+}
+
+/** Where the whole frame of the picture lies in the box, for mapping a point of the box to the frame (click-to-center): bars for contain, the box for stretch, and for cover a frame that reaches past the box on one axis. */
+export function frameRect(fit: PictureFit, box: Size, media: Size | null): Rect {
+  if (fit !== 'cover' || media === null || media.width <= 0 || media.height <= 0) {
+    return fitRect(fit, box, media);
+  }
+  const fill = Math.max(box.width / media.width, box.height / media.height);
+  const width = media.width * fill;
+  const height = media.height * fill;
+  return { x: (box.width - width) / 2, y: (box.height - height) / 2, width, height };
+}

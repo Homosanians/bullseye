@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import {
+  DEFAULT_FIT,
   QUALITY_SCALE,
   isZoomed,
   transformOf,
   wheelFactor,
   type Point,
+  type PictureFit,
   type Size,
 } from '../video/zoom';
 import { ZoomStore } from '../video/zoomStore';
@@ -46,14 +48,21 @@ export function useStageZoom(
    */
   centering: RefObject<((point: Point) => void) | null>,
   media: () => Size | null,
+  fit: PictureFit = DEFAULT_FIT,
 ) {
   const [store] = useState(() => new ZoomStore());
   const picture = useRef<HTMLDivElement>(null);
   const layer = useRef<HTMLDivElement>(null);
   const mediaOf = useRef(media);
+  const fitOf = useRef(fit);
   useEffect(() => {
     mediaOf.current = media;
   }, [media]);
+  // Another fit moves the limits: the view settles inside the new ones.
+  useEffect(() => {
+    fitOf.current = fit;
+    store.reclamp();
+  }, [fit, store]);
 
   // The transform follows the store; the box's size and the picture's size are read from the DOM.
   useEffect(() => {
@@ -66,6 +75,7 @@ export function useStageZoom(
         return { width: rect.width, height: rect.height };
       },
       () => mediaOf.current(),
+      () => fitOf.current,
     );
     const apply = () => {
       const view = store.get();

@@ -67,3 +67,14 @@ test('PTZ held upright: the pad and the presets stay inside the screen', async (
   if (!box || !view) throw new Error('no boxes');
   expect(box.x + box.width).toBeLessThanOrEqual(view.width);
 });
+
+test('the View options open as a sheet, with no sideways scroll', async ({ page }) => {
+  await page.goto('./#/live');
+  await page.getByRole('button', { name: 'View options' }).tap();
+
+  const sheet = page.getByRole('dialog', { name: 'View options' });
+  await expect(sheet).toBeVisible();
+  expect((await sheet.boundingBox())?.width).toBe(768);
+  await expectNoSidewaysScroll(page, 'live, View options');
+  expect(await sheet.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+});

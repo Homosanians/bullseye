@@ -38,6 +38,7 @@ import styles from './screens.module.css';
 import { SystemCards } from './SystemCards';
 import { DEFAULT_ZOOM } from './timeScale';
 import { TimeScroller } from './TimeScroller';
+import { ViewOptions } from './ViewOptions';
 import { ZoneClock } from './zoneClock';
 
 export { liveHref, openedIn };
@@ -593,6 +594,12 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
           </p>
         )}
         {devices.length > 0 && (
+          // The grid's header: how the grid looks is changed where it is looked at (Task 63).
+          <div className={styles.liveToolbar}>
+            <ViewOptions settings={liveSettings} />
+          </div>
+        )}
+        {devices.length > 0 && (
           <LiveGridContext value={shared}>
             {/*
               The same list in both layouts, never wrapped anew: its tiles, their sockets and
@@ -691,6 +698,9 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                           : `#/timeline/${encodeURIComponent(device.id)}`
                       }
                       openTabIndex={stagedMode ? -1 : undefined}
+                      labels={liveSettings.labels}
+                      dim={liveSettings.dim}
+                      fit={liveSettings.fitOf(device.id)}
                       onStreamChange={
                         stagedMode
                           ? undefined

@@ -73,6 +73,9 @@ public static class SettingsCodec
         new Plain<RetentionQualitySplit>(SettingPaths.RetentionQualitySplit, layer => layer.RetentionQualitySplit, (layer, value) => layer with { RetentionQualitySplit = value }, Kinds.QualitySplit, settings => settings.RetentionQualitySplit),
         new Plain<bool>(SettingPaths.SeamlessTiles, layer => layer.SeamlessTiles, (layer, value) => layer with { SeamlessTiles = value }, Kinds.Boolean, settings => settings.SeamlessTiles),
         new Plain<LiveQuality>(SettingPaths.LiveQuality, layer => layer.LiveQuality, (layer, value) => layer with { LiveQuality = value }, Kinds.LiveQuality, settings => settings.LiveQuality),
+        new Plain<LiveLabels>(SettingPaths.LiveLabels, layer => layer.LiveLabels, (layer, value) => layer with { LiveLabels = value }, Kinds.LiveLabels, settings => settings.LiveLabels),
+        new Plain<bool>(SettingPaths.DimWhenCatchingUp, layer => layer.DimWhenCatchingUp, (layer, value) => layer with { DimWhenCatchingUp = value }, Kinds.Boolean, settings => settings.DimWhenCatchingUp),
+        new Plain<PictureFit>(SettingPaths.LiveFit, layer => layer.LiveFit, (layer, value) => layer with { LiveFit = value }, Kinds.PictureFit, settings => settings.LiveFit),
         new Plain<TimeSpan>(SettingPaths.PtzReturnHomeAfter, layer => layer.PtzReturnHomeAfter, (layer, value) => layer with { PtzReturnHomeAfter = value }, Kinds.Seconds, settings => settings.PtzReturnHomeAfter),
         new Plain<CameraTimestamps>(SettingPaths.Timestamps, layer => layer.Timestamps, (layer, value) => layer with { Timestamps = value }, Kinds.Timestamps, settings => settings.Timestamps),
     ];
@@ -341,6 +344,15 @@ public static class SettingsCodec
             ("high", Settings.LiveQuality.High),
             ("low", Settings.LiveQuality.Low));
 
+        public static readonly Codec<LiveLabels> LiveLabels = Names(
+            ("always", Settings.LiveLabels.Always),
+            ("hover", Settings.LiveLabels.Hover),
+            ("off", Settings.LiveLabels.Off));
+
+        public static readonly Codec<PictureFit> PictureFit = Names(
+            ("contain", Settings.PictureFit.Contain),
+            ("cover", Settings.PictureFit.Cover),
+            ("stretch", Settings.PictureFit.Stretch));
         public static readonly Codec<CameraTimestamps> Timestamps = Names(
             ("auto", CameraTimestamps.Auto),
             ("camera", CameraTimestamps.Camera),

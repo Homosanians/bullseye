@@ -4,7 +4,9 @@ import {
   PAN_STEP,
   centerOn,
   clampView,
-  containRect,
+  fitRect,
+  frameRect,
+  DEFAULT_FIT,
   normalizedAt,
   panBy,
   pinchView,
@@ -12,6 +14,7 @@ import {
   visibleRect,
   zoomAt,
   zoomBy,
+  type PictureFit,
   type Point,
   type Rect,
   type Size,
@@ -33,9 +36,10 @@ export class ZoomStore {
   private frame: number | null = null;
   /** The middle of what is in view, as fractions of the picture: kept across a resize. */
   private anchor: Point | null = null;
-  private geometry: { box: () => Size; media: () => Size | null } = {
+  private geometry: { box: () => Size; media: () => Size | null; fit: () => PictureFit } = {
     box: () => ({ width: 0, height: 0 }),
     media: () => null,
+    fit: () => DEFAULT_FIT,
   };
 
   /** For the DOM write that must not lag: called on every change. */
@@ -56,8 +60,12 @@ export class ZoomStore {
 
   readonly get = (): View => this.view;
 
-  attach(box: () => Size, media: () => Size | null): void {
-    this.geometry = { box, media };
+  attach(
+    box: () => Size,
+    media: () => Size | null,
+    fit: () => PictureFit = () => DEFAULT_FIT,
+  ): void {
+    this.geometry = { box, media, fit };
   }
 
   boxSize(): Size {
@@ -65,7 +73,7 @@ export class ZoomStore {
   }
 
   content(): Rect {
-    return containRect(this.geometry.box(), this.geometry.media());
+    return fitRect(this.geometry.fit(), this.geometry.box(), this.geometry.media());
   }
 
   /** The visible part of the picture, as fractions of it. */
@@ -157,7 +165,8 @@ export class ZoomStore {
 
   /** The part of the picture (0 to 1) under a point of the box, or null on a letterbox bar. For click-to-center. */
   pictureAt(point: Point): Point | null {
-    return normalizedAt(this.view, point, this.content());
+    const frame = frameRect(this.geometry.fit(), this.geometry.box(), this.geometry.media());
+    return normalizedAt(this.view, point, frame);
   }
 
   toggleAt(point: Point): void {

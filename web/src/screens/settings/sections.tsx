@@ -32,6 +32,7 @@ import { formatBytes as formatSize } from '../dashboardFacts';
 import { footageOlderThan } from './retentionPreview';
 import { STRATEGY_INFO } from './retentionText';
 import { settingDefault } from '../../api/settingDefaults';
+import { DIM_INFO, FIT_CHOICES, FIT_INFO, LABEL_CHOICES, LABELS_INFO } from '../liveOptions';
 import {
   caption,
   ChoiceSetting,
@@ -827,6 +828,9 @@ export const GENERAL_PATHS = [
   'analysis.unknown_face_days',
   'liveview.seamless_tiles',
   'liveview.quality',
+  'liveview.labels',
+  'liveview.dim_when_catching_up',
+  'liveview.fit',
 ] as const;
 
 function UnknownFaces({ scope, layer }: { scope: SettingsScope; layer: Layer }) {
@@ -943,6 +947,29 @@ export function LiveViewCard({ scope }: SectionProps) {
         label="Live quality"
         info={LIVE_QUALITY_INFO}
         choices={LIVE_QUALITY_CHOICES}
+      />
+      <ChoiceSetting
+        scope={scope}
+        layer="global"
+        path="liveview.labels"
+        label="Labels"
+        info={LABELS_INFO}
+        choices={LABEL_CHOICES}
+      />
+      <OnOffSetting
+        scope={scope}
+        layer="global"
+        path="liveview.dim_when_catching_up"
+        label="Dim the picture while catching up"
+        info={DIM_INFO}
+      />
+      <ChoiceSetting
+        scope={scope}
+        layer="global"
+        path="liveview.fit"
+        label="Picture"
+        info={FIT_INFO}
+        choices={FIT_CHOICES}
       />
     </SettingGroup>
   );
@@ -1311,6 +1338,9 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   'analysis.unknown_face_days': { label: 'Faces of unknown people', ...GENERAL_WHERE },
   'liveview.seamless_tiles': { label: 'Seamless tiles', ...GENERAL_WHERE },
   'liveview.quality': { label: 'Live quality', ...GENERAL_WHERE },
+  'liveview.labels': { label: 'Labels', ...GENERAL_WHERE },
+  'liveview.dim_when_catching_up': { label: 'Dim the picture while catching up', ...GENERAL_WHERE },
+  'liveview.fit': { label: 'Picture', ...GENERAL_WHERE },
   'discovery.multicast': { label: 'Multicast discovery', ...CAMERAS_WHERE },
   'discovery.network_scan': { label: 'Whole network scan', ...CAMERAS_WHERE },
   'discovery.network_scan_range': { label: 'Network to scan', ...CAMERAS_WHERE },

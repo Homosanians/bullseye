@@ -52,6 +52,9 @@ public static class SettingPaths
     public const string RetentionQualitySplit = "retention.quality_split";
     public const string SeamlessTiles = "liveview.seamless_tiles";
     public const string LiveQuality = "liveview.quality";
+    public const string LiveLabels = "liveview.labels";
+    public const string DimWhenCatchingUp = "liveview.dim_when_catching_up";
+    public const string LiveFit = "liveview.fit";
     public const string PtzReturnHomeAfter = "ptz.return_home_after";
     public const string Timestamps = "cameras.timestamps";
 
@@ -179,6 +182,14 @@ public static class SettingCatalog
     public static SettingInfo LiveQuality { get; } = new(
         SettingPaths.LiveQuality, GlobalAndCamera, "quality", "Which stream the live view plays: auto (sub in the grid, main in the large view), high (main everywhere) or low (sub everywhere).");
 
+    public static SettingInfo LiveLabels { get; } = new(
+        SettingPaths.LiveLabels, GlobalOnly, "labels", "When a live picture shows the camera name and status: always, on hover (any status besides live always shows) or off (a problem still shows as a badge).");
+
+    public static SettingInfo DimWhenCatchingUp { get; } = new(
+        SettingPaths.DimWhenCatchingUp, GlobalOnly, "on/off", "Dim the picture while a live picture is catching up or holding a frame; when off only the status label says so.");
+
+    public static SettingInfo LiveFit { get; } = new(
+        SettingPaths.LiveFit, GlobalAndCamera, "fit", "How a picture fills its frame: contain (the whole picture, with bars), cover (fills the frame, cropped) or stretch (fills the frame, distorted).");
     public static SettingInfo PtzReturnHomeAfter { get; } = new(
         SettingPaths.PtzReturnHomeAfter, GlobalAndCamera, "seconds", "Seconds without control after which a PTZ camera goes home, 0 to 3600; 0 means never.");
 
@@ -237,6 +248,9 @@ public static class SettingCatalog
         RetentionQualitySplit,
         SeamlessTiles,
         LiveQuality,
+        LiveLabels,
+        DimWhenCatchingUp,
+        LiveFit,
         PtzReturnHomeAfter,
         Timestamps,
     ];
