@@ -84,6 +84,15 @@ internal static partial class IngestLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "Video time {Change} {DriftMilliseconds} ms from the clock. {Suppressed} such line(s) since the last one were not logged")]
     public static partial void Drift(ILogger logger, string change, double driftMilliseconds, long suppressed);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Camera}/{Stream}: the camera's {Clock} runs at {MediaRate}× real time; timestamps are corrected")]
+    public static partial void ClockRateCorrected(ILogger logger, string camera, string stream, string clock, string mediaRate);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Camera}/{Stream}: the camera's {Clock} does not keep a steady rate; frames are stamped by the time they arrive")]
+    public static partial void ClockStampedByArrival(ILogger logger, string camera, string stream, string clock);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Camera}/{Stream}: the camera's {Clock} is no longer corrected")]
+    public static partial void ClockCorrectionEnded(ILogger logger, string camera, string stream, string clock);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "The camera describes its {VideoCodec} video with sprop-max-don-diff above 0: its packets may come out of decoding order. Reordering is not supported; the units are taken in the order they arrive, and the video may not decode")]
     public static partial void ReorderingNotSupported(ILogger logger, VideoCodec videoCodec);
 

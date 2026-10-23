@@ -43,6 +43,7 @@ public class SettingsComparisonTests
         [SettingPaths.RetentionQualitySplit] = s => s with { RetentionQualitySplit = RetentionQualitySplit.Space },
         [SettingPaths.SeamlessTiles] = s => s with { SeamlessTiles = true },
         [SettingPaths.LiveQuality] = s => s with { LiveQuality = LiveQuality.Low },
+        [SettingPaths.Timestamps] = s => s with { Timestamps = CameraTimestamps.Camera },
     };
 
     public static TheoryData<string> LivePaths => [.. LiveEdits.Keys];

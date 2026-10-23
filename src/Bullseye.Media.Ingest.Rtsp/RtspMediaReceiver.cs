@@ -31,6 +31,12 @@ public sealed class RtspMediaReceiver : IDisposable
     /// <summary>At most one line per kind of timeline anomaly per this long; the rest are counted in the next line.</summary>
     private static readonly TimeSpan AnomalyLineInterval = TimeSpan.FromSeconds(60);
 
+    /// <summary>While the camera's clock is corrected its drift from the clock is expected, so the warning about it is rarer.</summary>
+    private static readonly TimeSpan CorrectedDriftLineInterval = TimeSpan.FromMinutes(10);
+
+    /// <summary>A clock that is corrected is told of when that starts or ends, and again this often.</summary>
+    private static readonly TimeSpan CorrectionLineInterval = TimeSpan.FromHours(1);
+
     private readonly RtspStreamTimelines _timelines;
     private readonly RtspStreamCallbacks _callbacks;
     private readonly SessionWatchdog _watchdog;
@@ -395,11 +401,14 @@ public sealed class RtspMediaReceiver : IDisposable
         // A frame that arrives long after its time (a camera that sends in bursts) is not a clock that has moved;
         // the bounds differ so that a drift hovering at the first does not flap, a drift that doubles is told of
         // again, and the lines are limited in time.
-        DriftChange change = _driftWatch.Update(unit.Sample.Drift, _driftLine.WouldPass(_time, AnomalyLineInterval));
-        if (change != DriftChange.None && _driftLine.Passes(_time, AnomalyLineInterval, out long suppressed))
+        TimeSpan driftInterval = _timelines.Video.Correction.IsActive ? CorrectedDriftLineInterval : AnomalyLineInterval;
+        DriftChange change = _driftWatch.Update(unit.Sample.Drift, _driftLine.WouldPass(_time, driftInterval));
+        if (change != DriftChange.None && _driftLine.Passes(_time, driftInterval, out long suppressed))
         {
             IngestLog.Drift(_logger, change == DriftChange.Over ? "is back to" : "has moved", unit.Sample.Drift.TotalMilliseconds, suppressed);
         }
+
+        ReportClock(RtspTrackKind.Video, _timelines.Video, ref _timelines.VideoCorrectionLine, unit.Sample.Retimed);
 
         // A frame the caller can use: that, and nothing else, keeps the session alive. Frames dropped
         // while waiting for a keyframe do not, so a stream that never sends one ends with a timeout.
@@ -431,6 +440,7 @@ public sealed class RtspMediaReceiver : IDisposable
                 }
             }
 
+            ReportClock(RtspTrackKind.Audio, timeline, ref _timelines.AudioCorrectionLine, sample.Retimed);
             _audioFrames++;
             if (!Deliver(_callbacks.Audio, new AudioFrame(sample.Time, description.Codec, description.ClockRate, payload), nameof(RtspStreamCallbacks.Audio)))
             {
@@ -439,6 +449,37 @@ public sealed class RtspMediaReceiver : IDisposable
 
             // The timestamp is that of the packet's first frame; each further one is a frame length later.
             rtpTimestamp = unchecked(rtpTimestamp + (uint)StreamDescription.AacFrameTicks);
+        }
+    }
+
+    /// <summary>
+    /// Tells of a track's clock when it starts or stops being corrected, and every hour while it is. The limit lives in the
+    /// stream's timelines, which outlive the session, so a reconnect does not tell again.
+    /// </summary>
+    private void ReportClock(RtspTrackKind track, StreamTimeline timeline, ref LineLimit line, bool changed)
+    {
+        ClockCorrection correction = timeline.Correction;
+        if (!changed && (!correction.IsActive || !line.WouldPass(_time, CorrectionLineInterval)))
+        {
+            return;
+        }
+
+        string clock = track == RtspTrackKind.Video ? "clock" : "audio clock";
+        if (!correction.IsActive)
+        {
+            IngestLog.ClockCorrectionEnded(_logger, CameraId, StreamName, clock);
+            return;
+        }
+
+        _ = line.Passes(_time, CorrectionLineInterval, out _);
+        if (correction.Mode == ClockCorrectionMode.ArrivalStamped)
+        {
+            IngestLog.ClockStampedByArrival(_logger, CameraId, StreamName, clock);
+        }
+        else
+        {
+            string rate = correction.MediaRate.ToString("0.00", CultureInfo.InvariantCulture);
+            IngestLog.ClockRateCorrected(_logger, CameraId, StreamName, clock, rate);
         }
     }
 

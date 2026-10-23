@@ -172,7 +172,16 @@ public static class WireMapping
             }
 
             TimeSpan silence = stream.HasSilenceSeconds ? TimeSpan.FromSeconds(stream.SilenceSeconds) : DefaultSilenceTimeout;
-            result.Add(new CoreStream(role, address, silence, stream.Recorded) { RestartGeneration = stream.HasRestartGeneration ? stream.RestartGeneration : 0 });
+            result.Add(new CoreStream(role, address, silence, stream.Recorded)
+            {
+                RestartGeneration = stream.HasRestartGeneration ? stream.RestartGeneration : 0,
+                Timestamps = stream.Timestamps switch
+                {
+                    Wire.TimestampPolicy.Camera => TimestampPolicy.Camera,
+                    Wire.TimestampPolicy.Arrival => TimestampPolicy.Arrival,
+                    _ => TimestampPolicy.Auto,
+                },
+            });
         }
 
         problem = null;

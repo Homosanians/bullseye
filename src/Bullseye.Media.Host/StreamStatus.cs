@@ -24,6 +24,9 @@ public sealed record StreamStatus(
 {
     /// <summary>What the shared write-queue budget cost this stream (the "disk too slow" of the timeline and the health indicator).</summary>
     public SlowDiskState SlowDisk { get; init; }
+
+    /// <summary>What is done about the camera's media clock: none, its timestamps scaled by a measured rate, or frames stamped by arrival.</summary>
+    public ClockCorrection ClockCorrection { get; init; } = ClockCorrection.None;
 }
 
 /// <summary>

@@ -75,7 +75,7 @@ public sealed class AppliedConfigurationFile
                 camera.Id,
                 camera.UserName,
                 camera.Password,
-                [.. camera.Streams.Select(stream => new StreamModel(stream.Role, stream.Address.OriginalString, stream.SilenceTimeout.Ticks, stream.Recorded))],
+                [.. camera.Streams.Select(stream => new StreamModel(stream.Role, stream.Address.OriginalString, stream.SilenceTimeout.Ticks, stream.Recorded, stream.Timestamps))],
                 RetentionModel.Of(camera.Retention)))],
             [.. cameras.Select(camera => new CameraStateModel(camera.CameraId, camera.RunsVersion, camera.RefusedReason))],
             configuration.RetentionStrategy,
@@ -232,7 +232,7 @@ public sealed class AppliedConfigurationFile
                 camera.Id,
                 camera.UserName,
                 camera.Password,
-                [.. camera.Streams.Select(stream => new CoreStream(stream.Role, new Uri(stream.Address, UriKind.Absolute), TimeSpan.FromTicks(stream.SilenceTicks), stream.Recorded))],
+                [.. camera.Streams.Select(stream => new CoreStream(stream.Role, new Uri(stream.Address, UriKind.Absolute), TimeSpan.FromTicks(stream.SilenceTicks), stream.Recorded) { Timestamps = stream.Timestamps ?? TimestampPolicy.Auto })],
                 camera.Retention.ToRetention()))])
         {
             // A file saved before the strategy existed has none: it was deleting by days.
@@ -294,5 +294,6 @@ public sealed class AppliedConfigurationFile
         };
     }
 
-    private sealed record StreamModel(StreamRole Role, string Address, long SilenceTicks, bool Recorded);
+    // A file saved before the setting existed has none: it was reading the camera's timestamps as they came, which Auto does until a clock is found off.
+    private sealed record StreamModel(StreamRole Role, string Address, long SilenceTicks, bool Recorded, TimestampPolicy? Timestamps = null);
 }

@@ -393,6 +393,15 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
       'Which stream the live view plays: auto (sub in the grid, main in the large view), high (main everywhere) or low (sub everywhere).',
     check: oneOf(['auto', 'high', 'low']),
   },
+  {
+    path: 'cameras.timestamps',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['cameras.timestamps'] ?? null,
+    unit: 'clock',
+    description:
+      "Which clock a camera's footage follows: auto (the camera's own, corrected when it is found to run at the wrong rate), camera (always the camera's) or arrival (when the frames arrive).",
+    check: oneOf(['auto', 'camera', 'arrival']),
+  },
 ];
 
 /** The server's words for a scan range it would not scan (`SettingsValidator.NetworkScanRangeRule`). */

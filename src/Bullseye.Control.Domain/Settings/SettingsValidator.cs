@@ -170,6 +170,9 @@ public static class SettingsValidator
         check.Level(SettingCatalog.LiveQuality, layer.LiveQuality is not null);
         check.Defined(SettingPaths.LiveQuality, layer.LiveQuality);
 
+        check.Level(SettingCatalog.Timestamps, layer.Timestamps is not null);
+        check.Defined(SettingPaths.Timestamps, layer.Timestamps);
+
         return check.Problems;
     }
 

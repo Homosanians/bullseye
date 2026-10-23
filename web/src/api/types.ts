@@ -781,6 +781,7 @@ export const ALERT_KINDS = [
   'write-queue-budget-too-small',
   'index-incomplete',
   'retention-short-history',
+  'camera-clock-rate-corrected',
 ] as const;
 
 export interface HealthAlert {

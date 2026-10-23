@@ -84,6 +84,7 @@ public static class SettingsComparison
         Live(SettingPaths.NetworkScanRange, string.Equals(before.NetworkScanRange, after.NetworkScanRange, StringComparison.Ordinal));
         Live(SettingPaths.SeamlessTiles, before.SeamlessTiles == after.SeamlessTiles);
         Live(SettingPaths.LiveQuality, before.LiveQuality == after.LiveQuality);
+        Live(SettingPaths.Timestamps, before.Timestamps == after.Timestamps);
 
         return changes;
 
