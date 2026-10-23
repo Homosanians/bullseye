@@ -272,7 +272,12 @@ export function PtzOverlay({ control, panelOpen, onTogglePanel }: PtzOverlayProp
   if (hidden) {
     return (
       <div className={styles.overlay} data-hidden="">
-        <button type="button" className={styles.wake} onClick={wake}>
+        <button
+          type="button"
+          className={styles.wake}
+          aria-label="Wake the PTZ controls"
+          onClick={wake}
+        >
           PTZ
         </button>
       </div>

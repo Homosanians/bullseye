@@ -151,7 +151,7 @@ export function PtzSelfTestDialog({
         </p>
         <ModalActions>
           <Button block variant="primary" onClick={onClose}>
-            Close
+            Done
           </Button>
         </ModalActions>
       </Modal>
@@ -176,7 +176,7 @@ export function PtzSelfTestDialog({
       )}
       <ModalActions>
         <Button block variant="primary" onClick={onClose}>
-          Close
+          Done
         </Button>
       </ModalActions>
     </Modal>

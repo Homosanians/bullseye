@@ -18,6 +18,7 @@ import { FetchBytesContext, LiveSocketContext } from '../video/context';
 import { fakeSockets, fakeSourceClass } from '../video/fakes';
 import { RecordingsUnavailable } from '../video/recordedPlayer';
 import { Live, liveHref } from './Live';
+import { PHONE_HIDE_MS } from './ptz/PtzOverlay';
 import { BLOCKED_POLL_MS, BUSY_NOTICE } from './ptz/usePtz';
 
 /*
@@ -645,4 +646,46 @@ test('a 409 on a preset move shows the notice and turns the pad off', async () =
   await user.click(await within(panel).findByRole('button', { name: /^Door/ }));
   await screen.findByText(BUSY_NOTICE);
   expect(pad()).toHaveAttribute('aria-disabled', 'true');
+});
+
+// ---------- a phone ----------
+
+/** A phone: the narrow query matches, the others do not. */
+function phone() {
+  vi.stubGlobal(
+    'matchMedia',
+    (query: string): MediaQueryList =>
+      ({
+        matches: query.includes('max-width: 599px'),
+        media: query,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      }) as unknown as MediaQueryList,
+  );
+}
+
+test('on a phone the controls fade after five seconds without use, and the PTZ button brings them back', async () => {
+  phone();
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  await renderPtz('yard');
+  await showPtz();
+  expect(screen.getByTestId('ptz-overlay')).toBeInTheDocument();
+
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(PHONE_HIDE_MS + 100);
+  });
+  expect(screen.queryByRole('application', { name: 'PTZ pad' })).toBeNull();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Wake the PTZ controls' }));
+  expect(await screen.findByRole('application', { name: 'PTZ pad' })).toBeInTheDocument();
+});
+
+test('on a phone the presets are a sheet behind the Presets button, not docked', async () => {
+  phone();
+  await renderPtz('yard');
+  const user = await showPtz();
+  expect(screen.queryByTestId('ptz-panel')).toBeNull();
+  await user.click(screen.getByRole('button', { name: /^Presets$/ }));
+  const sheet = await screen.findByRole('dialog', { name: 'Presets' });
+  expect(await within(sheet).findByRole('list', { name: 'Presets' })).toBeInTheDocument();
 });
