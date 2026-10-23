@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { expect, test, vi } from 'vitest';
 import { Button } from './Button';
 import { ConfirmAction } from './ConfirmDialog';
-import { SettingGroup, SettingRow, SettingSource, SettingSubheading } from './SettingRow';
+import { SettingGroup, SettingRow, SettingSubheading } from './SettingRow';
 import { SettingsLayout, SettingsMenu } from './SettingsLayout';
 import { KeyValueList, SidePanel } from './SidePanel';
 import { TabPanel, Tabs } from './Tabs';
@@ -106,22 +106,6 @@ test('a setting group is a region named by its heading; a sub-heading is a headi
   expect(screen.getByRole('region', { name: 'Retention' })).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: 'Advanced' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Manage' })).toBeInTheDocument();
-});
-
-test('a source with a reset link calls back with its own name', async () => {
-  const user = userEvent.setup();
-  const onReset = vi.fn();
-  render(
-    <SettingSource
-      text="Set for this camera"
-      onReset={onReset}
-      resetText="Inherit (30 days)"
-      resetLabel="Inherit (30 days): Total days"
-    />,
-  );
-  expect(screen.getByText(/Set for this camera/)).toBeInTheDocument();
-  await user.click(screen.getByRole('button', { name: 'Inherit (30 days): Total days' }));
-  expect(onReset).toHaveBeenCalledOnce();
 });
 
 test('capsule tabs: one tab stop, arrows, Home and End select and focus, panels are labelled', async () => {

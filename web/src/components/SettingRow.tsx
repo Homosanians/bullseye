@@ -1,6 +1,5 @@
-import { RotateCcw } from 'lucide-react';
+import { RotateCcw, type LucideIcon } from 'lucide-react';
 import { createContext, useContext, useId, type ReactNode } from 'react';
-import { Button } from './Button';
 import { cx } from './cx';
 import { Icon } from './Icon';
 import { InfoTip } from './InfoTip';
@@ -38,6 +37,14 @@ export interface RowHighlight {
 
 export const RowHighlightContext = createContext<RowHighlight | null>(null);
 
+/** The small reset button after a row's label: shown only when it would change something. */
+export interface SettingReset {
+  /** The tooltip and the button's name: "Reset to default: 30 days", "Use the global value: 30 days". */
+  text: string;
+  onReset: () => void;
+  disabled?: boolean;
+}
+
 export interface SettingRowProps {
   label: string;
   /** The text of the (i) tip after the label. */
@@ -49,7 +56,9 @@ export interface SettingRowProps {
    * `group`: the label is plain text; the control names itself with `labelId`.
    */
   labelFor?: 'field' | 'group';
-  /** Small visible text under the control: a reset link, a hint. Nothing when there is nothing to say. */
+  /** A rotate-ccw button after the label and its tip; leave it out when there is nothing to reset. */
+  reset?: SettingReset;
+  /** Small visible text under the control: a hint. Nothing when there is nothing to say. */
   note?: ReactNode;
   /**
    * Read out with the control but not shown: where the value comes from ("Default value",
@@ -79,6 +88,7 @@ export function SettingRow({
   label,
   info,
   badge,
+  reset,
   labelFor = 'field',
   note,
   description,
@@ -132,6 +142,19 @@ export function SettingRow({
           >
             {info}
           </InfoTip>
+        )}
+        {reset && (
+          <button
+            type="button"
+            className={styles.reset}
+            aria-label={reset.text}
+            title={reset.text}
+            disabled={reset.disabled}
+            data-setting-reset=""
+            onClick={reset.onReset}
+          >
+            <Icon icon={RotateCcw} size="xs" />
+          </button>
         )}
         {badge}
       </div>
@@ -204,46 +227,23 @@ export function SettingSubheading({ children }: { children: ReactNode }) {
   return <h3 className={styles.subheading}>{children}</h3>;
 }
 
-export interface SettingSourceProps {
-  /** Visible words before the reset link ("Set for this camera"); none at the global level. */
-  text?: string;
-  /** The link that returns the setting to inheriting. */
-  onReset?: () => void;
-  /** The visible words of the link: "Reset to default (30 days)", "Inherit (30 days)". */
-  resetText?: string;
-  /** The link's name; it starts with the visible words: "Reset to default (30 days): Total days". */
-  resetLabel?: string;
-  disabled?: boolean;
+export interface SettingNoteProps {
+  children: ReactNode;
+  /** A small mark before the text, such as an (i). */
+  icon?: LucideIcon;
+  className?: string;
 }
 
-/** The visible caption of a value set in this layer: an optional word and a reset link. */
-export function SettingSource({
-  text,
-  onReset,
-  resetLabel,
-  resetText = 'Reset',
-  disabled = false,
-}: SettingSourceProps) {
+/**
+ * A block of secondary text on a settings page: between cards, or inside one. It has no margin of
+ * its own: the gap to its neighbours comes from the stack it sits in (a settings form, a page,
+ * a panel), which spaces every card and note by one token. Use it instead of a bare paragraph.
+ */
+export function SettingNote({ children, icon, className }: SettingNoteProps) {
   return (
-    <span className={styles.source}>
-      {text && (
-        <span>
-          {text}
-          {onReset && ' ·'}
-        </span>
-      )}
-      {onReset && (
-        <Button
-          variant="link"
-          className={styles.reset}
-          aria-label={resetLabel}
-          disabled={disabled}
-          onClick={onReset}
-        >
-          <Icon icon={RotateCcw} size="xs" />
-          {resetText}
-        </Button>
-      )}
-    </span>
+    <p className={cx(styles.settingNote, className)} data-setting-note="">
+      {icon && <Icon icon={icon} size="sm" />}
+      <span>{children}</span>
+    </p>
   );
 }
