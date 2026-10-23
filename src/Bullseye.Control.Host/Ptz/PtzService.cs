@@ -301,7 +301,7 @@ public sealed partial class PtzService(
         IReadOnlyList<PtzPreset> before = await CallAsync(cameraId, PtzOperation.ReadPresets, ptz.GetPresetsAsync, cancellationToken).ConfigureAwait(false);
         if (ptz.Node.MaxPresets > 0 && before.Count >= ptz.Node.MaxPresets)
         {
-            throw new PtzProblemException(StatusCodes.Status422UnprocessableEntity, Problems.PtzCannotSavePresets, "This camera has no free preset slot", "All its preset slots are in use. Remove one on the camera, or in Bullseye where the camera allows it.");
+            throw NoFreeSlot();
         }
 
         PtzStatus? status = await SettleAsync(cameraId, ptz, cancellationToken).ConfigureAwait(false);
@@ -962,6 +962,11 @@ public sealed partial class PtzService(
     /// <summary>A failure of the camera in this box's own words. What the camera wrote is never in it.</summary>
     internal static PtzProblemException Map(Exception error, PtzOperation operation)
     {
+        if (operation == PtzOperation.SavePreset && error is OnvifException full && NamesFault(full, "TooManyPresets"))
+        {
+            return NoFreeSlot();
+        }
+
         PtzFaultKind kind = error switch
         {
             OnvifException { IsLoginRefused: true } => PtzFaultKind.LoginRefused,
@@ -986,6 +991,15 @@ public sealed partial class PtzService(
         string name = colon >= 0 ? code[(colon + 1)..] : code;
         return name.Equals("ActionNotSupported", StringComparison.OrdinalIgnoreCase) || name.Equals("UnknownAction", StringComparison.OrdinalIgnoreCase);
     }
+
+    private static bool NamesFault(OnvifException error, string name)
+    {
+        string code = error.FaultCode ?? string.Empty;
+        int colon = code.LastIndexOf(':');
+        return (colon >= 0 ? code[(colon + 1)..] : code).Equals(name, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static PtzProblemException NoFreeSlot() => new(StatusCodes.Status422UnprocessableEntity, Problems.PtzCannotSavePresets, "The camera has no free preset slot", "All its preset slots are in use. Delete one here, or on the camera, and try again.");
 
     /// <summary>
     /// Takes or renews the lease. A person who takes the camera from the box's own move home cancels that move and has the camera stopped
