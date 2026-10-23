@@ -1377,8 +1377,15 @@ export function createMockControlPlane(
 
     'GET devices/{id}/settings': (_request, id) => settingsAnswer(settingsStore.getCamera(id)),
 
-    'PATCH devices/{id}/settings': (request, id) =>
-      settingsAnswer(settingsStore.updateCamera(id, request)),
+    'PATCH devices/{id}/settings': (request, id) => {
+      const result = settingsStore.updateCamera(id, request);
+      // The idle time a PTZ camera goes home after is what the uses of its home position tell.
+      const after = request.values?.['ptz.return_home_after'];
+      if (result.status === 200 && typeof after === 'number') {
+        ptz.setReturnHomeAfter(id, after);
+      }
+      return settingsAnswer(result);
+    },
 
     'GET devices/{id}/streams/{role}/encoder': (_request, id, query) => {
       if (!devices.some((candidate) => candidate.id === id)) return deviceMissing();

@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { SCREENS, expectScreenFits } from './layout';
+import { SCREENS, expectNoSidewaysScroll, expectScreenFits } from './layout';
 
 /*
  * A tablet held upright, 768 x 1024 (playwright.config.ts, project `tablet`): the icon rail
@@ -54,4 +54,16 @@ test('the live grid shows two or three to a row', async ({ page }) => {
   const inFirstRow = boxes.filter((y) => y === boxes[0]).length;
   expect(inFirstRow).toBeGreaterThanOrEqual(2);
   expect(inFirstRow).toBeLessThanOrEqual(3);
+});
+
+test('PTZ held upright: the pad and the presets stay inside the screen', async ({ page }) => {
+  await page.goto('./#/live/yard');
+  await page.getByRole('button', { name: 'PTZ', exact: true }).tap();
+  const pad = page.getByRole('application', { name: 'PTZ pad' });
+  await expect(pad).toBeVisible();
+  await expectNoSidewaysScroll(page, 'tablet, one camera, PTZ shown');
+  const box = await pad.boundingBox();
+  const view = page.viewportSize();
+  if (!box || !view) throw new Error('no boxes');
+  expect(box.x + box.width).toBeLessThanOrEqual(view.width);
 });
