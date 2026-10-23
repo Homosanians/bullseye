@@ -36,11 +36,11 @@ test('contain is the letterboxed picture, cover and stretch are the whole box', 
   }
 });
 
-test('a fit from a setting that is not known is contain', () => {
+test('a fit from a setting that is not known is stretch', () => {
   expect(asFit('cover')).toBe('cover');
   expect(asFit('stretch')).toBe('stretch');
-  expect(asFit('zoom')).toBe('contain');
-  expect(asFit(undefined)).toBe('contain');
+  expect(asFit('zoom')).toBe('stretch');
+  expect(asFit(undefined)).toBe('stretch');
 });
 
 test('under cover the pan limits are the box: panned as far as it goes, no empty area shows', () => {
@@ -123,11 +123,11 @@ test('the store follows the fit it is given, and settles inside the new limits w
   expect(store.get().x).toBeGreaterThanOrEqual(-600 - 1e-6);
 });
 
-test('without a fit the store is contain, as before', () => {
+test('without a fit the store is stretch, the default', () => {
   const store = new ZoomStore();
   store.attach(
     () => BOX,
     () => MEDIA,
   );
-  expect(store.content()).toEqual({ x: 100, y: 0, width: 600, height: 450 });
+  expect(store.content()).toEqual({ x: 0, y: 0, width: 800, height: 450 });
 });

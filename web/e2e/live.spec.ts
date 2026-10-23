@@ -40,7 +40,9 @@ test('the described stream gets a media source of its own in this browser', asyn
   ).toBe(true);
 });
 
-test('four columns for ten cameras, tiles in 16:9, 8 px apart', async ({ page }) => {
+test('four columns for ten cameras, tiles in 16:9, touching (seamless is the default)', async ({
+  page,
+}) => {
   await page.goto('./');
   const tiles = page.getByRole('list', { name: 'Cameras' }).getByRole('figure');
   await expect(tiles).toHaveCount(10);
@@ -56,8 +58,8 @@ test('four columns for ten cameras, tiles in 16:9, 8 px apart', async ({ page })
 
   expect(new Set(boxes.map((box) => Math.round(box.x))).size).toBe(4);
   expect(first.width / first.height).toBeCloseTo(16 / 9, 1);
-  expect(second.x - (first.x + first.width)).toBeCloseTo(8, 0);
-  expect(fifth.y - (first.y + first.height)).toBeCloseTo(8, 0);
+  expect(second.x - (first.x + first.width)).toBeCloseTo(0, 0);
+  expect(fifth.y - (first.y + first.height)).toBeCloseTo(0, 0);
 });
 
 test('a phone gets one column, and never a tile narrower than 200 px', async ({ page }) => {

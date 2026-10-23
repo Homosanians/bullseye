@@ -147,20 +147,21 @@ const GLOBAL_KEYS: Record<GlobalLivePath, keyof GlobalValues> = {
 
 function readGlobal(settings: Settings): GlobalValues {
   return {
-    seamless: valueOf(settings, 'liveview.seamless_tiles') === true,
+    // On unless the box says it is off.
+    seamless: valueOf(settings, 'liveview.seamless_tiles') !== false,
     quality: asQuality(valueOf(settings, 'liveview.quality')),
     labels: asLabelMode(valueOf(settings, 'liveview.labels')),
-    // On unless the box says it is off.
-    dim: valueOf(settings, 'liveview.dim_when_catching_up') !== false,
+    // Off unless the box says it is on.
+    dim: valueOf(settings, 'liveview.dim_when_catching_up') === true,
     fit: asFit(valueOf(settings, 'liveview.fit')),
   };
 }
 
 const DEFAULT_GLOBAL: GlobalValues = {
-  seamless: false,
+  seamless: true,
   quality: DEFAULT_QUALITY,
   labels: DEFAULT_LABELS,
-  dim: true,
+  dim: false,
   fit: DEFAULT_FIT,
 };
 
