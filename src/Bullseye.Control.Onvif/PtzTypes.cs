@@ -44,6 +44,9 @@ public sealed record PtzNode(string Token)
     /// <summary>What the node claims. Never trusted: the self-test decides.</summary>
     public bool HomeSupported { get; init; }
 
+    /// <summary>The node's <c>FixedHomePosition</c>: the camera's home cannot be set, only gone to.</summary>
+    public bool FixedHomePosition { get; init; }
+
     public PtzRange? AbsolutePan { get; init; }
 
     public PtzRange? AbsoluteTilt { get; init; }

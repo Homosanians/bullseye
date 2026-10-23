@@ -293,7 +293,13 @@ public sealed record SimulatedCamera(
     /// <summary>A PTZ that moves and reports its position but refuses to save or remove presets.</summary>
     public static SimulatedCamera PtzReadOnly { get; } = Cam1 with { Name = "Sim ptz read only", Model = "H264 PTZ ReadOnly", Ptz = new SimulatedPtz { RefusesPresetWrites = true } };
 
-    /// <summary>The PTZ cameras, by port: <see cref="PtzFirstPort"/> and the four after it.</summary>
+    /// <summary>A PTZ with a fixed home position: Go home works (to the middle), Set home is refused, and the node says so.</summary>
+    public static SimulatedCamera PtzFixedHome { get; } = Cam1 with { Name = "Sim ptz fixed home", Model = "H264 PTZ FixedHome", Ptz = new SimulatedPtz { FixedHome = true } };
+
+    /// <summary>A PTZ whose node says it has no home position and refuses both home calls. It also reports no position, so Bullseye cannot keep a home for it either (spec rule 5): nothing home is offered.</summary>
+    public static SimulatedCamera PtzNoHome { get; } = Cam1 with { Name = "Sim ptz no home", Model = "H264 PTZ NoHome", Ptz = new SimulatedPtz { HomeClaimed = false, ReportsPosition = false, SupportsAbsolute = false, FovTranslation = false } };
+
+    /// <summary>The PTZ cameras, by port: <see cref="PtzFirstPort"/> and the six after it.</summary>
     public static IReadOnlyDictionary<int, SimulatedCamera> PtzByPort { get; } = new Dictionary<int, SimulatedCamera>
     {
         [PtzFirstPort] = PtzFull,
@@ -301,6 +307,8 @@ public sealed record SimulatedCamera(
         [PtzFirstPort + 2] = PtzBlind,
         [PtzFirstPort + 3] = PtzHomeLies,
         [PtzFirstPort + 4] = PtzReadOnly,
+        [PtzFirstPort + 5] = PtzFixedHome,
+        [PtzFirstPort + 6] = PtzNoHome,
     };
 
     /// <summary>The port of <see cref="PtzSlowHttps"/>. It does not follow the PTZ cameras' ports.</summary>

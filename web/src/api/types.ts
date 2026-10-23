@@ -526,6 +526,15 @@ export interface PtzOffer {
   selfTest: boolean;
 }
 
+/**
+ * Home, as the page shows it. `supported`: going home works (the camera's own home, or a position Bullseye keeps), so the Home button shows.
+ * `settable`: the current position can be made home; false for a camera whose home is fixed.
+ */
+export interface PtzHome {
+  supported: boolean;
+  settable: boolean;
+}
+
 /** What the camera's PTZ node lists: a claim, not a test result. */
 export interface PtzNode {
   continuousPanTilt: boolean;
@@ -557,6 +566,7 @@ export interface PtzCapabilities {
   leftoverTestPreset: string | null;
   offer: PtzOffer;
   node: PtzNode | null;
+  home: PtzHome;
 }
 
 /** The self-test's result: the capabilities now, and notes for the person (a test preset left behind, a camera that could not be put back). */

@@ -66,6 +66,12 @@ public sealed record PtzOfferModel(
     string? HomeKind,
     bool SelfTest);
 
+/// <summary>
+/// Home, as the page shows it. <paramref name="Supported"/>: going home works (the camera's own home, or a position Bullseye keeps).
+/// <paramref name="Settable"/>: the current position can be made home; false for a camera whose home is fixed.
+/// </summary>
+public sealed record PtzHomeModel(bool Supported, bool Settable);
+
 /// <summary>What the camera's PTZ node lists: a claim, not a test result.</summary>
 public sealed record PtzNodeModel(bool ContinuousPanTilt, bool ContinuousZoom, bool RelativePanTilt, bool RelativeFov, bool RelativeZoom, bool Absolute, int MaxPresets, bool HomeClaimed);
 
@@ -87,7 +93,8 @@ public sealed record PtzCapabilitiesModel(
     IReadOnlyDictionary<string, string> Reasons,
     string? LeftoverTestPreset,
     PtzOfferModel Offer,
-    PtzNodeModel? Node);
+    PtzNodeModel? Node,
+    PtzHomeModel Home);
 
 /// <summary>The result of the self-test: the camera's capabilities now, and notes for the person (a test preset left behind, a camera that could not be put back).</summary>
 public sealed record PtzSelfTestModel(PtzCapabilitiesModel Capabilities, IReadOnlyList<string> Notes);
@@ -431,6 +438,7 @@ public static class PtzApi
             caps.Reasons,
             caps.LeftoverTestPreset,
             new PtzOfferModel(offer.Move, offer.Zoom, offer.Center, offer.Presets, offer.SavePreset, offer.SaveStorage, offer.RemovePreset, offer.GoHome, offer.SetHome, offer.HomeKind, offer.SelfTest),
-            node is null ? null : new PtzNodeModel(node.ContinuousPanTilt, node.ContinuousZoom, node.RelativePanTilt, node.RelativeFov, node.RelativeZoom, node.Absolute, node.MaxPresets, node.HomeClaimed));
+            node is null ? null : new PtzNodeModel(node.ContinuousPanTilt, node.ContinuousZoom, node.RelativePanTilt, node.RelativeFov, node.RelativeZoom, node.Absolute, node.MaxPresets, node.HomeClaimed),
+            new PtzHomeModel(offer.GoHome, offer.SetHome));
     }
 }

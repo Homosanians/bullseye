@@ -1,4 +1,4 @@
-import { House, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState, type SyntheticEvent } from 'react';
 import { useApi } from '../../api/context';
 import { ApiError } from '../../api/client';
@@ -117,7 +117,8 @@ function NameDialog({
 
 /**
  * The presets of the camera, read from it each time this is shown (spec: never trusted from a cache): go to one,
- * save the current position, rename, delete, go home and set home. Every move says what was seen.
+ * save the current position, rename, delete and set home (going home is the button in the middle of the pad).
+ * Every move says what was seen.
  */
 export function PtzPresets({ control }: { control: PtzControl }) {
   const api = useApi();
@@ -263,25 +264,16 @@ export function PtzPresets({ control }: { control: PtzControl }) {
     <div className={styles.ptzPresets}>
       <Status className={styles.ptzResult}>{message}</Status>
       <div className={styles.ptzPresetsActions}>
-        {offer?.goHome && (
-          <Button
-            disabled={blocked || pending}
-            onClick={() => {
-              move(() => api.goPtzHome(deviceId), 'home');
-            }}
-          >
-            <Icon icon={House} size="sm" /> Home
-          </Button>
-        )}
-        {offer?.setHome && (
+        {control.caps?.home.settable === true && (
           <Button
             variant="link"
             disabled={blocked || pending}
-            onClick={() => {
+            onClick={(event) => {
+              event.stopPropagation();
               setDialog({ kind: 'home', uses: null });
             }}
           >
-            Set as home
+            Set the current position as home
           </Button>
         )}
         {offer?.savePreset && (

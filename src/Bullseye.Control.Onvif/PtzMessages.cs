@@ -122,6 +122,7 @@ public static class PtzMessages
         {
             MaxPresets = ParseInt(Child(node, "MaximumNumberOfPresets")) ?? 0,
             HomeSupported = string.Equals(Child(node, "HomeSupported")?.Trim(), "true", StringComparison.OrdinalIgnoreCase),
+            FixedHomePosition = string.Equals(node.Attribute("FixedHomePosition")?.Value.Trim(), "true", StringComparison.OrdinalIgnoreCase),
             AbsolutePan = Range(absolutePanTilt, "XRange"),
             AbsoluteTilt = Range(absolutePanTilt, "YRange"),
             AbsoluteZoom = Range(Spaces("AbsoluteZoomPositionSpace").FirstOrDefault(), "XRange"),

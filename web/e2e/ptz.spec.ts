@@ -138,7 +138,7 @@ test('the self-test from Settings, then save, rename and delete a preset, with t
   await expect(panel.getByRole('button', { name: /^Back gate/ })).toHaveCount(0);
 
   // Home: setting it asks, and a home that something uses lists the uses first.
-  await panel.getByRole('button', { name: 'Set as home' }).click();
+  await panel.getByRole('button', { name: 'Set the current position as home' }).click();
   await page
     .getByRole('dialog', { name: 'Set home here' })
     .getByRole('button', { name: 'Set home' })
@@ -151,6 +151,21 @@ test('the self-test from Settings, then save, rename and delete a preset, with t
     (await sent(page)).filter((line) => line.startsWith('POST home/set')).map((line) => line),
   ).toEqual(['POST home/set', 'POST home/set?force=true']);
 
-  await panel.getByRole('button', { name: /Home$/ }).first().click();
-  await expect(panel.getByRole('status')).toContainText('home');
+  // Go home: the button in the middle of the pad, and the H key while the pad has the focus.
+  const home = page.getByRole('button', { name: 'Go to the home position' });
+  await expect(home).toHaveAttribute('title', 'Go to the home position');
+  await home.click();
+  await expect
+    .poll(async () => (await sent(page)).filter((line) => line === 'POST home/go').length)
+    .toBe(1);
+  await page.getByRole('application', { name: 'PTZ pad' }).focus();
+  await page.keyboard.press('h');
+  await expect
+    .poll(async () => (await sent(page)).filter((line) => line === 'POST home/go').length)
+    .toBe(2);
+});
+
+test('a camera that was not tested has no Home button', async ({ page }) => {
+  await showPtz(page);
+  await expect(page.getByRole('button', { name: 'Go to the home position' })).toHaveCount(0);
 });

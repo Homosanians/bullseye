@@ -21,6 +21,9 @@ public sealed record SimulatedPtz
     /// <summary>False: the node says it has no home position, and refuses both calls.</summary>
     public bool HomeClaimed { get; init; } = true;
 
+    /// <summary>True: the node says its home position is fixed (<c>FixedHomePosition</c>); GotoHomePosition works and SetHomePosition is refused.</summary>
+    public bool FixedHome { get; init; }
+
     /// <summary>True: SetPreset and RemovePreset are refused with a fault.</summary>
     public bool RefusesPresetWrites { get; init; }
 
