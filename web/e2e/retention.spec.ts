@@ -77,6 +77,28 @@ test('the storage bar is coloured by quality or by camera', async ({ page }) => 
   await expect(bar).toHaveAccessibleName(/Gate .*High quality .*low quality /);
 });
 
+test('the same history with a split by time shows equal days in every row', async ({ page }) => {
+  await page.goto('./#/settings/storage/retention');
+  const form = page.getByRole('form', { name: 'Retention' });
+  await form.getByText('By space', { exact: true }).click();
+  await form.getByText('The same space', { exact: true }).click();
+
+  await form.getByText('The same history', { exact: true }).click();
+  await form.getByText('By time', { exact: true }).click();
+
+  await expect(form.getByText('High quality for 30% of the history')).toBeVisible();
+  const table = form.getByRole('table', { name: 'Recording history of each camera' });
+  await expect(table.getByRole('cell', { name: /^Gate/ })).toBeVisible();
+  const rows = table.getByRole('row');
+  const count = await rows.count();
+  const lows = new Set<string>();
+  for (let index = 1; index < count; index++) {
+    lows.add(await rows.nth(index).getByRole('cell').nth(2).innerText());
+  }
+  expect(count).toBeGreaterThan(2);
+  expect(lows.size).toBe(1);
+});
+
 test('choosing Fixed days takes the split away and brings the days, and Save keeps the choice', async ({
   page,
 }) => {

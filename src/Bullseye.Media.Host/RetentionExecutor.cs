@@ -326,6 +326,7 @@ public sealed class RetentionExecutor : IDisposable
             Cameras = cameras,
             SpaceLimitBytes = configured ?? NoLimit,
             Strategy = current.RetentionStrategy,
+            CameraSharing = current.CameraSharing,
             RecordingCameras = spaceStrategy ? RecordingCameras(current) : null,
         };
         RetentionPlan check = RetentionPlanner.Plan(new RetentionSnapshot { Segments = [], Events = [], Locked = [], FilesystemCapacityBytes = null }, policy, now);

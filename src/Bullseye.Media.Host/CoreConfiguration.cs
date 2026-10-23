@@ -62,6 +62,9 @@ public sealed record CoreConfiguration(
     /// </summary>
     public RetentionStrategy RetentionStrategy { get; init; } = RetentionStrategy.Days;
 
+    /// <summary>How the space limit is divided between cameras under the space strategy (<c>retention.camera_sharing</c>). Equal time unless said.</summary>
+    public CameraSharing CameraSharing { get; init; } = CameraSharing.EqualTime;
+
     /// <summary>The built-in retention: 30 days for everything, the high/low quality feature off.</summary>
     public static CameraRetention DefaultRetention { get; } = new() { TotalDays = 30, Tiered = false, HighQualityDays = null, EventDays = null };
 

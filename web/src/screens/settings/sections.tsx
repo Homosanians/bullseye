@@ -255,10 +255,15 @@ export const FIXED_DAYS_PATHS = [
 export const CAMERA_RETENTION_PATHS = [
   ...FIXED_DAYS_PATHS,
   'retention.high_quality_share',
+  'retention.quality_split',
   'retention.max_days',
 ] as const;
 
-export const RETENTION_PATHS = ['retention.strategy', ...CAMERA_RETENTION_PATHS] as const;
+export const RETENTION_PATHS = [
+  'retention.strategy',
+  'retention.camera_sharing',
+  ...CAMERA_RETENTION_PATHS,
+] as const;
 
 export const STORAGE_PATHS = [
   'storage.space_limit_percent',
@@ -1233,6 +1238,8 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   'streams.sub.silence_timeout': { label: 'Sub stream silence', ...RECORDING_WHERE },
   'retention.strategy': { label: 'Keep footage', ...RETENTION_WHERE },
   'retention.high_quality_share': { label: 'History or quality', ...RETENTION_WHERE },
+  'retention.camera_sharing': { label: 'Cameras get', ...RETENTION_WHERE },
+  'retention.quality_split': { label: 'The quality split', ...RETENTION_WHERE },
   'retention.max_days': { label: 'Age limit', ...RETENTION_WHERE },
   'retention.total_days': { label: 'Total days', ...RETENTION_WHERE },
   'retention.tiered': { label: 'High quality for fewer days', ...RETENTION_WHERE },

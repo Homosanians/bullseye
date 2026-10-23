@@ -102,7 +102,8 @@ test('the slider reads out its value with the days it gives high quality, and th
 
   expect(value(share)).toBe('60');
   expect(share.getAttribute('aria-valuetext')).toMatch(/^60% high quality, about /);
-  expect(number(preview()[0], /About ([\d.]+)/) / high30).toBeCloseTo(2, 0);
+  // By time, a larger share keeps high quality for a bigger part of a shorter history.
+  expect(number(preview()[0], /About ([\d.]+)/)).toBeGreaterThan(high30);
   expect(number(preview()[1], /About ([\d.]+)/)).toBeLessThan(low30);
 });
 
@@ -114,6 +115,8 @@ test('the table gives each camera its high and low quality history and its oldes
     name: 'Recording history of each camera',
   });
 
+  // Names, not ids; the rows arrive with the health, so wait for them.
+  expect(await within(table).findByRole('cell', { name: /^Gate/ })).toBeInTheDocument();
   const rows = within(table).getAllByRole('row').slice(1);
   expect(rows.length).toBeGreaterThan(1);
   expect(
@@ -128,8 +131,6 @@ test('the table gives each camera its high and low quality history and its oldes
     expect(cells[1]).toMatch(/^(≈ [\d.]+ days?|≈ \d+ hours?|Estimating…|–|Not recording)$/);
     expect(cells[2]).toMatch(/^(≈ [\d.]+ days?|≈ \d+ hours?|Estimating…|–|Not recording)$/);
   }
-  // Names, not ids.
-  expect(within(table).getByRole('cell', { name: 'Gate' })).toBeInTheDocument();
 });
 
 test('choosing Fixed days shows the days as they were, working, and saves the strategy', async () => {
@@ -230,9 +231,7 @@ test('a camera overrides the share and the age limit, and the days it does not u
   expect(within(form).queryByRole('spinbutton', { name: 'Total days' })).toBeNull();
   const share = slider(form);
   expect(value(share)).toBe('30');
-  expect(
-    await within(form).findByText(/^High quality about .* · Low quality about /),
-  ).toBeVisible();
+  expect(await within(form).findByText(/^High quality ≈ .* · Low quality ≈ /)).toBeVisible();
   expect(share).toHaveAccessibleDescription(expect.stringContaining('Follows the global setting'));
 
   nudge(share, 'ArrowRight', 8);

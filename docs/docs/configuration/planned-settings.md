@@ -26,7 +26,9 @@ None of the settings on this page can be set today. The recorder reads only the 
 | `retention.high_quality_days` | integer, at least 1 | global, camera | 14 | Used only when `retention.tiered` is on. Must not exceed `retention.total_days`. |
 | `retention.event_days` | integer, at least 1, optional | global, camera | unset: same as `retention.total_days` | How long event footage is kept. |
 | `retention.strategy` | `space` or `days` | global | `space` | How footage ages out. `space`: the box shares the space limit between cameras by their measured bitrate, and the days settings above are kept but not applied. `days`: the days above apply. |
-| `retention.high_quality_share` | percent, 10 to 90 | global, camera | 30 | Under `space`: the share of a camera's space kept for the main stream; the rest keeps the sub stream longer. The newest hour of every sub stream is always kept. |
+| `retention.high_quality_share` | percent, 10 to 90 | global, camera | 30 | Under `space`: with `retention.quality_split` `time`, high quality is kept for this part of the history; with `space`, this part of the camera's space is for the main stream. The newest hour of every sub stream is always kept. |
+| `retention.camera_sharing` | `equal_time` or `equal_space` | global | `equal_time` | Under `space`: `equal_time` gives every camera the same history (busy cameras get more of the disk); `equal_space` gives every camera the same space (busy cameras keep fewer days). |
+| `retention.quality_split` | `time` or `space` | global, camera | `time` | Under `space`: whether `retention.high_quality_share` divides the history (`time`) or the camera's space (`space`). |
 | `retention.max_days` | integer, 1 to 3650, optional | global, camera | unset: no cap | Under `space`: nothing older is kept, whatever the space. For privacy rules. |
 | `events.counted` | list of (source, kind or any) | global, camera | ONVIF Profile M events of any kind; server analytics of any kind | Which events count as events for retention and alerts. A per-camera list replaces the global one as a whole. |
 

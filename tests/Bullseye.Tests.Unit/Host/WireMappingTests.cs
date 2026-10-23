@@ -52,6 +52,28 @@ public class WireMappingTests
         Assert.Equal(expected, core.RetentionStrategy);
     }
 
+    [Theory]
+    [InlineData(Wire.CameraSharing.Unspecified, Bullseye.Media.Retention.CameraSharing.EqualTime)]
+    [InlineData((Wire.CameraSharing)9, Bullseye.Media.Retention.CameraSharing.EqualTime)]
+    [InlineData(Wire.CameraSharing.EqualTime, Bullseye.Media.Retention.CameraSharing.EqualTime)]
+    [InlineData(Wire.CameraSharing.EqualSpace, Bullseye.Media.Retention.CameraSharing.EqualSpace)]
+    public void A_sharing_that_is_not_said_or_not_known_is_equal_time(Wire.CameraSharing sent, Bullseye.Media.Retention.CameraSharing expected)
+    {
+        Assert.Equal(expected, Map(Desired(desired => desired.CameraSharing = sent), out _, out _).CameraSharing);
+    }
+
+    [Theory]
+    [InlineData(Wire.QualitySplit.Unspecified, Bullseye.Media.Retention.QualitySplit.Space)]
+    [InlineData((Wire.QualitySplit)9, Bullseye.Media.Retention.QualitySplit.Space)]
+    [InlineData(Wire.QualitySplit.Space, Bullseye.Media.Retention.QualitySplit.Space)]
+    [InlineData(Wire.QualitySplit.Time, Bullseye.Media.Retention.QualitySplit.Time)]
+    public void A_split_that_is_not_said_or_not_known_is_by_space_as_an_older_sender_meant(Wire.QualitySplit sent, Bullseye.Media.Retention.QualitySplit expected)
+    {
+        CoreConfiguration core = Map(Desired(desired => desired.GlobalRetention.QualitySplit = sent), out _, out _);
+
+        Assert.Equal(expected, core.GlobalRetention.QualitySplit);
+    }
+
     [Fact]
     public void The_share_and_the_cap_come_from_the_message_and_are_the_defaults_when_it_says_nothing()
     {
