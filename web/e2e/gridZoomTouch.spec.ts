@@ -19,6 +19,20 @@ test('a tile pinches to zoom, the page keeps the swipe at 1×, and the badge res
   const box = await region.boundingBox();
   if (!box) throw new Error('no box');
   const session = await page.context().newCDPSession(page);
+  // Ready when both fingers would land on the picture's button, not on a label over it.
+  const fingerSpots = [box.x + box.width / 2 - 15, box.x + box.width / 2 + 15].map((x) => ({
+    x,
+    y: box.y + box.height / 2,
+  }));
+  await expect
+    .poll(() =>
+      page.evaluate(
+        (spots) =>
+          spots.every(({ x, y }) => document.elementFromPoint(x, y)?.hasAttribute('data-open')),
+        fingerSpots,
+      ),
+    )
+    .toBe(true);
   // Two fingers inside the tile (a tablet's tile is small), moving apart.
   const cx = box.x + box.width / 2;
   const cy = box.y + box.height / 2;
