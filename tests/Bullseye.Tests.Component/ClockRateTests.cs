@@ -88,9 +88,9 @@ public class ClockRateTests(ITestOutputHelper results)
 
         // The rate in use is measured to within a few percent on an idle machine (the unit tests hold it to 3 %) and to about 10 %
         // on a busy one, where the receiver holds frames back for seconds; the fast clock's footage is also catching up with
-        // the clock at 10 % and its frames last that much longer.
-        double tolerance = name == "fast" ? 1.22 : 1.10;
-        double low = 0.90;
+        // the clock at 10 %, which makes its frames last that much shorter (it plays 10 % fast until it has caught up).
+        double tolerance = 1.10;
+        double low = name == "fast" ? 0.78 : 0.90;
 
         // The sample durations in the files: the real spacing of 25 frames a second (40 ms), within the tolerance above, in the segments
         // written after the correction began (the last ones; every file but the one still open).
