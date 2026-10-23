@@ -38,7 +38,11 @@ export function useWallFullscreen(
   const supported = canFullscreen();
   const active = useSyncExternalStore(
     subscribe,
-    () => element.current !== null && document.fullscreenElement === element.current,
+    // The wall or anything in it (a video figure's own full screen) keeps the wall on.
+    () =>
+      element.current !== null &&
+      document.fullscreenElement !== null &&
+      element.current.contains(document.fullscreenElement),
   );
 
   const enter = () => {
@@ -74,10 +78,15 @@ export function useWallFullscreen(
     let sentinel: WakeLockSentinel | null = null;
     const acquire = () => {
       if (document.visibilityState === 'hidden') return;
+      // Still held: nothing to ask for. A lock the browser let go (a hidden tab) is replaced.
+      if (sentinel !== null && !sentinel.released) return;
       navigator.wakeLock.request('screen').then(
         (made) => {
-          if (current) sentinel = made;
-          else void made.release().catch(() => undefined);
+          if (!current || (sentinel !== null && !sentinel.released)) {
+            void made.release().catch(() => undefined);
+          } else {
+            sentinel = made;
+          }
         },
         () => undefined,
       );
@@ -95,7 +104,11 @@ export function useWallFullscreen(
     if (!active || !holdEscape) return;
     const keyboard = (navigator as Navigator & { keyboard?: KeyboardLock }).keyboard;
     if (typeof keyboard?.lock !== 'function') return;
-    keyboard.lock(['Escape']).catch(() => undefined);
+    try {
+      keyboard.lock(['Escape']).catch(() => undefined);
+    } catch {
+      // A browser that throws instead of refusing is left as it is.
+    }
     return () => {
       keyboard.unlock?.();
     };

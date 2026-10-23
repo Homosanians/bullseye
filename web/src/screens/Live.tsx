@@ -628,6 +628,8 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   const wallScroll = useRef<number | null>(null);
   // Nothing moved for 3 s: the pointer, the hover-only overlays and the exit button step aside.
   const wallIdle = useIdle(page, wallOn, WALL_IDLE_MS);
+  /** True when the press now going on the exit button found the wall idle. */
+  const pressedIdle = useRef(false);
   const wallSize = useBoxSize(page, wallOn && !stagedMode);
   const wasWall = useRef(false);
   useLayoutEffect(() => {
@@ -799,7 +801,15 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
             className={styles.wallExit}
             aria-label="Exit full screen"
             title="Exit full screen"
-            onClick={wall.exit}
+            // A press while the overlays are hidden only brings them back: it is not an exit.
+            onPointerDownCapture={() => {
+              pressedIdle.current = wallIdle;
+            }}
+            onClick={() => {
+              const ignore = pressedIdle.current;
+              pressedIdle.current = false;
+              if (!ignore) wall.exit();
+            }}
           >
             <Icon icon={Minimize} />
           </button>
