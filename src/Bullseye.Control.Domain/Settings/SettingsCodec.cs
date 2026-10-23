@@ -69,6 +69,8 @@ public static class SettingsCodec
         new Plain<RetentionStrategy>(SettingPaths.RetentionStrategy, layer => layer.RetentionStrategy, (layer, value) => layer with { RetentionStrategy = value }, Kinds.Strategy, settings => settings.RetentionStrategy),
         new Plain<int>(SettingPaths.RetentionHighQualityShare, layer => layer.RetentionHighQualityShare, (layer, value) => layer with { RetentionHighQualityShare = value }, Kinds.Int, settings => settings.RetentionHighQualityShare),
         new Optional<int>(SettingPaths.RetentionMaxDays, layer => layer.RetentionMaxDays, (layer, value) => layer with { RetentionMaxDays = value }, Kinds.Int, settings => settings.RetentionMaxDays),
+        new Plain<RetentionCameraSharing>(SettingPaths.RetentionCameraSharing, layer => layer.RetentionCameraSharing, (layer, value) => layer with { RetentionCameraSharing = value }, Kinds.CameraSharing, settings => settings.RetentionCameraSharing),
+        new Plain<RetentionQualitySplit>(SettingPaths.RetentionQualitySplit, layer => layer.RetentionQualitySplit, (layer, value) => layer with { RetentionQualitySplit = value }, Kinds.QualitySplit, settings => settings.RetentionQualitySplit),
         new Plain<bool>(SettingPaths.SeamlessTiles, layer => layer.SeamlessTiles, (layer, value) => layer with { SeamlessTiles = value }, Kinds.Boolean, settings => settings.SeamlessTiles),
         new Plain<LiveQuality>(SettingPaths.LiveQuality, layer => layer.LiveQuality, (layer, value) => layer with { LiveQuality = value }, Kinds.LiveQuality, settings => settings.LiveQuality),
         new Plain<CameraTimestamps>(SettingPaths.Timestamps, layer => layer.Timestamps, (layer, value) => layer with { Timestamps = value }, Kinds.Timestamps, settings => settings.Timestamps),
@@ -324,6 +326,15 @@ public static class SettingsCodec
         public static readonly Codec<RetentionStrategy> Strategy = Names(
             ("space", RetentionStrategy.Space),
             ("days", RetentionStrategy.Days));
+
+        public static readonly Codec<RetentionCameraSharing> CameraSharing = Names(
+            ("equal_time", RetentionCameraSharing.EqualTime),
+            ("equal_space", RetentionCameraSharing.EqualSpace));
+
+        public static readonly Codec<RetentionQualitySplit> QualitySplit = Names(
+            ("time", RetentionQualitySplit.Time),
+            ("space", RetentionQualitySplit.Space));
+
         public static readonly Codec<LiveQuality> LiveQuality = Names(
             ("auto", Settings.LiveQuality.Auto),
             ("high", Settings.LiveQuality.High),

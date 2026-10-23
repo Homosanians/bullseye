@@ -48,6 +48,8 @@ public static class SettingPaths
     public const string RetentionStrategy = "retention.strategy";
     public const string RetentionHighQualityShare = "retention.high_quality_share";
     public const string RetentionMaxDays = "retention.max_days";
+    public const string RetentionCameraSharing = "retention.camera_sharing";
+    public const string RetentionQualitySplit = "retention.quality_split";
     public const string SeamlessTiles = "liveview.seamless_tiles";
     public const string LiveQuality = "liveview.quality";
     public const string Timestamps = "cameras.timestamps";
@@ -188,6 +190,12 @@ public static class SettingCatalog
     public static SettingInfo Timestamps { get; } = new(
         SettingPaths.Timestamps, GlobalAndCamera, "clock", "Which clock a camera's footage follows: auto (the camera's own, corrected when it is found to run at the wrong rate), camera (always the camera's) or arrival (when the frames arrive).");
 
+    public static SettingInfo RetentionCameraSharing { get; } = new(
+        SettingPaths.RetentionCameraSharing, GlobalOnly, "sharing", "Automatic retention: how the disk is shared between cameras. equal_time gives every camera the same number of days (busy cameras get more disk); equal_space gives every camera the same space.");
+
+    public static SettingInfo RetentionQualitySplit { get; } = new(
+        SettingPaths.RetentionQualitySplit, GlobalAndCamera, "split", "Automatic retention: what the high quality share divides. time keeps high quality for that part of the history; space gives that part of the camera's space to high quality.");
+
     public static IReadOnlyList<SettingInfo> All { get; } =
     [
         Mode,
@@ -221,6 +229,8 @@ public static class SettingCatalog
         RetentionStrategy,
         RetentionHighQualityShare,
         RetentionMaxDays,
+        RetentionCameraSharing,
+        RetentionQualitySplit,
         SeamlessTiles,
         LiveQuality,
         Timestamps,

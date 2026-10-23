@@ -139,6 +139,29 @@ message RetentionSettings {
   // Under the space strategy only: nothing older is kept, whatever the space, 1 to 3650 days.
   // Absent: no cap. Outside the range under the space strategy is an invalid policy.
   optional int32 max_days = 6;
+  // Under the space strategy only: what high_quality_percent divides. Unspecified or a value the
+  // reader does not know: by space, which is what a sender that predates the field meant.
+  QualitySplit quality_split = 7;
+}
+
+// What retention.high_quality_share divides within a camera.
+enum QualitySplit {
+  // Not said: by space, as a sender that predates the field means.
+  QUALITY_SPLIT_UNSPECIFIED = 0;
+  // The percent is the part of the history in which the main stream is kept.
+  QUALITY_SPLIT_TIME = 1;
+  // The percent is the part of the camera's space that holds the main stream.
+  QUALITY_SPLIT_SPACE = 2;
+}
+
+// How the space limit is divided between cameras under the space strategy.
+enum CameraSharing {
+  // Not said: equal time.
+  CAMERA_SHARING_UNSPECIFIED = 0;
+  // Every camera keeps the same number of days of low quality footage.
+  CAMERA_SHARING_EQUAL_TIME = 1;
+  // Every camera gets the same number of bytes.
+  CAMERA_SHARING_EQUAL_SPACE = 2;
 }
 
 // How footage ages out.
@@ -245,6 +268,9 @@ message DesiredConfiguration {
   repeated string kept_cameras = 10;
   // How footage ages out. Unspecified or a value the reader does not know: by days.
   RetentionStrategy retention_strategy = 11;
+  // How the space limit is divided between cameras under the space strategy. Unspecified or a
+  // value the reader does not know: equal time.
+  CameraSharing camera_sharing = 12;
 }
 
 // What became of a configuration that was sent.

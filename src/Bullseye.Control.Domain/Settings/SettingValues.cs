@@ -119,6 +119,31 @@ public enum CameraTlsTrust
 }
 
 /// <summary>
+/// How the space limit is divided between cameras under the space strategy (<c>retention.camera_sharing</c>).
+/// One disk, so it is a global setting.
+/// </summary>
+public enum RetentionCameraSharing
+{
+    /// <summary>Every camera keeps the same number of days; busy cameras get more of the disk.</summary>
+    EqualTime,
+
+    /// <summary>Every camera gets the same share of the disk; busy cameras keep fewer days.</summary>
+    EqualSpace,
+}
+
+/// <summary>
+/// What <c>retention.high_quality_share</c> divides within a camera (<c>retention.quality_split</c>).
+/// </summary>
+public enum RetentionQualitySplit
+{
+    /// <summary>The share is the part of the history in which the main stream is kept.</summary>
+    Time,
+
+    /// <summary>The share is the part of the camera's space that holds the main stream.</summary>
+    Space,
+}
+
+/// <summary>
 /// How footage ages out (<c>retention.strategy</c>). One disk has one strategy, so it is a global setting.
 /// </summary>
 public enum RetentionStrategy

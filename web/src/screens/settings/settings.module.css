@@ -500,3 +500,13 @@
   /* The table scrolls inside its card on a phone, not the page. */
   overflow-x: auto;
 }
+
+.ownTag {
+  margin-left: var(--space-2);
+  padding: 0 var(--space-2);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-control);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-badge);
+  white-space: nowrap;
+}

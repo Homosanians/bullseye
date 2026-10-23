@@ -1,3 +1,9 @@
+import {
+  allocateBudgets,
+  type CameraSharing,
+  type QualitySplit,
+  type ShareCamera,
+} from '../../api/retentionShare';
 import type { StreamEstimate } from '../../api/types';
 
 /** The share the main stream is given when nothing else says (`retention.high_quality_share`). */
@@ -10,45 +16,69 @@ export interface HistoryPreview {
   low: number | null;
 }
 
+/** What the preview is asked: the slider, the box's two modes and the cameras that are set apart from them. */
+export interface PreviewOptions {
+  /** The slider: `retention.high_quality_share`. */
+  share: number;
+  sharing: CameraSharing;
+  split: QualitySplit;
+  /** A camera's own share when it is set apart from the slider. */
+  shareOf?: (cameraId: string) => number | undefined;
+  /** A camera's own split when it is set apart from the box's. */
+  splitOf?: (cameraId: string) => QualitySplit | undefined;
+}
+
 /**
- * What the disk would hold at a given share of each camera's space for the main stream: the
- * cameras' budgets and measured rates, as the recorder reports them, worked out again for the
- * share. The totals across cameras: all the space given to main streams over all they write a
- * day, and the same for sub streams. A camera that takes no part in the sharing (switched off),
- * or has no measured rate yet, is left out; when no camera has a rate, there is nothing to say
- * (`null`), which the screen reads as "estimating".
- *
- * `shareOf` gives a camera's own share when it is set apart from the slider; without it every
- * camera has the share asked for.
+ * What the disk would hold for the share, the sharing and the split asked: the space the cameras
+ * share (their reported budgets added up) divided again as the recorder divides it, from the measured rates.
+ * The totals across cameras: all the space given to main streams over all they write a day, and the same for sub
+ * streams. A camera that takes no part in the sharing (switched off) is left out; one without a rate counts the mean
+ * of the others when the space is divided but has no days of its own; when no camera has a rate there is nothing to
+ * say (`null`), which the screen reads as "estimating".
  */
 export function previewHistory(
   streams: readonly StreamEstimate[],
-  share: number,
-  shareOf?: (cameraId: string) => number | undefined,
+  options: PreviewOptions,
 ): HistoryPreview {
   const cameras = new Map<string, StreamEstimate[]>();
+  let pool = 0;
   for (const stream of streams) {
     if (stream.settled) continue;
+    pool += stream.budgetBytes;
     cameras.set(stream.cameraId, [...(cameras.get(stream.cameraId) ?? []), stream]);
   }
+  const rate = (stream: StreamEstimate | undefined) =>
+    stream === undefined ? null : (stream.bytesPerDay ?? 0);
+  const shareCameras: ShareCamera[] = [];
+  for (const [id, own] of cameras) {
+    const main = own.find((stream) => stream.stream === 'main');
+    const sub = own.find((stream) => stream.stream === 'sub');
+    const rates = [main, sub].filter((stream) => stream !== undefined);
+    shareCameras.push({
+      id,
+      main: rate(main),
+      sub: rate(sub),
+      hasRate: rates.every((stream) => stream.bytesPerDay != null && stream.bytesPerDay > 0),
+      share: options.shareOf?.(id) ?? options.share,
+      split: options.splitOf?.(id) ?? options.split,
+    });
+  }
+  const budgets = allocateBudgets(shareCameras, pool, options.sharing);
   let highBudget = 0;
   let highRate = 0;
   let lowBudget = 0;
   let lowRate = 0;
-  for (const [cameraId, own] of cameras) {
-    const main = own.find((stream) => stream.stream === 'main');
-    const sub = own.find((stream) => stream.stream === 'sub');
-    const total = own.reduce((sum, stream) => sum + stream.budgetBytes, 0);
-    const mine = shareOf?.(cameraId) ?? share;
-    // A camera that records one stream gives it all its space, whatever the share.
-    const mainShare = main && sub ? mine / 100 : 1;
-    if (main?.bytesPerDay != null && main.bytesPerDay > 0) {
-      highBudget += total * mainShare;
-      highRate += main.bytesPerDay;
+  for (const camera of shareCameras) {
+    if (!camera.hasRate) continue;
+    const given = budgets.get(camera.id);
+    if (!given) continue;
+    if (camera.main !== null && camera.main > 0) {
+      highBudget += given.main;
+      highRate += camera.main;
     }
-    if (sub?.bytesPerDay != null && sub.bytesPerDay > 0) {
-      lowBudget += total * (main ? 1 - mine / 100 : 1);
-      lowRate += sub.bytesPerDay;
+    if (camera.sub !== null && camera.sub > 0) {
+      lowBudget += given.sub;
+      lowRate += camera.sub;
     }
   }
   return {

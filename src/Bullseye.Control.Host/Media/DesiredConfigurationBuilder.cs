@@ -48,6 +48,7 @@ public static class DesiredConfigurationBuilder
             SpaceLimitPercent = shared.SpaceLimitPercent,
             GlobalRetention = Retention(shared),
             RetentionStrategy = shared.RetentionStrategy == RetentionStrategy.Days ? Wire.RetentionStrategy.Days : Wire.RetentionStrategy.Space,
+            CameraSharing = shared.RetentionCameraSharing == RetentionCameraSharing.EqualSpace ? Wire.CameraSharing.EqualSpace : Wire.CameraSharing.EqualTime,
         };
         if (shared.SpaceLimitBytes is { } limit)
         {
@@ -144,6 +145,7 @@ public static class DesiredConfigurationBuilder
         }
 
         retention.HighQualityPercent = settings.RetentionHighQualityShare;
+        retention.QualitySplit = settings.RetentionQualitySplit == RetentionQualitySplit.Space ? Wire.QualitySplit.Space : Wire.QualitySplit.Time;
         if (settings.RetentionMaxDays is { } cap)
         {
             retention.MaxDays = cap;

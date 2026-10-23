@@ -95,7 +95,8 @@ public sealed class AppliedConfigurationFileTests : IDisposable
         CoreConfiguration saved = Sample() with
         {
             RetentionStrategy = Bullseye.Media.Retention.RetentionStrategy.Space,
-            GlobalRetention = CoreConfiguration.DefaultRetention with { HighQualityShare = 60, MaxDays = 90 },
+            CameraSharing = Bullseye.Media.Retention.CameraSharing.EqualSpace,
+            GlobalRetention = CoreConfiguration.DefaultRetention with { HighQualityShare = 60, MaxDays = 90, QualitySplit = Bullseye.Media.Retention.QualitySplit.Space },
         };
 
         file.Save(saved);
@@ -104,6 +105,27 @@ public sealed class AppliedConfigurationFileTests : IDisposable
         Assert.False(unreadable);
         Assert.Equal(Bullseye.Media.Retention.RetentionStrategy.Space, loaded.RetentionStrategy);
         Assert.Equal((60, 90), (loaded.GlobalRetention.HighQualityShare, loaded.GlobalRetention.MaxDays));
+        Assert.Equal((Bullseye.Media.Retention.CameraSharing.EqualSpace, Bullseye.Media.Retention.QualitySplit.Space), (loaded.CameraSharing, loaded.GlobalRetention.QualitySplit));
+    }
+
+    [Fact]
+    public void A_file_saved_without_a_split_loads_as_a_split_by_space_for_every_camera()
+    {
+        // Saved by a build that had a strategy but no split: the wire rule for an absent split is space.
+        var box = new SecretBox(Key, SecretPurposes.AppliedConfiguration);
+        File().Save(Sample() with { GlobalRetention = CoreConfiguration.DefaultRetention with { QualitySplit = Bullseye.Media.Retention.QualitySplit.Time } });
+        string json = Encoding.UTF8.GetString(box.Open(System.IO.File.ReadAllBytes(FilePath), []));
+        string old = System.Text.RegularExpressions.Regex.Replace(json, ",\"(QualitySplit|Sharing)\":[^,}\\]]*", string.Empty);
+        Assert.DoesNotContain("QualitySplit", old, StringComparison.Ordinal);
+        System.IO.File.WriteAllBytes(FilePath, box.Seal(Encoding.UTF8.GetBytes(old), []));
+
+        CoreConfiguration? loaded = File().Load(out bool unreadable);
+
+        Assert.False(unreadable);
+        Assert.NotNull(loaded);
+        Assert.Equal(Bullseye.Media.Retention.QualitySplit.Space, loaded.GlobalRetention.QualitySplit);
+        Assert.Equal(Bullseye.Media.Retention.QualitySplit.Space, loaded.Cameras[0].Retention.QualitySplit);
+        Assert.Equal(Bullseye.Media.Retention.CameraSharing.EqualTime, loaded.CameraSharing);
     }
 
     [Fact]

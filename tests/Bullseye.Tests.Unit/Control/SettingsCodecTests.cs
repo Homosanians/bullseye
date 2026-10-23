@@ -44,6 +44,8 @@ public class SettingsCodecTests
         [SettingPaths.RetentionStrategy] = "\"days\"",
         [SettingPaths.RetentionHighQualityShare] = "40",
         [SettingPaths.RetentionMaxDays] = "365",
+        [SettingPaths.RetentionCameraSharing] = "\"equal_space\"",
+        [SettingPaths.RetentionQualitySplit] = "\"space\"",
         [SettingPaths.SeamlessTiles] = "true",
         [SettingPaths.LiveQuality] = "\"high\"",
         [SettingPaths.Timestamps] = "\"arrival\"",

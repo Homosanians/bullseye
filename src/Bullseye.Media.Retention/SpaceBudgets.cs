@@ -133,17 +133,13 @@ public static class SpaceBudgets
         }
 
         decimal pool = Math.Max(0, (decimal)limitBytes - settled);
-        double[] known = [.. writing.Where(camera => camera.HasRate).Select(camera => camera.BytesPerDay)];
-        double mean = known.Length > 0 ? known.Average() : 1;
-        double total = writing.Sum(camera => camera.HasRate ? camera.BytesPerDay : mean);
+        Dictionary<string, (decimal Main, decimal Sub)> allocations = Allocate(writing, policy, pool);
 
         var result = new List<StreamBudget>(ordered.Length);
         foreach (Camera camera in cameras)
         {
-            double weight = camera.IsWriting ? (camera.HasRate ? camera.BytesPerDay : mean) : 0;
-            decimal share = camera.IsWriting && total > 0 ? pool * (decimal)(weight / total) : 0;
-            CameraRetention settings = policy.Cameras.TryGetValue(camera.Id, out CameraRetention? own) && own is not null ? own : policy.Global;
-            camera.Budgets(share, ShareOf(settings), result);
+            (decimal main, decimal sub) = allocations.GetValueOrDefault(camera.Id);
+            camera.Budgets(main, sub, result);
         }
 
         return new SpaceBudgetResult(result);
@@ -152,6 +148,95 @@ public static class SpaceBudgets
     /// <summary>The share of a camera's space that is the main stream's, as a fraction.</summary>
     internal static double ShareOf(CameraRetention settings) =>
         Math.Clamp(settings.HighQualityShare, RetentionLimits.MinHighQualityShare, RetentionLimits.MaxHighQualityShare) / 100.0;
+
+    /// <summary>
+    /// Divides the pool. Every writing camera has a want per day of low-quality history: with a time split
+    /// the main stream's bytes per day times its share (the main stream is kept for that part of the days) plus the sub
+    /// stream's; with a space split the sub stream's bytes per day over the sub stream's part of the space. A camera that
+    /// writes one stream wants that stream's bytes per day. Under equal time every camera gets <c>T</c> days of low
+    /// quality with <c>T = pool / sum of the wants</c> (each camera's need is a straight line in <c>T</c>, so this is the
+    /// exact answer for any mix of splits, and no search is needed); under equal space every camera gets
+    /// <c>pool / n</c> bytes. Budgets are rounded down in decimals, and a stray byte over the pool is taken back.
+    /// </summary>
+    private static Dictionary<string, (decimal Main, decimal Sub)> Allocate(List<Camera> writing, RetentionPolicy policy, decimal pool)
+    {
+        var result = new Dictionary<string, (decimal Main, decimal Sub)>(StringComparer.Ordinal);
+        if (writing.Count == 0)
+        {
+            return result;
+        }
+
+        // A camera with no measured rate yet counts the mean of the others, stream by stream; with none known, the same rate for all.
+        double[] knownMain = [.. writing.Where(camera => camera.HasRate && camera.HasMain).Select(camera => camera.MainPerDay)];
+        double[] knownSub = [.. writing.Where(camera => camera.HasRate && camera.HasSub).Select(camera => camera.SubPerDay)];
+        double meanMain = knownMain.Length > 0 ? knownMain.Average() : (knownSub.Length > 0 ? knownSub.Average() : 1);
+        double meanSub = knownSub.Length > 0 ? knownSub.Average() : meanMain;
+
+        var wants = new List<(Camera Camera, decimal Main, decimal Sub)>(writing.Count);
+        foreach (Camera camera in writing)
+        {
+            CameraRetention settings = policy.Cameras.TryGetValue(camera.Id, out CameraRetention? own) && own is not null ? own : policy.Global;
+            double main = camera.HasMain ? (camera.HasRate ? camera.MainPerDay : meanMain) : 0;
+            double sub = camera.HasSub ? (camera.HasRate ? camera.SubPerDay : meanSub) : 0;
+            double share = ShareOf(settings);
+            (double mainWant, double subWant) = (camera.HasMain, camera.HasSub, settings.QualitySplit) switch
+            {
+                (true, true, QualitySplit.Time) => (main * share, sub),
+                (true, true, _) => (sub * share / (1 - share), sub),
+                _ => (main, sub),
+            };
+            wants.Add((camera, (decimal)mainWant, (decimal)subWant));
+        }
+
+        decimal sum = wants.Sum(want => want.Main + want.Sub);
+        if (sum <= 0 || pool <= 0)
+        {
+            foreach ((Camera camera, _, _) in wants)
+            {
+                result[camera.Id] = (0, 0);
+            }
+
+            return result;
+        }
+
+        decimal perDay = pool / sum;
+        decimal each = pool / wants.Count;
+        var slots = new List<(string Id, bool IsMain, decimal Bytes)>(wants.Count * 2);
+        foreach ((Camera camera, decimal main, decimal sub) in wants)
+        {
+            decimal cost = main + sub;
+            decimal scale = policy.CameraSharing == CameraSharing.EqualSpace ? (cost > 0 ? each / cost : 0) : perDay;
+            slots.Add((camera.Id, true, Math.Floor(main * scale)));
+            slots.Add((camera.Id, false, Math.Floor(sub * scale)));
+        }
+
+        // Rounding in decimals can leave the sum a byte or so over the pool: never hand out more than there is.
+        decimal excess = slots.Sum(slot => slot.Bytes) - pool;
+        while (excess > 0)
+        {
+            int largest = 0;
+            for (int index = 1; index < slots.Count; index++)
+            {
+                if (slots[index].Bytes > slots[largest].Bytes)
+                {
+                    largest = index;
+                }
+            }
+
+            decimal take = Math.Min(excess, slots[largest].Bytes);
+            slots[largest] = (slots[largest].Id, slots[largest].IsMain, slots[largest].Bytes - take);
+            excess -= take;
+        }
+
+        foreach ((Camera camera, _, _) in wants)
+        {
+            result[camera.Id] = (
+                slots.First(slot => slot.Id == camera.Id && slot.IsMain).Bytes,
+                slots.First(slot => slot.Id == camera.Id && !slot.IsMain).Bytes);
+        }
+
+        return result;
+    }
 
     private sealed class Camera(string id, StreamFigure[] streams, bool recording)
     {
@@ -165,6 +250,14 @@ public static class SpaceBudgets
         public bool HasRate { get; private set; }
 
         public double BytesPerDay { get; private set; }
+
+        public bool HasMain => _main is not null;
+
+        public bool HasSub => _sub is not null;
+
+        public double MainPerDay => _main is { } main && HasRate ? main.Bytes24h / Span.TotalDays : 0;
+
+        public double SubPerDay => _sub is { } sub && HasRate ? sub.Bytes24h / Span.TotalDays : 0;
 
         private TimeSpan Span { get; set; }
 
@@ -204,7 +297,7 @@ public static class SpaceBudgets
             }
         }
 
-        public void Budgets(decimal camera, double mainShare, List<StreamBudget> into)
+        public void Budgets(decimal mainBudget, decimal subBudget, List<StreamBudget> into)
         {
             foreach (StreamFigure stream in streams)
             {
@@ -221,11 +314,7 @@ public static class SpaceBudgets
                     continue;
                 }
 
-                decimal share = (_main, _sub) switch
-                {
-                    (not null, not null) => stream.Stream == StreamRole.Main ? camera * (decimal)mainShare : camera - (camera * (decimal)mainShare),
-                    _ => camera,
-                };
+                decimal share = stream.Stream == StreamRole.Main ? mainBudget : subBudget;
                 long budget = (long)Math.Min(long.MaxValue, Math.Floor(share));
                 double? perDay = HasRate ? stream.Bytes24h / Span.TotalDays : null;
                 double? days = perDay is > 0 ? budget / perDay : null;

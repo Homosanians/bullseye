@@ -38,6 +38,14 @@ public partial class MediaCoreContractShapeTests
           1 SLOW_DISK_PRIORITY_PROTECT_LOW_QUALITY
           2 SLOW_DISK_PRIORITY_PROTECT_HIGH_QUALITY
           3 SLOW_DISK_PRIORITY_EQUAL
+        enum QualitySplit
+          0 QUALITY_SPLIT_UNSPECIFIED
+          1 QUALITY_SPLIT_TIME
+          2 QUALITY_SPLIT_SPACE
+        enum CameraSharing
+          0 CAMERA_SHARING_UNSPECIFIED
+          1 CAMERA_SHARING_EQUAL_TIME
+          2 CAMERA_SHARING_EQUAL_SPACE
         enum RetentionStrategy
           0 RETENTION_STRATEGY_UNSPECIFIED
           1 RETENTION_STRATEGY_SPACE
@@ -77,6 +85,7 @@ public partial class MediaCoreContractShapeTests
           4 event_days optional int32
           5 high_quality_percent optional int32
           6 max_days optional int32
+          7 quality_split QualitySplit
         message StreamSettings
           1 role StreamRole
           2 address string
@@ -102,6 +111,7 @@ public partial class MediaCoreContractShapeTests
           9 contract_revision int32
           10 kept_cameras repeated string
           11 retention_strategy RetentionStrategy
+          12 camera_sharing CameraSharing
         message CameraRefusal
           1 camera_id string
           2 reason string
