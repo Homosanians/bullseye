@@ -14,8 +14,8 @@ export interface CameraCoverage {
   coverage: Coverage;
 }
 
-/** The `deviceId` the loaded coverage of all cameras carries: never the id of a camera. */
-export const GRID_COVERAGE_ID = '*';
+/** The `deviceId` the loaded coverage of these cameras carries: never the id of a camera. */
+export const gridCoverageId = (ids: readonly string[]): string => `*:${ids.join(',')}`;
 
 const toRanges = (spans: readonly Span[]): TimeRange[] =>
   spans.map((span) => ({

@@ -26,6 +26,7 @@ import type { LoadedCoverage } from './nextFootage';
 import { PlaybackControls } from './PlaybackControls';
 import type { Neighbours } from './stepping';
 import { useTime, type PlaybackView } from './playback';
+import { useGridTile, type GridTilePlayback } from './gridTile';
 import { holdFrame, StageControls, type StagePause, type StageQuality } from './StageControls';
 import { ZoneClock } from './zoneClock';
 import { pictureLabel, useStageZoom, useZoomedIn } from './useStageZoom';
@@ -93,6 +94,12 @@ export interface LiveTileProps {
   onOpen?: () => void;
   /** The tile is the one-camera view: large, with a heading, a control bar and a way back. */
   stage?: TileStage;
+  /**
+   * The grid in Playback (Task 68): while it is `active`, the tile plays its camera's recording on
+   * the grid's shared clock instead of the live picture. Given in Live too, so that going back
+   * to live is a change of this one prop.
+   */
+  gridPlayback?: GridTilePlayback;
   /** Another camera is shown large over the grid: this tile lets its stream go after a while. */
   suspended?: boolean;
   /**
@@ -142,7 +149,7 @@ export interface TileStage {
 }
 
 /** What a tile can be doing: the stream's states, or not playing because of where the tile is. */
-export type TileState = LiveState | 'paused' | 'limit' | 'held';
+export type TileState = LiveState | 'paused' | 'limit' | 'held' | 'noRecording';
 
 interface Words {
   /** The state in a word or three, always shown beside the camera's name. */
@@ -188,6 +195,32 @@ function describePlayback(
       return { label, tone: 'warning' };
     default:
       return { label, tone: 'neutral' };
+  }
+}
+
+/** What a tile of the grid in Playback says: the time of the clock, or why there is no picture. */
+function describeGridPlayback(
+  state: TileState,
+  view: PlaybackView,
+  timeLabel: string | null,
+  places: number,
+): Words {
+  switch (state) {
+    case 'noRecording':
+      return { label: 'No recording', tone: 'neutral' };
+    case 'limit':
+      return {
+        label: 'Not playing',
+        explanation: `Paused to save bandwidth: ${String(places)} cameras play at once on this page. This one plays when another leaves the screen.`,
+        tone: 'warning',
+      };
+    case 'paused':
+      return {
+        label: timeLabel === null ? 'Playback' : `Playback · ${timeLabel}`,
+        tone: 'neutral',
+      };
+    default:
+      return describePlayback(view.state, view.detail, timeLabel);
   }
 }
 
@@ -252,6 +285,8 @@ function describe(
       };
     case 'held':
       return { label: 'Shown in the panel', tone: 'neutral' };
+    case 'noRecording':
+      return { label: 'No recording', tone: 'neutral' };
     case 'connecting':
       return { label: 'Connecting…', tone: 'warning' };
   }
@@ -394,6 +429,7 @@ export function LiveTile({
   showName = true,
   onOpen,
   stage,
+  gridPlayback,
   suspended = false,
   openTabIndex,
 }: LiveTileProps) {
@@ -411,9 +447,16 @@ export function LiveTile({
   const address = url ?? api.liveUrl(deviceId, stream);
   const staged = stage !== undefined;
   const playback = stage?.playback;
-  const recording = playback?.active === true;
-  const cellTime = useTime(recording ? playback.view.time : null);
-  const recordedTime = cellTime ?? (recording ? playback.at : null);
+  /** The one-camera view plays a recording. */
+  const stagedRecording = playback?.active === true;
+  /** The grid is in Playback and this tile plays its camera's recording on the shared clock. */
+  const gridRecording = gridPlayback?.active === true && !staged;
+  const recording = stagedRecording || gridRecording;
+  const cellTime = useTime(stagedRecording ? playback.view.time : null);
+  const gridTime = useTime(gridRecording ? gridPlayback.labelTime : null);
+  const recordedTime = gridRecording
+    ? gridTime
+    : (cellTime ?? (stagedRecording ? playback.at : null));
   const clock = useMemo(() => new ZoneClock(), []);
   const leaving = useRef<HTMLCanvasElement>(null);
   const focusHeading = useRef(true);
@@ -426,7 +469,7 @@ export function LiveTile({
     picture: pictureRef,
     layer: layerRef,
   } = useStageZoom(staged, () => {
-    const video = recording
+    const video = stagedRecording
       ? (recordedVideo?.current ?? null)
       : ([first.current, second.current].find((candidate) =>
           candidate?.hasAttribute('data-front'),
@@ -447,10 +490,10 @@ export function LiveTile({
     if (!zoomed) autoSwitched.current = false;
   }, [zoomed]);
   useEffect(() => {
-    if (!zoomedIn || !staged || recording || autoSwitched.current) return;
+    if (!zoomedIn || !staged || stagedRecording || autoSwitched.current) return;
     autoSwitched.current = true;
     onZoomedIn.current?.();
-  }, [zoomedIn, staged, recording]);
+  }, [zoomedIn, staged, stagedRecording]);
 
   const [shown, setShown] = useState<Shown | null>(null);
   const [showing, setShowing] = useState<string | null>(null);
@@ -479,14 +522,20 @@ export function LiveTile({
   }, [codec, onOther]);
   const ended = shown !== null && isFinal(shown.state);
   const onScreen = useOnScreen(figure, suspended);
-  // In Playback the live stream is let go, and its place with it: Back to live starts it anew,
-  // through the same start as ever (a sub picture first, then main, "Catching up…" until live).
+  // In the one-camera view's Playback the live stream is let go, and its place with it: Back to
+  // live starts it anew, through the same start as ever (a sub picture first, then main,
+  // "Catching up…" until live). A tile of the grid in Playback keeps its place: the recording
+  // it plays counts against the same budget as a live stream, and Back to live has it ready.
   const place = usePlace(
-    onScreen === true && playable && !ended && !held && !recording && !hold,
+    onScreen === true && playable && !ended && !held && !stagedRecording && !hold,
     grid?.slots,
     order,
   );
-  const plays = onScreen === true && place === true;
+  const plays = onScreen === true && place === true && !recording;
+  const gridTile = useGridTile(
+    gridPlayback,
+    gridRecording && onScreen === true && place === true && playable,
+  );
   const checkSession = grid?.checkSession;
 
   // A camera started on main shows its sub stream first, decoded to the live moment at once,
@@ -643,33 +692,37 @@ export function LiveTile({
   // Only a grid has a limit; a tile on its own waits only for its short delay on screen.
   else if (place === false && grid !== null) state = 'limit';
   else if (shown !== null) state = shown.state;
-  if (recording) {
+  if (stagedRecording) {
     // The recording's picture counts as playing; it is never called live (see describePlayback).
     state = PICTURE_STATES.has(playback.view.state) ? 'playing' : 'connecting';
+  } else if (gridRecording && state !== 'unsupported' && state !== 'held') {
+    if (onScreen === false) state = 'paused';
+    else if (place === false && grid !== null) state = 'limit';
+    else if (gridTile.noRecording) state = 'noRecording';
+    else state = PICTURE_STATES.has(gridTile.view.state) ? 'playing' : 'connecting';
   }
-  const { label, explanation, tone } = recording
-    ? describePlayback(
-        playback.view.state,
-        playback.view.detail,
-        recordedTime === null ? null : clock.clock(recordedTime),
-      )
-    : describe(
-        state,
-        // Without a media source there is no codec to name: no browser on this device plays any.
-        playable ? shown?.detail : mediaSourceClass() === null ? undefined : (codec ?? undefined),
-        grid?.slots.max ?? 0,
-        offline,
-        deviceStatus,
-      );
+  const timeLabel = recordedTime === null ? null : clock.clock(recordedTime);
+  const { label, explanation, tone } = stagedRecording
+    ? describePlayback(playback.view.state, playback.view.detail, timeLabel)
+    : gridRecording && state !== 'unsupported' && state !== 'held'
+      ? describeGridPlayback(state, gridTile.view, timeLabel, grid?.slots.max ?? 0)
+      : describe(
+          state,
+          // Without a media source there is no codec to name: no browser on this device plays any.
+          playable ? shown?.detail : mediaSourceClass() === null ? undefined : (codec ?? undefined),
+          grid?.slots.max ?? 0,
+          offline,
+          deviceStatus,
+        );
 
   // Back to live: the last picture of the recording stays up, held as a still frame, until the
   // live picture is there to take over, so that the screen is never blank in between.
   const [leavingShown, setLeavingShown] = useState(false);
   const wasRecording = useRef(false);
-  const recordedRef = stage?.recordedRef;
+  const recordedRef = stage?.recordedRef ?? gridTile.videoRef;
   useEffect(() => {
     if (wasRecording.current && !recording) {
-      if (holdFrame(recordedRef?.current ?? null, leaving.current)) {
+      if (holdFrame(recordedRef.current, leaving.current)) {
         setLeavingShown(true);
       }
     }
@@ -705,6 +758,24 @@ export function LiveTile({
     }
   }, [announce, name, spoken, noteText]);
 
+  // The time of the recorded picture, written to the figure as it changes (no render for it), so
+  // that a test of a real box can read where each tile of the grid is.
+  const pictureTime = gridTile.view.time;
+  useEffect(() => {
+    const node = figure.current;
+    if (!gridRecording || !node) return;
+    const write = () => {
+      if (pictureTime.value === null) delete node.dataset.pictureMs;
+      else node.dataset.pictureMs = String(Math.round(pictureTime.value));
+    };
+    write();
+    const unsubscribe = pictureTime.subscribe(write);
+    return () => {
+      unsubscribe();
+      delete node.dataset.pictureMs;
+    };
+  }, [gridRecording, pictureTime]);
+
   const roles = !staged && streams && onStreamChange && streams.length > 1 ? streams : null;
   const videoProps = (index: 0 | 1) => ({
     className: styles.tileVideo,
@@ -715,14 +786,16 @@ export function LiveTile({
   // Said beside the name: why the picture is not what was asked for (a stream that is not
   // there, or a recording that skipped footage).
   const recordingNote =
-    recording && playback.view.state === 'ended'
+    stagedRecording && playback.view.state === 'ended'
       ? 'The recording ends here.'
-      : recording && playback.view.state === 'caughtUp'
+      : stagedRecording && playback.view.state === 'caughtUp'
         ? 'Caught up with the recording: waiting for more.'
         : null;
-  const shownNote = recording
+  const shownNote = stagedRecording
     ? [playback.view.note, recordingNote].filter(Boolean).join(' ') || null
-    : noteText;
+    : gridRecording
+      ? null
+      : noteText;
   const nameText =
     href === undefined ? (
       name
@@ -737,7 +810,9 @@ export function LiveTile({
       ref={figure}
       className={staged ? `${styles.tile} ${styles.tileStaged}` : styles.tile}
       data-state={state}
-      data-mode={staged ? (recording ? 'playback' : 'live') : undefined}
+      data-mode={
+        staged ? (recording ? 'playback' : 'live') : gridRecording ? 'playback' : undefined
+      }
       data-showing={showingRole ?? undefined}
       data-device={deviceId}
       aria-labelledby={captionId}
@@ -759,7 +834,7 @@ export function LiveTile({
         <div ref={layerRef} className={styles.tileZoom}>
           <video ref={first} {...videoProps(0)} muted playsInline disableRemotePlayback />
           <video ref={second} {...videoProps(1)} muted playsInline disableRemotePlayback />
-          {playback && (
+          {(playback || gridPlayback) && (
             // The recording's picture: always there on the large tile (the player needs an element
             // to start on), and seen only in Playback.
             <video
@@ -772,7 +847,7 @@ export function LiveTile({
               disableRemotePlayback
             />
           )}
-          {playback && (
+          {(playback || gridPlayback) && (
             <canvas
               ref={leaving}
               className={styles.stageHold}
@@ -868,7 +943,7 @@ export function LiveTile({
           Back to all cameras
         </Button>
       )}
-      {recording && (
+      {stagedRecording && (
         <PlaybackControls
           name={name}
           figure={figure}
