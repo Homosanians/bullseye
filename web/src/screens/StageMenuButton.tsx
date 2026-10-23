@@ -1,4 +1,3 @@
-import { ChevronUp } from 'lucide-react';
 import {
   useCallback,
   useEffect,
@@ -9,19 +8,18 @@ import {
   type PointerEvent,
   type ReactNode,
 } from 'react';
-import { Icon } from '../components/Icon';
 import { ListMenu, type ListMenuOption } from '../components/ListMenu';
 import styles from './screens.module.css';
 import { useDismiss } from './useDismiss';
 
 /** The pointer rests on the button this long before the menu opens. */
-export const HOVER_OPEN_MS = 300;
+export const HOVER_OPEN_MS = 400;
 /** A finger held on the button this long opens it. */
 export const LONG_PRESS_MS = 500;
 /** The pointer has left the button and its menu this long before a menu it opened closes. */
-const HOVER_CLOSE_MS = 250;
+const HOVER_CLOSE_MS = 200;
 
-type OpenedBy = 'hover' | 'keyboard' | 'click' | 'touch';
+type OpenedBy = 'hover' | 'keyboard' | 'touch';
 
 export interface StageMenuButtonProps {
   /** The accessible name of the button. */
@@ -35,19 +33,13 @@ export interface StageMenuButtonProps {
   value: string;
   /** An option was picked: the menu is closed. */
   onChoose: (value: string) => void;
-  /**
-   * What a click does. Without it the click opens the menu (the speed button); with it the
-   * button is a split: the click acts, and the menu opens by hover, long press, the small
-   * chevron or Down.
-   */
-  onPress?: () => void;
-  /** The name of the chevron. Given for a split button only. */
-  chevronLabel?: string;
+  /** What a click does. It acts and never opens the menu, which opens by hover, long press or Up. */
+  onPress: () => void;
 }
 
 /**
  * A control-bar button with a menu that opens above it: by resting the
- * pointer on it, by a long press of a finger, by its chevron, or by Down on the keyboard. A
+ * pointer on it, by a long press of a finger, or by Up (or Alt+Down) on the keyboard. A
  * pick from the menu closes it. The menu is never opened by a click that acts.
  */
 export function StageMenuButton({
@@ -59,7 +51,6 @@ export function StageMenuButton({
   value,
   onChoose,
   onPress,
-  chevronLabel,
 }: StageMenuButtonProps) {
   const root = useRef<HTMLSpanElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -150,16 +141,12 @@ export function StageMenuButton({
       return;
     }
     clear(hover);
-    if (onPress === undefined) {
-      setOpenedBy(open ? null : event.detail === 0 ? 'keyboard' : 'click');
-      return;
-    }
     setOpenedBy(null);
     onPress();
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key === 'ArrowDown' && !open) {
+    if ((event.key === 'ArrowUp' || (event.key === 'ArrowDown' && event.altKey)) && !open) {
       event.preventDefault();
       setOpenedBy('keyboard');
     }
@@ -193,21 +180,6 @@ export function StageMenuButton({
       >
         <span aria-hidden="true">{children}</span>
       </button>
-      {onPress && (
-        <button
-          type="button"
-          tabIndex={-1}
-          className={styles.menuChevron}
-          aria-label={chevronLabel}
-          title={chevronLabel}
-          aria-expanded={open}
-          onClick={(event) => {
-            setOpenedBy(open ? null : event.detail === 0 ? 'keyboard' : 'click');
-          }}
-        >
-          <Icon icon={ChevronUp} size="xs" />
-        </button>
-      )}
       {open && (
         <ListMenu
           label={menuLabel}

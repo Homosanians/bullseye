@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 
 /*
@@ -55,14 +55,14 @@ test('resting the mouse on a step button opens its menu above it; a pick steps a
   await expect(bar(page).getByRole('button', { name: 'Back 10 seconds' })).toHaveText('−10s');
 });
 
-test('the step menu by keyboard: Down opens it, the arrows move, Enter picks, Escape closes it and stays in the view', async ({
+test('the step menu by keyboard: Up opens it, the arrows move, Enter picks, Escape closes it and stays in the view', async ({
   page,
 }) => {
   await openPlayback(page);
   const back = bar(page).getByRole('button', { name: 'Back 10 seconds' });
   await back.focus();
 
-  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowUp');
   const menu = page.getByRole('menu', { name: 'Back step' });
   await expect(menu).toBeVisible();
   await expect(menu.getByRole('menuitemradio', { name: '10 s' })).toBeFocused();
@@ -71,19 +71,19 @@ test('the step menu by keyboard: Down opens it, the arrows move, Enter picks, Es
   await expect(back).toBeFocused();
   await expect(page).toHaveURL(/#\/live\/gate\?at=\d+$/);
 
-  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowUp');
   await page.keyboard.press('End');
   await page.keyboard.press('Enter');
   await expect(bar(page).getByRole('button', { name: 'Back 10 minutes' })).toHaveText('−10m');
 });
 
-test('the speed button opens its menu on a click and does not cycle; a pick sets the speed', async ({
+test('the speed button opens its menu by resting on it; a click toggles; a pick sets the speed', async ({
   page,
 }) => {
   await openPlayback(page);
   const speed = bar(page).getByRole('button', { name: 'Playback speed, 1×' });
 
-  await speed.click();
+  await speed.hover();
 
   const menu = page.getByRole('menu', { name: 'Playback speed' });
   await expect(menu.getByRole('menuitemradio')).toHaveText([
@@ -254,4 +254,72 @@ test('near now only Back to live shows', async ({ page }) => {
   // The track is drawn from the coverage: once it is there, the buttons have had their answer.
   await expect(page.getByTestId('track').first()).toBeVisible();
   await expect(scroller.getByRole('button', { name: /^(Next|Previous) recording/ })).toHaveCount(0);
+});
+
+/** The box of every control in the bar, in order: a label can change, its place may not. */
+async function barBoxes(toolbar: Locator) {
+  return toolbar.locator('> *, > * > button, > * > [role="radiogroup"]').evaluateAll((items) =>
+    items.map((item) => {
+      const { x, y, width, height } = item.getBoundingClientRect();
+      return [x, y, width, height].map((value) => Math.round(value * 100) / 100);
+    }),
+  );
+}
+
+test('no control in the bar moves or changes size, whatever is pressed', async ({ page }) => {
+  await openPlayback(page);
+  const before = await barBoxes(bar(page));
+  expect(before.length).toBeGreaterThan(5);
+
+  const back = () => bar(page).getByRole('button', { name: /^Back \d+/ });
+  const forward = () => bar(page).getByRole('button', { name: /^Forward \d+/ });
+  const speed = () => bar(page).getByRole('button', { name: /^Playback speed/ });
+  // The mocked box has no picture, so there is no Pause here (the grid's test presses it).
+  for (let press = 0; press < 3; press++) await back().click();
+  for (let press = 0; press < 3; press++) await forward().click();
+  expect(await barBoxes(bar(page))).toEqual(before);
+
+  // The longest labels: ten minutes, and a quarter and sixteen times.
+  await page.mouse.move(0, 0);
+  await forward().hover();
+  await page
+    .getByRole('menu', { name: 'Forward step' })
+    .getByRole('menuitemradio', { name: '10 min' })
+    .click();
+  await expect(forward()).toHaveText('+10m');
+  expect(await barBoxes(bar(page))).toEqual(before);
+  for (const label of ['0.25×', '16×']) {
+    await page.mouse.move(0, 0);
+    await speed().hover();
+    await page
+      .getByRole('menu', { name: 'Playback speed' })
+      .getByRole('menuitemradio', { name: label })
+      .click();
+    await expect(speed()).toHaveText(label);
+    expect(await barBoxes(bar(page))).toEqual(before);
+  }
+});
+
+test('a click on a step button never opens its menu, however often it is repeated', async ({
+  page,
+}) => {
+  const at = await openPlayback(page);
+  const forward = bar(page).getByRole('button', { name: /^Forward \d+/ });
+
+  for (let press = 0; press < 4; press++) await forward.click();
+  await page.waitForTimeout(700);
+
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  await expect.poll(() => atOf(page)).toBeGreaterThanOrEqual(at + 4 * 10_000 - 2000);
+});
+
+test('a click on the speed toggles 1× and the last other speed', async ({ page }) => {
+  await openPlayback(page);
+  const speed = bar(page).getByRole('button', { name: /^Playback speed/ });
+
+  await speed.click();
+  await expect(speed).toHaveText('2×');
+  await speed.click();
+  await expect(speed).toHaveText('1×');
+  await expect(page.getByRole('menu')).toHaveCount(0);
 });

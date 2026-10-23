@@ -517,6 +517,59 @@ test('the grid in Playback is one column under a scroller on its side, and the t
   await expectNoSidewaysScroll(page, 'the grid in Playback');
 });
 
+test('on a phone nothing in the Playback bar moves when a step is tapped or a label changes', async ({
+  page,
+}) => {
+  await page.goto(`./#/live/gate?at=${Date.now() - 3 * 3_600_000}`);
+  const bar = page.getByRole('toolbar', { name: 'Controls of Gate' });
+  await expect(bar).toBeVisible();
+  const boxes = () =>
+    bar.locator('> *, > * > button, > * > [role="radiogroup"]').evaluateAll((items) =>
+      items.map((item) => {
+        const { x, y, width, height } = item.getBoundingClientRect();
+        return [x, y, width, height].map((value) => Math.round(value * 100) / 100);
+      }),
+    );
+  const before = await boxes();
+  expect(before.length).toBeGreaterThan(5);
+
+  const back = bar.getByRole('button', { name: /^Back \d+/ });
+  const forward = bar.getByRole('button', { name: /^Forward \d+/ });
+  const speed = bar.getByRole('button', { name: /^Playback speed/ });
+  for (let tap = 0; tap < 3; tap++) await back.tap();
+  for (let tap = 0; tap < 3; tap++) await forward.tap();
+  // A tap steps and opens no menu.
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  expect(await boxes()).toEqual(before);
+
+  // The longest labels, set by a long press and a tap on a row.
+  const longPress = async (locator: typeof back) => {
+    const touch = { pointerType: 'touch', isPrimary: true, bubbles: true };
+    await locator.dispatchEvent('pointerdown', touch);
+    await page.waitForTimeout(700);
+    await locator.dispatchEvent('pointerup', touch);
+  };
+  await longPress(forward);
+  await page
+    .getByRole('menu', { name: 'Forward step' })
+    .getByRole('menuitemradio', { name: '10 min' })
+    .tap();
+  await expect(forward).toHaveText('+10m');
+  expect(await boxes()).toEqual(before);
+  // 16x by a long press and a tap on a row; 0.25x by the key (the top row of this menu lies above
+  // a phone's short stage).
+  await longPress(speed);
+  await page
+    .getByRole('menu', { name: 'Playback speed' })
+    .getByRole('menuitemradio', { name: '16×' })
+    .tap();
+  await expect(speed).toHaveText('16×');
+  expect(await boxes()).toEqual(before);
+  for (let press = 0; press < 6; press++) await page.keyboard.press('[');
+  await expect(speed).toHaveText('0.25×');
+  expect(await boxes()).toEqual(before);
+});
+
 test.describe('a phone held sideways', () => {
   test.use({ viewport: { width: 844, height: 390 } });
 
@@ -524,7 +577,11 @@ test.describe('a phone held sideways', () => {
     await page.goto(`./#/live/gate?at=${Date.now() - 3 * 3_600_000}`);
     const bar = page.getByRole('toolbar', { name: 'Controls of Gate' });
     await expect(bar).toBeVisible();
-    await bar.getByRole('button', { name: 'Playback speed, 1×' }).tap();
+    const touch = { pointerType: 'touch', isPrimary: true, bubbles: true };
+    const speed = bar.getByRole('button', { name: 'Playback speed, 1×' });
+    await speed.dispatchEvent('pointerdown', touch);
+    await page.waitForTimeout(700);
+    await speed.dispatchEvent('pointerup', touch);
     const menu = page.getByRole('menu', { name: 'Playback speed' });
     await expect(menu).toBeVisible();
 
