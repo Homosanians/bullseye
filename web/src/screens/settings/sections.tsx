@@ -1035,6 +1035,7 @@ export const CAMERAS_PATHS = [
   'discovery.network_scan',
   'discovery.network_scan_range',
   'cameras.tls_trust',
+  'ptz.return_home_after',
 ] as const;
 
 /** Certificate trust. There is no "accept any certificate". */
@@ -1141,6 +1142,34 @@ export function CertificatesCard({ scope }: SectionProps) {
         look="radios"
         choices={TLS_TRUST_CHOICES}
       />
+    </SettingGroup>
+  );
+}
+
+export const RETURN_HOME_INFO =
+  'A PTZ camera goes back to its home position after this many seconds without anyone controlling it. 0 means never. It gives way to anyone who takes control.';
+
+/** The return-home row: one global value, which a camera can override. */
+export function ReturnHomeSetting({ scope, layer }: SectionProps & { layer: Layer }) {
+  return (
+    <NumberSetting
+      scope={scope}
+      layer={layer}
+      path="ptz.return_home_after"
+      label="Return home after idle"
+      info={RETURN_HOME_INFO}
+      unit="s"
+      min={0}
+      max={3600}
+    />
+  );
+}
+
+/** Settings › Cameras › PTZ: what a PTZ camera does when nobody is steering it. */
+export function PtzCard({ scope }: SectionProps) {
+  return (
+    <SettingGroup title="PTZ">
+      <ReturnHomeSetting scope={scope} layer="global" />
     </SettingGroup>
   );
 }
@@ -1286,6 +1315,7 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   'discovery.network_scan': { label: 'Whole network scan', ...CAMERAS_WHERE },
   'discovery.network_scan_range': { label: 'Network to scan', ...CAMERAS_WHERE },
   'cameras.tls_trust': { label: 'Certificate trust', ...CAMERAS_WHERE },
+  'ptz.return_home_after': { label: 'Return home after idle', ...CAMERAS_WHERE },
 };
 
 /** The settings of the global layer's rows, by the section that shows them. */

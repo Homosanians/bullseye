@@ -1,4 +1,4 @@
-import { Maximize, Minimize, Pause, Play } from 'lucide-react';
+import { Joystick, Maximize, Minimize, Pause, Play } from 'lucide-react';
 import { useMemo, type RefObject } from 'react';
 import type { StreamRole } from '../api/types';
 import { Icon } from '../components/Icon';
@@ -25,6 +25,13 @@ export interface StagePause {
   onChange: (at: number | null) => void;
 }
 
+/** The PTZ button of the bar, offered only for a camera that moves and a user who may move it. */
+export interface StagePtz {
+  /** The pad, the lens buttons and the presets are on the picture. */
+  shown: boolean;
+  onChange: (shown: boolean) => void;
+}
+
 export interface StageControlsProps {
   name: string;
   figure: RefObject<HTMLElement | null>;
@@ -39,6 +46,8 @@ export interface StageControlsProps {
   pause?: StagePause;
   /** The manual LQ/HQ choice, for a camera with both streams. */
   quality?: StageQuality;
+  /** The PTZ toggle; without it the bar has no PTZ button. */
+  ptz?: StagePtz;
   /** Says a change in the grid's polite region. */
   announce?: (text: string) => void;
 }
@@ -88,6 +97,7 @@ export function StageControls({
   picture,
   pause,
   quality,
+  ptz,
   announce,
 }: StageControlsProps) {
   const clock = useMemo(() => new ZoneClock(), []);
@@ -148,6 +158,26 @@ export function StageControls({
         )}
         <span className={styles.stageBarEnd}>
           <ShortcutsHelp mode="live" />
+          {ptz && (
+            <button
+              type="button"
+              className={styles.stageButton}
+              aria-label="PTZ"
+              title={
+                ptz.shown
+                  ? 'Hide the PTZ controls'
+                  : 'Show the PTZ controls: a pad, optical zoom and presets. While they are shown, a double-click on the picture centres the camera there instead of zooming the picture.'
+              }
+              aria-pressed={ptz.shown}
+              data-zoomed={ptz.shown ? '' : undefined}
+              onClick={() => {
+                ptz.onChange(!ptz.shown);
+                announce?.(`${name}: PTZ controls ${ptz.shown ? 'hidden' : 'shown'}.`);
+              }}
+            >
+              <Icon icon={Joystick} />
+            </button>
+          )}
           <ZoomControl name={name} store={zoom} announce={announce} />
           {quality && (
             <SegmentedControl

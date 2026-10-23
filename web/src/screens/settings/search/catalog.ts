@@ -35,6 +35,7 @@ export const CARD_IDS = [
   'retention.kept',
   'cameras.finding',
   'cameras.certificates',
+  'cameras.ptz',
   'system.logs',
 ] as const;
 
@@ -117,6 +118,12 @@ export const SEARCH_CARDS: Readonly<Record<CardId, SearchCard>> = {
     id: 'cameras.certificates',
     page: ['Cameras'],
     title: 'Certificates',
+    href: `${settings}/cameras`,
+  },
+  'cameras.ptz': {
+    id: 'cameras.ptz',
+    page: ['Cameras'],
+    title: 'PTZ',
     href: `${settings}/cameras`,
   },
   'system.logs': { id: 'system.logs', page: ['System'], title: 'Logs', href: `${settings}/system` },
@@ -478,6 +485,13 @@ export const CATALOG: readonly CatalogEntry[] = [
     help: 'Cameras reached over HTTPS often have a self-signed certificate. Trust on first use shows its fingerprint when the camera is added; once you trust it, only that certificate is accepted from the camera. Require a trusted certificate accepts only a certificate from an authority this box trusts.',
     options: ['Trust on first use', 'Require a trusted certificate'],
     keywords: ['https', 'tls', 'ssl', 'self-signed', 'fingerprint', 'pin', 'tofu', 'security'],
+  },
+  {
+    key: 'ptz.return_home_after',
+    card: 'cameras.ptz',
+    label: 'Return home after idle',
+    help: 'A PTZ camera goes back to its home position after this many seconds without anyone controlling it. 0 means never. It gives way to anyone who takes control.',
+    keywords: ['ptz', 'home', 'idle', 'park', 'pan tilt zoom', 'return to home', 'timeout'],
   },
   // ---------- System ----------
   {

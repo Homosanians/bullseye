@@ -1,0 +1,46 @@
+import { useState } from 'react';
+import { BottomSheet } from '../../components/BottomSheet';
+import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
+import { PtzOverlay } from './PtzOverlay';
+import { PtzPanel, PtzPresets } from './PtzPanel';
+import styles from './ptz.module.css';
+import type { PtzControl } from './usePtz';
+
+/**
+ * What the one-camera view adds for a camera that moves, while PTZ is shown: the pad and lens buttons over the
+ * picture, and the presets, docked beside the picture on a desktop and in a sheet on a phone. Nothing at all
+ * where the camera cannot move, the user may not move it, or the view is Playback.
+ */
+export function PtzLayer({ control }: { control: PtzControl }) {
+  const phone = useMediaQuery(PHONE_QUERY);
+  // A desktop shows the presets with the controls; a phone keeps them behind their button.
+  const [panelOpen, setPanelOpen] = useState(!phone);
+  const { offer, shown } = control;
+  if (offer === null || !shown) return null;
+
+  const close = () => {
+    setPanelOpen(false);
+  };
+  return (
+    <>
+      <PtzOverlay
+        control={control}
+        panelOpen={panelOpen}
+        onTogglePanel={() => {
+          setPanelOpen((was) => !was);
+        }}
+      />
+      {panelOpen &&
+        offer.presets &&
+        (phone ? (
+          <BottomSheet title="Presets" onClose={close}>
+            <div className={styles.sheetBody}>
+              <PtzPresets control={control} />
+            </div>
+          </BottomSheet>
+        ) : (
+          <PtzPanel control={control} onClose={close} />
+        ))}
+    </>
+  );
+}

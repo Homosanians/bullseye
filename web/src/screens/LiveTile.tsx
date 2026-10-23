@@ -30,6 +30,8 @@ import { holdFrame, StageControls, type StagePause, type StageQuality } from './
 import { ZoneClock } from './zoneClock';
 import { pictureLabel, useStageZoom, useZoomedIn } from './useStageZoom';
 import { ZoomMinimap } from './ZoomControl';
+import { PtzLayer } from './ptz/PtzLayer';
+import { usePtz } from './ptz/usePtz';
 
 /**
  * A pointer resting on a tile, or the keyboard's focus staying on it, this long starts opening
@@ -421,11 +423,17 @@ export function LiveTile({
 
   const holdCanvas = useRef<HTMLCanvasElement>(null);
   const recordedVideo = stage?.recordedRef;
+  // PTZ (Live, large picture): a double-click centres the camera there while the PTZ controls are shown.
+  const centering = useRef<((point: { x: number; y: number }) => void) | null>(null);
+  const ptz = usePtz(deviceId, staged && !recording);
+  useEffect(() => {
+    centering.current = ptz.shown && ptz.offer?.center ? ptz.centerAt : null;
+  });
   const {
     store: zoomStore,
     picture: pictureRef,
     layer: layerRef,
-  } = useStageZoom(staged, () => {
+  } = useStageZoom(staged, centering, () => {
     const video = recording
       ? (recordedVideo?.current ?? null)
       : ([first.current, second.current].find((candidate) =>
@@ -791,6 +799,7 @@ export function LiveTile({
         </div>
       </div>
       {staged && <ZoomMinimap store={zoomStore} />}
+      {staged && !recording && <PtzLayer control={ptz} />}
       {onOpen && !staged && (
         <button
           type="button"
@@ -896,6 +905,7 @@ export function LiveTile({
           zoom={zoomStore}
           pause={stage.pause}
           quality={stage.quality}
+          ptz={ptz.offer === null ? undefined : { shown: ptz.shown, onChange: ptz.setShown }}
           announce={grid?.announce}
         />
       )}

@@ -1,0 +1,424 @@
+/*
+ * The PTZ controls of the one-camera view: a pad and a lens pair over the lower left of the picture, the presets
+ * beside it. Tokens only. The overlay sits over the picture, above the zoomed layer and under the control bar.
+ */
+
+.overlay {
+  position: absolute;
+  z-index: 3;
+  bottom: calc(var(--stage-bar, 48px) + var(--space-3));
+  left: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  max-width: calc(100% - var(--space-6));
+  pointer-events: none;
+}
+
+.overlay > * {
+  pointer-events: auto;
+}
+
+.controls {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-3);
+}
+
+.notice {
+  margin: 0;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-inverse);
+  color: var(--color-text-on-inverse);
+  font-size: var(--font-size-sm);
+}
+
+.notice[data-busy] {
+  border: var(--border-width) solid var(--color-status-warning);
+}
+
+/* ---------- the pad ---------- */
+
+.padBox {
+  --pad: 9rem;
+
+  display: block;
+}
+
+.pad {
+  position: relative;
+  width: var(--pad);
+  height: var(--pad);
+  border: var(--border-width) solid var(--color-text-on-inverse);
+  border-radius: var(--radius-round);
+  background: color-mix(in srgb, var(--color-surface-inverse) 62%, transparent);
+  color: var(--color-text-on-inverse);
+  cursor: grab;
+  /* A finger on the pad is the pad's: it never scrolls the page or pans the picture. */
+  touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.pad[data-moving] {
+  cursor: grabbing;
+  border-color: var(--color-accent);
+}
+
+.pad[data-disabled] {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.pad:focus {
+  outline: none;
+}
+
+.pad:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.knob {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 36%;
+  height: 36%;
+  margin: -18% 0 0 -18%;
+  border-radius: var(--radius-round);
+  background: var(--color-accent);
+  box-shadow: var(--shadow-pill);
+  pointer-events: none;
+}
+
+.padArrow {
+  position: absolute;
+  width: 0;
+  height: 0;
+  border: 5px solid transparent;
+  pointer-events: none;
+}
+
+.padArrow[data-side='up'] {
+  top: var(--space-1);
+  left: calc(50% - 5px);
+  border-bottom-color: var(--color-text-on-inverse);
+}
+
+.padArrow[data-side='down'] {
+  bottom: var(--space-1);
+  left: calc(50% - 5px);
+  border-top-color: var(--color-text-on-inverse);
+}
+
+.padArrow[data-side='left'] {
+  top: calc(50% - 5px);
+  left: var(--space-1);
+  border-right-color: var(--color-text-on-inverse);
+}
+
+.padArrow[data-side='right'] {
+  top: calc(50% - 5px);
+  right: var(--space-1);
+  border-left-color: var(--color-text-on-inverse);
+}
+
+/* ---------- the lens pair ---------- */
+
+.lensPair {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--color-surface-inverse) 62%, transparent);
+  color: var(--color-text-on-inverse);
+}
+
+.lensLabel {
+  max-width: 4.5rem;
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  text-align: center;
+}
+
+.lens,
+.presetsButton,
+.wake {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  min-width: var(--size-control);
+  height: var(--size-control);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-on-inverse);
+  font: inherit;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.presetsButton,
+.wake {
+  background: color-mix(in srgb, var(--color-surface-inverse) 62%, transparent);
+  touch-action: manipulation;
+}
+
+.lens:hover:not(:disabled),
+.presetsButton:hover,
+.wake:hover {
+  background: var(--color-surface-inverse-soft);
+}
+
+.lens:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.lens:focus-visible,
+.presetsButton:focus-visible,
+.wake:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
+.presetsButton[aria-pressed='true'] {
+  color: var(--color-accent);
+}
+
+/* ---------- the presets ---------- */
+
+.panel {
+  position: absolute;
+  z-index: 4;
+  top: var(--space-3);
+  right: var(--space-3);
+  bottom: calc(var(--stage-bar, 48px) + var(--space-3));
+  display: flex;
+  flex-direction: column;
+  width: min(20rem, calc(100% - var(--space-6)));
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-raised);
+  color: var(--color-text-primary);
+  box-shadow: var(--shadow-panel);
+}
+
+.panelHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: var(--border-width) solid var(--color-border);
+}
+
+.panelTitle {
+  margin: 0;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-bold);
+}
+
+.panelClose {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-control);
+  height: var(--size-control);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.panelClose:hover {
+  background: var(--color-surface-hover);
+}
+
+.panelClose:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
+.sheetBody {
+  padding: var(--space-2) var(--space-4) var(--space-4);
+  overflow-y: auto;
+}
+
+.presets {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: 0;
+  padding: var(--space-2) var(--space-3);
+  overflow-y: auto;
+}
+
+.result {
+  margin: 0;
+  min-height: var(--line-height-sm);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+
+.presetsActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.presetList {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.presetRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--size-list-row);
+  border-bottom: var(--border-width) solid var(--color-border);
+}
+
+.presetGo {
+  display: flex;
+  flex: 1 1 8rem;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.presetGo:hover:not(:disabled) {
+  background: var(--color-surface-hover);
+}
+
+.presetGo:disabled {
+  color: var(--color-text-tertiary);
+  cursor: default;
+}
+
+.presetGo:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
+.presetName {
+  max-width: 100%;
+  overflow: hidden;
+  font-weight: var(--font-weight-bold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.presetMeta {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.hint {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.uses {
+  margin: var(--space-2) 0;
+  padding-left: var(--space-5);
+}
+
+.dialogForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}
+
+.dialogError {
+  margin: 0;
+  color: var(--color-text-danger);
+  font-size: var(--font-size-sm);
+}
+
+/* ---------- the self-test ---------- */
+
+.consent,
+.progress {
+  margin: var(--space-4) 0 0;
+}
+
+.record {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding-bottom: var(--space-2);
+}
+
+.checks,
+.notes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.check {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  color: var(--color-text-danger);
+}
+
+.check[data-passed] {
+  color: var(--color-text-success);
+}
+
+.reason {
+  color: var(--color-text-secondary);
+}
+
+.notes {
+  padding-left: var(--space-4);
+  list-style: disc;
+}
+
+/* A phone: a smaller pad, and the controls leave room for the thumb. */
+@media (max-width: 599px) {
+  .padBox {
+    --pad: 120px;
+  }
+
+  .overlay {
+    bottom: calc(var(--stage-bar, 48px) + var(--space-2));
+    left: var(--space-2);
+  }
+
+  .lensLabel {
+    max-width: 3.5rem;
+  }
+}

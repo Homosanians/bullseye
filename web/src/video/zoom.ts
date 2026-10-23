@@ -202,6 +202,19 @@ export function levelText(scale: number): string {
   return `${Number.isInteger(rounded) ? rounded.toFixed(0) : rounded.toFixed(1)}×`;
 }
 
+/**
+ * The point of the picture under a point of the box, as fractions of the picture (0 to 1 from its top left):
+ * the inverse of the zoom transform, for click-to-center. Null where the point is on a black bar of the
+ * letterbox, outside the picture.
+ */
+export function normalizedAt(view: View, point: Point, content: Rect): Point | null {
+  if (content.width <= 0 || content.height <= 0) return null;
+  const x = ((point.x - view.x) / view.scale - content.x) / content.width;
+  const y = ((point.y - view.y) / view.scale - content.y) / content.height;
+  if (x < 0 || x > 1 || y < 0 || y > 1) return null;
+  return { x, y };
+}
+
 /** The scale a wheel turn asks for: smooth, so a trackpad's many small steps feel like one. */
 export function wheelFactor(deltaY: number, pinch: boolean): number {
   return Math.exp(-deltaY * (pinch ? 0.01 : 0.0015));

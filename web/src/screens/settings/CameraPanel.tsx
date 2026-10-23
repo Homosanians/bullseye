@@ -7,6 +7,7 @@ import { Collapsible } from '../../components/Collapsible';
 import { SettingGroup, StackedRows } from '../../components/SettingRow';
 import { SidePanel } from '../../components/SidePanel';
 import { StreamTunePanel } from '../StreamTune';
+import { PtzSettings } from './PtzSettings';
 import { ChoiceSetting, OnOffSetting } from './fields';
 import { SaveBar, ScopeLoading, SectionForm } from './SectionForm';
 import {
@@ -32,6 +33,7 @@ export const CAMERA_PANEL_PATHS = [
   'analysis.face_recognition',
   'cameras.tls_trust',
   'liveview.quality',
+  'ptz.return_home_after',
 ] as const;
 
 export type CameraPanelTab = 'overview' | 'settings' | 'streams';
@@ -191,6 +193,7 @@ export function CameraPanel({
                   choices={LIVE_QUALITY_CHOICES}
                 />
               </SettingGroup>
+              <PtzSettings deviceId={device.id} scope={scope} />
               <div className={styles.panelSection}>
                 <Collapsible
                   title="Advanced"

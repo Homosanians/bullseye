@@ -1,0 +1,449 @@
+import { House, X } from 'lucide-react';
+import { useCallback, useEffect, useId, useRef, useState, type SyntheticEvent } from 'react';
+import { useApi } from '../../api/context';
+import { ApiError } from '../../api/client';
+import {
+  PROBLEM_PTZ_PRESET_IN_USE,
+  type PtzAction,
+  type PtzPreset,
+  type PtzUse,
+} from '../../api/types';
+import { Badge } from '../../components/Badge';
+import { Button } from '../../components/Button';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { Icon } from '../../components/Icon';
+import { Modal, ModalActions } from '../../components/Modal';
+import { Status } from '../../components/Status';
+import { TextInput } from '../../components/TextInput';
+import { describeError } from '../errors';
+import styles from './ptz.module.css';
+import { busyOf, type PtzControl } from './usePtz';
+
+/** What an action came to, in the words for the person: what is true, never "done" for what was not seen. */
+export function actionText(result: PtzAction, where: string): string {
+  if (result.ok && result.verified) return `At ${where}`;
+  if (result.note !== '') return result.note;
+  return result.ok
+    ? `Sent to the camera. This box could not see it arrive at ${where}.`
+    : `The camera did not go to ${where}.`;
+}
+
+type Dialog =
+  | { kind: 'save' }
+  | { kind: 'rename'; preset: PtzPreset }
+  | { kind: 'delete'; preset: PtzPreset; uses: PtzUse[] | null }
+  | { kind: 'home'; uses: PtzUse[] | null };
+
+const KIND_WORDS: Record<PtzPreset['kind'], string> = {
+  camera: 'Camera slot',
+  position: 'Stored position',
+};
+
+function inUse(error: unknown): PtzUse[] | null {
+  if (!(error instanceof ApiError) || error.problem.type !== PROBLEM_PTZ_PRESET_IN_USE) return null;
+  return error.problem.uses ?? [];
+}
+
+function UsesList({ uses }: { uses: PtzUse[] }) {
+  return (
+    <ul className={styles.uses}>
+      {uses.map((use) => (
+        <li key={`${use.kind}:${use.description}`}>{use.description}</li>
+      ))}
+    </ul>
+  );
+}
+
+/** A name to type: Save and Rename share it. */
+function NameDialog({
+  title,
+  confirmLabel,
+  initial,
+  hint,
+  onSubmit,
+  onCancel,
+}: {
+  title: string;
+  confirmLabel: string;
+  initial: string;
+  hint?: string;
+  onSubmit: (name: string) => Promise<string | null>;
+  onCancel: () => void;
+}) {
+  const [name, setName] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const trimmed = name.trim();
+  const submit = (event: SyntheticEvent) => {
+    event.preventDefault();
+    if (trimmed === '' || busy) return;
+    setBusy(true);
+    setError(null);
+    void onSubmit(trimmed).then((problem) => {
+      setBusy(false);
+      setError(problem);
+    });
+  };
+  return (
+    <Modal title={title} onClose={onCancel} compact>
+      <form onSubmit={submit} className={styles.dialogForm}>
+        <TextInput
+          label="Name"
+          value={name}
+          maxLength={80}
+          autoComplete="off"
+          onChange={(event) => {
+            setName(event.target.value);
+          }}
+        />
+        {hint && <p className={styles.hint}>{hint}</p>}
+        {error !== null && (
+          <p role="alert" className={styles.dialogError}>
+            {error}
+          </p>
+        )}
+        <ModalActions>
+          <Button block onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button block variant="primary" type="submit" disabled={trimmed === '' || busy}>
+            {confirmLabel}
+          </Button>
+        </ModalActions>
+      </form>
+    </Modal>
+  );
+}
+
+/**
+ * The presets of the camera, read from it each time this is shown (spec: never trusted from a cache): go to one,
+ * save the current position, rename, delete, go home and set home. Every move says what was seen.
+ */
+export function PtzPresets({ control }: { control: PtzControl }) {
+  const api = useApi();
+  const { deviceId, offer, blocked } = control;
+  const [presets, setPresets] = useState<PtzPreset[] | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [pending, setPending] = useState(false);
+  const fail = control.fail;
+
+  const read = useCallback(() => {
+    api.listPtzPresets(deviceId).then(
+      (answer) => {
+        setPresets(answer.presets);
+        setLoadError(null);
+      },
+      (error: unknown) => {
+        const text = describeError(error);
+        setLoadError(`${text.title}${text.detail ? `. ${text.detail}` : ''}`);
+      },
+    );
+  }, [api, deviceId]);
+  useEffect(() => {
+    read();
+  }, [read]);
+
+  /** Runs a move and says what came of it. */
+  const move = (run: () => Promise<PtzAction>, where: string) => {
+    if (pending || blocked) return;
+    setPending(true);
+    run().then(
+      (result) => {
+        setPending(false);
+        setMessage(actionText(result, where));
+      },
+      (error: unknown) => {
+        setPending(false);
+        if (busyOf(error) !== null) setMessage(null);
+        fail(error);
+      },
+    );
+  };
+
+  const errorText = (error: unknown) => {
+    const text = describeError(error);
+    return text.detail ? `${text.title}. ${text.detail}` : text.title;
+  };
+
+  const save = async (name: string): Promise<string | null> => {
+    try {
+      const result = await api.savePtzPreset(deviceId, name);
+      if (!result.ok) return result.note || 'The camera did not save the preset.';
+      setDialog(null);
+      setMessage(
+        result.verified
+          ? `Saved “${name}”.${result.note ? ` ${result.note}` : ''}`
+          : result.note || `Sent “${name}” to the camera. This box could not see it saved.`,
+      );
+      read();
+      return null;
+    } catch (error) {
+      if (busyOf(error) !== null) {
+        setDialog(null);
+        fail(error);
+        return null;
+      }
+      return errorText(error);
+    }
+  };
+
+  const rename = async (preset: PtzPreset, name: string): Promise<string | null> => {
+    try {
+      const answer = await api.renamePtzPreset(deviceId, preset.key, name);
+      setPresets(answer.presets);
+      setDialog(null);
+      setMessage(`Renamed to “${name}”. The camera keeps its own name.`);
+      return null;
+    } catch (error) {
+      return errorText(error);
+    }
+  };
+
+  const remove = async (preset: PtzPreset, force: boolean) => {
+    setPending(true);
+    try {
+      const answer = await api.deletePtzPreset(deviceId, preset.key, force);
+      setDialog(null);
+      setMessage(answer.result.note !== '' ? answer.result.note : `Deleted “${preset.name}”.`);
+      read();
+    } catch (error) {
+      const uses = inUse(error);
+      if (uses !== null && !force) {
+        // Something uses it: the person sees what, and decides. Only then is `force` sent.
+        setDialog({ kind: 'delete', preset, uses });
+      } else {
+        setDialog(null);
+        setMessage(null);
+        fail(error);
+      }
+    }
+    setPending(false);
+  };
+
+  const setHome = async (force: boolean) => {
+    setPending(true);
+    try {
+      const result = await api.setPtzHome(deviceId, force);
+      setDialog(null);
+      setMessage(
+        result.ok && result.verified
+          ? `Home is set here.${result.note ? ` ${result.note}` : ''}`
+          : result.note || 'Sent to the camera. This box could not see home change.',
+      );
+      read();
+    } catch (error) {
+      const uses = inUse(error);
+      if (uses !== null && !force) {
+        setDialog({ kind: 'home', uses });
+      } else {
+        setDialog(null);
+        setMessage(null);
+        fail(error);
+      }
+    }
+    setPending(false);
+  };
+
+  const listId = useId();
+  const closeDialog = () => {
+    setDialog(null);
+  };
+
+  return (
+    <div className={styles.presets}>
+      <Status className={styles.result}>{message}</Status>
+      <div className={styles.presetsActions}>
+        {offer?.goHome && (
+          <Button
+            disabled={blocked || pending}
+            onClick={() => {
+              move(() => api.goPtzHome(deviceId), 'home');
+            }}
+          >
+            <Icon icon={House} size="sm" /> Home
+          </Button>
+        )}
+        {offer?.setHome && (
+          <Button
+            variant="link"
+            disabled={blocked || pending}
+            onClick={() => {
+              setDialog({ kind: 'home', uses: null });
+            }}
+          >
+            Set as home
+          </Button>
+        )}
+        {offer?.savePreset && (
+          <Button
+            variant="primary"
+            disabled={blocked || pending}
+            onClick={() => {
+              setDialog({ kind: 'save' });
+            }}
+          >
+            Save current position…
+          </Button>
+        )}
+      </div>
+      {loadError !== null && (
+        <p role="alert" className={styles.dialogError}>
+          The presets could not be read. {loadError}{' '}
+          <Button variant="link" onClick={read}>
+            Try again
+          </Button>
+        </p>
+      )}
+      {presets === null && loadError === null && <p className={styles.hint}>Reading presets…</p>}
+      {presets !== null && presets.length === 0 && (
+        <p className={styles.hint}>This camera has no presets yet.</p>
+      )}
+      {presets !== null && presets.length > 0 && (
+        <ul id={listId} className={styles.presetList} aria-label="Presets">
+          {presets.map((preset) => (
+            <li key={preset.key} className={styles.presetRow}>
+              <button
+                type="button"
+                className={styles.presetGo}
+                disabled={blocked || pending || preset.missing}
+                title={
+                  preset.missing ? 'The camera no longer has this preset' : `Go to ${preset.name}`
+                }
+                onClick={() => {
+                  move(() => api.goToPtzPreset(deviceId, preset.key), preset.name);
+                }}
+              >
+                <span className={styles.presetName}>{preset.name}</span>
+                <span className={styles.presetMeta}>
+                  {KIND_WORDS[preset.kind]}
+                  {preset.cameraName !== null && preset.cameraName !== preset.name
+                    ? `, the camera calls it “${preset.cameraName}”`
+                    : ''}
+                </span>
+              </button>
+              {preset.isHome && <Badge variant="subtle">Home</Badge>}
+              {preset.missing && <Badge variant="subtle">Missing</Badge>}
+              <Button
+                variant="link"
+                aria-label={`Rename ${preset.name}`}
+                onClick={() => {
+                  setDialog({ kind: 'rename', preset });
+                }}
+              >
+                Rename
+              </Button>
+              {(offer?.removePreset || preset.kind === 'position') && (
+                <Button
+                  variant="linkDanger"
+                  aria-label={`Delete ${preset.name}`}
+                  disabled={blocked || pending}
+                  onClick={() => {
+                    setDialog({ kind: 'delete', preset, uses: null });
+                  }}
+                >
+                  Delete
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {dialog?.kind === 'save' && (
+        <NameDialog
+          title="Save current position"
+          confirmLabel="Save"
+          initial=""
+          hint={
+            offer?.saveStorage === 'camera'
+              ? 'This camera keeps the preset in one of its own slots. It may keep its own name for it; Bullseye shows yours.'
+              : 'The position is kept in Bullseye. The camera is not written to.'
+          }
+          onSubmit={save}
+          onCancel={closeDialog}
+        />
+      )}
+      {dialog?.kind === 'rename' && (
+        <NameDialog
+          title="Rename preset"
+          confirmLabel="Rename"
+          initial={dialog.preset.name}
+          hint="The name lives in Bullseye. The camera is not written to."
+          onSubmit={(name) => rename(dialog.preset, name)}
+          onCancel={closeDialog}
+        />
+      )}
+      {dialog?.kind === 'delete' && (
+        <ConfirmDialog
+          title={dialog.uses === null ? 'Delete preset' : 'This preset is in use'}
+          confirmLabel={dialog.uses === null ? 'Delete' : 'Delete anyway'}
+          destructive
+          onCancel={closeDialog}
+          onConfirm={() => {
+            void remove(dialog.preset, dialog.uses !== null);
+          }}
+        >
+          {dialog.uses === null ? (
+            <p>
+              Delete “{dialog.preset.name}”?{' '}
+              {dialog.preset.kind === 'camera' ? 'It is removed from the camera too.' : ''}
+            </p>
+          ) : (
+            <>
+              <p>“{dialog.preset.name}” is used by:</p>
+              <UsesList uses={dialog.uses} />
+              <p>Deleting it changes what they do.</p>
+            </>
+          )}
+        </ConfirmDialog>
+      )}
+      {dialog?.kind === 'home' && (
+        <ConfirmDialog
+          title={dialog.uses === null ? 'Set home here' : 'Home is in use'}
+          confirmLabel={dialog.uses === null ? 'Set home' : 'Replace anyway'}
+          destructive={dialog.uses !== null}
+          onCancel={closeDialog}
+          onConfirm={() => {
+            void setHome(dialog.uses !== null);
+          }}
+        >
+          {dialog.uses === null ? (
+            <p>The camera’s home becomes where it points now.</p>
+          ) : (
+            <>
+              <p>The current home is used by:</p>
+              <UsesList uses={dialog.uses} />
+              <p>Replacing it changes what they do.</p>
+            </>
+          )}
+        </ConfirmDialog>
+      )}
+    </div>
+  );
+}
+
+/** The presets beside the picture (desktop): a docked panel with its own close. */
+export function PtzPanel({ control, onClose }: { control: PtzControl; onClose: () => void }) {
+  const heading = useId();
+  const root = useRef<HTMLElement>(null);
+  return (
+    <aside ref={root} className={styles.panel} aria-labelledby={heading} data-testid="ptz-panel">
+      <div className={styles.panelHead}>
+        <h3 id={heading} className={styles.panelTitle}>
+          Presets
+        </h3>
+        <button
+          type="button"
+          className={styles.panelClose}
+          aria-label="Close presets"
+          onClick={onClose}
+        >
+          <Icon icon={X} size="sm" />
+        </button>
+      </div>
+      <PtzPresets control={control} />
+    </aside>
+  );
+}
