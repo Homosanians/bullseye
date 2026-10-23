@@ -849,13 +849,10 @@ export function LiveTile({
         ? 'Caught up with the recording: waiting for more.'
         : null;
   const shownNote = stagedRecording
-    ? [
-        playback.view.note,
-        recordingNote,
-        playback.view.previewing === 'none' ? 'No recording here.' : null,
-      ]
-        .filter(Boolean)
-        .join(' ') || null
+    ? playback.view.previewing === 'none'
+      ? // Dragging the handle through a gap: the frame held, and nothing else to say.
+        'No recording'
+      : [playback.view.note, recordingNote].filter(Boolean).join(' ') || null
     : gridRecording
       ? null
       : noteText;
@@ -886,6 +883,7 @@ export function LiveTile({
       data-fit={fit}
       data-dim={dim ? undefined : 'off'}
       data-state={state}
+      data-preview={stagedRecording ? (playback.view.previewing ?? undefined) : undefined}
       data-mode={
         staged ? (recording ? 'playback' : 'live') : gridRecording ? 'playback' : undefined
       }

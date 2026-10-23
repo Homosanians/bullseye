@@ -68,6 +68,7 @@ function setup(
     listing?: (fromMs: number, toMs: number) => Promise<RecordedSegment[]>;
     limits?: { bufferBytes?: number; inHandBytes?: number };
     holdPicture?: (on: boolean) => void;
+    holdingPicture?: boolean;
   } = {},
 ) {
   const video = new FakeVideo();
@@ -116,6 +117,7 @@ function setup(
     onSessionLost: sessionLost,
     limits: options.limits,
     holdPicture: options.holdPicture,
+    holdingPicture: options.holdingPicture,
   });
 
   const source = () => made.at(-1);
@@ -1064,6 +1066,18 @@ test('a preview is not the viewer’s pause: a viewer who had paused stays pause
 
   expect(box.video.paused).toBe(true);
   expect(box.player.paused).toBe(true);
+});
+
+test('a player that replaces one whose frame is held lets the frame go with its own first picture', async () => {
+  const hold = vi.fn();
+  const box = setup(HOUR_OF_FOOTAGE, { holdPicture: hold, holdingPicture: true });
+
+  void box.player.previewSeek(T0 + 20 * 60 * SECOND);
+  expect(hold).not.toHaveBeenCalled();
+  await box.settle();
+
+  expect(hold.mock.calls).toEqual([[false]]);
+  expect(box.video.paused).toBe(true);
 });
 
 test('stopping during a preview that holds the frame lets the frame go', async () => {

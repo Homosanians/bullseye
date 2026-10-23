@@ -235,10 +235,12 @@ export function usePlayback({
   }, [seeker]);
 
   const stopPlayer = useCallback(() => {
-    player.current?.player.stop();
+    // Taken off first: a player that is stopped lets go of no frame it held (the one that
+    // replaces it holds on to it), see `holdPicture` below.
+    const old = player.current;
     player.current = null;
-    pictureHold.set(false);
-  }, [pictureHold]);
+    old?.player.stop();
+  }, []);
 
   const noteText = useCallback((made: PlaybackNote, forRole: StreamRole): string => {
     const { clock: zone, coverage: held } = latest.current;
@@ -263,6 +265,7 @@ export function usePlayback({
     (timeMs: number, forRole: StreamRole, said?: string, preview = false): Promise<void> => {
       const element = videoRef.current;
       if (!element || deviceId === null) return Promise.resolve();
+      const wasPreviewing = previewOn.current;
       if (!preview) {
         // Playing a moment ends a preview: the exact picture, in the quality wanted.
         endPreview();
@@ -274,8 +277,14 @@ export function usePlayback({
       if (player.current?.role === forRole) {
         made = player.current.player;
       } else {
+        // Another stream while dragging, or on the release that ends the drag: the picture on
+        // screen is the old player's, and goes with it. Its frame is held first (the tile paints
+        // it at once), and the new player lets it go with its own first picture.
+        const swapped = player.current !== null && (preview || wasPreviewing);
+        if (swapped) pictureHold.set(true);
         stopPlayer();
         const created: RecordedPlayer = new RecordedPlayer({
+          holdingPicture: swapped,
           video: element,
           segments: (fromMs, toMs) =>
             api.listSegments(deviceId, {
@@ -293,7 +302,7 @@ export function usePlayback({
             setShown({ state, detail, paused: state === 'paused' });
           },
           holdPicture: (on) => {
-            if (player.current?.player === created || !on) pictureHold.set(on);
+            if (player.current?.player === created) pictureHold.set(on);
           },
           onTime: (timeMs) => {
             if (player.current?.player !== created) return;
@@ -453,6 +462,7 @@ export function usePlayback({
   useEffect(() => {
     return () => {
       stopPlayer();
+      pictureHold.set(false);
       endPreview();
       written.current = [];
       fellBack.current = null;
@@ -461,7 +471,7 @@ export function usePlayback({
       setFell(null);
       setNote(null);
     };
-  }, [deviceId, endPreview, stopPlayer, time]);
+  }, [deviceId, endPreview, pictureHold, stopPlayer, time]);
 
   // The address asks for a moment (a reload, Back, a link) or for live.
   useEffect(() => {
@@ -469,6 +479,7 @@ export function usePlayback({
     if (at === null) {
       if (written.current.length > 0 || player.current !== null) {
         stopPlayer();
+        pictureHold.set(false);
         endPreview();
         time.set(null);
         setShown({ state: 'idle', paused: false });
@@ -490,7 +501,7 @@ export function usePlayback({
     const choice = choose(at);
     fellBack.current = choice.fellFrom ?? null;
     void begin(at, choice.role, choice.said);
-  }, [deviceId, at, begin, choose, endPreview, stopPlayer, time]);
+  }, [deviceId, at, begin, choose, endPreview, pictureHold, stopPlayer, time]);
 
   // A tab that is hidden lets go of the recording, and plays on when it is shown again.
   useEffect(() => {

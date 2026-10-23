@@ -2886,6 +2886,15 @@
   pointer-events: none;
 }
 
+/* The picture is a preview while the handle is dragged: its label is faint, and so is the note of a gap. */
+.tile[data-preview] .tileState {
+  opacity: 0.7;
+}
+
+.tile[data-preview='none'] .tileNote {
+  opacity: 0.6;
+}
+
 .scroller[data-horizontal] .scrollerPanTip {
   top: 50%;
   left: auto;

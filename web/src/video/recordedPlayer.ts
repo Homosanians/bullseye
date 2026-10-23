@@ -152,6 +152,11 @@ export interface RecordedPlayerOptions {
    * its first picture (`false`).
    */
   holdPicture?: (on: boolean) => void;
+  /**
+   * The player replaces one whose last frame the tile holds (`holdPicture(true)` was told): it
+   * lets that frame go with its own first picture.
+   */
+  holdingPicture?: boolean;
   /** Other byte limits than BUFFER_BUDGET_BYTES and MAX_IN_HAND_BYTES, for tests. */
   limits?: { bufferBytes?: number; inHandBytes?: number };
 }
@@ -358,7 +363,9 @@ export class RecordedPlayer {
   private previewHeld = false;
   private rate = 1;
 
-  constructor(private readonly options: RecordedPlayerOptions) {}
+  constructor(private readonly options: RecordedPlayerOptions) {
+    this.previewHeld = options.holdingPicture === true;
+  }
 
   private budget(): number {
     return this.options.limits?.bufferBytes ?? BUFFER_BUDGET_BYTES;

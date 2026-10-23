@@ -9,6 +9,7 @@ import { FetchBytesContext, LiveSocketContext } from '../video/context';
 import { fakeSockets, fakeSourceClass } from '../video/fakes';
 import { RecordedPlayer, RecordingsUnavailable } from '../video/recordedPlayer';
 import { Live } from './Live';
+import { PictureHold } from './playback';
 
 /*
  * The preview while the time scroller's handle is dragged, in the one-camera view's Playback
@@ -199,7 +200,7 @@ test('where nothing is recorded the picture is not asked for another, the frame 
   fireEvent.pointerMove(slider(), { pointerId: 1, pointerType: 'touch', clientY: HANDLE_Y - 20 });
 
   await waitFor(() => {
-    expect(within(gate()).getByText(/No recording here./)).toBeInTheDocument();
+    expect(within(gate()).getByText('No recording')).toBeInTheDocument();
   });
   expect(previewSeek).not.toHaveBeenCalled();
   expect(seek).toHaveBeenCalledTimes(played);
@@ -209,8 +210,50 @@ test('where nothing is recorded the picture is not asked for another, the frame 
   await waitFor(() => {
     expect(previewSeek).toHaveBeenCalled();
   });
-  expect(within(gate()).queryByText(/No recording here./)).not.toBeInTheDocument();
+  expect(within(gate()).queryByText('No recording')).not.toBeInTheDocument();
   fireEvent.pointerUp(slider(), { pointerId: 1, pointerType: 'touch', clientY: HANDLE_Y - 200 });
+});
+
+test('the picture is held across the change of stream at the start of a drag and at the release', async () => {
+  const previewSeek = vi.spyOn(RecordedPlayer.prototype, 'previewSeek').mockResolvedValue();
+  const seek = vi.spyOn(RecordedPlayer.prototype, 'seek');
+  const hold = vi.spyOn(PictureHold.prototype, 'set');
+  const stop = vi.spyOn(RecordedPlayer.prototype, 'stop');
+  const holding = (player: unknown) =>
+    (player as { options: { holdingPicture?: boolean } }).options.holdingPicture;
+  /** The frame is held (told true) before the player of this stream is stopped. */
+  const heldBeforeStopOf = (stream: string) => {
+    const stopped = stop.mock.contexts.findIndex((player) => streamOf(player) === stream);
+    const held = hold.mock.calls.findIndex(([on]) => on);
+    expect(stopped).toBeGreaterThanOrEqual(0);
+    expect(held).toBeGreaterThanOrEqual(0);
+    expect(hold.mock.invocationCallOrder[held]).toBeLessThan(
+      stop.mock.invocationCallOrder[stopped] ?? 0,
+    );
+  };
+  await openAt(NOW - 30 * MINUTE);
+  hold.mockClear();
+  stop.mockClear();
+
+  // The playing picture is high quality; the preview is low: the player is replaced.
+  fireEvent.pointerDown(slider(), { pointerId: 1, pointerType: 'touch', clientY: MID_Y });
+  fireEvent.pointerMove(slider(), { pointerId: 1, pointerType: 'touch', clientY: MID_Y - 120 });
+  await waitFor(() => {
+    expect(previewSeek).toHaveBeenCalled();
+  });
+  // The frame is held before the old player is stopped, and the new one lets it go.
+  heldBeforeStopOf('main');
+  expect(holding(previewSeek.mock.contexts[0])).toBe(true);
+
+  // The release goes back to the quality wanted: another change of player, held the same way.
+  hold.mockClear();
+  stop.mockClear();
+  fireEvent.pointerUp(slider(), { pointerId: 1, pointerType: 'touch', clientY: MID_Y - 120 });
+  await waitFor(() => {
+    expect(streamOf(seek.mock.contexts.at(-1))).toBe('main');
+  });
+  heldBeforeStopOf('sub');
+  expect(holding(seek.mock.contexts.at(-1))).toBe(true);
 });
 
 test('a drag that is cancelled puts the picture back where it was, and writes nothing to the address', async () => {
