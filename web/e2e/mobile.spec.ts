@@ -56,7 +56,7 @@ test('every item of the bottom bar goes where it says, and More holds the rest',
   );
 
   await bar(page).getByRole('link', { name: 'Recordings' }).click();
-  await expect(page).toHaveURL(/#\/live\/[^/?]+\?at=\d+$/);
+  await expect(page).toHaveURL(/#\/live\?at=\d+$/);
   await expect(page.getByRole('slider', { name: 'Time on the scale' })).toBeVisible();
   // The bar shows Recordings, not Live, while the view plays a recording.
   await expect(bar(page).getByRole('link', { name: 'Recordings' })).toHaveAttribute(
@@ -453,6 +453,37 @@ test('in Playback a long press on a step or the speed opens its menu above, and 
   expect(speedsBox.x + speedsBox.width).toBeLessThanOrEqual(view.width);
   await speeds.getByRole('menuitemradio', { name: '8×' }).tap();
   await expect(bar.getByRole('button', { name: 'Playback speed, 8×' })).toBeVisible();
+});
+
+test('the grid in Playback is one column under a scroller on its side, and the tiles off screen are paused', async ({
+  page,
+}) => {
+  await page.goto(`./#/live?at=${Date.now() - 3 * 3_600_000}`);
+  const tiles = page.locator('ul[aria-label="Cameras"] figure[data-device]');
+  await expect(tiles.first()).toHaveAttribute('data-mode', 'playback');
+  const scroller = page.getByRole('region', { name: 'Time' });
+  await expect(scroller).toHaveAttribute('data-horizontal', '');
+  await expect(page.getByRole('toolbar', { name: 'Controls of all cameras' })).toBeAttached();
+
+  // One column: every tile is as wide as the next, and none is beside another.
+  const boxes = await tiles.evaluateAll((figures) =>
+    figures.slice(0, 4).map((figure) => {
+      const box = figure.getBoundingClientRect();
+      return { left: Math.round(box.left), width: Math.round(box.width) };
+    }),
+  );
+  expect(new Set(boxes.map((box) => box.left)).size).toBe(1);
+  expect(new Set(boxes.map((box) => box.width)).size).toBe(1);
+
+  // The first is on screen and plays; the last is far below and is paused.
+  await expect(tiles.first()).not.toHaveAttribute('data-state', 'paused');
+  await expect(tiles.last()).toHaveAttribute('data-state', 'paused');
+
+  // Scrolled into view it plays again, in step with the others.
+  await tiles.last().scrollIntoViewIfNeeded();
+  await expect(tiles.last()).not.toHaveAttribute('data-state', 'paused');
+  await expect(tiles.last()).toContainText(/Playback · /);
+  await expectNoSidewaysScroll(page, 'the grid in Playback');
 });
 
 test.describe('a phone held sideways', () => {

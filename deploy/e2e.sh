@@ -111,7 +111,7 @@ cert_spki="$(openssl x509 -pubkey -noout <<<"$cert" | openssl pkey -pubin -outfo
 
 if [ "$mode" = --browser ]; then
   (cd "$root/web" && BULLSEYE_E2E_URL="https://localhost:$BULLSEYE_HTTPS_PUBLISH/" BULLSEYE_E2E_CERT_SPKI="$cert_spki" \
-    BULLSEYE_E2E_CAMERA=camera:8581 npm run e2e:full)
+    BULLSEYE_E2E_CAMERA=camera:8581 BULLSEYE_E2E_CAMERA_2=camera:8583 npm run e2e:full)
   box exec -T bullseye sh -c 'for f in /tmp/bullseye-*.pid; do p=$(cat "$f"); echo "$f: $(grep VmRSS /proc/$p/status)"; done'
   echo "e2e: the browser test passed (the throttle and the clean stop are the API mode's)"
   exit 0

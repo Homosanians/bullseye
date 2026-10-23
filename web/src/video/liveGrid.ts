@@ -8,6 +8,11 @@
  * host, a decoder in the browser and a few megabytes of buffer; 36 is six rows of six, the
  * largest wall the grid lays out on one screen. Only tiles on screen take a place, so the
  * limit shows only when more than this many are on screen together.
+ *
+ * The grid in Playback (Task 68) uses the same places: a tile that plays its camera's recording
+ * keeps the place its live stream had, so at most this many tiles decode recordings at once. A
+ * tile past the cap says "Not playing: paused to save bandwidth" and plays when another tile
+ * leaves the screen (a phone has one column, so only the visible tiles count).
  */
 export const MAX_LIVE_CONNECTIONS = 36;
 /** A tile must be on screen for this long before it connects, so scrolling past opens nothing. */

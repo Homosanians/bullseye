@@ -165,6 +165,32 @@ test('the one-camera view in Playback makes Recordings the current item, and Liv
   });
 });
 
+test('the grid in Playback makes Recordings the current item, and the grid live makes it Live', async () => {
+  viewportWidth(1280);
+  window.location.hash = '#/live?at=1700000000000';
+  renderApp();
+
+  const rail = screen.getByRole('navigation', { name: 'Main' });
+  expect(within(rail).getByRole('link', { name: 'Recordings' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  expect(within(rail).getByRole('link', { name: 'Live' })).not.toHaveAttribute('aria-current');
+
+  act(() => {
+    window.location.hash = '#/live';
+  });
+  await waitFor(() => {
+    expect(within(rail).getByRole('link', { name: 'Live' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+  });
+  expect(within(rail).getByRole('link', { name: 'Recordings' })).not.toHaveAttribute(
+    'aria-current',
+  );
+});
+
 test('on a phone the bottom bar follows the mode the same way', async () => {
   viewportWidth(390);
   window.location.hash = '#/live/cam1?at=1700000000000';

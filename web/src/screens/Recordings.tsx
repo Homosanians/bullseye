@@ -45,22 +45,40 @@ export async function defaultMoment(
   }
 }
 
-/** The camera the Recordings item opens: the one asked for, the one last watched, the first. */
+/**
+ * Where the grid in Playback opens when it was not given a moment: an hour ago if any camera has
+ * footage in that hour, else the newest recording of any camera.
+ */
+export async function defaultGridMoment(
+  api: ApiClient,
+  devices: readonly Device[],
+  now: number,
+): Promise<number> {
+  const anHourAgo = now - HOUR;
+  const moments = await Promise.all(devices.map((device) => defaultMoment(api, device.id, now)));
+  if (moments.length === 0 || moments.includes(anHourAgo)) return anHourAgo;
+  return Math.max(...moments);
+}
+
+/**
+ * The camera the Recordings item opens: the one asked for, or the one last watched if it is
+ * still on the box. Null when there is none: the item then opens the grid in Playback.
+ */
 export function cameraToOpen(
   devices: readonly Device[],
   asked: string | null,
   last: string | null,
 ): string | null {
   if (asked !== null) return asked;
-  const remembered = devices.find((device) => device.id === last);
-  return remembered?.id ?? devices[0]?.id ?? null;
+  return devices.find((device) => device.id === last)?.id ?? null;
 }
 
 /**
  * The old Recordings address, `#/timeline[/<camera>[?at=<ms>]]`: the one-camera view in
  * Playback replaced the page. This only sends the address on, keeping the camera and the time;
- * without a camera, the one last watched, and with no camera at all, the grid. The address is
- * replaced, not added to, so that Back does not come to this screen again.
+ * without a camera, the one last watched, and when no camera was watched (or it is gone), the
+ * grid in Playback (`#/live?at=<ms>`); with no camera at all, the grid. The address is replaced,
+ * not added to, so that Back does not come to this screen again.
  */
 export function Recordings({ path }: ScreenProps) {
   const api = useApi();
@@ -81,7 +99,11 @@ export function Recordings({ path }: ScreenProps) {
       const devices = asked === null ? await api.listDevices() : [];
       const deviceId = cameraToOpen(devices, asked, lastCamera());
       if (deviceId === null) {
-        go(liveHref());
+        go(
+          devices.length === 0
+            ? liveHref()
+            : liveHref(undefined, given ?? (await defaultGridMoment(api, devices, Date.now()))),
+        );
         return;
       }
       go(liveHref(deviceId, given ?? (await defaultMoment(api, deviceId, Date.now()))));
