@@ -130,6 +130,46 @@ test('the camera’s clock is handed over from the description and from the mess
   expect(data).toEqual([1, 1, 1]);
 });
 
+test('a shift of time zero on the server’s clock (a re-anchor the server absorbed) is handed over, and is no fragment', () => {
+  const shifts: number[] = [];
+  const { live, at, data } = stream({ onShift: (startMs) => shifts.push(startMs) });
+  live.start();
+  const socket = at(0);
+  socket.open();
+  socket.text({ ...INIT, startMs: 1_000_000 });
+  socket.binary([0]);
+  socket.binary([1]);
+  socket.text({ type: 'shift', startMs: 1_004_000.5 });
+  socket.text({ type: 'shift', startMs: 'soon' });
+  socket.binary([2]);
+
+  expect(shifts).toEqual([1_004_000.5]);
+  expect(data).toEqual([1, 1, 1]);
+});
+
+test('bursts four seconds apart and a re-anchor in the middle keep the stream playing while the server says alive', () => {
+  const { live, states, plays } = stream();
+  live.start();
+  const socket = plays(0);
+  for (let frame = 0; frame < 20; frame++) {
+    vi.advanceTimersByTime(40);
+    socket.binary([frame]);
+  }
+
+  for (let burst = 0; burst < 6; burst++) {
+    // Four seconds in which nothing comes but the server's word that all is well.
+    aliveFor(socket, 4);
+    // Then the delayed frames, all at once; the third burst comes with a shift (the timeline re-anchored).
+    if (burst === 2) socket.text({ type: 'shift', startMs: 1_004_000 });
+    for (let frame = 0; frame < 100; frame++) {
+      vi.advanceTimersByTime(1);
+      socket.binary([frame]);
+    }
+  }
+
+  expect(states.map(([state]) => state)).toEqual(['connecting', 'playing']);
+});
+
 test('how far the first burst reaches is handed over, when the server says it and it makes sense', () => {
   const reaches: (number | null)[] = [];
   const { live, at } = stream({

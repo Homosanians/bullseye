@@ -243,6 +243,8 @@ export class MsePlayer {
   private appendedAt: number | null = null;
   /** By how much the last two appends made the buffer longer: the length of their frames. */
   private growths: number[] = [];
+  /** The last eight growths: the shortest is the camera's ordinary frame, which a still is judged against. */
+  private recentGrowths: number[] = [];
   /** The stretches of the buffer that are stills (see the top), oldest first. */
   private stills: { start: number; end: number }[] = [];
   private resolveStart: (() => void) | null = null;
@@ -509,17 +511,21 @@ export class MsePlayer {
       const grown = (this.edge() ?? 0) - (this.appendedAt ?? 0);
       // The init segment adds nothing, and is no frame.
       if (grown > 0) {
-        const before = this.growths.at(-1);
+        // A still is judged against the shortest of the last frames, not only the one before it: a camera whose
+        // timeline stepped (a re-anchor after a burst) can put two long frames side by side (Task 73).
+        const ordinary =
+          this.recentGrowths.length === 0 ? undefined : Math.min(...this.recentGrowths);
         if (
-          before !== undefined &&
+          ordinary !== undefined &&
           grown >= STILL_SECONDS &&
-          grown >= STILL_FACTOR * before &&
+          grown >= STILL_FACTOR * ordinary &&
           this.appendedAt !== null
         ) {
           this.stills.push({ start: this.appendedAt, end: this.appendedAt + grown });
           this.afterStill = true;
         }
         this.growths = [...this.growths.slice(-1), grown];
+        this.recentGrowths = [...this.recentGrowths.slice(-7), grown];
       }
       if (this.startAt !== null && !this.steered && !this.awaitingStart) {
         // The init segment is in and no frame is. Once the element has taken in the metadata

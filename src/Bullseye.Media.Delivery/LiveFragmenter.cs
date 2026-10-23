@@ -28,6 +28,14 @@ public readonly record struct LiveMessage(bool IsText, ReadOnlyMemory<byte> Payl
 /// without catching up; while nothing is sent, <see cref="Alive"/> tells it the connection is fine.
 /// The recorder is not affected: it writes real durations.
 /// </para>
+/// <para>
+/// Task 73, re-anchors: where the timeline set a frame's time from the clock (<see cref="AccessUnit.TimelineBroke"/>:
+/// the camera's timestamps jumped, or a clock-rate correction began) and that put it more than two frame lengths after
+/// the frame before, the viewer's time is not stepped: the frame goes one ordinary frame length after the one before,
+/// and the viewer is told where its time zero now is on the server's clock (<c>{"type":"shift","startMs":…}</c>), so the
+/// two streams of a camera still line up. A pause of the camera that the timeline counted (no re-anchor) stays a long
+/// frame, as above. The recording keeps the timeline's times.
+/// </para>
 /// The viewer's timeline starts at zero at its first frame. The description says where that is
 /// on the server's clock (<c>startMs</c>, Unix milliseconds of the unified timeline), so that a
 /// browser holding two streams of one camera, each joined at its own keyframe, can tell which

@@ -170,6 +170,30 @@ test('a camera that paused does not leave the player behind: the pause is a stil
   expect(mse.catchingUp).toBe(false);
 });
 
+test('two steps of the timeline in a row (a re-anchor after a burst, then another) are both stills: no catching up', async () => {
+  const { mse, video, buffer } = await opened();
+  for (let index = 1; index <= 3; index++) {
+    mse.append(bytes(1));
+    buffer().finish([0, 0.04 * index]);
+  }
+  video.seeks.length = 0;
+  video.playTo(0.12);
+
+  // 4 s, then 2.5 s: the second is less than four times the first, but far more than four ordinary frames.
+  mse.append(bytes(1));
+  buffer().finish([0, 4.12]);
+  mse.append(bytes(1));
+  buffer().finish([0, 6.62]);
+  expect(video.playbackRate).toBe(1);
+  expect(mse.catchingUp).toBe(false);
+
+  mse.append(bytes(1));
+  buffer().finish([0, 6.66]);
+  expect(video.playbackRate).toBe(1);
+  expect(mse.catchingUp).toBe(false);
+  expect(video.seeks.at(-1)).toBeCloseTo(6.62, 2);
+});
+
 test('a real lag is still caught up by speed: a long stretch of ordinary frames is not a still', async () => {
   const { mse, video, buffer } = await opened();
   mse.append(bytes(1));

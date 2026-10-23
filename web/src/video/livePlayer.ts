@@ -322,6 +322,12 @@ export class LivePlayer {
           const fed = this.fed(line);
           if (fed) fed.cameraOffsetMs = cameraOffsetMs;
         },
+        onShift: (startMs) => {
+          // Frames after the shift are at `startMs` + t. What is buffered from before it is off by the shift,
+          // a few seconds at most; a hand-over already made keeps the start it was made with.
+          const fed = this.fed(line);
+          if (fed) fed.startMs = startMs;
+        },
         isPlaying: () => this.moved(line),
         onState: (state, detail) => {
           line.state = [state, detail];
