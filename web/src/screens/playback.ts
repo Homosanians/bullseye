@@ -21,16 +21,12 @@ import { FetchBytesContext } from '../video/context';
 import { RecordedPlayer, type PlaybackNote, type PlaybackState } from '../video/recordedPlayer';
 import { nextFootageOf, type LoadedCoverage } from './nextFootage';
 import { hasFootageAt, qualitiesOf } from './scrollerTrack';
+import { footageOf, frameDurationMs, FrameMeter, stepTarget, type PlaybackSpeed } from './stepping';
 import { causesIn, QUALITY_WORDS } from './timelineWords';
 import type { ZoneClock } from './zoneClock';
 
 /** A hidden tab keeps its recording this long before it lets go of it. */
 export const HIDDEN_RELEASE_MS = 2000;
-/** A skip back or forward. */
-export const SKIP_MS = 10_000;
-/** The speeds of the control bar. */
-export const SPEEDS = [1, 2, 4] as const;
-export type PlaybackSpeed = (typeof SPEEDS)[number];
 
 /** A moment that changes and is read by whoever draws it: the picture's time, a few times a second. */
 export class TimeCell {
@@ -78,7 +74,19 @@ export interface PlaybackView {
   /** Plays from a moment; the address says so too. */
   seek: (timeMs: number) => void;
   togglePause: () => void;
-  skip: (deltaMs: number) => void;
+  /** Plays from a moment, resuming first when the picture is paused: a jump to another recording. */
+  jump: (timeMs: number) => void;
+  /** Pauses the picture; nothing when it is paused already. */
+  pause: () => void;
+  /**
+   * Steps from where the picture is by `deltaMs` (negative for back), as a seek does at a gap:
+   * forward to the next footage, backward to the last frame of the footage before.
+   */
+  step: (deltaMs: number) => void;
+  /** Pauses, then steps one frame back or forward, landing on that frame exactly. */
+  stepFrame: (direction: 'back' | 'forward') => void;
+  /** How long one frame is now, in milliseconds (the stream's rate, else measured, else 40). */
+  frameMs: () => number;
   setSpeed: (speed: PlaybackSpeed) => void;
   /** Plays the stream, from where the picture is. */
   changeRole: (role: StreamRole) => void;
@@ -141,6 +149,8 @@ export function usePlayback({
   const [speed, setSpeedState] = useState<PlaybackSpeed>(1);
 
   const player = useRef<{ role: StreamRole; player: RecordedPlayer } | null>(null);
+  /** The picture's frame interval, measured from its frame callbacks. */
+  const meter = useMemo(() => new FrameMeter(), []);
   /** The moments this hook last wrote into the address (a few, as quick picks echo back late): a change to one of them is its own. */
   const written = useRef<number[]>([]);
   /** The quality the viewer wants, while the other plays because only it has footage here. */
@@ -366,6 +376,23 @@ export function usePlayback({
     };
   }, []);
 
+  // The recording's frame callbacks tell how long a frame is, for a stream whose rate is unknown.
+  useEffect(() => {
+    const video = videoRef.current;
+    // jsdom and old browsers have no frame callback.
+    if (!video || typeof video.requestVideoFrameCallback !== 'function') return;
+    meter.reset();
+    let handle = 0;
+    const onFrame = (_now: number, metadata: VideoFrameCallbackMetadata) => {
+      meter.sample(metadata.mediaTime, metadata.presentedFrames);
+      handle = video.requestVideoFrameCallback(onFrame);
+    };
+    handle = video.requestVideoFrameCallback(onFrame);
+    return () => {
+      video.cancelVideoFrameCallback(handle);
+    };
+  }, [deviceId, meter]);
+
   const seek = useCallback(
     (timeMs: number) => {
       const target = Math.round(timeMs);
@@ -378,6 +405,24 @@ export function usePlayback({
     [begin, choose],
   );
 
+  /** One frame: the stream's rate when the box measured it, else what the picture shows, else 40 ms. */
+  const frameMs = (): number => {
+    const stream = device?.streams.find((each) => each.role === (fell ?? role));
+    return frameDurationMs(stream?.frameRate, meter.ms);
+  };
+
+  /** Where a step of `deltaMs` from `from` ends, with the gaps of the coverage held. */
+  const landing = (from: number, deltaMs: number): number => {
+    const loaded = latest.current.coverage();
+    return stepTarget({
+      from,
+      deltaMs,
+      frameMs: frameMs(),
+      footage: loaded?.deviceId === deviceId ? footageOf(loaded.value) : null,
+      loaded: loaded?.deviceId === deviceId ? { fromMs: loaded.fromMs, toMs: loaded.toMs } : null,
+      nowMs: Date.now(),
+    });
+  };
   const view: PlaybackView = {
     time,
     state: shown.state,
@@ -395,11 +440,30 @@ export function usePlayback({
       if (current.paused) current.resume();
       else current.pause();
     },
-    skip: (deltaMs) => {
-      const from = time.value ?? at;
-      if (from === null) return;
-      seek(Math.min(from + deltaMs, Date.now()));
+    jump: (timeMs) => {
+      const current = player.current?.player;
+      if (current?.paused) current.resume();
+      seek(timeMs);
     },
+    pause: () => {
+      const current = player.current?.player;
+      if (current && !current.paused) current.pause();
+    },
+    step: (deltaMs) => {
+      const from = player.current?.player.pictureTimeMs ?? time.value ?? at;
+      if (from === null) return;
+      seek(landing(from, deltaMs));
+    },
+    stepFrame: (direction) => {
+      const current = player.current?.player;
+      // A frame is looked at, not played through: pause first, then land on it.
+      if (current && !current.paused) current.pause();
+      const from = current?.pictureTimeMs ?? time.value ?? at;
+      if (from === null) return;
+      const frame = frameMs();
+      seek(landing(from, direction === 'back' ? -frame : frame));
+    },
+    frameMs,
     setSpeed: (next) => {
       speedRef.current = next;
       setSpeedState(next);

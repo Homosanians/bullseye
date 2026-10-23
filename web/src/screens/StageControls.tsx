@@ -5,6 +5,8 @@ import { Icon } from '../components/Icon';
 import { SegmentedControl } from '../components/SegmentedControl';
 import type { ZoomStore } from '../video/zoomStore';
 import styles from './screens.module.css';
+import { ShortcutsHelp } from './ShortcutsHelp';
+import { useStageKeys } from './stageKeys';
 import { useFullscreen } from './useFullscreen';
 import { useNow } from './useNow';
 import { ZoneClock } from './zoneClock';
@@ -108,6 +110,20 @@ export function StageControls({
     announce?.(`${name}: paused.`);
   };
 
+  // Space pauses and resumes; L resumes, as the LIVE pill of the scroller does.
+  useStageKeys('live', (action) => {
+    if (!pause || !(picture || paused)) return false;
+    if (action.type === 'togglePause') {
+      togglePause();
+      return true;
+    }
+    if (action.type === 'live' && paused) {
+      togglePause();
+      return true;
+    }
+    return false;
+  });
+
   // The browser's time, not the frame's: frames carry no wall-clock time yet, so the capsule is
   // ahead of the picture by the live latency (a fraction of a second on a LAN).
   const time = pausedAt ?? now;
@@ -124,13 +140,14 @@ export function StageControls({
             type="button"
             className={styles.stageButton}
             aria-label={paused ? 'Play' : 'Pause'}
-            title={paused ? 'Play' : 'Pause'}
+            title={paused ? 'Play (Space)' : 'Pause (Space)'}
             onClick={togglePause}
           >
             <Icon icon={paused ? Play : Pause} />
           </button>
         )}
         <span className={styles.stageBarEnd}>
+          <ShortcutsHelp mode="live" />
           <ZoomControl name={name} store={zoom} announce={announce} />
           {quality && (
             <SegmentedControl
