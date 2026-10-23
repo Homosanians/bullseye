@@ -88,44 +88,43 @@ test('the keys move the handle and the value text follows', () => {
   expect(onChange).toHaveBeenCalledTimes(4);
 });
 
-test('dragging the bar moves the share, measured along its height', () => {
+test('dragging the bar moves the share, measured along its width and not its height', () => {
   const onChange = vi.fn();
   const { container } = render(<Harness onChange={onChange} />);
   const bar = container.firstElementChild as HTMLElement;
   bar.getBoundingClientRect = () =>
-    ({ left: 0, top: 100, width: 160, height: 200, right: 160, bottom: 300 }) as DOMRect;
+    ({ left: 0, top: 100, width: 200, height: 40, right: 200, bottom: 140 }) as DOMRect;
   bar.setPointerCapture = vi.fn();
   bar.releasePointerCapture = vi.fn();
   bar.hasPointerCapture = () => true;
 
-  // 100 + 200 * 0.6 = 220.
+  // The bar is 200 px wide: x = 120 is 60 %. A far-off clientY changes nothing.
   fireEvent.pointerDown(bar, {
-    clientX: 80,
-    clientY: 220,
+    clientX: 120,
+    clientY: 900,
     pointerId: 1,
     button: 0,
     isPrimary: true,
   });
   expect(handle()).toHaveAttribute('aria-valuenow', '60');
-  fireEvent.pointerMove(bar, { clientX: 80, clientY: 290, pointerId: 1, isPrimary: true });
+  fireEvent.pointerMove(bar, { clientX: 190, clientY: 0, pointerId: 1, isPrimary: true });
   expect(handle()).toHaveAttribute('aria-valuenow', '90');
-  fireEvent.pointerMove(bar, { clientX: 80, clientY: 120, pointerId: 1, isPrimary: true });
+  fireEvent.pointerMove(bar, { clientX: 20, clientY: 120, pointerId: 1, isPrimary: true });
   expect(handle()).toHaveAttribute('aria-valuenow', '10');
   fireEvent.pointerUp(bar, { pointerId: 1 });
-  fireEvent.pointerMove(bar, { clientX: 80, clientY: 200, pointerId: 1, isPrimary: true });
+  fireEvent.pointerMove(bar, { clientX: 100, clientY: 120, pointerId: 1, isPrimary: true });
   expect(handle()).toHaveAttribute('aria-valuenow', '10');
 });
 
-test('on a bar that is wider than tall the drag is measured along the width', () => {
+test('the bar starts at its own left edge', () => {
   const { container } = render(<Harness />);
   const bar = container.firstElementChild as HTMLElement;
   bar.getBoundingClientRect = () =>
-    ({ left: 20, top: 0, width: 300, height: 48, right: 320, bottom: 48 }) as DOMRect;
+    ({ left: 20, top: 0, width: 300, height: 40, right: 320, bottom: 40 }) as DOMRect;
   bar.setPointerCapture = vi.fn();
 
   fireEvent.pointerDown(bar, {
     clientX: 20 + 150,
-    clientY: 10,
     pointerId: 1,
     button: 0,
     isPrimary: true,
@@ -134,11 +133,17 @@ test('on a bar that is wider than tall the drag is measured along the width', ()
   expect(handle()).toHaveAttribute('aria-valuenow', '50');
 });
 
+test('the handle says it is horizontal', () => {
+  render(<Harness />);
+
+  expect(handle()).toHaveAttribute('aria-orientation', 'horizontal');
+});
+
 function dragBar() {
   const { container } = render(<Harness />);
   const bar = container.firstElementChild as HTMLElement;
   bar.getBoundingClientRect = () =>
-    ({ left: 0, top: 100, width: 160, height: 200, right: 160, bottom: 300 }) as DOMRect;
+    ({ left: 0, top: 100, width: 200, height: 40, right: 200, bottom: 140 }) as DOMRect;
   bar.setPointerCapture = vi.fn();
   bar.releasePointerCapture = vi.fn();
   bar.hasPointerCapture = () => true;
@@ -148,24 +153,24 @@ function dragBar() {
 test('another pointer, and a pointer that is not primary, does not move a drag or start one', () => {
   const bar = dragBar();
 
-  fireEvent.pointerDown(bar, { clientY: 220, pointerId: 2, button: 0, isPrimary: false });
+  fireEvent.pointerDown(bar, { clientX: 120, pointerId: 2, button: 0, isPrimary: false });
   expect(handle()).toHaveAttribute('aria-valuenow', '30');
 
-  fireEvent.pointerDown(bar, { clientY: 220, pointerId: 1, button: 0, isPrimary: true });
+  fireEvent.pointerDown(bar, { clientX: 120, pointerId: 1, button: 0, isPrimary: true });
   expect(handle()).toHaveAttribute('aria-valuenow', '60');
-  fireEvent.pointerMove(bar, { clientY: 290, pointerId: 2, isPrimary: false });
+  fireEvent.pointerMove(bar, { clientX: 190, pointerId: 2, isPrimary: false });
   expect(handle()).toHaveAttribute('aria-valuenow', '60');
   fireEvent.pointerUp(bar, { pointerId: 2, isPrimary: false });
-  fireEvent.pointerMove(bar, { clientY: 290, pointerId: 1, isPrimary: true });
+  fireEvent.pointerMove(bar, { clientX: 190, pointerId: 1, isPrimary: true });
   expect(handle()).toHaveAttribute('aria-valuenow', '90');
 });
 
 test('losing the pointer capture ends the drag', () => {
   const bar = dragBar();
 
-  fireEvent.pointerDown(bar, { clientY: 220, pointerId: 1, button: 0, isPrimary: true });
+  fireEvent.pointerDown(bar, { clientX: 120, pointerId: 1, button: 0, isPrimary: true });
   fireEvent.lostPointerCapture(bar, { pointerId: 1 });
-  fireEvent.pointerMove(bar, { clientY: 290, pointerId: 1, isPrimary: true });
+  fireEvent.pointerMove(bar, { clientX: 190, pointerId: 1, isPrimary: true });
 
   expect(handle()).toHaveAttribute('aria-valuenow', '60');
 });

@@ -29,7 +29,7 @@ test('the handle is moved by keyboard in steps of five, Home and End, and the es
   await expect(page.getByText('1 unsaved change')).toBeVisible();
 });
 
-for (const width of [1280, 375]) {
+for (const width of [1280, 768, 375]) {
   test(`dragging the handle sets the share, and Save keeps it, at ${width} px`, async ({
     page,
   }) => {
@@ -42,12 +42,24 @@ for (const width of [1280, 375]) {
     const box = await bar.boundingBox();
     const grip = await handle.boundingBox();
     if (!box || !grip) throw new Error('no boxes');
-    // The bar is horizontal on a phone, vertical beside the estimates.
-    const horizontal = box.width > box.height;
-    const at = (share: number) =>
-      horizontal
-        ? { x: box.x + (box.width * share) / 100, y: box.y + box.height / 2 }
-        : { x: box.x + box.width / 2, y: box.y + (box.height * share) / 100 };
+    // The bar is horizontal at every width, with the two estimate cards under it, side by side.
+    expect(box.width).toBeGreaterThan(box.height * 3);
+    const at = (share: number) => ({
+      x: box.x + (box.width * share) / 100,
+      y: box.y + box.height / 2,
+    });
+    const [high, low] = await form
+      .getByText(/^(About |Estimating)/)
+      .evaluateAll((nodes) =>
+        nodes.map((node) => (node.parentElement ?? node).getBoundingClientRect()),
+      );
+    if (!high || !low) throw new Error('no estimate cards');
+    expect(high.top).toBeGreaterThan(box.y + box.height);
+    expect(Math.abs(high.top - low.top)).toBeLessThan(2);
+    expect(high.right).toBeLessThanOrEqual(low.left);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    );
 
     const from = { x: grip.x + grip.width / 2, y: grip.y + grip.height / 2 };
     await page.mouse.move(from.x, from.y);

@@ -98,6 +98,7 @@ test('the split control speaks of the history by time and of the space by space'
   await user.click(within(form).getByRole('radio', { name: 'By space' }));
 
   expect(within(form).queryByText(/of the history$/)).toBeNull();
+  expect(within(form).getByText('High quality for 35% of the space')).toBeVisible();
   expect(within(form).getByRole('slider', { name: 'History or quality' })).toBeInTheDocument();
 });
 

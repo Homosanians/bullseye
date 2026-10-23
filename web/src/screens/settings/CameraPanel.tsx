@@ -159,17 +159,20 @@ export function CameraPanel({
             set for this camera.
           </p>
           {hidden.length > 0 && (
-            <p className={styles.summary}>
-              {hidden.length} {strategy === 'space' ? 'fixed-days' : 'automatic retention'} override
-              {hidden.length === 1 ? '' : 's'} not used now.{' '}
-              <Button
-                variant="link"
-                onClick={() => {
-                  for (const path of hidden) scope.reset(path);
-                }}
-              >
-                {strategy === 'space' ? 'Reset day overrides' : 'Reset automatic overrides'}
-              </Button>
+            <p className={styles.retentionNote}>
+              <span>
+                {hidden.length} {strategy === 'space' ? 'fixed-days' : 'automatic retention'}{' '}
+                override
+                {hidden.length === 1 ? '' : 's'} not used now.{' '}
+                <Button
+                  variant="link"
+                  onClick={() => {
+                    for (const path of hidden) scope.reset(path);
+                  }}
+                >
+                  {strategy === 'space' ? 'Reset day overrides' : 'Reset automatic overrides'}
+                </Button>
+              </span>
             </p>
           )}
           <SectionForm scope={scope} name={`${device.name} settings`}>
