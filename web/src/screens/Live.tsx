@@ -550,15 +550,16 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
       data-grid={gridMode ? 'playback' : undefined}
     >
       {!stagedMode && <SystemCards devices={devices} />}
-      {gridMode && devices.length > 0 && (
+      {!stagedMode && devices.length > 0 && (
         // The same scroller as the one-camera view, for all the cameras: its track is where at
-        // least one of them has footage. Beside the grid on a wide screen, above it on a phone.
+        // least one of them has footage, and a past time picked on it plays every tile. Beside
+        // the grid on a wide screen, above it on a phone.
         <div className={styles.gridScroller}>
           <TimeScroller
             deviceId="all-cameras"
             cameras={gridCameras}
             clock={clock}
-            playback={{ time: gridPosition, at: gridAt ?? 0 }}
+            playback={gridMode ? { time: gridPosition, at: gridAt ?? 0 } : null}
             onPlayAt={pickGrid}
             onLive={goLive}
             onCoverage={setGridHeld}

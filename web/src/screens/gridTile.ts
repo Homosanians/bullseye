@@ -29,8 +29,8 @@ export interface GridTilePlayback {
   wanted: StreamRole;
 }
 
-/** The states in which a picture is there to pause. */
-const PAUSABLE = new Set<PlaybackState>(['playing', 'paused', 'caughtUp', 'ended']);
+/** The states in which the player can be paused (the control bar's own set: a loading one stays paused). */
+const PAUSABLE = new Set<PlaybackState>(['playing', 'paused', 'caughtUp', 'loading', 'ended']);
 
 const noCoverage = () => null;
 const noAddress = () => undefined;
