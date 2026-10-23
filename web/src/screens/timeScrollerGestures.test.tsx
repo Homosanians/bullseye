@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createApiClient } from '../api/client';
 import { ApiContext } from '../api/context';
@@ -16,7 +16,20 @@ const NOW = Date.parse('2026-10-13T12:00:00Z');
 const MINUTE = 60_000;
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['Date'] });
+  // Every clock the scroller reads is the test's: the frames of a flick or of the scrolling at an
+  // end come when time is passed, 16 ms to a frame, and not before.
+  vi.useFakeTimers({
+    toFake: [
+      'Date',
+      'setTimeout',
+      'clearTimeout',
+      'setInterval',
+      'clearInterval',
+      'requestAnimationFrame',
+      'cancelAnimationFrame',
+      'performance',
+    ],
+  });
   vi.setSystemTime(NOW);
 });
 
@@ -82,6 +95,8 @@ const slider = () => screen.getByRole('slider', { name: 'Time on the scale' });
 const y = (minutesAgo: number) => 12 + (minutesAgo * MINUTE) / 6000;
 /** The oldest moment the scale shows, which moves when the window does. */
 const bottom = () => Number(slider().getAttribute('aria-valuemin'));
+/** Now as the scale has it: it ticks once a second. */
+const newest = () => Number(slider().getAttribute('aria-valuemax'));
 const HOUR_MS = 60 * MINUTE;
 
 /** The playhead at 30 minutes ago, as Playback has it. */
@@ -92,30 +107,21 @@ function inPlayback(props: Partial<TimeScrollerProps> = {}) {
   return { time, at, ...scroller({ playback: { time, at }, ...props }) };
 }
 
-/**
- * `performance.now` held by hand while a gesture is made (a slow machine would stretch the real
- * time between events and spoil the speed), and running again from there after (the frames of a
- * flick still run in real time).
- */
-function steerClock() {
-  const real = performance.now.bind(performance);
-  let offset = 0;
-  let frozen: number | null = null;
-  vi.spyOn(performance, 'now').mockImplementation(() => frozen ?? real() + offset);
-  return {
-    freeze() {
-      frozen = real() + offset;
-    },
-    advance(ms: number) {
-      frozen = (frozen ?? real() + offset) + ms;
-    },
-    thaw() {
-      if (frozen !== null) offset = frozen - real();
-      frozen = null;
-    },
-  };
+/** Time passes, `ms` of it, with what React does meanwhile. */
+function elapse(ms: number) {
+  act(() => {
+    vi.advanceTimersByTime(ms);
+  });
 }
-type Clock = ReturnType<typeof steerClock>;
+
+/** Time passes a frame at a time until `done` (or `limitMs` is up); false if it never was. */
+function elapseUntil(done: () => boolean, limitMs = 10_000): boolean {
+  for (let passed = 0; passed < limitMs; passed += 16) {
+    if (done()) return true;
+    elapse(16);
+  }
+  return done();
+}
 
 test('dragging the track pans the window under the finger, 1:1, and seeks nowhere', () => {
   measure();
@@ -198,60 +204,60 @@ test('a tap with a little shake picks the time, a finger being unsteady; a mouse
  * A swipe along the track: down, two moves and up, 40 ms apart. A step of 4 minutes is 40 pixels,
  * so 1000 pixels a second; a step down the track (positive) brings later time in.
  */
-function swipe(
-  clock: Clock,
-  pointerId: number,
-  pointerType: 'touch' | 'mouse',
-  from: number,
-  step: number,
-) {
+function swipe(pointerId: number, pointerType: 'touch' | 'mouse', from: number, step: number) {
   const at = (minutes: number) => ({ pointerId, pointerType, clientY: y(minutes) });
-  clock.freeze();
   fireEvent.pointerDown(slider(), at(from));
-  clock.advance(40);
+  elapse(40);
   fireEvent.pointerMove(slider(), at(from + step));
-  clock.advance(40);
+  elapse(40);
   fireEvent.pointerMove(slider(), at(from + 2 * step));
-  clock.advance(5);
+  elapse(5);
   fireEvent.pointerUp(slider(), at(from + 2 * step));
-  clock.thaw();
 }
 
-test('a flick carries the window on, slowing, and a mouse does not', async () => {
+test('a flick carries the window on, slowing, and a mouse does not', () => {
   measure();
-  const clock = steerClock();
   inPlayback();
 
-  swipe(clock, 1, 'touch', 55, -4);
+  swipe(1, 'touch', 55, -4);
   const released = bottom();
 
-  // 1000 px a second up: the window goes on into the past, some 54 minutes in all.
-  await waitFor(
-    () => {
-      expect(bottom()).toBeLessThan(released - 5 * MINUTE);
-    },
-    { timeout: 3000 },
-  );
-  // And ends: the tip goes when it is slow.
-  await waitFor(
-    () => {
-      expect(screen.queryByTestId('pan-tip')).toBeNull();
-    },
-    { timeout: 4000 },
-  );
+  // 1000 px a second up: the window goes on into the past, slowing.
+  expect(elapseUntil(() => bottom() < released - 5 * MINUTE)).toBe(true);
+  // And ends: the tip goes when it is slow, the window having gone a little over 30 minutes.
+  expect(elapseUntil(() => screen.queryByTestId('pan-tip') === null)).toBe(true);
   const stopped = bottom();
+  expect(stopped).toBeLessThan(released - 20 * MINUTE);
   expect(stopped).toBeGreaterThan(released - 60 * MINUTE);
+  elapse(1000);
+  expect(bottom()).toBe(stopped);
 
-  swipe(clock, 2, 'mouse', 55, -4);
+  swipe(2, 'mouse', 55, -4);
   const mouseReleased = bottom();
   expect(mouseReleased).toBeLessThan(stopped);
-  await new Promise((resolve) => setTimeout(resolve, 150));
+  elapse(1000);
   expect(bottom()).toBe(mouseReleased);
 });
 
-test('a flick toward now stops at now', async () => {
+test('a finger that rested before it lifted leaves the window where it is', () => {
   measure();
-  const clock = steerClock();
+  inPlayback();
+
+  fireEvent.pointerDown(slider(), { pointerId: 1, pointerType: 'touch', clientY: y(55) });
+  elapse(40);
+  fireEvent.pointerMove(slider(), { pointerId: 1, pointerType: 'touch', clientY: y(51) });
+  elapse(40);
+  fireEvent.pointerMove(slider(), { pointerId: 1, pointerType: 'touch', clientY: y(47) });
+  elapse(300);
+  fireEvent.pointerUp(slider(), { pointerId: 1, pointerType: 'touch', clientY: y(47) });
+  const released = bottom();
+  elapse(1000);
+
+  expect(bottom()).toBe(released);
+});
+
+test('a flick toward now stops at now', () => {
+  measure();
   inPlayback();
   // Back first, so that there is room to travel.
   fireEvent.pointerDown(slider(), { pointerId: 9, pointerType: 'mouse', clientY: y(50) });
@@ -259,30 +265,26 @@ test('a flick toward now stops at now', async () => {
   fireEvent.pointerUp(slider(), { pointerId: 9, pointerType: 'mouse', clientY: y(0) });
   expect(bottom()).toBeLessThan(NOW - HOUR_MS);
 
-  swipe(clock, 1, 'touch', 5, 8);
+  swipe(1, 'touch', 5, 8);
 
-  await waitFor(
-    () => {
-      expect(bottom()).toBe(NOW - HOUR_MS);
-    },
-    { timeout: 4000 },
-  );
+  // It flies until the window is at now (as the scale has it), and stops there.
+  expect(elapseUntil(() => bottom() === newest() - HOUR_MS)).toBe(true);
+  const stopped = bottom();
+  elapse(500);
+  expect(bottom()).toBe(stopped);
 });
 
-test('a new touch stops a flick', async () => {
+test('a new touch stops a flick', () => {
   measure();
-  const clock = steerClock();
   inPlayback();
 
-  swipe(clock, 1, 'touch', 55, -4);
+  swipe(1, 'touch', 55, -4);
   const released = bottom();
-  await waitFor(() => {
-    expect(bottom()).toBeLessThan(released);
-  });
+  expect(elapseUntil(() => bottom() < released)).toBe(true);
 
   fireEvent.pointerDown(slider(), { pointerId: 2, pointerType: 'touch', clientY: y(10) });
   const held = bottom();
-  await new Promise((resolve) => setTimeout(resolve, 100));
+  elapse(500);
   expect(bottom()).toBe(held);
   fireEvent.pointerCancel(slider(), { pointerId: 2, pointerType: 'touch' });
 });
@@ -299,16 +301,64 @@ test('on its side a drag of the track to the right pulls the past in', () => {
   fireEvent.pointerUp(slider(), { pointerId: 1, pointerType: 'touch', clientX: x(50) + 60 });
 });
 
-test('a handle that is not moved seeks nowhere when it is let go', () => {
+test('a press on the handle that does not move is a tap: it picks the time under the finger', () => {
   measure();
   const { onPlayAt, onLive, onPreview } = inPlayback();
 
-  fireEvent.pointerDown(slider(), { pointerId: 1, pointerType: 'touch', clientY: y(30) });
-  fireEvent.pointerUp(slider(), { pointerId: 1, pointerType: 'touch', clientY: y(30) });
+  fireEvent.pointerDown(slider(), { pointerId: 1, pointerType: 'touch', clientY: y(30) + 10 });
+  fireEvent.pointerUp(slider(), { pointerId: 1, pointerType: 'touch', clientY: y(30) + 10 });
 
-  expect(onPlayAt).not.toHaveBeenCalled();
+  expect(onPlayAt).toHaveBeenCalledTimes(1);
+  expect(onPlayAt).toHaveBeenCalledWith(NOW - 30 * MINUTE - 6000 * 10);
   expect(onLive).not.toHaveBeenCalled();
   expect(onPreview).not.toHaveBeenCalled();
+});
+
+test('a shake of the finger is judged by the distance on the screen, across the scale as well as along it', () => {
+  measure();
+  const { onPlayAt } = scroller();
+
+  // Six pixels along and six across: eight and a half, more than a finger's slop of eight.
+  fireEvent.pointerDown(slider(), {
+    pointerId: 1,
+    pointerType: 'touch',
+    clientX: 50,
+    clientY: y(30),
+  });
+  fireEvent.pointerMove(slider(), {
+    pointerId: 1,
+    pointerType: 'touch',
+    clientX: 56,
+    clientY: y(30) + 6,
+  });
+  fireEvent.pointerUp(slider(), {
+    pointerId: 1,
+    pointerType: 'touch',
+    clientX: 56,
+    clientY: y(30) + 6,
+  });
+  expect(onPlayAt).not.toHaveBeenCalled();
+
+  // Six along and two across: six and a bit, a tap.
+  fireEvent.pointerDown(slider(), {
+    pointerId: 2,
+    pointerType: 'touch',
+    clientX: 50,
+    clientY: y(30),
+  });
+  fireEvent.pointerMove(slider(), {
+    pointerId: 2,
+    pointerType: 'touch',
+    clientX: 52,
+    clientY: y(30) + 6,
+  });
+  fireEvent.pointerUp(slider(), {
+    pointerId: 2,
+    pointerType: 'touch',
+    clientX: 52,
+    clientY: y(30) + 6,
+  });
+  expect(onPlayAt).toHaveBeenCalledTimes(1);
 });
 
 test('the handle keeps its place on the finger it was taken at, and previews the moments it passes', () => {
@@ -326,7 +376,7 @@ test('the handle keeps its place on the finger it was taken at, and previews the
   expect(onPlayAt).toHaveBeenCalledWith(NOW - 30 * MINUTE - 30 * 6000);
 });
 
-test('holding the handle at the past end scrolls the window by itself, the handle keeping to the finger', async () => {
+test('holding the handle at the past end scrolls the window by itself, the handle keeping to the finger', () => {
   measure();
   const { onPlayAt } = inPlayback();
   const first = bottom();
@@ -336,9 +386,7 @@ test('holding the handle at the past end scrolls the window by itself, the handl
   const grabbed = Number(slider().getAttribute('aria-valuenow'));
 
   // The finger is still; the window goes on into the past, and the handle with it.
-  await waitFor(() => {
-    expect(bottom()).toBeLessThan(first - 5 * MINUTE);
-  });
+  expect(elapseUntil(() => bottom() < first - 5 * MINUTE)).toBe(true);
   expect(Number(slider().getAttribute('aria-valuenow'))).toBeLessThan(grabbed - 5 * MINUTE);
 
   fireEvent.pointerUp(slider(), { pointerId: 1, pointerType: 'touch', clientY: 610 });
@@ -347,32 +395,35 @@ test('holding the handle at the past end scrolls the window by itself, the handl
 
   // Let go: it stops.
   const stopped = bottom();
-  await new Promise((resolve) => setTimeout(resolve, 100));
+  elapse(500);
   expect(bottom()).toBe(stopped);
 });
 
-test('holding the handle at the now end scrolls the window later, and it stops at now', async () => {
+test('holding the handle at the now end scrolls the window later, and it stops at now, and asks for nothing more there', () => {
   measure();
   const time = new TimeCell();
   const at = NOW - 3 * HOUR_MS;
   time.set(at);
-  const { onLive, onPlayAt } = scroller({ playback: { time, at } });
+  const { onLive, onPlayAt, onPreview } = scroller({ playback: { time, at } });
   // The window shows the playhead with a little room above it: not at now.
   const first = bottom();
   expect(first).toBeLessThan(NOW - HOUR_MS);
 
   fireEvent.pointerDown(slider(), { pointerId: 1, pointerType: 'touch', clientY: 12 + 540 });
   fireEvent.pointerMove(slider(), { pointerId: 1, pointerType: 'touch', clientY: 15 });
-  await waitFor(
-    () => {
-      expect(bottom()).toBe(NOW - HOUR_MS);
-    },
-    { timeout: 6000 },
-  );
+  expect(elapseUntil(() => bottom() === newest() - HOUR_MS)).toBe(true);
+  const reached = newest();
   // The scale stopped at now; the handle, three pixels from its end, is eighteen seconds before it.
-  expect(slider()).toHaveAttribute('aria-valuenow', String(NOW - 18_000));
+  expect(slider()).toHaveAttribute('aria-valuenow', String(reached - 18_000));
+
+  // Held there, the finger still: the loop has stopped, and nothing is asked for.
+  const asked = onPreview.mock.calls.length;
+  elapse(2000);
+  expect(onPreview).toHaveBeenCalledTimes(asked);
+  expect(bottom()).toBe(reached - HOUR_MS);
+
   fireEvent.pointerUp(slider(), { pointerId: 1, pointerType: 'touch', clientY: 15 });
-  expect(onPlayAt).toHaveBeenCalledWith(NOW - 18_000);
+  expect(onPlayAt).toHaveBeenCalledWith(reached - 18_000);
   expect(onLive).not.toHaveBeenCalled();
 });
 

@@ -331,7 +331,16 @@ const WHEEL_ZOOM_REST_MS = 300;
 /** A gesture on the track, from the press to the release. */
 type Gesture =
   /** A press on the track that has not moved past the slop: a tap, or the start of a pan. */
-  | { kind: 'pending'; id: number; type: string; startAlong: number; startedAt: number }
+  | {
+      kind: 'pending';
+      id: number;
+      type: string;
+      startAlong: number;
+      startedAt: number;
+      /** Where the press was on the screen: a tap is judged by the distance from it. */
+      x: number;
+      y: number;
+    }
   /** The track dragged: the window follows the finger. */
   | {
       kind: 'pan';
@@ -347,6 +356,8 @@ type Gesture =
       kind: 'handle';
       id: number;
       type: string;
+      x: number;
+      y: number;
       /** Where the playhead is from the finger, along the track, when it was taken. */
       offset: number;
       startAlong: number;
@@ -370,6 +381,16 @@ type Gesture =
 
 /** The time of a frame or a pointer event, in milliseconds (a function of its own: read when a gesture moves, never when drawing). */
 const frameClock = (): number => performance.now();
+
+/** How far a pointer is from where its press began, on the screen (both ways, not along the scale only). */
+function pressDistance(
+  press: { x: number; y: number },
+  event: { clientX: number; clientY: number },
+): number {
+  // A pointer event without a position (a test's) counts as not having moved on that axis.
+  const along = (value: number) => (Number.isFinite(value) ? value : 0);
+  return Math.hypot(along(event.clientX) - along(press.x), along(event.clientY) - along(press.y));
+}
 
 /** How far apart two pointers are, in pixels. */
 const apart = (first: { x: number; y: number }, second: { x: number; y: number }) =>
@@ -613,7 +634,7 @@ export function TimeScroller({
   if (playbackAt !== followed) {
     setFollowed(playbackAt);
     if (playbackAt !== null) {
-      if (drag === null && now - wheeledAt >= WHEEL_HOLD_MS) {
+      if (drag === null && !panning && now - wheeledAt >= WHEEL_HOLD_MS) {
         const base = clampTop(top ?? now, now);
         setTop(showMoment({ topMs: base, zoom }, playbackAt, now).topMs);
       } else if (top === null) {
@@ -782,6 +803,9 @@ export function TimeScroller({
         here.height,
         here.bounds,
       );
+      // The window is at an end already (now, or the oldest footage): nothing moves, and nothing
+      // is asked for again. The next move of the pointer starts the loop again.
+      if (next === (g.top ?? here.view.topMs)) return;
       g.top = next;
       settleTop(next, g.followsNow);
       followHandle(g, { topMs: next, zoom: here.view.zoom });
@@ -1124,6 +1148,8 @@ export function TimeScroller({
               kind: 'handle',
               id: event.pointerId,
               type,
+              x: event.clientX,
+              y: event.clientY,
               offset: playheadY - along,
               startAlong: along,
               along,
@@ -1138,6 +1164,8 @@ export function TimeScroller({
             kind: 'pending',
             id: event.pointerId,
             type,
+            x: event.clientX,
+            y: event.clientY,
             startAlong: along,
             startedAt: frameClock(),
           };
@@ -1171,7 +1199,7 @@ export function TimeScroller({
             g.along = along;
             g.rawAlong = along + inset;
             if (!g.moved) {
-              if (isTap(along - g.startAlong, g.type)) return;
+              if (isTap(pressDistance(g, event), g.type)) return;
               g.moved = true;
             }
             followHandle(g, g.top === null ? view : { topMs: g.top, zoom });
@@ -1192,7 +1220,7 @@ export function TimeScroller({
               setHover({ y: along });
               return;
             }
-            if (isTap(along - g.startAlong, g.type)) return;
+            if (isTap(pressDistance(g, event), g.type)) return;
             // Moving is a drag, not a hold: the track follows the finger, 1:1.
             endRest();
             const velocity = new VelocityTracker();
@@ -1240,8 +1268,14 @@ export function TimeScroller({
             const target = dragging.current;
             dragging.current = null;
             setDrag(null);
-            // Letting go of a handle that did not move seeks nowhere.
-            if (!g.moved || target === null) return;
+            // A handle that did not move was a tap: the time under the finger is picked.
+            if (!g.moved) {
+              const tapped = targetOf(g.startAlong);
+              if (tapped === 'live') goLive();
+              else pick(tapped);
+              return;
+            }
+            if (target === null) return;
             if (target === 'live') goLive();
             else pick(target);
             return;

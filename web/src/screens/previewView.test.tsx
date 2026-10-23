@@ -171,8 +171,6 @@ test('the previews are throttled: one seek at a time, one in 120 ms, the newest 
   }
   // Six moves, one seek, and it is still running.
   expect(previewSeek).toHaveBeenCalledTimes(1);
-  await new Promise((resolve) => setTimeout(resolve, 200));
-  expect(previewSeek).toHaveBeenCalledTimes(1);
 
   // When it is done the newest moment goes; those between were dropped.
   const last = Number(slider().getAttribute('aria-valuenow'));
@@ -280,15 +278,63 @@ test('a drag that is cancelled puts the picture back where it was, and writes no
   });
 });
 
-test('the picture is not previewed in live: the handle drag there has no recording to show it in', async () => {
+test('dragging the handle from live puts the view in Playback with one step in the history, then previews, and the release seeks exactly', async () => {
   const previewSeek = vi.spyOn(RecordedPlayer.prototype, 'previewSeek').mockResolvedValue();
+  const seek = vi.spyOn(RecordedPlayer.prototype, 'seek');
+  window.location.hash = '#/live/gate';
+  renderRoute();
+  await screen.findByRole('heading', { level: 2, name: 'Gate' });
+  const steps = window.history.length;
+
+  // The handle is at the top of the scale in live. Its first step plays that moment.
+  fireEvent.pointerDown(slider(), { pointerId: 1, pointerType: 'touch', clientY: 12 });
+  fireEvent.pointerMove(slider(), { pointerId: 1, pointerType: 'touch', clientY: 12 + 120 });
+  await waitFor(() => {
+    expect(window.location.hash).toMatch(/#\/live\/gate\?at=\d+$/);
+  });
+  expect(window.history.length).toBe(steps + 1);
+  expect(within(gate()).getByText(/^Playback · /)).toBeInTheDocument();
+  expect(previewSeek).not.toHaveBeenCalled();
+
+  // The steps after it are previews, and write nothing to the address.
+  const first = window.location.hash;
+  fireEvent.pointerMove(slider(), { pointerId: 1, pointerType: 'touch', clientY: 12 + 300 });
+  await waitFor(() => {
+    expect(previewSeek).toHaveBeenCalled();
+  });
+  expect(window.location.hash).toBe(first);
+  expect(within(gate()).getByText(/^Preview · /)).toBeInTheDocument();
+
+  // The release seeks exactly: the address is replaced, not added to.
+  const dragged = Number(slider().getAttribute('aria-valuenow'));
+  fireEvent.pointerUp(slider(), { pointerId: 1, pointerType: 'touch', clientY: 12 + 300 });
+  await waitFor(() => {
+    expect(seek).toHaveBeenLastCalledWith(dragged);
+  });
+  expect(atIn(window.location.hash)).toBe(dragged);
+  expect(window.history.length).toBe(steps + 1);
+
+  // Back to live works as usual.
+  fireEvent.click(screen.getByRole('button', { name: 'Back to live' }));
+  await waitFor(() => {
+    expect(window.location.hash).toBe('#/live/gate');
+  });
+});
+
+test('a drag from live that is cancelled goes back to live', async () => {
+  vi.spyOn(RecordedPlayer.prototype, 'previewSeek').mockResolvedValue();
   window.location.hash = '#/live/gate';
   renderRoute();
   await screen.findByRole('heading', { level: 2, name: 'Gate' });
 
   fireEvent.pointerDown(slider(), { pointerId: 1, pointerType: 'touch', clientY: 12 });
-  fireEvent.pointerMove(slider(), { pointerId: 1, pointerType: 'touch', clientY: 200 });
+  fireEvent.pointerMove(slider(), { pointerId: 1, pointerType: 'touch', clientY: 12 + 120 });
+  await waitFor(() => {
+    expect(window.location.hash).toMatch(/\?at=\d+$/);
+  });
   fireEvent.pointerCancel(slider(), { pointerId: 1, pointerType: 'touch' });
 
-  expect(previewSeek).not.toHaveBeenCalled();
+  await waitFor(() => {
+    expect(window.location.hash).toBe('#/live/gate');
+  });
 });

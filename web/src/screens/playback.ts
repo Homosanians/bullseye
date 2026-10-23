@@ -216,6 +216,8 @@ export function usePlayback({
   /** Where the picture was when the preview began, for a cancelled drag. */
   const previewOrigin = useRef<number | null>(null);
   const pictureHold = useMemo(() => new PictureHold(), []);
+  /** The moment the preview was last asked for: asked again, it is not a new seek. */
+  const lastPreviewAsked = useRef<number | null>(null);
   const seeker = useMemo(
     () =>
       new PreviewSeeker({
@@ -230,6 +232,7 @@ export function usePlayback({
   /** The preview is over: nothing waits, and the label is the recording's again. */
   const endPreview = useCallback(() => {
     seeker.cancel();
+    lastPreviewAsked.current = null;
     previewOn.current = false;
     setPreviewing(null);
   }, [seeker]);
@@ -453,6 +456,8 @@ export function usePlayback({
         previewOn.current = true;
         previewOrigin.current = player.current?.player.pictureTimeMs ?? time.value;
       }
+      if (lastPreviewAsked.current === timeMs) return;
+      lastPreviewAsked.current = timeMs;
       seeker.request(timeMs, showPreview);
     },
     [seeker, showPreview, time],

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi, type MockInstance } from 'vitest';
 import type { RecordedSegment } from '../api/types';
+import { PREVIEW_SLOW_MS } from './previewSeeker';
 import { FakeVideo, fakeSourceClass, pieceSpan, recordedFile } from './fakes';
 import {
   AHEAD_SECONDS,
@@ -12,6 +13,7 @@ import {
   RecordedPlayer,
   RecordingFetchError,
   snapToKeyframe,
+  PREVIEW_SEEKED_TIMEOUT_MS,
   TICK_MS,
   TRIM_SLACK_SECONDS,
   fetchWhole,
@@ -1015,10 +1017,80 @@ test('a preview that is not heard back as seeked settles after a short wait', as
   void box.player.previewSeek(T0 + 75_500).then(() => {
     done = true;
   });
-  await vi.advanceTimersByTimeAsync(300);
+  await vi.advanceTimersByTimeAsync(PREVIEW_SEEKED_TIMEOUT_MS - 50);
   expect(done).toBe(false);
-  await vi.advanceTimersByTimeAsync(200);
+  await vi.advanceTimersByTimeAsync(100);
   expect(done).toBe(true);
+});
+
+test('the wait for a preview seek is shorter than a seek counted as slow', () => {
+  expect(PREVIEW_SEEKED_TIMEOUT_MS).toBeLessThan(PREVIEW_SLOW_MS);
+});
+
+/** A file whose first 700 bytes are there, and the rest is let in by the test, a chunk at a time. */
+function trickle() {
+  const bytes = new Uint8Array(file(60));
+  const counts = { reads: 0 };
+  let release: (chunk: Uint8Array | null) => void = () => undefined;
+  const make = (): ByteStream => {
+    let at = 0;
+    return {
+      read: () => {
+        counts.reads += 1;
+        if (at === 0) {
+          at = 700;
+          return Promise.resolve(bytes.subarray(0, 700));
+        }
+        return new Promise((resolve) => {
+          release = resolve;
+        });
+      },
+    };
+  };
+  return {
+    counts,
+    make,
+    more: () => {
+      release(bytes.subarray(700, 1400));
+    },
+  };
+}
+
+test('a preview reads no further than the first pictures, and the exact seek after it fetches the file again', async () => {
+  const { counts, make, more } = trickle();
+  const box = setup(HOUR_OF_FOOTAGE, { answer: () => Promise.resolve(make()) });
+
+  void box.player.previewSeek(T0 + 5_000);
+  await box.settle();
+  expect(box.states).toContain('playing');
+  expect(box.video.paused).toBe(true);
+  expect(counts.reads).toBe(2);
+
+  // The next chunk arrives: it is not taken, and the file is not asked for again.
+  more();
+  await box.settle();
+  expect(counts.reads).toBe(2);
+  expect(box.fetched).toHaveLength(1);
+
+  // The run holds the first pictures only: the exact seek does not trust its buffer.
+  void box.player.seek(T0 + 5_000);
+  await box.settle();
+  expect(box.fetched).toHaveLength(2);
+  expect(box.video.paused).toBe(false);
+});
+
+test('a preview within one group of pictures of the last one fetches and moves nothing', async () => {
+  const box = setup(HOUR_OF_FOOTAGE);
+  void box.player.seek(T0 + 70_020);
+  await box.settle();
+  await previewInBuffer(box, T0 + 75_500);
+  const seeks = box.video.seeks.length;
+  const fetched = box.fetched.length;
+
+  // Half a second later is the same group (2 s): it settles at once.
+  await box.player.previewSeek(T0 + 76_000);
+  expect(box.video.seeks).toHaveLength(seeks);
+  expect(box.fetched).toHaveLength(fetched);
 });
 
 test('a preview outside the buffer fetches the file, holds the last frame until the new one is up, and stays paused', async () => {

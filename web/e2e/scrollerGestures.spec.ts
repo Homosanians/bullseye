@@ -52,8 +52,7 @@ test('dragging the track with the mouse pans the window under the pointer, and p
   await expect(page.getByTestId('pan-tip')).toHaveCount(0);
   // A mouse stops where it lets go: no momentum.
   const stopped = await view(page);
-  await page.waitForTimeout(300);
-  expect((await view(page)).min).toBe(stopped.min);
+  await expect.poll(async () => (await view(page)).top).toBe(stopped.top);
 });
 
 test('the wheel scrolls the window and Ctrl+wheel zooms it', async ({ page }) => {

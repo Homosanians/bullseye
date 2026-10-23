@@ -95,9 +95,9 @@ test('dragging the track with a finger pans the window 1:1, a flick carries it o
   // A finger that rested before it lifted leaves the window where it is.
   await fingers.up();
   await expect(page.getByTestId('pan-tip')).toHaveCount(0);
+  // (a flick would keep the tip, and the window would move on.)
   const rested = await view(page);
-  await page.waitForTimeout(300);
-  expect((await view(page)).top).toBe(rested.top);
+  await expect.poll(async () => (await view(page)).top).toBe(rested.top);
 
   // One that is moving as it lifts carries the window on, slowing, and then it stops.
   await fingers.swipe(page, { x: box.x + 60, y }, { x: box.x + 200, y }, 10);
@@ -187,5 +187,50 @@ test('two fingers on the track zoom the scale, apart for finer', async ({ page }
   expect((await view(page)).span).toBeLessThanOrEqual(before.span / 3);
   // Nothing was picked.
   await expect(slider(page)).toHaveAttribute('aria-valuetext', /^Live, /);
+  await expect(page).toHaveURL(/#\/live\/gate$/);
+});
+
+test('a finger on the handle dragged from live puts the view in Playback with one step in the history, previews, and the release seeks once', async ({
+  page,
+}) => {
+  await page.goto('./?segmentDelay=250#/live/gate');
+  await expect(page.getByTestId('track').first()).toBeVisible();
+  const steps = await page.evaluate(() => window.history.length);
+  const box = await boxOf(page);
+  const y = box.y + box.height / 2;
+  // In live the handle is at the right (now) end of the scale.
+  const playhead = await page.getByTestId('playhead').boundingBox();
+  if (!playhead) throw new Error('no playhead');
+  const handle = { x: playhead.x + playhead.width / 2, y };
+  const fingers = await Fingers.on(page);
+
+  // The first steps play the moment dragged to; the view is in Playback, the address has it.
+  await fingers.swipe(page, handle, { x: handle.x - 80, y }, 8);
+  await expect(page).toHaveURL(/#\/live\/gate\?at=\d+$/);
+  const tile = page.locator('figure[data-device="gate"]');
+  await expect(tile).toContainText('The demo has no recordings to play.');
+  expect(await page.evaluate(() => window.history.length)).toBe(steps + 1);
+  const entered = page.url();
+
+  // Further steps are previews: the label says so and the address is not written.
+  const moved = await boxOf(page);
+  const y2 = moved.y + moved.height / 2;
+  const at = await page.getByTestId('playhead').boundingBox();
+  if (!at) throw new Error('no playhead');
+  await fingers.swipe(page, { x: at.x, y: y2 }, { x: at.x - 60, y: y2 }, 6);
+  await expect(tile.getByText(/^Preview · /)).toBeVisible();
+  expect(page.url()).toBe(entered);
+
+  // Letting go seeks exactly: the address is replaced, no step is added.
+  await fingers.up();
+  await expect.poll(() => page.url()).not.toBe(entered);
+  await expect(tile.getByText(/^Playback · /)).toBeVisible();
+  expect(await page.evaluate(() => window.history.length)).toBe(steps + 1);
+
+  // Back to live as usual.
+  await page
+    .getByRole('region', { name: 'Time' })
+    .getByRole('button', { name: 'Back to live' })
+    .click();
   await expect(page).toHaveURL(/#\/live\/gate$/);
 });

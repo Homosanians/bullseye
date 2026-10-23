@@ -335,6 +335,29 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     goLiveRef.current = goLive;
   });
 
+  /**
+   * The handle of the scroller is dragged from live: its first step plays that moment, which puts
+   * the view in Playback (one step in the history, as any pick from live), and the steps after it
+   * are previews as in Playback. A drag that is cancelled goes back to live.
+   */
+  const dragFromLive = useRef(false);
+  const previewAt = (timeMs: number) => {
+    if (addressAt === null && !dragFromLive.current) {
+      dragFromLive.current = true;
+      playback.seek(timeMs);
+    } else {
+      playback.preview(timeMs);
+    }
+  };
+  const cancelPreviewAt = () => {
+    if (dragFromLive.current) {
+      dragFromLive.current = false;
+      goLive();
+    } else {
+      playback.cancelPreview();
+    }
+  };
+
   /** A moment was picked on the grid's scroller or by a step: every tile plays from there. */
   const pickGrid = (atMs: number) => {
     const target = Math.round(atMs);
@@ -672,12 +695,17 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                         playback={
                           addressAt === null ? null : { time: playback.time, at: addressAt }
                         }
-                        onPlayAt={playback.seek}
-                        // A preview of the picture while the handle is dragged, in Playback:
-                        // in live there is no recording on screen to preview in.
-                        onPreview={addressAt === null ? undefined : playback.preview}
-                        onPreviewCancel={addressAt === null ? undefined : playback.cancelPreview}
-                        onLive={goLive}
+                        onPlayAt={(timeMs) => {
+                          dragFromLive.current = false;
+                          playback.seek(timeMs);
+                        }}
+                        // A preview of the picture while the handle is dragged.
+                        onPreview={previewAt}
+                        onPreviewCancel={cancelPreviewAt}
+                        onLive={() => {
+                          dragFromLive.current = false;
+                          goLive();
+                        }}
                         neighbours={neighbours}
                         onJump={playback.jump}
                         onCoverage={setHeld}
