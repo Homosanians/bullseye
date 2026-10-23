@@ -17,7 +17,9 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
     private PtzOptions _options = new() { MinInterval = TimeSpan.Zero, ScriptWait = TimeSpan.FromSeconds(30) };
     private PtzCameraActor? _actor;
 
-    private PtzCameraActor Actor => _actor ??= new PtzCameraActor("gate", _options, _time, _camera.Move, _camera.Stop, (_, kind) => _camera.Logs.Enqueue(kind));
+    private readonly PtzStopAlerts _alerts = new();
+
+    private PtzCameraActor Actor => _actor ??= new PtzCameraActor("gate", _options, _time, _camera.Move, _camera.Stop, (_, kind) => _camera.Logs.Enqueue(kind), null, (_, tries) => _camera.Recovered.Enqueue(tries), _alerts);
 
     public async ValueTask DisposeAsync()
     {
@@ -36,6 +38,8 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
         public ConcurrentQueue<PtzVelocity> Moves { get; } = new();
 
         public ConcurrentQueue<string> Logs { get; } = new();
+
+        public ConcurrentQueue<int> Recovered { get; } = new();
 
         /// <summary>A move waits for this, and ends when its token is cancelled.</summary>
         public TaskCompletionSource? MoveHangs { get; set; }
@@ -277,8 +281,101 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
 
         Assert.Equal(1, _camera.Stops);
         Assert.Equal(4, _camera.StopAttempts);
-        Assert.Equal(3, _camera.Logs.Count);
+        Assert.Single(_camera.Logs);
+        Assert.Equal([4], _camera.Recovered);
         Assert.False(Actor.MayBeMoving);
+    }
+
+    [Fact]
+    public void A_send_may_take_five_seconds_by_default_and_a_failed_stop_backs_off_up_to_five_seconds()
+    {
+        var defaults = new PtzOptions();
+
+        Assert.Equal(TimeSpan.FromSeconds(5), defaults.SendTimeout);
+        Assert.Equal(TimeSpan.FromSeconds(5), defaults.StopBackoffMax);
+        Assert.Equal(TimeSpan.FromSeconds(60), defaults.StopAlertAfter);
+    }
+
+    [Fact]
+    public async Task A_send_is_given_up_on_only_after_the_send_timeout_option()
+    {
+        _options = new PtzOptions { MinInterval = TimeSpan.Zero, ScriptWait = TimeSpan.FromSeconds(30), SendTimeout = TimeSpan.FromSeconds(8) };
+        _camera.MoveIgnores = new TaskCompletionSource();
+        Task<bool> move = Actor.MoveAsync(new PtzVelocity(1, 0, 0), Half, 1, CancellationToken.None);
+        await HungAsync();
+
+        // The loop is inside the send, so it is not idle until the limit: the clock is moved without waiting for it.
+        _time.Advance(TimeSpan.FromSeconds(7));
+        await Task.Delay(100);
+        Assert.False(move.IsCompleted);
+        _time.Advance(TimeSpan.FromSeconds(1.5));
+
+        await Assert.ThrowsAsync<TimeoutException>(() => move);
+    }
+
+    [Fact]
+    public async Task A_stop_that_keeps_failing_backs_off_to_five_seconds_and_logs_one_line_and_then_the_number_of_tries()
+    {
+        _camera.StopFailures = int.MaxValue;
+        await Actor.MoveAsync(new PtzVelocity(1, 0, 0), Half, 1, CancellationToken.None);
+
+        for (int i = 0; i < 4 * 20; i++)
+        {
+            await StepAsync(TimeSpan.FromMilliseconds(250));
+        }
+
+        int before = _camera.StopAttempts;
+        for (int i = 0; i < 4 * 20; i++)
+        {
+            await StepAsync(TimeSpan.FromMilliseconds(250));
+        }
+
+        int inTwentySeconds = _camera.StopAttempts - before;
+        Assert.InRange(inTwentySeconds, 3, 5);
+        Assert.Single(_camera.Logs);
+        Assert.Empty(_camera.Recovered);
+
+        _camera.StopFailures = 0;
+        for (int i = 0; i < 4 * 6 && _camera.Stops == 0; i++)
+        {
+            await StepAsync(TimeSpan.FromMilliseconds(250));
+        }
+
+        Assert.Equal(1, _camera.Stops);
+        Assert.Single(_camera.Logs);
+        Assert.Equal([_camera.StopAttempts], _camera.Recovered);
+    }
+
+    [Fact]
+    public async Task A_stop_that_has_failed_for_a_minute_raises_the_alert_and_the_first_one_that_goes_through_ends_it()
+    {
+        _camera.StopFailures = int.MaxValue;
+        await Actor.MoveAsync(new PtzVelocity(1, 0, 0), Half, 1, CancellationToken.None);
+
+        for (int i = 0; i < 4 * 55; i++)
+        {
+            await StepAsync(TimeSpan.FromMilliseconds(250));
+        }
+
+        Assert.Empty(_alerts.Current());
+        for (int i = 0; i < 4 * 10; i++)
+        {
+            await StepAsync(TimeSpan.FromMilliseconds(250));
+        }
+
+        (string camera, DateTimeOffset since) = Assert.Single(_alerts.Current());
+        Assert.Equal("gate", camera);
+        Assert.True(_time.GetUtcNow() - since >= TimeSpan.FromSeconds(60));
+        Assert.Single(_camera.Logs);
+
+        _camera.StopFailures = 0;
+        for (int i = 0; i < 4 * 6 && _camera.Stops == 0; i++)
+        {
+            await StepAsync(TimeSpan.FromMilliseconds(250));
+        }
+
+        Assert.Empty(_alerts.Current());
+        Assert.Single(_camera.Recovered);
     }
 
     [Fact]

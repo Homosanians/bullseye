@@ -103,6 +103,16 @@ foreach ((int offset, SimulatedCamera ptzCamera) in SimulatedCamera.PtzByPort.Se
     }
 }
 
+// The two HTTPS PTZ cameras of Task 72: one slow to answer, one that names its PTZ service on plain HTTP, port 80.
+int ptzSlowPort = int.Parse(Setting("CAMERASIM_ONVIF_PTZ_SLOW_PORT", SimulatedCamera.PtzSlowHttpsPort.ToString(CultureInfo.InvariantCulture)), CultureInfo.InvariantCulture);
+int ptzAddressPort = int.Parse(Setting("CAMERASIM_ONVIF_PTZ_ADDRESS_PORT", SimulatedCamera.PtzWrongAddressPort.ToString(CultureInfo.InvariantCulture)), CultureInfo.InvariantCulture);
+if (!responders.TryAdd(ptzSlowPort, new OnvifResponder(SimulatedCamera.PtzSlowHttps, TimeProvider.System) { RtspPort = rtspPort, Secure = true })
+    || !responders.TryAdd(ptzAddressPort, new OnvifResponder(SimulatedCamera.PtzWrongAddress, TimeProvider.System) { RtspPort = rtspPort, Secure = true }))
+{
+    Console.Error.WriteLine($"CAMERASIM_ONVIF_PTZ_SLOW_PORT {ptzSlowPort} or CAMERASIM_ONVIF_PTZ_ADDRESS_PORT {ptzAddressPort} is one of the other cameras' ports.");
+    return 2;
+}
+
 // The camera whose main and sub differ in shape (16:9 and 4:3), for the one-camera view's layout tests.
 int widePort = int.Parse(Setting("CAMERASIM_ONVIF_WIDE_PORT", SimulatedCamera.WidePort.ToString(CultureInfo.InvariantCulture)), CultureInfo.InvariantCulture);
 if (!responders.TryAdd(widePort, new OnvifResponder(SimulatedCamera.Wide, TimeProvider.System) { RtspPort = rtspPort }))
@@ -136,7 +146,7 @@ builder.WebHost.ConfigureKestrel(kestrel =>
     kestrel.Limits.MaxRequestHeadersTotalSize = 8 * 1024;
     foreach (int port in responders.Keys)
     {
-        if (port == httpsPort || port == dahuaPort)
+        if (port == httpsPort || port == dahuaPort || port == ptzSlowPort || port == ptzAddressPort)
         {
             kestrel.Listen(bind, port, listen => listen.UseHttps(https => https.ServerCertificateSelector = (_, _) => certificates.Presented));
         }

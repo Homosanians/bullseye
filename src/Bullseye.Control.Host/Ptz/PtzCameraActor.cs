@@ -114,6 +114,10 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
     private int _extraStops;
     private long _retryAt;
     private int _failures;
+    private long _failingSince;
+    private bool _alerted;
+    private readonly Action<string, int>? _recovered;
+    private readonly PtzStopAlerts? _alerts;
     private ITimer? _tick;
 
     public PtzCameraActor(
@@ -123,7 +127,9 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
         Func<string, PtzVelocity, TimeSpan, CancellationToken, Task> sendMove,
         Func<string, CancellationToken, Task> sendStop,
         Action<string, string> log,
-        PtzCameraActor? predecessor = null)
+        PtzCameraActor? predecessor = null,
+        Action<string, int>? recovered = null,
+        PtzStopAlerts? alerts = null)
     {
         _cameraId = cameraId;
         _options = options;
@@ -131,6 +137,8 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
         _sendMove = sendMove;
         _sendStop = sendStop;
         _log = log;
+        _recovered = recovered;
+        _alerts = alerts;
 
         _predecessor = predecessor;
         _loop = Task.Run(RunAsync);
@@ -409,6 +417,12 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
             }
 
             StopTick();
+            if (_alerted)
+            {
+                // A new actor takes the camera over and tells again if the stop still fails.
+                _alerted = false;
+                _alerts?.Clear(_cameraId);
+            }
 
             // However it ended, the camera is not left moving if it can be helped (unless a disposal has just tried).
             if (!_finalStopTried)
@@ -769,7 +783,26 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
         try
         {
             await SendBoundedAsync(token => _sendStop(_cameraId, token), outer).ConfigureAwait(false);
-            _failures = 0;
+            if (_failures > 0)
+            {
+                int tries = _failures + 1;
+                _failures = 0;
+                if (_alerted)
+                {
+                    _alerted = false;
+                    _alerts?.Clear(_cameraId);
+                }
+
+                try
+                {
+                    _recovered?.Invoke(_cameraId, tries);
+                }
+                catch (Exception callback) when (callback is not OperationCanceledException)
+                {
+                    // A logger that fails must not end the loop.
+                }
+            }
+
             _wantedStopped = true;
             _velocity = default;
             if (_extraStops > 0)
@@ -789,10 +822,26 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
         catch (Exception error)
         {
             _failures++;
-            TimeSpan back = TimeSpan.FromMilliseconds(Math.Min(_options.StopBackoffMax.TotalMilliseconds, _options.TickInterval.TotalMilliseconds * Math.Pow(2, Math.Min(_failures - 1, 4))));
+            if (_failures == 1)
+            {
+                _failingSince = Now;
+            }
+
+            TimeSpan back = TimeSpan.FromMilliseconds(Math.Min(_options.StopBackoffMax.TotalMilliseconds, _options.TickInterval.TotalMilliseconds * Math.Pow(2, Math.Min(_failures - 1, 10))));
             _retryAt = After(back);
-            string kind = error is PtzProblemException problem ? problem.Type : error.GetType().Name;
-            Log(kind);
+            if (_failures == 1)
+            {
+                // One line for the whole run of failures; the count comes with the line that says it ended.
+                string kind = error is PtzProblemException problem ? problem.Type : error.GetType().Name;
+                Log(kind);
+            }
+
+            if (!_alerted && !outer.IsCancellationRequested && _time.GetElapsedTime(_failingSince) >= _options.StopAlertAfter)
+            {
+                _alerted = true;
+                _alerts?.Raise(_cameraId, _time.GetUtcNow() - _time.GetElapsedTime(_failingSince));
+            }
+
             return error;
         }
     }
