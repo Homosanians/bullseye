@@ -313,9 +313,36 @@ export function RetentionRows({
   cameraId?: string;
 }) {
   if (strategy === 'space') {
-    return <AutomaticRetentionRows scope={scope} layer={layer} cameraId={cameraId} />;
+    return (
+      <>
+        <AutomaticRetentionRows scope={scope} layer={layer} cameraId={cameraId} />
+        {layer === 'camera' && <FixedDaysDisclosure scope={scope} layer={layer} />}
+      </>
+    );
   }
   return <FixedDaysRows scope={scope} layer={layer} />;
+}
+
+/**
+ * The fixed-day rows while the retention is automatic: collapsed, greyed and not editable, the same on the
+ * global page and in a camera's panel.
+ */
+function FixedDaysDisclosure({ scope, layer }: { scope: SettingsScope; layer: Layer }) {
+  // A search that found a fixed-days row opens the disclosure that holds it.
+  const highlight = useContext(RowHighlightContext);
+  const searched = FIXED_DAYS_PATHS.some((path) => highlight?.rows.has(path));
+  return (
+    <Collapsible
+      title="Show fixed-day settings (not in use)"
+      description="Fixed-day settings are kept for when you switch back."
+      forceOpen={searched}
+    >
+      <fieldset disabled className={styles.notApplied}>
+        <legend className="sr-only">Fixed days, not used while the retention is automatic</legend>
+        <FixedDaysRows scope={scope} layer={layer} />
+      </fieldset>
+    </Collapsible>
+  );
 }
 
 /** The fixed days: today's rows. */
@@ -732,9 +759,6 @@ const RETENTION_STRATEGIES = [
 
 export function RetentionCard({ scope, health = null }: SectionProps & { health?: Health | null }) {
   const [asking, setAsking] = useState<number | null>(null);
-  // A search that found a fixed-days row opens the disclosure that holds it.
-  const highlight = useContext(RowHighlightContext);
-  const searched = FIXED_DAYS_PATHS.some((path) => highlight?.rows.has(path));
   // A choice not yet saved already decides what the card shows.
   const strategy: RetentionStrategy =
     current(scope, 'retention.strategy') === 'days' ? 'days' : 'space';
@@ -800,18 +824,7 @@ export function RetentionCard({ scope, health = null }: SectionProps & { health?
               </a>
             </span>
           </p>
-          <Collapsible
-            title="Show fixed-day settings (not in use)"
-            description="Fixed-day settings are kept for when you switch back."
-            forceOpen={searched}
-          >
-            <fieldset disabled className={styles.notApplied}>
-              <legend className="sr-only">
-                Fixed days, not used while the retention is automatic
-              </legend>
-              <FixedDaysRows scope={scope} layer="global" />
-            </fieldset>
-          </Collapsible>
+          <FixedDaysDisclosure scope={scope} layer="global" />
         </>
       ) : (
         <FixedDaysRows scope={scope} layer="global" />
