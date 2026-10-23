@@ -883,9 +883,10 @@ test('choosing a day plays from the start of that day', async () => {
   const seek = vi.spyOn(RecordedPlayer.prototype, 'seek');
   window.location.hash = '#/live/gate';
   renderRoute();
-  const day = await screen.findByLabelText('Day');
-
-  fireEvent.change(day, { target: { value: '2026-10-11' } });
+  await screen.findByRole('button', { name: 'Choose a day' });
+  fireEvent.click(screen.getByRole('button', { name: 'Choose a day' }));
+  await screen.findByRole('dialog', { name: 'Choose a day' });
+  fireEvent.click(await screen.findByRole('button', { name: 'Sunday, October 11, 2026' }));
 
   await waitFor(() => {
     expect(seek).toHaveBeenCalledWith(Date.parse('2026-10-11T00:00:00Z'));
@@ -904,4 +905,52 @@ test('an address with something that is not a moment is live', async () => {
   await screen.findByRole('heading', { level: 2, name: 'Gate' });
   expect(gate()).toHaveAttribute('data-mode', 'live');
   expect(screen.getByRole('button', { name: 'LIVE' })).toBeInTheDocument();
+});
+
+/** Escape pressed with the focus in an open layer: whether it was default-prevented on its way up. */
+async function escapePrevented(): Promise<boolean> {
+  let prevented = false;
+  const seen = (event: KeyboardEvent) => {
+    if (event.key === 'Escape') prevented = event.defaultPrevented;
+  };
+  document.addEventListener('keydown', seen);
+  await userEvent.keyboard('{Escape}');
+  document.removeEventListener('keydown', seen);
+  return prevented;
+}
+
+test('Escape in the calendar closes it and the one-camera view stays', async () => {
+  window.location.hash = '#/live/gate';
+  renderRoute();
+  await screen.findByRole('heading', { level: 2, name: 'Gate' });
+  const opener = await screen.findByRole('button', { name: 'Choose a day' });
+  await userEvent.click(opener);
+  await screen.findByRole('dialog', { name: 'Choose a day' });
+
+  const prevented = await escapePrevented();
+
+  expect(prevented).toBe(true);
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+  expect(screen.getByRole('heading', { level: 2, name: 'Gate' })).toBeInTheDocument();
+  expect(window.location.hash).toBe('#/live/gate');
+  expect(opener).toHaveFocus();
+});
+
+test('Escape in View options closes it and the one-camera view stays', async () => {
+  window.location.hash = '#/live/gate';
+  renderRoute();
+  await screen.findByRole('heading', { level: 2, name: 'Gate' });
+  await userEvent.click(await screen.findByRole('button', { name: 'View options' }));
+  await screen.findByRole('dialog', { name: 'View options' });
+
+  const prevented = await escapePrevented();
+
+  expect(prevented).toBe(true);
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+  expect(screen.getByRole('heading', { level: 2, name: 'Gate' })).toBeInTheDocument();
+  expect(window.location.hash).toBe('#/live/gate');
 });

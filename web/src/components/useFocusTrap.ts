@@ -83,6 +83,8 @@ export function useFocusTrap(
     function onKeyDown(event: KeyboardEvent) {
       if (!element || open[open.length - 1] !== self) return;
       if (event.key === 'Escape') {
+        // The Escape that closes a layer goes no further: the view around it must not leave.
+        event.preventDefault();
         event.stopPropagation();
         escape.current();
         return;
@@ -106,8 +108,16 @@ export function useFocusTrap(
       }
     }
 
+    // Before anything on the page below sees it: the Escape that closes a layer is handled, so
+    // that the view around the layer (which leaves on an Escape nobody handled) stays.
+    function onKeyDownFirst(event: KeyboardEvent) {
+      if (event.key === 'Escape' && open[open.length - 1] === self) event.preventDefault();
+    }
+
+    document.addEventListener('keydown', onKeyDownFirst, true);
     document.addEventListener('keydown', onKeyDown);
     return () => {
+      document.removeEventListener('keydown', onKeyDownFirst, true);
       document.removeEventListener('keydown', onKeyDown);
       open.splice(open.indexOf(self), 1);
       for (const sibling of behind) sibling.removeAttribute('inert');

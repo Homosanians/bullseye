@@ -5,6 +5,7 @@ import { createApiClient } from '../api/client';
 import { ApiContext } from '../api/context';
 import { createMockControlPlane } from '../api/mock';
 import { TimeCell } from './playback';
+import { ZoneClock } from './zoneClock';
 import { TimeScroller, type TimeScrollerProps } from './TimeScroller';
 
 const NOW = Date.parse('2026-10-13T12:00:00Z');
@@ -439,7 +440,8 @@ test('coverage is asked for the view and one view above it, never past now', asy
 test('the day picker plays from the start of the day, and a room is kept for events beside the track', () => {
   const { onPlayAt } = scroller();
 
-  fireEvent.change(screen.getByLabelText('Day'), { target: { value: '2026-10-11' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Choose a day' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Sunday, October 11, 2026' }));
   expect(onPlayAt).toHaveBeenCalledWith(Date.parse('2026-10-11T00:00:00Z'));
   expect(screen.getByTestId('events-lane')).toBeInTheDocument();
   expect(
@@ -528,4 +530,73 @@ test('on its side the left and right arrows step earlier and later', async () =>
   await user.keyboard('{ArrowRight}');
   const later = onPlayAt.mock.lastCall?.[0] as number;
   expect(later).toBeGreaterThan(earlier);
+});
+
+test('the calendar button opens a calendar of the month, with today outlined and no Clear while live', () => {
+  scroller();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Choose a day' }));
+
+  expect(screen.getByRole('grid', { name: 'October 2026' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /^Tuesday, October 13, 2026/ })).toHaveAttribute(
+    'data-today',
+  );
+  expect(screen.queryByRole('button', { name: 'Clear' })).not.toBeInTheDocument();
+});
+
+test('Today plays from the start of today and closes the calendar', () => {
+  const { onPlayAt } = scroller();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Choose a day' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Today' }));
+
+  expect(onPlayAt).toHaveBeenCalledWith(Date.parse('2026-10-13T00:00:00Z'));
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
+
+test('in Playback the calendar marks the day of the picture, and Clear goes back to live', () => {
+  const time = new TimeCell();
+  const at = NOW - 2 * 24 * 60 * MINUTE;
+  time.set(at);
+  const { onLive } = scroller({ playback: { time, at } });
+
+  fireEvent.click(screen.getByRole('button', { name: 'Choose a day' }));
+  const picked = screen.getByRole('button', { name: /^Sunday, October 11, 2026/ });
+  expect(picked.closest('td')).toHaveAttribute('aria-selected', 'true');
+  fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+
+  expect(onLive).toHaveBeenCalledOnce();
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
+
+test('the days outside the footage of the camera are dimmed in the calendar', async () => {
+  scroller();
+  fireEvent.pointerDown(slider(), { pointerId: 1, clientY: 100, button: 0 });
+
+  fireEvent.click(screen.getByRole('button', { name: 'Choose a day' }));
+
+  await waitFor(() => {
+    expect(document.querySelectorAll('button[data-date][data-empty]').length).toBeGreaterThan(0);
+  });
+  expect(screen.getByRole('button', { name: /^Tuesday, October 13, 2026/ })).not.toHaveAttribute(
+    'data-empty',
+  );
+});
+
+test('in a zone with daylight saving time a day starts where the zone starts it, on the short day too', () => {
+  const { onPlayAt } = scroller({ clock: new ZoneClock('America/New_York') });
+
+  fireEvent.click(screen.getByRole('button', { name: 'Choose a day' }));
+  fireEvent.click(screen.getByRole('button', { name: 'October 2026, choose a month' }));
+  fireEvent.click(screen.getByRole('button', { name: 'March 2026' }));
+  // 8 March 2026 is the day the clocks went forward: 23 hours, from 05:00 UTC.
+  fireEvent.click(screen.getByRole('button', { name: /^Sunday, March 8, 2026/ }));
+  expect(onPlayAt).toHaveBeenLastCalledWith(Date.parse('2026-03-08T05:00:00Z'));
+
+  fireEvent.click(screen.getByRole('button', { name: 'Choose a day' }));
+  fireEvent.click(screen.getByRole('button', { name: 'October 2026, choose a month' }));
+  fireEvent.click(screen.getByRole('button', { name: 'March 2026' }));
+  // The day after starts at 04:00 UTC: an hour earlier than the one before it did.
+  fireEvent.click(screen.getByRole('button', { name: /^Monday, March 9, 2026/ }));
+  expect(onPlayAt).toHaveBeenLastCalledWith(Date.parse('2026-03-09T04:00:00Z'));
 });

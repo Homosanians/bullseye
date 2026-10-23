@@ -2346,17 +2346,6 @@
   gap: var(--space-1);
 }
 
-/* The date input is the calendar button's picker: it takes no room and is not seen. */
-.scrollerDayInput {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  width: 1px;
-  height: 1px;
-  opacity: 0;
-  pointer-events: none;
-}
-
 .scrollerPlayhead {
   position: absolute;
   right: 0;

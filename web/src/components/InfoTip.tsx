@@ -114,6 +114,7 @@ export function InfoTip({
         onKeyDown={(event) => {
           if (event.key === 'Escape' && open) {
             // Closes the tip only: a dialog or panel around it stays open.
+            event.preventDefault();
             event.stopPropagation();
             setPinned(false);
             setDismissed(true);
