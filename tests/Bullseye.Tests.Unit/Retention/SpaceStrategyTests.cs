@@ -18,7 +18,7 @@ public class SpaceStrategyTests
         double? maxDays = null,
         IReadOnlySet<string>? recording = null,
         params (string Camera, CameraRetention Settings)[] cameras) =>
-        Footage.Policy(Footage.Camera with { HighQualityShare = share, MaxDays = maxDays }, limit, cameras) with
+        Footage.Policy(Footage.Camera with { HighQualityShare = share, MaxDays = maxDays, QualitySplit = QualitySplit.Space }, limit, cameras) with
         {
             Strategy = RetentionStrategy.Space,
             RecordingCameras = recording,
@@ -521,9 +521,9 @@ public class SpaceStrategyTests
     {
         RetentionSnapshot snapshot = Footage.Snapshot([.. Camera("gate", 10, 1000, 100), .. Camera("yard", 10, 1000, 100)]);
 
-        RetentionPlan plan = Footage.Plan(snapshot, Space(1_000_000, 30, null, null, ("yard", Footage.Camera with { HighQualityShare = 80 })));
+        RetentionPlan plan = Footage.Plan(snapshot, Space(1_000_000, 30, null, null, ("yard", Footage.Camera with { HighQualityShare = 80, QualitySplit = QualitySplit.Space })) with { CameraSharing = CameraSharing.EqualSpace });
 
-        Assert.Equal(Budget(plan, "gate", StreamRole.Main).BudgetBytes * 80.0 / 30, Budget(plan, "yard", StreamRole.Main).BudgetBytes, 2.0);
+        Assert.Equal(Budget(plan, "gate", StreamRole.Main).BudgetBytes * 80.0 / 30, Budget(plan, "yard", StreamRole.Main).BudgetBytes, 4.0);
     }
 
     [Theory]

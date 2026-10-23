@@ -1,7 +1,13 @@
 import { areaHref } from '../../areas';
 import { choiceText, describeValue } from '../fields';
 import { DIM_INFO, FIT_INFO, LABELS_INFO } from '../../liveOptions';
-import { AGE_LIMIT_INFO, BALANCE_INFO, STRATEGY_INFO } from '../retentionText';
+import {
+  AGE_LIMIT_INFO,
+  BALANCE_INFO,
+  SHARING_INFO,
+  SPLIT_INFO,
+  STRATEGY_INFO,
+} from '../retentionText';
 import type { SettingsScope } from '../useSettingsScope';
 import { words } from './match';
 import type { IndexedRow } from './rank';
@@ -338,6 +344,22 @@ export const CATALOG: readonly CatalogEntry[] = [
       'balance',
       'days kept',
     ],
+  },
+  {
+    key: 'retention.camera_sharing',
+    card: 'retention.kept',
+    label: 'Cameras get',
+    help: SHARING_INFO,
+    options: ['The same history', 'The same space'],
+    keywords: ['busy cameras'],
+  },
+  {
+    key: 'retention.quality_split',
+    card: 'retention.kept',
+    label: 'The quality split',
+    help: SPLIT_INFO,
+    options: ['By time', 'By space'],
+    keywords: ['main stream', 'sub stream'],
   },
   {
     key: 'retention.max_days',

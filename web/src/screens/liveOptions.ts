@@ -11,7 +11,7 @@ export const LABEL_CHOICES = [
 ];
 
 export const LABELS_INFO =
-  'When a live picture shows the camera name and its status. Always: they are always there. On hover: while the pointer is over the picture or it has the keyboard focus; a tap shows them for a moment on a touch screen. Off: no name and no "Live", on hover only the name. Any other status than Live (Catching up, Unreachable, Needs attention, Playback) always shows, so a problem is never hidden. Screen readers always get the name and the status.';
+  'When a live picture shows the camera name and its status. Always: they are always there. On hover: while the pointer is over the picture or it has the keyboard focus; a tap shows them for a moment on a touch screen. Off: no name and no "Live", on hover only the name. Any other status than Live (Catching up, Unreachable, Needs attention, Playback) always shows, so a problem is never hidden. Screen readers always read out the name and the status.';
 
 export const DIM_INFO =
   'Dim the picture while a picture is catching up or holding a frame, so that a frozen frame is not taken for the present. Off: the picture keeps its full brightness and only the status label says "Catching up…".';

@@ -159,6 +159,12 @@ public static class SettingsValidator
 
         check.Level(SettingCatalog.RetentionMaxDays, layer.RetentionMaxDays is not null);
         check.MaxDays(layer.RetentionMaxDays?.Value);
+
+        check.Level(SettingCatalog.RetentionCameraSharing, layer.RetentionCameraSharing is not null);
+        check.Defined(SettingPaths.RetentionCameraSharing, layer.RetentionCameraSharing);
+
+        check.Level(SettingCatalog.RetentionQualitySplit, layer.RetentionQualitySplit is not null);
+        check.Defined(SettingPaths.RetentionQualitySplit, layer.RetentionQualitySplit);
         check.Level(SettingCatalog.SeamlessTiles, layer.SeamlessTiles is not null);
 
         check.Level(SettingCatalog.LiveQuality, layer.LiveQuality is not null);

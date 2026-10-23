@@ -80,6 +80,8 @@ public static class SettingsResolver
             RetentionStrategy = pass.Value(SettingCatalog.RetentionStrategy, layer => layer.RetentionStrategy, defaults.RetentionStrategy),
             RetentionHighQualityShare = pass.Value(SettingCatalog.RetentionHighQualityShare, layer => layer.RetentionHighQualityShare, defaults.RetentionHighQualityShare),
             RetentionMaxDays = pass.Optional(SettingCatalog.RetentionMaxDays, layer => layer.RetentionMaxDays, defaults.RetentionMaxDays),
+            RetentionCameraSharing = pass.Value(SettingCatalog.RetentionCameraSharing, layer => layer.RetentionCameraSharing, defaults.RetentionCameraSharing),
+            RetentionQualitySplit = pass.Value(SettingCatalog.RetentionQualitySplit, layer => layer.RetentionQualitySplit, defaults.RetentionQualitySplit),
             NetworkScanRange = pass.Reference(SettingCatalog.NetworkScanRange, layer => layer.NetworkScanRange, defaults.NetworkScanRange) ?? string.Empty,
             SeamlessTiles = pass.Value(SettingCatalog.SeamlessTiles, layer => layer.SeamlessTiles, defaults.SeamlessTiles),
             LiveQuality = pass.Value(SettingCatalog.LiveQuality, layer => layer.LiveQuality, defaults.LiveQuality),

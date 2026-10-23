@@ -15,6 +15,46 @@ public class RetentionStrategySettingsTests
         Assert.Null(defaults.RetentionMaxDays);
     }
 
+    [Fact]
+    public void Equal_time_and_a_split_by_time_are_the_defaults()
+    {
+        Assert.Equal(RetentionCameraSharing.EqualTime, BuiltInDefaults.Settings.RetentionCameraSharing);
+        Assert.Equal(RetentionQualitySplit.Time, BuiltInDefaults.Settings.RetentionQualitySplit);
+    }
+
+    [Fact]
+    public void The_sharing_is_global_only_and_the_split_is_global_and_per_camera()
+    {
+        var sharing = new SettingsLayer { RetentionCameraSharing = RetentionCameraSharing.EqualSpace };
+        var split = new SettingsLayer { RetentionQualitySplit = RetentionQualitySplit.Space };
+
+        Assert.Empty(SettingsValidator.Validate(sharing, SettingLayer.Global));
+        Assert.NotEmpty(SettingsValidator.Validate(sharing, SettingLayer.Camera));
+        Assert.Empty(SettingsValidator.Validate(split, SettingLayer.Global));
+        Assert.Empty(SettingsValidator.Validate(split, SettingLayer.Camera));
+    }
+
+    [Fact]
+    public void An_unknown_sharing_or_split_is_refused()
+    {
+        Assert.Single(SettingsValidator.Validate(new SettingsLayer { RetentionCameraSharing = (RetentionCameraSharing)9 }, SettingLayer.Global));
+        Assert.Single(SettingsValidator.Validate(new SettingsLayer { RetentionQualitySplit = (RetentionQualitySplit)9 }, SettingLayer.Global));
+    }
+
+    [Fact]
+    public void The_sharing_and_the_split_are_written_by_name_and_read_back()
+    {
+        var layer = new SettingsLayer { RetentionCameraSharing = RetentionCameraSharing.EqualSpace, RetentionQualitySplit = RetentionQualitySplit.Space };
+
+        string json = SettingsCodec.ToJson(layer);
+        var problems = new List<SettingProblem>();
+        SettingsLayer back = SettingsCodec.Parse(json, problems);
+
+        Assert.Contains("\"retention.camera_sharing\":\"equal_space\"", json, StringComparison.Ordinal);
+        Assert.Contains("\"retention.quality_split\":\"space\"", json, StringComparison.Ordinal);
+        Assert.Equal((RetentionCameraSharing.EqualSpace, RetentionQualitySplit.Space), (back.RetentionCameraSharing, back.RetentionQualitySplit));
+    }
+
     [Theory]
     [InlineData(10)]
     [InlineData(30)]

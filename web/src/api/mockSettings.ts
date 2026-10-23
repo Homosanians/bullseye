@@ -358,6 +358,24 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
         : `Must be between 1 and ${MAX_CAP_DAYS} days.`,
   },
   {
+    path: 'retention.camera_sharing',
+    levels: GLOBAL,
+    fallback: SETTING_DEFAULTS['retention.camera_sharing'] ?? null,
+    unit: 'sharing',
+    description:
+      'Automatic retention: how the disk is shared between cameras. equal_time gives every camera the same number of days (busy cameras get more disk); equal_space gives every camera the same space.',
+    check: oneOf(['equal_time', 'equal_space']),
+  },
+  {
+    path: 'retention.quality_split',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['retention.quality_split'] ?? null,
+    unit: 'split',
+    description:
+      "Automatic retention: what the high quality share divides. time keeps high quality for that part of the history; space gives that part of the camera's space to high quality.",
+    check: oneOf(['time', 'space']),
+  },
+  {
     path: 'liveview.seamless_tiles',
     levels: GLOBAL,
     fallback: SETTING_DEFAULTS['liveview.seamless_tiles'] ?? null,

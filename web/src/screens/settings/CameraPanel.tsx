@@ -110,7 +110,7 @@ export function CameraPanel({
   const hiddenPaths: readonly string[] =
     strategy === 'space'
       ? FIXED_DAYS_PATHS
-      : ['retention.high_quality_share', 'retention.max_days'];
+      : ['retention.high_quality_share', 'retention.quality_split', 'retention.max_days'];
   const isOwn = (path: string) => scope.stored(path)?.source === 'camera';
   const hidden = hiddenPaths.filter(isOwn);
   const overrides = CAMERA_PANEL_PATHS.filter(

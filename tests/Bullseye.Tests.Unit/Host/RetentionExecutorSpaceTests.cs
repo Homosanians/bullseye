@@ -37,9 +37,13 @@ public sealed class RetentionExecutorSpaceTests : IDisposable
             Version = 1,
             SpaceLimitBytes = 1_000 * U,
             RetentionStrategy = RetentionStrategy.Space,
+            GlobalRetention = SpaceSplit,
             Cameras = [Camera("gate"), Camera("yard")],
         };
     }
+
+    /// <summary>The retention these tests pin: Task 57 figures, which are those of the split by space.</summary>
+    private static readonly CameraRetention SpaceSplit = CoreConfiguration.DefaultRetention with { QualitySplit = QualitySplit.Space };
 
     private string IndexPath => Path.Combine(_directory.Path, SegmentIndex.FileName);
 
@@ -51,7 +55,7 @@ public sealed class RetentionExecutorSpaceTests : IDisposable
     }
 
     private static CoreCamera Camera(string id, bool recorded = true, CameraRetention? retention = null) =>
-        new(id, null, null, [new CoreStream(StreamRole.Main, new Uri("rtsp://192.0.2.1/main"), TimeSpan.FromSeconds(20), recorded), new CoreStream(StreamRole.Sub, new Uri("rtsp://192.0.2.1/sub"), TimeSpan.FromSeconds(20), recorded)], retention ?? CoreConfiguration.DefaultRetention);
+        new(id, null, null, [new CoreStream(StreamRole.Main, new Uri("rtsp://192.0.2.1/main"), TimeSpan.FromSeconds(20), recorded), new CoreStream(StreamRole.Sub, new Uri("rtsp://192.0.2.1/sub"), TimeSpan.FromSeconds(20), recorded)], retention ?? SpaceSplit);
 
     private RetentionExecutor Executor() => new(
         _index,
@@ -149,7 +153,7 @@ public sealed class RetentionExecutorSpaceTests : IDisposable
     {
         Record("gate", StreamRole.Main, 1, 5, startDaysAgo: 19);
         SegmentId[] young = Record("gate", StreamRole.Main, 1, 5);
-        CameraRetention capped = CoreConfiguration.DefaultRetention with { MaxDays = 10 };
+        CameraRetention capped = SpaceSplit with { MaxDays = 10 };
         _configuration = _configuration with { SpaceLimitBytes = 100_000 * U, GlobalRetention = capped, Cameras = [Camera("gate", retention: capped)] };
 
         RetentionReport report = await Executor().RunOnceAsync(CancellationToken.None);
@@ -180,7 +184,7 @@ public sealed class RetentionExecutorSpaceTests : IDisposable
     {
         // The sub stream is 50 minutes old, so all of it is kept; it holds 7 500 of a limit of 10 000. The main stream is within
         // its budget of ninety percent, and still must give up 4 700 units for the limit to hold: the last resort, main before sub.
-        CameraRetention ninety = CoreConfiguration.DefaultRetention with { HighQualityShare = 90 };
+        CameraRetention ninety = SpaceSplit with { HighQualityShare = 90 };
         SegmentId[] main = Record("gate", StreamRole.Main, 1, 50);
         Record("gate", StreamRole.Sub, 50.0 / (24 * 60), 1_500);
         _configuration = _configuration with { SpaceLimitBytes = 10_000 * U, GlobalRetention = ninety, Cameras = [Camera("gate", retention: ninety)] };
@@ -297,7 +301,7 @@ public sealed class RetentionExecutorSpaceTests : IDisposable
     public async Task A_share_outside_ten_to_ninety_deletes_nothing_and_says_the_policy_is_invalid()
     {
         Record("gate", StreamRole.Main, 4, 50);
-        CameraRetention broken = CoreConfiguration.DefaultRetention with { HighQualityShare = 5 };
+        CameraRetention broken = SpaceSplit with { HighQualityShare = 5 };
         _configuration = _configuration with { SpaceLimitBytes = 1_000 * U, GlobalRetention = broken, Cameras = [Camera("gate", retention: broken)] };
 
         RetentionReport report = await Executor().RunOnceAsync(CancellationToken.None);

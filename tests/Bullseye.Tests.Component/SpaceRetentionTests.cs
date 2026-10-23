@@ -41,7 +41,7 @@ public class SpaceRetentionTests(ITestOutputHelper results)
         IReadOnlyList<SimulatedStream> streams = [SimulatedStream.Cam1Main, SimulatedStream.Cam1Sub];
         var host = new HostConfiguration(root, SegmentLength, HostConfiguration.DefaultGopCacheBytes, new LogRuleSet(LogLevel.Information), SimulatedStream.Cameras(streams));
         const long limit = 4_500_000;
-        CameraRetention retention = CoreConfiguration.DefaultRetention with { HighQualityShare = 90 };
+        CameraRetention retention = CoreConfiguration.DefaultRetention with { HighQualityShare = 90, QualitySplit = QualitySplit.Space };
         CoreConfiguration started = host.ToCore(static _ => null, out _);
         CoreConfiguration configuration = started with
         {

@@ -40,6 +40,9 @@ public sealed record CameraRetention
     /// </summary>
     public int HighQualityShare { get; init; } = RetentionLimits.DefaultHighQualityShare;
 
+    /// <summary>What <see cref="HighQualityShare"/> divides: the history (default) or the space. Space strategy only.</summary>
+    public QualitySplit QualitySplit { get; init; } = QualitySplit.Time;
+
     /// <summary>
     /// <c>retention.max_days</c>, used under <see cref="RetentionStrategy.Space"/> only: nothing older is kept,
     /// whatever the space; from 1 to 3650. Null is no cap.
@@ -66,6 +69,9 @@ public sealed record RetentionPolicy
 
     /// <summary>How footage ages out. Not required: a policy that does not say is <see cref="RetentionStrategy.Days"/>.</summary>
     public RetentionStrategy Strategy { get; init; } = RetentionStrategy.Days;
+
+    /// <summary>Under the space strategy: how the limit is divided between cameras. Default equal time.</summary>
+    public CameraSharing CameraSharing { get; init; } = CameraSharing.EqualTime;
 
     /// <summary>
     /// Under <see cref="RetentionStrategy.Space"/>: the cameras that record now. A camera with footage that is not in
