@@ -292,14 +292,15 @@ wrong. Four of its kinds need a word here:
   speed) of real time; footage would then be stored as holes, play back too fast, and live view would
   never catch up. The recorder measures the rate over the first minute or two and, when it is steadily
   more than 2 % off, scales the camera's timestamps by it, so a minute of real time is a minute of
-  footage. The footage of that first minute or two stays as it was recorded (one gap or overlap on the
-  timeline, at the moment the correction starts; in that first stretch the frames' lengths in the
-  files follow the camera's wrong clock, so it plays too fast, and it is not buffered until the rate
-  is known because recording comes first). A camera whose clock runs fast was stamped ahead of the
-  clock in that first stretch, so its correction steps back to the clock once and that footage
-  overlaps the corrected footage; where footage overlaps, the playback timeline shows the
-  later-written one, which is the corrected footage (the player tells it by the segments that join
-  end to start). A camera whose rate keeps changing has its frames
+  footage. The rate is only trusted when it is at least 10 % off, steadily, over a window of at least
+  two minutes, so the first two or three minutes stay as they were recorded (a slow clock leaves one
+  gap on the timeline, at the moment the correction starts; in that first stretch the frames' lengths
+  in the files follow the camera's wrong clock, so it plays too fast, and it is not buffered until the
+  rate is known because recording comes first). A camera whose clock runs fast was stamped ahead of the
+  clock in that first stretch; time never steps back, so there is no overlap: the corrected footage
+  goes on from where the time stood, a little slower than real time (3 %), until it has caught up with
+  the clock, which takes about 33 times as long as the time it was ahead (a camera that ran two minutes
+  ahead takes about an hour and a quarter). The playback timeline shows footage in the future until then. A camera whose rate keeps changing has its frames
   stamped by the time they arrive instead. Nothing needs to be done; the alert clears when the camera's
   clock comes right. The setting `cameras.timestamps` (global, with a camera override) can force
   `camera` (always trust the camera's timestamps) or `arrival` (always use the arrival time); the

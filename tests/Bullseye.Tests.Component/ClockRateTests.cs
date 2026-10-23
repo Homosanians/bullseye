@@ -18,7 +18,7 @@ public class ClockRateTests(ITestOutputHelper results)
 {
     private static readonly TimeSpan Tolerance = TimeSpan.FromMilliseconds(5);
     private static readonly TimeSpan Slack = TimeSpan.FromSeconds(1);
-    private static readonly TimeSpan FirstWindow = TimeSpan.FromSeconds(110);
+    private static readonly TimeSpan FirstWindow = TimeSpan.FromSeconds(200);
     private static readonly TimeSpan Measured = TimeSpan.FromSeconds(75);
 
     private static SimulatedStream Stream(string name) => new(name, StreamRole.Main, $"{name}/main", "hevc", 1280, 720, Silence: TimeSpan.FromSeconds(20));
@@ -35,7 +35,7 @@ public class ClockRateTests(ITestOutputHelper results)
         // The rate is found in the first minute or so and the footage switches to real time at a keyframe.
         await Task.Delay(FirstWindow);
         StreamPipeline pipeline = Assert.Single(run.Core.Streams);
-        Assert.Equal(ClockCorrectionMode.RateCorrected, pipeline.ClockCorrection.Mode);
+        Assert.True(pipeline.ClockCorrection.Mode == ClockCorrectionMode.RateCorrected, $"{pipeline.ClockCorrection}\n{run.Log}");
         double expected = name == "slow" ? 0.5 : 2.0;
         Assert.InRange(pipeline.ClockCorrection.MediaRate, expected * 0.97, expected * 1.03);
 
