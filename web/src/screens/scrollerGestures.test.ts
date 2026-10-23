@@ -1,6 +1,8 @@
 import { expect, test } from 'vitest';
 import {
   EDGE_MAX_PX_PER_S,
+  EDGE_OVERSHOOT_MAX_FACTOR,
+  EDGE_OVERSHOOT_PX,
   EDGE_ZONE_PX,
   MOMENTUM_MIN_PX_PER_S,
   MOMENTUM_TAU_MS,
@@ -156,8 +158,6 @@ test('the edge speed is nothing outside the zone and grows to a limit at the end
   expect(edgeSpeed(EDGE_ZONE_PX)).toBe(0);
   expect(edgeSpeed(EDGE_ZONE_PX + 100)).toBe(0);
   expect(edgeSpeed(0)).toBe(EDGE_MAX_PX_PER_S);
-  // Past the end it is the limit still.
-  expect(edgeSpeed(-30)).toBe(EDGE_MAX_PX_PER_S);
   const speeds = [40, 30, 20, 10, 0].map(edgeSpeed);
   expect(speeds.every((speed, index) => index === 0 || speed > (speeds[index - 1] ?? 0))).toBe(
     true,
@@ -165,13 +165,36 @@ test('the edge speed is nothing outside the zone and grows to a limit at the end
   expect(edgeSpeed(EDGE_ZONE_PX / 2)).toBeCloseTo(EDGE_MAX_PX_PER_S / 2, 6);
 });
 
+test('past the end the speed grows with the square of the overshoot, to a cap', () => {
+  expect(edgeSpeed(-EDGE_OVERSHOOT_PX)).toBeCloseTo(2 * EDGE_MAX_PX_PER_S, 6);
+  expect(edgeSpeed(-3 * EDGE_OVERSHOOT_PX)).toBeCloseTo(10 * EDGE_MAX_PX_PER_S, 6);
+  const cap = EDGE_MAX_PX_PER_S * EDGE_OVERSHOOT_MAX_FACTOR;
+  expect(edgeSpeed(-375)).toBeLessThanOrEqual(cap);
+  expect(edgeSpeed(-400)).toBe(cap);
+  expect(edgeSpeed(-5000)).toBe(cap);
+  const speeds = [0, -5, -30, -60, -120, -180, -300, -380].map(edgeSpeed);
+  expect(speeds.every((speed, index) => index === 0 || speed >= (speeds[index - 1] ?? 0))).toBe(
+    true,
+  );
+  expect(edgeSpeed(-1)).toBeGreaterThan(edgeSpeed(0));
+});
+
+test('the overshoot speeds up both ends, and the sign says which way', () => {
+  const length = 624;
+  expect(edgeScroll(-EDGE_OVERSHOOT_PX, length)).toBeCloseTo(2 * EDGE_MAX_PX_PER_S, 6);
+  expect(edgeScroll(length + 3 * EDGE_OVERSHOOT_PX, length)).toBeCloseTo(
+    -10 * EDGE_MAX_PX_PER_S,
+    6,
+  );
+});
+
 test('near the now end the window scrolls later, near the past end earlier, mid-track not at all', () => {
   const length = 624;
   expect(edgeScroll(10, length)).toBeGreaterThan(0);
   expect(edgeScroll(length - 10, length)).toBeLessThan(0);
   expect(edgeScroll(length / 2, length)).toBe(0);
-  expect(edgeScroll(-5, length)).toBe(EDGE_MAX_PX_PER_S);
-  expect(edgeScroll(length + 5, length)).toBe(-EDGE_MAX_PX_PER_S);
+  expect(edgeScroll(0, length)).toBe(EDGE_MAX_PX_PER_S);
+  expect(edgeScroll(length, length)).toBe(-EDGE_MAX_PX_PER_S);
 });
 
 test('auto-scroll stops at now, and at the oldest footage and a little', () => {
