@@ -9,7 +9,7 @@ import {
   type RefObject,
 } from 'react';
 import { useApi } from '../api/context';
-import type { ApiClient } from '../api/client';
+import { ApiError, type ApiClient } from '../api/client';
 import { COVERAGE_MAX_RANGE_MS, type Coverage, type StreamRole } from '../api/types';
 import { Icon } from '../components/Icon';
 import { coverageFailed, coverageServed } from './coverageServed';
@@ -123,6 +123,21 @@ function useHeight(element: RefObject<HTMLElement | null>, horizontal: boolean):
   return height > 0 ? height : FALLBACK_HEIGHT_PX;
 }
 
+/** A coverage call that failed is asked again after this long, doubling up to the longest. */
+export const COVERAGE_RETRY_MS = 2_000;
+export const COVERAGE_RETRY_MAX_MS = 30_000;
+
+/** How long to wait before the retry that follows `failures` failures in a row (1 or more). */
+export function coverageRetryDelay(failures: number): number {
+  return Math.min(COVERAGE_RETRY_MS * 2 ** (failures - 1), COVERAGE_RETRY_MAX_MS);
+}
+
+/** A failure that asking again may mend: not a refusal of the request itself (4xx, but 408 and 429). */
+function worthAskingAgain(error: unknown): boolean {
+  if (!(error instanceof ApiError)) return true;
+  return error.status < 400 || error.status >= 500 || error.status === 408 || error.status === 429;
+}
+
 /** The grid's scroller asks for this many cameras' coverage at once. */
 export const COVERAGE_CONCURRENCY = 4;
 /** An answer is reused this long: a camera added to the grid asks for itself only. */
@@ -226,7 +241,7 @@ function useFootage(
   view: ScaleView,
   nowMs: number,
   enabled: boolean,
-): { loaded: LoadedCoverage | null; loading: boolean } {
+): { loaded: LoadedCoverage | null; loading: boolean; failed: boolean } {
   const api = useApi();
   const cache = useRef(new CoverageCache());
   const camerasRef = useRef(cameras);
@@ -234,7 +249,10 @@ function useFootage(
     camerasRef.current = cameras;
   });
   const [footage, setFootage] = useState<LoadedCoverage | null>(null);
-  const [failedFor, setFailedFor] = useState('');
+  // The window that failed, how many times in a row, and whether asking again is of any use.
+  const [failure, setFailure] = useState<{ key: string; count: number; again: boolean } | null>(
+    null,
+  );
   const span = spanOf(view);
   // In whole minutes, so that the ticking top does not ask again every second. The widest view is
   // a day, and three of them are well inside the 31 days coverage answers; the bound holds it there.
@@ -247,14 +265,17 @@ function useFootage(
     footage.toMs >= visibleTo;
   const key = `${deviceId}:${String(visibleFrom)}:${String(visibleTo)}`;
   const served = coverageServed(api);
+  const failures = failure?.key === key ? failure.count : 0;
+  const giveUp = failure?.key === key && !failure.again;
   useEffect(() => {
-    if (!served || held || !enabled) return;
+    if (!served || held || !enabled || giveUp) return;
     let current = true;
     const wanted = prefetchWindow(
       { topMs: visibleTo, zoom: view.zoom },
       nowMs,
       COVERAGE_MAX_RANGE_MS,
     );
+    const delay = failures === 0 ? COVERAGE_DELAY_MS : coverageRetryDelay(failures);
     const timer = setTimeout(() => {
       loadCoverage(
         api,
@@ -266,28 +287,35 @@ function useFootage(
       ).then(
         (loadedWindow) => {
           if (current) {
-            setFailedFor('');
+            setFailure(null);
             setFootage({ deviceId, fromMs: wanted.fromMs, toMs: wanted.toMs, ...loadedWindow });
           }
         },
         (error: unknown) => {
           if (!current) return;
           coverageFailed(api, error);
-          setFailedFor(key);
-          setFootage(null);
+          // What was held stays drawn; the failure is told, and the window is asked for again
+          // after a pause that grows (a quiet retry), unless the box refused the request itself.
+          setFailure((last) => ({
+            key,
+            count: last?.key === key ? last.count + 1 : 1,
+            again: worthAskingAgain(error),
+          }));
         },
       );
-    }, COVERAGE_DELAY_MS);
+    }, delay);
     return () => {
       current = false;
       clearTimeout(timer);
     };
     // `visibleTo` and `visibleFrom` are what `key` is made of; `nowMs` only bounds the window.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api, deviceId, served, held, enabled, visibleFrom, visibleTo, view.zoom]);
+  }, [api, deviceId, served, held, enabled, giveUp, failures, visibleFrom, visibleTo, view.zoom]);
+  const failed = served && enabled && !held && failure?.key === key;
   return {
     loaded: footage !== null && footage.deviceId === deviceId ? footage : null,
-    loading: served && enabled && !held && failedFor !== key,
+    loading: served && enabled && !held && !failed,
+    failed,
   };
 }
 
@@ -656,8 +684,10 @@ export function TimeScroller({
   // devices), so that the window is asked for again only when a camera is added or removed.
   const footageKey =
     cameras === undefined ? deviceId : gridCoverageId(cameras.map((camera) => camera.id));
-  // The grid's scroller in live asks for no camera's coverage until it is touched (a press, a key,
-  // the wheel, the focus): a grid of many cameras that is only watched fetches nothing.
+  // The coverage is asked for as soon as the scroller is shown, the grid's too (Task 78: a watched
+  // grid with an empty track read as no footage at all; it is at most four calls at a time, and
+  // kept for a minute). Only the oldest footage waits for a touch (a press, a key, the wheel, the
+  // focus): it bounds how far back the window scrolls.
   const [touched, setTouched] = useState(false);
   const touch = () => {
     if (!touched) setTouched(true);
@@ -676,13 +706,7 @@ export function TimeScroller({
   useEffect(() => {
     callbacks.current = { onPreview, onPreviewCancel, setZoom };
   });
-  const { loaded, loading } = useFootage(
-    footageKey,
-    cameras,
-    view,
-    now,
-    cameras === undefined || touched || playing,
-  );
+  const { loaded, loading, failed } = useFootage(footageKey, cameras, view, now, true);
   const qualities = useMemo(() => qualitiesOf(loaded?.value ?? null, streams), [loaded, streams]);
   const bars = loaded === null ? [] : trackBars(qualities, view, height);
   const ticks = loaded === null ? [] : lostTicks(loaded.value.drops, view, height);
@@ -1409,6 +1433,11 @@ export function TimeScroller({
           </span>
         )}
       </div>
+      {failed && (
+        <p className={styles.scrollerNote} role="status" data-testid="coverage-note">
+          The footage could not be loaded. Trying again.
+        </p>
+      )}
       {loaded !== null && <p className="sr-only">Recorded footage is drawn on the scale.</p>}
     </section>
   );

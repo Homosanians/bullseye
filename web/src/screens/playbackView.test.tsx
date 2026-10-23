@@ -577,9 +577,10 @@ test('a hidden tab lets go of the recording after a moment, and leaving the view
   expect(stop).toHaveBeenCalled();
 });
 
-test('another camera picked from the thumbnails starts live, and the recording of the one before stops', async () => {
+test('another camera picked from the thumbnails in Playback opens at the same moment, and the recording of the one before stops', async () => {
   const user = userEvent.setup();
   const stop = vi.spyOn(RecordedPlayer.prototype, 'stop');
+  const seek = vi.spyOn(RecordedPlayer.prototype, 'seek');
   window.location.hash = `#/live/gate?at=${NOW - 3 * HOUR}`;
   renderRoute(() => new Promise<ArrayBuffer>(() => undefined));
   await within(await screen.findByRole('figure', { name: 'Gate' })).findByText(/^Playback · /);
@@ -587,10 +588,240 @@ test('another camera picked from the thumbnails starts live, and the recording o
   await user.click(screen.getByRole('button', { name: 'Show Yard large' }));
 
   await screen.findByRole('toolbar', { name: 'Controls of Yard' });
+  expect(window.location.hash).toBe(`#/live/yard?at=${NOW - 3 * HOUR}`);
+  const yard = screen.getByRole('figure', { name: 'Yard' });
+  expect(yard).toHaveAttribute('data-mode', 'playback');
+  await within(yard).findByText(/^Playback · /);
+  expect(screen.queryByRole('button', { name: 'LIVE' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Back to live' })).toBeInTheDocument();
+  await waitFor(() => {
+    expect(seek).toHaveBeenLastCalledWith(NOW - 3 * HOUR);
+  });
+  expect(stop).toHaveBeenCalled();
+});
+
+test('a camera picked while the picture is playing keeps the time it had reached; Back returns to the camera left, at that time', async () => {
+  const user = userEvent.setup();
+  window.location.hash = `#/live/gate?at=${NOW - 3 * HOUR}`;
+  renderRoute(() => new Promise<ArrayBuffer>(() => undefined));
+  const bar = await screen.findByRole('toolbar', { name: 'Controls of Gate' });
+  await user.click(within(bar).getByRole('button', { name: 'Forward 10 seconds' }));
+  const reached = NOW - 3 * HOUR + 10_000;
+  expect(window.location.hash).toBe(`#/live/gate?at=${reached}`);
+
+  await user.click(screen.getByRole('button', { name: 'Show Yard large' }));
+  await screen.findByRole('toolbar', { name: 'Controls of Yard' });
+  expect(window.location.hash).toBe(`#/live/yard?at=${reached}`);
+
+  act(() => {
+    window.history.back();
+  });
+  await screen.findByRole('toolbar', { name: 'Controls of Gate' });
+  expect(window.location.hash).toBe(`#/live/gate?at=${reached}`);
+});
+
+test('a camera picked while the picture is paused opens paused at the same moment', async () => {
+  const user = userEvent.setup();
+  const pause = vi.spyOn(RecordedPlayer.prototype, 'pause');
+  window.location.hash = `#/live/gate?at=${NOW - 3 * HOUR}`;
+  renderRoute(() => new Promise<ArrayBuffer>(() => undefined));
+  const bar = await screen.findByRole('toolbar', { name: 'Controls of Gate' });
+  await user.click(within(bar).getByRole('button', { name: 'Pause' }));
+  expect(pause).toHaveBeenCalledTimes(1);
+
+  await user.click(screen.getByRole('button', { name: 'Show Yard large' }));
+  await screen.findByRole('toolbar', { name: 'Controls of Yard' });
+
+  expect(window.location.hash).toBe(`#/live/yard?at=${NOW - 3 * HOUR}`);
+  // The new camera's player was paused as it was made: one pause for Gate's, one for Yard's.
+  expect(pause).toHaveBeenCalledTimes(2);
+});
+
+test('the pause goes to the next camera only, not to a player made later', async () => {
+  const user = userEvent.setup();
+  const pause = vi.spyOn(RecordedPlayer.prototype, 'pause');
+  window.location.hash = `#/live/gate?at=${NOW - 3 * HOUR}`;
+  renderRoute(() => new Promise<ArrayBuffer>(() => undefined));
+  const bar = await screen.findByRole('toolbar', { name: 'Controls of Gate' });
+  await user.click(within(bar).getByRole('button', { name: 'Pause' }));
+  await user.click(screen.getByRole('button', { name: 'Show Yard large' }));
+  await screen.findByRole('toolbar', { name: 'Controls of Yard' });
+  expect(pause).toHaveBeenCalledTimes(2);
+
+  // Live again, then a past moment: a new player, which nothing asked to pause.
+  await user.click(screen.getByRole('button', { name: 'Back to live' }));
+  await waitFor(() => {
+    expect(screen.getByRole('button', { name: 'LIVE' })).toBeInTheDocument();
+  });
+  act(() => {
+    slider().focus();
+  });
+  await user.keyboard('{ArrowDown}');
+  await within(screen.getByRole('figure', { name: 'Yard' })).findByText(/^Playback · /);
+  expect(pause).toHaveBeenCalledTimes(2);
+});
+
+test('a camera picked right after a pick on the scroller opens at the picked moment, not at the old time', async () => {
+  window.location.hash = `#/live/gate?at=${NOW - 3 * HOUR}`;
+  renderRoute(() => new Promise<ArrayBuffer>(() => undefined));
+  await screen.findByRole('toolbar', { name: 'Controls of Gate' });
+  act(() => {
+    slider().focus();
+  });
+  const button = screen.getByRole('button', { name: 'Show Yard large' });
+  act(() => {
+    fireEvent.keyDown(slider(), { key: 'ArrowDown' });
+    fireEvent.keyDown(slider(), { key: 'ArrowDown' });
+    // Before anything has rendered or landed: the viewer is at the second pick.
+  });
+  const picked = atIn(window.location.hash);
+  expect(picked).toBeLessThan(NOW - 3 * HOUR);
+  fireEvent.click(button);
+
+  await screen.findByRole('toolbar', { name: 'Controls of Yard' });
+  expect(window.location.hash).toBe(`#/live/yard?at=${picked}`);
+});
+
+/** Players that say a time of their own after a seek (what the picture shows while it lands). */
+function playersShowing(after: (target: number, tell: (ms: number) => void) => void) {
+  vi.spyOn(RecordedPlayer.prototype, 'seek').mockImplementation(function (
+    this: RecordedPlayer,
+    ms: number,
+  ) {
+    const options = (this as unknown as { options: { onTime: (ms: number) => void } }).options;
+    after(ms, (at) => {
+      options.onTime(at);
+    });
+    return Promise.resolve();
+  });
+}
+
+async function openGate(at: number) {
+  window.location.hash = `#/live/gate?at=${at}`;
+  renderRoute(() => new Promise<ArrayBuffer>(() => undefined));
+  await screen.findByRole('toolbar', { name: 'Controls of Gate' });
+  act(() => {
+    slider().focus();
+  });
+}
+
+const pickThenSwitch = async (key: string) => {
+  act(() => {
+    fireEvent.keyDown(slider(), { key });
+  });
+  const picked = atIn(window.location.hash);
+  fireEvent.click(screen.getByRole('button', { name: 'Show Yard large' }));
+  await screen.findByRole('toolbar', { name: 'Controls of Yard' });
+  return picked;
+};
+
+test('a pick into the past while the picture shows a later time: the next camera opens at the pick', async () => {
+  playersShowing((_target, tell) => {
+    tell(NOW - HOUR);
+  });
+  await openGate(NOW - 3 * HOUR);
+  const picked = await pickThenSwitch('ArrowDown');
+  expect(picked).not.toBe(NOW - HOUR);
+  expect(window.location.hash).toBe(`#/live/yard?at=${picked}`);
+});
+
+test('a pick into the future while the picture shows an earlier time: the next camera opens at the pick', async () => {
+  playersShowing((_target, tell) => {
+    tell(NOW - 5 * HOUR);
+  });
+  await openGate(NOW - 3 * HOUR);
+  const picked = await pickThenSwitch('ArrowUp');
+  expect(picked).not.toBe(NOW - 5 * HOUR);
+  expect(window.location.hash).toBe(`#/live/yard?at=${picked}`);
+});
+
+test('after the address changes from elsewhere, a switch uses the picture time, not a stale target', async () => {
+  playersShowing((_target, tell) => {
+    tell(NOW - HOUR);
+  });
+  await openGate(NOW - 3 * HOUR);
+  act(() => {
+    fireEvent.keyDown(slider(), { key: 'ArrowDown' });
+  });
+  // A link, Back or forward: the address is somewhere else now.
+  act(() => {
+    window.location.hash = `#/live/gate?at=${NOW - 2 * HOUR}`;
+  });
+  await waitFor(() => {
+    expect(slider().getAttribute('aria-valuenow')).toBe(String(NOW - HOUR));
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Show Yard large' }));
+  await screen.findByRole('toolbar', { name: 'Controls of Yard' });
+  expect(window.location.hash).toBe(`#/live/yard?at=${NOW - HOUR}`);
+});
+
+test('once the picture has landed on the pick, a switch uses the picture time as it plays on', async () => {
+  const told: ((ms: number) => void)[] = [];
+  playersShowing((_target, tell) => {
+    told.push(tell);
+  });
+  await openGate(NOW - 3 * HOUR);
+  const before = told.length;
+  act(() => {
+    fireEvent.keyDown(slider(), { key: 'ArrowDown' });
+  });
+  const picked = atIn(window.location.hash);
+  const tell = told[told.length - 1];
+  expect(told.length).toBeGreaterThan(before);
+  // The picture lands near the pick (after the call that made the seek), then plays on.
+  await act(async () => {
+    await Promise.resolve();
+    tell?.(picked + 500);
+    tell?.(picked + 5000);
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Show Yard large' }));
+  await screen.findByRole('toolbar', { name: 'Controls of Yard' });
+  expect(window.location.hash).toBe(`#/live/yard?at=${picked + 5000}`);
+});
+
+test('a camera with no footage at that moment shows the gap and stays in Playback, with the way back to live', async () => {
+  const user = userEvent.setup();
+  // Yard has nothing recorded; the moment is inside Gate's footage.
+  const nothingForYard = (path: string, body: unknown) => {
+    if (!/\/devices\/yard\/(coverage|footage)/.test(path)) return body;
+    if (path.includes('/coverage')) {
+      return {
+        streams: [
+          { role: 'main', ranges: [] },
+          { role: 'sub', ranges: [] },
+        ],
+        drops: [],
+      };
+    }
+    return { items: [] };
+  };
+  window.location.hash = `#/live/gate?at=${NOW - 3 * HOUR}`;
+  renderRoute(() => new Promise<ArrayBuffer>(() => undefined), nothingForYard);
+  await within(await screen.findByRole('figure', { name: 'Gate' })).findByText(/^Playback · /);
+
+  await user.click(screen.getByRole('button', { name: 'Show Yard large' }));
+  await screen.findByRole('toolbar', { name: 'Controls of Yard' });
+
+  expect(window.location.hash).toBe(`#/live/yard?at=${NOW - 3 * HOUR}`);
+  const yard = screen.getByRole('figure', { name: 'Yard' });
+  expect(yard).toHaveAttribute('data-mode', 'playback');
+  expect(screen.getByRole('button', { name: 'Back to live' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'LIVE' })).not.toBeInTheDocument();
+  expect(window.location.hash).toContain('?at=');
+});
+
+test('a camera picked from live stays live', async () => {
+  const user = userEvent.setup();
+  window.location.hash = '#/live/gate';
+  renderRoute();
+  await screen.findByRole('toolbar', { name: 'Controls of Gate' });
+
+  await user.click(screen.getByRole('button', { name: 'Show Yard large' }));
+
+  await screen.findByRole('toolbar', { name: 'Controls of Yard' });
   expect(window.location.hash).toBe('#/live/yard');
   expect(screen.getByRole('figure', { name: 'Yard' })).toHaveAttribute('data-mode', 'live');
   expect(screen.getByRole('button', { name: 'LIVE' })).toBeInTheDocument();
-  expect(stop).toHaveBeenCalled();
 });
 
 test('opened from the grid, then into the past, Escape goes back to the grid and the camera’s tile has the focus', async () => {
@@ -629,11 +860,11 @@ test('a thumbnail picked in Playback, then Escape, still comes to the grid and t
   await user.keyboard('{ArrowDown}');
   await within(gate()).findByText(/^Playback · /);
 
-  // Yard is picked from the thumbnails: it starts live, and the Playback entry of Gate is left
-  // below it in the history.
+  // Yard is picked from the thumbnails: it opens at the same moment, and the Playback entry of
+  // Gate is left below it in the history.
   await user.click(screen.getByRole('button', { name: 'Show Yard large' }));
   await screen.findByRole('toolbar', { name: 'Controls of Yard' });
-  expect(window.location.hash).toBe('#/live/yard');
+  expect(window.location.hash).toMatch(/^#\/live\/yard\?at=\d+$/);
 
   await user.keyboard('{Escape}');
 

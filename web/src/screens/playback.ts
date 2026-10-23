@@ -202,6 +202,11 @@ export function usePlayback({
   const written = useRef<number[]>([]);
   /** The quality the viewer wants, while the other plays because only it has footage here. */
   const fellBack = useRef<StreamRole | null>(null);
+  /**
+   * Another camera was picked while the picture was paused: the next camera's first player is
+   * paused too (the viewer's pause goes with them from camera to camera, Task 78).
+   */
+  const carryPause = useRef(false);
   const [fell, setFell] = useState<StreamRole | null>(null);
   const speedRef = useRef<PlaybackSpeed>(1);
   const latest = useRef({ wanted, coverage, clock, onAddress, roles });
@@ -367,6 +372,10 @@ export function usePlayback({
           },
         });
         player.current = { role: forRole, player: created };
+        if (carryPause.current) {
+          carryPause.current = false;
+          created.pause();
+        }
         made = created;
       }
       made.setRate(speedRef.current);
@@ -466,6 +475,7 @@ export function usePlayback({
   // Another camera, or leaving the view: what was playing or said was about the one before.
   useEffect(() => {
     return () => {
+      carryPause.current = player.current?.player.paused ?? false;
       stopPlayer();
       pictureHold.set(false);
       endPreview();
@@ -480,8 +490,12 @@ export function usePlayback({
 
   // The address asks for a moment (a reload, Back, a link) or for live.
   useEffect(() => {
-    if (deviceId === null) return;
+    if (deviceId === null) {
+      carryPause.current = false;
+      return;
+    }
     if (at === null) {
+      carryPause.current = false;
       if (written.current.length > 0 || player.current !== null) {
         stopPlayer();
         pictureHold.set(false);
@@ -506,6 +520,9 @@ export function usePlayback({
     const choice = choose(at);
     fellBack.current = choice.fellFrom ?? null;
     void begin(at, choice.role, choice.said);
+    // The first player took the pause if there was one to take (a player is made at once, before
+    // anything is awaited); whatever is left must not pause a later, unrelated player.
+    carryPause.current = false;
   }, [deviceId, at, begin, choose, endPreview, pictureHold, stopPlayer, time]);
 
   // A tab that is hidden lets go of the recording, and plays on when it is shown again.

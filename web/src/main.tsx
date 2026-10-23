@@ -83,6 +83,23 @@ async function start() {
         segmentLog.open -= 1;
       }
     };
+    // ?coverageFail=<n> makes the first n coverage calls answer 503, for a browser test of the retry.
+    let coverageFailures = Number(
+      new URLSearchParams(window.location.search).get('coverageFail') ?? 0,
+    );
+    const covering = mockFetch;
+    mockFetch = (input, init) => {
+      if (coverageFailures > 0 && input.includes('/coverage')) {
+        coverageFailures -= 1;
+        return Promise.resolve(
+          new Response(JSON.stringify({ type: 'urn:bullseye:problem:media-down', title: 'Down' }), {
+            status: 503,
+            headers: { 'content-type': 'application/problem+json' },
+          }),
+        );
+      }
+      return covering(input, init);
+    };
     mockSocket = (await import('./video/mockLive')).createMockLiveSocket;
     mockFetchBytes = () =>
       Promise.reject(new RecordingsUnavailable('The demo has no recordings to play.'));

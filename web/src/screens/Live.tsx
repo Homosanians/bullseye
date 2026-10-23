@@ -51,6 +51,12 @@ export function columnsFor(count: number): number {
   return Math.max(1, Math.min(6, Math.ceil(Math.sqrt(count))));
 }
 
+/** A seek that has not landed after this long is not waited for when another camera is picked. */
+const PENDING_SEEK_MS = 5000;
+
+/** A picture this near its target (either side) has landed. */
+const SEEK_LANDED_MS = 1000;
+
 const noQuality = () => undefined;
 /** The grid in Playback holds no frame: it has no preview. */
 const NO_HOLD = new PictureHold();
@@ -106,6 +112,24 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   }
   /** True when this screen added the address of the Playback to the history: Back leads to live. */
   const playbackPushed = useRef(false);
+  /** The target of the last seek written to the address, and when: until the picture lands on it. */
+  const pendingSeek = useRef<{ at: number; stamp: number; fresh: boolean } | null>(null);
+  /** The target of a seek the picture has not reached (`shown` is the time it still shows), else null. */
+  const pendingTarget = useCallback((shown: number | null): number | null => {
+    const seeking = pendingSeek.current;
+    return seeking !== null &&
+      Date.now() - seeking.stamp < PENDING_SEEK_MS &&
+      (shown === null || Math.abs(shown - seeking.at) > SEEK_LANDED_MS)
+      ? seeking.at
+      : null;
+  }, []);
+  // The address changed from anywhere but a seek of this screen (Back, forward, a link): what
+  // was waited for is no longer the viewer's place.
+  useEffect(() => {
+    if (pendingSeek.current !== null && pendingSeek.current.at !== pathAt) {
+      pendingSeek.current = null;
+    }
+  }, [pathAt]);
   /** True once Playback was entered from live since the view was opened from the grid. */
   const playbackTouched = useRef(false);
   const grid = useRef<HTMLUListElement>(null);
@@ -289,6 +313,12 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
       if (stagedId === null) return;
       const here = atIn(parseRoute(window.location.hash).path);
       setAddressAt(atMs);
+      // `fresh`: the player sets its time to the target in the same call; that is not a landing.
+      const made = { at: atMs, stamp: Date.now(), fresh: true };
+      pendingSeek.current = made;
+      queueMicrotask(() => {
+        made.fresh = false;
+      });
       setPaused(null);
       if (here === null) {
         // From live: a new step in the history, so that Back comes back to live.
@@ -301,6 +331,21 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
       }
     },
   });
+  // The picture lands on the target of a seek: from then on the picture's own time is the place.
+  useEffect(() => {
+    const time = playback.time;
+    return time.subscribe(() => {
+      const seeking = pendingSeek.current;
+      if (
+        seeking !== null &&
+        !seeking.fresh &&
+        time.value !== null &&
+        Math.abs(time.value - seeking.at) <= SEEK_LANDED_MS
+      ) {
+        pendingSeek.current = null;
+      }
+    });
+  }, [playback.time]);
   const neighbours = useNeighbours({
     time: playback.time,
     fallbackAt: addressAt,
@@ -319,6 +364,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   /** Back to live: through the live start of the tile, with the history as it was before. */
   const goLive = () => {
     setPaused(null);
+    pendingSeek.current = null;
     // A camera that is not on this box has nothing to go back to.
     if (addressAt === null || (opened !== null && stagedId === null)) return;
     setAddressAt(null);
@@ -435,7 +481,26 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     pickedHere.current = device.id;
     lastChosen.current = device.id;
     setPickedId(device.id);
-    window.location.replace(liveHref(device.id));
+    if (addressAt === null || stagedId === null) {
+      window.location.replace(liveHref(device.id));
+      return;
+    }
+    // In Playback another camera opens at the same moment (Task 78), paused or playing as the
+    // picture was, in a step of its own in the history so that Back returns to the camera left
+    // at its moment. The step back to live is no longer the browser's Back: it is a new address.
+    // A seek that has not landed yet (the picture has not reached its target) is where the
+    // viewer is: its target, not the time the picture still shows.
+    const moment = Math.round(
+      pendingTarget(playback.time.value) ?? playback.time.value ?? addressAt,
+    );
+    playbackPushed.current = false;
+    playbackTouched.current = true;
+    setPaused(null);
+    pendingSeek.current = null;
+    // The camera left keeps the moment it had reached in its own entry (no event: the screen is
+    // not to seek again), so that Back comes to it there.
+    window.history.replaceState(window.history.state, '', liveHref(stagedId, moment));
+    go(liveHref(device.id, moment));
   };
   const close = () => {
     setPickedId(null);
@@ -597,6 +662,26 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
       data-grid={gridMode ? 'playback' : undefined}
     >
       {!stagedMode && <SystemCards devices={devices} />}
+      {!stagedMode && devices.length > 0 && (
+        // The same scroller as the one-camera view, for all the cameras: its track is where at
+        // least one of them has footage, and a past time picked on it plays every tile. On the
+        // left, between the cards and the pictures, as the one-camera view has it (the
+        // thumbnails, the time, the picture; Task 78); above the pictures on a phone.
+        <div className={styles.gridScroller}>
+          <TimeScroller
+            deviceId="all-cameras"
+            cameras={gridCameras}
+            clock={clock}
+            playback={gridMode ? { time: gridPosition, at: gridAt ?? 0 } : null}
+            onPlayAt={pickGrid}
+            onLive={goLive}
+            onCoverage={setGridHeld}
+            zoom={zoom}
+            onZoom={setZoom}
+            horizontal={horizontalScroller}
+          />
+        </div>
+      )}
       <div className={styles.liveMain}>
         {/* Always mounted, so that its text is a change a screen reader announces. */}
         <Status className={load.status === 'loading' ? styles.message : 'sr-only'}>
@@ -861,26 +946,6 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
           </div>
         )}
       </div>
-      {!stagedMode && devices.length > 0 && (
-        // The same scroller as the one-camera view, for all the cameras: its track is where at
-        // least one of them has footage, and a past time picked on it plays every tile. Beside
-        // the grid on a wide screen (after it, so that the folded column's strip stays at the
-        // grid's edge), above it on a phone.
-        <div className={styles.gridScroller}>
-          <TimeScroller
-            deviceId="all-cameras"
-            cameras={gridCameras}
-            clock={clock}
-            playback={gridMode ? { time: gridPosition, at: gridAt ?? 0 } : null}
-            onPlayAt={pickGrid}
-            onLive={goLive}
-            onCoverage={setGridHeld}
-            zoom={zoom}
-            onZoom={setZoom}
-            horizontal={horizontalScroller}
-          />
-        </div>
-      )}
     </div>
   );
 }

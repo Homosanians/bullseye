@@ -224,6 +224,31 @@ test('the control bar and the time scroller work from the keyboard', async ({ pa
   );
 });
 
+test('on the grid Tab goes as the screen reads: the cards, the time scroller, then the tiles', async ({
+  page,
+}) => {
+  await page.goto('./');
+  const list = page.getByRole('list', { name: 'Cameras', exact: true });
+  await expect(list).toBeVisible();
+  const fold = page.getByRole('button', { name: 'Hide system status' });
+  await fold.focus();
+  await expect(fold).toBeFocused();
+  const order: string[] = [];
+  for (let step = 0; step < 60; step++) {
+    await page.keyboard.press('Tab');
+    order.push(
+      await page.evaluate(() => {
+        const element = document.activeElement as HTMLElement;
+        return element.getAttribute('aria-label') ?? element.innerText.trim();
+      }),
+    );
+  }
+  const at = (label: string) => order.indexOf(label);
+  expect(at('Choose a day')).toBeGreaterThanOrEqual(0);
+  expect(at('Time on the scale')).toBeGreaterThan(at('Choose a day'));
+  expect(at('Show Gate large')).toBeGreaterThan(at('Time on the scale'));
+});
+
 test('Tab goes as the screen reads: the thumbnails, the time scroller, then the picture and its bar', async ({
   page,
 }) => {
