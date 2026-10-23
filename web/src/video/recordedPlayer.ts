@@ -77,7 +77,25 @@ export type PlaybackNote =
 /** A <video> as the player of recordings uses it. */
 export interface RecordedVideo extends VideoLike {
   readonly paused: boolean;
+  /** Seeks to the nearest keyframe, fast; some browsers (Safari, Firefox) have it. */
+  fastSeek?: (time: number) => void;
 }
+
+/**
+ * Where a preview of the picture at `seconds` lands: the start of the group of pictures that
+ * holds it (the last keyframe at or before it), which the picture shows without decoding forward.
+ * Without a keyframe known before it, the moment itself.
+ */
+export function snapToKeyframe(keyframes: readonly number[], seconds: number): number {
+  let best: number | null = null;
+  for (const time of keyframes) {
+    if (time <= seconds && (best === null || time > best)) best = time;
+  }
+  return best ?? seconds;
+}
+
+/** A preview seek in the buffer is done when the video says so, or after this long. */
+export const PREVIEW_SEEKED_TIMEOUT_MS = 400;
 
 /** A request for a file failed with this HTTP status. */
 export class RecordingFetchError extends Error {
@@ -128,6 +146,12 @@ export interface RecordedPlayerOptions {
   onNote?: (note: PlaybackNote) => void;
   /** The server answered 401: the session ended. */
   onSessionLost?: () => void;
+  /**
+   * A preview that has to fetch another file tears the media source down, and the picture with
+   * it: this is told to hold the last frame (`true`, before it goes) until the new source has
+   * its first picture (`false`).
+   */
+  holdPicture?: (on: boolean) => void;
   /** Other byte limits than BUFFER_BUDGET_BYTES and MAX_IN_HAND_BYTES, for tests. */
   limits?: { bufferBytes?: number; inHandBytes?: number };
 }
@@ -330,6 +354,8 @@ export class RecordedPlayer {
   /** Held by `hold`: paused, but not by the viewer. */
   private held = false;
   private suspended: { timeMs: number } | null = null;
+  /** A preview has handed the last frame to `holdPicture` and waits for the new source to show one. */
+  private previewHeld = false;
   private rate = 1;
 
   constructor(private readonly options: RecordedPlayerOptions) {}
@@ -368,6 +394,50 @@ export class RecordedPlayer {
       return;
     }
     await this.fullSeek(timeMs);
+  }
+
+  /**
+   * Shows the picture near `timeMs` without playing: a preview while the viewer drags the time
+   * scroller's handle. The picture is paused (not the viewer's pause: the next `seek` plays again
+   * unless they had paused) and lands on a keyframe, which is cheap: `fastSeek` where the browser
+   * has it, else the keyframe the buffer knows. A moment outside the buffer fetches its file as a
+   * seek does, the last frame held meanwhile (`holdPicture`). Settles when the picture is there.
+   */
+  async previewSeek(timeMs: number): Promise<void> {
+    this.suspended = null;
+    this.held = true;
+    const video = this.options.video;
+    video.pause();
+    const run = this.run;
+    if (run && run.timer !== null && this.mse && !this.mse.failed && this.inBuffer(run, timeMs)) {
+      const seconds = snapToKeyframe(run.keyframes, (timeMs - run.originMs) / 1000);
+      const landed = new Promise<void>((resolve) => {
+        const done = () => {
+          clearTimeout(timer);
+          video.removeEventListener('seeked', done);
+          resolve();
+        };
+        const timer = setTimeout(done, PREVIEW_SEEKED_TIMEOUT_MS);
+        video.addEventListener('seeked', done);
+      });
+      if (typeof video.fastSeek === 'function') video.fastSeek(seconds);
+      else video.currentTime = seconds;
+      this.options.onTime(run.originMs + seconds * 1000);
+      await landed;
+      return;
+    }
+    if (!this.previewHeld && this.run) {
+      this.previewHeld = true;
+      this.options.holdPicture?.(true);
+    }
+    await this.fullSeek(timeMs);
+  }
+
+  /** Lets go of the held frame, now that a picture of the new source is up (or the player ends). */
+  private releasePicture(): void {
+    if (!this.previewHeld) return;
+    this.previewHeld = false;
+    this.options.holdPicture?.(false);
   }
 
   pause(): void {
@@ -423,6 +493,7 @@ export class RecordedPlayer {
   stop(): void {
     this.suspended = null;
     this.end();
+    this.releasePicture();
   }
 
   private end(): void {
@@ -581,6 +652,7 @@ export class RecordedPlayer {
     this.release(run);
     run.said = 'failed';
     this.options.onState('failed', detail);
+    this.releasePicture();
     run.settle();
   }
 
@@ -897,6 +969,7 @@ export class RecordedPlayer {
     const atMs = run.originMs + targetS * 1000;
     this.options.video.currentTime = targetS;
     this.options.onTime(Math.max(run.askedMs, atMs));
+    this.releasePicture();
     if (!this.userPaused && !this.held) this.play();
     this.say(run, this.userPaused ? 'paused' : 'playing', true);
     run.settle();
