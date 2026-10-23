@@ -76,7 +76,9 @@ test('the mode is in the address: a reload keeps it, and the browser’s Back an
   await expect(page).not.toHaveURL(/\?at=/);
 });
 
-test('the Recordings item of the rail lands in Playback at an hour ago', async ({ page }) => {
+test('the Recordings item of the rail lands in the grid in Playback at an hour ago when no camera was watched', async ({
+  page,
+}) => {
   await page.goto('./');
   const before = Date.now();
 
@@ -85,11 +87,15 @@ test('the Recordings item of the rail lands in Playback at an hour ago', async (
     .getByRole('link', { name: 'Recordings' })
     .click();
 
-  await expect(page).toHaveURL(/#\/live\/gate\?at=\d+$/);
+  await expect(page).toHaveURL(/#\/live\?at=\d+$/);
   const at = Number(new URL(page.url()).hash.split('at=')[1]);
   expect(Math.abs(at - (before - 3_600_000))).toBeLessThan(60_000);
-  await expect(page.getByRole('heading', { level: 2, name: 'Gate' })).toBeVisible();
   await expect(page.locator('figure[data-device="gate"]')).toHaveAttribute('data-mode', 'playback');
+  await expect(page.locator('figure[data-device="yard"]')).toHaveAttribute('data-mode', 'playback');
+  // The rail follows the mode: Recordings is the current item.
+  await expect(
+    page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Recordings' }),
+  ).toHaveAttribute('aria-current', 'page');
   // Back leaves it: the redirect is not a step to come back to.
   await page.goBack();
   await expect(page).toHaveURL(/\/(#\/live)?$/);

@@ -11,6 +11,8 @@ export interface LoadedCoverage {
   fromMs: number;
   toMs: number;
   value: Coverage;
+  /** The grid's union of the cameras (`gridCoverageId`): each camera's own coverage, for its tile. */
+  each?: readonly LoadedCoverage[];
 }
 
 function spansOf(coverage: Coverage, role: StreamRole) {

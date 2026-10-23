@@ -10,10 +10,10 @@ export function twoCameras(fetch: Fetch): Fetch {
     const response = await fetch(input, init);
     const url = new URL(input, 'http://localhost');
     if (!response.ok || !url.pathname.endsWith('/devices')) return response;
-    const body: unknown = await response.json();
-    const kept = Array.isArray(body)
-      ? body.filter((device: { id?: string }) => device.id === 'gate' || device.id === 'yard')
-      : body;
+    const body = (await response.json()) as { items?: { id?: string }[] };
+    // The device list is `{ items }`.
+    const keep = (device: { id?: string }) => device.id === 'gate' || device.id === 'yard';
+    const kept = Array.isArray(body.items) ? { ...body, items: body.items.filter(keep) } : body;
     return new Response(JSON.stringify(kept), {
       status: response.status,
       headers: response.headers,
