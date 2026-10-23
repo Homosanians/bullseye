@@ -114,16 +114,7 @@ test('the name of a live tile opens that camera in Playback', async ({ page }) =
   await expect(page.locator('figure[data-device="yard"]')).toHaveAttribute('data-mode', 'playback');
 });
 
-test('the pointer on the track is told the time and what exists there', async ({ page }) => {
-  await page.goto('./#/live/gate');
-  await expect(page.getByTestId('track').first()).toBeVisible();
-  const box = await slider(page).boundingBox();
-  if (!box) throw new Error('the scale has no box');
-
-  await page.mouse.move(box.x + box.width - 30, box.y + box.height / 2);
-
-  await expect(page.getByRole('tooltip')).toContainText(/\d{1,2}:\d{2}:\d{2} (AM|PM) · /);
-});
+// The pointer on the track shows its time in the track itself: see scrollerHover.spec.ts.
 
 for (const size of [
   { width: 375, height: 700 },

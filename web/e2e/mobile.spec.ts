@@ -58,6 +58,15 @@ test('every item of the bottom bar goes where it says, and More holds the rest',
   await bar(page).getByRole('link', { name: 'Recordings' }).click();
   await expect(page).toHaveURL(/#\/live\/[^/?]+\?at=\d+$/);
   await expect(page.getByRole('slider', { name: 'Time on the scale' })).toBeVisible();
+  // The bar shows Recordings, not Live, while the view plays a recording.
+  await expect(bar(page).getByRole('link', { name: 'Recordings' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  await expect(bar(page).getByRole('link', { name: 'Live' })).not.toHaveAttribute(
+    'aria-current',
+    'page',
+  );
 
   await bar(page).getByRole('link', { name: 'Live' }).click();
   await expect(page).toHaveURL(/#\/live$/);

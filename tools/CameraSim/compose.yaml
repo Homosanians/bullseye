@@ -38,6 +38,8 @@
 #                      so a read-back differs (published on 8593, CAMERASIM_ONVIF_CLAMP_PUBLISH)
 #     8446  picky      cam1 again; lists 2560x1440 for its main stream and refuses to be set to it
 #                      (published on 8594, CAMERASIM_ONVIF_PICKY_PUBLISH)
+#     8447  wide       H.264, 15 fps: a 16:9 main of 2560x1440 and a 4:3 sub of 640x480, streams wide/main and
+#                      wide/sub (published on 8595, CAMERASIM_ONVIF_WIDE_PUBLISH)
 #     8899  moved      cam1 again, on a port cameras use other than 80 (not in the range above;
 #                      CAMERASIM_ONVIF_MOVED_PUBLISH moves where it is published on the host)
 #
@@ -75,6 +77,7 @@ services:
       - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_DAHUA_PUBLISH:-8592}:8444"
       - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_CLAMP_PUBLISH:-8593}:8445"
       - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_PICKY_PUBLISH:-8594}:8446"
+      - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_WIDE_PUBLISH:-8595}:8447"
     volumes:
       - ./mediamtx.yml:/mediamtx.yml:ro
       - media:/media:ro

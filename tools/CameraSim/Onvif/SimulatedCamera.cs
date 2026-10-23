@@ -269,6 +269,16 @@ public sealed record SimulatedCamera(
         RefusedResolution = (2560, 1440),
     };
 
+    /// <summary>The port of <see cref="Wide"/>. It does not follow the first port.</summary>
+    public const int WidePort = 8447;
+
+    /// <summary>A Hikvision-shaped pair: a 16:9 main of 2560×1440 and a 4:3 sub of 640×480, H.264, 15 fps.</summary>
+    public static SimulatedCamera Wide { get; } = new("Sim wide", "CameraSim", "H264 Wide", User, Secret,
+    [
+        new SimulatedProfile("main", "Main stream", "H264", 2560, 1440, 15, "wide/main"),
+        new SimulatedProfile("sub", "Sub stream", "H264", 640, 480, 15, "wide/sub"),
+    ]);
+
     /// <summary>Which camera answers on which port of the simulator.</summary>
     public static IReadOnlyDictionary<int, SimulatedCamera> ByPort { get; } = new Dictionary<int, SimulatedCamera>
     {

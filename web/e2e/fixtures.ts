@@ -5,9 +5,11 @@ import { test as base, expect, type Locator, type Page } from '@playwright/test'
  * outside its own origin (the API is answered in memory by the mock), and it
  * logs no error.
  */
-export const test = base.extend<{ offlineRules: undefined }>({
+export const test = base.extend<{ offlineRules: undefined; allowedErrors: RegExp[] }>({
+  /** Console errors a test says are its own doing (say why where it is set); none by default. */
+  allowedErrors: [[], { option: true }],
   offlineRules: [
-    async ({ page, baseURL }, use) => {
+    async ({ page, baseURL, allowedErrors }, use) => {
       const origin = new URL(baseURL ?? '').origin;
       const foreign: string[] = [];
       const errors: string[] = [];
@@ -17,10 +19,13 @@ export const test = base.extend<{ offlineRules: undefined }>({
           foreign.push(request.url());
         }
       });
+      const own = (text: string) => !allowedErrors.some((pattern) => pattern.test(text));
       page.on('console', (message) => {
-        if (message.type() === 'error') errors.push(message.text());
+        if (message.type() === 'error' && own(message.text())) errors.push(message.text());
       });
-      page.on('pageerror', (error) => errors.push(error.message));
+      page.on('pageerror', (error) => {
+        if (own(error.message)) errors.push(error.message);
+      });
 
       await use(undefined);
 

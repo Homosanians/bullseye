@@ -90,6 +90,14 @@ if (!responders.TryAdd(clampPort, new OnvifResponder(SimulatedCamera.Clamp, Time
     return 2;
 }
 
+// The camera whose main and sub differ in shape (16:9 and 4:3), for the one-camera view's layout tests.
+int widePort = int.Parse(Setting("CAMERASIM_ONVIF_WIDE_PORT", SimulatedCamera.WidePort.ToString(CultureInfo.InvariantCulture)), CultureInfo.InvariantCulture);
+if (!responders.TryAdd(widePort, new OnvifResponder(SimulatedCamera.Wide, TimeProvider.System) { RtspPort = rtspPort }))
+{
+    Console.Error.WriteLine($"CAMERASIM_ONVIF_WIDE_PORT {widePort} is one of the other cameras' ports.");
+    return 2;
+}
+
 using var certificates = new SimulatedCertificates(Setting("CAMERASIM_ONVIF_HTTPS_CERTIFICATE", "first") == "second" ? 1 : 0);
 
 if (args is ["--check"])
