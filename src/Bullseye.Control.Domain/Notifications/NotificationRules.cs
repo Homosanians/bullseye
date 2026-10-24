@@ -64,6 +64,16 @@ public static class NotificationRules
     }
 
     /// <summary>
+    /// Whether the trigger has a row in the user's matrix (the ruling on Q3 and Q20): the camera triggers and the recorder not
+    /// answering are listed for everyone, the rest for admins.
+    /// </summary>
+    public static bool IsListedFor(bool isAdmin, string trigger)
+    {
+        ArgumentNullException.ThrowIfNull(trigger);
+        return NotificationTriggers.IsAboutACamera(trigger) || trigger == NotificationTriggers.RecorderUnreachable || isAdmin;
+    }
+
+    /// <summary>
     /// Q3. A camera trigger: the user may see events of the camera (<see cref="AccessAction.ViewEvents"/>: Live, and the camera in
     /// their view scope). The recorder not answering: everyone, because their live view stops too. Every other trigger about the
     /// whole box: admins. Nothing else reaches anyone.
@@ -89,7 +99,9 @@ public static class NotificationRules
 /// <summary>What <see cref="NoticeCoalescer.Offer"/> decided.</summary>
 /// <param name="Send">True to send a notice now.</param>
 /// <param name="Folded">How many held notices this one stands for; 0 when none.</param>
-public readonly record struct CoalesceDecision(bool Send, int Folded);
+/// <param name="Summarise">True once an hour, when the user's hourly cap first holds a notice back: send one summary in its place.</param>
+/// <param name="HeldOverCap">On a send: how many notices the cap held back since the last one that went; for the log.</param>
+public readonly record struct CoalesceDecision(bool Send, int Folded, bool Summarise = false, int HeldOverCap = 0);
 
 /// <summary>
 /// Keeps a user's phone from buzzing for every flap. Per (user, trigger, camera) at most one notice in
@@ -110,6 +122,7 @@ public sealed class NoticeCoalescer
     private readonly Lock _gate = new();
     private readonly Dictionary<(string User, string Trigger, string Camera), Slot> _slots = [];
     private readonly Dictionary<string, Queue<DateTimeOffset>> _sentByUser = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, CapState> _caps = new(StringComparer.Ordinal);
     private DateTimeOffset _lastSweep;
 
     /// <returns>Send with the number folded into it, or Hold.</returns>
@@ -134,17 +147,44 @@ public sealed class NoticeCoalescer
             }
 
             bool windowOpen = slot.LastSent is not { } last || now - last >= Window || now < last;
-            if (!windowOpen || sent.Count >= MaxPerHour)
+            if (!windowOpen)
             {
                 slot.Held++;
                 return new CoalesceDecision(false, 0);
+            }
+
+            if (sent.Count >= MaxPerHour)
+            {
+                // Over the cap: the notice is held, and the first one held in an hour asks for a summary to be sent in its place.
+                slot.Held++;
+                if (!_caps.TryGetValue(userId, out CapState? cap))
+                {
+                    cap = new CapState();
+                    _caps[userId] = cap;
+                }
+
+                cap.Held++;
+                bool summarise = cap.SummaryAt is not { } at || now - at >= Hour || now < at;
+                if (summarise)
+                {
+                    cap.SummaryAt = now;
+                }
+
+                return new CoalesceDecision(false, 0, summarise);
             }
 
             int folded = slot.Held;
             slot.Held = 0;
             slot.LastSent = now;
             sent.Enqueue(now);
-            return new CoalesceDecision(true, folded);
+            int overCap = 0;
+            if (_caps.TryGetValue(userId, out CapState? state))
+            {
+                overCap = state.Held;
+                state.Held = 0;
+            }
+
+            return new CoalesceDecision(true, folded, false, overCap);
         }
     }
 
@@ -177,6 +217,13 @@ public sealed class NoticeCoalescer
         {
             _sentByUser.Remove(user);
         }
+    }
+
+    private sealed class CapState
+    {
+        public DateTimeOffset? SummaryAt { get; set; }
+
+        public int Held { get; set; }
     }
 
     private sealed class Slot

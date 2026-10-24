@@ -54,6 +54,17 @@ public static class NoticeTexts
         return new Notice(e.Id, NoticeTexts.PhaseName(phase), trigger, e.CameraId, title, body, path, at);
     }
 
+    /// <summary>The notice with "(and N more)" added to its title when <paramref name="folded"/> is above 0.</summary>
+    public static Notice WithFolded(Notice notice, int folded)
+    {
+        ArgumentNullException.ThrowIfNull(notice);
+        return folded > 0 ? notice with { Title = notice.Title + string.Create(CultureInfo.InvariantCulture, $" (and {folded} more)") } : notice;
+    }
+
+    /// <summary>The one notice sent in place of the rest once a user has had <paramref name="limit"/> in an hour.</summary>
+    public static Notice Summary(DateTimeOffset now, int limit) =>
+        new("summary", "summary", "summary", null, "More notifications waiting", string.Create(CultureInfo.InvariantCulture, $"More than {limit} notifications in an hour. The rest are held back; open Bullseye to see them."), "#/live", now);
+
     /// <summary>The notice the "send a test" button sends. It belongs to no event.</summary>
     public static Notice Test(DateTimeOffset now) =>
         new("test", "test", "test", null, "Test notification", "Notifications from Bullseye reach this device.", TestPath, now);

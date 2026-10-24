@@ -383,6 +383,12 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Error, Message = "A pass over the notifications that are due failed ({ErrorType}); it tries again in 30 s")]
     public static partial void NotificationPassFailed(ILogger logger, string errorType);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A user has had {Limit} notifications in an hour: the rest are held back, and one summary was sent in place of them")]
+    public static partial void NotificationCapReached(ILogger logger, int limit);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Count} notifications were held back by a user's hourly limit before this one went out")]
+    public static partial void NotificationsHeldOverCap(ILogger logger, int count);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "User {UserId} sent themselves a test notification by {Channel}: {Outcome}")]
     public static partial void NotificationTested(ILogger logger, string userId, string channel, string outcome);
 }

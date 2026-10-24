@@ -378,7 +378,7 @@ public sealed class NotificationDispatcherTests
         try
         {
             bus.Publish(new EventChange(Raise(host, SystemEventKinds.CameraOffline, "gate"), EventPhase.Started));
-            await WaitForAsync(() => push.Calls.Count == 1);
+            await push.WaitForCallsAsync(1);
         }
         finally
         {
@@ -388,12 +388,110 @@ public sealed class NotificationDispatcherTests
         Assert.Equal("Gate is offline", push.Calls.Single().Notice.Title);
     }
 
-    private static async Task WaitForAsync(Func<bool> condition)
+    [Fact]
+    public async Task A_burst_of_changes_is_kept_up_with_in_order_and_none_is_dropped()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        while (!condition())
+        var push = new FakeNotificationChannel("push");
+        await using ControlHostFixture host = await HostAsync(push);
+        NotificationDispatcher dispatcher = host.Services.GetRequiredService<NotificationDispatcher>();
+        var bus = host.Services.GetRequiredService<IEventBus>();
+        DateTimeOffset now = host.Time.GetUtcNow();
+
+        await dispatcher.StartAsync(CancellationToken.None);
+        try
         {
-            await Task.Delay(10, timeout.Token);
+            // Four hundred changes of one camera in a row (the coalescer folds them into one notice), then one of another,
+            // which can only be reached once the dispatcher has been through all of the rest.
+            for (int number = 0; number < 400; number++)
+            {
+                var flap = new BoxEvent(EventIds.New(now.AddMilliseconds(number), Random), EventSources.System, SystemEventKinds.CameraOffline, "gate", EventSeverity.Warning, now, null, "Gate is offline.", new Dictionary<string, string>());
+                bus.Publish(new EventChange(flap, EventPhase.Started));
+            }
+
+            var last = new BoxEvent(EventIds.New(now.AddSeconds(1), Random), EventSources.System, SystemEventKinds.CameraOffline, "yard", EventSeverity.Warning, now, null, "Yard is offline.", new Dictionary<string, string>());
+            bus.Publish(new EventChange(last, EventPhase.Started));
+            await push.WaitForCallsAsync(2);
         }
+        finally
+        {
+            await dispatcher.StopAsync(CancellationToken.None);
+        }
+
+        Assert.Equal(0, host.Services.GetRequiredService<EventBus>().Dropped);
+        Assert.Equal(["Gate is offline", "Yard is offline"], push.Calls.Select(call => call.Notice.Title));
+    }
+
+    [Fact]
+    public async Task Past_sixty_notices_an_hour_one_summary_goes_in_place_of_the_rest_and_the_count_is_logged()
+    {
+        var push = new FakeNotificationChannel("push");
+        await using ControlHostFixture host = await HostAsync(push);
+        NotificationDispatcher dispatcher = host.Services.GetRequiredService<NotificationDispatcher>();
+
+        for (int camera = 0; camera < 70; camera++)
+        {
+            await HandleAsync(dispatcher, Raise(host, SystemEventKinds.CameraOffline, $"cam-{camera}"));
+        }
+
+        // Sixty notices, then one summary, and nothing more for the ten that were held.
+        Assert.Equal(NoticeCoalescer.MaxPerHour + 1, push.Calls.Count);
+        Assert.Equal("More notifications waiting", push.Calls[^1].Notice.Title);
+        Assert.Equal(NoticeCoalescer.MaxPerHour, push.Calls.Count(call => call.Notice.Trigger == "camera_offline"));
+
+        // An hour later notices go out again, and the log says how many were held.
+        host.Time.Advance(TimeSpan.FromHours(1));
+        await HandleAsync(dispatcher, Raise(host, SystemEventKinds.CameraOffline, "cam-0"));
+        Assert.Equal("camera_offline", push.Calls[^1].Notice.Trigger);
+        Assert.Contains(host.Logs.Lines, line => line.Message.Contains("held back by a user's hourly limit", StringComparison.Ordinal) && line.Values.Contains("Count=10"));
+    }
+
+    [Fact]
+    public async Task A_shutdown_in_the_middle_of_a_send_is_not_a_retry_and_the_next_start_sets_the_row_aside()
+    {
+        var push = new FakeNotificationChannel("push") { Hang = true };
+        await using ControlHostFixture host = await HostAsync(push);
+        var store = host.Services.GetRequiredService<NotificationStore>();
+        NotificationDispatcher dispatcher = host.Services.GetRequiredService<NotificationDispatcher>();
+        BoxEvent offline = Raise(host, SystemEventKinds.CameraOffline, "gate");
+        using var stopping = new CancellationTokenSource();
+
+        Task handling = dispatcher.HandleAsync(new EventChange(offline, EventPhase.Started), stopping.Token);
+        await push.WaitForCallsAsync(1);
+        await stopping.CancelAsync();
+        await handling;
+
+        string admin = AdminId(host);
+        Assert.Equal(DeliveryStates.Sending, store.StateOf(offline.Id, "started", admin, "push"));
+        Assert.Equal(1, store.SettleAtStart(host.Time.GetUtcNow()));
+        Assert.Equal(DeliveryStates.Skipped, store.StateOf(offline.Id, "started", admin, "push"));
+        Assert.Empty(store.Due(host.Time.GetUtcNow().AddHours(1), 10));
+    }
+
+    [Fact]
+    public async Task A_change_of_scope_between_two_events_takes_effect_at_once()
+    {
+        var push = new FakeNotificationChannel("push");
+        await using ControlHostFixture host = await HostAsync(push);
+        UserRecord vera = AddUser(host, "Vera", Role.Viewer, CameraScope.All);
+        NotificationDispatcher dispatcher = host.Services.GetRequiredService<NotificationDispatcher>();
+
+        await HandleAsync(dispatcher, Raise(host, SystemEventKinds.CameraOffline, "gate"));
+        Assert.Contains(vera.Id, push.Calls.Select(call => call.UserId));
+
+        // Her view scope now leaves the gate out; the next gate event, long after the first, does not reach her.
+        host.Services.GetRequiredService<AccountStore>().UpdateUser(vera.Id, new UserChange(null, null, false, null, null, CameraScope.NoneExcept("yard"), null, null));
+        host.Time.Advance(TimeSpan.FromMinutes(10));
+        int before = push.Calls.Count(call => call.UserId == vera.Id);
+        await HandleAsync(dispatcher, Raise(host, SystemEventKinds.CameraOffline, "gate"));
+
+        Assert.Equal(before, push.Calls.Count(call => call.UserId == vera.Id));
+
+        // And a permission change: without Live she gets nothing for the yard either.
+        await HandleAsync(dispatcher, Raise(host, SystemEventKinds.CameraOffline, "yard"));
+        Assert.Equal(before + 1, push.Calls.Count(call => call.UserId == vera.Id));
+        host.Services.GetRequiredService<AccountStore>().UpdateUser(vera.Id, new UserChange(null, null, false, null, Permissions.Playback, null, null, null));
+        host.Time.Advance(TimeSpan.FromMinutes(10));
+        await HandleAsync(dispatcher, Raise(host, SystemEventKinds.CameraOffline, "yard"));
+        Assert.Equal(before + 1, push.Calls.Count(call => call.UserId == vera.Id));
     }
 }

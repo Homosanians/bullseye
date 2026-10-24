@@ -38,6 +38,13 @@ public interface INotificationChannel
     /// <summary>Null when the user can get this channel; else why not, in plain words.</summary>
     string? UnavailableReason(UserRecord user);
 
-    /// <summary>Sends one notice to the user. A channel that throws is treated as <see cref="DeliveryOutcome.Retry"/>.</summary>
+    /// <summary>
+    /// Sends one notice to the user. A channel that throws is treated as <see cref="DeliveryOutcome.Retry"/>.
+    /// <para>
+    /// For the channels of Tasks 16 and 17: the dispatcher handles changes one at a time, in order, on one task, so a slow send
+    /// delays every notice behind it. Give every network call a short time limit of its own, a few seconds, and return
+    /// <see cref="DeliveryOutcome.Retry"/> when it runs out. The dispatcher's own limit (60 s) is only the last resort.
+    /// </para>
+    /// </summary>
     Task<DeliveryResult> DeliverAsync(UserRecord user, Notice notice, CancellationToken cancellation);
 }

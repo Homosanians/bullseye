@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Host.Notifications;
 using Bullseye.Control.Host.Store;
 using Microsoft.Extensions.DependencyInjection;
@@ -81,7 +82,7 @@ public sealed class NotificationsApiTests
     }
 
     [Fact]
-    public async Task A_non_admin_gets_only_the_camera_rows()
+    public async Task A_non_admin_gets_only_the_camera_rows_and_the_recorder_row()
     {
         await using ControlHostFixture host = await HostAsync();
         HttpClient vera = await VeraAsync(host);
@@ -89,8 +90,11 @@ public sealed class NotificationsApiTests
         (_, JsonElement hers) = await UsersApiTests.ReadAsync(await vera.GetAsync("api/v1/notifications/rules"));
         (_, JsonElement admins) = await UsersApiTests.ReadAsync(await host.Client.GetAsync("api/v1/notifications/rules"));
 
-        Assert.Equal(CameraRows, Triggers(hers));
-        Assert.All(hers.GetProperty("rules").EnumerateArray(), row => Assert.Equal("cameras", row.GetProperty("group").GetString()));
+        // The ruling on Q3 and Q20: the recorder not answering is listed for everyone, off by default; storage is for admins.
+        Assert.Equal([.. CameraRows, "recorder_unreachable"], Triggers(hers));
+        Assert.Equal(["cameras", "cameras", "system"], hers.GetProperty("rules").EnumerateArray().Select(row => row.GetProperty("group").GetString()));
+        Assert.False(Row(hers, "recorder_unreachable").GetProperty("push").GetBoolean());
+        Assert.False(Row(hers, "recorder_unreachable").GetProperty("email").GetBoolean());
         Assert.Equal(AllRows, Triggers(admins));
         Assert.Equal(["cameras", "cameras", "system", "system"], admins.GetProperty("rules").EnumerateArray().Select(row => row.GetProperty("group").GetString()));
 
@@ -117,6 +121,47 @@ public sealed class NotificationsApiTests
         // Nothing of it was saved, not even the row that was allowed.
         (_, JsonElement hers) = await UsersApiTests.ReadAsync(await vera.GetAsync("api/v1/notifications/rules"));
         Assert.True(Row(hers, "camera_offline").GetProperty("push").GetBoolean());
+    }
+
+    [Fact]
+    public async Task A_non_admin_may_turn_the_recorder_not_answering_on_and_is_then_told()
+    {
+        var push = new FakeNotificationChannel("push");
+        await using ControlHostFixture host = await HostAsync(push);
+        HttpClient vera = await VeraAsync(host, Gate);
+        string veraId = host.Services.GetRequiredService<AccountStore>().ListUsers().Single(user => user.Name == "Vera").Id;
+
+        (HttpStatusCode status, JsonElement answer) = await PutRulesAsync(vera, new[] { new { trigger = "recorder_unreachable", push = true, email = false } });
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.True(Row(answer, "recorder_unreachable").GetProperty("push").GetBoolean());
+
+        DateTimeOffset now = host.Time.GetUtcNow();
+        var down = new BoxEvent("000000000000aaaaaaaaaaaaaaaa", EventSources.System, SystemEventKinds.RecorderUnreachable, null, EventSeverity.Error, now, null, "The recorder process does not answer.", new Dictionary<string, string>());
+        await host.Services.GetRequiredService<NotificationDispatcher>().HandleAsync(new EventChange(down, EventPhase.Started), CancellationToken.None);
+
+        Assert.Contains(veraId, push.Calls.Select(call => call.UserId));
+        Assert.All(push.Calls, call => Assert.Equal("The recorder is not answering", call.Notice.Title));
+    }
+
+    [Fact]
+    public async Task Only_the_rows_a_user_changed_are_stored_so_the_rest_follow_later_defaults()
+    {
+        await using ControlHostFixture host = await HostAsync();
+
+        // Both rows are sent, one as the admin default and one changed.
+        await PutRulesAsync(host.Client, new[] { new { trigger = "camera_offline", push = true, email = true }, new { trigger = "camera_online", push = false, email = false } });
+
+        using Microsoft.Data.Sqlite.SqliteConnection connection = host.Services.GetRequiredService<ControlDatabase>().Connect();
+        using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT trigger FROM notification_rules;";
+        using Microsoft.Data.Sqlite.SqliteDataReader reader = command.ExecuteReader();
+        List<string> stored = [];
+        while (reader.Read())
+        {
+            stored.Add(reader.GetString(0));
+        }
+
+        Assert.Equal(["camera_online"], stored);
     }
 
     [Fact]

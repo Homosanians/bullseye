@@ -126,6 +126,9 @@ public sealed class NotificationDispatcher : BackgroundService
 
         BoxEvent e = change.Event;
         string phase = NoticeTexts.PhaseName(change.Phase);
+
+        // Built before any row is taken in the delivery log: a failure here strands nothing in "sending".
+        Notice baseNotice = BuildNotice(trigger, e, change.Phase, folded: 0);
         foreach (UserRecord user in _accounts.ListUsers())
         {
             cancellation.ThrowIfCancellationRequested();
@@ -160,10 +163,25 @@ public sealed class NotificationDispatcher : BackgroundService
                     _held.Add(1);
                 }
 
+                if (decision.Summarise)
+                {
+                    // The user's hourly cap just held its first notice back: one summary goes in its place.
+                    ControlLog.NotificationCapReached(_logger, NoticeCoalescer.MaxPerHour);
+                    foreach (INotificationChannel channel in taken)
+                    {
+                        await SendSummaryAsync(user, channel, cancellation).ConfigureAwait(false);
+                    }
+                }
+
                 continue;
             }
 
-            Notice notice = BuildNotice(trigger, e, change.Phase, decision.Folded);
+            if (decision.HeldOverCap > 0)
+            {
+                ControlLog.NotificationsHeldOverCap(_logger, decision.HeldOverCap);
+            }
+
+            Notice notice = NoticeTexts.WithFolded(baseNotice, decision.Folded);
             foreach (INotificationChannel channel in taken)
             {
                 await DeliverAsync(user, channel, notice, previousAttempts: 0, cancellation).ConfigureAwait(false);
@@ -191,9 +209,11 @@ public sealed class NotificationDispatcher : BackgroundService
                 continue;
             }
 
-            // Taken again before the send, so that a restart in the middle of it never repeats it.
+            // The words first, then the row is taken again: a restart in the middle of the send never repeats it, and a failure
+            // while building the words leaves the row pending.
+            Notice notice = BuildNotice(trigger, e, phase, folded: 0);
             _store.FinishDelivery(due.EventId, due.Phase, due.UserId, due.Channel, DeliveryStates.Sending, null);
-            await DeliverAsync(user, channel, BuildNotice(trigger, e, phase, folded: 0), due.Attempts, cancellation).ConfigureAwait(false);
+            await DeliverAsync(user, channel, notice, due.Attempts, cancellation).ConfigureAwait(false);
         }
     }
 
@@ -268,6 +288,27 @@ public sealed class NotificationDispatcher : BackgroundService
         return NoticeTexts.For(trigger, e, phase, cameraName, settings.TimeZone, settings.TimeClockFormat, folded);
     }
 
+    /// <summary>One try, no delivery row: a summary is best effort and never retried.</summary>
+    private async Task SendSummaryAsync(UserRecord user, INotificationChannel channel, CancellationToken cancellation)
+    {
+        try
+        {
+            using var limit = new CancellationTokenSource(SendLimit, _time);
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation, limit.Token);
+            await channel.DeliverAsync(user, NoticeTexts.Summary(_time.GetUtcNow(), NoticeCoalescer.MaxPerHour), linked.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            // Stopping.
+        }
+#pragma warning disable CA1031 // A summary that fails is dropped; only the kind of exception is kept.
+        catch (Exception error)
+#pragma warning restore CA1031
+        {
+            ControlLog.NotificationChannelThrew(_logger, channel.Name, "-", error.GetType().Name);
+        }
+    }
+
     private async Task DeliverAsync(UserRecord user, INotificationChannel channel, Notice notice, int previousAttempts, CancellationToken cancellation)
     {
         string camera = notice.CameraId ?? "-";
@@ -278,6 +319,12 @@ public sealed class NotificationDispatcher : BackgroundService
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation, limit.Token);
             DeliveryResult result = await channel.DeliverAsync(user, notice, linked.Token).ConfigureAwait(false);
             outcome = result.Outcome;
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            // The host is stopping, not the channel failing: the row stays "sending" and the next start sets it aside
+            // (the send may have gone, so it is never repeated).
+            return;
         }
 #pragma warning disable CA1031 // A channel that throws is a send that did not go; only the kind of exception is kept.
         catch (Exception error)

@@ -109,7 +109,7 @@ public static class NotificationsApi
                 {
                     errors.Add(new FieldError("rules", "Each rule says whether to push and whether to e-mail."));
                 }
-                else if (!isAdmin && GroupOf(row.Trigger) == SystemGroup)
+                else if (!NotificationRules.IsListedFor(isAdmin, row.Trigger))
                 {
                     errors.Add(new FieldError("rules", "Only an admin sets the notifications about the whole box."));
                 }
@@ -135,14 +135,16 @@ public static class NotificationsApi
             return Problems.Invalid([.. errors.DistinctBy(error => (error.Path, error.Message))]);
         }
 
-        // The rows not sent keep what they are now. A user who is not an admin keeps no system row of their own.
-        RuleSetting[] merged =
+        // The rows not sent keep what they are now. Only the rows that differ from the defaults are stored, so that a row the user
+        // never changed follows the defaults of a later release. A user keeps no row they are not listed for.
+        Dictionary<string, RuleSetting> defaults = NotificationRules.Defaults(isAdmin).ToDictionary(rule => rule.Trigger, StringComparer.Ordinal);
+        RuleSetting[] changed =
         [
             .. store.Rules(user.Id, isAdmin)
                 .Select(current => sent.GetValueOrDefault(current.Trigger) ?? current)
-                .Where(row => isAdmin || GroupOf(row.Trigger) != SystemGroup),
+                .Where(row => NotificationRules.IsListedFor(isAdmin, row.Trigger) && row != defaults[row.Trigger]),
         ];
-        store.Save(user.Id, merged, scope!);
+        store.Save(user.Id, changed, scope!);
         return Results.Ok(Describe(context, store, user));
     }
 
@@ -203,7 +205,7 @@ public static class NotificationsApi
         return new NotificationRulesModel(
             [
                 .. store.Rules(user.Id, isAdmin)
-                    .Where(rule => isAdmin || GroupOf(rule.Trigger) != SystemGroup)
+                    .Where(rule => NotificationRules.IsListedFor(isAdmin, rule.Trigger))
                     .Select(rule => new NotificationRuleModel(rule.Trigger, GroupOf(rule.Trigger), rule.Push, rule.Email, pushReason is null, emailReason is null, reason)),
             ],
             UserWire.ScopeOf(store.Cameras(user.Id)));
