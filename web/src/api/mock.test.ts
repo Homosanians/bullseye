@@ -45,15 +45,19 @@ const ONVIF = { username: MOCK_ONVIF_USERNAME, password: MOCK_ONVIF_PASSWORD };
 
 test('the mock starts signed in, and signed out it answers 401 to everything but the session', async () => {
   const { plane, client } = box();
-  expect(await client.getSession()).toEqual({ state: 'signedIn', userName: 'Admin' });
+  expect(await client.getSession()).toMatchObject({
+    state: 'signedIn',
+    userName: 'Admin',
+    me: { id: 'you', isAdmin: true },
+  });
 
   plane.signOut();
 
-  expect(await client.getSession()).toEqual({ state: 'signedOut', userName: null });
+  expect(await client.getSession()).toEqual({ state: 'signedOut', userName: null, me: null });
   expect((await problemOf(client.listDevices())).type).toBe(PROBLEM_SESSION_REQUIRED);
   expect(
     await client.signIn({ username: MOCK_ADMIN_USERNAME, password: MOCK_ADMIN_PASSWORD }),
-  ).toEqual({ state: 'signedIn', userName: 'Admin' });
+  ).toMatchObject({ state: 'signedIn', userName: 'Admin' });
   expect(await client.listDevices()).toHaveLength(10);
 });
 
@@ -73,20 +77,29 @@ test('signing out ends the session, and signing out without one is a 401 like an
 
   await client.signOut();
 
-  expect(await client.getSession()).toEqual({ state: 'signedOut', userName: null });
+  expect(await client.getSession()).toEqual({ state: 'signedOut', userName: null, me: null });
   expect((await problemOf(client.signOut())).type).toBe(PROBLEM_SESSION_REQUIRED);
 });
 
-test('every route but the three open ones answers 401 without a session, and the client says so once', async () => {
+test('every route but the open ones answers 401 without a session, and the client says so once', async () => {
   const { plane } = box();
   const onSessionLost = vi.fn();
   const client = createApiClient({ fetch: plane.fetch, onSessionLost });
   plane.signOut();
-  const OPEN = ['GET session', 'POST setup', 'POST session'];
+  const OPEN: string[] = [
+    'GET session',
+    'POST setup',
+    'POST session',
+    'POST invites/inspect',
+    'POST invites/accept',
+    'GET shared',
+    'GET shared/clips/{clipId}/segments',
+    'POST shared/download',
+  ];
 
   for (const key of ROUTES.filter((route) => !OPEN.includes(route))) {
     const [method = '', template = ''] = key.split(' ');
-    const response = await plane.fetch(`api/v1/${template.replace('{id}', 'x')}`, { method });
+    const response = await plane.fetch(`api/v1/${template.replace(/\{\w+\}/g, 'x')}`, { method });
     const body = (await response.json()) as { type: string };
     expect([key, response.status, body.type]).toEqual([key, 401, PROBLEM_SESSION_REQUIRED]);
   }
@@ -246,16 +259,22 @@ test('an address with a login in it, or not rtsp, is refused field by field', as
   expect(JSON.stringify(refused)).not.toContain('secret');
 });
 
-test('rtsps addresses are accepted, and a name over 64 characters is not', async () => {
+test('rtsps addresses are refused until RTSPS ingest exists, and a name over 64 characters is not', async () => {
   const { client } = box();
   const request = {
     name: 'Secure',
-    mainAddress: 'rtsps://192.0.2.81/main',
+    mainAddress: 'rtsp://192.0.2.81/main',
     subAddress: null,
     username: '',
     password: '',
   };
 
+  const refused = await problemOf(
+    client.startManualAdoption({ ...request, mainAddress: 'rtsps://192.0.2.81/main' }),
+  );
+  expect(refused.errors).toEqual([
+    { path: 'mainAddress', message: 'RTSPS streams are not supported yet; use rtsp://.' },
+  ]);
   expect((await client.startManualAdoption(request)).camera.address).toBe('192.0.2.81');
 
   const long = await problemOf(client.startManualAdoption({ ...request, name: 'x'.repeat(65) }));
@@ -782,7 +801,7 @@ test('a camera that needs its login is given it again, and the alert goes', asyn
     username: 'viewer',
     password: 'made-up-1',
     mainAddress: 'rtsp://192.0.2.10:554/main',
-    subAddress: 'rtsps://192.0.2.10/sub',
+    subAddress: 'rtsp://192.0.2.10/sub',
   });
 
   expect((await client.getHealth()).alerts).toEqual([]);

@@ -8,6 +8,7 @@
  */
 import type { Fetch } from './client';
 import { createMockEncoders } from './mockEncoders';
+import { createMockPhase1b } from './mockPhase1b';
 import { createMockPtz, type PtzOutcome } from './mockPtz';
 import { allocateBudgets } from './retentionShare';
 import { createMockSettings, type MockSettingsAnswer } from './mockSettings';
@@ -21,6 +22,7 @@ import {
   PROBLEM_CAMERA_UNREACHABLE,
   PROBLEM_CERTIFICATE_NOT_SHOWN,
   PROBLEM_NOT_FOUND,
+  PROBLEM_PASSWORD_CHANGE_REQUIRED,
   PROBLEM_SCAN_RUNNING,
   PROBLEM_SESSION_REQUIRED,
   PROBLEM_SETTINGS_CHANGED,
@@ -418,10 +420,15 @@ function uniqueId(name: string, taken: (id: string) => boolean): string {
 
 /** An rtsp:// link with a host, and no login where the server cannot take it out: the path or the fragment. */
 const isRtsp = (address: string) =>
-  /^rtsps?:\/\/[^@/\s]+(\/\S*)?$/.test(address) &&
+  /^rtsp:\/\/[^@/\s]+(\/\S*)?$/.test(address) &&
   !/[;/&#](password|passwd|pwd|pass)=/i.test(address.replace(/\?[^#]*/, ''));
 const RTSP_MESSAGE =
-  'Must be an rtsp:// or rtsps:// address, with no login in its path: put the login in the login fields, or before the host (rtsp://user:password@host/…).';
+  'Must be an rtsp:// address, with no login in its path: put the login in the login fields, or before the host (rtsp://user:password@host/…).';
+/** The server refuses rtsps:// until RTSPS ingest exists (Phase 1b, Task 6). */
+const RTSPS_MESSAGE = 'RTSPS streams are not supported yet; use rtsp://.';
+/** Why an address is refused: rtsps:// has its own answer, anything else the rule `otherwise`. */
+const complaintAbout = (address: string, otherwise: string) =>
+  /^rtsps:\/\//i.test(address) ? RTSPS_MESSAGE : otherwise;
 
 const HOUR_MS = 3_600_000;
 const SEGMENT_MS = 60_000;
@@ -430,7 +437,7 @@ const YEAR_2000 = Date.UTC(2000, 0, 1);
 const NAME_LIMIT = 64;
 /** The server's limit for a camera's name when it is renamed (`CameraStore.MaxNameLength`). */
 const DEVICE_NAME_LIMIT = 200;
-const LOGIN_ADDRESS_RULE = 'Must be an rtsp:// or rtsps:// address with a host.';
+const LOGIN_ADDRESS_RULE = 'Must be an rtsp:// address with a host.';
 
 export interface MockControlPlane {
   /** A `fetch` that never touches the network. */
@@ -439,6 +446,12 @@ export interface MockControlPlane {
   openAdoptions(): string[];
   /** Ends the session, as an expired cookie does, for tests. */
   signOut(): void;
+  /**
+   * Has a user (`you`, `ann`, `ben`, or one made) change their password first, for tests and the
+   * gallery: the session's `me.mustChangePassword` is true, and every route but `GET session`,
+   * `PUT session/password` and `DELETE session` answers 403 `password-change-required` for them.
+   */
+  requirePasswordChange(userId: string, required?: boolean): void;
   /**
    * Has someone else hold a PTZ camera (`yard` or `orchard`) for a number of seconds, so that its writes answer
    * 409 `PROBLEM_PTZ_BUSY`, for tests.
@@ -495,6 +508,8 @@ export interface MockOptions {
    * days starts from `days`.
    */
   retentionStrategy?: 'space' | 'days';
+  /** `live` makes the box sign in as `ben`, a live-only user who sees one camera, to try that experience. */
+  as?: 'live';
 }
 
 export function createMockControlPlane(
@@ -522,6 +537,19 @@ export function createMockControlPlane(
   /** Alerts about cameras, in the order they were raised. */
   let cameraAlerts: HealthAlert[] = [];
   const findDevice = (id: string) => devices.find((candidate) => candidate.id === id);
+  /** The share token of the request being answered, from its `X-Bullseye-Share` header. */
+  let shareToken: string | null = null;
+  /** The Phase 1b routes: people, events, the audit log, notifications, cases, network, time. */
+  const phase1b = createMockPhase1b({
+    now,
+    cameraName: (cameraId) => findDevice(cameraId)?.name ?? null,
+    shareToken: () => shareToken,
+    adminPassword: MOCK_ADMIN_PASSWORD,
+    signInAs: () => {
+      signedIn = true;
+    },
+    ...(options.as === undefined ? {} : { as: options.as }),
+  });
 
   /** When each device just adopted was added: it stays connecting for CONNECTING_MS. */
   const connectingSince = new Map<string, number>();
@@ -608,8 +636,11 @@ export function createMockControlPlane(
     return ok(200, outcome.applied);
   };
 
-  const session = (): Session =>
-    signedIn ? { state: 'signedIn', userName: 'Admin' } : { state: 'signedOut', userName: null };
+  const session = (): Session => {
+    if (!signedIn) return { state: 'signedOut', userName: null, me: null };
+    const me = phase1b.me();
+    return { state: 'signedIn', userName: me.name, me };
+  };
 
   /** A settings answer of the store as the API's answer. */
   const settingsAnswer = (result: MockSettingsAnswer): Answer<Settings> => {
@@ -784,6 +815,8 @@ export function createMockControlPlane(
         });
 
   const handlers: MockHandlers = {
+    ...phase1b.handlers,
+
     'GET session': () => ok(200, session()),
 
     'POST setup': () =>
@@ -801,6 +834,7 @@ export function createMockControlPlane(
 
     'DELETE session': () => {
       signedIn = false;
+      phase1b.resetUser();
       return noContent;
     },
 
@@ -849,10 +883,16 @@ export function createMockControlPlane(
       if (request.mainAddress === '') {
         errors.push({ path: 'mainAddress', message: "The main stream's address is needed." });
       } else if (!isRtsp(request.mainAddress)) {
-        errors.push({ path: 'mainAddress', message: LOGIN_ADDRESS_RULE });
+        errors.push({
+          path: 'mainAddress',
+          message: complaintAbout(request.mainAddress, LOGIN_ADDRESS_RULE),
+        });
       }
       if (request.subAddress !== null && request.subAddress !== '' && !isRtsp(request.subAddress)) {
-        errors.push({ path: 'subAddress', message: LOGIN_ADDRESS_RULE });
+        errors.push({
+          path: 'subAddress',
+          message: complaintAbout(request.subAddress, LOGIN_ADDRESS_RULE),
+        });
       }
       if (request.username === '' && request.password !== '') {
         errors.push({
@@ -1212,10 +1252,12 @@ export function createMockControlPlane(
         ...(request.name.trim() === '' || request.name.trim().length > NAME_LIMIT
           ? [{ path: 'name', message: `Give the camera a name of up to ${NAME_LIMIT} characters.` }]
           : []),
-        ...(isRtsp(request.mainAddress) ? [] : [{ path: 'mainAddress', message: RTSP_MESSAGE }]),
+        ...(isRtsp(request.mainAddress)
+          ? []
+          : [{ path: 'mainAddress', message: complaintAbout(request.mainAddress, RTSP_MESSAGE) }]),
         ...(request.subAddress === null || isRtsp(request.subAddress)
           ? []
-          : [{ path: 'subAddress', message: RTSP_MESSAGE }]),
+          : [{ path: 'subAddress', message: complaintAbout(request.subAddress, RTSP_MESSAGE) }]),
       ];
       if (errors.length > 0) return invalid('The camera cannot be added like this', errors);
       const unknown = { codec: null, width: null, height: null, frameRate: null };
@@ -1480,17 +1522,30 @@ export function createMockControlPlane(
     return {
       key,
       method,
-      pattern: new RegExp(
-        `^${template
-          .replace(/\{(?:id|cameraId)\}/, '([^/]+)')
-          .replace('{role}', '([^/]+)')
-          .replace('{key}', '([^/]+)')}$`,
-      ),
+      // The names of the route's parameters, in order: the first is the handler's `id`.
+      names: [...template.matchAll(/\{(\w+)\}/g)].map((found) => found[1] ?? ''),
+      pattern: new RegExp(`^${template.replace(/\{\w+\}/g, '([^/]+)')}$`),
     };
   }).sort((a, b) => Number(a.key.includes('{')) - Number(b.key.includes('{')));
 
+  /** The routes a user who must change their password may still use. */
+  const PASSWORD_CHANGE_OK: readonly RouteKey[] = [
+    'GET session',
+    'PUT session/password',
+    'DELETE session',
+  ];
+
   /** The routes that answer without a session. */
-  const OPEN: readonly RouteKey[] = ['GET session', 'POST session', 'POST setup'];
+  const OPEN: readonly RouteKey[] = [
+    'GET session',
+    'POST session',
+    'POST setup',
+    'POST invites/inspect',
+    'POST invites/accept',
+    'GET shared',
+    'GET shared/clips/{clipId}/segments',
+    'POST shared/download',
+  ];
 
   function answer(method: string, target: string, body: unknown): Answer<unknown> {
     const [path = '', search = ''] = target.split('?');
@@ -1500,6 +1555,11 @@ export function createMockControlPlane(
       if (!signedIn && !OPEN.includes(route.key)) {
         return problem(401, 'Sign in to go on', { type: PROBLEM_SESSION_REQUIRED });
       }
+      if (signedIn && phase1b.me().mustChangePassword && !PASSWORD_CHANGE_OK.includes(route.key)) {
+        return problem(403, 'Change your password first', {
+          type: PROBLEM_PASSWORD_CHANGE_REQUIRED,
+        });
+      }
       // The wire carries no types: this is where the request body is trusted to fit its route.
       const handle = handlers[route.key] as (
         request: unknown,
@@ -1507,11 +1567,12 @@ export function createMockControlPlane(
         query: URLSearchParams,
       ) => Answer<unknown>;
       const query = new URLSearchParams(search);
-      // A route with a role in its path (`…/streams/{role}/encoder`) hands it over in the query.
-      // A preset's route hands over its `{key}` the same way.
-      if (match[2] !== undefined) {
-        query.set(route.key.includes('{key}') ? 'key' : 'role', decodeURIComponent(match[2]));
-      }
+      // The parameters after the first (`…/streams/{role}/encoder`, `{key}`, `{clipId}`, …) are
+      // handed over in the query, under their names.
+      route.names.slice(1).forEach((name, index) => {
+        const value = match[index + 2];
+        if (value !== undefined) query.set(name, decodeURIComponent(value));
+      });
       return handle(body, decodeURIComponent(match[1] ?? ''), query);
     }
     return problem(404, 'Not found', { type: PROBLEM_NOT_FOUND });
@@ -1524,6 +1585,10 @@ export function createMockControlPlane(
     },
     signOut: () => {
       signedIn = false;
+      phase1b.resetUser();
+    },
+    requirePasswordChange: (userId, required) => {
+      phase1b.requirePasswordChange(userId, required);
     },
     corruptSettings: (cameraId) => {
       settingsStore.corrupt(cameraId);
@@ -1592,8 +1657,10 @@ export function createMockControlPlane(
       const target = /(?:^|\/)api\/v1\/(.*)$/.exec(input)?.[1] ?? '';
       const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
       // Answer on a later task, as a network would, so loading states are real.
+      const sharing = new Headers(init?.headers).get('X-Bullseye-Share');
       return new Promise((resolve) => {
         setTimeout(() => {
+          shareToken = sharing;
           resolve(toResponse(answer(init?.method ?? 'GET', target, body)));
         }, 0);
       });

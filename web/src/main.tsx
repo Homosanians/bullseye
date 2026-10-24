@@ -31,10 +31,12 @@ async function start() {
   if (import.meta.env.VITE_API_MOCK === '1') {
     // A test of the fixed days starts the demo box on them (?retention=days): the default is the automatic retention.
     const fixedDays = new URLSearchParams(window.location.search).get('retention') === 'days';
-    const box = (await import('./api/mock')).createMockControlPlane(
-      Date.now(),
-      fixedDays ? { retentionStrategy: 'days' } : {},
-    );
+    // ?as=live signs the demo box in as a live-only user who sees one camera.
+    const liveOnly = new URLSearchParams(window.location.search).get('as') === 'live';
+    const box = (await import('./api/mock')).createMockControlPlane(Date.now(), {
+      ...(fixedDays ? { retentionStrategy: 'days' as const } : {}),
+      ...(liveOnly ? { as: 'live' as const } : {}),
+    });
     // The demo box has one camera whose login cannot be opened, as after a key file was replaced,
     // so the Devices screen and the health indicator show that case.
     box.raiseCameraAlert('workshop', 'camera-needs-login');

@@ -69,7 +69,7 @@ export function SessionGate({ children }: SessionGateProps) {
           current.kind === 'known' && current.session.state === 'signedIn'
             ? {
                 kind: 'known',
-                session: { state: 'signedOut', userName: null },
+                session: { state: 'signedOut', userName: null, me: null },
                 notice: 'Your session ended. Sign in again.',
               }
             : current,
