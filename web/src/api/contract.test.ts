@@ -29,17 +29,6 @@ const API_ONLY: readonly string[] = [
   'POST media/replace',
   // The container's health check (Task 30): the image asks it, not this app.
   'GET health/ready',
-  // Users, invites and one's own password change (1b Task 9): the server serves them; the web screens and
-  // their client calls are Task 23, which moves these into ROUTES.
-  'PUT session/password',
-  'GET users',
-  'POST users',
-  'PATCH users/{userId}',
-  'DELETE users/{userId}',
-  'POST users/{userId}/invite',
-  'PUT users/{userId}/password',
-  'POST invites/inspect',
-  'POST invites/accept',
 ];
 
 /**
@@ -49,16 +38,6 @@ const API_ONLY: readonly string[] = [
  * for each group).
  */
 const NOT_YET_SERVED: readonly string[] = [
-  // Task 9: the signed-in user, users and invites.
-  'PUT session/password',
-  'GET users',
-  'POST users',
-  'PATCH users/{userId}',
-  'DELETE users/{userId}',
-  'POST users/{userId}/invite',
-  'PUT users/{userId}/password',
-  'POST invites/inspect',
-  'POST invites/accept',
   // Task 10: the event log (Task 35 adds the kinds, Task 36 the camera event path).
   'GET events',
   'GET events/kinds',

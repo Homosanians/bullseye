@@ -129,14 +129,6 @@ export const PROBLEM_NOT_THROUGH_PROXY = 'urn:bullseye:problem:not-through-proxy
 export const PROBLEM_INTERNAL = 'urn:bullseye:problem:internal-error';
 /** 422: a field or setting was refused; `errors` says which and why. */
 export const PROBLEM_VALIDATION = 'urn:bullseye:problem:validation';
-/** 409: the change would leave the box without an active admin. */
-export const PROBLEM_LAST_ADMIN = 'urn:bullseye:problem:last-admin';
-/** 409: an admin asked to delete their own account. */
-export const PROBLEM_CANNOT_DELETE_YOURSELF = 'urn:bullseye:problem:cannot-delete-yourself';
-/** 403: the signed-in user must choose a new password first; only the session routes answer. */
-export const PROBLEM_PASSWORD_CHANGE_REQUIRED = 'urn:bullseye:problem:password-change-required';
-/** 404: the invite is unknown, used or expired (one answer for all three). */
-export const PROBLEM_INVITE_NOT_VALID = 'urn:bullseye:problem:invite-not-valid';
 /**
  * 409: the stored settings have parts that cannot be read (damaged or edited by hand). A save
  * would drop them, so it is refused unless the request says `discardUnreadable: true`.
