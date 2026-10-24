@@ -1,0 +1,194 @@
+/* Settings › Users & Access (Task 23). Layout only; the parts come from the components. */
+
+.avatar {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-round);
+  background: var(--color-accent-subtle);
+  color: var(--color-text-accent);
+  font-size: var(--font-size-sm);
+  font-weight: 700;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+.nameCell {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+/* The phone's list: one tall button per person, never a table. */
+.cards {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: var(--size-touch);
+  padding: var(--space-3) var(--space-2);
+  border: 0;
+  border-bottom: var(--border-width) solid var(--color-border);
+  background: none;
+  color: var(--color-text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.card[aria-pressed='true'] {
+  background: var(--color-surface-selected);
+}
+
+.cardText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cardMeta {
+  color: var(--color-text-tertiary-small);
+  font-size: var(--font-size-sm);
+}
+
+/* The panel's form: one column, fields apart by one token. */
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-4);
+}
+
+.fieldLabel {
+  display: block;
+  margin-bottom: var(--space-1-5);
+  color: var(--color-text-secondary);
+  font-weight: 700;
+}
+
+.scope {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hint {
+  margin: 0;
+  color: var(--color-text-tertiary-small);
+  font-size: var(--font-size-sm);
+}
+
+.levelHelp {
+  margin: var(--space-2) 0 0;
+  color: var(--color-text-tertiary-small);
+  font-size: var(--font-size-sm);
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* "Delete footage" and its note: the note under the box, not beside it. */
+
+li:has(> span > .treeNote) > span {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.treeNote {
+  flex-basis: 100%;
+  padding-left: calc(var(--size-check) + var(--space-2));
+  color: var(--color-text-tertiary-small);
+  font-size: var(--font-size-sm);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+}
+
+/* A phone's finger: the links of the panel are as tall as a tap target. */
+@media (pointer: coarse), (max-width: 599px) {
+  .actions > * {
+    min-height: var(--size-touch);
+  }
+
+  .card {
+    min-height: var(--size-touch);
+  }
+}
+
+.footer {
+  display: flex;
+  gap: var(--space-2);
+  justify-content: flex-end;
+  padding: var(--space-3) var(--space-4);
+}
+
+@media (max-width: 599px) {
+  .footer > * {
+    flex: 1;
+    min-height: var(--size-touch);
+  }
+}
+
+.linkBox {
+  width: 100%;
+  font-family: monospace;
+  font-size: var(--font-size-sm);
+}
+
+.dialogActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.dialogActions > * {
+  min-height: var(--size-control);
+}
+
+.danger {
+  color: var(--color-text-danger);
+}
+
+.stackGap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  overflow-x: auto;
+}

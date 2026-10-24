@@ -62,7 +62,7 @@ test('a search for a stream setting lists it, and choosing it opens the cameras 
   await screen.findByRole('form', { name: 'General' });
 
   await user.type(screen.getByRole('searchbox', { name: 'Search settings' }), 'frame rate');
-  const list = await screen.findByRole('list', { name: 'Camera settings found' });
+  const list = await screen.findByRole('list', { name: 'Other settings found' });
   await user.click(within(list).getByRole('link', { name: /Cameras › Frame rate/ }));
 
   expect(window.location.hash).toBe('#/settings/cameras');

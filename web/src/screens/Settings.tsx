@@ -26,6 +26,7 @@ import {
 import styles from './settings/settings.module.css';
 import { groupsFor, SECTIONS } from './settings/sectionList';
 import { useSettingsScope } from './settings/useSettingsScope';
+import { UsersSection } from './settings/UsersSection';
 import { jumpCandidates, SEARCH_CARDS, type SearchCard } from './settings/search/catalog';
 import { drawnRow, focusCardHeading } from './settings/search/jump';
 import {
@@ -362,7 +363,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
       case 'notifications':
         return <LaterSection what="Notifications by push, e-mail, webhooks, MQTT and others" />;
       case 'users':
-        return <LaterSection what="More users, roles and API tokens" />;
+        return <UsersSection />;
       case 'network':
         return <LaterSection what="Network settings: the address, the certificate and the time" />;
       case 'system':
