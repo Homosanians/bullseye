@@ -94,4 +94,18 @@ public sealed class EventStoreTests
         Assert.Equal(1, removed);
         Assert.Equal("gate", Assert.Single(harness.Events.OpenEvents()).CameraId);
     }
+
+    [Fact]
+    public void Kinds_lists_each_source_kind_and_camera_once_in_order()
+    {
+        using var harness = new LogsHarness();
+        harness.Events.Insert(LogsHarness.Event(Id(0), T0, null, "gate", "motion", "onvif_profile_t"));
+        harness.Events.Insert(LogsHarness.Event(Id(1), T0.AddMinutes(1), null, "gate", "motion", "onvif_profile_t"));
+        harness.Events.Insert(LogsHarness.Event(Id(2), T0.AddMinutes(2), null, "yard", "motion", "onvif_profile_t"));
+        harness.Events.Insert(LogsHarness.Event(Id(3), T0.AddMinutes(3), null, null, SystemEventKinds.StorageProblem));
+
+        Assert.Equal(
+            [("onvif_profile_t", "motion", "gate"), ("onvif_profile_t", "motion", "yard"), ("system", "storage_problem", null)],
+            harness.Events.Kinds());
+    }
 }

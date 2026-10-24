@@ -511,6 +511,7 @@ public static class ControlApp
         SettingsApi.Map(api);
         VideoApi.Map(api);
         EventsApi.Map(api);
+        CameraEventsApi.Map(api);
         NotificationsApi.Map(api);
         NetworkApi.Map(api);
 

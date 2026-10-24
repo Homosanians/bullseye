@@ -77,6 +77,25 @@ public sealed class EventStore(LogDatabase database, TimeProvider time)
         return Read(command);
     }
 
+    /// <summary>
+    /// Every combination of source, kind and camera the log holds an event of, sorted by source, kind and camera. The caller judges
+    /// which of them a user may see (for the filter lists), so a camera is named here and an event about the whole box has none.
+    /// </summary>
+    public IReadOnlyList<(string Source, string Kind, string? CameraId)> Kinds()
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT DISTINCT source, kind, camera_id FROM events ORDER BY source, kind, camera_id;";
+        var kinds = new List<(string, string, string?)>();
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            kinds.Add((reader.GetString(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2)));
+        }
+
+        return kinds;
+    }
+
     /// <summary>Events newest first, by id.</summary>
     public IReadOnlyList<BoxEvent> List(EventQuery query)
     {
