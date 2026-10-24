@@ -142,7 +142,10 @@ li:has(> span > .treeNote) > span {
 
 /* A phone's finger: the links of the panel are as tall as a tap target. */
 @media (pointer: coarse), (max-width: 599px) {
-  .actions > * {
+  .actions button,
+  .tapLink {
+    display: inline-flex;
+    align-items: center;
     min-height: var(--size-touch);
   }
 
@@ -191,4 +194,16 @@ li:has(> span > .treeNote) > span {
   flex-direction: column;
   gap: var(--space-4);
   overflow-x: auto;
+}
+
+/* A segmented choice on a phone: each option is as tall as a finger, not 16 px in a tall box. */
+@media (pointer: coarse), (max-width: 599px) {
+  .touchSeg.touchSeg {
+    height: auto;
+  }
+
+  .touchSeg.touchSeg > label {
+    height: var(--size-touch);
+    line-height: var(--size-touch);
+  }
 }

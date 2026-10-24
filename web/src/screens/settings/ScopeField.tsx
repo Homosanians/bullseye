@@ -70,6 +70,7 @@ export function ScopeField({ label, value, onChange, cameras, emptyOnlyNote }: S
         options={MODES}
         value={mode}
         fill
+        className={styles.touchSeg}
         onChange={choose}
       />
       {mode !== 'all' && (

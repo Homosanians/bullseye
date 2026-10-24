@@ -354,7 +354,7 @@ test('a share address shows the public page without signing in, and so does an i
   expect(await screen.findByRole('region', { name: 'Invitation' })).toBeInTheDocument();
   expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
   // The invite page asks the box about its token, in a body; nothing else is asked.
-  expect(requests).toEqual(['POST invites/inspect']);
+  expect(requests).toEqual(['POST api/v1/invites/inspect']);
 });
 
 test('the token of a share address is never sent to the server in a path or query', async () => {

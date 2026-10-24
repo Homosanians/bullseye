@@ -341,6 +341,7 @@ export function UserPanel({
               options={LEVELS}
               value={level}
               fill
+              className={styles.touchSeg}
               onChange={chooseLevel}
             />
             <p className={styles.levelHelp}>{LEVEL_HELP[level]}</p>
@@ -386,6 +387,7 @@ export function UserPanel({
                 ]}
                 value={how}
                 fill
+                className={styles.touchSeg}
                 onChange={setHow}
               />
               {how === 'invite' ? (

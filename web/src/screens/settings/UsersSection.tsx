@@ -172,6 +172,7 @@ export function UsersSection() {
       },
       {
         key: 'name',
+        width: 140,
         header: 'Name',
         render: (user) => (
           <span className={styles.nameCell}>
@@ -190,11 +191,11 @@ export function UsersSection() {
           </StatusText>
         ),
       },
-      { key: 'email', header: 'E-mail', width: 200, render: (user) => user.email ?? 'None' },
+      { key: 'email', header: 'E-mail', render: (user) => user.email ?? 'None' },
       {
         key: 'last',
         header: 'Last active',
-        width: 130,
+        width: 120,
         render: (user) =>
           user.lastActiveAt === null ? 'Never' : formatLastEvent(user.lastActiveAt, now),
       },
@@ -239,6 +240,7 @@ export function UsersSection() {
         <ActionLinks>
           <Button
             variant="link"
+            className={styles.tapLink}
             aria-haspopup="dialog"
             onClick={() => {
               choose('new');
@@ -250,7 +252,7 @@ export function UsersSection() {
         {problem !== null && (
           <p role="alert" className={styles.danger}>
             {problem}{' '}
-            <Button variant="link" onClick={load}>
+            <Button variant="link" className={styles.tapLink} onClick={load}>
               Try again
             </Button>
           </p>
