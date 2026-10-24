@@ -22,7 +22,7 @@ import { withoutFollow } from './withoutFollow';
 const NOW = Date.parse('2026-10-13T12:00:00Z');
 const MINUTE = 60_000;
 const STALL_AT = NOW - 50 * MINUTE;
-const STALL_MS = 1500;
+const STALL_MS = 3000;
 
 function subscribe(onChange: () => void) {
   window.addEventListener('hashchange', onChange);
@@ -49,9 +49,9 @@ afterEach(() => {
   window.location.hash = '';
 });
 
-/** The coverage with a hole of 1.5 s at `STALL_AT` in the streams named. */
+/** The coverage with a hole of `length` ms at `STALL_AT` in the streams named. */
 const stallIn =
-  (roles: readonly string[]) =>
+  (roles: readonly string[], length = STALL_MS) =>
   (path: string, body: unknown): unknown => {
     if (!path.includes('/coverage')) return body;
     const coverage = body as Coverage;
@@ -62,13 +62,13 @@ const stallIn =
         const ranges = stream.ranges.flatMap((range) => {
           const start = Date.parse(range.start);
           const end = Date.parse(range.end);
-          if (end <= STALL_AT || start >= STALL_AT + STALL_MS) return [range];
+          if (end <= STALL_AT || start >= STALL_AT + length) return [range];
           const kept = [];
           if (start < STALL_AT) {
             kept.push({ start: range.start, end: new Date(STALL_AT).toISOString() });
           }
-          if (end > STALL_AT + STALL_MS) {
-            kept.push({ start: new Date(STALL_AT + STALL_MS).toISOString(), end: range.end });
+          if (end > STALL_AT + length) {
+            kept.push({ start: new Date(STALL_AT + length).toISOString(), end: range.end });
           }
           return kept;
         });
@@ -112,11 +112,11 @@ function renderRoute(change: (path: string, body: unknown) => unknown, asked: st
 const gate = () => screen.getByRole('figure', { name: 'Gate' });
 
 /** HQ playing from 80 minutes ago, the coverage held by the view. */
-async function playingHigh(roles: readonly string[]) {
+async function playingHigh(roles: readonly string[], length = STALL_MS) {
   const asked: string[] = [];
   const seek = vi.spyOn(RecordedPlayer.prototype, 'seek');
   window.location.hash = `#/live/gate?at=${NOW - 80 * MINUTE}`;
-  renderRoute(stallIn(roles), asked);
+  renderRoute(stallIn(roles, length), asked);
   await waitFor(() => {
     expect(screen.getAllByTestId('track').length).toBeGreaterThan(0);
   });
@@ -181,11 +181,11 @@ test('a hole that both streams have is no switch: the player does what it did', 
   expect(screen.queryByTestId('fill-badge')).not.toBeInTheDocument();
 });
 
-test('a hole that is about to end is not worth the switch', async () => {
-  const { seek, optionsOf } = await playingHigh(['main']);
+test('a hole of 1.5 s is not filled: HQ plays on and nothing is marked', async () => {
+  const { seek, optionsOf } = await playingHigh(['main'], 1500);
 
   act(() => {
-    optionsOf(0).onTime(STALL_AT + STALL_MS - 100);
+    optionsOf(0).onTime(STALL_AT + 100);
   });
 
   expect(seek).toHaveBeenCalledTimes(1);

@@ -8,8 +8,8 @@
 import type { StreamRole } from '../api/types';
 import { hasFootageAt, type Qualities } from './scrollerTrack';
 
-/** A hole that ends sooner than this is not worth the switch: the low quality picture would only just have loaded. */
-export const MIN_FILL_MS = 400;
+/** A hole shorter than this is not filled: the low quality picture would hardly have loaded, and today's brief hold of the last frame is kept. */
+export const MIN_HOLE_MS = 2000;
 
 /** The stream that fills the holes of the one that plays. */
 export const FILLER: Record<StreamRole, StreamRole> = { main: 'sub', sub: 'main' };
@@ -46,14 +46,26 @@ export function holeEnd(q: Qualities, ms: number): number | null {
   return holeAround(q, ms)?.endMs ?? null;
 }
 
-/** Whether `ms` is in a hole short enough to be a stall of the camera, which low quality fills. */
-export function inStall(q: Qualities, ms: number): boolean {
+/** The length of the hole `ms` is in (Infinity when the coverage held does not show an edge of it), or null. */
+export function holeLength(q: Qualities, ms: number): number | null {
   const hole = holeAround(q, ms);
-  return hole !== null && hole.endMs - hole.startMs <= STALL_MAX_MS;
+  return hole === null ? null : hole.endMs - hole.startMs;
 }
 
-/** Whether the picture at `ms` is worth the switch to low quality: it is in a hole that lasts a while yet. */
+/** Whether the hole at `ms` is long enough to fill from low quality (at least `MIN_HOLE_MS`). */
 export function worthFilling(q: Qualities, ms: number): boolean {
-  const end = holeEnd(q, ms);
-  return end !== null && end - ms >= MIN_FILL_MS;
+  const length = holeLength(q, ms);
+  return length !== null && length >= MIN_HOLE_MS;
+}
+
+/** Whether `ms` is in a hole short enough to be a stall of the camera (not a quality that was not kept), and long enough to fill. */
+export function inStall(q: Qualities, ms: number): boolean {
+  const length = holeLength(q, ms);
+  return length !== null && length >= MIN_HOLE_MS && length <= STALL_MAX_MS;
+}
+
+/** Whether `ms` is in a hole of high quality shorter than `MIN_HOLE_MS`: nothing is switched there. */
+export function inBriefHole(q: Qualities, ms: number): boolean {
+  const length = holeLength(q, ms);
+  return length !== null && length < MIN_HOLE_MS;
 }

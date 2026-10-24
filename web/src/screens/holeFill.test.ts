@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { holeEnd, inStall, MIN_FILL_MS, STALL_MAX_MS, worthFilling } from './holeFill';
+import { holeEnd, inBriefHole, inStall, STALL_MAX_MS, worthFilling } from './holeFill';
 import { closeSmallHoles, trackBars, type Qualities } from './scrollerTrack';
 
 const span = (startMs: number, endMs: number) => ({ startMs, endMs });
@@ -31,14 +31,30 @@ test('a hole whose end the coverage held does not reach is a hole to the end', (
   expect(holeEnd(open, 20_000)).toBe(Number.POSITIVE_INFINITY);
 });
 
-test('a hole is worth the switch while at least a little of it is left', () => {
-  expect(worthFilling(stalled, 10_000)).toBe(true);
-  expect(worthFilling(stalled, 11_500 - MIN_FILL_MS)).toBe(true);
-  expect(worthFilling(stalled, 11_500 - MIN_FILL_MS + 1)).toBe(false);
+/** Main has a hole of 3 s from 10 000; sub has none. */
+const threeSeconds: Qualities = {
+  main: [span(0, 10_000), span(13_000, 60_000)],
+  sub: [span(0, 60_000)],
+  single: false,
+};
+
+test('only a hole of two seconds or more is worth the switch', () => {
+  expect(worthFilling(stalled, 10_200)).toBe(false);
+  expect(inBriefHole(stalled, 10_200)).toBe(true);
+  expect(worthFilling(threeSeconds, 10_200)).toBe(true);
+  expect(inBriefHole(threeSeconds, 10_200)).toBe(false);
+  expect(worthFilling(threeSeconds, 9_000)).toBe(false);
+});
+
+test('a hole whose edge the coverage held does not show is worth the switch, and its end is Infinity', () => {
+  const open: Qualities = { main: [span(0, 10_000)], sub: [span(0, 60_000)], single: false };
+  expect(holeEnd(open, 10_500)).toBe(Number.POSITIVE_INFINITY);
+  expect(worthFilling(open, 10_500)).toBe(true);
 });
 
 test('a hole of a minute or less is a stall, a longer one is a quality that was not kept', () => {
-  expect(inStall(stalled, 10_200)).toBe(true);
+  expect(inStall(threeSeconds, 10_200)).toBe(true);
+  expect(inStall(stalled, 10_200)).toBe(false);
   const tiered: Qualities = {
     main: [span(0, 10_000), span(10_000 + STALL_MAX_MS + 1, 3_600_000)],
     sub: [span(0, 3_600_000)],

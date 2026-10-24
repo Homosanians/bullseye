@@ -525,8 +525,14 @@ public class RecorderTests(ITestOutputHelper results)
         Assert.Contains(report.Stalls, stall => stall.Stream == StreamRole.Main && stall.Length >= TimeSpan.FromSeconds(1.4));
         Assert.DoesNotContain(report.Stalls, stall => stall.Stream == StreamRole.Sub && stall.Length >= TimeSpan.FromSeconds(1));
 
+        // Marking the gaps writes nothing to the media: the segment files are the same bytes before and after the index is read.
+        string[] before = [.. RecordingRun.SegmentFiles(run.Root, SimulatedStream.StallMain).Select(file => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(file))))];
+        Assert.NotEmpty(before);
+
         // The index holds the stalls as gaps of main, 1.5 s each, and none of sub.
         using SegmentIndex index = run.ReopenIndex();
+        string[] after = [.. RecordingRun.SegmentFiles(run.Root, SimulatedStream.StallMain).Select(file => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(file))))];
+        Assert.Equal(before, after);
         IReadOnlyList<DropRange> drops = index.Drops("stall", from, to);
         DropRange[] main = [.. drops.Where(drop => drop.Stream == StreamRole.Main)];
         Assert.True(main.Length >= 2, $"{main.Length} gaps of main\n{what}");

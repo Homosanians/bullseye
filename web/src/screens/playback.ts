@@ -21,7 +21,7 @@ import { FetchBytesContext } from '../video/context';
 import { PreviewSeeker } from '../video/previewSeeker';
 import { RecordedPlayer, type PlaybackNote, type PlaybackState } from '../video/recordedPlayer';
 import { nextFootageOf, type LoadedCoverage } from './nextFootage';
-import { FILLER, inStall, worthFilling } from './holeFill';
+import { FILLER, inBriefHole, inStall, worthFilling } from './holeFill';
 import { hasFootageAt, qualitiesOf } from './scrollerTrack';
 import { footageOf, frameDurationMs, FrameMeter, stepTarget, type PlaybackSpeed } from './stepping';
 import { causesIn, QUALITY_WORDS } from './timelineWords';
@@ -440,6 +440,8 @@ export function usePlayback({
           if (forRole === 'main' && inStall(q, timeMs)) {
             return { role: other, fellFrom: forRole, fill: true };
           }
+          // A hole under two seconds keeps today's brief hold of the last frame: HQ plays on.
+          if (forRole === 'main' && inBriefHole(q, timeMs)) return { role: forRole };
           return {
             role: other,
             said: `Only ${QUALITY_WORDS[other]} quality is kept for this moment.`,
