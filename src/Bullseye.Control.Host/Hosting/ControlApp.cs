@@ -291,6 +291,18 @@ public static class ControlApp
             services.GetRequiredService<IEventBus>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>()));
+        builder.Services.AddSingleton(services => new SystemEventWatch(
+            services.GetRequiredService<MediaLink>(),
+            services.GetRequiredService<CameraStore>(),
+            services.GetRequiredService<SettingsStore>(),
+            services.GetRequiredService<OpenEvents>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>()));
+        builder.Services.AddSingleton(services => new EventLogPurge(
+            services.GetRequiredService<EventStore>(),
+            services.GetRequiredService<SettingsStore>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>()));
         builder.Services.AddSingleton(services => new AuditLog(
             services.GetRequiredService<AuditStore>(),
             services.GetRequiredService<SettingsStore>(),
@@ -298,6 +310,7 @@ public static class ControlApp
             services.GetRequiredService<ILoggerFactory>(),
             services.GetRequiredService<Meter>()));
         builder.Services.AddSingleton<IAuditLog>(services => services.GetRequiredService<AuditLog>());
+        builder.Services.AddHostedService<LogServices>();
 
         builder.Services.AddProblemDetails(problems => problems.CustomizeProblemDetails = context =>
         {
