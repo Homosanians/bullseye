@@ -270,6 +270,17 @@ test('no control in the bar moves or changes size, whatever is pressed', async (
   await openPlayback(page);
   const before = await barBoxes(bar(page));
   expect(before.length).toBeGreaterThan(5);
+  // The text buttons are wide enough for their longest label: it is not cut off.
+  const fits = () =>
+    bar(page)
+      .locator('button[aria-haspopup="menu"]')
+      .evaluateAll((buttons) =>
+        buttons.every((button) => {
+          const text = button.firstElementChild ?? button;
+          return text.scrollWidth <= button.clientWidth && button.scrollWidth <= button.clientWidth;
+        }),
+      );
+  expect(await fits()).toBe(true);
 
   const back = () => bar(page).getByRole('button', { name: /^Back \d+/ });
   const forward = () => bar(page).getByRole('button', { name: /^Forward \d+/ });
@@ -297,7 +308,28 @@ test('no control in the bar moves or changes size, whatever is pressed', async (
       .click();
     await expect(speed()).toHaveText(label);
     expect(await barBoxes(bar(page))).toEqual(before);
+    expect(await fits()).toBe(true);
   }
+});
+
+test('the time capsule keeps its box as the clock goes 9:59:59 AM, 10:00:00 AM, 12:00:00 PM', async ({
+  page,
+}) => {
+  const day = new Date();
+  day.setDate(day.getDate() - 1);
+  const boxes: unknown[] = [];
+  for (const [hour, minute, second, text] of [
+    [9, 59, 59, '9:59:59 AM'],
+    [10, 0, 0, '10:00:00 AM'],
+    [12, 0, 0, '12:00:00 PM'],
+    [23, 41, 3, '11:41:03 PM'],
+  ] as const) {
+    const at = new Date(day.getFullYear(), day.getMonth(), day.getDate(), hour, minute, second);
+    await page.goto(`./#/live/gate?at=${at.getTime()}`);
+    await expect(bar(page).getByText(text, { exact: true })).toBeVisible();
+    boxes.push(await barBoxes(bar(page)));
+  }
+  for (const each of boxes) expect(each).toEqual(boxes[0]);
 });
 
 test('a click on a step button never opens its menu, however often it is repeated', async ({

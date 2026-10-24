@@ -1711,15 +1711,26 @@
   white-space: nowrap;
 }
 
-.stageTime > time,
-.stageTime > [data-clock] {
-  display: inline-block;
-  min-width: 9ch;
+/* The text and, under it, the widest text it can take, hidden: the box is that wide always. */
+.stageClock,
+.stagePaused[data-widest] {
+  display: inline-grid;
+  font-variant-numeric: tabular-nums;
+}
+
+.stageClock > *,
+.stageClock::before,
+.stagePaused[data-widest]::before {
+  grid-area: 1 / 1;
+}
+
+.stageClock::before,
+.stagePaused[data-widest]::before {
+  content: attr(data-widest);
+  visibility: hidden;
 }
 
 .stagePaused {
-  display: inline-block;
-  min-width: 6ch;
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-regular);
 }

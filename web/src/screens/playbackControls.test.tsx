@@ -780,3 +780,19 @@ test('the speed menu opens by Up and by a long press, and a step is kept across 
     within(again).getByRole('button', { name: 'Forward 30 seconds (hold or press Up for steps)' }),
   ).toHaveTextContent('+30s');
 });
+
+test('a finger that slides away while held opens no menu', async () => {
+  const bar = await openBar();
+  const back = within(bar).getByRole('button', {
+    name: 'Back 10 seconds (hold or press Up for steps)',
+  });
+  const touch = { bubbles: true, pointerType: 'touch', isPrimary: true };
+
+  act(() => {
+    back.dispatchEvent(new PointerEvent('pointerdown', { ...touch, clientX: 100, clientY: 10 }));
+    back.dispatchEvent(new PointerEvent('pointermove', { ...touch, clientX: 100, clientY: 40 }));
+  });
+  await new Promise((resolve) => setTimeout(resolve, LONG_PRESS_MS + 200));
+
+  expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+});

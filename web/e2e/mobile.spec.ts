@@ -445,7 +445,7 @@ test('in Playback a long press on a step or the speed opens its menu above, and 
   const longPress = async (locator: ReturnType<typeof bar.getByRole>) => {
     const touch = { pointerType: 'touch', isPrimary: true, bubbles: true };
     await locator.dispatchEvent('pointerdown', touch);
-    await page.waitForTimeout(700);
+    await expect(page.getByRole('menu')).toBeVisible();
     await locator.dispatchEvent('pointerup', touch);
   };
 
@@ -551,7 +551,7 @@ test('on a phone nothing in the Playback bar moves when a step is tapped or a la
   const longPress = async (locator: typeof back) => {
     const touch = { pointerType: 'touch', isPrimary: true, bubbles: true };
     await locator.dispatchEvent('pointerdown', touch);
-    await page.waitForTimeout(700);
+    await expect(page.getByRole('menu')).toBeVisible();
     await locator.dispatchEvent('pointerup', touch);
   };
   await longPress(forward);
@@ -590,7 +590,7 @@ for (const size of [
       [bar.getByRole('button', { name: /^Forward \d+/ }), 'Forward step'],
     ] as const) {
       await button.dispatchEvent('pointerdown', touch);
-      await page.waitForTimeout(700);
+      await expect(page.getByRole('menu')).toBeVisible();
       await button.dispatchEvent('pointerup', touch);
       const menu = page.getByRole('menu', { name: menuName });
       await expect(menu).toBeVisible();
@@ -619,7 +619,7 @@ test.describe('a phone held sideways', () => {
     const touch = { pointerType: 'touch', isPrimary: true, bubbles: true };
     const speed = bar.getByRole('button', { name: 'Playback speed, 1×' });
     await speed.dispatchEvent('pointerdown', touch);
-    await page.waitForTimeout(700);
+    await expect(page.getByRole('menu')).toBeVisible();
     await speed.dispatchEvent('pointerup', touch);
     const menu = page.getByRole('menu', { name: 'Playback speed' });
     await expect(menu).toBeVisible();

@@ -199,12 +199,13 @@ export function PlaybackControls({
   return (
     <div className={styles.stageBar} role="toolbar" aria-label={`Controls of ${name}`}>
       <span className={styles.stageTime}>
-        {at !== null ? (
-          <time dateTime={new Date(at).toISOString()}>{clock.clock(at)}</time>
-        ) : (
-          <span data-clock="" aria-hidden="true" />
-        )}
-        <span className={styles.stagePaused}>{paused ? 'Paused' : null}</span>
+        {/* The widest the time can be is held in hidden text under it (CSS), so it never grows. */}
+        <span className={styles.stageClock} data-widest="00:00:00 MM">
+          {at !== null && <time dateTime={new Date(at).toISOString()}>{clock.clock(at)}</time>}
+        </span>
+        <span className={styles.stagePaused} data-widest="Paused">
+          {paused ? 'Paused' : null}
+        </span>
       </span>
       {/* Where there is no picture to pause the place stays, so that the buttons after it never move. */}
       {picture ? (
