@@ -1,0 +1,329 @@
+import { ListFilter } from 'lucide-react';
+import { useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react';
+import type { BoxEventModel } from '../../api/types';
+import { Button } from '../../components/Button';
+import { Checkbox } from '../../components/Checkbox';
+import { Icon } from '../../components/Icon';
+import { EventGlyph, SourceGlyph } from '../../events/EventGlyph';
+import { MARK_SOURCES, kindLook, knownKinds } from '../../events/eventKinds';
+import { sourceLabel } from '../logLabels';
+import { type ScaleView } from '../timeScale';
+import type { ZoneClock } from '../zoneClock';
+import styles from './eventMarks.module.css';
+import { foldMarks, type FoldedMark } from './foldMarks';
+import { ScrollerPopover } from './ScrollerPopover';
+
+/** The hit area of a mark: the least size of a target. */
+const HIT_PX = 44;
+
+/** "3 Camera alarms (Motion, Tamper), 1 Camera analytics (Person)": the sources and the kinds a fold holds. */
+function foldWords(events: readonly BoxEventModel[]): string {
+  const bySource = new Map<string, BoxEventModel[]>();
+  for (const event of events)
+    bySource.set(event.source, [...(bySource.get(event.source) ?? []), event]);
+  return [...bySource.entries()]
+    .map(([source, list]) => {
+      const kinds = [...new Set(list.map((event) => kindLook(source, event.kind).label))];
+      return `${String(list.length)} ${sourceLabel(source)} (${kinds.join(', ')})`;
+    })
+    .join(', ');
+}
+
+function markName(mark: FoldedMark, clock: ZoneClock): string {
+  const [first] = mark.events;
+  if (mark.events.length === 1 && first) {
+    const look = kindLook(first.source, first.kind);
+    return `${look.label}, ${look.sourceLabel}, ${clock.clock(Date.parse(first.start))}${
+      first.end === null ? ', happening now' : ''
+    }`;
+  }
+  return `${String(mark.events.length)} events: ${foldWords(mark.events)}`;
+}
+
+interface EventMarksProps {
+  /** The events to draw: the filter has been applied. */
+  events: readonly BoxEventModel[];
+  view: ScaleView;
+  /** The length of the scale, and the room either end of it. */
+  height: number;
+  inset: number;
+  horizontal: boolean;
+  now: number;
+  clock: ZoneClock;
+  cameraName: string;
+  /** The popover closes when this changes: the scale moved or zoomed. */
+  closeKey: string;
+  /** "Play from here". */
+  onPlay: (timeMs: number) => void;
+  /** The scale: where the focus goes when what it was on is gone. */
+  scale: RefObject<HTMLElement | null>;
+}
+
+/**
+ * The marks of a camera's events on the scroller, over the scale as its sibling (a slider's
+ * children are not reachable): one per event at its start (at the edge, when it began before what
+ * the scale shows), with a length when the event has an end, and folded into one with a count
+ * where they crowd. A mark has the shape of its kind and is outlined or filled by its source
+ * (`EventGlyph`). Pressing one opens what it is, when, and "Play from here".
+ */
+export function EventMarks({
+  events,
+  view,
+  height,
+  inset,
+  horizontal,
+  now,
+  clock,
+  cameraName,
+  closeKey,
+  onPlay,
+  scale,
+}: EventMarksProps) {
+  const marks = useMemo(
+    () => foldMarks(events, view, height, now),
+    // `view` is made of its top and zoom.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [events, view.topMs, view.zoom, height, now],
+  );
+  const [open, setOpen] = useState<{ ids: string[]; anchor: RefObject<HTMLElement | null> } | null>(
+    null,
+  );
+  const [seenKey, setSeenKey] = useState(closeKey);
+  if (seenKey !== closeKey) {
+    setSeenKey(closeKey);
+    if (open !== null) setOpen(null);
+  }
+  const shown = open === null ? [] : events.filter((event) => open.ids.includes(event.id));
+
+  return (
+    <>
+      <div
+        className={styles.layer}
+        data-testid="event-marks"
+        data-horizontal={horizontal ? '' : undefined}
+      >
+        {marks.map((mark) => {
+          const first = mark.events[0];
+          if (!first) return null;
+          const single = mark.events.length === 1;
+          const look = kindLook(first.source, first.kind);
+          const at = mark.startY + inset - HIT_PX / 2;
+          const style: CSSProperties = horizontal ? { right: at } : { top: at };
+          const length = Math.max(0, mark.startY - mark.endY);
+          return (
+            <span key={mark.key}>
+              {single && length > 2 && (
+                <span
+                  className={styles.length}
+                  data-tone={look.tone}
+                  data-testid="event-length"
+                  aria-hidden="true"
+                  style={
+                    horizontal
+                      ? { right: mark.endY + inset, width: length }
+                      : { top: mark.endY + inset, height: length }
+                  }
+                />
+              )}
+              <button
+                type="button"
+                className={styles.mark}
+                data-testid="event-mark"
+                data-event-mark=""
+                data-source={single ? first.source : undefined}
+                data-kind={single ? first.kind : undefined}
+                data-count={single ? undefined : mark.events.length}
+                data-fill={single ? (look.filled ? 'filled' : 'outlined') : undefined}
+                data-quiet={single && look.quiet ? '' : undefined}
+                data-clipped={mark.clipped ? '' : undefined}
+                data-horizontal={horizontal ? '' : undefined}
+                aria-label={markName(mark, clock)}
+                aria-haspopup="dialog"
+                aria-expanded={open?.ids.includes(first.id) ?? false}
+                style={style}
+                onClick={(event) => {
+                  const same = open?.ids[0] === first.id;
+                  setOpen(
+                    same
+                      ? null
+                      : {
+                          ids: mark.events.map((one) => one.id),
+                          anchor: { current: event.currentTarget },
+                        },
+                  );
+                }}
+              >
+                {single ? (
+                  <EventGlyph look={look} small={look.quiet} />
+                ) : (
+                  <span className={styles.fold}>
+                    <span className={styles.foldCount}>{mark.events.length}</span>
+                    {[...new Set(mark.events.map((one) => one.source))].map((source) => (
+                      <SourceGlyph key={source} source={source} small />
+                    ))}
+                  </span>
+                )}
+              </button>
+            </span>
+          );
+        })}
+      </div>
+      {open !== null && shown.length > 0 && (
+        <ScrollerPopover
+          title={shown.length === 1 ? 'Camera event' : `${String(shown.length)} camera events`}
+          anchor={open.anchor}
+          fallback={scale}
+          onClose={() => {
+            setOpen(null);
+          }}
+        >
+          <ul className={styles.details}>
+            {shown.map((event) => {
+              const look = kindLook(event.source, event.kind);
+              const startMs = Date.parse(event.start);
+              return (
+                <li key={event.id} className={styles.event}>
+                  <dl className={styles.facts}>
+                    <dt>Source</dt>
+                    <dd>
+                      <SourceGlyph source={event.source} /> {look.sourceLabel}
+                    </dd>
+                    <dt>Kind</dt>
+                    <dd>
+                      <EventGlyph look={look} /> {look.label}
+                    </dd>
+                    <dt>Camera</dt>
+                    <dd>{cameraName}</dd>
+                    <dt>Time</dt>
+                    <dd>
+                      <time dateTime={event.start}>{clock.full(startMs)}</time>
+                      {event.end === null ? (
+                        <span className={styles.now}> Happening now</span>
+                      ) : (
+                        <> to {clock.clock(Date.parse(event.end))}</>
+                      )}
+                    </dd>
+                  </dl>
+                  <Button
+                    onClick={() => {
+                      setOpen(null);
+                      onPlay(startMs);
+                      // The popover is gone and the picture moves: the focus stays with the scale.
+                      scale.current?.focus();
+                    }}
+                  >
+                    Play from here
+                  </Button>
+                </li>
+              );
+            })}
+          </ul>
+        </ScrollerPopover>
+      )}
+    </>
+  );
+}
+
+interface EventMarksMenuProps {
+  /** The sources and the kinds the filter holds hidden (`useMarkFilter`). */
+  hidden: ReadonlySet<string>;
+  onToggle: (key: string) => void;
+  /** The events loaded, so that a kind this app does not know is in the menu as well. */
+  events: readonly BoxEventModel[];
+  /** Where the focus goes when the button is gone. */
+  scale: RefObject<HTMLElement | null>;
+}
+
+/**
+ * The legend and the filter of the marks, in the scroller's header: each source (with how it is
+ * drawn, outlined or filled) and under it its kinds, each with its own glyph. Unchecking one
+ * takes its marks off the scale at once; the button says in a number how many are hidden.
+ */
+export function EventMarksMenu({ hidden, onToggle, events, scale }: EventMarksMenuProps) {
+  const button = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const name = hidden.size > 0 ? `Event marks, ${String(hidden.size)} hidden` : 'Event marks';
+  return (
+    <>
+      <button
+        ref={button}
+        type="button"
+        className={styles.menuButton}
+        aria-label={name}
+        title={name}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        data-filtered={hidden.size > 0 ? '' : undefined}
+        onClick={() => {
+          setOpen((last) => !last);
+        }}
+      >
+        <Icon icon={ListFilter} size="sm" />
+        {hidden.size > 0 && (
+          <span className={styles.menuBadge} aria-hidden="true">
+            {hidden.size}
+          </span>
+        )}
+      </button>
+      {open && (
+        <ScrollerPopover
+          title="Event marks"
+          anchor={button}
+          fallback={scale}
+          onClose={() => {
+            setOpen(false);
+          }}
+        >
+          <div className={styles.menu}>
+            {MARK_SOURCES.map((source) => {
+              const seen = events.filter((event) => event.source === source).map((e) => e.kind);
+              const kinds = [...new Set([...knownKinds(source), ...seen])];
+              const sourceHidden = hidden.has(source);
+              const someKindHidden = kinds.some((kind) => hidden.has(`${source}|${kind}`));
+              const look = kindLook(source, '');
+              return (
+                <fieldset key={source} className={styles.group}>
+                  <legend className={styles.legend}>{look.sourceLabel}</legend>
+                  <p className={styles.how}>
+                    {look.filled ? 'Drawn filled' : 'Drawn as outlines'}
+                    {source === 'onvif_profile_t'
+                      ? ", from the camera's basic alarms"
+                      : ", from the camera's own analytics"}
+                  </p>
+                  <Checkbox
+                    label={`Show ${look.sourceLabel}`}
+                    checked={!sourceHidden}
+                    indeterminate={!sourceHidden && someKindHidden}
+                    onChange={() => {
+                      onToggle(source);
+                    }}
+                  />
+                  {kinds.map((kind) => {
+                    const kindLookup = kindLook(source, kind);
+                    return (
+                      <Checkbox
+                        key={kind}
+                        className={styles.kind}
+                        label={
+                          <span className={styles.kindLabel}>
+                            <EventGlyph look={kindLookup} />
+                            {kindLookup.label}
+                          </span>
+                        }
+                        checked={!sourceHidden && !hidden.has(`${source}|${kind}`)}
+                        disabled={sourceHidden}
+                        onChange={() => {
+                          onToggle(`${source}|${kind}`);
+                        }}
+                      />
+                    );
+                  })}
+                </fieldset>
+              );
+            })}
+          </div>
+        </ScrollerPopover>
+      )}
+    </>
+  );
+}

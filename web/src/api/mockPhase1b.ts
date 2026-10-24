@@ -124,7 +124,6 @@ const MAX_CLIP_MS = 6 * HOUR_MS;
 const MAX_CLIPS_PER_CASE = 100;
 /** Cameras the 1b data names that the Phase 1 demo box does not hold as devices. */
 const EXTRA_CAMERAS: Readonly<Record<string, string>> = {
-  'front-gate': 'Front Gate',
   shed: 'Shed',
 };
 const PERMISSION_NAMES: Readonly<Record<Permission, string>> = {
@@ -282,7 +281,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
       email: null,
       level: 'liveOnly',
       permissions: presetPermissions('liveOnly'),
-      viewScope: { kind: 'noneExcept', cameras: ['front-gate'] },
+      viewScope: { kind: 'noneExcept', cameras: ['gate'] },
       editScope: NO_CAMERAS,
       status: 'active',
       lastActiveAt: at(-DAY_MS),
@@ -427,51 +426,19 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     null,
     'Workshop is offline.',
   );
-  addEvent(
-    'onvif_profile_m',
-    'vehicle',
-    'front-gate',
-    'info',
-    -2 * HOUR_MS,
-    9000,
-    'Front Gate: vehicle',
-  );
+  addEvent('onvif_profile_m', 'vehicle', 'gate', 'info', -2 * HOUR_MS, 9000, 'Gate: vehicle');
   addEvent(
     'onvif_profile_t',
     'vendor.RuleEngine/CellMotion',
-    'front-gate',
+    'gate',
     'info',
     -90 * MINUTE_MS,
     6000,
-    'Front Gate: cell motion',
+    'Gate: cell motion',
   );
-  addEvent(
-    'onvif_profile_t',
-    'tamper',
-    'front-gate',
-    'warning',
-    -45 * MINUTE_MS,
-    null,
-    'Front Gate: tamper',
-  );
-  addEvent(
-    'onvif_profile_m',
-    'person',
-    'front-gate',
-    'info',
-    -20 * MINUTE_MS,
-    8000,
-    'Front Gate: person',
-  );
-  addEvent(
-    'onvif_profile_t',
-    'motion',
-    'front-gate',
-    'info',
-    -10 * MINUTE_MS,
-    14_000,
-    'Front Gate: motion',
-  );
+  addEvent('onvif_profile_t', 'tamper', 'gate', 'warning', -45 * MINUTE_MS, null, 'Gate: tamper');
+  addEvent('onvif_profile_m', 'person', 'gate', 'info', -20 * MINUTE_MS, 8000, 'Gate: person');
+  addEvent('onvif_profile_t', 'motion', 'gate', 'info', -10 * MINUTE_MS, 14_000, 'Gate: motion');
   // Newest first, whatever order they were made in.
   events.sort((a, b) => Date.parse(b.start) - Date.parse(a.start));
 
@@ -549,7 +516,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     });
   };
   // Twenty-four rows over two days, newest first: the log has twenty-two kinds of action and each shows at least once.
-  addAudit(5, 'live_viewed', 'user', 'Ann', 'front-gate', 'Ann watched Front Gate, main stream.');
+  addAudit(5, 'live_viewed', 'user', 'Ann', 'gate', 'Ann watched Gate, main stream.');
   addAudit(
     12,
     'playback_viewed',
@@ -634,7 +601,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
   addAudit(1300, 'sign_out', 'user', 'Ann', null, 'Ann signed out.');
   addAudit(1500, 'sign_in', 'user', 'Ann', null, 'Ann signed in.');
   addAudit(1800, 'sign_in', 'user', 'Admin', null, 'Admin signed in.');
-  addAudit(2700, 'live_viewed', 'user', 'Ben', 'front-gate', 'Ben watched Front Gate, sub stream.');
+  addAudit(2700, 'live_viewed', 'user', 'Ben', 'gate', 'Ben watched Gate, sub stream.');
 
   // ---------- Notifications ----------
 
@@ -723,14 +690,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
       clips: [
         clip('clip-1', 'shed', 'main', -10 * HOUR_MS, 3, 'The door opens.'),
         clip('clip-2', 'shed', 'sub', -10 * HOUR_MS + 5 * MINUTE_MS, 2, ''),
-        clip(
-          'clip-3',
-          'front-gate',
-          'main',
-          -10 * HOUR_MS + 8 * MINUTE_MS,
-          4,
-          'Leaves by the gate.',
-        ),
+        clip('clip-3', 'gate', 'main', -10 * HOUR_MS + 8 * MINUTE_MS, 4, 'Leaves by the gate.'),
       ],
       shares: [
         {
@@ -845,7 +805,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     problem: problemText,
   });
   const clocks = new Map<string, CameraClock>([
-    ['front-gate', clockOf('front-gate', 'in-sync', 300)],
+    ['gate', clockOf('gate', 'in-sync', 300)],
     ['yard', clockOf('yard', 'drifting', 12_400)],
     ['shed', clockOf('shed', 'refused', null, 'The camera refused the new time.')],
     // The box does not set this camera's time (its `clock.sync` is off): a sync is 409 `clock-sync-off`.
@@ -854,7 +814,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
   const clockFor = (cameraId: string): CameraClock =>
     clocks.get(cameraId) ?? clockOf(cameraId, 'in-sync', 0);
   const eventPaths: Readonly<Record<string, CameraEventPath>> = {
-    'front-gate': {
+    gate: {
       path: 'pullpoint',
       state: 'receiving',
       lastEventAt: at(-10 * MINUTE_MS),

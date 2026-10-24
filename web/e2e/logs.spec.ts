@@ -13,7 +13,8 @@ test('the events table lists the log and a filter narrows it', async ({ page }) 
   await expect(table).toBeVisible();
   await expect(table.getByRole('columnheader')).toHaveText([
     'Type',
-    'Event',
+    'Source',
+    'Kind',
     'Description',
     'Severity',
     'Date and time',

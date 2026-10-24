@@ -67,11 +67,11 @@ test('the mock search gives a live-only user only front gate events and marks th
   expect(
     answer.items.every(
       (hit) =>
-        hit.event.cameraId === 'front-gate' ||
+        hit.event.cameraId === 'gate' ||
         (hit.event.cameraId === null && hit.event.kind === 'recorder_unreachable'),
     ),
   ).toBe(true);
-  expect(answer.items.some((hit) => hit.event.cameraId === 'front-gate')).toBe(true);
+  expect(answer.items.some((hit) => hit.event.cameraId === 'gate')).toBe(true);
   expect(answer.items.every((hit) => hit.footage === 'not-allowed')).toBe(true);
 });
 
@@ -149,7 +149,7 @@ test('a source and a type together are a union', async () => {
 test('front gate footage days cover seven days', async () => {
   const client = box();
 
-  const { days } = await client.getFootageDays('front-gate', {
+  const { days } = await client.getFootageDays('gate', {
     from: '2026-09-25',
     to: '2026-10-24',
   });
@@ -178,7 +178,7 @@ test('the mock count stops at a thousand and says there are more', async () => {
 test('the mock marks old front gate hits expired and the open ones not', async () => {
   const client = box();
 
-  const { items } = await client.searchEvents({ cameras: ['front-gate'], limit: 200 });
+  const { items } = await client.searchEvents({ cameras: ['gate'], limit: 200 });
 
   const weekAgo = NOW - 7 * DAY;
   const old = items.filter((hit) => hit.event.end !== null && Date.parse(hit.event.end) < weekAgo);
@@ -282,7 +282,7 @@ test('the mock footage days are forbidden to a user who may not play back', asyn
   const client = box({ as: 'live' });
 
   const error = await problemOf(
-    client.getFootageDays('front-gate', { from: '2026-10-23', to: '2026-10-24' }),
+    client.getFootageDays('gate', { from: '2026-10-23', to: '2026-10-24' }),
   );
 
   expect(error.problem.status).toBe(403);

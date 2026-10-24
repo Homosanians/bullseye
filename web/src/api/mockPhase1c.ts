@@ -6,8 +6,8 @@
  *
  * Failure conventions for tests and the gallery:
  * - `shed` answers its footage days with 503, and its hits have an `unknown` footage state;
- * - `front-gate` keeps footage for the last 7 days only, so older hits there are `expired`;
- * - the live-only user (`?as=live`) sees only `front-gate` events, all `not-allowed`.
+ * - `gate` keeps footage for the last 7 days only, so older hits there are `expired`;
+ * - the live-only user (`?as=live`) sees only `gate` events, all `not-allowed`.
  */
 import {
   FOOTAGE_DAYS_MAX,
@@ -53,18 +53,18 @@ const DAY_MS = 24 * HOUR_MS;
 const EVENT_COUNT = 1200;
 const HISTORY_DAYS = 30;
 /** The camera ids of the search data: one place, so a rename is one line. */
-const GATE = 'front-gate';
+const GATE = 'gate';
 const YARD = 'yard';
 const GANTRY = 'gantry';
 const SHED = 'shed';
-/** `front-gate` keeps its footage for this long. */
+/** `gate` keeps its footage for this long. */
 const FRONT_GATE_KEEPS_DAYS = 7;
 const FRONT_GATE_KEEPS_MS = FRONT_GATE_KEEPS_DAYS * DAY_MS;
 const SEED = 20_261_024;
 
 /** The cameras of the search data, with the names the 1b mock gives them. */
 export const SEARCH_CAMERAS: Readonly<Record<string, string>> = {
-  [GATE]: 'Front Gate',
+  [GATE]: 'Gate',
   [YARD]: 'Yard',
   [GANTRY]: 'Gantry',
   [SHED]: 'Shed',
