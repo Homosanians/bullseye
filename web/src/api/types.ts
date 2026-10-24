@@ -18,6 +18,11 @@ export interface ListResponse<Item> {
   items: Item[];
 }
 
+/** The answer to `GET events`: `next`, when there, is the id to pass as `before` to go on past rows the user may not see. */
+export interface EventListResponse extends ListResponse<BoxEventModel> {
+  next?: string;
+}
+
 /** One setting or field the server refused, in a 422 with `PROBLEM_VALIDATION`. */
 export interface FieldError {
   path: string;
@@ -1676,7 +1681,7 @@ export interface ApiRoutes {
   /** Open. 204 with the session cookie set; 404 `PROBLEM_INVITE_NOT_VALID`; 422 `PROBLEM_VALIDATION`. */
   'POST invites/accept': Route<{ token: string; password: string }, undefined>;
   /** Newest first, filtered to what the user may see. */
-  'GET events': Route<undefined, ListResponse<BoxEventModel>>;
+  'GET events': Route<undefined, EventListResponse>;
   /** The source and kind pairs the user's visible events hold, sorted by source, then kind. */
   'GET events/kinds': Route<undefined, ListResponse<EventKind>>;
   /** Admin (ViewAudit). Newest first. */

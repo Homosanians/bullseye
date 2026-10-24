@@ -1,0 +1,39 @@
+namespace Bullseye.Control.Host.Audit;
+
+/// <summary>
+/// The names of what is audited, spelled as the API contract's <c>AUDIT_ACTIONS</c> spells them. A task that
+/// audits something adds no name here: it uses one of these.
+/// </summary>
+public static class AuditActions
+{
+    public const string SignIn = "sign_in";
+    public const string SignInRefused = "sign_in_refused";
+    public const string SignOut = "sign_out";
+    public const string PasswordChanged = "password_changed";
+    public const string LiveViewed = "live_viewed";
+    public const string PlaybackViewed = "playback_viewed";
+    public const string CaseDownloaded = "case_downloaded";
+    public const string ShareCreated = "share_created";
+    public const string ShareRevoked = "share_revoked";
+    public const string ShareOpened = "share_opened";
+    public const string ShareRefused = "share_refused";
+    public const string UserCreated = "user_created";
+    public const string UserChanged = "user_changed";
+    public const string UserDeleted = "user_deleted";
+    public const string InviteAccepted = "invite_accepted";
+    public const string SettingsChanged = "settings_changed";
+    public const string DeviceAdded = "device_added";
+    public const string DeviceChanged = "device_changed";
+    public const string DeviceDeleted = "device_deleted";
+    public const string MediaReplaced = "media_replaced";
+    public const string MailSettingsChanged = "mail_settings_changed";
+    public const string AccessRefused = "access_refused";
+
+    /// <summary>Every name above, in the contract's order.</summary>
+    public static IReadOnlyList<string> All { get; } =
+    [
+        SignIn, SignInRefused, SignOut, PasswordChanged, LiveViewed, PlaybackViewed, CaseDownloaded, ShareCreated, ShareRevoked,
+        ShareOpened, ShareRefused, UserCreated, UserChanged, UserDeleted, InviteAccepted, SettingsChanged, DeviceAdded,
+        DeviceChanged, DeviceDeleted, MediaReplaced, MailSettingsChanged, AccessRefused,
+    ];
+}

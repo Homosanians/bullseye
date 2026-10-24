@@ -1,7 +1,7 @@
 import {
   isAdoption,
   isAuditEntry,
-  isBoxEvent,
+  isEventList,
   isBoxTime,
   isCameraClock,
   isCameraEventPath,
@@ -411,7 +411,7 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'PUT users/{userId}/password': null,
   'POST invites/inspect': isInviteInspected,
   'POST invites/accept': null,
-  'GET events': isListOf(isBoxEvent),
+  'GET events': isEventList,
   'GET events/kinds': isListOf(isEventKind),
   'GET logs/audit': isListOf(isAuditEntry),
   'GET notifications/rules': isNotificationRules,

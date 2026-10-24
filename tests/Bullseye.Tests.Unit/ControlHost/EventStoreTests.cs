@@ -1,0 +1,97 @@
+using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Host.Store;
+
+namespace Bullseye.Tests.Unit.ControlHost;
+
+public sealed class EventStoreTests
+{
+    private static readonly DateTimeOffset T0 = LogsHarness.Start;
+
+    private static string Id(int n) => EventIds.New(T0.AddMinutes(n), System.Security.Cryptography.RandomNumberGenerator.Create());
+
+    private static EventQuery All(int limit = 100, string? before = null) => new(null, null, null, null, null, before, limit);
+
+    [Fact]
+    public void Events_list_newest_first_and_page_by_id()
+    {
+        using var harness = new LogsHarness();
+        string[] ids = [.. Enumerable.Range(0, 7).Select(Id)];
+        foreach ((string id, int n) in ids.Select((id, n) => (id, n)))
+        {
+            harness.Events.Insert(LogsHarness.Event(id, T0.AddMinutes(n), T0.AddMinutes(n + 1)));
+        }
+
+        IReadOnlyList<BoxEvent> first = harness.Events.List(All(limit: 3));
+        IReadOnlyList<BoxEvent> second = harness.Events.List(All(limit: 3, before: first[^1].Id));
+        IReadOnlyList<BoxEvent> third = harness.Events.List(All(limit: 3, before: second[^1].Id));
+
+        Assert.Equal(ids.Reverse().Take(3), first.Select(e => e.Id));
+        Assert.Equal(ids.Reverse().Skip(3).Take(3), second.Select(e => e.Id));
+        Assert.Equal([ids[0]], third.Select(e => e.Id));
+    }
+
+    [Fact]
+    public void The_filters_narrow_the_list()
+    {
+        using var harness = new LogsHarness();
+        harness.Events.Insert(LogsHarness.Event(Id(0), T0, T0.AddMinutes(1), camera: "gate"));
+        harness.Events.Insert(LogsHarness.Event(Id(10), T0.AddMinutes(10), T0.AddMinutes(11), camera: "yard"));
+        harness.Events.Insert(LogsHarness.Event(Id(20), T0.AddMinutes(20), null, camera: null, kind: SystemEventKinds.RecorderUnreachable));
+        harness.Events.Insert(LogsHarness.Event(Id(30), T0.AddMinutes(30), null, camera: "gate", kind: "motion", source: "onvif_profile_t"));
+
+        Assert.Equal(["gate", "gate"], harness.Events.List(All() with { CameraId = "gate" }).Select(e => e.CameraId));
+        Assert.Equal([SystemEventKinds.RecorderUnreachable], harness.Events.List(All() with { Kind = SystemEventKinds.RecorderUnreachable }).Select(e => e.Kind));
+        Assert.Equal(["onvif_profile_t"], harness.Events.List(All() with { Source = "onvif_profile_t" }).Select(e => e.Source));
+        Assert.Equal(2, harness.Events.List(All() with { From = T0.AddMinutes(10), To = T0.AddMinutes(21) }).Count);
+    }
+
+    [Fact]
+    public void An_update_changes_the_end_the_message_and_the_severity_and_open_events_list_those_not_ended()
+    {
+        using var harness = new LogsHarness();
+        string id = Id(0);
+        BoxEvent open = LogsHarness.Event(id, T0, null, "gate");
+        harness.Events.Insert(open);
+        Assert.Equal([id], harness.Events.OpenEvents().Select(e => e.Id));
+
+        harness.Events.Update(open with { EndUtc = T0.AddMinutes(2), Message = "Gate is back.", Severity = EventSeverity.Info });
+
+        BoxEvent stored = Assert.Single(harness.Events.List(All()));
+        Assert.Equal((T0.AddMinutes(2), "Gate is back.", EventSeverity.Info), (stored.EndUtc, stored.Message, stored.Severity));
+        Assert.Equal("camera", stored.Data["key"]);
+        Assert.Empty(harness.Events.OpenEvents());
+    }
+
+    [Fact]
+    public void Purge_removes_the_oldest_beyond_the_age_and_the_count()
+    {
+        using var harness = new LogsHarness();
+        for (int n = 0; n < 10; n++)
+        {
+            harness.Events.Insert(LogsHarness.Event(Id(n * 1440), T0.AddDays(n), T0.AddDays(n).AddMinutes(1)));
+        }
+
+        // Older than the age: the first three days go.
+        int byAge = harness.Events.Purge(T0.AddDays(3), keepAtMost: 100);
+        Assert.Equal(3, byAge);
+        Assert.Equal(7, harness.Events.List(All()).Count);
+
+        // Beyond the count: of the seven, the oldest three go and four stay.
+        int byCount = harness.Events.Purge(T0, keepAtMost: 4);
+        Assert.Equal(3, byCount);
+        Assert.Equal([9, 8, 7, 6], harness.Events.List(All()).Select(e => (int)(e.StartUtc - T0).TotalDays));
+    }
+
+    [Fact]
+    public void Purge_never_removes_an_event_that_has_not_ended()
+    {
+        using var harness = new LogsHarness();
+        harness.Events.Insert(LogsHarness.Event(Id(0), T0, null, "gate"));
+        harness.Events.Insert(LogsHarness.Event(Id(1), T0.AddMinutes(1), T0.AddMinutes(2)));
+
+        int removed = harness.Events.Purge(T0.AddYears(1), keepAtMost: 0);
+
+        Assert.Equal(1, removed);
+        Assert.Equal("gate", Assert.Single(harness.Events.OpenEvents()).CameraId);
+    }
+}
