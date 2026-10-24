@@ -99,6 +99,15 @@ fi
 # and checks first after that, so the wait has a margin over it.
 box up --detach --wait --wait-timeout 150
 
+# Healthy inside Docker is not yet reachable from the host: on Docker Desktop the first TLS handshake
+# to the published port can be reset while the port forward comes up. Wait until one completes.
+ready=0
+for _ in $(seq 1 60); do
+  if curl -sk -o /dev/null --max-time 5 "https://localhost:$BULLSEYE_HTTPS_PUBLISH/"; then ready=1; break; fi
+  sleep 1
+done
+[ "$ready" = 1 ] || fail "the box's published port $BULLSEYE_HTTPS_PUBLISH completed no TLS handshake from the host within 60 s"
+
 # The box's own certificate, by the thumbprint of the one in its key directory: the test trusts
 # only that one. Only the certificate leaves the pipe; the key in the same store is never written out.
 cert="$(box exec -T bullseye base64 -w0 /data/keys/tls.pfx | base64 -d |
