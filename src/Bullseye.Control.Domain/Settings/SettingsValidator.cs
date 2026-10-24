@@ -607,7 +607,13 @@ public static class SettingsValidator
 
         public void TimeZone(string? name)
         {
-            if (name is not null && (!IsTrimmedName(name) || SettingTimeZones.Find(name) is null))
+            // An IANA id: UTC, or Area/Location. Not a Windows id and not a posix/ or right/ alias.
+            bool iana = name is not null
+                && (name == "UTC"
+                    || (name.Contains('/', StringComparison.Ordinal)
+                        && !name.StartsWith("posix/", StringComparison.Ordinal)
+                        && !name.StartsWith("right/", StringComparison.Ordinal)));
+            if (name is not null && (!iana || !IsTrimmedName(name) || SettingTimeZones.Find(name) is null))
             {
                 Add(SettingPaths.TimeZone, "Must be an IANA time zone name the system knows, such as Europe/Berlin or UTC.");
             }

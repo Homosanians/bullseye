@@ -182,6 +182,16 @@ public sealed class Phase1bSettingsTests : IDisposable
     }
 
     [Fact]
+    public void An_ntp_server_can_be_unset_again()
+    {
+        Assert.True(SaveGlobal(SettingPaths.ClockNtpServer, "\"ntp.example\"").IsSaved);
+        Assert.True(_store.UpdateGlobal(Changes("{}"), [SettingPaths.ClockNtpServer]).IsSaved);
+
+        Assert.Null(_store.ResolveGlobal().Settings.ClockNtpServer);
+        Assert.Null(_store.Global().ClockNtpServer);
+    }
+
+    [Fact]
     public void A_public_url_can_be_unset_again()
     {
         Assert.True(SaveGlobal(SettingPaths.PublicUrl, "\"https://nvr.example\"").IsSaved);
@@ -223,6 +233,8 @@ public sealed class Phase1bSettingsTests : IDisposable
     [InlineData(SettingPaths.ClockNtpServer, "\"300.1.1.1\"")]
     [InlineData(SettingPaths.ClockNtpServer, "\" x.example\"")]
     [InlineData(SettingPaths.TimeZone, "\"Mars/Base\"")]
+    [InlineData(SettingPaths.TimeZone, "\"Pacific Standard Time\"")]
+    [InlineData(SettingPaths.TimeZone, "\"posix/Europe/Berlin\"")]
     [InlineData(SettingPaths.TimeZone, "\"\"")]
     [InlineData(SettingPaths.TimeClockFormat, "\"36h\"")]
     [InlineData(SettingPaths.TimeDateFormat, "\"dd-mm\"")]
