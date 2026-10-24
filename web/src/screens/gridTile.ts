@@ -18,7 +18,7 @@ import {
   type SharedClock,
 } from './gridClock';
 import { usePlayback, type PlaybackView, type TimeCell } from './playback';
-import { ZoneClock } from './zoneClock';
+import { useZoneClock } from './useZoneClock';
 
 /** What the grid in Playback gives one of its tiles. */
 export interface GridTilePlayback {
@@ -55,7 +55,7 @@ export interface GridTile {
 }
 
 export function useGridTile(grid: GridTilePlayback | undefined, running: boolean): GridTile {
-  const zone = useMemo(() => new ZoneClock(), []);
+  const zone = useZoneClock();
   /** Where the recorded player is asked to play from; null while it should not play. */
   const [playAt, setPlayAt] = useState<number | null>(null);
   const [noRecording, setNoRecording] = useState(false);

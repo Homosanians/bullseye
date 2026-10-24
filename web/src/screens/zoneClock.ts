@@ -31,17 +31,34 @@ function gcd(a: number, b: number): number {
   return b === 0 ? a : gcd(b, a % b);
 }
 
+/** How a zone clock writes the clock and the date: the box's settings; absent, a 12-hour clock with the month first. */
+export interface ClockLook {
+  clockFormat: '24h' | '12h';
+  dateFormat: 'dmy' | 'mdy' | 'ymd';
+}
+
 export class ZoneClock {
   private readonly partsFormat: Intl.DateTimeFormat;
   private readonly clockFormat: Intl.DateTimeFormat;
   private readonly fullFormat: Intl.DateTimeFormat;
+  private readonly fullTimeFormat: Intl.DateTimeFormat;
   private readonly hourFormat: Intl.DateTimeFormat;
   private readonly minuteFormat: Intl.DateTimeFormat;
   private readonly dayFormat: Intl.DateTimeFormat;
   private readonly zoneFormat: Intl.DateTimeFormat;
+  private readonly twentyFour: boolean;
+  private readonly order: ClockLook['dateFormat'];
 
-  constructor(readonly timeZone: string = browserZone()) {
+  constructor(
+    readonly timeZone: string = browserZone(),
+    look?: ClockLook | null,
+  ) {
     const zone = { timeZone };
+    this.twentyFour = look?.clockFormat === '24h';
+    this.order = look?.dateFormat ?? 'mdy';
+    const cycle = this.twentyFour
+      ? { hourCycle: 'h23' as const, hour: '2-digit' as const }
+      : { hour: 'numeric' as const };
     this.partsFormat = new Intl.DateTimeFormat('en-US', {
       ...zone,
       hourCycle: 'h23',
@@ -54,7 +71,7 @@ export class ZoneClock {
     });
     this.clockFormat = new Intl.DateTimeFormat('en-US', {
       ...zone,
-      hour: 'numeric',
+      ...cycle,
       minute: '2-digit',
       second: '2-digit',
     });
@@ -64,15 +81,22 @@ export class ZoneClock {
       month: 'short',
       day: 'numeric',
       year: 'numeric',
-      hour: 'numeric',
+      ...cycle,
       minute: '2-digit',
       second: '2-digit',
       timeZoneName: 'short',
     });
-    this.hourFormat = new Intl.DateTimeFormat('en-US', { ...zone, hour: 'numeric' });
+    this.fullTimeFormat = new Intl.DateTimeFormat('en-US', {
+      ...zone,
+      ...cycle,
+      minute: '2-digit',
+      second: '2-digit',
+      timeZoneName: 'short',
+    });
+    this.hourFormat = new Intl.DateTimeFormat('en-US', { ...zone, ...cycle });
     this.minuteFormat = new Intl.DateTimeFormat('en-US', {
       ...zone,
-      hour: 'numeric',
+      ...cycle,
       minute: '2-digit',
     });
     this.dayFormat = new Intl.DateTimeFormat('en-US', {
@@ -91,6 +115,20 @@ export class ZoneClock {
 
   /** `Oct 13`: short enough for a tick. */
   private readonly tickDayFormat: Intl.DateTimeFormat;
+
+  /** The value of one field of a formatted moment. */
+  private field(format: Intl.DateTimeFormat, ms: number, type: Intl.DateTimeFormatPartTypes) {
+    return format.formatToParts(ms).find((part) => part.type === type)?.value ?? '';
+  }
+
+  /** A day and a month in the box's order: `13 Oct` or `Oct 13`. */
+  private dayMonth(format: Intl.DateTimeFormat, ms: number): string {
+    if (this.order !== 'dmy') return format.format(ms);
+    const day = this.field(format, ms, 'day');
+    const month = this.field(format, ms, 'month');
+    const weekday = this.field(format, ms, 'weekday');
+    return `${weekday ? `${weekday}, ` : ''}${day} ${month}`;
+  }
 
   parts(ms: number): Parts {
     const values: Record<string, number> = {};
@@ -186,7 +224,13 @@ export class ZoneClock {
 
   /** `Tue, Oct 13, 2026, 9:00:05 AM EDT`: what a moment is, told apart from the same clock time an hour later on the day the clocks go back. */
   full(ms: number): string {
-    return this.fullFormat.format(ms);
+    if (this.order === 'mdy') return this.fullFormat.format(ms);
+    const weekday = this.field(this.fullFormat, ms, 'weekday');
+    const month = this.field(this.fullFormat, ms, 'month');
+    const day = this.field(this.fullFormat, ms, 'day');
+    const year = this.field(this.fullFormat, ms, 'year');
+    const date = this.order === 'dmy' ? `${day} ${month} ${year}` : `${year} ${month} ${day}`;
+    return `${weekday}, ${date}, ${this.fullTimeFormat.format(ms)}`;
   }
 
   /** `EDT`, or `GMT+3` where the zone has no short name in English. */
@@ -200,14 +244,17 @@ export class ZoneClock {
   tickLabel(ms: number, stepMinutes: number): string {
     const p = this.parts(ms);
     if (stepMinutes >= 1440 || (p.hour === 0 && p.minute === 0 && stepMinutes >= 60)) {
-      return this.tickDayFormat.format(ms);
+      return this.dayMonth(this.tickDayFormat, ms);
     }
-    return p.minute === 0 ? this.hourFormat.format(ms) : this.minuteFormat.format(ms);
+    // On the 24-hour clock an hour reads 09:00, not a bare 09.
+    return p.minute === 0 && !this.twentyFour
+      ? this.hourFormat.format(ms)
+      : this.minuteFormat.format(ms);
   }
 
   /** `Tue, Oct 13`. */
   date(ms: number): string {
-    return this.dayFormat.format(ms);
+    return this.dayMonth(this.dayFormat, ms);
   }
 }
 

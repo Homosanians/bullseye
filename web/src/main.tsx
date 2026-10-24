@@ -8,6 +8,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createApiClient, type Fetch } from './api/client';
 import { ApiContext } from './api/context';
+import { BoxTimeProvider } from './time/boxTime';
 import { sessionLost } from './api/sessionLost';
 import { App } from './App';
 import { Root } from './Root';
@@ -129,7 +130,11 @@ async function start() {
           <FetchBytesContext value={mockFetchBytes}>
             <Root>
               <SessionGate>
-                {(session, signOut) => <App session={session} onSignOut={signOut} />}
+                {(session, signOut) => (
+                  <BoxTimeProvider>
+                    <App session={session} onSignOut={signOut} />
+                  </BoxTimeProvider>
+                )}
               </SessionGate>
             </Root>
           </FetchBytesContext>

@@ -6,6 +6,7 @@ import { Button } from '../../components/Button';
 import { Collapsible } from '../../components/Collapsible';
 import { SettingGroup, SettingNote, StackedRows } from '../../components/SettingRow';
 import { SidePanel } from '../../components/SidePanel';
+import { formatClock } from '../../time/boxTime';
 import { FIT_CHOICES, FIT_INFO } from '../liveOptions';
 import { StreamTunePanel } from '../StreamTune';
 import { PtzSettings } from './PtzSettings';
@@ -88,9 +89,7 @@ export function CameraPanel({
       return value === undefined ? undefined : value.value;
     },
     onSaved: () => {
-      setSavedText(
-        `Saved for this camera at ${new Date().toLocaleTimeString('en-US', { timeStyle: 'medium' })}.`,
-      );
+      setSavedText(`Saved for this camera at ${formatClock(new Date(), { seconds: true })}.`);
       onSaved();
     },
   });

@@ -68,7 +68,9 @@ import {
   type ScaleView,
 } from './timeScale';
 import { useNow } from './useNow';
-import { ZoneClock } from './zoneClock';
+import { formatDate } from '../time/boxTime';
+import { useZoneClock } from './useZoneClock';
+import type { ZoneClock } from './zoneClock';
 
 /** A scale whose height cannot be measured (no layout) counts as this high. */
 const FALLBACK_HEIGHT_PX = 600;
@@ -90,14 +92,6 @@ const HOVER_SLOP_PX = 4;
 const HOVER_PILL_ALONG_PX = 96;
 /** After the wheel moved the scale, a playing picture does not pull it back for this long. */
 const WHEEL_HOLD_MS = 5000;
-
-const dateFormat = (timeZone: string) =>
-  new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    month: 'short',
-    day: '2-digit',
-    year: 'numeric',
-  });
 
 /**
  * The length of an element along the scale (its height, or its width when the scale lies on its
@@ -577,8 +571,8 @@ export function TimeScroller({
 }: TimeScrollerProps) {
   /** Now, ticking: the top of the scale while it is live. */
   const now = useNow();
-  const clock = useMemo(() => given ?? new ZoneClock(), [given]);
-  const date = useMemo(() => dateFormat(clock.timeZone), [clock]);
+  const boxClock = useZoneClock();
+  const clock = given ?? boxClock;
   const scale = useRef<HTMLDivElement>(null);
   const dayButton = useRef<HTMLButtonElement>(null);
   const [choosing, setChoosing] = useState(false);
@@ -1036,7 +1030,7 @@ export function TimeScroller({
       onFocusCapture={touch}
     >
       <div className={styles.scrollerHead}>
-        <p className={styles.scrollerDate}>{date.format(at)}</p>
+        <p className={styles.scrollerDate}>{formatDate(at, { timeZone: clock.timeZone })}</p>
         <button
           ref={dayButton}
           type="button"
