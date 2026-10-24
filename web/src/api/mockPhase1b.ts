@@ -144,6 +144,9 @@ function presetPermissions(level: AccessLevel, custom: Permission[] = []): Permi
 
 /** "Playback download needs Playback.", one for each missing parent. */
 function nestingErrors(permissions: Permission[]): FieldError[] {
+  if (permissions.length === 0) {
+    return [{ path: 'permissions', message: 'Choose at least one permission.' }];
+  }
   return permissions.flatMap((permission) => {
     const parent = NEEDS[permission];
     return parent === undefined || permissions.includes(parent)
