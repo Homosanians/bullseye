@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { SCREENS, boxOf, expectNoSidewaysScroll, expectScreenFits } from './layout';
+import { expectBoxKept, expectBoxesKept, fontsReady, settledBox, settledBoxes } from './boxes';
 
 /*
  * The phone: 390 x 844, a touch screen (playwright.config.ts, project `mobile`). The navigation
@@ -285,12 +286,13 @@ test('the reset of a setting stays on the label line, takes no height, and is a 
   await page.goto('./#/settings/recording');
   const row = page.locator('[data-setting-path="events.pre_roll"]');
   await expect(row).toBeVisible();
-  const before = await boxOf(row);
+  await fontsReady(page);
+  const before = await settledBox(row);
 
   await row.getByRole('spinbutton', { name: 'Pre-roll' }).fill('8');
   const reset = row.getByRole('button', { name: /^Reset Pre-roll to default: / });
   await expect(reset).toBeVisible();
-  expect((await boxOf(row)).height).toBe(before.height);
+  await expectBoxKept(row, before, 'row box');
 
   const label = await boxOf(row.locator('label'));
   const mark = await boxOf(reset);
@@ -535,7 +537,8 @@ test('on a phone nothing in the Playback bar moves when a step is tapped or a la
         return [x, y, width, height].map((value) => Math.round(value * 100) / 100);
       }),
     );
-  const before = await boxes();
+  await fontsReady(page);
+  const before = await settledBoxes(boxes);
   expect(before.length).toBeGreaterThan(5);
 
   const back = bar.getByRole('button', { name: /^Back \d+/ });
@@ -545,7 +548,7 @@ test('on a phone nothing in the Playback bar moves when a step is tapped or a la
   for (let tap = 0; tap < 3; tap++) await forward.tap();
   // A tap steps and opens no menu.
   await expect(page.getByRole('menu')).toHaveCount(0);
-  expect(await boxes()).toEqual(before);
+  await expectBoxesKept(boxes, before);
 
   // The longest labels, set by a long press and a tap on a row.
   const longPress = async (locator: typeof back) => {
@@ -560,7 +563,7 @@ test('on a phone nothing in the Playback bar moves when a step is tapped or a la
     .getByRole('menuitemradio', { name: '10 min' })
     .tap();
   await expect(forward).toHaveText('+10m');
-  expect(await boxes()).toEqual(before);
+  await expectBoxesKept(boxes, before);
   for (const label of ['16×', '0.25×']) {
     await longPress(speed);
     await page
@@ -568,7 +571,7 @@ test('on a phone nothing in the Playback bar moves when a step is tapped or a la
       .getByRole('menuitemradio', { name: label })
       .tap();
     await expect(speed).toHaveText(label);
-    expect(await boxes()).toEqual(before);
+    await expectBoxesKept(boxes, before);
   }
 });
 

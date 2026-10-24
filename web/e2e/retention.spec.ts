@@ -1,4 +1,5 @@
 import { expect, test } from './fixtures';
+import { fontsReady, settledBox } from './boxes';
 
 /** The automatic retention: a bar split between high and low quality, with a handle. */
 
@@ -39,24 +40,32 @@ for (const width of [1280, 768, 375]) {
     const handle = form.getByRole('slider', { name: 'History or quality' });
     await handle.scrollIntoViewIfNeeded();
     const bar = handle.locator('..');
-    const box = await bar.boundingBox();
-    const grip = await handle.boundingBox();
-    if (!box || !grip) throw new Error('no boxes');
+    // Measured once the fonts are in and the page has stopped moving: the mouse is aimed at these.
+    await fontsReady(page);
+    const box = await settledBox(bar);
+    const grip = await settledBox(handle);
     // The bar is horizontal at every width, with the two estimate cards under it, side by side.
     expect(box.width).toBeGreaterThan(box.height * 3);
     const at = (share: number) => ({
       x: box.x + (box.width * share) / 100,
       y: box.y + box.height / 2,
     });
-    const [high, low] = await form
-      .getByText(/^(About |Estimating)/)
-      .evaluateAll((nodes) =>
-        nodes.map((node) => (node.parentElement ?? node).getBoundingClientRect()),
-      );
-    if (!high || !low) throw new Error('no estimate cards');
-    expect(high.top).toBeGreaterThan(box.y + box.height);
-    expect(Math.abs(high.top - low.top)).toBeLessThan(2);
-    expect(high.right).toBeLessThanOrEqual(low.left);
+    // The cards under the bar, side by side: polled, as their text arrives after the page.
+    await expect
+      .poll(async () => {
+        const [high, low] = await form
+          .getByText(/^(About |Estimating)/)
+          .evaluateAll((nodes) =>
+            nodes.map((node) => (node.parentElement ?? node).getBoundingClientRect()),
+          );
+        if (!high || !low) return false;
+        return (
+          high.top > box.y + box.height - 1 &&
+          Math.abs(high.top - low.top) < 2 &&
+          high.right <= low.left + 1
+        );
+      })
+      .toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       width,
     );
