@@ -33,8 +33,8 @@ public static class DeviceApi
         })
         .WithName("ListDevices").WithTags("Devices")
 
-        // AddCamera for the same reason sign-out uses it (Task 18): the action list has no "list what I may see".
-        .RequireAccess(AccessAction.AddCamera)
+        // UseApp: any signed-in user. Task 13 narrows the list to the cameras the user may see; this task changed only the action.
+        .RequireAccess(AccessAction.UseApp)
         .Produces<ListModel<DeviceModel>>();
 
         api.MapDelete("devices/{id}", async (string id, HttpContext context, CameraStore cameras, MediaLink link, CameraStates states, Bullseye.Control.Host.Ptz.IPtzSessionEnds ptz, ILoggerFactory loggers) =>

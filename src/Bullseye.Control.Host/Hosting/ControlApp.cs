@@ -98,7 +98,8 @@ public static class ControlApp
         builder.Services.AddSingleton(services => new AccountStore(
             services.GetRequiredService<ControlDatabase>(),
             services.GetRequiredService<TimeProvider>(),
-            services.GetRequiredService<Meter>()));
+            services.GetRequiredService<Meter>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
         builder.Services.AddSingleton(services => new SignInThrottle(services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new SignInService(
             services.GetRequiredService<AccountStore>(),
@@ -378,6 +379,7 @@ public static class ControlApp
         ListenSetup.Use(app, options);
         app.UseWebSockets();
         app.UseSessions();
+        app.UsePasswordChangeGate();
         if (Directory.Exists(options.WebRoot))
         {
             var files = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(Path.GetFullPath(options.WebRoot));
@@ -394,6 +396,8 @@ public static class ControlApp
 
         RouteGroupBuilder api = app.MapApi();
         SessionApi.Map(api);
+        UsersApi.Map(api);
+        InvitesApi.Map(api);
         DeviceApi.Map(api);
         HealthApi.Map(api);
         MediaApi.Map(api);

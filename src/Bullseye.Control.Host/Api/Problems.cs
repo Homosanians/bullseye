@@ -61,6 +61,18 @@ public static class Problems
     /// </summary>
     public const string PtzPresetInUse = "urn:bullseye:problem:ptz-preset-in-use";
 
+    /// <summary>409 (Task 9): the change would leave the box without an active admin (a demotion, a disabling or a deletion of the last one).</summary>
+    public const string LastAdmin = "urn:bullseye:problem:last-admin";
+
+    /// <summary>409 (Task 9): an admin asked to delete their own account.</summary>
+    public const string CannotDeleteYourself = "urn:bullseye:problem:cannot-delete-yourself";
+
+    /// <summary>403 (Task 9): the signed-in user must choose a new password before anything but the session routes answers.</summary>
+    public const string PasswordChangeRequired = "urn:bullseye:problem:password-change-required";
+
+    /// <summary>404 (Task 9): the invite is unknown, used or expired. One answer for all three, so nothing is learnt from which.</summary>
+    public const string InviteNotValid = "urn:bullseye:problem:invite-not-valid";
+
     /// <summary>The type URI of a problem named by its last part.</summary>
     public static string Urn(string code) => "urn:bullseye:problem:" + code;
 
