@@ -174,7 +174,7 @@ public static class UsersApi
         string levelText = UserWire.LevelText(created.Level);
         string statusText = created.Status.ToString();
         ControlLog.UserCreated(logger, admin.Name, created.Id, levelText, statusText);
-        context.Record(context.Audit(AuditActions.UserCreated, $"{admin.Name} created {created.Name} ({levelText}).", target: created.Name));
+        context.Record(context.Audit(AuditActions.UserCreated, $"{admin.Name} created {created.Name} ({levelText}{(invite is null ? string.Empty : ", invited")}).", target: created.Name));
         return Results.Created($"/api/v1/users/{created.Id}", new UserCreatedModel(UserSummaryModel.Of(created, admin.Id), invite));
     }
 
@@ -406,6 +406,7 @@ public static class UsersApi
         ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
         string adminName = context.SignedInUser()!.Name;
         ControlLog.InviteIssued(logger, adminName, userId);
+        context.Record(context.Audit(AuditActions.InviteSent, $"{adminName} sent an invite to {user.Name}.", target: user.Name));
         return Results.Ok(invite);
     }
 

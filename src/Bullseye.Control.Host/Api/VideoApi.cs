@@ -290,7 +290,7 @@ public static class VideoApi
         }
     }
 
-    private static async Task<IResult> LiveAsync(string id, string stream, HttpContext context, CameraStore cameras, IMediaCore media, MediaTickets tickets, KeyframeRequests keyframes, VideoMeasurements measurements, TimeProvider time, IHostApplicationLifetime lifetime, ILoggerFactory loggers)
+    private static async Task<IResult> LiveAsync(string id, string stream, HttpContext context, CameraStore cameras, IMediaCore media, MediaTickets tickets, KeyframeRequests keyframes, VideoMeasurements measurements, ViewAuditThrottle viewed, TimeProvider time, IHostApplicationLifetime lifetime, ILoggerFactory loggers)
     {
         if (!IsDevice(id, cameras) || stream is not ("main" or "sub"))
         {
@@ -307,8 +307,13 @@ public static class VideoApi
         // opening after a ticket reload waits for the same keyframe.
         long request = 0;
         bool asked = context.Request.Query["keyframe"] == "1" && keyframes.Ask(id, stream, out request);
+        // A page that reopens its socket (a ticket reload, a camera that came back) is one view: one row per user, camera and stream in ten minutes.
         string watched = stream;
-        context.Record(AuditActions.LiveViewed, $"{context.SignedInUser()?.Name ?? "-"} watched {cameras.Find(id)?.Name ?? id}, {watched} stream, live.", id);
+        if (context.SignedInUser() is { } viewer && viewed.ShouldWrite(viewer.Id, id, string.Concat("live:", watched), time.GetUtcNow()))
+        {
+            context.Record(AuditActions.LiveViewed, $"{viewer.Name} watched {cameras.Find(id)?.Name ?? id}, {watched} stream, live.", id);
+        }
+
         var relay = new SocketRelay("live", id, id, stream, MediaTicket.UseLive, (ticket, cancellation) => media.OpenLiveAsync(id, stream, ticket, asked, cancellation))
         {
             // The media core's description says whether the keyframe came: how the camera is judged.

@@ -232,6 +232,21 @@ public sealed class CameraCertificateTests : IDisposable
     }
 
     [Fact]
+    public async Task Trusting_a_found_camera_and_adding_it_are_audited_without_its_address()
+    {
+        (ControlHostFixture host, Camera camera) = await HostAsync();
+        await using ControlHostFixture owned = host;
+        await AuditHooksTests.StartAuditAsync(host);
+        string id = await AdoptAsync(host);
+
+        IReadOnlyList<Bullseye.Control.Host.Store.StoredAudit> rows = await AuditHooksTests.FlushAuditAsync(host);
+
+        Assert.Contains(rows, row => row.Action == "device_added" && row.CameraId == id);
+        Assert.Contains(rows, row => row.Action == "device_changed" && row.CameraId is null && row.Description.Contains("trusted a new certificate for", StringComparison.Ordinal));
+        Assert.DoesNotContain(Address, string.Join(' ', rows.Select(row => row.Description)), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task An_adopted_camera_keeps_its_pin_and_every_later_call_accepts_exactly_that_certificate()
     {
         (ControlHostFixture host, Camera camera) = await HostAsync();

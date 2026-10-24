@@ -31,6 +31,16 @@ public sealed class AuditHooksTests
         return [.. host.Services.GetRequiredService<AuditStore>().List(new AuditQuery(null, null, null, null, null, null, null, 1000)).Reverse()];
     }
 
+    /// <summary>Starts the audit writer in a host that was started without it, for a test in another class.</summary>
+    internal static Task StartAuditAsync(ControlHostFixture host) => host.Services.GetRequiredService<AuditLog>().StartAsync(CancellationToken.None);
+
+    /// <summary>Writes what the audit writer holds and reads the whole log, oldest first.</summary>
+    internal static async Task<IReadOnlyList<StoredAudit>> FlushAuditAsync(ControlHostFixture host)
+    {
+        await host.Services.GetRequiredService<AuditLog>().StopAsync(CancellationToken.None);
+        return [.. host.Services.GetRequiredService<AuditStore>().List(new AuditQuery(null, null, null, null, null, null, null, 1000)).Reverse()];
+    }
+
     private static string Everything(IEnumerable<StoredAudit> rows) =>
         string.Join('\n', rows.Select(row => string.Join('|', row.Description, row.Target, row.ActorName, row.ActorId, row.CameraId, row.Action)));
 
@@ -222,6 +232,85 @@ public sealed class AuditHooksTests
         {
             Assert.DoesNotContain(marker, all, StringComparison.Ordinal);
         }
+    }
+
+    [Fact]
+    public async Task Reopening_a_live_socket_within_ten_minutes_is_one_row()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        AddCamera(host);
+        await host.SignInAsync();
+        host.Media.Live = (_, _, _) => Pair().ForRelay;
+
+        using WebSocket first = await BrowserAsync(host, "devices/gate/live/main");
+        using WebSocket second = await BrowserAsync(host, "devices/gate/live/main");
+
+        Assert.Single((await RowsAsync(host)), row => row.Action == AuditActions.LiveViewed);
+    }
+
+    [Fact]
+    public async Task A_refusal_on_a_camera_route_names_the_camera()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        AddCamera(host);
+        await host.SignInAsync();
+        await UsersApiTests.CreateAsync(host.Client, new { name = "Vera", level = "viewOnly", viewScope = new { kind = "allExcept", cameras = Array.Empty<string>() }, password = Password });
+        HttpClient vera = host.NewBrowser(IPAddress.Parse("192.0.2.20"));
+        await UsersApiTests.SignInAndChooseOwnPasswordAsync(vera, "Vera");
+
+        using HttpResponseMessage response = await vera.GetAsync("api/v1/devices/gate/settings");
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+
+        StoredAudit row = Assert.Single((await RowsAsync(host)), row => row.Action == AuditActions.AccessRefused);
+        Assert.Equal(("Vera was refused EditCamera on Gate.", "gate"), (row.Description, row.CameraId));
+    }
+
+    [Fact]
+    public async Task An_invite_is_audited_by_the_name_only()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        await host.SignInAsync();
+        JsonElement created = await UsersApiTests.CreateAsync(host.Client, new { name = "Ines", level = "viewOnly", viewScope = new { kind = "allExcept", cameras = Array.Empty<string>() } });
+        string id = created.GetProperty("user").GetProperty("id").GetString()!;
+        using HttpResponseMessage sent = await host.Client.PostAsync($"api/v1/users/{id}/invite", null);
+        Assert.Equal(HttpStatusCode.OK, sent.StatusCode);
+
+        IReadOnlyList<StoredAudit> rows = await RowsAsync(host);
+
+        Assert.Contains(rows, row => row.Action == AuditActions.UserCreated && row.Description == "admin created Ines (viewOnly, invited).");
+        Assert.Contains(rows, row => row.Action == AuditActions.InviteSent && row.Description == "admin sent an invite to Ines.");
+        Assert.DoesNotContain("#/invite", Everything(rows), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Refused_sign_ins_from_one_address_are_one_row_with_a_count()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        HttpClient guesser = host.NewBrowser(IPAddress.Parse("192.0.2.50"));
+        for (int attempt = 0; attempt < 5; attempt++)
+        {
+            using HttpResponseMessage response = await guesser.PostAsJsonAsync("api/v1/session", new { username = "someone", password = "wrong-password-" + attempt });
+        }
+
+        StoredAudit row = Assert.Single((await RowsAsync(host)), row => row.Action == AuditActions.SignInRefused);
+        Assert.Equal((5, "192.0.2.50"), (row.Count, row.SourceAddress));
+    }
+
+    [Fact]
+    public async Task A_flood_of_refused_sign_ins_from_many_addresses_ends_in_one_row_for_the_rest()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        for (int last = 1; last <= 30; last++)
+        {
+            using HttpResponseMessage response = await host.NewBrowser(IPAddress.Parse("192.0.2." + last)).PostAsJsonAsync("api/v1/session", new { username = "someone", password = "wrong-password" });
+        }
+
+        IReadOnlyList<StoredAudit> refused = [.. (await RowsAsync(host)).Where(row => row.Action == AuditActions.SignInRefused)];
+
+        Assert.Equal(21, refused.Count);
+        StoredAudit rest = Assert.Single(refused, row => row.Description.Contains("more than 20 addresses", StringComparison.Ordinal));
+        Assert.Equal(10, rest.Count);
+        Assert.NotNull(rest.SourceAddress);
     }
 
     [Fact]

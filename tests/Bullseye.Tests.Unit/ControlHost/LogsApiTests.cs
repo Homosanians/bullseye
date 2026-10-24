@@ -75,6 +75,7 @@ public sealed class LogsApiTests
     [InlineData("camera=Not%20A%20Camera")]
     [InlineData("before=x")]
     [InlineData("from=yesterday")]
+    [InlineData("from=2026-10-20T10:00:00Z&to=2026-10-20T08:00:00Z")]
     public async Task A_filter_that_cannot_be_read_is_a_422(string query)
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();

@@ -248,11 +248,11 @@ public static class SessionApi
 
         // Refusals of one address within a minute are one row with a count, so a guessing run does not fill the log. The typed name is never
         // recorded: people type passwords into that field.
-        context.Record(new AuditEntry(AuditActions.SignInRefused, "refused", "user", null, null, null, null, "A sign-in was refused.", source?.ToString())
+        if (context.RequestServices.GetService<RefusedSignInFold>() is { } refusals)
         {
-            FoldKey = "sign_in_refused|" + source,
-            FoldWithin = TimeSpan.FromSeconds(60),
-        });
+            context.Record(refusals.Entry(source?.ToString(), context.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow()));
+        }
+
         if (result.Outcome == SignInOutcome.TooManyAttempts)
         {
             ControlLog.SignInTurnedAway(logger, source, result.RetryAfterSeconds);

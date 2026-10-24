@@ -214,7 +214,7 @@ public static class PtzApi
             "set-home" => $"set the home position of {camera}",
             _ => $"tested PTZ on {camera}",
         };
-        context.Record(AuditActions.DeviceChanged, $"{user} {what}.", CameraIds.IsCanonical(id) ? id : null);
+        context.Record(context.Audit(AuditActions.DeviceChanged, $"{user} {what}.", CameraIds.IsCanonical(id) ? id : null, outcome == "not done" ? "refused" : "done"));
     }
 
     private static string Outcome(PtzActionResult result) => result.Ok ? result.Verified ? "done and seen" : "done, not seen" : "not done";

@@ -11,7 +11,10 @@ namespace Bullseye.Control.Host.Api;
 /// </summary>
 public sealed record AuditEntryModel(string Id, DateTimeOffset At, string ActorKind, string? ActorName, string Action, string Outcome, string? CameraId, string Description, int Count);
 
-/// <summary>The audit log: who did what and when, the viewing of video included. Admins only (<see cref="AccessAction.ViewAudit"/>).</summary>
+/// <summary>
+/// The audit log: who did what and when, the viewing of video included. Admins only (<see cref="AccessAction.ViewAudit"/>).
+/// The <c>actor</c> filter matches a user's name exactly, case-insensitively for ASCII letters only (SQLite's NOCASE), or their id exactly.
+/// </summary>
 public static class LogsApi
 {
     public const int DefaultLimit = 100;
@@ -39,6 +42,11 @@ public static class LogsApi
         if (limit is not null && (!int.TryParse(limit, NumberStyles.None, CultureInfo.InvariantCulture, out count) || count is < 1 or > MaxLimit))
         {
             errors.Add(new FieldError("limit", $"Must be a whole number from 1 to {MaxLimit.ToString(CultureInfo.InvariantCulture)}."));
+        }
+
+        if (start is { } lower && end is { } upper && lower > upper)
+        {
+            errors.Add(new FieldError("from", "from must not be after to."));
         }
 
         if (camera is not null && !CameraIds.IsCanonical(camera))

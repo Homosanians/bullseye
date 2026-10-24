@@ -6306,6 +6306,86 @@
           }
         }
       }
+    },
+    "/api/v1/network": {
+      "get": {
+        "tags": [
+          "Network"
+        ],
+        "operationId": "GetNetwork",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NetworkFactsModel"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/network/check": {
+      "post": {
+        "tags": [
+          "Network"
+        ],
+        "operationId": "CheckNetwork",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NetworkChecksModel"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -6484,6 +6564,25 @@
           "notAfter": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "CheckModel": {
+        "required": [
+          "target",
+          "ok",
+          "detail"
+        ],
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "detail": {
+            "type": "string"
           }
         }
       },
@@ -7243,6 +7342,141 @@
           },
           "mustChangePassword": {
             "type": "boolean"
+          }
+        }
+      },
+      "NetworkChecksModel": {
+        "required": [
+          "checks"
+        ],
+        "type": "object",
+        "properties": {
+          "checks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CheckModel"
+            }
+          }
+        }
+      },
+      "NetworkFactsModel": {
+        "required": [
+          "hostname",
+          "inContainer",
+          "interfaces",
+          "gateways",
+          "dnsServers",
+          "httpsPort",
+          "httpPort",
+          "proxyMode",
+          "basePath",
+          "trustedProxies",
+          "hostnames",
+          "certificateAddresses",
+          "publicUrl"
+        ],
+        "type": "object",
+        "properties": {
+          "hostname": {
+            "type": "string"
+          },
+          "inContainer": {
+            "type": "boolean"
+          },
+          "interfaces": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NetworkInterfaceModel"
+            }
+          },
+          "gateways": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "dnsServers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "httpsPort": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "httpPort": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "proxyMode": {
+            "type": "boolean"
+          },
+          "basePath": {
+            "type": "string"
+          },
+          "trustedProxies": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "hostnames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "certificateAddresses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "publicUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "NetworkInterfaceModel": {
+        "required": [
+          "name",
+          "up",
+          "mac",
+          "addresses"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "up": {
+            "type": "boolean"
+          },
+          "mac": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "addresses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -8523,6 +8757,9 @@
     },
     {
       "name": "Logs"
+    },
+    {
+      "name": "Network"
     }
   ]
 }
