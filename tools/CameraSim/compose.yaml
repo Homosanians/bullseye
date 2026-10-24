@@ -5,6 +5,7 @@
 #   cam2/main, cam2/sub   H.265, 25 fps, a keyframe every second; main has AAC audio at 16 kHz.
 #   smart/main            H.264 from a "smart codec" camera: bursts of ten frames with 2 to 3.6 s of nothing
 #                         between them, a keyframe every 5.6 to 6.6 s.
+#   stall/main, stall/sub H.264, 25 fps, a keyframe every second; main has no frames for 1.5 s every 20 s, sub has no hole.
 #   leap/main             smart/main again with timestamps at 0.7 of real time and a jump forward of 8 s every 140
 #                         frames (an encoder that restarts its counter), for the live view not to show a step.
 #   slow/main, fast/main  cam2/main again (H.265, AAC audio) with a media clock at the wrong rate: the
