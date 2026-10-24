@@ -198,6 +198,20 @@ public class AccessDecisionTableTests
     }
 
     [Fact]
+    public void A_viewer_token_does_not_borrow_its_editor_owners_edit_scope_to_open_cases()
+    {
+        User owner = new("u", Role.Editor, CameraScope.NoneExcept(), CameraScope.NoneExcept(Gate)) { Permissions = Live | Playback | Permissions.EditDeviceSettings };
+        var token = ApiToken.Create("t", owner.Id, Role.Viewer);
+
+        Assert.Equal(
+            new AccessDecision(false, AccessReason.TokenTooNarrow),
+            AccessControl.Decide(new Principal(owner, token), AccessAction.ManageCases));
+        Assert.Equal(
+            new AccessDecision(true, AccessReason.RoleAllows),
+            AccessControl.Decide(new Principal(owner), AccessAction.ManageCases));
+    }
+
+    [Fact]
     public void Footage_deletion_is_held_to_the_view_scope_for_a_custom_set()
     {
         User user = UserFor(AccessLevel.Custom, Live | Playback | Permissions.DeleteFootage);

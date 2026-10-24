@@ -366,7 +366,9 @@ public class AccessControlTests
                 AccessAction.UseApp => true,
 
                 // Playback on at least one camera: the owner reaches one and the token's scope lets one through.
-                AccessAction.ManageCases => ownerViews && tokenScope != CameraScope.None,
+                // An editor's edit scope counts only when the token itself acts as an editor.
+                AccessAction.ManageCases =>
+                    (ownerRole == Role.Admin || inView || (role == Role.Editor && inEdit)) && tokenScope != CameraScope.None,
 
                 // The token's scope is about cameras; it does not touch what concerns none.
                 AccessAction.AddCamera => role != Role.Viewer,

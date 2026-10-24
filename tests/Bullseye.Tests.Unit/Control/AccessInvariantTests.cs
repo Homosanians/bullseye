@@ -187,11 +187,19 @@ public class AccessInvariantTests
             Assert.DoesNotContain(deleted, userAfter.ViewScope.Cameras);
             Assert.DoesNotContain(deleted, userAfter.EditScope.Cameras);
             Assert.DoesNotContain(deleted, tokenAfter.Scope?.Cameras ?? []);
-            // ManageCases is left out: it asks whether a scope holds any camera, so dropping the last listed id may close it (D2).
-            foreach ((AccessAction Action, string? Camera) request in Requests()
-                .Where(request => request.Camera != deleted && request.Action != AccessAction.ManageCases))
+            foreach ((AccessAction Action, string? Camera) request in Requests().Where(request => request.Camera != deleted))
             {
-                Assert.Equal(Allowed(new Principal(user, token), request), Allowed(new Principal(userAfter, tokenAfter), request));
+                bool before = Allowed(new Principal(user, token), request);
+                bool after = Allowed(new Principal(userAfter, tokenAfter), request);
+                if (request.Action == AccessAction.ManageCases)
+                {
+                    // It asks whether a scope holds any camera: deleting one may close it, never open it (D2).
+                    Assert.True(!after || before, Describe(user, request));
+                }
+                else
+                {
+                    Assert.Equal(before, after);
+                }
             }
         }
     }
@@ -299,11 +307,23 @@ public class AccessInvariantTests
                     action => Assert.False(Allowed(new Principal(after, tokenAfter), (action, id))));
             }
 
-            // ManageCases is left out: it asks whether a scope holds any camera, so dropping the last listed id may close it (D2).
-            foreach ((AccessAction Action, string? Camera) request in Requests()
-                .Where(request => request.Camera != id && request.Action != AccessAction.ManageCases))
+            foreach ((AccessAction Action, string? Camera) request in Requests().Where(request => request.Camera != id))
             {
-                Assert.Equal(Allowed(new Principal(user, token), request), Allowed(new Principal(after, tokenAfter), request));
+                bool before = Allowed(new Principal(user, token), request);
+                bool afterAllowed = Allowed(new Principal(after, tokenAfter), request);
+                if (request.Action == AccessAction.ManageCases)
+                {
+                    // Dropping a listed id may close ManageCases, never open it (D2). The editor who added
+                    // the camera is granted it, which may open ManageCases, so nothing is asserted for them.
+                    if (!addedIt)
+                    {
+                        Assert.True(!afterAllowed || before, Describe(user, request));
+                    }
+                }
+                else
+                {
+                    Assert.Equal(before, afterAllowed);
+                }
             }
         }
     }

@@ -222,7 +222,7 @@ public static class AccessControl
                     // editor, edit scope) and the token's scope must each hold a camera.
                     bool ownerReaches = owner.Role == Role.Admin
                         || HasCamera(owner.ViewScope)
-                        || (owner.Role == Role.Editor && HasCamera(owner.EditScope));
+                        || (role == Role.Editor && owner.Role == Role.Editor && HasCamera(owner.EditScope));
                     if (!ownerReaches || (tokenScope is not null && !HasCamera(tokenScope)))
                     {
                         return Deny(AccessReason.OutsideViewScope);
