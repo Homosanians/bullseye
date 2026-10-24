@@ -119,6 +119,8 @@ function PlayerBody({ hit, cameraName }: { hit: EventHit; cameraName: string }) 
 
   const reason = whyNoPlay(access);
   const paused = state.state === 'paused';
+  // A recording this browser cannot play, or that failed, has nothing to pause or step through.
+  const dead = state.state === 'unsupported' || state.state === 'failed';
   const stateWords =
     state.state === 'unsupported'
       ? (state.detail ?? 'This browser cannot play this recording.')
@@ -164,7 +166,7 @@ function PlayerBody({ hit, cameraName }: { hit: EventHit; cameraName: string }) 
       <div className={styles.playerControls}>
         <Button
           className={styles.playerButton}
-          disabled={!playable}
+          disabled={!playable || dead}
           onClick={() => {
             jump(-STEP_MS);
           }}
@@ -176,7 +178,7 @@ function PlayerBody({ hit, cameraName }: { hit: EventHit; cameraName: string }) 
         <Button
           variant="primary"
           className={styles.playerButton}
-          disabled={!playable}
+          disabled={!playable || dead}
           onClick={() => {
             if (paused) player.current?.resume();
             else player.current?.pause();
@@ -187,7 +189,7 @@ function PlayerBody({ hit, cameraName }: { hit: EventHit; cameraName: string }) 
         </Button>
         <Button
           className={styles.playerButton}
-          disabled={!playable}
+          disabled={!playable || dead}
           onClick={() => {
             jump(STEP_MS);
           }}
