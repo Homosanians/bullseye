@@ -1,0 +1,333 @@
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { createApiClient, type Fetch } from '../../api/client';
+import { ApiContext } from '../../api/context';
+import { createMockControlPlane } from '../../api/mock';
+import type { UserCreated } from '../../api/types';
+import { chooseOption } from '../../test/chooseOption';
+import { UsersSection } from './UsersSection';
+
+beforeEach(() => {
+  window.location.hash = '#/settings/users';
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+/** The users page against the mocked box, with every request noted. */
+function renderUsers(
+  intercept?: (method: string, url: string, answer: Response) => Promise<Response>,
+) {
+  const box = createMockControlPlane(Date.now(), {});
+  const requests: string[] = [];
+  const fetch: Fetch = async (input, init) => {
+    const method = init?.method ?? 'GET';
+    requests.push(`${method} ${input}`);
+    const answer = await box.fetch(input, init);
+    return intercept ? intercept(method, input, answer) : answer;
+  };
+  render(
+    <ApiContext value={createApiClient({ fetch })}>
+      <UsersSection />
+    </ApiContext>,
+  );
+  return { box, requests };
+}
+
+async function openRow(user: ReturnType<typeof userEvent.setup>, name: string) {
+  const table = await screen.findByRole('table', { name: 'Users' });
+  await user.click(await within(table).findByRole('button', { name: new RegExp(`^${name}`) }));
+  return screen.findByRole('form', { name: `User ${name}` });
+}
+
+const box = (form: HTMLElement, name: string) =>
+  within(form).getByRole<HTMLInputElement>('checkbox', { name });
+
+test('the users table lists every user with level, status and cameras', async () => {
+  renderUsers();
+  const table = await screen.findByRole('table', { name: 'Users' });
+  await within(table).findByRole('button', { name: 'Ann' });
+  const rows = within(table).getAllByRole('row');
+  // The header, then by name: Admin, Ann, Ben.
+  expect(rows).toHaveLength(4);
+  const [admin, ann, ben] = rows.slice(1).map((row) => within(row).getAllByRole('cell'));
+  expect(admin?.map((cell) => cell.textContent)).toEqual([
+    'A',
+    'AdminYou',
+    'Active',
+    'admin@example.com',
+    'Just now',
+    'Full',
+    'All',
+  ]);
+  expect(ann?.map((cell) => cell.textContent)).toEqual([
+    'A',
+    'Ann',
+    'Active',
+    'ann@example.com',
+    '2 hours ago',
+    'View only',
+    'All',
+  ]);
+  expect(ben?.map((cell) => cell.textContent)).toEqual([
+    'B',
+    'Ben',
+    'Active',
+    'None',
+    expect.stringMatching(/./),
+    'Live only',
+    '1 camera',
+  ]);
+  expect(screen.getByRole('button', { name: 'Add user' })).toBeInTheDocument();
+});
+
+test('choosing custom reveals the permission tree, and ticking playback download ticks playback and live', async () => {
+  renderUsers();
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Ben');
+  expect(within(form).queryByRole('group', { name: 'Permissions' })).not.toBeInTheDocument();
+
+  await user.click(within(form).getByRole('radio', { name: 'Custom' }));
+  const tree = within(form).getByRole('group', { name: 'Permissions' });
+  // Ben holds Live only: only Live is ticked.
+  expect(box(tree, 'Live').checked).toBe(true);
+  expect(box(tree, 'Playback').checked).toBe(false);
+
+  await user.click(box(tree, 'Playback download'));
+  expect(box(tree, 'Playback download').checked).toBe(true);
+  expect(box(tree, 'Playback').checked).toBe(true);
+  expect(box(tree, 'Live').checked).toBe(true);
+  expect(
+    within(tree).getByText('Used when deleting footage arrives in a later version.'),
+  ).toBeVisible();
+});
+
+test('clearing live clears every permission under it', async () => {
+  renderUsers();
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Ann');
+  await user.click(within(form).getByRole('radio', { name: 'Custom' }));
+  const tree = within(form).getByRole('group', { name: 'Permissions' });
+  await user.click(box(tree, 'Remove device'));
+  expect(box(tree, 'Edit device settings').checked).toBe(true);
+  expect(box(tree, 'Playback download').checked).toBe(true);
+
+  await user.click(box(tree, 'Live'));
+  for (const name of [
+    'Live',
+    'Playback',
+    'Playback download',
+    'Delete footage',
+    'Edit device settings',
+    'Remove device',
+  ]) {
+    expect(box(tree, name).checked, name).toBe(false);
+  }
+});
+
+test('the cameras they may change appear only with edit device settings', async () => {
+  renderUsers();
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Ann');
+  expect(within(form).getByRole('group', { name: 'Cameras they may watch' })).toBeInTheDocument();
+  expect(
+    within(form).queryByRole('group', { name: 'Cameras they may change' }),
+  ).not.toBeInTheDocument();
+
+  await user.click(within(form).getByRole('radio', { name: 'Custom' }));
+  await user.click(
+    box(within(form).getByRole('group', { name: 'Permissions' }), 'Edit device settings'),
+  );
+  expect(within(form).getByRole('group', { name: 'Cameras they may change' })).toBeInTheDocument();
+
+  await user.click(
+    box(within(form).getByRole('group', { name: 'Permissions' }), 'Edit device settings'),
+  );
+  expect(
+    within(form).queryByRole('group', { name: 'Cameras they may change' }),
+  ).not.toBeInTheDocument();
+});
+
+test('a full user is not asked which cameras they may watch', async () => {
+  renderUsers();
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Admin');
+  expect(
+    within(form).queryByRole('group', { name: 'Cameras they may watch' }),
+  ).not.toBeInTheDocument();
+});
+
+test('creating a user with an invite shows the link once with a copy button', async () => {
+  const { requests } = renderUsers();
+  const user = userEvent.setup();
+  const writeText = vi.spyOn(navigator.clipboard, 'writeText');
+  await screen.findByRole('table', { name: 'Users' });
+
+  await user.click(screen.getByRole('button', { name: 'Add user' }));
+  const form = await screen.findByRole('form', { name: 'New user' });
+  await user.type(within(form).getByRole('textbox', { name: 'Name' }), 'Cleo');
+  await user.click(screen.getByRole('button', { name: 'Add and invite' }));
+
+  const dialog = await screen.findByRole('dialog', { name: 'Invite link' });
+  const link = within(dialog).getByRole<HTMLInputElement>('textbox', {
+    name: 'Invite link',
+  }).value;
+  expect(link).toMatch(/\/#\/invite\/invite-token-/);
+  // The box could not send it by e-mail, so the dialog does not say it did.
+  expect(within(dialog).queryByText(/also sent/)).not.toBeInTheDocument();
+
+  await user.click(within(dialog).getByRole('button', { name: 'Copy' }));
+  expect(writeText).toHaveBeenCalledWith(link);
+  expect(await within(dialog).findByText('Copied.')).toBeInTheDocument();
+
+  // Closed, it is gone, and the app never asked for an address with the token in it.
+  await user.click(within(dialog).getByRole('button', { name: 'Done' }));
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(screen.queryByDisplayValue(link)).not.toBeInTheDocument();
+  const token = link.slice(link.lastIndexOf('/') + 1);
+  expect(requests.filter((request) => request.includes(token))).toEqual([]);
+  // The new user is in the table as invited.
+  const table = screen.getByRole('table', { name: 'Users' });
+  expect(within(table).getByRole('button', { name: 'Cleo' })).toBeInTheDocument();
+  await waitFor(() => {
+    expect(within(table).getByText('Invited')).toBeInTheDocument();
+  });
+});
+
+test('an invite the box also sent says to which address', async () => {
+  renderUsers(async (method, url, answer) => {
+    if (method !== 'POST' || url !== 'api/v1/users') return answer;
+    const body = (await answer.json()) as UserCreated;
+    return new Response(
+      JSON.stringify({ ...body, invite: body.invite && { ...body.invite, emailed: true } }),
+      { status: 201, headers: { 'Content-Type': 'application/json' } },
+    );
+  });
+  const user = userEvent.setup();
+  await screen.findByRole('table', { name: 'Users' });
+  await user.click(screen.getByRole('button', { name: 'Add user' }));
+  const form = await screen.findByRole('form', { name: 'New user' });
+  await user.type(within(form).getByRole('textbox', { name: 'Name' }), 'Dora');
+  await user.type(
+    within(form).getByRole('textbox', { name: 'E-mail (optional)' }),
+    'dora@example.com',
+  );
+  await user.click(screen.getByRole('button', { name: 'Add and invite' }));
+
+  const dialog = await screen.findByRole('dialog', { name: 'Invite link' });
+  expect(within(dialog).getByText('It was also sent to dora@example.com.')).toBeInTheDocument();
+});
+
+test('a first password is set for a new user, who must change it at first sign-in', async () => {
+  const { requests } = renderUsers();
+  const user = userEvent.setup();
+  await screen.findByRole('table', { name: 'Users' });
+  await user.click(screen.getByRole('button', { name: 'Add user' }));
+  const form = await screen.findByRole('form', { name: 'New user' });
+  await user.type(within(form).getByRole('textbox', { name: 'Name' }), 'Eli');
+  await user.click(within(form).getByRole('radio', { name: 'Set a first password' }));
+  expect(
+    within(form).getByText('They must change it the first time they sign in.'),
+  ).toBeInTheDocument();
+  await user.type(within(form).getByLabelText('First password'), 'a-made-up-secret-1');
+  await user.click(
+    within(screen.getByRole('complementary', { name: 'Add user' })).getByRole('button', {
+      name: 'Add user',
+    }),
+  );
+
+  await waitFor(() => {
+    expect(requests).toContain('POST api/v1/users');
+  });
+  expect(screen.queryByRole('dialog', { name: 'Invite link' })).not.toBeInTheDocument();
+});
+
+test('the last admin cannot be demoted, and the panel says why', async () => {
+  renderUsers();
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Admin');
+  await user.click(within(form).getByRole('radio', { name: 'View only' }));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+
+  expect(await screen.findByText('There must be at least one active admin.')).toBeInTheDocument();
+  // The panel stays open, with the choice still made.
+  expect(screen.getByRole('form', { name: 'User Admin' })).toBeInTheDocument();
+});
+
+test('sending an invite to someone who is active says it resets their password', async () => {
+  const { requests } = renderUsers();
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Ann');
+  await user.click(
+    within(form).getByRole('button', { name: 'Send an invite to reset the password' }),
+  );
+  const ask = await screen.findByRole('dialog', { name: 'Send an invite to reset the password' });
+  expect(within(ask).getByText(/works as a password reset/)).toBeInTheDocument();
+  expect(requests).not.toContain('POST api/v1/users/ann/invite');
+
+  await user.click(within(ask).getByRole('button', { name: 'Send invite' }));
+  expect(await screen.findByRole('dialog', { name: 'Invite link' })).toBeInTheDocument();
+  expect(requests).toContain('POST api/v1/users/ann/invite');
+});
+
+test('setting a password says that the person must change it at first sign-in', async () => {
+  const { requests } = renderUsers();
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Ann');
+  await user.click(within(form).getByRole('button', { name: 'Set a password' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Set a password for Ann' });
+  expect(
+    within(dialog).getByText(/must change this password when they first sign in/),
+  ).toBeInTheDocument();
+  await user.type(within(dialog).getByLabelText('New password'), 'a-made-up-secret-1');
+  await user.click(within(dialog).getByRole('button', { name: 'Set password' }));
+  expect(
+    await within(dialog).findByText(/must choose a new one the first time/),
+  ).toBeInTheDocument();
+  expect(requests).toContain('PUT api/v1/users/ann/password');
+});
+
+test('deleting a user asks first, and a disabled user can be enabled', async () => {
+  renderUsers();
+  const user = userEvent.setup();
+  let form = await openRow(user, 'Ann');
+  await user.click(within(form).getByRole('button', { name: 'Disable' }));
+  await user.click(
+    within(await screen.findByRole('dialog', { name: 'Disable' })).getByRole('button', {
+      name: 'Disable',
+    }),
+  );
+  await waitFor(() => {
+    expect(screen.queryByRole('form', { name: 'User Ann' })).not.toBeInTheDocument();
+  });
+  expect(
+    within(screen.getByRole('table', { name: 'Users' })).getByText('Disabled'),
+  ).toBeInTheDocument();
+
+  form = await openRow(user, 'Ann');
+  expect(within(form).getByRole('button', { name: 'Enable' })).toBeInTheDocument();
+  await user.click(within(form).getByRole('button', { name: 'Delete' }));
+  const ask = await screen.findByRole('dialog', { name: 'Delete Ann?' });
+  await user.click(within(ask).getByRole('button', { name: 'Cancel' }));
+  expect(screen.getByRole('form', { name: 'User Ann' })).toBeInTheDocument();
+});
+
+test('a scope can be all, all except some cameras, or only some', async () => {
+  renderUsers();
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Ann');
+  const scope = within(form).getByRole('group', { name: 'Cameras they may watch' });
+  await user.click(within(scope).getByRole('radio', { name: 'Only' }));
+  expect(
+    within(scope).getByText('No camera is chosen, so they will see nothing.'),
+  ).toBeInTheDocument();
+
+  await chooseOption(/Add a camera to/, 'Porch', user);
+  expect(within(scope).getByRole('button', { name: 'Remove Porch' })).toBeInTheDocument();
+  expect(within(scope).queryByText(/will see nothing/)).not.toBeInTheDocument();
+  await user.click(within(scope).getByRole('button', { name: 'Remove Porch' }));
+  expect(within(scope).queryByRole('button', { name: /^Remove / })).not.toBeInTheDocument();
+});

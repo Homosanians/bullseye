@@ -81,6 +81,8 @@ function InviteDialog({ shown, onClose }: { shown: ShownInvite; onClose: () => v
     input?.select();
     let copied = false;
     try {
+      // The only way to copy over plain HTTP, where the page has no clipboard.
+      // eslint-disable-next-line @typescript-eslint/no-deprecated
       copied = document.execCommand('copy');
     } catch {
       copied = false;
