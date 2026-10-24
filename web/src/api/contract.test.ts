@@ -71,8 +71,7 @@ const NOT_YET_SERVED: readonly string[] = [
   'GET time',
   'GET devices/{id}/clock',
   'POST devices/{id}/clock/sync',
-  // Phase 1c, Tasks 2 and 4: the event search and the footage days.
-  'GET search/events',
+  // Phase 1c, Task 4: the footage days.
   'GET devices/{id}/footage/days',
   // Phase 1c, Task 5: the still is a media route.
   'GET devices/{id}/footage/still',
