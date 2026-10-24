@@ -185,19 +185,28 @@ public static class AccessControl
 
         // The owner's permissions come first: an admin holds them all, anyone else needs the
         // action's permission and its whole parent chain, so a set that is not closed never
-        // grants more than its closed part. A token never widens this; it is the owner's.
+        // grants more than its closed part. A token acting with a lower role than its owner
+        // is held to what that role holds by default as well, so it never does what its own
+        // role alone could not (an editor token on an admin cannot delete a camera).
         Permissions needed = Needed(action);
-        if (needed != Permissions.None
-            && owner.Role != Role.Admin
-            && !PermissionRules.Holds(owner.Permissions, needed))
+        Permissions held = owner.Role == Role.Admin ? Permissions.All : owner.Permissions;
+        if (Rank(role) < Rank(owner.Role))
         {
-            return Deny(AccessReason.PermissionMissing);
+            held &= PermissionRules.DefaultFor(role);
         }
+
+        bool permitted = needed == Permissions.None || PermissionRules.Holds(held, needed);
 
         // Every action is named in a switch below. An action nobody named is denied,
         // so a value added to the enum later allows nothing until it is given a rule.
         if (!ConcernsCamera(action))
         {
+            // A request that names no camera is judged on permissions first.
+            if (!permitted)
+            {
+                return Deny(AccessReason.PermissionMissing);
+            }
+
             switch (action)
             {
                 case AccessAction.AddCamera:
@@ -231,6 +240,12 @@ public static class AccessControl
         if (!CameraIds.IsCanonical(cameraId))
         {
             return Deny(AccessReason.InvalidCameraId);
+        }
+
+        // The camera is well formed; now what the user may do at all.
+        if (!permitted)
+        {
+            return Deny(AccessReason.PermissionMissing);
         }
 
         // What the owner's own role and scopes give on this camera, cut down to the token's scope.

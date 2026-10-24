@@ -145,6 +145,16 @@ public class AccessDecisionTableTests
     }
 
     [Fact]
+    public void A_lower_role_token_on_an_admin_holds_only_what_its_role_holds()
+    {
+        var editorToken = new Principal(User.Admin("a"), ApiToken.Create("t", "a", Role.Editor));
+
+        Assert.False(AccessControl.Decide(editorToken, AccessAction.DeleteCamera, Gate).Allowed);
+        Assert.False(AccessControl.Decide(editorToken, AccessAction.DeleteFootage, Gate).Allowed);
+        Assert.True(AccessControl.Decide(editorToken, AccessAction.EditCamera, Gate).Allowed);
+    }
+
+    [Fact]
     public void A_token_never_gives_more_than_its_owners_permissions()
     {
         User owner = UserFor(AccessLevel.LiveOnly, Live);

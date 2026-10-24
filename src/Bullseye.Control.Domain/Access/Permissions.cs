@@ -50,7 +50,7 @@ public static class PermissionRules
     ];
 
     /// <summary>The one permission a single permission needs, or None for Live.</summary>
-    public static Permissions Parent(Permissions single) => single switch
+    public static Permissions Parent(Permissions permission) => permission switch
     {
         Permissions.Playback => Permissions.Live,
         Permissions.PlaybackDownload => Permissions.Playback,
@@ -64,12 +64,12 @@ public static class PermissionRules
     public static IReadOnlyList<(Permissions Missing, Permissions NeededBy)> Gaps(Permissions set)
     {
         var gaps = new List<(Permissions Missing, Permissions NeededBy)>();
-        foreach (Permissions single in Singles)
+        foreach (Permissions each in Singles)
         {
-            Permissions parent = Parent(single);
-            if (set.HasFlag(single) && parent != Permissions.None && !set.HasFlag(parent))
+            Permissions parent = Parent(each);
+            if (set.HasFlag(each) && parent != Permissions.None && !set.HasFlag(parent))
             {
-                gaps.Add((parent, single));
+                gaps.Add((parent, each));
             }
         }
 
@@ -78,10 +78,10 @@ public static class PermissionRules
 
     public static bool IsClosed(Permissions set) => Gaps(set).Count == 0;
 
-    /// <summary>True when the set holds the single permission and its whole parent chain.</summary>
-    public static bool Holds(Permissions set, Permissions single)
+    /// <summary>True when the set holds the one permission and its whole parent chain.</summary>
+    public static bool Holds(Permissions set, Permissions permission)
     {
-        for (Permissions p = single; p != Permissions.None; p = Parent(p))
+        for (Permissions p = permission; p != Permissions.None; p = Parent(p))
         {
             if (!set.HasFlag(p))
             {
@@ -134,19 +134,19 @@ public static class PermissionRules
     }
 
     /// <summary>The wire names: "live", "playback", "playbackDownload", "deleteFootage", "editDeviceSettings", "removeDevice".</summary>
-    public static string WireName(Permissions single)
+    public static string WireName(Permissions permission)
     {
-        int i = Array.IndexOf(Singles, single);
-        return i >= 0 ? Names[i] : throw new ArgumentException("Not a single permission.", nameof(single));
+        int i = Array.IndexOf(Singles, permission);
+        return i >= 0 ? Names[i] : throw new ArgumentException("Not a single permission.", nameof(permission));
     }
 
-    public static bool TryParse(string? wireName, out Permissions single)
+    public static bool TryParse(string? wireName, out Permissions permission)
     {
         int i = wireName is null ? -1 : Array.IndexOf(Names, wireName);
-        single = i >= 0 ? Singles[i] : Permissions.None;
+        permission = i >= 0 ? Singles[i] : Permissions.None;
         return i >= 0;
     }
 
     public static IReadOnlyList<string> WireNames(Permissions set) =>
-        [.. Singles.Where(single => set.HasFlag(single)).Select(WireName)];
+        [.. Singles.Where(each => set.HasFlag(each)).Select(WireName)];
 }
