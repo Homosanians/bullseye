@@ -7,6 +7,8 @@ import {
   MOCK_ADMIN_USERNAME,
   MOCK_ONVIF_PASSWORD,
   MOCK_ONVIF_USERNAME,
+  MOCK_STALL_AGO_MS,
+  MOCK_STALL_MS,
   createMockControlPlane,
 } from './mock';
 import {
@@ -45,15 +47,19 @@ const ONVIF = { username: MOCK_ONVIF_USERNAME, password: MOCK_ONVIF_PASSWORD };
 
 test('the mock starts signed in, and signed out it answers 401 to everything but the session', async () => {
   const { plane, client } = box();
-  expect(await client.getSession()).toEqual({ state: 'signedIn', userName: 'Admin' });
+  expect(await client.getSession()).toMatchObject({
+    state: 'signedIn',
+    userName: 'Admin',
+    me: { id: 'you', isAdmin: true },
+  });
 
   plane.signOut();
 
-  expect(await client.getSession()).toEqual({ state: 'signedOut', userName: null });
+  expect(await client.getSession()).toEqual({ state: 'signedOut', userName: null, me: null });
   expect((await problemOf(client.listDevices())).type).toBe(PROBLEM_SESSION_REQUIRED);
   expect(
     await client.signIn({ username: MOCK_ADMIN_USERNAME, password: MOCK_ADMIN_PASSWORD }),
-  ).toEqual({ state: 'signedIn', userName: 'Admin' });
+  ).toMatchObject({ state: 'signedIn', userName: 'Admin' });
   expect(await client.listDevices()).toHaveLength(10);
 });
 
@@ -73,20 +79,29 @@ test('signing out ends the session, and signing out without one is a 401 like an
 
   await client.signOut();
 
-  expect(await client.getSession()).toEqual({ state: 'signedOut', userName: null });
+  expect(await client.getSession()).toEqual({ state: 'signedOut', userName: null, me: null });
   expect((await problemOf(client.signOut())).type).toBe(PROBLEM_SESSION_REQUIRED);
 });
 
-test('every route but the three open ones answers 401 without a session, and the client says so once', async () => {
+test('every route but the open ones answers 401 without a session, and the client says so once', async () => {
   const { plane } = box();
   const onSessionLost = vi.fn();
   const client = createApiClient({ fetch: plane.fetch, onSessionLost });
   plane.signOut();
-  const OPEN = ['GET session', 'POST setup', 'POST session'];
+  const OPEN: string[] = [
+    'GET session',
+    'POST setup',
+    'POST session',
+    'POST invites/inspect',
+    'POST invites/accept',
+    'GET shared',
+    'GET shared/clips/{clipId}/segments',
+    'POST shared/download',
+  ];
 
   for (const key of ROUTES.filter((route) => !OPEN.includes(route))) {
     const [method = '', template = ''] = key.split(' ');
-    const response = await plane.fetch(`api/v1/${template.replace('{id}', 'x')}`, { method });
+    const response = await plane.fetch(`api/v1/${template.replace(/\{\w+\}/g, 'x')}`, { method });
     const body = (await response.json()) as { type: string };
     expect([key, response.status, body.type]).toEqual([key, 401, PROBLEM_SESSION_REQUIRED]);
   }
@@ -246,16 +261,22 @@ test('an address with a login in it, or not rtsp, is refused field by field', as
   expect(JSON.stringify(refused)).not.toContain('secret');
 });
 
-test('rtsps addresses are accepted, and a name over 64 characters is not', async () => {
+test('rtsps addresses are refused until RTSPS ingest exists, and a name over 64 characters is not', async () => {
   const { client } = box();
   const request = {
     name: 'Secure',
-    mainAddress: 'rtsps://192.0.2.81/main',
+    mainAddress: 'rtsp://192.0.2.81/main',
     subAddress: null,
     username: '',
     password: '',
   };
 
+  const refused = await problemOf(
+    client.startManualAdoption({ ...request, mainAddress: 'rtsps://192.0.2.81/main' }),
+  );
+  expect(refused.errors).toEqual([
+    { path: 'mainAddress', message: 'RTSPS streams are not supported yet; use rtsp://.' },
+  ]);
   expect((await client.startManualAdoption(request)).camera.address).toBe('192.0.2.81');
 
   const long = await problemOf(client.startManualAdoption({ ...request, name: 'x'.repeat(65) }));
@@ -361,6 +382,20 @@ test('a coverage range over 31 days, or from before the year 2000, is refused', 
   expect(fine.streams).toHaveLength(2);
 });
 
+test('the stall of the main stream splits main’s coverage and leaves sub whole', async () => {
+  const { client } = box();
+  const iso = (ms: number) => new Date(ms).toISOString();
+  const coverage = await client.getCoverage('gate', { from: iso(NOW - 7 * HOUR), to: iso(NOW) });
+  const of = (role: string) => coverage.streams.find((stream) => stream.role === role)?.ranges;
+
+  const stallStart = NOW - MOCK_STALL_AGO_MS;
+  expect(of('sub')?.[0]).toEqual({ start: iso(NOW - 6 * HOUR), end: iso(NOW - 2 * HOUR) });
+  expect(of('main')?.slice(0, 2)).toEqual([
+    { start: iso(NOW - 6 * HOUR), end: iso(stallStart) },
+    { start: iso(stallStart + MOCK_STALL_MS), end: iso(NOW - 2 * HOUR) },
+  ]);
+});
+
 test('next and previous footage are the nearest ranges either way, and the extent the oldest and newest', async () => {
   const { client } = box();
   const iso = (ms: number) => new Date(ms).toISOString();
@@ -377,7 +412,10 @@ test('next and previous footage are the nearest ranges either way, and the exten
     stream: 'main',
     before: iso(NOW - 2 * HOUR + 60_000),
   });
-  expect(previous).toEqual([{ start: iso(NOW - 6 * HOUR), end: iso(NOW - 2 * HOUR) }]);
+  // Main stalled once, 5 h 23 min ago (Task 86): its footage before the gap is split there.
+  expect(previous).toEqual([
+    { start: iso(NOW - MOCK_STALL_AGO_MS + MOCK_STALL_MS), end: iso(NOW - 2 * HOUR) },
+  ]);
   // Inside footage: from the moment on, and up to it.
   expect(await client.nextFootage('gate', { stream: 'sub', after: iso(NOW - 3 * HOUR) })).toEqual([
     { start: iso(NOW - 3 * HOUR), end: iso(NOW - 2 * HOUR) },
@@ -782,7 +820,7 @@ test('a camera that needs its login is given it again, and the alert goes', asyn
     username: 'viewer',
     password: 'made-up-1',
     mainAddress: 'rtsp://192.0.2.10:554/main',
-    subAddress: 'rtsps://192.0.2.10/sub',
+    subAddress: 'rtsp://192.0.2.10/sub',
   });
 
   expect((await client.getHealth()).alerts).toEqual([]);

@@ -5,8 +5,9 @@ import {
   PanelLeftOpen,
   TriangleAlert,
 } from 'lucide-react';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useApi } from '../api/context';
+import { usePermissions } from '../api/permissions';
 import type { Device, Health } from '../api/types';
 import { Badge } from '../components/Badge';
 import { Icon } from '../components/Icon';
@@ -24,7 +25,10 @@ import { RESOLUTION_LABEL } from './devices/deviceFilters';
 import { coverageFailed, coverageServed } from './coverageServed';
 import styles from './screens.module.css';
 import { useNow } from './useNow';
-import { ZoneClock } from './zoneClock';
+import { useZoneClock } from './useZoneClock';
+
+/** A stable empty list: the hook's key does not change with each render. */
+const NO_IDS: readonly string[] = [];
 
 /** Health is read again this often: the storage line moves slowly. */
 export const HEALTH_REFRESH_MS = 30_000;
@@ -124,6 +128,30 @@ function useOldest(deviceIds: readonly string[]): number | null {
   return oldest;
 }
 
+/** The storage line: a link to the storage settings, or, without an address, the same facts as text. */
+function StorageLine({
+  href,
+  label,
+  children,
+}: {
+  href: string | undefined;
+  label: string;
+  children: ReactNode;
+}) {
+  if (href === undefined) {
+    return (
+      <div className={styles.cardStorage} role="group" aria-label={label}>
+        {children}
+      </div>
+    );
+  }
+  return (
+    <a href={href} className={styles.cardStorage} aria-label={label}>
+      {children}
+    </a>
+  );
+}
+
 const STATE_WORDS = {
   online: 'Online',
   unreachable: 'Unreachable',
@@ -141,10 +169,13 @@ export function SystemCards({ devices }: { devices: readonly Device[] }) {
   const [folded, setFolded] = useState(readFolded);
   const [phoneOpen, setPhoneOpen] = useState(false);
   const now = useNow();
-  const clock = useMemo(() => new ZoneClock(), []);
+  const clock = useZoneClock();
   const health = useHealth();
   const ids = useMemo(() => devices.map((device) => device.id), [devices]);
-  const oldest = useOldest(ids);
+  // The oldest recording is a fact about Playback: a user without it neither sees it nor makes the calls.
+  const { has, isAdmin } = usePermissions();
+  const canPlay = has('playback');
+  const oldest = useOldest(canPlay ? ids : NO_IDS);
 
   const storage = health?.storage ?? null;
   // An info alert (short recording history) is worth knowing and is no trouble with the storage.
@@ -236,10 +267,9 @@ export function SystemCards({ devices }: { devices: readonly Device[] }) {
             </p>
           )}
           {line !== null && (
-            <a
-              href="#/settings/storage"
-              className={styles.cardStorage}
-              aria-label={`${line.tone === 'success' ? 'Storage working' : 'Storage needs attention'}. Recordings use ${line.used} of the ${line.limit} space limit${line.capped ? ', limited by free space' : ''}. Storage settings`}
+            <StorageLine
+              href={isAdmin ? '#/settings/storage' : undefined}
+              label={`${line.tone === 'success' ? 'Storage working' : 'Storage needs attention'}. Recordings use ${line.used} of the ${line.limit} space limit${line.capped ? ', limited by free space' : ''}.${isAdmin ? ' Storage settings' : ''}`}
             >
               <span className={styles.cardStorageMark} data-tone={line.tone}>
                 <Icon icon={line.tone === 'success' ? CircleCheck : TriangleAlert} size="sm" />
@@ -247,8 +277,8 @@ export function SystemCards({ devices }: { devices: readonly Device[] }) {
               <span className={styles.cardStorageText}>
                 {line.used} of {line.limit} limit{line.capped ? ' (limited by free space)' : ''}
               </span>
-              <Icon icon={ChevronRight} size="sm" className={styles.cardChevron} />
-            </a>
+              {isAdmin && <Icon icon={ChevronRight} size="sm" className={styles.cardChevron} />}
+            </StorageLine>
           )}
           {oldest !== null && (
             <dl className={styles.cardFacts}>

@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { fontsReady, settledBox } from './boxes';
 
 /*
  * The time scroller's gestures with a mouse, on the vertical scale (Task 71): dragging the track
@@ -23,9 +24,8 @@ async function view(page: Page) {
 }
 
 async function boxOf(page: Page) {
-  const box = await slider(page).boundingBox();
-  if (!box) throw new Error('the scale has no box');
-  return box;
+  await fontsReady(page);
+  return settledBox(slider(page));
 }
 
 test('dragging the track with the mouse pans the window under the pointer, and picks nothing', async ({
@@ -79,6 +79,9 @@ test('the wheel scrolls the window and Ctrl+wheel zooms it', async ({ page }) =>
 test('a handle held at the end of the track scrolls the window on, previewing the picture, and the release seeks once', async ({
   page,
 }) => {
+  // The scrolling at the end runs a frame at a time, and a slow frame scrolls less: the page's
+  // clock is driven (below), so the frames are as many as the test says, on any machine.
+  await page.clock.install();
   await page.goto('./?segmentDelay=250#/live/gate');
   await expect(page.getByTestId('track').first()).toBeVisible();
   const box = await boxOf(page);
@@ -106,9 +109,13 @@ test('a handle held at the end of the track scrolls the window on, previewing th
 
   // The picture is a preview while it is dragged, and the label says so.
   await expect(tile.getByText(/^Preview · /)).toBeVisible();
-  // The window goes on into the past by itself, the pointer still.
+  // The window goes on into the past by itself, the pointer still: half a second of frames at a
+  // time, until it has gone ten minutes on.
   await expect
-    .poll(async () => (await view(page)).min, { timeout: 8000 })
+    .poll(async () => {
+      await page.clock.runFor(500);
+      return (await view(page)).min;
+    })
     .toBeLessThan(picked.min - 10 * 60_000);
   const held = await view(page);
   expect(held.now).toBeLessThan(picked.now - 10 * 60_000);

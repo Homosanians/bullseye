@@ -28,8 +28,9 @@ import type { Neighbours } from './stepping';
 import { useTime, type PlaybackView } from './playback';
 import { useGridTile, type GridTilePlayback } from './gridTile';
 import { holdFrame, StageControls, type StagePause, type StageQuality } from './StageControls';
-import { ZoneClock } from './zoneClock';
+import { useZoneClock } from './useZoneClock';
 import { pictureLabel, useStageZoom, useZoomedIn } from './useStageZoom';
+import { FILL_WORDS } from './holeFill';
 import { ZoomBadge, ZoomMinimap } from './ZoomControl';
 import { PtzLayer } from './ptz/PtzLayer';
 import { usePtz } from './ptz/usePtz';
@@ -496,7 +497,7 @@ export function LiveTile({
   const recordedTime = gridRecording
     ? gridTime
     : (cellTime ?? (stagedRecording ? playback.at : null));
-  const clock = useMemo(() => new ZoneClock(), []);
+  const clock = useZoneClock();
   const leaving = useRef<HTMLCanvasElement>(null);
   const focusHeading = useRef(true);
   const wantsHeading = stage?.focusHeading !== false;
@@ -1098,6 +1099,19 @@ export function LiveTile({
       {zoomable && !staged && (
         <ZoomBadge store={zoomStore} name={name} lowQuality={lowQuality && stream === 'sub'} />
       )}
+      {stagedRecording && playback.view.filling && (
+        // Low quality plays over a hole of the high quality stream (a stall of the camera). The bar
+        // keeps showing the quality asked for; this says what is on the picture.
+        <span
+          className={styles.fillBadge}
+          role="img"
+          title={FILL_WORDS}
+          aria-label={FILL_WORDS}
+          data-testid="fill-badge"
+        >
+          LQ
+        </span>
+      )}
       {staged && !recording && <PtzLayer control={ptz} />}
       <figcaption
         className={staged ? `${styles.tileCaption} ${styles.stageCaption}` : styles.tileCaption}
@@ -1156,6 +1170,7 @@ export function LiveTile({
           fallbackAt={playback.at}
           neighbours={playback.neighbours}
           onLive={playback.onLive}
+          caseCamera={deviceId}
           streams={streams ?? []}
           zoom={zoomStore}
           onQuality={playback.onQuality}

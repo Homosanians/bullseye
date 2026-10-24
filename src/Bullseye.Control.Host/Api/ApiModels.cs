@@ -1,17 +1,151 @@
+using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Host.Store;
 
 namespace Bullseye.Control.Host.Api;
 
 // The shapes of api/v1, as web/src/api/types.ts has them. Property names are camelCase on the wire.
 
-/// <summary><paramref name="State"/> is <c>setup</c>, <c>signedOut</c> or <c>signedIn</c>; <paramref name="UserName"/> is null unless signed in.</summary>
-public sealed record SessionModel(string State, string? UserName)
+/// <summary><paramref name="State"/> is <c>setup</c>, <c>signedOut</c> or <c>signedIn</c>; <paramref name="UserName"/> and <paramref name="Me"/> are null unless signed in.</summary>
+public sealed record SessionModel(string State, string? UserName, MeModel? Me = null)
 {
     public static SessionModel Setup { get; } = new("setup", null);
 
     public static SessionModel SignedOut { get; } = new("signedOut", null);
 
-    public static SessionModel SignedIn(string userName) => new("signedIn", userName);
+    public static SessionModel SignedIn(UserRecord user)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        return new("signedIn", user.Name, MeModel.Of(user));
+    }
+}
+
+/// <summary>The signed-in user as the web app needs them. <c>Permissions</c> lists every permission held, all six for an admin.</summary>
+public sealed record MeModel(string Id, string Name, string? Email, string Level, IReadOnlyList<string> Permissions, bool IsAdmin, bool MustChangePassword)
+{
+    public static MeModel Of(UserRecord user)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        return new(
+            user.Id,
+            user.Name,
+            user.Email,
+            UserWire.LevelText(user.Level),
+            PermissionRules.WireNames(user.Role == Role.Admin ? Domain.Access.Permissions.All : user.Permissions),
+            user.Role == Role.Admin,
+            user.MustChangePassword);
+    }
+}
+
+/// <summary>A camera scope on the wire: <c>kind</c> is <c>allExcept</c> or <c>noneExcept</c>.</summary>
+public sealed record CameraScopeModel(string? Kind, IReadOnlyList<string>? Cameras);
+
+/// <summary>One user as an admin sees them. Never holds a password, a hash or a token.</summary>
+public sealed record UserSummaryModel(
+    string Id,
+    string Name,
+    string? Email,
+    string Level,
+    IReadOnlyList<string> Permissions,
+    CameraScopeModel ViewScope,
+    CameraScopeModel EditScope,
+    string Status,
+    DateTimeOffset? LastActiveAt,
+    bool IsYou)
+{
+    public static UserSummaryModel Of(UserRecord user, string signedInUserId)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        return new(
+            user.Id,
+            user.Name,
+            user.Email,
+            UserWire.LevelText(user.Level),
+            PermissionRules.WireNames(user.Role == Role.Admin ? Domain.Access.Permissions.All : user.Permissions),
+            UserWire.ScopeOf(user.ViewScope),
+            UserWire.ScopeOf(user.EditScope),
+            user.Status switch
+            {
+                UserStatus.Active => "active",
+                UserStatus.Invited => "invited",
+                _ => "disabled",
+            },
+            user.LastActiveUtc,
+            string.Equals(user.Id, signedInUserId, StringComparison.Ordinal));
+    }
+}
+
+/// <summary>An invite as it is shown once: the link holds the token in its fragment, so no server or proxy ever logs it.</summary>
+public sealed record InviteModel(string Link, DateTimeOffset ExpiresAt, bool Emailed);
+
+public sealed record UserCreatedModel(UserSummaryModel User, InviteModel? Invite);
+
+/// <summary>The body of <c>POST users</c>. Without <c>Password</c> the user is invited.</summary>
+public sealed record NewUserRequest(string? Name, string? Email, string? Level, IReadOnlyList<string>? Permissions, CameraScopeModel? ViewScope, CameraScopeModel? EditScope, string? Password)
+{
+    /// <summary>Without the password: a record prints every member.</summary>
+    public override string ToString() => nameof(NewUserRequest);
+}
+
+/// <summary>
+/// The body of <c>PATCH users/{userId}</c>. A member that is missing is left as it is. <c>Email</c> is a
+/// <see cref="System.Text.Json.JsonElement"/> so that a missing member (leave it) and <c>null</c> (remove it) differ.
+/// </summary>
+public sealed record UpdateUserRequest(string? Name, System.Text.Json.JsonElement Email, string? Level, IReadOnlyList<string>? Permissions, CameraScopeModel? ViewScope, CameraScopeModel? EditScope, bool? Disabled);
+
+/// <summary>The body of <c>PUT users/{userId}/password</c>.</summary>
+public sealed record SetPasswordRequest(string? NewPassword)
+{
+    public override string ToString() => nameof(SetPasswordRequest);
+}
+
+/// <summary>The body of <c>PUT session/password</c>.</summary>
+public sealed record ChangePasswordRequest(string? CurrentPassword, string? NewPassword)
+{
+    public override string ToString() => nameof(ChangePasswordRequest);
+}
+
+/// <summary>The body of <c>POST invites/inspect</c>. The token never leaves a body or a header.</summary>
+public sealed record InviteInspectRequest(string? Token)
+{
+    public override string ToString() => nameof(InviteInspectRequest);
+}
+
+/// <summary>The body of <c>POST invites/accept</c>.</summary>
+public sealed record InviteAcceptRequest(string? Token, string? Password)
+{
+    public override string ToString() => nameof(InviteAcceptRequest);
+}
+
+/// <summary>What <c>POST invites/inspect</c> answers for a live invite.</summary>
+public sealed record InviteInspectModel(string UserName, DateTimeOffset ExpiresAt);
+
+/// <summary>Names on the wire for the users API.</summary>
+internal static class UserWire
+{
+    public static string LevelText(AccessLevel level) => level switch
+    {
+        AccessLevel.Full => "full",
+        AccessLevel.ViewOnly => "viewOnly",
+        AccessLevel.LiveOnly => "liveOnly",
+        _ => "custom",
+    };
+
+    public static bool TryLevel(string? text, out AccessLevel level)
+    {
+        level = text switch
+        {
+            "full" => AccessLevel.Full,
+            "viewOnly" => AccessLevel.ViewOnly,
+            "liveOnly" => AccessLevel.LiveOnly,
+            "custom" => AccessLevel.Custom,
+            _ => (AccessLevel)(-1),
+        };
+        return Enum.IsDefined(level);
+    }
+
+    public static CameraScopeModel ScopeOf(CameraScope scope) => new(
+        scope.Kind == ScopeKind.AllExcept ? "allExcept" : "noneExcept",
+        [.. scope.Cameras.Order(StringComparer.Ordinal)]);
 }
 
 /// <summary>The body of <c>POST session</c> and <c>POST setup</c>. Either member may be missing from the JSON, which reads as null.</summary>
@@ -50,6 +184,7 @@ public sealed record DeviceStreamModel(string Role, string State, string? Codec,
 /// <paramref name="Certificate"/> is the HTTPS certificate trusted for the camera's ONVIF service,
 /// null when there is none; <paramref name="OfferedCertificate"/> is one the camera presented instead,
 /// which is not used until a user trusts it (<c>POST devices/{id}/certificate</c>).
+/// For a camera the caller may not edit, <paramref name="Address"/> is empty and both certificates are null: they may see it, not where it is.
 /// </summary>
 public sealed record DeviceModel(string Id, string Kind, string Name, string Status, string Model, string Address, string? LinkQuality, DateTimeOffset? LastEventAt, string RecordingMode, IReadOnlyList<DeviceStreamModel> Streams, CertificateModel? Certificate = null, CertificateModel? OfferedCertificate = null, string? StatusReason = null);
 

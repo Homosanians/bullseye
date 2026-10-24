@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import styles from './screens.module.css';
+import { Status } from '../components/Status';
+import { ChangePasswordDialog } from './ChangePassword';
 import { useDismiss } from './useDismiss';
 
 export interface UserMenuProps {
@@ -7,9 +9,11 @@ export interface UserMenuProps {
   onSignOut: () => void;
 }
 
-/** The round avatar of the top bar: a menu button with one item, Sign out. */
+/** The round avatar of the top bar: a menu button with two items, Change password and Sign out. */
 export function UserMenu({ userName, onSignOut }: UserMenuProps) {
   const [open, setOpen] = useState(false);
+  const [changing, setChanging] = useState(false);
+  const [changed, setChanged] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const firstItem = useRef<HTMLButtonElement>(null);
@@ -46,6 +50,18 @@ export function UserMenu({ userName, onSignOut }: UserMenuProps) {
             className={styles.menuItem}
             onClick={() => {
               setOpen(false);
+              setChanged(false);
+              setChanging(true);
+            }}
+          >
+            Change password
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className={styles.menuItem}
+            onClick={() => {
+              setOpen(false);
               onSignOut();
             }}
           >
@@ -53,6 +69,19 @@ export function UserMenu({ userName, onSignOut }: UserMenuProps) {
           </button>
         </div>
       )}
+      {changing && (
+        <ChangePasswordDialog
+          onDone={() => {
+            setChanging(false);
+            setChanged(true);
+            trigger.current?.focus();
+          }}
+          onClose={() => {
+            setChanging(false);
+          }}
+        />
+      )}
+      <Status className="sr-only">{changed ? 'Password changed.' : null}</Status>
     </div>
   );
 }

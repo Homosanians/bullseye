@@ -1,0 +1,97 @@
+using System.Globalization;
+using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Notifications;
+using Bullseye.Control.Domain.Settings;
+
+namespace Bullseye.Control.Host.Notifications;
+
+/// <summary>
+/// The words of a notice, in plain language with the camera's display name. Times are in the box's time zone and clock
+/// format (<c>time.zone</c>, <c>time.clock_format</c>), never the machine's. A text never holds an address, a login or a
+/// topic string.
+/// </summary>
+public static class NoticeTexts
+{
+    /// <summary>The in-app route of the test notice.</summary>
+    public const string TestPath = "#/settings/notifications";
+
+    /// <summary>The name of an event phase as the delivery log keeps it.</summary>
+    public static string PhaseName(EventPhase phase) => phase.ToString().ToLowerInvariant();
+
+    /// <summary>The notice for a trigger of <paramref name="change"/>.</summary>
+    /// <param name="trigger">One of <see cref="NotificationTriggers"/>.</param>
+    /// <param name="e">The event, as it is now.</param>
+    /// <param name="phase">The phase that gave the trigger.</param>
+    /// <param name="cameraName">The camera's display name; ignored for a trigger about the whole box.</param>
+    /// <param name="zone">The box's time zone.</param>
+    /// <param name="clock">The box's clock format.</param>
+    /// <param name="folded">How many notices of the same kind were held back since the last; above 0 adds "(and N more)" to the title.</param>
+    public static Notice For(string trigger, BoxEvent e, EventPhase phase, string cameraName, TimeZoneInfo zone, ClockFormat clock, int folded)
+    {
+        ArgumentNullException.ThrowIfNull(trigger);
+        ArgumentNullException.ThrowIfNull(e);
+        ArgumentNullException.ThrowIfNull(cameraName);
+        ArgumentNullException.ThrowIfNull(zone);
+        DateTimeOffset end = e.EndUtc ?? e.StartUtc;
+        (string title, string body, string path, DateTimeOffset at) = trigger switch
+        {
+            NotificationTriggers.CameraOffline => ($"{cameraName} is offline", $"No video since {Clock(e.StartUtc, zone, clock)}.", $"#/devices/{e.CameraId}", e.StartUtc),
+            NotificationTriggers.CameraOnline => (
+                $"{cameraName} is back",
+                $"Video again since {Clock(end, zone, clock)}, after {Duration(end - e.StartUtc)}.",
+                $"#/devices/{e.CameraId}",
+                end),
+            NotificationTriggers.RecorderUnreachable => ("The recorder is not answering", $"Since {Clock(e.StartUtc, zone, clock)}. Recording may still be running.", "#/live", e.StartUtc),
+            NotificationTriggers.StorageProblem => ("Storage needs attention", e.Message, "#/settings/storage", e.StartUtc),
+            _ => throw new ArgumentOutOfRangeException(nameof(trigger)),
+        };
+
+        if (folded > 0)
+        {
+            title += string.Create(CultureInfo.InvariantCulture, $" (and {folded} more)");
+        }
+
+        return new Notice(e.Id, NoticeTexts.PhaseName(phase), trigger, e.CameraId, title, body, path, at);
+    }
+
+    /// <summary>The notice with "(and N more)" added to its title when <paramref name="folded"/> is above 0.</summary>
+    public static Notice WithFolded(Notice notice, int folded)
+    {
+        ArgumentNullException.ThrowIfNull(notice);
+        return folded > 0 ? notice with { Title = notice.Title + string.Create(CultureInfo.InvariantCulture, $" (and {folded} more)") } : notice;
+    }
+
+    /// <summary>The one notice sent in place of the rest once a user has had <paramref name="limit"/> in an hour.</summary>
+    public static Notice Summary(DateTimeOffset now, int limit) =>
+        new("summary", "summary", "summary", null, "More notifications waiting", string.Create(CultureInfo.InvariantCulture, $"More than {limit} notifications in an hour. The rest are held back; open Bullseye to see them."), "#/live", now);
+
+    /// <summary>The notice the "send a test" button sends. It belongs to no event.</summary>
+    public static Notice Test(DateTimeOffset now) =>
+        new("test", "test", "test", null, "Test notification", "Notifications from Bullseye reach this device.", TestPath, now);
+
+    /// <summary>A time of day: 24-hour (<c>13:05</c>) or 12-hour (<c>1:05 PM</c>), in the box's zone.</summary>
+    public static string Clock(DateTimeOffset at, TimeZoneInfo zone, ClockFormat format)
+    {
+        ArgumentNullException.ThrowIfNull(zone);
+        DateTime local = TimeZoneInfo.ConvertTime(at, zone).DateTime;
+        return local.ToString(format == ClockFormat.H12 ? "h:mm tt" : "HH:mm", CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>"4 min" or "2 h 5 min"; whole minutes, rounded down, and "under 1 min" below one.</summary>
+    public static string Duration(TimeSpan span)
+    {
+        long minutes = Math.Max(0, (long)span.TotalMinutes);
+        if (minutes < 1)
+        {
+            return "under 1 min";
+        }
+
+        long hours = minutes / 60;
+        long rest = minutes % 60;
+        return hours == 0
+            ? string.Create(CultureInfo.InvariantCulture, $"{rest} min")
+            : rest == 0
+                ? string.Create(CultureInfo.InvariantCulture, $"{hours} h")
+                : string.Create(CultureInfo.InvariantCulture, $"{hours} h {rest} min");
+    }
+}

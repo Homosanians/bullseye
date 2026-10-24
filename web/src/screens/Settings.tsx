@@ -1,15 +1,6 @@
-import {
-  Bell,
-  Cctv,
-  HardDrive,
-  MonitorCog,
-  Settings as SettingsIcon,
-  UsersRound,
-  Video,
-  type LucideIcon,
-} from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useApi } from '../api/context';
+import { usePermissions } from '../api/permissions';
 import { settingDefault } from '../api/settingDefaults';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { PHONE_QUERY, useMediaQuery } from '../components/useMediaQuery';
@@ -21,10 +12,11 @@ import { Tabs } from '../components/Tabs';
 import { Toast, ToastRegion, ToastRow } from '../components/Toast';
 import { areaHref, type ScreenProps } from './areas';
 import { CamerasSection, cameraHref } from './settings/CamerasSection';
+import { NotificationsSection } from './settings/NotificationsSection';
+import { TimeSection } from './settings/TimeSection';
 import { focusRow, SaveBar, ScopeLoading } from './settings/SectionForm';
 import {
   GeneralSection,
-  LaterSection,
   RecordingSection,
   RetentionTab,
   SECTION_PATHS,
@@ -33,7 +25,10 @@ import {
   SystemSection,
 } from './settings/sections';
 import styles from './settings/settings.module.css';
+import { groupsFor, SECTIONS } from './settings/sectionList';
+import { NetworkSection } from './settings/NetworkSection';
 import { useSettingsScope } from './settings/useSettingsScope';
+import { UsersSection } from './settings/UsersSection';
 import { jumpCandidates, SEARCH_CARDS, type SearchCard } from './settings/search/catalog';
 import { drawnRow, focusCardHeading } from './settings/search/jump';
 import {
@@ -44,27 +39,7 @@ import {
 } from './settings/search/SearchResults';
 import { SEARCH_REQUEST, takeSearchRequest } from './settings/search/shortcut';
 
-interface Section {
-  id: string;
-  label: string;
-  icon: LucideIcon;
-}
-
-/** The settings menu, in its groups. */
-const GROUPS: readonly (readonly Section[])[] = [
-  [
-    { id: 'general', label: 'General', icon: SettingsIcon },
-    { id: 'recording', label: 'Recording', icon: Video },
-    { id: 'storage', label: 'Storage & Retention', icon: HardDrive },
-    { id: 'cameras', label: 'Cameras', icon: Cctv },
-  ],
-  [
-    { id: 'notifications', label: 'Notifications', icon: Bell },
-    { id: 'users', label: 'Users & Access', icon: UsersRound },
-    { id: 'system', label: 'System', icon: MonitorCog },
-  ],
-];
-export const SECTIONS = GROUPS.flat();
+export { SECTIONS };
 
 const sectionHref = (id: string) => `${areaHref('settings')}/${id}`;
 
@@ -114,8 +89,11 @@ interface PendingJump {
 /** A change of address the person is asked about first. */
 interface Leaving {
   to: string;
-  /** `camera`: the open camera panel's edits are lost; `global`: the settings pages' edits. */
-  what: 'camera' | 'global';
+  /**
+   * `camera`: the open camera panel's edits are lost; `global`: the settings pages' edits;
+   * `users`: the open user panel's.
+   */
+  what: 'camera' | 'global' | 'users';
 }
 
 /**
@@ -139,13 +117,19 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
   const searchField = useRef<HTMLInputElement>(null);
   /** A result chosen, until its page is drawn and a row (or the card's heading) has the focus. */
   const pendingJump = useRef<PendingJump | null>(null);
-  const section = SECTIONS.find((candidate) => candidate.id === sectionId) ?? SECTIONS[0];
+  // Hiding is by what the signed-in user is: a section for administrators is neither listed nor opened
+  // for anyone else (the address falls back to General).
+  const { isAdmin } = usePermissions();
+  const groups = useMemo(() => groupsFor(isAdmin), [isAdmin]);
+  const visible = useMemo(() => groups.flat(), [groups]);
+  const section = visible.find((candidate) => candidate.id === sectionId) ?? visible[0];
   const tabsId = useId().replaceAll(':', '');
 
   const [health, setHealth] = useState<Health | null>(null);
   const [devices, setDevices] = useState<Device[] | null>(null);
   const [toastCount, setToastCount] = useState(0);
   const [cameraDirty, setCameraDirty] = useState(0);
+  const [usersDirty, setUsersDirty] = useState(false);
   const [leaving, setLeaving] = useState<Leaving | null>(null);
   const phone = useMediaQuery(PHONE_QUERY);
   const mounted = useRef(true);
@@ -297,13 +281,17 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
           setLeaving({ to, what: 'camera' });
           return false;
         }
+        if (usersDirty && !to.startsWith(`${areaHref('settings')}/users`)) {
+          setLeaving({ to, what: 'users' });
+          return false;
+        }
         if (globalDirty > 0 && !to.startsWith(areaHref('settings'))) {
           setLeaving({ to, what: 'global' });
           return false;
         }
         return true;
       },
-      dirty: () => cameraDirty > 0 || globalDirty > 0,
+      dirty: () => cameraDirty > 0 || globalDirty > 0 || usersDirty,
     };
   });
   useEffect(() => {
@@ -321,7 +309,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
     [devices],
   );
   const storageTab: StorageTabId = sub === 'retention' ? 'retention' : 'storage';
-  const needsGlobal = !['cameras', 'notifications', 'users'].includes(section?.id ?? '');
+  const needsGlobal = !['cameras', 'users'].includes(section?.id ?? '');
   const shownPaths = searching
     ? Array.from(pathsOf(search.hits))
     : (SECTION_PATHS[section?.id === 'storage' ? storageTab : (section?.id ?? '')] ?? []);
@@ -354,7 +342,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
          * panel: hidden, not closed, so its unsaved edits stay. The wrapper keeps it in place.
          */}
         <div hidden={searching} className={styles.page}>
-          {(!searching || section?.id === 'cameras') && page()}
+          {(!searching || section?.id === 'cameras' || section?.id === 'users') && page()}
         </div>
       </>
     );
@@ -382,10 +370,14 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
             onDirty={setCameraDirty}
           />
         );
+      case 'time':
+        return <TimeSection scope={global} />;
       case 'notifications':
-        return <LaterSection what="Notifications by push, e-mail, webhooks, MQTT and others" />;
+        return <NotificationsSection scope={global} />;
       case 'users':
-        return <LaterSection what="More users, roles and API tokens" />;
+        return <UsersSection onDirty={setUsersDirty} />;
+      case 'network':
+        return <NetworkSection scope={global} />;
       case 'system':
         return <SystemSection scope={global} names={names} health={health} />;
       default:
@@ -426,14 +418,14 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
                 }}
               />
             }
-            groups={GROUPS.map((group) =>
+            groups={groups.map((group) =>
               group.map((item) => ({ ...item, href: sectionHref(item.id) })),
             )}
             activeId={searching || (phone && sectionId === '') ? null : (section?.id ?? null)}
             footer={
               <>
                 <span>Bullseye web app</span>
-                <a href={sectionHref('system')}>System health</a>
+                {isAdmin && <a href={sectionHref('system')}>System health</a>}
               </>
             }
           />
@@ -489,7 +481,9 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
         >
           {leaving.what === 'camera'
             ? lostText(cameraDirty, 'to this camera')
-            : lostText(globalDirty, 'on the settings pages')}
+            : leaving.what === 'users'
+              ? 'The unsaved changes in the open user panel are lost.'
+              : lostText(globalDirty, 'on the settings pages')}
         </ConfirmDialog>
       )}
       <ToastRegion className={styles.toast}>

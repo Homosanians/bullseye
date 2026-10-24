@@ -1,5 +1,6 @@
 import { expect, test } from './fixtures';
 import { boxOf } from './layout';
+import { expectBoxKept, fontsReady, settledBox } from './boxes';
 import type { Page } from '@playwright/test';
 
 const DAYS = 'Total days';
@@ -45,17 +46,25 @@ test('the reset appears beside the label when the value changes, takes no room, 
   const row = form.locator(DAYS_ROW);
   const reset = row.getByRole('button', { name: RESET_DAYS });
   await expect(reset).toHaveCount(0);
-  const before = await boxOf(row);
-  const labelBefore = await boxOf(row.locator('label'));
+  await expect(form.getByRole('spinbutton', { name: DAYS })).toBeVisible();
+  // Measure only once the fonts are in and the row has stopped moving, or the baseline is a
+  // mid-load layout and the comparison below fails under load.
+  await fontsReady(page);
+  const before = await settledBox(row);
+  const labelBefore = await settledBox(row.locator('label'));
 
   await form.getByRole('spinbutton', { name: DAYS }).fill('14');
   await expect(reset).toBeVisible();
   // Beside the label and its tip, on the label line; the row did not move or grow.
-  expect((await boxOf(row)).height).toBe(before.height);
-  expect(await boxOf(row.locator('label'))).toEqual(labelBefore);
+  await expect
+    .poll(async () => Math.abs((await boxOf(row)).height - before.height), {
+      message: 'row height',
+    })
+    .toBeLessThanOrEqual(1);
+  await expectBoxKept(row.locator('label'), labelBefore, 'label box');
   const tip = await boxOf(row.getByRole('button', { name: 'More about Total days' }));
   const mark = await boxOf(reset);
-  expect(mark.x).toBeGreaterThanOrEqual(tip.x + tip.width);
+  expect(mark.x).toBeGreaterThanOrEqual(tip.x + tip.width - 1);
   expect(Math.abs(mark.y + mark.height / 2 - (tip.y + tip.height / 2))).toBeLessThan(4);
   // Tab from the info tip reaches it.
   await row.getByRole('button', { name: 'More about Total days' }).focus();
@@ -270,4 +279,27 @@ test('the theme switch in the top bar turns the page dark, and the choice is rem
   await expect(
     page.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: 'Dark' }),
   ).toBeChecked();
+});
+
+test('at phone width the network page shows the facts, saves the public address and runs the check without scrolling sideways', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto('./#/settings/network');
+  const form = page.getByRole('form', { name: 'Network' });
+  await expect(form.getByRole('table', { name: 'Network interfaces' })).toContainText('eth0');
+  await expectNoSidewaysScroll(page);
+
+  await form.getByRole('textbox', { name: 'Public address' }).fill('https://nvr.example.com');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Settings saved')).toBeVisible();
+
+  const check = page.getByRole('button', { name: 'Check connections' });
+  const box = await check.boundingBox();
+  expect(box && box.height >= 44).toBe(true);
+  await check.click();
+  const results = page.getByRole('list', { name: 'Connection results' });
+  await expect(results).toContainText('Push service: Apple');
+  await expect(results).toContainText('Not reachable');
+  await expectNoSidewaysScroll(page);
 });

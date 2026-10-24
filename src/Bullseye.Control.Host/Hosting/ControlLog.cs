@@ -193,6 +193,9 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} presents its trusted HTTPS certificate {Fingerprint} again")]
     public static partial void CameraCertificateBack(ILogger logger, string camera, string fingerprint);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Camera {Camera}: the HTTPS certificate it presented could not be written ({Problem})")]
+    public static partial void CameraCertificateFlushFailed(ILogger logger, string camera, string problem);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "The certificates of the HTTPS cameras could not be checked: {Problem}")]
     public static partial void CertificateWatchFailed(ILogger logger, string problem);
 
@@ -270,4 +273,126 @@ internal static partial class ControlLog
 
     [LoggerMessage(Level = LogLevel.Information, Message = "A session asked for more than {Limit} recordings at once; one was refused")]
     public static partial void RecordingsBusy(ILogger logger, int limit);
+
+    // Task 9 (users, invites). EventIds 4100-4119 are this task's block; the file's other lines carry none, so these carry none either.
+    // No line here holds a password, an invite token or an e-mail address.
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The stored {Which} scope of user {UserId} cannot be read; the user is given no cameras until an admin sets it again")]
+    public static partial void DamagedScope(ILogger logger, string userId, string which);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Admin} made user {UserId} ({Level}, {Status})")]
+    public static partial void UserCreated(ILogger logger, string admin, string userId, string level, string status);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Admin} changed user {UserId}; their sessions ended: {SessionsEnded}")]
+    public static partial void UserChanged(ILogger logger, string admin, string userId, bool sessionsEnded);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Admin} deleted user {UserId}")]
+    public static partial void UserDeleted(ILogger logger, string admin, string userId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Admin} made a new invite for user {UserId}")]
+    public static partial void InviteIssued(ILogger logger, string admin, string userId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Admin} set a new password for user {UserId}, to be changed at the next sign-in")]
+    public static partial void PasswordSetByAdmin(ILogger logger, string admin, string userId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{User} accepted an invite from {Source}")]
+    public static partial void InviteAccepted(ILogger logger, string user, IPAddress? source);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "An invite from {Source} was not valid: unknown, used or expired")]
+    public static partial void InviteRefused(ILogger logger, IPAddress? source);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Invite attempts from {Source} were turned away for {RetryAfterSeconds} s: too many that were not valid")]
+    public static partial void InviteTurnedAway(ILogger logger, IPAddress? source, int retryAfterSeconds);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{User} changed their password from {Source}")]
+    public static partial void PasswordChanged(ILogger logger, string user, IPAddress? source);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A password change from {Source} was refused: the current password was wrong")]
+    public static partial void PasswordChangeRefused(ILogger logger, IPAddress? source);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{UserId} asked for {Method} {Path} and must change their password first")]
+    public static partial void PasswordChangeRequired(ILogger logger, string userId, string method, PathString path);
+
+    // The event log, the event bus and the audit writer (Phase 1b, Task 10). Event ids 4120 to 4139 are
+    // Task 10's, but this file sets no event ids on any line, so none is set here either. No line holds an
+    // address, a token or a camera's login; a camera is named by its id.
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "{Path} is not a log database this release can use ({Reason}); it was moved to {SetAside} and a new one was made. Events and audit rows in the old file are not shown")]
+    public static partial void LogsSetAside(ILogger logger, string path, string setAside, string reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The event subscriber {Subscriber} cannot keep up: its queue of {Queue} is full and its oldest changes are dropped ({Dropped} in this run)")]
+    public static partial void EventSubscriberFull(ILogger logger, string subscriber, long dropped, int queue);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The event subscriber {Subscriber} failed on a change ({ErrorType}); it goes on with the next")]
+    public static partial void EventSubscriberFailed(ILogger logger, string subscriber, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "An event ({Source}, {Kind}) could not be written to the event log ({ErrorType}); it is held and published all the same")]
+    public static partial void EventNotWritten(ILogger logger, string source, string kind, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Camera {Camera} sent no video for {Seconds} s: an offline event was started")]
+    public static partial void CameraWentOffline(ILogger logger, string camera, int seconds);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} sends video again: its offline event ended")]
+    public static partial void CameraCameBack(ILogger logger, string camera);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The recorder process has not answered for {Seconds} s: one event was started for it, and no camera is judged until it answers")]
+    public static partial void RecorderUnreachableEvent(ILogger logger, int seconds);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The recorder process answers again: its event ended, and every camera has a fresh offline delay")]
+    public static partial void RecorderAnswersAgain(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The system event watch failed on a pass ({ErrorType}); it tries again at the next")]
+    public static partial void SystemEventWatchFailed(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The audit queue of {Queue} is full: {Dropped} entries have been dropped so far")]
+    public static partial void AuditDropped(ILogger logger, long dropped, int queue);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "A batch of {Count} audit entries could not be written ({ErrorType}); the batch is lost")]
+    public static partial void AuditNotWritten(ILogger logger, int count, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The {Log} log was purged: {Removed} rows removed (older than {Days} days, or beyond {Cap} rows)")]
+    public static partial void LogPurged(ILogger logger, string log, int removed, int days, int cap);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The {Log} log could not be purged ({ErrorType}); it is tried again tomorrow")]
+    public static partial void LogPurgeFailed(ILogger logger, string log, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{User} opened the event stream")]
+    public static partial void EventStreamOpened(ILogger logger, string user);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "An event stream ended: {End}, close code {Code}")]
+    public static partial void EventStreamEnded(ILogger logger, string end, int code);
+
+    // The notification core (Phase 1b, Task 15). Event ids 4170 to 4189 are Task 15's, but this file sets no event ids on any
+    // line, so none is set here either. No line holds a user's name or address (a user is named by id), a notice's text, or the text of an exception
+    // or of a channel's answer; a camera is named by its id ("-" for none).
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "A {Trigger} notice for camera {Camera} was taken by the {Channel} channel (try {Attempt})")]
+    public static partial void NotificationSent(ILogger logger, string channel, string trigger, string camera, int attempt);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The {Channel} channel did not take a {Trigger} notice for camera {Camera} (try {Attempt}); it is tried again in {Minutes} min")]
+    public static partial void NotificationWillRetry(ILogger logger, string channel, string trigger, string camera, int attempt, int minutes);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A {Trigger} notice for camera {Camera} was given up on by the {Channel} channel after {Attempts} tries")]
+    public static partial void NotificationGivenUp(ILogger logger, string channel, string trigger, string camera, int attempts);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The {Channel} channel failed while sending for camera {Camera} ({ErrorType}); this counts as a try")]
+    public static partial void NotificationChannelThrew(ILogger logger, string channel, string camera, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Count} notifications left by the last run were set aside: a send that was cut off is not repeated, and a retry over an hour old is too late")]
+    public static partial void NotificationsSetAside(ILogger logger, int count);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "A pass over the notifications that are due failed ({ErrorType}); it tries again in 30 s")]
+    public static partial void NotificationPassFailed(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A user has had {Limit} notifications in an hour: the rest are held back, and one summary was sent in place of them")]
+    public static partial void NotificationCapReached(ILogger logger, int limit);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Count} notifications were held back by a user's hourly limit before this one went out")]
+    public static partial void NotificationsHeldOverCap(ILogger logger, int count);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "User {UserId} sent themselves a test notification by {Channel}: {Outcome}")]
+    public static partial void NotificationTested(ILogger logger, string userId, string channel, string outcome);
+
+    // Task 22: the network page.
+    [LoggerMessage(Level = LogLevel.Information, Message = "The connectivity check ran: {Failed} of {Total} targets did not answer")]
+    public static partial void NetworkChecked(ILogger logger, int failed, int total);
 }

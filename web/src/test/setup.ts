@@ -1,6 +1,29 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, configure } from '@testing-library/react';
-import { afterEach } from 'vitest';
+import { useContext } from 'react';
+import { afterEach, vi } from 'vitest';
+
+// A screen rendered alone in a test has no shell to say who is signed in. The real hook fails closed;
+// here a screen with no provider above it sees an administrator, so the older tests need no wrapper.
+// A test that wants another user (or none) provides it, and `permissions.test.tsx` tests the real hook.
+vi.mock('../api/permissions', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../api/permissions')>();
+  const { PERMISSIONS } = await import('../api/types');
+  const ADMIN_ME = { isAdmin: true, permissions: [...PERMISSIONS] } as import('../api/types').Me;
+  return {
+    ...actual,
+    usePermissions: () => {
+      const provided = useContext(actual.MeContext);
+      const me = provided === undefined ? ADMIN_ME : provided;
+      return {
+        me,
+        has: (permission: Parameters<typeof actual.hasPermission>[1]) =>
+          actual.hasPermission(me, permission),
+        isAdmin: me?.isAdmin ?? false,
+      };
+    },
+  };
+});
 
 afterEach(() => {
   cleanup();

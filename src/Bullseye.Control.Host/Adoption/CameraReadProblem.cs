@@ -80,6 +80,11 @@ public sealed record CameraReadProblem(string Type, string Title, string Detail,
             return new CameraReadProblem(Problems.CameraLoginInAddress, "The camera puts its login in the stream address", LoginInAddressDetail, profiles);
         }
 
+        if (profiles.Count > 0 && profiles.All(skipped => skipped.Reason == ProfileSkip.RtspsNotSupported))
+        {
+            return new CameraReadProblem(Problems.CameraNoStream, "The camera gives only RTSPS streams", StreamLinks.RtspsRefusal, profiles);
+        }
+
         if (profiles.Count == 0)
         {
             const string Media2Words = "The camera also has a newer ONVIF media service (Media2), which may list its streams, but this version of Bullseye does not read it. Add the camera by its stream addresses.";

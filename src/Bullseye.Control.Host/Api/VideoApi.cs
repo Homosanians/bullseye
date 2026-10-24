@@ -57,7 +57,7 @@ public static class VideoApi
 
         api.MapGet("devices/{id}/coverage", CoverageAsync)
             .WithName("GetCoverage").WithTags("Video")
-            .RequireAccess(AccessAction.ViewRecordings)
+            .RequireAccess(AccessAction.ViewRecordings).ServesFootage()
             .Produces<CoverageModel>()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
@@ -65,7 +65,7 @@ public static class VideoApi
 
         api.MapGet("devices/{id}/footage/next", NextFootageAsync)
             .WithName("GetNextFootage").WithTags("Video")
-            .RequireAccess(AccessAction.ViewRecordings)
+            .RequireAccess(AccessAction.ViewRecordings).ServesFootage()
             .Produces<ListModel<TimeRangeModel>>()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
@@ -73,7 +73,7 @@ public static class VideoApi
 
         api.MapGet("devices/{id}/footage/previous", PreviousFootageAsync)
             .WithName("GetPreviousFootage").WithTags("Video")
-            .RequireAccess(AccessAction.ViewRecordings)
+            .RequireAccess(AccessAction.ViewRecordings).ServesFootage()
             .Produces<ListModel<TimeRangeModel>>()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
@@ -81,7 +81,7 @@ public static class VideoApi
 
         api.MapGet("devices/{id}/footage/extent", ExtentAsync)
             .WithName("GetFootageExtent").WithTags("Video")
-            .RequireAccess(AccessAction.ViewRecordings)
+            .RequireAccess(AccessAction.ViewRecordings).ServesFootage()
             .Produces<FootageExtentModel>()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
@@ -89,7 +89,7 @@ public static class VideoApi
 
         api.MapGet("devices/{id}/segments", SegmentsAsync)
             .WithName("ListSegments").WithTags("Video")
-            .RequireAccess(AccessAction.ViewRecordings)
+            .RequireAccess(AccessAction.ViewRecordings).ServesFootage()
             .Produces<ListModel<RecordedSegmentModel>>()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
@@ -103,7 +103,7 @@ public static class VideoApi
 
         api.MapGet("devices/{id}/recordings/{stream}/{start:long}.mp4", RecordingAsync)
             .WithName("GetRecording").WithTags("Video")
-            .RequireAccess(AccessAction.ViewRecordings)
+            .RequireAccess(AccessAction.ViewRecordings).ServesFootage()
             .Produces(StatusCodes.Status200OK, contentType: "video/mp4")
             .Produces(StatusCodes.Status206PartialContent, contentType: "video/mp4")
             .Produces(StatusCodes.Status416RangeNotSatisfiable)

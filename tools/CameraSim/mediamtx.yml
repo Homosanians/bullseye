@@ -1,4 +1,4 @@
-# Cameras on port 8554. Anyone may read cam1, cam2, gop15, deaf15, smart, leap, slow and fast; secure/ needs the test user,
+# Cameras on port 8554. Anyone may read cam1, cam2, gop15, deaf15, smart, stall, leap, slow and fast; secure/ needs the test user,
 # asked for with digest authentication. Publishing is for the ffmpeg processes below only.
 rtspAuthMethods: [digest]
 authMethod: internal
@@ -12,7 +12,7 @@ authInternalUsers:
   - user: any
     permissions:
       - action: read
-        path: '~^((cam[0-9]+|wide|gop15|deaf15|smart|leap|slow|fast)/|cam/realmonitor$)'
+        path: '~^((cam[0-9]+|wide|gop15|deaf15|smart|stall|leap|slow|fast)/|cam/realmonitor$)'
   - user: viewer
     pass: sim-password
     permissions:
@@ -81,6 +81,20 @@ paths:
     runOnInit: >-
       ffmpeg -hide_banner -loglevel warning -re -stream_loop -1 -i /media/smart264.mkv
       -map 0 -c copy -f rtsp -rtsp_transport tcp rtsp://localhost:8554/smart/main
+    runOnInitRestart: yes
+
+  # stall/main and stall/sub: a camera whose main stream stops for about 1.5 s every 20 s (frames 8.00 s to 9.50 s of the
+  # clip are missing, see encode.sh) while the connection stays up and the sub stream does not (Task 86). Paced by the
+  # clips' own times (-re), without re-encoding.
+  stall/main:
+    runOnInit: >-
+      ffmpeg -hide_banner -loglevel warning -re -stream_loop -1 -i /media/stallmain264.mkv
+      -map 0 -c copy -f rtsp -rtsp_transport tcp rtsp://localhost:8554/stall/main
+    runOnInitRestart: yes
+  stall/sub:
+    runOnInit: >-
+      ffmpeg -hide_banner -loglevel warning -re -stream_loop -1 -i /media/stallsub264.mkv
+      -map 0 -c copy -f rtsp -rtsp_transport tcp rtsp://localhost:8554/stall/sub
     runOnInitRestart: yes
 
   # leap/main: smart/main again (frames in bursts) whose timestamps run at 0.7 of real time, so the timeline falls

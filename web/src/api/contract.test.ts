@@ -33,9 +33,47 @@ const API_ONLY: readonly string[] = [
 
 /**
  * Routes this app already calls and the server does not serve yet. Phase 1 is done: every
- * route this app calls is served (the video relay of Task 28 was the last).
+ * route it called was served (the video relay of Task 28 was the last). The Phase 1b routes are
+ * listed until their server task lands; that task removes its own lines (the plan names the task
+ * for each group).
  */
-const NOT_YET_SERVED: readonly string[] = [];
+const NOT_YET_SERVED: readonly string[] = [
+  // Task 10: the event log (Task 35 adds the kinds, Task 36 the camera event path).
+  'GET events/kinds',
+  'GET devices/{id}/events',
+  // Task 14: the audit log.
+  'GET logs/audit',
+  // Tasks 16 and 17: the mail server and push (Task 15 serves the rules and the test).
+  'GET notifications/push/key',
+  'GET notifications/push/subscriptions',
+  'POST notifications/push/subscriptions',
+  'DELETE notifications/push/subscriptions/{subscriptionId}',
+  'GET notifications/mail',
+  'PUT notifications/mail',
+  'DELETE notifications/mail',
+  // Task 18: cases (Task 19 adds the shares).
+  'GET cases',
+  'POST cases',
+  'GET cases/{caseId}',
+  'PATCH cases/{caseId}',
+  'DELETE cases/{caseId}',
+  'POST cases/{caseId}/clips',
+  'PATCH cases/{caseId}/clips/{clipId}',
+  'DELETE cases/{caseId}/clips/{clipId}',
+  'GET cases/{caseId}/download',
+  // Task 19: share links and the shared case.
+  'POST cases/{caseId}/shares',
+  'DELETE cases/{caseId}/shares/{shareId}',
+  'GET shared',
+  'GET shared/clips/{clipId}/segments',
+  'GET shared/clips/{clipId}/recordings/{start}',
+  'POST shared/download',
+  'GET shared/download',
+  // Task 34: the box's time and the cameras' clocks.
+  'GET time',
+  'GET devices/{id}/clock',
+  'POST devices/{id}/clock/sync',
+];
 
 const known: readonly string[] = [...ROUTES, ...MEDIA_ROUTES];
 

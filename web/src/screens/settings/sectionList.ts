@@ -1,0 +1,55 @@
+import {
+  Bell,
+  Cctv,
+  Clock,
+  HardDrive,
+  MonitorCog,
+  Network,
+  Settings as SettingsIcon,
+  UsersRound,
+  Video,
+  type LucideIcon,
+} from 'lucide-react';
+
+export interface Section {
+  id: string;
+  label: string;
+  icon: LucideIcon;
+  /**
+   * Only an administrator sees and opens the section. Everyone has their own General (the
+   * app's look) and Notifications (their own rules); the rest sets up the box.
+   */
+  adminOnly: boolean;
+}
+
+/** The settings menu, in its groups. */
+export const GROUPS: readonly (readonly Section[])[] = [
+  [
+    { id: 'general', label: 'General', icon: SettingsIcon, adminOnly: false },
+    { id: 'recording', label: 'Recording', icon: Video, adminOnly: true },
+    { id: 'storage', label: 'Storage & Retention', icon: HardDrive, adminOnly: true },
+    { id: 'cameras', label: 'Cameras', icon: Cctv, adminOnly: true },
+    { id: 'time', label: 'Time', icon: Clock, adminOnly: true },
+  ],
+  [
+    { id: 'notifications', label: 'Notifications', icon: Bell, adminOnly: false },
+    { id: 'users', label: 'Users & Access', icon: UsersRound, adminOnly: true },
+    { id: 'network', label: 'Network', icon: Network, adminOnly: true },
+    { id: 'system', label: 'System', icon: MonitorCog, adminOnly: true },
+  ],
+];
+
+export const SECTIONS: readonly Section[] = GROUPS.flat();
+
+/** The groups a user sees: an administrator all of them, anyone else the sections open to all. */
+export function groupsFor(isAdmin: boolean): readonly (readonly Section[])[] {
+  return GROUPS.map((group) => group.filter((section) => isAdmin || !section.adminOnly)).filter(
+    (group) => group.length > 0,
+  );
+}
+
+/** Whether the section a settings address (`#/settings/users/...`) names is for administrators only. */
+export function isAdminOnlyHref(href: string): boolean {
+  const id = href.replace(/^#\/settings\/?/, '').split(/[/?]/)[0];
+  return SECTIONS.some((section) => section.id === id && section.adminOnly);
+}

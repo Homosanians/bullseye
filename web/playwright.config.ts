@@ -29,12 +29,19 @@ export default defineConfig({
         '**/tablet.spec.ts',
         '**/scrollerTouch.spec.ts',
         '**/gridZoomTouch.spec.ts',
+        '**/logsPhone.spec.ts',
       ],
     },
     // A phone: 390 x 844, a touch screen and a phone's user agent, over the screens of the app.
     {
       name: 'mobile',
-      testMatch: ['**/mobile.spec.ts', '**/scrollerTouch.spec.ts', '**/gridZoomTouch.spec.ts'],
+      testMatch: [
+        '**/mobile.spec.ts',
+        '**/cases.spec.ts',
+        '**/scrollerTouch.spec.ts',
+        '**/gridZoomTouch.spec.ts',
+        '**/logsPhone.spec.ts',
+      ],
       use: {
         viewport: { width: 390, height: 844 },
         hasTouch: true,

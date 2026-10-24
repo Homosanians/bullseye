@@ -506,6 +506,45 @@ public class RecorderTests(ITestOutputHelper results)
         return FragmentReader.Read(input).Fragments.Sum(fragment => (long)fragment.SampleCount);
     }
 
+    [SimulatorFact]
+    public async Task A_stall_of_the_main_stream_alone_is_a_gap_in_main_coverage_only_and_the_recording_is_unbroken()
+    {
+        // stall/main stops for about 1.5 s every 20 s with the connection up; stall/sub does not. Two passes of the clip: two stalls.
+        await using RecordingRun run = RecordingRun.Start([SimulatedStream.StallMain, SimulatedStream.StallSub], SegmentLength, withIndex: true);
+        await AllReceivingAsync(run);
+        DateTimeOffset from = run.ReceivedByAllFrom;
+        await run.UntilAsync(r => r.Core.Streams.All(stream => stream.Meter.Read().LastFrame is { } last && last.ToUtc() - from >= TimeSpan.FromSeconds(45)), TimeSpan.FromSeconds(120), "two passes of the clip");
+        DateTimeOffset to = run.ReceivedThrough - Slack;
+        Assert.True(await run.Core.StopAsync(), run.Log);
+
+        // The files are as they always were: no gap, no overlap, the pause held as one long sample of main only.
+        GapReport report = GapScanner.Scan(run.Root, Tolerance, from, to);
+        string what = RecordingRun.Describe(report) + "\n" + run.Log;
+        Assert.True(report.IsClean, what);
+        Assert.Empty(report.TruncatedFiles);
+        Assert.Contains(report.Stalls, stall => stall.Stream == StreamRole.Main && stall.Length >= TimeSpan.FromSeconds(1.4));
+        Assert.DoesNotContain(report.Stalls, stall => stall.Stream == StreamRole.Sub && stall.Length >= TimeSpan.FromSeconds(1));
+
+        // Reading the index leaves the segment files alone (the same bytes before and after). That the recorder's marking of
+        // gaps does not change the media is proven by the unit tests: it writes only index rows, never to the store.
+        string[] before = [.. RecordingRun.SegmentFiles(run.Root, SimulatedStream.StallMain).Select(file => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(file))))];
+        Assert.NotEmpty(before);
+
+        // The index holds the stalls as gaps of main, 1.5 s each, and none of sub.
+        using SegmentIndex index = run.ReopenIndex();
+        string[] after = [.. RecordingRun.SegmentFiles(run.Root, SimulatedStream.StallMain).Select(file => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(file))))];
+        Assert.Equal(before, after);
+        IReadOnlyList<DropRange> drops = index.Drops("stall", from, to);
+        DropRange[] main = [.. drops.Where(drop => drop.Stream == StreamRole.Main)];
+        Assert.True(main.Length >= 2, $"{main.Length} gaps of main\n{what}");
+        Assert.All(main, drop =>
+        {
+            Assert.Equal(DropCause.Stall, drop.Cause);
+            Assert.InRange((drop.End - drop.Start).TotalSeconds, 1.3, 1.8);
+        });
+        Assert.DoesNotContain(drops, drop => drop.Stream == StreamRole.Sub);
+    }
+
     private static DateTimeOffset SegmentStart(string root, string file) =>
         SegmentPath.TryParse(Path.GetRelativePath(root, file), out SegmentId id)
             ? id.StartUtc

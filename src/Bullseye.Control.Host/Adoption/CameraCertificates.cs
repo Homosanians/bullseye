@@ -70,7 +70,7 @@ public sealed record SeenCertificate(CameraCertificate Certificate, CertificateV
 /// certificate holds nothing secret, and the camera's key never reaches the box.
 /// </para>
 /// </summary>
-public sealed class CameraCertificates(CameraStore cameras, SettingsStore settings, TimeProvider time, ILogger logger, Meter meter)
+public sealed class CameraCertificates(CameraStore cameras, SettingsStore settings, TimeProvider time, ILogger logger, Meter meter, Action<Action>? runInBackground = null)
 {
     /// <summary>How long a certificate seen, or trusted for a camera being added, is kept: as long as a found camera is.</summary>
     public static readonly TimeSpan Kept = DiscoveryCache.Kept;
@@ -164,8 +164,15 @@ public sealed class CameraCertificates(CameraStore cameras, SettingsStore settin
     private void Offer(string cameraId, PendingOffer offer)
     {
         _pending[cameraId] = offer;
-        // Written off the handshake's thread; Flush does the same work on demand and waits for it.
-        _ = Task.Run(Flush);
+        // Written off the handshake's thread (a test hands in where it runs); Flush does the same work on demand and waits for it.
+        if (runInBackground is null)
+        {
+            _ = Task.Run(Flush);
+        }
+        else
+        {
+            runInBackground(Flush);
+        }
     }
 
     /// <summary>
@@ -185,30 +192,55 @@ public sealed class CameraCertificates(CameraStore cameras, SettingsStore settin
 
                 try
                 {
-                    if (!cameras.SetOfferedCertificate(cameraId, offer.Offered))
-                    {
-                        continue;
-                    }
+                    Write(cameraId, offer);
                 }
                 catch (Exception error) when (error is InvalidOperationException or Microsoft.Data.Sqlite.SqliteException or ObjectDisposedException)
                 {
                     // The database is going away, or the camera is: nothing to say.
-                    continue;
                 }
-
-                if (offer.Offered is null)
+#pragma warning disable CA1031 // see the comment below
+                catch (Exception error)
+#pragma warning restore CA1031
                 {
-                    ControlLog.CameraCertificateBack(logger, cameraId, offer.Presented);
-                }
-                else if (offer.Was is { } was && !string.Equals(was, offer.Presented, StringComparison.Ordinal))
-                {
-                    ControlLog.CameraCertificateChanged(logger, cameraId, offer.Presented, was);
-                }
-                else
-                {
-                    ControlLog.CameraCertificateUntrusted(logger, cameraId, offer.Presented, offer.Trust);
+                    // Of any other kind, and from the write or from saying it: the flush runs unobserved
+                    // (fire-and-forget, off the handshake), so a failure no one would see must neither
+                    // end the loop, leaving the other cameras' offers unwritten, nor go unlogged.
+                    // CA1031 is suppressed at this one site for that reason: there is no caller to tell.
+                    ControlLog.CameraCertificateFlushFailed(logger, cameraId, error.GetType().Name);
                 }
             }
+        }
+    }
+
+    /// <summary>Writes one camera's change and says it once.</summary>
+    private void Write(string cameraId, PendingOffer offer)
+    {
+        if (offer.Offered is { } offered
+            && cameras.Find(cameraId)?.Certificate is { } pinned
+            && string.Equals(pinned.Sha256, offered.Sha256, StringComparison.OrdinalIgnoreCase)
+            && settings.Resolve(cameraId).Settings.TlsTrust == CameraTlsTrust.TrustOnFirstUse)
+        {
+            // A handshake that began before the pin was set offered what has since been trusted (a re-trust
+            // race): under trust on first use the pin is enough, and the panel must not say a setting requires more.
+            return;
+        }
+
+        if (!cameras.SetOfferedCertificate(cameraId, offer.Offered))
+        {
+            return;
+        }
+
+        if (offer.Offered is null)
+        {
+            ControlLog.CameraCertificateBack(logger, cameraId, offer.Presented);
+        }
+        else if (offer.Was is { } was && !string.Equals(was, offer.Presented, StringComparison.Ordinal))
+        {
+            ControlLog.CameraCertificateChanged(logger, cameraId, offer.Presented, was);
+        }
+        else
+        {
+            ControlLog.CameraCertificateUntrusted(logger, cameraId, offer.Presented, offer.Trust);
         }
     }
 

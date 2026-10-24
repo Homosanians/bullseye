@@ -209,7 +209,7 @@ public class PtzApiTests
     {
         using Microsoft.Data.Sqlite.SqliteConnection connection = host.Services.GetRequiredService<ControlDatabase>().Connect();
         using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
-        command.CommandText = "UPDATE users SET role = $role;";
+        command.CommandText = "UPDATE users SET role = $role, edit_scope = '{\"kind\":\"allExcept\",\"cameras\":[]}';";
         command.Parameters.AddWithValue("$role", role);
         command.ExecuteNonQuery();
     }
@@ -727,6 +727,23 @@ public class PtzApiTests
         Assert.Contains("all in use", caps.GetProperty("reasons").GetProperty("canSavePreset").GetString(), StringComparison.Ordinal);
         using OnvifPtz direct = await DriverAsync(rig.Responder);
         Assert.Equal(["Door", "Gate"], (await direct.GetPresetsAsync(CancellationToken.None)).Select(preset => preset.Name).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_camera_that_hides_its_preset_limit_and_refuses_a_new_preset_when_full_gets_a_plain_no_free_slot_answer()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzBlind with { Ptz = new SimulatedPtz { ReportsPosition = false, SupportsAbsolute = false, FovTranslation = false, PresetSlots = 3, HidesPresetLimit = true } });
+        JsonElement tested = await PostAsync(rig, "self-test", new { consent = true });
+        Assert.True(tested.GetProperty("capabilities").GetProperty("canSavePreset").GetBoolean());
+        await PostAsync(rig, "presets", new { name = "One" });
+
+        JsonElement full = await PostAsync(rig, "presets", new { name = "Two" }, HttpStatusCode.UnprocessableEntity);
+
+        Assert.Equal("urn:bullseye:problem:ptz-cannot-save-presets", full.GetProperty("type").GetString());
+        Assert.Equal("The camera has no free preset slot", full.GetProperty("title").GetString());
+        Assert.DoesNotContain("TooManyPresets", full.ToString(), StringComparison.Ordinal);
+        using OnvifPtz direct = await DriverAsync(rig.Responder);
+        Assert.Equal(["Door", "Gate", "One"], (await direct.GetPresetsAsync(CancellationToken.None)).Select(preset => preset.Name).Order(StringComparer.Ordinal));
     }
 
     [Fact]

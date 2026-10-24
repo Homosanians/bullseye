@@ -1,12 +1,18 @@
 import { ArrowRight } from 'lucide-react';
 import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { Health } from '../../../api/types';
+import { usePermissions } from '../../../api/permissions';
 import { Button } from '../../../components/Button';
 import { Icon } from '../../../components/Icon';
 import { RowHighlightContext, type RowHighlight } from '../../../components/SettingRow';
 import { Status } from '../../../components/Status';
 import { useTheme, type ThemeChoice } from '../../../theme';
+import { NetworkFactsCard, PublicAddressCard } from '../NetworkSection';
 import { SectionForm } from '../SectionForm';
+import { TimeBoxCard, TimeCamerasCard } from '../TimeSection';
+import { isAdminOnlyHref } from '../sectionList';
+import { MailServerCard } from '../MailServerCard';
+import { OfflineAfterCard, PushDevicesCard } from '../NotificationsSection';
 import {
   CertificatesCard,
   PtzCard,
@@ -65,9 +71,18 @@ export function useSettingsSearch(text: string, scope: SettingsScope): SettingsS
   const { choice } = useTheme();
   const loaded = scope.settings !== null;
   const { stored } = scope;
+  const { isAdmin } = usePermissions();
+  // A section for administrators is not in the page of anyone else, so its cards are not found either.
   const index = useMemo(
-    () => (loaded ? buildIndex({ stored }, { themeLabel: THEME_WORDS[choice] }) : []),
-    [loaded, stored, choice],
+    () =>
+      loaded
+        ? buildIndex({ stored }, { themeLabel: THEME_WORDS[choice] }).filter(
+            (row) =>
+              isAdmin ||
+              (!isAdminOnlyHref(SEARCH_CARDS[row.card].href) && !SEARCH_CARDS[row.card].adminOnly),
+          )
+        : [],
+    [loaded, stored, choice, isAdmin],
   );
   return useMemo(() => {
     const query = parseQuery(text);
@@ -130,6 +145,20 @@ export function CardView({
       return <CertificatesCard scope={scope} />;
     case 'cameras.ptz':
       return <PtzCard scope={scope} />;
+    case 'notifications.device':
+      return <PushDevicesCard />;
+    case 'notifications.offline':
+      return <OfflineAfterCard scope={scope} />;
+    case 'notifications.mail':
+      return <MailServerCard />;
+    case 'time.box':
+      return <TimeBoxCard scope={scope} />;
+    case 'time.cameras':
+      return <TimeCamerasCard scope={scope} />;
+    case 'network.facts':
+      return <NetworkFactsCard />;
+    case 'network.public':
+      return <PublicAddressCard scope={scope} />;
     case 'system.logs':
       return <LogsCard scope={scope} />;
   }
@@ -181,6 +210,7 @@ export function SearchResults({
   onLeaveTop,
 }: SearchResultsProps) {
   const { query, hits, searchedAs } = search;
+  const { isAdmin } = usePermissions();
   const mark = useMemo(
     () =>
       (label: string): ReactNode =>
@@ -198,11 +228,14 @@ export function SearchResults({
   const shown = text.trim();
   const typing = shown.length < MIN_LETTERS;
   // Things a camera's panel has (its stream settings): found beside the cards, not among them.
-  const actions = useMemo(() => (typing ? [] : matchActions(query)), [typing, query]);
+  const actions = useMemo(
+    () => (typing ? [] : matchActions(query).filter((a) => isAdmin || !isAdminOnlyHref(a.href))),
+    [typing, query, isAdmin],
+  );
   const status = typing
     ? null
     : hits.length === 0 && actions.length > 0
-      ? `${actions.length} ${actions.length === 1 ? 'camera setting matches' : 'camera settings match'} “${shown}”.`
+      ? `${actions.length} ${actions.length === 1 ? 'setting matches' : 'settings match'} “${shown}”.`
       : hits.length === 0
         ? `No settings match “${shown}”.`
         : `${hits.length} ${hits.length === 1 ? 'section matches' : 'sections match'} “${

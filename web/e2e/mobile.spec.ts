@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { SCREENS, boxOf, expectNoSidewaysScroll, expectScreenFits } from './layout';
+import { expectBoxKept, expectBoxesKept, fontsReady, settledBox, settledBoxes } from './boxes';
 
 /*
  * The phone: 390 x 844, a touch screen (playwright.config.ts, project `mobile`). The navigation
@@ -75,10 +76,10 @@ test('every item of the bottom bar goes where it says, and More holds the rest',
     'page',
   );
 
-  for (const area of ['Rules', 'Settings', 'Logs']) {
+  for (const area of ['Rules', 'Cases', 'Settings', 'Logs']) {
     await bar(page).getByRole('button', { name: 'More' }).tap();
     const sheet = page.getByRole('dialog', { name: 'More' });
-    await expect(sheet.getByRole('link')).toHaveText(['Rules', 'Settings', 'Logs']);
+    await expect(sheet.getByRole('link')).toHaveText(['Rules', 'Cases', 'Settings', 'Logs']);
     // The sheet covers the bar while it is open.
     const covered = await page.evaluate(() => {
       const nav = document.querySelector('nav')?.getBoundingClientRect();
@@ -122,6 +123,39 @@ test('no screen scrolls sideways', async ({ page }) => {
   for (const screen of SCREENS) {
     await expectScreenFits(page, screen);
   }
+});
+
+test('the forced password change fits the phone, with fields and buttons of 44 px or more', async ({
+  page,
+}) => {
+  await page.goto('./?mustChange=1#/devices');
+  await expect(page.getByRole('heading', { level: 1, name: 'Change your password' })).toBeVisible();
+
+  await expectNoSidewaysScroll(page, 'forced password change');
+  const targets = [
+    ...(await page.getByRole('textbox').all()),
+    ...(await page.locator('input[type="password"]').all()),
+    page.getByRole('button', { name: 'Change password' }),
+    page.getByRole('button', { name: 'Sign out' }),
+  ];
+  for (const target of targets) {
+    expect((await boxOf(target)).height).toBeGreaterThanOrEqual(44);
+  }
+});
+
+test('Change password is in the More sheet, a 44 px target that opens the dialog', async ({
+  page,
+}) => {
+  await page.goto('./#/live');
+  await page.getByRole('button', { name: 'More' }).tap();
+  const row = page.getByRole('dialog', { name: 'More' }).getByRole('button', {
+    name: 'Change password',
+  });
+
+  expect((await boxOf(row)).height).toBeGreaterThanOrEqual(44);
+  await row.tap();
+  await expect(page.getByRole('dialog', { name: 'Change password' })).toBeVisible();
+  await expectNoSidewaysScroll(page, 'change password dialog');
 });
 
 test('the live grid is one column on a phone', async ({ page }) => {
@@ -285,12 +319,13 @@ test('the reset of a setting stays on the label line, takes no height, and is a 
   await page.goto('./#/settings/recording');
   const row = page.locator('[data-setting-path="events.pre_roll"]');
   await expect(row).toBeVisible();
-  const before = await boxOf(row);
+  await fontsReady(page);
+  const before = await settledBox(row);
 
   await row.getByRole('spinbutton', { name: 'Pre-roll' }).fill('8');
   const reset = row.getByRole('button', { name: /^Reset Pre-roll to default: / });
   await expect(reset).toBeVisible();
-  expect((await boxOf(row)).height).toBe(before.height);
+  await expectBoxKept(row, before, 'row box');
 
   const label = await boxOf(row.locator('label'));
   const mark = await boxOf(reset);
@@ -535,7 +570,8 @@ test('on a phone nothing in the Playback bar moves when a step is tapped or a la
         return [x, y, width, height].map((value) => Math.round(value * 100) / 100);
       }),
     );
-  const before = await boxes();
+  await fontsReady(page);
+  const before = await settledBoxes(boxes);
   expect(before.length).toBeGreaterThan(5);
 
   const back = bar.getByRole('button', { name: /^Back \d+/ });
@@ -545,7 +581,7 @@ test('on a phone nothing in the Playback bar moves when a step is tapped or a la
   for (let tap = 0; tap < 3; tap++) await forward.tap();
   // A tap steps and opens no menu.
   await expect(page.getByRole('menu')).toHaveCount(0);
-  expect(await boxes()).toEqual(before);
+  await expectBoxesKept(boxes, before);
 
   // The longest labels, set by a long press and a tap on a row.
   const longPress = async (locator: typeof back) => {
@@ -560,7 +596,7 @@ test('on a phone nothing in the Playback bar moves when a step is tapped or a la
     .getByRole('menuitemradio', { name: '10 min' })
     .tap();
   await expect(forward).toHaveText('+10m');
-  expect(await boxes()).toEqual(before);
+  await expectBoxesKept(boxes, before);
   for (const label of ['16×', '0.25×']) {
     await longPress(speed);
     await page
@@ -568,7 +604,7 @@ test('on a phone nothing in the Playback bar moves when a step is tapped or a la
       .getByRole('menuitemradio', { name: label })
       .tap();
     await expect(speed).toHaveText(label);
-    expect(await boxes()).toEqual(before);
+    await expectBoxesKept(boxes, before);
   }
 });
 

@@ -58,7 +58,7 @@ test('under 600 px the navigation is a bottom bar of four areas and More, not th
   expect(await screen.findByRole('button', { name: /System health/ })).toBeInTheDocument();
 });
 
-test('on a phone More lists Rules, Settings and Logs, the account and Sign out', async () => {
+test('on a phone More lists Rules, Cases, Settings and Logs, the account and Sign out', async () => {
   viewportWidth(390);
   const user = userEvent.setup();
   const signedOut = vi.fn();
@@ -71,7 +71,7 @@ test('on a phone More lists Rules, Settings and Logs, the account and Sign out',
     within(sheet)
       .getAllByRole('link')
       .map((link) => link.textContent),
-  ).toEqual(['Rules', 'Settings', 'Logs']);
+  ).toEqual(['Rules', 'Cases', 'Settings', 'Logs']);
   expect(within(sheet).getByText('Signed in as Admin')).toBeInTheDocument();
   expect(within(sheet).getByRole('button', { name: 'Dark theme' })).toBeInTheDocument();
   await user.click(within(sheet).getByRole('button', { name: 'Sign out' }));
@@ -113,7 +113,7 @@ test('at 1024 px and up the navigation is the icon rail, with the theme and acco
   renderApp();
 
   const rail = screen.getByRole('navigation', { name: 'Main' });
-  expect(within(rail).getAllByRole('link')).toHaveLength(7);
+  expect(within(rail).getAllByRole('link')).toHaveLength(8);
   expect(within(rail).queryByRole('button', { name: 'More' })).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Dark theme' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Signed in as Admin' })).toBeInTheDocument();
@@ -125,7 +125,7 @@ test('on a tablet the navigation is still the rail, its names tooltips', () => {
   renderApp();
 
   const rail = screen.getByRole('navigation', { name: 'Main' });
-  expect(within(rail).getAllByRole('link')).toHaveLength(7);
+  expect(within(rail).getAllByRole('link')).toHaveLength(8);
   expect(within(rail).getByRole('link', { name: 'Live' })).toHaveAttribute('title', 'Live');
 });
 

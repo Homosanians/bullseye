@@ -1,5 +1,5 @@
 import { Joystick, Maximize, Minimize, Pause, Play } from 'lucide-react';
-import { useMemo, type RefObject } from 'react';
+import { type RefObject } from 'react';
 import type { StreamRole } from '../api/types';
 import { Icon } from '../components/Icon';
 import { SegmentedControl } from '../components/SegmentedControl';
@@ -10,7 +10,7 @@ import { useStageKeys } from './stageKeys';
 import { CENTRE_HINT } from './ptz/ptzText';
 import { useFullscreen } from './useFullscreen';
 import { useNow } from './useNow';
-import { ZoneClock } from './zoneClock';
+import { useZoneClock } from './useZoneClock';
 import { ZoomControl } from './ZoomControl';
 
 export interface StageQuality {
@@ -103,7 +103,7 @@ export function StageControls({
   ptz,
   announce,
 }: StageControlsProps) {
-  const clock = useMemo(() => new ZoneClock(), []);
+  const clock = useZoneClock();
   const now = useNow();
   const { supported: fullscreen, full, toggle: toggleFull } = useFullscreen(figure);
 

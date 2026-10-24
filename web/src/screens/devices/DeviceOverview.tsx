@@ -2,6 +2,7 @@ import { Clock, Film, Video } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type SubmitEvent } from 'react';
 import { ApiError } from '../../api/client';
 import { useApi } from '../../api/context';
+import { usePermissions } from '../../api/permissions';
 import {
   PROBLEM_CERTIFICATE_NOT_SHOWN,
   PROBLEM_VALIDATION,
@@ -20,6 +21,7 @@ import { KeyValueList, type KeyValueItem } from '../../components/SidePanel';
 import { TextInput } from '../../components/TextInput';
 import { codecWords } from '../../video/codecs';
 import { Problem } from '../AdoptModal';
+import { CameraClockCard } from './CameraClockCard';
 import { CertificateFacts, fingerprintLines } from '../CertificateFacts';
 import {
   STREAM_LOGIN_FIELDS,
@@ -81,6 +83,7 @@ export function DeviceOverview({
   onCertificateTrusted,
   onRemoved,
 }: DeviceOverviewProps) {
+  const canPlay = usePermissions().has('playback');
   const api = useApi();
   const [dialog, setDialog] = useState<'rename' | 'login' | 'certificate' | null>(null);
   const offered = device.offeredCertificate ?? null;
@@ -191,9 +194,11 @@ export function DeviceOverview({
         />
       </div>
       <Readings label="Readings" items={readings} />
-      <SoftLink href={`#/timeline/${encodeURIComponent(device.id)}`} icon={Film}>
-        View recordings
-      </SoftLink>
+      {canPlay && (
+        <SoftLink href={`#/timeline/${encodeURIComponent(device.id)}`} icon={Film}>
+          View recordings
+        </SoftLink>
+      )}
       {health.needsLogin !== null && (
         <Callout
           tone="danger"
@@ -242,6 +247,7 @@ export function DeviceOverview({
         </Callout>
       )}
       <KeyValueList items={items} />
+      <CameraClockCard cameraId={device.id} />
       <ActionLinks label={`Actions for ${device.name}`} className={styles.actions}>
         <Button
           variant="link"

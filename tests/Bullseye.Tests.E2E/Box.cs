@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -67,6 +68,37 @@ internal sealed class Box : IDisposable
 
     /// <summary>A WebSocket to a route of the API, with the session's cookie, as the page's own script would open it.</summary>
     public async Task<ClientWebSocket> SocketAsync(string path)
+    {
+        try
+        {
+            return await OpenSocketAsync(path);
+        }
+        catch (WebSocketException error) when (WasResetDuringTlsHandshake(error))
+        {
+            // A new TCP connection to the box's published port was reset while the TLS handshake was
+            // being read (WSAECONNRESET), twice seen in CI with nothing in the box's log: the request
+            // never reached Kestrel, so nothing was answered and nothing is hidden by trying once more
+            // on a fresh socket. Any other failure, and a second reset, still fails the test.
+            return await OpenSocketAsync(path);
+        }
+    }
+
+    private static bool WasResetDuringTlsHandshake(Exception error)
+    {
+        bool tls = false;
+        for (Exception? inner = error; inner is not null; inner = inner.InnerException)
+        {
+            tls |= inner is System.Security.Authentication.AuthenticationException || inner.Message.Contains("SSL connection could not be established", StringComparison.Ordinal);
+            if (tls && inner is SocketException { SocketErrorCode: SocketError.ConnectionReset })
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private async Task<ClientWebSocket> OpenSocketAsync(string path)
     {
         var socket = new ClientWebSocket();
         socket.Options.RemoteCertificateValidationCallback = (_, certificate, _, _) => IsTheBox(certificate);

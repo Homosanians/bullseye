@@ -55,6 +55,28 @@ smart() {
 }
 smart /media/smart264.mkv
 
+# The stalling camera (stall): H.264, 25 fps, a keyframe every second, 20 s clips that loop. The main clip has
+# no frames from 8.00 s to 9.50 s (a stall of about 1.5 s, as a camera whose main encoder hangs for a moment, with
+# the connection up), kept as a hole in the times (-fps_mode vfr) so that it is real on the wire. The sub clip has
+# no hole. The loop joins without a pause of its own: both clips are cut at exactly 20 s of frames.
+stall() {
+  out="$1"
+  size="$2"
+  rate="$3"
+  keep="$4"
+  if [ -s "$out" ]; then
+    return
+  fi
+
+  ffmpeg -hide_banner -loglevel warning -y -t 20 -f lavfi -i "testsrc2=size=$size:rate=25" \
+    -vf "select='$keep'" -fps_mode vfr \
+    -c:v libx264 -preset veryfast -pix_fmt yuv420p -b:v "$rate" -bf 0 -g 25 -keyint_min 25 -sc_threshold 0 \
+    -force_key_frames "expr:gte(t,n_forced*1)" -x264-params repeat-headers=1 -f matroska "$out.part"
+  mv "$out.part" "$out"
+}
+stall /media/stallmain264.mkv 1280x720 2M "not(between(t,8.0,9.499))"
+stall /media/stallsub264.mkv 640x360 300k "1"
+
 # The GOP-15 cameras (gop15, deaf15): H.264, 25 fps, one keyframe in 15 s, no B-frames. One
 # 15 s clip, encoded 25 times with its keyframe 15 frames (0.6 s) further on each time, the
 # pictures at the same frames: the simulator plays one and, asked for a keyframe, changes to

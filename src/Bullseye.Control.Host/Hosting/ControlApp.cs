@@ -6,7 +6,11 @@ using System.Text.Json.Serialization;
 using Bullseye.Control.Domain.Ptz;
 using Bullseye.Control.Host.Adoption;
 using Bullseye.Control.Host.Api;
+using Bullseye.Control.Host.Audit;
+using Bullseye.Control.Host.Events;
 using Bullseye.Control.Host.Media;
+using Bullseye.Control.Host.Network;
+using Bullseye.Control.Host.Notifications;
 using Bullseye.Control.Host.Ptz;
 using Bullseye.Control.Host.Store;
 using Bullseye.Control.Onvif;
@@ -98,7 +102,8 @@ public static class ControlApp
         builder.Services.AddSingleton(services => new AccountStore(
             services.GetRequiredService<ControlDatabase>(),
             services.GetRequiredService<TimeProvider>(),
-            services.GetRequiredService<Meter>()));
+            services.GetRequiredService<Meter>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
         builder.Services.AddSingleton(services => new SignInThrottle(services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new SignInService(
             services.GetRequiredService<AccountStore>(),
@@ -275,6 +280,66 @@ public static class ControlApp
         builder.Services.AddHostedService(services => new PtzShutdown(services.GetRequiredService<PtzService>()));
         builder.Services.AddHostedService(services => services.GetRequiredService<PtzIdleHome>());
 
+        // The event log, the event bus, the system events and the audit writer (Phase 1b, Task 10): logs.sqlite, beside the control database.
+        builder.Services.AddSingleton(services => LogDatabase.Open(
+            Path.Combine(options.DataDirectory, LogDatabase.FileName),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
+        builder.Services.AddSingleton(services => new EventStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(services => new AuditStore(services.GetRequiredService<LogDatabase>()));
+        builder.Services.AddSingleton(services => new EventBus(services.GetRequiredService<ILoggerFactory>(), services.GetRequiredService<Meter>()));
+        builder.Services.AddSingleton<IEventBus>(services => services.GetRequiredService<EventBus>());
+        builder.Services.AddSingleton(services => new OpenEvents(
+            services.GetRequiredService<EventStore>(),
+            services.GetRequiredService<IEventBus>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>()));
+        builder.Services.AddSingleton(services => new SystemEventWatch(
+            services.GetRequiredService<MediaLink>(),
+            services.GetRequiredService<CameraStore>(),
+            services.GetRequiredService<SettingsStore>(),
+            services.GetRequiredService<OpenEvents>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>()));
+        builder.Services.AddSingleton(services => new EventLogPurge(
+            services.GetRequiredService<EventStore>(),
+            services.GetRequiredService<SettingsStore>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>()));
+        builder.Services.AddSingleton(services => new AuditLog(
+            services.GetRequiredService<AuditStore>(),
+            services.GetRequiredService<SettingsStore>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>(),
+            services.GetRequiredService<Meter>()));
+        builder.Services.AddSingleton<IAuditLog>(services => services.GetRequiredService<AuditLog>());
+
+        // The notification core (Phase 1b, Task 15). The channels (e-mail, push) register themselves as INotificationChannel; the
+        // dispatcher is started with the logs' services, after the audit writer and before the system event watch.
+        builder.Services.AddSingleton(services => new NotificationStore(services.GetRequiredService<ControlDatabase>()));
+        builder.Services.AddSingleton(services => new PushSubscriptionStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(services => new NotificationDispatcher(
+            services.GetRequiredService<IEventBus>(),
+            services.GetRequiredService<NotificationStore>(),
+            services.GetRequiredService<AccountStore>(),
+            services.GetRequiredService<CameraStore>(),
+            services.GetRequiredService<SettingsStore>(),
+            services.GetRequiredService<EventStore>(),
+            services.GetServices<INotificationChannel>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>(),
+            services.GetRequiredService<Meter>()));
+        builder.Services.AddHostedService<LogServices>();
+
+        // Task 22: the network page. One named client for the connectivity check: 15 s to connect, 60 s a request, no redirect, no cookie.
+        builder.Services.AddHttpClient(ConnectivityCheck.ClientName, client => client.Timeout = TimeSpan.FromSeconds(60))
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(15), AllowAutoRedirect = false, UseCookies = false })
+            .RemoveAllLoggers();
+
+        // The mail server is read from the mail settings once Task 16 stores them; until then there is none to check.
+        // Task 16 must validate the host and port it passes in here.
+        builder.Services.AddSingleton(services => new ConnectivityCheck(services.GetRequiredService<IHttpClientFactory>(), services.GetRequiredService<TimeProvider>(), () => null));
+
         builder.Services.AddProblemDetails(problems => problems.CustomizeProblemDetails = context =>
         {
             // What the framework writes itself (a 500, an empty 404) gets a type of ours too.
@@ -378,11 +443,27 @@ public static class ControlApp
         ListenSetup.Use(app, options);
         app.UseWebSockets();
         app.UseSessions();
+        app.UsePasswordChangeGate();
         if (Directory.Exists(options.WebRoot))
         {
             var files = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(Path.GetFullPath(options.WebRoot));
             app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = files });
-            app.UseStaticFiles(new StaticFileOptions { FileProvider = files });
+            // The web app manifest is not a type the server knows; without this it is a 404.
+            var types = new Microsoft.AspNetCore.StaticFiles.FileExtensionContentTypeProvider();
+            types.Mappings[".webmanifest"] = "application/manifest+json";
+            app.UseStaticFiles(new StaticFileOptions
+            {
+                FileProvider = files,
+                ContentTypeProvider = types,
+                // A new service worker must be found at once: the browser asks again every time.
+                OnPrepareResponse = context =>
+                {
+                    if (string.Equals(context.File.Name, "sw.js", StringComparison.Ordinal))
+                    {
+                        context.Context.Response.Headers.CacheControl = "no-cache";
+                    }
+                },
+            });
         }
 
         app.UseRouting();
@@ -394,6 +475,8 @@ public static class ControlApp
 
         RouteGroupBuilder api = app.MapApi();
         SessionApi.Map(api);
+        UsersApi.Map(api);
+        InvitesApi.Map(api);
         DeviceApi.Map(api);
         HealthApi.Map(api);
         MediaApi.Map(api);
@@ -403,6 +486,9 @@ public static class ControlApp
         PtzApi.Map(api);
         SettingsApi.Map(api);
         VideoApi.Map(api);
+        EventsApi.Map(api);
+        NotificationsApi.Map(api);
+        NetworkApi.Map(api);
 
         // Whatever under api/ matches no route is a problem in JSON, never the web app's page;
         // also a path with a dot in it, and a version that does not exist.
@@ -422,6 +508,9 @@ public static class ControlApp
         {
             CreateOwnerOnly(options.DataDirectory);
             app.Services.GetRequiredService<ControlDatabase>();
+
+            // The logs database and the events left open by the last run, now: a lock held by another process stops the start.
+            app.Services.GetRequiredService<OpenEvents>();
             app.Services.GetRequiredService<SecretBox>();
             WarnWhenOpen(logger, options.Keys);
             WarnWhenOpen(logger, Path.Combine(options.Keys, CameraKeyFileName));

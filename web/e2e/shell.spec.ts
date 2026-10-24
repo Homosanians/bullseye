@@ -17,7 +17,7 @@ test('opens on the live grid inside the shell', async ({ page }) => {
   await page.goto('./');
 
   await expect(page.getByRole('banner')).toContainText('Home');
-  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveCount(7);
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveCount(8);
   await expect(page.getByRole('link', { name: 'Live' })).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('list', { name: 'Cameras' })).toBeVisible();
   await expect(page).toHaveTitle('Live · Bullseye');
@@ -28,7 +28,7 @@ test('the rail navigates between the areas', async ({ page }) => {
   const rail = page.getByRole('navigation', { name: 'Main' });
 
   expect(PLACEHOLDER_AREAS.size).toBeGreaterThan(0);
-  for (const area of ['Search', 'Rules', 'Settings', 'Logs']) {
+  for (const area of ['Search', 'Rules', 'Cases', 'Settings', 'Logs']) {
     await rail.getByRole('link', { name: area }).click();
 
     await expect(page).toHaveURL(new RegExp(`#/${area.toLowerCase()}$`));
@@ -122,4 +122,44 @@ test('an unknown address falls back to the live grid', async ({ page }) => {
   await page.goto('./#/no-such-area');
 
   await expect(page.getByRole('list', { name: 'Cameras' })).toBeVisible();
+});
+
+test('a live-only user has a rail without Recordings, Cases and Logs, and a typed address is not found', async ({
+  page,
+}) => {
+  await page.goto('./?as=live');
+  const rail = page.getByRole('navigation', { name: 'Main' });
+
+  await expect(rail.getByRole('link')).toHaveCount(5);
+  for (const hidden of ['Recordings', 'Cases', 'Logs']) {
+    await expect(rail.getByRole('link', { name: hidden })).toHaveCount(0);
+  }
+
+  await page.goto('./?as=live#/timeline');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Not found');
+  await expect(page.getByText('Page not found')).toBeVisible();
+  await expect(page).toHaveTitle('Not found · Bullseye');
+});
+
+test('a user who must change their password sees only that screen, whatever they open', async ({
+  page,
+}) => {
+  await page.goto('./?mustChange=1#/devices');
+
+  await expect(page.getByRole('heading', { level: 1, name: 'Change your password' })).toBeVisible();
+  await expect(page.getByRole('navigation')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Cancel' })).toHaveCount(0);
+  await expect(page.getByLabel('Current password')).toBeFocused();
+});
+
+test('the public share and invite addresses need no sign-in and show no frame', async ({
+  page,
+}) => {
+  await page.goto('./#/share/example-token');
+  await expect(page.getByRole('region', { name: 'Shared case' })).toBeVisible();
+  await expect(page.getByRole('navigation')).toHaveCount(0);
+
+  await page.goto('./#/invite/example-token');
+  await expect(page.getByRole('region', { name: 'Invitation' })).toBeVisible();
+  await expect(page.getByRole('navigation')).toHaveCount(0);
 });
