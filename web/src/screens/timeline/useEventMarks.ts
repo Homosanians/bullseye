@@ -1,71 +1,167 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApi } from '../../api/context';
 import type { BoxEventModel } from '../../api/types';
 import { isMarkSource } from '../../events/eventKinds';
 import { useEventStream } from '../logsData';
 
-interface Loaded {
+interface Asked {
   deviceId: string;
   fromMs: number;
   toMs: number;
 }
 
-/** What the server is asked for at most in one call. */
-const LIMIT = 500;
+/**
+ * How far before the view an event may have started and still be on it. The server lists events
+ * by their start, and has no query for "overlapping" yet (Phase 1c Task 2 defines one), so the
+ * marks ask from this much earlier and keep the ones whose end reaches the view. An event longer
+ * than this that began even earlier is missed until then.
+ */
+export const EVENT_LOOKBACK_MS = 6 * 3_600_000;
 
-const covers = (loaded: Loaded | null, deviceId: string, fromMs: number, toMs: number) =>
-  loaded !== null && loaded.deviceId === deviceId && loaded.fromMs <= fromMs && loaded.toMs >= toMs;
+/** What the server answers in one page, and the most marks of one camera that are kept and drawn. */
+const PAGE = 500;
+export const MARK_CAP = 2000;
+
+/** The wait before the events of a new view are asked for, as the coverage's is. */
+export const EVENT_DELAY_MS = 300;
+const RETRY_MS = 2000;
+const RETRY_MAX_MS = 30_000;
+
+const covers = (asked: Asked | null, deviceId: string, fromMs: number, toMs: number) =>
+  asked !== null && asked.deviceId === deviceId && asked.fromMs <= fromMs && asked.toMs >= toMs;
+
+/** A fetched event never replaces a newer one of the same id (one with an end beats one without). */
+function keepNewer(held: BoxEventModel | undefined, incoming: BoxEventModel): BoxEventModel {
+  if (held !== undefined && held.end !== null && incoming.end === null) return held;
+  return incoming;
+}
+
+export interface EventMarks {
+  events: BoxEventModel[];
+  /** More events than the marks hold: the view is too wide to mark. */
+  tooMany: boolean;
+  /** The last ask failed; it is made again with the next change of the view. */
+  failed: boolean;
+}
 
 /**
  * The camera events of one camera for the time the scroller shows. They are asked for by
- * `listEvents` with the camera and the visible range (a screen either side as well, so a pan is
- * not a wait), and new ones come from the events socket. The server decides what the user may
- * see; this adds no rule of its own. A call that failed is not repeated until the view leaves
- * the range it asked for, or the socket comes back.
+ * `listEvents` (paged until the range is read) once the view has rested, for the view and a span
+ * either side of it, and new ones come from the events socket. The server decides what the user
+ * may see; this adds no rule of its own. Only about two spans around the view are kept.
  */
 export function useEventMarks(
   deviceId: string,
   enabled: boolean,
   fromMs: number,
   toMs: number,
-): BoxEventModel[] {
+): EventMarks {
   const api = useApi();
   const [held, setHeld] = useState<{
     deviceId: string;
     events: ReadonlyMap<string, BoxEventModel>;
-  }>({ deviceId, events: new Map() });
-  const asked = useRef<Loaded | null>(null);
+    tooMany: boolean;
+    failed: boolean;
+  }>({ deviceId, events: new Map(), tooMany: false, failed: false });
+  const asked = useRef<Asked | null>(null);
+  const view = useRef({ fromMs, toMs });
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Which ask is the latest: an answer of an earlier one is ignored. */
+  const ticket = useRef(0);
+  const failures = useRef(0);
   const [attempt, setAttempt] = useState(0);
 
   if (held.deviceId !== deviceId) {
     // Another camera: nothing of the last one is kept (the window asked for names its camera).
-    setHeld({ deviceId, events: new Map() });
+    setHeld({ deviceId, events: new Map(), tooMany: false, failed: false });
   }
 
   useEffect(() => {
-    if (!enabled || covers(asked.current, deviceId, fromMs, toMs)) return;
-    const span = Math.max(1, toMs - fromMs);
-    const range: Loaded = { deviceId, fromMs: fromMs - span, toMs: toMs + span };
+    view.current = { fromMs, toMs };
+  });
+
+  const run = useCallback(() => {
+    const { fromMs: from, toMs: to } = view.current;
+    if (covers(asked.current, deviceId, from, to)) return;
+    const span = Math.max(1, to - from);
+    const range: Asked = { deviceId, fromMs: from - span, toMs: to + span };
     asked.current = range;
-    api
-      .listEvents({
-        camera: deviceId,
-        from: new Date(range.fromMs).toISOString(),
-        to: new Date(range.toMs).toISOString(),
-        limit: LIMIT,
-      })
-      .then(
-        (list) => {
-          setHeld((last) => {
-            if (last.deviceId !== deviceId) return last;
-            const next = new Map(last.events);
-            for (const event of list) next.set(event.id, event);
-            return { deviceId, events: next };
-          });
-        },
-        () => undefined,
-      );
-  }, [api, deviceId, enabled, fromMs, toMs, attempt]);
+    const mine = ++ticket.current;
+    void (async () => {
+      const found: BoxEventModel[] = [];
+      let before: string | undefined;
+      let tooMany = false;
+      for (;;) {
+        const page = await api.listEventsPage({
+          camera: deviceId,
+          from: new Date(range.fromMs - EVENT_LOOKBACK_MS).toISOString(),
+          to: new Date(range.toMs).toISOString(),
+          limit: PAGE,
+          ...(before ? { before } : {}),
+        });
+        found.push(...page.items);
+        before = page.next ?? (page.items.length >= PAGE ? page.items.at(-1)?.id : undefined);
+        if (before === undefined) break;
+        if (found.length >= MARK_CAP) {
+          tooMany = true;
+          break;
+        }
+      }
+      return { found, tooMany };
+    })().then(
+      ({ found, tooMany }) => {
+        if (mine !== ticket.current) return;
+        failures.current = 0;
+        setHeld((last) => {
+          if (last.deviceId !== deviceId) return last;
+          const next = new Map(last.events);
+          for (const event of found.slice(0, MARK_CAP)) {
+            next.set(event.id, keepNewer(next.get(event.id), event));
+          }
+          // Only what is near the view stays: an event that ended long before, or starts long after.
+          const keepFrom = range.fromMs - span;
+          const keepTo = range.toMs + span;
+          for (const [id, event] of next) {
+            const start = Date.parse(event.start);
+            const end = event.end === null ? Infinity : Date.parse(event.end);
+            if (end < keepFrom || start > keepTo) next.delete(id);
+          }
+          return { deviceId, events: next, tooMany, failed: false };
+        });
+      },
+      () => {
+        if (mine !== ticket.current) return;
+        failures.current += 1;
+        asked.current = null;
+        setHeld((last) => (last.deviceId === deviceId ? { ...last, failed: true } : last));
+      },
+    );
+  }, [api, deviceId]);
+
+  useEffect(() => {
+    if (!enabled || timer.current !== null) return;
+    if (covers(asked.current, deviceId, fromMs, toMs)) return;
+    const delay =
+      failures.current === 0
+        ? EVENT_DELAY_MS
+        : Math.min(RETRY_MS * 2 ** (failures.current - 1), RETRY_MAX_MS);
+    timer.current = setTimeout(() => {
+      timer.current = null;
+      run();
+    }, delay);
+  }, [enabled, deviceId, fromMs, toMs, run, attempt]);
+
+  // Another camera, or marks switched off: what was asked for and what is waiting is dropped.
+  useEffect(
+    () => () => {
+      if (timer.current !== null) clearTimeout(timer.current);
+      timer.current = null;
+      asked.current = null;
+      ticket.current += 1;
+      failures.current = 0;
+    },
+    [deviceId, enabled],
+  );
 
   const onEvent = useCallback(
     (event: BoxEventModel) => {
@@ -74,7 +170,7 @@ export function useEventMarks(
         if (last.deviceId !== deviceId) return last;
         const next = new Map(last.events);
         next.set(event.id, event);
-        return { deviceId, events: next };
+        return { ...last, events: next };
       });
     },
     [deviceId],
@@ -85,10 +181,17 @@ export function useEventMarks(
   }, []);
   useEventStream(enabled, api.eventsSocketUrl(), onEvent, onResync);
 
-  if (!enabled || held.deviceId !== deviceId) return [];
-  return [...held.events.values()].filter(
-    (event) => event.cameraId === deviceId && isMarkSource(event.source),
+  const events = useMemo(
+    () =>
+      !enabled || held.deviceId !== deviceId
+        ? []
+        : [...held.events.values()].filter(
+            (event) => event.cameraId === deviceId && isMarkSource(event.source),
+          ),
+    [enabled, held, deviceId],
   );
+  if (!enabled || held.deviceId !== deviceId) return { events, tooMany: false, failed: false };
+  return { events, tooMany: held.tooMany, failed: held.failed };
 }
 
 /** What the filter menu hides: a whole source (`onvif_profile_m`), or one of its kinds (`onvif_profile_m|person`). */

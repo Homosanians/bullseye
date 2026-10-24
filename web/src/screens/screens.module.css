@@ -2159,6 +2159,28 @@ a.cardStorage:hover {
   user-select: none;
 }
 
+/* The scale with event marks: the marks lie over it as its sibling, in the same box. */
+.scrollerScaleHost {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 160px;
+}
+
+.scrollerScaleHost > .scrollerScale {
+  flex: 1;
+  min-height: 0;
+}
+
+.scroller[data-horizontal] .scrollerScaleHost {
+  grid-area: scale;
+  flex: none;
+  height: var(--scroller-scale);
+  min-height: 0;
+}
+
 .scrollerScale:focus {
   outline: none;
 }

@@ -1,6 +1,6 @@
 /*
  * The log's filters in the address, so that a view can be sent to another admin:
- * `#/logs?source=onvif_profile_m&kind=onvif_profile_m.person&camera=front-gate`. A kind is written
+ * `#/logs?source=onvif_profile_m&kind=onvif_profile_m.person&camera=gate`. A kind is written
  * under its source (`<source>.<kind>`, as a notification trigger is), because a kind is only ever
  * chosen under its own source. The filters are held in the page's state as `source|kind` keys.
  */

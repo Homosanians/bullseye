@@ -7,50 +7,29 @@ import { expectNoSidewaysScroll } from './layout';
  * Camera events on the mocked box (Task 39): the marks on the one-camera view's scroller with
  * their legend and filter, the Events tab of the Logs screen with its source and kind filters in
  * the address, the two camera-event groups of the notification matrix, and the camera panel's
- * line on how events arrive.
- *
- * The mock's events are Front Gate's, which is not one of the mock's cameras, so the one-camera
- * view of Gate is given its events the way the box gives them in life: over the events socket.
+ * line on how events arrive. The mock's Gate has a person, a tamper, a vehicle and motion.
  */
 
-const MINUTE_MS = 60_000;
-
-/** Says a person (ended), a tamper (open) and plain motion of Gate over the mocked events socket. */
-async function sayGateEvents(page: Page) {
-  await page.evaluate((minute) => {
-    const say = (
-      id: string,
-      source: string,
-      kind: string,
-      agoMin: number,
-      lastsMin: number | null,
-    ) => {
-      (window as unknown as { __emitBoxEvent: (event: unknown) => void }).__emitBoxEvent({
-        id,
-        source,
-        kind,
-        cameraId: 'gate',
-        severity: 'info',
-        start: new Date(Date.now() - agoMin * minute).toISOString(),
-        end:
-          lastsMin === null
-            ? null
-            : new Date(Date.now() - (agoMin - lastsMin) * minute).toISOString(),
-        message: `Gate: ${kind}`,
-      });
-    };
-    say('e2e-person', 'onvif_profile_m', 'person', 20, 2);
-    say('e2e-tamper', 'onvif_profile_t', 'tamper', 40, null);
-    say('e2e-motion', 'onvif_profile_t', 'motion', 10, 1);
-  }, MINUTE_MS);
+/** Says an audio alarm of Gate, thirty minutes ago, over the mocked events socket. */
+async function sayAudioAlarm(page: Page) {
+  await page.evaluate(() => {
+    (window as unknown as { __emitBoxEvent: (event: unknown) => void }).__emitBoxEvent({
+      id: 'e2e-audio',
+      source: 'onvif_profile_t',
+      kind: 'audio_alarm',
+      cameraId: 'gate',
+      severity: 'warning',
+      start: new Date(Date.now() - 30 * 60_000).toISOString(),
+      end: null,
+      message: 'Gate: audio alarm',
+    });
+  });
 }
 
 test('the scroller of Gate shows a person and a tamper mark, and the legend hides a source', async ({
   page,
 }) => {
   await page.goto('./#/live/gate');
-  await expect(page.getByRole('button', { name: 'Event marks' })).toBeVisible();
-  await sayGateEvents(page);
   const person = page.getByRole('button', { name: /^Person, Camera analytics,/ });
   const tamper = page.getByRole('button', { name: /^Tamper, Camera alarms,/ });
   await expect(person).toBeVisible();
@@ -76,8 +55,18 @@ test('the scroller of Gate shows a person and a tamper mark, and the legend hide
   await legend.getByRole('checkbox', { name: 'Show Camera analytics' }).uncheck();
   await expect(page.getByRole('button', { name: /^Person, Camera analytics,/ })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^Tamper, Camera alarms,/ })).toBeVisible();
+  // The button says that something is hidden, in a number.
+  await expect(page.getByRole('button', { name: 'Event marks, 1 hidden' })).toBeVisible();
   await legend.getByRole('checkbox', { name: 'Show Camera analytics' }).check();
   await expect(page.getByRole('button', { name: /^Person, Camera analytics,/ })).toBeVisible();
+});
+
+test('an event said over the events socket adds a mark without a reload', async ({ page }) => {
+  await page.goto('./#/live/gate');
+  await expect(page.getByRole('button', { name: /^Person, Camera analytics,/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Audio alarm,/ })).toHaveCount(0);
+  await sayAudioAlarm(page);
+  await expect(page.getByRole('button', { name: /^Audio alarm, Camera alarms,/ })).toBeVisible();
 });
 
 test('the marks keep their 44 px targets and the page does not scroll sideways at 360 px', async ({
@@ -85,8 +74,6 @@ test('the marks keep their 44 px targets and the page does not scroll sideways a
 }) => {
   await page.setViewportSize({ width: 360, height: 780 });
   await page.goto('./#/live/gate');
-  await expect(page.getByRole('button', { name: 'Event marks' })).toBeVisible();
-  await sayGateEvents(page);
   // On a phone the scale lies on its side and is short: marks that crowd fold into one with a count.
   const marks = page.getByTestId('event-mark');
   await expect(marks).toHaveCount(2);
@@ -97,7 +84,7 @@ test('the marks keep their 44 px targets and the page does not scroll sideways a
     expect(box.height).toBeGreaterThanOrEqual(43.5);
   }
   await expect(
-    page.getByRole('button', { name: '2 events: 1 Camera alarms, 1 Camera analytics' }),
+    page.getByRole('button', { name: /^2 events: 1 Camera alarms \(Motion\)/ }),
   ).toBeVisible();
   await expectNoSidewaysScroll(page, '#/live/gate');
 
@@ -169,11 +156,15 @@ test('plain motion is off in the matrix until it is turned on, under the camera 
 });
 
 test('the camera panel says how events reach the box', async ({ page }) => {
+  await page.goto('./#/devices/gate');
+  await expect(
+    page.getByRole('region', { name: 'Events' }).getByText('Receiving by PullPoint'),
+  ).toBeVisible();
   await page.goto('./#/devices/yard');
   await expect(
     page.getByRole('region', { name: 'Events' }).getByText('Receiving by notification'),
   ).toBeVisible();
-  await page.goto('./#/devices/gate');
+  await page.goto('./#/devices/hall');
   await expect(
     page.getByRole('region', { name: 'Events' }).getByText('This camera sends no events'),
   ).toBeVisible();

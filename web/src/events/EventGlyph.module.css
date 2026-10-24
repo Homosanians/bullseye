@@ -17,9 +17,10 @@
   fill: none;
 }
 
+/* Plain motion, and the swatch of a source: 10 px. */
 .glyph[data-small] {
-  width: var(--space-2);
-  height: var(--space-2);
+  width: calc(var(--space-2) + var(--space-0-5));
+  height: calc(var(--space-2) + var(--space-0-5));
 }
 
 .glyph[data-tone='neutral'] {

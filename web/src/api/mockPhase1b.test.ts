@@ -72,7 +72,7 @@ test('the users are the admin, ann and ben, by name', async () => {
     ['ben', 'liveOnly', false],
   ]);
   expect(users[1]?.viewScope).toEqual(ALL);
-  expect(users[2]?.viewScope).toEqual({ kind: 'noneExcept', cameras: ['front-gate'] });
+  expect(users[2]?.viewScope).toEqual({ kind: 'noneExcept', cameras: ['gate'] });
 });
 
 test('a user named Taken is refused on name, and deleting you is refused', async () => {
@@ -172,7 +172,7 @@ test('the events are the system ones and the front gate ones, newest first', asy
   expect(
     events.filter((event) => event.kind === 'camera_offline' && event.end === null),
   ).toHaveLength(1);
-  const gate = events.filter((event) => event.cameraId === 'front-gate');
+  const gate = events.filter((event) => event.cameraId === 'gate');
   expect(gate.map((event) => [event.source, event.kind, event.end === null])).toEqual([
     ['onvif_profile_t', 'motion', false],
     ['onvif_profile_m', 'person', false],
@@ -192,7 +192,7 @@ test('events are filtered, paged and limited, and a bad limit is refused', async
   const all = await client.listEvents({});
 
   expect(await client.listEvents({ source: 'onvif_profile_m' })).toHaveLength(2);
-  expect(await client.listEvents({ kind: 'tamper', camera: 'front-gate' })).toHaveLength(1);
+  expect(await client.listEvents({ kind: 'tamper', camera: 'gate' })).toHaveLength(1);
   const first = await client.listEvents({ limit: 3 });
   const second = await client.listEvents({ limit: 3, before: first[2]?.id ?? '' });
   expect([...first, ...second].map((event) => event.id)).toEqual(
@@ -209,7 +209,7 @@ test('a live-only user sees only the events of the cameras in their scope', asyn
   const events = await client.listEvents({});
   const kinds = await client.listEventKinds();
 
-  expect(new Set(events.map((event) => event.cameraId))).toEqual(new Set(['front-gate']));
+  expect(new Set(events.map((event) => event.cameraId))).toEqual(new Set(['gate']));
   expect(kinds).toEqual([
     { source: 'onvif_profile_m', kind: 'person' },
     { source: 'onvif_profile_m', kind: 'vehicle' },
@@ -291,7 +291,7 @@ test('rules are saved per user, and a device makes push available', async () => 
     [{ trigger: 'onvif_profile_t.motion', push: true, email: false }],
     {
       kind: 'noneExcept',
-      cameras: ['front-gate'],
+      cameras: ['gate'],
     },
   );
   await client.addPushDevice({
@@ -301,7 +301,7 @@ test('rules are saved per user, and a device makes push available', async () => 
   });
 
   const saved = await client.getNotificationRules();
-  expect(saved.cameras).toEqual({ kind: 'noneExcept', cameras: ['front-gate'] });
+  expect(saved.cameras).toEqual({ kind: 'noneExcept', cameras: ['gate'] });
   expect(saved.rules.find((rule) => rule.trigger === 'onvif_profile_t.motion')).toMatchObject({
     push: true,
     pushAvailable: true,
@@ -490,7 +490,7 @@ test('the cameras clocks: front gate in sync, yard drifting until synced, shed r
   const { client } = box();
 
   const states = await Promise.all(
-    ['front-gate', 'yard', 'shed', 'gantry'].map((id) => client.getCameraClock(id)),
+    ['gate', 'yard', 'shed', 'gantry'].map((id) => client.getCameraClock(id)),
   );
 
   expect(states.map((clock) => [clock.state, clock.offsetMs])).toEqual([
@@ -510,7 +510,7 @@ test('the cameras event paths: pull point, basic, and none with its reason', asy
   const { client } = box();
 
   const paths = await Promise.all(
-    ['front-gate', 'yard', 'shed'].map((id) => client.getCameraEventPath(id)),
+    ['gate', 'yard', 'shed'].map((id) => client.getCameraEventPath(id)),
   );
 
   expect(paths.map((path) => [path.path, path.state])).toEqual([

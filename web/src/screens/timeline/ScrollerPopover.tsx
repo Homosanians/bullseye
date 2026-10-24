@@ -18,6 +18,8 @@ interface ScrollerPopoverProps {
   title: string;
   /** The control or mark it opened from: the popover sits beside it, and the focus returns to it. */
   anchor: RefObject<HTMLElement | null>;
+  /** Where the focus goes when the anchor has gone (a mark that was redrawn): the scale. */
+  fallback?: RefObject<HTMLElement | null>;
   onClose: () => void;
   children: ReactNode;
 }
@@ -27,7 +29,13 @@ interface ScrollerPopoverProps {
  * scroller, so a change of filter is seen at once), or a bottom sheet on the phone. Escape and a
  * press outside close it.
  */
-export function ScrollerPopover({ title, anchor, onClose, children }: ScrollerPopoverProps) {
+export function ScrollerPopover({
+  title,
+  anchor,
+  fallback,
+  onClose,
+  children,
+}: ScrollerPopoverProps) {
   const phone = useMediaQuery(PHONE_QUERY);
   if (phone) {
     return (
@@ -37,15 +45,22 @@ export function ScrollerPopover({ title, anchor, onClose, children }: ScrollerPo
     );
   }
   return (
-    <Panel title={title} anchor={anchor} onClose={onClose}>
+    <Panel title={title} anchor={anchor} fallback={fallback} onClose={onClose}>
       {children}
     </Panel>
   );
 }
 
-function Panel({ title, anchor, onClose, children }: ScrollerPopoverProps) {
+function Panel({ title, anchor, fallback, onClose, children }: ScrollerPopoverProps) {
   const panel = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState<{ top: number; left: number } | null>(null);
+
+  /** The focus goes back to what opened the panel, or to the scale when that is gone. */
+  const giveBack = () => {
+    const from = anchor.current;
+    if (from?.isConnected) from.focus();
+    else fallback?.current?.focus();
+  };
 
   // Escape, or a press outside both the panel and the control that opened it (that control toggles it).
   useEffect(() => {
@@ -54,7 +69,7 @@ function Panel({ title, anchor, onClose, children }: ScrollerPopoverProps) {
       event.preventDefault();
       event.stopPropagation();
       onClose();
-      anchor.current?.focus();
+      giveBack();
     };
     const onPointer = (event: PointerEvent) => {
       const target = event.target;
@@ -68,7 +83,9 @@ function Panel({ title, anchor, onClose, children }: ScrollerPopoverProps) {
       document.removeEventListener('keydown', onKey, true);
       document.removeEventListener('pointerdown', onPointer);
     };
-  }, [anchor, onClose]);
+    // `giveBack` reads the refs when it runs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [anchor, fallback, onClose]);
 
   useLayoutEffect(() => {
     const button = anchor.current?.getBoundingClientRect();
@@ -86,6 +103,8 @@ function Panel({ title, anchor, onClose, children }: ScrollerPopoverProps) {
   }, [anchor]);
 
   return createPortal(
+    // The key handler only keeps Tab inside the dialog, as the focus trap of a modal does.
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
     <div
       ref={panel}
       role="dialog"
@@ -93,6 +112,23 @@ function Panel({ title, anchor, onClose, children }: ScrollerPopoverProps) {
       tabIndex={-1}
       className={styles.popover}
       style={place ?? { top: 0, left: 0, opacity: 0 }}
+      // Tab does not wander off into the page behind: past either end of the panel it closes
+      // it, and the focus goes back to where it came from.
+      onKeyDown={(event) => {
+        if (event.key !== 'Tab') return;
+        const stops = Array.from(
+          event.currentTarget.querySelectorAll<HTMLElement>(
+            'button:not(:disabled), input:not(:disabled)',
+          ),
+        );
+        const edge = event.shiftKey ? stops[0] : stops[stops.length - 1];
+        const onPanel = document.activeElement === event.currentTarget;
+        if (stops.length === 0 || document.activeElement === edge || (onPanel && event.shiftKey)) {
+          event.preventDefault();
+          onClose();
+          giveBack();
+        }
+      }}
     >
       {children}
     </div>,

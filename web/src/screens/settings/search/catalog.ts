@@ -311,9 +311,9 @@ export const CATALOG: readonly CatalogEntry[] = [
     label: 'Events that count',
     help: 'Counted events keep their footage for the event days and can alert. Plain motion still shows on the timeline when it does not count.',
     options: [
-      'Camera detections (ONVIF Profile M)',
+      'Camera analytics',
       'Server detections',
-      'Camera motion (ONVIF Profile T)',
+      'Camera alarms',
       'Server motion',
       'Every kind',
       'Only these kinds',

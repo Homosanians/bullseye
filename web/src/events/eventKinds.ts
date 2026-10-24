@@ -16,7 +16,8 @@ export type MarkShape =
   | 'square'
   | 'hexagon'
   | 'bar'
-  | 'cross';
+  | 'cross'
+  | 'wave';
 
 /** A colour from the design tokens (see `EventGlyph`). */
 export type MarkTone =
@@ -51,7 +52,7 @@ interface Look {
 
 const LOOKS: Readonly<Record<string, Readonly<Record<string, Look>>>> = {
   onvif_profile_t: {
-    motion: { shape: 'circle', tone: 'muted' },
+    motion: { shape: 'wave', tone: 'muted' },
     tamper: { shape: 'triangle', tone: 'warning' },
     audio_alarm: { shape: 'diamond', tone: 'danger' },
     io_input: { shape: 'square', tone: 'series2' },

@@ -101,7 +101,8 @@ test('dragging the track with a finger pans the window 1:1, a flick carries it o
 
   // To the right pulls the past in: the window moves under the finger, 1:1 (the scale is the
   // width of the box less 36 px of room at each end).
-  const y = box.y + box.height / 2;
+  // Above the 44 px marks of the camera's events, which lie along the foot of the scale.
+  const y = box.y + box.height / 4;
   await fingers.swipe(page, { x: box.x + 60, y }, { x: box.x + 200, y }, 10);
   await expect(page.getByTestId('pan-tip')).toBeVisible();
   const panned = await view(page);
@@ -186,7 +187,8 @@ test('two fingers on the track zoom the scale, apart for finer', async ({ page }
   await page.goto('./#/live/gate');
   await expect(page.getByTestId('track').first()).toBeVisible();
   const box = await boxOf(page);
-  const y = box.y + box.height / 2;
+  // Above the 44 px marks of the camera's events, which lie along the foot of the scale.
+  const y = box.y + box.height / 4;
   const middle = box.x + box.width / 2;
   const before = await view(page);
   const fingers = await Fingers.on(page);

@@ -1,4 +1,4 @@
-import type { KindLook, MarkShape } from './eventKinds';
+import { kindLook, type KindLook, type MarkShape } from './eventKinds';
 import styles from './EventGlyph.module.css';
 
 /** The outline of each shape in a 12 by 12 box. */
@@ -12,6 +12,7 @@ const PATHS: Readonly<Record<MarkShape, string>> = {
   hexagon: 'M6 0.8L10.5 3.4V8.6L6 11.2L1.5 8.6V3.4z',
   bar: 'M0.8 3.8H11.2V8.2H0.8z',
   cross: 'M4.6 1H7.4V4.6H11V7.4H7.4V11H4.6V7.4H1V4.6H4.6z',
+  wave: 'M0.8 8.5L3.4 3.5L6 8.5L8.6 3.5L11.2 8.5',
 };
 
 interface EventGlyphProps {
@@ -40,4 +41,10 @@ export function EventGlyph({ look, small = false, className }: EventGlyphProps) 
       <path d={PATHS[look.shape]} />
     </svg>
   );
+}
+
+/** The swatch of a source alone: a circle, outlined for the camera's basic alarms, filled for its analytics. */
+export function SourceGlyph({ source, small = false }: { source: string; small?: boolean }) {
+  const { filled } = kindLook(source, '');
+  return <EventGlyph look={{ shape: 'circle', filled, tone: 'neutral' }} small={small} />;
 }

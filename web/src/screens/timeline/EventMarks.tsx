@@ -1,10 +1,10 @@
 import { ListFilter } from 'lucide-react';
-import { useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from 'react';
+import { useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import type { BoxEventModel } from '../../api/types';
 import { Button } from '../../components/Button';
 import { Checkbox } from '../../components/Checkbox';
 import { Icon } from '../../components/Icon';
-import { EventGlyph } from '../../events/EventGlyph';
+import { EventGlyph, SourceGlyph } from '../../events/EventGlyph';
 import { MARK_SOURCES, kindLook, knownKinds } from '../../events/eventKinds';
 import { sourceLabel } from '../logLabels';
 import { type ScaleView } from '../timeScale';
@@ -16,11 +16,17 @@ import { ScrollerPopover } from './ScrollerPopover';
 /** The hit area of a mark: the least size of a target. */
 const HIT_PX = 44;
 
-/** Counts per source in words: "2 Camera analytics, 1 Camera alarms". */
-function sourceCounts(events: readonly BoxEventModel[]): { source: string; count: number }[] {
-  const counts = new Map<string, number>();
-  for (const event of events) counts.set(event.source, (counts.get(event.source) ?? 0) + 1);
-  return [...counts.entries()].map(([source, count]) => ({ source, count }));
+/** "3 Camera alarms (Motion, Tamper), 1 Camera analytics (Person)": the sources and the kinds a fold holds. */
+function foldWords(events: readonly BoxEventModel[]): string {
+  const bySource = new Map<string, BoxEventModel[]>();
+  for (const event of events)
+    bySource.set(event.source, [...(bySource.get(event.source) ?? []), event]);
+  return [...bySource.entries()]
+    .map(([source, list]) => {
+      const kinds = [...new Set(list.map((event) => kindLook(source, event.kind).label))];
+      return `${String(list.length)} ${sourceLabel(source)} (${kinds.join(', ')})`;
+    })
+    .join(', ');
 }
 
 function markName(mark: FoldedMark, clock: ZoneClock): string {
@@ -31,10 +37,7 @@ function markName(mark: FoldedMark, clock: ZoneClock): string {
       first.end === null ? ', happening now' : ''
     }`;
   }
-  const words = sourceCounts(mark.events)
-    .map(({ source, count }) => `${String(count)} ${sourceLabel(source)}`)
-    .join(', ');
-  return `${String(mark.events.length)} events: ${words}`;
+  return `${String(mark.events.length)} events: ${foldWords(mark.events)}`;
 }
 
 interface EventMarksProps {
@@ -52,13 +55,16 @@ interface EventMarksProps {
   closeKey: string;
   /** "Play from here". */
   onPlay: (timeMs: number) => void;
+  /** The scale: where the focus goes when what it was on is gone. */
+  scale: RefObject<HTMLElement | null>;
 }
 
 /**
- * The marks of a camera's events on the scroller: one per event at its start, with a length when
- * the event has an end, and folded into one with a count where they crowd. A mark has the shape
- * of its kind and is outlined or filled by its source (`EventGlyph`). Tapping one opens what it
- * is, when, and "Play from here".
+ * The marks of a camera's events on the scroller, over the scale as its sibling (a slider's
+ * children are not reachable): one per event at its start (at the edge, when it began before what
+ * the scale shows), with a length when the event has an end, and folded into one with a count
+ * where they crowd. A mark has the shape of its kind and is outlined or filled by its source
+ * (`EventGlyph`). Pressing one opens what it is, when, and "Play from here".
  */
 export function EventMarks({
   events,
@@ -71,8 +77,14 @@ export function EventMarks({
   cameraName,
   closeKey,
   onPlay,
+  scale,
 }: EventMarksProps) {
-  const marks = foldMarks(events, view, height, now);
+  const marks = useMemo(
+    () => foldMarks(events, view, height, now),
+    // `view` is made of its top and zoom.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [events, view.topMs, view.zoom, height, now],
+  );
   const [open, setOpen] = useState<{ ids: string[]; anchor: RefObject<HTMLElement | null> } | null>(
     null,
   );
@@ -122,20 +134,13 @@ export function EventMarks({
                 data-count={single ? undefined : mark.events.length}
                 data-fill={single ? (look.filled ? 'filled' : 'outlined') : undefined}
                 data-quiet={single && look.quiet ? '' : undefined}
+                data-clipped={mark.clipped ? '' : undefined}
                 data-horizontal={horizontal ? '' : undefined}
                 aria-label={markName(mark, clock)}
                 aria-haspopup="dialog"
                 aria-expanded={open?.ids.includes(first.id) ?? false}
                 style={style}
-                // The scale under it picks a time on a press; a mark opens its own words.
-                onPointerDown={(event) => {
-                  event.stopPropagation();
-                }}
-                onKeyDown={(event: KeyboardEvent<HTMLButtonElement>) => {
-                  if (event.key !== 'Tab') event.stopPropagation();
-                }}
                 onClick={(event) => {
-                  event.stopPropagation();
                   const same = open?.ids[0] === first.id;
                   setOpen(
                     same
@@ -152,12 +157,8 @@ export function EventMarks({
                 ) : (
                   <span className={styles.fold}>
                     <span className={styles.foldCount}>{mark.events.length}</span>
-                    {sourceCounts(mark.events).map(({ source }) => (
-                      <EventGlyph
-                        key={source}
-                        look={{ ...kindLook(source, ''), shape: 'circle', tone: 'neutral' }}
-                        small
-                      />
+                    {[...new Set(mark.events.map((one) => one.source))].map((source) => (
+                      <SourceGlyph key={source} source={source} small />
                     ))}
                   </span>
                 )}
@@ -170,6 +171,7 @@ export function EventMarks({
         <ScrollerPopover
           title={shown.length === 1 ? 'Camera event' : `${String(shown.length)} camera events`}
           anchor={open.anchor}
+          fallback={scale}
           onClose={() => {
             setOpen(null);
           }}
@@ -183,8 +185,7 @@ export function EventMarks({
                   <dl className={styles.facts}>
                     <dt>Source</dt>
                     <dd>
-                      <EventGlyph look={{ ...look, shape: 'circle', tone: 'neutral' }} small />{' '}
-                      {look.sourceLabel}
+                      <SourceGlyph source={event.source} /> {look.sourceLabel}
                     </dd>
                     <dt>Kind</dt>
                     <dd>
@@ -206,6 +207,8 @@ export function EventMarks({
                     onClick={() => {
                       setOpen(null);
                       onPlay(startMs);
+                      // The popover is gone and the picture moves: the focus stays with the scale.
+                      scale.current?.focus();
                     }}
                   >
                     Play from here
@@ -226,24 +229,27 @@ interface EventMarksMenuProps {
   onToggle: (key: string) => void;
   /** The events loaded, so that a kind this app does not know is in the menu as well. */
   events: readonly BoxEventModel[];
+  /** Where the focus goes when the button is gone. */
+  scale: RefObject<HTMLElement | null>;
 }
 
 /**
  * The legend and the filter of the marks, in the scroller's header: each source (with how it is
  * drawn, outlined or filled) and under it its kinds, each with its own glyph. Unchecking one
- * takes its marks off the scale at once.
+ * takes its marks off the scale at once; the button says in a number how many are hidden.
  */
-export function EventMarksMenu({ hidden, onToggle, events }: EventMarksMenuProps) {
+export function EventMarksMenu({ hidden, onToggle, events, scale }: EventMarksMenuProps) {
   const button = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
+  const name = hidden.size > 0 ? `Event marks, ${String(hidden.size)} hidden` : 'Event marks';
   return (
     <>
       <button
         ref={button}
         type="button"
         className={styles.menuButton}
-        aria-label="Event marks"
-        title="Event marks"
+        aria-label={name}
+        title={name}
         aria-haspopup="dialog"
         aria-expanded={open}
         data-filtered={hidden.size > 0 ? '' : undefined}
@@ -252,11 +258,17 @@ export function EventMarksMenu({ hidden, onToggle, events }: EventMarksMenuProps
         }}
       >
         <Icon icon={ListFilter} size="sm" />
+        {hidden.size > 0 && (
+          <span className={styles.menuBadge} aria-hidden="true">
+            {hidden.size}
+          </span>
+        )}
       </button>
       {open && (
         <ScrollerPopover
           title="Event marks"
           anchor={button}
+          fallback={scale}
           onClose={() => {
             setOpen(false);
           }}

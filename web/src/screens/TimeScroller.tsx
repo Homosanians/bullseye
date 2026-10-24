@@ -6,6 +6,7 @@ import {
   useState,
   type KeyboardEvent,
   type PointerEvent,
+  type ReactNode,
   type RefObject,
 } from 'react';
 import { useApi } from '../api/context';
@@ -488,6 +489,28 @@ function JumpButton({
   );
 }
 
+/**
+ * With event marks the scale has a host of its own, so that the marks (buttons) are the scale's
+ * sibling: a slider's children are presentational, and a button in one cannot be reached.
+ */
+function ScaleHost({
+  on,
+  layer,
+  children,
+}: {
+  on: boolean;
+  layer: ReactNode;
+  children: ReactNode;
+}) {
+  if (!on) return <>{children}</>;
+  return (
+    <div className={styles.scrollerScaleHost}>
+      {children}
+      {layer}
+    </div>
+  );
+}
+
 export interface TimeScrollerProps {
   deviceId: string;
   /**
@@ -729,15 +752,19 @@ export function TimeScroller({
     callbacks.current = { onPreview, onPreviewCancel, setZoom };
   });
   const { loaded, loading, failed } = useFootage(footageKey, cameras, view, now, true);
-  // The camera's events as marks (the one-camera view only): what the server shows this user.
+  // The camera's events as marks: what the server shows this user. The grid scroller (several
+  // cameras on one track) has none for now: its marks would need a camera named on each.
+  const marksOn = eventMarks && cameras === undefined;
   const markFilter = useMarkFilter();
-  const cameraEvents = useEventMarks(
-    deviceId,
-    eventMarks && cameras === undefined,
-    view.topMs - span,
-    view.topMs,
+  const {
+    events: cameraEvents,
+    tooMany: marksTooMany,
+    failed: marksFailed,
+  } = useEventMarks(deviceId, marksOn, view.topMs - span, view.topMs);
+  const shownEvents = useMemo(
+    () => cameraEvents.filter(markFilter.shows),
+    [cameraEvents, markFilter.shows],
   );
-  const shownEvents = cameraEvents.filter(markFilter.shows);
   const qualities = useMemo(() => qualitiesOf(loaded?.value ?? null, streams), [loaded, streams]);
   const bars = loaded === null ? [] : trackBars(qualities, view, height);
   const ticks = loaded === null ? [] : lostTicks(loaded.value.drops, view, height);
@@ -1167,6 +1194,7 @@ export function TimeScroller({
             hidden={markFilter.hidden}
             onToggle={markFilter.toggle}
             events={cameraEvents}
+            scale={scale}
           />
         )}
         {playing && neighbours?.previous != null && neighbours.previousEnd !== null && (
@@ -1192,281 +1220,9 @@ export function TimeScroller({
           />
         )}
       </div>
-      <div
-        ref={scale}
-        className={styles.scrollerScale}
-        role="slider"
-        tabIndex={0}
-        aria-label="Time on the scale"
-        aria-orientation={horizontal ? 'horizontal' : 'vertical'}
-        aria-valuemin={Math.round(view.topMs - span)}
-        aria-valuemax={Math.round(now)}
-        aria-valuenow={Math.round(at)}
-        aria-valuetext={valueText}
-        data-live={live ? '' : undefined}
-        data-playback={playing ? '' : undefined}
-        // The window as it is drawn (its top, and how much time it shows), for a test to read.
-        data-top={Math.round(view.topMs)}
-        data-span={span}
-        onKeyDown={onKeyDown}
-        data-panning={panning ? '' : undefined}
-        onPointerDown={(event) => {
-          if (event.pointerType === 'mouse' && event.button !== 0) return;
-          stopMotion();
-          try {
-            event.currentTarget.setPointerCapture(event.pointerId);
-          } catch {
-            // Without pointer capture a drag ends at the edge of the scale.
-          }
-          event.currentTarget.focus();
-          pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
-          setHover(null);
-          endRest();
-          const along = alongOf(event);
-          if (pointers.current.size > 1) {
-            // A second finger: the zoom. What the first one was doing is dropped, without a seek.
-            if (gesture.current?.kind === 'pinch') return;
-            cancelGesture();
-            const [first, second] = [...pointers.current.entries()];
-            if (!first || !second || pointers.current.size > 2) return;
-            const middle = middleOf(first[1], second[1], event.currentTarget);
-            gesture.current = {
-              kind: 'pinch',
-              ids: [first[0], second[0]],
-              startDistance: apart(first[1], second[1]),
-              startZoom: zoom,
-              anchorMs: timeAt(middle, view, height),
-            };
-            return;
-          }
-          const type = event.pointerType;
-          if (onScale && takesHandle(along, playheadY, type)) {
-            // The handle: it follows the finger, from where it is (it does not jump to it).
-            gesture.current = {
-              kind: 'handle',
-              id: event.pointerId,
-              type,
-              x: event.clientX,
-              y: event.clientY,
-              offset: playheadY - along,
-              startAlong: along,
-              along,
-              rawAlong: along + inset,
-              moved: false,
-              top: null,
-              followsNow: top === null && !playing,
-            };
-            return;
-          }
-          gesture.current = {
-            kind: 'pending',
-            id: event.pointerId,
-            type,
-            x: event.clientX,
-            y: event.clientY,
-            startAlong: along,
-            startedAt: frameClock(),
-          };
-          if (type === 'touch') {
-            // A press held on the spot shows the pill, as a rest of the mouse does.
-            startRest(along, () => {
-              setHover({ y: rest.current.along });
-              setHeld(true);
-              setDwelled(true);
-            });
-          }
-        }}
-        onPointerMove={(event) => {
-          const known = pointers.current.get(event.pointerId);
-          if (known) pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
-          const g = gesture.current;
-          const along = alongOf(event);
-          if (g?.kind === 'pinch') {
-            const [first, second] = g.ids.map((id) => pointers.current.get(id));
-            if (!first || !second || !g.ids.includes(event.pointerId)) return;
-            const here = latest.current;
-            const level = pinchZoom(g.startZoom, g.startDistance, apart(first, second));
-            const middle = middleOf(first, second, event.currentTarget);
-            const next = zoomAround(level, g.anchorMs, middle, here.height, here.bounds);
-            if (level !== clampZoom(here.zoom)) setZoom(level);
-            settleTop(next.topMs, here.live);
-            setWheeledAt(here.now);
-            return;
-          }
-          if (g?.kind === 'handle' && g.id === event.pointerId) {
-            g.along = along;
-            g.rawAlong = along + inset;
-            if (!g.moved) {
-              if (isTap(pressDistance(g, event), g.type)) return;
-              g.moved = true;
-            }
-            followHandle(g, g.top === null ? view : { topMs: g.top, zoom });
-            if (edgeScroll(g.rawAlong, height + 2 * inset) !== 0) scrollAtEdge();
-            return;
-          }
-          if (g?.kind === 'pan' && g.id === event.pointerId) {
-            const next = panTop(g.startTop, g.startAlong, along, view, height, bounds);
-            g.lastTop = next;
-            g.velocity.add(frameClock(), along);
-            settleTop(next, live);
-            setWheeledAt(now);
-            return;
-          }
-          if (g?.kind === 'pending' && g.id === event.pointerId) {
-            if (held) {
-              // A press held to look: the pill follows the finger, and nothing else moves.
-              setHover({ y: along });
-              return;
-            }
-            if (isTap(pressDistance(g, event), g.type)) return;
-            // Moving is a drag, not a hold: the track follows the finger, 1:1.
-            endRest();
-            const velocity = new VelocityTracker();
-            velocity.add(g.startedAt, g.startAlong);
-            velocity.add(frameClock(), along);
-            const startTop = view.topMs;
-            const next = panTop(startTop, g.startAlong, along, view, height, bounds);
-            gesture.current = {
-              kind: 'pan',
-              id: g.id,
-              type: g.type,
-              startAlong: g.startAlong,
-              startTop,
-              lastTop: next,
-              velocity,
-            };
-            setPanning(true);
-            settleTop(next, live);
-            setWheeledAt(now);
-            return;
-          }
-          if (g !== null || event.pointerType === 'touch') return;
-          setHover({ y: along });
-          // Resting on one spot (within a few pixels) for a moment says more.
-          if (rest.current.timer === null || Math.abs(along - rest.current.along) > HOVER_SLOP_PX) {
-            setDwelled(false);
-            startRest(along, () => {
-              setDwelled(true);
-            });
-          }
-        }}
-        onPointerUp={(event) => {
-          pointers.current.delete(event.pointerId);
-          const g = gesture.current;
-          if (g === null) return;
-          if (g.kind === 'pinch') {
-            if (g.ids.includes(event.pointerId)) gesture.current = null;
-            return;
-          }
-          if (g.id !== event.pointerId) return;
-          gesture.current = null;
-          stopEdge();
-          endRest();
-          if (g.kind === 'handle') {
-            const target = dragging.current;
-            dragging.current = null;
-            setDrag(null);
-            // A handle that did not move was a tap: the time under the finger is picked.
-            if (!g.moved) {
-              const tapped = targetOf(g.startAlong);
-              if (tapped === 'live') goLive();
-              else pick(tapped);
-              return;
-            }
-            if (target === null) return;
-            if (target === 'live') goLive();
-            else pick(target);
-            return;
-          }
-          if (g.kind === 'pan') {
-            const speed = g.velocity.velocity(frameClock());
-            // A mouse stops where it is let go; a finger carries the window on.
-            if (g.type !== 'mouse' && flickMoves(speed)) {
-              flick(g.lastTop, speed, live);
-            } else {
-              setPanning(false);
-            }
-            return;
-          }
-          if (held) {
-            // A press held to look is for looking: letting go does not seek.
-            setHeld(false);
-            setHover(null);
-            return;
-          }
-          // A tap on the track picks the time there.
-          const target = targetOf(g.startAlong);
-          if (target === 'live') goLive();
-          else pick(target);
-        }}
-        onPointerCancel={(event) => {
-          pointers.current.delete(event.pointerId);
-          cancelGesture();
-        }}
-        onLostPointerCapture={(event) => {
-          pointers.current.delete(event.pointerId);
-          // After a release the gesture is gone already; this is a capture lost under a drag.
-          if (gesture.current !== null) cancelGesture();
-        }}
-        onPointerLeave={() => {
-          endRest();
-          if (!held) setHover(null);
-        }}
-      >
-        {labels.map((label) => (
-          <span
-            key={label.timeMs}
-            className={styles.scrollerLabel}
-            data-day={label.day ? '' : undefined}
-            style={place(label.y)}
-            aria-hidden="true"
-          >
-            {label.text}
-          </span>
-        ))}
-        {skeleton.map((bone, index) => (
-          <span
-            key={`skeleton-${String(index)}`}
-            className={styles.scrollerSkeleton}
-            data-testid="skeleton"
-            aria-hidden="true"
-            style={{
-              ...place(bone.top),
-              ...(horizontal ? { width: bone.height } : { height: bone.height }),
-            }}
-          />
-        ))}
-        {bars.map((bar, index) => (
-          <span
-            // The bars of a shade never overlap, and a bar is a place: its order is its key.
-            key={index}
-            className={styles.scrollerTrackBar}
-            data-testid="track"
-            data-shade={bar.shade}
-            data-hover={hovered === bar ? '' : undefined}
-            style={{
-              ...place(bar.top),
-              ...(horizontal ? { width: bar.height } : { height: bar.height }),
-            }}
-          />
-        ))}
-        {ticks.map((tick) => (
-          <span
-            key={tick.fromMs}
-            className={styles.scrollerLost}
-            data-testid="lost"
-            data-reason={tick.title}
-            style={place(tick.top)}
-          />
-        ))}
-        {/* Phase 2: the dots of events, and thumbnails at close zoom, go in this lane. */}
-        <span
-          className={styles.scrollerEvents}
-          data-testid="events-lane"
-          data-events={events?.length ?? 0}
-          aria-hidden="true"
-        />
-        {eventMarks && cameras === undefined && (
+      <ScaleHost
+        on={marksOn}
+        layer={
           <EventMarks
             events={shownEvents}
             view={view}
@@ -1478,49 +1234,340 @@ export function TimeScroller({
             cameraName={cameraName ?? deviceId}
             closeKey={`${String(zoom)}|${top === null ? 'live' : String(Math.round(top))}`}
             onPlay={pick}
+            scale={scale}
           />
-        )}
-        {hover !== null && hoverMs !== null && shown && side !== 'hidden' && (
-          <span className={styles.scrollerHover} data-testid="hover-line" style={place(hover.y)}>
-            <span
-              className={styles.scrollerHoverPill}
-              data-testid="hover-pill"
-              data-side={side}
-              data-detail={dwellWords === null ? undefined : ''}
-              title={
-                dwellWords === null
-                  ? clock.clock(hoverMs)
-                  : `${clock.clock(hoverMs)}, ${dwellWords}`
+        }
+      >
+        <div
+          ref={scale}
+          className={styles.scrollerScale}
+          role="slider"
+          tabIndex={0}
+          aria-label="Time on the scale"
+          aria-orientation={horizontal ? 'horizontal' : 'vertical'}
+          aria-valuemin={Math.round(view.topMs - span)}
+          aria-valuemax={Math.round(now)}
+          aria-valuenow={Math.round(at)}
+          aria-valuetext={valueText}
+          data-live={live ? '' : undefined}
+          data-playback={playing ? '' : undefined}
+          // The window as it is drawn (its top, and how much time it shows), for a test to read.
+          data-top={Math.round(view.topMs)}
+          data-span={span}
+          onKeyDown={onKeyDown}
+          data-panning={panning ? '' : undefined}
+          onPointerDown={(event) => {
+            if (event.pointerType === 'mouse' && event.button !== 0) return;
+            stopMotion();
+            try {
+              event.currentTarget.setPointerCapture(event.pointerId);
+            } catch {
+              // Without pointer capture a drag ends at the edge of the scale.
+            }
+            event.currentTarget.focus();
+            pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+            setHover(null);
+            endRest();
+            const along = alongOf(event);
+            if (pointers.current.size > 1) {
+              // A second finger: the zoom. What the first one was doing is dropped, without a seek.
+              if (gesture.current?.kind === 'pinch') return;
+              cancelGesture();
+              const [first, second] = [...pointers.current.entries()];
+              if (!first || !second || pointers.current.size > 2) return;
+              const middle = middleOf(first[1], second[1], event.currentTarget);
+              gesture.current = {
+                kind: 'pinch',
+                ids: [first[0], second[0]],
+                startDistance: apart(first[1], second[1]),
+                startZoom: zoom,
+                anchorMs: timeAt(middle, view, height),
+              };
+              return;
+            }
+            const type = event.pointerType;
+            if (onScale && takesHandle(along, playheadY, type)) {
+              // The handle: it follows the finger, from where it is (it does not jump to it).
+              gesture.current = {
+                kind: 'handle',
+                id: event.pointerId,
+                type,
+                x: event.clientX,
+                y: event.clientY,
+                offset: playheadY - along,
+                startAlong: along,
+                along,
+                rawAlong: along + inset,
+                moved: false,
+                top: null,
+                followsNow: top === null && !playing,
+              };
+              return;
+            }
+            gesture.current = {
+              kind: 'pending',
+              id: event.pointerId,
+              type,
+              x: event.clientX,
+              y: event.clientY,
+              startAlong: along,
+              startedAt: frameClock(),
+            };
+            if (type === 'touch') {
+              // A press held on the spot shows the pill, as a rest of the mouse does.
+              startRest(along, () => {
+                setHover({ y: rest.current.along });
+                setHeld(true);
+                setDwelled(true);
+              });
+            }
+          }}
+          onPointerMove={(event) => {
+            const known = pointers.current.get(event.pointerId);
+            if (known)
+              pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+            const g = gesture.current;
+            const along = alongOf(event);
+            if (g?.kind === 'pinch') {
+              const [first, second] = g.ids.map((id) => pointers.current.get(id));
+              if (!first || !second || !g.ids.includes(event.pointerId)) return;
+              const here = latest.current;
+              const level = pinchZoom(g.startZoom, g.startDistance, apart(first, second));
+              const middle = middleOf(first, second, event.currentTarget);
+              const next = zoomAround(level, g.anchorMs, middle, here.height, here.bounds);
+              if (level !== clampZoom(here.zoom)) setZoom(level);
+              settleTop(next.topMs, here.live);
+              setWheeledAt(here.now);
+              return;
+            }
+            if (g?.kind === 'handle' && g.id === event.pointerId) {
+              g.along = along;
+              g.rawAlong = along + inset;
+              if (!g.moved) {
+                if (isTap(pressDistance(g, event), g.type)) return;
+                g.moved = true;
               }
+              followHandle(g, g.top === null ? view : { topMs: g.top, zoom });
+              if (edgeScroll(g.rawAlong, height + 2 * inset) !== 0) scrollAtEdge();
+              return;
+            }
+            if (g?.kind === 'pan' && g.id === event.pointerId) {
+              const next = panTop(g.startTop, g.startAlong, along, view, height, bounds);
+              g.lastTop = next;
+              g.velocity.add(frameClock(), along);
+              settleTop(next, live);
+              setWheeledAt(now);
+              return;
+            }
+            if (g?.kind === 'pending' && g.id === event.pointerId) {
+              if (held) {
+                // A press held to look: the pill follows the finger, and nothing else moves.
+                setHover({ y: along });
+                return;
+              }
+              if (isTap(pressDistance(g, event), g.type)) return;
+              // Moving is a drag, not a hold: the track follows the finger, 1:1.
+              endRest();
+              const velocity = new VelocityTracker();
+              velocity.add(g.startedAt, g.startAlong);
+              velocity.add(frameClock(), along);
+              const startTop = view.topMs;
+              const next = panTop(startTop, g.startAlong, along, view, height, bounds);
+              gesture.current = {
+                kind: 'pan',
+                id: g.id,
+                type: g.type,
+                startAlong: g.startAlong,
+                startTop,
+                lastTop: next,
+                velocity,
+              };
+              setPanning(true);
+              settleTop(next, live);
+              setWheeledAt(now);
+              return;
+            }
+            if (g !== null || event.pointerType === 'touch') return;
+            setHover({ y: along });
+            // Resting on one spot (within a few pixels) for a moment says more.
+            if (
+              rest.current.timer === null ||
+              Math.abs(along - rest.current.along) > HOVER_SLOP_PX
+            ) {
+              setDwelled(false);
+              startRest(along, () => {
+                setDwelled(true);
+              });
+            }
+          }}
+          onPointerUp={(event) => {
+            pointers.current.delete(event.pointerId);
+            const g = gesture.current;
+            if (g === null) return;
+            if (g.kind === 'pinch') {
+              if (g.ids.includes(event.pointerId)) gesture.current = null;
+              return;
+            }
+            if (g.id !== event.pointerId) return;
+            gesture.current = null;
+            stopEdge();
+            endRest();
+            if (g.kind === 'handle') {
+              const target = dragging.current;
+              dragging.current = null;
+              setDrag(null);
+              // A handle that did not move was a tap: the time under the finger is picked.
+              if (!g.moved) {
+                const tapped = targetOf(g.startAlong);
+                if (tapped === 'live') goLive();
+                else pick(tapped);
+                return;
+              }
+              if (target === null) return;
+              if (target === 'live') goLive();
+              else pick(target);
+              return;
+            }
+            if (g.kind === 'pan') {
+              const speed = g.velocity.velocity(frameClock());
+              // A mouse stops where it is let go; a finger carries the window on.
+              if (g.type !== 'mouse' && flickMoves(speed)) {
+                flick(g.lastTop, speed, live);
+              } else {
+                setPanning(false);
+              }
+              return;
+            }
+            if (held) {
+              // A press held to look is for looking: letting go does not seek.
+              setHeld(false);
+              setHover(null);
+              return;
+            }
+            // A tap on the track picks the time there.
+            const target = targetOf(g.startAlong);
+            if (target === 'live') goLive();
+            else pick(target);
+          }}
+          onPointerCancel={(event) => {
+            pointers.current.delete(event.pointerId);
+            cancelGesture();
+          }}
+          onLostPointerCapture={(event) => {
+            pointers.current.delete(event.pointerId);
+            // After a release the gesture is gone already; this is a capture lost under a drag.
+            if (gesture.current !== null) cancelGesture();
+          }}
+          onPointerLeave={() => {
+            endRest();
+            if (!held) setHover(null);
+          }}
+        >
+          {labels.map((label) => (
+            <span
+              key={label.timeMs}
+              className={styles.scrollerLabel}
+              data-day={label.day ? '' : undefined}
+              style={place(label.y)}
+              aria-hidden="true"
             >
-              <span className={styles.scrollerHoverTime}>{clock.clock(hoverMs)}</span>
-              {dwellWords !== null && (
-                <span className={styles.scrollerHoverWords}>{dwellWords}</span>
-              )}
+              {label.text}
             </span>
-          </span>
-        )}
-        {panning && (
+          ))}
+          {skeleton.map((bone, index) => (
+            <span
+              key={`skeleton-${String(index)}`}
+              className={styles.scrollerSkeleton}
+              data-testid="skeleton"
+              aria-hidden="true"
+              style={{
+                ...place(bone.top),
+                ...(horizontal ? { width: bone.height } : { height: bone.height }),
+              }}
+            />
+          ))}
+          {bars.map((bar, index) => (
+            <span
+              // The bars of a shade never overlap, and a bar is a place: its order is its key.
+              key={index}
+              className={styles.scrollerTrackBar}
+              data-testid="track"
+              data-shade={bar.shade}
+              data-hover={hovered === bar ? '' : undefined}
+              style={{
+                ...place(bar.top),
+                ...(horizontal ? { width: bar.height } : { height: bar.height }),
+              }}
+            />
+          ))}
+          {ticks.map((tick) => (
+            <span
+              key={tick.fromMs}
+              className={styles.scrollerLost}
+              data-testid="lost"
+              data-reason={tick.title}
+              style={place(tick.top)}
+            />
+          ))}
+          {/* Phase 2: the dots of events, and thumbnails at close zoom, go in this lane. */}
           <span
-            className={styles.scrollerPanTip}
-            data-testid="pan-tip"
-            style={place(height / 2)}
+            className={styles.scrollerEvents}
+            data-testid="events-lane"
+            data-events={events?.length ?? 0}
             aria-hidden="true"
-          >
-            {clock.clock(timeAt(height / 2, view, height))}
-          </span>
-        )}
-        {onScale && (
-          <span
-            className={styles.scrollerPlayhead}
-            data-testid="playhead"
-            style={place(playheadY)}
-            aria-hidden="true"
-          >
-            <span className={styles.scrollerPlayheadPill}>{clock.clock(at)}</span>
-          </span>
-        )}
-      </div>
+          />
+          {hover !== null && hoverMs !== null && shown && side !== 'hidden' && (
+            <span className={styles.scrollerHover} data-testid="hover-line" style={place(hover.y)}>
+              <span
+                className={styles.scrollerHoverPill}
+                data-testid="hover-pill"
+                data-side={side}
+                data-detail={dwellWords === null ? undefined : ''}
+                title={
+                  dwellWords === null
+                    ? clock.clock(hoverMs)
+                    : `${clock.clock(hoverMs)}, ${dwellWords}`
+                }
+              >
+                <span className={styles.scrollerHoverTime}>{clock.clock(hoverMs)}</span>
+                {dwellWords !== null && (
+                  <span className={styles.scrollerHoverWords}>{dwellWords}</span>
+                )}
+              </span>
+            </span>
+          )}
+          {panning && (
+            <span
+              className={styles.scrollerPanTip}
+              data-testid="pan-tip"
+              style={place(height / 2)}
+              aria-hidden="true"
+            >
+              {clock.clock(timeAt(height / 2, view, height))}
+            </span>
+          )}
+          {onScale && (
+            <span
+              className={styles.scrollerPlayhead}
+              data-testid="playhead"
+              style={place(playheadY)}
+              aria-hidden="true"
+            >
+              <span className={styles.scrollerPlayheadPill}>{clock.clock(at)}</span>
+            </span>
+          )}
+        </div>
+      </ScaleHost>
+      {marksOn && marksFailed && (
+        <p className={styles.scrollerNote} role="status" data-testid="marks-note">
+          Event marks could not be loaded.
+        </p>
+      )}
+      {marksOn && marksTooMany && (
+        <p className={styles.scrollerNote} role="status" data-testid="marks-note">
+          Too many events to mark; narrow the time.
+        </p>
+      )}
       {failed && (
         <p className={styles.scrollerNote} role="status" data-testid="coverage-note">
           The footage could not be loaded. Trying again.

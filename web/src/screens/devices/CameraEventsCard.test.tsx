@@ -28,7 +28,7 @@ function renderCard(cameraId: string, override?: CameraEventPath) {
 }
 
 test('front_gate_receives_by_pullpoint', async () => {
-  renderCard('front-gate');
+  renderCard('gate');
   expect(await screen.findByText('Receiving by PullPoint')).toBeInTheDocument();
   // It has had an event ten minutes ago, drawn in the box's formats.
   expect(screen.getByText('Last event')).toBeInTheDocument();

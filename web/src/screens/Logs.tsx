@@ -27,7 +27,7 @@ import { Table, type TableColumn } from '../components/Table';
 import { TabPanel, Tabs } from '../components/Tabs';
 import { TextInput } from '../components/TextInput';
 import { PHONE_QUERY, useMediaQuery } from '../components/useMediaQuery';
-import { EventGlyph } from '../events/EventGlyph';
+import { EventGlyph, SourceGlyph } from '../events/EventGlyph';
 import { isMarkSource, kindLook } from '../events/eventKinds';
 import { navigate, replaceAddress } from '../navigation';
 import type { ScreenProps } from './areas';
@@ -235,10 +235,15 @@ function actorName(entry: AuditEntryModel): string {
 
 /** The source of an event, in its own cell; a camera source has its fill (outlined or filled) beside it. */
 function SourceCell({ source }: { source: string }) {
-  const look = kindLook(source, '');
+  const camera = isMarkSource(source);
   return (
-    <span className={styles.logName}>
-      {isMarkSource(source) && <EventGlyph look={{ ...look, shape: 'circle', tone: 'neutral' }} />}
+    <span
+      className={styles.logName}
+      title={
+        camera ? (kindLook(source, '').filled ? 'Drawn filled' : 'Drawn as outlines') : undefined
+      }
+    >
+      {camera && <SourceGlyph source={source} />}
       <span>{sourceLabel(source)}</span>
     </span>
   );
@@ -745,11 +750,9 @@ function LogsView({ path }: ScreenProps) {
             <li key={event.id} className={styles.logCard}>
               <span className={styles.logCardHead}>
                 {eventGlyph(event)}
-                <span className={styles.logName}>
-                  <KindCell event={event} />
-                  <span className={styles.logSource}>
-                    <SourceCell source={event.source} />
-                  </span>
+                <KindCell event={event} />
+                <span className={styles.logSource}>
+                  <SourceCell source={event.source} />
                 </span>
               </span>
               <span className={styles.logCardText}>{event.message}</span>
