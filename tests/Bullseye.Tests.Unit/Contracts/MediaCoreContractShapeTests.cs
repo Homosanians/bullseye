@@ -306,7 +306,7 @@ public partial class MediaCoreContractShapeTests
         string[] counts =
         [
             "version", "applied_version", "runs_version", "streams_started", "streams_stopped", "streams_restarted", "contract_revision",
-            "reconnects", "frames_dropped", "storage_failures", "segments", "width", "height", "delete_failures", "count",
+            "reconnects", "frames_dropped", "frames_received", "frames_written", "storage_failures", "segments", "width", "height", "delete_failures", "count",
         ];
         string[] units = ["_unix_ms", "_ms", "_seconds", "_days", "_bytes", "_percent", "_per_second"];
 
