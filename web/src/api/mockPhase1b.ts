@@ -109,7 +109,7 @@ export interface Phase1b {
   /** Back to the user the box starts as: signing out ends an accepted invite's sign-in. */
   resetUser(): void;
   /** Whether the signed-in user may see an event with this camera: the rule of `GET events`. */
-  maySeeEvent(event: Pick<BoxEventModel, 'cameraId'>): boolean;
+  maySeeEvent(event: Pick<BoxEventModel, 'cameraId' | 'source' | 'kind'>): boolean;
   /** Whether the signed-in user may play back this camera's footage. */
   mayPlayBack(cameraId: string): boolean;
 }
@@ -390,7 +390,16 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     2 * MINUTE_MS,
     'The recorder did not answer for 2 minutes.',
   );
-  // Five rows in a row that only an administrator sees, so that a restricted user's scan has to follow `next`.
+  // Rows in a row that only an administrator sees, so that a restricted user's scan has to follow `next`.
+  addEvent(
+    'system',
+    'storage_problem',
+    null,
+    'warning',
+    -25 * HOUR_MS,
+    20 * MINUTE_MS,
+    'The disk was slow for 20 minutes.',
+  );
   addEvent(
     'system',
     'storage_problem',
@@ -467,8 +476,12 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
   events.sort((a, b) => Date.parse(b.start) - Date.parse(a.start));
 
   /** What the signed-in user may see: system events are for admins; camera events follow Live and the view scope. */
-  const maySeeEvent = (event: Pick<BoxEventModel, 'cameraId'>) =>
-    event.cameraId === null ? isAdmin() : mayWatch(event.cameraId);
+  // Like the server's `EventsApi.MaySee`: `system.recorder_unreachable` is for everyone, any other
+  // event without a camera is for admins. (The server gates camera events on `ViewEvents`; the mock on Live.)
+  const maySeeEvent = (event: Pick<BoxEventModel, 'cameraId' | 'source' | 'kind'>) =>
+    event.cameraId === null
+      ? (event.source === 'system' && event.kind === 'recorder_unreachable') || isAdmin()
+      : mayWatch(event.cameraId);
   const visibleEvents = () => events.filter(maySeeEvent);
 
   /** Reads `limit`, `from` and `to` of a listing; a refused value is the 422 the server gives. */

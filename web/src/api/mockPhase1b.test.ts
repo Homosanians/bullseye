@@ -167,6 +167,7 @@ test('the events are the system ones and the front gate ones, newest first', asy
     'storage_problem',
     'camera_offline',
     'storage_problem',
+    'storage_problem',
     'camera_offline',
   ]);
   expect(
@@ -209,13 +210,18 @@ test('a live-only user sees only the events of the cameras in their scope', asyn
   const events = await client.listEvents({});
   const kinds = await client.listEventKinds();
 
-  expect(new Set(events.map((event) => event.cameraId))).toEqual(new Set(['front-gate']));
+  // The one event without a camera that everyone sees is `system.recorder_unreachable`.
+  expect(new Set(events.map((event) => event.cameraId))).toEqual(new Set(['front-gate', null]));
+  expect(events.filter((event) => event.cameraId === null).map((event) => event.kind)).toEqual([
+    'recorder_unreachable',
+  ]);
   expect(kinds).toEqual([
     { source: 'onvif_profile_m', kind: 'person' },
     { source: 'onvif_profile_m', kind: 'vehicle' },
     { source: 'onvif_profile_t', kind: 'motion' },
     { source: 'onvif_profile_t', kind: 'tamper' },
     { source: 'onvif_profile_t', kind: 'vendor.RuleEngine/CellMotion' },
+    { source: 'system', kind: 'recorder_unreachable' },
   ]);
 });
 

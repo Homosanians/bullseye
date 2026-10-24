@@ -43,7 +43,7 @@ export interface Phase1cEnv {
   /** The mock's clock, in Unix milliseconds. */
   now: number;
   /** The rule of `GET events`, from the 1b mock: system events for admins, camera events by Live and view scope. */
-  maySeeEvent(event: Pick<BoxEventModel, 'cameraId'>): boolean;
+  maySeeEvent(event: Pick<BoxEventModel, 'cameraId' | 'source' | 'kind'>): boolean;
   /** Whether the signed-in user may play back this camera's footage. */
   mayPlayBack(cameraId: string): boolean;
 }
@@ -52,20 +52,26 @@ const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 const EVENT_COUNT = 1200;
 const HISTORY_DAYS = 30;
+/** The camera ids of the search data: one place, so a rename is one line. */
+const GATE = 'front-gate';
+const YARD = 'yard';
+const GANTRY = 'gantry';
+const SHED = 'shed';
 /** `front-gate` keeps its footage for this long. */
-const FRONT_GATE_KEEPS_MS = 7 * DAY_MS;
+const FRONT_GATE_KEEPS_DAYS = 7;
+const FRONT_GATE_KEEPS_MS = FRONT_GATE_KEEPS_DAYS * DAY_MS;
 const SEED = 20_261_024;
 
 /** The cameras of the search data, with the names the 1b mock gives them. */
-const CAMERAS: Readonly<Record<string, string>> = {
-  'front-gate': 'Front Gate',
-  yard: 'Yard',
-  gantry: 'Gantry',
-  shed: 'Shed',
+export const SEARCH_CAMERAS: Readonly<Record<string, string>> = {
+  [GATE]: 'Front Gate',
+  [YARD]: 'Yard',
+  [GANTRY]: 'Gantry',
+  [SHED]: 'Shed',
 };
-const CAMERA_IDS = Object.keys(CAMERAS);
+const CAMERA_IDS = Object.keys(SEARCH_CAMERAS);
 /** The cameras whose footage days the mock answers (`shed` answers 503). */
-const DAYS_CAMERAS = ['front-gate', 'yard', 'gantry'];
+const DAYS_CAMERAS = [GATE, YARD, GANTRY];
 
 /** mulberry32: a small deterministic generator. */
 function generator(seed: number): () => number {
@@ -110,7 +116,7 @@ function makeEvents(now: number): Stored[] {
     const band = MIX.find(([limit]) => pick < limit)?.[1];
     const systemKind =
       SYSTEM_KINDS[Math.floor(random() * SYSTEM_KINDS.length)] ?? 'storage_problem';
-    const cameraChoice = CAMERA_IDS[Math.floor(random() * CAMERA_IDS.length)] ?? 'front-gate';
+    const cameraChoice = CAMERA_IDS[Math.floor(random() * CAMERA_IDS.length)] ?? GATE;
     const open = random() < 0.08;
     const lengthMs = 5000 + Math.floor(random() * 55_000);
     const confidence = Math.round((0.5 + random() * 0.49) * 100) / 100;
@@ -123,7 +129,7 @@ function makeEvents(now: number): Stored[] {
     const source = band?.source ?? 'system';
     const kind = band?.kind ?? row.systemKind;
     const cameraId = band === undefined && kind !== 'camera_offline' ? null : row.cameraChoice;
-    const name = cameraId === null ? 'The box' : (CAMERAS[cameraId] ?? cameraId);
+    const name = cameraId === null ? 'The box' : (SEARCH_CAMERAS[cameraId] ?? cameraId);
     const camera = band !== undefined || cameraId !== null;
     return {
       event: {
@@ -162,15 +168,11 @@ export function createMockPhase1c(env: Phase1cEnv): { handlers: Phase1cHandlers 
 
   /** What the signed-in user may do with a hit's footage. */
   const footageOf = (event: BoxEventModel): FootageState => {
-    if (event.cameraId === null) return 'unknown';
+    if (event.cameraId === null) return 'not-allowed';
     if (!env.mayPlayBack(event.cameraId)) return 'not-allowed';
-    if (event.cameraId === 'shed') return 'unknown';
+    if (event.cameraId === SHED) return 'unknown';
     const endedMs = Date.parse(event.end ?? event.start);
-    if (
-      event.end !== null &&
-      event.cameraId === 'front-gate' &&
-      now - endedMs > FRONT_GATE_KEEPS_MS
-    ) {
+    if (event.end !== null && event.cameraId === GATE && now - endedMs > FRONT_GATE_KEEPS_MS) {
       return 'expired';
     }
     return 'available';
@@ -233,10 +235,13 @@ export function createMockPhase1c(env: Phase1cEnv): { handlers: Phase1cHandlers 
         ({ event }) =>
           env.maySeeEvent(event) &&
           (cameras.size === 0 || (event.cameraId !== null && cameras.has(event.cameraId))) &&
-          (sources.size === 0 || sources.has(event.source)) &&
-          (types.size === 0 || types.has(`${event.source}.${event.kind}`)) &&
-          (from === null || Date.parse(event.start) >= Date.parse(from)) &&
-          (to === null || Date.parse(event.start) <= Date.parse(to)),
+          // Source and type together are a union: a hit may match either.
+          (sources.size + types.size === 0 ||
+            sources.has(event.source) ||
+            types.has(`${event.source}.${event.kind}`)) &&
+          // Overlap: it began before `to` (exclusive) and is open or ended at or after `from`.
+          (to === null || Date.parse(event.start) < Date.parse(to)) &&
+          (from === null || event.end === null || Date.parse(event.end) >= Date.parse(from)),
       );
       let rest = matching;
       if (before !== null) {
@@ -264,7 +269,7 @@ export function createMockPhase1c(env: Phase1cEnv): { handlers: Phase1cHandlers 
     },
 
     'GET devices/{id}/footage/days': (_request, id, query) => {
-      if (!(id in CAMERAS)) return notFound('No such camera');
+      if (!(id in SEARCH_CAMERAS)) return notFound('No such camera');
       if (!env.mayPlayBack(id)) return forbidden();
       const from = query.get('from');
       const to = query.get('to');
@@ -309,13 +314,13 @@ export function createMockPhase1c(env: Phase1cEnv): { handlers: Phase1cHandlers 
     const recordedUntil = Math.min(endMs, now);
     const stream = (role: StreamRole): FootageDayStream => {
       const kept =
-        back < HISTORY_DAYS &&
-        !(cameraId === 'gantry' && back === 3) &&
-        !(cameraId === 'gantry' && back === 2 && role === 'main');
+        back < (cameraId === GATE ? FRONT_GATE_KEEPS_DAYS : HISTORY_DAYS) &&
+        !(cameraId === GANTRY && back === 3) &&
+        !(cameraId === GANTRY && back === 2 && role === 'main');
       if (!kept) {
         return { role, recordedMs: 0, holes: 0, droppedMs: 0, first: null, last: null };
       }
-      const holes = cameraId === 'yard' && back === 4 && role === 'main' ? 3 : 0;
+      const holes = cameraId === YARD && back === 4 && role === 'main' ? 3 : 0;
       const droppedMs = holes > 0 ? 120_000 : 0;
       return {
         role,

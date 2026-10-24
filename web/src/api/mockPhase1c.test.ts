@@ -63,8 +63,99 @@ test('the mock search gives a live-only user only front gate events and marks th
   const answer = await client.searchEvents({ limit: 200 });
 
   expect(answer.items.length).toBeGreaterThan(0);
-  expect(answer.items.every((hit) => hit.event.cameraId === 'front-gate')).toBe(true);
+  // Front gate's own events, and the one camera-less event everyone sees.
+  expect(
+    answer.items.every(
+      (hit) =>
+        hit.event.cameraId === 'front-gate' ||
+        (hit.event.cameraId === null && hit.event.kind === 'recorder_unreachable'),
+    ),
+  ).toBe(true);
+  expect(answer.items.some((hit) => hit.event.cameraId === 'front-gate')).toBe(true);
   expect(answer.items.every((hit) => hit.footage === 'not-allowed')).toBe(true);
+});
+
+test('ben sees recorder unreachable but not a storage problem', async () => {
+  const live = box({ as: 'live' });
+  const admin = box();
+
+  const reachable = await live.searchEvents({ types: ['system.recorder_unreachable'], limit: 1 });
+  const storage = await live.searchEvents({ types: ['system.storage_problem'], limit: 1 });
+  const adminStorage = await admin.searchEvents({ types: ['system.storage_problem'], limit: 1 });
+
+  expect(reachable.total?.count).toBeGreaterThan(0);
+  expect(storage.items).toEqual([]);
+  expect(adminStorage.total?.count).toBeGreaterThan(0);
+});
+
+test('a hit without a camera is not allowed footage, not unknown', async () => {
+  const client = box();
+
+  const { items } = await client.searchEvents({ types: ['system.storage_problem'], limit: 50 });
+
+  expect(items.length).toBeGreaterThan(0);
+  expect(items.every((hit) => hit.event.cameraId === null && hit.footage === 'not-allowed')).toBe(
+    true,
+  );
+});
+
+test('a search finds an event that overlaps the range and not one that ended before it', async () => {
+  const client = box();
+  const all = (await client.searchEvents({ limit: 200, cameras: ['yard'] })).items;
+  const open = all.find((hit) => hit.event.end === null);
+  const closed = all.find((hit) => hit.event.end !== null);
+  if (!open || !closed) throw new Error('the mock has no open or no closed yard hit');
+
+  // `from` after the open event began: still found, for it has not ended.
+  const afterOpen = new Date(Date.parse(open.event.start) + 1000).toISOString();
+  const found = await client.searchEvents({ cameras: ['yard'], from: afterOpen, limit: 200 });
+  expect(found.items.map((hit) => hit.event.id)).toContain(open.event.id);
+
+  // `from` after the closed event ended: not found.
+  const afterClosed = new Date(Date.parse(closed.event.end ?? '') + 1).toISOString();
+  const missed = await client.searchEvents({ cameras: ['yard'], from: afterClosed, limit: 200 });
+  expect(missed.items.map((hit) => hit.event.id)).not.toContain(closed.event.id);
+
+  // `to` is exclusive: an event that starts at `to` is not found.
+  const atTo = await client.searchEvents({
+    cameras: ['yard'],
+    from: '2026-09-01T00:00:00Z',
+    to: closed.event.start,
+    limit: 200,
+  });
+  expect(atTo.items.map((hit) => hit.event.id)).not.toContain(closed.event.id);
+});
+
+test('a source and a type together are a union', async () => {
+  const client = box();
+
+  const { items } = await client.searchEvents({
+    sources: ['system'],
+    types: ['onvif_profile_m.person'],
+    limit: 200,
+  });
+
+  expect(items.some((hit) => hit.event.source === 'system')).toBe(true);
+  expect(items.some((hit) => hit.event.kind === 'person')).toBe(true);
+  expect(
+    items.every(
+      (hit) =>
+        hit.event.source === 'system' ||
+        `${hit.event.source}.${hit.event.kind}` === 'onvif_profile_m.person',
+    ),
+  ).toBe(true);
+});
+
+test('front gate footage days cover seven days', async () => {
+  const client = box();
+
+  const { days } = await client.getFootageDays('front-gate', {
+    from: '2026-09-25',
+    to: '2026-10-24',
+  });
+
+  const withFootage = days.filter((day) => day.streams.some((stream) => stream.recordedMs > 0));
+  expect(withFootage).toHaveLength(7);
 });
 
 test('the mock count stops at a thousand and says there are more', async () => {
