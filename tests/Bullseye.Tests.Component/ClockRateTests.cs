@@ -58,7 +58,7 @@ public class ClockRateTests(ITestOutputHelper results)
         Assert.InRange(pipeline.ClockCorrection.MediaRate, expected * 0.9, expected * 1.1);
 
         // Settle (the rate in use follows the fit slowly) and then measure.
-        await Task.Delay(Settle + Measured);
+        await run.UntilMoreFramesAsync((int)((Settle + Measured).TotalSeconds * 25), "the settling and the measured stretch of video");
         DateTimeOffset through = run.ReceivedThrough;
         Assert.True(await run.Core.StopAsync(), run.Log);
 
@@ -134,7 +134,7 @@ public class ClockRateTests(ITestOutputHelper results)
         await using RecordingRun run = RecordingRun.Start([SimulatedStream.Cam2Main], TimeSpan.FromSeconds(10));
         await run.UntilAsync(r => r.Core.Streams.All(RecordingRun.HasFrames), TimeSpan.FromSeconds(30), "the first frame");
 
-        await Task.Delay(FirstWindow);
+        await run.UntilMoreFramesAsync((int)(FirstWindow.TotalSeconds * 25), "the first window of video, in which the rate would be found");
 
         Assert.False(Assert.Single(run.Core.Streams).ClockCorrection.IsActive, run.Log);
         Assert.DoesNotContain("timestamps are corrected", run.Log, StringComparison.Ordinal);

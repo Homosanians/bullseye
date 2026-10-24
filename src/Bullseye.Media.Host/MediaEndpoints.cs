@@ -301,7 +301,13 @@ public static class MediaEndpoints
 
             try
             {
-                await response.Body.WriteAsync(buffer.AsMemory(0, read), aborted).ConfigureAwait(false);
+                // The pipe says at once that its reader has gone (the client left), where RequestAborted is raised a
+                // moment later from the thread pool, and a loop that is not slowed by the disk can read a good deal of the file in that moment.
+                System.IO.Pipelines.FlushResult written = await response.BodyWriter.WriteAsync(buffer.AsMemory(0, read), aborted).ConfigureAwait(false);
+                if (written.IsCompleted || written.IsCanceled)
+                {
+                    return;
+                }
             }
             catch (Exception error) when (error is OperationCanceledException or IOException or ObjectDisposedException)
             {

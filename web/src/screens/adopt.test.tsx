@@ -971,9 +971,14 @@ test('back from the test of a one-stream camera returns to the form, forgets the
   );
   const step = await screen.findByRole('dialog', { name: 'Test streams' });
   await within(step).findByRole('table', { name: 'Measured streams' });
-  expect(rowsOf(step)).toHaveLength(1);
-  expect(within(step).getByText(/a day for the stream, /)).toBeInTheDocument();
-  expect(box.openAdoptions()).toHaveLength(1);
+  // The size line and the open adoption follow the table, each a render or a request later: waited for, not read at once.
+  await waitFor(() => {
+    expect(rowsOf(step)).toHaveLength(1);
+  });
+  expect(await within(step).findByText(/a day for the stream, /)).toBeInTheDocument();
+  await waitFor(() => {
+    expect(box.openAdoptions()).toHaveLength(1);
+  });
 
   await user.click(within(step).getByRole('button', { name: 'Back' }));
 
