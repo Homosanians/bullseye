@@ -7,6 +7,8 @@ import {
   CLOCK_STATES,
   DEVICE_KINDS,
   EVENT_SEVERITIES,
+  EVENT_TIME_SOURCES,
+  FOOTAGE_STATES,
   MAIL_SECURITIES,
   NOTIFICATION_GROUPS,
   NOTIFICATION_TRIGGERS,
@@ -65,6 +67,12 @@ import {
   type EncoderApplied,
   type EncoderRange,
   type EncoderValues,
+  type EventDetails,
+  type EventHit,
+  type EventSearchResponse,
+  type FootageDay,
+  type FootageDayStream,
+  type FootageDays,
   type FootageExtent,
   type FieldError,
   type Health,
@@ -1044,5 +1052,73 @@ export function isCameraEventPath(value: unknown): value is CameraEventPath {
       value.state === 'none') &&
     isNullableIso(value.lastEventAt) &&
     isNullable(isString)(value.reason)
+  );
+}
+
+// ---------- Phase 1c ----------
+
+function isEventDetails(value: unknown): value is EventDetails {
+  return (
+    isRecord(value) &&
+    isNullable(isString)(value.rule) &&
+    isNullable(isString)(value.objectClass) &&
+    isNullable(isNumber)(value.confidence) &&
+    (value.timeSource === null || isOneOf(EVENT_TIME_SOURCES, value.timeSource))
+  );
+}
+
+export function isEventHit(value: unknown): value is EventHit {
+  return (
+    isRecord(value) &&
+    isBoxEvent(value.event) &&
+    isEventDetails(value.details) &&
+    isOneOf(FOOTAGE_STATES, value.footage)
+  );
+}
+
+export function isEventSearchResponse(value: unknown): value is EventSearchResponse {
+  return (
+    isListOf(isEventHit)(value) &&
+    isRecord(value) &&
+    (value.next === undefined || isString(value.next)) &&
+    (value.total === undefined ||
+      (isRecord(value.total) && isNumber(value.total.count) && isBoolean(value.total.more)))
+  );
+}
+
+function isFootageDayStream(value: unknown): value is FootageDayStream {
+  return (
+    isRecord(value) &&
+    isOneOf(STREAM_ROLES, value.role) &&
+    isNumber(value.recordedMs) &&
+    isNumber(value.holes) &&
+    isNumber(value.droppedMs) &&
+    isNullableIso(value.first) &&
+    isNullableIso(value.last)
+  );
+}
+
+function isFootageDay(value: unknown): value is FootageDay {
+  if (
+    !isRecord(value) ||
+    !isString(value.date) ||
+    !isIso(value.start) ||
+    !isIso(value.end) ||
+    !Array.isArray(value.streams) ||
+    !value.streams.every(isFootageDayStream)
+  ) {
+    return false;
+  }
+  // One entry for each stream role.
+  const roles = value.streams.map((stream: FootageDayStream) => stream.role);
+  return roles.length === STREAM_ROLES.length && STREAM_ROLES.every((role) => roles.includes(role));
+}
+
+export function isFootageDays(value: unknown): value is FootageDays {
+  return (
+    isRecord(value) &&
+    isString(value.zone) &&
+    Array.isArray(value.days) &&
+    value.days.every(isFootageDay)
   );
 }
