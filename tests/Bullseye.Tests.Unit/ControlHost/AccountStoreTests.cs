@@ -626,7 +626,9 @@ public sealed class AccountStoreTests : IDisposable
 
         Assert.DoesNotContain("a-password-nobody-else-uses", admin.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain(hash, admin.ToString(), StringComparison.Ordinal);
-        Assert.Equal(["Id", "Name", "Role"], typeof(UserRecord).GetProperties().Select(property => property.Name).Where(name => name != "EqualityContract").Order());
+        Assert.Equal(
+            ["EditScope", "Email", "Id", "LastActiveUtc", "Level", "MustChangePassword", "Name", "Permissions", "Role", "Status", "ViewScope"],
+            typeof(UserRecord).GetProperties().Select(property => property.Name).Where(name => name != "EqualityContract").Order());
     }
 
     [Fact]
@@ -642,5 +644,406 @@ public sealed class AccountStoreTests : IDisposable
             Assert.DoesNotContain("a-password-nobody-else-uses", content, StringComparison.Ordinal);
             Assert.DoesNotContain(token, content, StringComparison.Ordinal);
         }
+    }
+
+    // ---- Phase 1b, Task 9: levels, permissions, scopes, e-mail, status, invites ----
+
+    private const string UserPassword = "a-long-enough-password";
+
+    private UserRecord MakeUser(string name, Role role = Role.Viewer, Permissions? permissions = null, string? email = null, string? password = UserPassword, CameraScope? view = null, CameraScope? edit = null) =>
+        _accounts.CreateUser(new NewUser(
+            name,
+            email,
+            role,
+            permissions ?? PermissionRules.DefaultFor(role),
+            view ?? CameraScope.All,
+            edit ?? CameraScope.None,
+            password));
+
+    [Fact]
+    public void A_user_is_made_with_a_level_and_comes_back_with_the_same_permissions_and_scopes()
+    {
+        Permissions viewOnly = PermissionRules.Preset(AccessLevel.ViewOnly);
+        UserRecord made = MakeUser("Ann", Role.Viewer, viewOnly, "Ann@Example.com", view: CameraScope.AllExcept("gate", "yard"));
+
+        UserRecord? found = _accounts.FindUser(made.Id);
+
+        Assert.NotNull(found);
+        Assert.Equal(made, found);
+        Assert.Equal(viewOnly, found.Permissions);
+        Assert.Equal(AccessLevel.ViewOnly, found.Level);
+        Assert.Equal(CameraScope.AllExcept("gate", "yard"), found.ViewScope);
+        Assert.Equal(CameraScope.None, found.EditScope);
+        Assert.Equal("Ann@Example.com", found.Email);
+        Assert.Equal(UserStatus.Active, found.Status);
+        Assert.Equal("live,playback,playbackDownload", Scalar<string>("SELECT permissions FROM users WHERE id = $id;", ("$id", made.Id)));
+        Assert.Contains(made, _accounts.ListUsers());
+        Assert.Equal(made.Id, _accounts.Verify("ann", UserPassword)!.Id);
+    }
+
+    [Fact]
+    public void A_custom_user_with_editing_is_stored_as_an_editor()
+    {
+        Permissions custom = Permissions.Live | Permissions.EditDeviceSettings;
+        UserRecord made = MakeUser("Eddie", PermissionRules.RoleFor(AccessLevel.Custom, custom), custom, edit: CameraScope.NoneExcept("gate"));
+
+        Assert.Equal(Role.Editor, made.Role);
+        Assert.Equal("Editor", Scalar<string>("SELECT role FROM users WHERE id = $id;", ("$id", made.Id)));
+        UserRecord found = _accounts.FindUser(made.Id)!;
+        Assert.Equal(AccessLevel.Custom, found.Level);
+        Assert.Equal(custom, found.Permissions);
+        Assert.Equal(CameraScope.NoneExcept("gate"), found.EditScope);
+        User access = found.ToAccessUser();
+        Assert.Equal((Role.Editor, custom), (access.Role, access.Permissions));
+    }
+
+    [Fact]
+    public void An_admin_made_at_first_start_holds_all_six_permissions_and_any_admin_holds_them_whatever_is_stored()
+    {
+        UserRecord admin = _accounts.CreateFirstAdmin("Admin", "sim-admin-1")!;
+
+        Assert.Equal("live,playback,playbackDownload,deleteFootage,editDeviceSettings,removeDevice", Scalar<string>("SELECT permissions FROM users;"));
+        Assert.Equal(Permissions.All, _accounts.FindUser(admin.Id)!.ToAccessUser().Permissions);
+        Assert.Equal(AccessLevel.Full, admin.Level);
+        Run("UPDATE users SET permissions = 'live';");
+        Assert.Equal(Permissions.All, _accounts.FindUser(admin.Id)!.ToAccessUser().Permissions);
+    }
+
+    [Fact]
+    public void A_row_from_before_phase_1b_with_no_stored_permissions_holds_what_its_role_held()
+    {
+        UserRecord editor = MakeUser("Eddie", Role.Editor);
+        UserRecord viewer = MakeUser("Vera", Role.Viewer);
+        Run("UPDATE users SET permissions = '' WHERE id IN ($editor, $viewer);", ("$editor", editor.Id), ("$viewer", viewer.Id));
+
+        UserRecord readEditor = _accounts.FindUser(editor.Id)!;
+        UserRecord readViewer = _accounts.FindUser(viewer.Id)!;
+
+        Assert.Equal(PermissionRules.DefaultFor(Role.Editor), readEditor.Permissions);
+        Assert.Equal(PermissionRules.DefaultFor(Role.Viewer), readViewer.Permissions);
+        Assert.NotEqual(Permissions.None, readEditor.ToAccessUser().Permissions);
+        Assert.Equal(AccessLevel.ViewOnly, readViewer.Level);
+        Assert.Equal(PermissionRules.DefaultFor(Role.Viewer), _accounts.FindSession(_accounts.OpenSession(viewer.Id))!.ToAccessUser().Permissions);
+    }
+
+    [Fact]
+    public void A_stored_permission_nobody_knows_holds_nothing()
+    {
+        UserRecord viewer = MakeUser("Vera");
+        Run("UPDATE users SET permissions = 'live,teleport';");
+
+        Assert.Equal(Permissions.None, _accounts.FindUser(viewer.Id)!.Permissions);
+    }
+
+    [Fact]
+    public void Changing_a_users_permissions_ends_their_sessions()
+    {
+        string other = _accounts.OpenSession(_accounts.CreateFirstAdmin("Admin", "sim-admin-1")!.Id);
+        UserRecord user = MakeUser("Ann");
+        string token = _accounts.OpenSession(user.Id);
+        int raised = 0;
+        _accounts.SessionsEnded += () => raised++;
+
+        _accounts.UpdateUser(user.Id, new UserChange(Permissions: Permissions.Live));
+
+        Assert.Null(_accounts.FindSession(token));
+        Assert.NotNull(_accounts.FindSession(other));
+        Assert.Equal(1, raised);
+    }
+
+    [Fact]
+    public void Changing_a_users_scope_or_status_ends_their_sessions_too()
+    {
+        UserRecord user = MakeUser("Ann");
+        string first = _accounts.OpenSession(user.Id);
+        _accounts.UpdateUser(user.Id, new UserChange(ViewScope: CameraScope.NoneExcept("gate")));
+        Assert.Null(_accounts.FindSession(first));
+
+        string second = _accounts.OpenSession(user.Id);
+        _accounts.UpdateUser(user.Id, new UserChange(EditScope: CameraScope.NoneExcept("gate")));
+        Assert.Null(_accounts.FindSession(second));
+
+        string third = _accounts.OpenSession(user.Id);
+        _accounts.UpdateUser(user.Id, new UserChange(Disabled: true));
+        Assert.Null(_accounts.FindSession(third));
+        Assert.Equal(0, Sessions());
+    }
+
+    [Fact]
+    public void Renaming_a_user_keeps_their_sessions()
+    {
+        UserRecord user = MakeUser("Ann", email: "ann@example.com");
+        string token = _accounts.OpenSession(user.Id);
+        int raised = 0;
+        _accounts.SessionsEnded += () => raised++;
+
+        UserRecord renamed = _accounts.UpdateUser(user.Id, new UserChange(Name: "Anna", Email: "anna@example.com"));
+
+        Assert.Equal(("Anna", "anna@example.com"), (renamed.Name, renamed.Email));
+        Assert.Equal("Anna", _accounts.FindSession(token)!.Name);
+        Assert.Equal(0, raised);
+        Assert.Equal(user.Id, _accounts.Verify("ANNA", UserPassword)!.Id);
+        Assert.Null(_accounts.Verify("Ann", UserPassword));
+        Assert.Null(_accounts.UpdateUser(user.Id, new UserChange(ClearEmail: true)).Email);
+    }
+
+    [Fact]
+    public void A_name_or_an_e_mail_address_used_by_another_user_is_refused_whatever_its_case()
+    {
+        UserRecord ann = MakeUser("Ann", email: "ann@example.com");
+        MakeUser("Bob", email: "bob@example.com");
+
+        Assert.Equal("name", Assert.Throws<AccountConflictException>(() => MakeUser("ANN")).Field);
+        Assert.Equal("email", Assert.Throws<AccountConflictException>(() => MakeUser("Cy", email: "BOB@Example.com")).Field);
+        Assert.Equal("email", Assert.Throws<AccountConflictException>(() => _accounts.UpdateUser(ann.Id, new UserChange(Email: "Bob@example.COM"))).Field);
+        Assert.Equal("name", Assert.Throws<AccountConflictException>(() => _accounts.UpdateUser(ann.Id, new UserChange(Name: "bob"))).Field);
+
+        // A user keeps their own name and address when they are sent again.
+        Assert.Equal("ann@example.com", _accounts.UpdateUser(ann.Id, new UserChange(Name: "ANN", Email: "Ann@Example.com")).Email!.ToLowerInvariant());
+    }
+
+    [Fact]
+    public void A_disabled_user_cannot_sign_in_and_is_told_the_usual_refusal()
+    {
+        UserRecord user = MakeUser("Ann");
+        _accounts.UpdateUser(user.Id, new UserChange(Disabled: true));
+        long before = _measured.Sum(Iterations);
+
+        Assert.Null(_accounts.Verify("Ann", UserPassword));
+
+        // The same one hash as for a wrong password: the time says nothing of who is disabled.
+        Assert.Equal(Cheap, _measured.Sum(Iterations) - before);
+        Assert.Equal(UserStatus.Disabled, _accounts.FindUser(user.Id)!.Status);
+
+        // Enabled again, the same password signs in.
+        _accounts.UpdateUser(user.Id, new UserChange(Disabled: false));
+        Assert.Equal(UserStatus.Active, _accounts.FindUser(user.Id)!.Status);
+        Assert.NotNull(_accounts.Verify("Ann", UserPassword));
+    }
+
+    [Fact]
+    public void An_invited_user_cannot_sign_in_before_accepting()
+    {
+        UserRecord invited = MakeUser("Ann", password: null);
+        long before = _measured.Sum(Iterations);
+
+        Assert.Equal(UserStatus.Invited, invited.Status);
+        Assert.Null(_accounts.Verify("Ann", UserPassword));
+        Assert.Null(_accounts.Verify("Ann", "!"));
+        Assert.Equal(2 * Cheap, _measured.Sum(Iterations) - before);
+
+        string token = _accounts.IssueInvite(invited.Id);
+        UserRecord accepted = _accounts.AcceptInvite(token, UserPassword)!;
+
+        Assert.Equal((UserStatus.Active, false), (accepted.Status, accepted.MustChangePassword));
+        Assert.NotNull(_accounts.Verify("Ann", UserPassword));
+    }
+
+    [Fact]
+    public void An_invite_is_used_once_and_lasts_72_hours()
+    {
+        UserRecord invited = MakeUser("Ann", password: null);
+
+        string expiring = _accounts.IssueInvite(invited.Id);
+        InviteRecord live = _accounts.InspectInvite(expiring)!;
+        Assert.Equal((invited.Id, "Ann", _time.GetUtcNow().AddHours(72)), (live.UserId, live.UserName, live.ExpiresUtc));
+        _time.Advance(TimeSpan.FromHours(72) - TimeSpan.FromSeconds(1));
+        Assert.NotNull(_accounts.InspectInvite(expiring));
+        _time.Advance(TimeSpan.FromSeconds(1));
+        Assert.Null(_accounts.InspectInvite(expiring));
+        Assert.Null(_accounts.AcceptInvite(expiring, UserPassword));
+        Assert.Null(_accounts.Verify("Ann", UserPassword));
+
+        string once = _accounts.IssueInvite(invited.Id);
+        Assert.NotNull(_accounts.AcceptInvite(once, UserPassword));
+        Assert.Null(_accounts.InspectInvite(once));
+        Assert.Null(_accounts.AcceptInvite(once, "another-long-password"));
+        Assert.Equal(0, Scalar<long>("SELECT COUNT(*) FROM invites;"));
+        Assert.NotNull(_accounts.Verify("Ann", UserPassword));
+    }
+
+    [Fact]
+    public void A_password_the_rules_refuse_does_not_use_the_invite()
+    {
+        UserRecord invited = MakeUser("Ann", password: null);
+        string token = _accounts.IssueInvite(invited.Id);
+
+        Assert.Throws<ArgumentException>(() => _accounts.AcceptInvite(token, "short"));
+
+        Assert.NotNull(_accounts.InspectInvite(token));
+        Assert.NotNull(_accounts.AcceptInvite(token, UserPassword));
+    }
+
+    [Fact]
+    public void A_new_invite_replaces_the_old_one()
+    {
+        UserRecord invited = MakeUser("Ann", password: null);
+        string first = _accounts.IssueInvite(invited.Id);
+        string second = _accounts.IssueInvite(invited.Id);
+
+        Assert.NotEqual(first, second);
+        Assert.Equal(43, second.Length);
+        Assert.Null(_accounts.InspectInvite(first));
+        Assert.NotNull(_accounts.InspectInvite(second));
+        Assert.Equal(1, Scalar<long>("SELECT COUNT(*) FROM invites;"));
+    }
+
+    [Fact]
+    public void The_invite_token_is_stored_only_as_its_hash()
+    {
+        UserRecord invited = MakeUser("Ann", password: null);
+        string token = _accounts.IssueInvite(invited.Id);
+        Assert.NotNull(_accounts.InspectInvite(token));
+        _database.Dispose();
+
+        foreach (string file in Directory.GetFiles(_directory.Path))
+        {
+            string content = System.Text.Encoding.Latin1.GetString(File.ReadAllBytes(file));
+            Assert.DoesNotContain(token, content, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void An_invite_ends_the_other_sessions_of_a_user_who_already_had_a_password()
+    {
+        UserRecord user = MakeUser("Ann");
+        string session = _accounts.OpenSession(user.Id);
+        string token = _accounts.IssueInvite(user.Id);
+
+        Assert.NotNull(_accounts.AcceptInvite(token, "a-new-long-password"));
+
+        Assert.Null(_accounts.FindSession(session));
+        Assert.Null(_accounts.Verify("Ann", UserPassword));
+        Assert.NotNull(_accounts.Verify("Ann", "a-new-long-password"));
+    }
+
+    [Fact]
+    public void A_damaged_scope_reads_as_no_cameras_and_says_so_in_the_log()
+    {
+        var logs = new CapturedLogs();
+        var accounts = new AccountStore(_database, _time, _meter, Cheap, logs.CreateLogger("test"));
+        UserRecord user = _accounts.CreateUser(new NewUser("Ann", null, Role.Viewer, Permissions.Live, CameraScope.All, CameraScope.None, UserPassword));
+
+        foreach (string damaged in new[] { "not json", "{\"kind\":\"everything\",\"cameras\":[]}", "{\"kind\":\"allExcept\",\"cameras\":[\"Not A Camera\"]}", "{\"kind\":\"allExcept\"}", "null", string.Empty })
+        {
+            Run("UPDATE users SET view_scope = $text, edit_scope = $text;", ("$text", damaged));
+
+            UserRecord read = accounts.FindUser(user.Id)!;
+
+            Assert.Equal(CameraScope.None, read.ViewScope);
+            Assert.Equal(CameraScope.None, read.EditScope);
+            Assert.False(read.ToAccessUser().ViewScope.Contains("gate"));
+        }
+
+        Assert.Contains(logs.Lines, line => line.Level == Microsoft.Extensions.Logging.LogLevel.Warning && line.Message.Contains(user.Id, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void The_last_active_admin_cannot_be_demoted_disabled_or_deleted_but_a_second_one_frees_the_first()
+    {
+        UserRecord admin = _accounts.CreateFirstAdmin("Admin", "sim-admin-1")!;
+
+        Assert.Equal(1, _accounts.ActiveAdminCount());
+        Assert.Throws<LastAdminException>(() => _accounts.UpdateUser(admin.Id, new UserChange(Disabled: true)));
+        Assert.Throws<LastAdminException>(() => _accounts.UpdateUser(admin.Id, new UserChange(Role: Role.Viewer, Permissions: Permissions.Live)));
+        Assert.Throws<LastAdminException>(() => _accounts.UpdateUser(admin.Id, new UserChange(Role: Role.Editor, Permissions: Permissions.Live | Permissions.EditDeviceSettings)));
+        Assert.Throws<LastAdminException>(() => _accounts.DeleteUser(admin.Id));
+        Assert.Equal(Role.Admin, _accounts.FindUser(admin.Id)!.Role);
+
+        // A disabled admin is not an active one.
+        UserRecord second = MakeUser("Second", Role.Admin, Permissions.All);
+        _accounts.UpdateUser(second.Id, new UserChange(Disabled: true));
+        Assert.Equal(1, _accounts.ActiveAdminCount());
+        Assert.Throws<LastAdminException>(() => _accounts.DeleteUser(admin.Id));
+        _accounts.UpdateUser(second.Id, new UserChange(Disabled: false));
+        Assert.Equal(2, _accounts.ActiveAdminCount());
+
+        Assert.Equal(Role.Viewer, _accounts.UpdateUser(admin.Id, new UserChange(Role: Role.Viewer, Permissions: Permissions.Live)).Role);
+        Assert.Throws<LastAdminException>(() => _accounts.DeleteUser(second.Id));
+    }
+
+    [Fact]
+    public void Deleting_a_user_ends_their_sessions_and_raises_the_event()
+    {
+        _accounts.CreateFirstAdmin("Admin", "sim-admin-1");
+        UserRecord user = MakeUser("Ann");
+        string token = _accounts.OpenSession(user.Id);
+        int raised = 0;
+        _accounts.SessionsEnded += () => raised++;
+
+        Assert.True(_accounts.DeleteUser(user.Id));
+        Assert.False(_accounts.DeleteUser(user.Id));
+
+        Assert.Null(_accounts.FindSession(token));
+        Assert.Null(_accounts.FindUser(user.Id));
+        Assert.Equal(1, raised);
+    }
+
+    [Fact]
+    public void Setting_a_password_ends_every_session_and_asks_for_a_change_at_the_next_sign_in()
+    {
+        UserRecord user = MakeUser("Ann");
+        string token = _accounts.OpenSession(user.Id);
+        _accounts.OpenSessionFromBrowser(user.Id, null);
+
+        _accounts.SetPassword(user.Id, "set-by-an-admin-1", mustChange: true);
+
+        Assert.Null(_accounts.FindSession(token));
+        Assert.Equal(0, Sessions());
+        Assert.Equal(0, KnownBrowsers());
+        Assert.Null(_accounts.Verify("Ann", UserPassword));
+        Assert.True(_accounts.Verify("Ann", "set-by-an-admin-1")!.MustChangePassword);
+        Assert.Throws<KeyNotFoundException>(() => _accounts.SetPassword("nobody", "set-by-an-admin-1", mustChange: true));
+        Assert.Throws<ArgumentException>(() => _accounts.SetPassword(user.Id, "short", mustChange: true));
+
+        // Changing it oneself clears the mark.
+        string session = _accounts.OpenSession(user.Id);
+        Assert.True(_accounts.ChangePassword(user.Id, "chosen-by-ann-1", session));
+        Assert.False(_accounts.Verify("Ann", "chosen-by-ann-1")!.MustChangePassword);
+    }
+
+    [Fact]
+    public void A_session_is_not_opened_for_a_sign_in_that_checked_a_password_that_has_since_changed()
+    {
+        UserRecord user = MakeUser("Ann");
+        long epoch = _accounts.PasswordEpoch;
+        Assert.NotNull(_accounts.Verify("Ann", UserPassword));
+
+        _accounts.ChangePassword(user.Id, "chosen-by-ann-1", keepSessionToken: null);
+
+        Assert.Null(_accounts.TryOpenSessionFromBrowser(user.Id, null, epoch));
+        Assert.Equal(0, Sessions());
+        Assert.NotNull(_accounts.TryOpenSessionFromBrowser(user.Id, null, _accounts.PasswordEpoch));
+    }
+
+    [Fact]
+    public void The_last_use_of_a_user_is_written_with_the_session_at_the_touch_interval()
+    {
+        UserRecord user = MakeUser("Ann");
+        Assert.Null(_accounts.FindUser(user.Id)!.LastActiveUtc);
+        string token = _accounts.OpenSession(user.Id);
+        Assert.Null(_accounts.FindUser(user.Id)!.LastActiveUtc);
+
+        _time.Advance(AccountStore.TouchInterval + TimeSpan.FromSeconds(1));
+        _accounts.FindSession(token);
+
+        Assert.Equal(_time.GetUtcNow(), _accounts.FindUser(user.Id)!.LastActiveUtc);
+    }
+
+    [Fact]
+    public void An_e_mail_address_is_checked_by_a_plain_rule()
+    {
+        foreach (string good in new[] { "ann@example.com", "  a.b+c@mail.example.org ", string.Empty })
+        {
+            Assert.Null(AccountRules.CheckEmail(good));
+        }
+
+        foreach (string bad in new[] { "ann", "ann@", "@example.com", "ann@example", "ann@@example.com", "a nn@example.com", "ann@example..com", "ann@.example.com", new string('a', 255) + "@example.com" })
+        {
+            Assert.NotNull(AccountRules.CheckEmail(bad));
+        }
+
+        Assert.Equal("ann@example.com", AccountRules.EmailKey(" Ann@Example.COM "));
+        Assert.Null(AccountRules.EmailKey(string.Empty));
     }
 }

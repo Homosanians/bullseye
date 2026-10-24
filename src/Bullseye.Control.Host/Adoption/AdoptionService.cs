@@ -375,7 +375,7 @@ public sealed class AdoptionService(IMediaCore media, CameraStore cameras, Media
     /// <summary>Makes the adoption a camera, if its current roles passed their test. The adoption is forgotten only when it did.</summary>
     /// <exception cref="AdoptionGoneException">There is no such adoption.</exception>
     /// <exception cref="ArgumentException">The store refused the camera as described (a bug or a camera's odd text).</exception>
-    public async Task<ConfirmOutcome> ConfirmAsync(string id, CancellationToken cancellation, string? name = null)
+    public async Task<ConfirmOutcome> ConfirmAsync(string id, CancellationToken cancellation, string? name = null, string? addedByUserId = null)
     {
         // One at a time: two clicks on "Start recording" must not add the same camera twice, as gate and gate-2.
         await _confirming.WaitAsync(cancellation).ConfigureAwait(false);
@@ -430,7 +430,7 @@ public sealed class AdoptionService(IMediaCore media, CameraStore cameras, Media
             };
             try
             {
-                cameras.Add(record, new CameraSecret(userName, password, main, sub) { StreamLogin = streamLogin });
+                cameras.Add(record, new CameraSecret(userName, password, main, sub) { StreamLogin = streamLogin }, addedByUserId);
             }
             catch (CameraExistsException)
             {

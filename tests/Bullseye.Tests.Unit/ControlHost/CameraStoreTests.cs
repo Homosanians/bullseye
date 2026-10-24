@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text;
+using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Host.Store;
 using Bullseye.Security;
 using Bullseye.Tests.Unit.Media;
@@ -678,5 +679,93 @@ public sealed class CameraStoreTests : IDisposable
         // The row and its secret are from the same caller.
         Assert.Equal("password-" + (int.Parse(stored.Host.Split('.')[3], System.Globalization.CultureInfo.InvariantCulture) - 1), _store.Secret("gate").Password);
         Assert.Equal(1, _database.ConfigVersion);
+    }
+
+    // ---- Phase 1b, Task 9: scopes follow cameras (D4)
+
+    private AccountStore Accounts() => new(_database, _time, new System.Diagnostics.Metrics.Meter("Bullseye.Control"), 1_000);
+
+    private static Bullseye.Control.Host.Store.UserRecord MakeUser(AccountStore accounts, string name, Role role, CameraScope view, CameraScope edit) =>
+        accounts.CreateUser(new NewUser(name, null, role, PermissionRules.DefaultFor(role), view, edit, "a-long-enough-password"));
+
+    private void Raw(string sql, params (string Name, object Value)[] parameters)
+    {
+        using SqliteConnection connection = _database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = sql;
+        foreach ((string name, object value) in parameters)
+        {
+            command.Parameters.AddWithValue(name, value);
+        }
+
+        command.ExecuteNonQuery();
+    }
+
+    [Fact]
+    public void A_new_camera_joins_all_except_scopes_and_stays_out_of_none_except_scopes()
+    {
+        AccountStore accounts = Accounts();
+        var all = MakeUser(accounts, "All", Role.Viewer, CameraScope.AllExcept("old"), CameraScope.None);
+        var some = MakeUser(accounts, "Some", Role.Viewer, CameraScope.NoneExcept("old"), CameraScope.None);
+
+        _store.Add(Camera("gate"), Secret());
+
+        Assert.True(accounts.FindUser(all.Id)!.ViewScope.Contains("gate"));
+        Assert.False(accounts.FindUser(some.Id)!.ViewScope.Contains("gate"));
+        Assert.Equal(CameraScope.AllExcept("old"), accounts.FindUser(all.Id)!.ViewScope);
+    }
+
+    [Fact]
+    public void A_camera_an_editor_adds_joins_their_edit_scope()
+    {
+        AccountStore accounts = Accounts();
+        var adder = MakeUser(accounts, "Adder", Role.Editor, CameraScope.NoneExcept(), CameraScope.NoneExcept());
+        var other = MakeUser(accounts, "Other", Role.Editor, CameraScope.NoneExcept(), CameraScope.NoneExcept());
+
+        _store.Add(Camera("gate"), Secret(), adder.Id);
+
+        Assert.True(accounts.FindUser(adder.Id)!.EditScope.Contains("gate"));
+        Assert.True(accounts.FindUser(adder.Id)!.ToAccessUser().EditScope.Contains("gate"));
+        Assert.False(accounts.FindUser(other.Id)!.EditScope.Contains("gate"));
+    }
+
+    [Fact]
+    public void A_deleted_camera_leaves_every_users_lists_and_every_notification_filter()
+    {
+        AccountStore accounts = Accounts();
+        _store.Add(Camera("gate"), Secret());
+        var a = MakeUser(accounts, "A", Role.Editor, CameraScope.AllExcept("gate"), CameraScope.NoneExcept("gate"));
+        var b = MakeUser(accounts, "B", Role.Viewer, CameraScope.NoneExcept("gate", "yard"), CameraScope.None);
+        Raw("INSERT INTO notification_scopes (user_id, cameras) VALUES ($u, $c);", ("$u", a.Id), ("$c", CameraScopeJson.Write(CameraScope.NoneExcept("gate", "yard"))));
+        Raw("INSERT INTO notification_scopes (user_id, cameras) VALUES ($u, $c);", ("$u", b.Id), ("$c", "damaged"));
+
+        _store.Delete("gate");
+
+        Assert.Equal(CameraScope.All, accounts.FindUser(a.Id)!.ViewScope);
+        Assert.Equal(CameraScope.None, accounts.FindUser(a.Id)!.EditScope);
+        Assert.Equal(CameraScope.NoneExcept("yard"), accounts.FindUser(b.Id)!.ViewScope);
+        string Filter(string user)
+        {
+            using SqliteConnection connection = _database.Connect();
+            using SqliteCommand command = connection.CreateCommand();
+            command.CommandText = "SELECT cameras FROM notification_scopes WHERE user_id = $u;";
+            command.Parameters.AddWithValue("$u", user);
+            return (string)command.ExecuteScalar()!;
+        }
+
+        Assert.Equal(CameraScope.NoneExcept("yard"), CameraScopeJson.Read(Filter(a.Id)));
+        Assert.Equal("damaged", Filter(b.Id));
+
+        // The id is reused later: it starts like any new camera.
+        Assert.Equal(CameraScope.AllExcept(), CameraScopeJson.Read(CameraScopeJson.Write(CameraScope.AllExcept())));
+    }
+
+    [Fact]
+    public void A_scope_is_written_sorted_and_read_back_equal()
+    {
+        CameraScope scope = CameraScope.NoneExcept("b", "a");
+
+        Assert.Equal("{\"kind\":\"noneExcept\",\"cameras\":[\"a\",\"b\"]}", CameraScopeJson.Write(scope));
+        Assert.Equal(scope, CameraScopeJson.Read(CameraScopeJson.Write(scope)));
     }
 }

@@ -2,15 +2,76 @@ using System.Diagnostics.Metrics;
 using System.Security.Cryptography;
 using System.Text;
 using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Host.Hosting;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Logging;
 
 namespace Bullseye.Control.Host.Store;
 
 /// <summary>
-/// A user as the control plane keeps it. Scopes come with Phase 5; the one user of Phase 1 is an
-/// admin, who has every camera. It holds neither the password nor its hash.
+/// A user as the control plane keeps it: who, what they may do and on which cameras. It holds neither
+/// the password nor its hash. <see cref="Permissions"/> is what the user holds now: a stored empty set
+/// (every row from before Phase 1b) reads as what their role held then (<see cref="PermissionRules.DefaultFor"/>).
 /// </summary>
-public sealed record UserRecord(string Id, string Name, Role Role);
+public sealed record UserRecord(string Id, string Name, Role Role)
+{
+    public Permissions Permissions { get; init; }
+
+    public CameraScope ViewScope { get; init; } = CameraScope.All;
+
+    public CameraScope EditScope { get; init; } = CameraScope.None;
+
+    public string? Email { get; init; }
+
+    public UserStatus Status { get; init; } = UserStatus.Active;
+
+    public bool MustChangePassword { get; init; }
+
+    public DateTimeOffset? LastActiveUtc { get; init; }
+
+    public AccessLevel Level => PermissionRules.LevelOf(Role, Permissions);
+
+    /// <summary>The user as access control decides on them. An admin holds every permission whatever is stored.</summary>
+    public User ToAccessUser() => new(Id, Role, ViewScope, EditScope) { Permissions = Role == Role.Admin ? Permissions.All : Permissions };
+}
+
+/// <summary>Whether a user can sign in: <c>Active</c>; <c>Invited</c> (no password yet); or <c>Disabled</c> by an admin.</summary>
+public enum UserStatus
+{
+    Active,
+    Invited,
+    Disabled,
+}
+
+/// <summary>A user to make. A null <paramref name="Password"/> makes an invited user, who chooses it from an invite.</summary>
+public sealed record NewUser(string Name, string? Email, Role Role, Permissions Permissions, CameraScope ViewScope, CameraScope EditScope, string? Password)
+{
+    /// <summary>Without the password: a record prints every member.</summary>
+    public override string ToString() => nameof(NewUser);
+}
+
+/// <summary>What to change about a user; a null member is left as it is.</summary>
+public sealed record UserChange(
+    string? Name = null,
+    string? Email = null,
+    bool ClearEmail = false,
+    Role? Role = null,
+    Permissions? Permissions = null,
+    CameraScope? ViewScope = null,
+    CameraScope? EditScope = null,
+    bool? Disabled = null);
+
+/// <summary>An invite that can still be used: whose it is and until when.</summary>
+public sealed record InviteRecord(string UserId, string UserName, DateTimeOffset ExpiresUtc);
+
+/// <summary>A user's name or e-mail address is another user's. <see cref="Field"/> is <c>name</c> or <c>email</c>; the message repeats nothing.</summary>
+public sealed class AccountConflictException(string field) : Exception($"This {field} is used by another user.")
+{
+    public string Field { get; } = field;
+}
+
+/// <summary>The change would leave the box without an active admin.</summary>
+public sealed class LastAdminException() : Exception("The last active admin cannot be demoted, disabled or deleted.");
 
 /// <summary>
 /// The two tokens a sign-in gives the browser. Not a record, so that no <c>ToString</c> prints them.
@@ -109,8 +170,21 @@ public sealed class AccountStore
     private const string EndedByTime = "expired";
     private const string EndedByLimit = "limit";
     private const string EndedByPasswordChange = "password_changed";
+    private const string EndedByUserChange = "user_changed";
+    private const string EndedByDeletion = "user_deleted";
+
+    /// <summary>How long an invite can be used.</summary>
+    public static readonly TimeSpan InviteLifetime = TimeSpan.FromHours(72);
+
+    // The stored "hash" of a user who has no password yet. It is no hash of ours, so no password matches it.
+    private const string NoPassword = "!";
+
+    private const string UserColumns =
+        "users.id, users.name, users.role, users.permissions, users.view_scope, users.edit_scope, users.email, users.status, users.must_change_password, users.last_active_ms";
 
     private readonly ControlDatabase _database;
+    private readonly ILogger? _logger;
+    private long _passwordEpoch;
     private readonly TimeProvider _time;
     private readonly int _iterations;
     private readonly string _noSuchUser;
@@ -125,14 +199,16 @@ public sealed class AccountStore
     /// <param name="database">The control database.</param>
     /// <param name="time">The clock sessions are timed by.</param>
     /// <param name="meter">The process's <c>Bullseye.Control</c> meter, owned by the host; the store adds its instruments to it.</param>
-    public AccountStore(ControlDatabase database, TimeProvider time, Meter meter)
-        : this(database, time, meter, PasswordHasher.Iterations)
+    /// <param name="logger">Where a stored value that cannot be read is said (a damaged camera scope); none is fine.</param>
+    public AccountStore(ControlDatabase database, TimeProvider time, Meter meter, ILogger? logger = null)
+        : this(database, time, meter, PasswordHasher.Iterations, logger)
     {
     }
 
     /// <summary>A store that hashes at another cost: for the tests, which cannot afford the real one hundreds of times.</summary>
-    internal AccountStore(ControlDatabase database, TimeProvider time, Meter meter, int iterations)
+    internal AccountStore(ControlDatabase database, TimeProvider time, Meter meter, int iterations, ILogger? logger = null)
     {
+        _logger = logger;
         ArgumentNullException.ThrowIfNull(database);
         ArgumentNullException.ThrowIfNull(time);
         ArgumentNullException.ThrowIfNull(meter);
@@ -165,7 +241,7 @@ public sealed class AccountStore
         _ended = meter.CreateCounter<long>(
             "bullseye.control.sessions.ended",
             "{session}",
-            "Sessions ended, by reason: signed_out, expired (idle or past its lifetime), limit (its user opened too many) or password_changed.");
+            "Sessions ended, by reason: signed_out, expired (idle or past its lifetime), limit (its user opened too many), password_changed, user_changed (level, permissions, scopes or status changed) or user_deleted.");
         _touchFailures = meter.CreateCounter<long>(
             "bullseye.control.sessions.touch_failures",
             "{failure}",
@@ -206,7 +282,12 @@ public sealed class AccountStore
             throw new ArgumentException(string.Join(' ', problems.Select(problem => problem.Message)));
         }
 
-        var user = new UserRecord(Guid.NewGuid().ToString("N"), name.Trim(), Role.Admin);
+        var user = new UserRecord(Guid.NewGuid().ToString("N"), name.Trim(), Role.Admin)
+        {
+            Permissions = Permissions.All,
+            ViewScope = CameraScope.All,
+            EditScope = CameraScope.None,
+        };
         string nameKey = AccountRules.NameKey(name)!;
         string hash = PasswordHasher.Hash(password, _iterations);
         long now = Now();
@@ -215,9 +296,10 @@ public sealed class AccountStore
             using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = """
-                INSERT INTO users (id, name, name_key, password_hash, role, created_ms)
-                SELECT $id, $name, $key, $hash, $role, $now WHERE NOT EXISTS (SELECT 1 FROM users);
+                INSERT INTO users (id, name, name_key, password_hash, role, created_ms, permissions)
+                SELECT $id, $name, $key, $hash, $role, $now, $permissions WHERE NOT EXISTS (SELECT 1 FROM users);
                 """;
+            command.Parameters.AddWithValue("$permissions", WriteNames(Permissions.All));
             command.Parameters.AddWithValue("$id", user.Id);
             command.Parameters.AddWithValue("$name", user.Name);
             command.Parameters.AddWithValue("$key", nameKey);
@@ -246,13 +328,15 @@ public sealed class AccountStore
         {
             using SqliteConnection connection = _database.Connect();
             using SqliteCommand command = connection.CreateCommand();
-            command.CommandText = "SELECT id, name, role, password_hash FROM users WHERE name_key = $key;";
+            command.CommandText = $"SELECT {UserColumns}, users.password_hash FROM users WHERE users.name_key = $key;";
             command.Parameters.AddWithValue("$key", nameKey);
             using SqliteDataReader reader = command.ExecuteReader();
-            if (reader.Read() && ReadUser(reader) is { } found && PasswordHasher.IsReadable(reader.GetString(3)))
+
+            // A user who is not active (invited, disabled) is checked against the hash nobody's password matches, like a name that does not exist.
+            if (reader.Read() && ReadUser(reader) is { Status: UserStatus.Active } found && PasswordHasher.IsReadable(reader.GetString(10)))
             {
                 user = found;
-                hash = reader.GetString(3);
+                hash = reader.GetString(10);
             }
         }
 
@@ -278,14 +362,12 @@ public sealed class AccountStore
     /// every known browser of theirs but the one named, so that whoever else was signed in with the
     /// old password is out.
     /// <para>
-    /// For the task that adds a route to this (none exists in Phase 1). First: this does not ask
-    /// for the old password. The route must verify it through the sign-in throttle without opening
-    /// a session; that needs a method on <c>SignInService</c> beside <c>SignIn</c> (Begin, Verify,
-    /// Succeeded), which is not written yet. Second: a sign-in that verified the OLD password just
-    /// before this change can still open its session just after it, because verifying and opening
-    /// are two steps. Close that in the same change: open the session in the write that checks the
-    /// stored hash is still the one verified, or keep the time of the change on the user and
-    /// refuse sessions older than it other than the kept one.
+    /// This does not ask for the old password: the route verifies it through the sign-in throttle without
+    /// opening a session (<c>SignInService.CheckPasswordAsync</c>). A sign-in that verified the OLD password
+    /// just before this change cannot open its session just after it: every change of a password counts up
+    /// <see cref="PasswordEpoch"/> inside the write, and a session is opened only while the count is the one
+    /// the sign-in read before it verified (<see cref="TryOpenSessionFromBrowser"/>). The change also clears
+    /// the user's "must change the password" mark.
     /// </para>
     /// </summary>
     /// <param name="userId">The user.</param>
@@ -311,11 +393,12 @@ public sealed class AccountStore
         (bool changed, int expired, int ended) = _database.Write((connection, transaction) =>
         {
             int swept = Sweep(connection, transaction, now);
-            if (Execute(connection, transaction, "UPDATE users SET password_hash = $hash WHERE id = $user;", ("$hash", hash), ("$user", userId)) == 0)
+            if (Execute(connection, transaction, "UPDATE users SET password_hash = $hash, must_change_password = 0 WHERE id = $user;", ("$hash", hash), ("$user", userId)) == 0)
             {
                 return (false, swept, 0);
             }
 
+            Interlocked.Increment(ref _passwordEpoch);
             int others = Execute(connection, transaction, "DELETE FROM sessions WHERE user_id = $user AND token_hash <> $keep;", ("$user", userId), ("$keep", keepSession));
             Execute(connection, transaction, "DELETE FROM known_browsers WHERE user_id = $user AND token_hash <> $keep;", ("$user", userId), ("$keep", keepBrowser));
             return (true, swept, others);
@@ -332,7 +415,22 @@ public sealed class AccountStore
 
     /// <summary>Opens a session for a user that exists, without a known-browser token.</summary>
     /// <returns>The token to give the browser. It is not stored and cannot be read back.</returns>
-    public string OpenSession(string userId) => Open(userId, browserToken: null, remember: false).SessionToken;
+    public string OpenSession(string userId) => Open(userId, browserToken: null, remember: false, verifiedEpoch: null)!.SessionToken;
+
+    /// <summary>
+    /// The number of password changes this store has made (and invites accepted, and passwords set by an admin).
+    /// A sign-in reads it before it verifies a password and opens its session only if it is still the same
+    /// (<see cref="TryOpenSessionFromBrowser"/>).
+    /// </summary>
+    public long PasswordEpoch => Interlocked.Read(ref _passwordEpoch);
+
+    /// <summary>
+    /// <see cref="OpenSessionFromBrowser"/> for a sign-in, in the same write checking that no password changed
+    /// since <paramref name="verifiedEpoch"/> was read and that the user is still active.
+    /// </summary>
+    /// <returns>The tokens, or null when a password changed meanwhile or the user was disabled: the sign-in is refused.</returns>
+    public SessionTokens? TryOpenSessionFromBrowser(string userId, string? browserToken, long verifiedEpoch) =>
+        Open(userId, browserToken, remember: true, verifiedEpoch);
 
     /// <summary>
     /// Opens a session after the right password was typed, and makes the browser a known one, in one
@@ -341,7 +439,7 @@ public sealed class AccountStore
     /// <param name="userId">A user that exists.</param>
     /// <param name="browserToken">The known-browser token the browser presented, or null. When it is this user's and still good it is kept (and its time renewed); otherwise a new one is made.</param>
     /// <returns>Both tokens to give the browser. Neither is stored and neither can be read back.</returns>
-    public SessionTokens OpenSessionFromBrowser(string userId, string? browserToken) => Open(userId, browserToken, remember: true);
+    public SessionTokens OpenSessionFromBrowser(string userId, string? browserToken) => Open(userId, browserToken, remember: true, verifiedEpoch: null)!;
 
     /// <summary>
     /// What the sign-in throttle counts a browser's attempts under, when the token is a known
@@ -394,20 +492,20 @@ public sealed class AccountStore
         using (SqliteConnection connection = _database.Connect())
         using (SqliteCommand command = connection.CreateCommand())
         {
-            command.CommandText = """
-                SELECT users.id, users.name, users.role, sessions.created_ms, sessions.last_seen_ms
+            command.CommandText = $"""
+                SELECT {UserColumns}, sessions.created_ms, sessions.last_seen_ms
                 FROM sessions JOIN users ON users.id = sessions.user_id WHERE sessions.token_hash = $hash;
                 """;
             command.Parameters.AddWithValue("$hash", hash);
             using SqliteDataReader reader = command.ExecuteReader();
-            if (!reader.Read() || ReadUser(reader) is not { } found)
+            if (!reader.Read() || ReadUser(reader) is not { Status: UserStatus.Active } found)
             {
                 return null;
             }
 
             user = found;
-            created = reader.GetInt64(3);
-            lastSeen = reader.GetInt64(4);
+            created = reader.GetInt64(10);
+            lastSeen = reader.GetInt64(11);
         }
 
         if (now - lastSeen >= Milliseconds(SessionIdleLimit)
@@ -448,6 +546,429 @@ public sealed class AccountStore
         }
     }
 
+    /// <summary>Every user, by name.</summary>
+    public IReadOnlyList<UserRecord> ListUsers()
+    {
+        using SqliteConnection connection = _database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = $"SELECT {UserColumns} FROM users ORDER BY users.name_key;";
+        using SqliteDataReader reader = command.ExecuteReader();
+        var users = new List<UserRecord>();
+        while (reader.Read())
+        {
+            if (ReadUser(reader) is { } user)
+            {
+                users.Add(user);
+            }
+        }
+
+        return users;
+    }
+
+    /// <summary>The user of this id, or null.</summary>
+    public UserRecord? FindUser(string userId)
+    {
+        ArgumentNullException.ThrowIfNull(userId);
+        using SqliteConnection connection = _database.Connect();
+        return ReadOne(connection, null, userId);
+    }
+
+    /// <summary>
+    /// Makes a user. With a password the user is active and must change it at the first sign-in; without one
+    /// the user is invited and chooses it from an invite (<see cref="IssueInvite"/>). Every kind of user other
+    /// than an admin keeps the permissions and scopes given; an admin holds every permission.
+    /// </summary>
+    /// <exception cref="AccountConflictException">The name, or the e-mail address, is another user's (whatever its case).</exception>
+    /// <exception cref="ArgumentException">The name, e-mail address or password is outside <see cref="AccountRules"/>.</exception>
+    public UserRecord CreateUser(NewUser user)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        RequireRules(user.Name, user.Email, user.Password);
+        string nameKey = AccountRules.NameKey(user.Name)!;
+        string? email = EmailOf(user.Email);
+        string? emailKey = AccountRules.EmailKey(email);
+        string hash = user.Password is null ? NoPassword : PasswordHasher.Hash(user.Password, _iterations);
+        Permissions permissions = user.Role == Role.Admin ? Permissions.All : user.Permissions;
+        var record = new UserRecord(Guid.NewGuid().ToString("N"), user.Name.Trim(), user.Role)
+        {
+            Permissions = permissions,
+            ViewScope = user.ViewScope,
+            EditScope = user.EditScope,
+            Email = email,
+            Status = user.Password is null ? UserStatus.Invited : UserStatus.Active,
+            MustChangePassword = user.Password is not null,
+        };
+        long now = Now();
+        _database.Write((connection, transaction) =>
+        {
+            RequireUnused(connection, transaction, nameKey, emailKey, exceptUserId: null);
+            Execute(
+                connection,
+                transaction,
+                """
+                INSERT INTO users (id, name, name_key, password_hash, role, created_ms, permissions, view_scope, edit_scope, email, email_key, status, must_change_password)
+                VALUES ($id, $name, $key, $hash, $role, $now, $permissions, $view, $edit, $email, $emailKey, $status, $must);
+                """,
+                ("$id", record.Id),
+                ("$name", record.Name),
+                ("$key", nameKey),
+                ("$hash", hash),
+                ("$role", record.Role.ToString()),
+                ("$now", now),
+                ("$permissions", WriteNames(permissions)),
+                ("$view", CameraScopeJson.Write(record.ViewScope)),
+                ("$edit", CameraScopeJson.Write(record.EditScope)),
+                ("$email", (object?)email ?? DBNull.Value),
+                ("$emailKey", (object?)emailKey ?? DBNull.Value),
+                ("$status", StatusText(record.Status)),
+                ("$must", record.MustChangePassword ? 1 : 0));
+            return 0;
+        });
+        return record;
+    }
+
+    /// <summary>
+    /// Changes a user. When the level, the permissions, the scopes or the status change, the user's sessions end in
+    /// the same transaction (a narrowing must not wait for a session to lapse); a new name or e-mail address keeps them.
+    /// </summary>
+    /// <exception cref="KeyNotFoundException">There is no such user.</exception>
+    /// <exception cref="AccountConflictException">The name, or the e-mail address, is another user's.</exception>
+    /// <exception cref="LastAdminException">The change would leave no active admin.</exception>
+    /// <exception cref="ArgumentException">The name or e-mail address is outside <see cref="AccountRules"/>.</exception>
+    public UserRecord UpdateUser(string userId, UserChange change)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(userId);
+        ArgumentNullException.ThrowIfNull(change);
+        RequireRules(change.Name ?? "x", change.ClearEmail ? null : change.Email, password: null);
+        (UserRecord updated, int ended) = _database.Write((connection, transaction) =>
+        {
+            (UserRecord current, string hash) = ReadWithHash(connection, transaction, userId) ?? throw new KeyNotFoundException("There is no such user.");
+            string name = change.Name is null ? current.Name : change.Name.Trim();
+            string? email = change.ClearEmail ? null : change.Email is null ? current.Email : EmailOf(change.Email);
+            Role role = change.Role ?? current.Role;
+            Permissions permissions = role == Role.Admin ? Permissions.All : change.Permissions ?? current.Permissions;
+            CameraScope view = change.ViewScope ?? current.ViewScope;
+            CameraScope edit = change.EditScope ?? current.EditScope;
+            UserStatus status = change.Disabled switch
+            {
+                true => UserStatus.Disabled,
+                false when current.Status == UserStatus.Disabled => hash == NoPassword ? UserStatus.Invited : UserStatus.Active,
+                _ => current.Status,
+            };
+
+            string? emailKey = AccountRules.EmailKey(email);
+            RequireUnused(connection, transaction, AccountRules.NameKey(name)!, emailKey, userId);
+            bool wasActiveAdmin = current is { Role: Role.Admin, Status: UserStatus.Active };
+            bool willBeActiveAdmin = role == Role.Admin && status == UserStatus.Active;
+            if (wasActiveAdmin && !willBeActiveAdmin && ActiveAdmins(connection, transaction) <= 1)
+            {
+                throw new LastAdminException();
+            }
+
+            Execute(
+                connection,
+                transaction,
+                """
+                UPDATE users SET name = $name, name_key = $key, email = $email, email_key = $emailKey, role = $role,
+                    permissions = $permissions, view_scope = $view, edit_scope = $edit, status = $status
+                WHERE id = $id;
+                """,
+                ("$name", name),
+                ("$key", AccountRules.NameKey(name)!),
+                ("$email", (object?)email ?? DBNull.Value),
+                ("$emailKey", (object?)emailKey ?? DBNull.Value),
+                ("$role", role.ToString()),
+                ("$permissions", WriteNames(permissions)),
+                ("$view", CameraScopeJson.Write(view)),
+                ("$edit", CameraScopeJson.Write(edit)),
+                ("$status", StatusText(status)),
+                ("$id", userId));
+            bool narrowed = role != current.Role
+                || permissions != current.Permissions
+                || !view.Equals(current.ViewScope)
+                || !edit.Equals(current.EditScope)
+                || status != current.Status;
+            int sessions = narrowed ? Execute(connection, transaction, "DELETE FROM sessions WHERE user_id = $user;", ("$user", userId)) : 0;
+            return (current with
+            {
+                Name = name,
+                Email = email,
+                Role = role,
+                Permissions = permissions,
+                ViewScope = view,
+                EditScope = edit,
+                Status = status,
+            }, sessions);
+        });
+        EndedOnPurpose(ended, EndedByUserChange);
+        return updated;
+    }
+
+    /// <summary>Deletes a user with their sessions, invites, notification settings and devices for push (all cascade).</summary>
+    /// <returns>False when there is no such user.</returns>
+    /// <exception cref="LastAdminException">The user is the last active admin.</exception>
+    public bool DeleteUser(string userId)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(userId);
+        (bool deleted, int ended) = _database.Write((connection, transaction) =>
+        {
+            if (ReadOne(connection, transaction, userId) is not { } current)
+            {
+                return (false, 0);
+            }
+
+            if (current is { Role: Role.Admin, Status: UserStatus.Active } && ActiveAdmins(connection, transaction) <= 1)
+            {
+                throw new LastAdminException();
+            }
+
+            int sessions = Execute(connection, transaction, "DELETE FROM sessions WHERE user_id = $user;", ("$user", userId));
+            Execute(connection, transaction, "DELETE FROM users WHERE id = $user;", ("$user", userId));
+            return (true, sessions);
+        });
+        EndedOnPurpose(ended, EndedByDeletion);
+        return deleted;
+    }
+
+    /// <summary>
+    /// Makes an invite for a user: a random 256-bit token, stored only as its SHA-256, good for
+    /// <see cref="InviteLifetime"/> and for one use. Any earlier invite of the user stops working.
+    /// </summary>
+    /// <returns>The token. It is not stored and cannot be read back.</returns>
+    /// <exception cref="KeyNotFoundException">There is no such user.</exception>
+    /// <exception cref="InvalidOperationException">The user is disabled.</exception>
+    public string IssueInvite(string userId)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(userId);
+        string token = NewToken();
+        byte[] hash = HashOf(token);
+        long now = Now();
+        _database.Write((connection, transaction) =>
+        {
+            UserRecord user = ReadOne(connection, transaction, userId) ?? throw new KeyNotFoundException("There is no such user.");
+            if (user.Status == UserStatus.Disabled)
+            {
+                throw new InvalidOperationException("A disabled user cannot be invited.");
+            }
+
+            Execute(connection, transaction, "DELETE FROM invites WHERE user_id = $user OR expires_ms <= $now;", ("$user", userId), ("$now", now));
+            Execute(
+                connection,
+                transaction,
+                "INSERT INTO invites (token_hash, user_id, created_ms, expires_ms) VALUES ($hash, $user, $now, $expires);",
+                ("$hash", hash),
+                ("$user", userId),
+                ("$now", now),
+                ("$expires", now + Milliseconds(InviteLifetime)));
+            return 0;
+        });
+        return token;
+    }
+
+    /// <summary>Whose invite this is, when the token is a live one: made by us, not used, not expired, its user not disabled. Null otherwise, whatever the reason.</summary>
+    public InviteRecord? InspectInvite(string? token)
+    {
+        if (!IsToken(token))
+        {
+            return null;
+        }
+
+        using SqliteConnection connection = _database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT users.id, users.name, invites.expires_ms FROM invites JOIN users ON users.id = invites.user_id
+            WHERE invites.token_hash = $hash AND invites.expires_ms > $now AND users.status <> 'disabled';
+            """;
+        command.Parameters.AddWithValue("$hash", HashOf(token!));
+        command.Parameters.AddWithValue("$now", Now());
+        using SqliteDataReader reader = command.ExecuteReader();
+        return reader.Read()
+            ? new InviteRecord(reader.GetString(0), reader.GetString(1), DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(2)))
+            : null;
+    }
+
+    /// <summary>
+    /// Uses an invite: the user gets the password, is active, and the invite is gone, all in one write, so of any
+    /// number of callers with the token exactly one wins. The user's other sessions and known browsers end, as at
+    /// any password change.
+    /// </summary>
+    /// <returns>The user, or null when the token is not a live invite (including one used a moment ago).</returns>
+    /// <exception cref="ArgumentException">The password is outside <see cref="AccountRules"/>; the invite is not used.</exception>
+    public UserRecord? AcceptInvite(string? token, string password)
+    {
+        ArgumentNullException.ThrowIfNull(password);
+        if (InspectInvite(token) is not { } invite)
+        {
+            return null;
+        }
+
+        if (AccountRules.CheckPassword(password, invite.UserName) is { } problem)
+        {
+            throw new ArgumentException(problem.Message);
+        }
+
+        string hash = PasswordHasher.Hash(password, _iterations);
+        byte[] tokenHash = HashOf(token!);
+        long now = Now();
+        (bool used, int ended) = _database.Write((connection, transaction) =>
+        {
+            // Delete first: the row is what is used, and it can be deleted once.
+            int taken = Execute(
+                connection,
+                transaction,
+                "DELETE FROM invites WHERE token_hash = $hash AND expires_ms > $now AND user_id IN (SELECT id FROM users WHERE status <> 'disabled');",
+                ("$hash", tokenHash),
+                ("$now", now));
+            if (taken == 0)
+            {
+                return (false, 0);
+            }
+
+            Execute(
+                connection,
+                transaction,
+                "UPDATE users SET password_hash = $hash, status = 'active', must_change_password = 0 WHERE id = $user;",
+                ("$hash", hash),
+                ("$user", invite.UserId));
+            Interlocked.Increment(ref _passwordEpoch);
+            Execute(connection, transaction, "DELETE FROM known_browsers WHERE user_id = $user;", ("$user", invite.UserId));
+            return (true, Execute(connection, transaction, "DELETE FROM sessions WHERE user_id = $user;", ("$user", invite.UserId)));
+        });
+        EndedOnPurpose(ended, EndedByPasswordChange);
+        return used ? FindUser(invite.UserId) : null;
+    }
+
+    /// <summary>
+    /// Sets a user's password without the old one (an admin does this). Every session and known browser of the
+    /// user ends, a user who was only invited becomes active, and the user must change the password at the next
+    /// sign-in when <paramref name="mustChange"/> is true.
+    /// </summary>
+    /// <exception cref="KeyNotFoundException">There is no such user.</exception>
+    /// <exception cref="ArgumentException">The password is outside <see cref="AccountRules"/>.</exception>
+    public void SetPassword(string userId, string password, bool mustChange)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(userId);
+        ArgumentNullException.ThrowIfNull(password);
+        string name = NameOf(userId) ?? throw new KeyNotFoundException("There is no such user.");
+        if (AccountRules.CheckPassword(password, name) is { } problem)
+        {
+            throw new ArgumentException(problem.Message);
+        }
+
+        string hash = PasswordHasher.Hash(password, _iterations);
+        int ended = _database.Write((connection, transaction) =>
+        {
+            if (Execute(
+                connection,
+                transaction,
+                "UPDATE users SET password_hash = $hash, must_change_password = $must, status = CASE status WHEN 'invited' THEN 'active' ELSE status END WHERE id = $user;",
+                ("$hash", hash),
+                ("$must", mustChange ? 1 : 0),
+                ("$user", userId)) == 0)
+            {
+                throw new KeyNotFoundException("There is no such user.");
+            }
+
+            Interlocked.Increment(ref _passwordEpoch);
+            Execute(connection, transaction, "DELETE FROM invites WHERE user_id = $user;", ("$user", userId));
+            Execute(connection, transaction, "DELETE FROM known_browsers WHERE user_id = $user;", ("$user", userId));
+            return Execute(connection, transaction, "DELETE FROM sessions WHERE user_id = $user;", ("$user", userId));
+        });
+        EndedOnPurpose(ended, EndedByPasswordChange);
+    }
+
+    /// <summary>Ends every session of a user (raising <see cref="SessionsEnded"/>).</summary>
+    public void EndSessions(string userId)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(userId);
+        int ended = _database.Write((connection, transaction) =>
+            Execute(connection, transaction, "DELETE FROM sessions WHERE user_id = $user;", ("$user", userId)));
+        EndedOnPurpose(ended, EndedByUserChange);
+    }
+
+    /// <summary>How many admins are active: the number the last-admin rule counts.</summary>
+    public int ActiveAdminCount()
+    {
+        using SqliteConnection connection = _database.Connect();
+        return ActiveAdmins(connection, null);
+    }
+
+    private static int ActiveAdmins(SqliteConnection connection, SqliteTransaction? transaction)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT COUNT(*) FROM users WHERE role = 'Admin' AND status = 'active';";
+        return Convert.ToInt32(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private UserRecord? ReadOne(SqliteConnection connection, SqliteTransaction? transaction, string userId) =>
+        ReadWithHash(connection, transaction, userId)?.User;
+
+    private (UserRecord User, string Hash)? ReadWithHash(SqliteConnection connection, SqliteTransaction? transaction, string userId)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = $"SELECT {UserColumns}, users.password_hash FROM users WHERE users.id = $id;";
+        command.Parameters.AddWithValue("$id", userId);
+        using SqliteDataReader reader = command.ExecuteReader();
+        return reader.Read() && ReadUser(reader) is { } user ? (user, reader.GetString(10)) : null;
+    }
+
+    private static void RequireUnused(SqliteConnection connection, SqliteTransaction transaction, string nameKey, string? emailKey, string? exceptUserId)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT 1 FROM users WHERE name_key = $key AND id <> $except;";
+        command.Parameters.AddWithValue("$key", nameKey);
+        command.Parameters.AddWithValue("$except", exceptUserId ?? string.Empty);
+        if (command.ExecuteScalar() is not null)
+        {
+            throw new AccountConflictException("name");
+        }
+
+        if (emailKey is null)
+        {
+            return;
+        }
+
+        command.CommandText = "SELECT 1 FROM users WHERE email_key = $key AND id <> $except;";
+        command.Parameters["$key"].Value = emailKey;
+        if (command.ExecuteScalar() is not null)
+        {
+            throw new AccountConflictException("email");
+        }
+    }
+
+    private static void RequireRules(string name, string? email, string? password)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        AccountProblem? problem = AccountRules.CheckName(name)
+            ?? AccountRules.CheckEmail(email)
+            ?? (password is null ? null : AccountRules.CheckPassword(password, name));
+        if (problem is not null)
+        {
+            throw new ArgumentException(problem.Message);
+        }
+    }
+
+    private static string? EmailOf(string? email) => string.IsNullOrWhiteSpace(email) ? null : email.Trim();
+
+    private static string StatusText(UserStatus status) => status switch
+    {
+        UserStatus.Active => "active",
+        UserStatus.Invited => "invited",
+        _ => "disabled",
+    };
+
+    private void EndedOnPurpose(int sessions, string reason)
+    {
+        Count(sessions, reason);
+        if (sessions > 0)
+        {
+            SessionsEnded?.Invoke();
+        }
+    }
+
     /// <summary>
     /// Stores the password again at this release's cost. Only while the stored hash is still the one
     /// that was verified, so a password changed in the meantime is not put back. A failure to write
@@ -482,11 +1003,74 @@ public sealed class AccountStore
 
     private static long Milliseconds(TimeSpan span) => (long)span.TotalMilliseconds;
 
-    /// <summary>The user in the first three columns, or null when the stored role is none this release knows: such a user is nobody.</summary>
-    private static UserRecord? ReadUser(SqliteDataReader reader) =>
-        Enum.TryParse(reader.GetString(2), out Role role) && Enum.IsDefined(role)
-            ? new UserRecord(reader.GetString(0), reader.GetString(1), role)
-            : null;
+    /// <summary>
+    /// The user in the first ten columns (<see cref="UserColumns"/>), or null when the stored role is none this
+    /// release knows: such a user is nobody. Whatever else cannot be read fails closed: a damaged scope is no
+    /// cameras (and is logged), a damaged permission set is none, a status this release does not know is disabled.
+    /// </summary>
+    private UserRecord? ReadUser(SqliteDataReader reader)
+    {
+        if (!Enum.TryParse(reader.GetString(2), out Role role) || !Enum.IsDefined(role))
+        {
+            return null;
+        }
+
+        string id = reader.GetString(0);
+        return new UserRecord(id, reader.GetString(1), role)
+        {
+            Permissions = ReadPermissions(reader.GetString(3), role),
+            ViewScope = ReadScope(reader.GetString(4), id, "view"),
+            EditScope = ReadScope(reader.GetString(5), id, "edit"),
+            Email = reader.IsDBNull(6) ? null : reader.GetString(6),
+            Status = reader.GetString(7) switch
+            {
+                "active" => UserStatus.Active,
+                "invited" => UserStatus.Invited,
+                _ => UserStatus.Disabled,
+            },
+            MustChangePassword = reader.GetInt64(8) != 0,
+            LastActiveUtc = reader.IsDBNull(9) ? null : DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(9)),
+        };
+    }
+
+    /// <summary>The stored wire names; empty (a row from before Phase 1b) is what the role held then; a name nobody knows is no permission at all.</summary>
+    private static Permissions ReadPermissions(string stored, Role role)
+    {
+        if (stored.Length == 0)
+        {
+            return PermissionRules.DefaultFor(role);
+        }
+
+        Permissions set = Permissions.None;
+        foreach (string name in stored.Split(','))
+        {
+            if (!PermissionRules.TryParse(name, out Permissions each))
+            {
+                return Permissions.None;
+            }
+
+            set |= each;
+        }
+
+        return set;
+    }
+
+    private static string WriteNames(Permissions set) => string.Join(',', PermissionRules.WireNames(set));
+
+    private CameraScope ReadScope(string stored, string userId, string which)
+    {
+        if (CameraScopeJson.TryRead(stored, out CameraScope scope))
+        {
+            return scope;
+        }
+
+        if (_logger is not null)
+        {
+            ControlLog.DamagedScope(_logger, userId, which);
+        }
+
+        return CameraScope.None;
+    }
 
     /// <summary>
     /// Removes every session that has ended by time and every known browser that has lapsed. Run
@@ -521,7 +1105,7 @@ public sealed class AccountStore
         return command.ExecuteNonQuery();
     }
 
-    private SessionTokens Open(string userId, string? browserToken, bool remember)
+    private SessionTokens? Open(string userId, string? browserToken, bool remember, long? verifiedEpoch)
     {
         ArgumentException.ThrowIfNullOrEmpty(userId);
         string sessionToken = NewToken();
@@ -529,9 +1113,15 @@ public sealed class AccountStore
         byte[]? presented = remember && IsToken(browserToken) ? HashOf(browserToken!) : null;
         string freshBrowser = NewToken();
         long now = Now();
-        (int expired, int overLimit, bool kept) = _database.Write((connection, transaction) =>
+        (int expired, int overLimit, bool kept, bool refused) = _database.Write((connection, transaction) =>
         {
             int swept = Sweep(connection, transaction, now);
+
+            // A password changed since the sign-in verified one, or the user was disabled meanwhile: no session.
+            if (verifiedEpoch is { } epoch && (PasswordEpoch != epoch || !IsActive(connection, transaction, userId)))
+            {
+                return (swept, 0, false, true);
+            }
 
             // Room is made before the new row is there, so the new session is never the one that goes.
             int pushedOut = Execute(
@@ -553,7 +1143,7 @@ public sealed class AccountStore
                 ("$now", now));
             if (!remember)
             {
-                return (swept, pushedOut, false);
+                return (swept, pushedOut, false, false);
             }
 
             // The sweep above has removed a lapsed one, so a row that is still there is good.
@@ -585,12 +1175,26 @@ public sealed class AccountStore
                     ("$now", now));
             }
 
-            return (swept, pushedOut, known);
+            return (swept, pushedOut, known, false);
         });
-        _opened.Add(1);
         Count(expired, EndedByTime);
+        if (refused)
+        {
+            return null;
+        }
+
+        _opened.Add(1);
         Count(overLimit, EndedByLimit);
         return new SessionTokens(sessionToken, kept ? browserToken! : remember ? freshBrowser : string.Empty);
+    }
+
+    private static bool IsActive(SqliteConnection connection, SqliteTransaction transaction, string userId)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT status FROM users WHERE id = $user;";
+        command.Parameters.AddWithValue("$user", userId);
+        return command.ExecuteScalar() is "active";
     }
 
     private string? NameOf(string userId)
@@ -622,13 +1226,23 @@ public sealed class AccountStore
         {
             int expired = _database.Write((connection, transaction) =>
             {
-                Execute(
+                int touched = Execute(
                     connection,
                     transaction,
                     "UPDATE sessions SET last_seen_ms = $now WHERE token_hash = $hash AND last_seen_ms <= $due;",
                     ("$now", now),
                     ("$hash", hash),
                     ("$due", now - Milliseconds(TouchInterval)));
+                if (touched > 0)
+                {
+                    Execute(
+                        connection,
+                        transaction,
+                        "UPDATE users SET last_active_ms = $now WHERE id = (SELECT user_id FROM sessions WHERE token_hash = $hash);",
+                        ("$now", now),
+                        ("$hash", hash));
+                }
+
                 return Sweep(connection, transaction, now);
             });
             Count(expired, EndedByTime);
