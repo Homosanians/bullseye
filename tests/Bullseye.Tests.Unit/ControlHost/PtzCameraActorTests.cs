@@ -14,7 +14,7 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
 
     private readonly ManualTimeProvider _time = new(new DateTimeOffset(2026, 10, 22, 8, 0, 0, TimeSpan.Zero));
     private readonly Camera _camera = new();
-    private PtzOptions _options = new() { MinInterval = TimeSpan.Zero, ScriptWait = TimeSpan.FromSeconds(30) };
+    private PtzOptions _options = new() { MinInterval = TimeSpan.Zero, DirectionGap = TimeSpan.Zero, ScriptWait = TimeSpan.FromSeconds(30) };
     private PtzCameraActor? _actor;
 
     private readonly PtzStopAlerts _alerts = new();
@@ -167,6 +167,161 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
         await StepAsync(TimeSpan.FromMilliseconds(600));
 
         Assert.Equal(1, _camera.Stops);
+    }
+
+    // ---- promptness (Task 89)
+
+    [Fact]
+    public async Task A_stop_right_after_a_move_is_sent_at_once_whatever_the_minimum_interval()
+    {
+        _options = new PtzOptions { MinInterval = TimeSpan.FromMilliseconds(100), ScriptWait = TimeSpan.FromSeconds(30) };
+        await Actor.MoveAsync(new PtzVelocity(1, 0, 0), Half, 1, CancellationToken.None);
+
+        await Actor.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
+
+        // The clock was not moved: nothing waited for the hundred milliseconds.
+        Assert.Equal(1, _camera.Stops);
+        Assert.False(Actor.MayBeMoving);
+    }
+
+    [Fact]
+    public async Task A_move_in_a_new_direction_waits_only_for_the_direction_gap_and_not_for_the_minimum_interval()
+    {
+        _options = new PtzOptions { MinInterval = TimeSpan.FromMilliseconds(100), DirectionGap = TimeSpan.FromMilliseconds(20), ScriptWait = TimeSpan.FromSeconds(30) };
+        await Actor.MoveAsync(new PtzVelocity(1, 0, 0), Half, 1, CancellationToken.None);
+        Task<bool> turned = Actor.MoveAsync(new PtzVelocity(0, 1, 0), Half, 1, CancellationToken.None);
+
+        await _time.UntilAsync(time => time.ActiveTimers >= 2);
+        Assert.False(turned.IsCompleted);
+        _time.Advance(TimeSpan.FromMilliseconds(20));
+
+        Assert.True(await turned.WaitAsync(TimeSpan.FromSeconds(30)));
+        Assert.Equal([new PtzVelocity(1, 0, 0), new PtzVelocity(0, 1, 0)], _camera.Moves.ToArray());
+    }
+
+    [Fact]
+    public async Task A_stop_posted_while_a_move_waits_out_the_direction_gap_drops_that_move_and_the_camera_ends_stopped()
+    {
+        _options = new PtzOptions { MinInterval = TimeSpan.FromMilliseconds(100), DirectionGap = TimeSpan.FromMilliseconds(20), ScriptWait = TimeSpan.FromSeconds(30) };
+        await Actor.MoveAsync(new PtzVelocity(1, 0, 0), Half, 1, CancellationToken.None);
+        Task<bool> turned = Actor.MoveAsync(new PtzVelocity(0, 1, 0), Half, 1, CancellationToken.None);
+        await _time.UntilAsync(time => time.ActiveTimers >= 2);
+
+        Actor.PostStop();
+        _time.Advance(TimeSpan.FromMilliseconds(20));
+
+        Assert.False(await turned.WaitAsync(TimeSpan.FromSeconds(30)));
+        await IdleAsync();
+        Assert.Equal([new PtzVelocity(1, 0, 0)], _camera.Moves.ToArray());
+        Assert.Equal(1, _camera.Stops);
+        Assert.False(Actor.MayBeMoving);
+    }
+
+    [Fact]
+    public async Task The_same_move_again_within_the_minimum_interval_is_not_sent_again_and_still_keeps_the_camera_moving()
+    {
+        _options = new PtzOptions { MinInterval = TimeSpan.FromMilliseconds(100), DirectionGap = TimeSpan.Zero, ScriptWait = TimeSpan.FromSeconds(30) };
+        TimeSpan hundred = TimeSpan.FromMilliseconds(100);
+        await Actor.MoveAsync(new PtzVelocity(1, 0, 0), hundred, 1, CancellationToken.None, TimeSpan.Zero);
+        _time.Advance(TimeSpan.FromMilliseconds(50));
+
+        Assert.True(await Actor.MoveAsync(new PtzVelocity(1, 0, 0), hundred, 1, CancellationToken.None, TimeSpan.Zero));
+        await IdleAsync();
+
+        Assert.Single(_camera.Moves);
+
+        // Its time was renewed from the second one: the first would have run out at 100 ms, and it is 110 ms.
+        await StepAsync(TimeSpan.FromMilliseconds(60));
+        Assert.Equal(0, _camera.Stops);
+        await StepAsync(TimeSpan.FromMilliseconds(50));
+        Assert.Equal(1, _camera.Stops);
+    }
+
+    [Fact]
+    public async Task The_same_move_after_the_minimum_interval_is_sent_again()
+    {
+        _options = new PtzOptions { MinInterval = TimeSpan.FromMilliseconds(100), DirectionGap = TimeSpan.Zero, ScriptWait = TimeSpan.FromSeconds(30) };
+        await Actor.MoveAsync(new PtzVelocity(1, 0, 0), Half, 1, CancellationToken.None);
+        _time.Advance(TimeSpan.FromMilliseconds(120));
+
+        await Actor.MoveAsync(new PtzVelocity(1, 0, 0), Half, 1, CancellationToken.None);
+
+        Assert.Equal(2, _camera.Moves.Count);
+    }
+
+    [Fact]
+    public async Task The_time_of_a_move_is_counted_from_the_cameras_answer_and_not_from_the_start_of_a_slow_send()
+    {
+        _camera.MoveIgnores = new TaskCompletionSource();
+        Task<bool> move = Actor.MoveAsync(new PtzVelocity(1, 0, 0), Half, 1, CancellationToken.None);
+        await _camera.MoveStarted.Task;
+
+        // The send takes 600 ms, longer than the move's own time (500 ms) and nearly all of its time with the watchdog's grace (750 ms).
+        _time.Advance(TimeSpan.FromMilliseconds(600));
+        _camera.MoveIgnores.SetResult();
+        Assert.True(await move.WaitAsync(TimeSpan.FromSeconds(30)));
+        await IdleAsync();
+        Assert.Equal(0, _camera.Stops);
+
+        await StepAsync(TimeSpan.FromMilliseconds(500));
+        Assert.Equal(0, _camera.Stops);
+        await StepAsync(TimeSpan.FromMilliseconds(500));
+        Assert.Equal(1, _camera.Stops);
+    }
+
+    [Fact]
+    public async Task A_nudge_ends_when_its_own_short_time_is_up_and_not_at_the_next_quarter_second()
+    {
+        await Actor.MoveAsync(new PtzVelocity(1, 0, 0), TimeSpan.FromMilliseconds(100), 1, CancellationToken.None, TimeSpan.Zero);
+
+        await StepAsync(TimeSpan.FromMilliseconds(110));
+
+        Assert.Equal(1, _camera.Stops);
+        Assert.False(Actor.MayBeMoving);
+    }
+
+    [Fact]
+    public async Task A_timed_nudge_of_the_real_length_is_stopped_at_about_its_length_with_the_default_tick()
+    {
+        _options = new PtzOptions { MinInterval = TimeSpan.Zero, DirectionGap = TimeSpan.Zero, ScriptWait = TimeSpan.FromSeconds(30) };
+        await Actor.MoveAsync(new PtzVelocity(1, 0, 0), TimeSpan.FromMilliseconds(Bullseye.Control.Domain.Ptz.PtzNudge.TimedMilliseconds), 1, CancellationToken.None, TimeSpan.Zero);
+
+        await StepAsync(TimeSpan.FromMilliseconds(Bullseye.Control.Domain.Ptz.PtzNudge.TimedMilliseconds + 5));
+
+        // The quarter-second tick alone would have found the move not yet over at 250 ms and stopped it at 500.
+        Assert.Equal(1, _camera.Stops);
+    }
+
+    [Fact]
+    public async Task A_move_says_how_long_it_waited_for_the_camera_s_session_and_how_long_its_send_took()
+    {
+        _camera.Opening = new TaskCompletionSource();
+        _camera.MoveIgnores = new TaskCompletionSource();
+        Task<(bool Sent, PtzSendTiming Timing)> move = Actor.MoveTimedAsync(new PtzVelocity(1, 0, 0), Half, 1, CancellationToken.None);
+        await _camera.PrepareStarted.Task;
+        _time.Advance(TimeSpan.FromMilliseconds(80));
+        _camera.Opening.SetResult();
+        await _camera.MoveStarted.Task;
+        _time.Advance(TimeSpan.FromMilliseconds(30));
+        _camera.MoveIgnores.SetResult();
+
+        (bool sent, PtzSendTiming timing) = await move.WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.True(sent);
+        Assert.Equal(TimeSpan.FromMilliseconds(80), timing.Queue);
+        Assert.Equal(TimeSpan.FromMilliseconds(30), timing.Send);
+    }
+
+    [Fact]
+    public async Task Every_answered_send_is_reported_with_what_it_was_and_how_long_it_took()
+    {
+        var sent = new ConcurrentQueue<(string Kind, TimeSpan Took)>();
+        await using var actor = new PtzCameraActor("gate", _options, _time, _camera.Move, _camera.Stop, (_, kind) => _camera.Logs.Enqueue(kind), null, null, _alerts, _camera.Prepare, (_, kind, took) => sent.Enqueue((kind, took)));
+
+        await actor.MoveAsync(new PtzVelocity(1, 0, 0), Half, 1, CancellationToken.None);
+        await actor.StopAsync(CancellationToken.None);
+
+        Assert.Equal(["move", "stop"], sent.Select(item => item.Kind).ToArray());
     }
 
     [Fact]
