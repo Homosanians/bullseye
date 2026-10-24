@@ -30,6 +30,7 @@ export default defineConfig({
         '**/scrollerTouch.spec.ts',
         '**/gridZoomTouch.spec.ts',
         '**/logsPhone.spec.ts',
+        '**/devicesAlertsPhone.spec.ts',
       ],
     },
     // A phone: 390 x 844, a touch screen and a phone's user agent, over the screens of the app.
@@ -41,6 +42,7 @@ export default defineConfig({
         '**/scrollerTouch.spec.ts',
         '**/gridZoomTouch.spec.ts',
         '**/logsPhone.spec.ts',
+        '**/devicesAlertsPhone.spec.ts',
         '**/ptzButtons.spec.ts',
       ],
       use: {
