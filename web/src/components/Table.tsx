@@ -32,6 +32,11 @@ export interface TableColumn<Row> {
   width?: number;
   sortable?: boolean;
   render: (row: Row) => ReactNode;
+  /**
+   * Of the selection column: a control drawn after the row's button, in the same cell (a button
+   * cannot hold a button). Clicks on it do not select the row.
+   */
+  accessory?: (row: Row) => ReactNode;
 }
 
 export interface TableProps<Row> {
@@ -123,18 +128,21 @@ function BodyRowView<Row>({
           )}
         >
           {selectColumn === column.key ? (
-            <button
-              type="button"
-              data-row-select=""
-              aria-pressed={selected}
-              className={styles.rowButton}
-              onClick={() => {
-                onSelect(rowId);
-              }}
-              onKeyDown={moveRowFocus}
-            >
-              {column.render(row)}
-            </button>
+            <div className={column.accessory ? styles.rowCell : undefined}>
+              <button
+                type="button"
+                data-row-select=""
+                aria-pressed={selected}
+                className={styles.rowButton}
+                onClick={() => {
+                  onSelect(rowId);
+                }}
+                onKeyDown={moveRowFocus}
+              >
+                {column.render(row)}
+              </button>
+              {column.accessory?.(row)}
+            </div>
           ) : (
             column.render(row)
           )}

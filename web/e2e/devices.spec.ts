@@ -1,8 +1,13 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { columnTexts, expect, openDevices, test } from './fixtures';
 
 const NAME = 2;
 const ADDRESS = 5;
+
+// The name cell also holds the alert badge of a camera health names: its text is the first line.
+async function names(table: Locator): Promise<string[]> {
+  return (await columnTexts(table, NAME)).map((text) => text.split(/\s*\n\s*/)[0] ?? text);
+}
 
 async function noSidewaysScroll(page: Page) {
   const { scrollWidth, clientWidth } = await page.evaluate(() => {
@@ -69,7 +74,7 @@ test('sorting by a header orders the rows and flips on the second click', async 
   await expect(nameHeader).toHaveAttribute('aria-sort', 'ascending');
   await expect(nameHeader.locator('svg')).toBeVisible();
   await expect(table.getByRole('columnheader', { name: 'Model' }).locator('svg')).toBeHidden();
-  expect(await columnTexts(table, NAME)).toEqual([
+  expect(await names(table)).toEqual([
     'Cellar',
     'Dune',
     'Gantry',
@@ -88,7 +93,7 @@ test('sorting by a header orders the rows and flips on the second click', async 
 
   await nameHeader.getByRole('button').click();
   await expect(nameHeader).toHaveAttribute('aria-sort', 'descending');
-  expect((await columnTexts(table, NAME)).slice(0, 3)).toEqual(['Yard', 'Workshop', 'Stairs']);
+  expect((await names(table)).slice(0, 3)).toEqual(['Yard', 'Workshop', 'Stairs']);
 
   // Another column takes over, from the keyboard this time.
   await table.getByRole('columnheader', { name: 'Address' }).getByRole('button').focus();
@@ -109,10 +114,10 @@ test('sorting by recording mode puts the devices that never record last, and fli
   const header = table.getByRole('columnheader', { name: 'Recording mode' }).getByRole('button');
 
   await header.click();
-  expect((await columnTexts(table, NAME)).slice(-2).sort()).toEqual(['Cellar', 'Stairs']);
+  expect((await names(table)).slice(-2).sort()).toEqual(['Cellar', 'Stairs']);
 
   await header.click();
-  expect((await columnTexts(table, NAME)).slice(0, 2).sort()).toEqual(['Cellar', 'Stairs']);
+  expect((await names(table)).slice(0, 2).sort()).toEqual(['Cellar', 'Stairs']);
 });
 
 test('searching filters by name, model and address', async ({ page }) => {
@@ -120,13 +125,13 @@ test('searching filters by name, model and address', async ({ page }) => {
   const search = page.getByRole('searchbox', { name: 'Search devices' });
 
   await search.fill('yard');
-  expect(await columnTexts(table, NAME)).toEqual(['Yard']);
+  expect(await names(table)).toEqual(['Yard']);
 
   await search.fill('TURRET');
-  expect(await columnTexts(table, NAME)).toEqual(['Cellar', 'Hall']);
+  expect(await names(table)).toEqual(['Cellar', 'Hall']);
 
   await search.fill('1.30');
-  expect(await columnTexts(table, NAME)).toEqual(['Orchard']);
+  expect(await names(table)).toEqual(['Orchard']);
 
   await search.fill('no such camera');
   await expect(table.getByText('No cameras match the filters.')).toBeVisible();
@@ -141,7 +146,7 @@ test('search and sort work together', async ({ page }) => {
   await page.getByRole('searchbox', { name: 'Search devices' }).fill('bullet');
   await table.getByRole('columnheader', { name: 'Name' }).getByRole('button').click();
 
-  expect(await columnTexts(table, NAME)).toEqual(['Orchard', 'Gate', 'Gantry', 'Dune']);
+  expect(await names(table)).toEqual(['Orchard', 'Gate', 'Gantry', 'Dune']);
 });
 
 test('the filters, the sort and the open camera survive a reload', async ({ page }) => {
@@ -163,7 +168,7 @@ test('the filters, the sort and the open camera survive a reload', async ({ page
   await expect(page.getByRole('complementary', { name: 'Gantry' })).toBeVisible();
   await expect(filters.getByRole('checkbox', { name: /^Online/ })).toBeChecked();
   await expect(filters.getByRole('checkbox', { name: /^Bullet 4K/ })).toBeChecked();
-  expect(await columnTexts(table, NAME)).toEqual(['Orchard', 'Gate', 'Gantry']);
+  expect(await names(table)).toEqual(['Orchard', 'Gate', 'Gantry']);
 });
 
 test('a row opens the docked panel beside the table, by pointer and keyboard', async ({ page }) => {
@@ -235,7 +240,7 @@ test('the overview of the camera that needs its login says why and takes a new l
   page,
 }) => {
   const table = await openDevices(page);
-  await table.getByRole('button', { name: 'Workshop' }).click();
+  await table.getByRole('button', { name: 'Workshop', exact: true }).click();
   const panel = page.getByRole('complementary', { name: 'Workshop' });
 
   await expect(panel.getByRole('figure', { name: 'Workshop' })).toBeVisible();

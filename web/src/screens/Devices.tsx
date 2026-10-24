@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApi } from '../api/context';
 import { sessionLost } from '../api/sessionLost';
 import { settingDefault } from '../api/settingDefaults';
-import type { Device, Health } from '../api/types';
+import type { Device, Health, HealthAlert } from '../api/types';
 import { StatusText } from '../components/ActionLinks';
 import { Button } from '../components/Button';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -35,6 +35,7 @@ import {
   DEFAULT_SORT,
   EMPTY_FILTERS,
   RESOLUTION_LABEL,
+  alertsByCamera,
   applyFilters,
   cameraHealth,
   devicesHref,
@@ -48,6 +49,7 @@ import {
   type DeviceFilters,
   type DevicesAddress,
 } from './devices/deviceFilters';
+import { AlertBadge } from './devices/AlertBadge';
 import { DeviceCards } from './devices/DeviceCards';
 import { DeviceOverview } from './devices/DeviceOverview';
 import styles from './devices/devices.module.css';
@@ -96,7 +98,11 @@ const TOAST_MS = 8000;
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-function buildColumns(needsLogin: ReadonlySet<string>, layout: 'full' | 'docked' | 'phone') {
+function buildColumns(
+  needsLogin: ReadonlySet<string>,
+  alerts: ReadonlyMap<string, HealthAlert[]>,
+  layout: 'full' | 'docked' | 'phone',
+) {
   const columns: TableColumn<Device>[] = [
     {
       key: 'dot',
@@ -123,6 +129,14 @@ function buildColumns(needsLogin: ReadonlySet<string>, layout: 'full' | 'docked'
       header: 'Name',
       sortable: true,
       render: (device) => <Truncate>{device.name}</Truncate>,
+      // After the name, beside the row's button, not in it: a button holds no button.
+      accessory: (device) => (
+        <AlertBadge
+          name={device.name}
+          alerts={alerts.get(device.id)}
+          className={styles.alertCell}
+        />
+      ),
     },
     {
       key: 'status',
@@ -358,17 +372,29 @@ export function Devices({
     () => new Set(needsLoginKey === '' ? [] : needsLoginKey.split(',')),
     [needsLoginKey],
   );
+  // The alerts that name a camera; rebuilt only when what they say changes, not on each reading.
+  const alertsKey = JSON.stringify(
+    (health?.alerts ?? []).flatMap((alert) =>
+      alert.cameraId === null ? [] : [[alert.cameraId, alert.kind]],
+    ),
+  );
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- alertsKey stands for health's alerts
+  const alerts = useMemo(() => alertsByCamera(health), [alertsKey]);
+  const alerted = useMemo(() => new Set(alerts.keys()), [alerts]);
   const open = devices.find((device) => device.id === openId) ?? null;
   const docked = open !== null && dockable;
   // Without a chosen column the list is by name, A to Z, and the header says so.
   const sort = shown.sort ?? DEFAULT_SORT;
   const layout = phone ? 'phone' : docked ? 'docked' : 'full';
-  const columns = useMemo(() => buildColumns(needsLogin, layout), [needsLogin, layout]);
-  const rows = useMemo(
-    () => sortDevices(applyFilters(devices, shown.filters, needsLogin), sort),
-    [devices, shown.filters, sort, needsLogin],
+  const columns = useMemo(
+    () => buildColumns(needsLogin, alerts, layout),
+    [needsLogin, alerts, layout],
   );
-  const groups = facets(devices, shown.filters, needsLogin);
+  const rows = useMemo(
+    () => sortDevices(applyFilters(devices, shown.filters, needsLogin, alerted), sort),
+    [devices, shown.filters, sort, needsLogin, alerted],
+  );
+  const groups = facets(devices, shown.filters, needsLogin, alerted);
   const names = useMemo(
     () => new Map(devices.map((device) => [device.id, device.name])),
     [devices],
@@ -379,6 +405,7 @@ export function Devices({
     shown.filters.mode.length +
     shown.filters.resolution.length +
     (shown.filters.needsLogin ? 1 : 0) +
+    (shown.filters.alerts ? 1 : 0) +
     (shown.filters.query.trim() === '' ? 0 : 1);
 
   // A change of the open camera's status is said; opening another camera is not a change.
@@ -542,6 +569,21 @@ export function Devices({
           setFilters({ status: toggled(shown.filters.status, value) });
         }}
       />
+      {/* Apart from the states above: an alert comes from the health report, not the connection. */}
+      <FilterGroup
+        title="Alerts"
+        options={[
+          {
+            value: 'with',
+            label: 'With alerts',
+            count: groups.alerts.count,
+            checked: groups.alerts.checked,
+          },
+        ]}
+        onToggle={() => {
+          setFilters({ alerts: !shown.filters.alerts });
+        }}
+      />
       <FilterGroup
         title="Model"
         options={groups.model}
@@ -674,6 +716,7 @@ export function Devices({
                 devices={rows}
                 selectedId={openId}
                 needsLogin={needsLogin}
+                alerts={alerts}
                 onSelect={select}
               />
             )}
@@ -727,8 +770,13 @@ export function Devices({
                   return (
                     <li
                       key={device.id}
-                      className={device.id === openId ? styles.selectedCard : undefined}
+                      className={`${styles.gridItem} ${device.id === openId ? styles.selectedCard : ''}`}
                     >
+                      <AlertBadge
+                        name={device.name}
+                        alerts={alerts.get(device.id)}
+                        className={styles.gridAlert}
+                      />
                       <LiveTile
                         deviceId={device.id}
                         name={device.name}

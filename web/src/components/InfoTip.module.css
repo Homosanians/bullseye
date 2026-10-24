@@ -108,6 +108,31 @@
   }
 }
 
+/*
+ * A badge: a 16 px glyph and a few words in the warning colour, on the warning tint, as tall as
+ * the (i)'s box. On touch it keeps the 44 px target.
+ */
+.badge {
+  width: auto;
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-warning);
+  color: var(--color-text-warning);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+@media (pointer: coarse) {
+  .badge {
+    width: auto;
+    min-width: var(--size-control);
+    margin: calc((var(--size-icon) - var(--size-control)) / 2) 0;
+  }
+}
+
 .tip :global(p) + :global(p) {
   margin-top: var(--space-2);
 }
