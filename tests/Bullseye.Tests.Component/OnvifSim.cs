@@ -58,10 +58,10 @@ internal static class OnvifSim
     /// <summary>
     /// The device service of one of the four event cameras (0 PullPoint and Basic Notification, 1 Basic Notification only, 2 no Events service,
     /// 3 PullPoint only with a clock 12 s ahead and a time zone that takes a fixed offset only), on the host of <see cref="First"/>, at
-    /// <c>BULLSEYE_CAMERASIM_EVENTS_PORT</c> (default 8460, where compose.yaml publishes the first) and the ports after it.
+    /// <c>BULLSEYE_CAMERASIM_EVENTS_PORT</c> (default 8607, where compose.yaml publishes the first) and the ports after it.
     /// </summary>
     public static Uri EventsDeviceService(int camera) =>
-        new UriBuilder(First) { Port = int.Parse(Setting("BULLSEYE_CAMERASIM_EVENTS_PORT", "8460"), CultureInfo.InvariantCulture) + camera, Path = "/onvif/device_service" }.Uri;
+        new UriBuilder(First) { Port = int.Parse(Setting("BULLSEYE_CAMERASIM_EVENTS_PORT", "8607"), CultureInfo.InvariantCulture) + camera, Path = "/onvif/device_service" }.Uri;
 
     /// <summary>
     /// Changes a simulated camera's clock while it runs (<c>POST /camerasim/clock</c> on the camera's own port): how far it is from real time,

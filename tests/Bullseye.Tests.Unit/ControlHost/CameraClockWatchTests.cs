@@ -51,6 +51,22 @@ public sealed class CameraClockWatchTests
     }
 
     [Fact]
+    public async Task A_new_camera_in_mode_off_is_read_at_adoption_and_nothing_is_written_to_it()
+    {
+        await using ClockRig rig = await ClockRig.StartAsync();
+        rig.SetGlobal(new SettingsLayer { ClockSync = ClockSyncMode.Off });
+        OnvifResponder sim = rig.Simulate(Behind(12), Port);
+
+        await rig.Watch.SyncNewAsync("gate", ClockRig.DeviceService(Port), ClockRig.Login, ClockRig.Password, TimeSpan.FromSeconds(10), CancellationToken.None);
+        rig.AddCamera("gate", "Gate", Behind(12), Port);
+
+        CameraClockStatus status = rig.Watch.StatusOf("gate")!;
+        Assert.Empty(rig.Writes);
+        Assert.Equal(TimeSpan.FromSeconds(12), sim.CameraClock.Offset);
+        Assert.Equal((ClockSyncMode.Off, ClockState.Drifting, (DateTimeOffset?)null), (status.Mode, status.State, status.LastSetAt));
+    }
+
+    [Fact]
     public async Task A_camera_that_refuses_at_adoption_does_not_stop_it_and_the_alert_follows()
     {
         await using ClockRig rig = await ClockRig.StartAsync();

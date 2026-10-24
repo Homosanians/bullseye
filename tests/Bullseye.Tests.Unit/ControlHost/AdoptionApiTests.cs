@@ -72,6 +72,10 @@ public class AdoptionApiTests
                     "192.0.2.67" => new SimulatedCameraHandler(new OnvifResponder(SimulatedCamera.SameLoginInLink, host!.Time)),
                     "192.0.2.68" => new SimulatedCameraHandler(new OnvifResponder(SimulatedCamera.OtherLoginInLink, host!.Time)),
                     "192.0.2.69" => new SimulatedCameraHandler(new OnvifResponder(SimulatedCamera.PlaceholderInLink, host!.Time)),
+
+                    // The clock tests (Task 34): a camera that refuses to be set, and one whose clock is 12 s ahead.
+                    "192.0.2.70" => new SimulatedCameraHandler(new OnvifResponder(SimulatedCamera.Cam1 with { RefuseClockSet = true }, host!.Time)),
+                    "192.0.2.71" => new SimulatedCameraHandler(new OnvifResponder(SimulatedCamera.Cam1 with { ClockOffset = TimeSpan.FromSeconds(12) }, host!.Time)),
                     string other when CameraReadDiagnosisTests.Cameras.TryGetValue(other, out SimulatedCamera? shaped) => new SimulatedCameraHandler(new OnvifResponder(shaped, host!.Time)),
                     "cam1.lan" => new SimulatedCameraHandler(new OnvifResponder(SimulatedCamera.Cam1, host!.Time)),
                     "mixed.lan" => new SimulatedCameraHandler(new OnvifResponder(SimulatedCamera.Cam1, host!.Time)),
@@ -128,6 +132,54 @@ public class AdoptionApiTests
     private static string IdOf(JsonElement adoption) => adoption.GetProperty("id").GetString()!;
 
     private static AdoptionService Adoptions(ControlHostFixture host) => host.Services.GetRequiredService<AdoptionService>();
+
+    /// <summary>Tests and confirms the adoption of the camera at this address; returns the stored camera's id.</summary>
+    private static async Task<string> AdoptAsync(ControlHostFixture host, string address)
+    {
+        string id = IdOf(await LoggedInAsync(host, address));
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/test")).Status);
+        (HttpStatusCode status, JsonElement device, _) = await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/confirm");
+        Assert.Equal(HttpStatusCode.Created, status);
+        return device.GetProperty("id").GetString()!;
+    }
+
+    [Fact]
+    public async Task A_camera_whose_clock_is_12_seconds_out_is_set_from_the_box_before_it_is_stored()
+    {
+        await using ControlHostFixture host = await HostAsync();
+
+        string camera = await AdoptAsync(host, "192.0.2.71");
+
+        (HttpStatusCode status, JsonElement clock, _) = await SendAsync(host.Client, HttpMethod.Get, $"devices/{camera}/clock");
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal(("box", "in-sync", 0L), (clock.GetProperty("mode").GetString(), clock.GetProperty("state").GetString(), clock.GetProperty("offsetMs").GetInt64()));
+        Assert.Equal(host.Time.GetUtcNow(), clock.GetProperty("lastSetAt").GetDateTimeOffset());
+    }
+
+    [Fact]
+    public async Task A_camera_that_refuses_its_clock_is_adopted_all_the_same_and_raises_the_refused_alert()
+    {
+        await using ControlHostFixture host = await HostAsync();
+
+        string camera = await AdoptAsync(host, "192.0.2.70");
+
+        Assert.NotNull(host.Services.GetRequiredService<CameraStore>().Find(camera));
+        (_, JsonElement health, _) = await SendAsync(host.Client, HttpMethod.Get, "health");
+        JsonElement alert = Assert.Single(health.GetProperty("alerts").EnumerateArray(), item => item.GetProperty("kind").GetString() == "camera-clock-refused");
+        Assert.Equal(camera, alert.GetProperty("cameraId").GetString());
+    }
+
+    [Fact]
+    public async Task With_the_clock_setting_off_the_adoption_reads_the_camera_and_writes_nothing()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        Assert.True(host.Services.GetRequiredService<SettingsStore>().SaveGlobal(new Bullseye.Control.Domain.Settings.SettingsLayer { ClockSync = Bullseye.Control.Domain.Settings.ClockSyncMode.Off }).IsSaved);
+
+        string camera = await AdoptAsync(host, "192.0.2.71");
+
+        (_, JsonElement clock, _) = await SendAsync(host.Client, HttpMethod.Get, $"devices/{camera}/clock");
+        Assert.Equal(("off", "drifting", 12_000L, JsonValueKind.Null), (clock.GetProperty("mode").GetString(), clock.GetProperty("state").GetString(), clock.GetProperty("offsetMs").GetInt64(), clock.GetProperty("lastSetAt").ValueKind));
+    }
 
     [Theory]
     [InlineData("Front door 2", HttpStatusCode.Created, "Front door 2")]
