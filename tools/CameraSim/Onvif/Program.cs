@@ -28,7 +28,7 @@ using Bullseye.Tools.CameraSim.Onvif;
 //                              camera whose certificate changed, for the case where a pin no longer matches.
 //   CAMERASIM_ONVIF_DAHUA_PORT the port of the Dahua-shaped camera (HTTPS with the same certificates as the
 //                              HTTPS camera, one H.265 main profile, a cam/realmonitor stream address), default 8444.
-//   CAMERASIM_ONVIF_PTZ_PORT   the port of the first of five PTZ cameras (full, fixed slots, blind, home lies, read only),
+//   CAMERASIM_ONVIF_PTZ_PORT   the port of the first of seven PTZ cameras (full, fixed slots, blind, home lies, read only, fixed home, no home),
 //                              default 8452; the others follow it. POST /camerasim/ptz-reset on a camera's own port resets its head and presets.
 //   CAMERASIM_ONVIF_DISCOVERY  set to 1 to answer WS-Discovery probes on UDP 3702. Off by default.
 //                              When on, a probe is answered with one datagram per camera, sent to the
@@ -92,7 +92,7 @@ if (!responders.TryAdd(clampPort, new OnvifResponder(SimulatedCamera.Clamp, Time
     return 2;
 }
 
-// The PTZ cameras (Task 65): five in a row from the first port, which does not follow the first camera's port.
+// The PTZ cameras (Task 65): seven in a row from the first port, which does not follow the first camera's port.
 int ptzFirstPort = int.Parse(Setting("CAMERASIM_ONVIF_PTZ_PORT", SimulatedCamera.PtzFirstPort.ToString(CultureInfo.InvariantCulture)), CultureInfo.InvariantCulture);
 foreach ((int offset, SimulatedCamera ptzCamera) in SimulatedCamera.PtzByPort.Select(pair => (pair.Key - SimulatedCamera.PtzFirstPort, pair.Value)))
 {

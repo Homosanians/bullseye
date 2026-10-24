@@ -38,6 +38,7 @@ import {
   type PtzAction,
   type PtzCapabilities,
   type PtzDeleted,
+  type PtzHome,
   type PtzNode,
   type PtzOffer,
   type PtzPoint,
@@ -573,6 +574,10 @@ function isPtzOffer(value: unknown): value is PtzOffer {
   );
 }
 
+function isPtzHome(value: unknown): value is PtzHome {
+  return isRecord(value) && isBoolean(value.supported) && isBoolean(value.settable);
+}
+
 function isPtzNode(value: unknown): value is PtzNode {
   return (
     isRecord(value) &&
@@ -603,7 +608,8 @@ export function isPtzCapabilities(value: unknown): value is PtzCapabilities {
     Object.values(value.reasons).every(isString) &&
     isNullable(isString)(value.leftoverTestPreset) &&
     isPtzOffer(value.offer) &&
-    isNullable(isPtzNode)(value.node)
+    isNullable(isPtzNode)(value.node) &&
+    isPtzHome(value.home)
   );
 }
 

@@ -616,6 +616,76 @@ public class PtzApiTests
     }
 
     [Fact]
+    public async Task An_untested_camera_has_no_home_to_show_and_a_tested_one_with_a_working_home_may_go_there_and_set_it()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
+
+        JsonElement before = (await JsonAsync(await rig.Client.GetAsync(Base + "capabilities"))).GetProperty("home");
+        await SelfTestAsync(rig);
+        JsonElement after = (await JsonAsync(await rig.Client.GetAsync(Base + "capabilities"))).GetProperty("home");
+
+        Assert.False(before.GetProperty("supported").GetBoolean());
+        Assert.False(before.GetProperty("settable").GetBoolean());
+        Assert.True(after.GetProperty("supported").GetBoolean());
+        Assert.True(after.GetProperty("settable").GetBoolean());
+    }
+
+    [Fact]
+    public async Task A_camera_with_a_fixed_home_goes_there_and_does_not_offer_to_set_it()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFixedHome);
+        JsonElement tested = await SelfTestAsync(rig);
+
+        JsonElement caps = (await JsonAsync(await rig.Client.GetAsync(Base + "capabilities")));
+        JsonElement set = await PostAsync(rig, "home/set", null, HttpStatusCode.UnprocessableEntity);
+        await PostAsync(rig, "move", new { pan = 1, timeoutMs = 600 });
+        await Task.Delay(500);
+        await PostAsync(rig, "stop");
+        JsonElement went = await PostAsync(rig, "home/go");
+
+        Assert.True(tested.GetProperty("capabilities").GetProperty("homeWorks").GetBoolean());
+        Assert.True(caps.GetProperty("home").GetProperty("supported").GetBoolean());
+        Assert.False(caps.GetProperty("home").GetProperty("settable").GetBoolean());
+        Assert.False(caps.GetProperty("offer").GetProperty("setHome").GetBoolean());
+        Assert.True(caps.GetProperty("node").GetProperty("homeClaimed").GetBoolean());
+        Assert.Equal("urn:bullseye:problem:ptz-unsupported", set.GetProperty("type").GetString());
+        Assert.Contains("fixed", set.GetProperty("title").GetString(), StringComparison.Ordinal);
+        Assert.True(went.GetProperty("ok").GetBoolean() && went.GetProperty("verified").GetBoolean());
+    }
+
+    [Fact]
+    public async Task A_camera_with_no_home_and_no_position_shows_no_home_and_refuses_both_calls()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzNoHome);
+        await SelfTestAsync(rig);
+
+        JsonElement caps = await JsonAsync(await rig.Client.GetAsync(Base + "capabilities"));
+        await PostAsync(rig, "home/go", null, HttpStatusCode.UnprocessableEntity);
+        await PostAsync(rig, "home/set", null, HttpStatusCode.UnprocessableEntity);
+
+        Assert.False(caps.GetProperty("home").GetProperty("supported").GetBoolean());
+        Assert.False(caps.GetProperty("home").GetProperty("settable").GetBoolean());
+        Assert.False(caps.GetProperty("node").GetProperty("homeClaimed").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Setting_home_waits_for_the_person_who_has_the_camera_and_is_a_camera_action_for_an_editor()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
+        await SelfTestAsync(rig);
+
+        BecomeRole(rig.Host, "Editor");
+        JsonElement set = await PostAsync(rig, "home/set");
+        rig.Host.Services.GetRequiredService<PtzLeases>().TryAcquire("gate", PtzHolder.Rule("patrol"), 200, TimeSpan.FromMinutes(5));
+        using HttpResponseMessage busy = await rig.Client.PostAsync(Base + "home/set", content: null);
+        using HttpResponseMessage busyGo = await rig.Client.PostAsync(Base + "home/go", content: null);
+
+        Assert.True(set.GetProperty("ok").GetBoolean());
+        Assert.Equal(HttpStatusCode.Conflict, busy.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, busyGo.StatusCode);
+    }
+
+    [Fact]
     public async Task A_camera_that_refuses_presets_fails_that_step_and_is_told_so_in_plain_words()
     {
         await using Rig rig = await RigAsync(SimulatedCamera.PtzReadOnly);

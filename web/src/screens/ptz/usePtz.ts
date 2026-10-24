@@ -87,6 +87,8 @@ export interface PtzControl {
   hold: PtzHold;
   /** Click-to-center on a point of the picture (0 to 1 from its top left). */
   centerAt: (point: { x: number; y: number }) => void;
+  /** Sends the camera to its home position; says what came of it, or why not, as a click to center does. */
+  goHome: () => void;
   /** The capabilities again (after a self-test). */
   reload: () => void;
   /** Reports a failed command: a 409 `ptz-busy` blocks the pad, anything else is the notice. */
@@ -245,6 +247,24 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
     [api, deviceId],
   );
 
+  /** True while a go home is on its way: a second press (or the key repeating) does nothing. */
+  const goingHome = useRef(false);
+  const goHome = useCallback(() => {
+    if (goingHome.current) return;
+    goingHome.current = true;
+    api.goPtzHome(deviceId).then(
+      (result) => {
+        goingHome.current = false;
+        setUnreachable(false);
+        setNotice(result.ok && result.verified ? null : result.note || null);
+      },
+      (error: unknown) => {
+        goingHome.current = false;
+        failRef.current(error);
+      },
+    );
+  }, [api, deviceId]);
+
   return {
     caps: enabled && usable ? caps : null,
     offer: enabled && usable ? caps.offer : null,
@@ -256,6 +276,7 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
     setNotice,
     hold,
     centerAt,
+    goHome,
     reload: () => {
       setAttempt((count) => count + 1);
     },

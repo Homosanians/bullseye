@@ -49,7 +49,7 @@ internal static class OnvifSim
         new UriBuilder(First) { Port = int.Parse(Setting("BULLSEYE_CAMERASIM_PICKY_PORT", "8594"), CultureInfo.InvariantCulture), Path = "/onvif/device_service" }.Uri;
 
     /// <summary>
-    /// The device service of one of the five PTZ cameras (0 full, 1 fixed slots, 2 blind, 3 home lies, 4 read only), on the host of
+    /// The device service of one of the seven PTZ cameras (0 full, 1 fixed slots, 2 blind, 3 home lies, 4 read only, 5 fixed home, 6 no home), on the host of
     /// <see cref="First"/>, at <c>BULLSEYE_CAMERASIM_PTZ_PORT</c> (default 8596, where compose.yaml publishes the first) and the ports after it.
     /// </summary>
     public static Uri PtzDeviceService(int camera) =>

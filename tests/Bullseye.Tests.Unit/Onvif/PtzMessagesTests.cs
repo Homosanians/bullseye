@@ -47,6 +47,40 @@ public class PtzMessagesTests
     }
 
     [Fact]
+    public void A_node_with_a_fixed_home_position_says_so_and_one_without_the_attribute_does_not()
+    {
+        string fixedReply = NodesReply.Replace("FixedHomePosition=\"false\"", "FixedHomePosition=\"true\"", StringComparison.Ordinal);
+        string absent = NodesReply.Replace(" FixedHomePosition=\"false\"", string.Empty, StringComparison.Ordinal);
+
+        Assert.True(PtzMessages.ParseNode(fixedReply, null)!.FixedHomePosition);
+        Assert.False(PtzMessages.ParseNode(NodesReply, null)!.FixedHomePosition);
+        Assert.False(PtzMessages.ParseNode(absent, null)!.FixedHomePosition);
+    }
+
+    [Fact]
+    public void A_node_that_says_home_is_not_supported_is_read_as_having_none()
+    {
+        string reply = NodesReply.Replace("<tt:HomeSupported>true</tt:HomeSupported>", "<tt:HomeSupported>false</tt:HomeSupported>", StringComparison.Ordinal);
+
+        Assert.False(PtzMessages.ParseNode(reply, null)!.HomeSupported);
+    }
+
+    [Fact]
+    public void The_go_home_and_set_home_requests_name_the_profile_and_nothing_else()
+    {
+        string go = PtzMessages.GotoHomePosition("main_token");
+        string set = PtzMessages.SetHomePosition("main_token");
+
+        Assert.StartsWith("<GotoHomePosition xmlns=\"http://www.onvif.org/ver20/ptz/wsdl\">", go, StringComparison.Ordinal);
+        Assert.Contains("<ProfileToken>main_token</ProfileToken>", go, StringComparison.Ordinal);
+        Assert.EndsWith("</GotoHomePosition>", go, StringComparison.Ordinal);
+        Assert.StartsWith("<SetHomePosition xmlns=\"http://www.onvif.org/ver20/ptz/wsdl\">", set, StringComparison.Ordinal);
+        Assert.Contains("<ProfileToken>main_token</ProfileToken>", set, StringComparison.Ordinal);
+        Assert.EndsWith("</SetHomePosition>", set, StringComparison.Ordinal);
+        Assert.DoesNotContain("Speed", go, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void The_field_of_view_translation_space_is_kept_apart_from_the_generic_one()
     {
         PtzNode node = PtzMessages.ParseNode(NodesReply, null)!;

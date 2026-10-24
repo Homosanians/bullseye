@@ -1,5 +1,5 @@
 /* eslint-disable jsx-a11y/no-noninteractive-element-interactions -- the pad is an application region: pointer and keys are its job */
-import { ListChecks, Minus, Plus, TriangleAlert } from 'lucide-react';
+import { House, ListChecks, Minus, Plus, TriangleAlert } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { Icon } from '../../components/Icon';
 import { Status } from '../../components/Status';
@@ -15,6 +15,9 @@ export const PHONE_HIDE_MS = 5000;
 export const SHORT_STAGE_PX = 360;
 
 const ARROWS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
+
+/** The words of the Home button: its tooltip and its name. */
+export const HOME_LABEL = 'Go to the home position';
 
 /**
  * The joystick: a round pad. A drag from its centre moves the camera, faster the further out, and lets go with a
@@ -182,8 +185,9 @@ function Pad({
         <span ref={knob} className={styles.ptzKnob} aria-hidden="true" />
       </div>
       <p id={helpId} className="sr-only">
-        Hold the arrow keys to move the camera, plus and minus to zoom its lens. Letting go stops
-        it. {phone ? PHONE_CENTRE_HINT : CENTRE_HINT}
+        Hold the arrow keys to move the camera, plus and minus to zoom its lens.{' '}
+        {control.caps?.home.supported === true ? 'H goes to the home position. ' : ''}Letting go
+        stops it. {phone ? PHONE_CENTRE_HINT : CENTRE_HINT}
       </p>
     </div>
   );
@@ -265,6 +269,44 @@ function ZoomButton({
   );
 }
 
+/**
+ * The Home button: a round button like the zoom pair's, beside it. Its click and double-click end here: they are not
+ * the picture's (a double-click there centres the camera).
+ */
+function HomeButton({ control, disabled }: { control: PtzControl; disabled: boolean }) {
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const element = button.current;
+    if (!element) return;
+    // Native, because the picture listens natively on an element above this one. (A native stop of the click would keep React from it.)
+    const stop = (event: Event) => {
+      event.stopPropagation();
+    };
+    element.addEventListener('dblclick', stop);
+    return () => {
+      element.removeEventListener('dblclick', stop);
+    };
+  }, []);
+  return (
+    <div className={styles.ptzLensPair}>
+      <button
+        ref={button}
+        type="button"
+        className={styles.ptzLens}
+        disabled={disabled}
+        aria-label={HOME_LABEL}
+        title={HOME_LABEL}
+        onClick={(event) => {
+          event.stopPropagation();
+          control.goHome();
+        }}
+      >
+        <Icon icon={House} />
+      </button>
+    </div>
+  );
+}
+
 export interface PtzOverlayProps {
   control: PtzControl;
   /** The presets panel is open (desktop: docked beside the picture; phone: a sheet). */
@@ -323,6 +365,14 @@ export function PtzOverlay({ control, panelOpen, onTogglePanel }: PtzOverlayProp
   }, [phone]);
 
   if (offer === null) return null;
+  const onHomeKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== 'h' && event.key !== 'H') return;
+    if (blocked || control.caps?.home.supported !== true) return;
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    event.preventDefault();
+    // A key held down goes once.
+    if (!event.repeat) control.goHome();
+  };
   const hidden = phone && !awake;
 
   if (hidden) {
@@ -360,7 +410,9 @@ export function PtzOverlay({ control, panelOpen, onTogglePanel }: PtzOverlayProp
       >
         {notice}
       </Status>
-      <div className={styles.ptzControls}>
+      {/* H goes home from anywhere in the controls (the pad, the lens buttons, Home itself). */}
+      {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions -- a key handler on the group of controls that each take keys themselves */}
+      <div className={styles.ptzControls} onKeyDown={onHomeKey}>
         <Pad control={control} disabled={blocked} phone={phone} />
         {unreachable && (
           // Said by the icon alone: no line of text on the picture, nothing that shakes or flashes.
@@ -379,6 +431,9 @@ export function PtzOverlay({ control, panelOpen, onTogglePanel }: PtzOverlayProp
             <span className={styles.ptzLensLabel}>Optical zoom</span>
             <ZoomButton control={control} direction={-1} disabled={blocked} />
           </div>
+        )}
+        {control.caps?.home.supported === true && (
+          <HomeButton control={control} disabled={blocked} />
         )}
         {offer.presets && (
           <button

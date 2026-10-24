@@ -5893,7 +5893,8 @@
           "reasons",
           "leftoverTestPreset",
           "offer",
-          "node"
+          "node",
+          "home"
         ],
         "type": "object",
         "properties": {
@@ -5952,6 +5953,9 @@
                 "$ref": "#/components/schemas/PtzNodeModel"
               }
             ]
+          },
+          "home": {
+            "$ref": "#/components/schemas/PtzHomeModel"
           }
         }
       },
@@ -5970,6 +5974,21 @@
             "items": {
               "$ref": "#/components/schemas/PtzUseModel"
             }
+          }
+        }
+      },
+      "PtzHomeModel": {
+        "required": [
+          "supported",
+          "settable"
+        ],
+        "type": "object",
+        "properties": {
+          "supported": {
+            "type": "boolean"
+          },
+          "settable": {
+            "type": "boolean"
           }
         }
       },
