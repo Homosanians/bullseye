@@ -113,13 +113,14 @@ public sealed class StreamRecorder
         public long End { get; set; } = end;
     }
 
-    private sealed class LongStep(long at, long length, PendingGap? gap)
+    private sealed class LongStep(long at, long length, bool routine)
     {
         public long At { get; } = at;
 
         public long Length { get; } = length;
 
-        public PendingGap? Gap { get; set; } = gap;
+        /// <summary>Another long pause lay within the 15 s before this one ended.</summary>
+        public bool Routine { get; } = routine;
     }
 
     private const long RoutineWindowTicks = 120L * MediaTime.ClockRate;
@@ -496,13 +497,18 @@ public sealed class StreamRecorder
 
     /// <summary>
     /// A pause that is no break and lasts at least the gap threshold (and twice the frame interval): the stream said nothing
-    /// from <paramref name="start"/> to <paramref name="end"/> (stream ticks) and then went on in the same segment. It is a
-    /// stall, and a gap in this stream's coverage, unless it is the stream's own routine: the pause must be longer than 1.5
-    /// times the longest routine pause of the last two minutes. A pause is routine when another long pause lies within 15 s of
-    /// it (a smart codec's bursts), so a smooth stream's lone stall is marked, a bursty stream's 2 to 3.6 s pauses are not, and
-    /// a freeze of 10 s in a bursty stream is. A pause marked before its neighbour came is taken back, unless it is that much
-    /// longer than the routine. The file is untouched either way. Gaps are told when the segment ends, at most
+    /// from <paramref name="start"/> to <paramref name="end"/> (stream ticks) and then went on in the same segment. It is
+    /// judged once, when it ends, against the stream's own past, and never revisited. It is a stall, and a gap in this
+    /// stream's coverage, unless it is routine for the stream: a pause is routine when another long pause ended within the 15 s
+    /// before it, and it is no stall when it is not longer than 1.5 times the longest routine pause of the last two minutes
+    /// (the pauses of a smart codec's bursts). The file is untouched either way. Gaps are told when the segment ends, at most
     /// <see cref="StreamRecorderOptions.MaxGapsPerSegment"/> of them: past that the two nearest are merged.
+    /// <para>
+    /// Trade-offs, accepted: a pause with no long pause before it is marked, so a bursty stream's first pause after the start
+    /// or after more than two minutes of quiet is marked; two real stalls of about 1.2 s within 15 s of each other count as
+    /// routine, so the second is not marked; and on a bursty stream whose pauses run from 2 s to 3.6 s, a 3.6 s pause after
+    /// 2 s pauses may be marked.
+    /// </para>
     /// </summary>
     private void NoteLongStep(long start, long end, long step)
     {
@@ -512,34 +518,24 @@ public sealed class StreamRecorder
         }
 
         _longSteps.RemoveAll(each => each.At > end || each.At < end - RoutineWindowTicks);
-        List<LongStep> neighbours = [.. _longSteps.Where(each => end - each.At <= RoutineNearTicks)];
-        List<LongStep> routine = [.. _longSteps.Where(each => neighbours.Contains(each) || _longSteps.Any(other => other != each && Math.Abs(other.At - each.At) <= RoutineNearTicks))];
-        long routineMax = routine.Count == 0 ? 0 : routine.Max(each => each.Length);
-        bool stall = step > routineMax + (routineMax / 2);
-
-        // Those that have a neighbour now are routine, unless much longer than the rest.
-        foreach (LongStep each in neighbours.Where(each => each.Gap is not null))
+        bool routine = _longSteps.Any(each => end - each.At <= RoutineNearTicks);
+        long routineMax = _longSteps.Where(each => each.Routine).Select(each => each.Length).DefaultIfEmpty(0).Max();
+        if (routine)
         {
-            long others = Math.Max(step, routine.Where(other => other != each).Select(other => other.Length).DefaultIfEmpty(0).Max());
-            if (each.Length <= others + (others / 2))
-            {
-                _gaps.Remove(each.Gap!);
-                each.Gap = null;
-            }
+            // The pauses just before it are the stream's own, whether they were judged routine themselves yet.
+            routineMax = Math.Max(routineMax, _longSteps.Where(each => end - each.At <= RoutineNearTicks).Max(each => each.Length));
         }
 
-        PendingGap? gap = null;
-        if (stall)
+        if (!routine || step > routineMax + (routineMax / 2))
         {
-            gap = new PendingGap(start, end);
-            _gaps.Add(gap);
+            _gaps.Add(new PendingGap(start, end));
             if (_gaps.Count > _maxGaps)
             {
                 MergeNearestGaps();
             }
         }
 
-        _longSteps.Add(new LongStep(end, step, gap));
+        _longSteps.Add(new LongStep(end, step, routine));
     }
 
     /// <summary>Merges the two gaps of the segment that lie nearest to each other: the footage between them counts as gap, and nothing else does.</summary>
@@ -554,14 +550,8 @@ public sealed class StreamRecorder
             }
         }
 
-        PendingGap kept = _gaps[nearest];
-        PendingGap gone = _gaps[nearest + 1];
-        kept.End = gone.End;
+        _gaps[nearest].End = _gaps[nearest + 1].End;
         _gaps.RemoveAt(nearest + 1);
-        foreach (LongStep each in _longSteps.Where(each => each.Gap == gone))
-        {
-            each.Gap = kept;
-        }
     }
 
     /// <summary>Tells the gaps of the segment that ends, and forgets them.</summary>

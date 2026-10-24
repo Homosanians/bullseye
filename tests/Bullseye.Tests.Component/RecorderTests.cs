@@ -525,7 +525,8 @@ public class RecorderTests(ITestOutputHelper results)
         Assert.Contains(report.Stalls, stall => stall.Stream == StreamRole.Main && stall.Length >= TimeSpan.FromSeconds(1.4));
         Assert.DoesNotContain(report.Stalls, stall => stall.Stream == StreamRole.Sub && stall.Length >= TimeSpan.FromSeconds(1));
 
-        // Marking the gaps writes nothing to the media: the segment files are the same bytes before and after the index is read.
+        // Reading the index leaves the segment files alone (the same bytes before and after). That the recorder's marking of
+        // gaps does not change the media is proven by the unit tests: it writes only index rows, never to the store.
         string[] before = [.. RecordingRun.SegmentFiles(run.Root, SimulatedStream.StallMain).Select(file => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(file))))];
         Assert.NotEmpty(before);
 
