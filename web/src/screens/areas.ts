@@ -13,6 +13,7 @@ import type { ComponentType } from 'react';
 import type { Permission } from '../api/types';
 import { Devices } from './Devices';
 import { Live } from './Live';
+import { Cases } from './Cases';
 import { Logs } from './Logs';
 import { Placeholder } from './Placeholder';
 import { Settings as SettingsScreen } from './Settings';
@@ -60,7 +61,7 @@ export const AREAS: readonly Area[] = [
     label: 'Cases',
     icon: FolderOpen,
     group: 'main',
-    screen: Placeholder,
+    screen: Cases,
     needs: 'playback',
   },
   { id: 'settings', label: 'Settings', icon: Settings, group: 'footer', screen: SettingsScreen },

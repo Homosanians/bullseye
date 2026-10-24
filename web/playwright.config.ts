@@ -37,6 +37,7 @@ export default defineConfig({
       name: 'mobile',
       testMatch: [
         '**/mobile.spec.ts',
+        '**/cases.spec.ts',
         '**/scrollerTouch.spec.ts',
         '**/gridZoomTouch.spec.ts',
         '**/logsPhone.spec.ts',

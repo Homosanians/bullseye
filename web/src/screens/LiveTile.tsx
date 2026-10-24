@@ -1170,6 +1170,7 @@ export function LiveTile({
           fallbackAt={playback.at}
           neighbours={playback.neighbours}
           onLive={playback.onLive}
+          caseCamera={deviceId}
           streams={streams ?? []}
           zoom={zoomStore}
           onQuality={playback.onQuality}
