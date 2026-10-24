@@ -155,8 +155,9 @@ test('a section without a server part says so instead of a broken page', async (
   window.location.hash = '#/settings/notifications';
   renderSettings();
   expect(await screen.findByText(/come in a later version of Bullseye/)).toBeInTheDocument();
-  go('#/settings/users');
-  expect(screen.getByText(/More users, roles and API tokens come in a later/)).toBeInTheDocument();
+  go('#/settings/network');
+  expect(await screen.findByRole('form', { name: 'Network' })).toBeInTheDocument();
+  expect(screen.queryByText(/come in a later version of Bullseye/)).not.toBeInTheDocument();
 });
 
 test('the storage tabs are a tab list that moves between the two forms', async () => {

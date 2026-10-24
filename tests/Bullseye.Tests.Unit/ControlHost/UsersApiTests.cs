@@ -83,6 +83,17 @@ public sealed partial class UsersApiTests
     }
 
     [Fact]
+    public async Task A_custom_user_with_no_permission_at_all_is_refused()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await SignInAdminAsync(host);
+
+        JsonElement problem = await CreateAsync(host.Client, new { name = "Nil", level = "custom", permissions = Array.Empty<string>(), viewScope = new { kind = "allExcept", cameras = Array.Empty<string>() }, password = Password }, HttpStatusCode.UnprocessableEntity);
+
+        Assert.Equal("Choose at least one permission.", ErrorMessage(problem, "permissions"));
+    }
+
+    [Fact]
     public async Task Only_an_admin_may_list_make_change_or_delete_users()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();

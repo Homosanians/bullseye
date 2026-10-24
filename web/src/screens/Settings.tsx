@@ -25,7 +25,9 @@ import {
 } from './settings/sections';
 import styles from './settings/settings.module.css';
 import { groupsFor, SECTIONS } from './settings/sectionList';
+import { NetworkSection } from './settings/NetworkSection';
 import { useSettingsScope } from './settings/useSettingsScope';
+import { UsersSection } from './settings/UsersSection';
 import { jumpCandidates, SEARCH_CARDS, type SearchCard } from './settings/search/catalog';
 import { drawnRow, focusCardHeading } from './settings/search/jump';
 import {
@@ -86,8 +88,11 @@ interface PendingJump {
 /** A change of address the person is asked about first. */
 interface Leaving {
   to: string;
-  /** `camera`: the open camera panel's edits are lost; `global`: the settings pages' edits. */
-  what: 'camera' | 'global';
+  /**
+   * `camera`: the open camera panel's edits are lost; `global`: the settings pages' edits;
+   * `users`: the open user panel's.
+   */
+  what: 'camera' | 'global' | 'users';
 }
 
 /**
@@ -123,6 +128,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
   const [devices, setDevices] = useState<Device[] | null>(null);
   const [toastCount, setToastCount] = useState(0);
   const [cameraDirty, setCameraDirty] = useState(0);
+  const [usersDirty, setUsersDirty] = useState(false);
   const [leaving, setLeaving] = useState<Leaving | null>(null);
   const phone = useMediaQuery(PHONE_QUERY);
   const mounted = useRef(true);
@@ -274,13 +280,17 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
           setLeaving({ to, what: 'camera' });
           return false;
         }
+        if (usersDirty && !to.startsWith(`${areaHref('settings')}/users`)) {
+          setLeaving({ to, what: 'users' });
+          return false;
+        }
         if (globalDirty > 0 && !to.startsWith(areaHref('settings'))) {
           setLeaving({ to, what: 'global' });
           return false;
         }
         return true;
       },
-      dirty: () => cameraDirty > 0 || globalDirty > 0,
+      dirty: () => cameraDirty > 0 || globalDirty > 0 || usersDirty,
     };
   });
   useEffect(() => {
@@ -298,7 +308,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
     [devices],
   );
   const storageTab: StorageTabId = sub === 'retention' ? 'retention' : 'storage';
-  const needsGlobal = !['cameras', 'notifications', 'users', 'network'].includes(section?.id ?? '');
+  const needsGlobal = !['cameras', 'notifications', 'users'].includes(section?.id ?? '');
   const shownPaths = searching
     ? Array.from(pathsOf(search.hits))
     : (SECTION_PATHS[section?.id === 'storage' ? storageTab : (section?.id ?? '')] ?? []);
@@ -331,7 +341,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
          * panel: hidden, not closed, so its unsaved edits stay. The wrapper keeps it in place.
          */}
         <div hidden={searching} className={styles.page}>
-          {(!searching || section?.id === 'cameras') && page()}
+          {(!searching || section?.id === 'cameras' || section?.id === 'users') && page()}
         </div>
       </>
     );
@@ -362,9 +372,9 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
       case 'notifications':
         return <LaterSection what="Notifications by push, e-mail, webhooks, MQTT and others" />;
       case 'users':
-        return <LaterSection what="More users, roles and API tokens" />;
+        return <UsersSection onDirty={setUsersDirty} />;
       case 'network':
-        return <LaterSection what="Network settings: the address, the certificate and the time" />;
+        return <NetworkSection scope={global} />;
       case 'system':
         return <SystemSection scope={global} names={names} health={health} />;
       default:
@@ -468,7 +478,9 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
         >
           {leaving.what === 'camera'
             ? lostText(cameraDirty, 'to this camera')
-            : lostText(globalDirty, 'on the settings pages')}
+            : leaving.what === 'users'
+              ? 'The unsaved changes in the open user panel are lost.'
+              : lostText(globalDirty, 'on the settings pages')}
         </ConfirmDialog>
       )}
       <ToastRegion className={styles.toast}>
