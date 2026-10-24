@@ -373,7 +373,7 @@ public static class VideoRelay
                     long sendStarted = time.GetTimestamp();
                     if (fromUpstream)
                     {
-                        Stats?.SendStarted(received.Count);
+                        Stats?.SendStarted(time.GetUtcNow());
                     }
 
                     bool sent = await SendAsync(toUpstream: !fromUpstream, buffer.AsMemory(0, received.Count), received.MessageType, received.EndOfMessage, limit).ConfigureAwait(false);

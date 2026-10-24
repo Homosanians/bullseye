@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Globalization;
 
 namespace Bullseye.Diagnostics;
@@ -25,7 +24,7 @@ public sealed class CpuMeter
 
     /// <summary>A meter of this process and, where <c>/proc/stat</c> exists, of the machine.</summary>
     public CpuMeter(TimeProvider time)
-        : this(time, static () => Process.GetCurrentProcess().TotalProcessorTime, ReadProcStat, Environment.ProcessorCount)
+        : this(time, static () => Environment.CpuUsage.TotalTime, ReadProcStat, Environment.ProcessorCount)
     {
     }
 

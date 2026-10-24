@@ -10,7 +10,7 @@ public sealed class RelaySocketStats(DateTimeOffset openedAt)
     public static readonly TimeSpan SlowSend = TimeSpan.FromMilliseconds(250);
 
     private long _bytesSent;
-    private long _queuedBytes;
+    private long _sendingSinceMs;
     private long _slowSends;
     private long _longestSendTicks;
 
@@ -20,8 +20,8 @@ public sealed class RelaySocketStats(DateTimeOffset openedAt)
     /// <summary>Bytes the browser has taken so far.</summary>
     public long BytesSent => Interlocked.Read(ref _bytesSent);
 
-    /// <summary>Bytes read from the media core and not yet taken by the browser: the part being sent now, 0 when the socket is idle.</summary>
-    public long QueuedBytes => Interlocked.Read(ref _queuedBytes);
+    /// <summary>When the send in progress began (unix milliseconds); 0 while the socket is idle. A send that stays long is a browser, or a network to it, that does not take the video.</summary>
+    public long SendingSinceMs => Interlocked.Read(ref _sendingSinceMs);
 
     /// <summary>How many sends took at least <see cref="SlowSend"/>.</summary>
     public long SlowSends => Interlocked.Read(ref _slowSends);
@@ -29,13 +29,13 @@ public sealed class RelaySocketStats(DateTimeOffset openedAt)
     /// <summary>The longest send so far.</summary>
     public TimeSpan LongestSend => TimeSpan.FromTicks(Interlocked.Read(ref _longestSendTicks));
 
-    /// <summary>A part of <paramref name="bytes"/> is about to be sent to the browser.</summary>
-    public void SendStarted(long bytes) => Interlocked.Exchange(ref _queuedBytes, bytes);
+    /// <summary>A part is about to be sent to the browser.</summary>
+    public void SendStarted(DateTimeOffset now) => Interlocked.Exchange(ref _sendingSinceMs, now.ToUnixTimeMilliseconds());
 
     /// <summary>The part was sent (<paramref name="taken"/> true) or not, and took <paramref name="took"/>.</summary>
     public void SendEnded(long bytes, bool taken, TimeSpan took)
     {
-        Interlocked.Exchange(ref _queuedBytes, 0);
+        Interlocked.Exchange(ref _sendingSinceMs, 0);
         if (taken)
         {
             Interlocked.Add(ref _bytesSent, bytes);

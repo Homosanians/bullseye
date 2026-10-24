@@ -40,6 +40,15 @@ public sealed record StreamStatus(
 
     /// <summary>The last stall the recorder marked as a gap; null when there has been none.</summary>
     public StallMark? LastStall { get; init; }
+
+    /// <summary>How many live viewers are given this stream's frames now.</summary>
+    public int LiveViewers { get; init; }
+
+    /// <summary>The most bytes waiting for one live viewer: the slowest viewer's send queue.</summary>
+    public long LiveWaitingBytes { get; init; }
+
+    /// <summary>How many live viewers were ended as too slow since the stream was started.</summary>
+    public long LiveViewersTooSlow { get; init; }
 }
 
 

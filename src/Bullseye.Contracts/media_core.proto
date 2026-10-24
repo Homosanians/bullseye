@@ -369,14 +369,23 @@ message StreamStatus {
   int64 frames_received = 15;
   // How many frames were written to a segment file since the stream was started.
   int64 frames_written = 16;
-  // How far the camera's timeline is from the box's clock at the newest video frame, in
-  // milliseconds (positive: the camera runs behind). Absent before the first frame.
+  // How far the newest video frame's time is from the box's clock when it arrives, in
+  // milliseconds (positive: the frame's time is ahead of the box's clock, negative: behind it).
+  // The value the media core logs as "Video time has moved". Absent before the first frame.
   optional double clock_drift_ms = 17;
   // When the last stall of this stream began (the pause the recorder marks as a gap), in unix
   // milliseconds of the stream's timeline. Absent: none since the stream was started.
   optional int64 last_stall_unix_ms = 18;
   // How long that stall lasted, in milliseconds. Absent when last_stall_unix_ms is.
   optional int64 last_stall_ms = 19;
+  // How many live viewers are being given this stream's frames now.
+  int32 live_viewers = 20;
+  // The most bytes of frames that wait for one live viewer to take them: the send queue of the
+  // slowest viewer. A viewer whose queue passes the cap is ended as too slow.
+  int64 live_waiting_bytes = 21;
+  // How many live viewers were ended since the stream was started because they did not take
+  // their frames fast enough.
+  int64 live_viewers_too_slow = 22;
 }
 
 // How bad an alert is.

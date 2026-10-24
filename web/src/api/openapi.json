@@ -8939,11 +8939,38 @@
       },
       "StreamRelayModel": {
         "required": [
+          "viewers",
+          "waitingBytes",
+          "viewersTooSlow",
           "sockets",
           "items"
         ],
         "type": "object",
         "properties": {
+          "viewers": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "waitingBytes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "viewersTooSlow": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
           "sockets": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
@@ -8978,7 +9005,7 @@
       "StreamSocketModel": {
         "required": [
           "bytesSent",
-          "queuedBytes",
+          "sendingForMs",
           "slowSends",
           "longestSendMs",
           "openMs"
@@ -8993,7 +9020,7 @@
             ],
             "format": "int64"
           },
-          "queuedBytes": {
+          "sendingForMs": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "integer",

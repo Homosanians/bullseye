@@ -143,6 +143,9 @@ public partial class MediaCoreContractShapeTests
           17 clock_drift_ms optional double
           18 last_stall_unix_ms optional int64
           19 last_stall_ms optional int64
+          20 live_viewers int32
+          21 live_waiting_bytes int64
+          22 live_viewers_too_slow int64
         message Alert
           1 kind string
           2 severity AlertSeverity
@@ -306,7 +309,7 @@ public partial class MediaCoreContractShapeTests
         string[] counts =
         [
             "version", "applied_version", "runs_version", "streams_started", "streams_stopped", "streams_restarted", "contract_revision",
-            "reconnects", "frames_dropped", "frames_received", "frames_written", "storage_failures", "segments", "width", "height", "delete_failures", "count",
+            "reconnects", "frames_dropped", "frames_received", "frames_written", "live_viewers", "live_viewers_too_slow", "storage_failures", "segments", "width", "height", "delete_failures", "count",
         ];
         string[] units = ["_unix_ms", "_ms", "_seconds", "_days", "_bytes", "_percent", "_per_second"];
 

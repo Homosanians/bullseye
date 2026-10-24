@@ -43,6 +43,9 @@ public class StreamStatsApiTests
         ClockDriftMs = -42.26,
         LastStallUnixMs = lastFrameMs - 60_000,
         LastStallMs = 1_500,
+        LiveViewers = 2,
+        LiveWaitingBytes = 262_144,
+        LiveViewersTooSlow = 1,
     };
 
     private static JsonElement Read(string text) => JsonDocument.Parse(text).RootElement;
@@ -104,17 +107,19 @@ public class StreamStatsApiTests
         using IDisposable other = registry.Open("gate", "sub", out _);
         using IDisposable another = registry.Open("yard", "main", out _);
         host.Time.Advance(TimeSpan.FromSeconds(3));
-        stats.SendStarted(4_000);
+        stats.SendStarted(host.Time.GetUtcNow());
         stats.SendEnded(4_000, taken: true, TimeSpan.FromMilliseconds(10));
-        stats.SendStarted(9_000);
+        stats.SendStarted(host.Time.GetUtcNow());
         stats.SendEnded(9_000, taken: true, TimeSpan.FromMilliseconds(400));
-        stats.SendStarted(65_536);
+        host.Time.Advance(TimeSpan.FromMilliseconds(700));
+        stats.SendStarted(host.Time.GetUtcNow());
+        host.Time.Advance(TimeSpan.FromMilliseconds(1_200));
 
         JsonElement relay = Read(await host.Client.GetStringAsync(Path)).GetProperty("relay");
 
-        Assert.Equal(1, relay.GetProperty("sockets").GetInt32());
+        Assert.Equal((1, 2, 262_144, 1), (relay.GetProperty("sockets").GetInt32(), relay.GetProperty("viewers").GetInt32(), relay.GetProperty("waitingBytes").GetInt64(), relay.GetProperty("viewersTooSlow").GetInt64()));
         JsonElement socket = relay.GetProperty("items")[0];
-        Assert.Equal((13_000, 65_536, 1, 400, 3_000), (socket.GetProperty("bytesSent").GetInt64(), socket.GetProperty("queuedBytes").GetInt64(), socket.GetProperty("slowSends").GetInt64(), socket.GetProperty("longestSendMs").GetInt64(), socket.GetProperty("openMs").GetInt64()));
+        Assert.Equal((13_000, 1_200, 1, 400, 4_900), (socket.GetProperty("bytesSent").GetInt64(), socket.GetProperty("sendingForMs").GetInt64(), socket.GetProperty("slowSends").GetInt64(), socket.GetProperty("longestSendMs").GetInt64(), socket.GetProperty("openMs").GetInt64()));
 
         first.Dispose();
         Assert.Equal(0, Read(await host.Client.GetStringAsync(Path)).GetProperty("relay").GetProperty("sockets").GetInt32());

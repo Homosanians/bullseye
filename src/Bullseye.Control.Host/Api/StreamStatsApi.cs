@@ -30,11 +30,17 @@ public sealed record StreamIngestModel(
     long Reconnects,
     StreamStallModel? LastStall);
 
-/// <summary>One live socket to a browser. <paramref name="QueuedBytes"/> is what was read from the media core and the browser has not taken yet.</summary>
-public sealed record StreamSocketModel(long BytesSent, long QueuedBytes, long SlowSends, long LongestSendMs, long OpenMs);
+/// <summary>
+/// One live socket to a browser. <paramref name="SendingForMs"/> is how long the send in progress has lasted (0 while idle), and
+/// <paramref name="SlowSends"/> how many sends took a quarter of a second or more.
+/// </summary>
+public sealed record StreamSocketModel(long BytesSent, long SendingForMs, long SlowSends, long LongestSendMs, long OpenMs);
 
-/// <summary>The live sockets open for this stream, this box to browsers.</summary>
-public sealed record StreamRelayModel(int Sockets, IReadOnlyList<StreamSocketModel> Items);
+/// <summary>
+/// The live viewers of this stream, this box to browsers. <paramref name="WaitingBytes"/> is the send queue of the slowest viewer in the media core,
+/// <paramref name="ViewersTooSlow"/> how many viewers were cut off for not taking their frames since the stream started.
+/// </summary>
+public sealed record StreamRelayModel(int Viewers, long WaitingBytes, long ViewersTooSlow, int Sockets, IReadOnlyList<StreamSocketModel> Items);
 
 /// <summary>The box: CPU as a share of the whole machine (0 to 100) for the media core, the control host and the whole machine; working sets in bytes.</summary>
 public sealed record StreamBoxModel(double? MediaCpuPercent, double? ControlCpuPercent, double? SystemCpuPercent, long MediaWorkingSetBytes, long ControlWorkingSetBytes);
@@ -113,7 +119,7 @@ public static class StreamStatsApi
         [
             .. sockets.Select(each => new StreamSocketModel(
                 each.BytesSent,
-                each.QueuedBytes,
+                each.SendingSinceMs == 0 ? 0 : Math.Max(0, now.ToUnixTimeMilliseconds() - each.SendingSinceMs),
                 each.SlowSends,
                 (long)each.LongestSend.TotalMilliseconds,
                 (long)Math.Max(0, (now - each.OpenedAt).TotalMilliseconds))),
@@ -133,6 +139,6 @@ public static class StreamStatsApi
             Wire.StreamStatusState.Stopped => "stopped",
             _ => "connecting",
         };
-        return new StreamStatsModel(role, state, now, ingest, new StreamRelayModel(items.Count, items), box);
+        return new StreamStatsModel(role, state, now, ingest, new StreamRelayModel(stream.LiveViewers, stream.LiveWaitingBytes, stream.LiveViewersTooSlow, items.Count, items), box);
     }
 }

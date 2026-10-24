@@ -527,6 +527,9 @@ public sealed class MediaControl
             StoppedReason = stream.StoppedReason is { } stopped ? SecretRedactor.RedactAddress(stopped) : string.Empty,
             FramesReceived = stream.FramesReceived,
             FramesWritten = stream.FramesWritten,
+            LiveViewers = stream.LiveViewers,
+            LiveWaitingBytes = stream.LiveWaitingBytes,
+            LiveViewersTooSlow = stream.LiveViewersTooSlow,
         };
         if (stream.ClockDriftMilliseconds is { } drift)
         {

@@ -322,6 +322,9 @@ public sealed class MediaCore : IAsyncDisposable
                 FramesWritten = counters.FramesWritten,
                 ClockDriftMilliseconds = stream.Timelines.VideoDrift?.TotalMilliseconds,
                 LastStall = stream.Recorder.LastStall,
+                LiveViewers = stream.Hub.Viewers,
+                LiveWaitingBytes = stream.Hub.MaxViewerWaitingBytes,
+                LiveViewersTooSlow = stream.Hub.SlowViewersEnded,
             };
         }),
     ];
