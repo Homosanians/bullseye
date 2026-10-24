@@ -15,6 +15,9 @@ public class RecorderBoundSettingsTests
         // The cameras whose login cannot be opened: from the camera store, not from a setting.
         "DesiredConfiguration.kept_cameras",
         "DesiredConfiguration.global_retention",
+
+        // The clips of cases: from the case store, not from a setting.
+        "DesiredConfiguration.locked_ranges",
         "CameraSettings.id",
         "CameraSettings.user_name",
         "CameraSettings.password",

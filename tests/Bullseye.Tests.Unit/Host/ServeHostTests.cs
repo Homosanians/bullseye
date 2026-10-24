@@ -579,6 +579,21 @@ public sealed class ServeHostTests : IDisposable
     }
 
     [Fact]
+    public async Task A_live_ticket_is_refused_on_the_recordings_route()
+    {
+        await using WebApplication app = await StartAsync();
+        using GrpcMediaCore media = Client(app);
+        MediaTicketSigner signer = Signer();
+
+        using HttpResponseMessage live = await media.GetSegmentAsync("gate", "main", 0, signer.Issue("gate", "main", MediaTicket.UseLive, TimeSpan.FromSeconds(60)), range: null, CancellationToken.None);
+        using HttpResponseMessage recordings = await media.GetSegmentAsync("gate", "main", 0, signer.Issue("gate", "main", MediaTicket.UseRecordings, TimeSpan.FromSeconds(60)), range: null, CancellationToken.None);
+
+        // The same camera, stream and start: only the use differs. The right use gets past the ticket (to a segment that is not there).
+        Assert.Equal((HttpStatusCode.Unauthorized, HttpStatusCode.NotFound), (live.StatusCode, recordings.StatusCode));
+        await app.StopAsync();
+    }
+
+    [Fact]
     public async Task A_caller_without_the_identity_gets_no_video_whatever_ticket_it_holds()
     {
         await using WebApplication app = await StartAsync();

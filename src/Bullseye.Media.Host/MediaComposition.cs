@@ -1,3 +1,4 @@
+using Bullseye.Media.Retention;
 using Bullseye.Media.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -43,6 +44,9 @@ internal static class MediaComposition
             services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Media.Retention"),
             services.GetService<RetentionExecutorOptions>(),
             recordedBitsPerSecond: core.RecordedBitsPerSecond,
+
+            // Read at each pass, never captured: a lock the control plane sends applies to the next pass.
+            marks: () => new RetentionMarks([], core.Configuration.Locked),
             meter: core.Meter);
     }
 }

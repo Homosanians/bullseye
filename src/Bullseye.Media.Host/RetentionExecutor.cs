@@ -1633,7 +1633,7 @@ public sealed class RetentionExecutor : IDisposable
     }
 
     /// <summary>What protects a segment beyond its days, as the planner judges it.</summary>
-    private enum Mark
+    internal enum Mark
     {
         /// <summary>Nothing: regular footage.</summary>
         None,
@@ -1652,15 +1652,17 @@ public sealed class RetentionExecutor : IDisposable
     /// Events and locks by camera, judged the planner's way: a segment's [start, end) (one of no length counts as the
     /// instant at its start) shares an instant with a closed range [start − pre-roll, end + post-roll] or [start, end].
     /// </summary>
-    private sealed class MarkIndex
+    internal sealed class MarkIndex
     {
-        private readonly Dictionary<string, List<(long From, long To)>> _locks = new(StringComparer.Ordinal);
-        private readonly Dictionary<string, List<(long From, long To)>> _events = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, Merged> _locks = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, Merged> _events = new(StringComparer.Ordinal);
         private readonly HashSet<string> _heldCameras = new(StringComparer.Ordinal);
         private readonly bool _holdAll;
 
         public MarkIndex(RetentionMarks marks)
         {
+            var locks = new Dictionary<string, List<(long From, long To)>>(StringComparer.Ordinal);
+            var events = new Dictionary<string, List<(long From, long To)>>(StringComparer.Ordinal);
             foreach (LockedRange locked in marks.Locked ?? [])
             {
                 if (locked.CameraId is null)
@@ -1673,7 +1675,7 @@ public sealed class RetentionExecutor : IDisposable
                 }
                 else
                 {
-                    Add(_locks, locked.CameraId, locked.StartUtc.UtcTicks, locked.EndUtc.UtcTicks);
+                    Add(locks, locked.CameraId, locked.StartUtc.UtcTicks, locked.EndUtc.UtcTicks);
                 }
             }
 
@@ -1697,8 +1699,19 @@ public sealed class RetentionExecutor : IDisposable
                     long start = recorded.StartUtc.UtcTicks;
                     long from = start < recorded.PreRoll.Ticks ? 0 : start - recorded.PreRoll.Ticks;
                     long to = recorded.EndUtc is { } until ? Capped(until.UtcTicks, recorded.PostRoll.Ticks) : long.MaxValue;
-                    Add(_events, recorded.CameraId, from, to);
+                    Add(events, recorded.CameraId, from, to);
                 }
+            }
+
+            // Sorted and merged once, so a segment is judged by a binary search however many ranges there are.
+            foreach ((string camera, List<(long From, long To)> list) in locks)
+            {
+                _locks[camera] = new Merged(list);
+            }
+
+            foreach ((string camera, List<(long From, long To)> list) in events)
+            {
+                _events[camera] = new Merged(list);
             }
         }
 
@@ -1721,8 +1734,58 @@ public sealed class RetentionExecutor : IDisposable
             return Overlaps(_events, camera, start, end) ? Mark.Event : Mark.None;
         }
 
-        private static bool Overlaps(Dictionary<string, List<(long From, long To)>> ranges, string camera, long start, long end) =>
-            ranges.TryGetValue(camera, out List<(long From, long To)>? list) && list.Exists(range => range.From < end && start <= range.To);
+        private static bool Overlaps(Dictionary<string, Merged> ranges, string camera, long start, long end) =>
+            ranges.TryGetValue(camera, out Merged? merged) && merged.Overlaps(start, end);
+
+        /// <summary>One camera's closed ranges, sorted and merged into disjoint ones.</summary>
+        private sealed class Merged
+        {
+            private readonly long[] _from;
+            private readonly long[] _to;
+
+            public Merged(List<(long From, long To)> ranges)
+            {
+                ranges.Sort(static (x, y) => x.From != y.From ? x.From.CompareTo(y.From) : x.To.CompareTo(y.To));
+                var from = new List<long>(ranges.Count);
+                var to = new List<long>(ranges.Count);
+                foreach ((long rangeFrom, long rangeTo) in ranges)
+                {
+                    if (to.Count > 0 && rangeFrom <= to[^1])
+                    {
+                        to[^1] = Math.Max(to[^1], rangeTo);
+                    }
+                    else
+                    {
+                        from.Add(rangeFrom);
+                        to.Add(rangeTo);
+                    }
+                }
+
+                _from = [.. from];
+                _to = [.. to];
+            }
+
+            /// <summary>Whether [start, end) shares an instant with a range: the first range that ends at or after start must begin before end.</summary>
+            public bool Overlaps(long start, long end)
+            {
+                int low = 0;
+                int high = _to.Length;
+                while (low < high)
+                {
+                    int middle = low + ((high - low) / 2);
+                    if (_to[middle] >= start)
+                    {
+                        high = middle;
+                    }
+                    else
+                    {
+                        low = middle + 1;
+                    }
+                }
+
+                return low < _to.Length && _from[low] < end;
+            }
+        }
 
         private static long Capped(long value, long add) => value > long.MaxValue - add ? long.MaxValue : value + add;
 

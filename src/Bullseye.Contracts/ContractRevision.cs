@@ -9,8 +9,17 @@ namespace Bullseye.Contracts.Media;
 /// </summary>
 public static class ContractRevision
 {
-    /// <summary>The revision of this build. Revision 1 is the contract of Phase 1.</summary>
-    public const int Current = 1;
+    /// <summary>The revision of this build. Revision 1 is the contract of Phase 1; revision 2 adds locked ranges, which a media core of revision 1 ignores.</summary>
+    public const int Current = 2;
+
+    /// <summary>The first revision whose media core keeps locked ranges (<c>locked_ranges</c>); an older one ignores the field.</summary>
+    public const int LockedRanges = 2;
+
+    /// <summary>
+    /// Whether the media core that sent <paramref name="status"/> keeps locked footage. An older one silently ignores
+    /// the ranges and deletes by its limits, so a clip is locked only when this is true.
+    /// </summary>
+    public static bool KeepsLockedFootage(StatusReply? status) => status is not null && Of(status) >= LockedRanges;
 
     /// <summary>The revision the media core that sent <paramref name="status"/> was built with.</summary>
     public static int Of(StatusReply status)

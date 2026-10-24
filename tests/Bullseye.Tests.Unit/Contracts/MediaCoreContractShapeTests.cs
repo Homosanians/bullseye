@@ -99,6 +99,10 @@ public partial class MediaCoreContractShapeTests
           3 password string
           4 streams repeated StreamSettings
           5 retention RetentionSettings
+        message LockedRange
+          1 camera_id string
+          2 start_unix_ms int64
+          3 end_unix_ms int64
         message DesiredConfiguration
           1 version int64
           2 segment_seconds int32
@@ -112,6 +116,7 @@ public partial class MediaCoreContractShapeTests
           10 kept_cameras repeated string
           11 retention_strategy RetentionStrategy
           12 camera_sharing CameraSharing
+          13 locked_ranges repeated LockedRange
         message CameraRefusal
           1 camera_id string
           2 reason string
