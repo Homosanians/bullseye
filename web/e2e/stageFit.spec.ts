@@ -34,7 +34,9 @@ interface Layer {
 async function giveSizes(page: Page, sizes: { video: number[][]; hold: number[] }) {
   await page.evaluate(async ({ video, hold }) => {
     const videos = [
-      ...document.querySelectorAll<HTMLVideoElement>('figure[data-mode] [class*="tileZoom"] video'),
+      ...document.querySelectorAll<HTMLVideoElement>(
+        'figure[data-device="gate"][data-mode] [class*="tileZoom"] video',
+      ),
     ];
     await Promise.all(
       videos.map(async (element, index) => {
@@ -69,7 +71,7 @@ async function giveSizes(page: Page, sizes: { video: number[][]; hold: number[] 
       }),
     );
     for (const canvas of document.querySelectorAll<HTMLCanvasElement>(
-      'figure[data-mode] [class*="stageHold"]',
+      'figure[data-device="gate"][data-mode] [class*="stageHold"]',
     )) {
       canvas.width = hold[0] ?? 640;
       canvas.height = hold[1] ?? 480;
@@ -80,11 +82,11 @@ async function giveSizes(page: Page, sizes: { video: number[][]; hold: number[] 
 async function layers(page: Page): Promise<{ picture: Layer['box']; layers: Layer[] }> {
   return page.evaluate(() => {
     const picture = document
-      .querySelector('figure[data-mode] [class*="tilePicture"]')
+      .querySelector('figure[data-device="gate"][data-mode] [class*="tilePicture"]')
       ?.getBoundingClientRect() as DOMRect;
     const found: Layer[] = [];
     for (const element of document.querySelectorAll<HTMLElement>(
-      'figure[data-mode] [class*="tileZoom"] video, figure[data-mode] [class*="tileZoom"] canvas',
+      'figure[data-device="gate"][data-mode] [class*="tileZoom"] video, figure[data-device="gate"][data-mode] [class*="tileZoom"] canvas',
     )) {
       const style = getComputedStyle(element);
       if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') {
@@ -152,7 +154,7 @@ async function check(page: Page, label: string) {
     page_.innerWidth,
   );
   // The stage itself is inside the window.
-  const stage = await page.locator('figure[data-mode]').boundingBox();
+  const stage = await page.locator('figure[data-device="gate"][data-mode]').boundingBox();
   const view = page.viewportSize();
   expect((stage?.x ?? 0) + (stage?.width ?? 0)).toBeLessThanOrEqual((view?.width ?? 0) + 1);
 }
@@ -177,7 +179,7 @@ for (const size of SIZES) {
     await check(page, 'live');
 
     await page.goto(`./#/live/gate?at=${String(Date.now() - 3_600_000)}`);
-    await expect(page.locator('figure[data-mode="playback"]')).toBeVisible();
+    await expect(page.locator('figure[data-device="gate"][data-mode="playback"]')).toBeVisible();
     await giveSizes(page, {
       video: [
         [SUB.width, SUB.height],

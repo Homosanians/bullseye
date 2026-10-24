@@ -33,7 +33,14 @@ import { formatBytes as formatSize } from '../dashboardFacts';
 import { footageOlderThan } from './retentionPreview';
 import { STRATEGY_INFO } from './retentionText';
 import { settingDefault } from '../../api/settingDefaults';
-import { DIM_INFO, FIT_CHOICES, FIT_INFO, LABEL_CHOICES, LABELS_INFO } from '../liveOptions';
+import {
+  DIM_INFO,
+  FIT_CHOICES,
+  FIT_INFO,
+  FOLLOW_INFO,
+  LABEL_CHOICES,
+  LABELS_INFO,
+} from '../liveOptions';
 import {
   caption,
   ChoiceSetting,
@@ -841,6 +848,7 @@ export const GENERAL_PATHS = [
   'liveview.quality',
   'liveview.labels',
   'liveview.dim_when_catching_up',
+  'liveview.thumbnails_follow_playback',
   'liveview.fit',
 ] as const;
 
@@ -973,6 +981,13 @@ export function LiveViewCard({ scope }: SectionProps) {
         path="liveview.dim_when_catching_up"
         label="Dim the picture while catching up"
         info={DIM_INFO}
+      />
+      <OnOffSetting
+        scope={scope}
+        layer="global"
+        path="liveview.thumbnails_follow_playback"
+        label="Thumbnails follow the playback time"
+        info={FOLLOW_INFO}
       />
       <ChoiceSetting
         scope={scope}
@@ -1351,6 +1366,10 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   'liveview.quality': { label: 'Live quality', ...GENERAL_WHERE },
   'liveview.labels': { label: 'Labels', ...GENERAL_WHERE },
   'liveview.dim_when_catching_up': { label: 'Dim the picture while catching up', ...GENERAL_WHERE },
+  'liveview.thumbnails_follow_playback': {
+    label: 'Thumbnails follow the playback time',
+    ...GENERAL_WHERE,
+  },
   'liveview.fit': { label: 'Picture', ...GENERAL_WHERE },
   'discovery.multicast': { label: 'Multicast discovery', ...CAMERAS_WHERE },
   'discovery.network_scan': { label: 'Whole network scan', ...CAMERAS_WHERE },
