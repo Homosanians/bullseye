@@ -1233,10 +1233,10 @@ export const PTZ_PAD_CHOICES = [
 ];
 
 export const PTZ_BUTTON_SPEED_INFO =
-  'How fast a held PTZ button moves the camera, from 0.1 (slowest) to 1 (fastest). The joystick goes faster the further you drag it and does not use this.';
+  '0.1 to 1: how fast a held PTZ button moves the camera, 1 being the fastest. The joystick goes faster the further you drag it and does not use this.';
 
 export const PTZ_SWAP_INFO =
-  'For a camera whose up and down move it left and right (and left and right, up and down): pan and tilt trade places. The box applies this before it sends a move, for every screen.';
+  'For a camera whose up and down move it left and right. Pan and tilt trade places. The box applies this before it sends a move, for every screen.';
 
 export const PTZ_INVERT_PAN_INFO =
   'For a camera that pans the wrong way: left and right trade places. The box applies this before it sends a move.';
@@ -1262,7 +1262,7 @@ export function PtzControlRows({ scope, layer }: SectionProps & { layer: Layer }
         path="ptz.button_speed"
         label="Button speed"
         info={PTZ_BUTTON_SPEED_INFO}
-        unit=""
+        unit="0.1 to 1"
         min={0.1}
         max={1}
         step={0.1}

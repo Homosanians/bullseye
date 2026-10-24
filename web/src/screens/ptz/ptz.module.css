@@ -27,6 +27,7 @@
 
 .ptzControls {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
   gap: var(--space-3);
 }
@@ -175,6 +176,16 @@
 
 .ptzButtonPad[data-disabled] {
   opacity: 0.4;
+}
+
+/* A short stage (a phone on its side) and a narrow one (360 px): the pad packs tighter, and the controls beside it wrap under it. The buttons stay 44 px. */
+.ptzOverlay[data-short] .ptzButtonPad {
+  gap: var(--space-2);
+  padding: 2px;
+}
+
+.ptzOverlay[data-short] .ptzCross {
+  gap: 2px;
 }
 
 .ptzCross {

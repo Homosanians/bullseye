@@ -444,7 +444,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['ptz.swap_axes'] ?? null,
     unit: 'on/off',
     description:
-      'For a PTZ camera whose up and down move it left and right: pan and tilt trade places. The box applies it before a move is sent.',
+      'For a PTZ camera whose up and down move it left and right. Pan and tilt trade places. The box applies it before a move is sent.',
     check: onOff,
   },
   {

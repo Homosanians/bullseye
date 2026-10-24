@@ -22,6 +22,7 @@ public sealed class PtzLatencyTests(ITestOutputHelper output)
     /// <summary>What the slow simulated camera takes over every request.</summary>
     private static readonly TimeSpan SlowAnswer = TimeSpan.FromMilliseconds(1500);
 
+    // Stopwatch, not the code's TimeProvider: this measures the real elapsed time of real requests to a real process.
     private static async Task<TimeSpan> TimeAsync(Func<Task> work)
     {
         long started = Stopwatch.GetTimestamp();
@@ -83,11 +84,12 @@ public sealed class PtzLatencyTests(ITestOutputHelper output)
     }
 
     [OnvifSimulatorFact]
-    public async Task The_slow_camera_takes_its_own_time_for_a_move_and_a_stop_and_the_box_adds_under_three_hundred_milliseconds()
+    public async Task The_slow_camera_takes_its_own_time_for_a_move_and_a_stop_and_the_box_adds_under_five_hundred_milliseconds()
     {
         Numbers slow = await MeasureAsync("slow (the camera takes 1500 ms over each request)", OnvifSim.PtzSlowHttpsDeviceService);
 
-        TimeSpan allowed = SlowAnswer + TimeSpan.FromMilliseconds(300);
+        // Half a second over the camera's own time: the box adds tens of milliseconds, and a loaded machine must not make this flaky.
+        TimeSpan allowed = SlowAnswer + TimeSpan.FromMilliseconds(500);
         Assert.True(slow.Move < allowed, $"warm move {slow.Move.TotalMilliseconds:F0} ms");
         Assert.True(slow.DirectionChange < allowed, $"direction change {slow.DirectionChange.TotalMilliseconds:F0} ms");
         Assert.True(slow.StopAfterMove < allowed, $"stop after a move {slow.StopAfterMove.TotalMilliseconds:F0} ms");

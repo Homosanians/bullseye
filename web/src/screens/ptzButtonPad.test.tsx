@@ -396,6 +396,35 @@ test('a nudge that fails because the camera does not answer shows the warning ic
   await screen.findByRole('img', { name: UNREACHABLE_LABEL });
 });
 
+test('Tab stops once on the pad: the six buttons are not tab stops', async () => {
+  await renderYard(async (api) => {
+    await withPad({ 'ptz.pad': 'buttons' })(api);
+    await capsWith(api, { zoom: true });
+  });
+  await showButtons();
+  expect(buttonPad()).toHaveAttribute('tabindex', '0');
+  for (const button of within(buttonPad()).getAllByRole('button')) {
+    expect(button).toHaveAttribute('tabindex', '-1');
+  }
+});
+
+test('a held button whose pointer could not be captured ends when the pointer leaves it', async () => {
+  const { client } = await renderYard(withPad({ 'ptz.pad': 'buttons' }));
+  await showButtons();
+  const move = vi.spyOn(client, 'movePtz');
+  const stop = vi.spyOn(client, 'stopPtz');
+  const up = dirButton('Move up');
+  // jsdom has no pointer capture: the press is not captured.
+  fireEvent.pointerDown(up, { pointerId: 1, button: 0 });
+  await waitFor(() => {
+    expect(move).toHaveBeenCalled();
+  }, LATE);
+
+  fireEvent.pointerLeave(up, { pointerId: 1 });
+
+  expect(stop).toHaveBeenCalledTimes(1);
+});
+
 // ---------- "Controls go the wrong way?" ----------
 
 async function openDirections() {
@@ -443,7 +472,10 @@ test('the live test presses Up and Right and says which switch fits what was see
   await waitFor(() => {
     expect(nudge).toHaveBeenLastCalledWith('yard', { tilt: 1 });
   });
-  expect(await within(panel).findByText(/Did the camera go up\?/)).toBeInTheDocument();
+  // Only the hint for the button pressed.
+  const hint = await within(panel).findByText(/Did the camera go up\?/);
+  expect(hint).toHaveTextContent('Invert up and down');
+  expect(hint).not.toHaveTextContent('Invert left and right');
   await user.click(within(panel).getByRole('button', { name: 'Test: press Right' }));
   await waitFor(() => {
     expect(nudge).toHaveBeenLastCalledWith('yard', { pan: 1 });

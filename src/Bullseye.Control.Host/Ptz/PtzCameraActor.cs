@@ -650,9 +650,12 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
     }
 
     /// <summary>Applies one move or zoom to what is wanted.</summary>
+    /// <summary>When the camera is wanted stopped if nothing newer comes: the move's time and the watchdog's grace (or the move's own), counted from now.</summary>
+    private long DeadlineOf(MotionCommand command) => After(command.Timeout + (command.Grace ?? _options.WatchdogGrace));
+
     private void Apply(MotionCommand command)
     {
-        long deadline = After(command.Timeout + (command.Grace ?? _options.WatchdogGrace));
+        long deadline = DeadlineOf(command);
         if (command.Pan is { } pan && command.Tilt is { } tilt)
         {
             _velocity = new PtzVelocity(pan, tilt, command.Zoom);
@@ -702,7 +705,7 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
             TimeSpan since = _time.GetElapsedTime(lastSentAt, started);
             if (_velocity == _lastSent && newest.Timeout <= _lastSentTimeout && since < _options.MinInterval)
             {
-                _until = Math.Max(_until, After(newest.Timeout + (newest.Grace ?? _options.WatchdogGrace)));
+                _until = Math.Max(_until, DeadlineOf(newest));
                 ArmDeadline();
                 newest.Done.TrySetResult(true);
                 return;
@@ -712,6 +715,13 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
             if (_velocity != _lastSent && gap > TimeSpan.Zero)
             {
                 await Task.Delay(gap, _time).ConfigureAwait(false);
+
+                // A stop, a lease's end or a script posted meanwhile decides it: this move is not sent.
+                if (Interlocked.Read(ref _stopSeq) != _batchStopSeq || _wantedStopped)
+                {
+                    newest.Done.TrySetResult(false);
+                    return;
+                }
             }
         }
 
@@ -748,7 +758,7 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
             _lastSentTimeout = newest.Timeout;
             if (!_wantedStopped)
             {
-                _until = Math.Max(_until, After(newest.Timeout + (newest.Grace ?? _options.WatchdogGrace)));
+                _until = Math.Max(_until, DeadlineOf(newest));
                 ArmDeadline();
             }
 
@@ -774,7 +784,8 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
     private void ArmDeadline()
     {
         TimeSpan wait = TimeSpan.FromSeconds(Math.Max(0, (_until - Now) / (double)_time.TimestampFrequency)) + TimeSpan.FromMilliseconds(1);
-        if (wait >= _options.TickInterval)
+        // The 1 ms above is a margin for the comparison with the deadline, not part of the length: a 250 ms nudge is a short move.
+        if (wait - TimeSpan.FromMilliseconds(1) > _options.TickInterval)
         {
             return;
         }

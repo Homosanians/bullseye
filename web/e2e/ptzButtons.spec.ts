@@ -22,6 +22,42 @@ async function showButtons(page: Page) {
   await expect(page.getByRole('group', { name: 'PTZ buttons' })).toBeVisible();
 }
 
+test('at 360 px wide the pad fits: no sideways scroll, every button 44 px or more, none over another', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await showButtons(page);
+  const names = [
+    'Move up',
+    'Move down',
+    'Move left',
+    'Move right',
+    'Optical zoom in',
+    'Optical zoom out',
+  ];
+  const boxes = [];
+  for (const name of names) {
+    const box = await page.getByRole('button', { name, exact: true }).boundingBox();
+    if (!box) throw new Error(`${name} has no box`);
+    expect(box.width, `${name} width`).toBeGreaterThanOrEqual(43.5);
+    expect(box.height, `${name} height`).toBeGreaterThanOrEqual(43.5);
+    expect(box.x, `${name} left`).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width, `${name} right`).toBeLessThanOrEqual(360);
+    boxes.push({ name, ...box });
+  }
+  for (const [i, a] of boxes.entries()) {
+    for (const b of boxes.slice(i + 1)) {
+      const apart =
+        a.x + a.width <= b.x + 0.5 ||
+        b.x + b.width <= a.x + 0.5 ||
+        a.y + a.height <= b.y + 0.5 ||
+        b.y + b.height <= a.y + 0.5;
+      expect(apart, `${a.name} and ${b.name} overlap`).toBe(true);
+    }
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+});
+
 test('the buttons replace the joystick once chosen; each is 44 px or more and nothing scrolls sideways', async ({
   page,
 }) => {

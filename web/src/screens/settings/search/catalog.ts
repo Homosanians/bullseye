@@ -607,7 +607,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     key: 'ptz.swap_axes',
     card: 'cameras.ptz',
     label: 'Swap up/down with left/right',
-    help: 'For a camera whose up and down move it left and right (and left and right, up and down): pan and tilt trade places. The box applies this before it sends a move, for every screen.',
+    help: 'For a camera whose up and down move it left and right. Pan and tilt trade places. The box applies this before it sends a move, for every screen.',
     keywords: [
       'ptz',
       'axes',
@@ -664,7 +664,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     key: 'ptz.button_speed',
     card: 'cameras.ptz',
     label: 'Button speed',
-    help: 'How fast a held PTZ button moves the camera, from 0.1 (slowest) to 1 (fastest). The joystick goes faster the further you drag it and does not use this.',
+    help: '0.1 to 1: how fast a held PTZ button moves the camera, 1 being the fastest. The joystick goes faster the further you drag it and does not use this.',
     keywords: ['ptz', 'speed', 'buttons', 'slow', 'fast', 'pan tilt'],
   },
   // ---------- Time ----------

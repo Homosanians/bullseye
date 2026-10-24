@@ -51,8 +51,18 @@ function read(settings: Settings): Axes {
 
 /** What the test asked, so that the words that follow say which button was pressed. */
 const TESTS = [
-  { name: 'Up', request: { tilt: 1 }, goes: 'up' },
-  { name: 'Right', request: { pan: 1 }, goes: 'right' },
+  {
+    name: 'Up',
+    request: { tilt: 1 },
+    goes: 'up',
+    fix: 'If it went down, turn on “Invert up and down”. If it went left or right, turn on “Swap up/down with left/right”.',
+  },
+  {
+    name: 'Right',
+    request: { pan: 1 },
+    goes: 'right',
+    fix: 'If it went left, turn on “Invert left and right”. If it went up or down, turn on “Swap up/down with left/right”.',
+  },
 ] as const;
 
 /**
@@ -106,7 +116,7 @@ export function PtzDirections({ control }: { control: PtzControl }) {
     api.nudgePtz(deviceId, which.request).then(
       () => {
         setMessage(
-          `Sent “${which.name}”. Did the camera go ${which.goes}? If it went down, turn on “Invert up and down”. If it went sideways when you pressed Up, turn on “Swap up/down with left/right”. If Right went left, turn on “Invert left and right”.`,
+          `Sent “${which.name}”. Did the camera go ${which.goes}? ${which.fix}`,
         );
       },
       (error: unknown) => {

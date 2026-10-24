@@ -212,7 +212,7 @@ public static class SettingCatalog
         SettingPaths.PtzReturnHomeAfter, GlobalAndCamera, "seconds", "Seconds without control after which a PTZ camera goes home, 0 to 3600; 0 means never.");
 
     public static SettingInfo PtzSwapAxes { get; } = new(
-        SettingPaths.PtzSwapAxes, GlobalAndCamera, "on/off", "For a PTZ camera whose up and down move it left and right: pan and tilt trade places. The box applies it before a move is sent.");
+        SettingPaths.PtzSwapAxes, GlobalAndCamera, "on/off", "For a PTZ camera whose up and down move it left and right. Pan and tilt trade places. The box applies it before a move is sent.");
 
     public static SettingInfo PtzInvertPan { get; } = new(
         SettingPaths.PtzInvertPan, GlobalAndCamera, "on/off", "For a PTZ camera that pans the wrong way: left and right trade places. The box applies it before a move is sent.");

@@ -263,6 +263,18 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_timed_nudge_of_the_real_length_is_stopped_at_about_its_length_with_the_default_tick()
+    {
+        _options = new PtzOptions { MinInterval = TimeSpan.Zero, DirectionGap = TimeSpan.Zero, ScriptWait = TimeSpan.FromSeconds(30) };
+        await Actor.MoveAsync(new PtzVelocity(1, 0, 0), TimeSpan.FromMilliseconds(Bullseye.Control.Domain.Ptz.PtzNudge.TimedMilliseconds), 1, CancellationToken.None, TimeSpan.Zero);
+
+        await StepAsync(TimeSpan.FromMilliseconds(Bullseye.Control.Domain.Ptz.PtzNudge.TimedMilliseconds + 5));
+
+        // The quarter-second tick alone would have found the move not yet over at 250 ms and stopped it at 500.
+        Assert.Equal(1, _camera.Stops);
+    }
+
+    [Fact]
     public async Task A_move_says_how_long_it_waited_for_the_camera_s_session_and_how_long_its_send_took()
     {
         _camera.Opening = new TaskCompletionSource();

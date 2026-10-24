@@ -295,6 +295,39 @@ public class PtzApiTests
     }
 
     [Fact]
+    public async Task The_swapped_camera_is_nudged_and_centred_the_way_it_is_asked_once_swap_and_invert_are_set()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzSwapped);
+        rig.Host.Services.GetRequiredService<SettingsStore>().UpdateCamera("gate", new Dictionary<string, JsonElement>
+        {
+            ["ptz.swap_axes"] = JsonDocument.Parse("true").RootElement,
+            ["ptz.invert_tilt"] = JsonDocument.Parse("true").RootElement,
+        });
+        PtzPosition start = await PositionAsync(rig.Responder);
+
+        // A nudge to the right pans right and does not tilt; a nudge up tilts up and does not pan.
+        await PostAsync(rig, "nudge", new { pan = 1 });
+        PtzPosition right = await PositionAsync(rig.Responder);
+        Assert.True(right.Pan!.Value - start.Pan!.Value > 0.005);
+        Assert.Equal(start.Tilt!.Value, right.Tilt!.Value, 0.001);
+        await PostAsync(rig, "nudge", new { tilt = 1 });
+        PtzPosition up = await PositionAsync(rig.Responder);
+        Assert.True(up.Tilt!.Value - right.Tilt!.Value > 0.005);
+        Assert.Equal(right.Pan!.Value, up.Pan!.Value, 0.001);
+
+        // A click at the right edge, at the middle height, brings that point to the middle: pan right, no tilt.
+        await PostAsync(rig, "center", new { x = 1.0, y = 0.5 });
+        PtzPosition centred = await PositionAsync(rig.Responder);
+        Assert.True(centred.Pan!.Value - up.Pan!.Value > 0.02);
+        Assert.Equal(up.Tilt!.Value, centred.Tilt!.Value, 0.001);
+        // A click at the top, at the middle width: tilt up, no pan.
+        await PostAsync(rig, "center", new { x = 0.5, y = 0.0 });
+        PtzPosition top = await PositionAsync(rig.Responder);
+        Assert.True(top.Tilt!.Value - centred.Tilt!.Value > 0.01);
+        Assert.Equal(centred.Pan!.Value, top.Pan!.Value, 0.001);
+    }
+
+    [Fact]
     public async Task A_global_axis_setting_applies_to_every_camera_that_does_not_set_its_own()
     {
         await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);

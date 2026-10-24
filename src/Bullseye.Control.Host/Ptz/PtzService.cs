@@ -129,6 +129,14 @@ public sealed partial class PtzService(
             return;
         }
 
+        // Once per idle period: a read every few seconds (the blocked poll) does not open a session each time, and a camera that did not answer is left alone for a minute.
+        DateTimeOffset now = time.GetUtcNow();
+        if (_warmNotBefore.TryGetValue(camera.Id, out DateTimeOffset notBefore) && now < notBefore)
+        {
+            return;
+        }
+
+        _warmNotBefore[camera.Id] = now + options.SessionIdle;
         _ = WarmAsync(camera.Id, target);
     }
 
@@ -141,12 +149,17 @@ public sealed partial class PtzService(
         catch (OperationCanceledException)
         {
             // The opening ran out of its limit. Nobody waits for this one.
+            _warmNotBefore[cameraId] = time.GetUtcNow() + WarmBackOff;
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {
             // Nobody waits for this one.
+            _warmNotBefore[cameraId] = time.GetUtcNow() + WarmBackOff;
         }
     }
+
+    private static readonly TimeSpan WarmBackOff = TimeSpan.FromMinutes(1);
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _warmNotBefore = new(StringComparer.Ordinal);
 
     private PtzCapabilities Effective(CameraRecord camera, PtzCapabilities caps)
     {
