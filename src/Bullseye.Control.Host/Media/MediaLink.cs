@@ -54,6 +54,12 @@ public sealed record MediaLinkSnapshot(
     ReplacementHold? ReplacementHeld = null)
 {
     public static MediaLinkSnapshot Initial { get; } = new(false, null, null, null, FrozenSet<string>.Empty, null);
+
+    /// <summary>
+    /// True when the media core answered and its contract revision keeps locked footage. A clip in a case is locked
+    /// only while this is true: an older media core would ignore the lock and let retention delete the footage.
+    /// </summary>
+    public bool CoreKeepsLockedFootage => Reachable && Wire.ContractRevision.KeepsLockedFootage(Status);
 }
 
 /// <summary>A replacement of what the media core runs, held until an admin confirms it.</summary>
@@ -161,6 +167,9 @@ public sealed class MediaLink : BackgroundService
     public Wire.StatusReply? LastStatus => Snapshot.Status;
 
     public bool Reachable => Snapshot.Reachable;
+
+    /// <summary>See <see cref="MediaLinkSnapshot.CoreKeepsLockedFootage"/>: what the cases feature asks before it locks a clip.</summary>
+    public bool CoreKeepsLockedFootage => Snapshot.CoreKeepsLockedFootage;
 
     /// <summary>Completes when the link's first pass is over, whatever came of it.</summary>
     public Task FirstPass => _firstPass.Task;

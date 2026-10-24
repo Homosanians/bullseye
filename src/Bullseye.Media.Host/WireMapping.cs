@@ -112,7 +112,14 @@ public static class WireMapping
                     break;
                 }
 
-                locked.Add(new LockedRange(range.CameraId, DateTimeOffset.FromUnixTimeMilliseconds(range.StartUnixMs), DateTimeOffset.FromUnixTimeMilliseconds(range.EndUnixMs)));
+                // The wire's end is exclusive; the planner's range is closed, so it ends at the last millisecond locked.
+                if (range.EndUnixMs <= range.StartUnixMs)
+                {
+                    found.Add("A locked range must end after it starts.");
+                    break;
+                }
+
+                locked.Add(new LockedRange(range.CameraId, DateTimeOffset.FromUnixTimeMilliseconds(range.StartUnixMs), DateTimeOffset.FromUnixTimeMilliseconds(range.EndUnixMs).AddMilliseconds(-1)));
             }
 
             if (found.Count == 0 && CoreRules.ProblemOfLocks(locked) is { } lockProblem)

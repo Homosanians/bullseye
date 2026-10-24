@@ -70,7 +70,8 @@ public sealed record CoreConfiguration(
 
     /// <summary>
     /// Footage retention keeps whatever the limits say (<c>locked_ranges</c>: a clip in a case). Read at each retention
-    /// pass. Not a stream setting: a change of these alone restarts nothing.
+    /// pass. Closed ranges, as the planner has them: a wire range ends before its exclusive end (the last millisecond
+    /// locked). Not a stream setting: a change of these alone restarts nothing.
     /// </summary>
     public IReadOnlyList<LockedRange> Locked { get; init; } = [];
 
@@ -244,9 +245,9 @@ internal static class CoreRules
                 return "A locked range names a camera id that is not usable as a directory name (lowercase letters, digits, '-' and '_', at most 64).";
             }
 
-            if (range.EndUtc <= range.StartUtc)
+            if (range.EndUtc < range.StartUtc)
             {
-                return "A locked range must end after it starts.";
+                return "A locked range must not end before it starts.";
             }
         }
 

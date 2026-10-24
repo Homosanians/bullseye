@@ -96,9 +96,9 @@ public sealed class LockedRangesTests : IAsyncDisposable
     };
 
     /// <summary>A closed segment of ten thousand bytes that began <paramref name="daysAgo"/> days ago, a minute long, on disk and in the index.</summary>
-    private SegmentId Recorded(int daysAgo)
+    private SegmentId Recorded(int daysAgo, StreamRole role = StreamRole.Main)
     {
-        var id = new SegmentId("gate", StreamRole.Main, DateTimeOffset.FromUnixTimeMilliseconds(_time.GetUtcNow().AddDays(-daysAgo).ToUnixTimeMilliseconds()));
+        var id = new SegmentId("gate", role, DateTimeOffset.FromUnixTimeMilliseconds(_time.GetUtcNow().AddDays(-daysAgo).ToUnixTimeMilliseconds()));
         using (ISegmentWriter writer = _store.Begin(id, new byte[10 * U]))
         {
             writer.Complete();
@@ -197,7 +197,7 @@ public sealed class LockedRangesTests : IAsyncDisposable
         await using var restarted = new MediaCore(Path.Combine(_directory.Path, "recordings"), saved, _store, new RecordedLogFactory(_log), _time, static () => 0, new MediaCoreOptions { Sessions = Silent });
 
         LockedRange kept = Assert.Single(restarted.Configuration.Locked);
-        Assert.Equal(new LockedRange("gate", start, start.AddMinutes(5)), kept);
+        Assert.Equal(new LockedRange("gate", start, start.AddMinutes(5).AddMilliseconds(-1)), kept);
     }
 
     [Fact]
@@ -240,6 +240,116 @@ public sealed class LockedRangesTests : IAsyncDisposable
         await Assert.ThrowsAsync<ArgumentException>(() => _control.ApplyAsync(Desired(2, null, Lock(camera, _time.GetUtcNow().AddDays(-2), TimeSpan.FromSeconds(30)))));
 
         Assert.Equal(1, _core.Configuration.Version);
+    }
+
+    [Fact]
+    public async Task A_lock_over_everything_that_could_be_deleted_deletes_nothing_raises_the_alert_and_ends_the_pass()
+    {
+        SegmentId[] all = [Recorded(4), Recorded(3), Recorded(2), Recorded(1)];
+        Wire.LockedRange[] everything = [.. all.Select(id => Lock("gate", id.StartUtc, TimeSpan.FromSeconds(60)))];
+
+        await _control.ApplyAsync(Desired(1, 15 * U, everything));
+        RetentionReport report = await ComposedExecutor().RunOnceAsync(CancellationToken.None).WaitAsync(Soon);
+
+        Assert.Equal(0, report.Deleted);
+        Assert.Equal(all, OnDisk.OrderBy(id => id.StartUtc));
+        Assert.Contains(report.Alerts, alert => alert.Kind == RetentionAlertKind.LockedExceedsLimit);
+    }
+
+    /// <summary>The segment is a minute long; a range is given as seconds from its start. The wire's end is exclusive.</summary>
+    [Theory]
+    [InlineData(-30, 10, true)]
+    [InlineData(50, 90, true)]
+    [InlineData(-30, 0, false)]
+    [InlineData(-30, 1, true)]
+    [InlineData(60, 90, false)]
+    [InlineData(59, 90, true)]
+    public async Task A_lock_that_overlaps_a_segment_at_either_end_protects_it_and_one_that_only_touches_does_not(int fromSeconds, int toSeconds, bool protects)
+    {
+        SegmentId oldest = Recorded(4);
+        Recorded(3);
+        Recorded(2);
+        Recorded(1);
+        Wire.LockedRange range = Lock("gate", oldest.StartUtc.AddSeconds(fromSeconds), TimeSpan.FromSeconds(toSeconds - fromSeconds));
+
+        await _control.ApplyAsync(Desired(1, 25 * U, range));
+        await ComposedExecutor().RunOnceAsync(CancellationToken.None);
+
+        Assert.Equal(protects, OnDisk.Contains(oldest));
+    }
+
+    [Fact]
+    public async Task A_lock_keeps_both_streams_of_the_camera()
+    {
+        SegmentId main = Recorded(4, StreamRole.Main);
+        SegmentId sub = Recorded(4, StreamRole.Sub);
+        Recorded(3);
+        Recorded(2);
+        Recorded(1);
+
+        await _control.ApplyAsync(Desired(1, 25 * U, Lock("gate", main.StartUtc, TimeSpan.FromSeconds(30))));
+        RetentionReport report = await ComposedExecutor().RunOnceAsync(CancellationToken.None);
+
+        Assert.True(report.Deleted >= 1);
+        Assert.Contains(main, OnDisk);
+        Assert.Contains(sub, OnDisk);
+    }
+
+    [Theory]
+    [InlineData(Wire.CameraSharing.EqualTime)]
+    [InlineData(Wire.CameraSharing.EqualSpace)]
+    public async Task A_lock_holds_under_the_space_strategy_too(Wire.CameraSharing sharing)
+    {
+        SegmentId oldest = Recorded(4);
+        Recorded(3);
+        Recorded(2);
+        Recorded(1);
+        Wire.DesiredConfiguration desired = Desired(1, 25 * U, Lock("gate", oldest.StartUtc, TimeSpan.FromSeconds(30)));
+        desired.RetentionStrategy = Wire.RetentionStrategy.Space;
+        desired.CameraSharing = sharing;
+
+        await _control.ApplyAsync(desired);
+        RetentionReport report = await ComposedExecutor().RunOnceAsync(CancellationToken.None);
+
+        Assert.True(report.Deleted >= 1, "the limit forces deletion");
+        Assert.Contains(oldest, OnDisk);
+    }
+
+    [Fact]
+    public void Ten_thousand_locks_are_judged_as_the_linear_scan_would_and_without_allocating_per_segment()
+    {
+        var random = new Random(5);
+        DateTimeOffset origin = new(2026, 9, 1, 0, 0, 0, TimeSpan.Zero);
+        var locks = new List<LockedRange>();
+        for (int i = 0; i < 10_000; i++)
+        {
+            DateTimeOffset start = origin.AddSeconds(random.Next(0, 3_000_000));
+            locks.Add(new LockedRange(i % 3 == 0 ? "yard" : "gate", start, start.AddSeconds(random.Next(0, 600))));
+        }
+
+        var segments = new List<IndexedSegment>();
+        for (int i = 0; i < 5_000; i++)
+        {
+            segments.Add(new IndexedSegment(new SegmentId(i % 2 == 0 ? "gate" : "yard", StreamRole.Main, origin.AddSeconds(random.Next(0, 3_000_000))), 60 * MediaTime.ClockRate, 10, false));
+        }
+
+        var index = new RetentionExecutor.MarkIndex(new RetentionMarks([], locks));
+        var results = new RetentionExecutor.Mark[segments.Count];
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < segments.Count; i++)
+        {
+            results[i] = index.Classify(segments[i]);
+        }
+
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.True(allocated < 4_096, $"{allocated} bytes were allocated to judge {segments.Count} segments");
+        for (int i = 0; i < segments.Count; i++)
+        {
+            IndexedSegment segment = segments[i];
+            DateTimeOffset end = segment.Id.StartUtc.AddTicks(segment.DurationTicks * 1000 / 9);
+            bool linear = locks.Exists(range => range.CameraId == segment.Id.CameraId && range.StartUtc < end && segment.Id.StartUtc <= range.EndUtc);
+            Assert.Equal(linear ? RetentionExecutor.Mark.Locked : RetentionExecutor.Mark.None, results[i]);
+        }
     }
 
     [Fact]

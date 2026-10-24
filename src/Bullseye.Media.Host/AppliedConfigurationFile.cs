@@ -215,6 +215,12 @@ public sealed class AppliedConfigurationFile
 
     private static CoreConfiguration? ToCore(Model model)
     {
+        if (model.Locked is not null && model.Locked.Exists(range => range?.CameraId is null))
+        {
+            // A lock without a camera cannot be honoured, and dropping it would let its footage go: the file is unusable.
+            return null;
+        }
+
         if (model.Cameras is null || model.GlobalRetention is null || model.Cameras.Exists(camera => camera?.Streams is null || camera.Retention is null || camera.Id is null || camera.Streams.Exists(stream => stream?.Address is null)))
         {
             return null;
@@ -241,7 +247,7 @@ public sealed class AppliedConfigurationFile
             CameraSharing = model.Sharing ?? CameraSharing.EqualTime,
 
             // A file saved before locks existed has none.
-            Locked = [.. (model.Locked ?? []).Where(range => range?.CameraId is not null).Select(range => new LockedRange(range.CameraId, DateTimeOffset.FromUnixTimeMilliseconds(range.StartMs), DateTimeOffset.FromUnixTimeMilliseconds(range.EndMs)))],
+            Locked = [.. (model.Locked ?? []).Select(range => new LockedRange(range.CameraId, DateTimeOffset.FromUnixTimeMilliseconds(range.StartMs), DateTimeOffset.FromUnixTimeMilliseconds(range.EndMs)))],
         };
     }
 
