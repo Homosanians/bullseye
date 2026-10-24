@@ -128,17 +128,24 @@ function whyNoSaving(caps: PtzCapabilities): string {
   if (!caps.tested) {
     return 'Adding and deleting presets is off until this camera has passed the PTZ test. Run it in the camera’s settings.';
   }
-  return `This camera does not take new presets. ${caps.reasons.canSavePreset ?? ''}`.trim();
+  const reason = caps.reasons.canSavePreset;
+  return reason
+    ? `This camera does not take new presets. ${reason}`
+    : 'This camera does not take new presets.';
 }
 
 /** The name of a preset to add, in the list itself: the current position is saved under it. */
+export const NAME_TAKEN = 'A preset with this name already exists';
+
 function AddPresetForm({
   initial,
+  existing,
   hint,
   onSubmit,
   onCancel,
 }: {
   initial: string;
+  existing: readonly string[];
   hint: string;
   onSubmit: (name: string) => Promise<string | null>;
   onCancel: () => void;
@@ -155,6 +162,10 @@ function AddPresetForm({
   const submit = (event: SyntheticEvent) => {
     event.preventDefault();
     if (trimmed === '' || busy) return;
+    if (existing.some((taken) => taken.trim().toLowerCase() === trimmed.toLowerCase())) {
+      setError(NAME_TAKEN);
+      return;
+    }
     setBusy(true);
     setError(null);
     void onSubmit(trimmed).then((problem) => {
@@ -163,7 +174,20 @@ function AddPresetForm({
     });
   };
   return (
-    <form onSubmit={submit} className={styles.ptzAddForm} aria-label="Add preset">
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Escape from the field or a button inside closes the form
+    <form
+      onSubmit={submit}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') {
+          // Closes the form only: the camera view must stay.
+          event.preventDefault();
+          event.stopPropagation();
+          onCancel();
+        }
+      }}
+      className={styles.ptzAddForm}
+      aria-label="Add preset"
+    >
       <TextInput
         label="Preset name"
         ref={field}
@@ -172,6 +196,7 @@ function AddPresetForm({
         autoComplete="off"
         onChange={(event) => {
           setName(event.target.value);
+          setError(null);
         }}
       />
       <p className={styles.ptzHint}>{hint}</p>
@@ -203,6 +228,9 @@ export function PtzPresets({ control }: { control: PtzControl }) {
   const [message, setMessage] = useState<string | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [adding, setAdding] = useState(false);
+  const addButton = useRef<HTMLButtonElement>(null);
+  /** Where focus goes once the form has closed: the new row (by key), or the Add preset button. */
+  const focusAfter = useRef<{ key: string | null } | null>(null);
   const [pending, setPending] = useState(false);
   /** True while a delete or a Set as home is on its way: a second click does nothing. */
   const working = useRef(false);
@@ -251,6 +279,7 @@ export function PtzPresets({ control }: { control: PtzControl }) {
       const result = await api.savePtzPreset(deviceId, name);
       if (!result.ok) return result.note || 'The camera did not save the preset.';
       setAdding(false);
+      focusAfter.current = { key: result.preset?.key ?? null };
       setMessage(
         result.verified
           ? `Saved “${name}”.${result.note ? ` ${result.note}` : ''}`
@@ -331,6 +360,23 @@ export function PtzPresets({ control }: { control: PtzControl }) {
     setPending(false);
   };
 
+  useEffect(() => {
+    const wanted = focusAfter.current;
+    if (adding || wanted === null) return;
+    if (wanted.key === null) {
+      addButton.current?.focus();
+      focusAfter.current = null;
+      return;
+    }
+    const row = document.querySelector<HTMLElement>(
+      `[data-preset-key="${CSS.escape(wanted.key)}"]`,
+    );
+    if (row !== null) {
+      row.focus();
+      focusAfter.current = null;
+    }
+  }, [adding, presets]);
+
   const listId = useId();
   const closeDialog = () => {
     setDialog(null);
@@ -354,10 +400,12 @@ export function PtzPresets({ control }: { control: PtzControl }) {
         )}
         {offer?.savePreset && !adding && (
           <Button
+            ref={addButton}
             variant="primary"
             disabled={blocked || pending}
             onClick={() => {
               setMessage(null);
+              focusAfter.current = null;
               setAdding(true);
             }}
           >
@@ -374,7 +422,9 @@ export function PtzPresets({ control }: { control: PtzControl }) {
               : 'The position is kept in Bullseye. The camera is not written to.'
           }
           onSubmit={save}
+          existing={(presets ?? []).map((preset) => preset.name)}
           onCancel={() => {
+            focusAfter.current = { key: null };
             setAdding(false);
           }}
         />
@@ -401,6 +451,7 @@ export function PtzPresets({ control }: { control: PtzControl }) {
               <button
                 type="button"
                 className={styles.ptzPresetGo}
+                data-preset-key={preset.key}
                 disabled={blocked || pending || preset.missing}
                 title={
                   preset.missing ? 'The camera no longer has this preset' : `Go to ${preset.name}`

@@ -132,6 +132,10 @@ test('the self-test from Settings, then save, rename and delete a preset, with t
     .poll(async () => (await sent(page)).some((line) => /^POST presets\/.*\/go$/.test(line)))
     .toBe(true);
 
+  // No divider under the last row of the list.
+  const lastRow = panel.getByRole('list', { name: 'Presets' }).getByRole('listitem').last();
+  await expect(lastRow).toHaveCSS('border-bottom-width', '0px');
+
   // Rename.
   await panel.getByRole('button', { name: 'Rename Front gate' }).click();
   const rename = page.getByRole('dialog', { name: 'Rename preset' });

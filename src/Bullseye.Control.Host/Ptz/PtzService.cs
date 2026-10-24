@@ -999,7 +999,7 @@ public sealed partial class PtzService(
         return (colon >= 0 ? code[(colon + 1)..] : code).Equals(name, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static PtzProblemException NoFreeSlot() => new(StatusCodes.Status422UnprocessableEntity, Problems.PtzCannotSavePresets, "The camera has no free preset slot", "All its preset slots are in use. Delete one here, or on the camera, and try again.");
+    private static PtzProblemException NoFreeSlot() => new(StatusCodes.Status422UnprocessableEntity, Problems.PtzCannotSavePresets, "The camera has no free preset slot", "All its preset slots are in use. Remove one and try again.");
 
     /// <summary>
     /// Takes or renews the lease. A person who takes the camera from the box's own move home cancels that move and has the camera stopped

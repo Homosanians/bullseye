@@ -588,6 +588,118 @@ test('a camera with a full preset table says it has no free slot, and the form s
   expect(within(panel).getByRole('form', { name: 'Add preset' })).toBeInTheDocument();
 });
 
+test('Escape in the Add form closes it and the camera view stays, with focus back on Add preset', async () => {
+  await renderPtz('yard', async (c) => {
+    await c.testPtz('yard', true);
+  });
+  const { user, panel, form } = await openAdd();
+  const hash = window.location.hash;
+  await user.keyboard('{Escape}');
+  expect(within(panel).queryByRole('form', { name: 'Add preset' })).toBeNull();
+  expect(window.location.hash).toBe(hash);
+  expect(screen.getByTestId('ptz-panel')).toBeInTheDocument();
+  expect(within(panel).getByRole('button', { name: 'Add preset' })).toHaveFocus();
+  expect(form).not.toBeInTheDocument();
+});
+
+test('Cancel puts the focus back on Add preset, and Save moves it to the new row', async () => {
+  await renderPtz('yard', async (c) => {
+    await c.testPtz('yard', true);
+  });
+  const { user, panel, form } = await openAdd();
+  await user.click(within(form).getByRole('button', { name: 'Cancel' }));
+  expect(within(panel).getByRole('button', { name: 'Add preset' })).toHaveFocus();
+
+  await user.click(within(panel).getByRole('button', { name: 'Add preset' }));
+  const again = await within(panel).findByRole('form', { name: 'Add preset' });
+  await user.click(within(again).getByRole('button', { name: 'Save' }));
+  const row = await within(panel).findByRole('button', { name: /^Preset 1/ });
+  await waitFor(() => {
+    expect(row).toHaveFocus();
+  });
+});
+
+test('a name that a preset has already, in any case, is refused at the field and not sent', async () => {
+  const { client } = await renderPtz('yard', async (c) => {
+    await c.testPtz('yard', true);
+  });
+  const save = vi.spyOn(client, 'savePtzPreset');
+  const { user, form } = await openAdd();
+  const field = within(form).getByLabelText('Preset name');
+  await user.clear(field);
+  await user.type(field, 'dOOr');
+  await user.click(within(form).getByRole('button', { name: 'Save' }));
+  expect(await within(form).findByRole('alert')).toHaveTextContent(
+    'A preset with this name already exists',
+  );
+  expect(save).not.toHaveBeenCalled();
+  await user.type(field, '2');
+  expect(within(form).queryByRole('alert')).toBeNull();
+});
+
+test('the name field takes 80 characters, as the server does', async () => {
+  await renderPtz('yard', async (c) => {
+    await c.testPtz('yard', true);
+  });
+  const { form } = await openAdd();
+  expect(within(form).getByLabelText('Preset name')).toHaveAttribute('maxlength', '80');
+});
+
+test('Add while someone else holds the camera closes the form and blocks the pad', async () => {
+  const { client } = await renderPtz('yard', async (c) => {
+    await c.testPtz('yard', true);
+  });
+  vi.spyOn(client, 'savePtzPreset').mockRejectedValue(
+    problem(PROBLEM_PTZ_BUSY, 409, { heldBy: 'rule', retryAfterSeconds: 30 }),
+  );
+  const { user, panel, form } = await openAdd();
+  await user.click(within(form).getByRole('button', { name: 'Save' }));
+  await screen.findByText(BUSY_NOTICE);
+  expect(within(panel).queryByRole('form', { name: 'Add preset' })).toBeNull();
+  expect(pad()).toHaveAttribute('aria-disabled', 'true');
+});
+
+test('Add to a camera that does not answer keeps the form and says so at the field', async () => {
+  const { client } = await renderPtz('yard', async (c) => {
+    await c.testPtz('yard', true);
+  });
+  vi.spyOn(client, 'savePtzPreset').mockRejectedValue(
+    problem(PROBLEM_CAMERA_UNREACHABLE, 422, { title: 'The camera does not answer' }),
+  );
+  const { user, panel, form } = await openAdd();
+  await user.click(within(form).getByRole('button', { name: 'Save' }));
+  expect(await within(form).findByRole('alert')).toHaveTextContent('The camera does not answer');
+  expect(within(panel).getByRole('form', { name: 'Add preset' })).toBeInTheDocument();
+});
+
+test('deleting the preset the camera was just sent to leaves a message and a list that agree', async () => {
+  const { client } = await renderPtz('yard', async (c) => {
+    await c.testPtz('yard', true);
+  });
+  const user = await showPtz();
+  const panel = await screen.findByTestId('ptz-panel');
+  const go = vi.spyOn(client, 'goToPtzPreset');
+  await user.click(await within(panel).findByRole('button', { name: /^Door/ }));
+  await waitFor(() => {
+    expect(go).toHaveBeenCalled();
+  });
+  await waitFor(() => {
+    expect(within(panel).getByRole('status')).toHaveTextContent(/Door/);
+  });
+  await user.click(within(panel).getByRole('button', { name: 'Delete preset Door' }));
+  await user.click(
+    within(await screen.findByRole('dialog', { name: 'Delete preset' })).getByRole('button', {
+      name: 'Delete',
+    }),
+  );
+  await waitFor(() => {
+    expect(within(panel).queryByRole('button', { name: /^Door/ })).toBeNull();
+  });
+  const status = within(panel).getByRole('status');
+  expect(status).not.toHaveTextContent(/^At Door/);
+  expect(status).toHaveTextContent(/Door|Removed|Deleted/);
+});
+
 test('a camera that is not tested offers no Add preset and says how to get it', async () => {
   await renderPtz('yard');
   await showPtz();
