@@ -518,7 +518,8 @@ function ScaleHost({
       className={styles.scrollerScaleHost}
       {...handlers}
       onClickCapture={(event) => {
-        if (!suppressClickRef.current) return;
+        // Only the click of a pointer: a key (Enter on a mark) has no position and is never swallowed.
+        if (!suppressClickRef.current || event.detail === 0) return;
         suppressClickRef.current = false;
         event.stopPropagation();
         event.preventDefault();
@@ -633,6 +634,12 @@ export function TimeScroller({
   const suppressClick = useRef(false);
   /** The press that began on a mark, until it is a tap (the mark opens) or a gesture. */
   const onMark = useRef<number | null>(null);
+  /** The click that ends a gesture that began on a mark comes at once; after that none is swallowed. */
+  const releaseClick = () => {
+    setTimeout(() => {
+      suppressClick.current = false;
+    }, 100);
+  };
   /** Takes the pointer for the scale, so that a gesture goes on past the edge of what it began on. */
   const capture = (element: Element, pointerId: number) => {
     try {
@@ -1144,7 +1151,7 @@ export function TimeScroller({
         if (!first || !second || pointers.current.size > 2) return;
         const middle = middleOf(first[1], second[1], event.currentTarget);
         capture(event.currentTarget, first[0]);
-        if (onMark.current !== null) suppressClick.current = true;
+        if (onMark.current !== null || fromMark) suppressClick.current = true;
         gesture.current = {
           kind: 'pinch',
           ids: [first[0], second[0]],
@@ -1155,11 +1162,13 @@ export function TimeScroller({
         return;
       }
       const type = event.pointerType;
-      if (onScale && takesHandle(along, playheadY, type)) {
+      // In live the handle is at now, where the newest marks are: a mark there opens, it is not the handle.
+      if (onScale && !(fromMark && live) && takesHandle(along, playheadY, type)) {
         // The handle wins over a mark under it: it follows the finger, from where it is.
         if (fromMark) {
           capture(event.currentTarget, event.pointerId);
           onMark.current = null;
+          suppressClick.current = true;
         }
         gesture.current = {
           kind: 'handle',
@@ -1276,6 +1285,7 @@ export function TimeScroller({
     },
     onPointerUp: (event: PointerEvent<HTMLDivElement>) => {
       pointers.current.delete(event.pointerId);
+      if (pointers.current.size === 0) releaseClick();
       const g = gesture.current;
       if (g === null) return;
       if (g.kind === 'pinch') {
@@ -1330,9 +1340,14 @@ export function TimeScroller({
     },
     onPointerCancel: (event: PointerEvent<HTMLDivElement>) => {
       pointers.current.delete(event.pointerId);
+      // A cancelled press has no click after it.
+      suppressClick.current = false;
       cancelGesture();
     },
     onLostPointerCapture: (event: PointerEvent<HTMLDivElement>) => {
+      // A touch is captured by what it pressed (a mark); handing it to the scale loses it there, and
+      // that is not the end of the gesture: only the loss of the scale's own hold is.
+      if (event.target !== event.currentTarget) return;
       pointers.current.delete(event.pointerId);
       // After a release the gesture is gone already; this is a capture lost under a drag.
       if (gesture.current !== null) cancelGesture();

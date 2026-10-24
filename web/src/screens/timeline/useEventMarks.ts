@@ -24,6 +24,8 @@ export const MARK_CAP = 2000;
 
 /** The wait before the events of a new view are asked for, as the coverage's is. */
 export const EVENT_DELAY_MS = 300;
+/** How often the events that came over the socket are looked through for ones far from the view. */
+export const PRUNE_EVERY_MS = 60_000;
 const RETRY_MS = 2000;
 const RETRY_MAX_MS = 30_000;
 
@@ -171,19 +173,19 @@ export function useEventMarks(
   const onEvent = useCallback(
     (event: BoxEventModel) => {
       if (event.cameraId !== deviceId) return;
+      // The events that come over the socket are kept on the same rule as the fetched ones: pruned
+      // once a minute (decided here, not in the update), or at once when there are more than the
+      // marks hold.
+      const at = Date.now();
+      const due = at - lastPrune.current > PRUNE_EVERY_MS;
+      if (due) lastPrune.current = at;
+      const { fromMs: from, toMs: to } = view.current;
+      const span = Math.max(1, to - from);
       setHeld((last) => {
         if (last.deviceId !== deviceId) return last;
         const next = new Map(last.events);
         next.set(event.id, event);
-        // The events that come over the socket are kept on the same rule as the fetched ones: pruned
-        // once a minute, or at once when there are more than the marks hold.
-        const at = Date.now();
-        if (next.size > MARK_CAP || at - lastPrune.current > 60_000) {
-          lastPrune.current = at;
-          const { fromMs: from, toMs: to } = view.current;
-          const span = Math.max(1, to - from);
-          prune(next, from - 2 * span, to + 2 * span);
-        }
+        if (due || next.size > MARK_CAP) prune(next, from - 2 * span, to + 2 * span);
         return { ...last, events: next };
       });
     },

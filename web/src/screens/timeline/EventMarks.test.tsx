@@ -8,6 +8,7 @@ import type { BoxEventModel } from '../../api/types';
 import { LiveSocketContext } from '../../video/context';
 import { fakeSockets } from '../../video/fakes';
 import { TimeScroller, type TimeScrollerProps } from '../TimeScroller';
+import { TimeCell } from '../playback';
 
 const NOW = Date.parse('2026-10-13T12:00:00Z');
 const MINUTE = 60_000;
@@ -442,7 +443,7 @@ test('A_pan_that_starts_on_a_mark_moves_the_scale_and_opens_no_popover', async (
   // The finger went up ten minutes of scale: the window shows ten minutes more of the past.
   expect(topOf()).toBe(before - 10 * MINUTE);
   fireEvent.pointerUp(mark, { ...mouse, clientY: y(0) });
-  fireEvent.click(mark);
+  fireEvent.click(mark, { detail: 1 });
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
@@ -459,7 +460,7 @@ test('A_pinch_with_one_finger_on_a_mark_zooms', async () => {
   expect(spanOf()).toBeLessThan(before);
   fireEvent.pointerUp(slider(), { pointerId: 2, pointerType: 'touch' });
   fireEvent.pointerUp(mark, { pointerId: 1, pointerType: 'touch' });
-  fireEvent.click(mark);
+  fireEvent.click(mark, { detail: 1 });
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
@@ -483,7 +484,110 @@ test('A_tap_on_a_mark_opens_it_and_seeks_nowhere', async () => {
   const mouse = { pointerId: 1, pointerType: 'mouse', button: 0, clientX: 90, clientY: y(10) };
   fireEvent.pointerDown(mark, mouse);
   fireEvent.pointerUp(mark, mouse);
-  fireEvent.click(mark);
+  fireEvent.click(mark, { detail: 1 });
   expect(screen.getByRole('dialog', { name: 'Camera event' })).toBeInTheDocument();
   expect(onPlayAt).not.toHaveBeenCalled();
 });
+
+test('A_touch_pan_from_a_mark_goes_on_when_the_mark_loses_the_pointer_to_the_scale', async () => {
+  scroller();
+  const mark = await motionMark();
+  rects();
+  const touch = { pointerId: 1, pointerType: 'touch', clientX: 90 };
+  fireEvent.pointerDown(mark, { ...touch, clientY: y(10) });
+  fireEvent.pointerMove(mark, { ...touch, clientY: y(5) });
+  const first = topOf();
+  expect(first).toBeLessThan(NOW);
+  // The scale takes the pointer from the mark it pressed: the mark's loss is not the pan's end.
+  fireEvent.lostPointerCapture(mark, { pointerId: 1 });
+  fireEvent.pointerMove(slider(), { ...touch, clientY: y(0) });
+  expect(topOf()).toBeLessThan(first);
+  fireEvent.pointerUp(slider(), { ...touch, clientY: y(0) });
+  fireEvent.click(mark, { detail: 1 });
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+test('The_click_of_a_key_on_a_mark_is_never_swallowed_after_a_gesture', async () => {
+  scroller();
+  const mark = await motionMark();
+  rects();
+  const mouse = { pointerId: 1, pointerType: 'mouse', button: 0, clientX: 90 };
+  fireEvent.pointerDown(mark, { ...mouse, clientY: y(10) });
+  fireEvent.pointerMove(mark, { ...mouse, clientY: y(0) });
+  fireEvent.pointerUp(mark, { ...mouse, clientY: y(0) });
+  // A key has no pointer: Enter opens the mark whatever came before.
+  fireEvent.click(mark, { detail: 0 });
+  expect(screen.getByRole('dialog', { name: 'Camera event' })).toBeInTheDocument();
+});
+
+test('The_playhead_handle_wins_over_a_mark_lying_over_it', async () => {
+  const time = new TimeCell();
+  time.set(NOW - 10 * MINUTE);
+  const { onPlayAt } = scroller({ props: { playback: { time, at: NOW - 10 * MINUTE } } });
+  // The motion mark is at ten minutes ago, where the handle is.
+  const mark = await motionMark();
+  rects();
+  const mouse = { pointerId: 1, pointerType: 'mouse', button: 0, clientX: 90 };
+  fireEvent.pointerDown(mark, { ...mouse, clientY: y(10) });
+  fireEvent.pointerMove(mark, { ...mouse, clientY: y(20) });
+  // The marker follows the pointer to twenty minutes ago; the window did not move.
+  expect(slider()).toHaveAttribute('aria-valuenow', String(NOW - 20 * MINUTE));
+  fireEvent.pointerUp(mark, { ...mouse, clientY: y(20) });
+  fireEvent.click(mark, { detail: 1 });
+  expect(onPlayAt).toHaveBeenCalledWith(NOW - 20 * MINUTE);
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+/** Opens the scale out to twelve hours, and back. */
+const zoomOut = async () => {
+  for (let step = 0; step < 3; step += 1) {
+    await userEvent.click(screen.getByRole('button', { name: 'Zoom out' }));
+  }
+};
+const zoomIn = async () => {
+  for (let step = 0; step < 3; step += 1) {
+    await userEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
+  }
+};
+const face = () => screen.queryAllByRole('button', { name: /^Face, / });
+const far = event('far', {
+  kind: 'face',
+  start: new Date(NOW - 5 * HOUR).toISOString(),
+  end: new Date(NOW - 5 * HOUR + MINUTE).toISOString(),
+});
+
+test('A_socket_event_far_from_the_view_is_kept_for_a_minute_and_then_pruned', async () => {
+  const { sockets } = scroller();
+  await marks();
+  // The first event is the first look through; the far one comes inside the minute: it stays.
+  say(sockets, event('near-1'));
+  say(sockets, far);
+  await zoomOut();
+  expect(face()).toHaveLength(1);
+  await zoomIn();
+  // A minute on, the next event looks through again, and the far one is gone.
+  vi.setSystemTime(NOW + 61_000);
+  say(sockets, event('near-2'));
+  await zoomOut();
+  expect(face()).toHaveLength(0);
+}, 20_000);
+
+test('A_socket_event_far_from_the_view_is_pruned_at_once_when_there_are_more_than_the_marks_hold', async () => {
+  const { sockets } = scroller();
+  await marks();
+  say(sockets, event('near-1'));
+  say(sockets, far);
+  act(() => {
+    for (let at = 0; at < 2001; at += 1) {
+      sockets.opened[0]?.text({
+        type: 'event',
+        event: event(`flood-${String(at)}`, {
+          start: new Date(NOW - 1000 - at).toISOString(),
+          end: new Date(NOW - at).toISOString(),
+        }),
+      });
+    }
+  });
+  await zoomOut();
+  expect(face()).toHaveLength(0);
+}, 30_000);
