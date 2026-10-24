@@ -41,6 +41,23 @@ public class FootageDayBucketsTests
     }
 
     [Fact]
+    public void A_date_the_zone_skips_entirely_has_no_day_and_no_two_boundaries_are_equal()
+    {
+        // Samoa moved across the date line and had no 2011-12-30: two boundaries would be equal.
+        TimeZoneInfo apia = TimeZoneInfo.FindSystemTimeZoneById("Pacific/Apia");
+
+        IReadOnlyList<FootageDayBucket> days = FootageDayBuckets.Days(new DateOnly(2011, 12, 29), new DateOnly(2011, 12, 31), apia);
+        IReadOnlyList<DateTimeOffset> b = FootageDayBuckets.Boundaries(new DateOnly(2011, 12, 29), new DateOnly(2011, 12, 31), apia);
+
+        // Which of the three dates the runtime's zone data drops may differ between platforms; that one is dropped is what counts.
+        Assert.Equal(2, days.Count);
+        Assert.Equal(days[0].End, days[1].Start);
+        Assert.Equal(3, b.Count);
+        Assert.Equal(b.Count, b.Distinct().Count());
+        Assert.Equal(b, [days[0].Start, days[0].End, days[1].End]);
+    }
+
+    [Fact]
     public void More_than_thirty_one_days_are_refused()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => FootageDayBuckets.Boundaries(new DateOnly(2026, 10, 1), new DateOnly(2026, 11, 1), TimeZoneInfo.Utc));

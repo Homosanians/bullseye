@@ -64,21 +64,28 @@ public static class FootageSearchApi
         }
 
         TimeZoneInfo zone = settings.ResolveGlobal().Settings.TimeZone;
-        IReadOnlyList<DateTimeOffset> boundaries = FootageDayBuckets.Boundaries(first, last, zone);
+        IReadOnlyList<FootageDayBucket> buckets = FootageDayBuckets.Days(first, last, zone);
+        if (buckets.Count == 0)
+        {
+            // Every date asked for was skipped by the zone: there is no day to ask the media core about.
+            return Results.Ok(new FootageDaysModel(SettingTimeZones.NameOf(zone), []));
+        }
+
         var request = new Wire.FootageDaysRequest { CameraId = id };
-        request.BoundariesUnixMs.AddRange(boundaries.Select(boundary => boundary.ToUnixTimeMilliseconds()));
+        request.BoundariesUnixMs.AddRange(buckets.Select(bucket => bucket.Start.ToUnixTimeMilliseconds()));
+        request.BoundariesUnixMs.Add(buckets[^1].End.ToUnixTimeMilliseconds());
         long begun = time.GetTimestamp();
         try
         {
             Wire.FootageDaysReply reply = await media.GetFootageDaysAsync(request, cancellation).ConfigureAwait(false);
-            var days = new List<FootageDayModel>(boundaries.Count - 1);
-            for (int day = 0; day < boundaries.Count - 1; day++)
+            var days = new List<FootageDayModel>(buckets.Count);
+            for (int day = 0; day < buckets.Count; day++)
             {
                 Wire.FootageDay answered = day < reply.Days.Count ? reply.Days[day] : new Wire.FootageDay();
                 days.Add(new FootageDayModel(
-                    first.AddDays(day).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-                    boundaries[day],
-                    boundaries[day + 1],
+                    buckets[day].Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                    buckets[day].Start,
+                    buckets[day].End,
                     [.. Roles.Select(role => Stream(role, answered))]));
             }
 
@@ -131,7 +138,7 @@ public static class FootageSearchApi
             return false;
         }
 
-        if (date.Year > 3000)
+        if (date.Year >= 3000)
         {
             problem = Problems.Invalid(new FieldError(field, "Must be before the year 3000."));
             return false;

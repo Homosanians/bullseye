@@ -278,6 +278,47 @@ public sealed class MediaControlTests : IAsyncDisposable
     private static (double Start, double End)[] Seconds(IEnumerable<Wire.TimeRange> ranges) =>
         [.. ranges.Select(range => ((range.StartUnixMs - StartUtc.ToUnixTimeMilliseconds()) / 1000.0, (range.EndUnixMs - StartUtc.ToUnixTimeMilliseconds()) / 1000.0))];
 
+    private static Wire.FootageDaysRequest DaysAsked(params long[] boundariesUnixMs)
+    {
+        var request = new Wire.FootageDaysRequest { CameraId = "yard" };
+        request.BoundariesUnixMs.AddRange(boundariesUnixMs);
+        return request;
+    }
+
+    [Fact]
+    public void Footage_days_of_two_days_have_both_roles_in_each_in_unix_milliseconds()
+    {
+        long day = 86_400_000;
+        long start = StartUtc.ToUnixTimeMilliseconds();
+        Indexed(StreamRole.Main, 0, 60);
+        Indexed(StreamRole.Main, 300, 60);
+
+        Wire.FootageDaysReply reply = _control.FootageDays(DaysAsked(start, start + day, start + (2 * day)));
+
+        Assert.Equal(2, reply.Days.Count);
+        Assert.All(reply.Days, d => Assert.Equal([Wire.StreamRole.Main, Wire.StreamRole.Sub], d.Streams.Select(stream => stream.Role)));
+        Wire.FootageDayStream main = reply.Days[0].Streams[0];
+        Assert.Equal((120_000L, 1, 0L, start, start + 360_000), (main.RecordedMs, main.Holes, main.DroppedMs, main.FirstUnixMs, main.LastUnixMs));
+        Assert.Equal((0L, 0L, 0L), (reply.Days[0].Streams[1].RecordedMs, reply.Days[0].Streams[1].FirstUnixMs, reply.Days[1].Streams[0].RecordedMs));
+    }
+
+    [Fact]
+    public void Footage_days_refuse_boundaries_that_are_few_many_equal_or_negative()
+    {
+        long start = StartUtc.ToUnixTimeMilliseconds();
+        long[] many = [.. Enumerable.Range(0, 33).Select(i => start + (i * 1_000L))];
+        long[] exactly32 = [.. many.Take(32)];
+
+        Assert.Throws<ArgumentException>(() => _control.FootageDays(DaysAsked(start)));
+        Assert.Throws<ArgumentException>(() => _control.FootageDays(DaysAsked()));
+        Assert.Throws<ArgumentException>(() => _control.FootageDays(DaysAsked(many)));
+        Assert.Throws<ArgumentException>(() => _control.FootageDays(DaysAsked(start, start)));
+        Assert.Throws<ArgumentException>(() => _control.FootageDays(DaysAsked(start + 1_000, start)));
+        Assert.Throws<ArgumentException>(() => _control.FootageDays(DaysAsked(-1, start)));
+        Assert.Throws<ArgumentException>(() => _control.FootageDays(new Wire.FootageDaysRequest { CameraId = "../escape", BoundariesUnixMs = { 0, 1 } }));
+        Assert.Equal(31, _control.FootageDays(DaysAsked(exactly32)).Days.Count);
+    }
+
     [Fact]
     public void A_drop_is_a_hole_in_its_streams_coverage_also_inside_one_segment_and_where_neighbours_would_be_joined()
     {

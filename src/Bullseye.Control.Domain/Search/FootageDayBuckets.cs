@@ -11,29 +11,50 @@ public static class FootageDayBuckets
     public const int MaxDays = 31;
 
     /// <summary>Midnight to midnight in <paramref name="zone"/> for each date from <paramref name="first"/> to <paramref name="last"/> inclusive; a DST day is 23 or 25 h.</summary>
-    /// <returns>One instant (UTC) more than there are days: the start of each day and the end of the last.</returns>
+    /// <returns>One instant (UTC) more than there are days: the start of each day and the end of the last. A date the zone skips entirely has no day (see <see cref="Days"/>); when every date is skipped, none.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="last"/> is before <paramref name="first"/>, or there are more than <see cref="MaxDays"/> days.</exception>
     public static IReadOnlyList<DateTimeOffset> Boundaries(DateOnly first, DateOnly last, TimeZoneInfo zone)
     {
+        IReadOnlyList<FootageDayBucket> days = Days(first, last, zone);
+        return days.Count == 0 ? [] : [.. days.Select(day => day.Start), days[^1].End];
+    }
+
+    /// <summary>
+    /// The days from <paramref name="first"/> to <paramref name="last"/> inclusive, each with its date and its two midnights.
+    /// A date that the zone skips entirely (Pacific/Apia lost 2011-12-30) has no day, so that no two boundaries are equal and
+    /// the days follow each other without a gap.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="last"/> is before <paramref name="first"/>, or there are more than <see cref="MaxDays"/> days.</exception>
+    public static IReadOnlyList<FootageDayBucket> Days(DateOnly first, DateOnly last, TimeZoneInfo zone)
+    {
         ArgumentNullException.ThrowIfNull(zone);
-        int days = last.DayNumber - first.DayNumber + 1;
-        if (days < 1)
+        int count = last.DayNumber - first.DayNumber + 1;
+        if (count < 1)
         {
             throw new ArgumentOutOfRangeException(nameof(last), "The last day must not be before the first.");
         }
 
-        if (days > MaxDays)
+        if (count > MaxDays)
         {
             throw new ArgumentOutOfRangeException(nameof(last), $"At most {MaxDays} days.");
         }
 
-        var boundaries = new DateTimeOffset[days + 1];
-        for (int i = 0; i <= days; i++)
+        var starts = new DateTimeOffset[count + 1];
+        for (int i = 0; i <= count; i++)
         {
-            boundaries[i] = MidnightOf(first.AddDays(i), zone);
+            starts[i] = MidnightOf(first.AddDays(i), zone);
         }
 
-        return boundaries;
+        var days = new List<FootageDayBucket>(count);
+        for (int i = 0; i < count; i++)
+        {
+            if (starts[i + 1] > starts[i])
+            {
+                days.Add(new FootageDayBucket(first.AddDays(i), starts[i], starts[i + 1]));
+            }
+        }
+
+        return days;
     }
 
     /// <summary>
@@ -53,3 +74,6 @@ public static class FootageDayBuckets
         return new DateTimeOffset(local, offset).ToUniversalTime();
     }
 }
+
+/// <summary>One day of the box's zone: its date and the instants it starts and ends at (UTC).</summary>
+public readonly record struct FootageDayBucket(DateOnly Date, DateTimeOffset Start, DateTimeOffset End);

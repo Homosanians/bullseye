@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using Bullseye.Control.Host.Api;
+using Bullseye.Control.Host.Media;
 using Bullseye.Control.Host.Store;
 using Microsoft.Extensions.DependencyInjection;
 using Wire = Bullseye.Contracts.Media;
@@ -111,7 +112,9 @@ public sealed class FootageDaysApiTests
         using HttpResponseMessage coverage = await vic.GetAsync("api/v1/devices/yard/coverage?from=2026-10-23T00:00:00Z&to=2026-10-23T01:00:00Z");
         using HttpResponseMessage unknown = await host.Client.GetAsync("api/v1/devices/shed/footage/days?from=2026-10-23&to=2026-10-23");
 
-        Assert.Equal((HttpStatusCode.Forbidden, coverage.StatusCode, HttpStatusCode.NotFound), (days.StatusCode, coverage.StatusCode, unknown.StatusCode));
+        Assert.Equal(HttpStatusCode.Forbidden, days.StatusCode);
+        Assert.Equal(coverage.StatusCode, days.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
     }
 
     [Fact]
@@ -141,6 +144,7 @@ public sealed class FootageDaysApiTests
     [InlineData("from=2026-10-23&to=2026-10-23T08:00:00Z", "to")]
     [InlineData("from=2026-10-23&to=2026-10-22", "to")]
     [InlineData("from=1999-12-31&to=2000-01-01", "from")]
+    [InlineData("from=3000-01-01&to=3000-01-02", "from")]
     public async Task A_date_that_cannot_be_read_is_a_422_on_that_field_before_the_media_core_is_asked(string query, string field)
     {
         await using ControlHostFixture host = await HostAsync();
@@ -174,6 +178,36 @@ public sealed class FootageDaysApiTests
         JsonElement problem = await ProblemOf(response);
 
         Assert.Equal((HttpStatusCode.ServiceUnavailable, Problems.MediaUnavailable), (response.StatusCode, problem.GetProperty("type").GetString()));
+    }
+
+    [Fact]
+    public async Task A_media_core_too_old_to_know_the_call_is_503()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        host.Media.FootageDays = _ => throw new MediaUnavailableException("The media core did not answer (Unimplemented).");
+
+        using HttpResponseMessage response = await host.Client.GetAsync("api/v1/devices/gate/footage/days?from=2026-10-23&to=2026-10-23");
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_date_the_zone_skips_has_no_day_and_the_media_core_gets_no_equal_boundaries()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        SetZone(host, "Pacific/Apia");
+        Wire.FootageDaysRequest? asked = null;
+        host.Media.FootageDays = request =>
+        {
+            asked = request;
+            return new Wire.FootageDaysReply();
+        };
+
+        JsonElement answer = JsonDocument.Parse(await host.Client.GetStringAsync("api/v1/devices/gate/footage/days?from=2011-12-29&to=2011-12-31")).RootElement;
+
+        Assert.Equal(2, answer.GetProperty("days").GetArrayLength());
+        Assert.Equal(3, asked!.BoundariesUnixMs.Count);
+        Assert.Equal(asked.BoundariesUnixMs.Count, asked.BoundariesUnixMs.Distinct().Count());
     }
 
     [Fact]

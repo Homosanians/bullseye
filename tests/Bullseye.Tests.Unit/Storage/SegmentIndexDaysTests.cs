@@ -103,6 +103,19 @@ public sealed class SegmentIndexDaysTests : IDisposable
     }
 
     [Fact]
+    public void The_segment_being_written_counts_with_the_footage_it_holds()
+    {
+        Record(Midnight);
+        var open = new SegmentId("gate", StreamRole.Sub, Midnight.AddMinutes(1));
+        _index.Opened(open, 100);
+        _index.Grown(open, 1_000, 30 * MediaTime.ClockRate, new KeyframeEntry(0, 100));
+
+        DayStream day = One();
+
+        Assert.Equal((90_000L, 0, Midnight, Midnight.AddSeconds(90)), (day.RecordedMs, day.Holes, day.First, day.Last));
+    }
+
+    [Fact]
     public void A_stall_is_a_hole_and_not_a_drop()
     {
         for (int minute = 0; minute < 10; minute++)
