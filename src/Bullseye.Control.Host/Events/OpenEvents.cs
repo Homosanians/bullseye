@@ -1,0 +1,155 @@
+using System.Security.Cryptography;
+using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Host.Hosting;
+using Bullseye.Control.Host.Store;
+using Microsoft.Data.Sqlite;
+
+namespace Bullseye.Control.Host.Events;
+
+/// <summary>
+/// The one way the box starts, updates and ends a system event. It holds the events that have not ended in
+/// memory, loaded from the log at start, so asking whether one is open costs no query. Every change is
+/// written to the <see cref="EventStore"/> and then published on the <see cref="IEventBus"/>; publishing
+/// never waits (the bus drops a slow listener's oldest changes), so a listener cannot hold this up.
+/// <para>
+/// An event is identified by (source, kind, camera, key). The key is kept in <c>Data["key"]</c>, so that
+/// the same event is found again after a restart. A log that cannot be written does not stop the box:
+/// the event is still held and published, and the failure is logged.
+/// </para>
+/// </summary>
+public sealed class OpenEvents
+{
+    /// <summary>The name in <see cref="BoxEvent.Data"/> under which an event's key is kept.</summary>
+    public const string KeyName = "key";
+
+    private static readonly RandomNumberGenerator Random = RandomNumberGenerator.Create();
+
+    private readonly Lock _gate = new();
+    private readonly Dictionary<(string Source, string Kind, string? Camera, string Key), BoxEvent> _open = [];
+    private readonly EventStore _store;
+    private readonly IEventBus _bus;
+    private readonly TimeProvider _time;
+    private readonly ILogger _logger;
+
+    public OpenEvents(EventStore store, IEventBus bus, TimeProvider time, ILoggerFactory loggers)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(bus);
+        ArgumentNullException.ThrowIfNull(time);
+        ArgumentNullException.ThrowIfNull(loggers);
+        _store = store;
+        _bus = bus;
+        _time = time;
+        _logger = loggers.CreateLogger(ControlLog.HostCategory);
+        foreach (BoxEvent left in store.OpenEvents())
+        {
+            // An event of another maker, or one without a key, is not ours to close.
+            if (left.Data.TryGetValue(KeyName, out string? key))
+            {
+                _open[(left.Source, left.Kind, left.CameraId, key)] = left;
+            }
+        }
+    }
+
+    /// <summary>Starts the event if none is open for (source, kind, cameraId, key); updates its message or severity if one is; returns it.</summary>
+    /// <param name="startUtc">When it began, if that was before now; now when null. Ignored for an event that is open already.</param>
+    public BoxEvent Ensure(string source, string kind, string? cameraId, string key, EventSeverity severity, string message, DateTimeOffset? startUtc = null)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(source);
+        ArgumentException.ThrowIfNullOrEmpty(kind);
+        ArgumentException.ThrowIfNullOrEmpty(key);
+        ArgumentNullException.ThrowIfNull(message);
+        lock (_gate)
+        {
+            var identity = (source, kind, cameraId, key);
+            if (_open.TryGetValue(identity, out BoxEvent? existing))
+            {
+                if (existing.Severity == severity && existing.Message == message)
+                {
+                    return existing;
+                }
+
+                BoxEvent changed = existing with { Severity = severity, Message = message };
+                _open[identity] = changed;
+                Write(changed, insert: false);
+                _bus.Publish(new EventChange(changed, EventPhase.Updated));
+                return changed;
+            }
+
+            DateTimeOffset start = startUtc ?? _time.GetUtcNow();
+            var started = new BoxEvent(
+                EventIds.New(start, Random),
+                source,
+                kind,
+                cameraId,
+                severity,
+                start,
+                null,
+                message,
+                new Dictionary<string, string> { [KeyName] = key });
+            _open[identity] = started;
+            Write(started, insert: true);
+            _bus.Publish(new EventChange(started, EventPhase.Started));
+            return started;
+        }
+    }
+
+    /// <summary>Ends the open event for (source, kind, cameraId, key), if any.</summary>
+    /// <returns>The event as it ended; null when none was open.</returns>
+    public BoxEvent? Close(string source, string kind, string? cameraId, string key)
+    {
+        lock (_gate)
+        {
+            var identity = (source, kind, cameraId, key);
+            if (!_open.Remove(identity, out BoxEvent? existing))
+            {
+                return null;
+            }
+
+            BoxEvent ended = existing with { EndUtc = Latest(_time.GetUtcNow(), existing.StartUtc) };
+            Write(ended, insert: false);
+            _bus.Publish(new EventChange(ended, EventPhase.Ended));
+            return ended;
+        }
+    }
+
+    /// <summary>The events that have not ended, oldest first.</summary>
+    public IReadOnlyList<BoxEvent> Open()
+    {
+        lock (_gate)
+        {
+            return [.. _open.Values.OrderBy(e => e.Id, StringComparer.Ordinal)];
+        }
+    }
+
+    /// <summary>The open events of one source and kind, with the key of each; what a watcher compares its facts against.</summary>
+    public IReadOnlyList<(string Key, BoxEvent Event)> OpenOf(string source, string kind)
+    {
+        lock (_gate)
+        {
+            return [.. _open.Where(pair => pair.Key.Source == source && pair.Key.Kind == kind).Select(pair => (pair.Key.Key, pair.Value))];
+        }
+    }
+
+    // An event never ends before it started, whatever the clock did (a camera's last-seen time can be ahead of a clock set back).
+    private static DateTimeOffset Latest(DateTimeOffset a, DateTimeOffset b) => a >= b ? a : b;
+
+    private void Write(BoxEvent e, bool insert)
+    {
+        try
+        {
+            if (insert)
+            {
+                _store.Insert(e);
+            }
+            else
+            {
+                _store.Update(e);
+            }
+        }
+        catch (Exception error) when (error is SqliteException or IOException or InvalidOperationException)
+        {
+            ControlLog.EventNotWritten(_logger, e.Source, e.Kind, error.GetType().Name);
+        }
+    }
+}

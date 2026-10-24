@@ -29,6 +29,7 @@ import {
   type Adoption,
   type AuditEntryModel,
   type BoxEventModel,
+  type EventListResponse,
   type BoxTime,
   type CameraClock,
   type CameraEventPath,
@@ -747,6 +748,14 @@ export function isUserCreated(value: unknown): value is UserCreated {
 
 export function isInviteInspected(value: unknown): value is InviteInspected {
   return isRecord(value) && isString(value.userName) && isIso(value.expiresAt);
+}
+
+export function isEventList(value: unknown): value is EventListResponse {
+  return (
+    isListOf(isBoxEvent)(value) &&
+    isRecord(value) &&
+    (value.next === undefined || isString(value.next))
+  );
 }
 
 export function isBoxEvent(value: unknown): value is BoxEventModel {
