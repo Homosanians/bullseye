@@ -29,7 +29,8 @@ import { preparesMain, streamFor, useLiveSettings } from './liveQuality';
 import { LiveTile } from './LiveTile';
 import type { LoadedCoverage } from './nextFootage';
 import { footageAtIn } from './gridCoverage';
-import { SharedClock, TICK_MS } from './gridClock';
+import { DRIFT_MS, SharedClock, TICK_MS } from './gridClock';
+import { useThumbFootage } from './thumbFootage';
 import { PlaybackControls } from './PlaybackControls';
 import { PictureHold, TimeCell, usePlayback, type PlaybackView } from './playback';
 import { FALLBACK_FRAME_MS } from './stepping';
@@ -370,6 +371,61 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   useEffect(() => {
     if (stagedId !== null) rememberCamera(stagedId);
   }, [stagedId]);
+
+  // The thumbnails beside the large view in Playback (Task 84): each plays its own camera's
+  // recording at the moment of the large picture, on the same shared clock as the grid, which
+  // here follows the large view (its picture time, pause and speed) instead of leading.
+  const followAt = stagedId !== null && liveSettings.follow ? addressAt : null;
+  const followThumbs = followAt !== null;
+  const thumbFootage = useThumbFootage(
+    deviceIds.filter((id) => id !== stagedId),
+    followAt,
+    followThumbs,
+  );
+  const playbackNow = useRef(playback);
+  useEffect(() => {
+    playbackNow.current = playback;
+  });
+  // A moment was picked (or another camera was): the thumbnails start there before the tiles do.
+  useLayoutEffect(() => {
+    if (followAt === null) return;
+    gridClock.start(followAt);
+    gridLabel.set(Math.floor(followAt / 1000) * 1000);
+  }, [followAt, stagedId, gridClock, gridLabel]);
+  const syncThumbs = useCallback(() => {
+    const view = playbackNow.current;
+    gridClock.settle();
+    // A seek the picture has not reached: it still shows the time from before, which is not where
+    // the viewer is. The clock stands at the target (start) until the picture lands.
+    const shown = pendingTarget(view.time.value) === null ? view.time.value : null;
+    if (view.paused) {
+      if (!gridClock.paused) {
+        gridClock.pause();
+        if (shown !== null) gridClock.retime(shown);
+      }
+    } else {
+      gridClock.resume();
+    }
+    if (gridClock.rate !== view.speed) gridClock.setRate(view.speed);
+    if (view.state === 'playing' && shown !== null) {
+      if (gridClock.status === 'pending') gridClock.anchor(shown);
+      else if (
+        gridClock.status === 'running' &&
+        Math.abs(gridClock.position() - shown) > DRIFT_MS * Math.max(1, gridClock.rate)
+      ) {
+        gridClock.retime(shown);
+      }
+    }
+    gridLabel.set(Math.floor(gridClock.position() / 1000) * 1000);
+  }, [gridClock, gridLabel, pendingTarget]);
+  useEffect(() => {
+    if (!followThumbs) return;
+    syncThumbs();
+    const timer = setInterval(syncThumbs, TICK_MS);
+    return () => {
+      clearInterval(timer);
+    };
+  }, [followThumbs, syncThumbs, playback.paused, playback.speed, playback.state]);
 
   /** Back to live: through the live start of the tile, with the history as it was before. */
   const goLive = () => {
@@ -964,11 +1020,13 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                       }}
                       gridPlayback={{
                         device,
-                        active: gridMode,
-                        at: gridAt,
+                        // In the grid's Playback every tile; beside the large view in Playback
+                        // the thumbnails, if the setting says so (Task 84).
+                        active: gridMode || followThumbs,
+                        at: gridMode ? gridAt : followThumbs ? addressAt : null,
                         clock: gridClock,
                         labelTime: gridLabel,
-                        footage: footageOfCamera,
+                        footage: gridMode ? footageOfCamera : thumbFootage,
                         // Low quality in the grid; the live quality setting and the tile's own
                         // Sub/Main switch decide (Auto is sub in the grid).
                         wanted: gridRole,

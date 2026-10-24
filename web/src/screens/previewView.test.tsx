@@ -5,6 +5,7 @@ import { parseRoute } from '../App';
 import { createApiClient } from '../api/client';
 import { ApiContext } from '../api/context';
 import { createMockControlPlane } from '../api/mock';
+import { withoutFollow } from './withoutFollow';
 import { FetchBytesContext, LiveSocketContext } from '../video/context';
 import { fakeSockets, fakeSourceClass } from '../video/fakes';
 import { RecordedPlayer, RecordingsUnavailable } from '../video/recordedPlayer';
@@ -64,7 +65,7 @@ function renderRoute() {
   vi.stubGlobal('MediaSource', fakeSourceClass().Source);
   const box = createMockControlPlane(NOW);
   return render(
-    <ApiContext value={createApiClient({ fetch: box.fetch })}>
+    <ApiContext value={createApiClient({ fetch: withoutFollow(box.fetch) })}>
       <LiveSocketContext value={sockets.create}>
         <FetchBytesContext
           value={() =>

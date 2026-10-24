@@ -77,6 +77,14 @@ function Body({ settings, readOnly, onChange, failed, bodyRef }: BodyProps) {
           onChange('liveview.dim_when_catching_up', next);
         }}
       />
+      <Switch
+        label="Thumbnails follow the playback time"
+        checked={settings.follow}
+        disabled={readOnly}
+        onChange={(next) => {
+          onChange('liveview.thumbnails_follow_playback', next);
+        }}
+      />
       <Row label="Picture">
         <SegmentedControl
           label="Picture"

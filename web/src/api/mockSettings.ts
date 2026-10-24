@@ -412,6 +412,15 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     check: onOff,
   },
   {
+    path: 'liveview.thumbnails_follow_playback',
+    levels: GLOBAL,
+    fallback: SETTING_DEFAULTS['liveview.thumbnails_follow_playback'] ?? null,
+    unit: 'on/off',
+    description:
+      'While the large view plays a recording, the small pictures beside it play the same moment of their own cameras; when off they stay live.',
+    check: onOff,
+  },
+  {
     path: 'liveview.fit',
     levels: BOTH,
     fallback: SETTING_DEFAULTS['liveview.fit'] ?? null,
