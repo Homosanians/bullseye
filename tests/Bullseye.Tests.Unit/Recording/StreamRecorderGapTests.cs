@@ -209,6 +209,37 @@ public class StreamRecorderGapTests
     }
 
     [Fact]
+    public async Task Stopping_completes_the_open_segment_up_to_the_last_frame_and_tells_its_gaps_before_it_is_closed()
+    {
+        List<string> told = [];
+        var events = new SegmentEvents
+        {
+            Dropped = drop => told.Add($"gap {drop.Cause}"),
+            Closed = (_, completed) => told.Add($"closed {completed}"),
+        };
+        var recorder = new StreamRecorder("gate", StreamRole.Main, _store, new StreamRecorderOptions(), new RecordedLog(), events);
+        recorder.BeginSession(VideoCodec.H264);
+        Frames(recorder, 0, 4 * S);
+        long resume = (4 * S) - F + (3 * S / 2);
+        recorder.Append(Delta(resume));
+        Frames(recorder, resume + F, resume + (2 * S));
+        long lastFrame = resume + (2 * S) - F;
+
+        // The stop comes while the segment is open.
+        recorder.Complete();
+        await recorder.ReportsDelivered().WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Equal(["gap Stall", "closed True"], told);
+        var stored = Assert.Single(_store.Inner.Segments);
+        Assert.True(stored.Completed);
+        using MemoryStream bytes = stored.Open();
+        long ticks = Bullseye.Media.Mp4.FragmentReader.Read(bytes).Fragments.Sum(fragment => fragment.Duration);
+
+        // The file runs to the end of the last frame received: nothing of the stop's segment is lost.
+        Assert.Equal(lastFrame + F, ticks);
+    }
+
+    [Fact]
     public async Task A_break_is_no_gap()
     {
         StreamRecorder recorder = Recorder();
