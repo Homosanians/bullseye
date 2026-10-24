@@ -76,8 +76,7 @@ const problem = (status: number, title: string, extra: Partial<ProblemDetails> =
 const invalid = (title: string, errors: FieldError[]) =>
   problem(422, title, { type: PROBLEM_VALIDATION, errors });
 const notFound = (title: string) => problem(404, title, { type: PROBLEM_NOT_FOUND });
-const forbidden = () =>
-  problem(403, 'You may not do this', { type: PROBLEM_FORBIDDEN });
+const forbidden = () => problem(403, 'You may not do this', { type: PROBLEM_FORBIDDEN });
 
 export interface Phase1bEnv {
   /** The mock's clock, in Unix milliseconds. */
@@ -203,7 +202,11 @@ function isTime(value: unknown): value is string {
 }
 
 function slug(name: string, taken: (id: string) => boolean): string {
-  const base = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'user';
+  const base =
+    name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'user';
   let id = base;
   for (let number = 2; taken(id); number++) id = `${base}-${number}`;
   return id;
@@ -214,8 +217,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
   const at = (offsetMs: number) => new Date(now + offsetMs).toISOString();
   let sequence = 100;
   const next = (prefix: string) => `${prefix}-${++sequence}`;
-  const nameOf = (cameraId: string) =>
-    env.cameraName(cameraId) ?? EXTRA_CAMERAS[cameraId] ?? null;
+  const nameOf = (cameraId: string) => env.cameraName(cameraId) ?? EXTRA_CAMERAS[cameraId] ?? null;
   const cameraKnown = (cameraId: string) => nameOf(cameraId) !== null;
 
   // ---------- Users ----------
@@ -281,9 +283,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
       (user) => user.id !== except && user.name.toLowerCase() === name.trim().toLowerCase(),
     ) || name.trim().toLowerCase() === 'taken';
   const adminsLeft = (except: string) =>
-    users.some(
-      (user) => user.id !== except && user.level === 'full' && user.status !== 'disabled',
-    );
+    users.some((user) => user.id !== except && user.level === 'full' && user.status !== 'disabled');
 
   const invites = new Map<string, { userId: string; expiresAt: string }>();
   const makeInvite = (user: StoredUser): Invite => {
@@ -325,24 +325,102 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
       message,
     });
   };
-  addEvent('system', 'storage_problem', null, 'warning', -5 * HOUR_MS, HOUR_MS, 'The disk was almost full.');
-  addEvent('system', 'camera_offline', 'orchard', 'error', -8 * HOUR_MS, 10 * MINUTE_MS, 'Orchard was offline for 10 minutes.');
-  addEvent('system', 'recorder_unreachable', null, 'error', -3 * HOUR_MS, 2 * MINUTE_MS, 'The recorder did not answer for 2 minutes.');
-  addEvent('system', 'camera_offline', 'cellar', 'error', -26 * HOUR_MS, HOUR_MS, 'Cellar was offline for an hour.');
-  addEvent('system', 'camera_offline', 'workshop', 'error', -30 * MINUTE_MS, null, 'Workshop is offline.');
-  addEvent('onvif_profile_m', 'vehicle', 'front-gate', 'info', -2 * HOUR_MS, 9000, 'Front Gate: vehicle');
-  addEvent('onvif_profile_t', 'vendor.RuleEngine/CellMotion', 'front-gate', 'info', -90 * MINUTE_MS, 6000, 'Front Gate: cell motion');
-  addEvent('onvif_profile_t', 'tamper', 'front-gate', 'warning', -45 * MINUTE_MS, null, 'Front Gate: tamper');
-  addEvent('onvif_profile_m', 'person', 'front-gate', 'info', -20 * MINUTE_MS, 8000, 'Front Gate: person');
-  addEvent('onvif_profile_t', 'motion', 'front-gate', 'info', -10 * MINUTE_MS, 14_000, 'Front Gate: motion');
+  addEvent(
+    'system',
+    'storage_problem',
+    null,
+    'warning',
+    -5 * HOUR_MS,
+    HOUR_MS,
+    'The disk was almost full.',
+  );
+  addEvent(
+    'system',
+    'camera_offline',
+    'orchard',
+    'error',
+    -8 * HOUR_MS,
+    10 * MINUTE_MS,
+    'Orchard was offline for 10 minutes.',
+  );
+  addEvent(
+    'system',
+    'recorder_unreachable',
+    null,
+    'error',
+    -3 * HOUR_MS,
+    2 * MINUTE_MS,
+    'The recorder did not answer for 2 minutes.',
+  );
+  addEvent(
+    'system',
+    'camera_offline',
+    'cellar',
+    'error',
+    -26 * HOUR_MS,
+    HOUR_MS,
+    'Cellar was offline for an hour.',
+  );
+  addEvent(
+    'system',
+    'camera_offline',
+    'workshop',
+    'error',
+    -30 * MINUTE_MS,
+    null,
+    'Workshop is offline.',
+  );
+  addEvent(
+    'onvif_profile_m',
+    'vehicle',
+    'front-gate',
+    'info',
+    -2 * HOUR_MS,
+    9000,
+    'Front Gate: vehicle',
+  );
+  addEvent(
+    'onvif_profile_t',
+    'vendor.RuleEngine/CellMotion',
+    'front-gate',
+    'info',
+    -90 * MINUTE_MS,
+    6000,
+    'Front Gate: cell motion',
+  );
+  addEvent(
+    'onvif_profile_t',
+    'tamper',
+    'front-gate',
+    'warning',
+    -45 * MINUTE_MS,
+    null,
+    'Front Gate: tamper',
+  );
+  addEvent(
+    'onvif_profile_m',
+    'person',
+    'front-gate',
+    'info',
+    -20 * MINUTE_MS,
+    8000,
+    'Front Gate: person',
+  );
+  addEvent(
+    'onvif_profile_t',
+    'motion',
+    'front-gate',
+    'info',
+    -10 * MINUTE_MS,
+    14_000,
+    'Front Gate: motion',
+  );
   // Newest first, whatever order they were made in.
   events.sort((a, b) => Date.parse(b.start) - Date.parse(a.start));
 
   /** What the signed-in user may see: system events are for admins; camera events follow Live and the view scope. */
   const visibleEvents = () =>
-    events.filter((event) =>
-      event.cameraId === null ? isAdmin() : mayWatch(event.cameraId),
-    );
+    events.filter((event) => (event.cameraId === null ? isAdmin() : mayWatch(event.cameraId)));
 
   /** Reads `limit`, `from` and `to` of a listing; a refused value is the 422 the server gives. */
   function listingErrors(query: URLSearchParams): FieldError[] {
@@ -408,25 +486,86 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
   };
   // Twenty-four rows over two days, newest first: the log has twenty-two kinds of action and each shows at least once.
   addAudit(5, 'live_viewed', 'user', 'Ann', 'front-gate', 'Ann watched Front Gate, main stream.');
-  addAudit(12, 'playback_viewed', 'user', 'Ann', 'yard', 'Ann watched a recording of Yard, sub stream.');
-  addAudit(25, 'access_refused', 'user', 'Ben', 'yard', 'Ben tried to open a recording of Yard and was refused.', 'refused', 4);
-  addAudit(40, 'case_downloaded', 'user', 'Admin', null, 'Admin downloaded the case Shed break-in.');
-  addAudit(55, 'share_opened', 'share', 'Shed break-in', null, 'A viewer opened the share link of Shed break-in.');
-  addAudit(70, 'share_refused', 'share', null, null, 'A viewer was refused: the share link has expired.', 'refused');
-  addAudit(90, 'share_created', 'user', 'Admin', null, 'Admin made a share link for Shed break-in.');
+  addAudit(
+    12,
+    'playback_viewed',
+    'user',
+    'Ann',
+    'yard',
+    'Ann watched a recording of Yard, sub stream.',
+  );
+  addAudit(
+    25,
+    'access_refused',
+    'user',
+    'Ben',
+    'yard',
+    'Ben tried to open a recording of Yard and was refused.',
+    'refused',
+    4,
+  );
+  addAudit(
+    40,
+    'case_downloaded',
+    'user',
+    'Admin',
+    null,
+    'Admin downloaded the case Shed break-in.',
+  );
+  addAudit(
+    55,
+    'share_opened',
+    'share',
+    'Shed break-in',
+    null,
+    'A viewer opened the share link of Shed break-in.',
+  );
+  addAudit(
+    70,
+    'share_refused',
+    'share',
+    null,
+    null,
+    'A viewer was refused: the share link has expired.',
+    'refused',
+  );
+  addAudit(
+    90,
+    'share_created',
+    'user',
+    'Admin',
+    null,
+    'Admin made a share link for Shed break-in.',
+  );
   addAudit(120, 'share_revoked', 'user', 'Admin', null, 'Admin revoked a share link of Parcel.');
   addAudit(180, 'settings_changed', 'user', 'Admin', null, 'Admin changed the retention settings.');
   addAudit(240, 'mail_settings_changed', 'user', 'Admin', null, 'Admin changed the mail server.');
   addAudit(300, 'device_changed', 'user', 'Admin', 'yard', 'Admin renamed a camera to Yard.');
   addAudit(330, 'device_added', 'user', 'Admin', 'gantry', 'Admin added the camera Gantry.');
   addAudit(360, 'device_deleted', 'user', 'Admin', null, 'Admin removed the camera Cellar.');
-  addAudit(420, 'media_replaced', 'user', 'Admin', null, "Admin replaced the recorder's configuration.");
+  addAudit(
+    420,
+    'media_replaced',
+    'user',
+    'Admin',
+    null,
+    "Admin replaced the recorder's configuration.",
+  );
   addAudit(600, 'user_created', 'user', 'Admin', null, 'Admin made the user Ben.');
   addAudit(610, 'invite_accepted', 'user', 'Ben', null, 'Ben accepted an invitation.');
   addAudit(700, 'user_changed', 'user', 'Admin', null, 'Admin changed the access of Ann.');
   addAudit(900, 'user_deleted', 'user', 'Admin', null, 'Admin removed the user Carl.');
   addAudit(1000, 'password_changed', 'user', 'Ann', null, 'Ann changed her password.');
-  addAudit(1200, 'sign_in_refused', 'user', 'Admin', null, 'Someone tried to sign in as Admin with a wrong password.', 'refused', 2);
+  addAudit(
+    1200,
+    'sign_in_refused',
+    'user',
+    'Admin',
+    null,
+    'Someone tried to sign in as Admin with a wrong password.',
+    'refused',
+    2,
+  );
   addAudit(1300, 'sign_out', 'user', 'Ann', null, 'Ann signed out.');
   addAudit(1500, 'sign_in', 'user', 'Ann', null, 'Ann signed in.');
   addAudit(1800, 'sign_in', 'user', 'Admin', null, 'Admin signed in.');
@@ -519,7 +658,14 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
       clips: [
         clip('clip-1', 'shed', 'main', -10 * HOUR_MS, 3, 'The door opens.'),
         clip('clip-2', 'shed', 'sub', -10 * HOUR_MS + 5 * MINUTE_MS, 2, ''),
-        clip('clip-3', 'front-gate', 'main', -10 * HOUR_MS + 8 * MINUTE_MS, 4, 'Leaves by the gate.'),
+        clip(
+          'clip-3',
+          'front-gate',
+          'main',
+          -10 * HOUR_MS + 8 * MINUTE_MS,
+          4,
+          'Leaves by the gate.',
+        ),
       ],
       shares: [
         {
@@ -602,7 +748,9 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     const token = env.shareToken();
     const refused = problem(403, 'This link does not work', { type: PROBLEM_SHARE_NOT_VALID });
     if (token === 'full') {
-      return problem(403, 'Every place of this link is taken', { type: PROBLEM_SHARE_VIEWERS_FULL });
+      return problem(403, 'Every place of this link is taken', {
+        type: PROBLEM_SHARE_VIEWERS_FULL,
+      });
     }
     const target = token === null ? undefined : tokens.get(token);
     const found = cases.find((c) => c.id === target?.caseId);
@@ -639,7 +787,12 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
   const clockFor = (cameraId: string): CameraClock =>
     clocks.get(cameraId) ?? clockOf(cameraId, 'in-sync', 0);
   const eventPaths: Readonly<Record<string, CameraEventPath>> = {
-    'front-gate': { path: 'pullpoint', state: 'receiving', lastEventAt: at(-10 * MINUTE_MS), reason: null },
+    'front-gate': {
+      path: 'pullpoint',
+      state: 'receiving',
+      lastEventAt: at(-10 * MINUTE_MS),
+      reason: null,
+    },
     yard: { path: 'basic', state: 'receiving', lastEventAt: at(-4 * HOUR_MS), reason: null },
     shed: { path: 'none', state: 'none', lastEventAt: null, reason: 'This camera sends no events' },
   };
@@ -723,8 +876,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
         const permissions = presetPermissions(level, request.permissions ?? user.permissions);
         if (level === 'custom') errors.push(...nestingErrors(permissions));
         if (errors.length > 0) return invalid('The user cannot be changed like this', errors);
-        const losesAdmin =
-          user.level === 'full' && (level !== 'full' || request.disabled === true);
+        const losesAdmin = user.level === 'full' && (level !== 'full' || request.disabled === true);
         if (losesAdmin && !adminsLeft(id)) {
           return problem(409, 'The box needs an admin', { type: PROBLEM_LAST_ADMIN });
         }
@@ -873,9 +1025,9 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
       }
       if (errors.length > 0) return invalid('The rules cannot be saved', errors);
       const own =
-        choices.get(currentId) ??
-        new Map<NotificationTrigger, { push: boolean; email: boolean }>();
-      for (const rule of request.rules) own.set(rule.trigger, { push: rule.push, email: rule.email });
+        choices.get(currentId) ?? new Map<NotificationTrigger, { push: boolean; email: boolean }>();
+      for (const rule of request.rules)
+        own.set(rule.trigger, { push: rule.push, email: rule.email });
       choices.set(currentId, own);
       scopes.set(currentId, request.cameras);
       return ok(200, rulesView());
@@ -1032,7 +1184,9 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
         const refused = spanErrors(request.start, request.end);
         if (refused) return refused;
         if (c.clips.length >= MAX_CLIPS_PER_CASE) {
-          return problem(422, 'This case holds as many clips as it may', { type: PROBLEM_CASE_FULL });
+          return problem(422, 'This case holds as many clips as it may', {
+            type: PROBLEM_CASE_FULL,
+          });
         }
         const added: CaseClip = {
           id: next('clip'),
@@ -1080,7 +1234,11 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
         if (!(SHARE_DURATIONS as readonly string[]).includes(request.expiresIn)) {
           errors.push({ path: 'expiresIn', message: 'Choose 1h, 1d, 7d or 30d.' });
         }
-        if (!Number.isInteger(request.maxViewers) || request.maxViewers < 1 || request.maxViewers > 6) {
+        if (
+          !Number.isInteger(request.maxViewers) ||
+          request.maxViewers < 1 ||
+          request.maxViewers > 6
+        ) {
           errors.push({ path: 'maxViewers', message: 'The viewers must be 1 to 6.' });
         }
         if (errors.length > 0) return invalid('The link cannot be made like this', errors);
@@ -1223,7 +1381,14 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
       const after: CameraClock =
         before.state === 'refused' || before.state === 'unknown'
           ? before
-          : { ...before, state: 'in-sync', offsetMs: 0, measuredAt: at(0), lastSetAt: at(0), problem: null };
+          : {
+              ...before,
+              state: 'in-sync',
+              offsetMs: 0,
+              measuredAt: at(0),
+              lastSetAt: at(0),
+              problem: null,
+            };
       clocks.set(id, after);
       return ok(200, after);
     },

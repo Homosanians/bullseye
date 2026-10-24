@@ -1257,7 +1257,12 @@ export interface AuditQuery {
   limit?: number;
 }
 
-export const NOTIFICATION_GROUPS = ['cameras', 'system', 'onvif_profile_t', 'onvif_profile_m'] as const;
+export const NOTIFICATION_GROUPS = [
+  'cameras',
+  'system',
+  'onvif_profile_t',
+  'onvif_profile_m',
+] as const;
 export interface NotificationRule {
   trigger: NotificationTrigger;
   group: (typeof NOTIFICATION_GROUPS)[number];
@@ -1820,7 +1825,10 @@ export const PHASE_1B_ROUTES = [
   'GET devices/{id}/events',
 ] as const satisfies readonly RouteKey[];
 
-export const ROUTES = [...PHASE_1_ROUTES, ...PHASE_1B_ROUTES] as const satisfies readonly RouteKey[];
+export const ROUTES = [
+  ...PHASE_1_ROUTES,
+  ...PHASE_1B_ROUTES,
+] as const satisfies readonly RouteKey[];
 
 // Fails to compile when a route is in ApiRoutes and not in ROUTES.
 type UnlistedRoute = Exclude<RouteKey, (typeof ROUTES)[number]>;

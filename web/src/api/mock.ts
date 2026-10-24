@@ -875,10 +875,16 @@ export function createMockControlPlane(
       if (request.mainAddress === '') {
         errors.push({ path: 'mainAddress', message: "The main stream's address is needed." });
       } else if (!isRtsp(request.mainAddress)) {
-        errors.push({ path: 'mainAddress', message: complaintAbout(request.mainAddress, LOGIN_ADDRESS_RULE) });
+        errors.push({
+          path: 'mainAddress',
+          message: complaintAbout(request.mainAddress, LOGIN_ADDRESS_RULE),
+        });
       }
       if (request.subAddress !== null && request.subAddress !== '' && !isRtsp(request.subAddress)) {
-        errors.push({ path: 'subAddress', message: complaintAbout(request.subAddress, LOGIN_ADDRESS_RULE) });
+        errors.push({
+          path: 'subAddress',
+          message: complaintAbout(request.subAddress, LOGIN_ADDRESS_RULE),
+        });
       }
       if (request.username === '' && request.password !== '') {
         errors.push({
@@ -1238,7 +1244,9 @@ export function createMockControlPlane(
         ...(request.name.trim() === '' || request.name.trim().length > NAME_LIMIT
           ? [{ path: 'name', message: `Give the camera a name of up to ${NAME_LIMIT} characters.` }]
           : []),
-        ...(isRtsp(request.mainAddress) ? [] : [{ path: 'mainAddress', message: complaintAbout(request.mainAddress, RTSP_MESSAGE) }]),
+        ...(isRtsp(request.mainAddress)
+          ? []
+          : [{ path: 'mainAddress', message: complaintAbout(request.mainAddress, RTSP_MESSAGE) }]),
         ...(request.subAddress === null || isRtsp(request.subAddress)
           ? []
           : [{ path: 'subAddress', message: complaintAbout(request.subAddress, RTSP_MESSAGE) }]),

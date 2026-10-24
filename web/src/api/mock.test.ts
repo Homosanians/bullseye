@@ -45,15 +45,19 @@ const ONVIF = { username: MOCK_ONVIF_USERNAME, password: MOCK_ONVIF_PASSWORD };
 
 test('the mock starts signed in, and signed out it answers 401 to everything but the session', async () => {
   const { plane, client } = box();
-  expect(await client.getSession()).toEqual({ state: 'signedIn', userName: 'Admin' });
+  expect(await client.getSession()).toMatchObject({
+    state: 'signedIn',
+    userName: 'Admin',
+    me: { id: 'you', isAdmin: true },
+  });
 
   plane.signOut();
 
-  expect(await client.getSession()).toEqual({ state: 'signedOut', userName: null });
+  expect(await client.getSession()).toEqual({ state: 'signedOut', userName: null, me: null });
   expect((await problemOf(client.listDevices())).type).toBe(PROBLEM_SESSION_REQUIRED);
   expect(
     await client.signIn({ username: MOCK_ADMIN_USERNAME, password: MOCK_ADMIN_PASSWORD }),
-  ).toEqual({ state: 'signedIn', userName: 'Admin' });
+  ).toMatchObject({ state: 'signedIn', userName: 'Admin' });
   expect(await client.listDevices()).toHaveLength(10);
 });
 
@@ -73,20 +77,29 @@ test('signing out ends the session, and signing out without one is a 401 like an
 
   await client.signOut();
 
-  expect(await client.getSession()).toEqual({ state: 'signedOut', userName: null });
+  expect(await client.getSession()).toEqual({ state: 'signedOut', userName: null, me: null });
   expect((await problemOf(client.signOut())).type).toBe(PROBLEM_SESSION_REQUIRED);
 });
 
-test('every route but the three open ones answers 401 without a session, and the client says so once', async () => {
+test('every route but the open ones answers 401 without a session, and the client says so once', async () => {
   const { plane } = box();
   const onSessionLost = vi.fn();
   const client = createApiClient({ fetch: plane.fetch, onSessionLost });
   plane.signOut();
-  const OPEN = ['GET session', 'POST setup', 'POST session'];
+  const OPEN: string[] = [
+    'GET session',
+    'POST setup',
+    'POST session',
+    'POST invites/inspect',
+    'POST invites/accept',
+    'GET shared',
+    'GET shared/clips/{clipId}/segments',
+    'POST shared/download',
+  ];
 
   for (const key of ROUTES.filter((route) => !OPEN.includes(route))) {
     const [method = '', template = ''] = key.split(' ');
-    const response = await plane.fetch(`api/v1/${template.replace('{id}', 'x')}`, { method });
+    const response = await plane.fetch(`api/v1/${template.replace(/\{\w+\}/g, 'x')}`, { method });
     const body = (await response.json()) as { type: string };
     expect([key, response.status, body.type]).toEqual([key, 401, PROBLEM_SESSION_REQUIRED]);
   }

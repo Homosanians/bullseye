@@ -314,11 +314,7 @@ export interface ApiClient {
   /** The address of a case's zip, relative like every API path. */
   caseDownloadUrl(caseId: string): string;
   /** The link in the answer is shown once. */
-  createShare(
-    caseId: string,
-    expiresIn: ShareDuration,
-    maxViewers: number,
-  ): Promise<ShareCreated>;
+  createShare(caseId: string, expiresIn: ShareDuration, maxViewers: number): Promise<ShareCreated>;
   revokeShare(caseId: string, shareId: string): Promise<void>;
   getNetwork(): Promise<NetworkFacts>;
   checkNetwork(): Promise<{ target: string; ok: boolean; detail: string }[]>;
@@ -495,7 +491,8 @@ function createCaller(
     const path = template.replace(/\{\w+\}/g, () =>
       encodeURIComponent((slot++ === 0 ? id : role) ?? ''),
     );
-    const search = query && Object.keys(query).length > 0 ? `?${new URLSearchParams(query).toString()}` : '';
+    const search =
+      query && Object.keys(query).length > 0 ? `?${new URLSearchParams(query).toString()}` : '';
 
     let response: Response;
     try {
