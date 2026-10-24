@@ -7,16 +7,23 @@ import type { Page } from '@playwright/test';
  * checked here is what is drawn, where, and what the keyboard reaches.
  */
 
-/** Neither the document nor the screen area scrolls sideways. */
+/**
+ * Neither the document nor the screen area scrolls sideways. The widths are read until they are
+ * zero, not once: a window just resized, or a screen just drawn, is laid out a frame or more later
+ * on a busy machine. A page that does scroll sideways never gets there and fails.
+ */
 async function expectNoSidewaysScroll(page: Page) {
-  const widths = await page.evaluate(() => {
-    const main = document.querySelector('main');
-    return {
-      page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-      main: main ? main.scrollWidth - main.clientWidth : 0,
-    };
-  });
-  expect(widths).toEqual({ page: 0, main: 0 });
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const main = document.querySelector('main');
+        return {
+          page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          main: main ? main.scrollWidth - main.clientWidth : 0,
+        };
+      }),
+    )
+    .toEqual({ page: 0, main: 0 });
 }
 
 test('the system cards show what the box serves, say it is demo data, and leave out the version it does not serve', async ({
@@ -92,19 +99,24 @@ for (const width of [1280, 375]) {
     await expect(page.getByRole('heading', { level: 2, name: 'Gate' })).toBeVisible();
     await expectNoSidewaysScroll(page);
     const list = page.getByRole('list', { name: 'Cameras', exact: true });
-    const strip = await list.evaluate((element) => {
-      const around = element.parentElement as HTMLElement;
-      return {
-        sideways: element.scrollWidth > element.clientWidth,
-        overflowX: getComputedStyle(element).overflowX,
-        around: around.scrollWidth > around.clientWidth,
-      };
-    });
     // On a phone the thumbnail list itself is a strip that scrolls sideways, the only sideways
-    // scroll; what is around it does not.
-    expect(strip.around).toBe(false);
-    if (width === 375) expect(strip).toEqual({ sideways: true, overflowX: 'auto', around: false });
-    else expect(strip.sideways).toBe(false);
+    // scroll; what is around it does not. Read until it is so: the strip is laid out after the heading.
+    await expect
+      .poll(() =>
+        list.evaluate((element) => {
+          const around = element.parentElement as HTMLElement;
+          return {
+            sideways: element.scrollWidth > element.clientWidth,
+            overflowX: getComputedStyle(element).overflowX,
+            around: around.scrollWidth > around.clientWidth,
+          };
+        }),
+      )
+      .toMatchObject(
+        width === 375
+          ? { sideways: true, overflowX: 'auto', around: false }
+          : { sideways: false, around: false },
+      );
   });
 }
 
