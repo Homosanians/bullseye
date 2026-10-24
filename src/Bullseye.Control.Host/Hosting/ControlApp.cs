@@ -9,6 +9,7 @@ using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Events;
 using Bullseye.Control.Host.Media;
+using Bullseye.Control.Host.Network;
 using Bullseye.Control.Host.Notifications;
 using Bullseye.Control.Host.Ptz;
 using Bullseye.Control.Host.Store;
@@ -330,6 +331,15 @@ public static class ControlApp
             services.GetRequiredService<Meter>()));
         builder.Services.AddHostedService<LogServices>();
 
+        // Task 22: the network page. One named client for the connectivity check: 15 s to connect, 60 s a request, no redirect, no cookie.
+        builder.Services.AddHttpClient(ConnectivityCheck.ClientName, client => client.Timeout = TimeSpan.FromSeconds(60))
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(15), AllowAutoRedirect = false, UseCookies = false })
+            .RemoveAllLoggers();
+
+        // The mail server is read from the mail settings once Task 16 stores them; until then there is none to check.
+        // Task 16 must validate the host and port it passes in here.
+        builder.Services.AddSingleton(services => new ConnectivityCheck(services.GetRequiredService<IHttpClientFactory>(), services.GetRequiredService<TimeProvider>(), () => null));
+
         builder.Services.AddProblemDetails(problems => problems.CustomizeProblemDetails = context =>
         {
             // What the framework writes itself (a 500, an empty 404) gets a type of ours too.
@@ -463,6 +473,7 @@ public static class ControlApp
         VideoApi.Map(api);
         EventsApi.Map(api);
         NotificationsApi.Map(api);
+        NetworkApi.Map(api);
 
         // Whatever under api/ matches no route is a problem in JSON, never the web app's page;
         // also a path with a dot in it, and a version that does not exist.
