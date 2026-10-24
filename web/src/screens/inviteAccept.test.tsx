@@ -136,7 +136,7 @@ test('an invite used once cannot be used again', async () => {
   expect(await screen.findByText(/expired or was already used/)).toBeInTheDocument();
 });
 
-test('the invite token leaves the address bar, and goes to the box only in a body', async () => {
+test('the invite token leaves the address bar', async () => {
   const box = createMockControlPlane(Date.now(), {});
   const hash = await inviteFor(box, 'Cleo');
   const token = hash.slice(hash.lastIndexOf('/') + 1);

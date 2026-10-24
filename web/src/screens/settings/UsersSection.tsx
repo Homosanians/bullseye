@@ -13,7 +13,7 @@ import { Table, type TableColumn } from '../../components/Table';
 import { TextInput } from '../../components/TextInput';
 import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
 import { describeError } from '../errors';
-import { formatLastEvent } from '../format';
+import { formatDay, formatLastEvent } from '../format';
 import { useNow } from '../useNow';
 import settingsStyles from './settings.module.css';
 import { LEVEL_LABEL } from './PermissionTree';
@@ -46,6 +46,17 @@ function Avatar({ name }: { name: string }) {
       {initials(name)}
     </span>
   );
+}
+
+const DAY_MS = 86_400_000;
+
+/** Last activity as relative time: "3 hours ago", "4 days ago", a date after a month. */
+export function lastActive(iso: string, now: number): string {
+  const age = now - Date.parse(iso);
+  if (age < DAY_MS) return formatLastEvent(iso, now);
+  const days = Math.floor(age / DAY_MS);
+  if (days <= 30) return `${days.toString()} ${days === 1 ? 'day' : 'days'} ago`;
+  return formatDay(iso);
 }
 
 function expires(iso: string): string {
@@ -130,7 +141,7 @@ type Open = { id: string } | 'new' | null;
  * opens the person's panel; "Add user" opens an empty one. For administrators only: anyone else
  * is shown nothing, and the server refuses the calls anyway.
  */
-export function UsersSection() {
+export function UsersSection({ onDirty }: { onDirty?: (dirty: boolean) => void } = {}) {
   const api = useApi();
   const { isAdmin } = usePermissions();
   const phone = useMediaQuery(PHONE_QUERY);
@@ -140,6 +151,20 @@ export function UsersSection() {
   const [problem, setProblem] = useState<string | null>(null);
   const [open, setOpen] = useState<Open>(null);
   const [dirty, setDirty] = useState(false);
+  // The page's leave guard is told whether the open panel holds unsaved changes; gone, it holds none.
+  const report = useRef(onDirty);
+  useEffect(() => {
+    report.current = onDirty;
+  });
+  useEffect(() => {
+    report.current?.(dirty);
+  }, [dirty]);
+  useEffect(
+    () => () => {
+      report.current?.(false);
+    },
+    [],
+  );
   const [asking, setAsking] = useState<Open | undefined>(undefined);
   const [shown, setShown] = useState<ShownInvite | null>(null);
 
@@ -197,7 +222,7 @@ export function UsersSection() {
         header: 'Last active',
         width: 120,
         render: (user) =>
-          user.lastActiveAt === null ? 'Never' : formatLastEvent(user.lastActiveAt, now),
+          user.lastActiveAt === null ? 'Never' : lastActive(user.lastActiveAt, now),
       },
       { key: 'level', header: 'Level', width: 88, render: (user) => LEVEL_LABEL[user.level] },
       {

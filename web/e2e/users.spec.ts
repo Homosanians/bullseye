@@ -83,7 +83,7 @@ test('custom permissions: playback download ticks playback and live, and clearin
   ).toBeVisible();
 });
 
-test('the last admin cannot be demoted, and the panel says why', async ({ page }) => {
+test("the last admin's panel explains why it cannot be demoted", async ({ page }) => {
   await openUsers(page);
   await page.getByRole('button', { name: /^Admin/ }).click();
   const form = page.getByRole('form', { name: 'User Admin' });

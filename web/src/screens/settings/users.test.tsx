@@ -1,11 +1,14 @@
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createApiClient, type Fetch } from '../../api/client';
 import { ApiContext } from '../../api/context';
 import { createMockControlPlane } from '../../api/mock';
-import type { UserCreated } from '../../api/types';
+import type { Me, UserCreated } from '../../api/types';
+import { ADMIN_ME, AsAdmin } from '../../test/asAdmin';
 import { chooseOption } from '../../test/chooseOption';
+import { Settings } from '../Settings';
 import { UsersSection } from './UsersSection';
 
 beforeEach(() => {
@@ -77,7 +80,7 @@ test('the users table lists every user with level, status and cameras', async ()
     'Ben',
     'Active',
     'None',
-    expect.stringMatching(/./),
+    '1 day ago',
     'Live only',
     '1 camera',
   ]);
@@ -245,7 +248,7 @@ test('a first password is set for a new user, who must change it at first sign-i
   expect(screen.queryByRole('dialog', { name: 'Invite link' })).not.toBeInTheDocument();
 });
 
-test('the last admin cannot be demoted, and the panel says why', async () => {
+test("the last admin's panel explains why it cannot be demoted", async () => {
   renderUsers();
   const user = userEvent.setup();
   const form = await openRow(user, 'Admin');
@@ -330,4 +333,111 @@ test('a scope can be all, all except some cameras, or only some', async () => {
   expect(within(scope).queryByText(/will see nothing/)).not.toBeInTheDocument();
   await user.click(within(scope).getByRole('button', { name: 'Remove Porch' }));
   expect(within(scope).queryByRole('button', { name: /^Remove / })).not.toBeInTheDocument();
+});
+
+const LIVE_ONLY: Me = {
+  id: 'ben',
+  name: 'Ben',
+  email: null,
+  level: 'liveOnly',
+  permissions: ['live'],
+  isAdmin: false,
+  mustChangePassword: false,
+};
+
+function subscribe(onChange: () => void) {
+  window.addEventListener('hashchange', onChange);
+  return () => {
+    window.removeEventListener('hashchange', onChange);
+  };
+}
+
+function Routed() {
+  const hash = useSyncExternalStore(subscribe, () => window.location.hash);
+  return <Settings path={hash.replace(/^#\/settings\/?/, '')} />;
+}
+
+function renderSettings(me: Me) {
+  const box = createMockControlPlane(Date.now(), me.isAdmin ? {} : { as: 'live' });
+  render(
+    <ApiContext value={createApiClient({ fetch: box.fetch })}>
+      <AsAdmin me={me}>
+        <Routed />
+      </AsAdmin>
+    </ApiContext>,
+  );
+}
+
+test('a live-only user never sees the users section', async () => {
+  renderSettings(LIVE_ONLY);
+  const menu = await screen.findByRole('navigation', { name: 'Settings' });
+  expect(within(menu).queryByRole('link', { name: 'Users & Access' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Add user' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('table', { name: 'Users' })).not.toBeInTheDocument();
+});
+
+test('the section itself draws nothing, and asks for nothing, for anyone but an administrator', async () => {
+  const box = createMockControlPlane(Date.now(), { as: 'live' });
+  const requests: string[] = [];
+  render(
+    <ApiContext
+      value={createApiClient({
+        fetch: (input, init) => {
+          requests.push(`${init?.method ?? 'GET'} ${input}`);
+          return box.fetch(input, init);
+        },
+      })}
+    >
+      <AsAdmin me={LIVE_ONLY}>
+        <UsersSection />
+      </AsAdmin>
+    </ApiContext>,
+  );
+  await waitFor(() => {
+    expect(screen.queryByRole('button', { name: 'Add user' })).not.toBeInTheDocument();
+  });
+  expect(requests).toEqual([]);
+});
+
+test.each([
+  ['invite', 'Users & Access › Invite'],
+  ['live only', 'Users & Access › Live only'],
+  ['permissions', 'Users & Access › Permissions'],
+])('the settings search finds "%s" on the users page', async (text, result) => {
+  window.location.hash = `#/settings?q=${encodeURIComponent(text)}`;
+  renderSettings(ADMIN_ME);
+  const list = await screen.findByRole('list', { name: 'Other settings found' });
+  expect(within(list).getByRole('link', { name: new RegExp(result) })).toHaveAttribute(
+    'href',
+    '#/settings/users',
+  );
+});
+
+test('the settings search does not lead a live-only user to the users page', async () => {
+  window.location.hash = '#/settings?q=invite';
+  renderSettings(LIVE_ONLY);
+  await screen.findByRole('searchbox', { name: 'Search settings' });
+  await waitFor(() => {
+    expect(screen.getByText(/No settings match/)).toBeInTheDocument();
+  });
+  expect(screen.queryByRole('list', { name: 'Other settings found' })).not.toBeInTheDocument();
+});
+
+test('leaving the settings with an unsaved user panel asks first', async () => {
+  const user = userEvent.setup();
+  renderSettings(ADMIN_ME);
+  const table = await screen.findByRole('table', { name: 'Users' });
+  await user.click(await within(table).findByRole('button', { name: /^Ann/ }));
+  const form = await screen.findByRole('form', { name: 'User Ann' });
+  await user.type(within(form).getByRole('textbox', { name: 'Name' }), ' Lee');
+
+  act(() => {
+    window.location.hash = '#/live';
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+  });
+
+  const ask = await screen.findByRole('dialog', { name: 'Discard unsaved changes?' });
+  expect(within(ask).getByText(/open user panel are lost/)).toBeInTheDocument();
+  await user.click(within(ask).getByRole('button', { name: 'Cancel' }));
+  expect(screen.getByRole('form', { name: 'User Ann' })).toBeInTheDocument();
 });
