@@ -52,6 +52,10 @@ public class LiveViewRulesTests
         Assert.Equal(expected, seen.Slots);
         Assert.Equal(expected, seen.View.Slots);
 
+        Assert.Equal(Who(kind).User.Id == "u-viewer", seen.Mine);
+        Assert.False(LiveViewRules.ForViewer(view with { Shared = true, OwnerId = Who(kind).User.Id }, Who(kind)).Mine);
+        Assert.True(LiveViewRules.ForViewer(view with { OwnerId = Who(kind).User.Id }, Who(kind)).Mine);
+
         // Nothing else about the answer differs: the stored view reads the same once its slots are put back.
         Assert.Equal(view, seen.View with { Slots = view.Slots });
     }

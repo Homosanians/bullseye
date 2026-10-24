@@ -63,7 +63,12 @@ public sealed class LiveViewStore(ControlDatabase database, TimeProvider time)
             }
         }
 
-        return [.. views.Select(v => Build(v.Row, slots.GetValueOrDefault(v.Id) ?? []))];
+        // The caller knows their own name: OwnerName is for views of someone else.
+        return [.. views.Select(v =>
+        {
+            StoredLiveView built = Build(v.Row, slots.GetValueOrDefault(v.Id) ?? []);
+            return string.Equals(built.OwnerId, userId, StringComparison.Ordinal) ? built with { OwnerName = null } : built;
+        })];
     }
 
     /// <summary>One view of any owner, or null.</summary>
@@ -113,7 +118,7 @@ public sealed class LiveViewStore(ControlDatabase database, TimeProvider time)
                 return new LiveViewWrite(LiveViewWriteOutcome.Written, Load(connection, transaction, id), null);
             });
         }
-        catch (SqliteException exception) when (exception.SqliteErrorCode == SqliteConstraint)
+        catch (SqliteException exception) when (exception.SqliteExtendedErrorCode == SqliteConstraintForeignKey)
         {
             return Invalid(new LiveViewFieldError("slots", "No such camera."));
         }
@@ -124,18 +129,15 @@ public sealed class LiveViewStore(ControlDatabase database, TimeProvider time)
     {
         ArgumentNullException.ThrowIfNull(viewId);
         ArgumentNullException.ThrowIfNull(draft);
-        if (Shape(draft) is { } shape)
-        {
-            return Invalid(shape);
-        }
-
-        string name = draft.Name!.Trim();
+        LiveViewFieldError? shape = Shape(draft);
+        string name = (draft.Name ?? string.Empty).Trim();
         string key = NameKey(name);
         long now = time.GetUtcNow().ToUnixTimeMilliseconds();
         try
         {
             return database.Write((connection, transaction) =>
             {
+                // The order of the plan: NotFound, then Stale, then the shape of the draft.
                 StoredLiveView? current = Load(connection, transaction, viewId);
                 if (current is null)
                 {
@@ -145,6 +147,11 @@ public sealed class LiveViewStore(ControlDatabase database, TimeProvider time)
                 if (current.Revision != revision)
                 {
                     return new LiveViewWrite(LiveViewWriteOutcome.Stale, current, null);
+                }
+
+                if (shape is not null)
+                {
+                    return Invalid(shape);
                 }
 
                 string? owner = newOwnerId ?? current.OwnerId;
@@ -186,7 +193,7 @@ public sealed class LiveViewStore(ControlDatabase database, TimeProvider time)
                 return new LiveViewWrite(LiveViewWriteOutcome.Written, Load(connection, transaction, viewId), null);
             });
         }
-        catch (SqliteException exception) when (exception.SqliteErrorCode == SqliteConstraint)
+        catch (SqliteException exception) when (exception.SqliteExtendedErrorCode == SqliteConstraintForeignKey)
         {
             return Invalid(new LiveViewFieldError("slots", "No such camera."));
         }
@@ -263,7 +270,7 @@ public sealed class LiveViewStore(ControlDatabase database, TimeProvider time)
         });
     }
 
-    private const int SqliteConstraint = 19;
+    private const int SqliteConstraintForeignKey = 787;
 
     private static LiveViewWrite Invalid(LiveViewFieldError error) => new(LiveViewWriteOutcome.Invalid, null, error);
 

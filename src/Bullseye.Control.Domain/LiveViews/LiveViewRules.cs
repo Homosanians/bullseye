@@ -128,7 +128,7 @@ public static class LiveViewRules
             }
         }
 
-        bool mine = viewer?.User?.Id is { } id && string.Equals(view.OwnerId, id, StringComparison.Ordinal);
+        bool mine = !view.Shared && viewer?.User?.Id is { } id && string.Equals(view.OwnerId, id, StringComparison.Ordinal);
         return new ViewerLiveView(view with { Slots = visible }, visible, mine, MayEdit(view, viewer!));
     }
 
