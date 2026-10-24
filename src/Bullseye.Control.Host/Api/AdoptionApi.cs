@@ -1,4 +1,5 @@
 using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Domain.Cameras;
 using Bullseye.Control.Host.Adoption;
 using Bullseye.Control.Host.Hosting;
@@ -427,6 +428,7 @@ public static class AdoptionApi
         }
 
         CameraRecord camera = outcome.Camera!;
+        context.Record(AuditActions.DeviceAdded, $"{context.SignedInUser()?.Name ?? "-"} added {camera.Name}.", camera.Id);
         MediaLinkSnapshot known = link.Snapshot;
 
         // An HTTPS camera has its certificate looked at from now on.

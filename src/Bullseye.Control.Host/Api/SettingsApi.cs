@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Media;
@@ -210,6 +211,10 @@ public static class SettingsApi
         string user = context.SignedInUser()?.Name ?? "-";
         string changed = string.Join(", ", result.Changes.Select(change => change.Change.Path).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal));
         bool pushed = result.ConfigVersion is not null;
+
+        // The paths only, never the values: free-text settings hold what people paste.
+        string where = cameraId is null ? string.Empty : " for " + (context.RequestServices.GetService<CameraStore>()?.Find(cameraId)?.Name ?? cameraId);
+        context.Record(AuditActions.SettingsChanged, $"{user} changed settings{where}: {changed}.", cameraId);
         if (cameraId is null)
         {
             ControlLog.GlobalSettingsChanged(logger, user, result.Revision, changed, pushed);

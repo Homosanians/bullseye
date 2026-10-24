@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net.WebSockets;
 using System.Text.Json;
 using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Adoption;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Media;
@@ -306,6 +307,7 @@ public static class VideoApi
         // opening after a ticket reload waits for the same keyframe.
         long request = 0;
         bool asked = context.Request.Query["keyframe"] == "1" && keyframes.Ask(id, stream, out request);
+        context.Record(AuditActions.LiveViewed, $"{context.SignedInUser()?.Name ?? "-"} watched {cameras.Find(id)?.Name ?? id}, {stream} stream, live.", id);
         var relay = new SocketRelay("live", id, id, stream, MediaTicket.UseLive, (ticket, cancellation) => media.OpenLiveAsync(id, stream, ticket, asked, cancellation))
         {
             // The media core's description says whether the keyframe came: how the camera is judged.
@@ -347,7 +349,7 @@ public static class VideoApi
         return await RelayAsync(context, relay, tickets, measurements, time, loggers, ending.Token).ConfigureAwait(false);
     }
 
-    private static async Task<IResult> RecordingAsync(string id, string stream, long start, HttpContext context, CameraStore cameras, IMediaCore media, MediaTickets tickets, RecordingRelayLimit limit, VideoMeasurements measurements, ILoggerFactory loggers)
+    private static async Task<IResult> RecordingAsync(string id, string stream, long start, HttpContext context, CameraStore cameras, IMediaCore media, MediaTickets tickets, RecordingRelayLimit limit, VideoMeasurements measurements, ViewAuditThrottle viewed, TimeProvider time, ILoggerFactory loggers)
     {
         if (!IsDevice(id, cameras) || stream is not ("main" or "sub") || start < 0)
         {
@@ -376,6 +378,14 @@ public static class VideoApi
             {
                 case StatusCodes.Status200OK or StatusCodes.Status206PartialContent or StatusCodes.Status416RangeNotSatisfiable:
                     measurements.RecordingOpened();
+
+                    // Task 19 moves this relay into RecordingRelay.RelayAsync: the audit call goes with it, so that a share link's playback is audited too (actor kind share).
+                    // One row per user, camera and stream in ten minutes, not one per segment (D18).
+                    if (context.SignedInUser() is { } viewer && viewed.ShouldWrite(viewer.Id, id, stream, time.GetUtcNow()))
+                    {
+                        context.Record(AuditActions.PlaybackViewed, $"{viewer.Name} played back {cameras.Find(id)?.Name ?? id}, {stream} stream.", id);
+                    }
+
                     try
                     {
                         CopyEnd end = await VideoRelay.CopyAsync(upstream, context.Response, context.RequestAborted).ConfigureAwait(false);

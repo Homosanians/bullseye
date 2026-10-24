@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Store;
 
@@ -85,6 +86,7 @@ public static class SessionApi
             }
 
             ControlLog.SignedOut(logger, user.Name);
+            context.Record(AuditActions.SignOut, $"{user.Name} signed out.");
             return Results.NoContent();
         })
         .RequireAccess(AccessAction.UseApp)
@@ -135,6 +137,7 @@ public static class SessionApi
 
         ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
         ControlLog.FirstAdmin(logger, user.Name, "on the first-run screen");
+        context.Record(context.AuditAs(user, AuditActions.SignIn, $"{user.Name} signed in."));
         SessionTokens tokens = accounts.OpenSessionFromBrowser(user.Id, browserToken: null);
         SessionMiddleware.SetCookies(context, tokens.SessionToken, tokens.BrowserToken);
         return Results.Ok(SessionModel.SignedIn(user));
@@ -197,6 +200,7 @@ public static class SessionApi
         }
 
         ControlLog.PasswordChanged(logger, user.Name, source);
+        context.Record(AuditActions.PasswordChanged, $"{user.Name} changed their password.");
         return Results.NoContent();
     }
 
@@ -232,6 +236,7 @@ public static class SessionApi
         if (result.Outcome == SignInOutcome.SignedIn)
         {
             ControlLog.SignedIn(logger, result.User!.Name, source);
+            context.Record(context.AuditAs(result.User, AuditActions.SignIn, $"{result.User.Name} signed in."));
             SessionMiddleware.SetCookies(context, result.SessionToken!, result.BrowserToken!);
             return Results.Ok(SessionModel.SignedIn(result.User));
         }
@@ -241,6 +246,13 @@ public static class SessionApi
             SessionMiddleware.DeleteSessionCookie(context);
         }
 
+        // Refusals of one address within a minute are one row with a count, so a guessing run does not fill the log. The typed name is never
+        // recorded: people type passwords into that field.
+        context.Record(new AuditEntry(AuditActions.SignInRefused, "refused", "user", null, null, null, null, "A sign-in was refused.", source?.ToString())
+        {
+            FoldKey = "sign_in_refused|" + source,
+            FoldWithin = TimeSpan.FromSeconds(60),
+        });
         if (result.Outcome == SignInOutcome.TooManyAttempts)
         {
             ControlLog.SignInTurnedAway(logger, source, result.RetryAfterSeconds);

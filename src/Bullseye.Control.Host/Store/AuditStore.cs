@@ -116,7 +116,7 @@ public sealed class AuditStore(LogDatabase database)
 
         if (query.Actor is not null)
         {
-            where.Add("(actor_id = $actor OR actor_name = $actor)");
+            where.Add("(actor_id = $actor OR actor_name = $actor COLLATE NOCASE)");
             command.Parameters.AddWithValue("$actor", query.Actor);
         }
 

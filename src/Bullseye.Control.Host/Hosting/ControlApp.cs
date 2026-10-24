@@ -130,6 +130,7 @@ public static class ControlApp
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
         builder.Services.AddSingleton(services => new VideoMeasurements(services.GetRequiredService<Meter>()));
         builder.Services.AddSingleton(_ => new RecordingRelayLimit());
+        builder.Services.AddSingleton(_ => new ViewAuditThrottle());
         // Keyframe requests to cameras when a picture hands over to a stream (Task 49).
         builder.Services.AddSingleton(services => new KeyframeRequests(
             services.GetRequiredService<CameraStore>(),
@@ -445,6 +446,7 @@ public static class ControlApp
         SettingsApi.Map(api);
         VideoApi.Map(api);
         EventsApi.Map(api);
+        LogsApi.Map(api);
 
         // Whatever under api/ matches no route is a problem in JSON, never the web app's page;
         // also a path with a dot in it, and a version that does not exist.

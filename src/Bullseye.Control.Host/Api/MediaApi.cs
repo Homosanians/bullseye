@@ -1,4 +1,5 @@
 using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Media;
 
@@ -24,6 +25,7 @@ public static class MediaApi
             string user = context.SignedInUser()?.Name ?? "-";
             DateTimeOffset at = time.GetUtcNow();
             ControlLog.ReplacementConfirmed(logger, user, at, hold.Runs, hold.WouldStop.Count);
+            context.Record(AuditActions.MediaReplaced, $"{user} let this database's configuration replace the recorder's.");
             return Results.NoContent();
         })
         .WithName("ConfirmMediaReplacement").WithTags("Media")
