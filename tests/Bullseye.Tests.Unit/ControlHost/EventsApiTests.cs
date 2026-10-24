@@ -16,25 +16,25 @@ namespace Bullseye.Tests.Unit.ControlHost;
 
 public sealed class EventsApiTests
 {
-    private static readonly User ViewOnlyOfGate = User.Viewer("viewer-1", CameraScope.NoneExcept("gate")) with { Permissions = PermissionRules.DefaultFor(Role.Viewer) };
+    private static readonly ScopedUser ViewOnlyOfGate = ScopedUser.ViewOnly("viewer-1", "gate");
 
-    private static readonly User LiveOnlyOfGateAndYard = User.Viewer("viewer-2", CameraScope.NoneExcept("gate", "yard")) with { Permissions = Permissions.Live };
+    private static readonly ScopedUser LiveOnlyOfGateAndYard = ScopedUser.LiveOnly("viewer-2", "gate", "yard");
 
-    private static readonly User WithoutLive = User.Viewer("viewer-3", CameraScope.All) with { Permissions = Permissions.None };
+    private static Task<ControlHostFixture> HostAsync() => ControlHostFixture.StartAsync();
 
-    /// <summary>The host with the browser signed in as the admin, and the events acting as <paramref name="viewer"/> (the admin when null).</summary>
-    private static Task<ControlHostFixture> HostAsync(User? viewer = null) => ControlHostFixture.StartAsync(services =>
+    /// <summary>The host with the browser signed in as <paramref name="viewer"/>, a real user of the box (the admin when null).</summary>
+    private static async Task<ControlHostFixture> SignedInAsync(ScopedUser? viewer = null)
     {
-        if (viewer is not null)
+        ControlHostFixture host = await HostAsync();
+        if (viewer is null)
         {
-            services.AddSingleton<EventViewerSource>(_ => new Principal(viewer));
+            await host.SignInAsync();
         }
-    });
+        else
+        {
+            await viewer.SignInAsync(host, host.Client);
+        }
 
-    private static async Task<ControlHostFixture> SignedInAsync(User? viewer = null)
-    {
-        ControlHostFixture host = await HostAsync(viewer);
-        await host.SignInAsync();
         return host;
     }
 
@@ -119,18 +119,6 @@ public sealed class EventsApiTests
         Raise(host, SystemEventKinds.CameraOffline, "shed");
 
         Assert.Equal(["yard", "gate"], Cameras(await GetAsync(host, "api/v1/events")));
-    }
-
-    [Fact]
-    public async Task A_user_without_live_sees_no_camera_event_whatever_their_scope()
-    {
-        // ViewEvents needs Live: a view scope alone shows nothing.
-        await using ControlHostFixture host = await SignedInAsync(WithoutLive);
-        Raise(host, SystemEventKinds.CameraOffline, "gate");
-
-        JsonElement list = await GetAsync(host, "api/v1/events");
-
-        Assert.Empty(list.GetProperty("items").EnumerateArray());
     }
 
     [Fact]

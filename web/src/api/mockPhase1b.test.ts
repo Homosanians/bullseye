@@ -166,6 +166,7 @@ test('the events are the system ones and the front gate ones, newest first', asy
     'recorder_unreachable',
     'storage_problem',
     'camera_offline',
+    'storage_problem',
     'camera_offline',
   ]);
   expect(

@@ -108,7 +108,11 @@ async function start() {
       }
       return covering(input, init);
     };
-    mockSocket = (await import('./video/mockLive')).createMockLiveSocket;
+    const mockLive = await import('./video/mockLive');
+    mockSocket = mockLive.createMockLiveSocket;
+    // A browser test says an event to the open log screen as the server's events socket would (`window.__emitBoxEvent`).
+    (window as unknown as { __emitBoxEvent: (event: unknown) => void }).__emitBoxEvent =
+      mockLive.emitMockBoxEvent;
     mockFetchBytes = () =>
       Promise.reject(new RecordingsUnavailable('The demo has no recordings to play.'));
   }

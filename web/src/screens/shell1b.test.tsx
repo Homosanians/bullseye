@@ -151,7 +151,7 @@ test('a live-only user who types an administrator section gets General', async (
   expect(screen.queryByRole('link', { name: 'System health' })).not.toBeInTheDocument();
 });
 
-test('an admin sees every 1b section in settings, each saying it comes later', async () => {
+test('an admin sees every 1b section in settings; the ones not built yet say they come later', async () => {
   renderShell({ hash: '#/settings' });
   const user = userEvent.setup();
 
@@ -171,10 +171,11 @@ test('an admin sees every 1b section in settings, each saying it comes later', a
     'System',
     'System health',
   ]);
-  for (const section of ['Users & Access', 'Network']) {
-    await user.click(within(menu).getByRole('link', { name: section }));
-    expect(await screen.findByText(/come in a later version of Bullseye/)).toBeInTheDocument();
-  }
+  await user.click(within(menu).getByRole('link', { name: 'Users & Access' }));
+  expect(await screen.findByRole('button', { name: 'Add user' })).toBeInTheDocument();
+  // The network page is built (Task 22).
+  await user.click(within(menu).getByRole('link', { name: 'Network' }));
+  expect(await screen.findByRole('form', { name: 'Network' })).toBeInTheDocument();
 });
 
 test('the settings search does not find a card of a section the user cannot open', async () => {
@@ -351,7 +352,8 @@ test('a share address shows the public page without signing in, and so does an i
   window.location.hash = '#/invite/def456';
   expect(await screen.findByRole('region', { name: 'Invitation' })).toBeInTheDocument();
   expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
-  expect(requests).toEqual([]);
+  // The invite page asks the box about its token, in a body; nothing else is asked.
+  expect(requests).toEqual(['POST api/v1/invites/inspect']);
 });
 
 test('the token of a share address is never sent to the server in a path or query', async () => {

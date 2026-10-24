@@ -1,0 +1,509 @@
+import { useRef, useState } from 'react';
+import { ApiError } from '../../api/client';
+import { useApi } from '../../api/context';
+import {
+  PROBLEM_CANNOT_DELETE_YOURSELF,
+  PROBLEM_LAST_ADMIN,
+  PROBLEM_VALIDATION,
+  type AccessLevel,
+  type CameraScopeModel,
+  type Invite,
+  type NewUserRequest,
+  type Permission,
+  type UpdateUserRequest,
+  type UserSummary,
+} from '../../api/types';
+import { ActionLinks } from '../../components/ActionLinks';
+import { Button } from '../../components/Button';
+import { ConfirmAction } from '../../components/ConfirmDialog';
+import { Modal, ModalActions } from '../../components/Modal';
+import { SegmentedControl } from '../../components/SegmentedControl';
+import { SidePanel } from '../../components/SidePanel';
+import { TextInput } from '../../components/TextInput';
+import { describeError } from '../errors';
+import { ErrorAlert } from '../ErrorAlert';
+import { LEVEL_HELP, LEVEL_LABEL, PermissionTree, PRESETS } from './PermissionTree';
+import { ScopeField } from './ScopeField';
+import styles from './users.module.css';
+
+export const LAST_ADMIN_TEXT = 'There must be at least one active admin.';
+const ALL: CameraScopeModel = { kind: 'allExcept', cameras: [] };
+const NONE: CameraScopeModel = { kind: 'noneExcept', cameras: [] };
+
+const LEVELS = (['full', 'viewOnly', 'liveOnly', 'custom'] as const).map((level) => ({
+  value: level,
+  label: LEVEL_LABEL[level],
+}));
+
+interface Failures {
+  name?: string;
+  email?: string;
+  password?: string;
+  permissions?: string;
+  /** Not about one field: shown in an alert. */
+  general?: string;
+}
+
+/** Puts a refusal where it belongs. Nothing in it comes from what was typed. */
+function failuresOf(error: unknown): Failures {
+  if (error instanceof ApiError) {
+    if (error.problem.type === PROBLEM_LAST_ADMIN) return { general: LAST_ADMIN_TEXT };
+    if (error.problem.type === PROBLEM_CANNOT_DELETE_YOURSELF) {
+      return { general: 'You cannot delete your own account.' };
+    }
+    if (error.problem.type === PROBLEM_VALIDATION) {
+      const found: Failures = {};
+      for (const item of error.problem.errors ?? []) {
+        if (item.path === 'name') found.name ??= item.message;
+        else if (item.path === 'email') found.email ??= item.message;
+        else if (item.path === 'permissions') found.permissions ??= item.message;
+        else if (item.path === 'password' || item.path === 'newPassword') {
+          found.password ??= item.message;
+        } else found.general ??= item.message;
+      }
+      return found.name || found.email || found.password || found.permissions || found.general
+        ? found
+        : { general: error.problem.title };
+    }
+  }
+  const message = describeError(error);
+  return { general: [message.title, message.detail].filter(Boolean).join('. ') };
+}
+
+/** The permissions a level holds; `custom` holds the ones chosen. */
+function heldBy(level: AccessLevel, chosen: readonly Permission[]): readonly Permission[] {
+  return level === 'custom' ? chosen : PRESETS[level];
+}
+
+export interface UserPanelProps {
+  /** The person to edit; null makes a new one. */
+  user: UserSummary | null;
+  /** Every camera, by id and name. */
+  cameras: ReadonlyMap<string, string>;
+  /** Over the page (phones); docked beside it otherwise. */
+  modal: boolean;
+  onClose: () => void;
+  /** The user as the box now holds them (after a save, a disable, an enable). */
+  onChanged: (user: UserSummary) => void;
+  onDeleted: (userId: string) => void;
+  /** An invite was made: the page shows its link once. */
+  onInvite: (invite: Invite, userName: string, email: string | null) => void;
+  /** Whether the panel holds unsaved changes, for the page's guard. */
+  onDirty: (dirty: boolean) => void;
+}
+
+/** Asks for the new password of another user, in a dialog; the field is read once and emptied. */
+function SetPasswordDialog({ user, onClose }: { user: UserSummary; onClose: () => void }) {
+  const api = useApi();
+  const field = useRef<HTMLInputElement>(null);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | undefined>();
+  const [done, setDone] = useState(false);
+
+  function send() {
+    const typed = field.current?.value ?? '';
+    if (typed === '') {
+      setError('Enter a password.');
+      return;
+    }
+    if (field.current) field.current.value = '';
+    setPending(true);
+    setError(undefined);
+    api.setUserPassword(user.id, typed).then(
+      () => {
+        setDone(true);
+      },
+      (failure: unknown) => {
+        setPending(false);
+        const found = failuresOf(failure);
+        setError(found.password ?? found.general);
+      },
+    );
+  }
+
+  return (
+    <Modal title={`Set a password for ${user.name}`} onClose={onClose}>
+      {done ? (
+        <>
+          <p role="status">
+            The password is set. {user.name} must choose a new one the first time they sign in.
+          </p>
+          <ModalActions>
+            <Button variant="primary" block onClick={onClose}>
+              Done
+            </Button>
+          </ModalActions>
+        </>
+      ) : (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            send();
+          }}
+          noValidate
+        >
+          <p>
+            They must change this password when they first sign in with it. Pass it on in person,
+            not in a message.
+          </p>
+          <TextInput
+            ref={field}
+            label="New password"
+            name="new-password"
+            type="password"
+            autoComplete="new-password"
+            error={error}
+            disabled={pending}
+          />
+          <ModalActions>
+            <Button block onClick={onClose} disabled={pending}>
+              Cancel
+            </Button>
+            <Button variant="primary" type="submit" block disabled={pending}>
+              Set password
+            </Button>
+          </ModalActions>
+        </form>
+      )}
+    </Modal>
+  );
+}
+
+/**
+ * One person's side panel: name, e-mail, what they may do (a level, or the permission tree for
+ * Custom), which cameras they may watch and change, and the actions that act at once. A new person
+ * is made with an invite (a link, sent by e-mail too when the box can) or with a first password.
+ * The panel's state lives as long as the panel: give it `key={user?.id ?? 'new'}`.
+ */
+export function UserPanel({
+  user,
+  cameras,
+  modal,
+  onClose,
+  onChanged,
+  onDeleted,
+  onInvite,
+  onDirty,
+}: UserPanelProps) {
+  const api = useApi();
+  const [name, setName] = useState(user?.name ?? '');
+  const [email, setEmail] = useState(user?.email ?? '');
+  const [level, setLevel] = useState<AccessLevel>(user?.level ?? 'viewOnly');
+  const [permissions, setPermissions] = useState<Permission[]>([
+    ...(user ? user.permissions : PRESETS.viewOnly),
+  ]);
+  const [viewScope, setViewScope] = useState<CameraScopeModel>(user?.viewScope ?? ALL);
+  const [editScope, setEditScope] = useState<CameraScopeModel>(user?.editScope ?? NONE);
+  const [how, setHow] = useState<'invite' | 'password'>('invite');
+  const password = useRef<HTMLInputElement>(null);
+  const [failures, setFailures] = useState<Failures>({});
+  const [pending, setPending] = useState(false);
+  const [settingPassword, setSettingPassword] = useState(false);
+  // Changing a field marks the panel; the initial values are the user's own.
+  const [touched, setTouched] = useState(false);
+
+  const held = heldBy(level, permissions);
+  const mayEdit = held.includes('editDeviceSettings');
+  const touch =
+    <Value,>(set: (value: Value) => void) =>
+    (value: Value) => {
+      set(value);
+      setTouched(true);
+      onDirty(true);
+    };
+
+  function chooseLevel(next: AccessLevel) {
+    // A preset shows what it holds; Custom starts from what the person has now.
+    if (next !== 'custom') setPermissions([...PRESETS[next]]);
+    setLevel(next);
+    setTouched(true);
+    onDirty(true);
+  }
+
+  async function act(run: () => Promise<void>) {
+    setPending(true);
+    setFailures({});
+    try {
+      await run();
+    } catch (error) {
+      setFailures(failuresOf(error));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  function save() {
+    if (name.trim() === '') {
+      setFailures({ name: 'Enter a name.' });
+      return;
+    }
+    if (level === 'custom' && permissions.length === 0) {
+      setFailures({ permissions: 'Choose at least one permission.' });
+      return;
+    }
+    const typedPassword = password.current?.value ?? '';
+    if (user === null && how === 'password' && typedPassword === '') {
+      setFailures({ password: 'Enter a first password.' });
+      return;
+    }
+    const shared = {
+      name: name.trim(),
+      email: email.trim() === '' ? null : email.trim(),
+      level,
+      ...(level === 'custom' ? { permissions } : {}),
+      ...(level === 'full' ? {} : { viewScope }),
+      ...(level !== 'full' && mayEdit ? { editScope } : {}),
+    };
+    void act(async () => {
+      if (user === null) {
+        const request: NewUserRequest = {
+          ...shared,
+          viewScope: level === 'full' ? ALL : viewScope,
+          ...(how === 'password' ? { password: typedPassword } : {}),
+        };
+        if (password.current) password.current.value = '';
+        const created = await api.createUser(request);
+        onChanged(created.user);
+        onDirty(false);
+        if (created.invite) onInvite(created.invite, created.user.name, created.user.email);
+        onClose();
+      } else {
+        const request: UpdateUserRequest = shared;
+        onChanged(await api.updateUser(user.id, request));
+        onDirty(false);
+        onClose();
+      }
+    });
+  }
+
+  const isNew = user === null;
+  const invited = user?.status === 'invited';
+  const disabled = user?.status === 'disabled';
+
+  return (
+    <>
+      <SidePanel
+        title={isNew ? 'Add user' : user.name}
+        mode={modal ? 'modal' : 'docked'}
+        dirty={touched}
+        onClose={() => {
+          onDirty(false);
+          onClose();
+        }}
+        footer={
+          <div className={styles.footer}>
+            <Button
+              variant="text"
+              onClick={() => {
+                onDirty(false);
+                onClose();
+              }}
+              disabled={pending}
+            >
+              Cancel
+            </Button>
+            <Button variant="primary" onClick={save} disabled={pending || (!isNew && !touched)}>
+              {isNew ? (how === 'invite' ? 'Add and invite' : 'Add user') : 'Save'}
+            </Button>
+          </div>
+        }
+      >
+        <form
+          className={styles.form}
+          aria-label={isNew ? 'New user' : `User ${user.name}`}
+          onSubmit={(event) => {
+            event.preventDefault();
+            save();
+          }}
+          noValidate
+        >
+          <TextInput
+            label="Name"
+            name="name"
+            autoComplete="off"
+            value={name}
+            error={failures.name}
+            onChange={(event) => {
+              touch(setName)(event.target.value);
+            }}
+          />
+          <TextInput
+            label="E-mail (optional)"
+            name="email"
+            type="email"
+            autoComplete="off"
+            value={email}
+            error={failures.email}
+            onChange={(event) => {
+              touch(setEmail)(event.target.value);
+            }}
+          />
+          <div className={styles.group} role="group" aria-label="Level">
+            <span className={styles.fieldLabel}>Level</span>
+            <SegmentedControl
+              label="Level"
+              options={LEVELS}
+              value={level}
+              fill
+              className={styles.touchSeg}
+              onChange={chooseLevel}
+            />
+            <p className={styles.levelHelp}>{LEVEL_HELP[level]}</p>
+          </div>
+          {level === 'custom' && (
+            <div className={styles.group}>
+              <span className={styles.fieldLabel}>Permissions</span>
+              <PermissionTree value={permissions} onChange={touch(setPermissions)} />
+              {failures.permissions && (
+                <p role="alert" className={styles.danger}>
+                  {failures.permissions}
+                </p>
+              )}
+            </div>
+          )}
+          {level !== 'full' && (
+            <ScopeField
+              key={`view-${level}`}
+              label="Cameras they may watch"
+              value={viewScope}
+              onChange={touch(setViewScope)}
+              cameras={cameras}
+              emptyOnlyNote="No camera is chosen, so they will see nothing."
+            />
+          )}
+          {level !== 'full' && mayEdit && (
+            <ScopeField
+              label="Cameras they may change"
+              value={editScope}
+              onChange={touch(setEditScope)}
+              cameras={cameras}
+              emptyOnlyNote="No camera is chosen, so they can change none."
+            />
+          )}
+          {isNew && (
+            <div className={styles.group} role="group" aria-label="First sign-in">
+              <span className={styles.fieldLabel}>First sign-in</span>
+              <SegmentedControl
+                label="First sign-in"
+                options={[
+                  { value: 'invite', label: 'Send an invite' },
+                  { value: 'password', label: 'Set a first password' },
+                ]}
+                value={how}
+                fill
+                className={styles.touchSeg}
+                onChange={setHow}
+              />
+              {how === 'invite' ? (
+                <p className={styles.levelHelp}>
+                  You get a link to pass on. If the box can send e-mail and you gave an address, it
+                  is sent too. The link works once, until the time shown after you add them.
+                </p>
+              ) : (
+                <>
+                  <TextInput
+                    ref={password}
+                    label="First password"
+                    name="first-password"
+                    type="password"
+                    autoComplete="new-password"
+                    error={failures.password}
+                  />
+                  <p className={styles.levelHelp}>
+                    They must change it the first time they sign in.
+                  </p>
+                </>
+              )}
+            </div>
+          )}
+          <ErrorAlert>{failures.general ?? null}</ErrorAlert>
+          {!isNew && (
+            <ActionLinks label="Actions" className={styles.actions}>
+              {!user.isYou && (invited || user.status === 'active') && (
+                <ConfirmAction
+                  label={invited ? 'Send a new invite' : 'Send an invite to reset the password'}
+                  confirmLabel="Send invite"
+                  onConfirm={() => {
+                    void act(async () => {
+                      const invite = await api.reinviteUser(user.id);
+                      onInvite(invite, user.name, user.email);
+                    });
+                  }}
+                >
+                  {invited
+                    ? 'The link they were sent stops working. A new link is made.'
+                    : 'This works as a password reset. They are signed out everywhere, and cannot sign in until they choose a new password with the new link.'}
+                </ConfirmAction>
+              )}
+              {!user.isYou && (
+                <Button
+                  variant="link"
+                  aria-haspopup="dialog"
+                  onClick={() => {
+                    setSettingPassword(true);
+                  }}
+                >
+                  Set a password
+                </Button>
+              )}
+              {disabled ? (
+                <Button
+                  variant="link"
+                  disabled={pending}
+                  onClick={() => {
+                    void act(async () => {
+                      onChanged(await api.updateUser(user.id, { disabled: false }));
+                      onClose();
+                    });
+                  }}
+                >
+                  Enable
+                </Button>
+              ) : (
+                <ConfirmAction
+                  label="Disable"
+                  confirmLabel="Disable"
+                  onConfirm={() => {
+                    void act(async () => {
+                      onChanged(await api.updateUser(user.id, { disabled: true }));
+                      onClose();
+                    });
+                  }}
+                >
+                  {user.name} cannot sign in until you enable them again. Unsaved edits in this
+                  panel are dropped.
+                </ConfirmAction>
+              )}
+              {!user.isYou && (
+                <ConfirmAction
+                  label="Delete"
+                  title={`Delete ${user.name}?`}
+                  confirmLabel="Delete"
+                  destructive
+                  onConfirm={() => {
+                    void act(async () => {
+                      await api.deleteUser(user.id);
+                      onDeleted(user.id);
+                      onDirty(false);
+                      onClose();
+                    });
+                  }}
+                >
+                  {user.name} is removed and can no longer sign in. This cannot be undone.
+                </ConfirmAction>
+              )}
+            </ActionLinks>
+          )}
+        </form>
+      </SidePanel>
+      {settingPassword && user && (
+        <SetPasswordDialog
+          user={user}
+          onClose={() => {
+            setSettingPassword(false);
+          }}
+        />
+      )}
+    </>
+  );
+}

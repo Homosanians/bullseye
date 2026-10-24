@@ -154,14 +154,14 @@ export function MailServerCard() {
       {/* The fields are drawn while the box answers, shut, so the card does not jump. */}
       <fieldset className={styles.plainSet} disabled={saved === null}>
         <SettingRow
-          label="Host"
+          label="Mail host"
           error={refused.host}
           info="The address of your mail provider's outgoing (SMTP) server."
         >
           {(ids) => (
             <TextInput
               id={ids.controlId}
-              label="Host"
+              label="Mail host"
               hideLabel
               value={draft.host}
               invalid={ids.invalid}
@@ -185,14 +185,14 @@ export function MailServerCard() {
           )}
         </SettingRow>
         <SettingRow
-          label="Port"
+          label="Mail port"
           error={refused.port}
           note="587 is usual for STARTTLS and 465 for TLS."
         >
           {(ids) => (
             <NumberField
               id={ids.controlId}
-              label="Port"
+              label="Mail port"
               externalLabel
               value={portText}
               min={1}
@@ -269,11 +269,11 @@ export function MailServerCard() {
             )
           }
         </SettingRow>
-        <SettingRow label="From address" error={refused.fromAddress}>
+        <SettingRow label="Mail from address" error={refused.fromAddress}>
           {(ids) => (
             <TextInput
               id={ids.controlId}
-              label="From address"
+              label="Mail from address"
               hideLabel
               type="email"
               value={draft.fromAddress}

@@ -214,7 +214,7 @@ test('the mail card offers the usual ports for each security', async () => {
   const user = userEvent.setup();
   show(<MailServerCard />, setup());
 
-  const port = await screen.findByRole('spinbutton', { name: 'Port' });
+  const port = await screen.findByRole('spinbutton', { name: 'Mail port' });
   await waitFor(() => {
     expect(port).toBeEnabled();
   });
@@ -244,7 +244,7 @@ test('the mail card saves without the password when it is not changed', async ()
   const user = userEvent.setup();
   show(<MailServerCard />, harness);
 
-  const host = await screen.findByLabelText('Host');
+  const host = await screen.findByLabelText('Mail host');
   await waitFor(() => {
     expect(host).toBeEnabled();
   });
