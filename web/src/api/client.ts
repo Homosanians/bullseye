@@ -34,6 +34,9 @@ import {
   isFootageExtent,
   isHealth,
   isListOf,
+  isLiveOrder,
+  isLiveView,
+  isLiveViewsResponse,
   isPtzAction,
   isPtzCapabilities,
   isPtzDeleted,
@@ -64,6 +67,9 @@ import type {
   EventListResponse,
   EventQuery,
   Invite,
+  LiveView,
+  LiveViewsResponse,
+  SaveLiveViewRequest,
   MailServer,
   MailServerRequest,
   NetworkFacts,
@@ -326,6 +332,13 @@ export interface ApiClient {
   syncCameraClock(cameraId: string): Promise<CameraClock>;
   getCameraEventPath(cameraId: string): Promise<CameraEventPath>;
   listEventKinds(): Promise<{ source: string; kind: string }[]>;
+  /** Phase 1j. A 409 `PROBLEM_LIVE_VIEW_CHANGED` reaches the caller as an `ApiError`; it is not retried. */
+  listLiveViews(): Promise<LiveViewsResponse>;
+  createLiveView(request: SaveLiveViewRequest): Promise<LiveView>;
+  duplicateLiveView(viewId: string): Promise<LiveView>;
+  saveLiveView(viewId: string, request: SaveLiveViewRequest): Promise<LiveView>;
+  deleteLiveView(viewId: string): Promise<void>;
+  saveLiveOrder(order: string[]): Promise<{ order: string[] }>;
 }
 
 /**
@@ -446,6 +459,12 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'GET devices/{id}/clock': isCameraClock,
   'POST devices/{id}/clock/sync': isCameraClock,
   'GET devices/{id}/events': isCameraEventPath,
+  'GET live-views': isLiveViewsResponse,
+  'POST live-views': isLiveView,
+  'POST live-views/{viewId}/duplicate': isLiveView,
+  'PUT live-views/{viewId}': isLiveView,
+  'DELETE live-views/{viewId}': null,
+  'PUT live-views/order': isLiveOrder,
 };
 
 /** A 403 that says the password must be changed first: the session is as good as lost for the app, which must ask who is signed in again. */
@@ -896,6 +915,24 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     async listEventKinds() {
       return (await call('GET events/kinds', null, undefined)).items;
+    },
+    listLiveViews() {
+      return call('GET live-views', null, undefined);
+    },
+    createLiveView(request) {
+      return call('POST live-views', null, request);
+    },
+    duplicateLiveView(viewId) {
+      return call('POST live-views/{viewId}/duplicate', viewId, undefined);
+    },
+    saveLiveView(viewId, request) {
+      return call('PUT live-views/{viewId}', viewId, request);
+    },
+    deleteLiveView(viewId) {
+      return call('DELETE live-views/{viewId}', viewId, undefined);
+    },
+    saveLiveOrder(order) {
+      return call('PUT live-views/order', null, { order });
     },
   };
 }

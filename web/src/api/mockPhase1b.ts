@@ -104,6 +104,10 @@ export interface Phase1b {
   requirePasswordChange(userId: string, required?: boolean): void;
   /** Back to the user the box starts as: signing out ends an accepted invite's sign-in. */
   resetUser(): void;
+  /** Phase 1j: whether the signed-in user may watch the camera live (the one rule of the mock). */
+  mayWatch(cameraId: string): boolean;
+  /** Phase 1j: the name of a user, or null when there is none of that id. */
+  userName(userId: string): string | null;
 }
 
 const BASE = 'https://bullseye.example.com';
@@ -1468,5 +1472,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     resetUser: () => {
       currentId = startId;
     },
+    mayWatch,
+    userName: (userId) => users.find((user) => user.id === userId)?.name ?? null,
   };
 }
