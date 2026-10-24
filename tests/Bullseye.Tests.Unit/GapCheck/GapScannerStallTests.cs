@@ -246,12 +246,16 @@ public sealed class GapScannerStallTests : IDisposable
         // 30 days of fragments in one file would be 2.6 million; 20 000 stand in, with a freeze every thousandth.
         uint[] freeze = [.. Repeat(Fps25, 10), 36_000u, .. Repeat(Fps25, 13)];
         Write(T0, Segment([.. Enumerable.Range(0, 20_000).Select(i => i % 1000 == 500 ? freeze : Repeat(Fps25, 25))]));
-        long before = GC.GetTotalMemory(forceFullCollection: true);
 
+        // What this thread allocates during the scan, which runs on it from start to end: other tests that run
+        // beside this one allocate on their own threads and do not show in the figure.
+        long before = GC.GetAllocatedBytesForCurrentThread();
         GapReport report = GapScanner.Scan(_root, Tolerance);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
+        const long Budget = 32L * 1024 * 1024; // measured: 18.6 MB, the same every run
         Assert.Equal(20, report.Stalls.Count);
-        Assert.True(GC.GetTotalMemory(forceFullCollection: true) - before < 20_000_000);
+        Assert.True(allocated < Budget, $"{allocated} bytes allocated");
     }
 
     [Fact]
