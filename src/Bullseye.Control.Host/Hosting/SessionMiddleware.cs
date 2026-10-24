@@ -47,11 +47,45 @@ public static class SessionMiddleware
     }
 
     /// <summary>
-    /// The signed-in user as access control sees them. Phase 1 has no scopes: the one user is an
-    /// admin, for whom scopes do not count. Phase 5 reads the user's stored scopes here.
+    /// The signed-in user as access control sees them: their level, permissions and scopes as the store holds
+    /// them now. The record was read from the store for this request (<c>FindSession</c> reads the user's row),
+    /// so a change an admin made applies at the next request without waiting for anything to lapse.
     /// </summary>
     public static Principal? Principal(this HttpContext context) =>
-        context.SignedInUser() is { } user ? new Principal(new User(user.Id, user.Role, CameraScope.All, CameraScope.All)) : null;
+        context.SignedInUser() is { } user ? new Principal(user.ToAccessUser()) : null;
+
+    /// <summary>
+    /// A signed-in user who must change their password (an admin set it, or made the account with it) reaches only
+    /// <c>GET session</c>, <c>PUT session/password</c> and <c>DELETE session</c>: every other route under
+    /// <c>/api</c> answers 403 <see cref="Problems.PasswordChangeRequired"/>. After <see cref="UseSessions"/>.
+    /// </summary>
+    public static IApplicationBuilder UsePasswordChangeGate(this IApplicationBuilder app) => app.Use(async (context, next) =>
+    {
+        if (context.SignedInUser() is { MustChangePassword: true } user
+            && context.Request.Path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase)
+            && !IsSessionRoute(context.Request))
+        {
+            ILogger logger = context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.ApiCategory);
+            string method = context.Request.Method;
+            PathString path = context.Request.Path;
+            ControlLog.PasswordChangeRequired(logger, user.Id, method, path);
+            context.RequestServices.GetRequiredService<ApiMeasurements>().Refused("password_change_required");
+            await Problems.Of(StatusCodes.Status403Forbidden, Problems.PasswordChangeRequired, "Choose a new password to go on", "Change your password first.").ExecuteAsync(context).ConfigureAwait(false);
+            return;
+        }
+
+        await next(context).ConfigureAwait(false);
+    });
+
+    private static bool IsSessionRoute(HttpRequest request)
+    {
+        string path = request.Path.Value?.TrimEnd('/') ?? string.Empty;
+        bool session = (HttpMethods.IsGet(request.Method) || HttpMethods.IsDelete(request.Method))
+            && string.Equals(path, "/api/v1/session", StringComparison.OrdinalIgnoreCase);
+        bool password = HttpMethods.IsPut(request.Method)
+            && string.Equals(path, "/api/v1/session/password", StringComparison.OrdinalIgnoreCase);
+        return session || password;
+    }
 
     /// <summary>
     /// True when the request is not from another site: its <c>Origin</c> is absent or the
