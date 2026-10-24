@@ -7,7 +7,7 @@ import type { DeviceStream, StreamStats } from './types';
  */
 export function mockStreamStats(stream: DeviceStream, nowMs: number): StreamStats {
   const fps = stream.frameRate ?? 25;
-  const seconds = Math.floor(nowMs / 1000);
+  const seconds = Math.floor((nowMs % 3_600_000) / 1000);
   return {
     role: stream.role,
     state: stream.state,
