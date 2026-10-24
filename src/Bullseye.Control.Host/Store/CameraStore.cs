@@ -322,7 +322,7 @@ public sealed class CameraStore(ControlDatabase database, SecretBox box, TimePro
     /// device service address is not what <see cref="CameraRecord"/> says it must be. The message
     /// repeats the id at most, never a host or an address.
     /// </exception>
-    public long Add(CameraRecord camera, CameraSecret secret)
+    public long Add(CameraRecord camera, CameraSecret secret, string? addedByUserId = null)
     {
         ArgumentNullException.ThrowIfNull(camera);
         ArgumentNullException.ThrowIfNull(secret);
@@ -388,8 +388,84 @@ public sealed class CameraStore(ControlDatabase database, SecretBox box, TimePro
                 throw new CameraExistsException(camera.Id);
             }
 
+            // In the same transaction, so no one ever sees the camera without the scopes having taken it in or left it out (D4).
+            ScopesFollow(connection, transaction, user => ScopeRules.CameraAdded(user, camera.Id, addedByUserId), scope => scope.Forgetting(camera.Id));
             return database.NextConfigVersion(connection, transaction);
         });
+    }
+
+    /// <summary>
+    /// Applies what a camera being added or deleted does to every user's view and edit scope, and to every
+    /// notification filter (which takes a new camera exactly as a view scope does). A scope is written back only
+    /// when it changed. A notification scope that does not read is left alone: its owner sees it as damaged.
+    /// </summary>
+    private static void ScopesFollow(SqliteConnection connection, SqliteTransaction transaction, Func<User, User> users, Func<CameraScope, CameraScope> notifications)
+    {
+        var rows = new List<(string Id, Role Role, CameraScope View, CameraScope Edit)>();
+        using (SqliteCommand read = connection.CreateCommand())
+        {
+            read.Transaction = transaction;
+            read.CommandText = "SELECT id, role, view_scope, edit_scope FROM users;";
+            using SqliteDataReader reader = read.ExecuteReader();
+            while (reader.Read())
+            {
+                if (Enum.TryParse(reader.GetString(1), out Role role) && Enum.IsDefined(role))
+                {
+                    rows.Add((reader.GetString(0), role, CameraScopeJson.Read(reader.GetString(2)), CameraScopeJson.Read(reader.GetString(3))));
+                }
+            }
+        }
+
+        foreach ((string id, Role role, CameraScope view, CameraScope edit) in rows)
+        {
+            User changed = users(new User(id, role, view, edit));
+            if (changed.ViewScope.Equals(view) && changed.EditScope.Equals(edit))
+            {
+                continue;
+            }
+
+            string newView = CameraScopeJson.Write(changed.ViewScope);
+            string newEdit = CameraScopeJson.Write(changed.EditScope);
+
+            using SqliteCommand write = connection.CreateCommand();
+            write.Transaction = transaction;
+            write.CommandText = "UPDATE users SET view_scope = $view, edit_scope = $edit WHERE id = $id;";
+            write.Parameters.AddWithValue("$view", newView);
+            write.Parameters.AddWithValue("$edit", newEdit);
+            write.Parameters.AddWithValue("$id", id);
+            write.ExecuteNonQuery();
+        }
+
+        var filters = new List<(string UserId, string Text, CameraScope Scope)>();
+        using (SqliteCommand read = connection.CreateCommand())
+        {
+            read.Transaction = transaction;
+            read.CommandText = "SELECT user_id, cameras FROM notification_scopes;";
+            using SqliteDataReader reader = read.ExecuteReader();
+            while (reader.Read())
+            {
+                if (CameraScopeJson.TryRead(reader.GetString(1), out CameraScope scope))
+                {
+                    filters.Add((reader.GetString(0), reader.GetString(1), scope));
+                }
+            }
+        }
+
+        foreach ((string userId, string text, CameraScope scope) in filters)
+        {
+            string updated = CameraScopeJson.Write(notifications(scope));
+            if (updated == text)
+            {
+                continue;
+            }
+
+            using SqliteCommand write = connection.CreateCommand();
+            write.Transaction = transaction;
+            write.CommandText = "UPDATE notification_scopes SET cameras = $cameras WHERE user_id = $id;";
+            write.Parameters.AddWithValue("$cameras", updated);
+            write.Parameters.AddWithValue("$id", userId);
+            write.ExecuteNonQuery();
+        }
     }
 
     /// <exception cref="KeyNotFoundException">There is no such camera.</exception>
@@ -595,6 +671,8 @@ public sealed class CameraStore(ControlDatabase database, SecretBox box, TimePro
                 retire.ExecuteNonQuery();
             }
 
+            // The id leaves every list, so a later camera that reuses it starts like any new camera.
+            ScopesFollow(connection, transaction, user => ScopeRules.CameraDeleted(user, id), scope => scope.Forgetting(id));
             return database.NextConfigVersion(connection, transaction);
         });
     }

@@ -1,5 +1,5 @@
 import { X } from 'lucide-react';
-import { useEffect, useId, useRef, type FocusEvent, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, type FocusEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from './Icon';
 import { cx } from './cx';
@@ -66,7 +66,7 @@ export function Modal({
   const heading = useRef<HTMLHeadingElement>(null);
   // After the trap has focused the dialog, the title takes the focus: a screen reader reads it,
   // and nothing in the dialog's text shows a caret.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (initialFocus === 'title') heading.current?.focus();
   }, [initialFocus]);
 

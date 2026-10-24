@@ -1,12 +1,14 @@
 import { ArrowRight } from 'lucide-react';
 import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { Health } from '../../../api/types';
+import { usePermissions } from '../../../api/permissions';
 import { Button } from '../../../components/Button';
 import { Icon } from '../../../components/Icon';
 import { RowHighlightContext, type RowHighlight } from '../../../components/SettingRow';
 import { Status } from '../../../components/Status';
 import { useTheme, type ThemeChoice } from '../../../theme';
 import { SectionForm } from '../SectionForm';
+import { isAdminOnlyHref } from '../sectionList';
 import {
   CertificatesCard,
   PtzCard,
@@ -65,9 +67,16 @@ export function useSettingsSearch(text: string, scope: SettingsScope): SettingsS
   const { choice } = useTheme();
   const loaded = scope.settings !== null;
   const { stored } = scope;
+  const { isAdmin } = usePermissions();
+  // A section for administrators is not in the page of anyone else, so its cards are not found either.
   const index = useMemo(
-    () => (loaded ? buildIndex({ stored }, { themeLabel: THEME_WORDS[choice] }) : []),
-    [loaded, stored, choice],
+    () =>
+      loaded
+        ? buildIndex({ stored }, { themeLabel: THEME_WORDS[choice] }).filter(
+            (row) => isAdmin || !isAdminOnlyHref(SEARCH_CARDS[row.card].href),
+          )
+        : [],
+    [loaded, stored, choice, isAdmin],
   );
   return useMemo(() => {
     const query = parseQuery(text);

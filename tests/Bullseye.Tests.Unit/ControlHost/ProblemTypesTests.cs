@@ -7,6 +7,22 @@ namespace Bullseye.Tests.Unit.ControlHost;
 /// <summary>The server's problem types and the web app's <c>PROBLEM_…</c> constants are the same set.</summary>
 public partial class ProblemTypesTests
 {
+    /// <summary>
+    /// Problem types the web contract (Phase 1b Task 4) declares before the server task that answers
+    /// them has landed. Each server task removes its own here, as it removes its routes from
+    /// <c>NOT_YET_SERVED</c> in <c>contract.test.ts</c>.
+    /// </summary>
+    private static readonly string[] NotYetServed =
+    [
+        "urn:bullseye:problem:case-full", // Task 18
+        "urn:bullseye:problem:clip-too-long", // Task 18
+        "urn:bullseye:problem:clock-sync-off", // Task 34
+        "urn:bullseye:problem:mail-not-configured", // Task 16
+        "urn:bullseye:problem:push-endpoint-refused", // Task 17
+        "urn:bullseye:problem:share-not-valid", // Task 19
+        "urn:bullseye:problem:share-viewers-full", // Task 19
+    ];
+
     // Prettier puts a long value on the next line.
     [GeneratedRegex(@"export const PROBLEM_[A-Z_]+ =\s+'(urn:bullseye:problem:[a-z-]+)';")]
     private static partial Regex WebConstant();
@@ -32,6 +48,10 @@ public partial class ProblemTypesTests
         ];
 
         Assert.NotEmpty(web);
-        Assert.Equal(server, web);
+        // A type the server answers must leave the list; every listed type must still be one the web app knows.
+        Assert.Empty(NotYetServed.Intersect(server, StringComparer.Ordinal));
+        Assert.Empty(NotYetServed.Except(web, StringComparer.Ordinal));
+        string[] served = [.. web.Except(NotYetServed, StringComparer.Ordinal)];
+        Assert.Equal(server, served);
     }
 }

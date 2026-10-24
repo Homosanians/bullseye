@@ -113,6 +113,7 @@ test('the menu lists the sections in two groups and marks the current one', asyn
     'Cameras',
     'Notifications',
     'Users & Access',
+    'Network',
     'System',
     'System health',
   ]);

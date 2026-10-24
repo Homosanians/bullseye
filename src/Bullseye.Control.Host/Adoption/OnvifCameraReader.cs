@@ -238,6 +238,12 @@ public sealed class OnvifCameraReader(OnvifConnector connect, TimeProvider time,
                     continue;
                 }
 
+                if (raw.Scheme == "rtsps")
+                {
+                    skipped.Add(new SkippedProfile(token, ProfileSkip.RtspsNotSupported, $"the stream address of profile {token} is an rtsps:// address, which is not supported yet"));
+                    continue;
+                }
+
                 (Uri address, (string User, string Password)? linkLogin) = TakeLogin(raw, deviceService);
                 if (linkLogin is { } taken)
                 {

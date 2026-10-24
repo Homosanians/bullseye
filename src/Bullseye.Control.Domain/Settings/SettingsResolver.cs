@@ -91,10 +91,23 @@ public static class SettingsResolver
             LiveFit = pass.Value(SettingCatalog.LiveFit, layer => layer.LiveFit, defaults.LiveFit),
             PtzReturnHomeAfter = pass.Value(SettingCatalog.PtzReturnHomeAfter, layer => layer.PtzReturnHomeAfter, defaults.PtzReturnHomeAfter),
             Timestamps = pass.Value(SettingCatalog.Timestamps, layer => layer.Timestamps, defaults.Timestamps),
+            OfflineAfter = pass.Value(SettingCatalog.OfflineAfter, layer => layer.OfflineAfter, defaults.OfflineAfter),
+            PublicUrl = PublicUrlOf(pass.Reference(SettingCatalog.PublicUrl, layer => layer.PublicUrl, null)) ?? defaults.PublicUrl,
+            LogsAuditDays = pass.Value(SettingCatalog.LogsAuditDays, layer => layer.LogsAuditDays, defaults.LogsAuditDays),
+            LogsEventDays = pass.Value(SettingCatalog.LogsEventDays, layer => layer.LogsEventDays, defaults.LogsEventDays),
+            ClockSync = pass.Value(SettingCatalog.ClockSync, layer => layer.ClockSync, defaults.ClockSync),
+            ClockNtpServer = pass.Reference(SettingCatalog.ClockNtpServer, layer => layer.ClockNtpServer, defaults.ClockNtpServer),
+            TimeZone = SettingTimeZones.Find(pass.Reference(SettingCatalog.TimeZone, layer => layer.TimeZone, null)) ?? defaults.TimeZone,
+            TimeClockFormat = pass.Value(SettingCatalog.TimeClockFormat, layer => layer.TimeClockFormat, defaults.TimeClockFormat),
+            TimeDateFormat = pass.Value(SettingCatalog.TimeDateFormat, layer => layer.TimeDateFormat, defaults.TimeDateFormat),
         };
 
         return new ResolvedSettings(settings, pass.Sources.AsReadOnly());
     }
+
+    /// <summary>The address as a URI, or null when there is none or it is not one (the validator refuses those before a save).</summary>
+    private static Uri? PublicUrlOf(string? text) =>
+        text is not null && Uri.TryCreate(text, UriKind.Absolute, out Uri? uri) ? uri : null;
 
     /// <summary>One resolution: the layers, latest first, and the sources found so far.</summary>
     private sealed class Pass(SettingsLayer global, SettingsLayer? camera, SettingsLayer? mode)

@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { expectBoxesKept, fontsReady, settledBoxes } from './boxes';
 
 /*
  * The grid in Playback on the mocked box (Task 68). The mocked box has no files to play, so the
@@ -95,16 +96,17 @@ test('pause and speed are one control for the whole grid', async ({ page }) => {
         return [x, y, width, height].map((value) => Math.round(value * 100) / 100);
       }),
     );
-  const before = await boxes();
+  await fontsReady(page);
+  const before = await settledBoxes(boxes);
 
   await bar.getByRole('button', { name: 'Pause' }).click();
   await expect(bar.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
   await expect(bar.getByText('Paused', { exact: true })).toBeVisible();
   // Pausing moves nothing: the Play button, the badge and the rest are where they were.
-  expect(await boxes()).toEqual(before);
+  await expectBoxesKept(boxes, before);
   await bar.getByRole('button', { name: 'Play', exact: true }).click();
   await expect(bar.getByRole('button', { name: 'Pause' })).toBeVisible();
-  expect(await boxes()).toEqual(before);
+  await expectBoxesKept(boxes, before);
   await bar.getByRole('button', { name: 'Pause' }).click();
   await expect(bar.getByText('Paused', { exact: true })).toBeVisible();
 

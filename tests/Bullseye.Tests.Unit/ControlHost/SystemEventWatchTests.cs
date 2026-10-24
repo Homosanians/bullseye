@@ -1,0 +1,426 @@
+using System.Diagnostics.Metrics;
+using System.Text.Json;
+using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Host.Events;
+using Bullseye.Control.Host.Media;
+using Bullseye.Control.Host.Store;
+using Bullseye.Security;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Wire = Bullseye.Contracts.Media;
+
+namespace Bullseye.Tests.Unit.ControlHost;
+
+/// <summary>
+/// The watch against a real media link on a <see cref="FakeMediaCore"/>, a clock the test moves and the real stores on a
+/// temporary directory. A pass is run by hand (<see cref="Rig.PassAsync"/>), so nothing races the test.
+/// </summary>
+public sealed class SystemEventWatchTests
+{
+    private static readonly TimeSpan Delay = TimeSpan.FromSeconds(60);
+
+    [Fact]
+    public async Task A_camera_that_sends_nothing_for_the_offline_delay_starts_one_offline_event_dated_when_it_was_last_seen()
+    {
+        using var rig = new Rig();
+        rig.AddCamera("gate", "Gate");
+        rig.Receiving("gate");
+        await rig.PassAsync();
+        DateTimeOffset lastSeen = rig.Now;
+
+        rig.Receiving();
+        rig.Advance(TimeSpan.FromSeconds(30));
+        await rig.PassAsync();
+        Assert.Empty(rig.Open());
+        rig.Advance(TimeSpan.FromSeconds(30));
+        await rig.PassAsync();
+        rig.Advance(TimeSpan.FromSeconds(5));
+        await rig.PassAsync();
+
+        BoxEvent offline = Assert.Single(rig.Open());
+        Assert.Equal((EventSources.System, SystemEventKinds.CameraOffline, "gate", EventSeverity.Warning), (offline.Source, offline.Kind, offline.CameraId, offline.Severity));
+        Assert.Equal(lastSeen, offline.StartUtc);
+        Assert.Equal("Gate stopped sending video.", offline.Message);
+        Assert.Null(offline.EndUtc);
+    }
+
+    [Fact]
+    public async Task A_camera_that_drops_for_less_than_the_delay_starts_nothing()
+    {
+        using var rig = new Rig();
+        rig.AddCamera("gate", "Gate");
+        rig.Receiving("gate");
+        await rig.PassAsync();
+
+        rig.Receiving();
+        rig.Advance(TimeSpan.FromSeconds(55));
+        await rig.PassAsync();
+        rig.Receiving("gate");
+        rig.Advance(TimeSpan.FromSeconds(5));
+        await rig.PassAsync();
+        rig.Receiving();
+        rig.Advance(TimeSpan.FromSeconds(55));
+        await rig.PassAsync();
+
+        Assert.Empty(rig.Open());
+        Assert.Empty(rig.Logs.Events.List(new EventQuery(null, null, null, null, null, null, 100)));
+    }
+
+    [Fact]
+    public async Task A_camera_that_comes_back_ends_its_offline_event()
+    {
+        using var rig = new Rig();
+        rig.AddCamera("gate", "Gate");
+        rig.Receiving("gate");
+        await rig.PassAsync();
+        rig.Receiving();
+        rig.Advance(Delay);
+        await rig.PassAsync();
+        Assert.Single(rig.Open());
+
+        rig.Advance(TimeSpan.FromSeconds(20));
+        rig.Receiving("gate");
+        await rig.PassAsync();
+
+        Assert.Empty(rig.Open());
+        BoxEvent ended = Assert.Single(rig.Logs.Events.List(new EventQuery(null, null, null, null, null, null, 100)));
+        Assert.Equal(rig.Now, ended.EndUtc);
+    }
+
+    [Fact]
+    public async Task A_camera_override_of_the_delay_is_used_for_that_camera()
+    {
+        using var rig = new Rig();
+        rig.AddCamera("gate", "Gate");
+        rig.AddCamera("yard", "Yard");
+        Assert.True(rig.Settings.UpdateCamera("gate", JsonSerializer.Deserialize<Dictionary<string, JsonElement>>("""{ "events.offline_after": 15 }""")!).IsSaved);
+        rig.Receiving("gate", "yard");
+        await rig.PassAsync();
+
+        rig.Receiving();
+        rig.Advance(TimeSpan.FromSeconds(20));
+        await rig.PassAsync();
+
+        BoxEvent offline = Assert.Single(rig.Open());
+        Assert.Equal("gate", offline.CameraId);
+
+        // The global delay applies to the yard, whose own is not set.
+        rig.Advance(TimeSpan.FromSeconds(40));
+        await rig.PassAsync();
+        Assert.Equal(["gate", "yard"], rig.Open().Select(e => e.CameraId).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task When_the_recorder_does_not_answer_one_event_is_raised_not_one_per_camera()
+    {
+        using var rig = new Rig();
+        foreach (string id in new[] { "gate", "yard", "shed" })
+        {
+            rig.AddCamera(id, id);
+        }
+
+        rig.Receiving("gate", "yard", "shed");
+        await rig.PassAsync();
+
+        rig.Media.Down = true;
+        for (int pass = 0; pass < 60; pass++)
+        {
+            rig.Advance(TimeSpan.FromSeconds(5));
+            await rig.PassAsync();
+        }
+
+        BoxEvent only = Assert.Single(rig.Open());
+        Assert.Equal((SystemEventKinds.RecorderUnreachable, (string?)null, EventSeverity.Error), (only.Kind, only.CameraId, only.Severity));
+        Assert.Equal("The recorder process does not answer.", only.Message);
+    }
+
+    [Fact]
+    public async Task The_recorder_event_waits_for_a_minute_of_silence()
+    {
+        using var rig = new Rig();
+        rig.Receiving();
+        await rig.PassAsync();
+
+        rig.Media.Down = true;
+        await rig.PassAsync();
+        rig.Advance(TimeSpan.FromSeconds(45));
+        await rig.PassAsync();
+        Assert.Empty(rig.Open());
+
+        rig.Advance(TimeSpan.FromSeconds(20));
+        await rig.PassAsync();
+        Assert.Single(rig.Open());
+
+        rig.Media.Down = false;
+        await rig.PassAsync();
+        Assert.Empty(rig.Open());
+    }
+
+    [Fact]
+    public async Task After_the_recorder_comes_back_cameras_get_a_fresh_delay_before_counting_as_offline()
+    {
+        using var rig = new Rig();
+        rig.AddCamera("gate", "Gate");
+        rig.AddCamera("yard", "Yard");
+        rig.Receiving("gate", "yard");
+        await rig.PassAsync();
+        rig.Media.Down = true;
+        await rig.PassAsync();
+        rig.Advance(TimeSpan.FromMinutes(5));
+        await rig.PassAsync();
+        Assert.Single(rig.Open());
+
+        // It answers again, but its streams are still connecting.
+        rig.Media.Down = false;
+        rig.Receiving();
+        await rig.PassAsync();
+        Assert.Empty(rig.Open());
+        rig.Advance(TimeSpan.FromSeconds(55));
+        await rig.PassAsync();
+        Assert.Empty(rig.Open());
+
+        rig.Advance(TimeSpan.FromSeconds(10));
+        await rig.PassAsync();
+        Assert.Equal(["gate", "yard"], rig.Open().Select(e => e.CameraId).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task No_camera_is_judged_while_the_recorder_is_silent_even_before_its_event_is_raised()
+    {
+        using var rig = new Rig();
+        rig.AddCamera("gate", "Gate");
+        Assert.True(rig.Settings.UpdateCamera("gate", JsonSerializer.Deserialize<Dictionary<string, JsonElement>>("""{ "events.offline_after": 10 }""")!).IsSaved);
+        rig.Receiving("gate");
+        await rig.PassAsync();
+
+        // What the media core last said was "receiving"; the silence is shorter than the grace but longer than the camera's delay.
+        rig.Media.Down = true;
+        rig.Receiving();
+        for (int pass = 0; pass < 8; pass++)
+        {
+            rig.Advance(TimeSpan.FromSeconds(5));
+            await rig.PassAsync();
+        }
+
+        Assert.Empty(rig.Open());
+    }
+
+    [Fact]
+    public async Task A_media_core_storage_alert_opens_a_storage_problem_and_its_end_closes_it()
+    {
+        using var rig = new Rig();
+        rig.Media.Status.Alerts.Add(new Wire.Alert { Kind = "disk-too-slow", Severity = Wire.AlertSeverity.Warning, Message = "The disk is too slow for the cameras." });
+        rig.Media.Status.Alerts.Add(new Wire.Alert { Kind = "retention-short-history", Severity = Wire.AlertSeverity.Warning, Message = "Not a storage problem." });
+        await rig.PassAsync();
+
+        BoxEvent problem = Assert.Single(rig.Open());
+        Assert.Equal((SystemEventKinds.StorageProblem, (string?)null, EventSeverity.Warning, "The disk is too slow for the cameras."), (problem.Kind, problem.CameraId, problem.Severity, problem.Message));
+
+        rig.Media.Status.Alerts[0].Severity = Wire.AlertSeverity.Error;
+        await rig.PassAsync();
+        Assert.Equal(EventSeverity.Error, Assert.Single(rig.Open()).Severity);
+
+        rig.Media.Status.Alerts.Clear();
+        await rig.PassAsync();
+        Assert.Empty(rig.Open());
+        Assert.NotNull(Assert.Single(rig.Logs.Events.List(new EventQuery(null, null, null, null, null, null, 100))).EndUtc);
+    }
+
+    [Fact]
+    public async Task An_offline_event_left_open_by_a_restart_is_closed_when_the_camera_is_seen()
+    {
+        using var rig = new Rig();
+        rig.AddCamera("gate", "Gate");
+        rig.Receiving("gate");
+        await rig.PassAsync();
+        rig.Receiving();
+        rig.Advance(Delay);
+        await rig.PassAsync();
+        Assert.Single(rig.Open());
+
+        // A new process: the open events are read back from the log, and the cameras are all "seen now".
+        using Rig restarted = rig.Restart();
+        Assert.Single(restarted.Open());
+        restarted.Receiving();
+        await restarted.PassAsync();
+        Assert.Single(restarted.Open());
+        restarted.Receiving("gate");
+        await restarted.PassAsync();
+
+        Assert.Empty(restarted.Open());
+        Assert.NotNull(Assert.Single(restarted.Logs.Events.List(new EventQuery(null, null, null, null, null, null, 100))).EndUtc);
+    }
+
+    [Fact]
+    public async Task A_deleted_camera_has_its_open_event_closed()
+    {
+        using var rig = new Rig();
+        rig.AddCamera("gate", "Gate");
+        rig.Receiving("gate");
+        await rig.PassAsync();
+        rig.Receiving();
+        rig.Advance(Delay);
+        await rig.PassAsync();
+        Assert.Single(rig.Open());
+
+        rig.Cameras.Delete("gate");
+        await rig.PassAsync();
+
+        Assert.Empty(rig.Open());
+    }
+
+    [Fact]
+    public async Task A_renamed_camera_updates_the_message_of_its_open_event()
+    {
+        using var rig = new Rig();
+        rig.AddCamera("gate", "Gate");
+        rig.Receiving("gate");
+        await rig.PassAsync();
+        rig.Receiving();
+        rig.Advance(Delay);
+        await rig.PassAsync();
+
+        Assert.True(rig.Cameras.Rename("gate", "Front gate"));
+        await rig.PassAsync();
+
+        Assert.Equal("Front gate stopped sending video.", Assert.Single(rig.Open()).Message);
+    }
+
+    [Fact]
+    public async Task No_event_message_holds_an_address()
+    {
+        using var rig = new Rig();
+        rig.AddCamera("gate", "Gate");
+        rig.Receiving("gate");
+        await rig.PassAsync();
+        rig.Receiving();
+        rig.Advance(Delay);
+        await rig.PassAsync();
+        rig.Media.Down = true;
+        rig.Advance(TimeSpan.FromMinutes(2));
+        await rig.PassAsync();
+        rig.Advance(TimeSpan.FromMinutes(2));
+        await rig.PassAsync();
+
+        Assert.NotEmpty(rig.Open());
+        Assert.All(rig.Logs.Events.List(new EventQuery(null, null, null, null, null, null, 100)), e => Assert.DoesNotContain("192.0.2.", e.Message, StringComparison.Ordinal));
+        Assert.DoesNotContain("192.0.2.", rig.Logs.Logs.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_host_runs_the_watch_on_its_own_every_five_seconds_of_the_clock()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(services => services.AddHostedService<LogServices>());
+        MediaLinkTests.AddCamera(host, "gate");
+        OpenEvents open = host.Services.GetRequiredService<OpenEvents>();
+
+        // Its streams never receive: after the delay the host's own watch says so, with nobody calling it. Each five seconds of the
+        // clock is one pass of the watch, and the test goes on when that pass is over.
+        SystemEventWatch watch = host.Services.GetRequiredService<SystemEventWatch>();
+        for (int pass = 0; pass < 40 && open.Open().Count == 0; pass++)
+        {
+            var passed = new TaskCompletionSource();
+            watch.Passed = () => passed.TrySetResult();
+            host.Time.Advance(MediaLink.Interval);
+            await passed.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        }
+
+        BoxEvent offline = Assert.Single(open.Open());
+        Assert.Equal((SystemEventKinds.CameraOffline, "gate"), (offline.Kind, offline.CameraId));
+        Assert.Contains("gate", offline.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>The control side and the log side of a box with a fake media core, on one temporary directory.</summary>
+    private sealed class Rig : IDisposable
+    {
+        private readonly Meter _meter = new("Bullseye.Control");
+        private readonly ControlDatabase _control;
+        private readonly bool _ownsLogs;
+
+        public Rig()
+        {
+            Logs = new LogsHarness();
+            _ownsLogs = true;
+            _control = ControlDatabase.Open(Path.Combine(Logs.Directory.Path, ControlDatabase.FileName));
+            Cameras = new CameraStore(_control, new SecretBox([.. Enumerable.Range(1, 32).Select(i => (byte)i)], SecretPurposes.CameraCredential), Logs.Time);
+            Settings = new SettingsStore(_control, Logs.Time, _meter);
+            Media = new FakeMediaCore();
+            Link = new MediaLink(Media, _control, Cameras, Settings, Logs.Time, Logs.Loggers, _meter);
+            Watch = new SystemEventWatch(Link, Cameras, Settings, Logs.Open, Logs.Time, Logs.Loggers);
+        }
+
+        private Rig(Rig before)
+        {
+            // The same directory and databases, a new process: nothing is carried over in memory but the files.
+            Logs = before.Logs;
+            _ownsLogs = false;
+            _control = before._control;
+            Cameras = before.Cameras;
+            Settings = before.Settings;
+            Media = before.Media;
+            Link = before.Link;
+            var reopened = new OpenEvents(Logs.Events, Logs.Bus, Logs.Time, Logs.Loggers);
+            Reopened = reopened;
+            Watch = new SystemEventWatch(Link, Cameras, Settings, reopened, Logs.Time, Logs.Loggers);
+        }
+
+        public LogsHarness Logs { get; }
+
+        public CameraStore Cameras { get; }
+
+        public SettingsStore Settings { get; }
+
+        public FakeMediaCore Media { get; }
+
+        public MediaLink Link { get; }
+
+        public SystemEventWatch Watch { get; }
+
+        public DateTimeOffset Now => Logs.Time.GetUtcNow();
+
+        private OpenEvents? Reopened { get; }
+
+        public Rig Restart() => new(this);
+
+        public IReadOnlyList<BoxEvent> Open() => (Reopened ?? Logs.Open).Open();
+
+        public void AddCamera(string id, string name) =>
+            Cameras.Add(
+                new CameraRecord(id, name, "CameraSim", "H264 Dual", "192.0.2.10", null, null, null, Now),
+                new CameraSecret(string.Empty, string.Empty, new Uri($"rtsp://192.0.2.10/{id}"), null));
+
+        /// <summary>The streams the media core says are receiving: exactly these cameras', and the rest are connecting.</summary>
+        public void Receiving(params string[] receiving)
+        {
+            Media.Status.Streams.Clear();
+            foreach (CameraRecord camera in Cameras.List())
+            {
+                Media.Status.Streams.Add(new Wire.StreamStatus
+                {
+                    CameraId = camera.Id,
+                    Role = Wire.StreamRole.Main,
+                    State = receiving.Contains(camera.Id) ? Wire.StreamStatusState.Receiving : Wire.StreamStatusState.Connecting,
+                });
+            }
+        }
+
+        public void Advance(TimeSpan by) => Logs.Time.Advance(by);
+
+        public async Task PassAsync()
+        {
+            await Link.SyncOnceAsync(CancellationToken.None);
+            Watch.Pass();
+        }
+
+        public void Dispose()
+        {
+            if (_ownsLogs)
+            {
+                Link.Dispose();
+                _control.Dispose();
+                _meter.Dispose();
+                Logs.Dispose();
+            }
+        }
+    }
+}

@@ -23,6 +23,13 @@ public enum SignInOutcome
 /// <summary>
 /// What an attempt to sign in came to. Not a record, so that no <c>ToString</c> prints a token.
 /// </summary>
+/// <summary>
+/// What <see cref="SignInService.CheckPasswordAsync"/> found: <see cref="SignInOutcome.SignedIn"/> means the password is right
+/// (no session was opened), <see cref="SignInOutcome.Refused"/> that it is wrong, <see cref="SignInOutcome.TooManyAttempts"/> that
+/// the attempt was turned away unchecked.
+/// </summary>
+public readonly record struct PasswordCheck(SignInOutcome Outcome, int RetryAfterSeconds);
+
 public sealed class SignInResult
 {
     private SignInResult(SignInOutcome outcome, UserRecord? user, SessionTokens? tokens, int retryAfterSeconds)
@@ -244,6 +251,67 @@ public sealed class SignInService : IDisposable
     /// <summary>The password check and what follows it. An attempt that is not from a known browser holds a check, which is given back here.</summary>
     private SignInResult Check(string? name, string? password, IPAddress? source, string? browserToken, string? knownBrowser)
     {
+        // Read before the password is verified: a password changed after this point refuses the session below.
+        long epoch = _accounts.PasswordEpoch;
+        if (Confirm(name, password, source, knownBrowser) is not { } user)
+        {
+            Count("refused");
+            return SignInResult.Refused();
+        }
+
+        SessionTokens? tokens = _accounts.TryOpenSessionFromBrowser(user.Id, browserToken, epoch);
+        if (tokens is null)
+        {
+            // The password changed (or the user was disabled) between the check and the session: as good as a wrong password.
+            Count("refused");
+            return SignInResult.Refused();
+        }
+
+        Count("signed_in");
+        return SignInResult.SignedIn(user, tokens);
+    }
+
+    /// <summary>
+    /// Whether the current password of a signed-in user is right, through the same throttle as a sign-in
+    /// (a wrong one counts against the user's name and the address or known browser) and without opening a
+    /// session. For the password change, which must not be a way to guess passwords unthrottled.
+    /// </summary>
+    public async Task<PasswordCheck> CheckPasswordAsync(string userName, string? password, IPAddress? source, string? browserToken = null, CancellationToken cancellation = default)
+    {
+        ArgumentNullException.ThrowIfNull(userName);
+        if (Enter(userName, source, browserToken, out string? knownBrowser) is { } refused)
+        {
+            return new PasswordCheck(refused.Outcome, refused.RetryAfterSeconds);
+        }
+
+        if (knownBrowser is null)
+        {
+            bool free;
+            try
+            {
+                free = await _checks.WaitAsync(_queueWait, cancellation).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                _throttle.Withdraw(source, userName, knownBrowser);
+                throw;
+            }
+
+            if (!free)
+            {
+                Busy(userName, source);
+                return new PasswordCheck(SignInOutcome.TooManyAttempts, 1);
+            }
+        }
+
+        bool right = Confirm(userName, password, source, knownBrowser) is not null;
+        Count(right ? "password_confirmed" : "refused");
+        return new PasswordCheck(right ? SignInOutcome.SignedIn : SignInOutcome.Refused, 0);
+    }
+
+    /// <summary>Verifies the password and gives back the check; a right password clears the throttle's count for it.</summary>
+    private UserRecord? Confirm(string? name, string? password, IPAddress? source, string? knownBrowser)
+    {
         UserRecord? user;
         try
         {
@@ -264,16 +332,12 @@ public sealed class SignInService : IDisposable
             }
         }
 
-        if (user is null)
+        if (user is not null)
         {
-            Count("refused");
-            return SignInResult.Refused();
+            _throttle.Succeeded(source, name, knownBrowser);
         }
 
-        _throttle.Succeeded(source, name, knownBrowser);
-        SessionTokens tokens = _accounts.OpenSessionFromBrowser(user.Id, browserToken);
-        Count("signed_in");
-        return SignInResult.SignedIn(user, tokens);
+        return user;
     }
 
     private void Count(string outcome) => _attempts.Add(1, new KeyValuePair<string, object?>("outcome", outcome));

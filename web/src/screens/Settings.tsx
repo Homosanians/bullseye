@@ -1,15 +1,6 @@
-import {
-  Bell,
-  Cctv,
-  HardDrive,
-  MonitorCog,
-  Settings as SettingsIcon,
-  UsersRound,
-  Video,
-  type LucideIcon,
-} from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useApi } from '../api/context';
+import { usePermissions } from '../api/permissions';
 import { settingDefault } from '../api/settingDefaults';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { PHONE_QUERY, useMediaQuery } from '../components/useMediaQuery';
@@ -33,6 +24,7 @@ import {
   SystemSection,
 } from './settings/sections';
 import styles from './settings/settings.module.css';
+import { groupsFor, SECTIONS } from './settings/sectionList';
 import { useSettingsScope } from './settings/useSettingsScope';
 import { jumpCandidates, SEARCH_CARDS, type SearchCard } from './settings/search/catalog';
 import { drawnRow, focusCardHeading } from './settings/search/jump';
@@ -44,27 +36,7 @@ import {
 } from './settings/search/SearchResults';
 import { SEARCH_REQUEST, takeSearchRequest } from './settings/search/shortcut';
 
-interface Section {
-  id: string;
-  label: string;
-  icon: LucideIcon;
-}
-
-/** The settings menu, in its groups. */
-const GROUPS: readonly (readonly Section[])[] = [
-  [
-    { id: 'general', label: 'General', icon: SettingsIcon },
-    { id: 'recording', label: 'Recording', icon: Video },
-    { id: 'storage', label: 'Storage & Retention', icon: HardDrive },
-    { id: 'cameras', label: 'Cameras', icon: Cctv },
-  ],
-  [
-    { id: 'notifications', label: 'Notifications', icon: Bell },
-    { id: 'users', label: 'Users & Access', icon: UsersRound },
-    { id: 'system', label: 'System', icon: MonitorCog },
-  ],
-];
-export const SECTIONS = GROUPS.flat();
+export { SECTIONS };
 
 const sectionHref = (id: string) => `${areaHref('settings')}/${id}`;
 
@@ -139,7 +111,12 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
   const searchField = useRef<HTMLInputElement>(null);
   /** A result chosen, until its page is drawn and a row (or the card's heading) has the focus. */
   const pendingJump = useRef<PendingJump | null>(null);
-  const section = SECTIONS.find((candidate) => candidate.id === sectionId) ?? SECTIONS[0];
+  // Hiding is by what the signed-in user is: a section for administrators is neither listed nor opened
+  // for anyone else (the address falls back to General).
+  const { isAdmin } = usePermissions();
+  const groups = useMemo(() => groupsFor(isAdmin), [isAdmin]);
+  const visible = useMemo(() => groups.flat(), [groups]);
+  const section = visible.find((candidate) => candidate.id === sectionId) ?? visible[0];
   const tabsId = useId().replaceAll(':', '');
 
   const [health, setHealth] = useState<Health | null>(null);
@@ -321,7 +298,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
     [devices],
   );
   const storageTab: StorageTabId = sub === 'retention' ? 'retention' : 'storage';
-  const needsGlobal = !['cameras', 'notifications', 'users'].includes(section?.id ?? '');
+  const needsGlobal = !['cameras', 'notifications', 'users', 'network'].includes(section?.id ?? '');
   const shownPaths = searching
     ? Array.from(pathsOf(search.hits))
     : (SECTION_PATHS[section?.id === 'storage' ? storageTab : (section?.id ?? '')] ?? []);
@@ -386,6 +363,8 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
         return <LaterSection what="Notifications by push, e-mail, webhooks, MQTT and others" />;
       case 'users':
         return <LaterSection what="More users, roles and API tokens" />;
+      case 'network':
+        return <LaterSection what="Network settings: the address, the certificate and the time" />;
       case 'system':
         return <SystemSection scope={global} names={names} health={health} />;
       default:
@@ -426,14 +405,14 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
                 }}
               />
             }
-            groups={GROUPS.map((group) =>
+            groups={groups.map((group) =>
               group.map((item) => ({ ...item, href: sectionHref(item.id) })),
             )}
             activeId={searching || (phone && sectionId === '') ? null : (section?.id ?? null)}
             footer={
               <>
                 <span>Bullseye web app</span>
-                <a href={sectionHref('system')}>System health</a>
+                {isAdmin && <a href={sectionHref('system')}>System health</a>}
               </>
             }
           />

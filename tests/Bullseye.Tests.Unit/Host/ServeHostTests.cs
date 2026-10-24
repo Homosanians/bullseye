@@ -77,6 +77,22 @@ public sealed class ServeHostTests : IDisposable
         }
     }
 
+    /// <summary>
+    /// The kinds of the alerts the core raises, once they are the ones <paramref name="expected"/> names, or what they
+    /// still were when <see cref="Soon"/> ran out: the caller's assertion then fails with the kinds it saw. An alert is
+    /// raised and cleared by work that runs beside the test, so the test waits for the state and does not read it at a fixed moment.
+    /// </summary>
+    private static async Task<string[]> AlertKindsAsync(Func<Task<Wire.StatusReply>> status, string[] expected)
+    {
+        string[] seen = [];
+        await UntilAsync(async () =>
+        {
+            seen = [.. (await status()).Alerts.Select(alert => alert.Kind).Order(StringComparer.Ordinal)];
+            return seen.SequenceEqual(expected);
+        });
+        return seen;
+    }
+
     // The core reads the volume into its index in the background after it starts, and answers "unavailable" to
     // a listing until it has: so a test that lists or reports on segments starts after that, however slow the machine.
     // A test whose volume cannot be listed (waitForIndex false) never gets there.
@@ -317,7 +333,7 @@ public sealed class ServeHostTests : IDisposable
         Assert.Equal("gate", Assert.Single(core.Streams).CameraId);
         Assert.True(await UntilAsync(() => _cameras.Began("gate/main") == 2));
         Assert.Equal((MadeUpUser, MadeUpPassword), (_cameras.Last("gate/main").Options.UserName, _cameras.Last("gate/main").Options.Password));
-        Assert.Empty(second.Services.GetRequiredService<MediaControl>().Status().Alerts);
+        Assert.Empty(await AlertKindsAsync(() => Task.FromResult(second.Services.GetRequiredService<MediaControl>().Status()), []));
 
         // The push at the connect that follows changes nothing that runs.
         using GrpcMediaCore media2 = Client(second);
@@ -339,10 +355,10 @@ public sealed class ServeHostTests : IDisposable
 
         Assert.Equal(0, status.AppliedVersion);
         Assert.Empty(status.Streams);
-        Assert.Equal("saved-configuration-unreadable", Assert.Single(status.Alerts).Kind);
+        Assert.Equal(["saved-configuration-unreadable"], await AlertKindsAsync(() => media.GetStatusAsync(CancellationToken.None), ["saved-configuration-unreadable"]));
 
         await media.ApplyAsync(Desired(2), CancellationToken.None);
-        Assert.Empty((await media.GetStatusAsync(CancellationToken.None)).Alerts);
+        Assert.Empty(await AlertKindsAsync(() => media.GetStatusAsync(CancellationToken.None), []));
         Assert.Equal(2, app.Services.GetRequiredService<AppliedConfigurationFile>().Load()!.Version);
         await app.StopAsync();
     }
@@ -378,14 +394,14 @@ public sealed class ServeHostTests : IDisposable
         Wire.StatusReply status = await media.GetStatusAsync(CancellationToken.None);
 
         Assert.Equal(0, status.AppliedVersion);
-        Assert.Equal("saved-configuration-unreadable", Assert.Single(status.Alerts).Kind);
+        Assert.Equal(["saved-configuration-unreadable"], await AlertKindsAsync(() => media.GetStatusAsync(CancellationToken.None), ["saved-configuration-unreadable"]));
         Assert.Equal(32, new FileInfo(key).Length);
         string aside = Assert.Single(Directory.GetFiles(Options.Keys, ServeHost.KeyFileName + ".unusable-*"));
         Assert.Equal([1, 2, 3, 4, 5], await File.ReadAllBytesAsync(aside));
 
         Wire.ApplyReply reply = await media.ApplyAsync(Desired(3), CancellationToken.None);
         Assert.Equal(Wire.ApplyOutcome.Applied, reply.Outcome);
-        Assert.Empty((await media.GetStatusAsync(CancellationToken.None)).Alerts);
+        Assert.Empty(await AlertKindsAsync(() => media.GetStatusAsync(CancellationToken.None), []));
         Assert.Equal(3, app.Services.GetRequiredService<AppliedConfigurationFile>().Load()!.Version);
         await app.StopAsync();
     }
@@ -404,7 +420,7 @@ public sealed class ServeHostTests : IDisposable
         // The control plane gives a deleted camera's id out again only on an empty answer for both streams.
         await Assert.ThrowsAsync<MediaUnavailableException>(() => media.ListSegmentsAsync(new Wire.SegmentsRequest { CameraId = "gone", Role = Wire.StreamRole.Main, FromUnixMs = 0, ToUnixMs = 1_000 }, CancellationToken.None));
         Assert.True(await UntilAsync(() => app.Services.GetRequiredService<MediaCore>().IndexReconcileFailing));
-        Assert.Equal("index-incomplete", Assert.Single((await media.GetStatusAsync(CancellationToken.None)).Alerts).Kind);
+        Assert.Equal(["index-incomplete"], await AlertKindsAsync(() => media.GetStatusAsync(CancellationToken.None), ["index-incomplete"]));
 
         index.AddMissing(new InMemorySegmentStore());
         Wire.SegmentsReply listed = await media.ListSegmentsAsync(new Wire.SegmentsRequest { CameraId = "gone", Role = Wire.StreamRole.Main, FromUnixMs = 0, ToUnixMs = 1_000 }, CancellationToken.None);
@@ -542,7 +558,7 @@ public sealed class ServeHostTests : IDisposable
         Assert.True(await UntilAsync(() => _cameras.Began("gate/main") == 1));
         var asked = new Wire.SegmentsRequest { CameraId = "gate", Role = Wire.StreamRole.Main, FromUnixMs = 0, ToUnixMs = 4_000_000_000_000 };
         Wire.Segment? open = null;
-        Assert.True(await UntilAsync(async () => (open = (await media.ListSegmentsAsync(asked, CancellationToken.None)).Segments.SingleOrDefault()) is { SizeBytes: > 0 }));
+        Assert.True(await UntilAsync(async () => (open = (await media.ListSegmentsAsync(asked, CancellationToken.None)).Segments.SingleOrDefault()) is { DurationMs: > 0 }), "the open segment never listed a whole fragment, which is the size it is then served at");
         MediaTicketSigner signer = Signer();
         string ticket = signer.Issue("gate", "main", MediaTicket.UseRecordings, TimeSpan.FromSeconds(60));
 
@@ -688,7 +704,7 @@ public sealed class ServeHostTests : IDisposable
     /// that starts at that many bytes waits for <see cref="Release"/>, and says so through <see cref="Holding"/>
     /// with the token it was given; it then answers whatever that token says, as a disk read does.
     /// </summary>
-    private sealed class CountingStream(long length, long? holdAt = null) : Stream
+    private sealed class CountingStream(long length, long? holdAt = null, bool yields = false) : Stream
     {
         private readonly TaskCompletionSource<CancellationToken> _holding = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -709,6 +725,12 @@ public sealed class ServeHostTests : IDisposable
 
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
+            if (yields)
+            {
+                // A read of a file on a disk does not finish in the caller's own turn: others get theirs, the abort among them.
+                await Task.Yield();
+            }
+
             if (_release.Task.IsCompleted)
             {
                 Interlocked.Increment(ref _readsAfterRelease);
@@ -785,6 +807,49 @@ public sealed class ServeHostTests : IDisposable
         public bool IsWriting(SegmentId id) => inner.IsWriting(id);
 
         public void Delete(SegmentId id) => inner.Delete(id);
+    }
+
+    [Theory]
+    [InlineData("1.1")]
+    [InlineData("2.0")]
+    public async Task Reading_a_segment_stops_within_a_few_megabytes_of_the_client_going_away(string version)
+    {
+        var huge = new SegmentId("yard", StreamRole.Main, new DateTimeOffset(2026, 10, 14, 8, 0, 0, TimeSpan.Zero));
+        var file = new CountingStream(128L * 1024 * 1024, yields: true);
+        await using WebApplication app = await StartAsync(also: builder => builder.Services.AddSingleton<ISegmentStore>(services => new OneHugeFile(services.GetRequiredService<FileSegmentStore>(), huge, file)));
+        SegmentIndex index = app.Services.GetRequiredService<SegmentIndex>();
+        index.Opened(huge, 100);
+        index.Grown(huge, file.Length, 600L * 90_000, new KeyframeEntry(0, 100));
+        index.Closed(huge);
+        using X509Certificate2 ours = SharedIdentity.LoadOrCreate(IdentityFile, TimeProvider.System);
+        using var handler = new SocketsHttpHandler();
+        handler.SslOptions.ClientCertificates = [ours];
+        handler.SslOptions.RemoteCertificateValidationCallback = (_, presented, _, _) => SharedIdentity.IsSame(ours, presented);
+        using var http = new HttpClient(handler);
+        string ticket = Signer().Issue("yard", "main", MediaTicket.UseRecordings, TimeSpan.FromSeconds(60));
+        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(Address(app), $"/recordings/yard/main/{huge.StartUtc.ToUnixTimeMilliseconds()}"))
+        {
+            Version = Version.Parse(version),
+            VersionPolicy = HttpVersionPolicy.RequestVersionExact,
+        };
+        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", ticket);
+        using var abort = new CancellationTokenSource();
+
+        using (HttpResponseMessage response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, abort.Token))
+        {
+            Assert.Equal(Version.Parse(version), response.Version);
+            await using Stream body = await response.Content.ReadAsStreamAsync(abort.Token);
+            await body.ReadExactlyAsync(new byte[64 * 1024], abort.Token);
+            await abort.CancelAsync();
+        }
+
+        // The client cancelled its request, over either protocol. What the core read before it noticed is a few buffers
+        // (measured: 0.2 to 0.6 MiB on both), where before the copy loop looked at the pipe's own word that its reader had gone it
+        // was up to the whole file on HTTP/1.1 (measured: 128 MiB twice in 9 runs, 1.4 to 5.9 MiB in 4 more).
+        Assert.True(await UntilAsync(() => file.Disposed), "the file was never let go");
+        // 4 MiB, not 1: under a loaded CI machine the kernel buffers held 1.25 MiB once; the defect reads up to the whole 128 MiB.
+        Assert.True(file.BytesRead <= 4 * 1024 * 1024, $"{file.BytesRead} bytes were read for a client that took 64 KiB");
+        await app.StopAsync();
     }
 
     [Fact]

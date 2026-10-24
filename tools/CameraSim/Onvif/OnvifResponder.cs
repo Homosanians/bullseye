@@ -142,7 +142,7 @@ public sealed partial class OnvifResponder(SimulatedCamera camera, TimeProvider 
             "GetProfiles" when camera.RefusesFirstMediaService => NotSupported(name),
             "GetProfiles" => Ok("<trt:GetProfilesResponse>" + string.Concat(camera.Profiles.Select(Profile)) + "</trt:GetProfilesResponse>"),
             "GetStreamUri" => camera.Profiles.FirstOrDefault(profile => profile.Token == token) is { } profile
-                ? Ok($"<trt:GetStreamUriResponse><trt:MediaUri><tt:Uri>rtsp://{(camera.StreamUserInfo is { } login ? Escape(login) + "@" : string.Empty)}{Escape(host)}:{RtspPort.ToString(CultureInfo.InvariantCulture)}/{Escape(profile.RtspPath)}</tt:Uri>"
+                ? Ok($"<trt:GetStreamUriResponse><trt:MediaUri><tt:Uri>{camera.StreamScheme}://{(camera.StreamUserInfo is { } login ? Escape(login) + "@" : string.Empty)}{Escape(host)}:{RtspPort.ToString(CultureInfo.InvariantCulture)}/{Escape(profile.RtspPath)}</tt:Uri>"
                     + "<tt:InvalidAfterConnect>false</tt:InvalidAfterConnect><tt:InvalidAfterReboot>false</tt:InvalidAfterReboot><tt:Timeout>PT0S</tt:Timeout></trt:MediaUri></trt:GetStreamUriResponse>")
                 : NoProfile(),
             "GetVideoEncoderConfigurationOptions" when media2 && !camera.HasSecondMediaService => NotSupported(name),

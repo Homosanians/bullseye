@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { expectBoxesKept, fontsReady, sameBoxes, settledBoxes } from './boxes';
 
 /*
  * The control bar of Playback (Task 67) in a real browser, on the mocked box: the step and speed
@@ -163,9 +164,10 @@ test('the zoomed picture keeps its arrows for panning: they do not step the play
 });
 
 test('Space after a click on a bar button is not that button pressed again', async ({ page }) => {
-  await openPlayback(page);
+  const start = await openPlayback(page);
   await bar(page).getByRole('button', { name: 'Forward 10 seconds' }).click();
-  await expect.poll(() => atOf(page)).toBeGreaterThan(0);
+  // The address moves by the step once the click has been handled: wait for that move, as it is the one the keys follow.
+  await expect.poll(() => atOf(page)).toBeGreaterThanOrEqual(start + 10_000 - 2000);
   const stepped = atOf(page);
 
   await page.keyboard.press('Space');
@@ -268,7 +270,8 @@ async function barBoxes(toolbar: Locator) {
 
 test('no control in the bar moves or changes size, whatever is pressed', async ({ page }) => {
   await openPlayback(page);
-  const before = await barBoxes(bar(page));
+  await fontsReady(page);
+  const before = await settledBoxes(() => barBoxes(bar(page)));
   expect(before.length).toBeGreaterThan(5);
   // The text buttons are wide enough for their longest label: it is not cut off.
   const fits = () =>
@@ -288,7 +291,7 @@ test('no control in the bar moves or changes size, whatever is pressed', async (
   // The mocked box has no picture, so there is no Pause here (the grid's test presses it).
   for (let press = 0; press < 3; press++) await back().click();
   for (let press = 0; press < 3; press++) await forward().click();
-  expect(await barBoxes(bar(page))).toEqual(before);
+  await expectBoxesKept(() => barBoxes(bar(page)), before);
 
   // The longest labels: ten minutes, and a quarter and sixteen times.
   await page.mouse.move(0, 0);
@@ -298,7 +301,7 @@ test('no control in the bar moves or changes size, whatever is pressed', async (
     .getByRole('menuitemradio', { name: '10 min' })
     .click();
   await expect(forward()).toHaveText('+10m');
-  expect(await barBoxes(bar(page))).toEqual(before);
+  await expectBoxesKept(() => barBoxes(bar(page)), before);
   for (const label of ['0.25×', '16×']) {
     await page.mouse.move(0, 0);
     await speed().hover();
@@ -307,7 +310,7 @@ test('no control in the bar moves or changes size, whatever is pressed', async (
       .getByRole('menuitemradio', { name: label })
       .click();
     await expect(speed()).toHaveText(label);
-    expect(await barBoxes(bar(page))).toEqual(before);
+    await expectBoxesKept(() => barBoxes(bar(page)), before);
     expect(await fits()).toBe(true);
   }
 });
@@ -317,7 +320,7 @@ test('the time capsule keeps its box as the clock goes 9:59:59 AM, 10:00:00 AM, 
 }) => {
   const day = new Date();
   day.setDate(day.getDate() - 1);
-  const boxes: unknown[] = [];
+  const boxes: number[][][] = [];
   for (const [hour, minute, second, text] of [
     [9, 59, 59, '9:59:59 AM'],
     [10, 0, 0, '10:00:00 AM'],
@@ -327,9 +330,10 @@ test('the time capsule keeps its box as the clock goes 9:59:59 AM, 10:00:00 AM, 
     const at = new Date(day.getFullYear(), day.getMonth(), day.getDate(), hour, minute, second);
     await page.goto(`./#/live/gate?at=${at.getTime()}`);
     await expect(bar(page).getByText(text, { exact: true })).toBeVisible();
-    boxes.push(await barBoxes(bar(page)));
+    await fontsReady(page);
+    boxes.push(await settledBoxes(() => barBoxes(bar(page))));
   }
-  for (const each of boxes) expect(each).toEqual(boxes[0]);
+  for (const each of boxes) expect(sameBoxes(each, boxes[0] ?? [])).toBe(true);
 });
 
 test('a click on a step button never opens its menu, however often it is repeated', async ({

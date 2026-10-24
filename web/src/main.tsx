@@ -10,6 +10,7 @@ import { createApiClient, type Fetch } from './api/client';
 import { ApiContext } from './api/context';
 import { sessionLost } from './api/sessionLost';
 import { App } from './App';
+import { Root } from './Root';
 import { applyThemeChoice, readThemeChoice } from './theme';
 import { SessionGate } from './screens/SessionGate';
 import { FetchBytesContext, LiveSocketContext } from './video/context';
@@ -31,10 +32,16 @@ async function start() {
   if (import.meta.env.VITE_API_MOCK === '1') {
     // A test of the fixed days starts the demo box on them (?retention=days): the default is the automatic retention.
     const fixedDays = new URLSearchParams(window.location.search).get('retention') === 'days';
-    const box = (await import('./api/mock')).createMockControlPlane(
-      Date.now(),
-      fixedDays ? { retentionStrategy: 'days' } : {},
-    );
+    // ?as=live signs the demo box in as a live-only user who sees one camera.
+    const liveOnly = new URLSearchParams(window.location.search).get('as') === 'live';
+    const box = (await import('./api/mock')).createMockControlPlane(Date.now(), {
+      ...(fixedDays ? { retentionStrategy: 'days' as const } : {}),
+      ...(liveOnly ? { as: 'live' as const } : {}),
+    });
+    // ?mustChange=1 has the signed-in user change their password first, to see that screen.
+    if (new URLSearchParams(window.location.search).get('mustChange') === '1') {
+      box.requirePasswordChange(liveOnly ? 'ben' : 'you');
+    }
     // The demo box has one camera whose login cannot be opened, as after a key file was replaced,
     // so the Devices screen and the health indicator show that case.
     box.raiseCameraAlert('workshop', 'camera-needs-login');
@@ -120,9 +127,11 @@ async function start() {
       >
         <LiveSocketContext value={mockSocket}>
           <FetchBytesContext value={mockFetchBytes}>
-            <SessionGate>
-              {(session, signOut) => <App session={session} onSignOut={signOut} />}
-            </SessionGate>
+            <Root>
+              <SessionGate>
+                {(session, signOut) => <App session={session} onSignOut={signOut} />}
+              </SessionGate>
+            </Root>
           </FetchBytesContext>
         </LiveSocketContext>
       </ApiContext>

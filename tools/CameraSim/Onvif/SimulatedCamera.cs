@@ -38,6 +38,9 @@ public sealed record SimulatedCamera(
     private const string User = "viewer";
     private const string Secret = "sim-password";
 
+    /// <summary>The scheme of the stream addresses it hands out: rtsp, or rtsps for a camera that offers its streams over TLS.</summary>
+    public string StreamScheme { get; init; } = "rtsp";
+
     /// <summary>False for a camera that answers everything to anyone, and does not look at a login it is sent.</summary>
     public bool RequiresLogin { get; init; } = true;
 

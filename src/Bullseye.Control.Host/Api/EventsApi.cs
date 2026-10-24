@@ -1,0 +1,352 @@
+using System.Globalization;
+using System.Net.WebSockets;
+using System.Text;
+using System.Text.Json;
+using System.Threading.Channels;
+using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Host.Events;
+using Bullseye.Control.Host.Hosting;
+using Bullseye.Control.Host.Media;
+using Bullseye.Control.Host.Store;
+using Microsoft.AspNetCore.Http.Json;
+using Microsoft.Extensions.Options;
+
+namespace Bullseye.Control.Host.Api;
+
+/// <summary>
+/// One event as the API gives it. <paramref name="CameraId"/> is null for an event about the whole box.
+/// <paramref name="End"/> is null while the event goes on.
+/// </summary>
+public sealed record BoxEventModel(string Id, string Source, string Kind, string? CameraId, EventSeverity Severity, DateTimeOffset Start, DateTimeOffset? End, string Message);
+
+/// <summary>
+/// The answer to <c>GET events</c>. <paramref name="Next"/> is left out unless the scan stopped before the end of the log with a page
+/// that is not full (the rows it passed were not the user's to see): it is the id to give as <c>before</c> to go on from there.
+/// </summary>
+public sealed record EventListModel(IReadOnlyList<BoxEventModel> Items, [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Next = null);
+
+/// <summary>A text message of the event stream.</summary>
+public sealed record EventStreamMessage(string Type, BoxEventModel Event);
+
+/// <summary>
+/// Who the events are filtered for. The signed-in user, unless a test registers a source that acts as another
+/// (until the users of Phase 1b exist to sign in as).
+/// </summary>
+/// <returns>The viewer, or null for none.</returns>
+internal delegate Principal? EventViewerSource(HttpContext context);
+
+/// <summary>
+/// The event list and the live event stream (D7, Q3). Every route needs a session (<see cref="AccessAction.UseApp"/>)
+/// and every row is filtered for the user on the server, before it is sent, never in the browser: an event about a
+/// camera goes to a user whose view scope holds that camera and who has Live (<see cref="AccessAction.ViewEvents"/>),
+/// an event about the whole box to admins only.
+/// </summary>
+public static class EventsApi
+{
+    public const int DefaultLimit = 100;
+    public const int MaxLimit = 500;
+
+    /// <summary>The most pages the list reads to fill one answer when a user may see few of the rows.</summary>
+    public const int MaxPages = 5;
+
+    /// <summary>How many messages wait for one stream's socket.</summary>
+    public const int StreamQueueLength = 256;
+
+    /// <summary>Closes a stream whose browser cannot keep up (the code the live socket uses for the same).</summary>
+    public const int TooSlowCode = 4002;
+
+    private static readonly TimeSpan CloseGrace = TimeSpan.FromSeconds(2);
+
+    public static void Map(RouteGroupBuilder api)
+    {
+        ArgumentNullException.ThrowIfNull(api);
+        api.MapGet("events", ListEvents)
+            .WithName("ListEvents").WithTags("Events")
+            .RequireAccess(AccessAction.UseApp)
+            .Produces<EventListModel>()
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        api.MapGet("events/stream", StreamAsync)
+            .WithName("WatchEvents").WithTags("Events")
+            .RequireAccess(AccessAction.UseApp)
+            .Produces(StatusCodes.Status101SwitchingProtocols)
+            .ProducesProblem(StatusCodes.Status400BadRequest);
+
+        // The same socket over HTTP/2, where a WebSocket is an extended CONNECT. Not in the document: OpenAPI has no CONNECT.
+        api.MapMethods("events/stream", ["CONNECT"], StreamAsync)
+            .RequireAccess(AccessAction.UseApp)
+            .ExcludeFromDescription();
+    }
+
+    /// <summary>True when the user may be told of the event.</summary>
+    internal static bool MaySee(Principal viewer, BoxEvent e)
+    {
+        ArgumentNullException.ThrowIfNull(viewer);
+        ArgumentNullException.ThrowIfNull(e);
+        // Q3: the recorder not answering is the one box-wide event everyone sees, because their live view stops too.
+        // Every other event about the whole box is for admins; an event about a camera follows the camera.
+        if (e.Source == EventSources.System && e.Kind == SystemEventKinds.RecorderUnreachable)
+        {
+            return true;
+        }
+
+        return e.CameraId is null
+            ? viewer.User.Role == Role.Admin
+            : AccessControl.Decide(viewer, AccessAction.ViewEvents, e.CameraId).Allowed;
+    }
+
+    internal static BoxEventModel Model(BoxEvent e) => new(e.Id, e.Source, e.Kind, e.CameraId, e.Severity, e.StartUtc, e.EndUtc, e.Message);
+
+    private static Principal? ViewerOf(HttpContext context) =>
+        context.RequestServices.GetService<EventViewerSource>() is { } source ? source(context) : context.Principal();
+
+    private static IResult ListEvents(HttpContext context, EventStore store, string? from, string? to, string? source, string? kind, string? camera, string? before, string? limit)
+    {
+        List<FieldError> errors = [];
+        DateTimeOffset? start = Time(from, "from", errors);
+        DateTimeOffset? end = Time(to, "to", errors);
+        int count = DefaultLimit;
+        if (limit is not null && (!int.TryParse(limit, NumberStyles.None, CultureInfo.InvariantCulture, out count) || count is < 1 or > MaxLimit))
+        {
+            errors.Add(new FieldError("limit", $"Must be a whole number from 1 to {MaxLimit.ToString(CultureInfo.InvariantCulture)}."));
+        }
+
+        if (camera is not null && !CameraIds.IsCanonical(camera))
+        {
+            errors.Add(new FieldError("camera", "Must be a camera id."));
+        }
+
+        if (errors.Count > 0)
+        {
+            return Problems.Invalid([.. errors]);
+        }
+
+        if (ViewerOf(context) is not { } viewer)
+        {
+            return Problems.NoSession();
+        }
+
+        // Pages are read until the user has as many rows as asked for, so that a user who may see few of them still gets a full page
+        // when there is one. Five pages bound the work; if they end before the log does and the page is not full, the answer names
+        // where the scan stopped (next), and the caller asks again from there as it would from the last row of a full page.
+        List<BoxEventModel> kept = [];
+        string? cursor = before;
+        bool more = false;
+        for (int page = 0; page < MaxPages && kept.Count < count; page++)
+        {
+            more = false;
+            IReadOnlyList<BoxEvent> rows = store.List(new EventQuery(start, end, source, kind, camera, cursor, count));
+            foreach (BoxEvent row in rows)
+            {
+                if (MaySee(viewer, row))
+                {
+                    kept.Add(Model(row));
+                    if (kept.Count == count)
+                    {
+                        break;
+                    }
+                }
+            }
+
+            if (rows.Count < count)
+            {
+                break;
+            }
+
+            cursor = rows[^1].Id;
+            more = true;
+        }
+
+        return Results.Ok(new EventListModel(kept, more && kept.Count < count ? cursor : null));
+    }
+
+    private static DateTimeOffset? Time(string? value, string field, List<FieldError> errors)
+    {
+        if (value is null)
+        {
+            return null;
+        }
+
+        if (DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTimeOffset at))
+        {
+            return at;
+        }
+
+        errors.Add(new FieldError(field, $"{field} must be a time such as 2026-10-13T08:00:00Z."));
+        return null;
+    }
+
+    private static async Task<IResult> StreamAsync(HttpContext context, IEventBus bus, AccountStore accounts, TimeProvider time, IHostApplicationLifetime lifetime, ILoggerFactory loggers, IOptions<JsonOptions> json)
+    {
+        if (!context.WebSockets.IsWebSocketRequest)
+        {
+            return Problems.Of(StatusCodes.Status400BadRequest, Problems.Validation, "This address is a WebSocket");
+        }
+
+        if (ViewerOf(context) is not { } viewer)
+        {
+            return Problems.NoSession();
+        }
+
+        ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
+
+        // A stream lives no longer than the session that opened it: sign-out, a password change and expiry end it. The viewer is read once, at the
+        // upgrade, and not again: a change of the user's scope or permissions ends their sessions (Task 9), which closes this stream with 4401.
+        using var session = new SessionWatch(accounts, SessionMiddleware.SessionToken(context), time);
+        using var done = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, lifetime.ApplicationStopping, session.Ended);
+
+        // Listening begins before the upgrade is answered, so that a change made once the browser has its socket is never missed.
+        using var feed = new EventStreamFeed(bus, viewer, json.Value.SerializerOptions, StreamQueueLength, () => done.Cancel());
+        using WebSocket socket = await context.WebSockets.AcceptWebSocketAsync().ConfigureAwait(false);
+        ControlLog.EventStreamOpened(logger, context.SignedInUser()?.Name ?? "-");
+        ChannelReader<byte[]> outbox = feed.Messages;
+
+        // The browser's side is read on a token of its own: cancelling a read aborts the socket, and the close must still go out.
+        using var stopListening = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, lifetime.ApplicationStopping);
+        Task listening = ListenAsync(socket, done, stopListening.Token);
+        Task? sending = null;
+        try
+        {
+            while (await outbox.WaitToReadAsync(done.Token).ConfigureAwait(false))
+            {
+                while (outbox.TryRead(out byte[]? message))
+                {
+                    // The send is not cancelled with the stream: cancelling a send aborts the socket, and the close must still go out.
+                    sending = socket.SendAsync(message, WebSocketMessageType.Text, true, stopListening.Token);
+                    await sending.WaitAsync(done.Token).ConfigureAwait(false);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Ended: the session, the host, the browser, or a queue that filled.
+        }
+        catch (WebSocketException)
+        {
+            // The browser went away.
+        }
+
+        // A send still going when the stream ended gets a moment to finish; a browser that does not read is let go.
+        bool clear = true;
+        if (sending is { IsCompleted: false })
+        {
+            clear = await Task.WhenAny(sending, Task.Delay(CloseGrace, time)).ConfigureAwait(false) == sending;
+        }
+
+        if (sending is { IsCompleted: true })
+        {
+            try
+            {
+                await sending.ConfigureAwait(false);
+            }
+            catch (Exception error) when (error is WebSocketException or OperationCanceledException)
+            {
+                clear = false;
+            }
+        }
+
+        if (!clear)
+        {
+            socket.Abort();
+        }
+
+        (int code, string reason) = feed.TooSlow
+            ? (TooSlowCode, "too slow")
+            : session.Ended.IsCancellationRequested
+                ? (VideoRelay.SessionEndedCode, "session ended")
+                : lifetime.ApplicationStopping.IsCancellationRequested ? (VideoRelay.GoingAway, "going away") : ((int)WebSocketCloseStatus.NormalClosure, string.Empty);
+        if (clear && !context.RequestAborted.IsCancellationRequested && socket.State is WebSocketState.Open or WebSocketState.CloseReceived)
+        {
+            try
+            {
+                await socket.CloseOutputAsync((WebSocketCloseStatus)code, reason, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (WebSocketException)
+            {
+                // Gone already.
+            }
+        }
+
+        // The browser answers a close with its own; if it does not, the socket is given up after a moment.
+        await Task.WhenAny(listening, Task.Delay(CloseGrace, time)).ConfigureAwait(false);
+        await stopListening.CancelAsync().ConfigureAwait(false);
+        await listening.ConfigureAwait(false);
+        ControlLog.EventStreamEnded(logger, reason.Length > 0 ? reason : "closed", code);
+        return Results.Empty;
+    }
+
+    /// <summary>Reads what the browser sends, which is nothing the stream uses, so that its close is noticed.</summary>
+    private static async Task ListenAsync(WebSocket socket, CancellationTokenSource done, CancellationToken stop)
+    {
+        byte[] buffer = new byte[256];
+        try
+        {
+            while (socket.State is WebSocketState.Open)
+            {
+                WebSocketReceiveResult received = await socket.ReceiveAsync(buffer, stop).ConfigureAwait(false);
+                if (received.MessageType == WebSocketMessageType.Close)
+                {
+                    await done.CancelAsync().ConfigureAwait(false);
+                    return;
+                }
+            }
+
+            await done.CancelAsync().ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // Ended from the other side.
+        }
+        catch (WebSocketException)
+        {
+            await done.CancelAsync().ConfigureAwait(false);
+        }
+    }
+}
+
+/// <summary>
+/// What one event stream is sent: a subscription to the bus that keeps, as ready-to-send text, only the changes the viewer
+/// may see, in a queue of <c>capacity</c> messages. The filter runs here, before anything is queued. A viewer whose
+/// queue fills is too slow: <see cref="TooSlow"/> is set and <c>overflowed</c> is called once, and nothing more is queued.
+/// </summary>
+internal sealed class EventStreamFeed : IDisposable
+{
+    private readonly Channel<byte[]> _outbox;
+    private readonly IDisposable _subscription;
+    private int _tooSlow;
+
+    public EventStreamFeed(IEventBus bus, Principal viewer, JsonSerializerOptions json, int capacity, Action overflowed)
+    {
+        ArgumentNullException.ThrowIfNull(bus);
+        ArgumentNullException.ThrowIfNull(viewer);
+        ArgumentNullException.ThrowIfNull(json);
+        ArgumentNullException.ThrowIfNull(overflowed);
+        _outbox = Channel.CreateBounded<byte[]>(new BoundedChannelOptions(capacity) { FullMode = BoundedChannelFullMode.Wait, SingleReader = true });
+        _subscription = bus.Subscribe("event-stream", (change, _) =>
+        {
+            if (Volatile.Read(ref _tooSlow) == 0 && EventsApi.MaySee(viewer, change.Event))
+            {
+                byte[] message = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new EventStreamMessage("event", EventsApi.Model(change.Event)), json));
+                if (!_outbox.Writer.TryWrite(message) && Interlocked.Exchange(ref _tooSlow, 1) == 0)
+                {
+                    overflowed();
+                }
+            }
+
+            return ValueTask.CompletedTask;
+        });
+    }
+
+    /// <summary>The messages to send, in the order the changes were made.</summary>
+    public ChannelReader<byte[]> Messages => _outbox.Reader;
+
+    /// <summary>True once the queue filled.</summary>
+    public bool TooSlow => Volatile.Read(ref _tooSlow) != 0;
+
+    public void Dispose()
+    {
+        _subscription.Dispose();
+        _outbox.Writer.TryComplete();
+    }
+}

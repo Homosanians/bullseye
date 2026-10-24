@@ -269,3 +269,83 @@ public enum PictureFit
     /// <summary>The picture fills the tile and is distorted to fit.</summary>
     Stretch,
 }
+
+/// <summary>How the box keeps a camera's clock right (<c>clock.sync</c>).</summary>
+public enum ClockSyncMode
+{
+    /// <summary>The box sets the camera's clock from its own.</summary>
+    Box,
+
+    /// <summary>The camera is pointed at an NTP server (<c>clock.ntp_server</c>).</summary>
+    Ntp,
+
+    /// <summary>The box leaves the camera's clock alone.</summary>
+    Off,
+}
+
+/// <summary>Whether times show on a 24-hour or a 12-hour clock (<c>time.clock_format</c>).</summary>
+public enum ClockFormat
+{
+    /// <summary>13:05.</summary>
+    H24,
+
+    /// <summary>1:05 PM.</summary>
+    H12,
+}
+
+/// <summary>The order of day, month and year in dates (<c>time.date_format</c>).</summary>
+public enum DateFormat
+{
+    /// <summary>Day, month, year.</summary>
+    Dmy,
+
+    /// <summary>Month, day, year.</summary>
+    Mdy,
+
+    /// <summary>Year, month, day.</summary>
+    Ymd,
+}
+
+/// <summary>
+/// Time zone names for <c>time.zone</c>: IANA names as the settings carry them, whatever the
+/// system calls the zone.
+/// </summary>
+public static class SettingTimeZones
+{
+    /// <summary>The zone with this IANA name, or null when the system's time zone database does not know it.</summary>
+    public static TimeZoneInfo? Find(string? name)
+    {
+        if (string.IsNullOrEmpty(name) || name.Length > SettingLimits.MaxTimeZoneLength)
+        {
+            return null;
+        }
+
+        try
+        {
+            return TimeZoneInfo.FindSystemTimeZoneById(name);
+        }
+        catch (Exception error) when (error is TimeZoneNotFoundException or InvalidTimeZoneException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The IANA name of a zone: its id where that is one already, else the conversion of a Windows id.</summary>
+    public static string NameOf(TimeZoneInfo zone)
+    {
+        ArgumentNullException.ThrowIfNull(zone);
+        if (zone.Id.Contains('/', StringComparison.Ordinal) || zone.Id == "UTC")
+        {
+            return zone.Id;
+        }
+
+        return TimeZoneInfo.TryConvertWindowsIdToIanaId(zone.Id, out string? iana) ? iana : zone.Id;
+    }
+
+    /// <summary>The zone the container runs in (<paramref name="local"/>, normally <see cref="TimeZoneInfo.Local"/>), or UTC when it has no name the database knows.</summary>
+    public static TimeZoneInfo ContainerZoneOrUtc(TimeZoneInfo local)
+    {
+        ArgumentNullException.ThrowIfNull(local);
+        return Find(NameOf(local)) ?? TimeZoneInfo.Utc;
+    }
+}

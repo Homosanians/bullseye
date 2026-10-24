@@ -3,7 +3,15 @@
  * JSON body, so the client checks every answer here before the UI sees it.
  */
 import {
+  ACCESS_LEVELS,
+  CLOCK_STATES,
   DEVICE_KINDS,
+  EVENT_SEVERITIES,
+  MAIL_SECURITIES,
+  NOTIFICATION_GROUPS,
+  NOTIFICATION_TRIGGERS,
+  PERMISSIONS,
+  USER_STATUSES,
   HEALTH_STATUSES,
   PORT_ANSWERS,
   RATE_CONTROLS,
@@ -19,6 +27,35 @@ import {
   STREAM_ROLES,
   STREAM_STATES,
   type Adoption,
+  type AuditEntryModel,
+  type BoxEventModel,
+  type EventListResponse,
+  type BoxTime,
+  type CameraClock,
+  type CameraEventPath,
+  type CameraScopeModel,
+  type Case,
+  type CaseClip,
+  type CaseSummary,
+  type EventKind,
+  type Invite,
+  type InviteInspected,
+  type MailServer,
+  type Me,
+  type NetworkChecks,
+  type NetworkFacts,
+  type NetworkInterfaceFacts,
+  type NotificationRule,
+  type NotificationRules,
+  type NotificationTestResult,
+  type PushDevice,
+  type ShareCreated,
+  type ShareLinkModel,
+  type SharedCase,
+  type SharedClip,
+  type SharedDownload,
+  type UserCreated,
+  type UserSummary,
   type CameraCertificate,
   type CodecOptions,
   type Coverage,
@@ -243,10 +280,22 @@ function isFieldError(value: unknown): value is FieldError {
   );
 }
 
+/**
+ * Accepts an answer without `me`, as a server from before Phase 1b sends: `withMe` (in the
+ * client) turns it into null before the UI sees it, as `knownKind` does for a device.
+ */
 export function isSession(value: unknown): value is Session {
   return (
-    isRecord(value) && isOneOf(SESSION_STATES, value.state) && isNullable(isString)(value.userName)
+    isRecord(value) &&
+    isOneOf(SESSION_STATES, value.state) &&
+    isNullable(isString)(value.userName) &&
+    (value.me === undefined || value.me === null || isMe(value.me))
   );
+}
+
+/** A session answer with `me` always present. */
+export function withMe(session: Session): Session {
+  return { ...session, me: session.me ?? null };
 }
 
 export function isTimeRange(value: unknown): value is TimeRange {
@@ -637,5 +686,363 @@ export function isEncoderApplied(value: unknown): value is EncoderApplied {
         isString(difference.actual),
     ) &&
     typeof value.restartExpected === 'boolean'
+  );
+}
+
+// ---------- Phase 1b ----------
+
+const isStringArray = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every(isString);
+
+const isNullableIso = isNullable(isIso);
+
+function isCameraScope(value: unknown): value is CameraScopeModel {
+  return (
+    isRecord(value) &&
+    (value.kind === 'allExcept' || value.kind === 'noneExcept') &&
+    isStringArray(value.cameras)
+  );
+}
+
+const isPermissions = (value: unknown): boolean =>
+  Array.isArray(value) && value.every((permission) => isOneOf(PERMISSIONS, permission));
+
+export function isMe(value: unknown): value is Me {
+  return (
+    isRecord(value) &&
+    isString(value.id) &&
+    isString(value.name) &&
+    isNullable(isString)(value.email) &&
+    isOneOf(ACCESS_LEVELS, value.level) &&
+    isPermissions(value.permissions) &&
+    isBoolean(value.isAdmin) &&
+    isBoolean(value.mustChangePassword)
+  );
+}
+
+export function isUserSummary(value: unknown): value is UserSummary {
+  return (
+    isRecord(value) &&
+    isString(value.id) &&
+    isString(value.name) &&
+    isNullable(isString)(value.email) &&
+    isOneOf(ACCESS_LEVELS, value.level) &&
+    isPermissions(value.permissions) &&
+    isCameraScope(value.viewScope) &&
+    isCameraScope(value.editScope) &&
+    isOneOf(USER_STATUSES, value.status) &&
+    isNullableIso(value.lastActiveAt) &&
+    isBoolean(value.isYou)
+  );
+}
+
+export function isInvite(value: unknown): value is Invite {
+  return (
+    isRecord(value) && isString(value.link) && isIso(value.expiresAt) && isBoolean(value.emailed)
+  );
+}
+
+export function isUserCreated(value: unknown): value is UserCreated {
+  return isRecord(value) && isUserSummary(value.user) && isNullable(isInvite)(value.invite);
+}
+
+export function isInviteInspected(value: unknown): value is InviteInspected {
+  return isRecord(value) && isString(value.userName) && isIso(value.expiresAt);
+}
+
+export function isEventList(value: unknown): value is EventListResponse {
+  return (
+    isListOf(isBoxEvent)(value) &&
+    isRecord(value) &&
+    (value.next === undefined || isString(value.next))
+  );
+}
+
+export function isBoxEvent(value: unknown): value is BoxEventModel {
+  return (
+    isRecord(value) &&
+    isString(value.id) &&
+    isString(value.source) &&
+    isString(value.kind) &&
+    isNullable(isString)(value.cameraId) &&
+    isOneOf(EVENT_SEVERITIES, value.severity) &&
+    isIso(value.start) &&
+    isNullableIso(value.end) &&
+    isString(value.message)
+  );
+}
+
+export function isEventKind(value: unknown): value is EventKind {
+  return isRecord(value) && isString(value.source) && isString(value.kind);
+}
+
+export function isAuditEntry(value: unknown): value is AuditEntryModel {
+  return (
+    isRecord(value) &&
+    isString(value.id) &&
+    isIso(value.at) &&
+    (value.actorKind === 'user' || value.actorKind === 'share' || value.actorKind === 'system') &&
+    isNullable(isString)(value.actorName) &&
+    isString(value.action) &&
+    (value.outcome === 'done' || value.outcome === 'refused') &&
+    isNullable(isString)(value.cameraId) &&
+    isString(value.description) &&
+    isNumber(value.count)
+  );
+}
+
+function isNotificationRule(value: unknown): value is NotificationRule {
+  return (
+    isRecord(value) &&
+    isOneOf(NOTIFICATION_TRIGGERS, value.trigger) &&
+    isOneOf(NOTIFICATION_GROUPS, value.group) &&
+    isBoolean(value.push) &&
+    isBoolean(value.email) &&
+    isBoolean(value.pushAvailable) &&
+    isBoolean(value.emailAvailable) &&
+    isNullable(isString)(value.unavailableReason)
+  );
+}
+
+export function isNotificationRules(value: unknown): value is NotificationRules {
+  return (
+    isRecord(value) &&
+    Array.isArray(value.rules) &&
+    value.rules.every(isNotificationRule) &&
+    isCameraScope(value.cameras)
+  );
+}
+
+export function isNotificationTestResult(value: unknown): value is NotificationTestResult {
+  return (
+    isRecord(value) &&
+    isNumber(value.sent) &&
+    isNumber(value.failed) &&
+    isNullable(isString)(value.problem)
+  );
+}
+
+export function isPushKey(value: unknown): value is { publicKey: string } {
+  return isRecord(value) && isString(value.publicKey) && value.publicKey !== '';
+}
+
+export function isPushDevice(value: unknown): value is PushDevice {
+  return (
+    isRecord(value) &&
+    isString(value.id) &&
+    isString(value.label) &&
+    isIso(value.createdAt) &&
+    isNullableIso(value.lastDeliveredAt) &&
+    isBoolean(value.failing)
+  );
+}
+
+/** A `password` member, whatever it holds, is a server mistake: the answer must fail loudly. */
+export function isMailServer(value: unknown): value is MailServer {
+  return (
+    isRecord(value) &&
+    !('password' in value) &&
+    isBoolean(value.configured) &&
+    isString(value.host) &&
+    isNumber(value.port) &&
+    isOneOf(MAIL_SECURITIES, value.security) &&
+    isString(value.userName) &&
+    isBoolean(value.passwordSet) &&
+    isString(value.fromAddress)
+  );
+}
+
+const isCaseStatus = (value: unknown): value is 'open' | 'closed' =>
+  value === 'open' || value === 'closed';
+
+export function isCaseSummary(value: unknown): value is CaseSummary {
+  return (
+    isRecord(value) &&
+    isString(value.id) &&
+    isString(value.title) &&
+    isCaseStatus(value.status) &&
+    isNumber(value.clipCount) &&
+    isStringArray(value.cameraIds) &&
+    isString(value.ownerName) &&
+    isIso(value.updatedAt)
+  );
+}
+
+export function isCaseClip(value: unknown): value is CaseClip {
+  return (
+    isRecord(value) &&
+    isString(value.id) &&
+    isString(value.cameraId) &&
+    isString(value.cameraName) &&
+    isOneOf(STREAM_ROLES, value.stream) &&
+    isIso(value.start) &&
+    isIso(value.end) &&
+    isString(value.note) &&
+    isString(value.addedBy) &&
+    isIso(value.addedAt)
+  );
+}
+
+function isShareLink(value: unknown): value is ShareLinkModel {
+  return (
+    isRecord(value) &&
+    isString(value.id) &&
+    isIso(value.createdAt) &&
+    isIso(value.expiresAt) &&
+    isNumber(value.maxViewers) &&
+    isNumber(value.viewers) &&
+    (value.state === 'active' || value.state === 'expired' || value.state === 'revoked')
+  );
+}
+
+export function isCase(value: unknown): value is Case {
+  return (
+    isRecord(value) &&
+    isString(value.id) &&
+    isString(value.title) &&
+    isString(value.summary) &&
+    isCaseStatus(value.status) &&
+    isString(value.ownerName) &&
+    isIso(value.createdAt) &&
+    isIso(value.updatedAt) &&
+    Array.isArray(value.clips) &&
+    value.clips.every(isCaseClip) &&
+    Array.isArray(value.shares) &&
+    value.shares.every(isShareLink) &&
+    isBoolean(value.canShare)
+  );
+}
+
+export function isShareCreated(value: unknown): value is ShareCreated {
+  return isRecord(value) && isShareLink(value.share) && isString(value.link);
+}
+
+function isSharedClip(value: unknown): value is SharedClip {
+  return (
+    isRecord(value) &&
+    isString(value.id) &&
+    isString(value.cameraName) &&
+    isOneOf(STREAM_ROLES, value.stream) &&
+    isIso(value.start) &&
+    isIso(value.end) &&
+    isString(value.note)
+  );
+}
+
+export function isSharedCase(value: unknown): value is SharedCase {
+  return (
+    isRecord(value) &&
+    isString(value.title) &&
+    isString(value.summary) &&
+    isIso(value.expiresAt) &&
+    Array.isArray(value.clips) &&
+    value.clips.every(isSharedClip)
+  );
+}
+
+/**
+ * A path on this origin: no scheme, not protocol-relative, and no backslash (a slash followed by
+ * a backslash acts as protocol-relative in a browser), whitespace or control character.
+ */
+export function isSameOriginPath(value: string): boolean {
+  return (
+    value !== '' &&
+    !/^[a-z][a-z0-9+.-]*:/i.test(value) &&
+    !/[\\\s]/.test(value) &&
+    !Array.from({ length: value.length }, (_, index) => value.charCodeAt(index)).some(
+      (code) => code <= 0x1f || code === 0x7f,
+    ) &&
+    !value.startsWith('//')
+  );
+}
+
+export function isSharedDownload(value: unknown): value is SharedDownload {
+  return isRecord(value) && isString(value.url) && isSameOriginPath(value.url);
+}
+
+function isNetworkInterface(value: unknown): value is NetworkInterfaceFacts {
+  return (
+    isRecord(value) &&
+    isString(value.name) &&
+    isBoolean(value.up) &&
+    isNullable(isString)(value.mac) &&
+    isStringArray(value.addresses)
+  );
+}
+
+export function isNetworkFacts(value: unknown): value is NetworkFacts {
+  return (
+    isRecord(value) &&
+    isString(value.hostname) &&
+    isBoolean(value.inContainer) &&
+    Array.isArray(value.interfaces) &&
+    value.interfaces.every(isNetworkInterface) &&
+    isStringArray(value.gateways) &&
+    isStringArray(value.dnsServers) &&
+    isNullable(isNumber)(value.httpsPort) &&
+    isNullable(isNumber)(value.httpPort) &&
+    isBoolean(value.proxyMode) &&
+    isString(value.basePath) &&
+    isStringArray(value.trustedProxies) &&
+    isStringArray(value.hostnames) &&
+    isStringArray(value.certificateAddresses) &&
+    isNullable(isString)(value.publicUrl)
+  );
+}
+
+export function isNetworkChecks(value: unknown): value is NetworkChecks {
+  return (
+    isRecord(value) &&
+    Array.isArray(value.checks) &&
+    value.checks.every(
+      (check) =>
+        isRecord(check) && isString(check.target) && isBoolean(check.ok) && isString(check.detail),
+    )
+  );
+}
+
+export function isBoxTime(value: unknown): value is BoxTime {
+  return (
+    isRecord(value) &&
+    isString(value.zone) &&
+    (value.clockFormat === '24h' || value.clockFormat === '12h') &&
+    (value.dateFormat === 'dmy' || value.dateFormat === 'mdy' || value.dateFormat === 'ymd') &&
+    isIso(value.now) &&
+    isRecord(value.ntp) &&
+    isString(value.ntp.server) &&
+    (value.ntp.state === 'ok' ||
+      value.ntp.state === 'no-answer' ||
+      value.ntp.state === 'unchecked') &&
+    isNullable(isNumber)(value.ntp.offsetMs) &&
+    isNullableIso(value.ntp.answeredAt)
+  );
+}
+
+export function isCameraClock(value: unknown): value is CameraClock {
+  return (
+    isRecord(value) &&
+    isString(value.cameraId) &&
+    (value.mode === 'box' || value.mode === 'ntp' || value.mode === 'off') &&
+    isOneOf(CLOCK_STATES, value.state) &&
+    isNullable(isNumber)(value.offsetMs) &&
+    isNullableIso(value.measuredAt) &&
+    (value.zoneTakenAs === null ||
+      value.zoneTakenAs === 'posix-rule' ||
+      value.zoneTakenAs === 'fixed-offset') &&
+    isNullableIso(value.lastSetAt) &&
+    isNullable(isString)(value.problem)
+  );
+}
+
+export function isCameraEventPath(value: unknown): value is CameraEventPath {
+  return (
+    isRecord(value) &&
+    (value.path === 'pullpoint' || value.path === 'basic' || value.path === 'none') &&
+    (value.state === 'receiving' ||
+      value.state === 'subscribing' ||
+      value.state === 'failing' ||
+      value.state === 'none') &&
+    isNullableIso(value.lastEventAt) &&
+    isNullable(isString)(value.reason)
   );
 }
