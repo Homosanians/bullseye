@@ -146,6 +146,11 @@ function AddPresetForm({
   const [name, setName] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const field = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    field.current?.focus();
+    field.current?.select();
+  }, []);
   const trimmed = name.trim();
   const submit = (event: SyntheticEvent) => {
     event.preventDefault();
@@ -161,13 +166,10 @@ function AddPresetForm({
     <form onSubmit={submit} className={styles.ptzAddForm} aria-label="Add preset">
       <TextInput
         label="Preset name"
+        ref={field}
         value={name}
         maxLength={80}
         autoComplete="off"
-        autoFocus
-        onFocus={(event) => {
-          event.currentTarget.select();
-        }}
         onChange={(event) => {
           setName(event.target.value);
         }}
