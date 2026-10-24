@@ -50,11 +50,44 @@ export function mockLiveScript(url: string): MockLiveScript {
   return { kind: 'silent', init };
 }
 
+const eventSockets = new Set<WebSocketLike>();
+
+/** An events socket (the log screen's): it opens and stays open;  is what it hears. */
+function createMockEventsSocket(): WebSocketLike & { readonly label: string } {
+  const socket: WebSocketLike & { readonly label: string } = {
+    label: MOCK_LIVE_MARK,
+    binaryType: '',
+    onopen: null,
+    onmessage: null,
+    onclose: null,
+    onerror: null,
+    close() {
+      eventSockets.delete(socket);
+    },
+  };
+  eventSockets.add(socket);
+  setTimeout(() => {
+    if (eventSockets.has(socket)) socket.onopen?.();
+  }, 0);
+  return socket;
+}
+
+/** Says an event to every open mocked events socket, as the server's `{ type: 'event', event }` message. */
+export function emitMockBoxEvent(event: unknown): void {
+  for (const socket of eventSockets) {
+    socket.onmessage?.({ data: JSON.stringify({ type: 'event', event }) });
+  }
+}
+
 /** A socket that never touches the network. Everything it says arrives on a later task, as from a network. */
 export function createMockLiveSocket(
   url: string,
-  script: MockLiveScript = mockLiveScript(url),
+  script?: MockLiveScript,
 ): WebSocketLike & { readonly label: string } {
+  if (script === undefined && /\/events\/stream(?:\?.*)?$/.test(url)) {
+    return createMockEventsSocket();
+  }
+  script ??= mockLiveScript(url);
   const timers = new Set<ReturnType<typeof setTimeout>>();
   let closed = false;
 
