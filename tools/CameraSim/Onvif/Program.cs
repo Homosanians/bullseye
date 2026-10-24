@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using System.Text.Json;
 using Bullseye.Tools.CameraSim.Onvif;
 
 // The ONVIF half of CameraSim. Test-only; never part of a release.
@@ -30,6 +31,18 @@ using Bullseye.Tools.CameraSim.Onvif;
 //                              HTTPS camera, one H.265 main profile, a cam/realmonitor stream address), default 8444.
 //   CAMERASIM_ONVIF_PTZ_PORT   the port of the first of seven PTZ cameras (full, fixed slots, blind, home lies, read only, fixed home, no home),
 //                              default 8452; the others follow it. POST /camerasim/ptz-reset on a camera's own port resets its head and presets.
+//   CAMERASIM_ONVIF_EVENTS_PORT the port of the first of four event cameras, default 8460; the others follow it. (1) PullPoint and
+//                              Basic Notification, motion and Profile M objects, clock right. (2) Basic Notification only.
+//                              (3) No Events service. (4) PullPoint only, clock 12 s ahead, a time zone that takes a fixed offset only.
+//                              On a camera's own port:
+//                                POST /camerasim/events/raise   {"event": "motion-start" | "motion-stop" | "tamper" | "tamper-stop" |
+//                                                                "person" | "vehicle" | "pulse"} raises it to every live subscription
+//                                POST /camerasim/events/reset   drops every subscription (a camera that forgot them)
+//                                POST /camerasim/clock          {"offsetSeconds": 12, "refuseSet": true} changes the clock while it runs
+//                                                               (any camera; either field may be left out)
+//                              A Basic Notification is posted to the address the subscriber named, whatever host that is: bind the
+//                              simulator to this machine only (the default) unless the network is trusted.
+//                              That address can be the simulator's own /camerasim/* control paths; redirects from it are not followed.
 //   CAMERASIM_ONVIF_DISCOVERY  set to 1 to answer WS-Discovery probes on UDP 3702. Off by default.
 //                              When on, a probe is answered with one datagram per camera, sent to the
 //                              probe's source address and nowhere else. A source address can be
@@ -113,6 +126,19 @@ if (!responders.TryAdd(ptzSlowPort, new OnvifResponder(SimulatedCamera.PtzSlowHt
     return 2;
 }
 
+// The event cameras (Task 33): four in a row from the first port, which does not follow the first camera's port.
+using var notifier = new NotificationPoster();
+int eventsFirstPort = int.Parse(Setting("CAMERASIM_ONVIF_EVENTS_PORT", SimulatedCamera.EventsFirstPort.ToString(CultureInfo.InvariantCulture)), CultureInfo.InvariantCulture);
+foreach ((int offset, SimulatedCamera eventsCamera) in SimulatedCamera.EventsByPort.Select(pair => (pair.Key - SimulatedCamera.EventsFirstPort, pair.Value)))
+{
+    var responder = new OnvifResponder(eventsCamera, TimeProvider.System) { RtspPort = rtspPort, NotificationSender = (consumer, envelope, cancellation) => notifier.PostAsync(consumer, envelope, cancellation) };
+    if (!responders.TryAdd(eventsFirstPort + offset, responder))
+    {
+        Console.Error.WriteLine($"CAMERASIM_ONVIF_EVENTS_PORT {eventsFirstPort} makes a port that is one of the other cameras' ports.");
+        return 2;
+    }
+}
+
 // The camera whose main and sub differ in shape (16:9 and 4:3), for the one-camera view's layout tests.
 int widePort = int.Parse(Setting("CAMERASIM_ONVIF_WIDE_PORT", SimulatedCamera.WidePort.ToString(CultureInfo.InvariantCulture)), CultureInfo.InvariantCulture);
 if (!responders.TryAdd(widePort, new OnvifResponder(SimulatedCamera.Wide, TimeProvider.System) { RtspPort = rtspPort }))
@@ -159,7 +185,7 @@ builder.WebHost.ConfigureKestrel(kestrel =>
 builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = TimeSpan.FromSeconds(2));
 WebApplication app = builder.Build();
 
-app.MapPost("/onvif/{service}", async (HttpContext context, IHostApplicationLifetime lifetime) =>
+var onvifHandler = async (HttpContext context, IHostApplicationLifetime lifetime) =>
 {
     if (!responders.TryGetValue(context.Connection.LocalPort, out OnvifResponder? responder))
     {
@@ -188,7 +214,7 @@ app.MapPost("/onvif/{service}", async (HttpContext context, IHostApplicationLife
             await Task.Delay(responder.Camera.AnswerDelay, stopping.Token);
         }
 
-        OnvifReply reply = responder.Handle(request, context.Request.Host.Value ?? "localhost");
+        OnvifReply reply = await responder.HandleAsync(request, context.Request.Host.Value ?? "localhost", context.Request.Path.Value ?? "/", stopping.Token);
         context.Response.StatusCode = reply.Status;
         context.Response.ContentType = "application/soap+xml; charset=utf-8";
         await context.Response.WriteAsync(reply.Body, stopping.Token);
@@ -198,6 +224,104 @@ app.MapPost("/onvif/{service}", async (HttpContext context, IHostApplicationLife
         // The client went away, or the simulator is stopping: there is nobody to answer.
         context.Abort();
     }
+};
+app.MapPost("/onvif/{service}", onvifHandler);
+
+// The calls on a subscription go to the address the camera gave it (a pull point or a Basic Notification subscription).
+app.MapPost("/onvif/events/{kind}/{id}", onvifHandler);
+
+// Raises one event to every live subscription of the event camera this request was made to.
+app.MapPost("/camerasim/events/raise", async (HttpContext context, IHostApplicationLifetime lifetime) =>
+{
+    if (!responders.TryGetValue(context.Connection.LocalPort, out OnvifResponder? responder) || !responder.Camera.HasEventsService)
+    {
+        return Results.NotFound();
+    }
+
+    using var stopping = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, lifetime.ApplicationStopping);
+    JsonElement body = await ReadJsonAsync(context.Request, stopping.Token);
+    SimEvent? raised = body.ValueKind == JsonValueKind.Object && body.TryGetProperty("event", out JsonElement name) && name.ValueKind == JsonValueKind.String
+        ? name.GetString() switch
+        {
+            "motion-start" => SimEvent.Motion(true),
+            "motion-stop" => SimEvent.Motion(false),
+            "tamper" => SimEvent.Tamper(true),
+            "tamper-stop" => SimEvent.Tamper(false),
+            "person" when responder.Camera.HasAnalyticsEvents => SimEvent.Person(),
+            "vehicle" when responder.Camera.HasAnalyticsEvents => SimEvent.Vehicle(),
+            "pulse" => SimEvent.Pulse(),
+            _ => null,
+        }
+        : null;
+    if (raised is null)
+    {
+        return Results.BadRequest("event is one of motion-start, motion-stop, tamper, tamper-stop, person, vehicle (a camera with analytics) or pulse");
+    }
+
+    await responder.CameraEvents.RaiseAsync(raised, stopping.Token);
+    return Results.NoContent();
+});
+
+// Makes the camera forget every subscription, so that a test sees the box subscribe again.
+app.MapPost("/camerasim/events/reset", (HttpContext context) =>
+{
+    if (!responders.TryGetValue(context.Connection.LocalPort, out OnvifResponder? responder) || !responder.Camera.HasEventsService)
+    {
+        return Results.NotFound();
+    }
+
+    responder.CameraEvents.Reset();
+    return Results.NoContent();
+});
+
+// Changes the clock of the camera this request was made to while it runs: how far it is from real time, and whether it refuses to be set.
+app.MapPost("/camerasim/clock", async (HttpContext context, IHostApplicationLifetime lifetime) =>
+{
+    if (!responders.TryGetValue(context.Connection.LocalPort, out OnvifResponder? responder))
+    {
+        return Results.NotFound();
+    }
+
+    using var stopping = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, lifetime.ApplicationStopping);
+    JsonElement body = await ReadJsonAsync(context.Request, stopping.Token);
+    if (body.ValueKind != JsonValueKind.Object)
+    {
+        return Results.BadRequest("A JSON object with offsetSeconds and/or refuseSet");
+    }
+
+    double? offset = null;
+    bool? refuse = null;
+    if (body.TryGetProperty("offsetSeconds", out JsonElement seconds))
+    {
+        if (seconds.ValueKind != JsonValueKind.Number || !seconds.TryGetDouble(out double value) || Math.Abs(value) > 10 * 365 * 24 * 3600)
+        {
+            return Results.BadRequest("offsetSeconds is a number of seconds");
+        }
+
+        offset = value;
+    }
+
+    if (body.TryGetProperty("refuseSet", out JsonElement refuseSet))
+    {
+        if (refuseSet.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+        {
+            return Results.BadRequest("refuseSet is true or false");
+        }
+
+        refuse = refuseSet.GetBoolean();
+    }
+
+    if (offset is { } span)
+    {
+        responder.CameraClock.Offset = TimeSpan.FromSeconds(span);
+    }
+
+    if (refuse is { } value2)
+    {
+        responder.CameraClock.RefuseSet = value2;
+    }
+
+    return Results.NoContent();
 });
 
 // Puts the PTZ camera this request was made to back as it was at start: its head, presets and home.
@@ -270,6 +394,26 @@ static async Task<string?> ReadRequestAsync(HttpRequest request, CancellationTok
     }
 
     return Encoding.UTF8.GetString(body.GetBuffer(), 0, (int)body.Length);
+}
+
+// The body of a control request as JSON; an empty or invalid body is an undefined element.
+static async Task<JsonElement> ReadJsonAsync(HttpRequest request, CancellationToken cancellation)
+{
+    string? text = await ReadRequestAsync(request, cancellation);
+    if (string.IsNullOrWhiteSpace(text))
+    {
+        return default;
+    }
+
+    try
+    {
+        using JsonDocument document = JsonDocument.Parse(text);
+        return document.RootElement.Clone();
+    }
+    catch (JsonException)
+    {
+        return default;
+    }
 }
 
 static string Setting(string name, string fallback)

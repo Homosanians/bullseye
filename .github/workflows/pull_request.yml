@@ -53,6 +53,8 @@ jobs:
           retention-days: 7
 
   camerasim:
+    # Heavy jobs wait for the quick checks, so a broken change fails in minutes.
+    needs: [dotnet]
     name: CameraSim - Smoke
     runs-on: self-hosted
     timeout-minutes: 20
@@ -96,6 +98,7 @@ jobs:
         run: docker compose --file tools/CameraSim/compose.yaml down --volumes
 
   image:
+    needs: [dotnet, web-lint, web-test]
     name: Image - Build and smoke
     runs-on: self-hosted
     timeout-minutes: 25
@@ -129,6 +132,8 @@ jobs:
   # while a camera records. The image job above builds the same image; when both have been green
   # for a week, the smoke test becomes this job's first step and the image job goes.
   e2e:
+    # After camerasim: both use the "bullseye-sim" Docker project, never at once.
+    needs: [image, camerasim]
     name: E2E - Image with CameraSim
     runs-on: self-hosted
     # Two stacks one after the other (the API test, then the browser test with its 75 s of
@@ -235,6 +240,7 @@ jobs:
         run: npm run build:check
 
   web-e2e:
+    needs: [web-lint, web-test]
     name: Web - E2E Tests
     runs-on: self-hosted
     timeout-minutes: 15

@@ -51,7 +51,7 @@ public sealed partial class OnvifResponder(SimulatedCamera camera, TimeProvider 
     /// <summary>True for a camera served over HTTPS: the service addresses it hands out say https.</summary>
     public bool Secure { get; init; }
 
-    private DateTimeOffset CameraNow => time.GetUtcNow() + ClockOffset;
+    private DateTimeOffset CameraNow => CameraClock.Now(time);
 
     private OnvifReply SynchronizationPoint(SimulatedProfile profile, bool media2)
     {
@@ -68,11 +68,31 @@ public sealed partial class OnvifResponder(SimulatedCamera camera, TimeProvider 
         return Ok(media2 ? "<tr2:SetSynchronizationPointResponse/>" : "<trt:SetSynchronizationPointResponse/>");
     }
 
+    /// <summary>
+    /// Answers one call at once. A PullMessages call returns what is waiting and does not wait for more;
+    /// <see cref="HandleAsync"/> waits.
+    /// </summary>
     /// <param name="request">The SOAP envelope the client posted.</param>
     /// <param name="authority">The host and port the client addressed; the camera uses them in the addresses it hands out.</param>
-    public OnvifReply Handle(string request, string authority)
+    public OnvifReply Handle(string request, string authority) => Handle(request, authority, DevicePath);
+
+    /// <inheritdoc cref="Handle(string, string)"/>
+    /// <param name="path">The path the request was posted to; the calls on a subscription are told apart by it.</param>
+    public OnvifReply Handle(string request, string authority, string path) =>
+        HandleCoreAsync(request, authority, path, wait: false, CancellationToken.None).GetAwaiter().GetResult();
+
+    /// <summary>Answers one call; a PullMessages call waits up to its Timeout for a message, as a long poll does.</summary>
+    /// <param name="request">The SOAP envelope the client posted.</param>
+    /// <param name="authority">The host and port the client addressed.</param>
+    /// <param name="path">The path the request was posted to.</param>
+    /// <param name="cancellation">Ends the wait when the client goes away.</param>
+    public Task<OnvifReply> HandleAsync(string request, string authority, string path, CancellationToken cancellation) =>
+        HandleCoreAsync(request, authority, path, wait: true, cancellation);
+
+    private async Task<OnvifReply> HandleCoreAsync(string request, string authority, string path, bool wait, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(authority);
+        ArgumentNullException.ThrowIfNull(path);
         XElement? envelope = Parse(request);
         XElement? call = envelope?.Elements().FirstOrDefault(element => element.Name.LocalName == "Body")?.Elements().FirstOrDefault();
         if (envelope is null || call is null)
@@ -94,7 +114,10 @@ public sealed partial class OnvifResponder(SimulatedCamera camera, TimeProvider 
         string? token = call.Descendants().FirstOrDefault(element => element.Name.LocalName is "ProfileToken" or "ConfigurationToken")?.Value.Trim();
         return name switch
         {
-            "GetSystemDateAndTime" => Ok(SystemDateAndTime()),
+            "GetSystemDateAndTime" => SystemDateAndTime(),
+            "SetSystemDateAndTime" => SetSystemDateAndTime(call),
+            "GetNTP" => GetNtp(),
+            "SetNTP" => SetNtp(call),
             "GetDeviceInformation" => Ok(
                 $"<tds:GetDeviceInformationResponse><tds:Manufacturer>{Escape(camera.Manufacturer)}</tds:Manufacturer>"
                 + $"<tds:Model>{Escape(camera.Model)}</tds:Model><tds:FirmwareVersion>1.0</tds:FirmwareVersion>"
@@ -102,6 +125,7 @@ public sealed partial class OnvifResponder(SimulatedCamera camera, TimeProvider 
             "GetCapabilities" => Ok(
                 "<tds:GetCapabilitiesResponse><tds:Capabilities>"
                 + $"<tt:Device><tt:XAddr>{Service(services, "device_service")}</tt:XAddr></tt:Device>"
+                + (camera.HasEventsService ? EventsCapabilities(services) : string.Empty)
                 + $"<tt:Media><tt:XAddr>{Service(services, "media")}</tt:XAddr><tt:StreamingCapabilities>"
                 + "<tt:RTPMulticast>false</tt:RTPMulticast><tt:RTP_TCP>true</tt:RTP_TCP><tt:RTP_RTSP_TCP>true</tt:RTP_RTSP_TCP>"
                 + "</tt:StreamingCapabilities></tt:Media>"
@@ -112,6 +136,7 @@ public sealed partial class OnvifResponder(SimulatedCamera camera, TimeProvider 
                 + ServiceEntry("http://www.onvif.org/ver10/device/wsdl", Service(services, "device_service"), 2)
                 + ServiceEntry(MediaWsdl, Service(services, "media"), 2)
                 + ServiceEntry(Media2Wsdl, Service(services, "media2"), 1)
+                + (camera.HasEventsService ? ServiceEntry(EventsWsdl, Service(services, "events"), 2) : string.Empty)
                 + (camera.Ptz is null ? string.Empty : ServiceEntry(PtzWsdl, Service(services, "ptz"), 2))
                 + "</tds:GetServicesResponse>"),
             "GetProfiles" when camera.RefusesFirstMediaService => NotSupported(name),
@@ -130,6 +155,8 @@ public sealed partial class OnvifResponder(SimulatedCamera camera, TimeProvider 
                 : NoProfile(),
             "SetVideoEncoderConfiguration" when media2 && !camera.HasSecondMediaService => NotSupported(name),
             "SetVideoEncoderConfiguration" => SetEncoder(call),
+            _ when camera.HasEventsService && IsEventsCall(name) && (name != "SetSynchronizationPoint" || call.Name.NamespaceName == EventsWsdl)
+                => await HandleEventsAsync(name, call, services, path, wait, cancellation).ConfigureAwait(false),
             "SetSynchronizationPoint" when media2 && !camera.HasSecondMediaService => NotSupported(name),
             "SetSynchronizationPoint" => camera.Profiles.FirstOrDefault(profile => profile.Token == token) is { } profile
                 ? SynchronizationPoint(profile, media2)
@@ -219,13 +246,6 @@ public sealed partial class OnvifResponder(SimulatedCamera camera, TimeProvider 
         return CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(expected), Encoding.UTF8.GetBytes(digest.Trim()));
     }
 
-    private string SystemDateAndTime()
-    {
-        DateTimeOffset now = CameraNow;
-        return string.Create(
-            CultureInfo.InvariantCulture,
-            $"<tds:GetSystemDateAndTimeResponse><tds:SystemDateAndTime><tt:DateTimeType>NTP</tt:DateTimeType><tt:DaylightSavings>false</tt:DaylightSavings><tt:TimeZone><tt:TZ>UTC0</tt:TZ></tt:TimeZone><tt:UTCDateTime><tt:Time><tt:Hour>{now.Hour}</tt:Hour><tt:Minute>{now.Minute}</tt:Minute><tt:Second>{now.Second}</tt:Second></tt:Time><tt:Date><tt:Year>{now.Year}</tt:Year><tt:Month>{now.Month}</tt:Month><tt:Day>{now.Day}</tt:Day></tt:Date></tt:UTCDateTime></tds:SystemDateAndTime></tds:GetSystemDateAndTimeResponse>");
-    }
 
     private SimulatedProfile? Find(string? token) =>
         string.IsNullOrEmpty(token) ? camera.Profiles[0] : camera.Profiles.FirstOrDefault(profile => profile.Token == token);
