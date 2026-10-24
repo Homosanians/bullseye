@@ -146,6 +146,9 @@ public static class Problems
     /// </summary>
     public const string TooManyRecordings = "urn:bullseye:problem:too-many-recordings";
 
+    /// <summary>422: the address of a push subscription is not a known push service (Task 17).</summary>
+    public const string PushEndpointRefused = "urn:bullseye:problem:push-endpoint-refused";
+
     /// <summary>5xx: something failed on the server. Nothing about it is in the answer; the log has the type and the stack.</summary>
     public const string Internal = "urn:bullseye:problem:internal-error";
 

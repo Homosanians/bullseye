@@ -5,6 +5,7 @@ using Bullseye.Control.Host.Adoption;
 using Bullseye.Control.Host.Events;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Media;
+using Bullseye.Control.Host.Notifications;
 using Bullseye.Control.Host.Store;
 using Bullseye.Control.Onvif;
 using Bullseye.Tests.Unit.CameraSim;
@@ -188,6 +189,9 @@ internal sealed class ControlHostFixture : IAsyncDisposable
             SignInService.MaxConcurrentChecks,
             TimeSpan.Zero));
         builder.Services.AddSingleton<IStartupFilter, TestAddressFilter>();
+
+        // The real channels (push, e-mail) would answer for the matrix in tests that mean to use a fake; a test that wants one adds it.
+        builder.Services.RemoveAll<INotificationChannel>();
 
         // The background parts of the logs (the audit writer, the daily purges, the system event watch) keep timers on the test clock,
         // and tests that read what timers the code under test sets (the media link's) would read these too. Left out unless a test

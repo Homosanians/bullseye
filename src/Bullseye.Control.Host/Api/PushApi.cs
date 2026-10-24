@@ -1,0 +1,174 @@
+using System.Buffers.Text;
+using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Host.Hosting;
+using Bullseye.Control.Host.Notifications;
+using Bullseye.Control.Host.Store;
+using Bullseye.Security.WebPush;
+
+namespace Bullseye.Control.Host.Api;
+
+/// <summary>The keys of a browser's push subscription, base64url as the browser gives them.</summary>
+public sealed record PushKeysRequest(string? P256dh, string? Auth);
+
+/// <summary>The body of <c>POST notifications/push/subscriptions</c>: what <c>PushSubscription.toJSON()</c> gives, and a label.</summary>
+public sealed record PushSubscriptionRequest(string? Endpoint, PushKeysRequest? Keys, string? Label);
+
+/// <summary>One device as the API shows it. Never the address or the keys: they let anyone send to the device.</summary>
+public sealed record PushDeviceModel(string Id, string Label, DateTimeOffset CreatedAt, DateTimeOffset? LastDeliveredAt, bool Failing)
+{
+    public static PushDeviceModel Of(PushSubscriptionRecord device) => new(device.Id, device.Label, device.CreatedUtc, device.LastDeliveredUtc, device.IsFailing);
+}
+
+/// <summary>The answer of <c>GET notifications/push/key</c>.</summary>
+public sealed record PushKeyModel(string PublicKey);
+
+/// <summary>
+/// The devices a user is pushed to (Task 17). Every route is for the signed-in user's own devices; none takes a user id, and
+/// another user's device answers 404 as one that does not exist.
+/// </summary>
+public static class PushApi
+{
+    public const int MaxBodyBytes = 8 * 1024;
+    public const int MaxEndpointLength = 2048;
+    public const int MaxLabelLength = 100;
+
+    private const int PublicKeyBytes = 65;
+    private const int AuthBytes = 16;
+
+    public static void Map(RouteGroupBuilder api)
+    {
+        ArgumentNullException.ThrowIfNull(api);
+        RouteGroupBuilder group = api.MapGroup(string.Empty).WithTags("Notifications");
+
+        group.MapGet("notifications/push/key", GetKey)
+            .RequireAccess(AccessAction.UseApp)
+            .WithName("GetPushKey")
+            .Produces<PushKeyModel>();
+
+        group.MapGet("notifications/push/subscriptions", List)
+            .RequireAccess(AccessAction.UseApp)
+            .WithName("ListPushSubscriptions")
+            .Produces<ListModel<PushDeviceModel>>();
+
+        group.MapPost("notifications/push/subscriptions", AddAsync)
+            .RequireAccess(AccessAction.UseApp)
+            .WithName("AddPushSubscription")
+            .TakesJson<PushSubscriptionRequest>()
+            .Produces<PushDeviceModel>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
+            .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapDelete("notifications/push/subscriptions/{subscriptionId}", Remove)
+            .RequireAccess(AccessAction.UseApp)
+            .WithName("RemovePushSubscription")
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+    }
+
+    private static IResult GetKey(VapidSigner signer) => Results.Ok(new PushKeyModel(signer.PublicKey));
+
+    private static IResult List(HttpContext context, PushSubscriptionStore store) =>
+        Results.Ok(new ListModel<PushDeviceModel>([.. store.ForUser(context.SignedInUser()!.Id).Select(PushDeviceModel.Of)]));
+
+    private static async Task<IResult> AddAsync(HttpContext context, PushSubscriptionStore store, PushHosts hosts, ILoggerFactory loggers)
+    {
+        JsonBody.Read<PushSubscriptionRequest> body = await JsonBody.ReadAsync<PushSubscriptionRequest>(context, MaxBodyBytes).ConfigureAwait(false);
+        if (body.Problem is not null)
+        {
+            return body.Problem;
+        }
+
+        PushSubscriptionRequest request = body.Value!;
+        UserRecord user = context.SignedInUser()!;
+        ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
+
+        // The address first: a refused one says so with its own problem type and is not looked at any further.
+        if (request.Endpoint is not { Length: > 0 and <= MaxEndpointLength } text
+            || !Uri.TryCreate(text, UriKind.Absolute, out Uri? endpoint)
+            || !PushEndpoints.IsAllowed(endpoint, hosts.Extra))
+        {
+            ControlLog.PushEndpointRefused(logger, user.Id);
+            return Problems.Of(StatusCodes.Status422UnprocessableEntity, Problems.PushEndpointRefused, "This push service is not one Bullseye sends to.");
+        }
+
+        var errors = new List<FieldError>();
+        byte[]? p256dh = Decode(request.Keys?.P256dh, PublicKeyBytes);
+        if (p256dh is null || p256dh[0] != 4 || !IsPointOnCurve(p256dh))
+        {
+            errors.Add(new FieldError("keys.p256dh", "The device's public key is not one Bullseye can send to."));
+        }
+
+        byte[]? auth = Decode(request.Keys?.Auth, AuthBytes);
+        if (auth is null)
+        {
+            errors.Add(new FieldError("keys.auth", "The device's authentication secret is not one Bullseye can send to."));
+        }
+
+        string label = request.Label?.Trim() ?? string.Empty;
+        if (label.Length is < 1 or > MaxLabelLength)
+        {
+            errors.Add(new FieldError("label", $"Name the device in 1 to {MaxLabelLength} characters."));
+        }
+
+        if (errors.Count > 0)
+        {
+            return Problems.Invalid([.. errors]);
+        }
+
+        PushSubscriptionRecord device = store.Add(user.Id, endpoint.AbsoluteUri, p256dh!, auth!, label);
+        string service = PushEndpoints.ForLog(device.Endpoint);
+        ControlLog.PushDeviceAdded(logger, user.Id, device.Id, service);
+        return Results.Created($"/api/v1/notifications/push/subscriptions/{device.Id}", PushDeviceModel.Of(device));
+    }
+
+    private static IResult Remove(HttpContext context, string subscriptionId, PushSubscriptionStore store, ILoggerFactory loggers)
+    {
+        UserRecord user = context.SignedInUser()!;
+        if (!store.Remove(user.Id, subscriptionId))
+        {
+            return Problems.Missing("The device");
+        }
+
+        ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
+        ControlLog.PushDeviceRemoved(logger, user.Id, subscriptionId);
+        return Results.NoContent();
+    }
+
+    /// <summary>True when the point is on P-256: the encryption refuses one that is not, so a device with such a key could never be sent to.</summary>
+    private static bool IsPointOnCurve(byte[] point)
+    {
+        try
+        {
+            _ = WebPushCrypto.Encrypt([], point, new byte[AuthBytes]);
+            return true;
+        }
+        catch (Exception error) when (error is ArgumentException or System.Security.Cryptography.CryptographicException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>The bytes of a base64url value (no padding) of exactly <paramref name="length"/> bytes, else null.</summary>
+    private static byte[]? Decode(string? value, int length)
+    {
+        if (value is not { Length: > 0 and <= 128 })
+        {
+            return null;
+        }
+
+        byte[] bytes = new byte[length + 1];
+        try
+        {
+            return Base64Url.TryDecodeFromChars(value, bytes, out int written) && written == length ? bytes[..length] : null;
+        }
+        catch (FormatException)
+        {
+            return null;
+        }
+    }
+}
+
+/// <summary>The host names added to the push allow-list (<see cref="PushEndpoints.ExtraHostsVariable"/>); empty outside tests.</summary>
+public sealed record PushHosts(IReadOnlyList<string> Extra);

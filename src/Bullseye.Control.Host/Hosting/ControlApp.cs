@@ -16,6 +16,7 @@ using Bullseye.Control.Host.Store;
 using Bullseye.Control.Onvif;
 using Bullseye.Diagnostics;
 using Bullseye.Security;
+using Bullseye.Security.WebPush;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
 
@@ -48,6 +49,9 @@ public static class ControlApp
 
     /// <summary>The camera-credential key, in the key directory.</summary>
     public const string CameraKeyFileName = "control.key";
+
+    /// <summary>The file in the key directory that holds the box's VAPID key for Web Push.</summary>
+    public const string VapidKeyFileName = "push-vapid.key";
 
     private const string FromEnvironment = $"from {FirstAdminFromEnvironment.UserVariable} and {FirstAdminFromEnvironment.PasswordVariable}";
 
@@ -342,6 +346,26 @@ public static class ControlApp
         // Task 16 must validate the host and port it passes in here.
         builder.Services.AddSingleton(services => new ConnectivityCheck(services.GetRequiredService<IHttpClientFactory>(), services.GetRequiredService<TimeProvider>(), () => null));
 
+        // Task 17: browser push. The box's VAPID key is made once (push-vapid.key) and kept. One named client, "push": 5 s to connect,
+        // 10 s in all, no redirect, no cookie, so a hung push service cannot stall the notifications behind it.
+        builder.Services.AddSingleton(services => new VapidSigner(VapidKey(options), services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddHttpClient(WebPushSender.ClientName, client => client.Timeout = WebPushSender.Limit)
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(5), AllowAutoRedirect = false, UseCookies = false })
+            .RemoveAllLoggers();
+        builder.Services.AddSingleton(new PushHosts(PushEndpoints.ExtraHostsFromEnvironment()));
+        builder.Services.AddSingleton<IPushSender>(services => new WebPushSender(
+            services.GetRequiredService<IHttpClientFactory>(),
+            services.GetRequiredService<VapidSigner>(),
+            () => services.GetRequiredService<AccountStore>().ListUsers().FirstOrDefault(user => user.Role == Bullseye.Control.Domain.Access.Role.Admin && !string.IsNullOrEmpty(user.Email))?.Email,
+            services.GetRequiredService<PushHosts>().Extra,
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>()));
+        builder.Services.AddSingleton<INotificationChannel>(services => new PushChannel(
+            services.GetRequiredService<PushSubscriptionStore>(),
+            services.GetRequiredService<IPushSender>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>()));
+
         builder.Services.AddProblemDetails(problems => problems.CustomizeProblemDetails = context =>
         {
             // What the framework writes itself (a 500, an empty 404) gets a type of ours too.
@@ -491,6 +515,7 @@ public static class ControlApp
         EventsApi.Map(api);
         LogsApi.Map(api);
         NotificationsApi.Map(api);
+        PushApi.Map(api);
         NetworkApi.Map(api);
 
         // Whatever under api/ matches no route is a problem in JSON, never the web app's page;
@@ -604,6 +629,18 @@ public static class ControlApp
             default:
                 break;
         }
+    }
+
+    /// <summary>The box's VAPID key (a P-256 key, PKCS#8), made the first time and kept in the key directory.</summary>
+    private static byte[] VapidKey(ControlOptions options)
+    {
+        string path = Path.Combine(options.Keys, VapidKeyFileName);
+        KeyFile.CreateOnce(path, () =>
+        {
+            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            return key.ExportPkcs8PrivateKey();
+        });
+        return File.ReadAllBytes(path);
     }
 
     private static SecretBox CameraKey(ControlOptions options)

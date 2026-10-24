@@ -395,4 +395,29 @@ internal static partial class ControlLog
     // Task 22: the network page.
     [LoggerMessage(Level = LogLevel.Information, Message = "The connectivity check ran: {Failed} of {Total} targets did not answer")]
     public static partial void NetworkChecked(ILogger logger, int failed, int total);
+
+    // Task 17: push. Never the address of a device, its keys or the payload; the service's host suffix and the device's id only.
+    [LoggerMessage(Level = LogLevel.Information, Message = "User {UserId} added push device {SubscriptionId} ({Service})")]
+    public static partial void PushDeviceAdded(ILogger logger, string userId, string subscriptionId, string service);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "User {UserId} removed push device {SubscriptionId}")]
+    public static partial void PushDeviceRemoved(ILogger logger, string userId, string subscriptionId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "User {UserId} offered a push address that is not a known push service; it was refused")]
+    public static partial void PushEndpointRefused(ILogger logger, string userId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Push device {SubscriptionId} holds an address that is not a known push service; nothing is sent to it")]
+    public static partial void PushEndpointNotAllowed(ILogger logger, string subscriptionId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The push service ({Service}) answered {Status} for device {SubscriptionId}")]
+    public static partial void PushRefused(ILogger logger, string subscriptionId, string service, int status);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The push service ({Service}) did not answer for device {SubscriptionId} ({ErrorType})")]
+    public static partial void PushUnreachable(ILogger logger, string subscriptionId, string service, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Push device {SubscriptionId} ({Service}) is gone and was removed")]
+    public static partial void PushDeviceGone(ILogger logger, string subscriptionId, string service);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Sending push to device {SubscriptionId} failed ({ErrorType})")]
+    public static partial void PushSenderThrew(ILogger logger, string subscriptionId, string errorType);
 }
