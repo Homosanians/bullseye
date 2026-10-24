@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -88,11 +88,13 @@ const hashAt = () => Number(new URLSearchParams(window.location.hash.split('?')[
 test('resting the pointer on a step button opens its menu above it, listing a frame to ten minutes', async () => {
   const user = userEvent.setup();
   const bar = await openBar();
-  const back = within(bar).getByRole('button', { name: 'Back 10 seconds' });
+  const back = within(bar).getByRole('button', {
+    name: 'Back 10 seconds (hold or press Up for steps)',
+  });
   expect(back).toHaveAttribute('aria-expanded', 'false');
 
   await user.hover(back);
-  // Not at once: about 300 ms of rest.
+  // Not at once: about 400 ms of rest.
   expect(screen.queryByRole('menu')).not.toBeInTheDocument();
   const menu = await screen.findByRole('menu', { name: 'Back step' }, { timeout: 2000 });
 
@@ -106,7 +108,7 @@ test('resting the pointer on a step button opens its menu above it, listing a fr
     'aria-checked',
     'true',
   );
-  expect(HOVER_OPEN_MS).toBe(300);
+  expect(HOVER_OPEN_MS).toBe(400);
 
   // The pointer leaving closes it.
   await user.unhover(back);
@@ -123,7 +125,9 @@ test('a click on a step button steps and opens no menu', async () => {
     expect(seek).toHaveBeenCalledTimes(1);
   });
 
-  await user.click(within(bar).getByRole('button', { name: 'Forward 10 seconds' }));
+  await user.click(
+    within(bar).getByRole('button', { name: 'Forward 10 seconds (hold or press Up for steps)' }),
+  );
 
   expect(seek).toHaveBeenLastCalledWith(AT + 10 * SECOND);
   await new Promise((resolve) => setTimeout(resolve, HOVER_OPEN_MS + 100));
@@ -138,17 +142,23 @@ test('choosing 1 min steps by a minute at once and becomes the button’s step, 
     expect(seek).toHaveBeenCalledTimes(1);
   });
 
-  await user.click(within(bar).getByRole('button', { name: 'Forward step options' }));
+  await user.hover(
+    within(bar).getByRole('button', { name: 'Forward 10 seconds (hold or press Up for steps)' }),
+  );
   const menu = await screen.findByRole('menu', { name: 'Forward step' });
   await user.click(within(menu).getByRole('menuitemradio', { name: '1 min' }));
 
   expect(seek).toHaveBeenLastCalledWith(AT + MINUTE);
   expect(screen.queryByRole('menu')).not.toBeInTheDocument();
-  const forward = within(bar).getByRole('button', { name: 'Forward 1 minute' });
+  const forward = within(bar).getByRole('button', {
+    name: 'Forward 1 minute (hold or press Up for steps)',
+  });
   expect(forward).toHaveTextContent('+1m');
   expect(forward).toHaveAttribute('title', 'Forward 1 min (→)');
   // The other button keeps its own.
-  expect(within(bar).getByRole('button', { name: 'Back 10 seconds' })).toHaveTextContent('−10s');
+  expect(
+    within(bar).getByRole('button', { name: 'Back 10 seconds (hold or press Up for steps)' }),
+  ).toHaveTextContent('−10s');
   expect(window.localStorage.getItem('bullseye.playback.step.forward')).toBe('1m');
 
   await user.click(forward);
@@ -160,23 +170,29 @@ test('each button starts with the step it remembered', async () => {
   window.localStorage.setItem('bullseye.playback.step.forward', '30s');
   const bar = await openBar();
 
-  expect(within(bar).getByRole('button', { name: 'Back 5 seconds' })).toHaveTextContent('−5s');
-  expect(within(bar).getByRole('button', { name: 'Forward 30 seconds' })).toHaveTextContent('+30s');
+  expect(
+    within(bar).getByRole('button', { name: 'Back 5 seconds (hold or press Up for steps)' }),
+  ).toHaveTextContent('−5s');
+  expect(
+    within(bar).getByRole('button', { name: 'Forward 30 seconds (hold or press Up for steps)' }),
+  ).toHaveTextContent('+30s');
 });
 
-test('the step menu works from the keyboard: Down opens it on the chosen step, arrows move, Enter picks, Escape closes and stays in the view', async () => {
+test('the step menu works from the keyboard: Up opens it on the chosen step, arrows move, Enter picks, Escape closes and stays in the view', async () => {
   const user = userEvent.setup();
   const seek = vi.spyOn(RecordedPlayer.prototype, 'seek');
   const bar = await openBar();
   await waitFor(() => {
     expect(seek).toHaveBeenCalledTimes(1);
   });
-  const back = within(bar).getByRole('button', { name: 'Back 10 seconds' });
+  const back = within(bar).getByRole('button', {
+    name: 'Back 10 seconds (hold or press Up for steps)',
+  });
   act(() => {
     back.focus();
   });
 
-  await user.keyboard('{ArrowDown}');
+  await user.keyboard('{ArrowUp}');
   const menu = await screen.findByRole('menu', { name: 'Back step' });
   await waitFor(() => {
     expect(within(menu).getByRole('menuitemradio', { name: '10 s' })).toHaveFocus();
@@ -192,15 +208,19 @@ test('the step menu works from the keyboard: Down opens it on the chosen step, a
   // Escape closed the menu only; the view is still open.
   expect(window.location.hash).toMatch(/^#\/live\/gate\?at=/);
 
-  await user.keyboard('{ArrowDown}{ArrowUp}{Enter}');
+  await user.keyboard('{Alt>}{ArrowDown}{/Alt}{ArrowUp}{Enter}');
   expect(seek).toHaveBeenLastCalledWith(AT - 5 * SECOND);
-  expect(within(bar).getByRole('button', { name: 'Back 5 seconds' })).toHaveFocus();
+  expect(
+    within(bar).getByRole('button', { name: 'Back 5 seconds (hold or press Up for steps)' }),
+  ).toHaveFocus();
 });
 
 test('Escape closes a menu the pointer opened, and does not leave the view', async () => {
   const user = userEvent.setup();
   const bar = await openBar();
-  await user.hover(within(bar).getByRole('button', { name: 'Forward 10 seconds' }));
+  await user.hover(
+    within(bar).getByRole('button', { name: 'Forward 10 seconds (hold or press Up for steps)' }),
+  );
   await screen.findByRole('menu', { name: 'Forward step' }, { timeout: 2000 });
 
   await user.keyboard('{Escape}');
@@ -215,7 +235,9 @@ test('a finger held on a step button opens its menu, and lifting it presses noth
   await waitFor(() => {
     expect(seek).toHaveBeenCalledTimes(1);
   });
-  const back = within(bar).getByRole('button', { name: 'Back 10 seconds' });
+  const back = within(bar).getByRole('button', {
+    name: 'Back 10 seconds (hold or press Up for steps)',
+  });
 
   act(() => {
     back.dispatchEvent(
@@ -235,14 +257,15 @@ test('a finger held on a step button opens its menu, and lifting it presses noth
   expect(screen.getByRole('menu', { name: 'Back step' })).toBeInTheDocument();
 });
 
-test('the speed button opens a menu from 0.25× to 16× with the current speed checked, and a click does not cycle', async () => {
+test('the speed button opens a menu from 0.25× to 16× with the current speed checked, and resting on it does not change it', async () => {
   const user = userEvent.setup();
   const setRate = vi.spyOn(RecordedPlayer.prototype, 'setRate');
   const bar = await openBar();
   setRate.mockClear();
 
-  await user.click(within(bar).getByRole('button', { name: 'Playback speed, 1×' }));
-
+  await user.hover(
+    within(bar).getByRole('button', { name: 'Playback speed, 1× (hold or press Up for speeds)' }),
+  );
   const menu = await screen.findByRole('menu', { name: 'Playback speed' });
   expect(
     within(menu)
@@ -254,11 +277,16 @@ test('the speed button opens a menu from 0.25× to 16× with the current speed c
     'true',
   );
   expect(setRate).not.toHaveBeenCalled();
-  expect(within(bar).getByRole('button', { name: 'Playback speed, 1×' })).toBeInTheDocument();
+  expect(
+    within(bar).getByRole('button', { name: 'Playback speed, 1× (hold or press Up for speeds)' }),
+  ).toBeInTheDocument();
 
-  // A second click closes the menu; still no speed set.
-  await user.click(within(bar).getByRole('button', { name: 'Playback speed, 1×' }));
-  expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  await user.unhover(
+    within(bar).getByRole('button', { name: 'Playback speed, 1× (hold or press Up for speeds)' }),
+  );
+  await waitFor(() => {
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  });
   expect(setRate).not.toHaveBeenCalled();
 });
 
@@ -267,19 +295,23 @@ test('16× sets the playback rate of the recording to 16, and the speed is said'
   const setRate = vi.spyOn(RecordedPlayer.prototype, 'setRate');
   const bar = await openBar();
 
-  await user.click(within(bar).getByRole('button', { name: 'Playback speed, 1×' }));
+  await user.hover(
+    within(bar).getByRole('button', { name: 'Playback speed, 1× (hold or press Up for speeds)' }),
+  );
   await user.click(await screen.findByRole('menuitemradio', { name: '16×' }));
 
   expect(setRate).toHaveBeenLastCalledWith(16);
   expect(screen.getByLabelText('Recording of Gate')).toHaveProperty('playbackRate', 16);
-  const speed = within(bar).getByRole('button', { name: 'Playback speed, 16×' });
+  const speed = within(bar).getByRole('button', {
+    name: 'Playback speed, 16× (hold or press Up for speeds)',
+  });
   expect(speed).toHaveTextContent('16×');
   await waitFor(() => {
     expect(screen.getByRole('status')).toHaveTextContent('Gate: speed 16×.');
   });
   expect(screen.queryByRole('menu')).not.toBeInTheDocument();
 
-  await user.click(speed);
+  await user.hover(speed);
   await user.click(await screen.findByRole('menuitemradio', { name: '0.25×' }));
   expect(setRate).toHaveBeenLastCalledWith(0.25);
 });
@@ -345,12 +377,16 @@ test('a frame step button is a step that pauses first: choosing 1 frame from the
     expect(seek).toHaveBeenCalledTimes(1);
   });
 
-  await user.click(within(bar).getByRole('button', { name: 'Back step options' }));
+  await user.hover(
+    within(bar).getByRole('button', { name: 'Back 10 seconds (hold or press Up for steps)' }),
+  );
   await user.click(await screen.findByRole('menuitemradio', { name: '1 frame' }));
 
   expect(pause).toHaveBeenCalledTimes(1);
   expect(seek).toHaveBeenLastCalledWith(AT - GATE_FRAME_MS);
-  const back = within(bar).getByRole('button', { name: 'Back 1 frame' });
+  const back = within(bar).getByRole('button', {
+    name: 'Back 1 frame (hold or press Up for steps)',
+  });
   expect(back).toHaveTextContent('−1f');
 });
 
@@ -365,7 +401,9 @@ test('the brackets go slower and faster along the speeds', async () => {
   // user-event reads a bracket as the start of a key name.
   for (let press = 0; press < 3; press++) fireEvent.keyDown(document.body, { key: '[' });
   expect(setRate).toHaveBeenLastCalledWith(0.5);
-  expect(within(bar).getByRole('button', { name: 'Playback speed, 0.5×' })).toBeInTheDocument();
+  expect(
+    within(bar).getByRole('button', { name: 'Playback speed, 0.5× (hold or press Up for speeds)' }),
+  ).toBeInTheDocument();
 });
 
 test('the keys leave the scroller’s slider, an open menu, and keys with a modifier alone', async () => {
@@ -389,11 +427,13 @@ test('the keys leave the scroller’s slider, an open menu, and keys with a modi
   expect(pause).not.toHaveBeenCalled();
   expect(seek).toHaveBeenCalledTimes(3);
 
-  // A menu the pointer opened: the keys are the menu’s.
+  // A menu opened from the keyboard: the keys are the menu’s.
   act(() => {
-    (document.activeElement as HTMLElement).blur();
+    within(bar)
+      .getByRole('button', { name: 'Playback speed, 1× (hold or press Up for speeds)' })
+      .focus();
   });
-  await user.click(within(bar).getByRole('button', { name: 'Playback speed, 1×' }));
+  await user.keyboard('{ArrowUp}');
   await screen.findByRole('menu', { name: 'Playback speed' });
   await user.keyboard('{ArrowRight}.');
   expect(pause).not.toHaveBeenCalled();
@@ -427,10 +467,9 @@ test('the shortcuts popover from the question mark lists the keys, closes with E
   expect(screen.queryByRole('dialog', { name: 'Keyboard shortcuts' })).not.toBeInTheDocument();
   expect(window.location.hash).toMatch(/^#\/live\/gate\?at=/);
 
-  expect(within(bar).getByRole('button', { name: 'Back 10 seconds' })).toHaveAttribute(
-    'title',
-    'Back 10 s (←)',
-  );
+  expect(
+    within(bar).getByRole('button', { name: 'Back 10 seconds (hold or press Up for steps)' }),
+  ).toHaveAttribute('title', 'Back 10 s (←)');
   expect(within(bar).getByRole('button', { name: 'Pause' })).toHaveAttribute(
     'title',
     'Pause (Space)',
@@ -553,14 +592,18 @@ test('Space after a click on a bar button plays or pauses, it does not press tha
     expect(seek).toHaveBeenCalledTimes(1);
   });
 
-  await user.click(within(bar).getByRole('button', { name: 'Forward 10 seconds' }));
+  await user.click(
+    within(bar).getByRole('button', { name: 'Forward 10 seconds (hold or press Up for steps)' }),
+  );
   expect(seek).toHaveBeenCalledTimes(2);
   await user.keyboard(' ');
   expect(pause).toHaveBeenCalledTimes(1);
   expect(seek).toHaveBeenCalledTimes(2);
 
   // The same after a pick from the speed menu.
-  await user.click(within(bar).getByRole('button', { name: 'Playback speed, 1×' }));
+  await user.hover(
+    within(bar).getByRole('button', { name: 'Playback speed, 1× (hold or press Up for speeds)' }),
+  );
   await user.click(await screen.findByRole('menuitemradio', { name: '2×' }));
   await user.keyboard(' ');
   expect(screen.queryByRole('menu')).not.toBeInTheDocument();
@@ -578,7 +621,9 @@ test('a button reached with Tab keeps Space as its own press', async () => {
     expect(seek).toHaveBeenCalledTimes(1);
   });
   act(() => {
-    within(bar).getByRole('button', { name: 'Forward 10 seconds' }).focus();
+    within(bar)
+      .getByRole('button', { name: 'Forward 10 seconds (hold or press Up for steps)' })
+      .focus();
   });
 
   await user.keyboard(' ');
@@ -642,10 +687,112 @@ test('a menu the pointer opened by resting does not stop Space', async () => {
   const user = userEvent.setup();
   const pause = vi.spyOn(RecordedPlayer.prototype, 'pause');
   const bar = await openBar();
-  await user.hover(within(bar).getByRole('button', { name: 'Forward 10 seconds' }));
+  await user.hover(
+    within(bar).getByRole('button', { name: 'Forward 10 seconds (hold or press Up for steps)' }),
+  );
   await screen.findByRole('menu', { name: 'Forward step' }, { timeout: 2000 });
 
   await user.keyboard(' ');
 
   expect(pause).toHaveBeenCalledTimes(1);
+});
+
+const speedName = (speed: string) => `Playback speed, ${speed} (hold or press Up for speeds)`;
+
+test('the step and speed buttons have no chevron beside them, and name their menu', async () => {
+  const bar = await openBar();
+
+  expect(within(bar).queryByRole('button', { name: /options/ })).not.toBeInTheDocument();
+  for (const name of [
+    'Back 10 seconds (hold or press Up for steps)',
+    'Forward 10 seconds (hold or press Up for steps)',
+    speedName('1×'),
+  ]) {
+    expect(within(bar).getByRole('button', { name })).toHaveAttribute('aria-haspopup', 'menu');
+  }
+});
+
+test('a click on the speed toggles between 1× and the last other speed, which is kept for the next visit', async () => {
+  const user = userEvent.setup();
+  const setRate = vi.spyOn(RecordedPlayer.prototype, 'setRate');
+  const first = await openBar();
+  setRate.mockClear();
+
+  // Nothing remembered yet: 2×.
+  await user.click(within(first).getByRole('button', { name: speedName('1×') }));
+  expect(setRate).toHaveBeenLastCalledWith(2);
+  expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  await user.click(within(first).getByRole('button', { name: speedName('2×') }));
+  expect(setRate).toHaveBeenLastCalledWith(1);
+
+  // A pick from the menu is the one remembered. (A pointer that pressed the button opens no
+  // menu until it has left.)
+  await user.unhover(within(first).getByRole('button', { name: speedName('1×') }));
+  await user.hover(within(first).getByRole('button', { name: speedName('1×') }));
+  await user.click(await screen.findByRole('menuitemradio', { name: '8×' }));
+  expect(window.localStorage.getItem('bullseye.playback.speed')).toBe('8');
+  await user.click(within(first).getByRole('button', { name: speedName('8×') }));
+  expect(setRate).toHaveBeenLastCalledWith(1);
+
+  cleanup();
+  const bar = await openBar();
+  setRate.mockClear();
+  await user.click(within(bar).getByRole('button', { name: speedName('1×') }));
+  expect(setRate).toHaveBeenLastCalledWith(8);
+});
+
+test('the speed menu opens by Up and by a long press, and a step is kept across a remount', async () => {
+  const user = userEvent.setup();
+  const bar = await openBar();
+  const speed = within(bar).getByRole('button', { name: speedName('1×') });
+
+  act(() => {
+    speed.focus();
+  });
+  await user.keyboard('{ArrowUp}');
+  await screen.findByRole('menu', { name: 'Playback speed' });
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+
+  act(() => {
+    speed.dispatchEvent(
+      new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', isPrimary: true }),
+    );
+  });
+  await screen.findByRole('menu', { name: 'Playback speed' }, { timeout: LONG_PRESS_MS + 1500 });
+  act(() => {
+    speed.dispatchEvent(
+      new PointerEvent('pointerup', { bubbles: true, pointerType: 'touch', isPrimary: true }),
+    );
+    speed.click();
+  });
+  // The click that ends a long press is not a press: the speed is still 1×.
+  expect(within(bar).getByRole('button', { name: speedName('1×') })).toBeInTheDocument();
+  await user.keyboard('{Escape}');
+
+  await user.hover(
+    within(bar).getByRole('button', { name: 'Forward 10 seconds (hold or press Up for steps)' }),
+  );
+  await user.click(await screen.findByRole('menuitemradio', { name: '30 s' }));
+  cleanup();
+  const again = await openBar();
+  expect(
+    within(again).getByRole('button', { name: 'Forward 30 seconds (hold or press Up for steps)' }),
+  ).toHaveTextContent('+30s');
+});
+
+test('a finger that slides away while held opens no menu', async () => {
+  const bar = await openBar();
+  const back = within(bar).getByRole('button', {
+    name: 'Back 10 seconds (hold or press Up for steps)',
+  });
+  const touch = { bubbles: true, pointerType: 'touch', isPrimary: true };
+
+  act(() => {
+    back.dispatchEvent(new PointerEvent('pointerdown', { ...touch, clientX: 100, clientY: 10 }));
+    back.dispatchEvent(new PointerEvent('pointermove', { ...touch, clientX: 100, clientY: 40 }));
+  });
+  await new Promise((resolve) => setTimeout(resolve, LONG_PRESS_MS + 200));
+
+  expect(screen.queryByRole('menu')).not.toBeInTheDocument();
 });

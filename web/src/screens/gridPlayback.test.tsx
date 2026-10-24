@@ -222,7 +222,7 @@ test('pause, the speed and the steps act on all the tiles', async () => {
     slider().focus();
   });
   await user.keyboard('{Escape}');
-  await user.click(within(bar()).getByRole('button', { name: /^Playback speed/ }));
+  await user.hover(within(bar()).getByRole('button', { name: /^Playback speed/ }));
   await user.click(await screen.findByRole('menuitemradio', { name: '4×' }));
 
   await waitFor(() => {
@@ -231,7 +231,9 @@ test('pause, the speed and the steps act on all the tiles', async () => {
 
   // A step is a new moment for every tile, and the grid stays paused.
   seek.mockClear();
-  await user.click(within(bar()).getByRole('button', { name: 'Forward 10 seconds' }));
+  await user.click(
+    within(bar()).getByRole('button', { name: 'Forward 10 seconds (hold or press Up for steps)' }),
+  );
   await waitFor(() => {
     expect(window.location.hash).toBe(`#/live?at=${AT + 10_000}`);
   });
