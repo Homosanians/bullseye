@@ -5,19 +5,15 @@ import type {
   RecordingMode,
   StreamProfile,
 } from '../api/types';
+import { formatDate, formatDateTime } from '../time/boxTime';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-// The UI is English only for now, so dates do not follow the browser's locale yet.
-const dateTime = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' });
-
-const dayOnly = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' });
-
-/** A day as the app writes it, without a time: "Jan 1, 2026". */
+/** A day as the app writes it, without a time, in the box's date order (a day is the same in every zone). */
 export function formatDay(iso: string): string {
-  return dayOnly.format(new Date(iso));
+  return formatDate(iso, { timeZone: 'UTC' });
 }
 
 /** "12 minutes ago" within a day, a date and time after that. */
@@ -27,7 +23,7 @@ export function formatLastEvent(iso: string | null, now: number): string {
   if (age < MINUTE) return 'Just now';
   if (age < HOUR) return plural(Math.floor(age / MINUTE), 'minute');
   if (age < DAY) return plural(Math.floor(age / HOUR), 'hour');
-  return dateTime.format(new Date(iso));
+  return formatDateTime(iso);
 }
 
 function plural(count: number, unit: string): string {

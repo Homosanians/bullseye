@@ -1,4 +1,5 @@
 import type { AUDIT_ACTIONS, BoxEventModel, EventSeverity } from '../api/types';
+import { boxFormat, formatClock, formatDateWords, type BoxFormat } from '../time/boxTime';
 
 /*
  * The words of the logs screen. Kinds and actions are open sets on the wire, so a name this app
@@ -94,38 +95,33 @@ export function actionLabel(action: string): string {
 /** The key a kind filter uses: kinds are filtered under their source, never across sources. */
 export const kindKey = (source: string, kind: string) => `${source}|${kind}`;
 
-const clock = new Intl.DateTimeFormat('en-US', { timeStyle: 'short', hour12: false });
-const clockSeconds = new Intl.DateTimeFormat('en-US', { timeStyle: 'medium', hour12: false });
-const dayName = new Intl.DateTimeFormat('en-US', { day: 'numeric', month: 'short' });
-const dayNameYear = new Intl.DateTimeFormat('en-US', {
-  day: 'numeric',
-  month: 'short',
-  year: 'numeric',
-});
+/** The calendar day of a moment in the box's zone (the browser's before the box has answered), to compare days. */
+const dayKey = (ms: number) =>
+  new Intl.DateTimeFormat('en-CA', {
+    ...zoneOf(boxFormat()),
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(ms);
 
-const sameDay = (a: Date, b: Date) =>
-  a.getFullYear() === b.getFullYear() &&
-  a.getMonth() === b.getMonth() &&
-  a.getDate() === b.getDate();
+const zoneOf = (box: BoxFormat | null) => (box ? { timeZone: box.zone } : {});
 
-/** "Today at 15:15:54", "Yesterday at 09:02:10", "12 Oct at 15:15:54", with the year for another year. */
+/** "Today at 15:15:54", "Yesterday at 09:02:10", "12 Oct at 15:15:54", with the year for another year; in the box's zone and formats. */
 export function formatWhen(iso: string, now: number): string {
-  const at = new Date(iso);
-  const today = new Date(now);
-  const yesterday = new Date(now);
-  yesterday.setDate(today.getDate() - 1);
-  const time = clockSeconds.format(at);
-  if (sameDay(at, today)) return `Today at ${time}`;
-  if (sameDay(at, yesterday)) return `Yesterday at ${time}`;
-  const day = at.getFullYear() === today.getFullYear() ? dayName : dayNameYear;
-  return `${day.format(at)} at ${time}`;
+  const at = Date.parse(iso);
+  const time = formatClock(at, { seconds: true });
+  const day = dayKey(at);
+  const today = dayKey(now);
+  if (day === today) return `Today at ${time}`;
+  if (day === dayKey(now - 24 * 3_600_000)) return `Yesterday at ${time}`;
+  return `${formatDateWords(at, { year: day.slice(0, 4) !== today.slice(0, 4) })} at ${time}`;
 }
 
 /** An event's name in words; an ended "Camera offline" says until when. */
 export function eventTitle(event: BoxEventModel): string {
   const name = kindLabel(event.kind);
   if (event.kind === 'camera_offline' && event.end !== null) {
-    return `${name} until ${clock.format(new Date(event.end))}`;
+    return `${name} until ${formatClock(event.end)}`;
   }
   return name;
 }

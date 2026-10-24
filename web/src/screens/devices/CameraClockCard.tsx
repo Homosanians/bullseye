@@ -1,0 +1,160 @@
+import { createContext, useContext, useEffect, useState } from 'react';
+import { useApi } from '../../api/context';
+import { usePermissions } from '../../api/permissions';
+import type { CameraClock } from '../../api/types';
+import { Button } from '../../components/Button';
+import { Callout } from '../../components/Callout';
+import { StackedRows } from '../../components/SettingRow';
+import { Status } from '../../components/Status';
+import { KeyValueList, type KeyValueItem } from '../../components/SidePanel';
+import { formatDateTime } from '../../time/boxTime';
+import { Problem } from '../AdoptModal';
+import { describeError, type ErrorMessage } from '../errors';
+import { ChoiceSetting } from '../settings/fields';
+import timeStyles from '../settings/time.module.css';
+import { CLOCK_SYNC_CHOICES } from '../settings/TimeSection';
+import type { SettingsScope } from '../settings/useSettingsScope';
+
+/**
+ * The camera layer of the settings, as the camera's panel holds it: the card offers the mode
+ * override through it, so the override is saved with the panel's one save bar.
+ */
+export const CameraSettingsContext = createContext<SettingsScope | null>(null);
+
+const seconds = (ms: number) => `${(Math.abs(ms) / 1000).toFixed(1)} s`;
+
+/** What the clock is, in words: "In sync (+0.3 s)", "12.4 s ahead of the box", "Clock unknown". */
+export function clockText(clock: CameraClock): string {
+  if (clock.offsetMs === null) return 'Clock unknown';
+  if (clock.state === 'in-sync') {
+    return `In sync (${clock.offsetMs < 0 ? '-' : '+'}${seconds(clock.offsetMs)})`;
+  }
+  const ahead = clock.offsetMs >= 0;
+  return `${seconds(clock.offsetMs)} ${ahead ? 'ahead of' : 'behind'} the box`;
+}
+
+const MODE_TEXT: Record<CameraClock['mode'], string> = {
+  box: 'Following the box',
+  ntp: 'From the NTP server',
+  off: 'Not managed',
+};
+
+/** The camera's clock in its panel's Overview: the offset, the warning, Sync now and the mode. */
+export function CameraClockCard({ cameraId }: { cameraId: string }) {
+  const api = useApi();
+  const canEdit = usePermissions().has('editDeviceSettings');
+  const scope = useContext(CameraSettingsContext);
+  const [clock, setClock] = useState<CameraClock | null>(null);
+  const [failure, setFailure] = useState<ErrorMessage | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [done, setDone] = useState<string | null>(null);
+  const saves = scope?.savedCount ?? 0;
+
+  useEffect(() => {
+    let live = true;
+    api.getCameraClock(cameraId).then(
+      (answer) => {
+        if (live) {
+          setClock(answer);
+          setLoadFailed(false);
+        }
+      },
+      () => {
+        if (live) setLoadFailed(true);
+      },
+    );
+    return () => {
+      live = false;
+    };
+    // A saved mode override changes what the box does with the camera's clock.
+  }, [api, cameraId, saves]);
+
+  if (clock === null) {
+    return (
+      <section aria-label="Clock" className={timeStyles.clockCard}>
+        <Status>{loadFailed ? 'The clock of this camera could not be read.' : ''}</Status>
+      </section>
+    );
+  }
+
+  const own = scope?.stored('clock.sync')?.source === 'camera';
+  const items: KeyValueItem[] = [
+    { key: 'offset', label: 'Clock', value: clockText(clock) },
+    {
+      key: 'measured',
+      label: 'Measured',
+      value: clock.measuredAt
+        ? formatDateTime(clock.measuredAt, { seconds: true })
+        : 'Not measured yet',
+    },
+    { key: 'mode', label: 'Mode', value: `${MODE_TEXT[clock.mode]}${own ? ' (this camera)' : ''}` },
+  ];
+
+  function sync() {
+    setSyncing(true);
+    setFailure(null);
+    setDone(null);
+    api.syncCameraClock(cameraId).then(
+      (answer) => {
+        setClock(answer);
+        setSyncing(false);
+        setDone(
+          answer.state === 'in-sync'
+            ? 'The camera clock was set.'
+            : 'The camera did not take the time.',
+        );
+      },
+      (error: unknown) => {
+        setSyncing(false);
+        setFailure(describeError(error));
+      },
+    );
+  }
+
+  return (
+    <section aria-label="Clock" className={timeStyles.clockCard}>
+      {clock.state === 'drifting' && clock.offsetMs !== null && (
+        <Callout tone="warning">
+          This camera&rsquo;s clock is {Math.round(Math.abs(clock.offsetMs) / 1000)} s off. Events
+          from it may sit in the wrong place.
+        </Callout>
+      )}
+      {clock.state === 'refused' && (
+        <Callout tone="warning">
+          The camera refused to be set.{' '}
+          {clock.problem ?? 'Events from it may sit in the wrong place.'}
+        </Callout>
+      )}
+      <KeyValueList items={items} />
+      {clock.zoneTakenAs === 'fixed-offset' && (
+        <p>
+          This camera took a fixed offset, so a daylight-saving change can leave it an hour out
+          until the next hourly sync.
+        </p>
+      )}
+      {canEdit && clock.mode !== 'off' && (
+        <div className={timeStyles.clockActions}>
+          <Button disabled={syncing} onClick={sync}>
+            Sync now
+          </Button>
+        </div>
+      )}
+      <Status>{done ?? ''}</Status>
+      {failure && <Problem message={failure} />}
+      {scope !== null && canEdit && (
+        <StackedRows value>
+          <ChoiceSetting
+            scope={scope}
+            layer="camera"
+            path="clock.sync"
+            label="Clock mode"
+            info="How the box keeps this camera's clock right. Follows the global setting unless set here."
+            look="radios"
+            choices={CLOCK_SYNC_CHOICES}
+          />
+        </StackedRows>
+      )}
+    </section>
+  );
+}

@@ -12,10 +12,11 @@ import { Tabs } from '../components/Tabs';
 import { Toast, ToastRegion, ToastRow } from '../components/Toast';
 import { areaHref, type ScreenProps } from './areas';
 import { CamerasSection, cameraHref } from './settings/CamerasSection';
+import { NotificationsSection } from './settings/NotificationsSection';
+import { TimeSection } from './settings/TimeSection';
 import { focusRow, SaveBar, ScopeLoading } from './settings/SectionForm';
 import {
   GeneralSection,
-  LaterSection,
   RecordingSection,
   RetentionTab,
   SECTION_PATHS,
@@ -308,7 +309,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
     [devices],
   );
   const storageTab: StorageTabId = sub === 'retention' ? 'retention' : 'storage';
-  const needsGlobal = !['cameras', 'notifications', 'users'].includes(section?.id ?? '');
+  const needsGlobal = !['cameras', 'users'].includes(section?.id ?? '');
   const shownPaths = searching
     ? Array.from(pathsOf(search.hits))
     : (SECTION_PATHS[section?.id === 'storage' ? storageTab : (section?.id ?? '')] ?? []);
@@ -369,8 +370,10 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
             onDirty={setCameraDirty}
           />
         );
+      case 'time':
+        return <TimeSection scope={global} />;
       case 'notifications':
-        return <LaterSection what="Notifications by push, e-mail, webhooks, MQTT and others" />;
+        return <NotificationsSection scope={global} />;
       case 'users':
         return <UsersSection onDirty={setUsersDirty} />;
       case 'network':

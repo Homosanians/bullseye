@@ -1,0 +1,67 @@
+using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Host.Notifications;
+
+namespace Bullseye.Tests.Unit.ControlHost;
+
+public sealed class NoticeTextsTests
+{
+    private static readonly TimeZoneInfo Utc = TimeZoneInfo.Utc;
+    private static readonly DateTimeOffset Start = new(2026, 10, 13, 13, 5, 0, TimeSpan.Zero);
+
+    private static BoxEvent Offline(DateTimeOffset? end = null) =>
+        new("0000000000000000000000000001", EventSources.System, SystemEventKinds.CameraOffline, "gate", EventSeverity.Warning, Start, end, "Gate stopped sending video.", new Dictionary<string, string>());
+
+    [Fact]
+    public void Durations_read_in_minutes_or_hours_and_minutes()
+    {
+        Assert.Equal("under 1 min", NoticeTexts.Duration(TimeSpan.FromSeconds(40)));
+        Assert.Equal("4 min", NoticeTexts.Duration(TimeSpan.FromMinutes(4).Add(TimeSpan.FromSeconds(50))));
+        Assert.Equal("1 h", NoticeTexts.Duration(TimeSpan.FromMinutes(60)));
+        Assert.Equal("2 h 5 min", NoticeTexts.Duration(TimeSpan.FromMinutes(125)));
+    }
+
+    [Fact]
+    public void Times_are_in_the_boxs_zone_and_clock_not_the_machines()
+    {
+        TimeZoneInfo? tokyo = SettingTimeZones.Find("Asia/Tokyo");
+        Assert.NotNull(tokyo);
+
+        Assert.Equal("13:05", NoticeTexts.Clock(Start, Utc, ClockFormat.H24));
+        Assert.Equal("22:05", NoticeTexts.Clock(Start, tokyo, ClockFormat.H24));
+        Assert.Equal("1:05 PM", NoticeTexts.Clock(Start, Utc, ClockFormat.H12));
+        Assert.Equal("10:05 PM", NoticeTexts.Clock(Start, tokyo, ClockFormat.H12));
+    }
+
+    [Fact]
+    public void The_texts_are_plain_words_with_the_cameras_name()
+    {
+        Notice offline = NoticeTexts.For("camera_offline", Offline(), EventPhase.Started, "Front Gate", Utc, ClockFormat.H24, folded: 0);
+        Notice back = NoticeTexts.For("camera_online", Offline(Start.AddMinutes(4)), EventPhase.Ended, "Front Gate", Utc, ClockFormat.H24, folded: 0);
+        BoxEvent recorderEvent = Offline() with { Kind = SystemEventKinds.RecorderUnreachable, CameraId = null };
+        Notice recorder = NoticeTexts.For("recorder_unreachable", recorderEvent, EventPhase.Started, string.Empty, Utc, ClockFormat.H12, folded: 0);
+        Notice storage = NoticeTexts.For("storage_problem", Offline() with { Kind = SystemEventKinds.StorageProblem, CameraId = null, Message = "The disk is full." }, EventPhase.Started, string.Empty, Utc, ClockFormat.H24, folded: 0);
+
+        Assert.Equal(("Front Gate is offline", "No video since 13:05.", "#/devices/gate"), (offline.Title, offline.Body, offline.Path));
+        Assert.Equal(("Front Gate is back", "Video again since 13:09, after 4 min.", "#/devices/gate"), (back.Title, back.Body, back.Path));
+        Assert.Equal(("The recorder is not answering", "Since 1:05 PM. Recording may still be running.", "#/live"), (recorder.Title, recorder.Body, recorder.Path));
+        Assert.Equal(("Storage needs attention", "The disk is full.", "#/settings/storage"), (storage.Title, storage.Body, storage.Path));
+    }
+
+    [Fact]
+    public void Held_notices_are_counted_into_the_title()
+    {
+        Notice notice = NoticeTexts.For("camera_offline", Offline(), EventPhase.Started, "Front Gate", Utc, ClockFormat.H24, folded: 3);
+
+        Assert.Equal("Front Gate is offline (and 3 more)", notice.Title);
+    }
+
+    [Fact]
+    public void The_test_notice_has_its_own_words()
+    {
+        Notice notice = NoticeTexts.Test(Start);
+
+        Assert.Equal("Test notification", notice.Title);
+        Assert.Equal("Notifications from Bullseye reach this device.", notice.Body);
+    }
+}
