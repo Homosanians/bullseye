@@ -503,6 +503,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     cancelPreview: () => undefined,
     state: clockStatus === 'pending' ? 'loading' : clockStatus === 'paused' ? 'paused' : 'playing',
     role: 'sub',
+    filling: false,
     paused: clockStatus === 'paused',
     speed: clockRate,
     note: null,

@@ -1844,6 +1844,21 @@
   line-height: var(--line-height-sm);
 }
 
+/* "LQ" on a recording whose high quality has a hole that low quality fills (Task 86): top left, small. */
+.fillBadge {
+  position: absolute;
+  z-index: 3;
+  top: var(--space-1);
+  left: var(--space-1);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-control);
+  background: var(--color-thumb-overlay);
+  color: var(--color-text-on-inverse);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  pointer-events: none;
+}
+
 .zoomBadgeReset {
   display: inline-flex;
   align-items: center;

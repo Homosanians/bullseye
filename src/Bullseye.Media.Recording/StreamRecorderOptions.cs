@@ -47,6 +47,19 @@ public sealed class StreamRecorderOptions
     public TimeSpan JumpGopCap { get; init; } = TimeSpan.FromSeconds(10);
 
     /// <summary>
+    /// A stream that delivers no frame for at least this long (or twice its frame interval, when that is more) while the
+    /// connection stays up has a gap there in its own coverage (<see cref="Bullseye.Media.Storage.DropCause.Stall"/>). The recording is not
+    /// touched: the file holds the pause as one long frame. Zero turns the marking off.
+    /// </summary>
+    public TimeSpan GapThreshold { get; init; } = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// The most gaps one segment gets. Past it the two nearest gaps are merged (only the footage between those two counts
+    /// as gap), so a stream that stalls without end costs a bounded number of records.
+    /// </summary>
+    public int MaxGapsPerSegment { get; init; } = 12;
+
+    /// <summary>
     /// The most bytes one group of pictures may hold while it waits for its end. A camera that
     /// never sends another keyframe would otherwise use up the memory. A group that passes this is
     /// dropped and the segment ends there.

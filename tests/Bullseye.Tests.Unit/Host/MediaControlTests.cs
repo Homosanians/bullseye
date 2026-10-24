@@ -296,6 +296,21 @@ public sealed class MediaControlTests : IAsyncDisposable
     }
 
     [Fact]
+    public void A_stall_splits_the_range_of_its_stream_only_and_is_not_told_as_a_drop_and_a_segment_without_gaps_is_as_before()
+    {
+        Indexed(StreamRole.Main, 0, 60);
+        Indexed(StreamRole.Sub, 0, 60);
+        Indexed(StreamRole.Main, 60, 60);
+        _index.Dropped(new DropRange("yard", StreamRole.Main, StartUtc.AddSeconds(20), StartUtc.AddSeconds(21.5), DropCause.Stall));
+
+        Wire.CoverageReply coverage = CoverageOf(0, 120);
+
+        Assert.Equal([(0, 20), (21.5, 120)], Seconds(coverage.Streams[0].Ranges));
+        Assert.Equal([(0, 60)], Seconds(coverage.Streams[1].Ranges));
+        Assert.Empty(coverage.Drops);
+    }
+
+    [Fact]
     public void Coverage_and_drops_are_clipped_to_the_range_asked_oldest_first_and_a_camera_away_is_a_hole_without_a_drop()
     {
         Indexed(StreamRole.Main, 0, 60);
