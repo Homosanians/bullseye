@@ -5,9 +5,8 @@ import type { Me, Permission } from './types';
  * Who is signed in, for the screens that show or hide things by what the user may do. The shell
  * provides it from `Session.me`. Hiding is only courtesy: the server refuses what a user may not do.
  *
- * `undefined` (no shell around, as when one screen is rendered alone) holds back nothing, so a
- * screen's own tests need not sign anyone in; inside the shell it is the user or null (a user
- * whose session is gone), and null may do nothing.
+ * `undefined` (no provider above) fails closed, like null. A test of one screen on its own gets an administrator
+ * from `src/test/setup.ts`; `AsAdmin` (src/test/asAdmin.tsx) is the explicit wrapper.
  */
 export const MeContext = createContext<Me | null | undefined>(undefined);
 
@@ -28,7 +27,7 @@ export function usePermissions(): {
   isAdmin: boolean;
 } {
   const provided = useContext(MeContext);
-  if (provided === undefined) return { me: null, has: () => true, isAdmin: true };
+  if (provided === undefined) return { me: null, has: () => false, isAdmin: false };
   return {
     me: provided,
     has: (permission) => hasPermission(provided, permission),

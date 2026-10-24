@@ -1,7 +1,10 @@
 import { render, screen } from '@testing-library/react';
-import { expect, test } from 'vitest';
-import { hasPermission, meets, MeContext, usePermissions } from './permissions';
+import { expect, test, vi } from 'vitest';
+import { hasPermission, meets, MeContext } from './permissions';
 import type { Me } from './types';
+
+// The real hook: the test setup replaces the module's one with an administrator for a screen on its own.
+const { usePermissions } = await vi.importActual<typeof import('./permissions')>('./permissions');
 
 const liveOnly: Me = {
   id: 'ben',
@@ -38,7 +41,7 @@ test('an area or a section asks for nothing, a permission or an administrator', 
   expect(meets(null, 'admin')).toBe(false);
 });
 
-test('nobody signed in may do nothing, and a screen on its own holds nothing back', () => {
+test('nobody signed in may do nothing, and a screen with no provider above it, too', () => {
   const { rerender } = render(
     <MeContext value={null}>
       <Probe />
@@ -47,7 +50,7 @@ test('nobody signed in may do nothing, and a screen on its own holds nothing bac
   expect(screen.getByText('may not play, not admin')).toBeInTheDocument();
 
   rerender(<Probe />);
-  expect(screen.getByText('may play, admin')).toBeInTheDocument();
+  expect(screen.getByText('may not play, not admin')).toBeInTheDocument();
 
   rerender(
     <MeContext value={liveOnly}>

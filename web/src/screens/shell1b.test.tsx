@@ -9,6 +9,7 @@ import { App } from '../App';
 import { Root } from '../Root';
 import { LiveSocketContext } from '../video/context';
 import { createMockLiveSocket } from '../video/mockLive';
+import { sessionLost } from '../api/sessionLost';
 import { SessionGate } from './SessionGate';
 
 /*
@@ -58,7 +59,14 @@ function renderShell({
   };
   window.location.hash = hash;
   render(
-    <ApiContext value={createApiClient({ fetch })}>
+    <ApiContext
+      value={createApiClient({
+        fetch,
+        onSessionLost: () => {
+          sessionLost.raise();
+        },
+      })}
+    >
       <LiveSocketContext value={createMockLiveSocket}>
         <Root>
           <SessionGate>
@@ -187,7 +195,7 @@ test('the dashboard hides the oldest-recording card from a user without playback
 
   const cards = await screen.findByRole('complementary', { name: 'System status' });
   // The storage card is there, so the cards have drawn; the oldest recording is not among them.
-  await within(cards).findByRole('link', { name: /^Storage working/ });
+  await within(cards).findByRole('group', { name: /^Storage working/ });
   expect(within(cards).queryByText('Oldest recording')).not.toBeInTheDocument();
 });
 
@@ -233,6 +241,20 @@ test('a user who must change their password sees only the change-password screen
   // No Cancel: the change is not optional.
   expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
+});
+
+test('a 403 password-change-required during use brings up the forced change screen without a reload', async () => {
+  const { box } = renderShell({ hash: '#/live' });
+  await screen.findByRole('navigation', { name: 'Main' });
+
+  // An administrator sets the password of this user: the next call is refused.
+  box.requirePasswordChange('you');
+  window.location.hash = '#/devices';
+
+  expect(
+    await screen.findByRole('heading', { level: 1, name: 'Change your password' }),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
 });
 
 test('the forced change takes the focus in its first field and, once made, shows the app', async () => {

@@ -1370,7 +1370,7 @@
   text-decoration: none;
 }
 
-.cardStorage:hover {
+a.cardStorage:hover {
   background: var(--color-surface-hover);
 }
 
@@ -3146,6 +3146,12 @@
 
 .notFound p {
   margin: 0;
+}
+
+.notFound a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--size-touch);
 }
 
 /* The account menu's rows are targets of 44 px at least on a phone. */

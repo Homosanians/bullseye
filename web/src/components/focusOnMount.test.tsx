@@ -1,7 +1,7 @@
 import { useRef, type ReactElement } from 'react';
 import { createPortal } from 'react-dom';
 import { createRoot } from 'react-dom/client';
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createApiClient } from '../api/client';
 import { ApiContext } from '../api/context';
 import { createMockControlPlane } from '../api/mock';
@@ -93,6 +93,24 @@ test('the modal side panel takes the focus as it appears', async () => {
 
 test('the focus trap takes the focus as it appears', async () => {
   expect(await focusedWhenFirstSeen(<Trapped />, byText('button', 'First'))).toBe(true);
+});
+
+test('the adopt dialog hands the focus to the first camera found once the search ends', async () => {
+  const box = createMockControlPlane();
+  const host = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(host);
+  root.render(
+    <ApiContext value={createApiClient({ fetch: box.fetch })}>
+      <AdoptModal onClose={() => undefined} onAdopted={() => undefined} />
+    </ApiContext>,
+  );
+
+  await vi.waitFor(() => {
+    const first = document.querySelector('[role="dialog"] ul button');
+    expect(first).not.toBeNull();
+    expect(document.activeElement).toBe(first);
+  });
+  root.unmount();
 });
 
 test('the adopt dialog takes the focus as it appears', async () => {

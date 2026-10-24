@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ApiError } from '../api/client';
 import { useApi } from '../api/context';
 import { MeContext } from '../api/permissions';
@@ -37,6 +37,7 @@ function failed(error: unknown): State {
 export function SessionGate({ children }: SessionGateProps) {
   const api = useApi();
   const [state, setState] = useState<State>({ kind: 'asking' });
+  const asking = useRef(false);
   const load = useCallback(
     (notice: string | null) => {
       api.getSession().then(
@@ -67,17 +68,36 @@ export function SessionGate({ children }: SessionGateProps) {
   useEffect(
     () =>
       sessionLost.subscribe(() => {
-        setState((current) =>
-          current.kind === 'known' && current.session.state === 'signedIn'
-            ? {
-                kind: 'known',
-                session: { state: 'signedOut', userName: null, me: null },
-                notice: 'Your session ended. Sign in again.',
-              }
-            : current,
+        // The question below can itself be answered 401, which raises this again: one at a time.
+        if (asking.current) return;
+        asking.current = true;
+        // A 403 "change your password first" leaves the session alive: ask who is signed in, and a user who must
+        // change the password gets that screen. Anything else is a session that ended.
+        const ended = () => {
+          setState((current) =>
+            current.kind === 'known' && current.session.state === 'signedIn'
+              ? {
+                  kind: 'known',
+                  session: { state: 'signedOut', userName: null, me: null },
+                  notice: 'Your session ended. Sign in again.',
+                }
+              : current,
+          );
+        };
+        api.getSession().then(
+          (session) => {
+            asking.current = false;
+            if (session.state === 'signedIn' && session.me?.mustChangePassword) {
+              setState({ kind: 'known', session, notice: null });
+            } else ended();
+          },
+          () => {
+            asking.current = false;
+            ended();
+          },
         );
       }),
-    [],
+    [api],
   );
 
   const signOut = useCallback(() => {

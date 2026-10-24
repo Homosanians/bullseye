@@ -5,7 +5,7 @@ import {
   PanelLeftOpen,
   TriangleAlert,
 } from 'lucide-react';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useApi } from '../api/context';
 import { usePermissions } from '../api/permissions';
 import type { Device, Health } from '../api/types';
@@ -128,6 +128,30 @@ function useOldest(deviceIds: readonly string[]): number | null {
   return oldest;
 }
 
+/** The storage line: a link to the storage settings, or, without an address, the same facts as text. */
+function StorageLine({
+  href,
+  label,
+  children,
+}: {
+  href: string | undefined;
+  label: string;
+  children: ReactNode;
+}) {
+  if (href === undefined) {
+    return (
+      <div className={styles.cardStorage} role="group" aria-label={label}>
+        {children}
+      </div>
+    );
+  }
+  return (
+    <a href={href} className={styles.cardStorage} aria-label={label}>
+      {children}
+    </a>
+  );
+}
+
 const STATE_WORDS = {
   online: 'Online',
   unreachable: 'Unreachable',
@@ -149,7 +173,8 @@ export function SystemCards({ devices }: { devices: readonly Device[] }) {
   const health = useHealth();
   const ids = useMemo(() => devices.map((device) => device.id), [devices]);
   // The oldest recording is a fact about Playback: a user without it neither sees it nor makes the calls.
-  const canPlay = usePermissions().has('playback');
+  const { has, isAdmin } = usePermissions();
+  const canPlay = has('playback');
   const oldest = useOldest(canPlay ? ids : NO_IDS);
 
   const storage = health?.storage ?? null;
@@ -242,10 +267,9 @@ export function SystemCards({ devices }: { devices: readonly Device[] }) {
             </p>
           )}
           {line !== null && (
-            <a
-              href="#/settings/storage"
-              className={styles.cardStorage}
-              aria-label={`${line.tone === 'success' ? 'Storage working' : 'Storage needs attention'}. Recordings use ${line.used} of the ${line.limit} space limit${line.capped ? ', limited by free space' : ''}. Storage settings`}
+            <StorageLine
+              href={isAdmin ? '#/settings/storage' : undefined}
+              label={`${line.tone === 'success' ? 'Storage working' : 'Storage needs attention'}. Recordings use ${line.used} of the ${line.limit} space limit${line.capped ? ', limited by free space' : ''}.${isAdmin ? ' Storage settings' : ''}`}
             >
               <span className={styles.cardStorageMark} data-tone={line.tone}>
                 <Icon icon={line.tone === 'success' ? CircleCheck : TriangleAlert} size="sm" />
@@ -253,8 +277,8 @@ export function SystemCards({ devices }: { devices: readonly Device[] }) {
               <span className={styles.cardStorageText}>
                 {line.used} of {line.limit} limit{line.capped ? ' (limited by free space)' : ''}
               </span>
-              <Icon icon={ChevronRight} size="sm" className={styles.cardChevron} />
-            </a>
+              {isAdmin && <Icon icon={ChevronRight} size="sm" className={styles.cardChevron} />}
+            </StorageLine>
           )}
           {oldest !== null && (
             <dl className={styles.cardFacts}>
