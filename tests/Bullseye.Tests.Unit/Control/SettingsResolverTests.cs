@@ -23,7 +23,8 @@ public class SettingsResolverTests
     private static readonly SlowDiskPriority[] Priorities = [SlowDiskPriority.ProtectHighQuality, SlowDiskPriority.Equal, SlowDiskPriority.ProtectHighQuality];
     private static readonly LiveQuality[] Qualities = [LiveQuality.High, LiveQuality.Low, LiveQuality.High];
     private static readonly LiveLabels[] LabelChoices = [LiveLabels.Always, LiveLabels.Off, LiveLabels.Always];
-    private static readonly PictureFit[] Fits = [PictureFit.Cover, PictureFit.Stretch, PictureFit.Cover];
+    private static readonly PtzPad[] Pads = [PtzPad.Buttons, PtzPad.Joystick, PtzPad.Buttons];
+    private static readonly PictureFit[] Fits =[PictureFit.Cover, PictureFit.Stretch, PictureFit.Cover];
     private static readonly CameraTimestamps[] Stamps = [CameraTimestamps.Camera, CameraTimestamps.Arrival, CameraTimestamps.Camera];
     private static readonly CameraTlsTrust[] Trusts = [CameraTlsTrust.RequireTrusted, CameraTlsTrust.TrustOnFirstUse, CameraTlsTrust.RequireTrusted];
     private static readonly ClockSyncMode[] Syncs = [ClockSyncMode.Ntp, ClockSyncMode.Off, ClockSyncMode.Ntp];
@@ -74,6 +75,11 @@ public class SettingsResolverTests
         new(SettingCatalog.ThumbnailsFollowPlayback, (l, n) => l with { ThumbnailsFollowPlayback = n == 2 }, s => s.ThumbnailsFollowPlayback, n => n == 2),
         new(SettingCatalog.LiveFit, (l, n) => l with { LiveFit = Fits[n - 1] }, s => s.LiveFit, n => Fits[n - 1]),
         new(SettingCatalog.PtzReturnHomeAfter, (l, n) => l with { PtzReturnHomeAfter = Seconds(40 + n) }, s => s.PtzReturnHomeAfter, n => Seconds(40 + n)),
+        new(SettingCatalog.PtzSwapAxes, (l, n) => l with { PtzSwapAxes = n == 2 }, s => s.PtzSwapAxes, n => n == 2),
+        new(SettingCatalog.PtzInvertPan, (l, n) => l with { PtzInvertPan = n == 2 }, s => s.PtzInvertPan, n => n == 2),
+        new(SettingCatalog.PtzInvertTilt, (l, n) => l with { PtzInvertTilt = n == 2 }, s => s.PtzInvertTilt, n => n == 2),
+        new(SettingCatalog.PtzPad, (l, n) => l with { PtzPad = Pads[n - 1] }, s => s.PtzPad, n => Pads[n - 1]),
+        new(SettingCatalog.PtzButtonSpeed, (l, n) => l with { PtzButtonSpeed = 0.2 + (n / 10.0) }, s => s.PtzButtonSpeed, n => 0.2 + (n / 10.0)),
         new(SettingCatalog.Timestamps, (l, n) => l with { Timestamps = Stamps[n - 1] }, s => s.Timestamps, n => Stamps[n - 1]),
         new(SettingCatalog.OfflineAfter, (l, n) => l with { OfflineAfter = TimeSpan.FromSeconds(10 * n + 5) }, s => s.OfflineAfter, n => TimeSpan.FromSeconds(10 * n + 5)),
         new(SettingCatalog.PublicUrl, (l, n) => l with { PublicUrl = $"https://nvr{n}.example" }, s => s.PublicUrl, n => new Uri($"https://nvr{n}.example")),
@@ -193,6 +199,13 @@ public class SettingsResolverTests
         Assert.True(d.SeamlessTiles);
         Assert.Equal(LiveQuality.Auto, d.LiveQuality);
         Assert.Equal(TimeSpan.Zero, d.PtzReturnHomeAfter);
+
+        // Task 89: a camera goes the way it is told, with the joystick, and a held button moves at half speed.
+        Assert.False(d.PtzSwapAxes);
+        Assert.False(d.PtzInvertPan);
+        Assert.False(d.PtzInvertTilt);
+        Assert.Equal(PtzPad.Joystick, d.PtzPad);
+        Assert.Equal(0.5, d.PtzButtonSpeed);
         Assert.Equal(CameraTimestamps.Auto, d.Timestamps);
 
         // Task 63 and Task 79: labels on hover, no dimming, stretched pictures.

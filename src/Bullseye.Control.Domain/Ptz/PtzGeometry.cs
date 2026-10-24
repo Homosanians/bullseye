@@ -116,6 +116,14 @@ public static class PtzGeometry
     }
 
     /// <summary>
+    /// The relative move of a nudge (a tap of a pad button): a click a <see cref="PtzNudge.Step"/> of the picture away from its middle in the direction of
+    /// <paramref name="pan"/> (right is positive) and <paramref name="tilt"/> (up is positive), and a zoom step of the same size. Null when the camera
+    /// has no relative move for pan and tilt.
+    /// </summary>
+    public static PtzCenterPlan? Nudge(double pan, double tilt, double zoom, PtzRelativeSpaces spaces, double? zoomLevel) =>
+        Center(0.5 + (PtzNudge.Step * Math.Clamp(pan, -1, 1)), 0.5 - (PtzNudge.Step * Math.Clamp(tilt, -1, 1)), zoom == 0 ? null : Math.Clamp(zoom, -1, 1) * PtzNudge.Step, spaces, zoomLevel);
+
+    /// <summary>
     /// True when two positions agree, member by member, within <paramref name="panTiltTolerance"/> and <paramref name="zoomTolerance"/>.
     /// A member only one of them reports is not compared; positions with no member in common are not the same.
     /// </summary>

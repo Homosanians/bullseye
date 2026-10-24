@@ -18,6 +18,12 @@ public sealed record PtzMoveRequest(double Pan = 0, double Tilt = 0, double Zoom
 public sealed record PtzZoomRequest(double Velocity = 0, int TimeoutMs = 1000);
 
 /// <summary>
+/// A tap of a pad button: a direction for each axis, -1..1 (pan right, tilt up and zoom in are positive). The box sends a small relative move where the
+/// camera has one and a continuous move for a quarter of a second otherwise. All zeros is refused.
+/// </summary>
+public sealed record PtzNudgeRequest(double Pan = 0, double Tilt = 0, double Zoom = 0);
+
+/// <summary>
 /// Click-to-center: the point of the picture to bring to its middle, x and y in 0..1 from the top left, and optionally a zoom step
 /// (-1..1, out to in) as a share of the camera's relative zoom space.
 /// </summary>
@@ -64,7 +70,8 @@ public sealed record PtzOfferModel(
     bool GoHome,
     bool SetHome,
     string? HomeKind,
-    bool SelfTest);
+    bool SelfTest,
+    bool Nudge);
 
 /// <summary>
 /// Home, as the page shows it. <paramref name="Supported"/>: going home works (the camera's own home, or a position Bullseye keeps).
@@ -123,6 +130,7 @@ public static class PtzApi
         Write(api.MapPost("devices/{id}/ptz/stop", StopAsync), "StopDevicePtz");
         Write(api.MapPost("devices/{id}/ptz/center", CenterAsync), "CenterDevicePtz").TakesJson<PtzCenterRequest>();
         Write(api.MapPost("devices/{id}/ptz/zoom", ZoomAsync), "ZoomDevicePtz").TakesJson<PtzZoomRequest>();
+        Write(api.MapPost("devices/{id}/ptz/nudge", NudgeAsync), "NudgeDevicePtz").TakesJson<PtzNudgeRequest>();
 
         api.MapGet("devices/{id}/ptz/presets", PresetsAsync)
             .WithName("ListDevicePtzPresets").WithTags("PTZ")
@@ -229,12 +237,61 @@ public static class PtzApi
             PtzActionResult result = request.Pan == 0 && request.Tilt == 0 && request.Zoom == 0
                 ? await service.StopAsync(id, Holder(context), context.RequestAborted).ConfigureAwait(false)
                 : await service.MoveAsync(id, Holder(context), request.Pan, request.Tilt, request.Zoom, TimeSpan.FromMilliseconds(request.TimeoutMs), context.RequestAborted).ConfigureAwait(false);
-            return Results.Ok(Model(result));
+            return Respond(context, result);
         }).ConfigureAwait(false);
     }
 
     private static Task<IResult> StopAsync(string id, HttpContext context, PtzService service) => Run(async () =>
-        Results.Ok(Model(await service.StopAsync(id, Holder(context), context.RequestAborted).ConfigureAwait(false))));
+        Respond(context, await service.StopAsync(id, Holder(context), context.RequestAborted).ConfigureAwait(false)));
+
+    private static async Task<IResult> NudgeAsync(string id, HttpContext context, PtzService service)
+    {
+        JsonBody.Read<PtzNudgeRequest> body = await JsonBody.ReadAsync<PtzNudgeRequest>(context, MaxBodyBytes).ConfigureAwait(false);
+        if (body.Problem is not null)
+        {
+            return body.Problem;
+        }
+
+        PtzNudgeRequest request = body.Value!;
+        var errors = new List<FieldError>();
+        Velocity(errors, "pan", request.Pan);
+        Velocity(errors, "tilt", request.Tilt);
+        Velocity(errors, "zoom", request.Zoom);
+        if (errors.Count == 0 && request.Pan == 0 && request.Tilt == 0 && request.Zoom == 0)
+        {
+            errors.Add(new FieldError("pan", "A nudge goes somewhere: give a direction for pan, tilt or zoom."));
+        }
+
+        if (errors.Count > 0)
+        {
+            return Problems.Invalid([.. errors]);
+        }
+
+        return await Run(async () => Respond(context, await service.NudgeAsync(id, Holder(context), request.Pan, request.Tilt, request.Zoom, context.RequestAborted).ConfigureAwait(false))).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The answer to a move, a stop or a nudge, with where its time went in <c>Server-Timing</c> (milliseconds): <c>prepare</c> (the lease and the camera's session),
+    /// <c>queue</c> (the wait in the camera's queue) and <c>send</c> (the round trip to the camera). The browser's tools show it; nothing else uses it.
+    /// </summary>
+    private static IResult Respond(HttpContext context, PtzActionResult result)
+    {
+        if (result.Timing is { } timing)
+        {
+            context.Response.Headers["Server-Timing"] = ServerTiming(timing);
+        }
+
+        return Results.Ok(Model(result));
+    }
+
+    /// <summary>The <c>Server-Timing</c> header value of a move's timing.</summary>
+    public static string ServerTiming(PtzTiming timing)
+    {
+        ArgumentNullException.ThrowIfNull(timing);
+        return string.Create(
+            System.Globalization.CultureInfo.InvariantCulture,
+            $"prepare;dur={timing.Prepare.TotalMilliseconds:0.0}, queue;dur={timing.Queue.TotalMilliseconds:0.0}, send;dur={timing.Send.TotalMilliseconds:0.0}");
+    }
 
     private static async Task<IResult> ZoomAsync(string id, HttpContext context, PtzService service)
     {
@@ -437,7 +494,7 @@ public static class PtzApi
             caps.HomeWorks,
             caps.Reasons,
             caps.LeftoverTestPreset,
-            new PtzOfferModel(offer.Move, offer.Zoom, offer.Center, offer.Presets, offer.SavePreset, offer.SaveStorage, offer.RemovePreset, offer.GoHome, offer.SetHome, offer.HomeKind, offer.SelfTest),
+            new PtzOfferModel(offer.Move, offer.Zoom, offer.Center, offer.Presets, offer.SavePreset, offer.SaveStorage, offer.RemovePreset, offer.GoHome, offer.SetHome, offer.HomeKind, offer.SelfTest, offer.Nudge),
             node is null ? null : new PtzNodeModel(node.ContinuousPanTilt, node.ContinuousZoom, node.RelativePanTilt, node.RelativeFov, node.RelativeZoom, node.Absolute, node.MaxPresets, node.HomeClaimed),
             new PtzHomeModel(offer.GoHome, offer.SetHome));
     }

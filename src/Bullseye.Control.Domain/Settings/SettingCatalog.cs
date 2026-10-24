@@ -57,6 +57,11 @@ public static class SettingPaths
     public const string ThumbnailsFollowPlayback = "liveview.thumbnails_follow_playback";
     public const string LiveFit = "liveview.fit";
     public const string PtzReturnHomeAfter = "ptz.return_home_after";
+    public const string PtzSwapAxes = "ptz.swap_axes";
+    public const string PtzInvertPan = "ptz.invert_pan";
+    public const string PtzInvertTilt = "ptz.invert_tilt";
+    public const string PtzPad = "ptz.pad";
+    public const string PtzButtonSpeed = "ptz.button_speed";
     public const string Timestamps = "cameras.timestamps";
     public const string OfflineAfter = "events.offline_after";
     public const string PublicUrl = "network.public_url";
@@ -206,6 +211,21 @@ public static class SettingCatalog
     public static SettingInfo PtzReturnHomeAfter { get; } = new(
         SettingPaths.PtzReturnHomeAfter, GlobalAndCamera, "seconds", "Seconds without control after which a PTZ camera goes home, 0 to 3600; 0 means never.");
 
+    public static SettingInfo PtzSwapAxes { get; } = new(
+        SettingPaths.PtzSwapAxes, GlobalAndCamera, "on/off", "For a PTZ camera whose up and down move it left and right: pan and tilt trade places. The box applies it before a move is sent.");
+
+    public static SettingInfo PtzInvertPan { get; } = new(
+        SettingPaths.PtzInvertPan, GlobalAndCamera, "on/off", "For a PTZ camera that pans the wrong way: left and right trade places. The box applies it before a move is sent.");
+
+    public static SettingInfo PtzInvertTilt { get; } = new(
+        SettingPaths.PtzInvertTilt, GlobalAndCamera, "on/off", "For a PTZ camera that tilts the wrong way: up and down trade places. The box applies it before a move is sent.");
+
+    public static SettingInfo PtzPad { get; } = new(
+        SettingPaths.PtzPad, GlobalAndCamera, "pad", "The PTZ control: a joystick (drag to move) or buttons (up, down, left, right, zoom and home; hold to move, tap to nudge).");
+
+    public static SettingInfo PtzButtonSpeed { get; } = new(
+        SettingPaths.PtzButtonSpeed, GlobalAndCamera, "speed", "How fast a held PTZ button moves the camera, 0.1 to 1; the joystick does not use it.");
+
     public static SettingInfo RetentionStrategy { get; } = new(
         SettingPaths.RetentionStrategy, GlobalOnly, "strategy", "How footage ages out: automatically by space (the box shares the disk by each camera's bitrate), or after a fixed number of days.");
 
@@ -293,6 +313,11 @@ public static class SettingCatalog
         ThumbnailsFollowPlayback,
         LiveFit,
         PtzReturnHomeAfter,
+        PtzSwapAxes,
+        PtzInvertPan,
+        PtzInvertTilt,
+        PtzPad,
+        PtzButtonSpeed,
         Timestamps,
         OfflineAfter,
         PublicUrl,
