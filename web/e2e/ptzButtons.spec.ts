@@ -1,0 +1,135 @@
+import type { Page } from '@playwright/test';
+import { expect, test } from './fixtures';
+
+/*
+ * The PTZ button pad in a real browser on the mocked box (Task 89), on the desktop and, with a touch screen, on a phone:
+ * the pad is chosen in Settings, a tap nudges, a hold moves and a release stops, every target is 44 px or more, and the
+ * switches for a camera that goes the wrong way save what was set. The PTZ requests are read from `window.__ptzLog`.
+ */
+
+const sent = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __ptzLog: string[] }).__ptzLog);
+
+/** Chooses the buttons for every camera in Settings › Cameras, then opens the Yard with its controls shown. */
+async function showButtons(page: Page) {
+  await page.goto('./#/settings/cameras');
+  const card = page.getByRole('region', { name: 'PTZ' });
+  await card.getByRole('radio', { name: 'Buttons' }).click({ force: true });
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Settings saved')).toBeVisible();
+  await page.goto('./#/live/yard');
+  await page.getByRole('button', { name: 'PTZ', exact: true }).click();
+  await expect(page.getByRole('group', { name: 'PTZ buttons' })).toBeVisible();
+}
+
+test('the buttons replace the joystick once chosen; each is 44 px or more and nothing scrolls sideways', async ({
+  page,
+}) => {
+  await showButtons(page);
+  await expect(page.getByRole('application', { name: 'PTZ pad' })).toHaveCount(0);
+  for (const name of ['Move up', 'Move down', 'Move left', 'Move right']) {
+    const box = await page.getByRole('button', { name, exact: true }).boundingBox();
+    if (!box) throw new Error(`${name} has no box`);
+    expect(box.width, `${name} width`).toBeGreaterThanOrEqual(43.5);
+    expect(box.height, `${name} height`).toBeGreaterThanOrEqual(43.5);
+  }
+  const zoom = await page.getByRole('button', { name: 'Optical zoom in' }).boundingBox();
+  expect(zoom?.width ?? 0).toBeGreaterThanOrEqual(43.5);
+  const view = page.viewportSize();
+  const pad = await page.getByRole('group', { name: 'PTZ buttons' }).boundingBox();
+  if (!view || !pad) throw new Error('no boxes');
+  expect(pad.x).toBeGreaterThanOrEqual(0);
+  expect(pad.x + pad.width).toBeLessThanOrEqual(view.width);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+    view.width,
+  );
+});
+
+test('a tap nudges once and a press held moves the camera until it is let go, then a Stop', async ({
+  page,
+  hasTouch,
+}) => {
+  await showButtons(page);
+  const right = page.getByRole('button', { name: 'Move right', exact: true });
+
+  // A tap.
+  if (hasTouch) await right.tap();
+  else await right.click();
+  await expect
+    .poll(async () => (await sent(page)).filter((line) => line.startsWith('POST nudge')))
+    .toEqual(['POST nudge {"pan":1,"tilt":0,"zoom":0}']);
+  expect((await sent(page)).some((line) => line.startsWith('POST move'))).toBe(false);
+
+  // A hold: the pointer stays down longer than a tap.
+  const box = await right.boundingBox();
+  if (!box) throw new Error('no box');
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await expect
+    .poll(async () => (await sent(page)).filter((line) => line.startsWith('POST move')).length, {
+      timeout: 5000,
+    })
+    .toBeGreaterThanOrEqual(1);
+  const first = (await sent(page)).find((line) => line.startsWith('POST move')) ?? '';
+  expect(first).toContain('"pan":0.5');
+  expect(first).toContain('"timeoutMs":1000');
+  await page.mouse.up();
+  await expect.poll(async () => (await sent(page)).at(-1)).toBe('POST stop');
+});
+
+test('the arrow keys tap and hold the buttons while the pad has the focus', async ({
+  page,
+  hasTouch,
+}) => {
+  test.skip(hasTouch, 'a phone has no keyboard');
+  await showButtons(page);
+  await page.getByRole('group', { name: 'PTZ buttons' }).focus();
+
+  await page.keyboard.press('ArrowUp');
+  await expect
+    .poll(async () => (await sent(page)).filter((line) => line.startsWith('POST nudge')))
+    .toEqual(['POST nudge {"pan":0,"tilt":1,"zoom":0}']);
+
+  await page.keyboard.down('ArrowLeft');
+  await expect
+    .poll(async () => (await sent(page)).filter((line) => line.startsWith('POST move')).length, {
+      timeout: 5000,
+    })
+    .toBeGreaterThanOrEqual(1);
+  await page.keyboard.up('ArrowLeft');
+  await expect.poll(async () => (await sent(page)).at(-1)).toBe('POST stop');
+});
+
+test('"Controls go the wrong way?" has the three switches and a live test that nudges', async ({
+  page,
+  hasTouch,
+}) => {
+  test.skip(hasTouch, 'the presets are in a sheet on a phone; the desktop panel is checked here');
+  await page.goto('./#/live/yard');
+  await page.getByRole('button', { name: 'PTZ', exact: true }).click();
+  const panel = page.getByTestId('ptz-panel');
+  await panel.getByRole('button', { name: 'Controls go the wrong way?' }).click();
+
+  await panel.getByRole('switch', { name: 'Swap up/down with left/right' }).click();
+  await expect(panel.getByRole('switch', { name: 'Swap up/down with left/right' })).toBeChecked();
+  await expect(panel.getByText(/Saved for this camera/)).toBeVisible();
+  await panel.getByRole('switch', { name: 'Invert up and down' }).click();
+  await expect(panel.getByRole('switch', { name: 'Invert up and down' })).toBeChecked();
+  await expect(panel.getByRole('switch', { name: 'Invert left and right' })).not.toBeChecked();
+
+  await panel.getByRole('button', { name: 'Test: press Up' }).click();
+  await expect(panel.getByText(/Did the camera go up\?/)).toBeVisible();
+  await expect
+    .poll(async () => (await sent(page)).filter((line) => line.startsWith('POST nudge')))
+    .toEqual(['POST nudge {"tilt":1}']);
+
+  // Back to the global value.
+  await panel
+    .getByRole('button', { name: 'Use the global value for Swap up/down with left/right' })
+    .click();
+  await expect(
+    panel.getByRole('switch', { name: 'Swap up/down with left/right' }),
+  ).not.toBeChecked();
+});

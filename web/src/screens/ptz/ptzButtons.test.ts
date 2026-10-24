@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ButtonPress, NUDGE_REPEAT_MS, TAP_MS, type ButtonSink } from './ptzButtons';
+import type { PtzVector } from './ptzHold';
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -12,10 +13,10 @@ afterEach(() => {
 function sink() {
   const log: string[] = [];
   const api: ButtonSink = {
-    hold: vi.fn((part) => {
+    hold: vi.fn((part: Partial<PtzVector>) => {
       log.push(`hold ${JSON.stringify(part)}`);
     }),
-    nudge: vi.fn((direction) => {
+    nudge: vi.fn((direction: PtzVector) => {
       log.push(
         `nudge ${String(direction.pan)} ${String(direction.tilt)} ${String(direction.zoom)}`,
       );
