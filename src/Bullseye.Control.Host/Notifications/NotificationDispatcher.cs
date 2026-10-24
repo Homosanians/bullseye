@@ -1,0 +1,310 @@
+using System.Diagnostics.Metrics;
+using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Notifications;
+using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Host.Events;
+using Bullseye.Control.Host.Hosting;
+using Bullseye.Control.Host.Store;
+
+namespace Bullseye.Control.Host.Notifications;
+
+/// <summary>
+/// Turns the event bus into notices (D7, Q3). For each change that is a trigger (<see cref="NotificationRules.TriggerOf"/>) it
+/// finds the users who may be told, whose camera filter holds the camera and whose matrix has a channel on, and sends:
+/// <list type="bullet">
+/// <item><b>At most once</b> per (event, phase, user, channel): the right to send is taken in the delivery log first
+/// (<see cref="NotificationStore.TryBeginDelivery"/>), so a replay, a second dispatcher or a restart sends nothing again. A send
+/// that was cut off by a restart is not repeated.</item>
+/// <item><b>Only what the user may see:</b> an event about a camera goes to users with Live on it in their view scope, narrowed by
+/// their own camera filter and never widened; a disabled or invited user gets nothing. The same checks run again before a retry.</item>
+/// <item><b>Coalesced and rate limited</b> by <see cref="NoticeCoalescer"/>: per user, trigger and camera one notice in five
+/// minutes, the rest counted into the next.</item>
+/// <item><b>Retried</b> when a channel says <see cref="DeliveryOutcome.Retry"/> or throws: after 1, 5 and 15 minutes, then given up.
+/// Retries are durable; a timer delivers those that are due.</item>
+/// </list>
+/// Nothing a channel or an exception says reaches a notice or a log; only the kind of exception is logged.
+/// </summary>
+public sealed class NotificationDispatcher : BackgroundService
+{
+    /// <summary>How often the delivery log is looked at for retries that are due.</summary>
+    public static readonly TimeSpan DueInterval = TimeSpan.FromSeconds(30);
+
+    /// <summary>How long a channel may take to send one notice before it counts as a retry.</summary>
+    public static readonly TimeSpan SendLimit = TimeSpan.FromSeconds(60);
+
+    /// <summary>The wait before the second, third and fourth try.</summary>
+    public static readonly IReadOnlyList<TimeSpan> RetryDelays = [TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(15)];
+
+    /// <summary>The most sends of one notice: the first and three retries.</summary>
+    public static int MaxAttempts => RetryDelays.Count + 1;
+
+    private const int DueBatch = 50;
+
+    private readonly IEventBus _bus;
+    private readonly NotificationStore _store;
+    private readonly AccountStore _accounts;
+    private readonly CameraStore _cameras;
+    private readonly SettingsStore _settings;
+    private readonly EventStore _events;
+    private readonly Dictionary<string, INotificationChannel> _channels;
+    private readonly TimeProvider _time;
+    private readonly ILogger _logger;
+    private readonly NoticeCoalescer _coalescer = new();
+    private readonly Counter<long> _sent;
+    private readonly Counter<long> _held;
+    private readonly Counter<long> _failed;
+    private IDisposable? _subscription;
+
+    public NotificationDispatcher(
+        IEventBus bus,
+        NotificationStore store,
+        AccountStore accounts,
+        CameraStore cameras,
+        SettingsStore settings,
+        EventStore events,
+        IEnumerable<INotificationChannel> channels,
+        TimeProvider time,
+        ILoggerFactory loggers,
+        Meter meter)
+    {
+        ArgumentNullException.ThrowIfNull(bus);
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(accounts);
+        ArgumentNullException.ThrowIfNull(cameras);
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(events);
+        ArgumentNullException.ThrowIfNull(channels);
+        ArgumentNullException.ThrowIfNull(time);
+        ArgumentNullException.ThrowIfNull(loggers);
+        ArgumentNullException.ThrowIfNull(meter);
+        _bus = bus;
+        _store = store;
+        _accounts = accounts;
+        _cameras = cameras;
+        _settings = settings;
+        _events = events;
+        _channels = channels.ToDictionary(channel => channel.Name, StringComparer.Ordinal);
+        _time = time;
+        _logger = loggers.CreateLogger(ControlLog.HostCategory);
+        _sent = meter.CreateCounter<long>("bullseye.control.notifications.sent", "{notice}", "Notices a channel took.");
+        _held = meter.CreateCounter<long>("bullseye.control.notifications.held", "{notice}", "Notices held back by the per-user limits and counted into the next.");
+        _failed = meter.CreateCounter<long>("bullseye.control.notifications.failed", "{notice}", "Notices given up on after a channel refused them or kept failing.");
+    }
+
+    /// <summary>
+    /// Settles what the last run left in the delivery log and starts listening, before any event of this run can be published:
+    /// a send that was cut off is not repeated, and a retry more than an hour old is dropped.
+    /// </summary>
+    public override Task StartAsync(CancellationToken cancellationToken)
+    {
+        int setAside = _store.SettleAtStart(_time.GetUtcNow());
+        if (setAside > 0)
+        {
+            ControlLog.NotificationsSetAside(_logger, setAside);
+        }
+
+        _subscription = _bus.Subscribe("notifications", (change, token) => new ValueTask(HandleAsync(change, token)));
+        return base.StartAsync(cancellationToken);
+    }
+
+    public override async Task StopAsync(CancellationToken cancellationToken)
+    {
+        _subscription?.Dispose();
+        _subscription = null;
+        await base.StopAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Delivers the change to everyone it is for. The bus calls this; a test may too.</summary>
+    public async Task HandleAsync(EventChange change, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(change);
+        if (NotificationRules.TriggerOf(change) is not { } trigger)
+        {
+            return;
+        }
+
+        BoxEvent e = change.Event;
+        string phase = NoticeTexts.PhaseName(change.Phase);
+        foreach (UserRecord user in _accounts.ListUsers())
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (!Wants(user, trigger, e.CameraId, out RuleSetting? rule))
+            {
+                continue;
+            }
+
+            // Every channel the matrix turns on for this user, and that can reach them, takes its place in the delivery log first.
+            // The coalescer is asked once for the user, not once per channel, or the second channel would always be held.
+            var taken = new List<INotificationChannel>();
+            foreach (INotificationChannel channel in _channels.Values)
+            {
+                if (IsOn(rule!, channel.Name) && channel.UnavailableReason(user) is null
+                    && _store.TryBeginDelivery(e.Id, phase, user.Id, channel.Name, _time.GetUtcNow()))
+                {
+                    taken.Add(channel);
+                }
+            }
+
+            if (taken.Count == 0)
+            {
+                continue;
+            }
+
+            CoalesceDecision decision = _coalescer.Offer(user.Id, trigger, e.CameraId, _time.GetUtcNow());
+            if (!decision.Send)
+            {
+                foreach (INotificationChannel channel in taken)
+                {
+                    _store.FinishDelivery(e.Id, phase, user.Id, channel.Name, DeliveryStates.Skipped, null);
+                    _held.Add(1);
+                }
+
+                continue;
+            }
+
+            Notice notice = BuildNotice(trigger, e, change.Phase, decision.Folded);
+            foreach (INotificationChannel channel in taken)
+            {
+                await DeliverAsync(user, channel, notice, previousAttempts: 0, cancellation).ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <summary>Sends the retries whose time has come. The timer calls this every <see cref="DueInterval"/>; a test may too.</summary>
+    public async Task DeliverDueAsync(CancellationToken cancellation)
+    {
+        foreach (PendingDelivery due in _store.Due(_time.GetUtcNow(), DueBatch))
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (!Enum.TryParse(due.Phase, ignoreCase: true, out EventPhase phase)
+                || _accounts.FindUser(due.UserId) is not { } user
+                || !_channels.TryGetValue(due.Channel, out INotificationChannel? channel)
+                || _events.Find(due.EventId) is not { } e
+                || NotificationRules.TriggerOf(new EventChange(e, phase)) is not { } trigger
+                || !Wants(user, trigger, e.CameraId, out RuleSetting? rule)
+                || !IsOn(rule!, channel.Name)
+                || channel.UnavailableReason(user) is not null)
+            {
+                // The user, the channel, the event or the matrix has changed since: the news is not theirs any more.
+                _store.FinishDelivery(due.EventId, due.Phase, due.UserId, due.Channel, DeliveryStates.Skipped, null);
+                continue;
+            }
+
+            // Taken again before the send, so that a restart in the middle of it never repeats it.
+            _store.FinishDelivery(due.EventId, due.Phase, due.UserId, due.Channel, DeliveryStates.Sending, null);
+            await DeliverAsync(user, channel, BuildNotice(trigger, e, phase, folded: 0), due.Attempts, cancellation).ConfigureAwait(false);
+        }
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        await Task.Yield();
+        using var timer = new PeriodicTimer(DueInterval, _time);
+        do
+        {
+            try
+            {
+                await DeliverDueAsync(stoppingToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                return;
+            }
+#pragma warning disable CA1031 // A pass that fails must not end the timer: the next one looks again.
+            catch (Exception error)
+#pragma warning restore CA1031
+            {
+                ControlLog.NotificationPassFailed(_logger, error.GetType().Name);
+            }
+        }
+        while (await WaitAsync(timer, stoppingToken).ConfigureAwait(false));
+    }
+
+    private static async Task<bool> WaitAsync(PeriodicTimer timer, CancellationToken stoppingToken)
+    {
+        try
+        {
+            return await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
+    }
+
+    private static bool IsOn(RuleSetting rule, string channel) => channel switch
+    {
+        "push" => rule.Push,
+        "email" => rule.Email,
+        _ => false,
+    };
+
+    /// <summary>
+    /// True when the user may be told of this trigger now: active, allowed by Q3 (<see cref="NotificationRules.MayReceive"/>),
+    /// the camera inside their own filter (which can only narrow what they may see), and a row in their matrix.
+    /// </summary>
+    private bool Wants(UserRecord user, string trigger, string? cameraId, out RuleSetting? rule)
+    {
+        rule = null;
+        if (user.Status != UserStatus.Active || !NotificationRules.MayReceive(user.ToAccessUser(), trigger, cameraId))
+        {
+            return false;
+        }
+
+        if (NotificationTriggers.IsAboutACamera(trigger) && !_store.Cameras(user.Id).Contains(cameraId))
+        {
+            return false;
+        }
+
+        rule = _store.Rules(user.Id, user.Role == Role.Admin).FirstOrDefault(row => row.Trigger == trigger);
+        return rule is not null;
+    }
+
+    private Notice BuildNotice(string trigger, BoxEvent e, EventPhase phase, int folded)
+    {
+        string cameraName = e.CameraId is { } id ? _cameras.Find(id)?.Name ?? "A camera" : string.Empty;
+        EffectiveSettings settings = _settings.ResolveGlobal().Settings;
+        return NoticeTexts.For(trigger, e, phase, cameraName, settings.TimeZone, settings.TimeClockFormat, folded);
+    }
+
+    private async Task DeliverAsync(UserRecord user, INotificationChannel channel, Notice notice, int previousAttempts, CancellationToken cancellation)
+    {
+        string camera = notice.CameraId ?? "-";
+        DeliveryOutcome outcome;
+        try
+        {
+            using var limit = new CancellationTokenSource(SendLimit, _time);
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation, limit.Token);
+            DeliveryResult result = await channel.DeliverAsync(user, notice, linked.Token).ConfigureAwait(false);
+            outcome = result.Outcome;
+        }
+#pragma warning disable CA1031 // A channel that throws is a send that did not go; only the kind of exception is kept.
+        catch (Exception error)
+#pragma warning restore CA1031
+        {
+            ControlLog.NotificationChannelThrew(_logger, channel.Name, camera, error.GetType().Name);
+            outcome = DeliveryOutcome.Retry;
+        }
+
+        int attempts = previousAttempts + 1;
+        switch (outcome)
+        {
+            case DeliveryOutcome.Sent:
+                _store.FinishDelivery(notice.EventId, notice.Phase, user.Id, channel.Name, DeliveryStates.Sent, null);
+                _sent.Add(1);
+                ControlLog.NotificationSent(_logger, channel.Name, notice.Trigger, camera, attempts);
+                break;
+            case DeliveryOutcome.Retry when attempts < MaxAttempts:
+                TimeSpan delay = RetryDelays[attempts - 1];
+                _store.FinishDelivery(notice.EventId, notice.Phase, user.Id, channel.Name, DeliveryStates.Pending, _time.GetUtcNow() + delay);
+                ControlLog.NotificationWillRetry(_logger, channel.Name, notice.Trigger, camera, attempts, (int)delay.TotalMinutes);
+                break;
+            default:
+                _store.FinishDelivery(notice.EventId, notice.Phase, user.Id, channel.Name, DeliveryStates.Failed, null);
+                _failed.Add(1);
+                ControlLog.NotificationGivenUp(_logger, channel.Name, notice.Trigger, camera, attempts);
+                break;
+        }
+    }
+}

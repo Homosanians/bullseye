@@ -9,6 +9,7 @@ using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Events;
 using Bullseye.Control.Host.Media;
+using Bullseye.Control.Host.Notifications;
 using Bullseye.Control.Host.Ptz;
 using Bullseye.Control.Host.Store;
 using Bullseye.Control.Onvif;
@@ -311,6 +312,22 @@ public static class ControlApp
             services.GetRequiredService<ILoggerFactory>(),
             services.GetRequiredService<Meter>()));
         builder.Services.AddSingleton<IAuditLog>(services => services.GetRequiredService<AuditLog>());
+
+        // The notification core (Phase 1b, Task 15). The channels (e-mail, push) register themselves as INotificationChannel; the
+        // dispatcher is started with the logs' services, after the audit writer and before the system event watch.
+        builder.Services.AddSingleton(services => new NotificationStore(services.GetRequiredService<ControlDatabase>()));
+        builder.Services.AddSingleton(services => new PushSubscriptionStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(services => new NotificationDispatcher(
+            services.GetRequiredService<IEventBus>(),
+            services.GetRequiredService<NotificationStore>(),
+            services.GetRequiredService<AccountStore>(),
+            services.GetRequiredService<CameraStore>(),
+            services.GetRequiredService<SettingsStore>(),
+            services.GetRequiredService<EventStore>(),
+            services.GetServices<INotificationChannel>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>(),
+            services.GetRequiredService<Meter>()));
         builder.Services.AddHostedService<LogServices>();
 
         builder.Services.AddProblemDetails(problems => problems.CustomizeProblemDetails = context =>
@@ -445,6 +462,7 @@ public static class ControlApp
         SettingsApi.Map(api);
         VideoApi.Map(api);
         EventsApi.Map(api);
+        NotificationsApi.Map(api);
 
         // Whatever under api/ matches no route is a problem in JSON, never the web app's page;
         // also a path with a dot in it, and a version that does not exist.
