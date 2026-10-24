@@ -57,6 +57,19 @@ test('the bundled font is the one that renders', async ({ page }) => {
   expect(fonts.lineHeight).toBe(`${await token(page, '--line-height-md')}px`);
 });
 
+test('shell: the Cases item sits one rail pitch below Devices', async ({ page }) => {
+  await openDevices(page);
+  const rail = page.getByRole('navigation', { name: 'Main' });
+
+  const devices = await rect(rail.getByRole('link', { name: 'Devices' }));
+  const cases = await rect(rail.getByRole('link', { name: 'Cases' }));
+
+  expect(cases.y - devices.y).toBe(await token(page, '--size-rail-item'));
+  // The main items end above the footer's.
+  const settings = await rect(rail.getByRole('link', { name: 'Settings' }));
+  expect(cases.y + cases.height).toBeLessThanOrEqual(settings.y);
+});
+
 test('shell: rail width and top bar height equal the tokens', async ({ page }) => {
   await openDevices(page);
   await ready(page);

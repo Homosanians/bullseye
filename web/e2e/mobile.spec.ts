@@ -75,10 +75,10 @@ test('every item of the bottom bar goes where it says, and More holds the rest',
     'page',
   );
 
-  for (const area of ['Rules', 'Settings', 'Logs']) {
+  for (const area of ['Rules', 'Cases', 'Settings', 'Logs']) {
     await bar(page).getByRole('button', { name: 'More' }).tap();
     const sheet = page.getByRole('dialog', { name: 'More' });
-    await expect(sheet.getByRole('link')).toHaveText(['Rules', 'Settings', 'Logs']);
+    await expect(sheet.getByRole('link')).toHaveText(['Rules', 'Cases', 'Settings', 'Logs']);
     // The sheet covers the bar while it is open.
     const covered = await page.evaluate(() => {
       const nav = document.querySelector('nav')?.getBoundingClientRect();
@@ -122,6 +122,39 @@ test('no screen scrolls sideways', async ({ page }) => {
   for (const screen of SCREENS) {
     await expectScreenFits(page, screen);
   }
+});
+
+test('the forced password change fits the phone, with fields and buttons of 44 px or more', async ({
+  page,
+}) => {
+  await page.goto('./?mustChange=1#/devices');
+  await expect(page.getByRole('heading', { level: 1, name: 'Change your password' })).toBeVisible();
+
+  await expectNoSidewaysScroll(page, 'forced password change');
+  const targets = [
+    ...(await page.getByRole('textbox').all()),
+    ...(await page.locator('input[type="password"]').all()),
+    page.getByRole('button', { name: 'Change password' }),
+    page.getByRole('button', { name: 'Sign out' }),
+  ];
+  for (const target of targets) {
+    expect((await boxOf(target)).height).toBeGreaterThanOrEqual(44);
+  }
+});
+
+test('Change password is in the More sheet, a 44 px target that opens the dialog', async ({
+  page,
+}) => {
+  await page.goto('./#/live');
+  await page.getByRole('button', { name: 'More' }).tap();
+  const row = page.getByRole('dialog', { name: 'More' }).getByRole('button', {
+    name: 'Change password',
+  });
+
+  expect((await boxOf(row)).height).toBeGreaterThanOrEqual(44);
+  await row.tap();
+  await expect(page.getByRole('dialog', { name: 'Change password' })).toBeVisible();
+  await expectNoSidewaysScroll(page, 'change password dialog');
 });
 
 test('the live grid is one column on a phone', async ({ page }) => {

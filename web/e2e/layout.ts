@@ -47,8 +47,14 @@ export const SCREENS: readonly Screen[] = [
   { hash: '#/cases', ready: (page) => page.getByRole('region', { name: 'Cases' }) },
   { hash: '#/logs', ready: (page) => page.getByRole('region', { name: 'Logs' }) },
   // The public pages: no sign-in, no frame.
-  { hash: '#/share/example-token', ready: (page) => page.getByRole('region', { name: 'Shared case' }) },
-  { hash: '#/invite/example-token', ready: (page) => page.getByRole('region', { name: 'Invitation' }) },
+  {
+    hash: '#/share/example-token',
+    ready: (page) => page.getByRole('region', { name: 'Shared case' }),
+  },
+  {
+    hash: '#/invite/example-token',
+    ready: (page) => page.getByRole('region', { name: 'Invitation' }),
+  },
   { hash: '#/settings', ready: (page) => page.getByRole('navigation', { name: 'Settings' }) },
   ...SETTINGS_SECTIONS.map(([id, label]): Screen => ({
     hash: `#/settings/${id}`,
