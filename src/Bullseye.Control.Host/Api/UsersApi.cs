@@ -405,8 +405,7 @@ public static class UsersApi
     /// <summary>A new invite for a user, with its link. The token is in the link and nowhere else.</summary>
     private static InviteModel NewInvite(HttpContext context, AccountStore accounts, SettingsStore settings, string userId)
     {
-        DateTimeOffset expires = context.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow().Add(AccountStore.InviteLifetime);
-        string token = accounts.IssueInvite(userId);
+        (string token, DateTimeOffset expires) = accounts.IssueInviteExpiring(userId);
         return new InviteModel($"{BaseAddress(context, settings)}/#/invite/{token}", expires, Emailed: false);
     }
 

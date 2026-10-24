@@ -58,6 +58,8 @@ public static class SessionMiddleware
     /// A signed-in user who must change their password (an admin set it, or made the account with it) reaches only
     /// <c>GET session</c>, <c>PUT session/password</c> and <c>DELETE session</c>: every other route under
     /// <c>/api</c> answers 403 <see cref="Problems.PasswordChangeRequired"/>. After <see cref="UseSessions"/>.
+    /// By design the gate covers the open routes too (invites, <c>POST session</c>, setup) for a request that carries
+    /// a signed-in must-change session: that person has an account and has one thing to do first.
     /// </summary>
     public static IApplicationBuilder UsePasswordChangeGate(this IApplicationBuilder app) => app.Use(async (context, next) =>
     {

@@ -682,6 +682,32 @@ public sealed class AccountStoreTests : IDisposable
     }
 
     [Fact]
+    public void A_user_who_loses_editing_loses_the_edit_scope_and_a_new_grant_starts_from_none()
+    {
+        Permissions custom = Permissions.Live | Permissions.EditDeviceSettings;
+        UserRecord made = MakeUser("Eddie", PermissionRules.RoleFor(AccessLevel.Custom, custom), custom, edit: CameraScope.NoneExcept("gate"));
+
+        _accounts.UpdateUser(made.Id, new UserChange(Role: Role.Viewer, Permissions: Permissions.Live));
+        Assert.Equal(CameraScope.None, _accounts.FindUser(made.Id)!.EditScope);
+
+        _accounts.UpdateUser(made.Id, new UserChange(Role: Role.Editor, Permissions: custom));
+        Assert.Equal(CameraScope.None, _accounts.FindUser(made.Id)!.EditScope);
+
+        UserRecord without = MakeUser("Wade", Role.Viewer, Permissions.Live, edit: CameraScope.NoneExcept("gate"));
+        Assert.Equal(CameraScope.None, _accounts.FindUser(without.Id)!.EditScope);
+    }
+
+    [Fact]
+    public void An_issued_invite_reports_the_expiry_it_stored()
+    {
+        UserRecord made = _accounts.CreateUser(new NewUser("Ivy", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer), CameraScope.All, CameraScope.None, null));
+
+        (string token, DateTimeOffset expires) = _accounts.IssueInviteExpiring(made.Id);
+
+        Assert.Equal(expires, _accounts.InspectInvite(token)!.ExpiresUtc);
+    }
+
+    [Fact]
     public void A_custom_user_with_editing_is_stored_as_an_editor()
     {
         Permissions custom = Permissions.Live | Permissions.EditDeviceSettings;
@@ -759,6 +785,8 @@ public sealed class AccountStoreTests : IDisposable
         _accounts.UpdateUser(user.Id, new UserChange(ViewScope: CameraScope.NoneExcept("gate")));
         Assert.Null(_accounts.FindSession(first));
 
+        // An edit scope counts only for a user who can edit devices.
+        _accounts.UpdateUser(user.Id, new UserChange(Role: Role.Editor, Permissions: Permissions.Live | Permissions.EditDeviceSettings));
         string second = _accounts.OpenSession(user.Id);
         _accounts.UpdateUser(user.Id, new UserChange(EditScope: CameraScope.NoneExcept("gate")));
         Assert.Null(_accounts.FindSession(second));

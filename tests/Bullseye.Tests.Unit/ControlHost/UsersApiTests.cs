@@ -65,6 +65,24 @@ public sealed partial class UsersApiTests
     }
 
     [Fact]
+    public async Task The_device_list_holds_only_the_cameras_in_the_callers_view_scope()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        AddCamera(host, "gate");
+        AddCamera(host, "yard");
+        await SignInAdminAsync(host);
+        await CreateAsync(host.Client, new { name = "Vera", level = "viewOnly", viewScope = new { kind = "noneExcept", cameras = GateOnly }, password = Password });
+        HttpClient vera = host.NewBrowser(IPAddress.Parse("192.0.2.20"));
+        await SignInAndChooseOwnPasswordAsync(vera, "Vera");
+
+        (_, JsonElement mine) = await ReadAsync(await vera.GetAsync("api/v1/devices"));
+        (_, JsonElement all) = await ReadAsync(await host.Client.GetAsync("api/v1/devices"));
+
+        Assert.Equal(["gate"], mine.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("id").GetString()!).ToArray());
+        Assert.Equal(2, all.GetProperty("items").GetArrayLength());
+    }
+
+    [Fact]
     public async Task Only_an_admin_may_list_make_change_or_delete_users()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();

@@ -593,7 +593,8 @@ public sealed class AccountStore
         {
             Permissions = permissions,
             ViewScope = user.ViewScope,
-            EditScope = user.EditScope,
+            // An edit scope means something only with EditDeviceSettings; without it none is kept.
+            EditScope = permissions.HasFlag(Permissions.EditDeviceSettings) ? user.EditScope : CameraScope.None,
             Email = email,
             Status = user.Password is null ? UserStatus.Invited : UserStatus.Active,
             MustChangePassword = user.Password is not null,
@@ -648,7 +649,8 @@ public sealed class AccountStore
             Role role = change.Role ?? current.Role;
             Permissions permissions = role == Role.Admin ? Permissions.All : change.Permissions ?? current.Permissions;
             CameraScope view = change.ViewScope ?? current.ViewScope;
-            CameraScope edit = change.EditScope ?? current.EditScope;
+            // A user who loses EditDeviceSettings loses the edit scope with it, so a later grant does not bring the old one back.
+            CameraScope edit = permissions.HasFlag(Permissions.EditDeviceSettings) ? change.EditScope ?? current.EditScope : CameraScope.None;
             UserStatus status = change.Disabled switch
             {
                 true => UserStatus.Disabled,
@@ -737,12 +739,18 @@ public sealed class AccountStore
     /// <returns>The token. It is not stored and cannot be read back.</returns>
     /// <exception cref="KeyNotFoundException">There is no such user.</exception>
     /// <exception cref="InvalidOperationException">The user is disabled.</exception>
-    public string IssueInvite(string userId)
+    public string IssueInvite(string userId) => IssueInviteExpiring(userId).Token;
+
+    /// <summary>As <see cref="IssueInvite"/>, with the expiry that was stored, so an answer can state the same instant.</summary>
+    /// <exception cref="KeyNotFoundException">There is no such user.</exception>
+    /// <exception cref="InvalidOperationException">The user is disabled.</exception>
+    public (string Token, DateTimeOffset ExpiresUtc) IssueInviteExpiring(string userId)
     {
         ArgumentException.ThrowIfNullOrEmpty(userId);
         string token = NewToken();
         byte[] hash = HashOf(token);
         long now = Now();
+        long expiresMs = now + Milliseconds(InviteLifetime);
         _database.Write((connection, transaction) =>
         {
             UserRecord user = ReadOne(connection, transaction, userId) ?? throw new KeyNotFoundException("There is no such user.");
@@ -759,10 +767,10 @@ public sealed class AccountStore
                 ("$hash", hash),
                 ("$user", userId),
                 ("$now", now),
-                ("$expires", now + Milliseconds(InviteLifetime)));
+                ("$expires", expiresMs));
             return 0;
         });
-        return token;
+        return (token, DateTimeOffset.FromUnixTimeMilliseconds(expiresMs));
     }
 
     /// <summary>Whose invite this is, when the token is a live one: made by us, not used, not expired, its user not disabled. Null otherwise, whatever the reason.</summary>
