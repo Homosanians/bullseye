@@ -256,6 +256,25 @@ public sealed partial class SegmentIndexScaleTests(ITestOutputHelper output) : I
     }
 
     [Fact]
+    public void Thirty_one_days_of_one_stream_in_days()
+    {
+        Seed(Scheduled);
+        using SegmentIndex index = SegmentIndex.OpenOrRebuild(IndexPath, new InMemorySegmentStore(), TimeProvider.System, out _, fill: false);
+        DateTimeOffset first = new(T0.Year, T0.Month, T0.Day, 0, 0, 0, TimeSpan.Zero);
+        DateTimeOffset[] boundaries = [.. Enumerable.Range(0, 32).Select(day => first.AddDays(day))];
+
+        IReadOnlyList<DayStream> days = Timed("Footage days of one stream over 31 days", TimeSpan.FromSeconds(2), () => index.Days("camera-07", StreamRole.Main, boundaries, TimeSpan.FromSeconds(1)));
+
+        // The rows are one minute each and the runs are whole minutes, so what is recorded is what the rows add up to.
+        int offset = (int)(T0 - first).TotalMinutes;
+        long inside = Enumerable.Range(0, SegmentsPerStream).Count(i => offset + Scheduled(i) < 31 * 1_440);
+        Assert.Equal(31, days.Count);
+        Assert.Equal(inside * 60_000L, days.Sum(day => day.RecordedMs));
+        Assert.True(days.Sum(day => day.Holes) > 100, "The runs have a gap between them, and each gap is a hole.");
+        Assert.Equal(inside, index.LastDaysRows);
+    }
+
+    [Fact]
     public void Opening_without_the_check_does_not_read_the_whole_file()
     {
         Seed();

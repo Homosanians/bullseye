@@ -29,6 +29,7 @@ public partial class MediaCoreContractShapeTests
           rpc GetNextFootage(NextFootageRequest) returns (FootageReply)
           rpc GetPreviousFootage(PreviousFootageRequest) returns (FootageReply)
           rpc GetExtent(ExtentRequest) returns (ExtentReply)
+          rpc GetFootageDays(FootageDaysRequest) returns (FootageDaysReply)
         enum StreamRole
           0 STREAM_ROLE_UNSPECIFIED
           1 STREAM_ROLE_MAIN
@@ -259,6 +260,20 @@ public partial class MediaCoreContractShapeTests
           1 camera_id string
         message RetryCameraReply
           1 streams_restarted int32
+        message FootageDaysRequest
+          1 camera_id string
+          2 boundaries_unix_ms repeated int64
+        message FootageDayStream
+          1 role StreamRole
+          2 recorded_ms int64
+          3 holes int32
+          4 dropped_ms int64
+          5 first_unix_ms int64
+          6 last_unix_ms int64
+        message FootageDay
+          1 streams repeated FootageDayStream
+        message FootageDaysReply
+          1 days repeated FootageDay
         """;
 
     [Fact]
@@ -304,7 +319,7 @@ public partial class MediaCoreContractShapeTests
         string[] counts =
         [
             "version", "applied_version", "runs_version", "streams_started", "streams_stopped", "streams_restarted", "contract_revision",
-            "reconnects", "frames_dropped", "storage_failures", "segments", "width", "height", "delete_failures", "count",
+            "reconnects", "frames_dropped", "storage_failures", "segments", "width", "height", "delete_failures", "count", "holes",
         ];
         string[] units = ["_unix_ms", "_ms", "_seconds", "_days", "_bytes", "_percent", "_per_second"];
 
