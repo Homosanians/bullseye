@@ -9,6 +9,8 @@ export interface AlertBadgeProps {
   name: string;
   /** The health alerts that name this camera; the badge is drawn only when there is one. */
   alerts: readonly HealthAlert[] | undefined;
+  /** The glyph alone, where the room is short; the words stay in the button's name. */
+  compact?: boolean;
   className?: string;
 }
 
@@ -18,13 +20,13 @@ export interface AlertBadgeProps {
  * neighbour, not part of it: the status dot and word keep saying the connection, and nothing here
  * changes them. A button, so the keyboard reaches it and a tap opens the tip.
  */
-export function AlertBadge({ name, alerts, className }: AlertBadgeProps) {
+export function AlertBadge({ name, alerts, compact = false, className }: AlertBadgeProps) {
   if (!alerts || alerts.length === 0) return null;
   const text = alerts.length === 1 ? 'Alert' : `${alerts.length} alerts`;
   return (
     <InfoTip
       about={`the ${text.toLowerCase()} on ${name}`}
-      badge={{ icon: TriangleAlert, text }}
+      badge={{ icon: TriangleAlert, text, compact }}
       buttonLabel={`${text} on ${name}`}
       placement="bottom"
       align="start"

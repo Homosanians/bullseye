@@ -51,3 +51,36 @@ test('the dashboard count leads to the list of the cameras with alerts, which is
   await expect(table.locator('tbody tr')).toHaveCount(10);
   await expect(page).toHaveURL(/#\/devices$/);
 });
+
+test('at 1280 px with the panel open the badge is the glyph alone and the name stays readable', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const table = await openDevices(page);
+  await table
+    .getByRole('row', { name: /Workshop/ })
+    .getByRole('cell', { name: 'Dome 2K' })
+    .click();
+  await expect(page.getByRole('complementary', { name: 'Workshop' })).toBeVisible();
+
+  const row = table.getByRole('row', { name: /Workshop/ });
+  const badge = row.getByRole('button', { name: 'Alert on Workshop' });
+  await expect(badge).toBeVisible();
+  // The words are in the name, not on the screen.
+  await expect(badge).toHaveText('');
+  // The name is whole: it is not cut to an ellipsis.
+  const name = row.locator('button[data-row-select]');
+  await expect(name).toHaveText('Workshop');
+  const cut = await name.evaluate((button) => {
+    const text = button.firstElementChild;
+    return text ? text.scrollWidth > text.clientWidth : true;
+  });
+  expect(cut, 'the name is cut').toBe(false);
+  // The table does not scroll in its box.
+  expect(
+    await table.evaluate((element) => {
+      const box = element.parentElement;
+      return (box?.scrollWidth ?? 0) <= (box?.clientWidth ?? 0);
+    }),
+  ).toBe(true);
+});

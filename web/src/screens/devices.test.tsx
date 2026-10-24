@@ -198,6 +198,24 @@ test('a camera health names gets an alert badge after its name, and its dot and 
   expect(tip).not.toBeVisible();
 });
 
+test('an info alert gives no badge and no count, and a warning does', async () => {
+  const box = createMockControlPlane(Date.now(), { retentionStrategy: 'days' });
+  box.raiseCameraAlert('gate', 'camera-clock-rate-corrected', undefined, 'info');
+  renderDevices({ box, refreshMs: 50 });
+  await table();
+
+  expect(
+    await within(filters()).findByRole('checkbox', { name: 'With alerts (0)' }),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /^Alert on / })).not.toBeInTheDocument();
+
+  // A warning on the same camera is shown, and only it.
+  box.raiseCameraAlert('gate', 'stream-stopped', undefined, 'warning');
+  expect(
+    await screen.findByRole('button', { name: 'Alert on Gate' }, { timeout: 3000 }),
+  ).toBeInTheDocument();
+});
+
 test('"With alerts" is a group of its own, keeps the cameras health names, and lives in the address', async () => {
   const user = userEvent.setup();
   const box = createMockControlPlane(Date.now(), { retentionStrategy: 'days' });
@@ -219,9 +237,8 @@ test('"With alerts" is a group of its own, keeps the cameras health names, and l
   // A status filter narrows it further; the alert group is another source, not a status.
   await user.click(within(filters()).getByRole('checkbox', { name: /^Unreachable/ }));
   expect(window.location.hash).toBe('#/devices?status=unreachable&alerts=with');
-  const narrowed = await rowNames();
-  expect(narrowed.length).toBeLessThan(2);
-  for (const name of narrowed) expect(['Workshop', 'Yard']).toContain(name);
+  // Workshop is the demo's unreachable camera: the two groups together keep exactly it.
+  expect(await rowNames()).toEqual(['Workshop']);
 });
 
 test('an address with the alerts filter opens the filtered list, and the grid and the phone cards carry the badge', async () => {

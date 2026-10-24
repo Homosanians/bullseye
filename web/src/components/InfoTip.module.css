@@ -81,6 +81,12 @@
   bottom: 100%;
 }
 
+/* A fixed tip that had no room below flips above its button: the bridge goes to its lower side. */
+.bottom[data-above]::before {
+  top: 100%;
+  bottom: auto;
+}
+
 /*
  * Start: the tip is placed against the nearest positioned ancestor (the row's label column),
  * from its left edge and no wider than it, so it stays inside a narrow panel.
@@ -125,11 +131,21 @@
   cursor: pointer;
 }
 
+/* The glyph alone: the box of the (i), tinted. */
+.badgeCompact {
+  width: var(--size-icon);
+  padding: 0;
+}
+
 @media (pointer: coarse) {
   .badge {
     width: auto;
     min-width: var(--size-control);
     margin: calc((var(--size-icon) - var(--size-control)) / 2) 0;
+  }
+
+  .badgeCompact {
+    width: var(--size-control);
   }
 }
 

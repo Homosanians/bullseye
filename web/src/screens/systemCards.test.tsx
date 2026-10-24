@@ -246,6 +246,28 @@ test('the cameras the health report has an alert about need attention, and lead 
   );
 });
 
+test('an info alert about a camera is not counted as an alert, a warning is', async () => {
+  const health = (severity: string) => () =>
+    json(200, {
+      status: 'ok',
+      alerts: [
+        {
+          kind: 'camera-clock-rate-corrected',
+          severity,
+          message: 'The camera clock was corrected.',
+          cameraId: 'workshop',
+          since: new Date(NOW).toISOString(),
+        },
+      ],
+      storage: null,
+    });
+  const info = await renderCards(boxWith({ health: health('info') }));
+  expect(await within(info).findByRole('link', { name: '0 With alerts' })).toBeInTheDocument();
+  cleanup();
+  const warning = await renderCards(boxWith({ health: health('warning') }));
+  expect(await within(warning).findByRole('link', { name: '1 With alerts' })).toBeInTheDocument();
+});
+
 test('the oldest recording is one footage extent per camera, and no coverage', async () => {
   const extent = vi.fn();
   const coverage = vi.fn();

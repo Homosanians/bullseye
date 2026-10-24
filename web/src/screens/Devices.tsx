@@ -134,6 +134,8 @@ function buildColumns(
         <AlertBadge
           name={device.name}
           alerts={alerts.get(device.id)}
+          // Beside the docked panel the room is short: the glyph alone, the words in its name.
+          compact={layout === 'docked'}
           className={styles.alertCell}
         />
       ),
@@ -375,7 +377,7 @@ export function Devices({
   // The alerts that name a camera; rebuilt only when what they say changes, not on each reading.
   const alertsKey = JSON.stringify(
     (health?.alerts ?? []).flatMap((alert) =>
-      alert.cameraId === null ? [] : [[alert.cameraId, alert.kind]],
+      alert.cameraId === null ? [] : [[alert.cameraId, alert.kind, alert.severity]],
     ),
   );
   // eslint-disable-next-line react-hooks/exhaustive-deps -- alertsKey stands for health's alerts
@@ -772,11 +774,6 @@ export function Devices({
                       key={device.id}
                       className={`${styles.gridItem} ${device.id === openId ? styles.selectedCard : ''}`}
                     >
-                      <AlertBadge
-                        name={device.name}
-                        alerts={alerts.get(device.id)}
-                        className={styles.gridAlert}
-                      />
                       <LiveTile
                         deviceId={device.id}
                         name={device.name}
@@ -789,6 +786,12 @@ export function Devices({
                         linkTitle={`Details of ${device.name}`}
                         // The panel plays this camera: the card lets go of its stream meanwhile.
                         held={device.id === openId}
+                      />
+                      {/* After the tile in the order of the page, over its corner on the screen. */}
+                      <AlertBadge
+                        name={device.name}
+                        alerts={alerts.get(device.id)}
+                        className={styles.gridAlert}
                       />
                     </li>
                   );

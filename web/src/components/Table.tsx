@@ -80,7 +80,12 @@ function moveRowFocus(event: KeyboardEvent<HTMLButtonElement>) {
 
 /** True for a click on the row itself: not on a control in it, and not the end of a text selection. */
 function isPlainRowClick(event: MouseEvent<HTMLTableRowElement>): boolean {
-  if (event.target instanceof Element && event.target.closest('button, a, input, select')) {
+  // A tip is no control, but it lies over the row (in the cell, or fixed over the page): a click
+  // in it, or on its text, is not a click on the row.
+  if (
+    event.target instanceof Element &&
+    event.target.closest('button, a, input, select, [role="tooltip"]')
+  ) {
     return false;
   }
   const selection = window.getSelection();
@@ -107,6 +112,20 @@ function BodyRowView<Row>({
   onSelect,
 }: BodyRowProps<Row>) {
   const selectable = selectColumn !== null;
+  const selectButton = (content: ReactNode) => (
+    <button
+      type="button"
+      data-row-select=""
+      aria-pressed={selected}
+      className={styles.rowButton}
+      onClick={() => {
+        onSelect(rowId);
+      }}
+      onKeyDown={moveRowFocus}
+    >
+      {content}
+    </button>
+  );
   return (
     // The row click is a pointer shortcut only; the button in the row is the control.
     <tr
@@ -128,21 +147,14 @@ function BodyRowView<Row>({
           )}
         >
           {selectColumn === column.key ? (
-            <div className={column.accessory ? styles.rowCell : undefined}>
-              <button
-                type="button"
-                data-row-select=""
-                aria-pressed={selected}
-                className={styles.rowButton}
-                onClick={() => {
-                  onSelect(rowId);
-                }}
-                onKeyDown={moveRowFocus}
-              >
-                {column.render(row)}
-              </button>
-              {column.accessory?.(row)}
-            </div>
+            column.accessory ? (
+              <div className={styles.rowCell}>
+                {selectButton(column.render(row))}
+                {column.accessory(row)}
+              </div>
+            ) : (
+              selectButton(column.render(row))
+            )
           ) : (
             column.render(row)
           )}

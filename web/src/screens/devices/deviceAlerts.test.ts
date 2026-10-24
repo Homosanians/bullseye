@@ -71,6 +71,26 @@ test('alerts are grouped by the camera they name, and an alert about no camera i
   expect(alertsByCamera(null).size).toBe(0);
 });
 
+test('an info alert is no alert of the camera: only warnings and errors are grouped', () => {
+  const health: Health = {
+    status: 'ok',
+    storage: null,
+    alerts: [
+      { ...alert('gate', 'camera-clock-rate-corrected'), severity: 'info' },
+      { ...alert('yard', 'stream-stopped'), severity: 'warning' },
+      { ...alert('hall', 'camera-refused'), severity: 'error' },
+    ],
+  };
+  expect([...alertsByCamera(health).keys()]).toEqual(['yard', 'hall']);
+  // A camera with an info alert and a warning keeps only the warning.
+  health.alerts.push({ ...alert('yard', 'camera-clock-rate-corrected'), severity: 'info' });
+  expect(
+    alertsByCamera(health)
+      .get('yard')
+      ?.map((a) => a.kind),
+  ).toEqual(['stream-stopped']);
+});
+
 test('"with alerts" keeps the cameras with an alert, whatever their status', () => {
   const alerted = new Set(['gate', 'hall']);
   const shown = (filters: Partial<typeof EMPTY_FILTERS>) =>

@@ -26,7 +26,7 @@ export interface InfoTipProps {
    * A visible mark instead of the (i): a glyph and a few words (`Alert`), in the warning colour.
    * The button's name is then `buttonLabel`, which must start with those words.
    */
-  badge?: { icon: LucideIcon; text: string };
+  badge?: { icon: LucideIcon; text: string; compact?: boolean };
   buttonLabel?: string;
   /**
    * The tip is placed against the screen, not its parent, so a table or a list that clips what
@@ -63,12 +63,14 @@ export function InfoTip({
   const [pinned, setPinned] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   const leaveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  // Whether the tip was open when the press began, before the press's focus opened it.
-  const openAtPress = useRef(false);
+  // Whether a click had pinned the tip when the press began: a second click then closes it.
+  const pinnedAtPress = useRef(false);
   const open = (hovered || focused || pinned) && !dismissed;
   const button = useRef<HTMLButtonElement>(null);
   const tip = useRef<HTMLSpanElement>(null);
-  const [spot, setSpot] = useState<CSSProperties | undefined>(undefined);
+  const [spot, setSpot] = useState<{ style: CSSProperties; above: boolean } | undefined>(undefined);
+  // Closed, the place is let go: the next opening is measured afresh, not drawn first where it was.
+  if (!open && spot !== undefined) setSpot(undefined);
 
   // Fixed: below the button (above it where there is no room), inside the screen.
   useLayoutEffect(() => {
@@ -78,11 +80,12 @@ export function InfoTip({
     const margin = 8;
     const left = Math.max(margin, Math.min(anchor.left, window.innerWidth - box.width - margin));
     const below = anchor.bottom + margin;
-    const top =
-      below + box.height > window.innerHeight - margin
-        ? Math.max(margin, anchor.top - margin - box.height)
-        : below;
-    setSpot({ position: 'fixed', top, left, bottom: 'auto', transform: 'none' });
+    const above = below + box.height > window.innerHeight - margin;
+    const top = above ? Math.max(margin, anchor.top - margin - box.height) : below;
+    setSpot({
+      style: { position: 'fixed', top, left, bottom: 'auto', transform: 'none' },
+      above,
+    });
   }, [fixed, open]);
 
   useEffect(() => {
@@ -143,15 +146,16 @@ export function InfoTip({
       <button
         ref={button}
         type="button"
-        className={cx(styles.button, badge && styles.badge)}
+        className={cx(styles.button, badge && styles.badge, badge?.compact && styles.badgeCompact)}
         aria-label={buttonLabel ?? `More about ${about}`}
         aria-describedby={tipId}
         onPointerDown={() => {
-          openAtPress.current = open;
+          pinnedAtPress.current = pinned;
         }}
         onClick={(event) => {
-          // A click from the keyboard (Enter, Space) has no press before it.
-          const wasOpen = event.detail === 0 ? open : openAtPress.current;
+          // A click pins the tip, also one the hover had opened; a second click lets go. A click
+          // from the keyboard (Enter, Space) has no press before it: it toggles what is shown.
+          const wasOpen = event.detail === 0 ? open : pinnedAtPress.current;
           if (wasOpen) {
             setPinned(false);
             setDismissed(true);
@@ -179,11 +183,13 @@ export function InfoTip({
         }}
       >
         <Icon icon={badge?.icon ?? Info} size="sm" />
-        {badge && <span>{badge.text}</span>}
+        {badge && !badge.compact && <span>{badge.text}</span>}
       </button>
       <span
         ref={tip}
-        style={fixed && open ? spot : undefined}
+        style={fixed && open ? spot?.style : undefined}
+        // Flipped above the button: the hover bridge is on the tip's lower side.
+        data-above={fixed && open && spot?.above ? '' : undefined}
         id={tipId}
         role="tooltip"
         className={cx(

@@ -402,11 +402,15 @@ export function cameraHealth(health: Health | null, cameraId: string): CameraHea
   };
 }
 
-/** The health alerts that name a camera, by the camera's id, in the order the report gives them. */
+/**
+ * The health alerts that name a camera, by the camera's id, in the order the report gives them.
+ * Only warnings and errors: an `info` alert is worth knowing and needs nothing done, so (as in
+ * the top bar) it makes no badge, no filter match and no count.
+ */
 export function alertsByCamera(health: Health | null): Map<string, HealthAlert[]> {
   const byCamera = new Map<string, HealthAlert[]>();
   for (const alert of health?.alerts ?? []) {
-    if (alert.cameraId === null) continue;
+    if (alert.cameraId === null || alert.severity === 'info') continue;
     const own = byCamera.get(alert.cameraId);
     if (own) own.push(alert);
     else byCamera.set(alert.cameraId, [alert]);
