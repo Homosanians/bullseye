@@ -1,0 +1,152 @@
+namespace Bullseye.Control.Domain.Access;
+
+/// <summary>
+/// The things a user may do, nested: each flag needs its parent (see
+/// <see cref="PermissionRules.Parent"/>). Camera scopes say on which cameras.
+/// </summary>
+[Flags]
+public enum Permissions
+{
+    None = 0,
+    Live = 1,
+    Playback = 2,
+    PlaybackDownload = 4,
+    DeleteFootage = 8,
+    EditDeviceSettings = 16,
+    RemoveDevice = 32,
+    All = Live | Playback | PlaybackDownload | DeleteFootage | EditDeviceSettings | RemoveDevice,
+}
+
+/// <summary>The presets the user picks, and Custom for any other set.</summary>
+public enum AccessLevel
+{
+    Full,
+    ViewOnly,
+    LiveOnly,
+    Custom,
+}
+
+/// <summary>Pure rules over <see cref="Permissions"/>: the nesting, the presets, the wire names.</summary>
+public static class PermissionRules
+{
+    private static readonly Permissions[] Singles =
+    [
+        Permissions.Live,
+        Permissions.Playback,
+        Permissions.PlaybackDownload,
+        Permissions.DeleteFootage,
+        Permissions.EditDeviceSettings,
+        Permissions.RemoveDevice,
+    ];
+
+    private static readonly string[] Names =
+    [
+        "live",
+        "playback",
+        "playbackDownload",
+        "deleteFootage",
+        "editDeviceSettings",
+        "removeDevice",
+    ];
+
+    /// <summary>The one permission a single permission needs, or None for Live.</summary>
+    public static Permissions Parent(Permissions single) => single switch
+    {
+        Permissions.Playback => Permissions.Live,
+        Permissions.PlaybackDownload => Permissions.Playback,
+        Permissions.DeleteFootage => Permissions.Playback,
+        Permissions.EditDeviceSettings => Permissions.Live,
+        Permissions.RemoveDevice => Permissions.EditDeviceSettings,
+        _ => Permissions.None,
+    };
+
+    /// <summary>Every (missing, needed by) pair in a set, in the order of the enum; empty when the set is closed.</summary>
+    public static IReadOnlyList<(Permissions Missing, Permissions NeededBy)> Gaps(Permissions set)
+    {
+        var gaps = new List<(Permissions Missing, Permissions NeededBy)>();
+        foreach (Permissions single in Singles)
+        {
+            Permissions parent = Parent(single);
+            if (set.HasFlag(single) && parent != Permissions.None && !set.HasFlag(parent))
+            {
+                gaps.Add((parent, single));
+            }
+        }
+
+        return gaps;
+    }
+
+    public static bool IsClosed(Permissions set) => Gaps(set).Count == 0;
+
+    /// <summary>True when the set holds the single permission and its whole parent chain.</summary>
+    public static bool Holds(Permissions set, Permissions single)
+    {
+        for (Permissions p = single; p != Permissions.None; p = Parent(p))
+        {
+            if (!set.HasFlag(p))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Full: All. ViewOnly: Live | Playback | PlaybackDownload. LiveOnly: Live. Custom: ArgumentException.</summary>
+    public static Permissions Preset(AccessLevel level) => level switch
+    {
+        AccessLevel.Full => Permissions.All,
+        AccessLevel.ViewOnly => Permissions.Live | Permissions.Playback | Permissions.PlaybackDownload,
+        AccessLevel.LiveOnly => Permissions.Live,
+        _ => throw new ArgumentException("Custom has no preset set.", nameof(level)),
+    };
+
+    /// <summary>What a user of a role holds when nobody states a set: Phase 1's rights.</summary>
+    public static Permissions DefaultFor(Role role) => role switch
+    {
+        Role.Admin => Permissions.All,
+        Role.Editor => Permissions.Live | Permissions.Playback | Permissions.PlaybackDownload | Permissions.EditDeviceSettings,
+        Role.Viewer => Preset(AccessLevel.ViewOnly),
+        _ => Permissions.None,
+    };
+
+    /// <summary>Full gives Admin; a set holding EditDeviceSettings gives Editor; any other set gives Viewer.</summary>
+    public static Role RoleFor(AccessLevel level, Permissions set) =>
+        level == AccessLevel.Full ? Role.Admin
+        : set.HasFlag(Permissions.EditDeviceSettings) ? Role.Editor
+        : Role.Viewer;
+
+    /// <summary>For display: Admin is Full; a set equal to a preset is that preset; anything else is Custom.</summary>
+    public static AccessLevel LevelOf(Role role, Permissions set)
+    {
+        if (role == Role.Admin)
+        {
+            return AccessLevel.Full;
+        }
+
+        // A non-admin holding every permission is Custom: Full means Admin.
+        if (set == Preset(AccessLevel.ViewOnly))
+        {
+            return AccessLevel.ViewOnly;
+        }
+
+        return set == Preset(AccessLevel.LiveOnly) ? AccessLevel.LiveOnly : AccessLevel.Custom;
+    }
+
+    /// <summary>The wire names: "live", "playback", "playbackDownload", "deleteFootage", "editDeviceSettings", "removeDevice".</summary>
+    public static string WireName(Permissions single)
+    {
+        int i = Array.IndexOf(Singles, single);
+        return i >= 0 ? Names[i] : throw new ArgumentException("Not a single permission.", nameof(single));
+    }
+
+    public static bool TryParse(string? wireName, out Permissions single)
+    {
+        int i = wireName is null ? -1 : Array.IndexOf(Names, wireName);
+        single = i >= 0 ? Singles[i] : Permissions.None;
+        return i >= 0;
+    }
+
+    public static IReadOnlyList<string> WireNames(Permissions set) =>
+        [.. Singles.Where(single => set.HasFlag(single)).Select(WireName)];
+}
