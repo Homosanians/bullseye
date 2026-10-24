@@ -34,10 +34,11 @@ import type { SettingsScope } from './useSettingsScope';
 /** The words a state of push gets on the page (Q2): plain, and what to do about it. */
 export const PUSH_STATE_WORDS: Readonly<Partial<Record<PushState, string>>> = {
   insecure:
-    "This browser does not trust the box's address, so it cannot receive push. Open Bullseye by an address with a trusted certificate (see the docs: Push notifications).",
+    "This browser does not trust the box's address, so it cannot receive push. Open Bullseye by an address with a trusted certificate (see the docs: Push notifications). A private or incognito window cannot receive push either.",
   iosNeedsInstall:
     'On iPhone and iPad, add Bullseye to the Home Screen (Share, then Add to Home Screen) and open it from there.',
   blocked: "Notifications are blocked for this site in the browser's settings.",
+  failed: 'Bullseye could not set up push in this browser just now. Try again in a moment.',
   unsupported: 'This browser cannot receive push. E-mail still works.',
 };
 
@@ -143,6 +144,20 @@ export function PushDevicesCard() {
           <div className={styles.body} style={{ padding: 0 }}>
             {state === null && <p className={styles.words}>Checking this browser…</p>}
             {words !== undefined && <p className={styles.words}>{words}</p>}
+            {state === 'failed' && (
+              <div className={styles.actions}>
+                <Button
+                  variant="link"
+                  className={styles.action}
+                  onClick={() => {
+                    setState(null);
+                    void pushState().then(setState);
+                  }}
+                >
+                  Try again
+                </Button>
+              </div>
+            )}
             {(state === 'off' || state === 'on') && (
               <div className={styles.actions}>
                 {mine !== null && state === 'on' ? (
@@ -273,6 +288,9 @@ const GROUP_TITLE: Readonly<Record<(typeof NOTIFICATION_GROUPS)[number], string>
   system: 'System',
 };
 
+/** Rows only an admin sees: the other system rows (the recorder) are for everyone. */
+const ADMIN_ONLY_RULES: readonly NotificationTrigger[] = ['storage_problem'];
+
 const GROUP_ORDER = ['cameras', 'onvif_profile_t', 'onvif_profile_m', 'system'] as const;
 
 interface RuleToggleProps {
@@ -352,7 +370,7 @@ export function NotificationMatrixCard() {
   }, [api]);
 
   const shown = useMemo(
-    () => rules.filter((rule) => isAdmin || rule.group !== 'system'),
+    () => rules.filter((rule) => isAdmin || !ADMIN_ONLY_RULES.includes(rule.trigger)),
     [rules, isAdmin],
   );
   const dirty =

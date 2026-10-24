@@ -167,6 +167,35 @@ test('turning push on registers the worker, subscribes with the box key and stor
   expect(window.localStorage.getItem('bullseye.push.device')).toBe('push-1');
 });
 
+test('a worker that fails to register for another reason is a failure to try again, not unsupported', async () => {
+  pushBrowser({ register: vi.fn(() => Promise.reject(new Error('the browser was busy'))) });
+
+  expect(await pushState()).toBe('failed');
+});
+
+test('a key the box changed drops the old subscription and subscribes once more', async () => {
+  const old = subscription();
+  const { subscribe, made } = pushBrowser({ existing: old });
+  subscribe.mockRejectedValueOnce(new DOMException('different key', 'InvalidStateError'));
+  const addPushDevice = vi.fn<(request: unknown) => Promise<PushDevice>>(() =>
+    Promise.resolve({
+      id: 'push-2',
+      label: 'x',
+      createdAt: '2026-10-22T08:00:00Z',
+      lastDeliveredAt: null,
+      failing: false,
+    }),
+  );
+  const api = { getPushKey: () => Promise.resolve('BAQE'), addPushDevice } as unknown as ApiClient;
+
+  await turnOnPush(api, 'x');
+
+  expect(old.unsubscribe).toHaveBeenCalledTimes(1);
+  expect(subscribe).toHaveBeenCalledTimes(2);
+  expect(made.unsubscribe).not.toHaveBeenCalled();
+  expect(addPushDevice).toHaveBeenCalledTimes(1);
+});
+
 test('a subscription the box refuses is dropped in the browser too', async () => {
   const { made } = pushBrowser();
   const api = {

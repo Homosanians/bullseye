@@ -12,6 +12,7 @@ import { sessionLost } from './api/sessionLost';
 import { App } from './App';
 import { Root } from './Root';
 import { applyThemeChoice, readThemeChoice } from './theme';
+import { listenForNotificationClicks } from './push/pushSetup';
 import { SessionGate } from './screens/SessionGate';
 import { FetchBytesContext, LiveSocketContext } from './video/context';
 import type { WebSocketLike } from './video/liveStream';
@@ -139,4 +140,5 @@ async function start() {
   );
 }
 
+listenForNotificationClicks();
 void start();

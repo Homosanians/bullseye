@@ -96,7 +96,7 @@ async function addDevice(api: ApiClient) {
   });
 }
 
-test('the matrix shows camera rows to everyone and system rows to admins only', async () => {
+test('the matrix shows camera rows to everyone, the recorder row to all and storage to admins only', async () => {
   const admin = setup();
   show(<NotificationMatrixCard />, admin);
 
@@ -117,7 +117,9 @@ test('the matrix shows camera rows to everyone and system rows to admins only', 
 
   expect(await screen.findByRole('button', { name: 'Push for Camera goes offline' })).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Push for Storage needs attention' })).toBeNull();
-  expect(screen.queryByRole('heading', { name: 'System' })).toBeNull();
+  expect(screen.getByRole('heading', { name: 'System' })).toBeVisible();
+  const recorder = screen.getByRole('button', { name: 'Push for Recorder not answering' });
+  expect(recorder).toHaveAttribute('aria-pressed', 'false');
 });
 
 test('an unavailable toggle is greyed and its tip says why', async () => {
@@ -184,6 +186,28 @@ test('the mail password is never shown, only that it is set', async () => {
   await user.click(screen.getByRole('button', { name: 'Change' }));
   expect(screen.getByLabelText('Password')).toHaveValue('');
   expect(screen.getByLabelText('Password')).toHaveAttribute('type', 'password');
+});
+
+test('changing the mail password can be cancelled with Keep current', async () => {
+  const harness = setup();
+  await harness.api.putMailServer({
+    host: 'mail.example.net',
+    port: 587,
+    security: 'starttls',
+    userName: 'box',
+    password: 'kept',
+    fromAddress: 'box@example.net',
+  });
+  const user = userEvent.setup();
+  show(<MailServerCard />, harness);
+
+  await user.click(await screen.findByRole('button', { name: 'Change' }));
+  await user.type(screen.getByLabelText('Password'), 'half typed');
+  await user.click(screen.getByRole('button', { name: 'Keep current' }));
+
+  expect(screen.getByText('Password is set')).toBeVisible();
+  expect(screen.queryByLabelText('Password')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
 });
 
 test('the mail card offers the usual ports for each security', async () => {

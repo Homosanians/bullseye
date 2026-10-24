@@ -226,19 +226,33 @@ export function MailServerCard() {
         >
           {(ids) =>
             showPasswordField ? (
-              <TextInput
-                id={ids.controlId}
-                label="Password"
-                hideLabel
-                type="password"
-                value={password}
-                invalid={ids.invalid}
-                autoComplete="new-password"
-                placeholder={draft.passwordSet ? 'New password' : undefined}
-                onChange={(event) => {
-                  setPassword(event.target.value);
-                }}
-              />
+              <span className={styles.passwordSet}>
+                <TextInput
+                  id={ids.controlId}
+                  label="Password"
+                  hideLabel
+                  type="password"
+                  value={password}
+                  invalid={ids.invalid}
+                  autoComplete="new-password"
+                  placeholder={draft.passwordSet ? 'New password' : undefined}
+                  onChange={(event) => {
+                    setPassword(event.target.value);
+                  }}
+                />
+                {draft.passwordSet && (
+                  <Button
+                    variant="link"
+                    className={styles.action}
+                    onClick={() => {
+                      setChangingPassword(false);
+                      setPassword('');
+                    }}
+                  >
+                    Keep current
+                  </Button>
+                )}
+              </span>
             ) : (
               <span className={styles.passwordSet}>
                 <span>Password is set</span>

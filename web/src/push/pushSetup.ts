@@ -5,9 +5,10 @@ import type { PushDevice } from '../api/types';
  * Whether this browser can get push from the box, in the words the Notifications page explains:
  * `insecure` (the page or its certificate is not trusted, so no service worker), `iosNeedsInstall`
  * (iPhone and iPad give push to a Home Screen app only), `blocked` (the person refused it in the
- * browser), `unsupported`, and `off` or `on` for a browser that can.
+ * browser), `failed` (the worker could not be set up just now: worth trying again), `unsupported`, and `off` or `on` for a browser that can.
  */
-export type PushState = 'unsupported' | 'insecure' | 'iosNeedsInstall' | 'blocked' | 'off' | 'on';
+export type PushState =
+  'unsupported' | 'insecure' | 'iosNeedsInstall' | 'blocked' | 'failed' | 'off' | 'on';
 
 /** The worker is beside the page, so it works under any base path a reverse proxy gives the box. */
 const workerUrl = () => new URL('sw.js', document.baseURI).href;
@@ -61,7 +62,8 @@ export async function pushState(): Promise<PushState> {
     const subscription = await registration.pushManager.getSubscription();
     return subscription === null ? 'off' : 'on';
   } catch (error) {
-    return isSecurityError(error) ? 'insecure' : 'unsupported';
+    // Any other failure may pass (a busy browser, a flaky start): it is not "cannot".
+    return isSecurityError(error) ? 'insecure' : 'failed';
   }
 }
 
@@ -88,10 +90,17 @@ export async function turnOnPush(api: ApiClient, label: string): Promise<PushDev
   const key = await api.getPushKey();
   await navigator.serviceWorker.register(workerUrl());
   const registration = await navigator.serviceWorker.ready;
-  const subscription = await registration.pushManager.subscribe({
-    userVisibleOnly: true,
-    applicationServerKey: keyBytes(key),
-  });
+  const options = { userVisibleOnly: true, applicationServerKey: keyBytes(key) };
+  let subscription: PushSubscription;
+  try {
+    subscription = await registration.pushManager.subscribe(options);
+  } catch (error) {
+    // The box's key changed since this browser subscribed: the old subscription is for the old
+    // key and the browser refuses a new one beside it. Drop it and subscribe once more.
+    if (!(error instanceof DOMException) || error.name !== 'InvalidStateError') throw error;
+    await (await registration.pushManager.getSubscription())?.unsubscribe();
+    subscription = await registration.pushManager.subscribe(options);
+  }
   const { endpoint, keys } = subscription.toJSON();
   try {
     if (!endpoint || !keys?.p256dh || !keys.auth)
@@ -151,4 +160,18 @@ export function deviceLabel(userAgent: string): string {
               : null;
   if (browser && system) return `${browser} on ${system}`;
   return browser ?? system ?? 'This device';
+}
+
+/**
+ * The worker cannot always steer a window of the app (one it does not control), so it sends the
+ * place instead and the app moves itself there. Only an address inside the app is taken.
+ */
+export function listenForNotificationClicks(): void {
+  if (!('serviceWorker' in navigator)) return;
+  navigator.serviceWorker.addEventListener('message', (event: MessageEvent<unknown>) => {
+    const data = event.data as { path?: unknown } | null;
+    if (typeof data?.path === 'string' && data.path.startsWith('#/')) {
+      window.location.hash = data.path;
+    }
+  });
 }

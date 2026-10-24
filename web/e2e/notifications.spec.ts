@@ -76,5 +76,4 @@ test('the manifest and the service worker are served by the app', async ({ page 
   expect(manifest.body.icons).toHaveLength(3);
   const worker = await page.request.get('./sw.js');
   expect(worker.ok()).toBe(true);
-  expect(await worker.text()).not.toContain("'fetch'");
 });

@@ -269,12 +269,17 @@ test('the notification defaults are those of D7 and D26, in their groups', async
   expect(cameras).toEqual(ALL);
 });
 
-test('a user who is not an admin gets no system rows', async () => {
+test('a user who is not an admin gets the recorder row, off, and no storage row', async () => {
   const { client } = box({ as: 'live' });
 
   const { rules } = await client.getNotificationRules();
 
-  expect(rules.some((rule) => rule.group === 'system')).toBe(false);
+  expect(rules.some((rule) => rule.trigger === 'storage_problem')).toBe(false);
+  expect(rules.find((rule) => rule.trigger === 'recorder_unreachable')).toMatchObject({
+    group: 'system',
+    push: false,
+    email: false,
+  });
   expect(rules.find((rule) => rule.trigger === 'camera_offline')).toMatchObject({ push: true });
 });
 

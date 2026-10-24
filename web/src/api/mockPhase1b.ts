@@ -178,6 +178,9 @@ interface StoredCase extends Case {
   ownerId: string;
 }
 
+/** The rows only an admin has: a user sees the other system rows, such as the recorder not answering. */
+const ADMIN_ONLY_TRIGGERS: readonly NotificationTrigger[] = ['storage_problem'];
+
 const DEFAULT_ON: Readonly<Record<string, { push: boolean; email: boolean }>> = {
   camera_offline: { push: true, email: true },
   camera_online: { push: true, email: false },
@@ -202,6 +205,7 @@ function groupOf(trigger: NotificationTrigger): NotificationRule['group'] {
 /** D7 and D26: admins get the system rows; everyone else gets `camera_offline` by push, plus the camera-event rows. */
 function defaultChoice(trigger: NotificationTrigger, isAdmin: boolean) {
   const on = DEFAULT_ON[trigger] ?? { push: false, email: false };
+  if (!isAdmin && trigger === 'recorder_unreachable') return { push: false, email: false };
   if (isAdmin || groupOf(trigger) !== 'cameras') return { ...on };
   return { push: trigger === 'camera_offline', email: false };
 }
@@ -628,7 +632,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
       emailAvailable ? null : !mail.configured ? NOTICE_MAIL : NOTICE_NO_ADDRESS,
     ].filter((reason) => reason !== null);
     const rules: NotificationRule[] = NOTIFICATION_TRIGGERS.filter(
-      (trigger) => admin || groupOf(trigger) !== 'system',
+      (trigger) => admin || !ADMIN_ONLY_TRIGGERS.includes(trigger),
     ).map((trigger) => ({
       trigger,
       group: groupOf(trigger),
@@ -1050,7 +1054,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
       for (const rule of request.rules) {
         if (!known.includes(rule.trigger)) {
           errors.push({ path: 'rules', message: 'That is not a trigger.' });
-        } else if (!isAdmin() && groupOf(rule.trigger) === 'system') {
+        } else if (!isAdmin() && ADMIN_ONLY_TRIGGERS.includes(rule.trigger)) {
           errors.push({ path: 'rules', message: 'Only an admin can choose that trigger.' });
         }
       }

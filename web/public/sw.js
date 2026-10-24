@@ -51,20 +51,37 @@ self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const data = event.notification.data;
   const path = data && typeof data.path === 'string' ? data.path : '';
-  event.waitUntil(openAt(self.registration.scope + path));
+  event.waitUntil(openAt(path));
 });
 
-async function openAt(target) {
+/* The window to use: the one in front, else one that can be seen, else any of the app's. */
+function rank(client) {
+  return (client.focused ? 2 : 0) + (client.visibilityState === 'visible' ? 1 : 0);
+}
+
+async function openAt(path) {
+  const scope = self.registration.scope;
+  const target = scope + path;
   const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-  const mine = windows.find((client) => client.url.startsWith(self.registration.scope));
-  if (mine) {
-    try {
-      await mine.focus();
-      await mine.navigate(target);
-      return;
-    } catch {
-      // A window this worker cannot steer: open one instead.
-    }
+  const mine = windows
+    .filter((client) => client.url.startsWith(scope))
+    .sort((a, b) => rank(b) - rank(a))[0];
+  if (!mine) {
+    await self.clients.openWindow(target);
+    return;
   }
-  await self.clients.openWindow(target);
+  let win = mine;
+  try {
+    win = (await mine.focus()) || mine;
+  } catch {
+    // It stays where it is; the message below still reaches it.
+  }
+  // A notice with no place in it only brings the app to the front.
+  if (path === '') return;
+  try {
+    await win.navigate(target);
+  } catch {
+    // A window this worker does not control cannot be steered: the app moves itself on this message.
+    win.postMessage({ path });
+  }
 }
