@@ -14,6 +14,7 @@ import type { Permission } from '../api/types';
 import { Devices } from './Devices';
 import { Live } from './Live';
 import { Cases } from './Cases';
+import { Logs } from './Logs';
 import { Placeholder } from './Placeholder';
 import { Settings as SettingsScreen } from './Settings';
 import { Recordings } from './Recordings';
@@ -69,7 +70,7 @@ export const AREAS: readonly Area[] = [
     label: 'Logs',
     icon: ClipboardList,
     group: 'footer',
-    screen: Placeholder,
+    screen: Logs,
     needs: 'admin',
   },
 ];

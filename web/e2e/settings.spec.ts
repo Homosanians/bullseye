@@ -280,3 +280,26 @@ test('the theme switch in the top bar turns the page dark, and the choice is rem
     page.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: 'Dark' }),
   ).toBeChecked();
 });
+
+test('at phone width the network page shows the facts, saves the public address and runs the check without scrolling sideways', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto('./#/settings/network');
+  const form = page.getByRole('form', { name: 'Network' });
+  await expect(form.getByRole('table', { name: 'Network interfaces' })).toContainText('eth0');
+  await expectNoSidewaysScroll(page);
+
+  await form.getByRole('textbox', { name: 'Public address' }).fill('https://nvr.example.com');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Settings saved')).toBeVisible();
+
+  const check = page.getByRole('button', { name: 'Check connections' });
+  const box = await check.boundingBox();
+  expect(box && box.height >= 44).toBe(true);
+  await check.click();
+  const results = page.getByRole('list', { name: 'Connection results' });
+  await expect(results).toContainText('Push service: Apple');
+  await expect(results).toContainText('Not reachable');
+  await expectNoSidewaysScroll(page);
+});
