@@ -220,7 +220,13 @@ public static class VideoRelay
 
                 try
                 {
-                    await response.Body.WriteAsync(buffer.AsMemory(0, read), cancellation).ConfigureAwait(false);
+                    // The pipe says at once that its reader has gone (the browser left); RequestAborted follows a moment
+                    // later from the thread pool, and a loop the disk or the core does not slow would read on meanwhile.
+                    System.IO.Pipelines.FlushResult written = await response.BodyWriter.WriteAsync(buffer.AsMemory(0, read), cancellation).ConfigureAwait(false);
+                    if (written.IsCompleted || written.IsCanceled)
+                    {
+                        return CopyEnd.BrowserLeft;
+                    }
                 }
                 catch (InvalidOperationException)
                 {
