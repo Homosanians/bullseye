@@ -1,4 +1,5 @@
 import { expect, test } from './fixtures';
+import { fontsReady, settledBox } from './boxes';
 
 /*
  * The time scroller's track in a real browser on the mocked box (Task 61): what the track says
@@ -6,16 +7,21 @@ import { expect, test } from './fixtures';
  * card, and the skeleton drawn while coverage is on its way.
  */
 
+/** How long the pointer rests before the pill says more (HOVER_DWELL_MS in TimeScroller.tsx). */
+const HOVER_DWELL_MS = 700;
+
 const scale = (page: import('@playwright/test').Page) =>
   page.getByRole('slider', { name: 'Time on the scale' });
 
 test('the pointer shows the time on a line, a rest adds what the track holds, and leaving hides it', async ({
   page,
 }) => {
+  // The rest is a timer in the page: its clock is driven, so a slow machine does not decide it.
+  await page.clock.install();
   await page.goto('./#/live/gate');
   await expect(page.getByTestId('track').first()).toBeVisible();
-  const box = await scale(page).boundingBox();
-  if (!box) throw new Error('the scale has no box');
+  await fontsReady(page);
+  const box = await settledBox(scale(page));
 
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 3);
   const pill = page.getByTestId('hover-pill');
@@ -24,7 +30,8 @@ test('the pointer shows the time on a line, a rest adds what the track holds, an
   await expect(pill).toContainText(/\d{1,2}:\d{2}:\d{2} [AP]M/);
   await expect(page.getByRole('tooltip')).toHaveCount(0);
 
-  // Left still, the pill adds what the track holds there (the order in time is a unit test).
+  // Left still past the rest, the pill adds what the track holds there (the order in time is a unit test).
+  await page.clock.runFor(HOVER_DWELL_MS + 100);
   await expect(pill).toContainText(/Both qualities|Low quality only|Nothing recorded|Lost|Loading/);
 
   await page.mouse.move(box.x - 60, box.y + box.height / 3);
@@ -36,21 +43,27 @@ test('the track is thick where both qualities are recorded and thinner where onl
 }) => {
   await page.goto('./#/live/gate');
   await expect(page.getByTestId('track').first()).toBeVisible();
-  const widths = await page.getByTestId('track').evaluateAll((bars) =>
-    bars.map((bar) => ({
-      shade: (bar as HTMLElement).dataset.shade,
-      width: bar.getBoundingClientRect().width,
-      opacity: Number(getComputedStyle(bar).opacity),
-    })),
-  );
-  const full = widths.filter((bar) => bar.shade === 'full');
-  const low = widths.filter((bar) => bar.shade === 'low');
-  expect(full.length + low.length).toBeGreaterThan(0);
-  for (const bar of full) expect(bar.width).toBeCloseTo(6, 0);
-  for (const bar of low) {
-    expect(bar.width).toBeCloseTo(3, 0);
-    expect(bar.opacity).toBeCloseTo(0.55, 2);
-  }
+  await fontsReady(page);
+  // The bars fade in over 150 ms, so an opacity read at once can be mid-fade: wait until every
+  // bar is as thick and as strong as its shade says, however slow the machine.
+  await expect
+    .poll(async () => {
+      const bars = await page.getByTestId('track').evaluateAll((all) =>
+        all.map((bar) => ({
+          shade: (bar as HTMLElement).dataset.shade,
+          width: bar.getBoundingClientRect().width,
+          opacity: Number(getComputedStyle(bar).opacity),
+        })),
+      );
+      const full = bars.filter((bar) => bar.shade === 'full');
+      const low = bars.filter((bar) => bar.shade === 'low');
+      return (
+        full.length + low.length > 0 &&
+        full.every((bar) => Math.abs(bar.width - 6) < 0.5) &&
+        low.every((bar) => Math.abs(bar.width - 3) < 0.5 && Math.abs(bar.opacity - 0.55) < 0.005)
+      );
+    })
+    .toBe(true);
 });
 
 test('while coverage is slow the track is a skeleton, and the real track replaces it', async ({
