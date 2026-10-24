@@ -126,7 +126,7 @@ test('nothing of the app is shown, and nothing else is asked, before the server 
 test('the first field has the focus when the form appears', async () => {
   const form = await signInForm(createMockControlPlane());
 
-  expect(within(form).getByLabelText('Username')).toHaveFocus();
+  await waitFor(() => expect(within(form).getByLabelText('Username')).toHaveFocus());
 });
 
 test('the password is offered to a password manager as the login of this site', async () => {
@@ -149,7 +149,7 @@ test('a wrong password is announced, takes the focus, empties the password and k
   const alert = await filledAlert(within(form));
   expect(alert).toHaveTextContent('The user name or password is wrong');
   expect(alert).not.toHaveTextContent('not-the-password');
-  expect(alert).toHaveFocus();
+  await waitFor(() => expect(alert).toHaveFocus());
   expect(within(form).getByLabelText('Username')).toHaveValue(MOCK_ADMIN_USERNAME);
   expect(within(form).getByLabelText('Password')).toHaveValue('');
 });
@@ -160,7 +160,7 @@ test('the right password opens the app, by keyboard alone', async () => {
 
   await user.keyboard(MOCK_ADMIN_USERNAME);
   await user.tab();
-  expect(within(form).getByLabelText('Password')).toHaveFocus();
+  await waitFor(() => expect(within(form).getByLabelText('Password')).toHaveFocus());
   await user.keyboard(MOCK_ADMIN_PASSWORD);
   await user.keyboard('{Enter}');
 
@@ -218,7 +218,7 @@ test('too many attempts says how long to wait, and the wait is never echoed from
 
   const alert = await filledAlert(within(form));
   expect(alert).toHaveTextContent('Too many attempts. Try again in about 90 seconds.');
-  expect(alert).toHaveFocus();
+  await waitFor(() => expect(alert).toHaveFocus());
 });
 
 test('too many attempts without a wait still says to wait', async () => {
@@ -298,7 +298,7 @@ test('a call that answers 401 puts the sign-in form in place of the app and keep
   expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
   expect(screen.getByRole('status')).toHaveTextContent('Your session ended. Sign in again.');
   expect(window.location.hash).toBe('#/devices/gate');
-  expect(screen.getByLabelText('Username')).toHaveFocus();
+  await waitFor(() => expect(screen.getByLabelText('Username')).toHaveFocus());
 
   await user.type(screen.getByLabelText('Username'), MOCK_ADMIN_USERNAME);
   await user.type(screen.getByLabelText('Password'), MOCK_ADMIN_PASSWORD);
@@ -348,7 +348,7 @@ test('a new box asks for the first account and checks the password twice', async
   renderGate(box, fetch);
 
   const form = await screen.findByRole('form', { name: 'Create the admin account' });
-  expect(within(form).getByLabelText('Username')).toHaveFocus();
+  await waitFor(() => expect(within(form).getByLabelText('Username')).toHaveFocus());
   expect(within(form).getByLabelText('Password')).toHaveAttribute('autocomplete', 'new-password');
   expect(within(form).getByLabelText('Repeat the password')).toHaveAttribute(
     'autocomplete',
@@ -395,7 +395,7 @@ test('the server refusing the first password shows its reasons', async () => {
 
   const alert = await filledAlert(within(form));
   expect(alert).toHaveTextContent('Use at least 12 characters.');
-  expect(alert).toHaveFocus();
+  await waitFor(() => expect(alert).toHaveFocus());
   expect(within(form).getByLabelText('Password')).toHaveValue('');
   expect(within(form).getByLabelText('Repeat the password')).toHaveValue('');
 });
@@ -552,7 +552,7 @@ test('several problems are counted on the button and listed, by camera name, whe
   await waitFor(() => {
     expect(screen.queryByRole('region', { name: 'System health' })).not.toBeInTheDocument();
   });
-  expect(button).toHaveFocus();
+  await waitFor(() => expect(button).toHaveFocus());
 });
 
 test('the health details label a limit capped by free space', async () => {
@@ -587,7 +587,9 @@ test('the details close on a click elsewhere', async () => {
   expect(screen.getByRole('region', { name: 'System health' })).toBeInTheDocument();
   await user.click(document.body);
 
-  expect(screen.queryByRole('region', { name: 'System health' })).not.toBeInTheDocument();
+  await waitFor(() =>
+    expect(screen.queryByRole('region', { name: 'System health' })).not.toBeInTheDocument(),
+  );
 });
 
 test('when health cannot be read the indicator says so without throwing', async () => {
@@ -641,10 +643,10 @@ test('the user menu signs out, by keyboard, and closes on Escape', async () => {
   expect(avatar).toHaveAttribute('aria-haspopup', 'menu');
   expect(avatar).toHaveAttribute('aria-expanded', 'false');
   await user.click(avatar);
-  expect(screen.getByRole('menuitem', { name: 'Sign out' })).toHaveFocus();
+  await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Sign out' })).toHaveFocus());
   await user.keyboard('{Escape}');
-  expect(screen.queryByRole('menu')).not.toBeInTheDocument();
-  expect(avatar).toHaveFocus();
+  await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+  await waitFor(() => expect(avatar).toHaveFocus());
 
   await user.keyboard('{Enter}');
   await user.keyboard('{Enter}');
@@ -778,10 +780,10 @@ test('the first tab stop of the shell is a skip link that moves the focus to the
   );
 
   await user.tab();
-  expect(screen.getByRole('link', { name: 'Skip to content' })).toHaveFocus();
+  await waitFor(() => expect(screen.getByRole('link', { name: 'Skip to content' })).toHaveFocus());
   await user.keyboard('{Enter}');
 
-  expect(screen.getByRole('main')).toHaveFocus();
+  await waitFor(() => expect(screen.getByRole('main')).toHaveFocus());
   expect(window.location.hash).not.toContain('main');
 });
 
@@ -798,8 +800,8 @@ test('the account menu closes when the focus leaves it', async () => {
   expect(screen.getByRole('menu')).toBeInTheDocument();
   await user.tab();
 
-  expect(screen.queryByRole('menu')).not.toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'After' })).toHaveFocus();
+  await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+  await waitFor(() => expect(screen.getByRole('button', { name: 'After' })).toHaveFocus());
 });
 
 test('the health details close when the focus leaves them', async () => {
@@ -819,8 +821,10 @@ test('the health details close when the focus leaves them', async () => {
   expect(screen.getByRole('region', { name: 'System health' })).toBeInTheDocument();
   await user.tab();
 
-  expect(screen.queryByRole('region', { name: 'System health' })).not.toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'After' })).toHaveFocus();
+  await waitFor(() =>
+    expect(screen.queryByRole('region', { name: 'System health' })).not.toBeInTheDocument(),
+  );
+  await waitFor(() => expect(screen.getByRole('button', { name: 'After' })).toHaveFocus());
 });
 
 test('the reason the Create button is off is announced', async () => {

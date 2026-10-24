@@ -447,7 +447,134 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
       "Which clock a camera's footage follows: auto (the camera's own, corrected when it is found to run at the wrong rate), camera (always the camera's) or arrival (when the frames arrive).",
     check: oneOf(['auto', 'camera', 'arrival']),
   },
+  {
+    path: 'events.offline_after',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['events.offline_after'] ?? null,
+    unit: 'seconds',
+    description: 'How long a camera sends nothing before it counts as offline.',
+    check: seconds(10, 3600),
+  },
+  {
+    path: 'network.public_url',
+    levels: GLOBAL,
+    fallback: SETTING_DEFAULTS['network.public_url'] ?? null,
+    unit: 'address',
+    description:
+      'The address people outside the box open it by; share and invite links are built from it.',
+    check: (value) => (isPublicUrl(value) ? null : PUBLIC_URL_RULE),
+  },
+  {
+    path: 'logs.audit_days',
+    levels: GLOBAL,
+    fallback: SETTING_DEFAULTS['logs.audit_days'] ?? null,
+    unit: 'days',
+    description: 'How long the audit log keeps who did what.',
+    check: logDays(30),
+  },
+  {
+    path: 'logs.event_days',
+    levels: GLOBAL,
+    fallback: SETTING_DEFAULTS['logs.event_days'] ?? null,
+    unit: 'days',
+    description: 'How long the event log keeps events.',
+    check: logDays(7),
+  },
+  {
+    path: 'clock.sync',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['clock.sync'] ?? null,
+    unit: 'choice',
+    description:
+      "How the box keeps a camera's clock right: set it from the box, point it at an NTP server, or leave it alone.",
+    check: oneOf(['box', 'ntp', 'off']),
+  },
+  {
+    path: 'clock.ntp_server',
+    levels: GLOBAL,
+    fallback: SETTING_DEFAULTS['clock.ntp_server'] ?? null,
+    unit: 'host name or address',
+    description:
+      'The NTP server cameras are pointed at, and the one the box checks its own time against. Unset means the box uses a public pool for its check and points no camera at it.',
+    check: (value) => (isHostOrAddress(value) ? null : NTP_SERVER_RULE),
+  },
+  {
+    path: 'time.zone',
+    levels: GLOBAL,
+    fallback: SETTING_DEFAULTS['time.zone'] ?? null,
+    unit: 'IANA name',
+    description: 'The time zone the box shows times in and sets cameras to.',
+    check: (value) => (isTimeZone(value) ? null : TIME_ZONE_RULE),
+  },
+  {
+    path: 'time.clock_format',
+    levels: GLOBAL,
+    fallback: SETTING_DEFAULTS['time.clock_format'] ?? null,
+    unit: 'choice',
+    description: 'Whether times show on a 24-hour or a 12-hour clock.',
+    check: oneOf(['24h', '12h']),
+  },
+  {
+    path: 'time.date_format',
+    levels: GLOBAL,
+    fallback: SETTING_DEFAULTS['time.date_format'] ?? null,
+    unit: 'choice',
+    description: 'The order of day, month and year in dates.',
+    check: oneOf(['dmy', 'mdy', 'ymd']),
+  },
 ];
+
+/** The server's words for a public address it would refuse (`SettingsValidator`), never repeating the value. */
+const PUBLIC_URL_RULE =
+  'Must be a full https:// address such as https://nvr.example, without a login, a query or a fragment; a path such as /bullseye is fine.';
+const NTP_SERVER_RULE =
+  'Must be a host name or an IP address, without a scheme, a port or a login.';
+const TIME_ZONE_RULE =
+  'Must be an IANA time zone name the system knows, such as Europe/Berlin or UTC.';
+
+function logDays(min: number) {
+  return (value: SettingData) =>
+    isInteger(value) && value >= min && value <= 3650
+      ? null
+      : `Must be between ${min} and 3650 days.`;
+}
+
+function isPublicUrl(value: SettingData): boolean {
+  if (typeof value !== 'string' || value.length === 0 || value.length > 2048) return false;
+  if (/[\s?#]/.test(value) || value !== value.trim()) return false;
+  try {
+    const url = new URL(value);
+    return (
+      url.protocol === 'https:' && url.username === '' && url.password === '' && url.hostname !== ''
+    );
+  } catch {
+    return false;
+  }
+}
+
+function isHostOrAddress(value: SettingData): boolean {
+  if (typeof value !== 'string' || value.length === 0 || value.length > 253) return false;
+  if (value.includes(':')) return /^[0-9a-fA-F:]+$/.test(value);
+  if (/^[\d.]+$/.test(value)) {
+    const parts = value.split('.');
+    return (
+      parts.length === 4 && parts.every((part) => /^\d{1,3}$/.test(part) && Number(part) <= 255)
+    );
+  }
+  return /^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$/.test(
+    value,
+  );
+}
+
+function isTimeZone(value: SettingData): boolean {
+  if (typeof value !== 'string' || value.length === 0 || value.length > 64) return false;
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /** The server's words for a scan range it would not scan (`SettingsValidator.NetworkScanRangeRule`). */
 export const NETWORK_SCAN_RANGE_RULE =
@@ -617,7 +744,15 @@ export function createMockSettings(
 
     // The layer as it would be, then the rules between settings over the whole installation.
     const next: Layer = new Map(scope.layer);
-    for (const [path, value] of values) next.set(path, value);
+    for (const [path, value] of values) {
+      // The server stores a public address without its trailing slash.
+      next.set(
+        path,
+        path === 'network.public_url' && typeof value === 'string'
+          ? value.replace(/\/+$/, '')
+          : value,
+      );
+    }
     for (const path of inherit) next.delete(path);
     const between: FieldError[] = [];
     if (level === 'camera') {

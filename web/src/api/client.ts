@@ -1,5 +1,29 @@
 import {
   isAdoption,
+  isAuditEntry,
+  isEventList,
+  isBoxTime,
+  isCameraClock,
+  isCameraEventPath,
+  isCase,
+  isCaseClip,
+  isCaseSummary,
+  isEventKind,
+  isInvite,
+  isInviteInspected,
+  isMailServer,
+  isNetworkChecks,
+  isNetworkFacts,
+  isNotificationRules,
+  isNotificationTestResult,
+  isPushDevice,
+  isPushKey,
+  isShareCreated,
+  isSharedCase,
+  isSharedDownload,
+  isUserCreated,
+  isUserSummary,
+  withMe,
   isCoverage,
   isDevice,
   isDiscoveredCamera,
@@ -24,8 +48,39 @@ import {
   toProblem,
   type Guard,
 } from './shapes';
+import { SHARE_HEADER } from './types';
 import type {
   Adoption,
+  AuditEntryModel,
+  AuditQuery,
+  BoxEventModel,
+  BoxTime,
+  CameraClock,
+  CameraEventPath,
+  CameraScopeModel,
+  Case,
+  CaseClip,
+  CaseSummary,
+  EventQuery,
+  Invite,
+  MailServer,
+  MailServerRequest,
+  NetworkFacts,
+  NewUserRequest,
+  NotificationChannel,
+  NotificationRuleChoice,
+  NotificationRules,
+  NotificationTestResult,
+  PushDevice,
+  PushSubscriptionRequest,
+  ShareCreated,
+  ShareDuration,
+  SharedCase,
+  UpdateClipRequest,
+  UpdateUserRequest,
+  UserCreated,
+  UserSummary,
+  CaseStatus,
   ConfirmAdoptionRequest,
   ApiRoutes,
   AssignRolesRequest,
@@ -210,6 +265,79 @@ export interface ApiClient {
   previewUrl(adoptionId: string, stream: StreamRole): string;
   /** The address of one segment file, relative like every API path. `start` is the segment's start. */
   segmentUrl(deviceId: string, stream: StreamRole, start: string): string;
+
+  // ---------- Phase 1b ----------
+
+  /** Changes the signed-in user's own password. */
+  changePassword(currentPassword: string, newPassword: string): Promise<void>;
+  listUsers(): Promise<UserSummary[]>;
+  createUser(request: NewUserRequest): Promise<UserCreated>;
+  updateUser(userId: string, request: UpdateUserRequest): Promise<UserSummary>;
+  deleteUser(userId: string): Promise<void>;
+  /** A new invite; the old one stops working. */
+  reinviteUser(userId: string): Promise<Invite>;
+  setUserPassword(userId: string, newPassword: string): Promise<void>;
+  inspectInvite(token: string): Promise<{ userName: string; expiresAt: string }>;
+  acceptInvite(token: string, password: string): Promise<void>;
+  listEvents(query: EventQuery): Promise<BoxEventModel[]>;
+  /** The WebSocket address of the event stream, on this page's origin. */
+  eventsSocketUrl(): string;
+  listAudit(query: AuditQuery): Promise<AuditEntryModel[]>;
+  getNotificationRules(): Promise<NotificationRules>;
+  putNotificationRules(
+    rules: NotificationRuleChoice[],
+    cameras: CameraScopeModel,
+  ): Promise<NotificationRules>;
+  testNotification(channel: NotificationChannel): Promise<NotificationTestResult>;
+  /** The box's public key for Web Push, base64url. */
+  getPushKey(): Promise<string>;
+  listPushDevices(): Promise<PushDevice[]>;
+  addPushDevice(subscription: PushSubscriptionRequest): Promise<PushDevice>;
+  removePushDevice(subscriptionId: string): Promise<void>;
+  getMailServer(): Promise<MailServer>;
+  putMailServer(request: MailServerRequest): Promise<MailServer>;
+  deleteMailServer(): Promise<void>;
+  listCases(): Promise<CaseSummary[]>;
+  createCase(title: string): Promise<Case>;
+  getCase(caseId: string): Promise<Case>;
+  updateCase(
+    caseId: string,
+    change: { title?: string; summary?: string; status?: CaseStatus },
+  ): Promise<Case>;
+  deleteCase(caseId: string): Promise<void>;
+  addClip(
+    caseId: string,
+    clip: { cameraId: string; stream: StreamRole; start: string; end: string; note?: string },
+  ): Promise<CaseClip>;
+  updateClip(caseId: string, clipId: string, change: UpdateClipRequest): Promise<CaseClip>;
+  removeClip(caseId: string, clipId: string): Promise<void>;
+  /** The address of a case's zip, relative like every API path. */
+  caseDownloadUrl(caseId: string): string;
+  /** The link in the answer is shown once. */
+  createShare(caseId: string, expiresIn: ShareDuration, maxViewers: number): Promise<ShareCreated>;
+  revokeShare(caseId: string, shareId: string): Promise<void>;
+  getNetwork(): Promise<NetworkFacts>;
+  checkNetwork(): Promise<{ target: string; ok: boolean; detail: string }[]>;
+  getBoxTime(): Promise<BoxTime>;
+  getCameraClock(cameraId: string): Promise<CameraClock>;
+  syncCameraClock(cameraId: string): Promise<CameraClock>;
+  getCameraEventPath(cameraId: string): Promise<CameraEventPath>;
+  listEventKinds(): Promise<{ source: string; kind: string }[]>;
+}
+
+/**
+ * The client of the public share page. The share's token goes in a header on every request and
+ * never in an address; the only cookie is the viewer cookie the browser keeps.
+ */
+export interface ShareClient {
+  getSharedCase(): Promise<SharedCase>;
+  listSharedSegments(clipId: string): Promise<RecordedSegment[]>;
+  /** The address of one segment file; the player must send `headers` with it. */
+  sharedSegmentUrl(clipId: string, start: string): string;
+  /** Headers every shared request carries; the player passes them to its fetch. */
+  readonly headers: Readonly<Record<string, string>>;
+  /** Asks for a download ticket; the answer is a same-origin path, valid 60 s, once. */
+  requestSharedDownload(): Promise<string>;
 }
 
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
@@ -274,6 +402,47 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'POST devices/{id}/ptz/home/go': isPtzAction,
   'POST devices/{id}/ptz/home/set': isPtzAction,
   'POST devices/{id}/ptz/self-test': isPtzSelfTest,
+  'PUT session/password': null,
+  'GET users': isListOf(isUserSummary),
+  'POST users': isUserCreated,
+  'PATCH users/{userId}': isUserSummary,
+  'DELETE users/{userId}': null,
+  'POST users/{userId}/invite': isInvite,
+  'PUT users/{userId}/password': null,
+  'POST invites/inspect': isInviteInspected,
+  'POST invites/accept': null,
+  'GET events': isEventList,
+  'GET events/kinds': isListOf(isEventKind),
+  'GET logs/audit': isListOf(isAuditEntry),
+  'GET notifications/rules': isNotificationRules,
+  'PUT notifications/rules': isNotificationRules,
+  'POST notifications/test': isNotificationTestResult,
+  'GET notifications/push/key': isPushKey,
+  'GET notifications/push/subscriptions': isListOf(isPushDevice),
+  'POST notifications/push/subscriptions': isPushDevice,
+  'DELETE notifications/push/subscriptions/{subscriptionId}': null,
+  'GET notifications/mail': isMailServer,
+  'PUT notifications/mail': isMailServer,
+  'DELETE notifications/mail': null,
+  'GET cases': isListOf(isCaseSummary),
+  'POST cases': isCase,
+  'GET cases/{caseId}': isCase,
+  'PATCH cases/{caseId}': isCase,
+  'DELETE cases/{caseId}': null,
+  'POST cases/{caseId}/clips': isCaseClip,
+  'PATCH cases/{caseId}/clips/{clipId}': isCaseClip,
+  'DELETE cases/{caseId}/clips/{clipId}': null,
+  'POST cases/{caseId}/shares': isShareCreated,
+  'DELETE cases/{caseId}/shares/{shareId}': null,
+  'GET shared': isSharedCase,
+  'GET shared/clips/{clipId}/segments': isListOf(isRecordedSegment),
+  'POST shared/download': isSharedDownload,
+  'GET network': isNetworkFacts,
+  'POST network/check': isNetworkChecks,
+  'GET time': isBoxTime,
+  'GET devices/{id}/clock': isCameraClock,
+  'POST devices/{id}/clock/sync': isCameraClock,
+  'GET devices/{id}/events': isCameraEventPath,
 };
 
 /** `Retry-After` is a number of seconds or an HTTP date; only the first is kept. */
@@ -288,11 +457,26 @@ function socketUrl(path: string): string {
   return url.toString();
 }
 
-export function createApiClient(options: ApiClientOptions = {}): ApiClient {
-  const send: Fetch = options.fetch ?? ((input, init) => fetch(input, init));
-  const baseUrl = options.baseUrl ?? 'api/v1';
+/** The query parameters that are set, as strings; undefined ones are left out. */
+function queryOf(query: object): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(query)
+      .filter(([, value]) => value !== undefined)
+      .map(([name, value]) => [name, String(value)]),
+  );
+}
 
-  async function call<Key extends RouteKey>(
+/**
+ * The one way a JSON route is called: `headers` go on every request (the share client's token),
+ * and a 401 tells `onSessionLost`, when given.
+ */
+function createCaller(
+  send: Fetch,
+  baseUrl: string,
+  headers: Readonly<Record<string, string>>,
+  onSessionLost?: () => void,
+) {
+  return async function call<Key extends RouteKey>(
     route: Key,
     id: string | null,
     body: ApiRoutes[Key]['request'],
@@ -301,12 +485,14 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     signal?: AbortSignal,
   ): Promise<ApiRoutes[Key]['response']> {
     const [method = 'GET', template = ''] = route.split(' ');
-    // A route has at most one second parameter: a stream's `{role}` or a preset's `{key}`.
-    const path = template
-      .replace(/\{(?:id|cameraId)\}/, encodeURIComponent(id ?? ''))
-      .replace('{role}', encodeURIComponent(role ?? ''))
-      .replace('{key}', encodeURIComponent(role ?? ''));
-    const search = query ? `?${new URLSearchParams(query).toString()}` : '';
+    // A route has at most two parameters: the first takes `id`, the second `role` (a stream's
+    // `{role}`, a preset's `{key}`, a clip's `{clipId}`, and so on).
+    let slot = 0;
+    const path = template.replace(/\{\w+\}/g, () =>
+      encodeURIComponent((slot++ === 0 ? id : role) ?? ''),
+    );
+    const search =
+      query && Object.keys(query).length > 0 ? `?${new URLSearchParams(query).toString()}` : '';
 
     let response: Response;
     try {
@@ -314,6 +500,7 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
         method,
         headers: {
           Accept: 'application/json',
+          ...headers,
           ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
         },
         body: body === undefined ? undefined : JSON.stringify(body),
@@ -325,7 +512,7 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
 
     if (!response.ok) {
       const parsed: unknown = await response.json().catch(() => null);
-      if (response.status === 401) options.onSessionLost?.();
+      if (response.status === 401) onSessionLost?.();
       throw new ApiError(
         toProblem(parsed, response.status),
         retryAfterOf(response.headers.get('Retry-After')),
@@ -343,17 +530,53 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     }
     if (!isExpected(parsed)) throw new MalformedResponseError(route);
     return parsed;
-  }
+  };
+}
+
+/** A segment's address, `start` as Unix milliseconds; a start that is no time is a programming error. */
+function segmentFile(start: string): string {
+  const at = Date.parse(start);
+  if (Number.isNaN(at)) throw new RangeError('A segment start must be an ISO 8601 time');
+  return `${at}.mp4`;
+}
+
+export function createShareClient(token: string, options: ApiClientOptions = {}): ShareClient {
+  const send: Fetch = options.fetch ?? ((input, init) => fetch(input, init));
+  const baseUrl = options.baseUrl ?? 'api/v1';
+  const headers = Object.freeze({ [SHARE_HEADER]: token });
+  // A share has no session to lose, so a 401 tells nobody.
+  const call = createCaller(send, baseUrl, headers);
+  return {
+    headers,
+    getSharedCase() {
+      return call('GET shared', null, undefined);
+    },
+    async listSharedSegments(clipId) {
+      return (await call('GET shared/clips/{clipId}/segments', clipId, undefined)).items;
+    },
+    sharedSegmentUrl(clipId, start) {
+      return `${baseUrl}/shared/clips/${encodeURIComponent(clipId)}/recordings/${segmentFile(start)}`;
+    },
+    async requestSharedDownload() {
+      return (await call('POST shared/download', null, undefined)).url;
+    },
+  };
+}
+
+export function createApiClient(options: ApiClientOptions = {}): ApiClient {
+  const send: Fetch = options.fetch ?? ((input, init) => fetch(input, init));
+  const baseUrl = options.baseUrl ?? 'api/v1';
+  const call = createCaller(send, baseUrl, {}, options.onSessionLost);
 
   return {
     getSession() {
-      return call('GET session', null, undefined);
+      return call('GET session', null, undefined).then(withMe);
     },
     setUp(body) {
-      return call('POST setup', null, body);
+      return call('POST setup', null, body).then(withMe);
     },
     signIn(body) {
-      return call('POST session', null, body);
+      return call('POST session', null, body).then(withMe);
     },
     signOut() {
       return call('DELETE session', null, undefined);
@@ -531,9 +754,132 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
       return socketUrl(`${baseUrl}/adoptions/${encodeURIComponent(adoptionId)}/preview/${stream}`);
     },
     segmentUrl(deviceId, stream, start) {
-      const at = Date.parse(start);
-      if (Number.isNaN(at)) throw new RangeError('A segment start must be an ISO 8601 time');
-      return `${baseUrl}/devices/${encodeURIComponent(deviceId)}/recordings/${stream}/${at}.mp4`;
+      return `${baseUrl}/devices/${encodeURIComponent(deviceId)}/recordings/${stream}/${segmentFile(start)}`;
+    },
+
+    changePassword(currentPassword, newPassword) {
+      return call('PUT session/password', null, { currentPassword, newPassword });
+    },
+    async listUsers() {
+      return (await call('GET users', null, undefined)).items;
+    },
+    createUser(request) {
+      return call('POST users', null, request);
+    },
+    updateUser(userId, request) {
+      return call('PATCH users/{userId}', userId, request);
+    },
+    deleteUser(userId) {
+      return call('DELETE users/{userId}', userId, undefined);
+    },
+    reinviteUser(userId) {
+      return call('POST users/{userId}/invite', userId, undefined);
+    },
+    setUserPassword(userId, newPassword) {
+      return call('PUT users/{userId}/password', userId, { newPassword });
+    },
+    inspectInvite(token) {
+      return call('POST invites/inspect', null, { token });
+    },
+    acceptInvite(token, password) {
+      return call('POST invites/accept', null, { token, password });
+    },
+    async listEvents(query) {
+      return (await call('GET events', null, undefined, queryOf(query))).items;
+    },
+    eventsSocketUrl() {
+      return socketUrl(`${baseUrl}/events/stream`);
+    },
+    async listAudit(query) {
+      return (await call('GET logs/audit', null, undefined, queryOf(query))).items;
+    },
+    getNotificationRules() {
+      return call('GET notifications/rules', null, undefined);
+    },
+    putNotificationRules(rules, cameras) {
+      return call('PUT notifications/rules', null, { rules, cameras });
+    },
+    testNotification(channel) {
+      return call('POST notifications/test', null, { channel });
+    },
+    async getPushKey() {
+      return (await call('GET notifications/push/key', null, undefined)).publicKey;
+    },
+    async listPushDevices() {
+      return (await call('GET notifications/push/subscriptions', null, undefined)).items;
+    },
+    addPushDevice(subscription) {
+      return call('POST notifications/push/subscriptions', null, subscription);
+    },
+    removePushDevice(subscriptionId) {
+      return call(
+        'DELETE notifications/push/subscriptions/{subscriptionId}',
+        subscriptionId,
+        undefined,
+      );
+    },
+    getMailServer() {
+      return call('GET notifications/mail', null, undefined);
+    },
+    putMailServer(request) {
+      return call('PUT notifications/mail', null, request);
+    },
+    deleteMailServer() {
+      return call('DELETE notifications/mail', null, undefined);
+    },
+    async listCases() {
+      return (await call('GET cases', null, undefined)).items;
+    },
+    createCase(title) {
+      return call('POST cases', null, { title });
+    },
+    getCase(caseId) {
+      return call('GET cases/{caseId}', caseId, undefined);
+    },
+    updateCase(caseId, change) {
+      return call('PATCH cases/{caseId}', caseId, change);
+    },
+    deleteCase(caseId) {
+      return call('DELETE cases/{caseId}', caseId, undefined);
+    },
+    addClip(caseId, clip) {
+      return call('POST cases/{caseId}/clips', caseId, clip);
+    },
+    updateClip(caseId, clipId, change) {
+      return call('PATCH cases/{caseId}/clips/{clipId}', caseId, change, undefined, clipId);
+    },
+    removeClip(caseId, clipId) {
+      return call('DELETE cases/{caseId}/clips/{clipId}', caseId, undefined, undefined, clipId);
+    },
+    caseDownloadUrl(caseId) {
+      return `${baseUrl}/cases/${encodeURIComponent(caseId)}/download`;
+    },
+    createShare(caseId, expiresIn, maxViewers) {
+      return call('POST cases/{caseId}/shares', caseId, { expiresIn, maxViewers });
+    },
+    revokeShare(caseId, shareId) {
+      return call('DELETE cases/{caseId}/shares/{shareId}', caseId, undefined, undefined, shareId);
+    },
+    getNetwork() {
+      return call('GET network', null, undefined);
+    },
+    async checkNetwork() {
+      return (await call('POST network/check', null, undefined)).checks;
+    },
+    getBoxTime() {
+      return call('GET time', null, undefined);
+    },
+    getCameraClock(cameraId) {
+      return call('GET devices/{id}/clock', cameraId, undefined);
+    },
+    syncCameraClock(cameraId) {
+      return call('POST devices/{id}/clock/sync', cameraId, undefined);
+    },
+    getCameraEventPath(cameraId) {
+      return call('GET devices/{id}/events', cameraId, undefined);
+    },
+    async listEventKinds() {
+      return (await call('GET events/kinds', null, undefined)).items;
     },
   };
 }

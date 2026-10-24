@@ -144,6 +144,33 @@ public sealed record SettingsLayer
     public TimeSpan? PtzReturnHomeAfter { get; init; }
     /// <summary><c>cameras.timestamps</c>: whose timestamps the footage gets.</summary>
     public CameraTimestamps? Timestamps { get; init; }
+
+    /// <summary><c>events.offline_after</c>: how long a camera sends nothing before it counts as offline.</summary>
+    public TimeSpan? OfflineAfter { get; init; }
+
+    /// <summary><c>network.public_url</c>: the https address people outside the box open it by, without a trailing slash. Global only.</summary>
+    public string? PublicUrl { get; init; }
+
+    /// <summary><c>logs.audit_days</c>: how long the audit log is kept. Global only.</summary>
+    public int? LogsAuditDays { get; init; }
+
+    /// <summary><c>logs.event_days</c>: how long the event log is kept. Global only.</summary>
+    public int? LogsEventDays { get; init; }
+
+    /// <summary><c>clock.sync</c>: how a camera's clock is kept right.</summary>
+    public ClockSyncMode? ClockSync { get; init; }
+
+    /// <summary><c>clock.ntp_server</c>: the NTP server, a host name or an address. Global only.</summary>
+    public string? ClockNtpServer { get; init; }
+
+    /// <summary><c>time.zone</c>: an IANA time zone name. Global only.</summary>
+    public string? TimeZone { get; init; }
+
+    /// <summary><c>time.clock_format</c>: a 24-hour or a 12-hour clock. Global only.</summary>
+    public ClockFormat? TimeClockFormat { get; init; }
+
+    /// <summary><c>time.date_format</c>: the order of day, month and year. Global only.</summary>
+    public DateFormat? TimeDateFormat { get; init; }
 }
 
 /// <summary>
@@ -245,6 +272,26 @@ public sealed record EffectiveSettings
     public required TimeSpan PtzReturnHomeAfter { get; init; }
     public required CameraTimestamps Timestamps { get; init; }
 
+    public required TimeSpan OfflineAfter { get; init; }
+
+    /// <summary>The address people outside the box open it by, or null when none is set.</summary>
+    public required Uri? PublicUrl { get; init; }
+
+    public required int LogsAuditDays { get; init; }
+
+    public required int LogsEventDays { get; init; }
+
+    public required ClockSyncMode ClockSync { get; init; }
+
+    /// <summary>The NTP server, or null when none is set.</summary>
+    public required string? ClockNtpServer { get; init; }
+
+    public required TimeZoneInfo TimeZone { get; init; }
+
+    public required ClockFormat TimeClockFormat { get; init; }
+
+    public required DateFormat TimeDateFormat { get; init; }
+
     /// <summary>How long event footage is kept: its own number, or the total age when unset.</summary>
     public int EventRetentionDays => RetentionEventDays ?? RetentionTotalDays;
 
@@ -309,6 +356,15 @@ public sealed record EffectiveSettings
         LiveFit = LiveFit,
         PtzReturnHomeAfter = PtzReturnHomeAfter,
         Timestamps = Timestamps,
+        OfflineAfter = OfflineAfter,
+        PublicUrl = PublicUrl is null ? null : SettingsCodec.PublicUrlText(PublicUrl),
+        LogsAuditDays = LogsAuditDays,
+        LogsEventDays = LogsEventDays,
+        ClockSync = ClockSync,
+        ClockNtpServer = ClockNtpServer,
+        TimeZone = SettingTimeZones.NameOf(TimeZone),
+        TimeClockFormat = TimeClockFormat,
+        TimeDateFormat = TimeDateFormat,
     };
 }
 
@@ -374,5 +430,16 @@ public static class BuiltInDefaults
         PtzReturnHomeAfter = TimeSpan.Zero,
         // Task 69: the camera's own timestamps, corrected only when its clock is found plainly off.
         Timestamps = CameraTimestamps.Auto,
+        // Task 11 of Phase 1b: a camera is offline after a minute of silence; no public address and no NTP server until given.
+        OfflineAfter = TimeSpan.FromSeconds(60),
+        PublicUrl = null,
+        LogsAuditDays = 365,
+        LogsEventDays = 90,
+        ClockSync = ClockSyncMode.Box,
+        ClockNtpServer = null,
+        // The container's own zone, UTC when it has none the database knows.
+        TimeZone = SettingTimeZones.ContainerZoneOrUtc(TimeZoneInfo.Local),
+        TimeClockFormat = ClockFormat.H24,
+        TimeDateFormat = DateFormat.Dmy,
     };
 }

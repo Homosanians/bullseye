@@ -116,11 +116,25 @@ test('the self-test from Settings, then save, rename and delete a preset, with t
   await page.goto('./#/live/yard');
   await page.getByRole('button', { name: 'PTZ', exact: true }).click();
   const panel = page.getByTestId('ptz-panel');
-  await panel.getByRole('button', { name: 'Save current position…' }).click();
-  const save = page.getByRole('dialog', { name: 'Save current position' });
-  await save.getByLabel('Name').fill('Front gate');
-  await save.getByRole('button', { name: 'Save' }).click();
+  await panel.getByRole('button', { name: 'Add preset' }).click();
+  // The name is asked in the list, with the next free "Preset N" filled in.
+  const add = panel.getByRole('form', { name: 'Add preset' });
+  await expect(add.getByLabel('Preset name')).toHaveValue('Preset 1');
+  await add.getByLabel('Preset name').fill('Front gate');
+  await add.getByRole('button', { name: 'Save' }).click();
   await expect(panel.getByRole('button', { name: /^Front gate/ })).toBeVisible();
+  await expect(add).toHaveCount(0);
+
+  // Go to it.
+  await panel.getByRole('button', { name: /^Front gate/ }).click();
+  await expect(panel.getByRole('status')).not.toBeEmpty();
+  await expect
+    .poll(async () => (await sent(page)).some((line) => /^POST presets\/.*\/go$/.test(line)))
+    .toBe(true);
+
+  // No divider under the last row of the list.
+  const lastRow = panel.getByRole('list', { name: 'Presets' }).getByRole('listitem').last();
+  await expect(lastRow).toHaveCSS('border-bottom-width', '0px');
 
   // Rename.
   await panel.getByRole('button', { name: 'Rename Front gate' }).click();
@@ -130,7 +144,7 @@ test('the self-test from Settings, then save, rename and delete a preset, with t
   await expect(panel.getByRole('button', { name: /^Back gate/ })).toBeVisible();
 
   // Delete asks first.
-  await panel.getByRole('button', { name: 'Delete Back gate' }).click();
+  await panel.getByRole('button', { name: 'Delete preset Back gate' }).click();
   await page
     .getByRole('dialog', { name: 'Delete preset' })
     .getByRole('button', { name: 'Delete', exact: true })

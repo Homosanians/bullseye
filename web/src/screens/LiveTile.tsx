@@ -30,6 +30,7 @@ import { useGridTile, type GridTilePlayback } from './gridTile';
 import { holdFrame, StageControls, type StagePause, type StageQuality } from './StageControls';
 import { ZoneClock } from './zoneClock';
 import { pictureLabel, useStageZoom, useZoomedIn } from './useStageZoom';
+import { FILL_WORDS } from './holeFill';
 import { ZoomBadge, ZoomMinimap } from './ZoomControl';
 import { PtzLayer } from './ptz/PtzLayer';
 import { usePtz } from './ptz/usePtz';
@@ -1097,6 +1098,19 @@ export function LiveTile({
       {(staged || zoomable) && <ZoomMinimap store={zoomStore} compact={!staged} />}
       {zoomable && !staged && (
         <ZoomBadge store={zoomStore} name={name} lowQuality={lowQuality && stream === 'sub'} />
+      )}
+      {stagedRecording && playback.view.filling && (
+        // Low quality plays over a hole of the high quality stream (a stall of the camera). The bar
+        // keeps showing the quality asked for; this says what is on the picture.
+        <span
+          className={styles.fillBadge}
+          role="img"
+          title={FILL_WORDS}
+          aria-label={FILL_WORDS}
+          data-testid="fill-badge"
+        >
+          LQ
+        </span>
       )}
       {staged && !recording && <PtzLayer control={ptz} />}
       <figcaption

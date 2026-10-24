@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes } from 'react';
+import type { ButtonHTMLAttributes, Ref } from 'react';
 import { cx } from './cx';
 import styles from './Button.module.css';
 
@@ -13,6 +13,7 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
   /** Share the row's width equally with the other block buttons (modal button row). */
   block?: boolean;
+  ref?: Ref<HTMLButtonElement>;
 }
 
 export function Button({

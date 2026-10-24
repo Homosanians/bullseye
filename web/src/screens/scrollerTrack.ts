@@ -61,9 +61,25 @@ export function mergeSpans(spans: readonly Span[]): Span[] {
 }
 
 /** The track's bars on the view, top first: the parts of the shades that the view shows. */
+/**
+ * `spans` with the holes narrower than `withinMs` closed: a stall of the high quality stream a
+ * second long is no mark on a track whose pixel is a minute (the pointer still tells of it).
+ */
+export function closeSmallHoles(spans: readonly Span[], withinMs: number): Span[] {
+  const out: Span[] = [];
+  for (const span of spans) {
+    const last = out.at(-1);
+    if (last && span.startMs - last.endMs < withinMs) last.endMs = Math.max(last.endMs, span.endMs);
+    else out.push({ ...span });
+  }
+  return out;
+}
+
 export function trackBars(q: Qualities, view: ScaleView, heightPx: number): TrackBar[] {
   const bottom = view.topMs - spanOf(view);
-  const { full, low } = shadeSpans(q);
+  // A hole of the high quality stream narrower than a pixel is not drawn (it would be a hairline of low quality).
+  const pixelMs = spanOf(view) / Math.max(1, heightPx);
+  const { full, low } = shadeSpans({ ...q, main: closeSmallHoles(q.main, pixelMs) });
   const bars: TrackBar[] = [];
   for (const [shade, spans] of [
     ['full', full],

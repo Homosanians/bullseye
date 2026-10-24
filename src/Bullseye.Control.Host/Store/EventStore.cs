@@ -1,0 +1,217 @@
+
+using System.Text.Json;
+using Bullseye.Control.Domain.Events;
+using Microsoft.Data.Sqlite;
+
+namespace Bullseye.Control.Host.Store;
+
+/// <summary>What <see cref="EventStore.List"/> is asked for. Every filter that is null is not applied.</summary>
+/// <param name="From">Events that started at or after this.</param>
+/// <param name="To">Events that started before this.</param>
+/// <param name="BeforeId">The id of the last event of the previous page: the page continues below it.</param>
+/// <param name="Limit">The most rows to return.</param>
+public sealed record EventQuery(DateTimeOffset? From, DateTimeOffset? To, string? Source, string? Kind, string? CameraId, string? BeforeId, int Limit);
+
+/// <summary>
+/// The event log: <c>events</c> in <c>logs.sqlite</c>. Events are listed newest first by id, and ids sort by
+/// the time an event started (<see cref="EventIds"/>), so a page is "the rows below this id".
+/// </summary>
+public sealed class EventStore(LogDatabase database, TimeProvider time)
+{
+    private static readonly JsonSerializerOptions DataOptions = new() { WriteIndented = false };
+
+    private const string Columns = "id, source, kind, camera_id, severity, start_ms, end_ms, message, data";
+
+    public void Insert(BoxEvent e)
+    {
+        ArgumentNullException.ThrowIfNull(e);
+        database.Write((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                INSERT INTO events (id, source, kind, camera_id, severity, start_ms, end_ms, message, data, updated_ms)
+                VALUES ($id, $source, $kind, $camera, $severity, $start, $end, $message, $data, $updated)
+                ON CONFLICT (id) DO UPDATE SET severity = excluded.severity, end_ms = excluded.end_ms,
+                    message = excluded.message, data = excluded.data, updated_ms = excluded.updated_ms;
+                """;
+            Bind(command, e);
+            return command.ExecuteNonQuery();
+        });
+    }
+
+    /// <summary>Changes an event's severity, end, message and data. An id that is not there changes nothing.</summary>
+    public void Update(BoxEvent e)
+    {
+        ArgumentNullException.ThrowIfNull(e);
+        database.Write((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                UPDATE events SET severity = $severity, end_ms = $end, message = $message, data = $data, updated_ms = $updated
+                WHERE id = $id;
+                """;
+            Bind(command, e);
+            return command.ExecuteNonQuery();
+        });
+    }
+
+    /// <summary>The events that have not ended, oldest first.</summary>
+    public IReadOnlyList<BoxEvent> OpenEvents()
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = $"SELECT {Columns} FROM events WHERE end_ms IS NULL ORDER BY id;";
+        return Read(command);
+    }
+
+    /// <summary>Events newest first, by id.</summary>
+    public IReadOnlyList<BoxEvent> List(EventQuery query)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        List<string> where = [];
+        if (query.From is { } from)
+        {
+            where.Add("start_ms >= $from");
+            command.Parameters.AddWithValue("$from", from.ToUnixTimeMilliseconds());
+        }
+
+        if (query.To is { } to)
+        {
+            where.Add("start_ms < $to");
+            command.Parameters.AddWithValue("$to", to.ToUnixTimeMilliseconds());
+        }
+
+        if (query.Source is not null)
+        {
+            where.Add("source = $source");
+            command.Parameters.AddWithValue("$source", query.Source);
+        }
+
+        if (query.Kind is not null)
+        {
+            where.Add("kind = $kind");
+            command.Parameters.AddWithValue("$kind", query.Kind);
+        }
+
+        if (query.CameraId is not null)
+        {
+            where.Add("camera_id = $camera");
+            command.Parameters.AddWithValue("$camera", query.CameraId);
+        }
+
+        if (query.BeforeId is not null)
+        {
+            where.Add("id < $before");
+            command.Parameters.AddWithValue("$before", query.BeforeId);
+        }
+
+        string clause = where.Count == 0 ? string.Empty : "WHERE " + string.Join(" AND ", where) + ' ';
+        command.CommandText = $"SELECT {Columns} FROM events {clause}ORDER BY id DESC LIMIT $limit;";
+        command.Parameters.AddWithValue("$limit", Math.Max(0, query.Limit));
+        return Read(command);
+    }
+
+    /// <summary>
+    /// Removes events that have ended and started before <paramref name="olderThan"/>, then the oldest
+    /// ended ones beyond <paramref name="keepAtMost"/> rows in all. An event that has not ended is never
+    /// removed: it is still true, however long it has lasted.
+    /// </summary>
+    /// <returns>How many rows went.</returns>
+    public int Purge(DateTimeOffset olderThan, int keepAtMost)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(keepAtMost);
+        return database.Write((connection, transaction) =>
+        {
+            int removed;
+            using (SqliteCommand byAge = connection.CreateCommand())
+            {
+                byAge.Transaction = transaction;
+
+                // Ids begin with the start time, so "started before" is a range of the primary key and reads no other row.
+                byAge.CommandText = "DELETE FROM events WHERE id < $before AND end_ms IS NOT NULL;";
+                byAge.Parameters.AddWithValue("$before", EventIds.Prefix(olderThan));
+                removed = byAge.ExecuteNonQuery();
+            }
+
+            using SqliteCommand byCount = connection.CreateCommand();
+            byCount.Transaction = transaction;
+            byCount.CommandText = """
+                DELETE FROM events WHERE end_ms IS NOT NULL AND id IN (
+                    SELECT id FROM events WHERE end_ms IS NOT NULL ORDER BY id DESC
+                    LIMIT -1 OFFSET MAX(0, $keep - (SELECT COUNT(*) FROM events WHERE end_ms IS NULL)));
+                """;
+            byCount.Parameters.AddWithValue("$keep", keepAtMost);
+            return removed + byCount.ExecuteNonQuery();
+        });
+    }
+
+    private void Bind(SqliteCommand command, BoxEvent e)
+    {
+        command.Parameters.AddWithValue("$id", e.Id);
+        command.Parameters.AddWithValue("$source", e.Source);
+        command.Parameters.AddWithValue("$kind", e.Kind);
+        command.Parameters.AddWithValue("$camera", (object?)e.CameraId ?? DBNull.Value);
+        command.Parameters.AddWithValue("$severity", SeverityName(e.Severity));
+        command.Parameters.AddWithValue("$start", e.StartUtc.ToUnixTimeMilliseconds());
+        command.Parameters.AddWithValue("$end", e.EndUtc is { } end ? end.ToUnixTimeMilliseconds() : DBNull.Value);
+        command.Parameters.AddWithValue("$message", e.Message);
+        command.Parameters.AddWithValue("$data", JsonSerializer.Serialize(e.Data, DataOptions));
+
+        command.Parameters.AddWithValue("$updated", time.GetUtcNow().ToUnixTimeMilliseconds());
+    }
+
+    private static List<BoxEvent> Read(SqliteCommand command)
+    {
+        List<BoxEvent> events = [];
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            events.Add(new BoxEvent(
+                reader.GetString(0),
+                reader.GetString(1),
+                reader.GetString(2),
+                reader.IsDBNull(3) ? null : reader.GetString(3),
+                ParseSeverity(reader.GetString(4)),
+                DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(5)),
+                reader.IsDBNull(6) ? null : DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(6)),
+                reader.GetString(7),
+                ParseData(reader.GetString(8))));
+        }
+
+        return events;
+    }
+
+    private static Dictionary<string, string> ParseData(string json)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<Dictionary<string, string>>(json, DataOptions) ?? [];
+        }
+        catch (JsonException)
+        {
+            // A row made by hand: its data is not read, the rest of it is.
+            return new Dictionary<string, string>();
+        }
+    }
+
+    internal static string SeverityName(EventSeverity severity) => severity switch
+    {
+        EventSeverity.Info => "info",
+        EventSeverity.Warning => "warning",
+        EventSeverity.Error => "error",
+        _ => throw new ArgumentOutOfRangeException(nameof(severity), severity.ToString(), "Not a severity."),
+    };
+
+    private static EventSeverity ParseSeverity(string name) => name switch
+    {
+        "info" => EventSeverity.Info,
+        "error" => EventSeverity.Error,
+
+        // A word this release does not know is shown as a warning, like the media core's unknown severity.
+        _ => EventSeverity.Warning,
+    };
+}

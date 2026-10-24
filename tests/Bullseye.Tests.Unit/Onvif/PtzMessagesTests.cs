@@ -239,4 +239,13 @@ public class PtzMessagesTests
         Assert.Contains("<PresetToken>t&amp;1</PresetToken>", request, StringComparison.Ordinal);
         Assert.DoesNotContain("PresetToken", PtzMessages.SetPreset("main", "x", null), StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void Removing_a_preset_names_the_profile_and_the_escaped_token()
+    {
+        string request = PtzMessages.RemovePreset("main", "t&1");
+
+        Assert.Contains("<ProfileToken>main</ProfileToken>", request, StringComparison.Ordinal);
+        Assert.Contains("<PresetToken>t&amp;1</PresetToken></RemovePreset>", request, StringComparison.Ordinal);
+    }
 }

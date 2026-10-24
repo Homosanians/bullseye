@@ -26,6 +26,8 @@ public class SettingsResolverTests
     private static readonly PictureFit[] Fits = [PictureFit.Cover, PictureFit.Stretch, PictureFit.Cover];
     private static readonly CameraTimestamps[] Stamps = [CameraTimestamps.Camera, CameraTimestamps.Arrival, CameraTimestamps.Camera];
     private static readonly CameraTlsTrust[] Trusts = [CameraTlsTrust.RequireTrusted, CameraTlsTrust.TrustOnFirstUse, CameraTlsTrust.RequireTrusted];
+    private static readonly ClockSyncMode[] Syncs = [ClockSyncMode.Ntp, ClockSyncMode.Off, ClockSyncMode.Ntp];
+    private static readonly string[] Zones = ["Pacific/Auckland", "Asia/Tokyo", "America/New_York"];
     private static readonly RetentionCameraSharing[] Sharings = [RetentionCameraSharing.EqualSpace, RetentionCameraSharing.EqualTime, RetentionCameraSharing.EqualSpace];
     private static readonly RetentionQualitySplit[] Splits = [RetentionQualitySplit.Space, RetentionQualitySplit.Time, RetentionQualitySplit.Space];
     private static readonly RetentionStrategy[] Strategies = [RetentionStrategy.Days, RetentionStrategy.Space, RetentionStrategy.Days];
@@ -73,6 +75,15 @@ public class SettingsResolverTests
         new(SettingCatalog.LiveFit, (l, n) => l with { LiveFit = Fits[n - 1] }, s => s.LiveFit, n => Fits[n - 1]),
         new(SettingCatalog.PtzReturnHomeAfter, (l, n) => l with { PtzReturnHomeAfter = Seconds(40 + n) }, s => s.PtzReturnHomeAfter, n => Seconds(40 + n)),
         new(SettingCatalog.Timestamps, (l, n) => l with { Timestamps = Stamps[n - 1] }, s => s.Timestamps, n => Stamps[n - 1]),
+        new(SettingCatalog.OfflineAfter, (l, n) => l with { OfflineAfter = TimeSpan.FromSeconds(10 * n + 5) }, s => s.OfflineAfter, n => TimeSpan.FromSeconds(10 * n + 5)),
+        new(SettingCatalog.PublicUrl, (l, n) => l with { PublicUrl = $"https://nvr{n}.example" }, s => s.PublicUrl, n => new Uri($"https://nvr{n}.example")),
+        new(SettingCatalog.LogsAuditDays, (l, n) => l with { LogsAuditDays = 400 + n }, s => s.LogsAuditDays, n => 400 + n),
+        new(SettingCatalog.LogsEventDays, (l, n) => l with { LogsEventDays = 20 + n }, s => s.LogsEventDays, n => 20 + n),
+        new(SettingCatalog.ClockSync, (l, n) => l with { ClockSync = Syncs[n - 1] }, s => s.ClockSync, n => Syncs[n - 1]),
+        new(SettingCatalog.ClockNtpServer, (l, n) => l with { ClockNtpServer = $"ntp{n}.example" }, s => s.ClockNtpServer, n => $"ntp{n}.example"),
+        new(SettingCatalog.TimeZone, (l, n) => l with { TimeZone = Zones[n - 1] }, s => SettingTimeZones.NameOf(s.TimeZone), n => Zones[n - 1]),
+        new(SettingCatalog.TimeClockFormat, (l, n) => l with { TimeClockFormat = n == 2 ? ClockFormat.H24 : ClockFormat.H12 }, s => s.TimeClockFormat, n => n == 2 ? ClockFormat.H24 : ClockFormat.H12),
+        new(SettingCatalog.TimeDateFormat, (l, n) => l with { TimeDateFormat = n == 2 ? DateFormat.Dmy : DateFormat.Mdy }, s => s.TimeDateFormat, n => n == 2 ? DateFormat.Dmy : DateFormat.Mdy),
     }.ToDictionary(probe => probe.Info.Path, StringComparer.Ordinal);
 
     public static TheoryData<string, bool, bool, bool> EveryLayerCombination
@@ -189,6 +200,14 @@ public class SettingsResolverTests
         Assert.False(d.DimWhenCatchingUp);
         Assert.True(d.ThumbnailsFollowPlayback);
         Assert.Equal(PictureFit.Stretch, d.LiveFit);
+
+        // Phase 1b: a camera is offline after a minute, the logs keep a year and three months, cameras follow the box's clock.
+        Assert.Equal(TimeSpan.FromSeconds(60), d.OfflineAfter);
+        Assert.Null(d.PublicUrl);
+        Assert.Equal((365, 90), (d.LogsAuditDays, d.LogsEventDays));
+        Assert.Equal(ClockSyncMode.Box, d.ClockSync);
+        Assert.Null(d.ClockNtpServer);
+        Assert.Equal((ClockFormat.H24, DateFormat.Dmy), (d.TimeClockFormat, d.TimeDateFormat));
 
         // Nothing is switched off or added until someone does so.
         Assert.Empty(d.DisabledAlertRules);

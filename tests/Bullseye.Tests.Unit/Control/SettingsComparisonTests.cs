@@ -49,6 +49,15 @@ public class SettingsComparisonTests
         [SettingPaths.LiveFit] = s => s with { LiveFit = PictureFit.Cover },
         [SettingPaths.PtzReturnHomeAfter] = s => s with { PtzReturnHomeAfter = TimeSpan.FromSeconds(42) },
         [SettingPaths.Timestamps] = s => s with { Timestamps = CameraTimestamps.Camera },
+        [SettingPaths.OfflineAfter] = s => s with { OfflineAfter = TimeSpan.FromSeconds(120) },
+        [SettingPaths.PublicUrl] = s => s with { PublicUrl = new Uri("https://nvr.example") },
+        [SettingPaths.LogsAuditDays] = s => s with { LogsAuditDays = 730 },
+        [SettingPaths.LogsEventDays] = s => s with { LogsEventDays = 30 },
+        [SettingPaths.ClockSync] = s => s with { ClockSync = ClockSyncMode.Off },
+        [SettingPaths.ClockNtpServer] = s => s with { ClockNtpServer = "ntp.example" },
+        [SettingPaths.TimeZone] = s => s with { TimeZone = TimeZoneInfo.FindSystemTimeZoneById(s.TimeZone.Id == "Asia/Tokyo" ? "UTC" : "Asia/Tokyo") },
+        [SettingPaths.TimeClockFormat] = s => s with { TimeClockFormat = ClockFormat.H12 },
+        [SettingPaths.TimeDateFormat] = s => s with { TimeDateFormat = DateFormat.Ymd },
     };
 
     public static TheoryData<string> LivePaths => [.. LiveEdits.Keys];

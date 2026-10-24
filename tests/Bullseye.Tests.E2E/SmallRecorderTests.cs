@@ -129,9 +129,26 @@ public class SmallRecorderTests(ITestOutputHelper output)
             Assert.True(frameMs is > 35 and < 45, $"live frames last {frameMs:F1} ms on average, not 40");
         }
 
-        Step("recording for half a minute");
-        await Task.Delay(Recorded);
-        DateTimeOffset until = DateTimeOffset.UtcNow;
+        Step("recording for half a minute of footage");
+        // Footage reaches a moment when it has been recorded and indexed, not when the clock gets there: on a loaded machine the
+        // camera runs behind the clock and the index behind the camera, by seconds. So the wait is for both streams' footage
+        // to reach half a minute after the adoption, and "now" below is how far it got.
+        DateTimeOffset until = default;
+        await UntilAsync(
+            async () =>
+            {
+                JsonElement reached = await box.SendAsync(HttpMethod.Get, $"devices/{id}/coverage?{Range(adopted.AddMinutes(-1), DateTimeOffset.UtcNow)}");
+                DateTimeOffset?[] ends = [.. reached.GetProperty("streams").EnumerateArray().Select(stream => stream.GetProperty("ranges").EnumerateArray().Select(range => (DateTimeOffset?)range.GetProperty("end").GetDateTimeOffset()).LastOrDefault())];
+                if (ends.Length != 2 || ends.Any(end => end is null) || ends.Min(end => end!.Value) < adopted + Recorded)
+                {
+                    return false;
+                }
+
+                until = ends.Min(end => end!.Value);
+                return true;
+            },
+            "both streams to have recorded half a minute of footage",
+            Recorded + TimeSpan.FromSeconds(90));
 
         Step("the timeline: both streams are covered from a few seconds after adoption to now, in one range each");
         string range = Range(adopted.AddMinutes(-1), until);

@@ -53,6 +53,13 @@ public enum DropCause
 
     /// <summary>A keyframe on its own whose length nothing tells.</summary>
     LoneKeyframe = 5,
+
+    /// <summary>
+    /// The stream delivered no frame for a second or more while the connection stayed up (a camera whose encoder stalls).
+    /// The segment goes on and its file is untouched, but the footage has a hole there. Not a drop: coverage cuts the hole
+    /// out of its stream's ranges, and the list of drops leaves it out.
+    /// </summary>
+    Stall = 6,
 }
 
 /// <summary>Footage of one stream that reached the recorder and was dropped, and why.</summary>

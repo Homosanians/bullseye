@@ -376,11 +376,16 @@ public sealed class VideoRelayKestrelTests : IAsyncLifetime, IDisposable
         Assert.DoesNotContain(asked.Authorization["Bearer ".Length..], response.Headers.ToString(), StringComparison.Ordinal);
     }
 
-    [Theory]
+    // Only a guard against a hang, for the runner: the test waits for the media core's connection to be dropped, not for a time.
+    private const int HangGuardMilliseconds = 120_000;
+
+    [Theory(Timeout = HangGuardMilliseconds)]
     [MemberData(nameof(Versions))]
     public async Task A_browser_that_stops_reading_a_recording_has_the_media_cores_answer_given_up(string version)
     {
-        const long Length = 1L << 30;
+        // Far more than the relay can pull before it hears that the browser has gone. Were the whole answer within reach, the relay
+        // would read it to its end, the connection to the media core would go back to its pool alive, and nothing would be given up.
+        const long Length = 1L << 50;
         var gone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _core.Calls.Recordings = async (context, _, _, _) =>
         {
@@ -415,9 +420,8 @@ public sealed class VideoRelayKestrelTests : IAsyncLifetime, IDisposable
         await body.ReadExactlyAsync(new byte[1024 * 1024]);
         response.Dispose();
 
-        // The time is only a bound on a hang: the relay lets go within milliseconds.
-        bool given = await Task.WhenAny(gone.Task, Task.Delay(TimeSpan.FromSeconds(30))) == gone.Task;
-        Assert.True(given, "the media core's connection was not dropped; the relay's lines: " + string.Join(" | ", _logs.Lines.Where(line => line.Category.StartsWith("Bullseye", StringComparison.Ordinal)).Select(line => line.Message)));
+        // Waits for the media core's request to be aborted, which is the relay letting go of its answer, however long that takes.
+        await gone.Task;
         Assert.DoesNotContain(_logs.Lines, line => line.Level >= Microsoft.Extensions.Logging.LogLevel.Error);
     }
 

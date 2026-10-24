@@ -6,6 +6,8 @@ using System.Text.Json.Serialization;
 using Bullseye.Control.Domain.Ptz;
 using Bullseye.Control.Host.Adoption;
 using Bullseye.Control.Host.Api;
+using Bullseye.Control.Host.Audit;
+using Bullseye.Control.Host.Events;
 using Bullseye.Control.Host.Media;
 using Bullseye.Control.Host.Ptz;
 using Bullseye.Control.Host.Store;
@@ -275,6 +277,41 @@ public static class ControlApp
         builder.Services.AddHostedService(services => new PtzShutdown(services.GetRequiredService<PtzService>()));
         builder.Services.AddHostedService(services => services.GetRequiredService<PtzIdleHome>());
 
+        // The event log, the event bus, the system events and the audit writer (Phase 1b, Task 10): logs.sqlite, beside the control database.
+        builder.Services.AddSingleton(services => LogDatabase.Open(
+            Path.Combine(options.DataDirectory, LogDatabase.FileName),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
+        builder.Services.AddSingleton(services => new EventStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(services => new AuditStore(services.GetRequiredService<LogDatabase>()));
+        builder.Services.AddSingleton(services => new EventBus(services.GetRequiredService<ILoggerFactory>(), services.GetRequiredService<Meter>()));
+        builder.Services.AddSingleton<IEventBus>(services => services.GetRequiredService<EventBus>());
+        builder.Services.AddSingleton(services => new OpenEvents(
+            services.GetRequiredService<EventStore>(),
+            services.GetRequiredService<IEventBus>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>()));
+        builder.Services.AddSingleton(services => new SystemEventWatch(
+            services.GetRequiredService<MediaLink>(),
+            services.GetRequiredService<CameraStore>(),
+            services.GetRequiredService<SettingsStore>(),
+            services.GetRequiredService<OpenEvents>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>()));
+        builder.Services.AddSingleton(services => new EventLogPurge(
+            services.GetRequiredService<EventStore>(),
+            services.GetRequiredService<SettingsStore>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>()));
+        builder.Services.AddSingleton(services => new AuditLog(
+            services.GetRequiredService<AuditStore>(),
+            services.GetRequiredService<SettingsStore>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>(),
+            services.GetRequiredService<Meter>()));
+        builder.Services.AddSingleton<IAuditLog>(services => services.GetRequiredService<AuditLog>());
+        builder.Services.AddHostedService<LogServices>();
+
         builder.Services.AddProblemDetails(problems => problems.CustomizeProblemDetails = context =>
         {
             // What the framework writes itself (a 500, an empty 404) gets a type of ours too.
@@ -403,6 +440,7 @@ public static class ControlApp
         PtzApi.Map(api);
         SettingsApi.Map(api);
         VideoApi.Map(api);
+        EventsApi.Map(api);
 
         // Whatever under api/ matches no route is a problem in JSON, never the web app's page;
         // also a path with a dot in it, and a version that does not exist.
@@ -422,6 +460,9 @@ public static class ControlApp
         {
             CreateOwnerOnly(options.DataDirectory);
             app.Services.GetRequiredService<ControlDatabase>();
+
+            // The logs database and the events left open by the last run, now: a lock held by another process stops the start.
+            app.Services.GetRequiredService<OpenEvents>();
             app.Services.GetRequiredService<SecretBox>();
             WarnWhenOpen(logger, options.Keys);
             WarnWhenOpen(logger, Path.Combine(options.Keys, CameraKeyFileName));

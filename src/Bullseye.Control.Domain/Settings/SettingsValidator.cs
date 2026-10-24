@@ -33,6 +33,24 @@ public static class SettingLimits
     /// <summary>The longest network a scan range is written as; <c>255.255.255.255/32</c> is 18 characters.</summary>
     public const int MaxNetworkScanRangeLength = 256;
 
+    /// <summary>The longest time zone name, host name and public address the settings take.</summary>
+    public const int MaxTimeZoneLength = 64;
+
+    public const int MaxHostNameLength = 253;
+
+    public const int MaxPublicUrlLength = 2048;
+
+    public const int MinAuditDays = 30;
+
+    public const int MinEventLogDays = 7;
+
+    public const int MaxLogDays = 3650;
+
+    /// <summary>A camera counts as offline after 10 seconds to an hour of silence.</summary>
+    public static TimeSpan MinOfflineAfter { get; } = TimeSpan.FromSeconds(10);
+
+    public static TimeSpan MaxOfflineAfter { get; } = TimeSpan.FromSeconds(3600);
+
     public static TimeSpan MaxRoll { get; } = TimeSpan.FromMinutes(10);
 
     public static TimeSpan MaxHoldWindow { get; } = TimeSpan.FromHours(24);
@@ -183,6 +201,33 @@ public static class SettingsValidator
         check.Defined(SettingPaths.LiveFit, layer.LiveFit);
         check.Level(SettingCatalog.Timestamps, layer.Timestamps is not null);
         check.Defined(SettingPaths.Timestamps, layer.Timestamps);
+
+        check.Level(SettingCatalog.OfflineAfter, layer.OfflineAfter is not null);
+        check.Range(SettingPaths.OfflineAfter, layer.OfflineAfter, SettingLimits.MinOfflineAfter, SettingLimits.MaxOfflineAfter);
+
+        check.Level(SettingCatalog.PublicUrl, layer.PublicUrl is not null);
+        check.PublicUrl(layer.PublicUrl);
+
+        check.Level(SettingCatalog.LogsAuditDays, layer.LogsAuditDays is not null);
+        check.LogDays(SettingPaths.LogsAuditDays, layer.LogsAuditDays, SettingLimits.MinAuditDays);
+
+        check.Level(SettingCatalog.LogsEventDays, layer.LogsEventDays is not null);
+        check.LogDays(SettingPaths.LogsEventDays, layer.LogsEventDays, SettingLimits.MinEventLogDays);
+
+        check.Level(SettingCatalog.ClockSync, layer.ClockSync is not null);
+        check.Defined(SettingPaths.ClockSync, layer.ClockSync);
+
+        check.Level(SettingCatalog.ClockNtpServer, layer.ClockNtpServer is not null);
+        check.NtpServer(layer.ClockNtpServer);
+
+        check.Level(SettingCatalog.TimeZone, layer.TimeZone is not null);
+        check.TimeZone(layer.TimeZone);
+
+        check.Level(SettingCatalog.TimeClockFormat, layer.TimeClockFormat is not null);
+        check.Defined(SettingPaths.TimeClockFormat, layer.TimeClockFormat);
+
+        check.Level(SettingCatalog.TimeDateFormat, layer.TimeDateFormat is not null);
+        check.Defined(SettingPaths.TimeDateFormat, layer.TimeDateFormat);
 
         return check.Problems;
     }
@@ -518,6 +563,87 @@ public static class SettingsValidator
             {
                 Add(SettingPaths.NetworkScanRange, NetworkScanRangeRule);
             }
+        }
+
+        public void LogDays(string path, int? value, int min)
+        {
+            if (value is int given && (given < min || given > SettingLimits.MaxLogDays))
+            {
+                Add(path, string.Create(CultureInfo.InvariantCulture, $"Must be between {min} and {SettingLimits.MaxLogDays} days."));
+            }
+        }
+
+        /// <summary>An absolute https address without a query, a fragment or a login. Never repeats the value: it may hold a login.</summary>
+        public void PublicUrl(string? address)
+        {
+            if (address is null)
+            {
+                return;
+            }
+
+            bool valid = IsTrimmedName(address)
+                && address.Length <= SettingLimits.MaxPublicUrlLength
+                && address.All(character => !char.IsWhiteSpace(character) && !char.IsControl(character) && character is not ('?' or '#'))
+                && Uri.TryCreate(address, UriKind.Absolute, out Uri? uri)
+                && uri.Scheme == Uri.UriSchemeHttps
+                && uri.UserInfo.Length == 0
+                && uri.Host.Length > 0
+                && uri.Query.Length == 0
+                && uri.Fragment.Length == 0;
+            if (!valid)
+            {
+                Add(SettingPaths.PublicUrl, "Must be a full https:// address such as https://nvr.example, without a login, a query or a fragment; a path such as /bullseye is fine.");
+            }
+        }
+
+        /// <summary>A host name or an IP address: no scheme, port, path or login.</summary>
+        public void NtpServer(string? server)
+        {
+            if (server is not null && !IsHostOrAddress(server))
+            {
+                Add(SettingPaths.ClockNtpServer, "Must be a host name or an IP address, without a scheme, a port or a login.");
+            }
+        }
+
+        public void TimeZone(string? name)
+        {
+            // An IANA id: UTC, or Area/Location. Not a Windows id and not a posix/ or right/ alias.
+            bool iana = name is not null
+                && (name == "UTC"
+                    || (name.Contains('/', StringComparison.Ordinal)
+                        && !name.StartsWith("posix/", StringComparison.Ordinal)
+                        && !name.StartsWith("right/", StringComparison.Ordinal)));
+            if (name is not null && (!iana || !IsTrimmedName(name) || SettingTimeZones.Find(name) is null))
+            {
+                Add(SettingPaths.TimeZone, "Must be an IANA time zone name the system knows, such as Europe/Berlin or UTC.");
+            }
+        }
+
+        private static bool IsHostOrAddress(string text)
+        {
+            if (!IsTrimmedName(text) || text.Length > SettingLimits.MaxHostNameLength)
+            {
+                return false;
+            }
+
+            if (text.Contains(':', StringComparison.Ordinal))
+            {
+                // An IPv6 address, written bare.
+                return !text.Contains('%', StringComparison.Ordinal)
+                    && System.Net.IPAddress.TryParse(text, out System.Net.IPAddress? v6)
+                    && v6.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6;
+            }
+
+            if (text.All(character => char.IsAsciiDigit(character) || character == '.'))
+            {
+                // Digits and dots only: a dotted IPv4 address, or nothing.
+                return text.Count(character => character == '.') == 3
+                    && System.Net.IPAddress.TryParse(text, out System.Net.IPAddress? v4)
+                    && v4.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork;
+            }
+
+            return text.All(character => character is not ('@' or '/' or '\\' or '?' or '#' or '[' or ']' or '%') && !char.IsWhiteSpace(character) && !char.IsControl(character))
+                && Uri.CheckHostName(text) == UriHostNameType.Dns;
         }
 
         public void UnknownFaces(UnknownFaceRetention? retention)

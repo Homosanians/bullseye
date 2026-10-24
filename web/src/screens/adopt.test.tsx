@@ -698,7 +698,7 @@ test('a camera without ONVIF is added by its stream addresses, with the server�
   renderModal();
   const manual = await openManual(user);
   const complaint =
-    'Must be an rtsp:// or rtsps:// address, with no login in its path: put the login in the login fields, or before the host (rtsp://user:password@host/…).';
+    'Must be an rtsp:// address, with no login in its path: put the login in the login fields, or before the host (rtsp://user:password@host/…).';
 
   await sendManual(user, manual, { main: 'rtsp://192.0.2.80/live;password=pw/main' });
 
@@ -755,7 +755,7 @@ test('a refusal that belongs to no field shows its words and still leaves the ad
             title: 'The camera cannot be added like this',
             errors: [
               { path: 'username', message: 'The user name is too long.' },
-              { path: 'mainAddress', message: 'Must be an rtsp:// or rtsps:// address.' },
+              { path: 'mainAddress', message: 'Must be an rtsp:// address.' },
             ],
           })
         : fetch(input, init),
@@ -773,7 +773,7 @@ test('a refusal that belongs to no field shows its words and still leaves the ad
   expect(alert).toHaveTextContent('The camera cannot be added like this');
   expect(alert).toHaveTextContent('The user name is too long.');
   expect(within(manual).getByLabelText('Main stream address')).toHaveAccessibleDescription(
-    'Must be an rtsp:// or rtsps:// address.',
+    'Must be an rtsp:// address.',
   );
   const around = aroundTheInputs(manual);
   expect(around).not.toContain('password=pw');
@@ -971,9 +971,14 @@ test('back from the test of a one-stream camera returns to the form, forgets the
   );
   const step = await screen.findByRole('dialog', { name: 'Test streams' });
   await within(step).findByRole('table', { name: 'Measured streams' });
-  expect(rowsOf(step)).toHaveLength(1);
-  expect(within(step).getByText(/a day for the stream, /)).toBeInTheDocument();
-  expect(box.openAdoptions()).toHaveLength(1);
+  // The size line and the open adoption follow the table, each a render or a request later: waited for, not read at once.
+  await waitFor(() => {
+    expect(rowsOf(step)).toHaveLength(1);
+  });
+  expect(await within(step).findByText(/a day for the stream, /)).toBeInTheDocument();
+  await waitFor(() => {
+    expect(box.openAdoptions()).toHaveLength(1);
+  });
 
   await user.click(within(step).getByRole('button', { name: 'Back' }));
 
