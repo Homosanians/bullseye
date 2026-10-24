@@ -55,7 +55,7 @@ namespace Bullseye.Control.Host.Store;
 public sealed class ControlDatabase : IDisposable
 {
     public const string FileName = "control.sqlite";
-    public const int SchemaVersion = 4;
+    public const int SchemaVersion = 5;
 
     private const string SchemaVersionKey = "schema_version";
     private const string ConfigVersionKey = "config_version";
@@ -161,6 +161,111 @@ public sealed class ControlDatabase : IDisposable
             missing INTEGER NOT NULL DEFAULT 0,
             created_ms INTEGER NOT NULL,
             PRIMARY KEY (camera_id, key)
+        ) WITHOUT ROWID;
+        """,
+
+        // 5: Phase 1b. Users with permissions, notifications, mail, cases, share links.
+        """
+        ALTER TABLE users ADD COLUMN permissions TEXT NOT NULL DEFAULT '';
+        ALTER TABLE users ADD COLUMN view_scope TEXT NOT NULL DEFAULT '{"kind":"allExcept","cameras":[]}';
+        ALTER TABLE users ADD COLUMN edit_scope TEXT NOT NULL DEFAULT '{"kind":"noneExcept","cameras":[]}';
+        ALTER TABLE users ADD COLUMN email TEXT;
+        ALTER TABLE users ADD COLUMN email_key TEXT;
+        ALTER TABLE users ADD COLUMN status TEXT NOT NULL DEFAULT 'active';
+        ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE users ADD COLUMN last_active_ms INTEGER;
+        CREATE UNIQUE INDEX users_by_email ON users (email_key) WHERE email_key IS NOT NULL;
+        CREATE TABLE invites (
+            token_hash BLOB PRIMARY KEY,
+            user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+            created_ms INTEGER NOT NULL,
+            expires_ms INTEGER NOT NULL
+        ) WITHOUT ROWID;
+        CREATE INDEX invites_by_user ON invites (user_id);
+        CREATE TABLE notification_rules (
+            user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+            trigger TEXT NOT NULL,
+            push INTEGER NOT NULL,
+            email INTEGER NOT NULL,
+            PRIMARY KEY (user_id, trigger)
+        ) WITHOUT ROWID;
+        CREATE TABLE notification_scopes (
+            user_id TEXT PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
+            cameras TEXT NOT NULL
+        ) WITHOUT ROWID;
+        CREATE TABLE push_subscriptions (
+            id TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+            endpoint TEXT NOT NULL UNIQUE,
+            p256dh BLOB NOT NULL,
+            auth BLOB NOT NULL,
+            label TEXT NOT NULL,
+            created_ms INTEGER NOT NULL,
+            last_delivered_ms INTEGER,
+            failures INTEGER NOT NULL DEFAULT 0
+        ) WITHOUT ROWID;
+        CREATE INDEX push_by_user ON push_subscriptions (user_id);
+        CREATE TABLE deliveries (
+            event_id TEXT NOT NULL,
+            phase TEXT NOT NULL,
+            user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+            channel TEXT NOT NULL,
+            state TEXT NOT NULL,
+            attempts INTEGER NOT NULL DEFAULT 0,
+            next_try_ms INTEGER,
+            created_ms INTEGER NOT NULL,
+            PRIMARY KEY (event_id, phase, user_id, channel)
+        ) WITHOUT ROWID;
+        CREATE INDEX deliveries_due ON deliveries (state, next_try_ms);
+        CREATE TABLE mail_server (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            host TEXT NOT NULL,
+            port INTEGER NOT NULL,
+            security TEXT NOT NULL,
+            user_name TEXT NOT NULL,
+            secret BLOB,
+            from_address TEXT NOT NULL,
+            updated_ms INTEGER NOT NULL
+        );
+        CREATE TABLE cases (
+            id TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            summary TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'open',
+            owner_id TEXT REFERENCES users (id) ON DELETE SET NULL,
+            owner_name TEXT NOT NULL,
+            created_ms INTEGER NOT NULL,
+            updated_ms INTEGER NOT NULL
+        ) WITHOUT ROWID;
+        CREATE TABLE case_clips (
+            id TEXT PRIMARY KEY,
+            case_id TEXT NOT NULL REFERENCES cases (id) ON DELETE CASCADE,
+            camera_id TEXT NOT NULL,
+            stream TEXT NOT NULL,
+            start_ms INTEGER NOT NULL,
+            end_ms INTEGER NOT NULL,
+            note TEXT NOT NULL DEFAULT '',
+            added_by TEXT NOT NULL,
+            added_ms INTEGER NOT NULL
+        ) WITHOUT ROWID;
+        CREATE INDEX case_clips_by_case ON case_clips (case_id, start_ms);
+        CREATE INDEX case_clips_by_camera ON case_clips (camera_id, start_ms);
+        CREATE TABLE share_links (
+            id BLOB PRIMARY KEY,
+            case_id TEXT NOT NULL REFERENCES cases (id) ON DELETE CASCADE,
+            created_by TEXT NOT NULL,
+            created_ms INTEGER NOT NULL,
+            expires_ms INTEGER NOT NULL,
+            max_viewers INTEGER NOT NULL,
+            revoked_ms INTEGER
+        ) WITHOUT ROWID;
+        CREATE INDEX share_links_by_case ON share_links (case_id);
+        CREATE TABLE share_viewers (
+            link_id BLOB NOT NULL REFERENCES share_links (id) ON DELETE CASCADE,
+            viewer_hash BLOB NOT NULL,
+            first_ms INTEGER NOT NULL,
+            last_ms INTEGER NOT NULL,
+            PRIMARY KEY (link_id, viewer_hash)
         ) WITHOUT ROWID;
         """,
     ];

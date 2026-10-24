@@ -17,4 +17,7 @@ public static class SecretPurposes
 
     /// <summary>The configuration the media core last applied, sealed into the file it starts from when the control plane is away.</summary>
     public const string AppliedConfiguration = "applied-configuration";
+
+    /// <summary>The SMTP password, sealed by the control plane into its database, with "mail-server" as associated data.</summary>
+    public const string MailCredential = "mail-credential";
 }

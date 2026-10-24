@@ -446,6 +446,80 @@ public sealed class ControlDatabaseTests : IDisposable
     }
 
     [Fact]
+    public void A_version_4_database_is_migrated_to_5_and_keeps_its_users_cameras_and_settings()
+    {
+        using (ControlDatabase old = ControlDatabase.Open(DatabasePath, [.. ControlDatabase.Migrations.Take(4)]))
+        {
+            Run(old, "INSERT INTO users (id, name, name_key, password_hash, role, created_ms) VALUES ('u1', 'Ann', 'ann', 'x', 'Admin', 7);");
+            Run(old, "INSERT INTO cameras (id, name, manufacturer, model, host, secret, created_ms) VALUES ('c1', 'Door', 'M', 'X', '192.0.2.1', x'00', 9);");
+            Run(old, "INSERT INTO settings (scope, json, updated_ms) VALUES ('global', '{}', 5);");
+        }
+
+        using ControlDatabase database = ControlDatabase.Open(DatabasePath);
+
+        Assert.Equal("5", Scalar(database, "SELECT value FROM meta WHERE key = 'schema_version';"));
+        Assert.Equal("|active|{\"kind\":\"allExcept\",\"cameras\":[]}|{\"kind\":\"noneExcept\",\"cameras\":[]}|0", Scalar(database, "SELECT permissions || '|' || status || '|' || view_scope || '|' || edit_scope || '|' || must_change_password FROM users WHERE id = 'u1';"));
+        Assert.Equal("Ann|Admin|7", Scalar(database, "SELECT name || '|' || role || '|' || created_ms FROM users WHERE id = 'u1';"));
+        Assert.Equal("Door|192.0.2.1|9", Scalar(database, "SELECT name || '|' || host || '|' || created_ms FROM cameras WHERE id = 'c1';"));
+        Assert.Equal("{}|5", Scalar(database, "SELECT json || '|' || updated_ms FROM settings WHERE scope = 'global';"));
+    }
+
+    [Fact]
+    public void Version_5_has_every_table_of_phase_1b()
+    {
+        using ControlDatabase database = ControlDatabase.Open(DatabasePath);
+
+        string[] expected = ["invites", "notification_rules", "notification_scopes", "push_subscriptions", "deliveries", "mail_server", "cases", "case_clips", "share_links", "share_viewers"];
+        foreach (string name in expected)
+        {
+            Assert.Equal("1", Scalar(database, $"SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = '{name}';"));
+        }
+    }
+
+    [Fact]
+    public void Deleting_a_user_removes_their_invites_rules_subscriptions_and_deliveries_and_keeps_their_cases()
+    {
+        using ControlDatabase database = ControlDatabase.Open(DatabasePath);
+        Run(database, "INSERT INTO users (id, name, name_key, password_hash, role, created_ms) VALUES ('u1', 'Ann', 'ann', 'x', 'Admin', 0);");
+        Run(database, "INSERT INTO invites (token_hash, user_id, created_ms, expires_ms) VALUES (x'01', 'u1', 0, 1);");
+        Run(database, "INSERT INTO notification_rules (user_id, trigger, push, email) VALUES ('u1', 'motion', 1, 0);");
+        Run(database, "INSERT INTO notification_scopes (user_id, cameras) VALUES ('u1', '[]');");
+        Run(database, "INSERT INTO push_subscriptions (id, user_id, endpoint, p256dh, auth, label, created_ms) VALUES ('p1', 'u1', 'https://push.example/1', x'01', x'02', 'phone', 0);");
+        Run(database, "INSERT INTO deliveries (event_id, phase, user_id, channel, state, created_ms) VALUES ('e1', 'start', 'u1', 'push', 'pending', 0);");
+        Run(database, "INSERT INTO cases (id, title, owner_id, owner_name, created_ms, updated_ms) VALUES ('k1', 'Case', 'u1', 'Ann', 0, 0);");
+
+        Run(database, "DELETE FROM users WHERE id = 'u1';");
+
+        foreach (string table in new[] { "invites", "notification_rules", "notification_scopes", "push_subscriptions", "deliveries" })
+        {
+            Assert.Equal("0", Scalar(database, $"SELECT COUNT(*) FROM {table};"));
+        }
+
+        Assert.Equal("1", Scalar(database, "SELECT COUNT(*) FROM cases;"));
+        Assert.Equal("1", Scalar(database, "SELECT owner_id IS NULL FROM cases WHERE id = 'k1';"));
+        Assert.Equal("Ann", Scalar(database, "SELECT owner_name FROM cases WHERE id = 'k1';"));
+    }
+
+    [Fact]
+    public void Two_e_mail_addresses_that_differ_only_in_case_are_one()
+    {
+        using ControlDatabase database = ControlDatabase.Open(DatabasePath);
+        Run(database, "INSERT INTO users (id, name, name_key, password_hash, role, created_ms, email, email_key) VALUES ('u1', 'A', 'a', 'x', 'Admin', 0, 'Ann@Example.org', 'ann@example.org');");
+
+        // Users without an address do not collide with each other.
+        Run(database, "INSERT INTO users (id, name, name_key, password_hash, role, created_ms) VALUES ('u3', 'C', 'c', 'x', 'Admin', 0);");
+        Run(database, "INSERT INTO users (id, name, name_key, password_hash, role, created_ms) VALUES ('u4', 'D', 'd', 'x', 'Admin', 0);");
+
+        Assert.Throws<SqliteException>(() => Run(database, "INSERT INTO users (id, name, name_key, password_hash, role, created_ms, email, email_key) VALUES ('u2', 'B', 'b', 'x', 'Admin', 0, 'ANN@example.org', 'ann@example.org');"));
+    }
+
+    [Fact]
+    public void The_secret_label_is_the_one_the_plan_fixed()
+    {
+        Assert.Equal("mail-credential", Bullseye.Security.SecretPurposes.MailCredential);
+    }
+
+    [Fact]
     public void Closing_one_database_leaves_another_open_database_working()
     {
         using ControlDatabase other = ControlDatabase.Open(Path.Combine(_directory.Path, "other", ControlDatabase.FileName));
