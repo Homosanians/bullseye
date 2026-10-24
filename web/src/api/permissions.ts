@@ -24,7 +24,7 @@ export function meets(me: Me | null, needs: Permission | 'admin' | undefined): b
 
 export function usePermissions(): {
   me: Me | null;
-  has(permission: Permission): boolean;
+  has: (permission: Permission) => boolean;
   isAdmin: boolean;
 } {
   const provided = useContext(MeContext);

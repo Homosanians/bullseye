@@ -1,4 +1,5 @@
 import { useSyncExternalStore, type ReactNode } from 'react';
+import { MeContext } from './api/permissions';
 import { parseRoute } from './navigation';
 import { PublicPlaceholder, type PublicKind } from './screens/PublicPlaceholder';
 
@@ -23,6 +24,13 @@ function subscribeToHash(onChange: () => void) {
 export function Root({ children }: { children: ReactNode }) {
   const hash = useSyncExternalStore(subscribeToHash, () => window.location.hash);
   const kind = PUBLIC_KINDS[parseRoute(hash).areaId];
-  if (kind !== undefined) return <PublicPlaceholder kind={kind} />;
+  // Nobody is signed in here: what a screen shows by permission, it shows to no one.
+  if (kind !== undefined) {
+    return (
+      <MeContext value={null}>
+        <PublicPlaceholder kind={kind} />
+      </MeContext>
+    );
+  }
   return <>{children}</>;
 }

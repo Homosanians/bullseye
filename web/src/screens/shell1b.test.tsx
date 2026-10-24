@@ -37,11 +37,14 @@ function renderShell({
   hash = '#/live',
   mustChange = false,
   signedOut = false,
+  intercept,
 }: {
   as?: 'live';
   hash?: string;
   mustChange?: boolean;
   signedOut?: boolean;
+  /** Answers a request itself instead of the mocked box. */
+  intercept?: (method: string, url: string) => Response | undefined;
 } = {}): Rendered {
   const box = createMockControlPlane(Date.now(), as ? { as } : {});
   if (mustChange) box.requirePasswordChange(as ? 'ben' : 'you');
@@ -49,6 +52,8 @@ function renderShell({
   const requests: string[] = [];
   const fetch: Fetch = (input, init) => {
     requests.push(`${init?.method ?? 'GET'} ${input}`);
+    const own = intercept?.(init?.method ?? 'GET', input);
+    if (own) return Promise.resolve(own);
     return box.fetch(input, init);
   };
   window.location.hash = hash;
@@ -268,6 +273,35 @@ test('the change-password form puts the server’s refusal under the field and c
   await user.type(screen.getByLabelText('New password again'), 'short');
   await user.click(screen.getByRole('button', { name: 'Change password' }));
   expect(await screen.findByText(/must have at least 10 characters/)).toBeInTheDocument();
+});
+
+test('too many tries at the password change says how long to wait and holds the button off', async () => {
+  renderShell({
+    mustChange: true,
+    intercept: (method, url) =>
+      method === 'PUT' && url.endsWith('session/password')
+        ? new Response(
+            JSON.stringify({
+              type: 'urn:bullseye:problem:too-many-attempts',
+              title: 'Too many attempts',
+              status: 429,
+            }),
+            {
+              status: 429,
+              headers: { 'Content-Type': 'application/problem+json', 'Retry-After': '30' },
+            },
+          )
+        : undefined,
+  });
+  const user = userEvent.setup();
+
+  await user.type(await screen.findByLabelText('Current password'), MOCK_ADMIN_PASSWORD);
+  await user.type(screen.getByLabelText('New password'), 'a-new-password-1');
+  await user.type(screen.getByLabelText('New password again'), 'a-new-password-1');
+  await user.click(screen.getByRole('button', { name: 'Change password' }));
+
+  expect(await screen.findByText('Too many tries; wait 30 seconds.')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Change password' })).toBeDisabled();
 });
 
 test('the user menu offers to change the password, in a dialog that Cancel closes', async () => {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { ApiError } from '../api/client';
 import { useApi } from '../api/context';
+import { MeContext } from '../api/permissions';
 import { sessionLost } from '../api/sessionLost';
 import type { Session } from '../api/types';
 import { Button } from '../components/Button';
@@ -129,23 +130,25 @@ export function SessionGate({ children }: SessionGateProps) {
   // The server refuses everything but the session until the password is changed, so nothing of the app is shown.
   if (state.session.me?.mustChangePassword) {
     return (
-      <div className={styles.gate}>
-        <div className={styles.signIn}>
-          <h1 className={styles.signInTitle}>Change your password</h1>
-          <p className={styles.signInHelp}>
-            You need a new password before you go on. Choose one only you know.
-          </p>
-          <ChangePassword
-            forced
-            onDone={() => {
-              ask();
-            }}
-          />
-          <Button variant="text" className={styles.forcedSignOut} onClick={signOut}>
-            Sign out
-          </Button>
+      <MeContext value={null}>
+        <div className={styles.gate}>
+          <div className={styles.signIn}>
+            <h1 className={styles.signInTitle}>Change your password</h1>
+            <p className={styles.signInHelp}>
+              You need a new password before you go on. Choose one only you know.
+            </p>
+            <ChangePassword
+              forced
+              onDone={() => {
+                ask();
+              }}
+            />
+            <Button variant="text" className={styles.forcedSignOut} onClick={signOut}>
+              Sign out
+            </Button>
+          </div>
         </div>
-      </div>
+      </MeContext>
     );
   }
   return <>{children(state.session, signOut)}</>;

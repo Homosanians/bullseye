@@ -111,7 +111,10 @@ export function App({
   const refused = found !== undefined && !meets(me, found.needs);
   const area = refused ? undefined : found;
   // The one-camera view in Playback (`?at=`) is the Recordings place, though its address is the live area's.
-  const activeId = area?.id === 'live' && atIn(path) !== null ? 'timeline' : (area?.id ?? null);
+  const activeId =
+    area?.id === 'live' && atIn(path) !== null && meets(me, 'playback')
+      ? 'timeline'
+      : (area?.id ?? null);
   const title = showGallery ? 'Components' : refused ? 'Not found' : (area?.label ?? '');
   const Screen = area?.screen;
   const main = useRef<HTMLElement>(null);

@@ -118,7 +118,9 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
    * The moment the view plays from, or null while it is live. It follows the address, and moves
    * a step ahead of it when this screen writes the address itself (the event comes after).
    */
-  const [addressAt, setAddressAt] = useState(pathAt);
+  const [wantedAt, setAddressAt] = useState(pathAt);
+  // A setter called from anywhere cannot bring Playback to a user who may not have it.
+  const addressAt = canPlay ? wantedAt : null;
   const [seenPathAt, setSeenPathAt] = useState(pathAt);
   if (seenPathAt !== pathAt) {
     setSeenPathAt(pathAt);
