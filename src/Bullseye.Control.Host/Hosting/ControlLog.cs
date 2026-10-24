@@ -193,6 +193,9 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} presents its trusted HTTPS certificate {Fingerprint} again")]
     public static partial void CameraCertificateBack(ILogger logger, string camera, string fingerprint);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Camera {Camera}: the HTTPS certificate it presented could not be written ({Problem})")]
+    public static partial void CameraCertificateFlushFailed(ILogger logger, string camera, string problem);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "The certificates of the HTTPS cameras could not be checked: {Problem}")]
     public static partial void CertificateWatchFailed(ILogger logger, string problem);
 

@@ -10,6 +10,7 @@ using Bullseye.Control.Onvif;
 using Bullseye.Tests.Unit.CameraSim;
 using Bullseye.Tools.CameraSim.Onvif;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using static Bullseye.Tests.Unit.ControlHost.AdoptionApiTests;
 using Wire = Bullseye.Contracts.Media;
 
@@ -500,5 +501,73 @@ public sealed class CameraCertificateTests : IDisposable
         Uri media = await client.GetMediaServiceAsync(CancellationToken.None);
 
         Assert.Equal((Uri.UriSchemeHttps, Address, 443), (media.Scheme, media.Host, media.Port));
+    }
+
+    /// <summary>The box's decision on a certificate it does not trust (no chain, no name), made with an older standing than the camera has now.</summary>
+    private static void Refuse(CameraCertificates certificates, CameraCertificates.CameraStanding standing, X509Certificate2 presented) =>
+        Assert.False(certificates.Judge(standing, new Uri($"https://{Address}:443/onvif/device_service"), presented, SslPolicyErrors.RemoteCertificateChainErrors | SslPolicyErrors.RemoteCertificateNameMismatch));
+
+    [Fact]
+    public async Task Under_trust_on_first_use_an_offer_equal_to_the_pin_is_not_stored()
+    {
+        (ControlHostFixture host, _) = await HostAsync();
+        await using ControlHostFixture owned = host;
+        string id = await AdoptAsync(host);
+        var store = host.Services.GetRequiredService<CameraStore>();
+        Assert.Equal(Sha256(_first), store.Find(id)!.Certificate?.Sha256);
+        using var meter = new System.Diagnostics.Metrics.Meter("test");
+        var certificates = new CameraCertificates(store, host.Services.GetRequiredService<SettingsStore>(), host.Time, host.Services.GetRequiredService<ILoggerFactory>().CreateLogger("test"), meter, work => { });
+
+        // A handshake that began before the user trusted the certificate: it knew no pin, so it offers the certificate that is the pin now.
+        Refuse(certificates, new CameraCertificates.CameraStanding(id, null, CameraTlsTrust.TrustOnFirstUse, false), _first);
+        certificates.Flush();
+
+        Assert.Null(store.Find(id)!.OfferedCertificate);
+    }
+
+    /// <summary>A logger that fails on the line that says an untrusted certificate was written, as a sink that is broken would.</summary>
+    private sealed class FailingLogger : ILogger
+    {
+        public List<string> Lines { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            string line = formatter(state, exception);
+            if (line.Contains("does not trust", StringComparison.Ordinal))
+            {
+                throw new NotSupportedException("the sink is broken");
+            }
+
+            Lines.Add(line);
+        }
+    }
+
+    [Fact]
+    public async Task An_offered_certificate_is_written_even_when_the_flush_throws()
+    {
+        (ControlHostFixture host, _) = await HostAsync();
+        await using ControlHostFixture owned = host;
+        MediaLinkTests.AddCamera(host, "gate");
+        MediaLinkTests.AddCamera(host, "yard");
+        var store = host.Services.GetRequiredService<CameraStore>();
+        var logger = new FailingLogger();
+        using var meter = new System.Diagnostics.Metrics.Meter("test");
+        // Nothing runs until Flush is called here: both offers are waiting when it does.
+        var certificates = new CameraCertificates(store, host.Services.GetRequiredService<SettingsStore>(), host.Time, logger, meter, work => { });
+
+        foreach (string camera in (string[])["gate", "yard"])
+        {
+            Refuse(certificates, new CameraCertificates.CameraStanding(camera, null, CameraTlsTrust.TrustOnFirstUse, false), _first);
+        }
+
+        certificates.Flush();
+
+        Assert.Equal((Sha256(_first), Sha256(_first)), (store.Find("gate")!.OfferedCertificate?.Sha256, store.Find("yard")!.OfferedCertificate?.Sha256));
+        Assert.Equal(2, logger.Lines.Count(line => line.Contains("could not be written", StringComparison.Ordinal)));
     }
 }

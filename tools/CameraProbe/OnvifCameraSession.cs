@@ -13,6 +13,9 @@ public sealed class OnvifCameraSession : ICameraSession
     private readonly ProbeLogin _login;
     private Uri? _media;
     private Uri? _media2;
+    private readonly NetworkCredential _credentials;
+    private readonly CredentialCache _cache;
+    private readonly string _host;
 
     public OnvifCameraSession(DiscoveredDevice device, ProbeLogin login, TimeProvider time, ILoggerFactory loggers)
     {
@@ -21,6 +24,10 @@ public sealed class OnvifCameraSession : ICameraSession
         ArgumentNullException.ThrowIfNull(time);
         ArgumentNullException.ThrowIfNull(loggers);
         _login = login;
+        _credentials = new NetworkCredential(login.UserName, login.Password);
+        _cache = new CredentialCache();
+        _host = device.DeviceService.Host;
+        AllowLogin(device.DeviceService);
 
         // Cameras that offer HTTPS use self-signed certificates, so there is no chain to check. This
         // tool only reads from cameras on the local network; pinning a camera's certificate at
@@ -28,7 +35,9 @@ public sealed class OnvifCameraSession : ICameraSession
 #pragma warning disable CA5359 // see the comment above
         _handler = new HttpClientHandler
         {
-            Credentials = new NetworkCredential(login.UserName, login.Password),
+            // Digest only over plain HTTP, never the bare credential: that would answer a Basic challenge by sending
+            // the password in the clear (see AllowLogin).
+            Credentials = _cache,
             ServerCertificateCustomValidationCallback = static (_, _, _, _) => true,
         };
 #pragma warning restore CA5359
@@ -43,6 +52,12 @@ public sealed class OnvifCameraSession : ICameraSession
         DeviceInformation information = await _client.GetDeviceInformationAsync(cancellation).ConfigureAwait(false);
         _media = await _client.GetMediaServiceAsync(cancellation).ConfigureAwait(false);
         _media2 = await _client.GetMedia2ServiceAsync(cancellation).ConfigureAwait(false);
+        AllowLogin(_media);
+        if (_media2 is not null)
+        {
+            AllowLogin(_media2);
+        }
+
         return information;
     }
 
@@ -62,6 +77,31 @@ public sealed class OnvifCameraSession : ICameraSession
     {
         _http.Dispose();
         _handler.Dispose();
+    }
+
+    /// <summary>
+    /// Lets the login answer a challenge from the camera at <paramref name="service"/>: by Digest over any scheme, and by
+    /// Basic over https only, and only on the host the device service is on. A camera on plain HTTP that asks for Basic gets no login, because Basic sends the password as
+    /// good as in the clear to anyone on the network.
+    /// </summary>
+    private void AllowLogin(Uri service)
+    {
+        if (!string.Equals(service.Host, _host, StringComparison.OrdinalIgnoreCase))
+        {
+            // A camera names its own services; one that names another host is not given the login.
+            return;
+        }
+
+        var authority = new Uri(service.GetLeftPart(UriPartial.Authority));
+        if (_cache.GetCredential(authority, "Digest") is null)
+        {
+            _cache.Add(authority, "Digest", _credentials);
+        }
+
+        if (authority.Scheme == Uri.UriSchemeHttps && _cache.GetCredential(authority, "Basic") is null)
+        {
+            _cache.Add(authority, "Basic", _credentials);
+        }
     }
 
     private Uri Media => _media ?? throw new InvalidOperationException("Log in before asking the camera for anything else.");

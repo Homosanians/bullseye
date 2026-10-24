@@ -424,4 +424,55 @@ public sealed class VideoRelayKestrelTests : IAsyncLifetime, IDisposable
         await gone.Task;
         Assert.DoesNotContain(_logs.Lines, line => line.Level >= Microsoft.Extensions.Logging.LogLevel.Error);
     }
+
+    [Theory]
+    [MemberData(nameof(Versions))]
+    public async Task Relaying_a_recording_stops_reading_from_the_media_core_within_a_bounded_number_of_bytes_of_the_browser_going_away(string version)
+    {
+        const long Length = 1L << 30;
+        long sent = 0;
+        var gone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _core.Calls.Recordings = async (context, _, _, _) =>
+        {
+            using CancellationTokenRegistration dropped = context.RequestAborted.Register(() => gone.TrySetResult());
+            context.Response.ContentType = "video/mp4";
+            context.Response.ContentLength = Length;
+            byte[] chunk = new byte[64 * 1024];
+            try
+            {
+                // Counted as the media core hands it to its connection: what the relay does not read stops here
+                // once the buffers between them are full.
+                for (long written = 0; written < Length && !context.RequestAborted.IsCancellationRequested; written += chunk.Length)
+                {
+                    // Once the relay has dropped the connection a write finishes at once and RequestAborted follows a
+                    // moment later, so the pipe's own word that its reader went is what stops the count.
+                    System.IO.Pipelines.FlushResult flushed = await context.Response.BodyWriter.WriteAsync(chunk, context.RequestAborted);
+                    if (flushed.IsCompleted || flushed.IsCanceled)
+                    {
+                        break;
+                    }
+
+                    Interlocked.Add(ref sent, chunk.Length);
+                }
+
+                await Task.Delay(Timeout.InfiniteTimeSpan, context.RequestAborted);
+            }
+            catch (Exception error) when (error is OperationCanceledException or IOException)
+            {
+                // Dropped, as waited for.
+            }
+        };
+        using HttpClient client = Browser(Version.Parse(version));
+
+        HttpResponseMessage response = await client.GetAsync("api/v1/devices/gate/recordings/main/1791878400250.mp4", HttpCompletionOption.ResponseHeadersRead);
+        Stream body = await response.Content.ReadAsStreamAsync();
+        await body.ReadExactlyAsync(new byte[64 * 1024]);
+        response.Dispose();
+
+        Assert.True(await Task.WhenAny(gone.Task, Task.Delay(TimeSpan.FromSeconds(30))) == gone.Task, "the media core's connection was not dropped");
+        // The browser took 64 KiB. What the relay read before it noticed is a few buffers and what the sockets between hold
+        // (the browser client keeps receiving up to its window, 16 MiB, until it resets the stream; measured up to 32 MiB), never the file.
+        long read = Interlocked.Read(ref sent);
+        Assert.True(read <= 64L * 1024 * 1024, $"{read} bytes left the media core for a browser that took 64 KiB (HTTP/{version})");
+    }
 }

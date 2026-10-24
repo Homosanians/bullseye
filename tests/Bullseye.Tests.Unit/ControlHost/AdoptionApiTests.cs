@@ -776,7 +776,6 @@ public class AdoptionApiTests
     [InlineData("rtsp://admin:made-up-secret@192.0.2.80/main", "rtsp://192.0.2.80/main")]
     [InlineData("rtsp://192.0.2.80/main?channel=1&subtype=0", "rtsp://192.0.2.80/main?channel=1&subtype=0")]
     [InlineData("rtsp://192.0.2.80/Streaming/Channels/101", "rtsp://192.0.2.80/Streaming/Channels/101")]
-    [InlineData("rtsps://192.0.2.80:322/main?user=admin", "rtsps://192.0.2.80:322/main?user=%7Busername%7D")]
     public async Task The_wizard_takes_a_stream_address_by_hand_exactly_when_the_recorder_would_record_what_it_stores(string address, string? stored)
     {
         await using ControlHostFixture host = await HostAsync();
@@ -815,6 +814,29 @@ public class AdoptionApiTests
         (HttpStatusCode status, JsonElement problem, _) = await SendAsync(host.Client, HttpMethod.Post, "adoptions/manual", new { name, mainAddress = "rtsp://192.0.2.80/main", subAddress = (string?)null, username = "", password = "" });
 
         Assert.Equal((HttpStatusCode.UnprocessableEntity, path), (status, problem.GetProperty("errors")[0].GetProperty("path").GetString()));
+    }
+
+    [Theory]
+    [InlineData("mainAddress")]
+    [InlineData("subAddress")]
+    public async Task A_manual_camera_with_an_rtsps_address_is_refused_with_a_plain_reason(string field)
+    {
+        await using ControlHostFixture host = await HostAsync();
+
+        (HttpStatusCode status, JsonElement problem, string text) = await SendAsync(host.Client, HttpMethod.Post, "adoptions/manual", new
+        {
+            name = "Old cam",
+            mainAddress = field == "mainAddress" ? "rtsps://192.0.2.20/stream1" : "rtsp://192.0.2.20/stream1",
+            subAddress = field == "subAddress" ? "rtsps://192.0.2.20/stream2" : (string?)null,
+            username = "",
+            password = "",
+        });
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, status);
+        JsonElement error = Assert.Single(problem.GetProperty("errors").EnumerateArray());
+        Assert.Equal((field, "RTSPS streams are not supported yet; use rtsp://."), (error.GetProperty("path").GetString(), error.GetProperty("message").GetString()));
+        Assert.DoesNotContain("192.0.2.20", text, StringComparison.Ordinal);
+        Assert.Equal(0, Adoptions(host).Open);
     }
 
     [Fact]
