@@ -448,7 +448,22 @@ public static class ControlApp
         {
             var files = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(Path.GetFullPath(options.WebRoot));
             app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = files });
-            app.UseStaticFiles(new StaticFileOptions { FileProvider = files });
+            // The web app manifest is not a type the server knows; without this it is a 404.
+            var types = new Microsoft.AspNetCore.StaticFiles.FileExtensionContentTypeProvider();
+            types.Mappings[".webmanifest"] = "application/manifest+json";
+            app.UseStaticFiles(new StaticFileOptions
+            {
+                FileProvider = files,
+                ContentTypeProvider = types,
+                // A new service worker must be found at once: the browser asks again every time.
+                OnPrepareResponse = context =>
+                {
+                    if (string.Equals(context.File.Name, "sw.js", StringComparison.Ordinal))
+                    {
+                        context.Context.Response.Headers.CacheControl = "no-cache";
+                    }
+                },
+            });
         }
 
         app.UseRouting();

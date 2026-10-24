@@ -1379,6 +1379,11 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   'discovery.network_scan_range': { label: 'Network to scan', ...CAMERAS_WHERE },
   'cameras.tls_trust': { label: 'Certificate trust', ...CAMERAS_WHERE },
   'ptz.return_home_after': { label: 'Return home after idle', ...CAMERAS_WHERE },
+  'events.offline_after': {
+    label: 'Camera counts as offline after',
+    where: 'Notifications',
+    href: `${areaHref('settings')}/notifications`,
+  },
   'time.zone': { label: 'Time zone', ...TIME_WHERE },
   'time.clock_format': { label: 'Clock', ...TIME_WHERE },
   'time.date_format': { label: 'Date format', ...TIME_WHERE },
@@ -1387,6 +1392,9 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   'network.public_url': { label: 'Public address', ...NETWORK_WHERE },
 };
 
+/** The one setting of the Notifications page. */
+export const NOTIFICATIONS_PATHS = ['events.offline_after'] as const;
+
 /** The settings of the global layer's rows, by the section that shows them. */
 export const SECTION_PATHS: Readonly<Record<string, readonly string[]>> = {
   general: GENERAL_PATHS,
@@ -1394,6 +1402,7 @@ export const SECTION_PATHS: Readonly<Record<string, readonly string[]>> = {
   storage: STORAGE_PATHS,
   retention: RETENTION_PATHS,
   cameras: CAMERAS_PATHS,
+  notifications: NOTIFICATIONS_PATHS,
   time: TIME_PATHS,
   network: ['network.public_url'],
 };

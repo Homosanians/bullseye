@@ -1,0 +1,229 @@
+/* The Notifications page: this device, your devices, the matrix and the mail server. */
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-5) var(--space-4);
+  min-width: 0;
+}
+
+.words {
+  margin: 0;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+}
+
+/* A text action that is as tall as a finger on a phone. */
+.action {
+  min-height: var(--size-rail-item);
+}
+
+.result {
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+
+.devices {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.device {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: var(--size-rail-item);
+  padding: var(--space-1) var(--space-5);
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.device:first-child {
+  border-top: 0;
+}
+
+.deviceText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.deviceName {
+  color: var(--color-text-primary);
+  font-weight: var(--font-weight-bold);
+  overflow-wrap: anywhere;
+}
+
+.deviceFacts {
+  color: var(--color-text-tertiary-small);
+  font-size: var(--font-size-sm);
+}
+
+.empty {
+  margin: 0;
+  padding: var(--space-3) var(--space-5);
+  color: var(--color-text-tertiary-small);
+}
+
+/* ---------- The matrix ---------- */
+
+.matrixGroup {
+  padding: 0 0 var(--space-2);
+}
+
+.matrixHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-5) var(--space-1);
+}
+
+.matrixTitle {
+  margin: 0;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-bold);
+  color: var(--color-text-primary);
+}
+
+.channels {
+  display: flex;
+  gap: var(--space-1);
+  color: var(--color-text-tertiary-small);
+  font-size: var(--font-size-sm);
+}
+
+.channels span {
+  display: block;
+  width: var(--size-rail-item);
+  text-align: center;
+}
+
+.rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rule {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: var(--size-rail-item);
+  padding: 0 var(--space-5);
+}
+
+.ruleLabel {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  color: var(--color-text-primary);
+}
+
+.toggles {
+  display: flex;
+  flex: none;
+  gap: var(--space-1);
+}
+
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-rail-item);
+  height: var(--size-rail-item);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--color-text-tertiary);
+  cursor: pointer;
+}
+
+.toggle:hover:not(:disabled) {
+  background: var(--color-surface-hover);
+}
+
+.toggle[aria-pressed='true'] {
+  color: var(--color-accent);
+}
+
+/* A filled glyph is a channel that is on. */
+.toggle[aria-pressed='true'] svg {
+  fill: currentcolor;
+  fill-opacity: 0.2;
+}
+
+.toggle:disabled {
+  color: var(--color-text-placeholder);
+  cursor: not-allowed;
+}
+
+.toggle:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
+.saveRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-2) var(--space-5) var(--space-3);
+}
+
+.cameras {
+  padding: var(--space-3) var(--space-5) 0;
+}
+
+/* ---------- The mail server ---------- */
+
+.passwordSet {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--color-text-secondary);
+}
+
+/* A fieldset only to shut its fields while they load: no frame, no room of its own. */
+.plainSet {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.danger {
+  color: var(--color-text-danger);
+}
+
+@media (max-width: 599px) {
+  .body,
+  .matrixHead,
+  .rule,
+  .device,
+  .empty,
+  .saveRow,
+  .cameras {
+    padding-left: var(--space-4);
+    padding-right: var(--space-4);
+  }
+}

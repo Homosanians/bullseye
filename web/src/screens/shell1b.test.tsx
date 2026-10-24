@@ -172,8 +172,6 @@ test('an admin sees every 1b section in settings; the ones not built yet say the
     'System',
     'System health',
   ]);
-  await user.click(within(menu).getByRole('link', { name: 'Notifications' }));
-  expect(await screen.findByText(/come in a later version of Bullseye/)).toBeInTheDocument();
   await user.click(within(menu).getByRole('link', { name: 'Users & Access' }));
   expect(await screen.findByRole('button', { name: 'Add user' })).toBeInTheDocument();
   // The network page is built (Task 22).

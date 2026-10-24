@@ -301,3 +301,20 @@ test('modal: width, padding, radius and button row equal the tokens', async ({ p
   expect(box.y + box.height - (cancel.y + cancel.height)).toBe(padding);
   expect(box.x + box.width - (proceed.x + proceed.width)).toBe(padding);
 });
+
+test('notifications: a channel toggle is one rail item square, the pair side by side', async ({
+  page,
+}) => {
+  await page.goto('./#/settings/notifications');
+  await expect(page.getByRole('heading', { name: 'What to notify' })).toBeVisible();
+  await ready(page);
+  const item = await token(page, '--size-rail-item');
+  expect(item).toBe(44);
+
+  const bell = await rect(page.getByRole('button', { name: 'Push for Camera goes offline' }));
+  const envelope = await rect(page.getByRole('button', { name: 'E-mail for Camera goes offline' }));
+  expect([bell.width, bell.height]).toEqual([item, item]);
+  expect([envelope.width, envelope.height]).toEqual([item, item]);
+  expect(envelope.x - (bell.x + bell.width)).toBe(await token(page, '--space-1'));
+  expect(envelope.y).toBe(bell.y);
+});
