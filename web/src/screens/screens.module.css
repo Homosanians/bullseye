@@ -2467,6 +2467,17 @@ a.cardStorage:hover {
     row-gap: var(--space-1);
   }
 
+  /*
+   * On a phone the bar has "Add to case" as well: the buttons sit 4 px apart so that the bar stays
+   * two rows at 360 px (the time and four buttons on the first, the end group on the second).
+   */
+  @media (max-width: 599px) {
+    .liveStagedPage[data-mode='playback'] .stageBar,
+    .liveStagedPage[data-mode='playback'] .stageBarEnd {
+      column-gap: var(--space-1);
+    }
+  }
+
   .liveStagedPage .tileStaged {
     position: absolute;
     top: 0;

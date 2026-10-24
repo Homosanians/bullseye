@@ -243,17 +243,18 @@ export function PlaybackControls({
       >
         {speedText(playback.speed)}
       </StageMenuButton>
-      {caseCamera !== undefined && (
-        <AddToCaseButton
-          cameraId={caseCamera}
-          cameraName={name}
-          playheadMs={at}
-          stream={playback.role}
-          className={styles.stageButton}
-        />
-      )}
       {/* "Download a clip" goes here. */}
       <span className={styles.stageBarEnd}>
+        {/* The first of the end group, so that the left cluster is as wide as it was and the bar still wraps to two rows at 360 px. */}
+        {caseCamera !== undefined && (
+          <AddToCaseButton
+            cameraId={caseCamera}
+            cameraName={name}
+            playheadMs={at}
+            stream={playback.role}
+            className={styles.stageButton}
+          />
+        )}
         <ShortcutsHelp mode="playback" />
         {zoom && <ZoomControl name={name} store={zoom} announce={announce} />}
         {streams.includes('main') && streams.includes('sub') && (
