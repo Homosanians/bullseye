@@ -11,13 +11,8 @@
 .listHead {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: var(--space-3);
-}
-
-.heading {
-  margin: 0;
-  font-size: var(--font-size-lg);
 }
 
 .message {
@@ -220,7 +215,7 @@
   gap: var(--space-4);
 }
 
-@media (min-width: 900px) {
+@media (min-width: 1024px) {
   .columns {
     grid-template-columns: minmax(0, 1fr) 320px;
     align-items: start;
@@ -465,4 +460,11 @@
   right: var(--space-4);
   bottom: calc(var(--space-4) + var(--shell-bottom));
   z-index: 60;
+}
+
+/* A text action is as tall as a control, so that a finger finds it. */
+.touchLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--size-control);
 }

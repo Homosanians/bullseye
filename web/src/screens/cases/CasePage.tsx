@@ -258,7 +258,7 @@ export function CasePage({ caseId }: { caseId: string }) {
             />
           </div>
           <ActionLinks label="Case actions">
-            <Button variant="link" onClick={() => void toggleStatus()}>
+            <Button variant="link" className={styles.touchLink} onClick={() => void toggleStatus()}>
               {open ? 'Mark as closed' : 'Reopen'}
             </Button>
             {data.canShare && (
@@ -268,6 +268,7 @@ export function CasePage({ caseId }: { caseId: string }) {
             )}
             <Button
               variant="linkDanger"
+              className={styles.touchLink}
               onClick={() => {
                 setDeleting(true);
               }}

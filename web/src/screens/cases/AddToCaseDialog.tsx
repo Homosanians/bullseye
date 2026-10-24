@@ -8,7 +8,7 @@ import { Button } from '../../components/Button';
 import { Icon } from '../../components/Icon';
 import { Modal, ModalActions } from '../../components/Modal';
 import { Select } from '../../components/Select';
-import { Toast, ToastRegion, ToastRow } from '../../components/Toast';
+import { Toast, ToastRow } from '../../components/Toast';
 import { TextInput } from '../../components/TextInput';
 import { describeError } from '../errors';
 import { ErrorAlert } from '../ErrorAlert';
@@ -276,7 +276,8 @@ export function AddToCaseButton({
         />
       )}
       {createPortal(
-        <ToastRegion className={styles.toastCorner}>
+        // Not a ToastRegion: that is role "status", and the page already has its one status region.
+        <div aria-live="polite" data-toasts="" className={styles.toastCorner}>
           {added && (
             <Toast
               title={`Added to ${added.title}`}
@@ -290,7 +291,7 @@ export function AddToCaseButton({
               </ToastRow>
             </Toast>
           )}
-        </ToastRegion>,
+        </div>,
         document.body,
       )}
     </>

@@ -202,6 +202,7 @@ export function SharePanel({ caseId, shares, canShare, onShares }: SharePanelPro
                 {share.state === 'active' && (
                   <Button
                     variant="linkDanger"
+                    className={styles.touchLink}
                     aria-label={`Revoke the link that expires ${expiry.format(new Date(share.expiresAt))}`}
                     onClick={() => void revoke(share)}
                   >

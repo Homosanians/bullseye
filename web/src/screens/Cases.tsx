@@ -154,7 +154,6 @@ function CaseList() {
   return (
     <div className={styles.page}>
       <div className={styles.listHead}>
-        <h1 className={styles.heading}>Cases</h1>
         <Button
           variant="primary"
           onClick={() => {

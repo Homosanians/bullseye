@@ -33,6 +33,10 @@ export const SCREENS: readonly Screen[] = [
   },
   { hash: '#/search', ready: (page) => page.getByRole('region', { name: 'Search' }) },
   { hash: '#/rules', ready: (page) => page.getByRole('region', { name: 'Rules' }) },
+  {
+    hash: '#/cases/shed-break-in',
+    ready: (page) => page.getByRole('textbox', { name: 'Case title' }),
+  },
   { hash: '#/devices', ready: (page) => page.getByRole('heading', { name: 'Cameras' }) },
   { hash: '#/devices/gate', ready: (page) => page.getByRole('dialog', { name: 'Gate' }) },
   { hash: '#/devices?view=grid', ready: (page) => page.getByRole('list', { name: 'Cameras' }) },
@@ -44,7 +48,7 @@ export const SCREENS: readonly Screen[] = [
       await page.getByRole('button', { name: 'Add camera' }).click();
     },
   },
-  { hash: '#/cases', ready: (page) => page.getByRole('region', { name: 'Cases' }) },
+  { hash: '#/cases', ready: (page) => page.getByRole('heading', { name: 'Cases' }) },
   { hash: '#/logs', ready: (page) => page.getByRole('region', { name: 'Logs' }) },
   // The public pages: no sign-in, no frame.
   {

@@ -123,10 +123,10 @@ test('a live-only user who types the timeline address gets the not-found page', 
   expect(screen.queryByRole('slider', { name: 'Time on the scale' })).not.toBeInTheDocument();
 });
 
-test('an administrator opens Cases, which says it is not built yet', async () => {
+test('an administrator opens Cases, which lists the cases', async () => {
   renderShell({ hash: '#/cases' });
 
-  expect(await screen.findByRole('region', { name: 'Cases' })).toHaveTextContent('not built yet');
+  expect(await screen.findByRole('link', { name: 'Shed break-in' })).toBeInTheDocument();
 });
 
 test('a live-only user sees only General and Notifications in settings', async () => {
