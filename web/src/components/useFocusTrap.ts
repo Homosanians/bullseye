@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 
 export const FOCUSABLE =
   'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
@@ -57,7 +57,9 @@ export function useFocusTrap(
     escape.current = onEscape;
   });
 
-  useEffect(() => {
+  // A layout effect: the focus moves in during the commit that shows the layer, before the first paint,
+  // so a key pressed at once goes to the layer and not to the page behind it.
+  useLayoutEffect(() => {
     const previous = document.activeElement;
     const element = container.current;
     if (!element) return;

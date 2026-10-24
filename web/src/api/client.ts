@@ -48,7 +48,7 @@ import {
   toProblem,
   type Guard,
 } from './shapes';
-import { SHARE_HEADER } from './types';
+import { PROBLEM_PASSWORD_CHANGE_REQUIRED, SHARE_HEADER } from './types';
 import type {
   Adoption,
   AuditEntryModel,
@@ -445,6 +445,15 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'GET devices/{id}/events': isCameraEventPath,
 };
 
+/** A 403 that says the password must be changed first: the session is as good as lost for the app, which must ask who is signed in again. */
+function isPasswordChangeRequired(parsed: unknown): boolean {
+  return (
+    typeof parsed === 'object' &&
+    parsed !== null &&
+    (parsed as { type?: unknown }).type === PROBLEM_PASSWORD_CHANGE_REQUIRED
+  );
+}
+
 /** `Retry-After` is a number of seconds or an HTTP date; only the first is kept. */
 function retryAfterOf(header: string | null): number | undefined {
   return header !== null && /^\d+$/.test(header.trim()) ? Number(header) : undefined;
@@ -512,7 +521,8 @@ function createCaller(
 
     if (!response.ok) {
       const parsed: unknown = await response.json().catch(() => null);
-      if (response.status === 401) onSessionLost?.();
+      if (response.status === 401 || (response.status === 403 && isPasswordChangeRequired(parsed)))
+        onSessionLost?.();
       throw new ApiError(
         toProblem(parsed, response.status),
         retryAfterOf(response.headers.get('Retry-After')),

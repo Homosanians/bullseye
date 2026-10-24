@@ -1,6 +1,7 @@
 import {
   Cctv,
   ClipboardList,
+  FolderOpen,
   History,
   LayoutGrid,
   ScanSearch,
@@ -9,6 +10,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import type { ComponentType } from 'react';
+import type { Permission } from '../api/types';
 import { Devices } from './Devices';
 import { Live } from './Live';
 import { Placeholder } from './Placeholder';
@@ -31,6 +33,8 @@ export interface Area {
   /** Where the rail shows it: main areas at the top, settings and logs at the bottom. */
   group: 'main' | 'footer';
   screen: ComponentType<ScreenProps>;
+  /** What the user must hold to see the area in the rail and open it; `admin` is an administrator. */
+  needs?: Permission | 'admin';
 }
 
 /**
@@ -39,12 +43,34 @@ export interface Area {
  */
 export const AREAS: readonly Area[] = [
   { id: 'live', label: 'Live', icon: LayoutGrid, group: 'main', screen: Live },
-  { id: 'timeline', label: 'Recordings', icon: History, group: 'main', screen: Recordings },
+  {
+    id: 'timeline',
+    label: 'Recordings',
+    icon: History,
+    group: 'main',
+    screen: Recordings,
+    needs: 'playback',
+  },
   { id: 'search', label: 'Search', icon: ScanSearch, group: 'main', screen: Placeholder },
   { id: 'rules', label: 'Rules', icon: Workflow, group: 'main', screen: Placeholder },
   { id: 'devices', label: 'Devices', icon: Cctv, group: 'main', screen: Devices },
+  {
+    id: 'cases',
+    label: 'Cases',
+    icon: FolderOpen,
+    group: 'main',
+    screen: Placeholder,
+    needs: 'playback',
+  },
   { id: 'settings', label: 'Settings', icon: Settings, group: 'footer', screen: SettingsScreen },
-  { id: 'logs', label: 'Logs', icon: ClipboardList, group: 'footer', screen: Placeholder },
+  {
+    id: 'logs',
+    label: 'Logs',
+    icon: ClipboardList,
+    group: 'footer',
+    screen: Placeholder,
+    needs: 'admin',
+  },
 ];
 
 /** The live grid is the landing area. */
