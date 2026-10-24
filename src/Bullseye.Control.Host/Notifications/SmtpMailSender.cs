@@ -41,17 +41,18 @@ public sealed class SmtpMailSender(MailServerStore store, TimeProvider time, ILo
     public async Task<MailFailure?> SendAsync(MailMessage message, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(message);
-        MailServerSettings? settings = store.Read();
-        if (settings is null)
-        {
-            return MailFailure.Other;
-        }
-
         using var deadline = new CancellationTokenSource(_limit, time);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation, deadline.Token);
         Phase phase = Phase.Connect;
+        MailServerSettings? settings = null;
         try
         {
+            settings = store.Read();
+            if (settings is null)
+            {
+                return MailFailure.Other;
+            }
+
             string? password = settings.UserName.Length > 0 ? store.Password() : null;
             MimeMessage mime = Build(settings, message);
             using var client = new SmtpClient();
@@ -83,7 +84,7 @@ public sealed class SmtpMailSender(MailServerStore store, TimeProvider time, ILo
 #pragma warning restore CA1031
         {
             MailFailure failure = Classify(error, phase);
-            ControlLog.MailSendFailed(logger, settings.Host, failure.ToString());
+            ControlLog.MailSendFailed(logger, settings?.Host ?? "-", failure.ToString());
             return failure;
         }
     }
@@ -127,7 +128,9 @@ public sealed class SmtpMailSender(MailServerStore store, TimeProvider time, ILo
         var mime = new MimeMessage();
         mime.From.Add(new MailboxAddress("Bullseye", settings.FromAddress));
         mime.To.Add(MailboxAddress.Parse(message.To));
-        mime.Subject = message.Subject;
+
+        // A subject is one line: a line break in it (from a camera's name) would start a header of its own.
+        mime.Subject = message.Subject.Replace('\r', ' ').Replace('\n', ' ');
         var body = new TextPart("plain");
         body.SetText(Encoding.UTF8, message.Body);
         mime.Body = body;

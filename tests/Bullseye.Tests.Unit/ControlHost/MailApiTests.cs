@@ -179,7 +179,7 @@ public sealed class MailApiTests
         Assert.Equal(PasswordMarker, store.Password());
 
         // Absent.
-        (_, JsonElement absent) = await PutAsync(host.Client, Settings(465, host: "mail.example.org", security: "tls"));
+        (_, JsonElement absent) = await PutAsync(host.Client, Settings(587, host: "mail.example.org", security: "tls"));
         Assert.True(absent.GetProperty("passwordSet").GetBoolean());
         Assert.Equal(PasswordMarker, store.Password());
 
@@ -192,6 +192,32 @@ public sealed class MailApiTests
         (_, JsonElement cleared) = await PutAsync(host.Client, Settings(587, string.Empty, host: "mail.example.org"));
         Assert.False(cleared.GetProperty("passwordSet").GetBoolean());
         Assert.Null(store.Password());
+    }
+
+    [Theory]
+    [InlineData("other.example.org", 587, "robot")]
+    [InlineData("mail.example.org", 465, "robot")]
+    [InlineData("mail.example.org", 587, "someone-else")]
+    public async Task A_new_server_port_or_user_name_needs_the_password_again(string newHost, int newPort, string newUser)
+    {
+        await using ControlHostFixture host = await HostAsync(realSender: false);
+        var store = host.Services.GetRequiredService<MailServerStore>();
+        await PutAsync(host.Client, Settings(587, PasswordMarker, host: "mail.example.org"));
+
+        (HttpStatusCode status, JsonElement problem) = await PutAsync(host.Client, Settings(newPort, host: newHost, userName: newUser));
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, status);
+        Assert.Equal("password", ErrorPaths(problem));
+        Assert.Equal("Enter the password again for the new server.", problem.GetProperty("errors")[0].GetProperty("message").GetString());
+        Assert.Equal("mail.example.org", store.Read()!.Host);
+        Assert.Equal(PasswordMarker, store.Password());
+
+        // With the password sent again it is saved; a change of the address that sends mail, or of the security, needs no password.
+        (HttpStatusCode again, _) = await PutAsync(host.Client, Settings(newPort, "typed-again", host: newHost, userName: newUser));
+        Assert.Equal(HttpStatusCode.OK, again);
+        (HttpStatusCode from, _) = await PutAsync(host.Client, Settings(newPort, host: newHost, userName: newUser, from: "other@example.org", security: "tls"));
+        Assert.Equal(HttpStatusCode.OK, from);
+        Assert.Equal("typed-again", store.Password());
     }
 
     [Fact]
@@ -300,6 +326,32 @@ public sealed class MailApiTests
         Assert.DoesNotContain("marker-", string.Join('|', changes.Select(row => row.Description)), StringComparison.Ordinal);
     }
 
+    private static async Task SetPublicUrlAsync(ControlHostFixture host)
+    {
+        using HttpResponseMessage saved = await host.Client.PatchAsJsonAsync("api/v1/settings", new { values = new Dictionary<string, string> { ["network.public_url"] = "https://nvr.example.com" } });
+        saved.EnsureSuccessStatusCode();
+    }
+
+    [Fact]
+    public async Task An_invite_is_not_mailed_while_the_boxs_address_is_not_set_and_says_why()
+    {
+        var mail = new FakeMailSender();
+        await using ControlHostFixture host = await HostAsync(more: services =>
+        {
+            services.RemoveAll<IMailSender>();
+            services.AddSingleton<IMailSender>(mail);
+        }, realSender: false);
+
+        JsonElement made = await UsersApiTests.CreateAsync(host.Client, new { name = "Ann", email = "ann@example.com", level = "liveOnly", viewScope = new { kind = "allExcept", cameras = Array.Empty<string>() } });
+
+        // The link is still made and answered, from the request; it is never put in a mail.
+        JsonElement invite = made.GetProperty("invite");
+        Assert.False(invite.GetProperty("emailed").GetBoolean());
+        Assert.Equal("Set the box's address in Network to send invites by e-mail.", invite.GetProperty("emailNotice").GetString());
+        Assert.Contains("/#/invite/", invite.GetProperty("link").GetString(), StringComparison.Ordinal);
+        Assert.Empty(mail.Sent);
+    }
+
     [Fact]
     public async Task An_invite_is_mailed_when_a_mail_server_is_set_and_says_so()
     {
@@ -309,6 +361,7 @@ public sealed class MailApiTests
             services.RemoveAll<IMailSender>();
             services.AddSingleton<IMailSender>(mail);
         }, realSender: false);
+        await SetPublicUrlAsync(host);
 
         JsonElement made = await UsersApiTests.CreateAsync(host.Client, new { name = "Ann", email = "ann@example.com", level = "liveOnly", viewScope = new { kind = "allExcept", cameras = Array.Empty<string>() } });
 
@@ -342,6 +395,7 @@ public sealed class MailApiTests
             services.AddSingleton<IMailSender>(mail);
         }, realSender: false);
         object view = new { kind = "allExcept", cameras = Array.Empty<string>() };
+        await SetPublicUrlAsync(host);
 
         JsonElement noServer = await UsersApiTests.CreateAsync(host.Client, new { name = "Ann", email = "ann@example.com", level = "liveOnly", viewScope = view });
         Assert.False(noServer.GetProperty("invite").GetProperty("emailed").GetBoolean());

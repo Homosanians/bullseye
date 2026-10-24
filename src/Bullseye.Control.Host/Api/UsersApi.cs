@@ -458,7 +458,14 @@ public static class UsersApi
         (string token, DateTimeOffset expires) = accounts.IssueInviteExpiring(user.Id);
         string link = $"{BaseAddress(context, settings)}/#/invite/{token}";
         bool emailed = false;
-        if (mail.IsConfigured && !string.IsNullOrWhiteSpace(user.Email))
+        string? notice = null;
+
+        // A mailed link is built only from the address the admin set for the box, never from the Host header of this request.
+        if (mail.IsConfigured && !string.IsNullOrWhiteSpace(user.Email) && settings.ResolveGlobal().Settings.PublicUrl is null)
+        {
+            notice = "Set the box's address in Network to send invites by e-mail.";
+        }
+        else if (mail.IsConfigured && !string.IsNullOrWhiteSpace(user.Email))
         {
             string admin = context.SignedInUser()!.Name;
             var message = new MailMessage(user.Email, "[Bullseye] You are invited", $"{admin} invited you to Bullseye. Choose a password here within 72 hours: {link}");
@@ -467,7 +474,7 @@ public static class UsersApi
             ControlLog.InviteMailed(logger, user.Id, emailed);
         }
 
-        return new InviteModel(link, expires, emailed);
+        return new InviteModel(link, expires, emailed, notice);
     }
 
     /// <summary>The address people outside the box open it by when one is set, otherwise the one this request came to.</summary>

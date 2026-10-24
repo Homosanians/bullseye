@@ -120,6 +120,13 @@ public static class MailApi
         {
             errors.Add(new FieldError("password", "A password needs a user name."));
         }
+        else if (request.Password is null && userName.Length > 0 && request.Port is { } newPort
+            && store.Read() is { PasswordSet: true } current
+            && (!string.Equals(current.Host, host, StringComparison.OrdinalIgnoreCase) || current.Port != newPort || !string.Equals(current.UserName, userName, StringComparison.Ordinal)))
+        {
+            // The stored password stays with the server it was given for; a session that points the box elsewhere must know it.
+            errors.Add(new FieldError("password", "Enter the password again for the new server."));
+        }
 
         if (errors.Count > 0)
         {

@@ -147,6 +147,32 @@ public sealed class SmtpMailSenderTests
     }
 
     [Fact]
+    public async Task A_line_break_in_the_subject_the_recipient_or_the_body_starts_no_header_and_no_second_recipient()
+    {
+        (ControlHostFixture host, FakeSmtpServer server) = await StartAsync();
+        await using (host)
+        await using (server)
+        {
+            SmtpMailSender sender = SenderFor(host, server, MailSecurity.StartTls, trust: TrustAnything);
+            const string Smuggled = "x\r\n.\r\nMAIL FROM:<evil@example.net>\r\nRCPT TO:<evil@example.net>\r\nBcc: evil@example.net";
+
+            // In the subject (a camera's name) and the body.
+            Assert.Null(await sender.SendAsync(new MailMessage("vera@example.org", "[Bullseye] Gate\r\nBcc: evil@example.net\nCc: evil@example.net", Smuggled), CancellationToken.None));
+
+            // In the recipient: refused, nothing sent for it.
+            MailFailure? bad = await sender.SendAsync(new MailMessage("vera@example.org\r\nBcc: evil@example.net", "Subject", "Body"), CancellationToken.None);
+
+            Assert.Equal(MailFailure.RecipientRefused, bad);
+            Assert.Equal(["vera@example.org"], server.Recipients);
+            string message = Assert.Single(server.Messages);
+            string[] headers = [.. message.Split('\n').Select(line => line.TrimEnd('\r')).TakeWhile(line => line.Length > 0)];
+            Assert.NotEmpty(headers);
+            Assert.DoesNotContain(headers, line => line.StartsWith("Bcc:", StringComparison.OrdinalIgnoreCase) || line.StartsWith("Cc:", StringComparison.OrdinalIgnoreCase));
+            Assert.Equal(1, server.Commands.Count(command => command.StartsWith("MAIL", StringComparison.Ordinal)));
+        }
+    }
+
+    [Fact]
     public async Task A_refused_recipient_is_told_apart_and_its_reply_is_not_shown()
     {
         (ControlHostFixture host, FakeSmtpServer server) = await StartAsync();
@@ -225,6 +251,15 @@ public sealed class SmtpMailSenderTests
     [InlineData("fd00:ec2::254", false)]
     [InlineData("0.0.0.0", false)]
     [InlineData("::ffff:127.0.0.1", false)]
+    [InlineData("::ffff:169.254.169.254", false)]
+    [InlineData("::127.0.0.1", false)]
+    [InlineData("::169.254.169.254", false)]
+    [InlineData("64:ff9b::a9fe:a9fe", false)]
+    [InlineData("64:ff9b::7f00:1", false)]
+    [InlineData("2002:a9fe:a9fe::", false)]
+    [InlineData("2002:7f00:1::", false)]
+    [InlineData("64:ff9b::c000:219", true)]
+    [InlineData("2002:c000:219::1", true)]
     [InlineData("localhost", false)]
     [InlineData("mail.localhost", false)]
     [InlineData("http://mail.example.org", false)]

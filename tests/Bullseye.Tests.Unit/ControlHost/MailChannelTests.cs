@@ -153,6 +153,23 @@ public sealed class MailChannelTests
     }
 
     [Fact]
+    public async Task A_refused_address_does_not_count_toward_mail_failing()
+    {
+        (ControlHostFixture host, FakeMailSender mail) = await HostAsync();
+        await using (host)
+        {
+            mail.Result = _ => MailFailure.RecipientRefused;
+            UserRecord admin = Admin(host);
+            for (int send = 0; send < 5; send++)
+            {
+                await Channel(host).DeliverAsync(admin, SomeNotice(host), CancellationToken.None);
+            }
+
+            Assert.DoesNotContain(await AlertsAsync(host), alert => alert.Kind == AlertKinds.MailFailing);
+        }
+    }
+
+    [Fact]
     public async Task A_success_between_failures_starts_the_count_again()
     {
         (ControlHostFixture host, FakeMailSender mail) = await HostAsync();

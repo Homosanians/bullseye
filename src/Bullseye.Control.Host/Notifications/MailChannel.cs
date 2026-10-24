@@ -47,7 +47,8 @@ public sealed class MailChannel(IMailSender sender, SettingsStore settings, Mail
             return new DeliveryResult(DeliveryOutcome.Sent, null);
         }
 
-        if (alerts.Failed(failed, time.GetUtcNow()))
+        // One user's refused address says nothing about the server, so it neither counts nor clears.
+        if (failed != MailFailure.RecipientRefused && alerts.Failed(failed, time.GetUtcNow()))
         {
             ControlLog.MailFailingRaised(logger, MailFailureAlerts.Threshold, failed.ToString());
         }

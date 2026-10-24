@@ -75,7 +75,7 @@ public sealed record UserSummaryModel(
 }
 
 /// <summary>An invite as it is shown once: the link holds the token in its fragment, so no server or proxy ever logs it.</summary>
-public sealed record InviteModel(string Link, DateTimeOffset ExpiresAt, bool Emailed);
+public sealed record InviteModel(string Link, DateTimeOffset ExpiresAt, bool Emailed, string? EmailNotice = null);
 
 public sealed record UserCreatedModel(UserSummaryModel User, InviteModel? Invite);
 

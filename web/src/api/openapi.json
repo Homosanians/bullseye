@@ -7718,6 +7718,12 @@
           },
           "emailed": {
             "type": "boolean"
+          },
+          "emailNotice": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

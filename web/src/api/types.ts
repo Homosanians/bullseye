@@ -1173,6 +1173,8 @@ export interface Invite {
   link: string;
   expiresAt: string;
   emailed: boolean;
+  /** Why the invite was not e-mailed although a mail server is set (the box's address is not set); else null or absent. */
+  emailNotice?: string | null;
 }
 export interface UserCreated {
   user: UserSummary;

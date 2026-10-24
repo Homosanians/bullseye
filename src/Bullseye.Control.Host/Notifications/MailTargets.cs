@@ -81,6 +81,22 @@ public sealed class MailTargets(Func<IPAddress, bool>? mayReach = null)
 
         if (address.AddressFamily == AddressFamily.InterNetworkV6)
         {
+            // An IPv4 address hidden in an IPv6 one is judged as IPv4: IPv4-compatible (::a.b.c.d), NAT64 (64:ff9b::/96) and 6to4 (2002::/16).
+            if (b[..12].All(value => value == 0))
+            {
+                return MayReachByDefault(new IPAddress(b[12..]));
+            }
+
+            if (b[0] == 0x00 && b[1] == 0x64 && b[2] == 0xFF && b[3] == 0x9B && b[4..12].All(value => value == 0))
+            {
+                return MayReachByDefault(new IPAddress(b[12..]));
+            }
+
+            if (b[0] == 0x20 && b[1] == 0x02)
+            {
+                return MayReachByDefault(new IPAddress(b[2..6]));
+            }
+
             bool linkLocal = b[0] == 0xFE && (b[1] & 0xC0) == 0x80;
             bool metadata = b[0] == 0xFD && b[1] == 0x00 && b[2] == 0x0E && b[3] == 0xC2;
             return !(linkLocal || metadata || b[0] == 0xFF);
