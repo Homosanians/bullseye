@@ -1,5 +1,7 @@
 using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Hosting;
+using Bullseye.Control.Host.Store;
 
 namespace Bullseye.Control.Host.Api;
 
@@ -67,6 +69,7 @@ public static class Access
                     ILogger logger = http.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.ApiCategory);
                     ControlLog.AccessDenied(logger, principal.User.Id, action, cameraId is null ? "-" : CameraIds.IsCanonical(cameraId) ? cameraId : "(not a camera id)", decision.Reason);
                     http.RequestServices.GetRequiredService<ApiMeasurements>().Refused("forbidden");
+                    AuditRefusal(http, principal, action, cameraId);
                     return Problems.Of(StatusCodes.Status403Forbidden, Problems.Forbidden, "You may not do this", decision.Reason.ToString());
                 }
 
@@ -74,6 +77,36 @@ public static class Access
             })
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status403Forbidden);
+
+    /// <summary>How long refusals of the same user, action and camera fold into one audit row.</summary>
+    private static readonly TimeSpan RefusalFold = TimeSpan.FromSeconds(60);
+
+    /// <summary>A refusal in the audit log, folded with the others of the same user, action and camera within a minute.</summary>
+    private static void AuditRefusal(HttpContext http, Principal principal, AccessAction action, string? cameraId)
+    {
+        try
+        {
+            string? camera = cameraId is not null && CameraIds.IsCanonical(cameraId) ? cameraId : null;
+            string where = string.Empty;
+            if (camera is not null)
+            {
+                where = " on " + (http.RequestServices.GetService<CameraStore>()?.Find(camera)?.Name ?? camera);
+            }
+
+            AuditEntry entry = http.Audit(AuditActions.AccessRefused, $"{http.SignedInUser()?.Name ?? "A user"} was refused {action}{where}.", camera, "refused") with
+            {
+                FoldKey = string.Join('|', principal.User.Id, action, camera),
+                FoldWithin = RefusalFold,
+            };
+            http.Record(entry);
+        }
+#pragma warning disable CA1031 // A refusal is answered whatever the audit does.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            // Not audited.
+        }
+    }
 
     /// <summary>The access action a route states.</summary>
     public sealed record ActionMetadata(AccessAction Action);
