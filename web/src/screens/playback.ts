@@ -21,6 +21,7 @@ import { FetchBytesContext } from '../video/context';
 import { PreviewSeeker } from '../video/previewSeeker';
 import { RecordedPlayer, type PlaybackNote, type PlaybackState } from '../video/recordedPlayer';
 import { nextFootageOf, type LoadedCoverage } from './nextFootage';
+import { FILLER, inBriefHole, inStall, worthFilling } from './holeFill';
 import { hasFootageAt, qualitiesOf } from './scrollerTrack';
 import { footageOf, frameDurationMs, FrameMeter, stepTarget, type PlaybackSpeed } from './stepping';
 import { causesIn, QUALITY_WORDS } from './timelineWords';
@@ -114,6 +115,11 @@ export interface PlaybackView {
   detail?: string;
   /** The stream that plays. */
   role: StreamRole;
+  /**
+   * Low quality plays over a hole of the high quality stream, which has no footage there (a stall
+   * of the camera): the picture is marked (`holeFill.ts`). `role` stays the quality wanted.
+   */
+  filling: boolean;
   paused: boolean;
   speed: PlaybackSpeed;
   /** Something the player did that was not asked for, in words. */
@@ -208,6 +214,9 @@ export function usePlayback({
    */
   const carryPause = useRef(false);
   const [fell, setFell] = useState<StreamRole | null>(null);
+  /** The next player is made to fill a hole of the quality wanted (the picture says so), and not for want of footage (a note says that). */
+  const fillNext = useRef(false);
+  const [filling, setFilling] = useState(false);
   const speedRef = useRef<PlaybackSpeed>(1);
   const latest = useRef({ wanted, coverage, clock, onAddress, roles });
   useEffect(() => {
@@ -328,6 +337,22 @@ export function usePlayback({
             ) {
               fellBack.current = null;
               void start.current(timeMs, wantedRole);
+            } else if (
+              wantedRole === null &&
+              forRole === latest.current.wanted &&
+              loaded?.deviceId === deviceId &&
+              latest.current.roles.includes(FILLER[forRole]) &&
+              timeMs >= loaded.fromMs &&
+              timeMs < loaded.toMs &&
+              forRole === 'main' &&
+              worthFilling(qualitiesOf(loaded.value, latest.current.roles), timeMs)
+            ) {
+              // High quality plays and the picture reaches a hole of it where low quality has
+              // footage (a stall of the camera's main stream): low quality plays over the hole,
+              // and the check above brings high quality back where its footage does.
+              fellBack.current = forRole;
+              fillNext.current = true;
+              void start.current(timeMs, FILLER[forRole]);
             }
           },
           onNote: (told) => {
@@ -381,6 +406,8 @@ export function usePlayback({
       made.setRate(speedRef.current);
       if (preview) return made.previewSeek(timeMs);
       setFell(fellBack.current);
+      setFilling(fillNext.current);
+      fillNext.current = false;
       void made.seek(timeMs);
       return Promise.resolve();
     },
@@ -399,6 +426,8 @@ export function usePlayback({
       said?: string;
       /** Set when the other quality plays only because the wanted one has no footage here. */
       fellFrom?: StreamRole;
+      /** Set when that is a stall of the wanted stream: the picture is marked, no words. */
+      fill?: boolean;
     } => {
       const { wanted: want, coverage: held, roles: have } = latest.current;
       const forRole: StreamRole = have.includes(want) ? want : (have[0] ?? want);
@@ -407,6 +436,12 @@ export function usePlayback({
       if (loaded && have.includes(other) && timeMs >= loaded.fromMs && timeMs < loaded.toMs) {
         const q = qualitiesOf(loaded.value, have);
         if (!hasFootageAt(q, forRole, timeMs) && hasFootageAt(q, other, timeMs)) {
+          // A stall of the camera's main stream is marked on the picture; a quality that was not kept is told in words.
+          if (forRole === 'main' && inStall(q, timeMs)) {
+            return { role: other, fellFrom: forRole, fill: true };
+          }
+          // A hole under two seconds keeps today's brief hold of the last frame: HQ plays on.
+          if (forRole === 'main' && inBriefHole(q, timeMs)) return { role: forRole };
           return {
             role: other,
             said: `Only ${QUALITY_WORDS[other]} quality is kept for this moment.`,
@@ -484,6 +519,7 @@ export function usePlayback({
       time.set(null);
       setShown({ state: 'idle', paused: false });
       setFell(null);
+      setFilling(false);
       setNote(null);
     };
   }, [deviceId, endPreview, pictureHold, stopPlayer, time]);
@@ -503,6 +539,7 @@ export function usePlayback({
         time.set(null);
         setShown({ state: 'idle', paused: false });
         setFell(null);
+        setFilling(false);
         setNote(null);
       }
       written.current = [];
@@ -519,6 +556,7 @@ export function usePlayback({
     written.current = [];
     const choice = choose(at);
     fellBack.current = choice.fellFrom ?? null;
+    fillNext.current = choice.fill === true;
     void begin(at, choice.role, choice.said);
     // The first player took the pause if there was one to take (a player is made at once, before
     // anything is awaited); whatever is left must not pause a later, unrelated player.
@@ -570,6 +608,7 @@ export function usePlayback({
       latest.current.onAddress(target);
       const choice = choose(target);
       fellBack.current = choice.fellFrom ?? null;
+      fillNext.current = choice.fill === true;
       void begin(target, choice.role, choice.said);
     },
     [begin, choose],
@@ -586,6 +625,7 @@ export function usePlayback({
     // Back to where the picture was, and on as before (a viewer who had paused stays paused).
     const choice = choose(from);
     fellBack.current = choice.fellFrom ?? null;
+    fillNext.current = choice.fill === true;
     void begin(from, choice.role, choice.said);
   }, [begin, choose, endPreview]);
 
@@ -618,6 +658,7 @@ export function usePlayback({
     // While the other quality plays only because this one has no footage here, the one wanted
     // is what the bar shows: choosing the other is then a choice that sticks.
     role: fell ?? role,
+    filling,
     paused: shown.paused,
     speed,
     note,
