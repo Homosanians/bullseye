@@ -468,13 +468,13 @@ test('the network has eth0 and lo, no public address, and a check that fails onl
   ]);
 });
 
-test('the box time is Berlin, 24 hours, day first, with NTP answering', async () => {
+test('the box time follows the settings (UTC, 24 hours, day first by default), with NTP answering', async () => {
   const { client } = box();
 
   const time = await client.getBoxTime();
 
   expect(time).toMatchObject({
-    zone: 'Europe/Berlin',
+    zone: 'UTC',
     clockFormat: '24h',
     dateFormat: 'dmy',
     ntp: { state: 'ok', offsetMs: 40 },

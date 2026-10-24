@@ -21,6 +21,7 @@ import { KeyValueList, type KeyValueItem } from '../../components/SidePanel';
 import { TextInput } from '../../components/TextInput';
 import { codecWords } from '../../video/codecs';
 import { Problem } from '../AdoptModal';
+import { CameraClockCard } from './CameraClockCard';
 import { CertificateFacts, fingerprintLines } from '../CertificateFacts';
 import {
   STREAM_LOGIN_FIELDS,
@@ -246,6 +247,7 @@ export function DeviceOverview({
         </Callout>
       )}
       <KeyValueList items={items} />
+      <CameraClockCard cameraId={device.id} />
       <ActionLinks label={`Actions for ${device.name}`} className={styles.actions}>
         <Button
           variant="link"

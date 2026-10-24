@@ -9,6 +9,7 @@ import { Status } from '../../../components/Status';
 import { useTheme, type ThemeChoice } from '../../../theme';
 import { NetworkFactsCard, PublicAddressCard } from '../NetworkSection';
 import { SectionForm } from '../SectionForm';
+import { TimeBoxCard, TimeCamerasCard } from '../TimeSection';
 import { isAdminOnlyHref } from '../sectionList';
 import {
   CertificatesCard,
@@ -140,6 +141,10 @@ export function CardView({
       return <CertificatesCard scope={scope} />;
     case 'cameras.ptz':
       return <PtzCard scope={scope} />;
+    case 'time.box':
+      return <TimeBoxCard scope={scope} />;
+    case 'time.cameras':
+      return <TimeCamerasCard scope={scope} />;
     case 'network.facts':
       return <NetworkFactsCard />;
     case 'network.public':

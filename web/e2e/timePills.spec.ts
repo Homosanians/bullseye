@@ -1,0 +1,65 @@
+import type { Page } from '@playwright/test';
+import { fontsReady, settledBox } from './boxes';
+import { expect, test } from './fixtures';
+
+/*
+ * The widest time the 12-hour clock writes, 11:41:03 PM, in the two pills of the time scroller:
+ * the playhead's and the one under the pointer. Neither may be cut, and neither may leave the
+ * scroller, on the vertical scale and on the horizontal one.
+ */
+
+const scale = (page: Page) => page.getByRole('slider', { name: 'Time on the scale' });
+
+/** Yesterday at 23:41:03 in the browser's zone, which the demo box shows times in. */
+function lateYesterday() {
+  const day = new Date();
+  day.setDate(day.getDate() - 1);
+  return new Date(day.getFullYear(), day.getMonth(), day.getDate(), 23, 41, 3).getTime();
+}
+
+async function expectPillsFit(page: Page) {
+  await page.goto(`./#/live/gate?at=${lateYesterday()}`);
+  await expect(scale(page)).toBeVisible();
+  await fontsReady(page);
+  const track = await settledBox(scale(page));
+
+  const playheadPill = page.getByTestId('playhead').locator('span');
+  await expect(playheadPill).toHaveText('11:41:03 PM');
+  const head = await settledBox(playheadPill);
+  expect(head.x).toBeGreaterThanOrEqual(track.x - 1);
+  expect(head.x + head.width).toBeLessThanOrEqual(track.x + track.width + 1);
+  expect(head.y).toBeGreaterThanOrEqual(track.y - 1);
+  expect(head.y + head.height).toBeLessThanOrEqual(track.y + track.height + 1);
+  expect(await playheadPill.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+
+  // The pointer rests on the scale away from the playhead.
+  await page.mouse.move(track.x + track.width / 2, track.y + track.height / 3);
+  const pill = page.getByTestId('hover-pill');
+  await expect(pill).toBeVisible();
+  const time = pill.locator('span').first();
+  await expect(time).toHaveText(/^\d{1,2}:\d{2}:\d{2} [AP]M$/);
+  const hover = await settledBox(pill);
+  expect(hover.x).toBeGreaterThanOrEqual(track.x - 1);
+  expect(hover.x + hover.width).toBeLessThanOrEqual(track.x + track.width + 1);
+  expect(await time.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  return { hover, track };
+}
+
+test('the widest 12-hour time fits the playhead pill and the hover pill on the vertical scale', async ({
+  page,
+}) => {
+  await expectPillsFit(page);
+});
+
+test.describe('on a phone, where the scale lies on its side', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test('the widest 12-hour time fits the pills, within the length the hover pill is given', async ({
+    page,
+  }) => {
+    const { hover } = await expectPillsFit(page);
+    await expect(scale(page)).toHaveAttribute('aria-orientation', 'horizontal');
+    // HOVER_PILL_ALONG_PX in TimeScroller.tsx: the length reserved for the pill along the scale.
+    expect(hover.width).toBeLessThanOrEqual(96);
+  });
+});

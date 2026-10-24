@@ -34,6 +34,7 @@ import {
   type ApiRoutes,
   type AuditEntryModel,
   type BoxEventModel,
+  type BoxTime,
   type CameraClock,
   type CameraEventPath,
   type CameraScopeModel,
@@ -89,6 +90,8 @@ export interface Phase1bEnv {
   adminPassword: string;
   /** Signs the mock in as a user (an accepted invite does). */
   signInAs(userId: string): void;
+  /** The box's time settings as the settings store holds them; `GET time` answers with them. */
+  timeSettings?(): Pick<BoxTime, 'zone' | 'clockFormat' | 'dateFormat'>;
   /** `live` makes the mock's signed-in user the live-only `ben`. */
   as?: 'live';
 }
@@ -1422,9 +1425,12 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
 
     'GET time': () =>
       ok(200, {
-        zone: 'Europe/Berlin',
-        clockFormat: '24h',
-        dateFormat: 'dmy',
+        // The box's own time settings: the mock's settings store when it has one.
+        ...(env.timeSettings?.() ?? {
+          zone: 'Europe/Berlin',
+          clockFormat: '24h',
+          dateFormat: 'dmy',
+        }),
         now: at(0),
         ntp: { server: 'ntp.example.com', state: 'ok', offsetMs: 40, answeredAt: at(-60_000) },
       }),
