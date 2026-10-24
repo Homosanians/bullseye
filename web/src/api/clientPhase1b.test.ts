@@ -609,7 +609,17 @@ test('a share download asks for a ticket and returns a same-origin path', async 
   expect(await client.requestSharedDownload()).toBe('api/v1/shared/download?ticket=t');
   expect(server.sent.map((sent) => sent.call)).toEqual(['POST api/v1/shared/download']);
 
-  for (const url of ['https://elsewhere.example.com/x', '//elsewhere.example.com/x', '']) {
+  for (const url of [
+    'https://elsewhere.example.com/x',
+    '//elsewhere.example.com/x',
+    '/\\evil.example/x',
+    'api/v1\\shared',
+    'api/v1/shared/download ?ticket=t',
+    'api/v1/shared/download\t?ticket=t',
+    'api/v1/shared/download\n',
+    'api/v1/shared/\u0000download',
+    '',
+  ]) {
     const other = createShareClient('tok', { fetch: recording(200, { url }).fetch });
 
     await expect(other.requestSharedDownload()).rejects.toBeInstanceOf(MalformedResponseError);

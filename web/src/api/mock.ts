@@ -22,6 +22,7 @@ import {
   PROBLEM_CAMERA_UNREACHABLE,
   PROBLEM_CERTIFICATE_NOT_SHOWN,
   PROBLEM_NOT_FOUND,
+  PROBLEM_PASSWORD_CHANGE_REQUIRED,
   PROBLEM_SCAN_RUNNING,
   PROBLEM_SESSION_REQUIRED,
   PROBLEM_SETTINGS_CHANGED,
@@ -446,6 +447,12 @@ export interface MockControlPlane {
   /** Ends the session, as an expired cookie does, for tests. */
   signOut(): void;
   /**
+   * Has a user (`you`, `ann`, `ben`, or one made) change their password first, for tests and the
+   * gallery: the session's `me.mustChangePassword` is true, and every route but `GET session`,
+   * `PUT session/password` and `DELETE session` answers 403 `password-change-required` for them.
+   */
+  requirePasswordChange(userId: string, required?: boolean): void;
+  /**
    * Has someone else hold a PTZ camera (`yard` or `orchard`) for a number of seconds, so that its writes answer
    * 409 `PROBLEM_PTZ_BUSY`, for tests.
    */
@@ -827,6 +834,7 @@ export function createMockControlPlane(
 
     'DELETE session': () => {
       signedIn = false;
+      phase1b.resetUser();
       return noContent;
     },
 
@@ -1520,6 +1528,13 @@ export function createMockControlPlane(
     };
   }).sort((a, b) => Number(a.key.includes('{')) - Number(b.key.includes('{')));
 
+  /** The routes a user who must change their password may still use. */
+  const PASSWORD_CHANGE_OK: readonly RouteKey[] = [
+    'GET session',
+    'PUT session/password',
+    'DELETE session',
+  ];
+
   /** The routes that answer without a session. */
   const OPEN: readonly RouteKey[] = [
     'GET session',
@@ -1539,6 +1554,11 @@ export function createMockControlPlane(
       if (!match) continue;
       if (!signedIn && !OPEN.includes(route.key)) {
         return problem(401, 'Sign in to go on', { type: PROBLEM_SESSION_REQUIRED });
+      }
+      if (signedIn && phase1b.me().mustChangePassword && !PASSWORD_CHANGE_OK.includes(route.key)) {
+        return problem(403, 'Change your password first', {
+          type: PROBLEM_PASSWORD_CHANGE_REQUIRED,
+        });
       }
       // The wire carries no types: this is where the request body is trusted to fit its route.
       const handle = handlers[route.key] as (
@@ -1565,6 +1585,10 @@ export function createMockControlPlane(
     },
     signOut: () => {
       signedIn = false;
+      phase1b.resetUser();
+    },
+    requirePasswordChange: (userId, required) => {
+      phase1b.requirePasswordChange(userId, required);
     },
     corruptSettings: (cameraId) => {
       settingsStore.corrupt(cameraId);

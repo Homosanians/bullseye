@@ -97,6 +97,10 @@ export interface Phase1b {
   handlers: Phase1bHandlers;
   /** The signed-in user. */
   me(): Me;
+  /** Has a user (or no longer) change their password first; see `StoredUser.mustChangePassword`. */
+  requirePasswordChange(userId: string, required?: boolean): void;
+  /** Back to the user the box starts as: signing out ends an accepted invite's sign-in. */
+  resetUser(): void;
 }
 
 const BASE = 'https://bullseye.example.com';
@@ -159,7 +163,16 @@ const inScope = (scope: CameraScopeModel, cameraId: string) =>
 interface StoredUser extends Omit<UserSummary, 'isYou'> {
   /** Set while the user has an invite to accept. */
   inviteToken?: string;
+  /**
+   * Makes the app show the change-password screen first, and every route but `GET session`,
+   * `PUT session/password` and `DELETE session` answer 403 `password-change-required`. An admin
+   * setting the user's password sets it; changing the password clears it.
+   */
+  mustChangePassword?: boolean;
 }
+
+/** The password of the mock's `ann` and `ben` (test value); the admin's is `adminPassword`. */
+export const MOCK_USER_PASSWORD = 'made-up-password-1';
 
 interface StoredCase extends Case {
   ownerId: string;
@@ -257,7 +270,14 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
       lastActiveAt: at(-DAY_MS),
     },
   ];
-  let currentId = env.as === 'live' ? 'ben' : 'you';
+  const startId = env.as === 'live' ? 'ben' : 'you';
+  let currentId = startId;
+  /** Each user's password, for `PUT session/password` to check against. */
+  const passwords = new Map<string, string>([
+    ['you', env.adminPassword],
+    ['ann', MOCK_USER_PASSWORD],
+    ['ben', MOCK_USER_PASSWORD],
+  ]);
   const current = (): StoredUser => {
     const found = users.find((user) => user.id === currentId) ?? users[0];
     if (!found) throw new Error('The mock has no users');
@@ -768,9 +788,10 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     state: CameraClock['state'],
     offsetMs: number | null,
     problemText: string | null = null,
+    mode: CameraClock['mode'] = 'box',
   ): CameraClock => ({
     cameraId,
-    mode: 'box',
+    mode,
     state,
     offsetMs,
     measuredAt: offsetMs === null ? null : at(-30_000),
@@ -782,7 +803,8 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     ['front-gate', clockOf('front-gate', 'in-sync', 300)],
     ['yard', clockOf('yard', 'drifting', 12_400)],
     ['shed', clockOf('shed', 'refused', null, 'The camera refused the new time.')],
-    ['gantry', clockOf('gantry', 'unknown', null)],
+    // The box does not set this camera's time (its `clock.sync` is off): a sync is 409 `clock-sync-off`.
+    ['gantry', clockOf('gantry', 'unmanaged', null, null, 'off')],
   ]);
   const clockFor = (cameraId: string): CameraClock =>
     clocks.get(cameraId) ?? clockOf(cameraId, 'in-sync', 0);
@@ -801,7 +823,8 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
 
   const handlers: Phase1bHandlers = {
     'PUT session/password': (request) => {
-      if (request.currentPassword !== env.adminPassword) {
+      // The current password is the signed-in user's own.
+      if (request.currentPassword !== passwords.get(currentId)) {
         return problem(422, 'The current password is wrong', { type: PROBLEM_SIGN_IN_REFUSED });
       }
       if (request.newPassword.length < PASSWORD_MIN) {
@@ -812,6 +835,8 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
           },
         ]);
       }
+      passwords.set(currentId, request.newPassword);
+      delete current().mustChangePassword;
       return noContent;
     },
 
@@ -857,6 +882,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
           lastActiveAt: null,
         };
         users.push(user);
+        if (request.password !== undefined) passwords.set(user.id, request.password);
         const invite = request.password === undefined ? makeInvite(user) : null;
         return ok(201, { user: summary(user), invite });
       }),
@@ -922,7 +948,8 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
 
     'PUT users/{userId}/password': (request, id) =>
       adminOnly(() => {
-        if (!users.some((u) => u.id === id)) return notFound('The user was not found');
+        const user = users.find((u) => u.id === id);
+        if (!user) return notFound('The user was not found');
         if (request.newPassword.length < PASSWORD_MIN) {
           return invalid('The password cannot be used', [
             {
@@ -931,6 +958,9 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
             },
           ]);
         }
+        // The user must change it at the next sign-in.
+        passwords.set(id, request.newPassword);
+        user.mustChangePassword = true;
         return noContent;
       }),
 
@@ -958,6 +988,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
         ]);
       }
       invites.delete(request.token);
+      passwords.set(user.id, request.password);
       delete user.inviteToken;
       user.status = 'active';
       user.lastActiveAt = at(0);
@@ -1419,8 +1450,17 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
         level: user.level,
         permissions: [...user.permissions],
         isAdmin: user.level === 'full',
-        mustChangePassword: false,
+        mustChangePassword: user.mustChangePassword === true,
       };
+    },
+    requirePasswordChange: (userId, required = true) => {
+      const user = users.find((u) => u.id === userId);
+      if (!user) return;
+      if (required) user.mustChangePassword = true;
+      else delete user.mustChangePassword;
+    },
+    resetUser: () => {
+      currentId = startId;
     },
   };
 }

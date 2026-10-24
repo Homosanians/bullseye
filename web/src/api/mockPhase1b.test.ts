@@ -1,11 +1,14 @@
 import { expect, test } from 'vitest';
 import { ApiError, createApiClient, createShareClient } from './client';
 import { MOCK_ADMIN_PASSWORD, createMockControlPlane } from './mock';
+import { MOCK_USER_PASSWORD } from './mockPhase1b';
 import {
   AUDIT_ACTIONS,
   NOTIFICATION_TRIGGERS,
   PROBLEM_CANNOT_DELETE_YOURSELF,
   PROBLEM_CLIP_TOO_LONG,
+  PROBLEM_CLOCK_SYNC_OFF,
+  PROBLEM_PASSWORD_CHANGE_REQUIRED,
   PROBLEM_INVITE_NOT_VALID,
   PROBLEM_LAST_ADMIN,
   PROBLEM_MAIL_NOT_CONFIGURED,
@@ -477,7 +480,7 @@ test('the box time is Berlin, 24 hours, day first, with NTP answering', async ()
   });
 });
 
-test('the cameras clocks: front gate in sync, yard drifting until synced, shed refused, gantry unknown', async () => {
+test('the cameras clocks: front gate in sync, yard drifting until synced, shed refused, gantry unmanaged', async () => {
   const { client } = box();
 
   const states = await Promise.all(
@@ -488,7 +491,7 @@ test('the cameras clocks: front gate in sync, yard drifting until synced, shed r
     ['in-sync', 300],
     ['drifting', 12_400],
     ['refused', null],
-    ['unknown', null],
+    ['unmanaged', null],
   ]);
   expect(states[2]?.problem).toBe('The camera refused the new time.');
   expect((await client.syncCameraClock('yard')).state).toBe('in-sync');
@@ -510,4 +513,56 @@ test('the cameras event paths: pull point, basic, and none with its reason', asy
     ['none', 'none'],
   ]);
   expect(paths[2]?.reason).toBe('This camera sends no events');
+});
+
+test('a camera whose clock is off cannot be synced: 409 clock-sync-off', async () => {
+  const { client } = box();
+
+  const refused = await problemOf(client.syncCameraClock('gantry'));
+
+  expect([refused.status, refused.problem.type]).toEqual([409, PROBLEM_CLOCK_SYNC_OFF]);
+});
+
+// ---------- Passwords and sign-out ----------
+
+test('a password change checks the current password of the signed-in user, not the admin', async () => {
+  const { client } = box({ as: 'live' });
+
+  const wrong = await problemOf(
+    client.changePassword(MOCK_ADMIN_PASSWORD, 'a-long-enough-password'),
+  );
+  await client.changePassword(MOCK_USER_PASSWORD, 'a-long-enough-password');
+  const again = await problemOf(client.changePassword(MOCK_USER_PASSWORD, 'another-long-password'));
+
+  expect(wrong.problem.type).toBe(PROBLEM_SIGN_IN_REFUSED);
+  expect(again.problem.type).toBe(PROBLEM_SIGN_IN_REFUSED);
+  await client.changePassword('a-long-enough-password', 'another-long-password');
+});
+
+test('a user who must change their password is refused everywhere else until they have', async () => {
+  const { client, plane } = box();
+  plane.requirePasswordChange('you');
+
+  const session = await client.getSession();
+  const refused = await problemOf(client.listDevices());
+
+  expect(session.me?.mustChangePassword).toBe(true);
+  expect([refused.status, refused.problem.type]).toEqual([403, PROBLEM_PASSWORD_CHANGE_REQUIRED]);
+  await client.changePassword(MOCK_ADMIN_PASSWORD, 'a-long-enough-password');
+  expect((await client.getSession()).me?.mustChangePassword).toBe(false);
+  expect(await client.listDevices()).not.toEqual([]);
+});
+
+test('signing out ends an accepted invite, so the next sign-in is the box user again', async () => {
+  const { client, plane } = box();
+  const created = await client.createUser({ name: 'Cal', level: 'liveOnly', viewScope: ALL });
+  const token = created.invite?.link.split('/#/invite/')[1] ?? '';
+  plane.signOut();
+  await client.acceptInvite(token, 'a-long-enough-password');
+  expect((await client.getSession()).me?.name).toBe('Cal');
+
+  await client.signOut();
+  await client.signIn({ username: 'admin', password: MOCK_ADMIN_PASSWORD });
+
+  expect((await client.getSession()).me?.name).toBe('Admin');
 });

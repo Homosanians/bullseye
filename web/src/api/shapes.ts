@@ -931,9 +931,20 @@ export function isSharedCase(value: unknown): value is SharedCase {
   );
 }
 
-/** A path on this origin: not an address with a scheme, and not a protocol-relative one. */
+/**
+ * A path on this origin: no scheme, not protocol-relative, and no backslash (a slash followed by
+ * a backslash acts as protocol-relative in a browser), whitespace or control character.
+ */
 export function isSameOriginPath(value: string): boolean {
-  return value !== '' && !/^[a-z][a-z0-9+.-]*:/i.test(value) && !value.startsWith('//');
+  return (
+    value !== '' &&
+    !/^[a-z][a-z0-9+.-]*:/i.test(value) &&
+    !/[\\\s]/.test(value) &&
+    !Array.from({ length: value.length }, (_, index) => value.charCodeAt(index)).some(
+      (code) => code <= 0x1f || code === 0x7f,
+    ) &&
+    !value.startsWith('//')
+  );
 }
 
 export function isSharedDownload(value: unknown): value is SharedDownload {
