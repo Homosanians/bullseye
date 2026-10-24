@@ -30,6 +30,8 @@ public static class CameraEventKinds
     public const string IoInput = "io_input";
     public const string Person = "person";
     public const string Vehicle = "vehicle";
+    public const string Face = "face";
+    public const string Plate = "plate";
     public const string LineCross = "line_cross";
     public const string Intrusion = "intrusion";
 
@@ -44,6 +46,8 @@ public static class CameraEventKinds
         [IoInput] = "input",
         [Person] = "person",
         [Vehicle] = "vehicle",
+        [Face] = "face",
+        [Plate] = "plate",
         [LineCross] = "line crossing",
         [Intrusion] = "intrusion",
     }.ToFrozenDictionary(StringComparer.Ordinal);

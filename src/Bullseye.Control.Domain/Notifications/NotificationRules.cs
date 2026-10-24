@@ -14,11 +14,78 @@ public static class NotificationTriggers
     public const string RecorderUnreachable = "recorder_unreachable";
     public const string StorageProblem = "storage_problem";
 
-    /// <summary>Every trigger of this release, in the order the matrix lists them.</summary>
-    public static IReadOnlyList<string> All { get; } = [CameraOffline, CameraOnline, RecorderUnreachable, StorageProblem];
+    public const string SystemGroup = "system";
+    public const string CamerasGroup = "cameras";
 
-    /// <summary>True for a trigger about one camera: the first two.</summary>
-    public static bool IsAboutACamera(string trigger) => trigger is CameraOffline or CameraOnline;
+    private static readonly string[] ProfileTKinds =
+    [
+        CameraEventKinds.Motion,
+        CameraEventKinds.Tamper,
+        CameraEventKinds.AudioAlarm,
+        CameraEventKinds.IoInput,
+    ];
+
+    private static readonly string[] ProfileMKinds =
+    [
+        CameraEventKinds.Person,
+        CameraEventKinds.Vehicle,
+        CameraEventKinds.Face,
+        CameraEventKinds.Plate,
+        CameraEventKinds.LineCross,
+        CameraEventKinds.Intrusion,
+    ];
+
+    private static readonly HashSet<string> CameraEventTriggers = new(
+        ProfileTKinds.Select(kind => Join(CameraEventSources.ProfileT, kind)).Concat(ProfileMKinds.Select(kind => Join(CameraEventSources.ProfileM, kind))),
+        StringComparer.Ordinal);
+
+    /// <summary>Every trigger, in the order the matrix lists them: the box, then Profile T in D26 order, then Profile M.</summary>
+    public static IReadOnlyList<string> All { get; } =
+    [
+        CameraOffline,
+        CameraOnline,
+        RecorderUnreachable,
+        StorageProblem,
+        .. ProfileTKinds.Select(kind => Join(CameraEventSources.ProfileT, kind)),
+        .. ProfileMKinds.Select(kind => Join(CameraEventSources.ProfileM, kind)),
+    ];
+
+    /// <summary>True for a trigger about one camera: the first two and every camera-event trigger.</summary>
+    public static bool IsAboutACamera(string trigger) => trigger is CameraOffline or CameraOnline || CameraEventTriggers.Contains(trigger);
+
+    /// <summary>True for a camera-event trigger, <c>&lt;source&gt;.&lt;kind&gt;</c>.</summary>
+    public static bool IsCameraEvent(string trigger) => CameraEventTriggers.Contains(trigger);
+
+    /// <summary>The group a trigger is listed under: <c>system</c>, <c>cameras</c>, or the camera-event source (<c>onvif_profile_t</c>, <c>onvif_profile_m</c>).</summary>
+    public static string GroupOf(string trigger)
+    {
+        ArgumentNullException.ThrowIfNull(trigger);
+        if (trigger.StartsWith(CameraEventSources.ProfileT + ".", StringComparison.Ordinal))
+        {
+            return CameraEventSources.ProfileT;
+        }
+
+        if (trigger.StartsWith(CameraEventSources.ProfileM + ".", StringComparison.Ordinal))
+        {
+            return CameraEventSources.ProfileM;
+        }
+
+        return trigger is CameraOffline or CameraOnline ? CamerasGroup : SystemGroup;
+    }
+
+    /// <summary>The trigger of a camera event of <paramref name="source"/> and <paramref name="kind"/> (<c>onvif_profile_t.motion</c>), or null when no row exists for the pair (another source, a vendor kind).</summary>
+    public static string? ForCameraEvent(string? source, string? kind)
+    {
+        if (source is null || kind is null)
+        {
+            return null;
+        }
+
+        string trigger = Join(source, kind);
+        return CameraEventTriggers.Contains(trigger) ? trigger : null;
+    }
+
+    private static string Join(string source, string kind) => source + "." + kind;
 }
 
 /// <summary>One row of a user's matrix: whether the trigger is sent by push, and by e-mail.</summary>
@@ -37,7 +104,13 @@ public static class NotificationRules
         new(NotificationTriggers.CameraOnline, Push: isAdmin, Email: false),
         new(NotificationTriggers.RecorderUnreachable, Push: isAdmin, Email: isAdmin),
         new(NotificationTriggers.StorageProblem, Push: isAdmin, Email: isAdmin),
+        .. NotificationTriggers.All.Where(NotificationTriggers.IsCameraEvent).Select(trigger => new RuleSetting(trigger, Push: CameraEventPushByDefault(trigger), Email: false)),
     ];
+
+    // D26 and Q21: tamper and every Profile M kind push by default; plain motion, loud sounds and wired inputs are off.
+    private static bool CameraEventPushByDefault(string trigger) =>
+        trigger == NotificationTriggers.ForCameraEvent(CameraEventSources.ProfileT, CameraEventKinds.Tamper)
+        || NotificationTriggers.GroupOf(trigger) == CameraEventSources.ProfileM;
 
     /// <summary>
     /// <c>camera_offline</c> Started gives <c>camera_offline</c>; <c>camera_offline</c> Ended gives <c>camera_online</c>;
@@ -48,6 +121,12 @@ public static class NotificationRules
     {
         ArgumentNullException.ThrowIfNull(change);
         BoxEvent e = change.Event;
+        if (CameraEventSources.IsKnown(e.Source))
+        {
+            // A camera event is a trigger once, at its start; an update or the end is not told again.
+            return change.Phase == EventPhase.Started && e.CameraId is not null ? NotificationTriggers.ForCameraEvent(e.Source, e.Kind) : null;
+        }
+
         if (e.Source != EventSources.System)
         {
             return null;

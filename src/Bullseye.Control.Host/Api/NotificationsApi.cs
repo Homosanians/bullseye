@@ -7,7 +7,7 @@ using Bullseye.Control.Host.Store;
 namespace Bullseye.Control.Host.Api;
 
 /// <summary>One row of the signed-in user's matrix as the API gives it.</summary>
-/// <param name="Group"><c>cameras</c> or <c>system</c> (Task 37 adds the camera-event groups).</param>
+/// <param name="Group"><c>system</c>, <c>cameras</c>, <c>onvif_profile_t</c> or <c>onvif_profile_m</c>.</param>
 /// <param name="PushAvailable">False when the user has no way to be pushed to; <paramref name="UnavailableReason"/> says why.</param>
 /// <param name="UnavailableReason">Plain words about what is missing; null when both channels can reach the user.</param>
 public sealed record NotificationRuleModel(string Trigger, string Group, bool Push, bool Email, bool PushAvailable, bool EmailAvailable, string? UnavailableReason);
@@ -71,7 +71,7 @@ public static class NotificationsApi
     }
 
     /// <summary>The group a trigger is listed under.</summary>
-    public static string GroupOf(string trigger) => NotificationTriggers.IsAboutACamera(trigger) ? CamerasGroup : SystemGroup;
+    public static string GroupOf(string trigger) => NotificationTriggers.GroupOf(trigger);
 
     private static IResult GetRules(HttpContext context, NotificationStore store)
     {
