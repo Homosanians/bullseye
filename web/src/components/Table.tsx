@@ -32,6 +32,11 @@ export interface TableColumn<Row> {
   width?: number;
   sortable?: boolean;
   render: (row: Row) => ReactNode;
+  /**
+   * Of the selection column: a control drawn after the row's button, in the same cell (a button
+   * cannot hold a button). Clicks on it do not select the row.
+   */
+  accessory?: (row: Row) => ReactNode;
 }
 
 export interface TableProps<Row> {
@@ -75,7 +80,12 @@ function moveRowFocus(event: KeyboardEvent<HTMLButtonElement>) {
 
 /** True for a click on the row itself: not on a control in it, and not the end of a text selection. */
 function isPlainRowClick(event: MouseEvent<HTMLTableRowElement>): boolean {
-  if (event.target instanceof Element && event.target.closest('button, a, input, select')) {
+  // A tip is no control, but it lies over the row (in the cell, or fixed over the page): a click
+  // in it, or on its text, is not a click on the row.
+  if (
+    event.target instanceof Element &&
+    event.target.closest('button, a, input, select, [role="tooltip"]')
+  ) {
     return false;
   }
   const selection = window.getSelection();
@@ -102,6 +112,20 @@ function BodyRowView<Row>({
   onSelect,
 }: BodyRowProps<Row>) {
   const selectable = selectColumn !== null;
+  const selectButton = (content: ReactNode) => (
+    <button
+      type="button"
+      data-row-select=""
+      aria-pressed={selected}
+      className={styles.rowButton}
+      onClick={() => {
+        onSelect(rowId);
+      }}
+      onKeyDown={moveRowFocus}
+    >
+      {content}
+    </button>
+  );
   return (
     // The row click is a pointer shortcut only; the button in the row is the control.
     <tr
@@ -123,18 +147,14 @@ function BodyRowView<Row>({
           )}
         >
           {selectColumn === column.key ? (
-            <button
-              type="button"
-              data-row-select=""
-              aria-pressed={selected}
-              className={styles.rowButton}
-              onClick={() => {
-                onSelect(rowId);
-              }}
-              onKeyDown={moveRowFocus}
-            >
-              {column.render(row)}
-            </button>
+            column.accessory ? (
+              <div className={styles.rowCell}>
+                {selectButton(column.render(row))}
+                {column.accessory(row)}
+              </div>
+            ) : (
+              selectButton(column.render(row))
+            )
           ) : (
             column.render(row)
           )}
