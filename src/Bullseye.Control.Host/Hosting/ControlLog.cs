@@ -395,4 +395,21 @@ internal static partial class ControlLog
     // Task 22: the network page.
     [LoggerMessage(Level = LogLevel.Information, Message = "The connectivity check ran: {Failed} of {Total} targets did not answer")]
     public static partial void NetworkChecked(ILogger logger, int failed, int total);
+
+    // Task 16: the e-mail channel. No line here holds the password, an address, a user name, a text or a server's reply: only the
+    // kind of failure and the host the admin chose.
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A mail could not be sent through {Host}: {Failure}")]
+    public static partial void MailSendFailed(ILogger logger, string host, string failure);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Mail has failed {Count} times in a row (last: {Failure}); the mail-failing alert is raised")]
+    public static partial void MailFailingRaised(ILogger logger, int count, string failure);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "A mail went again; the mail-failing alert ended")]
+    public static partial void MailFailingCleared(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Admin} {Change} the mail server settings")]
+    public static partial void MailSettingsChanged(ILogger logger, string admin, string change);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "An invite for user {UserId} was mailed: {Mailed}")]
+    public static partial void InviteMailed(ILogger logger, string userId, bool mailed);
 }
