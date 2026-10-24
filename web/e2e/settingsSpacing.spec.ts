@@ -15,6 +15,7 @@ const PLACES = [
   'cameras/gate',
   'notifications',
   'users',
+  'network',
   'system',
 ];
 

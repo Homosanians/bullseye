@@ -25,6 +25,7 @@ import {
 } from './settings/sections';
 import styles from './settings/settings.module.css';
 import { groupsFor, SECTIONS } from './settings/sectionList';
+import { NetworkSection } from './settings/NetworkSection';
 import { useSettingsScope } from './settings/useSettingsScope';
 import { UsersSection } from './settings/UsersSection';
 import { jumpCandidates, SEARCH_CARDS, type SearchCard } from './settings/search/catalog';
@@ -307,7 +308,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
     [devices],
   );
   const storageTab: StorageTabId = sub === 'retention' ? 'retention' : 'storage';
-  const needsGlobal = !['cameras', 'notifications', 'users', 'network'].includes(section?.id ?? '');
+  const needsGlobal = !['cameras', 'notifications', 'users'].includes(section?.id ?? '');
   const shownPaths = searching
     ? Array.from(pathsOf(search.hits))
     : (SECTION_PATHS[section?.id === 'storage' ? storageTab : (section?.id ?? '')] ?? []);
@@ -373,7 +374,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
       case 'users':
         return <UsersSection onDirty={setUsersDirty} />;
       case 'network':
-        return <LaterSection what="Network settings: the address, the certificate and the time" />;
+        return <NetworkSection scope={global} />;
       case 'system':
         return <SystemSection scope={global} names={names} health={health} />;
       default:
