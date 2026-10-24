@@ -155,6 +155,58 @@ public static class AccountRules
                 + "Turn invariant globalization off and install ICU.");
     }
 
+    public const int MaxEmailLength = 254;
+
+    public const string EmailField = "email";
+
+    /// <summary>
+    /// What is wrong with an e-mail address, or null when it is fine (or empty: an empty address is none). The
+    /// rule is deliberately plain: one <c>@</c>, something before it, a dotted domain after it, no spaces, no
+    /// control characters, at most <see cref="MaxEmailLength"/> characters. Whether it is delivered is the mail
+    /// server's affair.
+    /// </summary>
+    public static AccountProblem? CheckEmail(string? email)
+    {
+        string trimmed = (email ?? string.Empty).Trim();
+        if (trimmed.Length == 0)
+        {
+            return null;
+        }
+
+        bool plain = trimmed.Length <= MaxEmailLength
+            && IsWellFormed(trimmed)
+            && !trimmed.Any(character => char.IsControl(character) || char.IsWhiteSpace(character) || character is ',' or ';' or '<' or '>' or '"');
+        int at = trimmed.IndexOf('@', StringComparison.Ordinal);
+        bool shaped = plain
+            && at is > 0 and <= 64
+            && at == trimmed.LastIndexOf('@')
+            && trimmed[(at + 1)..] is { Length: >= 3 } domain
+            && domain.Contains('.', StringComparison.Ordinal)
+            && !domain.StartsWith('.')
+            && !domain.EndsWith('.')
+            && !domain.Contains("..", StringComparison.Ordinal);
+        return shaped ? null : new AccountProblem(EmailField, "Give an e-mail address such as name@example.com, or leave it empty.");
+    }
+
+    /// <summary>The comparison form of an e-mail address (trimmed, normalisation form KC, lower case), or null for none. Two addresses are the same when their forms are equal.</summary>
+    public static string? EmailKey(string? email)
+    {
+        string trimmed = (email ?? string.Empty).Trim();
+        if (trimmed.Length is 0 or > MaxEmailLength || !IsWellFormed(trimmed))
+        {
+            return null;
+        }
+
+        try
+        {
+            return trimmed.Normalize(NormalizationForm.FormKC).ToLowerInvariant();
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>True when the text is well-formed UTF-16: every half of a surrogate pair has its other half.</summary>
     internal static bool IsWellFormed(string text)
     {
