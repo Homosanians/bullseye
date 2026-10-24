@@ -1,0 +1,274 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Host.Notifications;
+using Bullseye.Control.Host.Store;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Bullseye.Tests.Unit.ControlHost;
+
+public sealed class NotificationsApiTests
+{
+    private static readonly string[] CameraRows = ["camera_offline", "camera_online"];
+    private static readonly string[] AllRows = ["camera_offline", "camera_online", "recorder_unreachable", "storage_problem"];
+    private static readonly string[] Gate = ["gate"];
+    private static readonly string[] Nowhere = ["nowhere"];
+    private static readonly string[] Yard = ["yard"];
+
+    private static async Task<ControlHostFixture> HostAsync(params INotificationChannel[] channels)
+    {
+        ControlHostFixture host = await ControlHostFixture.StartAsync(services =>
+        {
+            foreach (INotificationChannel channel in channels)
+            {
+                services.AddSingleton(channel);
+            }
+        });
+        foreach (string id in new[] { "gate", "yard" })
+        {
+            host.Services.GetRequiredService<CameraStore>().Add(
+                new CameraRecord(id, id, "Vendor", "Model", "192.0.2.50", null, null, null, host.Time.GetUtcNow()),
+                new CameraSecret("u", "p", new Uri("rtsp://192.0.2.50/live"), null));
+        }
+
+        await UsersApiTests.SignInAdminAsync(host);
+        return host;
+    }
+
+    /// <summary>Makes a view only user and signs a browser of their own in as them.</summary>
+    private static async Task<HttpClient> VeraAsync(ControlHostFixture host, string[]? onlyCameras = null)
+    {
+        object viewScope = onlyCameras is null ? new { kind = "allExcept", cameras = Array.Empty<string>() } : new { kind = "noneExcept", cameras = onlyCameras };
+        await UsersApiTests.CreateAsync(host.Client, new { name = "Vera", level = "viewOnly", viewScope, password = "a-long-enough-password" });
+        HttpClient vera = host.NewBrowser(IPAddress.Parse("192.0.2.20"));
+        await UsersApiTests.SignInAndChooseOwnPasswordAsync(vera, "Vera");
+        return vera;
+    }
+
+    private static async Task<(HttpStatusCode Status, JsonElement Body)> PutRulesAsync(HttpClient client, object rules, object? cameras = null) =>
+        await UsersApiTests.ReadAsync(await client.PutAsJsonAsync("api/v1/notifications/rules", new { rules, cameras = cameras ?? new { kind = "allExcept", cameras = Array.Empty<string>() } }));
+
+    private static string[] Triggers(JsonElement answer) => [.. answer.GetProperty("rules").EnumerateArray().Select(row => row.GetProperty("trigger").GetString()!)];
+
+    private static JsonElement Row(JsonElement answer, string trigger) => answer.GetProperty("rules").EnumerateArray().Single(row => row.GetProperty("trigger").GetString() == trigger);
+
+    [Fact]
+    public async Task A_user_reads_and_saves_only_their_own_rules()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        HttpClient vera = await VeraAsync(host);
+
+        // Vera turns off her push for a camera going offline and narrows her cameras.
+        (HttpStatusCode saved, JsonElement answer) = await PutRulesAsync(
+            vera,
+            new[] { new { trigger = "camera_offline", push = false, email = false }, new { trigger = "camera_online", push = true, email = false } },
+            new { kind = "noneExcept", cameras = Gate });
+        Assert.Equal(HttpStatusCode.OK, saved);
+        Assert.False(Row(answer, "camera_offline").GetProperty("push").GetBoolean());
+        Assert.True(Row(answer, "camera_online").GetProperty("push").GetBoolean());
+        Assert.Equal("noneExcept", answer.GetProperty("cameras").GetProperty("kind").GetString());
+
+        // She reads back what she saved.
+        (_, JsonElement hers) = await UsersApiTests.ReadAsync(await vera.GetAsync("api/v1/notifications/rules"));
+        Assert.False(Row(hers, "camera_offline").GetProperty("push").GetBoolean());
+        Assert.Equal(Gate, hers.GetProperty("cameras").GetProperty("cameras").EnumerateArray().Select(camera => camera.GetString()));
+
+        // The admin's rules are the admin's own: the defaults, untouched.
+        (_, JsonElement admins) = await UsersApiTests.ReadAsync(await host.Client.GetAsync("api/v1/notifications/rules"));
+        Assert.True(Row(admins, "camera_offline").GetProperty("push").GetBoolean());
+        Assert.True(Row(admins, "camera_offline").GetProperty("email").GetBoolean());
+        Assert.Equal("allExcept", admins.GetProperty("cameras").GetProperty("kind").GetString());
+    }
+
+    [Fact]
+    public async Task A_non_admin_gets_only_the_camera_rows_and_the_recorder_row()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        HttpClient vera = await VeraAsync(host);
+
+        (_, JsonElement hers) = await UsersApiTests.ReadAsync(await vera.GetAsync("api/v1/notifications/rules"));
+        (_, JsonElement admins) = await UsersApiTests.ReadAsync(await host.Client.GetAsync("api/v1/notifications/rules"));
+
+        // The ruling on Q3 and Q20: the recorder not answering is listed for everyone, off by default; storage is for admins.
+        Assert.Equal([.. CameraRows, "recorder_unreachable"], Triggers(hers));
+        Assert.Equal(["cameras", "cameras", "system"], hers.GetProperty("rules").EnumerateArray().Select(row => row.GetProperty("group").GetString()));
+        Assert.False(Row(hers, "recorder_unreachable").GetProperty("push").GetBoolean());
+        Assert.False(Row(hers, "recorder_unreachable").GetProperty("email").GetBoolean());
+        Assert.Equal(AllRows, Triggers(admins));
+        Assert.Equal(["cameras", "cameras", "system", "system"], admins.GetProperty("rules").EnumerateArray().Select(row => row.GetProperty("group").GetString()));
+
+        // Her matrix is the default one: push for a camera offline, nothing else.
+        Assert.True(Row(hers, "camera_offline").GetProperty("push").GetBoolean());
+        Assert.False(Row(hers, "camera_offline").GetProperty("email").GetBoolean());
+        Assert.False(Row(hers, "camera_online").GetProperty("push").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Saving_a_system_row_as_a_non_admin_is_refused()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        HttpClient vera = await VeraAsync(host);
+
+        (HttpStatusCode status, JsonElement problem) = await PutRulesAsync(
+            vera,
+            new[] { new { trigger = "camera_offline", push = false, email = false }, new { trigger = "storage_problem", push = true, email = true } });
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, status);
+        Assert.Equal("urn:bullseye:problem:validation", problem.GetProperty("type").GetString());
+        Assert.Contains(problem.GetProperty("errors").EnumerateArray(), error => error.GetProperty("path").GetString() == "rules");
+
+        // Nothing of it was saved, not even the row that was allowed.
+        (_, JsonElement hers) = await UsersApiTests.ReadAsync(await vera.GetAsync("api/v1/notifications/rules"));
+        Assert.True(Row(hers, "camera_offline").GetProperty("push").GetBoolean());
+    }
+
+    [Fact]
+    public async Task A_non_admin_may_turn_the_recorder_not_answering_on_and_is_then_told()
+    {
+        var push = new FakeNotificationChannel("push");
+        await using ControlHostFixture host = await HostAsync(push);
+        HttpClient vera = await VeraAsync(host, Gate);
+        string veraId = host.Services.GetRequiredService<AccountStore>().ListUsers().Single(user => user.Name == "Vera").Id;
+
+        (HttpStatusCode status, JsonElement answer) = await PutRulesAsync(vera, new[] { new { trigger = "recorder_unreachable", push = true, email = false } });
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.True(Row(answer, "recorder_unreachable").GetProperty("push").GetBoolean());
+
+        DateTimeOffset now = host.Time.GetUtcNow();
+        var down = new BoxEvent("000000000000aaaaaaaaaaaaaaaa", EventSources.System, SystemEventKinds.RecorderUnreachable, null, EventSeverity.Error, now, null, "The recorder process does not answer.", new Dictionary<string, string>());
+        await host.Services.GetRequiredService<NotificationDispatcher>().HandleAsync(new EventChange(down, EventPhase.Started), CancellationToken.None);
+
+        Assert.Contains(veraId, push.Calls.Select(call => call.UserId));
+        Assert.All(push.Calls, call => Assert.Equal("The recorder is not answering", call.Notice.Title));
+    }
+
+    [Fact]
+    public async Task Only_the_rows_a_user_changed_are_stored_so_the_rest_follow_later_defaults()
+    {
+        await using ControlHostFixture host = await HostAsync();
+
+        // Both rows are sent, one as the admin default and one changed.
+        await PutRulesAsync(host.Client, new[] { new { trigger = "camera_offline", push = true, email = true }, new { trigger = "camera_online", push = false, email = false } });
+
+        using Microsoft.Data.Sqlite.SqliteConnection connection = host.Services.GetRequiredService<ControlDatabase>().Connect();
+        using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT trigger FROM notification_rules;";
+        using Microsoft.Data.Sqlite.SqliteDataReader reader = command.ExecuteReader();
+        List<string> stored = [];
+        while (reader.Read())
+        {
+            stored.Add(reader.GetString(0));
+        }
+
+        Assert.Equal(["camera_online"], stored);
+    }
+
+    [Fact]
+    public async Task A_rule_or_a_camera_that_does_not_exist_is_refused_with_the_field_named()
+    {
+        await using ControlHostFixture host = await HostAsync();
+
+        (HttpStatusCode unknownRule, JsonElement ruleProblem) = await PutRulesAsync(host.Client, new[] { new { trigger = "no_such_trigger", push = true, email = true } });
+        (HttpStatusCode twice, _) = await PutRulesAsync(host.Client, new[] { new { trigger = "camera_offline", push = true, email = true }, new { trigger = "camera_offline", push = false, email = true } });
+        (HttpStatusCode unknownCamera, JsonElement cameraProblem) = await PutRulesAsync(host.Client, Array.Empty<object>(), new { kind = "noneExcept", cameras = Nowhere });
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, unknownRule);
+        Assert.Equal("rules", ruleProblem.GetProperty("errors")[0].GetProperty("path").GetString());
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, twice);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, unknownCamera);
+        Assert.Equal("cameras", cameraProblem.GetProperty("errors")[0].GetProperty("path").GetString());
+        Assert.DoesNotContain("nowhere", cameraProblem.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_scoped_user_cannot_tell_a_camera_outside_their_scope_from_one_that_does_not_exist()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        HttpClient vera = await VeraAsync(host, Gate);
+
+        (HttpStatusCode outside, JsonElement outsideProblem) = await PutRulesAsync(vera, Array.Empty<object>(), new { kind = "noneExcept", cameras = Yard });
+        (HttpStatusCode missing, JsonElement missingProblem) = await PutRulesAsync(vera, Array.Empty<object>(), new { kind = "noneExcept", cameras = Nowhere });
+        (HttpStatusCode own, _) = await PutRulesAsync(vera, Array.Empty<object>(), new { kind = "noneExcept", cameras = Gate });
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, outside);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, missing);
+        Assert.Equal(missingProblem.GetProperty("errors").ToString(), outsideProblem.GetProperty("errors").ToString());
+        Assert.Equal(HttpStatusCode.OK, own);
+    }
+
+    [Fact]
+    public async Task Each_row_says_why_a_channel_is_unavailable()
+    {
+        await using ControlHostFixture host = await HostAsync();
+
+        (_, JsonElement answer) = await UsersApiTests.ReadAsync(await host.Client.GetAsync("api/v1/notifications/rules"));
+
+        Assert.All(
+            answer.GetProperty("rules").EnumerateArray(),
+            row =>
+            {
+                Assert.False(row.GetProperty("pushAvailable").GetBoolean());
+                Assert.False(row.GetProperty("emailAvailable").GetBoolean());
+                Assert.Contains("Push", row.GetProperty("unavailableReason").GetString(), StringComparison.Ordinal);
+                Assert.Contains("E-mail", row.GetProperty("unavailableReason").GetString(), StringComparison.Ordinal);
+            });
+    }
+
+    [Fact]
+    public async Task A_channel_that_can_reach_the_user_is_available_and_one_that_cannot_says_why()
+    {
+        var push = new FakeNotificationChannel("push");
+        var email = new FakeNotificationChannel("email") { Unavailable = "Add your e-mail address to get e-mail." };
+        await using ControlHostFixture host = await HostAsync(push, email);
+
+        (_, JsonElement answer) = await UsersApiTests.ReadAsync(await host.Client.GetAsync("api/v1/notifications/rules"));
+
+        JsonElement row = Row(answer, "camera_offline");
+        Assert.True(row.GetProperty("pushAvailable").GetBoolean());
+        Assert.False(row.GetProperty("emailAvailable").GetBoolean());
+        Assert.Equal("Add your e-mail address to get e-mail.", row.GetProperty("unavailableReason").GetString());
+    }
+
+    [Fact]
+    public async Task The_test_route_sends_to_the_signed_in_user_only()
+    {
+        var push = new FakeNotificationChannel("push");
+        await using ControlHostFixture host = await HostAsync(push);
+        HttpClient vera = await VeraAsync(host);
+        string veraId = host.Services.GetRequiredService<AccountStore>().ListUsers().Single(user => user.Name == "Vera").Id;
+
+        (HttpStatusCode status, JsonElement answer) = await UsersApiTests.ReadAsync(await vera.PostAsJsonAsync("api/v1/notifications/test", new { channel = "push" }));
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal(1, answer.GetProperty("sent").GetInt32());
+        Assert.Equal(0, answer.GetProperty("failed").GetInt32());
+        Assert.Equal(JsonValueKind.Null, answer.GetProperty("problem").ValueKind);
+        FakeNotificationChannel.Call call = Assert.Single(push.Calls);
+        Assert.Equal(veraId, call.UserId);
+        Assert.Equal("Test notification", call.Notice.Title);
+        Assert.Equal("Notifications from Bullseye reach this device.", call.Notice.Body);
+    }
+
+    [Fact]
+    public async Task The_test_route_says_so_when_the_channel_is_unavailable_fails_or_is_not_a_channel()
+    {
+        var push = new FakeNotificationChannel("push") { Outcome = _ => DeliveryOutcome.Failed };
+        await using ControlHostFixture host = await HostAsync(push);
+
+        // E-mail is not registered at all.
+        (_, JsonElement none) = await UsersApiTests.ReadAsync(await host.Client.PostAsJsonAsync("api/v1/notifications/test", new { channel = "email" }));
+        Assert.Equal(0, none.GetProperty("sent").GetInt32());
+        Assert.Equal(0, none.GetProperty("failed").GetInt32());
+        Assert.Equal("E-mail is not set up on this box.", none.GetProperty("problem").GetString());
+
+        // Push is, and fails.
+        (_, JsonElement failed) = await UsersApiTests.ReadAsync(await host.Client.PostAsJsonAsync("api/v1/notifications/test", new { channel = "push" }));
+        Assert.Equal(1, failed.GetProperty("failed").GetInt32());
+        Assert.Equal("The service did not answer.", failed.GetProperty("problem").GetString());
+
+        (HttpStatusCode status, JsonElement problem) = await UsersApiTests.ReadAsync(await host.Client.PostAsJsonAsync("api/v1/notifications/test", new { channel = "pigeon" }));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, status);
+        Assert.Equal("channel", problem.GetProperty("errors")[0].GetProperty("path").GetString());
+    }
+}
