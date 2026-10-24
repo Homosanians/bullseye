@@ -79,6 +79,21 @@ public class StreamTuneApiTests
     }
 
     [Fact]
+    public async Task A_change_of_the_encoder_is_audited_without_the_values()
+    {
+        await using ControlHostFixture host = await HostAsync(SimulatedCamera.Cam1);
+        await AuditHooksTests.StartAuditAsync(host);
+
+        using HttpResponseMessage response = await host.Client.PutAsJsonAsync(Path, new { frameRate = 15, bitrateKbps = 3000 });
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        IReadOnlyList<Bullseye.Control.Host.Store.StoredAudit> rows = await AuditHooksTests.FlushAuditAsync(host);
+
+        Bullseye.Control.Host.Store.StoredAudit row = Assert.Single(rows, row => row.Action == "device_changed");
+        Assert.Equal(("admin changed the main stream settings of Gate.", "gate"), (row.Description, row.CameraId));
+    }
+
+    [Fact]
     public async Task A_change_of_bitrate_alone_does_not_expect_a_restart()
     {
         await using ControlHostFixture host = await HostAsync(SimulatedCamera.Cam2);

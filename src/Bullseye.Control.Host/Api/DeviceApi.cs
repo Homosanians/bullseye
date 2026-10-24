@@ -1,6 +1,7 @@
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Adoption;
+using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Media;
 using Bullseye.Control.Host.Store;
@@ -45,7 +46,8 @@ public static class DeviceApi
         api.MapDelete("devices/{id}", async (string id, HttpContext context, CameraStore cameras, MediaLink link, CameraStates states, Bullseye.Control.Host.Ptz.IPtzSessionEnds ptz, ILoggerFactory loggers) =>
         {
             // A camera that may be moving is stopped before its login is gone.
-            if (cameras.Find(id) is not null)
+            string? deletedName = cameras.Find(id)?.Name;
+            if (deletedName is not null)
             {
                 try
                 {
@@ -69,6 +71,7 @@ public static class DeviceApi
             ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
             string user = UserOf(context);
             ControlLog.CameraDeleted(logger, id, user);
+            context.Record(AuditActions.DeviceDeleted, $"{user} deleted {deletedName ?? id}.", CameraIds.IsCanonical(id) ? id : null);
             link.Changed();
             return Results.NoContent();
         })
@@ -153,6 +156,7 @@ public static class DeviceApi
         ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
         string user = UserOf(context);
         ControlLog.CertificateTrusted(logger, user, outcome.Certificate!.Sha256, id);
+        context.Record(AuditActions.DeviceChanged, $"{user} trusted a new certificate for {cameras.Find(id)?.Name ?? id}.", id);
         // A camera turned off for keyframes because its certificate was refused is asked again.
         keyframes.Forget(id);
         MediaLinkSnapshot known = link.Snapshot;
@@ -286,6 +290,7 @@ public static class DeviceApi
         ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
         string user = UserOf(context);
         ControlLog.CameraRenamed(logger, id, user);
+        context.Record(AuditActions.DeviceChanged, $"{user} renamed {camera.Name}.", id);
 
         // The media core does not know names; the push is harmless and keeps one rule: every change is followed by one.
         link.Changed();
@@ -352,6 +357,7 @@ public static class DeviceApi
         ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
         string user = UserOf(context);
         ControlLog.CameraLoginReplaced(logger, id, user);
+        context.Record(AuditActions.DeviceChanged, $"{user} replaced the login of {cameras.Find(id)?.Name ?? id}.", id);
         keyframes.Forget(id);
         link.Changed();
         return Results.NoContent();

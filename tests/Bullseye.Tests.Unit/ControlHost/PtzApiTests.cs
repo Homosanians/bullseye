@@ -125,6 +125,19 @@ public class PtzApiTests
     }
 
     [Fact]
+    public async Task Centring_the_view_is_audited_as_a_change_of_the_device()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
+        await AuditHooksTests.StartAuditAsync(rig.Host);
+
+        await PostAsync(rig, "center", new { x = 1.0, y = 0.5 });
+
+        IReadOnlyList<Bullseye.Control.Host.Store.StoredAudit> rows = await AuditHooksTests.FlushAuditAsync(rig.Host);
+        Bullseye.Control.Host.Store.StoredAudit row = Assert.Single(rows, row => row.Action == "device_changed");
+        Assert.Equal(("admin centred the view of Gate.", "gate", "done"), (row.Description, row.CameraId, row.Outcome));
+    }
+
+    [Fact]
     public async Task An_untested_camera_offers_moves_and_its_own_presets_and_writes_nothing()
     {
         await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
