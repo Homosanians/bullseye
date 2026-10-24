@@ -123,11 +123,12 @@ export class ZoneClock {
 
   /** A day and a month in the box's order: `13 Oct` or `Oct 13`. */
   private dayMonth(format: Intl.DateTimeFormat, ms: number): string {
-    if (this.order !== 'dmy') return format.format(ms);
     const day = this.field(format, ms, 'day');
     const month = this.field(format, ms, 'month');
     const weekday = this.field(format, ms, 'weekday');
-    return `${weekday ? `${weekday}, ` : ''}${day} ${month}`;
+    const lead = weekday ? `${weekday}, ` : '';
+    // Year first (ymd) puts the month before the day, as month first does; only day first differs.
+    return this.order === 'dmy' ? `${lead}${day} ${month}` : `${lead}${month} ${day}`;
   }
 
   parts(ms: number): Parts {

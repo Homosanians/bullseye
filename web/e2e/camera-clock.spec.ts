@@ -18,8 +18,11 @@ test('the date format is set on the Time page, and a camera shows its offset and
 }) => {
   await page.goto('./#/settings/time');
   const form = page.getByRole('form', { name: 'Time' });
-  await expect(form.getByRole('button', { name: /^Time zone/ })).toContainText('UTC');
-  await expect(form.getByRole('radio', { name: '24-hour' })).toBeChecked();
+  // The demo box shows times the way the browser does, and the page says the same.
+  const zone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+  await expect(form.getByRole('button', { name: /^Time zone/ })).toContainText(zone);
+  await expect(form.getByRole('radio', { name: '12-hour' })).toBeChecked();
+  await expect(form.getByRole('radio', { name: 'Month, day, year' })).toBeChecked();
 
   await form.getByText('Year, month, day', { exact: true }).click();
   await page.getByRole('button', { name: 'Save' }).click();

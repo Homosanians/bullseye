@@ -87,6 +87,9 @@ export function useBoxTime(): BoxTimeValue {
 }
 
 /** The provider asks again this often, and whenever the page gets the focus back. */
+/** Counts the saves taken in with `apply`: an answer to a request sent before one is out of date. */
+let saveCount = 0;
+
 export const BOX_TIME_REFRESH_MS = 15 * 60_000;
 
 /**
@@ -96,10 +99,12 @@ export const BOX_TIME_REFRESH_MS = 15 * 60_000;
 export function BoxTimeProvider({ children }: { children: ReactNode }) {
   const api = useApi();
   const [time, setTime] = useState<BoxTime | null>(null);
+
   const load = useCallback(() => {
+    const sentAfter = saveCount;
     api.getBoxTime().then(
       (answer) => {
-        setTime(answer);
+        if (saveCount === sentAfter) setTime(answer);
       },
       () => undefined,
     );
@@ -127,7 +132,10 @@ export function BoxTimeProvider({ children }: { children: ReactNode }) {
       time,
       refresh: load,
       apply: (changes) => {
+        saveCount += 1;
         setTime((last) => (last ? { ...last, ...changes } : last));
+        // The box confirms (or corrects) what was saved.
+        load();
       },
     }),
     [time, load],

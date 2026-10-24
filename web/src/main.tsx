@@ -39,6 +39,9 @@ async function start() {
     const box = (await import('./api/mock')).createMockControlPlane(Date.now(), {
       ...(fixedDays ? { retentionStrategy: 'days' as const } : {}),
       ...(liveOnly ? { as: 'live' as const } : {}),
+      // The demo box starts with times the way this browser shows them (its zone, a 12-hour clock,
+      // month first); the Time page changes them, and the settings and the drawn times agree.
+      timeDefaults: { zone: browserZone(), clockFormat: '12h', dateFormat: 'mdy' },
     });
     // ?mustChange=1 has the signed-in user change their password first, to see that screen.
     if (new URLSearchParams(window.location.search).get('mustChange') === '1') {
@@ -108,18 +111,6 @@ async function start() {
         );
       }
       return covering(input, init);
-    };
-    // The demo box shows times the way this browser does (its zone, a 12-hour clock, month first),
-    // so the browser tests and the demo read as before; the Time page changes them for the session.
-    const timing = mockFetch;
-    mockFetch = async (input, init) => {
-      const answer = await timing(input, init);
-      if ((init?.method ?? 'GET') !== 'GET' || !input.endsWith('/time')) return answer;
-      const body = (await answer.json()) as Record<string, unknown>;
-      return new Response(
-        JSON.stringify({ ...body, zone: browserZone(), clockFormat: '12h', dateFormat: 'mdy' }),
-        { headers: { 'Content-Type': 'application/json' } },
-      );
     };
     mockSocket = (await import('./video/mockLive')).createMockLiveSocket;
     mockFetchBytes = () =>

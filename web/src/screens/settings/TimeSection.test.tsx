@@ -78,7 +78,7 @@ test('changing the zone saves the setting and every visible time follows', async
   renderPage();
   const form = await screen.findByRole('form', { name: 'Time' });
   await waitFor(() => {
-    expect(screen.getByTestId('probe')).toHaveTextContent('17:05');
+    expect(screen.getByTestId('probe')).toHaveTextContent('15:05');
   });
 
   await user.click(within(form).getByRole('button', { name: /^Time zone/ }));
@@ -112,6 +112,24 @@ test('an ntp server that did not answer says so and nothing else breaks', async 
   expect(within(form).getByRole('textbox', { name: 'NTP server' })).toBeInTheDocument();
 });
 
+test('a bad ntp host name shows the servers refusal on its row and saves nothing', async () => {
+  const user = userEvent.setup();
+  renderPage();
+  const form = await screen.findByRole('form', { name: 'Time' });
+  await user.click(within(form).getByText('Use NTP server', { exact: true }));
+  const field = await within(form).findByRole('textbox', { name: 'NTP server' });
+  await user.type(field, 'https://not a host');
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  const row = field.closest('[data-setting-row]') as HTMLElement;
+  expect(
+    await within(row).findByText(
+      'Must be a host name or an IP address, without a scheme, a port or a login.',
+    ),
+  ).toBeInTheDocument();
+  expect(field).toHaveAttribute('aria-invalid', 'true');
+  expect(screen.queryByText('Settings saved')).not.toBeInTheDocument();
+});
+
 test('the page is hidden from a user who is not an admin', async () => {
   renderPage(undefined, {
     id: 'ben',
@@ -126,7 +144,7 @@ test('the page is hidden from a user who is not an admin', async () => {
   expect(within(menu).queryByRole('link', { name: 'Time' })).not.toBeInTheDocument();
   // They still get the formats.
   await waitFor(() => {
-    expect(screen.getByTestId('probe')).toHaveTextContent('17:05');
+    expect(screen.getByTestId('probe')).toHaveTextContent('15:05');
   });
 });
 

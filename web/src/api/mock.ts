@@ -518,6 +518,11 @@ export interface MockOptions {
   retentionStrategy?: 'space' | 'days';
   /** `live` makes the box sign in as `ben`, a live-only user who sees one camera, to try that experience. */
   as?: 'live';
+  /**
+   * Built-in time settings that differ from the server's, for the demo and the browser tests: the
+   * box then shows times the way the browser does until the Time page changes them.
+   */
+  timeDefaults?: { zone: string; clockFormat: '24h' | '12h'; dateFormat: 'dmy' | 'mdy' | 'ymd' };
 }
 
 export function createMockControlPlane(
@@ -536,10 +541,16 @@ export function createMockControlPlane(
    */
   const quirks = new Map<string, 'refused' | 'slow' | 'nokeyframe'>();
   /** The global layer and one per camera. A path that is absent inherits; a null is "unset here". */
-  const settingsStore = createMockSettings(
-    (id) => devices.some((device) => device.id === id),
-    options.retentionStrategy ? { 'retention.strategy': options.retentionStrategy } : {},
-  );
+  const settingsStore = createMockSettings((id) => devices.some((device) => device.id === id), {
+    ...(options.retentionStrategy ? { 'retention.strategy': options.retentionStrategy } : {}),
+    ...(options.timeDefaults
+      ? {
+          'time.zone': options.timeDefaults.zone,
+          'time.clock_format': options.timeDefaults.clockFormat,
+          'time.date_format': options.timeDefaults.dateFormat,
+        }
+      : {}),
+  });
   let nextAdoption = 1;
   let signedIn = true;
   /** Alerts about cameras, in the order they were raised. */
@@ -553,6 +564,16 @@ export function createMockControlPlane(
     cameraName: (cameraId) => findDevice(cameraId)?.name ?? null,
     shareToken: () => shareToken,
     adminPassword: MOCK_ADMIN_PASSWORD,
+    timeSettings: () => {
+      const zone = settingsStore.globalValue('time.zone');
+      const clock = settingsStore.globalValue('time.clock_format');
+      const date = settingsStore.globalValue('time.date_format');
+      return {
+        zone: typeof zone === 'string' ? zone : 'UTC',
+        clockFormat: clock === '12h' ? '12h' : '24h',
+        dateFormat: date === 'mdy' || date === 'ymd' ? date : 'dmy',
+      };
+    },
     signInAs: () => {
       signedIn = true;
     },

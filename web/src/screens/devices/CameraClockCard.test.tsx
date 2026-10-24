@@ -7,6 +7,7 @@ import { createApiClient } from '../../api/client';
 import { ApiContext, useApi } from '../../api/context';
 import { createMockControlPlane } from '../../api/mock';
 import { settingDefault } from '../../api/settingDefaults';
+import { PROBLEM_CLOCK_SYNC_OFF } from '../../api/types';
 import { AsAdmin } from '../../test/asAdmin';
 import { CameraClockCard, CameraSettingsContext } from './CameraClockCard';
 import { SaveBar } from '../settings/SectionForm';
@@ -151,6 +152,43 @@ describe('the clock of a camera', () => {
     await waitFor(() => {
       expect(within(group).getByRole('radio', { name: 'Sync from the box' })).toBeChecked();
     });
+  });
+
+  test('a sync the box refuses because the mode is off says so, while an unsaved override to off still shows Sync now', async () => {
+    const user = userEvent.setup();
+    const box = createMockControlPlane(Date.now());
+    const refusing: typeof box.fetch = (input, init) =>
+      input.endsWith('/clock/sync')
+        ? Promise.resolve(
+            new Response(
+              JSON.stringify({
+                type: PROBLEM_CLOCK_SYNC_OFF,
+                title: "This camera's clock is not set by the box",
+                status: 409,
+              }),
+              { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+            ),
+          )
+        : box.fetch(input, init);
+    render(
+      <ApiContext value={createApiClient({ fetch: refusing })}>
+        <AsAdmin>
+          <WithScope cameraId="yard">
+            <CameraClockCard cameraId="yard" />
+          </WithScope>
+        </AsAdmin>
+      </ApiContext>,
+    );
+    await screen.findByText('12.4 s ahead of the box');
+    const group = await screen.findByRole('radiogroup', { name: 'Clock mode' });
+    await user.click(within(group).getByRole('radio', { name: 'Off' }));
+    // Unsaved: the box still follows its old mode, so the button stays.
+    await user.click(screen.getByRole('button', { name: 'Sync now' }));
+    expect(
+      await within(screen.getByRole('region', { name: 'Clock' })).findByRole('alert'),
+    ).toHaveTextContent("This camera's clock is not set by the box");
+    expect(screen.getByRole('button', { name: 'Sync now' })).toBeEnabled();
+    expect(screen.getByText('12.4 s ahead of the box')).toBeInTheDocument();
   });
 
   test('the card has no accessibility violations', async () => {
