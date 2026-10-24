@@ -294,9 +294,15 @@
   min-width: 0;
 }
 
+/* The name fills the row, and gives way to the badge, down to six letters. */
 .cardTitle .cardName {
+  flex: 1 1 auto;
+  min-width: 6ch;
+}
+
+/* With a badge the name is only as wide as its text, so the badge sits right after it. */
+.cardTitle .cardNameBeside {
   flex: 0 1 auto;
-  min-width: 0;
 }
 
 /* The badge is a control of its own: lifted over the card's stretched name button. */

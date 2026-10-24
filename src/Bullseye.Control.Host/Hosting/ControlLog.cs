@@ -158,6 +158,10 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "Device {Id} was not sent home after idle time: {Problem}")]
     public static partial void PtzReturnHomeFailed(ILogger logger, string id, string problem);
 
+    // Task 89: how long each PTZ send took, so that a slow camera is seen before it is guessed at. The device id and a number of milliseconds, nothing else.
+    [LoggerMessage(Level = LogLevel.Debug, Message = "PTZ {Kind} sent to device {Id} in {Milliseconds} ms")]
+    public static partial void PtzSent(ILogger logger, string id, string kind, long milliseconds);
+
     // Stream tuning (Task 58). The changes are the user's numbers and the two codec names, never a camera's words.
     [LoggerMessage(Level = LogLevel.Information, Message = "Stream {Role} of {Kind} {Id} was tuned by {User}: {Changes}; {Differences} not taken as asked; restart expected: {Restart}")]
     public static partial void StreamTuned(ILogger logger, string role, string kind, string id, string user, string changes, int differences, bool restart);

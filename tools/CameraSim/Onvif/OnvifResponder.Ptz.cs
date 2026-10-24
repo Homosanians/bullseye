@@ -45,6 +45,11 @@ public sealed partial class OnvifResponder
 
             case "ContinuousMove":
                 {
+                    if (behaviour.RelativeOnly)
+                    {
+                        return Fault("ter:ActionNotSupported", "ContinuousMove is not supported");
+                    }
+
                     XElement? velocity = call.Elements().FirstOrDefault(element => element.Name.LocalName == "Velocity");
                     TimeSpan timeout = Seconds(Direct(call, "Timeout")) ?? TimeSpan.FromSeconds(10);
                     state.MoveContinuous(new SimulatedPosition(Axis(velocity, "PanTilt", "x"), Axis(velocity, "PanTilt", "y"), Axis(velocity, "Zoom", "x")), timeout);
@@ -57,6 +62,11 @@ public sealed partial class OnvifResponder
 
             case "RelativeMove":
                 {
+                    if (behaviour.NoRelativeMove)
+                    {
+                        return Fault("ter:ActionNotSupported", "RelativeMove is not supported");
+                    }
+
                     XElement? translation = call.Elements().FirstOrDefault(element => element.Name.LocalName == "Translation");
                     bool fov = translation?.Elements().FirstOrDefault(element => element.Name.LocalName == "PanTilt")?.Attribute("space")?.Value.Contains("Fov", StringComparison.Ordinal) == true;
                     double pan = Axis(translation, "PanTilt", "x");
@@ -214,16 +224,22 @@ public sealed partial class OnvifResponder
                 + Space("AbsoluteZoomPositionSpace", GenericZoom + "PositionGenericSpace", "0", "1", twoAxes: false);
         }
 
-        spaces += Space("RelativePanTiltTranslationSpace", GenericPanTilt + "TranslationGenericSpace", "-1", "1", twoAxes: true)
-            + Space("RelativeZoomTranslationSpace", GenericZoom + "TranslationGenericSpace", "-1", "1", twoAxes: false);
-        if (behaviour.FovTranslation)
+        if (!behaviour.NoRelativeMove)
         {
-            spaces += Space("RelativePanTiltTranslationSpace", GenericPanTilt + "TranslationSpaceFov", "-100", "100", twoAxes: true)
-                + Space("RelativeZoomTranslationSpace", GenericZoom + "TranslationSpaceFov", "-100", "100", twoAxes: false);
+            spaces += Space("RelativePanTiltTranslationSpace", GenericPanTilt + "TranslationGenericSpace", "-1", "1", twoAxes: true)
+                + Space("RelativeZoomTranslationSpace", GenericZoom + "TranslationGenericSpace", "-1", "1", twoAxes: false);
+            if (behaviour.FovTranslation)
+            {
+                spaces += Space("RelativePanTiltTranslationSpace", GenericPanTilt + "TranslationSpaceFov", "-100", "100", twoAxes: true)
+                    + Space("RelativeZoomTranslationSpace", GenericZoom + "TranslationSpaceFov", "-100", "100", twoAxes: false);
+            }
         }
 
-        spaces += Space("ContinuousPanTiltVelocitySpace", GenericPanTilt + "VelocityGenericSpace", "-1", "1", twoAxes: true)
-            + Space("ContinuousZoomVelocitySpace", GenericZoom + "VelocityGenericSpace", "-1", "1", twoAxes: false);
+        if (!behaviour.RelativeOnly)
+        {
+            spaces += Space("ContinuousPanTiltVelocitySpace", GenericPanTilt + "VelocityGenericSpace", "-1", "1", twoAxes: true)
+                + Space("ContinuousZoomVelocitySpace", GenericZoom + "VelocityGenericSpace", "-1", "1", twoAxes: false);
+        }
         return $"<tptz:PTZNode token=\"ptz_node\" FixedHomePosition=\"{(behaviour.FixedHome ? "true" : "false")}\"><tt:Name>PTZ</tt:Name><tt:SupportedPTZSpaces>{spaces}</tt:SupportedPTZSpaces>"
             + $"<tt:MaximumNumberOfPresets>{(behaviour.HidesPresetLimit ? 0 : behaviour.PresetSlots).ToString(CultureInfo.InvariantCulture)}</tt:MaximumNumberOfPresets>"
             + $"<tt:HomeSupported>{(behaviour.HomeClaimed ? "true" : "false")}</tt:HomeSupported></tptz:PTZNode>";

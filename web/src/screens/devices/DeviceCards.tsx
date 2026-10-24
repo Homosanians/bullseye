@@ -52,7 +52,11 @@ export function DeviceCards({
             <div className={styles.cardTitle}>
               <button
                 type="button"
-                className={styles.cardName}
+                className={
+                  alerts.has(device.id)
+                    ? `${styles.cardName} ${styles.cardNameBeside}`
+                    : styles.cardName
+                }
                 data-row-select=""
                 aria-pressed={device.id === selectedId}
                 // The focusable element carries the full name, for keyboard users.

@@ -257,6 +257,16 @@ public enum LiveLabels
     Off,
 }
 
+/// <summary>The control the PTZ panel shows (Task 89).</summary>
+public enum PtzPad
+{
+    /// <summary>Drag a stick to move the camera.</summary>
+    Joystick,
+
+    /// <summary>Up, down, left, right, zoom and home buttons.</summary>
+    Buttons,
+}
+
 /// <summary>How a picture fills a tile whose shape differs from the picture's (Task 63).</summary>
 public enum PictureFit
 {

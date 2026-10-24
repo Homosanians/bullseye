@@ -467,6 +467,12 @@ export interface MockControlPlane {
    */
   holdPtz(cameraId: string, by: 'person' | 'rule' | 'system', seconds: number): void;
   /**
+   * What a PTZ camera was told by moves and nudges, after the box applied the camera's axis settings (swap and invert), in order, for tests.
+   */
+  ptzTold(
+    cameraId: string,
+  ): readonly { pan: number; tilt: number; zoom: number; kind: 'move' | 'nudge' }[];
+  /**
    * Makes the stored settings hold something unreadable, until a save discards it, for tests:
    * the global layer, or one camera's.
    */
@@ -1487,6 +1493,22 @@ export function createMockControlPlane(
       if (result.status === 200 && typeof after === 'number') {
         ptz.setReturnHomeAfter(id, after);
       }
+      // The axes are applied by the box, so the mock camera follows what is saved for it.
+      if (result.status === 200) {
+        const axes: Partial<Record<'swap' | 'invertPan' | 'invertTilt', boolean>> = {};
+        const swap = request.values?.['ptz.swap_axes'];
+        const invertPan = request.values?.['ptz.invert_pan'];
+        const invertTilt = request.values?.['ptz.invert_tilt'];
+        if (typeof swap === 'boolean') axes.swap = swap;
+        if (typeof invertPan === 'boolean') axes.invertPan = invertPan;
+        if (typeof invertTilt === 'boolean') axes.invertTilt = invertTilt;
+        for (const path of request.inherit ?? []) {
+          if (path === 'ptz.swap_axes') axes.swap = false;
+          if (path === 'ptz.invert_pan') axes.invertPan = false;
+          if (path === 'ptz.invert_tilt') axes.invertTilt = false;
+        }
+        if (Object.keys(axes).length > 0) ptz.setAxes(id, axes);
+      }
       return settingsAnswer(result);
     },
 
@@ -1524,6 +1546,9 @@ export function createMockControlPlane(
 
     'POST devices/{id}/ptz/zoom': (request, id) =>
       findDevice(id) ? ptzAnswer(ptz.zoom(id, request)) : deviceMissing(),
+
+    'POST devices/{id}/ptz/nudge': (request, id) =>
+      findDevice(id) ? ptzAnswer(ptz.nudge(id, request)) : deviceMissing(),
 
     'GET devices/{id}/ptz/presets': (_request, id) =>
       findDevice(id) ? ptzAnswer(ptz.presets(id)) : deviceMissing(),
@@ -1644,6 +1669,7 @@ export function createMockControlPlane(
     holdPtz: (cameraId, by, seconds) => {
       ptz.hold(cameraId, by, seconds);
     },
+    ptzTold: (cameraId) => ptz.told(cameraId),
     signOut: () => {
       signedIn = false;
       phase1b.resetUser();

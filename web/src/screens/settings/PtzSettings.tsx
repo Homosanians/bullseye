@@ -5,7 +5,7 @@ import { Button } from '../../components/Button';
 import { SettingGroup } from '../../components/SettingRow';
 import { PtzCapabilityList, PtzSelfTestDialog } from '../ptz/PtzSelfTest';
 import ptzStyles from '../ptz/ptz.module.css';
-import { ReturnHomeSetting } from './sections';
+import { PtzControlRows, ReturnHomeSetting } from './sections';
 import { formatDateTime } from '../../time/boxTime';
 import styles from './settings.module.css';
 import type { SettingsScope } from './useSettingsScope';
@@ -52,6 +52,7 @@ export function PtzSettings({ deviceId, scope }: { deviceId: string; scope: Sett
         )}
       </div>
       <ReturnHomeSetting scope={scope} layer="camera" />
+      <PtzControlRows scope={scope} layer="camera" />
       {testing && (
         <PtzSelfTestDialog
           deviceId={deviceId}
