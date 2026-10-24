@@ -65,7 +65,15 @@ public class AccessControlTests
 
             (Role.Viewer, AccessAction.ViewLive or AccessAction.ViewRecordings or AccessAction.Export or AccessAction.ViewEvents) =>
                 inView ? Allow(AccessReason.InViewScope) : Deny(AccessReason.OutsideViewScope),
-            (Role.Viewer, AccessAction.EditCamera or AccessAction.AddCamera or AccessAction.ControlPtz) => Deny(AccessReason.RoleTooLow),
+            // ControlPtz needs EditDeviceSettings, which a viewer's default set lacks.
+            (Role.Viewer, AccessAction.ControlPtz) => Deny(AccessReason.PermissionMissing),
+
+            // Phase 1b: the viewer's default permissions hold none of these, so the permission is what is missing.
+            (Role.Viewer, AccessAction.EditCamera or AccessAction.AddCamera or AccessAction.DeleteCamera or AccessAction.DeleteFootage) =>
+                Deny(AccessReason.PermissionMissing),
+            // Every shape here leaves the view scope holding at least one camera, so cases are open.
+            (Role.Viewer or Role.Editor, AccessAction.UseApp or AccessAction.ManageCases) => Allow(AccessReason.RoleAllows),
+            (Role.Editor, AccessAction.DeleteCamera or AccessAction.DeleteFootage) => Deny(AccessReason.PermissionMissing),
 
             (Role.Editor, AccessAction.ViewLive or AccessAction.ViewRecordings or AccessAction.Export or AccessAction.ViewEvents) =>
                 inView ? Allow(AccessReason.InViewScope)
@@ -104,7 +112,10 @@ public class AccessControlTests
     {
         var viewer = new User("v", Role.Viewer, CameraScope.None, CameraScope.All);
 
-        Assert.All(AllActions, action => Assert.False(Decide(viewer, action, Camera).Allowed));
+        // UseApp names no camera and needs no scope. ManageCases needs a view scope holding a camera, which this one lacks.
+        Assert.All(
+            AllActions.Where(action => action is not AccessAction.UseApp),
+            action => Assert.False(Decide(viewer, action, Camera).Allowed));
     }
 
     [Theory]
@@ -143,7 +154,7 @@ public class AccessControlTests
 
     [Theory]
     [InlineData(-1)]
-    [InlineData(12)]
+    [InlineData(16)]
     [InlineData(99)]
     public void An_action_value_outside_the_enum_is_denied_for_every_role_with_or_without_a_camera(int value)
     {
@@ -320,6 +331,8 @@ public class AccessControlTests
     [MemberData(nameof(TokenMatrix))]
     public void Owner_role_by_token_role_by_action_by_scope(Role ownerRole, Role tokenRole, AccessAction action, bool inView, bool inEdit)
     {
+        // This oracle assumes default owner sets: users built with new User(...) hold their role's
+        // default permissions. Custom sets are covered in AccessDecisionTableTests.
         var owner = new User(
             "o",
             ownerRole,
@@ -349,7 +362,13 @@ public class AccessControlTests
             {
                 AccessAction.ViewLive or AccessAction.ViewRecordings or AccessAction.Export or AccessAction.ViewEvents => ownerViews && inToken,
                 AccessAction.EditCamera or AccessAction.ControlPtz => role != Role.Viewer && ownerEdits && inToken,
-                AccessAction.DeleteCamera or AccessAction.TestPtz => role == Role.Admin && inToken,
+                AccessAction.DeleteCamera or AccessAction.DeleteFootage or AccessAction.TestPtz => role == Role.Admin && inToken,
+                AccessAction.UseApp => true,
+
+                // Playback on at least one camera: the owner reaches one and the token's scope lets one through.
+                // An editor's edit scope counts only when the token itself acts as an editor.
+                AccessAction.ManageCases =>
+                    (ownerRole == Role.Admin || inView || (role == Role.Editor && inEdit)) && tokenScope != CameraScope.None,
 
                 // The token's scope is about cameras; it does not touch what concerns none.
                 AccessAction.AddCamera => role != Role.Viewer,
@@ -416,7 +435,7 @@ public class AccessControlTests
 
         Assert.True(AccessControl.Decide(who, AccessAction.ViewLive, Camera).Allowed);
         Assert.Equal(Deny(AccessReason.OutsideViewScope), AccessControl.Decide(who, AccessAction.ViewLive, "yard"));
-        Assert.Equal(Deny(AccessReason.RoleTooLow), AccessControl.Decide(who, AccessAction.EditCamera, Camera));
+        Assert.Equal(Deny(AccessReason.PermissionMissing), AccessControl.Decide(who, AccessAction.EditCamera, Camera));
         Assert.Equal(Deny(AccessReason.AdminOnly), AccessControl.Decide(who, AccessAction.ManageUsers));
     }
 
@@ -441,7 +460,7 @@ public class AccessControlTests
         Assert.True(AccessControl.Decide(new Principal(before, token), AccessAction.EditCamera, Camera).Allowed);
         Assert.Equal(Deny(AccessReason.OutsideViewScope), AccessControl.Decide(new Principal(scopedDown, token), AccessAction.ViewLive, Camera));
         Assert.True(AccessControl.Decide(new Principal(scopedDown, token), AccessAction.ViewLive, "yard").Allowed);
-        Assert.Equal(Deny(AccessReason.RoleTooLow), AccessControl.Decide(new Principal(demoted, token), AccessAction.EditCamera, Camera));
+        Assert.Equal(Deny(AccessReason.PermissionMissing), AccessControl.Decide(new Principal(demoted, token), AccessAction.EditCamera, Camera));
     }
 
     [Fact]

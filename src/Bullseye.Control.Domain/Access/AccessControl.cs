@@ -21,6 +21,18 @@ public enum AccessAction
 
     /// <summary>Run the PTZ self-test, which moves the camera and writes a test preset to it: admins only, for the cameras in their scope.</summary>
     TestPtz,
+
+    /// <summary>Open the app at all: every signed-in user, whatever their permissions.</summary>
+    UseApp,
+
+    /// <summary>Delete a camera's recorded footage: needs the DeleteFootage permission and the camera in view.</summary>
+    DeleteFootage,
+
+    /// <summary>Open, change and close cases: needs Playback.</summary>
+    ManageCases,
+
+    /// <summary>Read the audit log: admins only.</summary>
+    ViewAudit,
 }
 
 /// <summary>Why a decision came out as it did. Goes to the audit log with the decision.</summary>
@@ -67,6 +79,9 @@ public enum AccessReason
 
     /// <summary>Denied: nobody is asking; the principal or its user is missing.</summary>
     NoPrincipal,
+
+    /// <summary>Denied: the user lacks the permission the action needs, or one it depends on.</summary>
+    PermissionMissing,
 }
 
 public readonly record struct AccessDecision(bool Allowed, AccessReason Reason);
@@ -99,8 +114,21 @@ public static class AccessControl
             or AccessAction.ViewEvents
             or AccessAction.EditCamera
             or AccessAction.DeleteCamera
+            or AccessAction.DeleteFootage
             or AccessAction.ControlPtz
             or AccessAction.TestPtz;
+
+    /// <summary>The permission an action needs of a non-admin owner, or None when it needs none.</summary>
+    private static Permissions Needed(AccessAction action) => action switch
+    {
+        AccessAction.ViewLive or AccessAction.ViewEvents => Permissions.Live,
+        AccessAction.ViewRecordings or AccessAction.ManageCases => Permissions.Playback,
+        AccessAction.Export => Permissions.PlaybackDownload,
+        AccessAction.DeleteFootage => Permissions.DeleteFootage,
+        AccessAction.EditCamera or AccessAction.AddCamera or AccessAction.ControlPtz => Permissions.EditDeviceSettings,
+        AccessAction.DeleteCamera => Permissions.RemoveDevice,
+        _ => Permissions.None,
+    };
 
     /// <summary>
     /// Decides one request. For a token, pass the owner as they are now: the token's
@@ -155,10 +183,30 @@ public static class AccessControl
             return Deny(AccessReason.RoleTooLow);
         }
 
+        // The owner's permissions come first: an admin holds them all, anyone else needs the
+        // action's permission and its whole parent chain, so a set that is not closed never
+        // grants more than its closed part. A token acting with a lower role than its owner
+        // is held to what that role holds by default as well, so it never does what its own
+        // role alone could not (an editor token on an admin cannot delete a camera).
+        Permissions needed = Needed(action);
+        Permissions held = owner.Role == Role.Admin ? Permissions.All : owner.Permissions;
+        if (Rank(role) < Rank(owner.Role))
+        {
+            held &= PermissionRules.DefaultFor(role);
+        }
+
+        bool permitted = needed == Permissions.None || PermissionRules.Holds(held, needed);
+
         // Every action is named in a switch below. An action nobody named is denied,
         // so a value added to the enum later allows nothing until it is given a rule.
         if (!ConcernsCamera(action))
         {
+            // A request that names no camera is judged on permissions first.
+            if (!permitted)
+            {
+                return Deny(AccessReason.PermissionMissing);
+            }
+
             switch (action)
             {
                 case AccessAction.AddCamera:
@@ -169,8 +217,25 @@ public static class AccessControl
                         _ => Deny(AccessReason.RoleTooLow),
                     };
 
+                case AccessAction.ManageCases:
+                    // D2: Playback on at least one camera. The user's view scope (or, for an
+                    // editor, edit scope) and the token's scope must each hold a camera.
+                    bool ownerReaches = owner.Role == Role.Admin
+                        || HasCamera(owner.ViewScope)
+                        || (role == Role.Editor && owner.Role == Role.Editor && HasCamera(owner.EditScope));
+                    if (!ownerReaches || (tokenScope is not null && !HasCamera(tokenScope)))
+                    {
+                        return Deny(AccessReason.OutsideViewScope);
+                    }
+
+                    return Allow(role == Role.Admin ? AccessReason.Admin : AccessReason.RoleAllows);
+
+                case AccessAction.UseApp:
+                    return Allow(role == Role.Admin ? AccessReason.Admin : AccessReason.RoleAllows);
+
                 case AccessAction.ManageUsers:
                 case AccessAction.ChangeSystemSettings:
+                case AccessAction.ViewAudit:
                 case AccessAction.TuneStream:
                     return role == Role.Admin ? Allow(AccessReason.Admin) : Deny(AccessReason.AdminOnly);
 
@@ -187,6 +252,12 @@ public static class AccessControl
         if (!CameraIds.IsCanonical(cameraId))
         {
             return Deny(AccessReason.InvalidCameraId);
+        }
+
+        // The camera is well formed; now what the user may do at all.
+        if (!permitted)
+        {
+            return Deny(AccessReason.PermissionMissing);
         }
 
         // What the owner's own role and scopes give on this camera, cut down to the token's scope.
@@ -226,13 +297,17 @@ public static class AccessControl
                     : Deny(AccessReason.OutsideEditScope);
 
             case AccessAction.DeleteCamera:
-                if (role != Role.Admin)
+                // Q12: no longer admin-only. It needs RemoveDevice (checked above) and the camera in the edit scope.
+                if (role == Role.Viewer)
                 {
-                    return Deny(AccessReason.AdminOnly);
+                    return Deny(AccessReason.RoleTooLow);
                 }
 
-                return inEdit ? Allow(AccessReason.Admin) : Deny(AccessReason.OutsideEditScope);
+                return inEdit
+                    ? Allow(role == Role.Admin ? AccessReason.Admin : AccessReason.InEditScope)
+                    : Deny(AccessReason.OutsideEditScope);
 
+            case AccessAction.DeleteFootage:
             case AccessAction.ViewLive:
             case AccessAction.ViewRecordings:
             case AccessAction.Export:
@@ -252,6 +327,10 @@ public static class AccessControl
                 return Deny(AccessReason.UnknownAction);
         }
     }
+
+    /// <summary>True when the scope can reach at least one camera: anything but a "none except" list with nothing in it.</summary>
+    private static bool HasCamera(CameraScope? scope) =>
+        scope is not null && (scope.Kind == ScopeKind.AllExcept || scope.Cameras.Count > 0);
 
     private static int Rank(Role role) => role switch
     {

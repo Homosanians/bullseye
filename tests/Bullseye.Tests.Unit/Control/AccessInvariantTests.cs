@@ -189,7 +189,17 @@ public class AccessInvariantTests
             Assert.DoesNotContain(deleted, tokenAfter.Scope?.Cameras ?? []);
             foreach ((AccessAction Action, string? Camera) request in Requests().Where(request => request.Camera != deleted))
             {
-                Assert.Equal(Allowed(new Principal(user, token), request), Allowed(new Principal(userAfter, tokenAfter), request));
+                bool before = Allowed(new Principal(user, token), request);
+                bool after = Allowed(new Principal(userAfter, tokenAfter), request);
+                if (request.Action == AccessAction.ManageCases)
+                {
+                    // It asks whether a scope holds any camera: deleting one may close it, never open it (D2).
+                    Assert.True(!after || before, Describe(user, request));
+                }
+                else
+                {
+                    Assert.Equal(before, after);
+                }
             }
         }
     }
@@ -299,7 +309,21 @@ public class AccessInvariantTests
 
             foreach ((AccessAction Action, string? Camera) request in Requests().Where(request => request.Camera != id))
             {
-                Assert.Equal(Allowed(new Principal(user, token), request), Allowed(new Principal(after, tokenAfter), request));
+                bool before = Allowed(new Principal(user, token), request);
+                bool afterAllowed = Allowed(new Principal(after, tokenAfter), request);
+                if (request.Action == AccessAction.ManageCases)
+                {
+                    // Dropping a listed id may close ManageCases, never open it (D2). The editor who added
+                    // the camera is granted it, which may open ManageCases, so nothing is asserted for them.
+                    if (!addedIt)
+                    {
+                        Assert.True(!afterAllowed || before, Describe(user, request));
+                    }
+                }
+                else
+                {
+                    Assert.Equal(before, afterAllowed);
+                }
             }
         }
     }
