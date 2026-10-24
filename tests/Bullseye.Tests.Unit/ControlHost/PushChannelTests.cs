@@ -325,7 +325,7 @@ public sealed class PushChannelTests
 
             try
             {
-                await Task.Delay(Delay);
+                await Task.Delay(Delay, cancellation);
                 return Answer(subscription);
             }
             finally
