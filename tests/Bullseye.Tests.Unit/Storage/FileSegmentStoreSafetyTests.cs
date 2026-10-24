@@ -725,13 +725,19 @@ public sealed class FileSegmentStoreSafetyTests : IDisposable
             using FileStream empty = File.Create(Path.Combine(HourDirectory, Path.GetFileName(SegmentPath.For(new SegmentId("gate", StreamRole.Sub, hourStart.AddMilliseconds(i * 100))))));
         }
 
+        // What one plain read of the directory costs on this machine now, as a measure of how fast it is at the moment:
+        // a loaded machine slows the baseline and the listing alike, where a fixed number of seconds is judged by neither.
+        var baseline = System.Diagnostics.Stopwatch.StartNew();
+        int plain = new DirectoryInfo(HourDirectory).GetFileSystemInfos().Length;
+        baseline.Stop();
         var clock = System.Diagnostics.Stopwatch.StartNew();
         int listed = store.List().Count();
         clock.Stop();
 
+        Assert.Equal(count, plain);
         Assert.Equal(count, listed);
-        // About a tenth of a second when written, several seconds when each entry cost a refresh and a link lookup.
-        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(3), $"Listing {count} files took {clock.Elapsed}.");
+        // About five times the plain read when written (measured: 4 to 6), and seconds when each entry cost a refresh and a link lookup.
+        Assert.True(clock.Elapsed < baseline.Elapsed * 20 + TimeSpan.FromMilliseconds(250), $"Listing {count} files took {clock.Elapsed}, where reading the directory once took {baseline.Elapsed}.");
     }
 
     [UnreadableDirectoryFact]
