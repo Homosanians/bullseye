@@ -203,8 +203,14 @@ test('a tile opens large on main, with its name as the heading, and Escape takes
   expect(screen.getByRole('status')).toHaveTextContent('Gate, shown large on the main stream.');
   expect(screen.getByRole('button', { name: 'Back to all cameras' })).toBeInTheDocument();
   // The main socket is the one the press opened: one more socket in all, and the sub picture stays.
+  // The one-camera scroller listens to the events socket for its marks (Task 39): the 12th.
   const main = await socketOf('gate', 'main');
-  expect(sockets.opened).toHaveLength(11);
+  expect(
+    sockets.opened.filter((socket) => !bare(socket.url).endsWith('/events/stream')),
+  ).toHaveLength(11);
+  expect(
+    sockets.opened.filter((socket) => bare(socket.url).endsWith('/events/stream')),
+  ).toHaveLength(1);
   expect(sub.closed).toBe(false);
   // The other tiles are the thumbnails beside it (Task 44): in the keyboard's reach, without
   // their own stream switch.
