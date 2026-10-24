@@ -104,6 +104,7 @@ export function fixedLayout(input: {
     });
   }
 
+  // Full screen is exempt from the minimum tile width: the grid fills the screen as it fits.
   let fitWidth: number | null = null;
   if (height !== null && !reflowed && width > 0 && height > 0) {
     const byWidth = (width - (shape.columns - 1) * gap) / shape.columns;
@@ -116,6 +117,10 @@ export function fixedLayout(input: {
 /**
  * Tiles per screen of an automatic view with cycling on (D5): as many as fit without scrolling at
  * the minimum tile, at least 1. `count` is the number of cameras.
+ *
+ * Deliberately uses `wallColumns`' fixed 200 px minimum, not `minTileWidth`, so on a phone an
+ * automatic view keeps today's All cameras sizes (Q6 only lowers the minimum of fixed grids;
+ * D5 keeps the automatic grid as it is). Do not "fix" this to 160.
  */
 export function autoPerPage(
   count: number,
@@ -126,7 +131,8 @@ export function autoPerPage(
   const columns = wallColumns(count, screen, gap, 1);
   const tile = (screen.width - (columns - 1) * gap) / columns;
   const rows = Math.floor((screen.height + gap) / ((tile * 9) / 16 + gap));
-  return Math.max(1, columns * rows);
+  // Where not even one row fits, a page is one full row: the wall scrolls.
+  return columns * Math.max(1, rows);
 }
 
 /** Pages of a fixed view: its `pages`. Pages of an automatic view with cycling on: how many screens its cameras need at the minimum tile (D5); 1 otherwise. */

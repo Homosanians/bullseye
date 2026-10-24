@@ -36,6 +36,10 @@ describe('layout rule', () => {
           });
           const tile = (width - (columns - 1) * gap) / columns;
           expect(tile).toBeGreaterThanOrEqual(minTileWidth(width));
+          if (columns < presetShape(preset).columns) {
+            const wider = (width - columns * gap) / (columns + 1);
+            expect(wider).toBeLessThan(minTileWidth(width));
+          }
         }
       }
     }
@@ -55,14 +59,41 @@ describe('layout rule', () => {
     expect(r.reflowed).toBe(false);
   });
 
-  it('a reflowed grid lists its slots in the same order as the full grid', () => {
-    const slots = ids(16);
-    const args = { preset: '4x4' as const, slots, page: 0, gap: 8, height: null, editing: false };
-    const full = fixedLayout({ ...args, width: 1600 });
-    const narrow = fixedLayout({ ...args, width: 400 });
-    expect(narrow.reflowed).toBe(true);
-    expect(narrow.columns).toBe(2);
-    expect(narrow.placed.map((p) => p.slot)).toEqual(full.placed.map((p) => p.slot));
+  it('a reflowed second page of a one large view starts with the large tile, span cut to the columns', () => {
+    const r = fixedLayout({
+      preset: '1+5',
+      slots: ids(12),
+      page: 1,
+      width: 375,
+      height: null,
+      gap: 8,
+      editing: false,
+    });
+    expect(r.reflowed).toBe(true);
+    expect(r.placed.map((p) => p.slot)).toEqual([6, 7, 8, 9, 10, 11]);
+    expect(r.placed[0]).toEqual({ slot: 6, span: 2 });
+    expect(r.placed.slice(1).every((p) => p.span === 1)).toBe(true);
+  });
+
+  it('the columns follow the width at the known breakpoints', () => {
+    const cols = (preset: Parameters<typeof fixedLayout>[0]['preset'], width: number) => {
+      const r = fixedLayout({
+        preset,
+        slots: ids(presetShape(preset).slotsPerPage),
+        page: 0,
+        width,
+        height: null,
+        gap: 8,
+        editing: false,
+      });
+      return [r.columns, r.placed[0]?.span];
+    };
+    expect(cols('4x4', 375)[0]).toBe(2);
+    expect(cols('4x4', 599)[0]).toBe(3);
+    expect(cols('4x4', 600)[0]).toBe(2);
+    expect(cols('1+12', 700)).toEqual([3, 2]);
+    expect(cols('1+5', 375)).toEqual([2, 2]);
+    expect(cols('1+12', 375)).toEqual([2, 2]);
   });
 
   it('a one large preset reflows with the large tile first and its span cut to the columns', () => {
@@ -153,6 +184,18 @@ describe('layout rule', () => {
     expect(pageCount(view, screen, 8)).toBe(Math.ceil(40 / perPage));
     expect(pageCount({ ...view, slots: ids(2) }, screen, 8)).toBe(1);
     expect(autoPage(ids(40), 1, perPage)).toEqual(ids(40).slice(perPage, perPage * 2));
+  });
+
+  it('a screen too short for one row still holds one full row', () => {
+    const n = autoPerPage(40, { width: 1000, height: 100 }, 8);
+    expect(n).toBe(4);
+    expect(
+      pageCount(
+        { layout: { kind: 'auto' }, slots: ids(40), cycle: { on: true, seconds: 10 } },
+        { width: 1000, height: 100 },
+        8,
+      ),
+    ).toBe(Math.ceil(40 / n));
   });
 
   it('an automatic view without cycling has one page', () => {
