@@ -126,7 +126,7 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
     private readonly Func<string, CancellationToken, Task>? _prepare;
     private readonly Action<string, string, TimeSpan>? _sent;
     private PtzVelocity _lastSent;
-    private long _lastSentAt;
+    private long? _lastSentAt;
     private TimeSpan _lastSentTimeout;
     private ITimer? _deadline;
     private TaskCompletionSource? _interrupt;
@@ -697,9 +697,9 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
 
         // The same move again within the minimum interval (a held control resending) is not sent: the camera has it, and what it came for is a longer time,
         // which the watchdog below keeps. A move that differs is not held back by more than the short gap that keeps a flood of changes from reaching the camera.
-        if (_lastSentAt != 0 && _sentMoving)
+        if (_lastSentAt is { } lastSentAt && _sentMoving)
         {
-            TimeSpan since = _time.GetElapsedTime(_lastSentAt, started);
+            TimeSpan since = _time.GetElapsedTime(lastSentAt, started);
             if (_velocity == _lastSent && newest.Timeout <= _lastSentTimeout && since < _options.MinInterval)
             {
                 _until = Math.Max(_until, After(newest.Timeout + (newest.Grace ?? _options.WatchdogGrace)));
@@ -963,7 +963,7 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
             long stopStarted = _time.GetTimestamp();
             await SendBoundedAsync(token => _sendStop(_cameraId, token), _options.StopSendTimeout, outer).ConfigureAwait(false);
             ReportSent("stop", _time.GetElapsedTime(stopStarted));
-            _lastSentAt = 0;
+            _lastSentAt = null;
             if (_failures > 0)
             {
                 int tries = _failures + 1;
