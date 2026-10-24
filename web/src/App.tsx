@@ -67,7 +67,7 @@ const MORE_ITEMS = ALL_ITEMS.filter((item) => !BAR_AREA_IDS.includes(item.id));
 
 /** The app shell: top bar, icon rail and the current area's screen. */
 export function App({
-  session = { state: 'signedIn', userName: 'Admin' },
+  session = { state: 'signedIn', userName: 'Admin', me: null },
   onSignOut = () => undefined,
 }: {
   session?: Session;

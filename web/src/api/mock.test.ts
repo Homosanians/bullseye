@@ -246,16 +246,22 @@ test('an address with a login in it, or not rtsp, is refused field by field', as
   expect(JSON.stringify(refused)).not.toContain('secret');
 });
 
-test('rtsps addresses are accepted, and a name over 64 characters is not', async () => {
+test('rtsps addresses are refused until RTSPS ingest exists, and a name over 64 characters is not', async () => {
   const { client } = box();
   const request = {
     name: 'Secure',
-    mainAddress: 'rtsps://192.0.2.81/main',
+    mainAddress: 'rtsp://192.0.2.81/main',
     subAddress: null,
     username: '',
     password: '',
   };
 
+  const refused = await problemOf(
+    client.startManualAdoption({ ...request, mainAddress: 'rtsps://192.0.2.81/main' }),
+  );
+  expect(refused.errors).toEqual([
+    { path: 'mainAddress', message: 'RTSPS streams are not supported yet; use rtsp://.' },
+  ]);
   expect((await client.startManualAdoption(request)).camera.address).toBe('192.0.2.81');
 
   const long = await problemOf(client.startManualAdoption({ ...request, name: 'x'.repeat(65) }));
@@ -782,7 +788,7 @@ test('a camera that needs its login is given it again, and the alert goes', asyn
     username: 'viewer',
     password: 'made-up-1',
     mainAddress: 'rtsp://192.0.2.10:554/main',
-    subAddress: 'rtsps://192.0.2.10/sub',
+    subAddress: 'rtsp://192.0.2.10/sub',
   });
 
   expect((await client.getHealth()).alerts).toEqual([]);
