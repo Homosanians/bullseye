@@ -6,6 +6,7 @@ using Bullseye.Control.Host.Events;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Media;
 using Bullseye.Control.Host.Store;
+using Bullseye.Control.Host.Time;
 using Bullseye.Control.Onvif;
 using Bullseye.Tests.Unit.CameraSim;
 using Bullseye.Tests.Unit.Media;
@@ -197,6 +198,13 @@ internal sealed class ControlHostFixture : IAsyncDisposable
             builder.Services.Remove(logServices);
         }
 
+        // Likewise the box's NTP status and the watch over the cameras' clocks (Task 34): left out unless a test puts them back with
+        // services.AddHostedService<ClockServices>().
+        foreach (ServiceDescriptor clockServices in builder.Services.Where(descriptor => descriptor.ServiceType == typeof(IHostedService) && descriptor.ImplementationType == typeof(ClockServices)).ToList())
+        {
+            builder.Services.Remove(clockServices);
+        }
+
         // The fake media core, before the caller's services, so a test can swap in another.
         builder.Services.RemoveAll<IMediaCore>();
         builder.Services.AddSingleton<IMediaCore>(new FakeMediaCore());
@@ -209,6 +217,10 @@ internal sealed class ControlHostFixture : IAsyncDisposable
         builder.Services.AddSingleton<HostResolver>(_ => (_, _) => Task.FromResult<IPAddress[]>([]));
         builder.Services.RemoveAll<OnvifConnector>();
         builder.Services.AddSingleton<OnvifConnector>(_ => _ => new SimulatedCameraHandler(new OnvifResponder(SimulatedCamera.Cam1, TimeProvider.System)) { Unreachable = true });
+
+        // Nor does the box ask an NTP server (Task 34): none answers, unless the test registers its own.
+        builder.Services.RemoveAll<NtpQuery>();
+        builder.Services.AddSingleton<NtpQuery>(_ => (_, _) => Task.FromResult<NtpAnswer?>(null));
 
         // Nor does a scan (Task 47): every port is closed, no unicast probe is answered, and the
         // box's own network is a documentation one.
