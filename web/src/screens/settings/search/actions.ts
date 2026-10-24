@@ -17,9 +17,12 @@ export interface SearchAction {
   /** Words people search with, besides the label. */
   keywords: readonly string[];
   href: string;
+  /** The page it is on, as the result reads: "Cameras" when not given. */
+  place?: string;
 }
 
 const cameras = `${areaHref('settings')}/cameras`;
+const users = `${areaHref('settings')}/users`;
 const WHERE =
   "Choose a camera, then open its Streams tab. The camera's own settings are read from it.";
 
@@ -70,6 +73,59 @@ export const SEARCH_ACTIONS: readonly SearchAction[] = [
     where: WHERE,
     keywords: ['gop', 'group of pictures', 'i-frame', 'iframe', 'keyframes', 'tile starts slowly'],
     href: cameras,
+  },
+  {
+    id: 'users',
+    label: 'Users',
+    place: 'Users & Access',
+    where: 'Add, change, disable or delete the people who sign in to this box.',
+    keywords: ['people', 'accounts', 'add user', 'new user', 'members', 'who can sign in', 'admin'],
+    href: users,
+  },
+  {
+    id: 'invite',
+    label: 'Invite',
+    place: 'Users & Access',
+    where: 'Add a user with an invite link, or choose a person and send a new invite.',
+    keywords: ['invitation', 'invite link', 'send invite', 'new user', 'join', 'first sign-in'],
+    href: users,
+  },
+  {
+    id: 'permissions',
+    label: 'Permissions',
+    place: 'Users & Access',
+    where:
+      'Choose a person, then Custom, to tick what they may do. The cameras they may watch or change are set there too.',
+    keywords: [
+      'access',
+      'level',
+      'custom',
+      'roles',
+      'playback download',
+      'delete footage',
+      'edit device settings',
+      'remove device',
+      'camera scope',
+      'which cameras',
+    ],
+    href: users,
+  },
+  {
+    id: 'live-only',
+    label: 'Live only',
+    place: 'Users & Access',
+    where:
+      "A level for people who may watch live video and nothing else. Set it on a person's panel.",
+    keywords: ['live only user', 'viewer', 'no playback', 'level'],
+    href: users,
+  },
+  {
+    id: 'password',
+    label: 'Set a password',
+    place: 'Users & Access',
+    where: 'Choose a person, then Set a password. They must change it the first time they sign in.',
+    keywords: ['reset password', 'first password', 'must change', 'change password'],
+    href: users,
   },
 ];
 

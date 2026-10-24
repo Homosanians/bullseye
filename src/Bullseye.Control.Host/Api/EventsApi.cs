@@ -30,13 +30,6 @@ public sealed record EventListModel(IReadOnlyList<BoxEventModel> Items, [propert
 public sealed record EventStreamMessage(string Type, BoxEventModel Event);
 
 /// <summary>
-/// Who the events are filtered for. The signed-in user, unless a test registers a source that acts as another
-/// (until the users of Phase 1b exist to sign in as).
-/// </summary>
-/// <returns>The viewer, or null for none.</returns>
-internal delegate Principal? EventViewerSource(HttpContext context);
-
-/// <summary>
 /// The event list and the live event stream (D7, Q3). Every route needs a session (<see cref="AccessAction.UseApp"/>)
 /// and every row is filtered for the user on the server, before it is sent, never in the browser: an event about a
 /// camera goes to a user whose view scope holds that camera and who has Live (<see cref="AccessAction.ViewEvents"/>),
@@ -98,9 +91,6 @@ public static class EventsApi
 
     internal static BoxEventModel Model(BoxEvent e) => new(e.Id, e.Source, e.Kind, e.CameraId, e.Severity, e.StartUtc, e.EndUtc, e.Message);
 
-    private static Principal? ViewerOf(HttpContext context) =>
-        context.RequestServices.GetService<EventViewerSource>() is { } source ? source(context) : context.Principal();
-
     private static IResult ListEvents(HttpContext context, EventStore store, string? from, string? to, string? source, string? kind, string? camera, string? before, string? limit)
     {
         List<FieldError> errors = [];
@@ -122,7 +112,7 @@ public static class EventsApi
             return Problems.Invalid([.. errors]);
         }
 
-        if (ViewerOf(context) is not { } viewer)
+        if (context.Principal() is not { } viewer)
         {
             return Problems.NoSession();
         }
@@ -184,7 +174,7 @@ public static class EventsApi
             return Problems.Of(StatusCodes.Status400BadRequest, Problems.Validation, "This address is a WebSocket");
         }
 
-        if (ViewerOf(context) is not { } viewer)
+        if (context.Principal() is not { } viewer)
         {
             return Problems.NoSession();
         }

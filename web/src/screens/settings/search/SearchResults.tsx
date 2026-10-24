@@ -195,6 +195,7 @@ export function SearchResults({
   onLeaveTop,
 }: SearchResultsProps) {
   const { query, hits, searchedAs } = search;
+  const { isAdmin } = usePermissions();
   const mark = useMemo(
     () =>
       (label: string): ReactNode =>
@@ -212,11 +213,14 @@ export function SearchResults({
   const shown = text.trim();
   const typing = shown.length < MIN_LETTERS;
   // Things a camera's panel has (its stream settings): found beside the cards, not among them.
-  const actions = useMemo(() => (typing ? [] : matchActions(query)), [typing, query]);
+  const actions = useMemo(
+    () => (typing ? [] : matchActions(query).filter((a) => isAdmin || !isAdminOnlyHref(a.href))),
+    [typing, query, isAdmin],
+  );
   const status = typing
     ? null
     : hits.length === 0 && actions.length > 0
-      ? `${actions.length} ${actions.length === 1 ? 'camera setting matches' : 'camera settings match'} “${shown}”.`
+      ? `${actions.length} ${actions.length === 1 ? 'setting matches' : 'settings match'} “${shown}”.`
       : hits.length === 0
         ? `No settings match “${shown}”.`
         : `${hits.length} ${hits.length === 1 ? 'section matches' : 'sections match'} “${
