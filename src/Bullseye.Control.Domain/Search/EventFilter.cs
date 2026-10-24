@@ -51,6 +51,7 @@ public sealed record EventFilter(
 {
     public const int MaxCameras = 64;
     public const int MaxTypes = 64;
+    public const int MaxSources = 64;
     public const int MaxLimit = 200;
     public const int DefaultLimit = 50;
     public const int CountCap = 1000;

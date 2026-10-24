@@ -151,7 +151,7 @@ public static class EventsApi
         return Results.Ok(new EventListModel(kept, more && kept.Count < count ? cursor : null));
     }
 
-    private static DateTimeOffset? Time(string? value, string field, List<FieldError> errors)
+    internal static DateTimeOffset? Time(string? value, string field, List<FieldError> errors)
     {
         if (value is null)
         {

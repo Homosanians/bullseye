@@ -23,6 +23,8 @@ public sealed record EventSearchResponseModel(
 /// </summary>
 public static class SearchApi
 {
+    private const int MaxBeforeLength = 64;
+
     public static void Map(RouteGroupBuilder api)
     {
         ArgumentNullException.ThrowIfNull(api);
@@ -36,8 +38,8 @@ public static class SearchApi
     private static async Task<IResult> SearchEventsAsync(HttpContext context, EventSearch search, string? from, string? to, string[]? camera, string[]? source, string[]? type, string? before, string? limit)
     {
         List<FieldError> errors = [];
-        DateTimeOffset? start = Time(from, "from", errors);
-        DateTimeOffset? end = Time(to, "to", errors);
+        DateTimeOffset? start = EventsApi.Time(from, "from", errors);
+        DateTimeOffset? end = EventsApi.Time(to, "to", errors);
         if (start is { } s && end is { } e && e <= s)
         {
             errors.Add(new FieldError("to", "Must be after from."));
@@ -84,6 +86,18 @@ public static class SearchApi
             errors.Add(new FieldError("type", $"At most {EventFilter.MaxTypes.ToString(CultureInfo.InvariantCulture)} types."));
         }
 
+        string[] sources = [.. (source ?? []).Where(name => name.Length > 0).Distinct(StringComparer.Ordinal)];
+        if (sources.Length > EventFilter.MaxSources)
+        {
+            errors.Add(new FieldError("source", $"At most {EventFilter.MaxSources.ToString(CultureInfo.InvariantCulture)} sources."));
+        }
+
+        // An event id is 28 characters; anything much longer is not one.
+        if (before is { Length: > MaxBeforeLength })
+        {
+            errors.Add(new FieldError("before", "Must be an event id."));
+        }
+
         if (errors.Count > 0)
         {
             return Problems.Invalid([.. errors]);
@@ -94,26 +108,9 @@ public static class SearchApi
             return Problems.NoSession();
         }
 
-        string[] sources = [.. (source ?? []).Where(name => name.Length > 0).Distinct(StringComparer.Ordinal)];
         var filter = new EventFilter(start, end, cameras, sources, types, string.IsNullOrEmpty(before) ? null : before, count);
         EventSearchResult result = await search.RunAsync(viewer, filter, context.RequestAborted).ConfigureAwait(false);
         context.Response.Headers["Server-Timing"] = string.Create(CultureInfo.InvariantCulture, $"search;dur={result.Took.TotalMilliseconds:0.#}");
         return Results.Ok(new EventSearchResponseModel(result.Items, result.Next, result.Total));
-    }
-
-    private static DateTimeOffset? Time(string? value, string field, List<FieldError> errors)
-    {
-        if (value is null)
-        {
-            return null;
-        }
-
-        if (DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTimeOffset at))
-        {
-            return at;
-        }
-
-        errors.Add(new FieldError(field, $"{field} must be a time such as 2026-10-13T08:00:00Z."));
-        return null;
     }
 }

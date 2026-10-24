@@ -39,10 +39,165 @@ public sealed class EventSearchStore(LogDatabase database)
 
         using SqliteConnection connection = database.Connect();
         using SqliteCommand command = connection.CreateCommand();
+        BuildLane(command, lane, lowerId, upperId, fromMs, take, cameraIn);
+        return Read(command);
+    }
+
+    /// <summary>The statement of <see cref="Lane"/> as SQLite plans it, one line per step. Built by the code that reads, so a plan test cannot drift from it.</summary>
+    internal IReadOnlyList<string> PlanLane(Lane lane, string lowerId, string upperId, long? fromMs, int take, IReadOnlyList<string>? cameraIn = null) =>
+        Plan(command => BuildLane(command, lane, lowerId, upperId, fromMs, take, cameraIn));
+
+    /// <summary>The statement of <see cref="Open"/> as SQLite plans it.</summary>
+    internal IReadOnlyList<string> PlanOpen(IReadOnlyList<Lane> lanes, long? toMs, string upperId, int cap, IReadOnlyList<string>? cameraIn = null) =>
+        Plan(command => BuildOpen(command, lanes, toMs, upperId, cap, cameraIn));
+
+    /// <summary>The statement of <see cref="Count"/> as SQLite plans it.</summary>
+    internal IReadOnlyList<string> PlanCount(Lane lane, string lowerId, string upperId, long? fromMs, int cap, IReadOnlyList<string>? cameraIn = null) =>
+        Plan(command => BuildCount(command, lane, lowerId, upperId, fromMs, cap, cameraIn));
+
+    private List<string> Plan(Action<SqliteCommand> build)
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        build(command);
+        command.CommandText = "EXPLAIN QUERY PLAN " + command.CommandText;
+        List<string> lines = [];
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            lines.Add(reader.GetString(3));
+        }
+
+        return lines;
+    }
+
+    private static void BuildLane(SqliteCommand command, Lane lane, string lowerId, string upperId, long? fromMs, int take, IReadOnlyList<string>? cameraIn)
+    {
         string where = ClosedWhere(command, lane, lowerId, upperId, fromMs, cameraIn);
         command.CommandText = $"SELECT {Columns} FROM events {IndexHint(lane)}WHERE {where} ORDER BY id DESC LIMIT $take;";
         command.Parameters.AddWithValue("$take", take);
-        return Read(command);
+    }
+
+    private static void BuildCount(SqliteCommand command, Lane lane, string lowerId, string upperId, long? fromMs, int cap, IReadOnlyList<string>? cameraIn)
+    {
+        string where = ClosedWhere(command, lane, lowerId, upperId, fromMs, cameraIn);
+        command.CommandText = $"SELECT COUNT(*) FROM (SELECT 1 FROM events {IndexHint(lane)}WHERE {where} LIMIT $cap);";
+        command.Parameters.AddWithValue("$cap", cap);
+    }
+
+    private static void BuildOpen(SqliteCommand command, IReadOnlyList<Lane> lanes, long? toMs, string upperId, int cap, IReadOnlyList<string>? cameraIn)
+    {
+        StringBuilder where = new("end_ms IS NULL AND id < $upper");
+        command.Parameters.AddWithValue("$upper", upperId);
+        if (toMs is { } to)
+        {
+            where.Append(" AND start_ms < $to");
+            command.Parameters.AddWithValue("$to", to);
+        }
+
+        int parameter = 0;
+        List<string> alternatives = [];
+        List<Lane> plain = [.. lanes.Where(lane => !lane.NoCamera)];
+        bool anything = false;
+        if (plain.Count > 0)
+        {
+            // The plain lanes are the product of their cameras and their types (LanePlan): the camera list is written once and the
+            // pairs are ORed, not one alternative for every lane.
+            List<string?> cameras = [.. plain.Select(lane => lane.Camera).Distinct(StringComparer.Ordinal)];
+            List<EventType?> types = [.. plain.Select(lane => lane.Type).Distinct()];
+            bool uniform = (cameras.All(c => c is null) || cameras.All(c => c is not null)) && (types.All(t => t is null) || types.All(t => t is not null));
+            if (uniform && plain.Distinct().Count() == cameras.Count * types.Count)
+            {
+                List<string> parts = [];
+                if (cameras[0] is not null)
+                {
+                    List<string> names = [];
+                    foreach (string? camera in cameras)
+                    {
+                        names.Add(Bind(command, camera!, ref parameter));
+                    }
+
+                    parts.Add("camera_id IN (" + string.Join(", ", names) + ")");
+                }
+                else if (cameraIn is not null)
+                {
+                    parts.Add(CameraList(command, cameraIn, ref parameter));
+                }
+
+                if (types[0] is not null)
+                {
+                    List<string> pairs = [];
+                    foreach (EventType? type in types)
+                    {
+                        pairs.Add($"(source = {Bind(command, type!.Value.Source, ref parameter)} AND kind = {Bind(command, type.Value.Kind, ref parameter)})");
+                    }
+
+                    parts.Add("(" + string.Join(" OR ", pairs) + ")");
+                }
+
+                if (parts.Count == 0)
+                {
+                    anything = true;
+                }
+                else
+                {
+                    alternatives.Add("(" + string.Join(" AND ", parts) + ")");
+                }
+            }
+            else
+            {
+                foreach (Lane lane in plain)
+                {
+                    string one = LaneConditions(command, lane, cameraIn, ref parameter);
+                    if (one.Length == 0)
+                    {
+                        anything = true;
+                        break;
+                    }
+
+                    alternatives.Add("(" + one + ")");
+                }
+            }
+        }
+
+        foreach (Lane lane in lanes.Where(lane => lane.NoCamera))
+        {
+            alternatives.Add("(" + LaneConditions(command, lane, cameraIn, ref parameter) + ")");
+        }
+
+        // A lane of any camera and any type holds every open row: no condition at all.
+        if (!anything && alternatives.Count > 0)
+        {
+            where.Append(" AND (").Append(string.Join(" OR ", alternatives)).Append(')');
+        }
+
+        // The partial index holds the open rows and nothing else: reading through it is what keeps this query off the rest of the log.
+        command.CommandText = $"SELECT {Columns} FROM events INDEXED BY events_open WHERE {where} ORDER BY id DESC LIMIT $cap;";
+        command.Parameters.AddWithValue("$cap", cap);
+    }
+
+    private static string Bind(SqliteCommand command, string value, ref int parameter)
+    {
+        string name = "$p" + parameter.ToString(CultureInfo.InvariantCulture);
+        parameter++;
+        command.Parameters.AddWithValue(name, value);
+        return name;
+    }
+
+    private static string CameraList(SqliteCommand command, IReadOnlyList<string> cameras, ref int parameter)
+    {
+        if (cameras.Count == 0)
+        {
+            return "0";
+        }
+
+        List<string> names = [];
+        foreach (string camera in cameras)
+        {
+            names.Add(Bind(command, camera, ref parameter));
+        }
+
+        return "camera_id IN (" + string.Join(", ", names) + ")";
     }
 
     /// <summary>
@@ -61,37 +216,7 @@ public sealed class EventSearchStore(LogDatabase database)
 
         using SqliteConnection connection = database.Connect();
         using SqliteCommand command = connection.CreateCommand();
-        StringBuilder where = new("end_ms IS NULL AND id < $upper");
-        command.Parameters.AddWithValue("$upper", upperId);
-        if (toMs is { } to)
-        {
-            where.Append(" AND start_ms < $to");
-            command.Parameters.AddWithValue("$to", to);
-        }
-
-        int parameter = 0;
-        List<string> alternatives = [];
-        foreach (Lane lane in lanes)
-        {
-            string one = LaneConditions(command, lane, cameraIn, ref parameter);
-            if (one.Length == 0)
-            {
-                // A lane of any camera and any type holds every open row: no condition at all.
-                alternatives.Clear();
-                break;
-            }
-
-            alternatives.Add("(" + one + ")");
-        }
-
-        if (alternatives.Count > 0)
-        {
-            where.Append(" AND (").Append(string.Join(" OR ", alternatives)).Append(')');
-        }
-
-        // The partial index holds the open rows and nothing else: reading through it is what keeps this query off the rest of the log.
-        command.CommandText = $"SELECT {Columns} FROM events INDEXED BY events_open WHERE {where} ORDER BY id DESC LIMIT $cap;";
-        command.Parameters.AddWithValue("$cap", cap);
+        BuildOpen(command, lanes, toMs, upperId, cap, cameraIn);
         return Read(command);
     }
 
@@ -145,9 +270,7 @@ public sealed class EventSearchStore(LogDatabase database)
 
         using SqliteConnection connection = database.Connect();
         using SqliteCommand command = connection.CreateCommand();
-        string where = ClosedWhere(command, lane, lowerId, upperId, fromMs, cameraIn);
-        command.CommandText = $"SELECT COUNT(*) FROM (SELECT 1 FROM events {IndexHint(lane)}WHERE {where} LIMIT $cap);";
-        command.Parameters.AddWithValue("$cap", cap);
+        BuildCount(command, lane, lowerId, upperId, fromMs, cap, cameraIn);
         int count = Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture);
         s_rowsRead = count;
         return count;
@@ -222,7 +345,8 @@ public sealed class EventSearchStore(LogDatabase database)
                     command.Parameters.AddWithValue(name, camera);
                 }
 
-                conditions.Add("camera_id IN (" + string.Join(", ", names) + ")");
+                // The plus keeps the planner off the camera index: a list of cameras is read in id order and stops at the page, not sorted whole.
+                conditions.Add("+camera_id IN (" + string.Join(", ", names) + ")");
             }
         }
 

@@ -62,6 +62,9 @@ public sealed class EventSearch(EventSearchStore store, FootageExtents extents, 
     /// <summary>The most open events one search reads.</summary>
     public const int OpenCap = 1000;
 
+    /// <summary>The most cameras one search writes into its SQL.</summary>
+    public const int MaxCameraList = 4096;
+
     private static readonly EventType RecorderUnreachable = new(EventSources.System, SystemEventKinds.RecorderUnreachable);
 
     public async Task<EventSearchResult> RunAsync(Principal viewer, EventFilter filter, CancellationToken cancellation)
@@ -74,6 +77,7 @@ public sealed class EventSearch(EventSearchStore store, FootageExtents extents, 
 
         // 1. Cameras: an admin's are the asked ones or any; anyone else's are those of the log they may see, narrowed to the asked ones.
         IReadOnlyList<string>? cameras;
+        bool unboundedCameras = false;
         if (admin)
         {
             cameras = camerasAsked ? filter.Cameras : null;
@@ -88,6 +92,14 @@ public sealed class EventSearch(EventSearchStore store, FootageExtents extents, 
             }
 
             cameras = [.. visible];
+
+            // Bound the camera list that goes into SQL (SQLite allows 32,766 values in a statement): a log with more cameras than this
+            // reads every camera and leaves the visibility rule to the guard. The count is then left out of the answer.
+            if (cameras.Count > MaxCameraList)
+            {
+                cameras = null;
+                unboundedCameras = true;
+            }
         }
 
         // 2. Types: the asked pairs, and every kind of each asked source. Null for neither.
@@ -182,7 +194,7 @@ public sealed class EventSearch(EventSearchStore store, FootageExtents extents, 
 
         // 6. The total, on the first page only.
         SearchTotal? total = null;
-        if (filter.BeforeId is null)
+        if (filter.BeforeId is null && !unboundedCameras)
         {
             int sum = open.Count(row => EventsApi.MaySee(viewer, row));
             foreach (Lane lane in lanes)
@@ -201,11 +213,15 @@ public sealed class EventSearch(EventSearchStore store, FootageExtents extents, 
 
         // 8. Footage, one lookup per camera of the page.
         Dictionary<string, ExtentLookup> lookups = new(StringComparer.Ordinal);
+        bool away = false;
         foreach (string camera in kept.Where(e => e.CameraId is not null).Select(e => e.CameraId!).Distinct(StringComparer.Ordinal))
         {
             if (AccessControl.Decide(viewer, AccessAction.ViewRecordings, camera).Allowed)
             {
-                lookups[camera] = await extents.OldestAsync(camera, cancellation).ConfigureAwait(false);
+                // Once one camera finds the media core away, the rest of this search do not ask it again.
+                ExtentLookup lookup = away ? ExtentLookup.Unknown : await extents.OldestAsync(camera, cancellation).ConfigureAwait(false);
+                away |= !lookup.Known;
+                lookups[camera] = lookup;
             }
         }
 

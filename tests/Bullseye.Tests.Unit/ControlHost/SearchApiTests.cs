@@ -352,8 +352,9 @@ public sealed class SearchApiTests
         Assert.Equal([one.Id], Ids(page));
         Assert.Equal("unknown", page.GetProperty("items")[0].GetProperty("footage").GetString());
 
-        // Not kept: when the core is back, the next search knows.
+        // Kept for 5 s only: when the core is back, the next search after that knows.
         host.Media.Down = false;
+        host.Time.Advance(TimeSpan.FromSeconds(6));
         host.Media.Extent = _ => new ExtentReply();
         Assert.Equal("expired", (await GetAsync(host, "api/v1/search/events")).GetProperty("items")[0].GetProperty("footage").GetString());
     }
@@ -408,6 +409,8 @@ public sealed class SearchApiTests
 
         await AssertInvalidAsync(host, string.Join('&', Enumerable.Range(0, 65).Select(i => $"camera=cam-{i}")), "camera", "At most 64 cameras.");
         await AssertInvalidAsync(host, string.Join('&', Enumerable.Range(0, 65).Select(i => $"type=onvif_profile_m.k{i}")), "type", "At most 64 types.");
+        await AssertInvalidAsync(host, string.Join('&', Enumerable.Range(0, 65).Select(i => $"source=s{i}")), "source", "At most 64 sources.");
+        await AssertInvalidAsync(host, "before=" + new string('a', 65), "before", "Must be an event id.");
         using HttpResponseMessage fine = await host.Client.GetAsync("api/v1/search/events?" + string.Join('&', Enumerable.Range(0, 64).Select(i => $"camera=cam-{i}")));
         Assert.Equal(HttpStatusCode.OK, fine.StatusCode);
     }

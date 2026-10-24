@@ -16,12 +16,15 @@ public sealed record ExtentLookup(bool Known, DateTimeOffset? Oldest)
 
 /// <summary>
 /// How far back a camera's footage reaches, asked of the media core once per camera in 30 s (D7). The cache holds at most
-/// one entry per camera, and an answer that the core did not give is never kept.
+/// one entry per camera, and "the core did not answer" is kept for 5 s only.
 /// </summary>
 public sealed class FootageExtents(IMediaCore media, TimeProvider time)
 {
     /// <summary>How long an answer is kept.</summary>
     public static readonly TimeSpan KeepFor = TimeSpan.FromSeconds(30);
+
+    /// <summary>How long "the media core did not answer" is kept.</summary>
+    public static readonly TimeSpan KeepUnknownFor = TimeSpan.FromSeconds(5);
 
     /// <summary>The most cameras kept; past it the stale entries go first, then the cache starts over.</summary>
     private const int MaxEntries = 512;
@@ -33,7 +36,7 @@ public sealed class FootageExtents(IMediaCore media, TimeProvider time)
     {
         ArgumentNullException.ThrowIfNull(cameraId);
         DateTimeOffset now = time.GetUtcNow();
-        if (_kept.TryGetValue(cameraId, out (DateTimeOffset At, ExtentLookup Lookup) hit) && now - hit.At < KeepFor)
+        if (_kept.TryGetValue(cameraId, out (DateTimeOffset At, ExtentLookup Lookup) hit) && now - hit.At < (hit.Lookup.Known ? KeepFor : KeepUnknownFor))
         {
             return hit.Lookup;
         }
@@ -56,6 +59,8 @@ public sealed class FootageExtents(IMediaCore media, TimeProvider time)
         }
         catch (Exception error) when (error is MediaUnavailableException or MediaRefusedException)
         {
+            // Kept briefly: a recorder that is away is not asked again by every search of the next few seconds.
+            Keep(cameraId, now, ExtentLookup.Unknown);
             return ExtentLookup.Unknown;
         }
 

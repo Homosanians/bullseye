@@ -18,6 +18,9 @@ public sealed class EventSearchStoreTests : IDisposable
     private readonly LogsHarness _logs = new(Now);
     private readonly Meter _meter = new("Bullseye.Control.SearchStoreTests");
     private readonly FakeMediaCore _media = new();
+    private static readonly string[] TwoCameras = ["gate", "yard"];
+    private static readonly string[] ThreeCameras = ["gate", "yard", "shed"];
+
     private int _sequence;
 
     public EventSearchStoreTests()
@@ -243,59 +246,76 @@ public sealed class EventSearchStoreTests : IDisposable
     }
 
     [Fact]
-    public void The_open_events_query_uses_the_events_open_index()
+    public void The_open_events_query_uses_the_events_open_index_for_every_shape_of_its_lanes()
     {
         Add(Now.AddHours(-1), null, "system", SystemEventKinds.CameraOffline, "gate");
-        using SqliteConnection connection = _logs.Database.Connect();
-        using SqliteCommand command = connection.CreateCommand();
-        command.CommandText = "EXPLAIN QUERY PLAN SELECT id FROM events INDEXED BY events_open WHERE end_ms IS NULL AND id < $upper AND start_ms < $to AND ((source = $a AND kind = $b)) ORDER BY id DESC LIMIT 1000;";
-        command.Parameters.AddWithValue("$upper", "g");
-        command.Parameters.AddWithValue("$to", 1);
-        command.Parameters.AddWithValue("$a", "system");
-        command.Parameters.AddWithValue("$b", "camera_offline");
-        List<string> plan = [];
-        using (SqliteDataReader reader = command.ExecuteReader())
+        var recorder = new Lane(null, true, new EventType("system", "recorder_unreachable"));
+        EventType[] types = [new("onvif_profile_m", "person"), new("onvif_profile_t", "motion"), new("system", "camera_offline")];
+        IReadOnlyList<Lane>[] shapes =
+        [
+            [new Lane(null, false, null)],
+            [new Lane("gate", false, null)],
+            [new Lane("gate", false, types[0])],
+            [.. TwoCameras.SelectMany(camera => types.Select(type => new Lane(camera, false, type)))],
+            [.. types.Select(type => new Lane(null, false, type)), recorder],
+            [new Lane("gate", false, null), recorder],
+            [recorder],
+            [new Lane("gate", false, types[0]), new Lane("yard", false, types[1])],
+        ];
+
+        foreach (IReadOnlyList<Lane> lanes in shapes)
         {
-            while (reader.Read())
+            foreach (IReadOnlyList<string>? cameraIn in new IReadOnlyList<string>?[] { null, ["gate", "yard"] })
             {
-                plan.Add(reader.GetString(3));
+                IReadOnlyList<string> plan = Store.PlanOpen(lanes, 1_000, "g", 1000, cameraIn);
+
+                Assert.Contains(plan, line => line.Contains("events_open", StringComparison.Ordinal));
+                Assert.All(
+                    plan.Where(line => line.StartsWith("SCAN events", StringComparison.Ordinal) || line.StartsWith("SEARCH events", StringComparison.Ordinal)),
+                    line => Assert.Contains("events_open", line, StringComparison.Ordinal));
             }
         }
-
-        Assert.Contains(plan, line => line.Contains("events_open", StringComparison.Ordinal));
-        Assert.DoesNotContain(plan, line => line.Contains("SCAN events", StringComparison.Ordinal) && !line.Contains("events_open", StringComparison.Ordinal));
     }
 
     [Fact]
-    public void A_lane_is_a_range_scan_of_its_index_and_never_a_sort()
+    public void The_open_events_query_writes_the_camera_list_once_and_ors_the_pairs()
     {
-        foreach ((Lane lane, string index) in new (Lane, string)[]
+        using SqliteConnection connection = _logs.Database.Connect();
+        EventType[] types = [new("onvif_profile_m", "person"), new("onvif_profile_t", "motion")];
+        Lane[] lanes = [.. ThreeCameras.SelectMany(camera => types.Select(type => new Lane(camera, false, type)))];
+        Add(Now.AddHours(-1), null, "onvif_profile_m", "person", "gate");
+
+        // 3 cameras and 2 pairs are 6 lanes, but the statement holds 3 + 4 values, not 6 x 3.
+        IReadOnlyList<BoxEvent> open = Store.Open(lanes, null, "g", 10);
+
+        Assert.Single(open);
+        Assert.Empty(Store.Open([new Lane("yard", false, types[0])], null, "g", 10));
+    }
+
+    [Fact]
+    public void Every_lane_shape_is_a_range_scan_of_its_index_and_never_a_sort()
+    {
+        var person = new EventType("onvif_profile_m", "person");
+        foreach ((Lane lane, string index, IReadOnlyList<string>? cameraIn) in new (Lane, string, IReadOnlyList<string>?)[]
         {
-            (new Lane("gate", false, new EventType("onvif_profile_m", "person")), "events_by_camera_type"),
-            (new Lane("gate", false, null), "events_by_camera"),
-            (new Lane(null, false, new EventType("onvif_profile_m", "person")), "events_by_type"),
-            (new Lane(null, false, null), "sqlite_autoindex_events_1"),
+            (new Lane("gate", false, person), "events_by_camera_type", null),
+            (new Lane(null, true, person), "events_by_camera_type", null),
+            (new Lane("gate", false, null), "events_by_camera", null),
+            (new Lane(null, true, null), "events_by_camera", null),
+            (new Lane(null, false, person), "events_by_type", null),
+            (new Lane(null, false, person), "events_by_type", ["gate", "yard"]),
+            (new Lane(null, false, null), "PRIMARY KEY", null),
+            (new Lane(null, false, null), "PRIMARY KEY", ["gate", "yard"]),
         })
         {
-            using SqliteConnection connection = _logs.Database.Connect();
-            using SqliteCommand command = connection.CreateCommand();
-            string hint = lane.Camera is not null && lane.Type is not null ? "INDEXED BY events_by_camera_type " : lane.Camera is not null ? "INDEXED BY events_by_camera " : lane.Type is not null ? "INDEXED BY events_by_type " : string.Empty;
-            string camera = lane.Camera is not null ? " AND camera_id = 'gate'" : string.Empty;
-            string type = lane.Type is not null ? " AND source = 'onvif_profile_m' AND kind = 'person'" : string.Empty;
-            command.CommandText = $"EXPLAIN QUERY PLAN SELECT * FROM events {hint}WHERE id >= 'a' AND id < 'g' AND end_ms IS NOT NULL{camera}{type} ORDER BY id DESC LIMIT 51;";
-            List<string> plan = [];
-            using (SqliteDataReader reader = command.ExecuteReader())
+            foreach (long? from in new long?[] { null, 1_000 })
             {
-                while (reader.Read())
-                {
-                    plan.Add(reader.GetString(3));
-                }
-            }
+                IReadOnlyList<string> plan = Store.PlanLane(lane, "a", "g", from, 51, cameraIn);
+                IReadOnlyList<string> count = Store.PlanCount(lane, "a", "g", from, 1001, cameraIn);
 
-            Assert.DoesNotContain(plan, line => line.Contains("TEMP B-TREE", StringComparison.Ordinal));
-            if (lane.Camera is not null || lane.Type is not null)
-            {
+                Assert.False(plan.Any(line => line.Contains("TEMP B-TREE", StringComparison.Ordinal)), lane + " " + from + " " + string.Join(" | ", plan));
                 Assert.Contains(plan, line => line.Contains(index, StringComparison.Ordinal));
+                Assert.Contains(count, line => line.Contains(index, StringComparison.Ordinal));
             }
         }
     }
