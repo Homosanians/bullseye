@@ -88,8 +88,24 @@ test('pause and speed are one control for the whole grid', async ({ page }) => {
   const bar = page.getByRole('toolbar', { name: 'Controls of all cameras' });
   await expect(bar).toBeVisible();
 
+  const boxes = () =>
+    bar.locator('> *, > * > button, > * > [role="radiogroup"]').evaluateAll((items) =>
+      items.map((item) => {
+        const { x, y, width, height } = item.getBoundingClientRect();
+        return [x, y, width, height].map((value) => Math.round(value * 100) / 100);
+      }),
+    );
+  const before = await boxes();
+
   await bar.getByRole('button', { name: 'Pause' }).click();
   await expect(bar.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
+  await expect(bar.getByText('Paused', { exact: true })).toBeVisible();
+  // Pausing moves nothing: the Play button, the badge and the rest are where they were.
+  expect(await boxes()).toEqual(before);
+  await bar.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(bar.getByRole('button', { name: 'Pause' })).toBeVisible();
+  expect(await boxes()).toEqual(before);
+  await bar.getByRole('button', { name: 'Pause' }).click();
   await expect(bar.getByText('Paused', { exact: true })).toBeVisible();
 
   await bar.getByRole('button', { name: /^Playback speed, 1×/ }).focus();

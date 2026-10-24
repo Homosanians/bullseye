@@ -6,6 +6,7 @@ import { parseRoute } from '../App';
 import { createApiClient } from '../api/client';
 import { ApiContext } from '../api/context';
 import { createMockControlPlane } from '../api/mock';
+import { withoutFollow } from './withoutFollow';
 import type { Coverage } from '../api/types';
 import { sessionLost } from '../api/sessionLost';
 import { FetchBytesContext, LiveSocketContext } from '../video/context';
@@ -68,7 +69,7 @@ function renderRoute(
   vi.stubGlobal('MediaSource', fakeSourceClass().Source);
   const box = createMockControlPlane(NOW);
   const fetch: typeof box.fetch = async (input, init) => {
-    const response = await box.fetch(input, init);
+    const response = await withoutFollow(box.fetch)(input, init);
     if (!change || !response.ok) return response;
     const body: unknown = await response.json();
     return new Response(JSON.stringify(change(input, body)), {
@@ -491,10 +492,14 @@ test('the bar skips ten seconds either way and plays and pauses', async () => {
     expect(seek).toHaveBeenCalledTimes(1);
   });
 
-  await user.click(within(bar).getByRole('button', { name: 'Forward 10 seconds' }));
+  await user.click(
+    within(bar).getByRole('button', { name: 'Forward 10 seconds (hold or press Up for steps)' }),
+  );
   expect(seek).toHaveBeenLastCalledWith(NOW - 3 * HOUR + 10_000);
   expect(window.location.hash).toBe(`#/live/gate?at=${NOW - 3 * HOUR + 10_000}`);
-  await user.click(within(bar).getByRole('button', { name: 'Back 10 seconds' }));
+  await user.click(
+    within(bar).getByRole('button', { name: 'Back 10 seconds (hold or press Up for steps)' }),
+  );
   expect(seek).toHaveBeenLastCalledWith(NOW - 3 * HOUR);
 
   const pause = vi.spyOn(RecordedPlayer.prototype, 'pause');
@@ -521,9 +526,9 @@ test('every control of the bar can be reached with Tab, in the order it reads', 
 
     // The quality choice is one stop for the keyboard, on the option that is chosen.
     expect(stops).toEqual([
-      'Back 10 seconds',
-      'Forward 10 seconds',
-      'Playback speed, 1×',
+      'Back 10 seconds (hold or press Up for steps)',
+      'Forward 10 seconds (hold or press Up for steps)',
+      'Playback speed, 1× (hold or press Up for speeds)',
       'Keyboard shortcuts',
       'Zoom',
       'High quality (main stream)',
@@ -605,7 +610,9 @@ test('a camera picked while the picture is playing keeps the time it had reached
   window.location.hash = `#/live/gate?at=${NOW - 3 * HOUR}`;
   renderRoute(() => new Promise<ArrayBuffer>(() => undefined));
   const bar = await screen.findByRole('toolbar', { name: 'Controls of Gate' });
-  await user.click(within(bar).getByRole('button', { name: 'Forward 10 seconds' }));
+  await user.click(
+    within(bar).getByRole('button', { name: 'Forward 10 seconds (hold or press Up for steps)' }),
+  );
   const reached = NOW - 3 * HOUR + 10_000;
   expect(window.location.hash).toBe(`#/live/gate?at=${reached}`);
 

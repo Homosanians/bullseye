@@ -582,7 +582,7 @@ test('each scope lists only what may be set there, and a camera inherits until i
   const camera = await client.getCameraSettings('gate');
   const paths = (settings: Settings) => settings.values.map((value) => value.path);
 
-  expect(paths(global)).toHaveLength(39);
+  expect(paths(global)).toHaveLength(40);
   expect(paths(global)).toContain('storage.space_limit_percent');
   expect(paths(global)).not.toContain('alerts.disabled_rules');
   expect(paths(camera)).toContain('retention.total_days');
@@ -599,6 +599,7 @@ test('each scope lists only what may be set there, and a camera inherits until i
   expect(paths(camera)).toContain('liveview.fit');
   expect(paths(camera)).not.toContain('liveview.labels');
   expect(paths(camera)).not.toContain('liveview.dim_when_catching_up');
+  expect(paths(camera)).not.toContain('liveview.thumbnails_follow_playback');
   expect(paths(camera)).toContain('cameras.timestamps');
   expect(paths(camera)).not.toContain('liveview.seamless_tiles');
   // The PTZ return-home time is global with a per-camera override.

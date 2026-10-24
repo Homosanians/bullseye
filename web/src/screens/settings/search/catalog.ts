@@ -1,6 +1,6 @@
 import { areaHref } from '../../areas';
 import { choiceText, describeValue } from '../fields';
-import { DIM_INFO, FIT_INFO, LABELS_INFO } from '../../liveOptions';
+import { DIM_INFO, FIT_INFO, FOLLOW_INFO, LABELS_INFO } from '../../liveOptions';
 import {
   AGE_LIMIT_INFO,
   BALANCE_INFO,
@@ -480,6 +480,13 @@ export const CATALOG: readonly CatalogEntry[] = [
     label: 'Dim the picture while catching up',
     help: DIM_INFO,
     keywords: ['dim', 'brightness', 'frozen frame', 'held frame'],
+  },
+  {
+    key: 'liveview.thumbnails_follow_playback',
+    card: 'general.liveview',
+    label: 'Thumbnails follow the playback time',
+    help: FOLLOW_INFO,
+    keywords: ['thumbnails', 'small pictures', 'playback', 'recording', 'same time', 'live'],
   },
   {
     key: 'liveview.fit',

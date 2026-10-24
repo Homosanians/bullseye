@@ -43,6 +43,7 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   'liveview.quality': 'auto',
   'liveview.labels': 'hover',
   'liveview.dim_when_catching_up': false,
+  'liveview.thumbnails_follow_playback': true,
   'liveview.fit': 'stretch',
   'ptz.return_home_after': 0,
   'cameras.timestamps': 'auto',

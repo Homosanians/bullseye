@@ -1,7 +1,7 @@
-import { ChevronUp } from 'lucide-react';
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type KeyboardEvent,
@@ -9,19 +9,20 @@ import {
   type PointerEvent,
   type ReactNode,
 } from 'react';
-import { Icon } from '../components/Icon';
 import { ListMenu, type ListMenuOption } from '../components/ListMenu';
 import styles from './screens.module.css';
 import { useDismiss } from './useDismiss';
 
 /** The pointer rests on the button this long before the menu opens. */
-export const HOVER_OPEN_MS = 300;
+export const HOVER_OPEN_MS = 400;
 /** A finger held on the button this long opens it. */
 export const LONG_PRESS_MS = 500;
+/** A finger that moves farther than this while held is dragging, not pressing. */
+const LONG_PRESS_SLOP_PX = 10;
 /** The pointer has left the button and its menu this long before a menu it opened closes. */
-const HOVER_CLOSE_MS = 250;
+const HOVER_CLOSE_MS = 200;
 
-type OpenedBy = 'hover' | 'keyboard' | 'click' | 'touch';
+type OpenedBy = 'hover' | 'keyboard' | 'touch';
 
 export interface StageMenuButtonProps {
   /** The accessible name of the button. */
@@ -35,19 +36,13 @@ export interface StageMenuButtonProps {
   value: string;
   /** An option was picked: the menu is closed. */
   onChoose: (value: string) => void;
-  /**
-   * What a click does. Without it the click opens the menu (the speed button); with it the
-   * button is a split: the click acts, and the menu opens by hover, long press, the small
-   * chevron or Down.
-   */
-  onPress?: () => void;
-  /** The name of the chevron. Given for a split button only. */
-  chevronLabel?: string;
+  /** What a click does. It acts and never opens the menu, which opens by hover, long press or Up. */
+  onPress: () => void;
 }
 
 /**
  * A control-bar button with a menu that opens above it: by resting the
- * pointer on it, by a long press of a finger, by its chevron, or by Down on the keyboard. A
+ * pointer on it, by a long press of a finger, or by Up (or Alt+Down) on the keyboard. A
  * pick from the menu closes it. The menu is never opened by a click that acts.
  */
 export function StageMenuButton({
@@ -59,7 +54,6 @@ export function StageMenuButton({
   value,
   onChoose,
   onPress,
-  chevronLabel,
 }: StageMenuButtonProps) {
   const root = useRef<HTMLSpanElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -73,6 +67,8 @@ export function StageMenuButton({
   const touching = useRef<'down' | 'opened' | null>(null);
   /** The pointer pressed the button: it does not open a menu again until it has left. */
   const pressed = useRef(false);
+  /** Where the finger went down. */
+  const origin = useRef<{ x: number; y: number } | null>(null);
 
   const clear = (timer: { current: ReturnType<typeof setTimeout> | null }) => {
     if (timer.current !== null) clearTimeout(timer.current);
@@ -84,6 +80,60 @@ export function StageMenuButton({
     if (byKeyboard) button.current?.focus();
   }, []);
   useDismiss(open, root, close);
+
+  // Above the button if the list fits there; else below; else on the side with more room, and
+  // the list scrolls inside what is left. No row is ever off the screen. Placed again when the
+  // window or the visual viewport (the keyboard, a pinch) changes while the menu is open; the
+  // side it has stays while it still fits.
+  useLayoutEffect(() => {
+    if (!open) return;
+    const place = () => {
+      const menu = root.current?.querySelector<HTMLElement>('[data-stage-menu]');
+      const anchor = button.current;
+      if (!menu || !anchor) return;
+      // The menu's offset from its button is the token --space-1; the margin to the edge is twice it.
+      const offset = parseFloat(getComputedStyle(menu).getPropertyValue('--space-1')) || 4;
+      const margin = 2 * offset;
+      const view = window.visualViewport;
+      const top = view?.offsetTop ?? 0;
+      const left = view?.offsetLeft ?? 0;
+      const height = view?.height ?? window.innerHeight;
+      const width = view?.width ?? window.innerWidth;
+      const rect = anchor.getBoundingClientRect();
+      const above = rect.top - top - offset - margin;
+      const below = top + height - rect.bottom - offset - margin;
+      menu.style.maxHeight = '';
+      menu.style.overflowY = '';
+      menu.style.translate = '';
+      const need = menu.offsetHeight;
+      // No layout (a test DOM): nothing to measure.
+      if (need === 0) return;
+      const had: 'above' | 'below' = menu.dataset.side === 'below' ? 'below' : 'above';
+      const other: 'above' | 'below' = had === 'above' ? 'below' : 'above';
+      const room = (side: 'above' | 'below') => (side === 'above' ? above : below);
+      let side = had;
+      if (need > room(had) && (need <= room(other) || room(other) > room(had))) side = other;
+      menu.dataset.side = side;
+      if (need > room(side)) {
+        menu.style.maxHeight = `${String(Math.max(room(side), 0))}px`;
+        menu.style.overflowY = 'auto';
+      }
+      // Into the viewport sideways too.
+      const box = menu.getBoundingClientRect();
+      let shift = Math.min(0, left + width - margin - box.right);
+      if (box.left + shift < left + margin) shift = left + margin - box.left;
+      if (shift !== 0) menu.style.translate = `${String(shift)}px 0`;
+    };
+    place();
+    window.addEventListener('resize', place);
+    window.visualViewport?.addEventListener('resize', place);
+    window.visualViewport?.addEventListener('scroll', place);
+    return () => {
+      window.removeEventListener('resize', place);
+      window.visualViewport?.removeEventListener('resize', place);
+      window.visualViewport?.removeEventListener('scroll', place);
+    };
+  }, [open]);
 
   useEffect(
     () => () => {
@@ -126,6 +176,7 @@ export function StageMenuButton({
     clear(hover);
     if (event.pointerType === 'touch') {
       touching.current = 'down';
+      origin.current = { x: event.clientX, y: event.clientY };
       clear(hold);
       hold.current = setTimeout(() => {
         hold.current = null;
@@ -137,9 +188,25 @@ export function StageMenuButton({
       pressed.current = true;
     }
   };
-  const endTouch = () => {
+  /** The finger slid away: a drag, not a press. */
+  const onPointerMove = (event: PointerEvent) => {
+    const start = origin.current;
+    if (touching.current !== 'down' || start === null) return;
+    if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > LONG_PRESS_SLOP_PX) {
+      clear(hold);
+      touching.current = null;
+    }
+  };
+  const endTouch = (event: PointerEvent) => {
     clear(hold);
-    if (touching.current === 'down') touching.current = null;
+    origin.current = null;
+    if (touching.current === 'down' || event.type === 'pointercancel') touching.current = null;
+    else if (touching.current === 'opened') {
+      // The click of the lifted finger comes at once and consumes it; if none comes, it ends here.
+      setTimeout(() => {
+        touching.current = null;
+      }, 0);
+    }
   };
 
   const onClick = (event: MouseEvent) => {
@@ -150,16 +217,12 @@ export function StageMenuButton({
       return;
     }
     clear(hover);
-    if (onPress === undefined) {
-      setOpenedBy(open ? null : event.detail === 0 ? 'keyboard' : 'click');
-      return;
-    }
     setOpenedBy(null);
     onPress();
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key === 'ArrowDown' && !open) {
+    if ((event.key === 'ArrowUp' || (event.key === 'ArrowDown' && event.altKey)) && !open) {
       event.preventDefault();
       setOpenedBy('keyboard');
     }
@@ -184,6 +247,7 @@ export function StageMenuButton({
         onClick={onClick}
         onKeyDown={onKeyDown}
         onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
         onPointerUp={endTouch}
         onPointerCancel={endTouch}
         onContextMenu={(event) => {
@@ -193,21 +257,6 @@ export function StageMenuButton({
       >
         <span aria-hidden="true">{children}</span>
       </button>
-      {onPress && (
-        <button
-          type="button"
-          tabIndex={-1}
-          className={styles.menuChevron}
-          aria-label={chevronLabel}
-          title={chevronLabel}
-          aria-expanded={open}
-          onClick={(event) => {
-            setOpenedBy(open ? null : event.detail === 0 ? 'keyboard' : 'click');
-          }}
-        >
-          <Icon icon={ChevronUp} size="xs" />
-        </button>
-      )}
       {open && (
         <ListMenu
           label={menuLabel}

@@ -75,6 +75,7 @@ export type GlobalLivePath =
   | 'liveview.quality'
   | 'liveview.labels'
   | 'liveview.dim_when_catching_up'
+  | 'liveview.thumbnails_follow_playback'
   | 'liveview.fit';
 
 /** How a change of a global setting ended: saved, refused for this session (403), or not saved. */
@@ -87,6 +88,8 @@ export interface LiveSettings {
   labels: LabelMode;
   /** Whether a picture that is not live is dimmed (`liveview.dim_when_catching_up`). */
   dim: boolean;
+  /** Whether the thumbnails play the large view's moment in Playback (`liveview.thumbnails_follow_playback`). */
+  follow: boolean;
   /** The global fit (`liveview.fit`), which a camera's own can beat. */
   fit: PictureFit;
   /** The effective quality of a camera. Auto where the settings cannot be read. */
@@ -126,6 +129,7 @@ interface GlobalValues {
   quality: LiveQuality;
   labels: LabelMode;
   dim: boolean;
+  follow: boolean;
   fit: PictureFit;
 }
 
@@ -142,6 +146,7 @@ const GLOBAL_KEYS: Record<GlobalLivePath, keyof GlobalValues> = {
   'liveview.quality': 'quality',
   'liveview.labels': 'labels',
   'liveview.dim_when_catching_up': 'dim',
+  'liveview.thumbnails_follow_playback': 'follow',
   'liveview.fit': 'fit',
 };
 
@@ -153,6 +158,8 @@ function readGlobal(settings: Settings): GlobalValues {
     labels: asLabelMode(valueOf(settings, 'liveview.labels')),
     // Off unless the box says it is on.
     dim: valueOf(settings, 'liveview.dim_when_catching_up') === true,
+    // On unless the box says it is off.
+    follow: valueOf(settings, 'liveview.thumbnails_follow_playback') !== false,
     fit: asFit(valueOf(settings, 'liveview.fit')),
   };
 }
@@ -162,6 +169,7 @@ const DEFAULT_GLOBAL: GlobalValues = {
   quality: DEFAULT_QUALITY,
   labels: DEFAULT_LABELS,
   dim: false,
+  follow: true,
   fit: DEFAULT_FIT,
 };
 
@@ -283,6 +291,7 @@ export function useLiveSettings(deviceIds: readonly string[]): LiveSettings {
       seamless: base.seamless,
       labels: base.labels,
       dim: base.dim,
+      follow: base.follow,
       fit: base.fit,
       quality: base.quality,
       ready,
@@ -315,6 +324,7 @@ function coerce(
   switch (path) {
     case 'liveview.seamless_tiles':
     case 'liveview.dim_when_catching_up':
+    case 'liveview.thumbnails_follow_playback':
       return value === true;
     case 'liveview.quality':
       return asQuality(value);

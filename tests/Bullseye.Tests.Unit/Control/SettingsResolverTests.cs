@@ -69,6 +69,7 @@ public class SettingsResolverTests
         new(SettingCatalog.LiveQuality, (l, n) => l with { LiveQuality = Qualities[n - 1] }, s => s.LiveQuality, n => Qualities[n - 1]),
         new(SettingCatalog.LiveLabels, (l, n) => l with { LiveLabels = LabelChoices[n - 1] }, s => s.LiveLabels, n => LabelChoices[n - 1]),
         new(SettingCatalog.DimWhenCatchingUp, (l, n) => l with { DimWhenCatchingUp = n != 2 }, s => s.DimWhenCatchingUp, n => n != 2),
+        new(SettingCatalog.ThumbnailsFollowPlayback, (l, n) => l with { ThumbnailsFollowPlayback = n == 2 }, s => s.ThumbnailsFollowPlayback, n => n == 2),
         new(SettingCatalog.LiveFit, (l, n) => l with { LiveFit = Fits[n - 1] }, s => s.LiveFit, n => Fits[n - 1]),
         new(SettingCatalog.PtzReturnHomeAfter, (l, n) => l with { PtzReturnHomeAfter = Seconds(40 + n) }, s => s.PtzReturnHomeAfter, n => Seconds(40 + n)),
         new(SettingCatalog.Timestamps, (l, n) => l with { Timestamps = Stamps[n - 1] }, s => s.Timestamps, n => Stamps[n - 1]),
@@ -186,6 +187,7 @@ public class SettingsResolverTests
         // Task 63 and Task 79: labels on hover, no dimming, stretched pictures.
         Assert.Equal(LiveLabels.Hover, d.LiveLabels);
         Assert.False(d.DimWhenCatchingUp);
+        Assert.True(d.ThumbnailsFollowPlayback);
         Assert.Equal(PictureFit.Stretch, d.LiveFit);
 
         // Nothing is switched off or added until someone does so.

@@ -1696,8 +1696,10 @@
   margin-left: auto;
 }
 
+/* The capsule is as wide as its longest content (a time and the badge), always. */
 .stageTime {
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: var(--space-2);
   height: var(--size-control);
@@ -1707,6 +1709,25 @@
   font-weight: var(--font-weight-bold);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+/* The text and, under it, the widest text it can take, hidden: the box is that wide always. */
+.stageClock,
+.stagePaused[data-widest] {
+  display: inline-grid;
+  font-variant-numeric: tabular-nums;
+}
+
+.stageClock > *,
+.stageClock::before,
+.stagePaused[data-widest]::before {
+  grid-area: 1 / 1;
+}
+
+.stageClock::before,
+.stagePaused[data-widest]::before {
+  content: attr(data-widest);
+  visibility: hidden;
 }
 
 .stagePaused {
@@ -1888,56 +1909,28 @@
   outline-offset: -2px;
 }
 
-/* A control-bar button with a menu above it: the button, its small chevron and the list. */
+/* A control-bar button with a menu above it: the button and the list. */
 .menuGroup {
   position: relative;
   display: inline-flex;
   align-items: center;
 }
 
-/* Buttons that show text (a step, a speed) are as wide as the text needs. */
+/*
+ * Buttons that show text (a step, a speed) have a width of their own, sized for the longest
+ * label they take ("−10m", "0.25×"), so that nothing beside them moves when the label does.
+ */
 .stageButton[data-text] {
-  width: auto;
-  min-width: var(--size-control);
+  width: max(var(--size-control), calc(4.5ch + 2 * var(--space-1)));
   padding: 0 var(--space-1);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+  font-variant-numeric: tabular-nums;
   -webkit-touch-callout: none;
   user-select: none;
 }
 
-.menuChevron {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: var(--space-4);
-  height: var(--size-control);
-  margin-left: calc(-1 * var(--space-1));
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--color-text-on-inverse);
-  opacity: 0.7;
-  cursor: pointer;
-}
-
-.menuChevron:hover,
-.menuChevron[aria-expanded='true'] {
-  background: var(--color-surface-inverse-soft);
-  opacity: 1;
-}
-
-.menuChevron:focus-visible {
-  outline: 2px solid var(--color-focus-ring);
-  outline-offset: -2px;
-}
-
-/* A finger opens the menu by a long press; the chevron is for the pointer. */
 @media (pointer: coarse) {
-  .menuChevron {
-    display: none;
-  }
-
   .scrollerJump {
     min-height: var(--size-control);
   }

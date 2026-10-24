@@ -32,6 +32,27 @@ import { ZoomControl } from './ZoomControl';
 /** The states in which there is a picture to pause or play. */
 const PAUSABLE = new Set<PlaybackState>(['playing', 'paused', 'caughtUp', 'loading', 'ended']);
 
+const SPEED_KEY = 'bullseye.playback.speed';
+const DEFAULT_LAST_SPEED = 2;
+
+/** The last speed but 1× this browser remembers, or 2×. Storage may be missing or full. */
+function readLastSpeed(): number {
+  try {
+    const stored = Number(window.localStorage.getItem(SPEED_KEY));
+    return SPEEDS.some((each) => each === stored && each !== 1) ? stored : DEFAULT_LAST_SPEED;
+  } catch {
+    return DEFAULT_LAST_SPEED;
+  }
+}
+
+function writeLastSpeed(speed: number): void {
+  try {
+    window.localStorage.setItem(SPEED_KEY, String(speed));
+  } catch {
+    // Not remembered; it still holds for this visit.
+  }
+}
+
 export const ONLY_LOW_HERE = 'Only low quality kept here';
 export const ONLY_HIGH_HERE = 'Only high quality kept here';
 
@@ -101,9 +122,15 @@ export function PlaybackControls({
     if (ms === null) playback.stepFrame(direction);
     else playback.step(sign * ms);
   };
+  /** The last speed but 1×: a click on the speed goes to it from 1×. Kept in this browser. */
+  const [lastSpeed, setLastSpeed] = useState<number>(readLastSpeed);
   const setSpeed = (speed: number) => {
     const next = SPEEDS.find((each) => each === speed);
     if (next === undefined) return;
+    if (next !== 1) {
+      setLastSpeed(next);
+      writeLastSpeed(next);
+    }
     playback.setSpeed(next);
     announce?.(`${name}: speed ${speedText(next)}.`);
   };
@@ -147,10 +174,9 @@ export function PlaybackControls({
     const back = direction === 'back';
     return (
       <StageMenuButton
-        label={`${back ? 'Back' : 'Forward'} ${option.spoken}`}
+        label={`${back ? 'Back' : 'Forward'} ${option.spoken} (hold or press Up for steps)`}
         title={`${back ? 'Back' : 'Forward'} ${option.label} (${back ? '←' : '→'})`}
         menuLabel={`${back ? 'Back' : 'Forward'} step`}
-        chevronLabel={`${back ? 'Back' : 'Forward'} step options`}
         options={STEPS.map((each) => ({ value: each.id, label: each.label }))}
         value={id}
         onPress={() => {
@@ -173,10 +199,16 @@ export function PlaybackControls({
   return (
     <div className={styles.stageBar} role="toolbar" aria-label={`Controls of ${name}`}>
       <span className={styles.stageTime}>
-        {at !== null && <time dateTime={new Date(at).toISOString()}>{clock.clock(at)}</time>}
-        {paused && <span className={styles.stagePaused}>Paused</span>}
+        {/* The widest the time can be is held in hidden text under it (CSS), so it never grows. */}
+        <span className={styles.stageClock} data-widest="00:00:00 MM">
+          {at !== null && <time dateTime={new Date(at).toISOString()}>{clock.clock(at)}</time>}
+        </span>
+        <span className={styles.stagePaused} data-widest="Paused">
+          {paused ? 'Paused' : null}
+        </span>
       </span>
-      {picture && (
+      {/* Where there is no picture to pause the place stays, so that the buttons after it never move. */}
+      {picture ? (
         <button
           type="button"
           className={styles.stageButton}
@@ -186,15 +218,21 @@ export function PlaybackControls({
         >
           <Icon icon={paused ? Play : Pause} />
         </button>
+      ) : (
+        <span className={styles.stageButton} aria-hidden="true" />
       )}
       {stepButton('back')}
       {stepButton('forward')}
       <StageMenuButton
-        label={`Playback speed, ${speedText(playback.speed)}`}
-        title={`Playback speed ${speedText(playback.speed)} ([ slower, ] faster)`}
+        label={`Playback speed, ${speedText(playback.speed)} (hold or press Up for speeds)`}
+        title={`Playback speed ${speedText(playback.speed)}, click for ${speedText(playback.speed === 1 ? lastSpeed : 1)} ([ slower, ] faster)`}
         menuLabel="Playback speed"
         options={SPEEDS.map((each) => ({ value: String(each), label: speedText(each) }))}
         value={String(playback.speed)}
+        onPress={() => {
+          // A click toggles between normal speed and the last other one.
+          setSpeed(playback.speed === 1 ? lastSpeed : 1);
+        }}
         onChoose={(picked) => {
           setSpeed(Number(picked));
         }}

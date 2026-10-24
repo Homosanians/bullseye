@@ -16,6 +16,9 @@ export const LABELS_INFO =
 export const DIM_INFO =
   'Dim the picture while a picture is catching up or holding a frame, so that a frozen frame is not taken for the present. Off: the picture keeps its full brightness and only the status label says "Catching up…".';
 
+export const FOLLOW_INFO =
+  'While the large view plays a recording, the small pictures beside it play the same moment of their own cameras, and the pause, play, speed and seeks of the large view move them too. A camera with no footage at that moment says "No recording". Off: the small pictures stay live. Thumbnails always play the sub stream.';
+
 export const FIT_CHOICES = [
   { value: 'contain', label: 'Fit (bars)' },
   { value: 'cover', label: 'Fill (crop)' },
