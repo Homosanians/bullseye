@@ -75,27 +75,16 @@ public static class CameraEventData
 /// <param name="FromCamera">True when it is the camera's stamp corrected by the measured offset; false when it is the arrival.</param>
 public readonly record struct CameraEventTime(DateTimeOffset At, bool FromCamera)
 {
-    /// <summary>The longest a corrected time may be from the arrival before it is not believed.</summary>
-    public static readonly TimeSpan Believable = TimeSpan.FromDays(1);
-
     /// <summary>The value for <see cref="CameraEventData.TimeSource"/>.</summary>
     public string Source => FromCamera ? CameraEventData.FromCamera : CameraEventData.FromArrival;
 
     /// <summary>
-    /// The time an event happened by the box's clock: the camera's stamp minus the camera's offset (camera minus box). The arrival is used
-    /// when the camera sent no stamp, when its offset is not known, or when the corrected time is more than a day from the arrival.
+    /// The time an event happened by the box's clock, by <see cref="Time.ClockRules.CorrectEventTime"/>: the camera's stamp minus the camera's
+    /// offset (camera minus box). The arrival is used when the camera sent no stamp, when its offset is not known, or when the corrected time is
+    /// more than a day from the arrival.
     /// </summary>
-    public static CameraEventTime Resolve(DateTimeOffset? cameraTime, TimeSpan? offset, DateTimeOffset arrival)
-    {
-        if (cameraTime is { } stamp && offset is { } measured)
-        {
-            DateTimeOffset corrected = stamp - measured;
-            if ((corrected - arrival).Duration() <= Believable)
-            {
-                return new CameraEventTime(corrected, true);
-            }
-        }
-
-        return new CameraEventTime(arrival, false);
-    }
+    public static CameraEventTime Resolve(DateTimeOffset? cameraTime, TimeSpan? offset, DateTimeOffset arrival) =>
+        cameraTime is { } stamp && Time.ClockRules.CorrectEventTime(stamp, offset, arrival) is { } corrected
+            ? new CameraEventTime(corrected, true)
+            : new CameraEventTime(arrival, false);
 }

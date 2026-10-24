@@ -322,7 +322,7 @@ public class ListenSetupTests
     {
         using var directory = new TempDirectory();
         ControlOptions options = BehindProxy()(ControlHostFixture.OptionsFor(directory.Path, withAdmin: true)) with { Hostnames = ["cams.example"] };
-        await using WebApplication app = ControlApp.Build(options, builder => builder.WebHost.UseTestServer(), TextWriter.Null);
+        await using WebApplication app = ControlApp.Build(options, ControlHostFixture.UseTestServerWithoutNetwork, TextWriter.Null);
         await app.StartAsync();
         using HttpClient client = app.GetTestClient();
 

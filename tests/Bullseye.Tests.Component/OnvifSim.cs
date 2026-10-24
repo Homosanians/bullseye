@@ -56,8 +56,8 @@ internal static class OnvifSim
         new UriBuilder(First) { Port = int.Parse(Setting("BULLSEYE_CAMERASIM_PTZ_PORT", "8596"), CultureInfo.InvariantCulture) + camera, Path = "/onvif/device_service" }.Uri;
 
     /// <summary>
-    /// The device service of one of the four event cameras (0 PullPoint and Basic Notification with motion and Profile M objects and a right clock,
-    /// 1 Basic Notification only, 2 no Events service, 3 PullPoint only with a clock 12 s ahead), on the host of <see cref="First"/>, at
+    /// The device service of one of the four event cameras (0 PullPoint and Basic Notification, 1 Basic Notification only, 2 no Events service,
+    /// 3 PullPoint only with a clock 12 s ahead and a time zone that takes a fixed offset only), on the host of <see cref="First"/>, at
     /// <c>BULLSEYE_CAMERASIM_EVENTS_PORT</c> (default 8607, where compose.yaml publishes the first) and the ports after it.
     /// </summary>
     public static Uri EventsDeviceService(int camera) =>
@@ -79,6 +79,29 @@ internal static class OnvifSim
         using HttpResponseMessage reply = await http.PostAsync(new Uri(EventsDeviceService(camera), "/camerasim/events/reset"), content: null);
         reply.EnsureSuccessStatusCode();
     }
+
+    /// <summary>
+    /// Changes a simulated camera's clock while it runs (<c>POST /camerasim/clock</c> on the camera's own port): how far it is from real time,
+    /// and whether it refuses to be set.
+    /// </summary>
+    public static async Task SetClockAsync(Uri deviceService, int offsetSeconds, bool refuseSet)
+    {
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+        using var content = new StringContent(
+            string.Create(CultureInfo.InvariantCulture, $"{{\"offsetSeconds\":{offsetSeconds},\"refuseSet\":{(refuseSet ? "true" : "false")}}}"),
+            Encoding.UTF8,
+            "application/json");
+        using HttpResponseMessage reply = await http.PostAsync(new Uri(deviceService, "/camerasim/clock"), content);
+        reply.EnsureSuccessStatusCode();
+    }
+
+    /// <summary>The PTZ camera that only takes steps (no continuous move), at <c>BULLSEYE_CAMERASIM_PTZ_RELATIVE_PORT</c> (default 8611).</summary>
+    public static Uri PtzRelativeOnlyDeviceService { get; } =
+        new UriBuilder(First) { Port = int.Parse(Setting("BULLSEYE_CAMERASIM_PTZ_RELATIVE_PORT", "8611"), CultureInfo.InvariantCulture), Path = "/onvif/device_service" }.Uri;
+
+    /// <summary>The PTZ camera whose pan and tilt are crossed and whose tilt is inverted, at <c>BULLSEYE_CAMERASIM_PTZ_SWAPPED_PORT</c> (default 8612).</summary>
+    public static Uri PtzSwappedDeviceService { get; } =
+        new UriBuilder(First) { Port = int.Parse(Setting("BULLSEYE_CAMERASIM_PTZ_SWAPPED_PORT", "8612"), CultureInfo.InvariantCulture), Path = "/onvif/device_service" }.Uri;
 
     /// <summary>The PTZ camera over HTTPS that takes 1.5 s over every request, at <c>BULLSEYE_CAMERASIM_PTZ_SLOW_PORT</c> (default 8605).</summary>
     public static Uri PtzSlowHttpsDeviceService { get; } =
@@ -121,10 +144,17 @@ internal static class OnvifSim
         return string.IsNullOrWhiteSpace(value) ? fallback : value.Trim();
     }
 
+    private static Lazy<string?> EventsUnreachable { get; } = new(() => WhyUnreachable(EventsDeviceService(3), "the event cameras"));
+
+    /// <summary>Null when the event camera with the wrong clock answers ONVIF (an older simulator has none); otherwise why the tests that need it are skipped.</summary>
+    public static string? EventsSkipReason => CameraSim.Required ? null : SkipReason ?? EventsUnreachable.Value;
+
     /// <summary>Asks the first camera for its clock: anything else listening on the port is not the simulator.</summary>
-    private static string? WhyUnreachable()
+    private static string? WhyUnreachable() => WhyUnreachable(DeviceService(0), "the first camera");
+
+    private static string? WhyUnreachable(Uri camera, string what)
     {
-        string unreachable = $"CameraSim does not answer ONVIF at {First}. {HowToStart}";
+        string unreachable = $"CameraSim does not answer ONVIF for {what} at {camera}. {HowToStart}";
         try
         {
             using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
@@ -132,7 +162,7 @@ internal static class OnvifSim
                 "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\"><s:Body><GetSystemDateAndTime xmlns=\"http://www.onvif.org/ver10/device/wsdl\"/></s:Body></s:Envelope>",
                 Encoding.UTF8,
                 "application/soap+xml");
-            using HttpResponseMessage reply = http.PostAsync(DeviceService(0), content).GetAwaiter().GetResult();
+            using HttpResponseMessage reply = http.PostAsync(camera, content).GetAwaiter().GetResult();
             string body = reply.Content.ReadAsStringAsync().GetAwaiter().GetResult();
             return reply.IsSuccessStatusCode && body.Contains("UTCDateTime", StringComparison.Ordinal) ? null : unreachable;
         }
@@ -160,5 +190,15 @@ internal sealed class OnvifSimulatorTheoryAttribute : TheoryAttribute
     public OnvifSimulatorTheoryAttribute()
     {
         Skip = OnvifSim.SkipReason;
+    }
+}
+
+/// <summary>A test that needs the simulator's event cameras. It is skipped locally when they do not answer, and fails when the simulator is required.</summary>
+[AttributeUsage(AttributeTargets.Method)]
+internal sealed class OnvifEventsSimulatorFactAttribute : FactAttribute
+{
+    public OnvifEventsSimulatorFactAttribute()
+    {
+        Skip = OnvifSim.EventsSkipReason;
     }
 }

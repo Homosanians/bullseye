@@ -129,6 +129,32 @@
   padding: 0 var(--space-5);
 }
 
+.matrixHeading {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.matrixNote {
+  margin: 0;
+  color: var(--color-text-tertiary-small);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}
+
+.ruleText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: var(--space-1) 0;
+}
+
+.ruleNote {
+  color: var(--color-text-tertiary-small);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}
+
 .ruleLabel {
   display: flex;
   align-items: center;

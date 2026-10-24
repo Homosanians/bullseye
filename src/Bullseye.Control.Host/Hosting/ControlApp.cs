@@ -14,6 +14,7 @@ using Bullseye.Control.Host.Network;
 using Bullseye.Control.Host.Notifications;
 using Bullseye.Control.Host.Ptz;
 using Bullseye.Control.Host.Store;
+using Bullseye.Control.Host.Time;
 using Bullseye.Control.Onvif;
 using Bullseye.Diagnostics;
 using Bullseye.Security;
@@ -152,6 +153,7 @@ public static class ControlApp
             services.GetRequiredService<ControlDatabase>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<PtzStopAlerts>(),
+            services.GetRequiredService<CameraClockWatch>(),
             services.GetRequiredService<CameraEventPaths>()));
 
         // The adoption wizard: discovery, the ONVIF reader and the adoptions in progress. A test swaps
@@ -230,7 +232,8 @@ public static class ControlApp
             services.GetRequiredService<CameraStore>(),
             services.GetRequiredService<MediaLink>(),
             services.GetRequiredService<TimeProvider>(),
-            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.AdoptionCategory)));
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.AdoptionCategory),
+            services.GetRequiredService<CameraClockWatch>()));
 
         // A camera stream's encoder over ONVIF (Task 58): through the connector that judges certificates, at most one set per camera every two seconds.
         builder.Services.AddSingleton(services => new StreamTuning(
@@ -242,6 +245,7 @@ public static class ControlApp
         // PTZ (Task 65): leases, one open session per camera driven, moves held to ten a second, the self-test and the presets.
         builder.Services.AddSingleton(new PtzOptions());
         builder.Services.AddSingleton<PtzStopAlerts>();
+        builder.Services.AddSingleton<PtzRoundTrips>();
         builder.Services.AddSingleton(services => new PtzLeases(services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton<PtzConnect>(services =>
         {
@@ -284,6 +288,27 @@ public static class ControlApp
         builder.Services.AddHostedService(services => new PtzShutdown(services.GetRequiredService<PtzService>()));
         builder.Services.AddHostedService(services => services.GetRequiredService<PtzIdleHome>());
 
+        // The box's time and the cameras' clocks (Phase 1b, Task 34). A test swaps NtpQuery, so no test sends to a network.
+        builder.Services.AddSingleton(services => new SntpClient(services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton<NtpQuery>(services =>
+        {
+            SntpClient client = services.GetRequiredService<SntpClient>();
+            return (server, cancellation) => client.QueryAsync(server, BoxTimeService.QueryLimit, cancellation);
+        });
+        builder.Services.AddSingleton(services => new BoxTimeService(
+            services.GetRequiredService<SettingsStore>(),
+            services.GetRequiredService<NtpQuery>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>()));
+        builder.Services.AddSingleton(services => new CameraClockWatch(
+            services.GetRequiredService<CameraStore>(),
+            services.GetRequiredService<SettingsStore>(),
+            services.GetRequiredService<OnvifConnector>(),
+            services.GetRequiredService<IEventBus>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>()));
+        builder.Services.AddHostedService<ClockServices>();
+
         // The event log, the event bus, the system events and the audit writer (Phase 1b, Task 10): logs.sqlite, beside the control database.
         builder.Services.AddSingleton(services => LogDatabase.Open(
             Path.Combine(options.DataDirectory, LogDatabase.FileName),
@@ -305,12 +330,12 @@ public static class ControlApp
             services.GetRequiredService<OpenEvents>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>()));
-        // Camera events by PullPoint (Task 35). The clock offsets are Task 34's; until its watch is wired in, no camera's offset is known and events
-        // are dated by their arrival (their data says so).
+        // Camera events by PullPoint (Task 35). Events are dated by the offsets the camera clock watch (Task 34) measures; a camera whose offset is
+        // not known yet has its events dated by their arrival, and their data says so.
         builder.Services.AddSingleton(TopicMaps.Builtin());
         builder.Services.AddSingleton(new CameraEventOptions());
         builder.Services.AddSingleton(services => new CameraEventPaths(services.GetRequiredService<TimeProvider>()));
-        builder.Services.AddSingleton<ICameraClockOffsets, NoCameraClockOffsets>();
+        builder.Services.AddSingleton<ICameraClockOffsets>(services => new CameraClockOffsets(services.GetRequiredService<CameraClockWatch>()));
         builder.Services.AddSingleton(services => new OnvifCameraEvents(
             services.GetRequiredService<OnvifConnector>(),
             services.GetRequiredService<TimeProvider>(),
@@ -517,6 +542,7 @@ public static class ControlApp
         LogsApi.Map(api);
         NotificationsApi.Map(api);
         NetworkApi.Map(api);
+        TimeApi.Map(api);
 
         // Whatever under api/ matches no route is a problem in JSON, never the web app's page;
         // also a path with a dot in it, and a version that does not exist.

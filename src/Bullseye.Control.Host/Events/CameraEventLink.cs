@@ -54,10 +54,10 @@ public interface ICameraClockOffsets
     TimeSpan? OffsetOf(string cameraId);
 }
 
-/// <summary>Knows no offsets: every event is dated by its arrival, and says so.</summary>
-public sealed class NoCameraClockOffsets : ICameraClockOffsets
+/// <summary>The offsets the camera clock watch (Task 34) measured, for dating events.</summary>
+public sealed class CameraClockOffsets(Time.CameraClockWatch clocks) : ICameraClockOffsets
 {
-    public TimeSpan? OffsetOf(string cameraId) => null;
+    public TimeSpan? OffsetOf(string cameraId) => clocks.OffsetOf(cameraId);
 }
 
 /// <summary>The real connection to a camera's events: the project's ONVIF client over the connector that judges certificates.</summary>

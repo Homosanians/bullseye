@@ -1,7 +1,9 @@
 using System.Diagnostics.Metrics;
 using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Events;
 using Bullseye.Control.Host.Store;
+using Bullseye.Control.Host.Time;
 using Bullseye.Security;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -79,9 +81,12 @@ public sealed class CameraEventsComponentTests
     [OnvifSimulatorFact]
     public async Task The_event_of_a_camera_twelve_seconds_ahead_starts_at_the_corrected_time()
     {
-        // Task 34 measures the offset; here it is given, as it would be after the first sync, and the simulator's clock really is 12 s ahead.
+        // The real clock watch reads the camera's clock (its setting is Off, so it is read and not set): the simulator's really is 12 s ahead.
         await CalmAsync(3);
-        using var rig = new Rig(3, offset: TimeSpan.FromSeconds(12));
+        await OnvifSim.SetClockAsync(OnvifSim.EventsDeviceService(3), offsetSeconds: 12, refuseSet: false);
+        using var rig = new Rig(3);
+        await rig.Clocks.SyncNowAsync(CameraId, CancellationToken.None);
+        Assert.InRange(rig.Clocks.OffsetOf(CameraId)!.Value.TotalSeconds, 10, 14);
         rig.Watch.Pass();
         await rig.ReceivingAsync();
 
@@ -135,7 +140,7 @@ public sealed class CameraEventsComponentTests
         private readonly EventBus _bus;
         private readonly EventStore _store;
 
-        public Rig(int camera, TimeSpan? offset = null)
+        public Rig(int camera)
         {
             Directory.CreateDirectory(_directory);
             _control = ControlDatabase.Open(Path.Combine(_directory, "control.sqlite"));
@@ -143,18 +148,22 @@ public sealed class CameraEventsComponentTests
             _store = new EventStore(_logs, TimeProvider.System);
             _bus = new EventBus(_loggers, _meter);
             var open = new OpenEvents(_store, _bus, TimeProvider.System, _loggers);
+            var settings = new SettingsStore(_control, TimeProvider.System, _meter);
+            Assert.True(settings.SaveGlobal(new SettingsLayer { ClockSync = ClockSyncMode.Off, TimeZone = "Europe/Berlin" }).IsSaved);
             var cameras = new CameraStore(_control, new SecretBox(new byte[32], SecretPurposes.CameraCredential), TimeProvider.System);
             cameras.Add(
                 new CameraRecord(CameraId, "CameraSim events", "CameraSim", "H264 Events", "192.0.2.10", OnvifSim.EventsDeviceService(camera), null, null, DateTimeOffset.UtcNow),
                 new CameraSecret(CameraSim.User, CameraSim.Password, new Uri("rtsp://192.0.2.10/events"), null));
             Paths = new CameraEventPaths(TimeProvider.System);
+
+            Clocks = new CameraClockWatch(cameras, settings, _ => new SocketsHttpHandler(), _bus, TimeProvider.System, _loggers);
             var connector = new OnvifCameraEvents(_ => new SocketsHttpHandler(), TimeProvider.System, _loggers);
             Watch = new CameraEventWatch(
                 cameras,
                 open,
                 connector.OpenAsync,
                 TopicMaps.Builtin(),
-                new Offsets(offset),
+                new CameraClockOffsets(Clocks),
                 Paths,
                 new CameraEventOptions { Jitter = 0, StartSpread = TimeSpan.Zero, PullTimeout = TimeSpan.FromSeconds(2), CallLimit = TimeSpan.FromSeconds(10), PullMargin = TimeSpan.FromSeconds(10) },
                 TimeProvider.System,
@@ -165,6 +174,8 @@ public sealed class CameraEventsComponentTests
         public CameraEventWatch Watch { get; }
 
         public CameraEventPaths Paths { get; }
+
+        public CameraClockWatch Clocks { get; }
 
         public IReadOnlyList<BoxEvent> Events() => _store.List(new EventQuery(null, null, null, null, null, null, 100));
 
@@ -197,10 +208,5 @@ public sealed class CameraEventsComponentTests
                 // The temporary folder is flushed on this machine anyway.
             }
         }
-    }
-
-    private sealed class Offsets(TimeSpan? offset) : ICameraClockOffsets
-    {
-        public TimeSpan? OffsetOf(string cameraId) => offset;
     }
 }

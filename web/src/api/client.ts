@@ -2,6 +2,8 @@ import {
   isAdoption,
   isAuditEntry,
   isEventList,
+  isEventSearchResponse,
+  isFootageDays,
   isBoxTime,
   isCameraClock,
   isCameraEventPath,
@@ -63,6 +65,9 @@ import type {
   CaseSummary,
   EventListResponse,
   EventQuery,
+  EventSearchQuery,
+  EventSearchResponse,
+  FootageDays,
   Invite,
   MailServer,
   MailServerRequest,
@@ -101,6 +106,7 @@ import type {
   PtzCenterRequest,
   PtzDeleted,
   PtzMoveRequest,
+  PtzNudgeRequest,
   PtzPresets,
   PtzSelfTest,
   PtzZoomRequest,
@@ -246,6 +252,8 @@ export interface ApiClient {
   /** Brings the point clicked, `x` and `y` in 0..1 from the top left, to the middle of the picture. */
   centerPtz(deviceId: string, request: PtzCenterRequest): Promise<PtzAction>;
   zoomPtz(deviceId: string, request: PtzZoomRequest): Promise<PtzAction>;
+  /** A tap of a pad button: a small step. Which kind of move it was is the answer's `method`. */
+  nudgePtz(deviceId: string, request: PtzNudgeRequest): Promise<PtzAction>;
   /** Reads the camera's presets now: ask when the panel opens. */
   listPtzPresets(deviceId: string): Promise<PtzPresets>;
   /** Saves a preset where the camera's capabilities say (`offer.saveStorage`). */
@@ -326,6 +334,19 @@ export interface ApiClient {
   syncCameraClock(cameraId: string): Promise<CameraClock>;
   getCameraEventPath(cameraId: string): Promise<CameraEventPath>;
   listEventKinds(): Promise<{ source: string; kind: string }[]>;
+
+  // ---------- Phase 1c ----------
+
+  /**
+   * Searches the event log. `cameras`, `sources` and `types` go as repeated `camera`, `source` and
+   * `type` parameters in the given order; a type stays one string, `<source>.<kind>`. The whole
+   * answer comes back: `next` and, on the first page, `total`.
+   */
+  searchEvents(query: EventSearchQuery): Promise<EventSearchResponse>;
+  /** The days of a camera's footage, `from` and `to` as `YYYY-MM-DD` in the box's zone. */
+  getFootageDays(deviceId: string, range: { from: string; to: string }): Promise<FootageDays>;
+  /** The address of a still (a JPEG) made from the keyframe at or before `atMs`; bytes, never fetched through the JSON caller. */
+  footageStillUrl(deviceId: string, atMs: number, stream?: StreamRole): string;
 }
 
 /**
@@ -397,6 +418,7 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'POST devices/{id}/ptz/stop': isPtzAction,
   'POST devices/{id}/ptz/center': isPtzAction,
   'POST devices/{id}/ptz/zoom': isPtzAction,
+  'POST devices/{id}/ptz/nudge': isPtzAction,
   'GET devices/{id}/ptz/presets': isPtzPresets,
   'POST devices/{id}/ptz/presets': isPtzAction,
   'PATCH devices/{id}/ptz/presets/{key}': isPtzPresets,
@@ -415,6 +437,8 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'POST invites/inspect': isInviteInspected,
   'POST invites/accept': null,
   'GET events': isEventList,
+  'GET search/events': isEventSearchResponse,
+  'GET devices/{id}/footage/days': isFootageDays,
   'GET events/kinds': isListOf(isEventKind),
   'GET logs/audit': isListOf(isAuditEntry),
   'GET notifications/rules': isNotificationRules,
@@ -492,7 +516,7 @@ function createCaller(
     route: Key,
     id: string | null,
     body: ApiRoutes[Key]['request'],
-    query?: Record<string, string>,
+    query?: Record<string, string> | URLSearchParams,
     role?: string,
     signal?: AbortSignal,
   ): Promise<ApiRoutes[Key]['response']> {
@@ -503,8 +527,8 @@ function createCaller(
     const path = template.replace(/\{\w+\}/g, () =>
       encodeURIComponent((slot++ === 0 ? id : role) ?? ''),
     );
-    const search =
-      query && Object.keys(query).length > 0 ? `?${new URLSearchParams(query).toString()}` : '';
+    const text = new URLSearchParams(query).toString();
+    const search = text === '' ? '' : `?${text}`;
 
     let response: Response;
     try {
@@ -725,6 +749,9 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     zoomPtz(deviceId, request) {
       return call('POST devices/{id}/ptz/zoom', deviceId, request);
     },
+    nudgePtz(deviceId, request) {
+      return call('POST devices/{id}/ptz/nudge', deviceId, request);
+    },
     listPtzPresets(deviceId) {
       return call('GET devices/{id}/ptz/presets', deviceId, undefined);
     },
@@ -896,6 +923,20 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     async listEventKinds() {
       return (await call('GET events/kinds', null, undefined)).items;
+    },
+    searchEvents(query) {
+      const { cameras, sources, types, ...single } = query;
+      const search = new URLSearchParams(queryOf(single));
+      for (const camera of cameras ?? []) search.append('camera', camera);
+      for (const source of sources ?? []) search.append('source', source);
+      for (const type of types ?? []) search.append('type', type);
+      return call('GET search/events', null, undefined, search);
+    },
+    getFootageDays(deviceId, range) {
+      return call('GET devices/{id}/footage/days', deviceId, undefined, { ...range });
+    },
+    footageStillUrl(deviceId, atMs, stream = 'sub') {
+      return `${baseUrl}/devices/${encodeURIComponent(deviceId)}/footage/still?at=${String(Math.trunc(atMs))}&stream=${stream}`;
     },
   };
 }

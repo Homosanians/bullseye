@@ -43,11 +43,14 @@ public delegate Task<OpenedPtz?> PtzConnect(PtzTarget target, CancellationToken 
 /// <summary>Timings of PTZ. A test sets them short.</summary>
 public sealed class PtzOptions
 {
-    /// <summary>The shortest time between two moves of one camera: ten a second.</summary>
+    /// <summary>The shortest time between two sends of the same move to one camera: ten a second. A move that differs waits only for <see cref="DirectionGap"/>, and a stop for nothing.</summary>
     public TimeSpan MinInterval { get; init; } = TimeSpan.FromMilliseconds(100);
 
-    /// <summary>How long a session to a camera is kept after its last use.</summary>
-    public TimeSpan SessionIdle { get; init; } = TimeSpan.FromSeconds(60);
+    /// <summary>The shortest time between a send and a different move after it: a change of direction goes out almost at once (Task 89).</summary>
+    public TimeSpan DirectionGap { get; init; } = TimeSpan.FromMilliseconds(20);
+
+    /// <summary>How long a session to a camera is kept after its last use. Long, because opening one is five requests (the camera's own time each; a slow camera takes seconds) that a person pressing a PTZ control after a pause would otherwise wait for (Task 89).</summary>
+    public TimeSpan SessionIdle { get; init; } = TimeSpan.FromMinutes(10);
 
     /// <summary>How long one call to a camera may take.</summary>
     public TimeSpan CallLimit { get; init; } = TimeSpan.FromSeconds(15);
@@ -122,6 +125,23 @@ public sealed class PtzStopAlerts
     /// <summary>The cameras whose stop is failing, with the time the failures began.</summary>
     public IReadOnlyList<(string CameraId, DateTimeOffset Since)> Current() =>
         [.. _since.Select(pair => (pair.Key, pair.Value)).OrderBy(item => item.Key, StringComparer.Ordinal)];
+}
+
+/// <summary>One send to a camera that was answered: what it was (<c>move</c>, <c>stop</c>, <c>nudge</c>), how long the round trip took, and when.</summary>
+public sealed record PtzRoundTrip(string Kind, TimeSpan Took, DateTimeOffset At);
+
+/// <summary>
+/// The last round trip of each camera's PTZ, for the stats (Task 89): a person who says "PTZ is slow" can be shown how long the camera took to answer
+/// the last move, apart from anything the box did. Never holds an address or a login.
+/// </summary>
+public sealed class PtzRoundTrips
+{
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, PtzRoundTrip> _last = new(StringComparer.Ordinal);
+
+    public void Record(string cameraId, string kind, TimeSpan took, DateTimeOffset at) => _last[cameraId] = new PtzRoundTrip(kind, took, at);
+
+    /// <summary>The camera's last answered send; null when there has been none since the box started.</summary>
+    public PtzRoundTrip? Last(string cameraId) => _last.TryGetValue(cameraId, out PtzRoundTrip? found) ? found : null;
 }
 
 /// <summary>A PTZ request that is answered with a problem: the status, the type, and the words, in this box's own.</summary>

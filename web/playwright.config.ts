@@ -41,6 +41,7 @@ export default defineConfig({
         '**/scrollerTouch.spec.ts',
         '**/gridZoomTouch.spec.ts',
         '**/logsPhone.spec.ts',
+        '**/ptzButtons.spec.ts',
       ],
       use: {
         viewport: { width: 390, height: 844 },

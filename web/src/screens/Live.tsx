@@ -941,6 +941,8 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                       // goes as the screen reads: the thumbnails, the time, the picture.
                       <TimeScroller
                         deviceId={device.id}
+                        eventMarks
+                        cameraName={device.name}
                         streams={roles}
                         clock={clock}
                         heldAt={pausedAt}

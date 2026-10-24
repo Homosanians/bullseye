@@ -17,6 +17,7 @@ import { Modal, ModalActions } from '../../components/Modal';
 import { Status } from '../../components/Status';
 import { TextInput } from '../../components/TextInput';
 import { describeError } from '../errors';
+import { PtzDirections } from './PtzDirections';
 import styles from './ptz.module.css';
 import { busyOf, type PtzControl } from './usePtz';
 
@@ -502,6 +503,8 @@ export function PtzPresets({ control }: { control: PtzControl }) {
           ))}
         </ul>
       )}
+
+      <PtzDirections control={control} />
 
       {dialog?.kind === 'rename' && (
         <NameDialog
