@@ -25,6 +25,11 @@ internal sealed record SimulatedStream(string Camera, StreamRole Role, string Pa
     /// </summary>
     public static readonly SimulatedStream SmartMain = new("smart", StreamRole.Main, "smart/main", "h264", 1280, 720, Silence: TimeSpan.FromSeconds(20));
 
+    /// <summary>A camera whose main stream stops for about 1.5 s every 20 s while the connection stays up (Task 86). Its sub stream has no stall.</summary>
+    public static readonly SimulatedStream StallMain = new("stall", StreamRole.Main, "stall/main", "h264", 1280, 720, Silence: TimeSpan.FromSeconds(20));
+
+    public static readonly SimulatedStream StallSub = new("stall", StreamRole.Sub, "stall/sub", "h264", 640, 360, Silence: TimeSpan.FromSeconds(20));
+
     /// <summary>smart/main whose timestamps jump forward 8 s every 140 frames, as an encoder that restarts its counter does (Task 73).</summary>
     public static readonly SimulatedStream LeapMain = new("leap", StreamRole.Main, "leap/main", "h264", 1280, 720, Silence: TimeSpan.FromSeconds(20));
 
@@ -60,8 +65,9 @@ internal sealed class RecordingRun : IAsyncDisposable
     private readonly StringWriter _log = new();
     private readonly TextWriter _logWriter;
     private readonly ILoggerFactory _loggers;
+    private readonly FileSegmentStore _store;
 
-    private RecordingRun(IReadOnlyList<SimulatedStream> streams, TimeSpan segmentLength, Func<string, string?> environment)
+    private RecordingRun(IReadOnlyList<SimulatedStream> streams, TimeSpan segmentLength, Func<string, string?> environment, bool withIndex)
     {
         Root = Path.Combine(Path.GetTempPath(), "bullseye-component", Guid.NewGuid().ToString("N"));
         _logWriter = TextWriter.Synchronized(_log);
@@ -73,7 +79,9 @@ internal sealed class RecordingRun : IAsyncDisposable
             HostConfiguration.DefaultGopCacheBytes,
             new LogRuleSet(LogLevel.Information),
             SimulatedStream.Cameras(streams));
-        Core = new MediaCore(configuration, new FileSegmentStore(Root), _loggers, TimeProvider.System, environment);
+        _store = new FileSegmentStore(Root);
+        SegmentIndex? index = withIndex ? OpenIndex() : null;
+        Core = new MediaCore(configuration, _store, _loggers, TimeProvider.System, environment, options: new MediaCoreOptions { Index = index });
         Core.Start();
     }
 
@@ -132,8 +140,15 @@ internal sealed class RecordingRun : IAsyncDisposable
     /// <param name="streams">What to record.</param>
     /// <param name="segmentLength">The segment length.</param>
     /// <param name="environment">Stands in for the process environment, where camera logins are read from.</param>
-    public static RecordingRun Start(IReadOnlyList<SimulatedStream> streams, TimeSpan segmentLength, Func<string, string?>? environment = null) =>
-        new(streams, segmentLength, environment ?? (static _ => null));
+    /// <param name="withIndex">Keep a segment index, as the product does. The core owns it and closes it at the stop: read it afterwards with <see cref="ReopenIndex"/>.</param>
+    public static RecordingRun Start(IReadOnlyList<SimulatedStream> streams, TimeSpan segmentLength, Func<string, string?>? environment = null, bool withIndex = false) =>
+        new(streams, segmentLength, environment ?? (static _ => null), withIndex);
+
+    /// <summary>The index as the file holds it, for reading after the core was stopped. The caller disposes it.</summary>
+    public SegmentIndex ReopenIndex() => OpenIndex();
+
+    private SegmentIndex OpenIndex() =>
+        SegmentIndex.OpenOrRebuild(Path.Combine(Root, SegmentIndex.FileName), _store, TimeProvider.System, out _, fill: false, verify: false);
 
     /// <summary>What the gap checker prints for a report, for a failure message.</summary>
     public static string Describe(GapReport report) => string.Join(

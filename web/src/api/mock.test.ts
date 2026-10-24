@@ -7,6 +7,8 @@ import {
   MOCK_ADMIN_USERNAME,
   MOCK_ONVIF_PASSWORD,
   MOCK_ONVIF_USERNAME,
+  MOCK_STALL_AGO_MS,
+  MOCK_STALL_MS,
   createMockControlPlane,
 } from './mock';
 import {
@@ -380,6 +382,20 @@ test('a coverage range over 31 days, or from before the year 2000, is refused', 
   expect(fine.streams).toHaveLength(2);
 });
 
+test('the stall of the main stream splits main’s coverage and leaves sub whole', async () => {
+  const { client } = box();
+  const iso = (ms: number) => new Date(ms).toISOString();
+  const coverage = await client.getCoverage('gate', { from: iso(NOW - 7 * HOUR), to: iso(NOW) });
+  const of = (role: string) => coverage.streams.find((stream) => stream.role === role)?.ranges;
+
+  const stallStart = NOW - MOCK_STALL_AGO_MS;
+  expect(of('sub')?.[0]).toEqual({ start: iso(NOW - 6 * HOUR), end: iso(NOW - 2 * HOUR) });
+  expect(of('main')?.slice(0, 2)).toEqual([
+    { start: iso(NOW - 6 * HOUR), end: iso(stallStart) },
+    { start: iso(stallStart + MOCK_STALL_MS), end: iso(NOW - 2 * HOUR) },
+  ]);
+});
+
 test('next and previous footage are the nearest ranges either way, and the extent the oldest and newest', async () => {
   const { client } = box();
   const iso = (ms: number) => new Date(ms).toISOString();
@@ -396,7 +412,10 @@ test('next and previous footage are the nearest ranges either way, and the exten
     stream: 'main',
     before: iso(NOW - 2 * HOUR + 60_000),
   });
-  expect(previous).toEqual([{ start: iso(NOW - 6 * HOUR), end: iso(NOW - 2 * HOUR) }]);
+  // Main stalled once, 5 h 23 min ago (Task 86): its footage before the gap is split there.
+  expect(previous).toEqual([
+    { start: iso(NOW - MOCK_STALL_AGO_MS + MOCK_STALL_MS), end: iso(NOW - 2 * HOUR) },
+  ]);
   // Inside footage: from the moment on, and up to it.
   expect(await client.nextFootage('gate', { stream: 'sub', after: iso(NOW - 3 * HOUR) })).toEqual([
     { start: iso(NOW - 3 * HOUR), end: iso(NOW - 2 * HOUR) },

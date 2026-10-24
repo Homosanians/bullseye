@@ -514,8 +514,15 @@ test('every control of the bar can be reached with Tab, in the order it reads', 
     window.location.hash = `#/live/gate?at=${NOW - 3 * HOUR}`;
     renderRoute(() => new Promise<ArrayBuffer>(() => undefined));
     const bar = await screen.findByRole('toolbar', { name: 'Controls of Gate' });
+    // The bar fills in as the page loads: tab only once its last controls are there, or the
+    // sequence is read off a bar that is still being drawn.
+    await within(bar).findByRole('button', { name: 'Full screen' });
+    await within(bar).findByRole('button', { name: 'Zoom' });
+    await within(bar).findByRole('radio', { name: /High quality/ });
+    await within(bar).findByRole('button', { name: 'Keyboard shortcuts' });
+    const pause = await within(bar).findByRole('button', { name: 'Pause' });
     act(() => {
-      within(bar).getByRole('button', { name: 'Pause' }).focus();
+      pause.focus();
     });
 
     const stops: string[] = [];
