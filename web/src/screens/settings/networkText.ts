@@ -11,6 +11,9 @@ export const PUBLIC_ADDRESS_INFO =
 export const startTip = (variable: string, what: string) =>
   `${what} Set at start, not here: change the ${variable} line in the .env file and restart Bullseye.`;
 
+export const HOST_NAME_INFO =
+  "The name the box has on its network. In a container this is the container's id, not a name you chose.";
+
 export const HTTPS_PORT_INFO =
   'The port Bullseye serves HTTPS on. Set at start, not here: change the BULLSEYE_HTTPS_PORT line in the .env file and restart Bullseye. When Docker maps it to another port on the host, BULLSEYE_PUBLIC_HTTPS_PORT names the port people use.';
 

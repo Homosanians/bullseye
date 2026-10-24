@@ -320,6 +320,7 @@ public static class ControlApp
             .RemoveAllLoggers();
 
         // The mail server is read from the mail settings once Task 16 stores them; until then there is none to check.
+        // Task 16 must validate the host and port it passes in here.
         builder.Services.AddSingleton(services => new ConnectivityCheck(services.GetRequiredService<IHttpClientFactory>(), services.GetRequiredService<TimeProvider>(), () => null));
 
         builder.Services.AddProblemDetails(problems => problems.CustomizeProblemDetails = context =>

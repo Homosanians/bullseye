@@ -21,7 +21,8 @@ public delegate Task TcpProbe(string host, int port, CancellationToken cancellat
 /// nothing a user typed is put in an address. The checks run one at a time, 5 s each, through the named
 /// <see cref="ClientName"/> client: <c>HEAD</c>, where any answer, a 405 included, counts as reachable.
 /// The mail server is a TCP connect to the host and port the mail settings name, and is left out when
-/// there are none. A result never repeats an address: the detail is one of five fixed sentences.
+/// there are none. A result never repeats an address: the detail is one of six fixed sentences.
+/// Task 16 must validate the host and port it hands over as the mail endpoint.
 /// </summary>
 public sealed class ConnectivityCheck(IHttpClientFactory clients, TimeProvider time, Func<MailEndpoint?> mailServer, TcpProbe? connect = null)
 {
@@ -33,6 +34,7 @@ public sealed class ConnectivityCheck(IHttpClientFactory clients, TimeProvider t
     public const string NoAnswer = "No answer within 5 s.";
     public const string Refused = "The connection was refused.";
     public const string NotTrusted = "The certificate is not trusted.";
+    public const string Failed = "The connection failed.";
 
     public static readonly TimeSpan Limit = TimeSpan.FromSeconds(5);
 
@@ -91,13 +93,14 @@ public sealed class ConnectivityCheck(IHttpClientFactory clients, TimeProvider t
         {
             return new CheckModel(target, false, NoAnswer);
         }
-        catch (Exception error) when (error is HttpRequestException or SocketException or AuthenticationException or IOException)
+        catch (Exception error)
         {
+            // Whatever else went wrong (a bad port, a refused setup) is a row, never a 500.
             return new CheckModel(target, false, DetailOf(error));
         }
     }
 
-    /// <summary>The fixed sentence for a failed attempt. What is not a name, a certificate or a timeout is a refusal.</summary>
+    /// <summary>The fixed sentence for a failed attempt. Only a socket refusal is a refusal; what is none of the named cases is <see cref="Failed"/>.</summary>
     internal static string DetailOf(Exception error)
     {
         for (Exception? at = error; at is not null; at = at.InnerException)
@@ -110,13 +113,13 @@ public sealed class ConnectivityCheck(IHttpClientFactory clients, TimeProvider t
                     return NotResolved;
                 case SocketException { SocketErrorCode: SocketError.TimedOut }:
                     return NoAnswer;
+                case SocketException { SocketErrorCode: SocketError.ConnectionRefused }:
+                    return Refused;
                 case HttpRequestException { HttpRequestError: HttpRequestError.NameResolutionError }:
                     return NotResolved;
-                case HttpRequestException { HttpRequestError: HttpRequestError.SecureConnectionError }:
-                    return NotTrusted;
             }
         }
 
-        return Refused;
+        return Failed;
     }
 }

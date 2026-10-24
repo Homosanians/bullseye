@@ -160,6 +160,32 @@ public sealed class NetworkApiTests
     }
 
     [Fact]
+    public async Task What_fits_no_named_case_is_told_as_a_failure_and_never_as_a_refusal_or_a_server_error()
+    {
+        var time = new ManualTimeProvider(new DateTimeOffset(2026, 10, 24, 8, 0, 0, TimeSpan.Zero));
+        var handler = new ByHost(new Dictionary<string, Func<HttpResponseMessage>>
+        {
+            ["fcm.googleapis.com"] = () => throw new HttpRequestException(HttpRequestError.ConnectionError, "x", new SocketException((int)SocketError.NetworkUnreachable)),
+            ["updates.push.services.mozilla.com"] = () => throw new HttpRequestException(HttpRequestError.SecureConnectionError, "tls without a cause"),
+            ["web.push.apple.com"] = () => throw new HttpRequestException(HttpRequestError.ConnectionError, "refused", new SocketException((int)SocketError.ConnectionRefused)),
+            ["wns2-par02p.notify.windows.com"] = () => new HttpResponseMessage(HttpStatusCode.Found) { Headers = { Location = new Uri("https://elsewhere.example.com/") } },
+        });
+        var check = new ConnectivityCheck(new Factory(handler), time, () => new MailEndpoint("mail.example.com", 70000), (_, _, _) => throw new ArgumentOutOfRangeException("port"));
+
+        IReadOnlyList<CheckModel> checks = await check.RunAsync(CancellationToken.None);
+
+        Assert.Equal(
+            [
+                ("pushGoogle", false, "The connection failed."),
+                ("pushMozilla", false, "The connection failed."),
+                ("pushApple", false, "The connection was refused."),
+                ("pushMicrosoft", true, "Reachable."),
+                ("mailServer", false, "The connection failed."),
+            ],
+            checks.Select(c => (c.Target, c.Ok, c.Detail)));
+    }
+
+    [Fact]
     public async Task Without_a_mail_server_there_is_no_mail_check_and_the_named_client_allows_sixty_seconds_a_request()
     {
         var time = new ManualTimeProvider(new DateTimeOffset(2026, 10, 24, 8, 0, 0, TimeSpan.Zero));

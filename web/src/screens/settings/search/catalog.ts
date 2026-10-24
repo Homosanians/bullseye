@@ -12,6 +12,7 @@ import {
   BASE_PATH_INFO,
   CERT_ADDRESSES_INFO,
   HOSTNAMES_INFO,
+  HOST_NAME_INFO,
   HTTP_PORT_INFO,
   HTTPS_PORT_INFO,
   PROXY_INFO,
@@ -573,6 +574,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     key: 'label:Host name',
     card: 'network.facts',
     label: 'Host name',
+    help: HOST_NAME_INFO,
     keywords: ['hostname', 'machine name', 'computer name', 'this box', 'name'],
   },
   {

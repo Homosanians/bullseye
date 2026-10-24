@@ -17,6 +17,7 @@ import {
   BASE_PATH_INFO,
   CERT_ADDRESSES_INFO,
   HOSTNAMES_INFO,
+  HOST_NAME_INFO,
   HTTP_PORT_INFO,
   HTTPS_PORT_INFO,
   PROXY_INFO,
@@ -127,7 +128,9 @@ export function NetworkFactsView({
         </div>
       )}
       <SettingGroup title="This box">
-        <Fact label="Host name">{facts ? facts.hostname : wait}</Fact>
+        <Fact label="Host name" info={HOST_NAME_INFO}>
+          {facts ? facts.hostname : wait}
+        </Fact>
         <Fact label="Container">{facts ? (facts.inContainer ? 'Yes' : 'No') : wait}</Fact>
         <Fact label="Gateway">{facts ? list(facts.gateways, 'None found') : wait}</Fact>
         <Fact label="DNS servers">{facts ? list(facts.dnsServers, 'None found') : wait}</Fact>
@@ -297,6 +300,12 @@ export function ConnectivityCard() {
               <SettingNote>{check.detail}</SettingNote>
             </li>
           ))}
+          {!checks.some((check) => check.target === 'mailServer') && (
+            <li>
+              <span>{TARGETS.mailServer}</span>
+              <StatusText tone="muted">Not configured</StatusText>
+            </li>
+          )}
         </ul>
       )}
     </SettingGroup>

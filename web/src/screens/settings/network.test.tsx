@@ -127,7 +127,9 @@ test('the connectivity check shows each target’s result', async () => {
     expect.stringContaining('Push service: Mozilla'),
     expect.stringContaining('Push service: Apple'),
     expect.stringContaining('Push service: Microsoft'),
+    expect.stringContaining('Mail server'),
   ]);
+  expect(items[4]).toHaveTextContent('Not configured');
   expect(items[0]).toHaveTextContent('Reachable');
   expect(items[2]).toHaveTextContent('Not reachable');
   expect(items[2]).toHaveTextContent('No answer within 5 s.');
