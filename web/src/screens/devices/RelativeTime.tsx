@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useBoxFormat } from '../../time/boxTime';
 import { formatLastEvent } from '../format';
 
 const MINUTE_MS = 60_000;
@@ -9,6 +10,8 @@ const MINUTE_MS = 60_000;
  * yet", for no time.
  */
 export function RelativeTime({ at }: { at: string | null }) {
+  // Redraws when the box's clock or date format changes.
+  useBoxFormat();
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (at === null) return;

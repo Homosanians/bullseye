@@ -114,8 +114,8 @@ test('the events tab lists events newest first with severity and an open event m
   ).toBeVisible();
   const finished = rows.find((row) => row.textContent.includes('Orchard was offline'));
   expect(within(finished as HTMLElement).queryByText('Ongoing')).not.toBeInTheDocument();
-  expect(finished).toHaveTextContent(/Camera offline until \d\d:\d\d/);
-  expect(finished).toHaveTextContent(/Today at \d\d:\d\d:\d\d|Yesterday at/);
+  expect(finished).toHaveTextContent(/Camera offline until \d{1,2}:\d\d/);
+  expect(finished).toHaveTextContent(/Today at \d{1,2}:\d\d:\d\d|Yesterday at/);
 });
 
 test('the audit tab lists actions with who did them', async () => {

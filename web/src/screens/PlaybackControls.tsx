@@ -27,7 +27,7 @@ import {
   type StepId,
 } from './stepping';
 import { useFullscreen } from './useFullscreen';
-import { ZoneClock } from './zoneClock';
+import { useZoneClock } from './useZoneClock';
 import { ZoomControl } from './ZoomControl';
 
 /** The states in which there is a picture to pause or play. */
@@ -102,7 +102,7 @@ export function PlaybackControls({
   onLive,
   caseCamera,
 }: PlaybackControlsProps) {
-  const clock = useMemo(() => new ZoneClock(), []);
+  const clock = useZoneClock();
   const cellAt = useTime(playback.time);
   const at = cellAt ?? fallbackAt;
   const { supported: fullscreen, full, toggle: toggleFull } = useFullscreen(figure);

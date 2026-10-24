@@ -66,7 +66,8 @@ test('the logs read as a list and every control is a 44 px target', async ({ pag
   const first = list.getByRole('listitem').first();
   await expect(first).toContainText('Motion');
   await expect(first.getByRole('img', { name: /Severity/ })).toBeVisible();
-  await expect(first).toContainText(/Today at \d\d:\d\d:\d\d/);
+  // The box's clock format (12 or 24 hours) decides the shape; near midnight the row may be yesterday's.
+  await expect(first).toContainText(/(Today|Yesterday) at \d{1,2}:\d\d:\d\d( [AP]M)?/);
 });
 
 test('the filters open in a sheet and narrow the list', async ({ page }) => {

@@ -6,13 +6,14 @@ import { SettingGroup } from '../../components/SettingRow';
 import { PtzCapabilityList, PtzSelfTestDialog } from '../ptz/PtzSelfTest';
 import ptzStyles from '../ptz/ptz.module.css';
 import { ReturnHomeSetting } from './sections';
+import { formatDateTime } from '../../time/boxTime';
 import styles from './settings.module.css';
 import type { SettingsScope } from './useSettingsScope';
 
 /** When the self-test last ran, in the person's own clock. */
 const testedText = (caps: PtzCapabilities) =>
   caps.tested && caps.testedAt !== null
-    ? `Tested ${new Date(caps.testedAt).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}.`
+    ? `Tested ${formatDateTime(caps.testedAt)}.`
     : 'Not tested yet.';
 
 /**
