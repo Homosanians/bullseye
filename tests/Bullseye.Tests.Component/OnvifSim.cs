@@ -55,6 +55,29 @@ internal static class OnvifSim
     public static Uri PtzDeviceService(int camera) =>
         new UriBuilder(First) { Port = int.Parse(Setting("BULLSEYE_CAMERASIM_PTZ_PORT", "8596"), CultureInfo.InvariantCulture) + camera, Path = "/onvif/device_service" }.Uri;
 
+    /// <summary>
+    /// The device service of one of the four event cameras (0 PullPoint and Basic Notification, 1 Basic Notification only, 2 no Events service,
+    /// 3 PullPoint only with a clock 12 s ahead and a time zone that takes a fixed offset only), on the host of <see cref="First"/>, at
+    /// <c>BULLSEYE_CAMERASIM_EVENTS_PORT</c> (default 8460, where compose.yaml publishes the first) and the ports after it.
+    /// </summary>
+    public static Uri EventsDeviceService(int camera) =>
+        new UriBuilder(First) { Port = int.Parse(Setting("BULLSEYE_CAMERASIM_EVENTS_PORT", "8460"), CultureInfo.InvariantCulture) + camera, Path = "/onvif/device_service" }.Uri;
+
+    /// <summary>
+    /// Changes a simulated camera's clock while it runs (<c>POST /camerasim/clock</c> on the camera's own port): how far it is from real time,
+    /// and whether it refuses to be set.
+    /// </summary>
+    public static async Task SetClockAsync(Uri deviceService, int offsetSeconds, bool refuseSet)
+    {
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+        using var content = new StringContent(
+            string.Create(CultureInfo.InvariantCulture, $"{{\"offsetSeconds\":{offsetSeconds},\"refuseSet\":{(refuseSet ? "true" : "false")}}}"),
+            Encoding.UTF8,
+            "application/json");
+        using HttpResponseMessage reply = await http.PostAsync(new Uri(deviceService, "/camerasim/clock"), content);
+        reply.EnsureSuccessStatusCode();
+    }
+
     /// <summary>The PTZ camera over HTTPS that takes 1.5 s over every request, at <c>BULLSEYE_CAMERASIM_PTZ_SLOW_PORT</c> (default 8605).</summary>
     public static Uri PtzSlowHttpsDeviceService { get; } =
         new UriBuilder(First) { Scheme = Uri.UriSchemeHttps, Port = int.Parse(Setting("BULLSEYE_CAMERASIM_PTZ_SLOW_PORT", "8605"), CultureInfo.InvariantCulture), Path = "/onvif/device_service" }.Uri;
