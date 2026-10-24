@@ -9,7 +9,10 @@ import { Status } from '../../../components/Status';
 import { useTheme, type ThemeChoice } from '../../../theme';
 import { NetworkFactsCard, PublicAddressCard } from '../NetworkSection';
 import { SectionForm } from '../SectionForm';
+import { TimeBoxCard, TimeCamerasCard } from '../TimeSection';
 import { isAdminOnlyHref } from '../sectionList';
+import { MailServerCard } from '../MailServerCard';
+import { OfflineAfterCard, PushDevicesCard } from '../NotificationsSection';
 import {
   CertificatesCard,
   PtzCard,
@@ -74,7 +77,9 @@ export function useSettingsSearch(text: string, scope: SettingsScope): SettingsS
     () =>
       loaded
         ? buildIndex({ stored }, { themeLabel: THEME_WORDS[choice] }).filter(
-            (row) => isAdmin || !isAdminOnlyHref(SEARCH_CARDS[row.card].href),
+            (row) =>
+              isAdmin ||
+              (!isAdminOnlyHref(SEARCH_CARDS[row.card].href) && !SEARCH_CARDS[row.card].adminOnly),
           )
         : [],
     [loaded, stored, choice, isAdmin],
@@ -140,6 +145,16 @@ export function CardView({
       return <CertificatesCard scope={scope} />;
     case 'cameras.ptz':
       return <PtzCard scope={scope} />;
+    case 'notifications.device':
+      return <PushDevicesCard />;
+    case 'notifications.offline':
+      return <OfflineAfterCard scope={scope} />;
+    case 'notifications.mail':
+      return <MailServerCard />;
+    case 'time.box':
+      return <TimeBoxCard scope={scope} />;
+    case 'time.cameras':
+      return <TimeCamerasCard scope={scope} />;
     case 'network.facts':
       return <NetworkFactsCard />;
     case 'network.public':

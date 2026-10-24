@@ -123,10 +123,10 @@ test('a live-only user who types the timeline address gets the not-found page', 
   expect(screen.queryByRole('slider', { name: 'Time on the scale' })).not.toBeInTheDocument();
 });
 
-test('an administrator opens Cases, which says it is not built yet', async () => {
+test('an administrator opens Cases, which lists the cases', async () => {
   renderShell({ hash: '#/cases' });
 
-  expect(await screen.findByRole('region', { name: 'Cases' })).toHaveTextContent('not built yet');
+  expect(await screen.findByRole('link', { name: 'Shed break-in' })).toBeInTheDocument();
 });
 
 test('a live-only user sees only General and Notifications in settings', async () => {
@@ -165,14 +165,13 @@ test('an admin sees every 1b section in settings; the ones not built yet say the
     'Recording',
     'Storage & Retention',
     'Cameras',
+    'Time',
     'Notifications',
     'Users & Access',
     'Network',
     'System',
     'System health',
   ]);
-  await user.click(within(menu).getByRole('link', { name: 'Notifications' }));
-  expect(await screen.findByText(/come in a later version of Bullseye/)).toBeInTheDocument();
   await user.click(within(menu).getByRole('link', { name: 'Users & Access' }));
   expect(await screen.findByRole('button', { name: 'Add user' })).toBeInTheDocument();
   // The network page is built (Task 22).

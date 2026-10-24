@@ -1,0 +1,212 @@
+using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Domain.Notifications;
+using Microsoft.Data.Sqlite;
+
+namespace Bullseye.Control.Host.Store;
+
+/// <summary>The states a row of <c>deliveries</c> is in.</summary>
+public static class DeliveryStates
+{
+    /// <summary>Begun: the row was taken and a send is under way or was cut off. Never sent again.</summary>
+    public const string Sending = "sending";
+
+    /// <summary>A send failed softly; it is tried again at <c>next_try_ms</c>.</summary>
+    public const string Pending = "pending";
+
+    public const string Sent = "sent";
+
+    /// <summary>Held back by the coalescer, or left over from a run that ended before it was done.</summary>
+    public const string Skipped = "skipped";
+
+    public const string Failed = "failed";
+}
+
+/// <summary>A delivery that waits for its next try.</summary>
+/// <param name="Attempts">How many sends have been made; the first retry comes after one.</param>
+public sealed record PendingDelivery(string EventId, string Phase, string UserId, string Channel, int Attempts);
+
+/// <summary>
+/// What each user wants to be told about (the matrix and the camera filter), and the log of what was sent: the
+/// <c>deliveries</c> table is what makes a change reach a user, by a channel, at most once, across restarts. Nothing here is
+/// secret. May be used from several threads at once.
+/// </summary>
+public sealed class NotificationStore(ControlDatabase database)
+{
+    /// <summary>A delivery whose retry has waited this long is dropped at start: the news is too old to send.</summary>
+    public static readonly TimeSpan PendingLifetime = TimeSpan.FromHours(1);
+
+    /// <summary>The user's matrix: the stored rows, and the defaults for every trigger with none. One row per trigger of this release.</summary>
+    public IReadOnlyList<RuleSetting> Rules(string userId, bool isAdmin)
+    {
+        ArgumentNullException.ThrowIfNull(userId);
+        var stored = new Dictionary<string, RuleSetting>(StringComparer.Ordinal);
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT trigger, push, email FROM notification_rules WHERE user_id = $user;";
+        command.Parameters.AddWithValue("$user", userId);
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            string trigger = reader.GetString(0);
+            stored[trigger] = new RuleSetting(trigger, reader.GetInt64(1) != 0, reader.GetInt64(2) != 0);
+        }
+
+        return [.. NotificationRules.Defaults(isAdmin).Select(fallback => stored.GetValueOrDefault(fallback.Trigger) ?? fallback)];
+    }
+
+    /// <summary>The cameras the user wants to hear about; every camera when they have not said. Only ever narrows what the user may see.</summary>
+    public CameraScope Cameras(string userId)
+    {
+        ArgumentNullException.ThrowIfNull(userId);
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT cameras FROM notification_scopes WHERE user_id = $user;";
+        command.Parameters.AddWithValue("$user", userId);
+        return command.ExecuteScalar() is string text ? CameraScopeJson.Read(text) : CameraScope.All;
+    }
+
+    /// <summary>Replaces the user's rows and camera filter in one step.</summary>
+    /// <exception cref="SqliteException">There is no such user.</exception>
+    public void Save(string userId, IReadOnlyList<RuleSetting> rules, CameraScope cameras)
+    {
+        ArgumentNullException.ThrowIfNull(userId);
+        ArgumentNullException.ThrowIfNull(rules);
+        ArgumentNullException.ThrowIfNull(cameras);
+        database.Write((connection, transaction) =>
+        {
+            using (SqliteCommand clear = connection.CreateCommand())
+            {
+                clear.Transaction = transaction;
+                clear.CommandText = "DELETE FROM notification_rules WHERE user_id = $user;";
+                clear.Parameters.AddWithValue("$user", userId);
+                clear.ExecuteNonQuery();
+            }
+
+            foreach (RuleSetting rule in rules)
+            {
+                using SqliteCommand insert = connection.CreateCommand();
+                insert.Transaction = transaction;
+                insert.CommandText = "INSERT OR REPLACE INTO notification_rules (user_id, trigger, push, email) VALUES ($user, $trigger, $push, $email);";
+                insert.Parameters.AddWithValue("$user", userId);
+                insert.Parameters.AddWithValue("$trigger", rule.Trigger);
+                insert.Parameters.AddWithValue("$push", rule.Push ? 1 : 0);
+                insert.Parameters.AddWithValue("$email", rule.Email ? 1 : 0);
+                insert.ExecuteNonQuery();
+            }
+
+            using SqliteCommand scope = connection.CreateCommand();
+            scope.Transaction = transaction;
+            scope.CommandText = "INSERT INTO notification_scopes (user_id, cameras) VALUES ($user, $cameras) ON CONFLICT (user_id) DO UPDATE SET cameras = excluded.cameras;";
+            scope.Parameters.AddWithValue("$user", userId);
+            scope.Parameters.AddWithValue("$cameras", CameraScopeJson.Write(cameras));
+            return scope.ExecuteNonQuery();
+        });
+    }
+
+    /// <summary>
+    /// Takes the right to send this change to this user by this channel. The first caller gets it, for good: a second, in
+    /// this run or after a restart, is told false and sends nothing.
+    /// </summary>
+    public bool TryBeginDelivery(string eventId, string phase, string userId, string channel, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(eventId);
+        ArgumentNullException.ThrowIfNull(phase);
+        ArgumentNullException.ThrowIfNull(userId);
+        ArgumentNullException.ThrowIfNull(channel);
+        return database.Write((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                INSERT OR IGNORE INTO deliveries (event_id, phase, user_id, channel, state, attempts, next_try_ms, created_ms)
+                VALUES ($event, $phase, $user, $channel, 'sending', 0, NULL, $now);
+                """;
+            Bind(command, eventId, phase, userId, channel);
+            command.Parameters.AddWithValue("$now", now.ToUnixTimeMilliseconds());
+            return command.ExecuteNonQuery() > 0;
+        });
+    }
+
+    /// <summary>
+    /// Records how a delivery stands. A state that follows a send (sent, pending, failed) counts the send; skipped and sending do not.
+    /// <paramref name="nextTry"/> is for <see cref="DeliveryStates.Pending"/>.
+    /// </summary>
+    public void FinishDelivery(string eventId, string phase, string userId, string channel, string state, DateTimeOffset? nextTry)
+    {
+        ArgumentNullException.ThrowIfNull(eventId);
+        ArgumentNullException.ThrowIfNull(phase);
+        ArgumentNullException.ThrowIfNull(userId);
+        ArgumentNullException.ThrowIfNull(channel);
+        ArgumentNullException.ThrowIfNull(state);
+        database.Write((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                UPDATE deliveries SET state = $state, next_try_ms = $next, attempts = attempts + $counted
+                WHERE event_id = $event AND phase = $phase AND user_id = $user AND channel = $channel;
+                """;
+            Bind(command, eventId, phase, userId, channel);
+            command.Parameters.AddWithValue("$state", state);
+            command.Parameters.AddWithValue("$next", nextTry is { } at ? at.ToUnixTimeMilliseconds() : DBNull.Value);
+            command.Parameters.AddWithValue("$counted", state is DeliveryStates.Skipped or DeliveryStates.Sending ? 0 : 1);
+            return command.ExecuteNonQuery();
+        });
+    }
+
+    /// <summary>The deliveries waiting for a retry whose time has come, soonest first.</summary>
+    public IReadOnlyList<PendingDelivery> Due(DateTimeOffset now, int max)
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT event_id, phase, user_id, channel, attempts FROM deliveries
+            WHERE state = 'pending' AND next_try_ms <= $now ORDER BY next_try_ms, event_id LIMIT $max;
+            """;
+        command.Parameters.AddWithValue("$now", now.ToUnixTimeMilliseconds());
+        command.Parameters.AddWithValue("$max", Math.Max(0, max));
+        var due = new List<PendingDelivery>();
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            due.Add(new PendingDelivery(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), (int)reader.GetInt64(4)));
+        }
+
+        return due;
+    }
+
+    /// <summary>
+    /// What a restart does with the deliveries the last run left: a send that was cut off is never repeated (it may have gone),
+    /// and a retry older than <see cref="PendingLifetime"/> is dropped. A retry that is younger is kept and goes out when due.
+    /// </summary>
+    /// <returns>How many were set aside.</returns>
+    public int SettleAtStart(DateTimeOffset now) => database.Write((connection, transaction) =>
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            UPDATE deliveries SET state = 'skipped', next_try_ms = NULL
+            WHERE state = 'sending' OR (state = 'pending' AND created_ms < $oldest);
+            """;
+        command.Parameters.AddWithValue("$oldest", (now - PendingLifetime).ToUnixTimeMilliseconds());
+        return command.ExecuteNonQuery();
+    });
+
+    /// <summary>The state of one delivery, or null when there is none.</summary>
+    public string? StateOf(string eventId, string phase, string userId, string channel)
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT state FROM deliveries WHERE event_id = $event AND phase = $phase AND user_id = $user AND channel = $channel;";
+        Bind(command, eventId, phase, userId, channel);
+        return command.ExecuteScalar() as string;
+    }
+
+    private static void Bind(SqliteCommand command, string eventId, string phase, string userId, string channel)
+    {
+        command.Parameters.AddWithValue("$event", eventId);
+        command.Parameters.AddWithValue("$phase", phase);
+        command.Parameters.AddWithValue("$user", userId);
+        command.Parameters.AddWithValue("$channel", channel);
+    }
+}

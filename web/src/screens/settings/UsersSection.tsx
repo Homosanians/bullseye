@@ -11,6 +11,7 @@ import { SettingNote } from '../../components/SettingRow';
 import { Status } from '../../components/Status';
 import { Table, type TableColumn } from '../../components/Table';
 import { TextInput } from '../../components/TextInput';
+import { formatDateTime } from '../../time/boxTime';
 import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
 import { describeError } from '../errors';
 import { formatDay, formatLastEvent } from '../format';
@@ -60,7 +61,7 @@ export function lastActive(iso: string, now: number): string {
 }
 
 function expires(iso: string): string {
-  return new Date(iso).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
+  return formatDateTime(iso);
 }
 
 interface ShownInvite {

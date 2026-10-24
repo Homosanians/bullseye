@@ -45,7 +45,7 @@ import { SystemCards } from './SystemCards';
 import { DEFAULT_ZOOM } from './timeScale';
 import { TimeScroller } from './TimeScroller';
 import { ViewOptions } from './ViewOptions';
-import { ZoneClock } from './zoneClock';
+import { useZoneClock } from './useZoneClock';
 
 export { liveHref, openedIn };
 
@@ -308,7 +308,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
 
   // Playback: the recorded player, driven by the address. The coverage the time scroller holds
   // is shared with it (the player's jumps over gaps) and with the control bar (HQ or not here).
-  const clock = useMemo(() => new ZoneClock(), []);
+  const clock = useZoneClock();
   const [held, setHeld] = useState<LoadedCoverage | null>(null);
   const heldRef = useRef(held);
   useEffect(() => {

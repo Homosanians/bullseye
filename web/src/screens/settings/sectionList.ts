@@ -1,6 +1,7 @@
 import {
   Bell,
   Cctv,
+  Clock,
   HardDrive,
   MonitorCog,
   Network,
@@ -28,6 +29,7 @@ export const GROUPS: readonly (readonly Section[])[] = [
     { id: 'recording', label: 'Recording', icon: Video, adminOnly: true },
     { id: 'storage', label: 'Storage & Retention', icon: HardDrive, adminOnly: true },
     { id: 'cameras', label: 'Cameras', icon: Cctv, adminOnly: true },
+    { id: 'time', label: 'Time', icon: Clock, adminOnly: true },
   ],
   [
     { id: 'notifications', label: 'Notifications', icon: Bell, adminOnly: false },

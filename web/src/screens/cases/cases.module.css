@@ -1,0 +1,470 @@
+/* Cases (Task 25). Layout only; the parts come from the components. */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-4);
+}
+
+.listHead {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-3);
+}
+
+.message {
+  display: flex;
+  align-items: center;
+  min-height: var(--size-control);
+  margin: 0;
+  color: var(--color-text-tertiary-small);
+}
+
+.message:empty {
+  min-height: 0;
+}
+
+.messageError {
+  color: var(--color-status-danger);
+}
+
+.hint {
+  margin: 0;
+  color: var(--color-text-tertiary-small);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}
+
+.fieldError {
+  margin: 0;
+  color: var(--color-status-danger);
+  font-size: var(--font-size-sm);
+}
+
+.alert:empty {
+  display: none;
+}
+
+.alert {
+  margin: 0;
+  color: var(--color-status-danger);
+}
+
+.say:empty {
+  display: none;
+}
+
+.say {
+  margin: 0;
+  color: var(--color-text-tertiary-small);
+}
+
+/* ---------- The list ---------- */
+
+.emptyState {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-8) var(--space-4);
+  text-align: center;
+  color: var(--color-text-secondary);
+}
+
+.steps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.step {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.arrow {
+  color: var(--color-text-tertiary);
+}
+
+.stepChip {
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-round);
+  background: var(--color-accent-subtle);
+  color: var(--color-text-accent);
+  font-weight: var(--font-weight-bold);
+}
+
+.cards {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: var(--size-control);
+  padding: var(--space-3) var(--space-2);
+  border-bottom: var(--border-width) solid var(--color-border);
+  color: var(--color-text-primary);
+  text-decoration: none;
+}
+
+.cardTitle {
+  overflow-wrap: anywhere;
+  font-weight: var(--font-weight-bold);
+}
+
+.cardFacts {
+  color: var(--color-text-tertiary-small);
+  font-size: var(--font-size-sm);
+}
+
+/* ---------- One case ---------- */
+
+.back {
+  margin: 0;
+  font-size: var(--font-size-sm);
+}
+
+.titleRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.titleRow > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.titleInput {
+  width: 100%;
+  min-height: var(--size-control);
+  padding: 0 var(--space-2);
+  border: var(--border-width) solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-bold);
+}
+
+.titleInput:hover {
+  background: var(--color-surface-control);
+}
+
+.titleInput:focus-visible {
+  border-color: var(--color-accent);
+  background: var(--color-surface-control);
+  outline: 0;
+}
+
+.info {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.info > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.iconButton {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-control);
+  height: var(--size-control);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.iconButton:hover {
+  background: var(--color-surface-control);
+}
+
+.iconButton:focus-visible {
+  outline: 2px solid var(--color-accent);
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+
+@media (min-width: 1024px) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr) 320px;
+    align-items: start;
+  }
+}
+
+.clips {
+  min-width: 0;
+}
+
+.empty {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  color: var(--color-text-tertiary-small);
+}
+
+/* The clips hang on a vertical line, oldest first. */
+.clipList {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.clipList::before {
+  content: '';
+  position: absolute;
+  top: var(--space-2);
+  bottom: var(--space-2);
+  left: 5px;
+  width: 2px;
+  background: var(--color-border);
+}
+
+.clip {
+  position: relative;
+  display: flex;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.clipDot {
+  position: relative;
+  flex: none;
+  width: 12px;
+  height: 12px;
+  margin-top: var(--space-3);
+  border-radius: var(--radius-round);
+  background: var(--color-accent);
+}
+
+.clipBody {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.clipHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.clipTime {
+  display: flex;
+  flex-direction: column;
+  color: var(--color-text-accent);
+  font-weight: var(--font-weight-bold);
+  font-variant-numeric: tabular-nums;
+}
+
+.clipSpan {
+  color: var(--color-text-tertiary-small);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-regular);
+}
+
+.clipCamera {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.clipPlay {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--size-control);
+  margin-left: auto;
+  padding: 0 var(--space-2);
+}
+
+.savedText {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.savedText input:not(.titleInput),
+.savedText textarea {
+  box-sizing: border-box;
+  width: 100%;
+  padding: var(--space-2);
+  border: var(--border-width) solid transparent;
+  border-radius: var(--radius-control);
+  background: var(--color-surface-control);
+  color: var(--color-text-primary);
+  font: inherit;
+}
+
+.savedText input:not(.titleInput) {
+  min-height: var(--size-control);
+}
+
+.savedText textarea {
+  resize: vertical;
+}
+
+.savedText input:not(.titleInput):focus-visible,
+.savedText textarea:focus-visible {
+  border-color: var(--color-accent);
+  outline: 0;
+}
+
+.savedText [aria-invalid='true'] {
+  border-color: var(--color-status-danger);
+}
+
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.sideLabel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.sideHeading {
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-label);
+}
+
+.textAction {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--size-control);
+}
+
+/* ---------- Share ---------- */
+
+.sharePanel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.shareForm {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.shareForm > * {
+  max-width: 100%;
+}
+
+.madeLink {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.madeActions {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.shareList {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.shareRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: var(--size-control);
+  padding: var(--space-2) 0;
+  border-bottom: var(--border-width) solid var(--color-border);
+}
+
+.shareFacts {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-size: var(--font-size-sm);
+}
+
+/* ---------- Add to case ---------- */
+
+.addForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+
+.timesRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.toastCorner {
+  position: fixed;
+  right: var(--space-4);
+  bottom: calc(var(--space-4) + var(--shell-bottom));
+  z-index: 60;
+}
+
+/* A text action is as tall as a control, so that a finger finds it. */
+.touchLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--size-control);
+}

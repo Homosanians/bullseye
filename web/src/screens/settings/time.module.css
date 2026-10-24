@@ -1,0 +1,97 @@
+/* Settings › Time and the camera clock card: glue only; rows and cards come from the components. */
+
+.zoneButton {
+  max-width: 100%;
+  min-height: var(--size-control);
+  text-align: left;
+}
+
+.zoneList {
+  display: flex;
+  flex-direction: column;
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.zoneOption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: var(--size-control);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--color-text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.zoneOption:hover {
+  background: var(--color-surface-hover);
+}
+
+.zoneOption[aria-current='true'] {
+  font-weight: var(--font-weight-bold);
+}
+
+.zoneOffset {
+  flex: none;
+  color: var(--color-text-tertiary-small);
+}
+
+.zoneCount {
+  margin: var(--space-2) 0 0;
+  color: var(--color-text-tertiary-small);
+}
+
+.facts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-3) var(--space-5);
+}
+
+.fact {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-4);
+}
+
+.fact dt {
+  color: var(--color-text-tertiary-small);
+}
+
+.fact dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.modes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.clockCard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.clockActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
