@@ -8,6 +8,7 @@ import { RowHighlightContext, type RowHighlight } from '../../../components/Sett
 import { Status } from '../../../components/Status';
 import { useTheme, type ThemeChoice } from '../../../theme';
 import { SectionForm } from '../SectionForm';
+import { TimeBoxCard, TimeCamerasCard } from '../TimeSection';
 import { isAdminOnlyHref } from '../sectionList';
 import {
   CertificatesCard,
@@ -139,6 +140,10 @@ export function CardView({
       return <CertificatesCard scope={scope} />;
     case 'cameras.ptz':
       return <PtzCard scope={scope} />;
+    case 'time.box':
+      return <TimeBoxCard scope={scope} />;
+    case 'time.cameras':
+      return <TimeCamerasCard scope={scope} />;
     case 'system.logs':
       return <LogsCard scope={scope} />;
   }

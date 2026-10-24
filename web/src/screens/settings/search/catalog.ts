@@ -37,6 +37,8 @@ export const CARD_IDS = [
   'cameras.finding',
   'cameras.certificates',
   'cameras.ptz',
+  'time.box',
+  'time.cameras',
   'system.logs',
 ] as const;
 
@@ -126,6 +128,13 @@ export const SEARCH_CARDS: Readonly<Record<CardId, SearchCard>> = {
     page: ['Cameras'],
     title: 'PTZ',
     href: `${settings}/cameras`,
+  },
+  'time.box': { id: 'time.box', page: ['Time'], title: 'Box time', href: `${settings}/time` },
+  'time.cameras': {
+    id: 'time.cameras',
+    page: ['Time'],
+    title: 'Cameras on time',
+    href: `${settings}/time`,
   },
   'system.logs': { id: 'system.logs', page: ['System'], title: 'Logs', href: `${settings}/system` },
 };
@@ -543,6 +552,41 @@ export const CATALOG: readonly CatalogEntry[] = [
     label: 'Return home after idle',
     help: 'A PTZ camera goes back to its home position after this many seconds without anyone controlling it. 0 means never. It gives way to anyone who takes control.',
     keywords: ['ptz', 'home', 'idle', 'park', 'pan tilt zoom', 'return to home', 'timeout'],
+  },
+  // ---------- Time ----------
+  {
+    key: 'time.zone',
+    card: 'time.box',
+    label: 'Time zone',
+    keywords: ['timezone', 'utc', 'gmt', 'region', 'city', 'daylight saving', 'dst', 'clock'],
+  },
+  {
+    key: 'time.clock_format',
+    card: 'time.box',
+    label: 'Clock',
+    options: ['24-hour', '12-hour'],
+    keywords: ['am pm', '12h', '24h', 'time format', 'hours'],
+  },
+  {
+    key: 'time.date_format',
+    card: 'time.box',
+    label: 'Date format',
+    options: ['Day, month, year', 'Month, day, year', 'Year, month, day'],
+    keywords: ['dd mm yyyy', 'mm dd yyyy', 'yyyy mm dd', 'iso', 'dmy', 'mdy', 'ymd'],
+  },
+  {
+    key: 'clock.sync',
+    card: 'time.cameras',
+    label: 'Keep cameras on time',
+    options: ['Sync from the box', 'Use NTP server', 'Off'],
+    keywords: ['camera time', 'set time', 'drift', 'ntp', 'time sync', 'clock offset'],
+  },
+  {
+    key: 'clock.ntp_server',
+    card: 'time.cameras',
+    label: 'NTP server',
+    parent: 'clock.sync',
+    keywords: ['ntp', 'time server', 'pool', 'sntp'],
   },
   // ---------- System ----------
   {

@@ -7,6 +7,7 @@ import { Collapsible } from '../../components/Collapsible';
 import { SettingGroup, SettingNote, StackedRows } from '../../components/SettingRow';
 import { SidePanel } from '../../components/SidePanel';
 import { formatClock } from '../../time/boxTime';
+import { CameraSettingsContext } from '../devices/CameraClockCard';
 import { FIT_CHOICES, FIT_INFO } from '../liveOptions';
 import { StreamTunePanel } from '../StreamTune';
 import { PtzSettings } from './PtzSettings';
@@ -37,6 +38,7 @@ export const CAMERA_PANEL_PATHS = [
   'liveview.quality',
   'ptz.return_home_after',
   'liveview.fit',
+  'clock.sync',
 ] as const;
 
 export type CameraPanelTab = 'overview' | 'settings' | 'streams';
@@ -135,13 +137,15 @@ export function CameraPanel({
       tab={tab}
       onTabChange={setTab}
       footer={
-        tab === 'settings' && scope.settings ? (
+        scope.settings && (tab === 'settings' || count > 0 || savedText !== null) ? (
           <SaveBar scope={scope} names={names} variant="panel" status={savedText} />
         ) : undefined
       }
     >
       {tab === 'overview' ? (
-        overview
+        <CameraSettingsContext value={scope.settings ? scope : null}>
+          {overview}
+        </CameraSettingsContext>
       ) : tab === 'streams' ? (
         // Its own Apply and Revert per stream: nothing here is part of the settings' save bar.
         <StreamTunePanel

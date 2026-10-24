@@ -68,7 +68,7 @@ import {
   type ScaleView,
 } from './timeScale';
 import { useNow } from './useNow';
-import { formatDate } from '../time/boxTime';
+import { formatDateWords } from '../time/boxTime';
 import { useZoneClock } from './useZoneClock';
 import type { ZoneClock } from './zoneClock';
 
@@ -1030,7 +1030,7 @@ export function TimeScroller({
       onFocusCapture={touch}
     >
       <div className={styles.scrollerHead}>
-        <p className={styles.scrollerDate}>{formatDate(at, { timeZone: clock.timeZone })}</p>
+        <p className={styles.scrollerDate}>{formatDateWords(at, { timeZone: clock.timeZone })}</p>
         <button
           ref={dayButton}
           type="button"

@@ -165,6 +165,7 @@ test('an admin sees every 1b section in settings, each saying it comes later', a
     'Recording',
     'Storage & Retention',
     'Cameras',
+    'Time',
     'Notifications',
     'Users & Access',
     'Network',

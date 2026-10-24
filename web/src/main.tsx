@@ -9,6 +9,7 @@ import { createRoot } from 'react-dom/client';
 import { createApiClient, type Fetch } from './api/client';
 import { ApiContext } from './api/context';
 import { BoxTimeProvider } from './time/boxTime';
+import { browserZone } from './screens/zoneClock';
 import { sessionLost } from './api/sessionLost';
 import { App } from './App';
 import { Root } from './Root';
@@ -107,6 +108,18 @@ async function start() {
         );
       }
       return covering(input, init);
+    };
+    // The demo box shows times the way this browser does (its zone, a 12-hour clock, month first),
+    // so the browser tests and the demo read as before; the Time page changes them for the session.
+    const timing = mockFetch;
+    mockFetch = async (input, init) => {
+      const answer = await timing(input, init);
+      if ((init?.method ?? 'GET') !== 'GET' || !input.endsWith('/time')) return answer;
+      const body = (await answer.json()) as Record<string, unknown>;
+      return new Response(
+        JSON.stringify({ ...body, zone: browserZone(), clockFormat: '12h', dateFormat: 'mdy' }),
+        { headers: { 'Content-Type': 'application/json' } },
+      );
     };
     mockSocket = (await import('./video/mockLive')).createMockLiveSocket;
     mockFetchBytes = () =>

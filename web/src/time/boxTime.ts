@@ -233,6 +233,28 @@ export function formatDateTime(at: Date | number | string, options: ClockOptions
   return `${formatDate(at, options)}, ${formatClock(at, options)}`;
 }
 
+/** A date with the month in words, in the box's order: `Nov 01, 2026`, `01 Nov 2026` or `2026 Nov 01`. */
+export function formatDateWords(
+  at: Date | number | string,
+  options: Pick<ClockOptions, 'timeZone' | 'format'> = {},
+): string {
+  const box = options.format === undefined ? current : options.format;
+  const zone = options.timeZone ?? box?.zone;
+  const parts = cached(`words-${zone ?? ''}`, () => {
+    return new Intl.DateTimeFormat('en-US', {
+      ...zoneOption(zone),
+      month: 'short',
+      day: '2-digit',
+      year: 'numeric',
+    });
+  }).formatToParts(ms(at));
+  const part = (type: string) => parts.find((candidate) => candidate.type === type)?.value ?? '';
+  const [year, month, day] = [part('year'), part('month'), part('day')];
+  if (box?.dateFormat === 'dmy') return `${day} ${month} ${year}`;
+  if (box?.dateFormat === 'ymd') return `${year} ${month} ${day}`;
+  return `${month} ${day}, ${year}`;
+}
+
 /** The offset of a zone from UTC at a moment, as `UTC+2` or `UTC+5:30`; empty if the zone is unknown. */
 export function zoneOffsetLabel(zone: string, at: Date | number = Date.now()): string {
   try {

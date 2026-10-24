@@ -1,0 +1,78 @@
+import type { Page } from '@playwright/test';
+import { fontsReady, settledBox } from './boxes';
+import { expect, test } from './fixtures';
+
+async function noSidewaysScroll(page: Page) {
+  const { scrollWidth, clientWidth } = await page.evaluate(() => {
+    const main = document.querySelector('main');
+    return { scrollWidth: main?.scrollWidth ?? 0, clientWidth: main?.clientWidth ?? 0 };
+  });
+  expect(scrollWidth, 'main scrolls sideways').toBeLessThanOrEqual(clientWidth);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+    page.viewportSize()?.width ?? 0,
+  );
+}
+
+test('the date format is set on the Time page, and a camera shows its offset and is synced', async ({
+  page,
+}) => {
+  await page.goto('./#/settings/time');
+  const form = page.getByRole('form', { name: 'Time' });
+  await expect(form.getByRole('button', { name: /^Time zone/ })).toContainText('UTC');
+  await expect(form.getByRole('radio', { name: '24-hour' })).toBeChecked();
+
+  await form.getByText('Year, month, day', { exact: true }).click();
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Settings saved')).toBeVisible();
+
+  await page.evaluate(() => {
+    window.location.hash = '#/devices';
+  });
+  await page.getByRole('button', { name: 'Yard' }).click();
+  const panel = page.getByRole('complementary', { name: 'Yard' });
+  const clock = panel.getByRole('region', { name: 'Clock' });
+  await expect(clock.getByText('12.4 s ahead of the box')).toBeVisible();
+  await expect(clock.getByText(/This camera.s clock is 12 s off/)).toBeVisible();
+  // The measure time follows the new date format.
+  await expect(clock.getByText(/\d{4}-\d\d-\d\d, /)).toBeVisible();
+
+  await clock.getByRole('button', { name: 'Sync now' }).click();
+  await expect(clock.getByText('In sync (+0.0 s)')).toBeVisible();
+  await expect(clock.getByText(/clock is 12 s off/)).toHaveCount(0);
+});
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true });
+
+  test('the Time page and the camera clock fit a phone without scrolling sideways', async ({
+    page,
+  }) => {
+    await page.goto('./#/settings/time');
+    const form = page.getByRole('form', { name: 'Time' });
+    await expect(form.getByRole('button', { name: /^Time zone/ })).toBeVisible();
+    await fontsReady(page);
+    await noSidewaysScroll(page);
+    for (const control of [
+      form.getByRole('button', { name: /^Time zone/ }),
+      form.locator('label', { hasText: /^Sync from the box$/ }),
+    ]) {
+      const box = await settledBox(control);
+      expect(box.height).toBeGreaterThanOrEqual(44 - 1);
+    }
+    await form.getByRole('button', { name: /^Time zone/ }).click();
+    const dialog = page.getByRole('dialog', { name: 'Time zone' });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('searchbox', { name: 'Search time zones' }).fill('berlin');
+    const option = dialog.getByRole('button', { name: /Berlin/ });
+    await expect(option).toBeVisible();
+    expect((await settledBox(option)).height).toBeGreaterThanOrEqual(43);
+    await page.keyboard.press('Escape');
+
+    await page.goto('./#/devices');
+    await page.getByRole('button', { name: 'Yard' }).click();
+    await expect(page.getByRole('region', { name: 'Clock' })).toBeVisible();
+    const sync = page.getByRole('button', { name: 'Sync now' });
+    expect((await settledBox(sync)).height).toBeGreaterThanOrEqual(43);
+    await noSidewaysScroll(page);
+  });
+});

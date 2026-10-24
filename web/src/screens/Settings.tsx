@@ -12,6 +12,7 @@ import { Tabs } from '../components/Tabs';
 import { Toast, ToastRegion, ToastRow } from '../components/Toast';
 import { areaHref, type ScreenProps } from './areas';
 import { CamerasSection, cameraHref } from './settings/CamerasSection';
+import { TimeSection } from './settings/TimeSection';
 import { focusRow, SaveBar, ScopeLoading } from './settings/SectionForm';
 import {
   GeneralSection,
@@ -359,6 +360,8 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
             onDirty={setCameraDirty}
           />
         );
+      case 'time':
+        return <TimeSection scope={global} />;
       case 'notifications':
         return <LaterSection what="Notifications by push, e-mail, webhooks, MQTT and others" />;
       case 'users':
