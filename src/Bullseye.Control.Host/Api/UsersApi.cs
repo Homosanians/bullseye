@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Bullseye.Control.Domain.Access;
-using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Store;
 

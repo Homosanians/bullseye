@@ -1,6 +1,6 @@
 using Bullseye.Control.Domain.Access;
-using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Domain.Ptz;
+using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Ptz;
 using Bullseye.Control.Host.Store;

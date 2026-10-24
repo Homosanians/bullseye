@@ -41,8 +41,6 @@ const NOT_YET_SERVED: readonly string[] = [
   // Task 10: the event log (Task 35 adds the kinds, Task 36 the camera event path).
   'GET events/kinds',
   'GET devices/{id}/events',
-  // Task 14: the audit log.
-  'GET logs/audit',
   // Tasks 15, 16 and 17: notifications, the mail server and push.
   'GET notifications/rules',
   'PUT notifications/rules',
