@@ -78,6 +78,14 @@ internal static class OnvifSim
         reply.EnsureSuccessStatusCode();
     }
 
+    /// <summary>The PTZ camera that only takes steps (no continuous move), at <c>BULLSEYE_CAMERASIM_PTZ_RELATIVE_PORT</c> (default 8611).</summary>
+    public static Uri PtzRelativeOnlyDeviceService { get; } =
+        new UriBuilder(First) { Port = int.Parse(Setting("BULLSEYE_CAMERASIM_PTZ_RELATIVE_PORT", "8611"), CultureInfo.InvariantCulture), Path = "/onvif/device_service" }.Uri;
+
+    /// <summary>The PTZ camera whose pan and tilt are crossed and whose tilt is inverted, at <c>BULLSEYE_CAMERASIM_PTZ_SWAPPED_PORT</c> (default 8612).</summary>
+    public static Uri PtzSwappedDeviceService { get; } =
+        new UriBuilder(First) { Port = int.Parse(Setting("BULLSEYE_CAMERASIM_PTZ_SWAPPED_PORT", "8612"), CultureInfo.InvariantCulture), Path = "/onvif/device_service" }.Uri;
+
     /// <summary>The PTZ camera over HTTPS that takes 1.5 s over every request, at <c>BULLSEYE_CAMERASIM_PTZ_SLOW_PORT</c> (default 8605).</summary>
     public static Uri PtzSlowHttpsDeviceService { get; } =
         new UriBuilder(First) { Scheme = Uri.UriSchemeHttps, Port = int.Parse(Setting("BULLSEYE_CAMERASIM_PTZ_SLOW_PORT", "8605"), CultureInfo.InvariantCulture), Path = "/onvif/device_service" }.Uri;

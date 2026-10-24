@@ -471,6 +471,16 @@ export interface PtzZoomRequest {
   timeoutMs?: number;
 }
 
+/**
+ * A tap of a pad button (Task 89): a direction for each axis, -1..1 (pan right, tilt up, zoom in are positive), at least one not zero.
+ * The box sends a small relative step where the camera has one, and a continuous move of a quarter of a second otherwise.
+ */
+export interface PtzNudgeRequest {
+  pan?: number;
+  tilt?: number;
+  zoom?: number;
+}
+
 /** Click-to-center: the point of the picture, `x` and `y` in 0..1 from the top left, and an optional zoom step -1..1. */
 export interface PtzCenterRequest {
   x: number;
@@ -559,6 +569,8 @@ export interface PtzOffer {
   setHome: boolean;
   homeKind: (typeof PTZ_HOME_KINDS)[number] | null;
   selfTest: boolean;
+  /** The buttons can tap-nudge the camera: it takes a relative step or a continuous move. A camera that takes steps only has `move` false and `nudge` true. */
+  nudge: boolean;
 }
 
 /**
@@ -1652,6 +1664,8 @@ export interface ApiRoutes {
   /** Moves the camera so that the point clicked becomes the middle of the picture. */
   'POST devices/{id}/ptz/center': Route<PtzCenterRequest, PtzAction>;
   'POST devices/{id}/ptz/zoom': Route<PtzZoomRequest, PtzAction>;
+  /** A tap of a pad button: a small relative step, or a continuous move of a quarter of a second where the camera has no relative move. The answer's `method` says which. */
+  'POST devices/{id}/ptz/nudge': Route<PtzNudgeRequest, PtzAction>;
   /** Reads the camera's presets now and merges them with Bullseye's names: ask when the panel opens. */
   'GET devices/{id}/ptz/presets': Route<undefined, PtzPresets>;
   /** Saves a preset (as a position in Bullseye or in a slot of the camera, see `PtzOffer.saveStorage`); 422 `PROBLEM_PTZ_CANNOT_SAVE_PRESETS`. */
@@ -1853,6 +1867,7 @@ const PHASE_1_ROUTES = [
   'POST devices/{id}/ptz/stop',
   'POST devices/{id}/ptz/center',
   'POST devices/{id}/ptz/zoom',
+  'POST devices/{id}/ptz/nudge',
   'GET devices/{id}/ptz/presets',
   'POST devices/{id}/ptz/presets',
   'PATCH devices/{id}/ptz/presets/{key}',

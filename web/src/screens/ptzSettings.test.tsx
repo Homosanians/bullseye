@@ -160,3 +160,78 @@ test('the return-home time is the camera’s own setting, saved with its other s
     ),
   ).toBe(true);
 });
+
+test('a camera’s PTZ settings hold the control, the speed of its buttons and the three axis switches, saved for the camera', async () => {
+  const { user, form, panel, calls } = await openCamera('Yard');
+  const section = await within(form).findByRole('region', { name: 'PTZ' });
+
+  expect(within(section).getByRole('radio', { name: 'Joystick' })).toBeChecked();
+  expect(within(section).getByRole('spinbutton', { name: 'Button speed' })).toHaveValue(0.5);
+  for (const name of [
+    'Swap up/down with left/right',
+    'Invert left and right',
+    'Invert up and down',
+  ]) {
+    expect(within(section).getByRole('switch', { name })).not.toBeChecked();
+  }
+
+  await user.click(within(section).getByRole('radio', { name: 'Buttons' }));
+  await user.click(within(section).getByRole('switch', { name: 'Swap up/down with left/right' }));
+  const speed = within(section).getByRole('spinbutton', { name: 'Button speed' });
+  await user.clear(speed);
+  await user.type(speed, '0.8');
+  await user.click(within(panel).getByRole('button', { name: 'Save' }));
+  await within(panel).findByText(/Saved for this camera/);
+
+  const patch = calls.find(
+    (call) =>
+      call.startsWith('PATCH api/v1/devices/yard/settings') && call.includes('"ptz.pad":"buttons"'),
+  );
+  expect(patch).toContain('"ptz.swap_axes":true');
+  expect(patch).toContain('"ptz.button_speed":0.8');
+});
+
+test('a PTZ setting a camera has set can go back to the global value, with the reset beside its label', async () => {
+  const { user, form, panel } = await openCamera('Yard');
+  const section = await within(form).findByRole('region', { name: 'PTZ' });
+  await user.click(within(section).getByRole('radio', { name: 'Buttons' }));
+
+  // The reset is there as soon as the camera has a value of its own, and says what it goes back to.
+  const reset = within(section).getByRole('button', {
+    name: 'Use the global value for PTZ control: Joystick',
+  });
+  await user.click(reset);
+
+  expect(within(section).getByRole('radio', { name: 'Joystick' })).toBeChecked();
+  expect(
+    within(section).queryByRole('button', { name: /Use the global value for PTZ control/ }),
+  ).toBeNull();
+  // Nothing is left to save: the camera follows the global value again, as it did when the panel opened.
+  expect(within(panel).queryByRole('button', { name: 'Save' })).toBeNull();
+});
+
+test('the global PTZ card holds the same rows, with a button speed between 0.1 and 1 that is refused outside it', async () => {
+  window.location.hash = '#/settings/cameras';
+  const box = createMockControlPlane();
+  const client = createApiClient({ fetch: box.fetch });
+  render(
+    <ApiContext value={client}>
+      <Routed />
+    </ApiContext>,
+  );
+  const user = userEvent.setup();
+  const card = await screen.findByRole('region', { name: 'PTZ' });
+
+  expect(within(card).getByRole('radio', { name: 'Joystick' })).toBeChecked();
+  await user.click(within(card).getByRole('switch', { name: 'Invert up and down' }));
+  expect(within(card).getByRole('switch', { name: 'Invert up and down' })).toBeChecked();
+  expect(
+    within(card).getByRole('button', { name: 'Reset Invert up and down to default: off' }),
+  ).toBeInTheDocument();
+
+  const speed = within(card).getByRole('spinbutton', { name: 'Button speed' });
+  await user.clear(speed);
+  await user.type(speed, '3');
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  expect(await screen.findByText('Must be a number between 0.1 and 1.')).toBeInTheDocument();
+});

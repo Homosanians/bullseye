@@ -243,6 +243,7 @@ public static class ControlApp
         // PTZ (Task 65): leases, one open session per camera driven, moves held to ten a second, the self-test and the presets.
         builder.Services.AddSingleton(new PtzOptions());
         builder.Services.AddSingleton<PtzStopAlerts>();
+        builder.Services.AddSingleton<PtzRoundTrips>();
         builder.Services.AddSingleton(services => new PtzLeases(services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton<PtzConnect>(services =>
         {
