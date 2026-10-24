@@ -26,7 +26,10 @@ public static class StreamLinks
     /// <summary>The longest stream address taken by hand.</summary>
     public const int MaxAddressLength = 2048;
 
-    public const string AddressRule = "Must be an rtsp:// or rtsps:// address with a host.";
+    public const string AddressRule = "Must be an rtsp:// address with a host.";
+
+    /// <summary>Said for an rtsps:// address, by hand or from a camera, until RTSPS ingest exists.</summary>
+    public const string RtspsRefusal = "RTSPS streams are not supported yet; use rtsp://.";
 
     public const string LoginRule = "This address holds a login where it cannot be taken out (after a #, in a path parameter that is no user or password name, or as a {username} or {password} outside the login's own place). Put the user name and password in the login fields, or in the link before the host (rtsp://user:password@host/...).";
 
@@ -110,6 +113,13 @@ public static class StreamLinks
             && address.UserInfo.Length == 0
             && Uri.CheckHostName(address.Host) != UriHostNameType.Unknown)
         {
+            if (address.Scheme == "rtsps")
+            {
+                errors.Add(new FieldError(field, RtspsRefusal));
+                login = null;
+                return null;
+            }
+
             // The media core refuses an address that holds a login (CoreConfiguration), by this same rule.
             if (SecretRedactor.HoldsLogin(address))
             {

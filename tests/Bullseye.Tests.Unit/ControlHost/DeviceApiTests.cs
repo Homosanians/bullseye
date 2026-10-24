@@ -279,6 +279,22 @@ public class DeviceApiTests
         Assert.DoesNotContain("a-secret-in-it", host.Logs.Text, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("rtsps://192.0.2.20/stream1", null, "mainAddress")]
+    [InlineData("rtsp://192.0.2.20/stream1", "rtsps://192.0.2.20/stream2", "subAddress")]
+    public async Task A_new_login_with_an_rtsps_address_is_refused_with_a_plain_reason(string main, string? sub, string path)
+    {
+        await using ControlHostFixture host = await HostWithGateAsync();
+
+        using HttpResponseMessage response = await host.Client.PutAsJsonAsync("api/v1/devices/gate/login", new { username = "viewer", password = "a-new-onvif-password", mainAddress = main, subAddress = sub });
+        string text = await response.Content.ReadAsStringAsync();
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        JsonElement error = JsonDocument.Parse(text).RootElement.GetProperty("errors")[0];
+        Assert.Equal((path, "RTSPS streams are not supported yet; use rtsp://."), (error.GetProperty("path").GetString(), error.GetProperty("message").GetString()));
+        Assert.DoesNotContain("192.0.2.20", text, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task A_new_login_for_a_device_that_is_not_there_is_404()
     {

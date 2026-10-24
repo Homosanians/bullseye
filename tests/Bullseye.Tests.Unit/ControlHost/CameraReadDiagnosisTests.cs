@@ -37,6 +37,7 @@ public class CameraReadDiagnosisTests
         ["192.0.2.118"] = SimulatedCamera.Cam1 with { Profiles = [Profile("main", string.Empty, "main")] },
         ["192.0.2.119"] = SimulatedCamera.Cam1 with { Profiles = [Profile("main", "H.264+", "main")] },
         ["192.0.2.120"] = SimulatedCamera.Cam1 with { Profiles = [Profile("a", "H264", "live;secret=sim-password/a"), Profile("b", "H264", "user=x_password=y_channel=1_secret=z")] },
+        ["192.0.2.127"] = SimulatedCamera.Cam1 with { StreamScheme = "rtsps" },
     };
 
     private static SimulatedProfile Profile(string token, string encoding, string path) => new(token, token, encoding, 1280, 720, 25, path);
@@ -116,6 +117,17 @@ public class CameraReadDiagnosisTests
         Assert.Equal(("snap", "NotRecordableCodec", "profile snap reports the video codec JPEG, which is not H.264 or H.265"), (profile.GetProperty("token").GetString(), profile.GetProperty("reason").GetString(), profile.GetProperty("detail").GetString()));
         Assert.Contains(host.Logs.Lines, line => line.Message.Contains("profile snap reports the video codec JPEG", StringComparison.Ordinal));
         Assert.Contains(host.Logs.Lines, line => line.Message.Contains("NoUsableStream", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_camera_whose_stream_addresses_are_rtsps_says_so_plainly_and_repeats_no_address()
+    {
+        (ControlHostFixture host, HttpStatusCode status, JsonElement body, string text) = await StartAsync("192.0.2.127");
+        await using ControlHostFixture owned = host;
+
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, "urn:bullseye:problem:camera-no-stream", "RTSPS streams are not supported yet; use rtsp://."), (status, body.GetProperty("type").GetString(), body.GetProperty("detail").GetString()));
+        Assert.All(body.GetProperty("profiles").EnumerateArray(), profile => Assert.Equal("RtspsNotSupported", profile.GetProperty("reason").GetString()));
+        Assert.DoesNotContain("192.0.2.127", text + host.Logs.Text, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -76,6 +76,9 @@ public enum ProfileSkip
     /// <summary>The stream address is not an rtsp:// or rtsps:// address.</summary>
     NotRtsp,
 
+    /// <summary>The stream address is an rtsps:// address, which this version does not ingest.</summary>
+    RtspsNotSupported,
+
     /// <summary>The login is in the address where it cannot be taken out.</summary>
     LoginInAddress,
 
