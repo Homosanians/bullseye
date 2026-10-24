@@ -144,6 +144,156 @@ public class AccessDecisionTableTests
             AccessControl.Decide(new Principal(user), AccessAction.ViewLive, Gate));
     }
 
+    private static User EditorWith(Permissions set) =>
+        new("u", Role.Editor, CameraScope.NoneExcept(Gate), CameraScope.NoneExcept(Gate)) { Permissions = set };
+
+    [Fact]
+    public void An_editor_with_a_custom_set_lacking_edit_device_settings_may_not_control_ptz()
+    {
+        User editor = EditorWith(Live | Playback);
+
+        Assert.Equal(
+            new AccessDecision(false, AccessReason.PermissionMissing),
+            AccessControl.Decide(new Principal(editor), AccessAction.ControlPtz, Gate));
+    }
+
+    [Fact]
+    public void A_default_editor_may_control_ptz_in_the_edit_scope()
+    {
+        User editor = User.Editor("e", CameraScope.NoneExcept(Gate), CameraScope.NoneExcept(Gate));
+
+        Assert.Equal(
+            new AccessDecision(true, AccessReason.InEditScope),
+            AccessControl.Decide(new Principal(editor), AccessAction.ControlPtz, Gate));
+        Assert.Equal(
+            new AccessDecision(false, AccessReason.OutsideEditScope),
+            AccessControl.Decide(new Principal(editor), AccessAction.ControlPtz, Yard));
+    }
+
+    [Fact]
+    public void Test_ptz_and_tune_stream_stay_admin_only_whatever_the_permissions()
+    {
+        User editor = EditorWith(Permissions.All);
+
+        Assert.Equal(AccessReason.AdminOnly, AccessControl.Decide(new Principal(editor), AccessAction.TestPtz, Gate).Reason);
+        Assert.Equal(AccessReason.AdminOnly, AccessControl.Decide(new Principal(editor), AccessAction.TuneStream).Reason);
+    }
+
+    [Fact]
+    public void Cases_need_a_view_scope_holding_a_camera()
+    {
+        Permissions viewSet = PermissionRules.Preset(AccessLevel.ViewOnly);
+
+        Assert.Equal(
+            new AccessDecision(false, AccessReason.OutsideViewScope),
+            AccessControl.Decide(new Principal(UserFor(AccessLevel.ViewOnly, viewSet, emptyViewScope: true)), AccessAction.ManageCases));
+        Assert.Equal(
+            new AccessDecision(true, AccessReason.RoleAllows),
+            AccessControl.Decide(new Principal(UserFor(AccessLevel.ViewOnly, viewSet)), AccessAction.ManageCases));
+
+        // A token whose scope holds no camera opens none either.
+        User viewer = UserFor(AccessLevel.ViewOnly, viewSet);
+        var emptyToken = ApiToken.Create("t", viewer.Id, Role.Viewer, CameraScope.None);
+        Assert.False(AccessControl.Decide(new Principal(viewer, emptyToken), AccessAction.ManageCases).Allowed);
+    }
+
+    [Fact]
+    public void Footage_deletion_is_held_to_the_view_scope_for_a_custom_set()
+    {
+        User user = UserFor(AccessLevel.Custom, Live | Playback | Permissions.DeleteFootage);
+
+        Assert.Equal(
+            new AccessDecision(false, AccessReason.OutsideViewScope),
+            AccessControl.Decide(new Principal(user), AccessAction.DeleteFootage, Yard));
+    }
+
+    [Fact]
+    public void Sets_with_a_missing_parent_deny_the_child_action()
+    {
+        // DeleteFootage without Playback, and RemoveDevice without EditDeviceSettings.
+        User footage = new User("u", Role.Viewer, CameraScope.NoneExcept(Gate), CameraScope.None)
+        {
+            Permissions = Live | Permissions.DeleteFootage,
+        };
+        User remove = EditorWith(Live | Permissions.RemoveDevice);
+
+        Assert.Equal(
+            new AccessDecision(false, AccessReason.PermissionMissing),
+            AccessControl.Decide(new Principal(footage), AccessAction.DeleteFootage, Gate));
+        Assert.Equal(
+            new AccessDecision(false, AccessReason.PermissionMissing),
+            AccessControl.Decide(new Principal(remove), AccessAction.DeleteCamera, Gate));
+    }
+
+    [Fact]
+    public void An_editor_token_on_an_editor_owner_with_remove_device_may_delete_in_scope()
+    {
+        User owner = EditorWith(Live | Permissions.EditDeviceSettings | Permissions.RemoveDevice);
+        var token = ApiToken.Create("t", owner.Id, Role.Editor);
+
+        Assert.Equal(
+            new AccessDecision(true, AccessReason.InEditScope),
+            AccessControl.Decide(new Principal(owner, token), AccessAction.DeleteCamera, Gate));
+        Assert.False(AccessControl.Decide(new Principal(owner, token), AccessAction.DeleteCamera, Yard).Allowed);
+    }
+
+    [Fact]
+    public void A_viewer_token_on_a_custom_editor_owner_may_view_but_not_edit_or_delete()
+    {
+        User owner = EditorWith(Live | Permissions.EditDeviceSettings | Permissions.RemoveDevice);
+        var token = ApiToken.Create("t", owner.Id, Role.Viewer);
+        var who = new Principal(owner, token);
+
+        Assert.True(AccessControl.Decide(who, AccessAction.ViewLive, Gate).Allowed);
+        Assert.False(AccessControl.Decide(who, AccessAction.EditCamera, Gate).Allowed);
+        Assert.False(AccessControl.Decide(who, AccessAction.DeleteCamera, Gate).Allowed);
+        Assert.False(AccessControl.Decide(who, AccessAction.AddCamera).Allowed);
+    }
+
+    public static TheoryData<int> AllSubsets => [.. Enumerable.Range(0, 64)];
+
+    [Theory]
+    [MemberData(nameof(AllSubsets))]
+    public void Every_subset_of_the_six_permissions_decides_as_the_plain_chain_rules_say(int bits)
+    {
+        // An independent oracle: bit 0 live, 1 playback, 2 download, 3 delete footage, 4 edit, 5 remove.
+        bool live = (bits & 1) != 0;
+        bool playback = (bits & 2) != 0;
+        bool download = (bits & 4) != 0;
+        bool footage = (bits & 8) != 0;
+        bool edit = (bits & 16) != 0;
+        bool remove = (bits & 32) != 0;
+
+        var set = (Permissions)bits;
+        User user = new("u", edit ? Role.Editor : Role.Viewer, CameraScope.NoneExcept(Gate), edit ? CameraScope.NoneExcept(Gate) : CameraScope.None)
+        {
+            Permissions = set,
+        };
+        var who = new Principal(user);
+
+        (AccessAction Action, bool Expected)[] cases =
+        [
+            (AccessAction.ViewLive, live),
+            (AccessAction.ViewEvents, live),
+            (AccessAction.ViewRecordings, live && playback),
+            (AccessAction.Export, live && playback && download),
+            (AccessAction.DeleteFootage, live && playback && footage),
+            (AccessAction.EditCamera, live && edit),
+            (AccessAction.ControlPtz, live && edit),
+            (AccessAction.DeleteCamera, live && edit && remove),
+        ];
+        foreach ((AccessAction action, bool expected) in cases)
+        {
+            Assert.True(
+                expected == AccessControl.Decide(who, action, Gate).Allowed,
+                $"set {bits}, {action}: expected {expected}");
+        }
+
+        Assert.Equal(live && edit, AccessControl.Decide(who, AccessAction.AddCamera).Allowed);
+        Assert.Equal(live && playback, AccessControl.Decide(who, AccessAction.ManageCases).Allowed);
+        Assert.True(AccessControl.Decide(who, AccessAction.UseApp).Allowed);
+    }
+
     [Fact]
     public void A_lower_role_token_on_an_admin_holds_only_what_its_role_holds()
     {

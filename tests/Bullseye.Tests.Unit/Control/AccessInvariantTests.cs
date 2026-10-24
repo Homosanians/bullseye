@@ -187,7 +187,9 @@ public class AccessInvariantTests
             Assert.DoesNotContain(deleted, userAfter.ViewScope.Cameras);
             Assert.DoesNotContain(deleted, userAfter.EditScope.Cameras);
             Assert.DoesNotContain(deleted, tokenAfter.Scope?.Cameras ?? []);
-            foreach ((AccessAction Action, string? Camera) request in Requests().Where(request => request.Camera != deleted))
+            // ManageCases is left out: it asks whether a scope holds any camera, so dropping the last listed id may close it (D2).
+            foreach ((AccessAction Action, string? Camera) request in Requests()
+                .Where(request => request.Camera != deleted && request.Action != AccessAction.ManageCases))
             {
                 Assert.Equal(Allowed(new Principal(user, token), request), Allowed(new Principal(userAfter, tokenAfter), request));
             }
@@ -297,7 +299,9 @@ public class AccessInvariantTests
                     action => Assert.False(Allowed(new Principal(after, tokenAfter), (action, id))));
             }
 
-            foreach ((AccessAction Action, string? Camera) request in Requests().Where(request => request.Camera != id))
+            // ManageCases is left out: it asks whether a scope holds any camera, so dropping the last listed id may close it (D2).
+            foreach ((AccessAction Action, string? Camera) request in Requests()
+                .Where(request => request.Camera != id && request.Action != AccessAction.ManageCases))
             {
                 Assert.Equal(Allowed(new Principal(user, token), request), Allowed(new Principal(after, tokenAfter), request));
             }

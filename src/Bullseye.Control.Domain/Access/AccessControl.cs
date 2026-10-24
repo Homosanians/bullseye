@@ -125,7 +125,7 @@ public static class AccessControl
         AccessAction.ViewRecordings or AccessAction.ManageCases => Permissions.Playback,
         AccessAction.Export => Permissions.PlaybackDownload,
         AccessAction.DeleteFootage => Permissions.DeleteFootage,
-        AccessAction.EditCamera or AccessAction.AddCamera => Permissions.EditDeviceSettings,
+        AccessAction.EditCamera or AccessAction.AddCamera or AccessAction.ControlPtz => Permissions.EditDeviceSettings,
         AccessAction.DeleteCamera => Permissions.RemoveDevice,
         _ => Permissions.None,
     };
@@ -217,8 +217,20 @@ public static class AccessControl
                         _ => Deny(AccessReason.RoleTooLow),
                     };
 
-                case AccessAction.UseApp:
                 case AccessAction.ManageCases:
+                    // D2: Playback on at least one camera. The user's view scope (or, for an
+                    // editor, edit scope) and the token's scope must each hold a camera.
+                    bool ownerReaches = owner.Role == Role.Admin
+                        || HasCamera(owner.ViewScope)
+                        || (owner.Role == Role.Editor && HasCamera(owner.EditScope));
+                    if (!ownerReaches || (tokenScope is not null && !HasCamera(tokenScope)))
+                    {
+                        return Deny(AccessReason.OutsideViewScope);
+                    }
+
+                    return Allow(role == Role.Admin ? AccessReason.Admin : AccessReason.RoleAllows);
+
+                case AccessAction.UseApp:
                     return Allow(role == Role.Admin ? AccessReason.Admin : AccessReason.RoleAllows);
 
                 case AccessAction.ManageUsers:
@@ -315,6 +327,10 @@ public static class AccessControl
                 return Deny(AccessReason.UnknownAction);
         }
     }
+
+    /// <summary>True when the scope can reach at least one camera: anything but a "none except" list with nothing in it.</summary>
+    private static bool HasCamera(CameraScope? scope) =>
+        scope is not null && (scope.Kind == ScopeKind.AllExcept || scope.Cameras.Count > 0);
 
     private static int Rank(Role role) => role switch
     {
