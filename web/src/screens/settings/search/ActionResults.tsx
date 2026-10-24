@@ -16,7 +16,7 @@ export function ActionResults({
 }) {
   if (actions.length === 0) return null;
   return (
-    <ul className={styles.resultList} aria-label="Camera settings found">
+    <ul className={styles.resultList} aria-label="Other settings found">
       {actions.map((action) => (
         <li key={action.id} className={styles.result}>
           <a
@@ -30,7 +30,7 @@ export function ActionResults({
               navigate(action.href);
             }}
           >
-            <span>{`Cameras › ${action.label}`}</span>
+            <span>{`${action.place ?? 'Cameras'} › ${action.label}`}</span>
             <Icon icon={ArrowRight} size="sm" />
           </a>
           <p className={styles.facts}>{action.where}</p>

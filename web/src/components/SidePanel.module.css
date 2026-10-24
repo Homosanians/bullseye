@@ -82,6 +82,17 @@
   color: var(--color-text-primary);
 }
 
+/* Touch: the close button is a finger's size, its icon still in the corner. */
+@media (pointer: coarse) {
+  .close {
+    right: var(--space-1);
+    align-items: center;
+    justify-content: center;
+    width: var(--size-list-row);
+    height: var(--size-list-row);
+  }
+}
+
 .tabs {
   flex: none;
   padding: 0 var(--space-4) var(--space-2);
