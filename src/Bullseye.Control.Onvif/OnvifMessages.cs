@@ -157,7 +157,7 @@ public sealed class OnvifException : Exception
 /// so it is tested against recorded camera replies without a network. Replies are read
 /// by element name only, ignoring namespaces and prefixes, because cameras differ.
 /// </summary>
-public static class OnvifMessages
+public static partial class OnvifMessages
 {
     private const string Soap = "http://www.w3.org/2003/05/soap-envelope";
     private const string DeviceWsdl = "http://www.onvif.org/ver10/device/wsdl";

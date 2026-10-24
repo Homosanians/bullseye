@@ -146,6 +146,12 @@ public static class Problems
     /// </summary>
     public const string TooManyRecordings = "urn:bullseye:problem:too-many-recordings";
 
+    /// <summary>
+    /// 409 (Task 34): a sync of a camera's clock was asked while its <c>clock.sync</c> is Off. In that mode the box only reads the camera's clock and
+    /// writes nothing to it; the clock setting is changed first.
+    /// </summary>
+    public const string ClockSyncOff = "urn:bullseye:problem:clock-sync-off";
+
     /// <summary>5xx: something failed on the server. Nothing about it is in the answer; the log has the type and the stack.</summary>
     public const string Internal = "urn:bullseye:problem:internal-error";
 
