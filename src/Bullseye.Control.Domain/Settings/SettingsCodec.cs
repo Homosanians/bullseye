@@ -79,6 +79,15 @@ public static class SettingsCodec
         new Plain<PictureFit>(SettingPaths.LiveFit, layer => layer.LiveFit, (layer, value) => layer with { LiveFit = value }, Kinds.PictureFit, settings => settings.LiveFit),
         new Plain<TimeSpan>(SettingPaths.PtzReturnHomeAfter, layer => layer.PtzReturnHomeAfter, (layer, value) => layer with { PtzReturnHomeAfter = value }, Kinds.Seconds, settings => settings.PtzReturnHomeAfter),
         new Plain<CameraTimestamps>(SettingPaths.Timestamps, layer => layer.Timestamps, (layer, value) => layer with { Timestamps = value }, Kinds.Timestamps, settings => settings.Timestamps),
+        new Plain<TimeSpan>(SettingPaths.OfflineAfter, layer => layer.OfflineAfter, (layer, value) => layer with { OfflineAfter = value }, Kinds.Seconds, settings => settings.OfflineAfter),
+        new Reference<string>(SettingPaths.PublicUrl, layer => layer.PublicUrl, (layer, value) => layer with { PublicUrl = value }, Kinds.PublicUrl, settings => settings.PublicUrl is null ? null : PublicUrlText(settings.PublicUrl)),
+        new Plain<int>(SettingPaths.LogsAuditDays, layer => layer.LogsAuditDays, (layer, value) => layer with { LogsAuditDays = value }, Kinds.Int, settings => settings.LogsAuditDays),
+        new Plain<int>(SettingPaths.LogsEventDays, layer => layer.LogsEventDays, (layer, value) => layer with { LogsEventDays = value }, Kinds.Int, settings => settings.LogsEventDays),
+        new Plain<ClockSyncMode>(SettingPaths.ClockSync, layer => layer.ClockSync, (layer, value) => layer with { ClockSync = value }, Kinds.ClockSync, settings => settings.ClockSync),
+        new Reference<string>(SettingPaths.ClockNtpServer, layer => layer.ClockNtpServer, (layer, value) => layer with { ClockNtpServer = value }, Kinds.Text, settings => settings.ClockNtpServer),
+        new Reference<string>(SettingPaths.TimeZone, layer => layer.TimeZone, (layer, value) => layer with { TimeZone = value }, Kinds.Text, settings => SettingTimeZones.NameOf(settings.TimeZone)),
+        new Plain<ClockFormat>(SettingPaths.TimeClockFormat, layer => layer.TimeClockFormat, (layer, value) => layer with { TimeClockFormat = value }, Kinds.ClockFormat, settings => settings.TimeClockFormat),
+        new Plain<DateFormat>(SettingPaths.TimeDateFormat, layer => layer.TimeDateFormat, (layer, value) => layer with { TimeDateFormat = value }, Kinds.DateFormat, settings => settings.TimeDateFormat),
     ];
 
     private static readonly Dictionary<string, Binding> ByPath = Bindings.ToDictionary(binding => binding.Path, StringComparer.Ordinal);
@@ -217,6 +226,13 @@ public static class SettingsCodec
     {
         ArgumentNullException.ThrowIfNull(settings);
         return Find(path).Effective(settings);
+    }
+
+    /// <summary>The public address as the settings carry it: no trailing slash.</summary>
+    public static string PublicUrlText(Uri address)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+        return address.GetLeftPart(UriPartial.Path).TrimEnd('/');
     }
 
     private static Binding Find(string path) =>
@@ -362,6 +378,31 @@ public static class SettingsCodec
         public static readonly Codec<CameraTlsTrust> TlsTrust = Names(
             ("trust_on_first_use", CameraTlsTrust.TrustOnFirstUse),
             ("require_trusted", CameraTlsTrust.RequireTrusted));
+
+        public static readonly Codec<ClockSyncMode> ClockSync = Names(
+            ("box", ClockSyncMode.Box),
+            ("ntp", ClockSyncMode.Ntp),
+            ("off", ClockSyncMode.Off));
+
+        public static readonly Codec<ClockFormat> ClockFormat = Names(
+            ("24h", Settings.ClockFormat.H24),
+            ("12h", Settings.ClockFormat.H12));
+
+        public static readonly Codec<DateFormat> DateFormat = Names(
+            ("dmy", Settings.DateFormat.Dmy),
+            ("mdy", Settings.DateFormat.Mdy),
+            ("ymd", Settings.DateFormat.Ymd));
+
+        /// <summary>The public address as text; one trailing slash does not matter, so none is kept (a base path such as /bullseye is).</summary>
+        public static readonly Codec<string> PublicUrl = new(
+            (JsonElement element, string path, ICollection<SettingProblem> problems, out string value) =>
+            {
+                bool ok = Text.Read(element, path, problems, out value);
+                value = value.TrimEnd('/');
+                return ok;
+            },
+            Text.Write,
+            Text.Show);
 
         public static readonly Codec<EventSource> EventSources = Names(
             ("onvif_profile_t", EventSource.OnvifProfileT),

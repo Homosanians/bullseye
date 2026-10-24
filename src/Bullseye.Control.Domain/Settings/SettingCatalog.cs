@@ -58,6 +58,15 @@ public static class SettingPaths
     public const string LiveFit = "liveview.fit";
     public const string PtzReturnHomeAfter = "ptz.return_home_after";
     public const string Timestamps = "cameras.timestamps";
+    public const string OfflineAfter = "events.offline_after";
+    public const string PublicUrl = "network.public_url";
+    public const string LogsAuditDays = "logs.audit_days";
+    public const string LogsEventDays = "logs.event_days";
+    public const string ClockSync = "clock.sync";
+    public const string ClockNtpServer = "clock.ntp_server";
+    public const string TimeZone = "time.zone";
+    public const string TimeClockFormat = "time.clock_format";
+    public const string TimeDateFormat = "time.date_format";
 
     /// <summary>The weekly schedule of modes. Not a layered setting; see <see cref="ModeSchedule"/>.</summary>
     public const string ModeSchedule = "modes.schedule";
@@ -215,6 +224,33 @@ public static class SettingCatalog
     public static SettingInfo RetentionQualitySplit { get; } = new(
         SettingPaths.RetentionQualitySplit, GlobalAndCamera, "split", "Automatic retention: what the high quality share divides. time keeps high quality for that part of the history; space gives that part of the camera's space to high quality.");
 
+    public static SettingInfo OfflineAfter { get; } = new(
+        SettingPaths.OfflineAfter, GlobalAndCamera, "seconds", "How long a camera sends nothing before it counts as offline.");
+
+    public static SettingInfo PublicUrl { get; } = new(
+        SettingPaths.PublicUrl, GlobalOnly, "address", "The address people outside the box open it by; share and invite links are built from it.");
+
+    public static SettingInfo LogsAuditDays { get; } = new(
+        SettingPaths.LogsAuditDays, GlobalOnly, "days", "How long the audit log keeps who did what.");
+
+    public static SettingInfo LogsEventDays { get; } = new(
+        SettingPaths.LogsEventDays, GlobalOnly, "days", "How long the event log keeps events.");
+
+    public static SettingInfo ClockSync { get; } = new(
+        SettingPaths.ClockSync, GlobalAndCamera, "choice", "How the box keeps a camera's clock right: set it from the box, point it at an NTP server, or leave it alone.");
+
+    public static SettingInfo ClockNtpServer { get; } = new(
+        SettingPaths.ClockNtpServer, GlobalOnly, "host name or address", "The NTP server cameras are pointed at, and the one the box checks its own time against. Unset means the box uses a public pool for its check and points no camera at it.");
+
+    public static SettingInfo TimeZone { get; } = new(
+        SettingPaths.TimeZone, GlobalOnly, "IANA name", "The time zone the box shows times in and sets cameras to.");
+
+    public static SettingInfo TimeClockFormat { get; } = new(
+        SettingPaths.TimeClockFormat, GlobalOnly, "choice", "Whether times show on a 24-hour or a 12-hour clock.");
+
+    public static SettingInfo TimeDateFormat { get; } = new(
+        SettingPaths.TimeDateFormat, GlobalOnly, "choice", "The order of day, month and year in dates.");
+
     public static IReadOnlyList<SettingInfo> All { get; } =
     [
         Mode,
@@ -258,5 +294,14 @@ public static class SettingCatalog
         LiveFit,
         PtzReturnHomeAfter,
         Timestamps,
+        OfflineAfter,
+        PublicUrl,
+        LogsAuditDays,
+        LogsEventDays,
+        ClockSync,
+        ClockNtpServer,
+        TimeZone,
+        TimeClockFormat,
+        TimeDateFormat,
     ];
 }

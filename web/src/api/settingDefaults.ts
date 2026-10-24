@@ -47,6 +47,16 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   'liveview.fit': 'stretch',
   'ptz.return_home_after': 0,
   'cameras.timestamps': 'auto',
+  'events.offline_after': 60,
+  'network.public_url': null,
+  'logs.audit_days': 365,
+  'logs.event_days': 90,
+  'clock.sync': 'box',
+  'clock.ntp_server': null,
+  // The server's default is the container's own zone, else UTC; the copy can only say UTC.
+  'time.zone': 'UTC',
+  'time.clock_format': '24h',
+  'time.date_format': 'dmy',
 };
 
 /** The default of a setting, or undefined for a setting this copy does not know. */

@@ -90,6 +90,15 @@ public static class SettingsComparison
         Live(SettingPaths.LiveFit, before.LiveFit == after.LiveFit);
         Live(SettingPaths.PtzReturnHomeAfter, before.PtzReturnHomeAfter == after.PtzReturnHomeAfter);
         Live(SettingPaths.Timestamps, before.Timestamps == after.Timestamps);
+        Live(SettingPaths.OfflineAfter, before.OfflineAfter == after.OfflineAfter);
+        Live(SettingPaths.PublicUrl, before.PublicUrl == after.PublicUrl);
+        Live(SettingPaths.LogsAuditDays, before.LogsAuditDays == after.LogsAuditDays);
+        Live(SettingPaths.LogsEventDays, before.LogsEventDays == after.LogsEventDays);
+        Live(SettingPaths.ClockSync, before.ClockSync == after.ClockSync);
+        Live(SettingPaths.ClockNtpServer, string.Equals(before.ClockNtpServer, after.ClockNtpServer, StringComparison.Ordinal));
+        Live(SettingPaths.TimeZone, string.Equals(before.TimeZone.Id, after.TimeZone.Id, StringComparison.Ordinal));
+        Live(SettingPaths.TimeClockFormat, before.TimeClockFormat == after.TimeClockFormat);
+        Live(SettingPaths.TimeDateFormat, before.TimeDateFormat == after.TimeDateFormat);
 
         return changes;
 
