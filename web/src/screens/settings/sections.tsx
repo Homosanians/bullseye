@@ -1090,6 +1090,11 @@ export const CAMERAS_PATHS = [
   'discovery.network_scan_range',
   'cameras.tls_trust',
   'ptz.return_home_after',
+  'ptz.swap_axes',
+  'ptz.invert_pan',
+  'ptz.invert_tilt',
+  'ptz.pad',
+  'ptz.button_speed',
 ] as const;
 
 /** Certificate trust. There is no "accept any certificate". */
@@ -1219,11 +1224,80 @@ export function ReturnHomeSetting({ scope, layer }: SectionProps & { layer: Laye
   );
 }
 
-/** Settings › Cameras › PTZ: what a PTZ camera does when nobody is steering it. */
+export const PTZ_PAD_INFO =
+  'The PTZ control over the picture: a joystick you drag, or buttons for up, down, left, right, zoom and home. A held button moves the camera until you let go; a tap nudges it a little. A camera that takes only steps always gets the buttons.';
+
+export const PTZ_PAD_CHOICES = [
+  { value: 'joystick', label: 'Joystick' },
+  { value: 'buttons', label: 'Buttons' },
+];
+
+export const PTZ_BUTTON_SPEED_INFO =
+  'How fast a held PTZ button moves the camera, from 0.1 (slowest) to 1 (fastest). The joystick goes faster the further you drag it and does not use this.';
+
+export const PTZ_SWAP_INFO =
+  'For a camera whose up and down move it left and right (and left and right, up and down): pan and tilt trade places. The box applies this before it sends a move, for every screen.';
+
+export const PTZ_INVERT_PAN_INFO =
+  'For a camera that pans the wrong way: left and right trade places. The box applies this before it sends a move.';
+
+export const PTZ_INVERT_TILT_INFO =
+  'For a camera that tilts the wrong way: up and down trade places. The box applies this before it sends a move.';
+
+/** The rows that make a PTZ camera's controls fit the camera and the person: the pad, the speed of its buttons, and the axes. */
+export function PtzControlRows({ scope, layer }: SectionProps & { layer: Layer }) {
+  return (
+    <>
+      <ChoiceSetting
+        scope={scope}
+        layer={layer}
+        path="ptz.pad"
+        label="PTZ control"
+        info={PTZ_PAD_INFO}
+        choices={PTZ_PAD_CHOICES}
+      />
+      <NumberSetting
+        scope={scope}
+        layer={layer}
+        path="ptz.button_speed"
+        label="Button speed"
+        info={PTZ_BUTTON_SPEED_INFO}
+        unit=""
+        min={0.1}
+        max={1}
+        step={0.1}
+      />
+      <OnOffSetting
+        scope={scope}
+        layer={layer}
+        path="ptz.swap_axes"
+        label="Swap up/down with left/right"
+        info={PTZ_SWAP_INFO}
+      />
+      <OnOffSetting
+        scope={scope}
+        layer={layer}
+        path="ptz.invert_pan"
+        label="Invert left and right"
+        info={PTZ_INVERT_PAN_INFO}
+      />
+      <OnOffSetting
+        scope={scope}
+        layer={layer}
+        path="ptz.invert_tilt"
+        label="Invert up and down"
+        info={PTZ_INVERT_TILT_INFO}
+      />
+    </>
+  );
+}
+
+/** Settings › Cameras › PTZ: what a PTZ camera does when nobody is steering it, and how its controls go. */
 export function PtzCard({ scope }: SectionProps) {
   return (
     <SettingGroup title="PTZ">
       <ReturnHomeSetting scope={scope} layer="global" />
+      <PtzControlRows scope={scope} layer="global" />
     </SettingGroup>
   );
 }
@@ -1379,6 +1453,11 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   'discovery.network_scan_range': { label: 'Network to scan', ...CAMERAS_WHERE },
   'cameras.tls_trust': { label: 'Certificate trust', ...CAMERAS_WHERE },
   'ptz.return_home_after': { label: 'Return home after idle', ...CAMERAS_WHERE },
+  'ptz.swap_axes': { label: 'Swap up/down with left/right', ...CAMERAS_WHERE },
+  'ptz.invert_pan': { label: 'Invert left and right', ...CAMERAS_WHERE },
+  'ptz.invert_tilt': { label: 'Invert up and down', ...CAMERAS_WHERE },
+  'ptz.pad': { label: 'PTZ control', ...CAMERAS_WHERE },
+  'ptz.button_speed': { label: 'Button speed', ...CAMERAS_WHERE },
   'events.offline_after': {
     label: 'Camera counts as offline after',
     where: 'Notifications',

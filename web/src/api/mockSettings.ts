@@ -439,6 +439,54 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     check: seconds(0, 3600),
   },
   {
+    path: 'ptz.swap_axes',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['ptz.swap_axes'] ?? null,
+    unit: 'on/off',
+    description:
+      'For a PTZ camera whose up and down move it left and right: pan and tilt trade places. The box applies it before a move is sent.',
+    check: onOff,
+  },
+  {
+    path: 'ptz.invert_pan',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['ptz.invert_pan'] ?? null,
+    unit: 'on/off',
+    description:
+      'For a PTZ camera that pans the wrong way: left and right trade places. The box applies it before a move is sent.',
+    check: onOff,
+  },
+  {
+    path: 'ptz.invert_tilt',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['ptz.invert_tilt'] ?? null,
+    unit: 'on/off',
+    description:
+      'For a PTZ camera that tilts the wrong way: up and down trade places. The box applies it before a move is sent.',
+    check: onOff,
+  },
+  {
+    path: 'ptz.pad',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['ptz.pad'] ?? null,
+    unit: 'pad',
+    description:
+      'The PTZ control: a joystick (drag to move) or buttons (up, down, left, right, zoom and home; hold to move, tap to nudge).',
+    check: oneOf(['joystick', 'buttons']),
+  },
+  {
+    path: 'ptz.button_speed',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['ptz.button_speed'] ?? null,
+    unit: 'speed',
+    description:
+      'How fast a held PTZ button moves the camera, 0.1 to 1; the joystick does not use it.',
+    check: (value) =>
+      typeof value === 'number' && Number.isFinite(value) && value >= 0.1 && value <= 1
+        ? null
+        : 'Must be a number between 0.1 and 1.',
+  },
+  {
     path: 'cameras.timestamps',
     levels: BOTH,
     fallback: SETTING_DEFAULTS['cameras.timestamps'] ?? null,

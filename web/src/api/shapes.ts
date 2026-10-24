@@ -619,7 +619,8 @@ function isPtzOffer(value: unknown): value is PtzOffer {
     isBoolean(value.goHome) &&
     isBoolean(value.setHome) &&
     (value.homeKind === null || isOneOf(PTZ_HOME_KINDS, value.homeKind)) &&
-    isBoolean(value.selfTest)
+    isBoolean(value.selfTest) &&
+    isBoolean(value.nudge)
   );
 }
 

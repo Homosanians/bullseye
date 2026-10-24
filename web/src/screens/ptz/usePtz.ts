@@ -14,7 +14,9 @@ import {
   PROBLEM_PTZ_BUSY,
   type PtzCapabilities,
   type PtzMoveRequest,
+  type PtzNudgeRequest,
   type PtzOffer,
+  type Settings,
 } from '../../api/types';
 import { describeError } from '../errors';
 import { PtzHold } from './ptzHold';
@@ -71,6 +73,27 @@ export function busyOf(error: unknown): { heldBy: string | null; seconds: number
 export const UNAVAILABLE_NOTICE = 'PTZ unavailable: the box did not answer';
 export const BUSY_NOTICE = 'Another user is controlling this camera';
 
+/** The control the person chose for the camera (`ptz.pad`), and the speed of a held button (`ptz.button_speed`). */
+export interface PtzPrefs {
+  pad: 'joystick' | 'buttons';
+  buttonSpeed: number;
+}
+
+export const DEFAULT_PREFS: PtzPrefs = { pad: 'joystick', buttonSpeed: 0.5 };
+
+/** The camera's two settings as the box merged them (its own, else the global, else the default); a reading that fails is the default. */
+export function prefsOf(settings: Settings): PtzPrefs {
+  const pad = settings.values.find((entry) => entry.path === 'ptz.pad')?.value;
+  const speed = settings.values.find((entry) => entry.path === 'ptz.button_speed')?.value;
+  return {
+    pad: pad === 'buttons' ? 'buttons' : 'joystick',
+    buttonSpeed:
+      typeof speed === 'number' && Number.isFinite(speed)
+        ? Math.min(1, Math.max(0.1, speed))
+        : DEFAULT_PREFS.buttonSpeed,
+  };
+}
+
 export interface PtzControl {
   /** What the camera can do; null when it has no PTZ, the user may not move it, or it is not read yet. */
   caps: PtzCapabilities | null;
@@ -85,6 +108,15 @@ export interface PtzControl {
   notice: string | null;
   setNotice: (text: string | null) => void;
   hold: PtzHold;
+  /**
+   * The pad to show: the person's choice for this camera, and the buttons whatever it was for a camera that takes steps only
+   * (it has no continuous move for a joystick to send).
+   */
+  pad: 'joystick' | 'buttons';
+  /** The speed of a held button, 0.1 to 1. */
+  buttonSpeed: number;
+  /** Taps the camera one small step in a direction (-1, 0 or 1 on each axis); says what came of it, or why not, as a centring does. */
+  nudge: (direction: PtzNudgeRequest) => void;
   /** Click-to-center on a point of the picture (0 to 1 from its top left). */
   centerAt: (point: { x: number; y: number }) => void;
   /** Sends the camera to its home position; says what came of it, or why not, as a click to center does. */
@@ -108,8 +140,10 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
   const [notice, setNotice] = useState<string | null>(null);
   const [unreachable, setUnreachable] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [prefs, setPrefs] = useState<PtzPrefs>(DEFAULT_PREFS);
 
-  const usable = caps !== null && caps.hasPtz && caps.offer.move;
+  // The pad is there for a camera that moves continuously (the joystick and the held buttons) or one that takes steps (the buttons).
+  const usable = caps !== null && caps.hasPtz && (caps.offer.move || caps.offer.nudge);
 
   useEffect(() => {
     if (!enabled) return;
@@ -131,9 +165,26 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
       current = false;
     };
   }, [api, deviceId, enabled, attempt]);
+  // The person's choice of pad and the speed of its buttons, as the box merges them for this camera. A reading that fails is the joystick.
+  useEffect(() => {
+    if (!enabled) return;
+    let current = true;
+    api.getCameraSettings(deviceId).then(
+      (settings) => {
+        if (current) setPrefs(prefsOf(settings));
+      },
+      () => {
+        if (current) setPrefs(DEFAULT_PREFS);
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [api, deviceId, enabled]);
   // Another camera, or the view closing: nothing of the last one stays.
   useEffect(
     () => () => {
+      setPrefs(DEFAULT_PREFS);
       setCaps(null);
       setBlockedUntil(null);
       setNotice(null);
@@ -247,6 +298,20 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
     [api, deviceId],
   );
 
+  const nudge = useCallback(
+    (direction: PtzNudgeRequest) => {
+      api.nudgePtz(deviceId, direction).then(
+        () => {
+          setUnreachable(false);
+        },
+        (error: unknown) => {
+          failRef.current(error);
+        },
+      );
+    },
+    [api, deviceId],
+  );
+
   /** True while a go home is on its way: a second press (or the key repeating) does nothing. */
   const goingHome = useRef(false);
   const goHome = useCallback(() => {
@@ -275,6 +340,10 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
     unreachable,
     setNotice,
     hold,
+    // A camera that cannot move continuously has no joystick: it gets the buttons whatever was chosen.
+    pad: caps !== null && !caps.offer.move ? 'buttons' : prefs.pad,
+    buttonSpeed: prefs.buttonSpeed,
+    nudge,
     centerAt,
     goHome,
     reload: () => {

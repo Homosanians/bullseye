@@ -177,7 +177,8 @@ public sealed partial class PtzService(
             SetHome: hasPtz && home is not null && !(home == "camera" && node.HomeFixed),
             HomeKind: hasPtz ? home : null,
             SelfTest: hasPtz,
-            Nudge: hasPtz && (node.RelativePanTilt || (move && (node.ContinuousPanTilt || node.ContinuousZoom))));
+            // A tap is a relative step on a camera that has one and was not found to move (or has not been tested, or takes steps only), else a short continuous move.
+            Nudge: hasPtz && ((move && (node.ContinuousPanTilt || node.ContinuousZoom)) || (node.RelativePanTilt && (!caps.Tested || !node.ContinuousPanTilt))));
         return new PtzCapabilitiesView(hasPtz, caps.Tested, caps, offer);
     }
 
