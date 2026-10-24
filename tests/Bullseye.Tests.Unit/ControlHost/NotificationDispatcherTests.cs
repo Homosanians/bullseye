@@ -300,7 +300,7 @@ public sealed class NotificationDispatcherTests
     }
 
     [Fact]
-    public async Task A_non_admin_is_told_of_the_recorder_but_never_of_storage_whatever_their_rules_say()
+    public async Task The_filter_lets_a_non_admins_stored_recorder_rule_through_but_never_a_storage_one()
     {
         var push = new FakeNotificationChannel("push");
         await using ControlHostFixture host = await HostAsync(push);

@@ -13,6 +13,7 @@ public sealed class NotificationsApiTests
     private static readonly string[] AllRows = ["camera_offline", "camera_online", "recorder_unreachable", "storage_problem"];
     private static readonly string[] Gate = ["gate"];
     private static readonly string[] Nowhere = ["nowhere"];
+    private static readonly string[] Yard = ["yard"];
 
     private static async Task<ControlHostFixture> HostAsync(params INotificationChannel[] channels)
     {
@@ -35,9 +36,10 @@ public sealed class NotificationsApiTests
     }
 
     /// <summary>Makes a view only user and signs a browser of their own in as them.</summary>
-    private static async Task<HttpClient> VeraAsync(ControlHostFixture host)
+    private static async Task<HttpClient> VeraAsync(ControlHostFixture host, string[]? onlyCameras = null)
     {
-        await UsersApiTests.CreateAsync(host.Client, new { name = "Vera", level = "viewOnly", viewScope = new { kind = "allExcept", cameras = Array.Empty<string>() }, password = "a-long-enough-password" });
+        object viewScope = onlyCameras is null ? new { kind = "allExcept", cameras = Array.Empty<string>() } : new { kind = "noneExcept", cameras = onlyCameras };
+        await UsersApiTests.CreateAsync(host.Client, new { name = "Vera", level = "viewOnly", viewScope, password = "a-long-enough-password" });
         HttpClient vera = host.NewBrowser(IPAddress.Parse("192.0.2.20"));
         await UsersApiTests.SignInAndChooseOwnPasswordAsync(vera, "Vera");
         return vera;
@@ -132,6 +134,22 @@ public sealed class NotificationsApiTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, unknownCamera);
         Assert.Equal("cameras", cameraProblem.GetProperty("errors")[0].GetProperty("path").GetString());
         Assert.DoesNotContain("nowhere", cameraProblem.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_scoped_user_cannot_tell_a_camera_outside_their_scope_from_one_that_does_not_exist()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        HttpClient vera = await VeraAsync(host, Gate);
+
+        (HttpStatusCode outside, JsonElement outsideProblem) = await PutRulesAsync(vera, Array.Empty<object>(), new { kind = "noneExcept", cameras = Yard });
+        (HttpStatusCode missing, JsonElement missingProblem) = await PutRulesAsync(vera, Array.Empty<object>(), new { kind = "noneExcept", cameras = Nowhere });
+        (HttpStatusCode own, _) = await PutRulesAsync(vera, Array.Empty<object>(), new { kind = "noneExcept", cameras = Gate });
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, outside);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, missing);
+        Assert.Equal(missingProblem.GetProperty("errors").ToString(), outsideProblem.GetProperty("errors").ToString());
+        Assert.Equal(HttpStatusCode.OK, own);
     }
 
     [Fact]

@@ -127,7 +127,7 @@ public static class NotificationsApi
         }
         else
         {
-            scope = ReadScope(request.Cameras, cameras, errors);
+            scope = ReadScope(request.Cameras, cameras, context.Principal()!, errors);
         }
 
         if (errors.Count > 0)
@@ -218,7 +218,7 @@ public static class NotificationsApi
 
     private static IEnumerable<INotificationChannel> Channels(HttpContext context) => context.RequestServices.GetServices<INotificationChannel>();
 
-    private static CameraScope? ReadScope(CameraScopeModel model, CameraStore cameras, List<FieldError> errors)
+    private static CameraScope? ReadScope(CameraScopeModel model, CameraStore cameras, Principal viewer, List<FieldError> errors)
     {
         if (model.Kind is not ("allExcept" or "noneExcept"))
         {
@@ -226,7 +226,11 @@ public static class NotificationsApi
             return null;
         }
 
-        var known = cameras.List().Select(camera => camera.Id).ToHashSet(StringComparer.Ordinal);
+        // Only cameras the user may see can be named, and a camera they may not see answers exactly as one that does not exist:
+        // this route must not tell a scoped user which other cameras the box has.
+        var known = cameras.List().Select(camera => camera.Id)
+            .Where(id => AccessControl.Decide(viewer, AccessAction.ViewEvents, id).Allowed)
+            .ToHashSet(StringComparer.Ordinal);
         string[] named = [.. model.Cameras ?? []];
         if (named.Any(id => !known.Contains(id)))
         {
