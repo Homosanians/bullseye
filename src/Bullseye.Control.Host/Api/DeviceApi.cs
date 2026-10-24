@@ -23,18 +23,19 @@ public static class DeviceApi
     {
         ArgumentNullException.ThrowIfNull(api);
 
-        api.MapGet("devices", (CameraStore cameras, SettingsStore settings, MediaLink link, CameraStates states) =>
+        api.MapGet("devices", (HttpContext context, CameraStore cameras, SettingsStore settings, MediaLink link, CameraStates states) =>
         {
             MediaLinkSnapshot known = link.Snapshot;
             StoredSettings stored = settings.Snapshot();
 
-            // Phase 5: filter by AccessControl.Decide(principal, ViewLive, camera.Id). The one user of Phase 1 sees all.
-            return new ListModel<DeviceModel>([.. cameras.List().Select(camera => states.Model(camera, known, stored.Resolve(camera.Id).Settings))]);
+            // The list holds the cameras in the caller's view scope (Task 13 refines it by the Live permission).
+            CameraScope view = context.SignedInUser()!.ViewScope;
+            return new ListModel<DeviceModel>([.. cameras.List().Where(camera => view.Contains(camera.Id)).Select(camera => states.Model(camera, known, stored.Resolve(camera.Id).Settings))]);
         })
         .WithName("ListDevices").WithTags("Devices")
 
-        // AddCamera for the same reason sign-out uses it (Task 18): the action list has no "list what I may see".
-        .RequireAccess(AccessAction.AddCamera)
+        // UseApp: any signed-in user. Task 13 narrows the list to the cameras the user may see; this task changed only the action.
+        .RequireAccess(AccessAction.UseApp)
         .Produces<ListModel<DeviceModel>>();
 
         api.MapDelete("devices/{id}", async (string id, HttpContext context, CameraStore cameras, MediaLink link, CameraStates states, Bullseye.Control.Host.Ptz.IPtzSessionEnds ptz, ILoggerFactory loggers) =>

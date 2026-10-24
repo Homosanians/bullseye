@@ -178,7 +178,8 @@ internal sealed class ControlHostFixture : IAsyncDisposable
             provider.GetRequiredService<ControlDatabase>(),
             provider.GetRequiredService<TimeProvider>(),
             provider.GetRequiredService<Meter>(),
-            CheapIterations));
+            CheapIterations,
+            provider.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
         builder.Services.RemoveAll<SignInService>();
         builder.Services.AddSingleton(provider => new SignInService(
             provider.GetRequiredService<AccountStore>(),
