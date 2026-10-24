@@ -1,10 +1,11 @@
-import { X } from 'lucide-react';
+import { Plus, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState, type SyntheticEvent } from 'react';
 import { useApi } from '../../api/context';
 import { ApiError } from '../../api/client';
 import {
   PROBLEM_PTZ_PRESET_IN_USE,
   type PtzAction,
+  type PtzCapabilities,
   type PtzPreset,
   type PtzUse,
 } from '../../api/types';
@@ -29,7 +30,6 @@ export function actionText(result: PtzAction, where: string): string {
 }
 
 type Dialog =
-  | { kind: 'save' }
   | { kind: 'rename'; preset: PtzPreset }
   | { kind: 'delete'; preset: PtzPreset; uses: PtzUse[] | null }
   | { kind: 'home'; uses: PtzUse[] | null };
@@ -115,6 +115,79 @@ function NameDialog({
   );
 }
 
+/** "Preset N" for the smallest N that no preset of the camera is called already. */
+export function defaultPresetName(presets: readonly PtzPreset[]): string {
+  const taken = new Set(presets.map((preset) => preset.name.trim().toLowerCase()));
+  let number = 1;
+  while (taken.has(`preset ${String(number)}`)) number += 1;
+  return `Preset ${String(number)}`;
+}
+
+/** Why saving is not offered, in words for the person. */
+function whyNoSaving(caps: PtzCapabilities): string {
+  if (!caps.tested) {
+    return 'Adding and deleting presets is off until this camera has passed the PTZ test. Run it in the camera’s settings.';
+  }
+  return `This camera does not take new presets. ${caps.reasons.canSavePreset ?? ''}`.trim();
+}
+
+/** The name of a preset to add, in the list itself: the current position is saved under it. */
+function AddPresetForm({
+  initial,
+  hint,
+  onSubmit,
+  onCancel,
+}: {
+  initial: string;
+  hint: string;
+  onSubmit: (name: string) => Promise<string | null>;
+  onCancel: () => void;
+}) {
+  const [name, setName] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const trimmed = name.trim();
+  const submit = (event: SyntheticEvent) => {
+    event.preventDefault();
+    if (trimmed === '' || busy) return;
+    setBusy(true);
+    setError(null);
+    void onSubmit(trimmed).then((problem) => {
+      setBusy(false);
+      setError(problem);
+    });
+  };
+  return (
+    <form onSubmit={submit} className={styles.ptzAddForm} aria-label="Add preset">
+      <TextInput
+        label="Preset name"
+        value={name}
+        maxLength={80}
+        autoComplete="off"
+        autoFocus
+        onFocus={(event) => {
+          event.currentTarget.select();
+        }}
+        onChange={(event) => {
+          setName(event.target.value);
+        }}
+      />
+      <p className={styles.ptzHint}>{hint}</p>
+      {error !== null && (
+        <p role="alert" className={styles.ptzDialogError}>
+          {error}
+        </p>
+      )}
+      <div className={styles.ptzAddButtons}>
+        <Button onClick={onCancel}>Cancel</Button>
+        <Button variant="primary" type="submit" disabled={trimmed === '' || busy}>
+          Save
+        </Button>
+      </div>
+    </form>
+  );
+}
+
 /**
  * The presets of the camera, read from it each time this is shown (spec: never trusted from a cache): go to one,
  * save the current position, rename, delete and set home (going home is the button in the middle of the pad).
@@ -127,6 +200,7 @@ export function PtzPresets({ control }: { control: PtzControl }) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [adding, setAdding] = useState(false);
   const [pending, setPending] = useState(false);
   /** True while a delete or a Set as home is on its way: a second click does nothing. */
   const working = useRef(false);
@@ -174,7 +248,7 @@ export function PtzPresets({ control }: { control: PtzControl }) {
     try {
       const result = await api.savePtzPreset(deviceId, name);
       if (!result.ok) return result.note || 'The camera did not save the preset.';
-      setDialog(null);
+      setAdding(false);
       setMessage(
         result.verified
           ? `Saved “${name}”.${result.note ? ` ${result.note}` : ''}`
@@ -184,7 +258,7 @@ export function PtzPresets({ control }: { control: PtzControl }) {
       return null;
     } catch (error) {
       if (busyOf(error) !== null) {
-        setDialog(null);
+        setAdding(false);
         fail(error);
         return null;
       }
@@ -276,18 +350,36 @@ export function PtzPresets({ control }: { control: PtzControl }) {
             Set the current position as home
           </Button>
         )}
-        {offer?.savePreset && (
+        {offer?.savePreset && !adding && (
           <Button
             variant="primary"
             disabled={blocked || pending}
             onClick={() => {
-              setDialog({ kind: 'save' });
+              setMessage(null);
+              setAdding(true);
             }}
           >
-            Save current position…
+            <Icon icon={Plus} size="sm" /> Add preset
           </Button>
         )}
       </div>
+      {adding && (
+        <AddPresetForm
+          initial={defaultPresetName(presets ?? [])}
+          hint={
+            offer?.saveStorage === 'camera'
+              ? 'This camera keeps the preset in one of its own slots. It may keep its own name for it; Bullseye shows yours.'
+              : 'The position is kept in Bullseye. The camera is not written to.'
+          }
+          onSubmit={save}
+          onCancel={() => {
+            setAdding(false);
+          }}
+        />
+      )}
+      {control.caps !== null && !offer?.savePreset && (
+        <p className={styles.ptzHint}>{whyNoSaving(control.caps)}</p>
+      )}
       {loadError !== null && (
         <p role="alert" className={styles.ptzDialogError}>
           The presets could not be read. {loadError}{' '}
@@ -325,46 +417,39 @@ export function PtzPresets({ control }: { control: PtzControl }) {
               </button>
               {preset.isHome && <Badge variant="subtle">Home</Badge>}
               {preset.missing && <Badge variant="subtle">Missing</Badge>}
-              <Button
-                variant="link"
-                aria-label={`Rename ${preset.name}`}
-                onClick={() => {
-                  setDialog({ kind: 'rename', preset });
-                }}
+              <div
+                role="group"
+                aria-label={`Actions for ${preset.name}`}
+                className={styles.ptzPresetTools}
               >
-                Rename
-              </Button>
-              {(offer?.removePreset || preset.kind === 'position') && (
                 <Button
-                  variant="linkDanger"
-                  aria-label={`Delete ${preset.name}`}
-                  disabled={blocked || pending}
+                  variant="link"
+                  aria-label={`Rename ${preset.name}`}
                   onClick={() => {
-                    setDialog({ kind: 'delete', preset, uses: null });
+                    setDialog({ kind: 'rename', preset });
                   }}
                 >
-                  Delete
+                  Rename
                 </Button>
-              )}
+                {(offer?.removePreset || preset.kind === 'position') && (
+                  <Button
+                    variant="linkDanger"
+                    aria-label={`Delete preset ${preset.name}`}
+                    title={`Delete preset ${preset.name}`}
+                    disabled={blocked || pending}
+                    onClick={() => {
+                      setDialog({ kind: 'delete', preset, uses: null });
+                    }}
+                  >
+                    <Icon icon={Trash2} size="sm" />
+                  </Button>
+                )}
+              </div>
             </li>
           ))}
         </ul>
       )}
 
-      {dialog?.kind === 'save' && (
-        <NameDialog
-          title="Save current position"
-          confirmLabel="Save"
-          initial=""
-          hint={
-            offer?.saveStorage === 'camera'
-              ? 'This camera keeps the preset in one of its own slots. It may keep its own name for it; Bullseye shows yours.'
-              : 'The position is kept in Bullseye. The camera is not written to.'
-          }
-          onSubmit={save}
-          onCancel={closeDialog}
-        />
-      )}
       {dialog?.kind === 'rename' && (
         <NameDialog
           title="Rename preset"
