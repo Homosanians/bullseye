@@ -271,10 +271,62 @@ public sealed class CaseArchiveTests
         // The browser goes away: the connection's abort token (which the test server cannot fire itself) is cancelled.
         await aborts.Current!.CancelAsync();
 
-        // The handler ends at once (the read may not even have started, so the stream cannot be the one to say so).
-        await Task.Delay(1000);
+        // The handler ends once it has seen the cancel, and the response ends with it: draining the body is the wait for its audit row.
+        await body.CopyToAsync(Stream.Null).WaitAsync(TimeSpan.FromSeconds(30));
         IReadOnlyList<StoredAudit> rows = await AuditHooksTests.FlushAuditAsync(host);
         Assert.Single(rows, found => found.Action == AuditActions.CaseDownloaded);
+    }
+
+    [Fact]
+    public async Task A_download_the_browser_leaves_before_the_first_byte_is_not_audited()
+    {
+        var aborts = new AbortSource();
+        await using ControlHostFixture host = await CasesApiTests.HostAsync(services: services => services.AddSingleton<IStartupFilter>(new AbortFilter(aborts)));
+        await AuditHooksTests.StartAuditAsync(host);
+        string caseId = await CasesApiTests.MakeCaseAsync(host.Client);
+        await CasesApiTests.SendAsync(host.Client, HttpMethod.Post, $"cases/{caseId}/clips", CasesApiTests.Clip("gate", 0, 1));
+
+        // The browser goes away while the segments are being listed, before anything has been written.
+        host.Media.Segments = _ =>
+        {
+            aborts.Current!.Cancel();
+            throw new OperationCanceledException(aborts.Current.Token);
+        };
+
+        using HttpResponseMessage response = await host.Client.GetAsync($"api/v1/cases/{caseId}/download").WaitAsync(TimeSpan.FromSeconds(30));
+        IReadOnlyList<StoredAudit> rows = await AuditHooksTests.FlushAuditAsync(host);
+
+        Assert.DoesNotContain(rows, found => found.Action == AuditActions.CaseDownloaded);
+    }
+
+    [Fact]
+    public async Task The_ninth_download_at_once_of_a_session_is_turned_away()
+    {
+        await using ControlHostFixture host = await CasesApiTests.HostAsync();
+        var seenCancel = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        host.Media.Segments = _ => new Wire.SegmentsReply { Segments = { new Wire.Segment { StartUnixMs = Ms(0), DurationMs = 60_000, SizeBytes = 1000 } } };
+        host.Media.Segment = (_, _, _, _) => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new HangingStream(seenCancel)) };
+        string caseId = await CasesApiTests.MakeCaseAsync(host.Client);
+        await CasesApiTests.SendAsync(host.Client, HttpMethod.Post, $"cases/{caseId}/clips", CasesApiTests.Clip("gate", 0, 1));
+        using var giveUp = new CancellationTokenSource();
+
+        // Eight downloads whose first bytes came and whose rest waits.
+        List<HttpResponseMessage> open = [];
+        for (int i = 0; i < RecordingRelayLimit.PerSession; i++)
+        {
+            open.Add(await host.Client.SendAsync(new HttpRequestMessage(HttpMethod.Get, $"api/v1/cases/{caseId}/download"), HttpCompletionOption.ResponseHeadersRead, giveUp.Token));
+        }
+
+        using HttpResponseMessage ninth = await host.Client.GetAsync($"api/v1/cases/{caseId}/download");
+        JsonElement problem = JsonDocument.Parse(await ninth.Content.ReadAsStringAsync()).RootElement;
+
+        Assert.All(open, response => Assert.Equal(HttpStatusCode.OK, response.StatusCode));
+        Assert.Equal((HttpStatusCode.TooManyRequests, Problems.TooManyRecordings, "1"), (ninth.StatusCode, problem.GetProperty("type").GetString(), ninth.Headers.RetryAfter?.ToString()));
+        await giveUp.CancelAsync();
+        foreach (HttpResponseMessage response in open)
+        {
+            response.Dispose();
+        }
     }
 
     private sealed class AbortSource

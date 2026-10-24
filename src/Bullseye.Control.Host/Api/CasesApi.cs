@@ -431,19 +431,17 @@ public static class CasesApi
         }
 
         int leftOut = all.Count - clips.Length;
-        IDisposable? place = null;
-        if (SessionMiddleware.SessionToken(context) is { } token)
+        ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
+
+        // As the recordings route does: a request with no session has no place to count against, and is turned away too.
+        using IDisposable? place = SessionMiddleware.SessionToken(context) is { } token ? limit.TryEnter(token) : null;
+        if (place is null)
         {
-            place = limit.TryEnter(token);
-            if (place is null)
-            {
-                context.Response.Headers.RetryAfter = "1";
-                return Problems.Of(StatusCodes.Status429TooManyRequests, Problems.TooManyRecordings, "Too many recordings are being read at once", "Wait for one to finish, then ask again.");
-            }
+            ControlLog.RecordingsBusy(logger, RecordingRelayLimit.PerSession);
+            context.Response.Headers.RetryAfter = "1";
+            return Problems.Of(StatusCodes.Status429TooManyRequests, Problems.TooManyRecordings, "Too many recordings are being read at once", "Wait for one to finish, then ask again.");
         }
 
-        using IDisposable? held = place;
-        ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
         UserRecord user = context.SignedInUser()!;
         Dictionary<string, string> names = CameraNames(cameras);
 
@@ -462,7 +460,6 @@ public static class CasesApi
             return Task.CompletedTask;
         });
 
-        bool cancelled = false;
         try
         {
             ControlLog.CaseDownloadStarted(logger, user.Id, caseId, clips.Length);
@@ -470,8 +467,7 @@ public static class CasesApi
         }
         catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
         {
-            // The browser went away; nobody reads an answer, but what was sent was sent, so it is audited below.
-            cancelled = true;
+            // The browser went away; nobody reads an answer. Whether the audit row is written depends on whether anything was sent.
         }
         catch (Exception error) when (error is MediaUnavailableException or MediaRefusedException or IOException or HttpRequestException)
         {
@@ -485,7 +481,8 @@ public static class CasesApi
             context.Abort();
         }
 
-        if (response.HasStarted || cancelled)
+        // Audited once the first byte has gone out, however the download ended; a browser that left before that took nothing.
+        if (response.HasStarted)
         {
             context.Record(context.Audit(AuditActions.CaseDownloaded, $"{user.Name} downloaded the case {found.Title}.", target: found.Title));
         }
