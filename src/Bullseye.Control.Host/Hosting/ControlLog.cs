@@ -158,6 +158,10 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "Device {Id} was not sent home after idle time: {Problem}")]
     public static partial void PtzReturnHomeFailed(ILogger logger, string id, string problem);
 
+    // Task 89: how long each PTZ send took, so that a slow camera is seen before it is guessed at. The device id and a number of milliseconds, nothing else.
+    [LoggerMessage(Level = LogLevel.Debug, Message = "PTZ {Kind} sent to device {Id} in {Milliseconds} ms")]
+    public static partial void PtzSent(ILogger logger, string id, string kind, long milliseconds);
+
     // Stream tuning (Task 58). The changes are the user's numbers and the two codec names, never a camera's words.
     [LoggerMessage(Level = LogLevel.Information, Message = "Stream {Role} of {Kind} {Id} was tuned by {User}: {Changes}; {Differences} not taken as asked; restart expected: {Restart}")]
     public static partial void StreamTuned(ILogger logger, string role, string kind, string id, string user, string changes, int differences, bool restart);
@@ -395,4 +399,30 @@ internal static partial class ControlLog
     // Task 22: the network page.
     [LoggerMessage(Level = LogLevel.Information, Message = "The connectivity check ran: {Failed} of {Total} targets did not answer")]
     public static partial void NetworkChecked(ILogger logger, int failed, int total);
+
+    // Task 34: the box's time and the cameras' clocks (event ids 4330 to 4349 are this task's; none is set, as above). A camera is named by its id,
+    // and no line holds an address, a login or a word of a camera's own: a failure is said by its kind.
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The box could not ask its NTP server for the time ({ErrorType})")]
+    public static partial void NtpQueryFailed(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Camera {Camera}: the clock was set in mode {Mode}, the time zone taken as {ZoneTakenAs}")]
+    public static partial void CameraClockSet(ILogger logger, string camera, Domain.Settings.ClockSyncMode mode, string zoneTakenAs);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Camera {Camera}: the clock is {OffsetSeconds:F1} s from the box's")]
+    public static partial void CameraClockMeasured(ILogger logger, string camera, double offsetSeconds);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Camera {Camera}: the clock is {OffsetSeconds:F1} s from the box's, more than {LimitSeconds:F0} s")]
+    public static partial void CameraClockDrifting(ILogger logger, string camera, double offsetSeconds, double limitSeconds);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Camera {Camera}: the camera refused a change of its clock ({Reason})")]
+    public static partial void CameraClockRefused(ILogger logger, string camera, string reason);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera}: the clock is within {LimitSeconds:F0} s of the box's again")]
+    public static partial void CameraClockInSync(ILogger logger, string camera, double limitSeconds);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera}: the clock was set once when the camera was adopted: {Outcome}")]
+    public static partial void CameraClockAtAdoption(ILogger logger, string camera, string outcome);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Camera {Camera}: looking at the clock failed ({ErrorType})")]
+    public static partial void CameraClockPassFailed(ILogger logger, string camera, string errorType);
 }

@@ -185,7 +185,7 @@ test('the Devices list is cards, and Sort & filter is a sheet', async ({ page })
   await expect(cards.getByRole('listitem')).toHaveCount(1);
   await expect(page.getByRole('button', { name: /Sort & filter/ })).toContainText('1');
 
-  await cards.getByRole('button', { name: 'Workshop' }).tap();
+  await cards.getByRole('button', { name: 'Workshop', exact: true }).tap();
   await expect(page).toHaveURL(/#\/devices\/workshop/);
   await expect(page.getByRole('dialog')).toBeVisible();
 });

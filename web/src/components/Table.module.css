@@ -103,6 +103,25 @@
   cursor: pointer;
 }
 
+/* A selection cell with an accessory: the button shrinks to its text, the accessory keeps its size. */
+.rowCell {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.rowCell .rowButton {
+  width: auto;
+  /* The name keeps a few letters when the accessory and the narrow cell crowd it. */
+  min-width: 6ch;
+  flex: 0 1 auto;
+}
+
+.rowCell > :not(.rowButton) {
+  flex: none;
+}
+
 /*
  * The shared focus ring, drawn around the whole row, since the button stands for the
  * row, and inside it, because the cells clip and the table ends at the page edge.

@@ -58,7 +58,7 @@ public class PtzSessionTests
                 return Task.FromResult<OpenedPtz?>(new OpenedPtz(ptz, null));
             },
             _time,
-            new PtzOptions());
+            new PtzOptions { SessionIdle = TimeSpan.FromSeconds(60) });
 
         IPtz? first = await sessions.GetAsync("gate", Target(), CancellationToken.None);
         _time.Advance(TimeSpan.FromSeconds(30));

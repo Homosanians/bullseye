@@ -67,10 +67,6 @@ const NOT_YET_SERVED: readonly string[] = [
   'GET shared/clips/{clipId}/recordings/{start}',
   'POST shared/download',
   'GET shared/download',
-  // Task 34: the box's time and the cameras' clocks.
-  'GET time',
-  'GET devices/{id}/clock',
-  'POST devices/{id}/clock/sync',
   // Phase 1c, Tasks 2 and 4: the event search and the footage days.
   'GET search/events',
   'GET devices/{id}/footage/days',

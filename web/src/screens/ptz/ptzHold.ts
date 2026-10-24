@@ -1,7 +1,8 @@
 /*
  * A held PTZ control, as the server wants it: a continuous move that is resent while the control is held and
  * that the camera drops by itself after `MOVE_TIMEOUT_MS` if the client vanishes. The client never sends faster
- * than four a second, and a Stop goes out at once, never behind a move that is still in flight.
+ * than eight a second (a new direction goes out as soon as the gap since the last one allows, and when the move
+ * before it has answered), and a Stop goes out at once, never behind a move that is still in flight.
  *
  * Plain timers and `Date.now`, so that fake timers drive it in a test. The pad, the zoom buttons and the keys
  * each set their own part of the vector; the camera stops when all of them are zero.
@@ -12,8 +13,11 @@ import type { PtzMoveRequest } from '../../api/types';
 export const RESEND_MS = 300;
 /** How long the camera keeps moving without the next command. */
 export const MOVE_TIMEOUT_MS = 1000;
-/** The least time between two moves: four a second at most. */
-export const MIN_GAP_MS = 250;
+/**
+ * The least time between two moves: eight a second at most, above the 100 ms the box keeps between two sends of one
+ * move (Task 89; it was 250 ms, which made a change of direction wait a quarter of a second).
+ */
+export const MIN_GAP_MS = 120;
 
 export interface PtzVector {
   pan: number;
@@ -29,6 +33,21 @@ export interface PtzSender {
 
 const isZero = (vector: PtzVector) => vector.pan === 0 && vector.tilt === 0 && vector.zoom === 0;
 
+/** A change of speed smaller than this, on an axis that was moving and still is, is no change: the thumb trembles, the camera does not need to hear. */
+export const SPEED_STEP = 0.04;
+
+/** Whether `next` is the move the camera already has: the same directions, and speeds within a step of one another. */
+function sameMove(next: PtzVector, held: PtzVector): boolean {
+  return (['pan', 'tilt', 'zoom'] as const).every(
+    (axis) =>
+      next[axis] === held[axis] ||
+      (next[axis] !== 0 &&
+        held[axis] !== 0 &&
+        Math.sign(next[axis]) === Math.sign(held[axis]) &&
+        Math.abs(next[axis] - held[axis]) < SPEED_STEP),
+  );
+}
+
 export class PtzHold {
   private vector: PtzVector = { pan: 0, tilt: 0, zoom: 0 };
   /** True from the first move of a hold until its Stop: the camera may be moving. */
@@ -39,6 +58,8 @@ export class PtzHold {
   private generation = 0;
   /** True while a move has not answered: no second one is sent behind it. */
   private pending = false;
+  /** True when the time to send came while a move was in flight: the latest vector goes the moment that move answers. */
+  private waiting = false;
   private onOk: () => void = () => undefined;
 
   constructor(
@@ -65,13 +86,7 @@ export class PtzHold {
   /** Sets part of the vector (the pad's pan and tilt, or the zoom). All zeros is a Stop. */
   update(part: Partial<PtzVector>): void {
     const next = { ...this.vector, ...part };
-    if (
-      next.pan === this.vector.pan &&
-      next.tilt === this.vector.tilt &&
-      next.zoom === this.vector.zoom
-    ) {
-      return;
-    }
+    if (sameMove(next, this.vector)) return;
     this.vector = next;
     if (isZero(next)) {
       this.release();
@@ -86,6 +101,7 @@ export class PtzHold {
   /** Stops at once: every part is zeroed, and the Stop is sent now if a move was held. */
   release(): void {
     this.clear();
+    this.waiting = false;
     this.vector = { pan: 0, tilt: 0, zoom: 0 };
     if (!this.moving) return;
     this.moving = false;
@@ -115,8 +131,8 @@ export class PtzHold {
   private tick(): void {
     if (!this.moving || isZero(this.vector)) return;
     if (this.pending) {
-      // One move in flight at most: look again soon, the latest vector is the one that goes.
-      this.arm(MIN_GAP_MS);
+      // One move in flight at most: the latest vector goes the moment it answers, not at the next look of a timer.
+      this.waiting = true;
       return;
     }
     const vector = this.vector;
@@ -124,8 +140,13 @@ export class PtzHold {
     const signal = AbortSignal.timeout(MOVE_TIMEOUT_MS);
     this.lastMoveAt = Date.now();
     this.pending = true;
+    this.waiting = false;
     const settled = () => {
       this.pending = false;
+      if (this.waiting && this.moving) {
+        this.waiting = false;
+        this.arm(Math.max(0, MIN_GAP_MS - (Date.now() - this.lastMoveAt)));
+      }
     };
     this.sender.move({ ...vector, timeoutMs: MOVE_TIMEOUT_MS }, signal).then(
       () => {
