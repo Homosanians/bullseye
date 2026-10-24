@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import { ApiError, createApiClient } from './client';
 import { createMockControlPlane } from './mock';
+import { applyAxes } from './mockPtz';
 import {
   PROBLEM_PTZ_BUSY,
   PROBLEM_PTZ_CANNOT_SAVE_PRESETS,
@@ -179,4 +180,71 @@ test('the capabilities say whether home can be gone to and set, and agree with t
   expect(tested.home).toEqual({ supported: true, settable: true });
   expect(slots.home).toEqual({ supported: false, settable: false });
   expect(none.home).toEqual({ supported: false, settable: false });
+});
+
+test('a nudge is a small step; it needs a direction inside the range, and a camera that has PTZ', async () => {
+  const { plane, client } = box();
+
+  const caps = await client.getPtzCapabilities('yard');
+  const nudged = await client.nudgePtz('yard', { tilt: 1 });
+  const none = await problemOf(client.nudgePtz('gate', { tilt: 1 }));
+  const empty = await problemOf(client.nudgePtz('yard', {}));
+  const wild = await problemOf(client.nudgePtz('yard', { pan: 2 }));
+
+  expect(caps.offer.nudge).toBe(true);
+  expect(nudged.ok).toBe(true);
+  expect(nudged.method).toBe('fov');
+  expect(plane.ptzTold('yard')).toEqual([{ pan: 0, tilt: 1, zoom: 0, kind: 'nudge' }]);
+  expect(none.type).toBe(PROBLEM_PTZ_UNSUPPORTED);
+  expect(empty.type).toBe(PROBLEM_VALIDATION);
+  expect(wild.type).toBe(PROBLEM_VALIDATION);
+});
+
+test.each([
+  [
+    { swap: false, invertPan: false, invertTilt: false },
+    { pan: 1, tilt: 0 },
+    { pan: 1, tilt: 0 },
+  ],
+  [
+    { swap: true, invertPan: false, invertTilt: false },
+    { pan: 1, tilt: 0 },
+    { pan: 0, tilt: 1 },
+  ],
+  [
+    { swap: false, invertPan: true, invertTilt: false },
+    { pan: 1, tilt: 0.5 },
+    { pan: -1, tilt: 0.5 },
+  ],
+  [
+    { swap: false, invertPan: false, invertTilt: true },
+    { pan: 1, tilt: 0.5 },
+    { pan: 1, tilt: -0.5 },
+  ],
+  [
+    { swap: true, invertPan: false, invertTilt: true },
+    { pan: 0, tilt: 1 },
+    { pan: -1, tilt: 0 },
+  ],
+])(
+  'the mock applies the axis settings as the box does: %j turns %j into %j',
+  (axes, asked, sent) => {
+    expect(applyAxes(axes, asked.pan, asked.tilt)).toEqual(sent);
+  },
+);
+
+test('the camera follows the axis settings saved for it, and goes back to a plain camera when they are given up', async () => {
+  const { plane, client } = box();
+
+  await client.updateCameraSettings('yard', {
+    values: { 'ptz.swap_axes': true, 'ptz.invert_pan': true },
+  });
+  await client.movePtz('yard', { pan: 1, timeoutMs: 1000 });
+  await client.updateCameraSettings('yard', { inherit: ['ptz.swap_axes', 'ptz.invert_pan'] });
+  await client.movePtz('yard', { pan: 1, timeoutMs: 1000 });
+
+  expect(plane.ptzTold('yard')).toEqual([
+    { pan: 0, tilt: -1, zoom: 0, kind: 'move' },
+    { pan: 1, tilt: 0, zoom: 0, kind: 'move' },
+  ]);
 });

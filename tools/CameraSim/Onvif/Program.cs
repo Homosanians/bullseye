@@ -126,6 +126,16 @@ if (!responders.TryAdd(ptzSlowPort, new OnvifResponder(SimulatedCamera.PtzSlowHt
     return 2;
 }
 
+// The PTZ cameras of Task 89: one that only takes steps, one whose controls go the wrong way.
+int ptzRelativePort = int.Parse(Setting("CAMERASIM_ONVIF_PTZ_RELATIVE_PORT", SimulatedCamera.PtzRelativeOnlyPort.ToString(CultureInfo.InvariantCulture)), CultureInfo.InvariantCulture);
+int ptzSwappedPort = int.Parse(Setting("CAMERASIM_ONVIF_PTZ_SWAPPED_PORT", SimulatedCamera.PtzSwappedPort.ToString(CultureInfo.InvariantCulture)), CultureInfo.InvariantCulture);
+if (!responders.TryAdd(ptzRelativePort, new OnvifResponder(SimulatedCamera.PtzRelativeOnly, TimeProvider.System) { RtspPort = rtspPort })
+    || !responders.TryAdd(ptzSwappedPort, new OnvifResponder(SimulatedCamera.PtzSwapped, TimeProvider.System) { RtspPort = rtspPort }))
+{
+    Console.Error.WriteLine($"CAMERASIM_ONVIF_PTZ_RELATIVE_PORT {ptzRelativePort} or CAMERASIM_ONVIF_PTZ_SWAPPED_PORT {ptzSwappedPort} is one of the other cameras' ports.");
+    return 2;
+}
+
 // The event cameras (Task 33): four in a row from the first port, which does not follow the first camera's port.
 using var notifier = new NotificationPoster();
 int eventsFirstPort = int.Parse(Setting("CAMERASIM_ONVIF_EVENTS_PORT", SimulatedCamera.EventsFirstPort.ToString(CultureInfo.InvariantCulture)), CultureInfo.InvariantCulture);
