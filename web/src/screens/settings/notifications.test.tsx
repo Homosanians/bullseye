@@ -104,12 +104,8 @@ test('the matrix shows camera rows to everyone, the recorder row to all and stor
   expect(screen.getByRole('button', { name: 'Push for Storage needs attention' })).toBeVisible();
   expect(screen.getByRole('heading', { name: 'System' })).toBeVisible();
   // Each source is a group of its own.
-  expect(
-    screen.getByRole('heading', { name: /Camera motion and alarms \(ONVIF Profile T\)/ }),
-  ).toBeVisible();
-  expect(
-    screen.getByRole('heading', { name: /Camera detections \(ONVIF Profile M\)/ }),
-  ).toBeVisible();
+  expect(screen.getByRole('heading', { name: 'Camera alarms' })).toBeVisible();
+  expect(screen.getByRole('heading', { name: 'Camera analytics' })).toBeVisible();
   document.body.innerHTML = '';
 
   const user = setup({ as: 'live', me: LIVE_ONLY });
@@ -164,6 +160,56 @@ test('saving the matrix sends every row and the camera filter', async () => {
   expect(body.rules.find((rule) => rule.trigger === 'camera_online')?.push).toBe(before !== 'true');
   expect(body.cameras).toEqual({ kind: 'noneExcept', cameras: [] });
   expect(await screen.findByText('Saved.')).toBeInTheDocument();
+});
+
+test('The_camera_event_groups_have_their_headings_and_motion_is_off', async () => {
+  show(<NotificationMatrixCard />, setup());
+
+  const motion = await screen.findByRole('button', { name: 'Push for Motion' });
+  const headings = screen
+    .getAllByRole('heading', { level: 4 })
+    .map((heading) => heading.textContent);
+  // Four groups, in this order; the two camera sources are never one list.
+  expect(headings).toEqual(['Cameras', 'System', 'Camera alarms', 'Camera analytics']);
+  expect(screen.getByText("From the camera's basic alarms")).toBeVisible();
+  expect(screen.getByText("From the camera's own analytics")).toBeVisible();
+
+  // Plain motion is off, and says why; the alarms group holds it, the analytics group does not.
+  expect(motion).toHaveAttribute('aria-pressed', 'false');
+  expect(screen.getByText('Off by default: motion is frequent.')).toBeVisible();
+  const alarms = screen.getByRole('region', { name: 'Camera alarms' });
+  expect(within(alarms).getByRole('button', { name: 'Push for Motion' })).toBe(motion);
+  expect(within(alarms).getByRole('button', { name: 'Push for Tampering' })).toBeVisible();
+  const analytics = screen.getByRole('region', { name: 'Camera analytics' });
+  expect(within(analytics).getByRole('button', { name: 'Push for Person' })).toBeVisible();
+  expect(within(analytics).queryByRole('button', { name: 'Push for Motion' })).toBeNull();
+});
+
+test('Turning_a_row_on_saves_the_trigger_with_its_source_and_kind', async () => {
+  const harness = setup();
+  await addDevice(harness.api);
+  const user = userEvent.setup();
+  show(<NotificationMatrixCard />, harness);
+
+  const motion = await screen.findByRole('button', { name: 'Push for Motion' });
+  await waitFor(() => {
+    expect(motion).toBeEnabled();
+  });
+  await user.click(motion);
+  expect(motion).toHaveAttribute('aria-pressed', 'true');
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+
+  await waitFor(() => {
+    expect(harness.bodies.some((line) => line.startsWith('PUT notifications/rules'))).toBe(true);
+  });
+  const line = harness.bodies.find((one) => one.startsWith('PUT notifications/rules')) ?? '';
+  const body = JSON.parse(line.slice(line.indexOf('{'))) as {
+    rules: { trigger: string; push: boolean }[];
+  };
+  expect(body.rules.find((rule) => rule.trigger === 'onvif_profile_t.motion')?.push).toBe(true);
+  // The same word under the other source is another row, and stays as it was.
+  expect(body.rules.find((rule) => rule.trigger === 'onvif_profile_m.person')?.push).toBe(true);
+  expect(body.rules.some((rule) => rule.trigger === 'motion')).toBe(false);
 });
 
 test('the mail password is never shown, only that it is set', async () => {

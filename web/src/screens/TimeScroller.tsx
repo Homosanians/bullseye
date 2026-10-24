@@ -1082,13 +1082,6 @@ export function TimeScroller({
         >
           <Icon icon={CalendarDays} size="sm" />
         </button>
-        {eventMarks && cameras === undefined && (
-          <EventMarksMenu
-            hidden={markFilter.hidden}
-            onToggle={markFilter.toggle}
-            events={cameraEvents}
-          />
-        )}
         {choosing && (
           <DatePickerPopover
             anchor={dayButton}
@@ -1157,7 +1150,10 @@ export function TimeScroller({
           <Icon icon={Plus} size="sm" />
         </button>
       </div>
-      <div className={styles.scrollerJumps}>
+      <div
+        className={styles.scrollerJumps}
+        data-marks={eventMarks && cameras === undefined ? '' : undefined}
+      >
         <button
           type="button"
           className={styles.scrollerLive}
@@ -1166,6 +1162,13 @@ export function TimeScroller({
         >
           {playing ? 'Back to live' : 'LIVE'}
         </button>
+        {eventMarks && cameras === undefined && (
+          <EventMarksMenu
+            hidden={markFilter.hidden}
+            onToggle={markFilter.toggle}
+            events={cameraEvents}
+          />
+        )}
         {playing && neighbours?.previous != null && neighbours.previousEnd !== null && (
           <JumpButton
             icon={SkipBack}

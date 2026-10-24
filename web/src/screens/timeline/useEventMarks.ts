@@ -38,8 +38,8 @@ export function useEventMarks(
   const [attempt, setAttempt] = useState(0);
 
   if (held.deviceId !== deviceId) {
+    // Another camera: nothing of the last one is kept (the window asked for names its camera).
     setHeld({ deviceId, events: new Map() });
-    asked.current = null;
   }
 
   useEffect(() => {

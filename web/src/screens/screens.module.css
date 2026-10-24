@@ -2108,6 +2108,12 @@ a.cardStorage:hover {
   gap: var(--space-1);
 }
 
+/* With the legend of the event marks beside LIVE: the two on one line, the jumps under them. */
+.scrollerJumps[data-marks] {
+  flex-flow: row wrap;
+  align-items: center;
+}
+
 .scrollerJump {
   display: inline-flex;
   align-items: center;
