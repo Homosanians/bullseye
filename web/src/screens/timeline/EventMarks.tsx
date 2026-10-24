@@ -129,6 +129,7 @@ export function EventMarks({
                 type="button"
                 className={styles.mark}
                 data-testid="event-mark"
+                data-event-mark=""
                 data-source={single ? first.source : undefined}
                 data-kind={single ? first.kind : undefined}
                 data-count={single ? undefined : mark.events.length}

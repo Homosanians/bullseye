@@ -36,6 +36,15 @@ function keepNewer(held: BoxEventModel | undefined, incoming: BoxEventModel): Bo
   return incoming;
 }
 
+/** Takes out what is far from the view: an event that ended before `keepFrom`, or starts after `keepTo`. */
+function prune(events: Map<string, BoxEventModel>, keepFrom: number, keepTo: number) {
+  for (const [id, event] of events) {
+    const start = Date.parse(event.start);
+    const end = event.end === null ? Infinity : Date.parse(event.end);
+    if (end < keepFrom || start > keepTo) events.delete(id);
+  }
+}
+
 export interface EventMarks {
   events: BoxEventModel[];
   /** More events than the marks hold: the view is too wide to mark. */
@@ -69,6 +78,8 @@ export function useEventMarks(
   /** Which ask is the latest: an answer of an earlier one is ignored. */
   const ticket = useRef(0);
   const failures = useRef(0);
+  /** When the held events were last pruned (`Date.now()`). */
+  const lastPrune = useRef(0);
   const [attempt, setAttempt] = useState(0);
 
   if (held.deviceId !== deviceId) {
@@ -119,13 +130,7 @@ export function useEventMarks(
             next.set(event.id, keepNewer(next.get(event.id), event));
           }
           // Only what is near the view stays: an event that ended long before, or starts long after.
-          const keepFrom = range.fromMs - span;
-          const keepTo = range.toMs + span;
-          for (const [id, event] of next) {
-            const start = Date.parse(event.start);
-            const end = event.end === null ? Infinity : Date.parse(event.end);
-            if (end < keepFrom || start > keepTo) next.delete(id);
-          }
+          prune(next, range.fromMs - span, range.toMs + span);
           return { deviceId, events: next, tooMany, failed: false };
         });
       },
@@ -170,6 +175,15 @@ export function useEventMarks(
         if (last.deviceId !== deviceId) return last;
         const next = new Map(last.events);
         next.set(event.id, event);
+        // The events that come over the socket are kept on the same rule as the fetched ones: pruned
+        // once a minute, or at once when there are more than the marks hold.
+        const at = Date.now();
+        if (next.size > MARK_CAP || at - lastPrune.current > 60_000) {
+          lastPrune.current = at;
+          const { fromMs: from, toMs: to } = view.current;
+          const span = Math.max(1, to - from);
+          prune(next, from - 2 * span, to + 2 * span);
+        }
         return { ...last, events: next };
       });
     },

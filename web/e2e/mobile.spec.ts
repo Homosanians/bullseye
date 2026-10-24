@@ -259,9 +259,10 @@ test('the one-camera view is stacked: the picture, its bar, the scroller on its 
   expect(bars && bars.y + bars.height).toBeLessThanOrEqual(picture.y + picture.height + 1);
   await expectNoSidewaysScroll(page, 'one camera, live');
 
-  // Tap on the scale, above the camera events' marks along its foot: later is to the right, so a tap left of the middle is in the past.
+  // Tap on the scale: later is to the right, so a tap left of the middle is in the past.
   const box = await scale.boundingBox();
   if (!box) throw new Error('no scale box');
+  // Above the marks of the camera's events (a tap on a mark opens the mark: event-marks tests).
   await page.touchscreen.tap(box.x + box.width * 0.4, box.y + box.height / 4);
   await expect(page).toHaveURL(/#\/live\/gate\?at=\d+$/);
   const picked = Number(new URL(page.url()).hash.split('at=')[1]);
@@ -270,9 +271,9 @@ test('the one-camera view is stacked: the picture, its bar, the scroller on its 
   await expectNoSidewaysScroll(page, 'one camera, playback');
 
   // Drag to scrub: the marker follows the finger, and the picture seeks on release.
-  await page.mouse.move(box.x + box.width * 0.4, box.y + box.height / 4);
+  await page.mouse.move(box.x + box.width * 0.4, box.y + box.height / 2);
   await page.mouse.down();
-  await page.mouse.move(box.x + box.width * 0.2, box.y + box.height / 4, { steps: 4 });
+  await page.mouse.move(box.x + box.width * 0.2, box.y + box.height / 2, { steps: 4 });
   const scrubbed = Number(await scale.getAttribute('aria-valuenow'));
   expect(scrubbed).toBeLessThan(picked);
   await page.mouse.up();

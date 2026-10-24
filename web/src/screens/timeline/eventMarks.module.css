@@ -28,6 +28,7 @@
   color: var(--color-text-secondary);
   cursor: pointer;
   pointer-events: auto;
+  touch-action: none;
 }
 
 .mark[data-horizontal] {

@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createApiClient, type Fetch } from '../../api/client';
@@ -409,4 +409,81 @@ test('On_a_scale_on_its_side_the_marks_lie_along_it_from_the_right', async () =>
   expect(motion).toHaveStyle({ right: '64px' });
   expect(motion).toHaveAttribute('data-horizontal');
   for (const one of all) expect(one).toHaveStyle({ width: '44px', height: '44px' });
+});
+
+/** The scale as the gesture tests have it: 624 high from y = 0, 12 of room, 6 seconds a pixel. */
+function rects() {
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+    left: 0,
+    top: 0,
+    right: 100,
+    bottom: 624,
+    width: 100,
+    height: 624,
+    x: 0,
+    y: 0,
+    toJSON: () => ({}),
+  });
+}
+const y = (minutesAgo: number) => 12 + (minutesAgo * MINUTE) / 6000;
+const motionMark = async () =>
+  (await marks()).find((one) => one.dataset.kind === 'motion') as HTMLElement;
+const topOf = () => Number(slider().getAttribute('data-top'));
+const spanOf = () => Number(slider().getAttribute('data-span'));
+
+test('A_pan_that_starts_on_a_mark_moves_the_scale_and_opens_no_popover', async () => {
+  scroller();
+  const mark = await motionMark();
+  rects();
+  const before = topOf();
+  const mouse = { pointerId: 1, pointerType: 'mouse', button: 0, clientX: 90 };
+  fireEvent.pointerDown(mark, { ...mouse, clientY: y(10) });
+  fireEvent.pointerMove(mark, { ...mouse, clientY: y(0) });
+  // The finger went up ten minutes of scale: the window shows ten minutes more of the past.
+  expect(topOf()).toBe(before - 10 * MINUTE);
+  fireEvent.pointerUp(mark, { ...mouse, clientY: y(0) });
+  fireEvent.click(mark);
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+test('A_pinch_with_one_finger_on_a_mark_zooms', async () => {
+  scroller();
+  const mark = await motionMark();
+  rects();
+  const before = spanOf();
+  const touch = { pointerType: 'touch', clientX: 90 };
+  fireEvent.pointerDown(mark, { pointerId: 1, ...touch, clientY: y(20) });
+  fireEvent.pointerDown(slider(), { pointerId: 2, ...touch, clientY: y(40) });
+  fireEvent.pointerMove(mark, { pointerId: 1, ...touch, clientY: y(20) - 100 });
+  fireEvent.pointerMove(slider(), { pointerId: 2, ...touch, clientY: y(40) + 100 });
+  expect(spanOf()).toBeLessThan(before);
+  fireEvent.pointerUp(slider(), { pointerId: 2, pointerType: 'touch' });
+  fireEvent.pointerUp(mark, { pointerId: 1, pointerType: 'touch' });
+  fireEvent.click(mark);
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+test('The_wheel_over_a_mark_pans_and_with_Ctrl_zooms_like_the_scale', async () => {
+  scroller();
+  const mark = await motionMark();
+  rects();
+  const before = topOf();
+  // The wheel is the scale's, not the page's, over a mark as well.
+  expect(fireEvent.wheel(mark, { deltaY: 100 })).toBe(false);
+  expect(topOf()).toBeLessThan(before);
+  const span = spanOf();
+  fireEvent.wheel(mark, { deltaY: -100, ctrlKey: true, clientY: y(30) });
+  expect(spanOf()).toBeLessThan(span);
+});
+
+test('A_tap_on_a_mark_opens_it_and_seeks_nowhere', async () => {
+  const { onPlayAt } = scroller();
+  const mark = await motionMark();
+  rects();
+  const mouse = { pointerId: 1, pointerType: 'mouse', button: 0, clientX: 90, clientY: y(10) };
+  fireEvent.pointerDown(mark, mouse);
+  fireEvent.pointerUp(mark, mouse);
+  fireEvent.click(mark);
+  expect(screen.getByRole('dialog', { name: 'Camera event' })).toBeInTheDocument();
+  expect(onPlayAt).not.toHaveBeenCalled();
 });

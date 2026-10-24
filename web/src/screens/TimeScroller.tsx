@@ -4,6 +4,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type HTMLAttributes,
   type KeyboardEvent,
   type PointerEvent,
   type ReactNode,
@@ -495,16 +496,34 @@ function JumpButton({
  */
 function ScaleHost({
   on,
+  hostRef,
+  handlers,
+  suppressClickRef,
   layer,
   children,
 }: {
   on: boolean;
+  hostRef: RefObject<HTMLDivElement | null>;
+  /** The pointer handling of the scale: on the host, the marks and the scale share one gesture. */
+  handlers: HTMLAttributes<HTMLDivElement>;
+  /** A gesture that began on a mark moved: the click that follows it is not a tap on the mark. */
+  suppressClickRef: RefObject<boolean>;
   layer: ReactNode;
   children: ReactNode;
 }) {
   if (!on) return <>{children}</>;
   return (
-    <div className={styles.scrollerScaleHost}>
+    <div
+      ref={hostRef}
+      className={styles.scrollerScaleHost}
+      {...handlers}
+      onClickCapture={(event) => {
+        if (!suppressClickRef.current) return;
+        suppressClickRef.current = false;
+        event.stopPropagation();
+        event.preventDefault();
+      }}
+    >
       {children}
       {layer}
     </div>
@@ -608,6 +627,20 @@ export function TimeScroller({
   const boxClock = useZoneClock();
   const clock = given ?? boxClock;
   const scale = useRef<HTMLDivElement>(null);
+  /** With event marks: the box that holds the scale and its marks, which takes the pointer and the wheel. */
+  const host = useRef<HTMLDivElement>(null);
+  /** A press began on a mark and has become a pan or a pinch: the click that ends it is not a tap. */
+  const suppressClick = useRef(false);
+  /** The press that began on a mark, until it is a tap (the mark opens) or a gesture. */
+  const onMark = useRef<number | null>(null);
+  /** Takes the pointer for the scale, so that a gesture goes on past the edge of what it began on. */
+  const capture = (element: Element, pointerId: number) => {
+    try {
+      element.setPointerCapture(pointerId);
+    } catch {
+      // Without pointer capture a drag ends at the edge of the scale.
+    }
+  };
   const root = useRef<HTMLElement>(null);
   const dayButton = useRef<HTMLButtonElement>(null);
   const [choosing, setChoosing] = useState(false);
@@ -975,7 +1008,7 @@ export function TimeScroller({
   // The wheel moves the window; with Ctrl (also a trackpad's pinch) it zooms around the pointer.
   // A listener of its own, because React's is passive and could not stop the page from zooming.
   useEffect(() => {
-    const node = scale.current;
+    const node = marksOn ? host.current : scale.current;
     if (!node) return;
     const onWheel = (event: WheelEvent) => {
       // Over the scale the wheel is the scale's, whether or not it can move on: never the page's.
@@ -1028,7 +1061,7 @@ export function TimeScroller({
     };
     // The handler reads the rest from `latest` and `callbacks`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [horizontal]);
+  }, [horizontal, marksOn]);
 
   // The rest of the scroller (its head, the zoom and jump buttons) consumes the wheel too, so the
   // page or grid behind it never scrolls under a pointer that is over the scroller.
@@ -1081,6 +1114,234 @@ export function TimeScroller({
       : heldAt !== null && dragAt === null
         ? `Paused at ${clock.full(at)}${quality}`
         : `${clock.full(at)}${quality}`;
+
+  /** The pointer handling of the scale: on the scale itself, or, with marks, on the host that holds both. */
+  const pointerHandlers = {
+    onPointerDown: (event: PointerEvent<HTMLDivElement>) => {
+      if (event.pointerType === 'mouse' && event.button !== 0) return;
+      stopMotion();
+      // A press on a mark is a tap until it moves: the mark opens on its click. It takes the pointer
+      // for the scale only when it becomes a pan or a pinch, and then its click is not a tap.
+      const fromMark =
+        marksOn &&
+        event.target instanceof Element &&
+        event.target.closest('[data-event-mark]') !== null;
+      if (pointers.current.size === 0) {
+        suppressClick.current = false;
+        onMark.current = fromMark ? event.pointerId : null;
+      }
+      if (!fromMark) capture(event.currentTarget, event.pointerId);
+      scale.current?.focus();
+      pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      setHover(null);
+      endRest();
+      const along = alongOf(event);
+      if (pointers.current.size > 1) {
+        // A second finger: the zoom. What the first one was doing is dropped, without a seek.
+        if (gesture.current?.kind === 'pinch') return;
+        cancelGesture();
+        const [first, second] = [...pointers.current.entries()];
+        if (!first || !second || pointers.current.size > 2) return;
+        const middle = middleOf(first[1], second[1], event.currentTarget);
+        capture(event.currentTarget, first[0]);
+        if (onMark.current !== null) suppressClick.current = true;
+        gesture.current = {
+          kind: 'pinch',
+          ids: [first[0], second[0]],
+          startDistance: apart(first[1], second[1]),
+          startZoom: zoom,
+          anchorMs: timeAt(middle, view, height),
+        };
+        return;
+      }
+      const type = event.pointerType;
+      if (onScale && takesHandle(along, playheadY, type)) {
+        // The handle wins over a mark under it: it follows the finger, from where it is.
+        if (fromMark) {
+          capture(event.currentTarget, event.pointerId);
+          onMark.current = null;
+        }
+        gesture.current = {
+          kind: 'handle',
+          id: event.pointerId,
+          type,
+          x: event.clientX,
+          y: event.clientY,
+          offset: playheadY - along,
+          startAlong: along,
+          along,
+          rawAlong: along + inset,
+          moved: false,
+          top: null,
+          followsNow: top === null && !playing,
+        };
+        return;
+      }
+      gesture.current = {
+        kind: 'pending',
+        id: event.pointerId,
+        type,
+        x: event.clientX,
+        y: event.clientY,
+        startAlong: along,
+        startedAt: frameClock(),
+      };
+      if (type === 'touch') {
+        // A press held on the spot shows the pill, as a rest of the mouse does.
+        startRest(along, () => {
+          setHover({ y: rest.current.along });
+          setHeld(true);
+          setDwelled(true);
+        });
+      }
+    },
+    onPointerMove: (event: PointerEvent<HTMLDivElement>) => {
+      const known = pointers.current.get(event.pointerId);
+      if (known) pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      const g = gesture.current;
+      const along = alongOf(event);
+      if (g?.kind === 'pinch') {
+        const [first, second] = g.ids.map((id) => pointers.current.get(id));
+        if (!first || !second || !g.ids.includes(event.pointerId)) return;
+        const here = latest.current;
+        const level = pinchZoom(g.startZoom, g.startDistance, apart(first, second));
+        const middle = middleOf(first, second, event.currentTarget);
+        const next = zoomAround(level, g.anchorMs, middle, here.height, here.bounds);
+        if (level !== clampZoom(here.zoom)) setZoom(level);
+        settleTop(next.topMs, here.live);
+        setWheeledAt(here.now);
+        return;
+      }
+      if (g?.kind === 'handle' && g.id === event.pointerId) {
+        g.along = along;
+        g.rawAlong = along + inset;
+        if (!g.moved) {
+          if (isTap(pressDistance(g, event), g.type)) return;
+          g.moved = true;
+        }
+        followHandle(g, g.top === null ? view : { topMs: g.top, zoom });
+        if (edgeScroll(g.rawAlong, height + 2 * inset) !== 0) scrollAtEdge();
+        return;
+      }
+      if (g?.kind === 'pan' && g.id === event.pointerId) {
+        const next = panTop(g.startTop, g.startAlong, along, view, height, bounds);
+        g.lastTop = next;
+        g.velocity.add(frameClock(), along);
+        settleTop(next, live);
+        setWheeledAt(now);
+        return;
+      }
+      if (g?.kind === 'pending' && g.id === event.pointerId) {
+        if (held) {
+          // A press held to look: the pill follows the finger, and nothing else moves.
+          setHover({ y: along });
+          return;
+        }
+        if (isTap(pressDistance(g, event), g.type)) return;
+        // Moving is a drag, not a hold: the track follows the finger, 1:1.
+        endRest();
+        // Begun on a mark, it is the scale's now: the mark does not open at its end.
+        if (onMark.current === g.id) {
+          capture(event.currentTarget, g.id);
+          suppressClick.current = true;
+        }
+        const velocity = new VelocityTracker();
+        velocity.add(g.startedAt, g.startAlong);
+        velocity.add(frameClock(), along);
+        const startTop = view.topMs;
+        const next = panTop(startTop, g.startAlong, along, view, height, bounds);
+        gesture.current = {
+          kind: 'pan',
+          id: g.id,
+          type: g.type,
+          startAlong: g.startAlong,
+          startTop,
+          lastTop: next,
+          velocity,
+        };
+        setPanning(true);
+        settleTop(next, live);
+        setWheeledAt(now);
+        return;
+      }
+      if (g !== null || event.pointerType === 'touch') return;
+      setHover({ y: along });
+      // Resting on one spot (within a few pixels) for a moment says more.
+      if (rest.current.timer === null || Math.abs(along - rest.current.along) > HOVER_SLOP_PX) {
+        setDwelled(false);
+        startRest(along, () => {
+          setDwelled(true);
+        });
+      }
+    },
+    onPointerUp: (event: PointerEvent<HTMLDivElement>) => {
+      pointers.current.delete(event.pointerId);
+      const g = gesture.current;
+      if (g === null) return;
+      if (g.kind === 'pinch') {
+        if (g.ids.includes(event.pointerId)) gesture.current = null;
+        return;
+      }
+      if (g.id !== event.pointerId) return;
+      gesture.current = null;
+      stopEdge();
+      endRest();
+      if (g.kind === 'handle') {
+        const target = dragging.current;
+        dragging.current = null;
+        setDrag(null);
+        // A handle that did not move was a tap: the time under the finger is picked.
+        if (!g.moved) {
+          const tapped = targetOf(g.startAlong);
+          if (tapped === 'live') goLive();
+          else pick(tapped);
+          return;
+        }
+        if (target === null) return;
+        if (target === 'live') goLive();
+        else pick(target);
+        return;
+      }
+      if (g.kind === 'pan') {
+        const speed = g.velocity.velocity(frameClock());
+        // A mouse stops where it is let go; a finger carries the window on.
+        if (g.type !== 'mouse' && flickMoves(speed)) {
+          flick(g.lastTop, speed, live);
+        } else {
+          setPanning(false);
+        }
+        return;
+      }
+      if (held) {
+        // A press held to look is for looking: letting go does not seek.
+        setHeld(false);
+        setHover(null);
+        return;
+      }
+      // A tap on a mark opens the mark (its click); it picks no time.
+      if (onMark.current === g.id) {
+        onMark.current = null;
+        return;
+      }
+      // A tap on the track picks the time there.
+      const target = targetOf(g.startAlong);
+      if (target === 'live') goLive();
+      else pick(target);
+    },
+    onPointerCancel: (event: PointerEvent<HTMLDivElement>) => {
+      pointers.current.delete(event.pointerId);
+      cancelGesture();
+    },
+    onLostPointerCapture: (event: PointerEvent<HTMLDivElement>) => {
+      pointers.current.delete(event.pointerId);
+      // After a release the gesture is gone already; this is a capture lost under a drag.
+      if (gesture.current !== null) cancelGesture();
+    },
+    onPointerLeave: () => {
+      endRest();
+      if (!held) setHover(null);
+    },
+  };
 
   return (
     <section
@@ -1222,6 +1483,9 @@ export function TimeScroller({
       </div>
       <ScaleHost
         on={marksOn}
+        hostRef={host}
+        handlers={pointerHandlers}
+        suppressClickRef={suppressClick}
         layer={
           <EventMarks
             events={shownEvents}
@@ -1255,213 +1519,8 @@ export function TimeScroller({
           data-top={Math.round(view.topMs)}
           data-span={span}
           onKeyDown={onKeyDown}
+          {...(marksOn ? {} : pointerHandlers)}
           data-panning={panning ? '' : undefined}
-          onPointerDown={(event) => {
-            if (event.pointerType === 'mouse' && event.button !== 0) return;
-            stopMotion();
-            try {
-              event.currentTarget.setPointerCapture(event.pointerId);
-            } catch {
-              // Without pointer capture a drag ends at the edge of the scale.
-            }
-            event.currentTarget.focus();
-            pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
-            setHover(null);
-            endRest();
-            const along = alongOf(event);
-            if (pointers.current.size > 1) {
-              // A second finger: the zoom. What the first one was doing is dropped, without a seek.
-              if (gesture.current?.kind === 'pinch') return;
-              cancelGesture();
-              const [first, second] = [...pointers.current.entries()];
-              if (!first || !second || pointers.current.size > 2) return;
-              const middle = middleOf(first[1], second[1], event.currentTarget);
-              gesture.current = {
-                kind: 'pinch',
-                ids: [first[0], second[0]],
-                startDistance: apart(first[1], second[1]),
-                startZoom: zoom,
-                anchorMs: timeAt(middle, view, height),
-              };
-              return;
-            }
-            const type = event.pointerType;
-            if (onScale && takesHandle(along, playheadY, type)) {
-              // The handle: it follows the finger, from where it is (it does not jump to it).
-              gesture.current = {
-                kind: 'handle',
-                id: event.pointerId,
-                type,
-                x: event.clientX,
-                y: event.clientY,
-                offset: playheadY - along,
-                startAlong: along,
-                along,
-                rawAlong: along + inset,
-                moved: false,
-                top: null,
-                followsNow: top === null && !playing,
-              };
-              return;
-            }
-            gesture.current = {
-              kind: 'pending',
-              id: event.pointerId,
-              type,
-              x: event.clientX,
-              y: event.clientY,
-              startAlong: along,
-              startedAt: frameClock(),
-            };
-            if (type === 'touch') {
-              // A press held on the spot shows the pill, as a rest of the mouse does.
-              startRest(along, () => {
-                setHover({ y: rest.current.along });
-                setHeld(true);
-                setDwelled(true);
-              });
-            }
-          }}
-          onPointerMove={(event) => {
-            const known = pointers.current.get(event.pointerId);
-            if (known)
-              pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
-            const g = gesture.current;
-            const along = alongOf(event);
-            if (g?.kind === 'pinch') {
-              const [first, second] = g.ids.map((id) => pointers.current.get(id));
-              if (!first || !second || !g.ids.includes(event.pointerId)) return;
-              const here = latest.current;
-              const level = pinchZoom(g.startZoom, g.startDistance, apart(first, second));
-              const middle = middleOf(first, second, event.currentTarget);
-              const next = zoomAround(level, g.anchorMs, middle, here.height, here.bounds);
-              if (level !== clampZoom(here.zoom)) setZoom(level);
-              settleTop(next.topMs, here.live);
-              setWheeledAt(here.now);
-              return;
-            }
-            if (g?.kind === 'handle' && g.id === event.pointerId) {
-              g.along = along;
-              g.rawAlong = along + inset;
-              if (!g.moved) {
-                if (isTap(pressDistance(g, event), g.type)) return;
-                g.moved = true;
-              }
-              followHandle(g, g.top === null ? view : { topMs: g.top, zoom });
-              if (edgeScroll(g.rawAlong, height + 2 * inset) !== 0) scrollAtEdge();
-              return;
-            }
-            if (g?.kind === 'pan' && g.id === event.pointerId) {
-              const next = panTop(g.startTop, g.startAlong, along, view, height, bounds);
-              g.lastTop = next;
-              g.velocity.add(frameClock(), along);
-              settleTop(next, live);
-              setWheeledAt(now);
-              return;
-            }
-            if (g?.kind === 'pending' && g.id === event.pointerId) {
-              if (held) {
-                // A press held to look: the pill follows the finger, and nothing else moves.
-                setHover({ y: along });
-                return;
-              }
-              if (isTap(pressDistance(g, event), g.type)) return;
-              // Moving is a drag, not a hold: the track follows the finger, 1:1.
-              endRest();
-              const velocity = new VelocityTracker();
-              velocity.add(g.startedAt, g.startAlong);
-              velocity.add(frameClock(), along);
-              const startTop = view.topMs;
-              const next = panTop(startTop, g.startAlong, along, view, height, bounds);
-              gesture.current = {
-                kind: 'pan',
-                id: g.id,
-                type: g.type,
-                startAlong: g.startAlong,
-                startTop,
-                lastTop: next,
-                velocity,
-              };
-              setPanning(true);
-              settleTop(next, live);
-              setWheeledAt(now);
-              return;
-            }
-            if (g !== null || event.pointerType === 'touch') return;
-            setHover({ y: along });
-            // Resting on one spot (within a few pixels) for a moment says more.
-            if (
-              rest.current.timer === null ||
-              Math.abs(along - rest.current.along) > HOVER_SLOP_PX
-            ) {
-              setDwelled(false);
-              startRest(along, () => {
-                setDwelled(true);
-              });
-            }
-          }}
-          onPointerUp={(event) => {
-            pointers.current.delete(event.pointerId);
-            const g = gesture.current;
-            if (g === null) return;
-            if (g.kind === 'pinch') {
-              if (g.ids.includes(event.pointerId)) gesture.current = null;
-              return;
-            }
-            if (g.id !== event.pointerId) return;
-            gesture.current = null;
-            stopEdge();
-            endRest();
-            if (g.kind === 'handle') {
-              const target = dragging.current;
-              dragging.current = null;
-              setDrag(null);
-              // A handle that did not move was a tap: the time under the finger is picked.
-              if (!g.moved) {
-                const tapped = targetOf(g.startAlong);
-                if (tapped === 'live') goLive();
-                else pick(tapped);
-                return;
-              }
-              if (target === null) return;
-              if (target === 'live') goLive();
-              else pick(target);
-              return;
-            }
-            if (g.kind === 'pan') {
-              const speed = g.velocity.velocity(frameClock());
-              // A mouse stops where it is let go; a finger carries the window on.
-              if (g.type !== 'mouse' && flickMoves(speed)) {
-                flick(g.lastTop, speed, live);
-              } else {
-                setPanning(false);
-              }
-              return;
-            }
-            if (held) {
-              // A press held to look is for looking: letting go does not seek.
-              setHeld(false);
-              setHover(null);
-              return;
-            }
-            // A tap on the track picks the time there.
-            const target = targetOf(g.startAlong);
-            if (target === 'live') goLive();
-            else pick(target);
-          }}
-          onPointerCancel={(event) => {
-            pointers.current.delete(event.pointerId);
-            cancelGesture();
-          }}
-          onLostPointerCapture={(event) => {
-            pointers.current.delete(event.pointerId);
-            // After a release the gesture is gone already; this is a capture lost under a drag.
-            if (gesture.current !== null) cancelGesture();
-          }}
-          onPointerLeave={() => {
-            endRest();
-            if (!held) setHover(null);
-          }}
         >
           {labels.map((label) => (
             <span
