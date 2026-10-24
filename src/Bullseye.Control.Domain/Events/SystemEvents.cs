@@ -1,0 +1,82 @@
+using System.Globalization;
+using System.Security.Cryptography;
+
+namespace Bullseye.Control.Domain.Events;
+
+/// <summary>
+/// Where an event comes from. An event has a source and a kind, and sources are never merged into
+/// one category: camera events arrive under their own sources in later tasks.
+/// </summary>
+public static class EventSources
+{
+    /// <summary>The box itself: a camera that stopped sending, the recorder, the storage.</summary>
+    public const string System = "system";
+}
+
+/// <summary>The kinds of the <see cref="EventSources.System"/> source.</summary>
+public static class SystemEventKinds
+{
+    public const string CameraOffline = "camera_offline";
+    public const string RecorderUnreachable = "recorder_unreachable";
+    public const string StorageProblem = "storage_problem";
+}
+
+/// <summary>How bad an event is. Written to the log as the lower-case name.</summary>
+public enum EventSeverity
+{
+    Info,
+    Warning,
+    Error,
+}
+
+/// <summary>What happened to an event: it started, it changed while it was open, or it ended.</summary>
+public enum EventPhase
+{
+    Started,
+    Updated,
+    Ended,
+}
+
+/// <summary>
+/// One event of the log. <paramref name="Data"/> holds facts for the source's own use; an event the box
+/// opens and closes itself keeps its identity there under <c>key</c>. A message names cameras by their
+/// names and never holds an address.
+/// </summary>
+/// <param name="Id">Sorts by the time the event started (<see cref="EventIds"/>).</param>
+/// <param name="Source">Where it comes from (<see cref="EventSources"/>).</param>
+/// <param name="Kind">What it is, within the source.</param>
+/// <param name="CameraId">The camera it is about; null for an event about the whole box.</param>
+/// <param name="Severity">How bad it is.</param>
+/// <param name="StartUtc">When it began.</param>
+/// <param name="EndUtc">When it ended; null while it is open.</param>
+/// <param name="Message">One plain sentence.</param>
+/// <param name="Data">Facts for the source's own use.</param>
+public sealed record BoxEvent(
+    string Id,
+    string Source,
+    string Kind,
+    string? CameraId,
+    EventSeverity Severity,
+    DateTimeOffset StartUtc,
+    DateTimeOffset? EndUtc,
+    string Message,
+    IReadOnlyDictionary<string, string> Data);
+
+/// <summary>An event as it is after a start, an update or an end.</summary>
+public sealed record EventChange(BoxEvent Event, EventPhase Phase);
+
+/// <summary>Event ids: they sort by the time the event started.</summary>
+public static class EventIds
+{
+    private const int RandomBytes = 8;
+
+    /// <summary>The start in milliseconds as 12 hex digits, then 16 random hex digits, all lower case.</summary>
+    public static string New(DateTimeOffset start, RandomNumberGenerator random)
+    {
+        ArgumentNullException.ThrowIfNull(random);
+        long ms = Math.Max(0, start.ToUnixTimeMilliseconds()) & 0xFFFF_FFFF_FFFFL;
+        Span<byte> bytes = stackalloc byte[RandomBytes];
+        random.GetBytes(bytes);
+        return string.Create(CultureInfo.InvariantCulture, $"{ms:x12}{Convert.ToHexStringLower(bytes)}");
+    }
+}
