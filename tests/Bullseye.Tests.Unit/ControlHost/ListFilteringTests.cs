@@ -53,12 +53,28 @@ public sealed class ListFilteringTests
 
         // The status is that of the alerts he is told of: the yard's error does not colour it, and nothing of the box's does.
         Assert.Equal("warning", health.GetProperty("status").GetString());
-        Assert.Equal(["gate"], health.GetProperty("storage").GetProperty("streams").EnumerateArray().Select(stream => stream.GetProperty("cameraId").GetString()!));
+
+        // Footage facts are for whoever may play footage back: a live-only user has no stream row and no reach.
+        Assert.Equal(0, health.GetProperty("storage").GetProperty("streams").GetArrayLength());
+        Assert.True(!health.GetProperty("storage").TryGetProperty("reachDays", out JsonElement reach) || reach.ValueKind == JsonValueKind.Null);
 
         // The storage figures are the box's and stay.
         Assert.Equal(900, health.GetProperty("storage").GetProperty("limitBytes").GetInt64());
         Assert.DoesNotContain("yard", JsonSerializer.Serialize(health), StringComparison.Ordinal);
         Assert.DoesNotContain("yard", JsonSerializer.Serialize(devices), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_view_only_user_sees_the_storage_row_and_reach_of_the_camera_they_may_play_back()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        HttpClient vic = host.NewBrowser(IPAddress.Parse("192.0.2.34"));
+        await ScopedUser.ViewOnly("vic", "gate").SignInAsync(host, vic);
+
+        JsonElement storage = (await GetAsync(vic, "api/v1/health")).GetProperty("storage");
+
+        Assert.Equal(["gate"], storage.GetProperty("streams").EnumerateArray().Select(stream => stream.GetProperty("cameraId").GetString()!));
+        Assert.Equal(12.5, storage.GetProperty("reachDays").GetDouble());
     }
 
     [Fact]

@@ -19,7 +19,7 @@ public static class HealthApi
     public static void Map(RouteGroupBuilder api)
     {
         ArgumentNullException.ThrowIfNull(api);
-        api.MapGet("health", (HttpContext context, HealthReport report) => For(context.Principal(), report.Now()))
+        api.MapGet("health", (HttpContext context, HealthReport report, CameraStore cameras) => For(context.Principal(), report.Now(), cameras.List().Select(camera => camera.Id)))
             .WithName("GetHealth").WithTags("Health")
 
             // UseApp: any signed-in user, who is told of the cameras they may watch and of the recorder not answering (Q3), and
@@ -43,7 +43,7 @@ public static class HealthApi
     /// too; the status is that of the alerts kept, so a dropped error does not colour it. The storage figures stay (they are the
     /// box's), without the per-stream rows of cameras the user may not watch.
     /// </summary>
-    internal static HealthModel For(Principal? who, HealthModel health)
+    internal static HealthModel For(Principal? who, HealthModel health, IEnumerable<string> cameraIds)
     {
         ArgumentNullException.ThrowIfNull(health);
         if (who?.User.Role == Role.Admin)
@@ -52,10 +52,17 @@ public static class HealthApi
         }
 
         bool MayWatch(string? camera) => camera is not null && AccessControl.Decide(who, AccessAction.ViewLive, camera).Allowed;
+        bool MayPlay(string? camera) => camera is not null && AccessControl.Decide(who, AccessAction.ViewRecordings, camera).Allowed;
         List<HealthAlertModel> kept = [.. health.Alerts.Where(alert => alert.Kind == AlertKinds.MediaCoreUnreachable || MayWatch(alert.CameraId))];
         string status = kept.Exists(alert => alert.Severity == "error") ? "error" : kept.Exists(alert => alert.Severity != "info") ? "warning" : "ok";
         StorageHealthModel? storage = health.Storage is { } figures
-            ? figures with { Streams = [.. figures.Streams.Where(stream => MayWatch(stream.CameraId))] }
+            ? figures with
+            {
+                // Footage facts (what a stream holds, how far back it reaches) are for whoever may play footage back: a row per camera they may,
+                // and the box-wide reach only when they may play back at least one camera. TotalDays is the configured setting and stays.
+                Streams = [.. figures.Streams.Where(stream => MayPlay(stream.CameraId))],
+                ReachDays = cameraIds.Any(MayPlay) ? figures.ReachDays : null,
+            }
             : null;
         return new HealthModel(status, kept, storage);
     }

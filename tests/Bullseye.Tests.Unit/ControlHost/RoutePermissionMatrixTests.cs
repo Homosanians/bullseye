@@ -72,4 +72,26 @@ public sealed class RoutePermissionMatrixTests(ITestOutputHelper output)
         output.WriteLine($"{rows} rows over {routes.Length} routes");
         Assert.True(rows > 300, "the matrix should cover hundreds of rows");
     }
+
+    [Fact]
+    public async Task An_allowed_change_goes_through_for_an_admin_and_for_an_editor_on_a_camera_they_may_edit_and_not_on_another()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        MediaLinkTests.AddCamera(host, "scratch");
+        MediaLinkTests.AddCamera(host, "gate");
+        await host.SignInAsync();
+        HttpClient editor = host.NewBrowser(IPAddress.Parse("192.0.2.60"));
+        await ScopedUser.Editor("ed", "scratch").SignInAsync(host, editor);
+
+        async Task<HttpStatusCode> RenameAsync(HttpClient client, string camera, string name)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Patch, $"api/v1/devices/{camera}") { Content = System.Net.Http.Json.JsonContent.Create(new { name }) };
+            using HttpResponseMessage response = await client.SendAsync(request);
+            return response.StatusCode;
+        }
+
+        Assert.Equal(HttpStatusCode.OK, await RenameAsync(editor, "scratch", "Scratch by editor"));
+        Assert.Equal(HttpStatusCode.Forbidden, await RenameAsync(editor, "gate", "Gate by editor"));
+        Assert.Equal(HttpStatusCode.OK, await RenameAsync(host.Client, "scratch", "Scratch by admin"));
+    }
 }

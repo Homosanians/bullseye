@@ -25,6 +25,19 @@ public static class Footage
         return route.WithMetadata(new ServesFootageMetadata());
     }
 
+    /// <summary>
+    /// Marks a route that serves footage to whoever holds a share link, with no session: open on purpose. Task 19 (the shared
+    /// routes) maps them with this; <c>LiveOnlyReachTests</c> accepts an open footage route only when it carries it.
+    /// </summary>
+    public static RouteHandlerBuilder SharedFootage(this RouteHandlerBuilder route)
+    {
+        ArgumentNullException.ThrowIfNull(route);
+        return route.ServesFootage().AllowWithoutSession().WithMetadata(new SharedRouteMetadata());
+    }
+
+    /// <summary>The mark <see cref="SharedFootage"/> puts on a shared route.</summary>
+    public sealed class SharedRouteMetadata;
+
     /// <summary>The mark <see cref="ServesFootage"/> puts on a route.</summary>
     public sealed class ServesFootageMetadata;
 }

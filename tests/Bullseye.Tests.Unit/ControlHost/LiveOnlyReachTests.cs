@@ -101,8 +101,8 @@ public sealed class LiveOnlyReachTests(ITestOutputHelper output)
         {
             bool needsPlayback = route.Metadata.GetMetadata<Access.ActionMetadata>() is { } stated && Footage.PlaybackActions.Contains(stated.Action);
 
-            // A shared route is open on purpose, and says so with Task 19's SharedRouteMetadata; none exists yet.
-            bool sharedAndOpen = route.Metadata.GetMetadata<Access.OpenRouteMetadata>() is not null && route.Metadata.Any(item => item.GetType().Name == "SharedRouteMetadata");
+            // A shared route is open on purpose and says so with SharedRouteMetadata (Task 19 maps them); none exists yet.
+            bool sharedAndOpen = route.Metadata.GetMetadata<Access.OpenRouteMetadata>() is not null && route.Metadata.GetMetadata<Footage.SharedRouteMetadata>() is not null;
             Assert.True(needsPlayback || sharedAndOpen, $"{RouteRequests.KeyOf(route)} serves footage and must state an action that needs Playback");
         }
     }
