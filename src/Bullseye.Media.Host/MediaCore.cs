@@ -318,6 +318,10 @@ public sealed class MediaCore : IAsyncDisposable
             {
                 SlowDisk = stream.Feed.SlowDisk,
                 ClockCorrection = stream.ClockCorrection,
+                FramesReceived = stream.FramesReceived,
+                FramesWritten = counters.FramesWritten,
+                ClockDriftMilliseconds = stream.Timelines.VideoDrift?.TotalMilliseconds,
+                LastStall = stream.Recorder.LastStall,
             };
         }),
     ];

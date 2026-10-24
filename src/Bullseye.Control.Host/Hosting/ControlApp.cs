@@ -132,6 +132,9 @@ public static class ControlApp
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
         builder.Services.AddSingleton(services => new VideoMeasurements(services.GetRequiredService<Meter>()));
         builder.Services.AddSingleton(_ => new RecordingRelayLimit());
+        // What the open live sockets have done, and the box's own CPU, for the stats overlay (task 88).
+        builder.Services.AddSingleton(services => new RelayRegistry(services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(services => new CpuMeter(services.GetRequiredService<TimeProvider>()));
         // Keyframe requests to cameras when a picture hands over to a stream (Task 49).
         builder.Services.AddSingleton(services => new KeyframeRequests(
             services.GetRequiredService<CameraStore>(),
@@ -486,6 +489,7 @@ public static class ControlApp
         PtzApi.Map(api);
         SettingsApi.Map(api);
         VideoApi.Map(api);
+        StreamStatsApi.Map(api);
         EventsApi.Map(api);
         NotificationsApi.Map(api);
         NetworkApi.Map(api);

@@ -138,6 +138,11 @@ public partial class MediaCoreContractShapeTests
           12 storage_failures int64
           13 stopped_reason string
           14 last_frame_unix_ms optional int64
+          15 frames_received int64
+          16 frames_written int64
+          17 clock_drift_ms optional double
+          18 last_stall_unix_ms optional int64
+          19 last_stall_ms optional int64
         message Alert
           1 kind string
           2 severity AlertSeverity
@@ -180,6 +185,8 @@ public partial class MediaCoreContractShapeTests
           8 started_unix_ms int64
           9 cameras_with_footage repeated string
           10 cameras_with_footage_known bool
+          11 process_cpu_percent optional double
+          12 system_cpu_percent optional double
         message TimeRange
           1 start_unix_ms int64
           2 end_unix_ms int64

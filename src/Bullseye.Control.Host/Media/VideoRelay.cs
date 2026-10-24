@@ -102,12 +102,12 @@ public static class VideoRelay
     /// Shown the media core's first message, when it is text that fits in one read: a live
     /// stream's description. It is passed on unchanged; this only looks.
     /// </param>
-    public static async Task<RelayOutcome> PumpAsync(WebSocket browser, WebSocket upstream, TimeProvider time, Described? described, CancellationToken aborted, CancellationToken ending, CancellationToken sessionEnded)
+    public static async Task<RelayOutcome> PumpAsync(WebSocket browser, WebSocket upstream, TimeProvider time, Described? described, CancellationToken aborted, CancellationToken ending, CancellationToken sessionEnded, RelaySocketStats? stats = null)
     {
         ArgumentNullException.ThrowIfNull(browser);
         ArgumentNullException.ThrowIfNull(upstream);
         ArgumentNullException.ThrowIfNull(time);
-        using var pair = new SocketPair(browser, upstream, time) { OnDescribed = described };
+        using var pair = new SocketPair(browser, upstream, time) { OnDescribed = described, Stats = stats };
         return await pair.RunAsync(aborted, ending, sessionEnded).ConfigureAwait(false);
     }
 
@@ -257,6 +257,8 @@ public static class VideoRelay
         /// <summary>Shown the media core's first message if it is a whole text message; then forgotten.</summary>
         public Described? OnDescribed { get; set; }
 
+        public RelaySocketStats? Stats { get; init; }
+
         private readonly SemaphoreSlim _browserSend = new(1, 1);
         private readonly SemaphoreSlim _upstreamSend = new(1, 1);
         private readonly Lock _gate = new();
@@ -368,7 +370,19 @@ public static class VideoRelay
                         }
                     }
 
-                    if (!await SendAsync(toUpstream: !fromUpstream, buffer.AsMemory(0, received.Count), received.MessageType, received.EndOfMessage, limit).ConfigureAwait(false))
+                    long sendStarted = time.GetTimestamp();
+                    if (fromUpstream)
+                    {
+                        Stats?.SendStarted(received.Count);
+                    }
+
+                    bool sent = await SendAsync(toUpstream: !fromUpstream, buffer.AsMemory(0, received.Count), received.MessageType, received.EndOfMessage, limit).ConfigureAwait(false);
+                    if (fromUpstream)
+                    {
+                        Stats?.SendEnded(received.Count, sent, time.GetElapsedTime(sendStarted));
+                    }
+
+                    if (!sent)
                     {
                         await LostAsync(!fromUpstream).ConfigureAwait(false);
                         return;

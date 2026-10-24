@@ -364,6 +364,19 @@ message StreamStatus {
   // The time of the newest frame received. Absent before the first frame. A stream that went
   // quiet keeps its last measurements; this field is how a reader tells they are stale.
   optional int64 last_frame_unix_ms = 14;
+  // How many frames were received from the camera since the stream was started (the count the
+  // media core logs every minute). Absent or 0: none, or a media core older than the field.
+  int64 frames_received = 15;
+  // How many frames were written to a segment file since the stream was started.
+  int64 frames_written = 16;
+  // How far the camera's timeline is from the box's clock at the newest video frame, in
+  // milliseconds (positive: the camera runs behind). Absent before the first frame.
+  optional double clock_drift_ms = 17;
+  // When the last stall of this stream began (the pause the recorder marks as a gap), in unix
+  // milliseconds of the stream's timeline. Absent: none since the stream was started.
+  optional int64 last_stall_unix_ms = 18;
+  // How long that stall lasted, in milliseconds. Absent when last_stall_unix_ms is.
+  optional int64 last_stall_ms = 19;
 }
 
 // How bad an alert is.
@@ -498,6 +511,12 @@ message StatusReply {
   // not yet account for every file, or a retention pass has not run), and nothing may be
   // concluded from the list.
   bool cameras_with_footage_known = 10;
+  // The media core process's CPU use over the last seconds, as a share of the whole machine
+  // (0 to 100). Absent until two readings were taken.
+  optional double process_cpu_percent = 11;
+  // The whole machine's CPU use over the same time (0 to 100). Absent where the media core
+  // cannot read it.
+  optional double system_cpu_percent = 12;
 }
 
 // A stretch of time: from start, up to and not including end.
