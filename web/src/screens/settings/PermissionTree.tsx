@@ -59,38 +59,6 @@ const ITEMS: readonly CheckboxTreeItem[] = [
   },
 ];
 
-/** The set the nesting allows: every permission's parent is in it too. */
-const NEEDS: Readonly<Partial<Record<Permission, Permission>>> = {
-  playback: 'live',
-  playbackDownload: 'playback',
-  deleteFootage: 'playback',
-  editDeviceSettings: 'live',
-  removeDevice: 'editDeviceSettings',
-};
-
-/** Adds the parents a set is missing, so that it is closed. */
-export function closed(permissions: readonly Permission[]): Permission[] {
-  const set = new Set(permissions);
-  for (const permission of permissions) {
-    for (let parent = NEEDS[permission]; parent !== undefined; parent = NEEDS[parent]) {
-      set.add(parent);
-    }
-  }
-  return Array.from(set);
-}
-
-/** The level a set of permissions is, when it is exactly a preset; otherwise `custom`. */
-export function levelOf(permissions: readonly Permission[]): AccessLevel {
-  const held = new Set(permissions);
-  for (const level of ['full', 'viewOnly', 'liveOnly'] as const) {
-    const preset = PRESETS[level];
-    if (preset.length === held.size && preset.every((permission) => held.has(permission))) {
-      return level;
-    }
-  }
-  return 'custom';
-}
-
 export interface PermissionTreeProps {
   value: readonly Permission[];
   onChange: (permissions: Permission[]) => void;

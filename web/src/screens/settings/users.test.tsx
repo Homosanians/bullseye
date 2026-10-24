@@ -423,6 +423,54 @@ test('the settings search does not lead a live-only user to the users page', asy
   expect(screen.queryByRole('list', { name: 'Other settings found' })).not.toBeInTheDocument();
 });
 
+test('a custom level with no permission is refused with its reason', async () => {
+  const { requests } = renderUsers();
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Ann');
+  await user.click(within(form).getByRole('radio', { name: 'Custom' }));
+  await user.click(box(within(form).getByRole('group', { name: 'Permissions' }), 'Live'));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+
+  expect(await within(form).findByText('Choose at least one permission.')).toBeInTheDocument();
+  expect(requests).not.toContain('PATCH api/v1/users/ann');
+});
+
+test('the box refuses an empty custom set too', async () => {
+  const box = createMockControlPlane(Date.now(), {});
+  const client = createApiClient({ fetch: box.fetch });
+  await expect(
+    client.updateUser('ann', { level: 'custom', permissions: [] }),
+  ).rejects.toMatchObject({ status: 422 });
+});
+
+test('you cannot reset your own password from your panel, nor delete yourself', async () => {
+  renderUsers();
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Admin');
+  expect(within(form).queryByRole('button', { name: 'Set a password' })).not.toBeInTheDocument();
+  expect(within(form).queryByRole('button', { name: /Send an invite/ })).not.toBeInTheDocument();
+  expect(within(form).queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
+});
+
+test('searching and clearing the search keeps the open panel and its edits', async () => {
+  const user = userEvent.setup();
+  renderSettings(ADMIN_ME);
+  const table = await screen.findByRole('table', { name: 'Users' });
+  await user.click(await within(table).findByRole('button', { name: /^Ann/ }));
+  const form = await screen.findByRole('form', { name: 'User Ann' });
+  await user.type(within(form).getByRole('textbox', { name: 'Name' }), ' Lee');
+
+  const field = screen.getByRole('searchbox', { name: 'Search settings' });
+  await user.type(field, 'invite');
+  await screen.findByRole('list', { name: 'Other settings found' });
+  expect(screen.queryByRole('form', { name: 'User Ann' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('complementary', { name: 'Ann' })).not.toBeInTheDocument();
+
+  await user.clear(field);
+  const back = await screen.findByRole('form', { name: 'User Ann' });
+  expect(within(back).getByRole('textbox', { name: 'Name' })).toHaveValue('Ann Lee');
+});
+
 test('leaving the settings with an unsaved user panel asks first', async () => {
   const user = userEvent.setup();
   renderSettings(ADMIN_ME);

@@ -237,6 +237,10 @@ export function UserPanel({
       setFailures({ name: 'Enter a name.' });
       return;
     }
+    if (level === 'custom' && permissions.length === 0) {
+      setFailures({ permissions: 'Choose at least one permission.' });
+      return;
+    }
     const typedPassword = password.current?.value ?? '';
     if (user === null && how === 'password' && typedPassword === '') {
       setFailures({ password: 'Enter a first password.' });
@@ -393,7 +397,7 @@ export function UserPanel({
               {how === 'invite' ? (
                 <p className={styles.levelHelp}>
                   You get a link to pass on. If the box can send e-mail and you gave an address, it
-                  is sent too. The link works once, for 72 hours.
+                  is sent too. The link works once, until the time shown after you add them.
                 </p>
               ) : (
                 <>
@@ -415,7 +419,7 @@ export function UserPanel({
           <ErrorAlert>{failures.general ?? null}</ErrorAlert>
           {!isNew && (
             <ActionLinks label="Actions" className={styles.actions}>
-              {(invited || user.status === 'active') && (
+              {!user.isYou && (invited || user.status === 'active') && (
                 <ConfirmAction
                   label={invited ? 'Send a new invite' : 'Send an invite to reset the password'}
                   confirmLabel="Send invite"
@@ -431,15 +435,17 @@ export function UserPanel({
                     : 'This works as a password reset. They are signed out everywhere, and cannot sign in until they choose a new password with the new link.'}
                 </ConfirmAction>
               )}
-              <Button
-                variant="link"
-                aria-haspopup="dialog"
-                onClick={() => {
-                  setSettingPassword(true);
-                }}
-              >
-                Set a password
-              </Button>
+              {!user.isYou && (
+                <Button
+                  variant="link"
+                  aria-haspopup="dialog"
+                  onClick={() => {
+                    setSettingPassword(true);
+                  }}
+                >
+                  Set a password
+                </Button>
+              )}
               {disabled ? (
                 <Button
                   variant="link"
@@ -464,7 +470,8 @@ export function UserPanel({
                     });
                   }}
                 >
-                  {user.name} cannot sign in until you enable them again.
+                  {user.name} cannot sign in until you enable them again. Unsaved edits in this
+                  panel are dropped.
                 </ConfirmAction>
               )}
               {!user.isYou && (

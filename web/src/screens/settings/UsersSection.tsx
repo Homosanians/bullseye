@@ -262,18 +262,30 @@ export function UsersSection({ onDirty }: { onDirty?: (dirty: boolean) => void }
           Everyone who can sign in to this box. Full is an administrator; the other levels watch,
           and Custom chooses what each person may do.
         </SettingNote>
-        <ActionLinks>
+        {phone ? (
           <Button
-            variant="link"
-            className={styles.tapLink}
+            block
             aria-haspopup="dialog"
+            className={styles.tapLink}
             onClick={() => {
               choose('new');
             }}
           >
             Add user
           </Button>
-        </ActionLinks>
+        ) : (
+          <ActionLinks>
+            <Button
+              variant="link"
+              aria-haspopup="dialog"
+              onClick={() => {
+                choose('new');
+              }}
+            >
+              Add user
+            </Button>
+          </ActionLinks>
+        )}
         {problem !== null && (
           <p role="alert" className={styles.danger}>
             {problem}{' '}
@@ -319,20 +331,22 @@ export function UsersSection({ onDirty }: { onDirty?: (dirty: boolean) => void }
             </ul>
           )
         ) : (
-          <Table
-            label="Users"
-            columns={columns}
-            rows={users ?? []}
-            rowKey={(user) => user.id}
-            empty={users === null ? (problem ? 'No list.' : 'Loading users…') : 'No users yet.'}
-            selection={{
-              columnKey: 'name',
-              selectedKey: person?.id ?? null,
-              onSelect: (id) => {
-                choose({ id });
-              },
-            }}
-          />
+          <div className={settingsStyles.tableWrap}>
+            <Table
+              label="Users"
+              columns={columns}
+              rows={users ?? []}
+              rowKey={(user) => user.id}
+              empty={users === null ? (problem ? 'No list.' : 'Loading users…') : 'No users yet.'}
+              selection={{
+                columnKey: 'name',
+                selectedKey: person?.id ?? null,
+                onSelect: (id) => {
+                  choose({ id });
+                },
+              }}
+            />
+          </div>
         )}
       </div>
       {panelOpen && (

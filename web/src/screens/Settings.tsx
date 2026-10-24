@@ -340,7 +340,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
          * panel: hidden, not closed, so its unsaved edits stay. The wrapper keeps it in place.
          */}
         <div hidden={searching} className={styles.page}>
-          {(!searching || section?.id === 'cameras') && page()}
+          {(!searching || section?.id === 'cameras' || section?.id === 'users') && page()}
         </div>
       </>
     );

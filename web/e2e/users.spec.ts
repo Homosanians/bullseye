@@ -142,6 +142,19 @@ test.describe('on a phone', () => {
     await expectTall(form.getByRole('textbox'), 'a field');
     await form.getByRole('radio', { name: 'Custom' }).check({ force: true });
     await expectTall(form.locator('label:has(input[type="checkbox"])'), 'a permission');
+    // The cameras they may watch: the add list and a chip's remove button.
+    const scope = form.getByRole('group', { name: 'Cameras they may watch' });
+    await scope.getByRole('radio', { name: 'Only' }).check({ force: true });
+    await expectTall(scope.getByRole('combobox'), 'the add-camera list');
+    await scope.getByRole('combobox').click();
+    await page.getByRole('option').nth(1).click();
+    await expectTall(scope.getByRole('button', { name: /^Remove / }), 'a chip remove button');
+    // The choices stack: none runs off the side.
+    for (const group of await form.getByRole('radiogroup').all()) {
+      const box = await group.boundingBox();
+      expect((box?.x ?? 0) + (box?.width ?? 0), 'a choice overflows').toBeLessThanOrEqual(375);
+    }
+    await expectNoSidewaysScroll(page);
     await expectTall(
       page.getByRole('dialog', { name: 'Add user' }).getByRole('button', { name: 'Close' }),
       'Close',
