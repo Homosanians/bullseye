@@ -35,7 +35,7 @@ export const AUDIT_ACTION_LABEL: Record<(typeof AUDIT_ACTIONS)[number], string> 
 
 const EVENT_SOURCE_LABEL: Record<string, string> = {
   system: 'System',
-  onvif_profile_t: 'Camera events',
+  onvif_profile_t: 'Camera alarms',
   onvif_profile_m: 'Camera analytics',
 };
 

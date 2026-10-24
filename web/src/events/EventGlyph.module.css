@@ -1,0 +1,51 @@
+.glyph {
+  --glyph-color: var(--color-text-secondary);
+  flex: none;
+  width: var(--space-3);
+  height: var(--space-3);
+  overflow: visible;
+  stroke: var(--glyph-color);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+.glyph[data-fill='filled'] {
+  fill: var(--glyph-color);
+}
+
+.glyph[data-fill='outlined'] {
+  fill: none;
+}
+
+.glyph[data-small] {
+  width: var(--space-2);
+  height: var(--space-2);
+}
+
+.glyph[data-tone='neutral'] {
+  --glyph-color: var(--color-text-tertiary);
+}
+
+.glyph[data-tone='muted'] {
+  --glyph-color: var(--color-text-tertiary);
+}
+
+.glyph[data-tone='accent'] {
+  --glyph-color: var(--color-accent);
+}
+
+.glyph[data-tone='warning'] {
+  --glyph-color: var(--color-status-warning);
+}
+
+.glyph[data-tone='danger'] {
+  --glyph-color: var(--color-status-danger);
+}
+
+.glyph[data-tone='series2'] {
+  --glyph-color: var(--color-series-2);
+}
+
+.glyph[data-tone='series3'] {
+  --glyph-color: var(--color-series-3);
+}
