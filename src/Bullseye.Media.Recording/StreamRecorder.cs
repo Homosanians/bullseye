@@ -47,6 +47,13 @@ namespace Bullseye.Media.Recording;
 /// stands in as the pace until two steps agree.
 /// </para>
 /// <para>
+/// Gaps: a pause that is no break, and lasts at least <see cref="StreamRecorderOptions.GapThreshold"/> (1 s) or twice the
+/// stream's frame interval when that is more, is told to the index as a <see cref="DropCause.Stall"/> from where the last
+/// frame ends to the next frame (at most <see cref="StreamRecorderOptions.MaxGapsPerSegment"/> per segment; past that a new
+/// one widens the last). The file is not touched: it holds the pause as one long frame. Coverage cuts the gap out of this
+/// stream's ranges only, so playback can fill the hole from the other stream. Record the truth, adapt when showing it.
+/// </para>
+/// <para>
 /// Dropped frames are counted, never hidden: frames before the first keyframe, frames after a
 /// break, a group of pictures the writer refuses or that grows past
 /// <see cref="StreamRecorderOptions.MaxGopBytes"/>, a lone keyframe whose length nothing tells,
@@ -445,9 +452,10 @@ public sealed class StreamRecorder
             _awaitingKeyframe = true;
         }
 
-        if (reason is null && _gapThresholdTicks > 0 && _segmentStart is not null && !_awaitingKeyframe && step >= Math.Max(_gapThresholdTicks, 2 * _pace))
+        // Judged against the pace the stream has shown: with no pace yet (the first step of a recorder) a step proves nothing.
+        if (reason is null && _gapThresholdTicks > 0 && _pace > 0 && _segmentStart is not null && !_awaitingKeyframe && step >= Math.Max(_gapThresholdTicks, 2 * _pace))
         {
-            NoteGap(before.Ticks + (_pace > 0 && _pace < step ? _pace : 0), before.Ticks + step);
+            NoteGap(before.Ticks + Math.Min(_pace, step), before.Ticks + step);
         }
 
         if (step <= 0 || step > _maxSampleTicks)
