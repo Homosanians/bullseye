@@ -152,7 +152,7 @@ test('on a phone the bare settings address is the menu page, where nothing is cu
 });
 
 test('a section without a server part says so instead of a broken page', async () => {
-  window.location.hash = '#/settings/notifications';
+  window.location.hash = '#/settings/network';
   renderSettings();
   expect(await screen.findByText(/come in a later version of Bullseye/)).toBeInTheDocument();
   go('#/settings/users');

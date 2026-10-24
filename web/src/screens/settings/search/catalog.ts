@@ -38,6 +38,9 @@ export const CARD_IDS = [
   'cameras.certificates',
   'cameras.ptz',
   'system.logs',
+  'notifications.device',
+  'notifications.offline',
+  'notifications.mail',
 ] as const;
 
 export type CardId = (typeof CARD_IDS)[number];
@@ -50,6 +53,8 @@ export interface SearchCard {
   title: string | null;
   /** The page the card is on. */
   href: string;
+  /** Only an administrator has the card (the page itself is for everyone). */
+  adminOnly?: boolean;
 }
 
 const settings = areaHref('settings');
@@ -128,6 +133,26 @@ export const SEARCH_CARDS: Readonly<Record<CardId, SearchCard>> = {
     href: `${settings}/cameras`,
   },
   'system.logs': { id: 'system.logs', page: ['System'], title: 'Logs', href: `${settings}/system` },
+  'notifications.device': {
+    id: 'notifications.device',
+    page: ['Notifications'],
+    title: 'This device',
+    href: `${settings}/notifications`,
+  },
+  'notifications.offline': {
+    id: 'notifications.offline',
+    page: ['Notifications'],
+    title: 'Offline cameras',
+    href: `${settings}/notifications`,
+    adminOnly: true,
+  },
+  'notifications.mail': {
+    id: 'notifications.mail',
+    page: ['Notifications'],
+    title: 'Mail server',
+    href: `${settings}/notifications`,
+    adminOnly: true,
+  },
 };
 
 /** "Storage & Retention › Storage › Space": where a card is, as read. */
@@ -552,6 +577,81 @@ export const CATALOG: readonly CatalogEntry[] = [
     help: 'Bullseye reads the log level when it starts, from BULLSEYE_LOG_LEVEL. Changing it here comes in a later version.',
     needs: 'system.log_rules',
     keywords: ['logging', 'debug', 'verbose', 'trace', 'BULLSEYE_LOG_LEVEL'],
+  },
+  // ---------- Notifications ----------
+  {
+    key: 'label:Push on this device',
+    card: 'notifications.device',
+    label: 'Push on this device',
+    keywords: [
+      'push',
+      'notifications',
+      'alerts',
+      'phone',
+      'browser',
+      'web push',
+      'service worker',
+      'home screen',
+      'certificate',
+      'https',
+      'bell',
+      'test',
+    ],
+  },
+  {
+    key: 'events.offline_after',
+    card: 'notifications.offline',
+    label: 'Camera counts as offline after',
+    help: 'How long a camera sends nothing before it counts as offline, and the offline notice goes out.',
+    keywords: [
+      'offline',
+      'camera offline',
+      'disconnected',
+      'lost',
+      'not responding',
+      'timeout',
+      'alert',
+      'notify',
+    ],
+  },
+  {
+    key: 'label:Host',
+    card: 'notifications.mail',
+    label: 'Host',
+    help: "The address of your mail provider's outgoing (SMTP) server.",
+    keywords: ['mail server', 'smtp', 'e-mail', 'email', 'outgoing mail', 'server address'],
+  },
+  {
+    key: 'label:Security',
+    card: 'notifications.mail',
+    label: 'Security',
+    options: ['STARTTLS', 'TLS'],
+    keywords: ['mail server', 'starttls', 'tls', 'ssl', 'e-mail', 'email', 'smtp'],
+  },
+  {
+    key: 'label:Port',
+    card: 'notifications.mail',
+    label: 'Port',
+    keywords: ['mail server', 'smtp', '587', '465', 'e-mail', 'email'],
+  },
+  {
+    key: 'label:User name',
+    card: 'notifications.mail',
+    label: 'User name',
+    keywords: ['mail server', 'smtp', 'login', 'e-mail', 'email'],
+  },
+  {
+    key: 'label:Password',
+    card: 'notifications.mail',
+    label: 'Password',
+    help: "Gmail and Yandex need an app password, made in the account's security settings.",
+    keywords: ['mail server', 'smtp', 'app password', 'gmail', 'yandex', 'e-mail', 'email'],
+  },
+  {
+    key: 'label:From address',
+    card: 'notifications.mail',
+    label: 'From address',
+    keywords: ['mail server', 'sender', 'smtp', 'e-mail', 'email'],
   },
 ];
 

@@ -1376,7 +1376,15 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   'discovery.network_scan_range': { label: 'Network to scan', ...CAMERAS_WHERE },
   'cameras.tls_trust': { label: 'Certificate trust', ...CAMERAS_WHERE },
   'ptz.return_home_after': { label: 'Return home after idle', ...CAMERAS_WHERE },
+  'events.offline_after': {
+    label: 'Camera counts as offline after',
+    where: 'Notifications',
+    href: `${areaHref('settings')}/notifications`,
+  },
 };
+
+/** The one setting of the Notifications page. */
+export const NOTIFICATIONS_PATHS = ['events.offline_after'] as const;
 
 /** The settings of the global layer's rows, by the section that shows them. */
 export const SECTION_PATHS: Readonly<Record<string, readonly string[]>> = {
@@ -1385,4 +1393,5 @@ export const SECTION_PATHS: Readonly<Record<string, readonly string[]>> = {
   storage: STORAGE_PATHS,
   retention: RETENTION_PATHS,
   cameras: CAMERAS_PATHS,
+  notifications: NOTIFICATIONS_PATHS,
 };

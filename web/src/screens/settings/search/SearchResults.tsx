@@ -9,6 +9,8 @@ import { Status } from '../../../components/Status';
 import { useTheme, type ThemeChoice } from '../../../theme';
 import { SectionForm } from '../SectionForm';
 import { isAdminOnlyHref } from '../sectionList';
+import { MailServerCard } from '../MailServerCard';
+import { OfflineAfterCard, PushDevicesCard } from '../NotificationsSection';
 import {
   CertificatesCard,
   PtzCard,
@@ -73,7 +75,9 @@ export function useSettingsSearch(text: string, scope: SettingsScope): SettingsS
     () =>
       loaded
         ? buildIndex({ stored }, { themeLabel: THEME_WORDS[choice] }).filter(
-            (row) => isAdmin || !isAdminOnlyHref(SEARCH_CARDS[row.card].href),
+            (row) =>
+              isAdmin ||
+              (!isAdminOnlyHref(SEARCH_CARDS[row.card].href) && !SEARCH_CARDS[row.card].adminOnly),
           )
         : [],
     [loaded, stored, choice, isAdmin],
@@ -139,6 +143,12 @@ export function CardView({
       return <CertificatesCard scope={scope} />;
     case 'cameras.ptz':
       return <PtzCard scope={scope} />;
+    case 'notifications.device':
+      return <PushDevicesCard />;
+    case 'notifications.offline':
+      return <OfflineAfterCard scope={scope} />;
+    case 'notifications.mail':
+      return <MailServerCard />;
     case 'system.logs':
       return <LogsCard scope={scope} />;
   }

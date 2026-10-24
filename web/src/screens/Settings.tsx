@@ -12,6 +12,7 @@ import { Tabs } from '../components/Tabs';
 import { Toast, ToastRegion, ToastRow } from '../components/Toast';
 import { areaHref, type ScreenProps } from './areas';
 import { CamerasSection, cameraHref } from './settings/CamerasSection';
+import { NotificationsSection } from './settings/NotificationsSection';
 import { focusRow, SaveBar, ScopeLoading } from './settings/SectionForm';
 import {
   GeneralSection,
@@ -298,7 +299,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
     [devices],
   );
   const storageTab: StorageTabId = sub === 'retention' ? 'retention' : 'storage';
-  const needsGlobal = !['cameras', 'notifications', 'users', 'network'].includes(section?.id ?? '');
+  const needsGlobal = !['cameras', 'users', 'network'].includes(section?.id ?? '');
   const shownPaths = searching
     ? Array.from(pathsOf(search.hits))
     : (SECTION_PATHS[section?.id === 'storage' ? storageTab : (section?.id ?? '')] ?? []);
@@ -360,7 +361,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
           />
         );
       case 'notifications':
-        return <LaterSection what="Notifications by push, e-mail, webhooks, MQTT and others" />;
+        return <NotificationsSection scope={global} />;
       case 'users':
         return <LaterSection what="More users, roles and API tokens" />;
       case 'network':
