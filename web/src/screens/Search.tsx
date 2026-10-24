@@ -7,6 +7,7 @@ import {
   SYSTEM_EVENT_KINDS,
   type BoxEventModel,
   type Device,
+  type EventHit,
   type EventKind,
 } from '../api/types';
 import { DESKTOP_QUERY, TABLET_QUERY } from '../breakpoints';
@@ -21,6 +22,7 @@ import { replaceAddress } from '../navigation';
 import { formatClock, formatDateWords } from '../time/boxTime';
 import type { ScreenProps } from './areas';
 import { useEventStream } from './logsData';
+import { QuickPlayer } from './search/QuickPlayer';
 import { CustomRange } from './search/CustomRange';
 import { EventResults, type ResultsView } from './search/EventResults';
 import { SearchFilters } from './search/SearchFilters';
@@ -155,6 +157,7 @@ export function Search({ path }: ScreenProps) {
   const [open, setOpen] = useState(true);
   const [sheet, setSheet] = useState(false);
   const [choosingRange, setChoosingRange] = useState(false);
+  const [opened, setOpened] = useState<EventHit | null>(null);
 
   const chips = [
     ...state.cameras.map((id) => ({
@@ -281,7 +284,7 @@ export function Search({ path }: ScreenProps) {
           zone={zone}
           now={now}
           cameraName={cameraName}
-          onOpen={() => undefined}
+          onOpen={setOpened}
           banner={
             newCount > 0 ? (
               <div className={styles.banner}>
@@ -314,6 +317,15 @@ export function Search({ path }: ScreenProps) {
               : `Show ${search.total.count.toLocaleString('en-US')}${search.total.more ? '+' : ''} ${search.total.count === 1 && !search.total.more ? 'result' : 'results'}`}
           </Button>
         </BottomSheet>
+      )}
+      {opened !== null && (
+        <QuickPlayer
+          hit={opened}
+          cameraName={cameraName(opened.event.cameraId)}
+          onClose={() => {
+            setOpened(null);
+          }}
+        />
       )}
       {choosingRange && (
         <CustomRange

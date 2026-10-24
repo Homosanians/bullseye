@@ -8,6 +8,7 @@ import type { BoxEventModel, EventKind } from '../../api/types';
 import { chooseOption } from '../../test/chooseOption';
 import { LiveSocketContext } from '../../video/context';
 import { FakeSocket } from '../../video/fakes';
+import { RecordedPlayer } from '../../video/recordedPlayer';
 import { AREAS, type Area } from '../areas';
 import { Search } from '../Search';
 
@@ -76,7 +77,7 @@ const COUNT = /^[\d,]+\+? results?$/;
 const loaded = () => screen.findByText(COUNT);
 /** The results, one element each, whatever the layout. */
 const results = () =>
-  [...document.querySelectorAll<HTMLElement>('section[aria-label] ul > li')].filter(
+  [...document.querySelectorAll<HTMLElement>('section section[aria-label] > ul > li')].filter(
     (item) => item.closest('[role="dialog"]') === null,
   );
 const last = (urls: URL[]) => {
@@ -252,7 +253,7 @@ test('a result tells its kind and its source apart and a box event has no pictur
   expect((box as HTMLElement).querySelector('[data-still]')).toBeNull();
 });
 
-test('an expired result shows why in a few words and has no menu', async () => {
+test('an expired result is marked in the list and has no menu or picture', async () => {
   renderSearch({
     answer: (_url, body) => {
       const page = body as { items: { footage: string; event: { cameraId: string | null } }[] };
@@ -269,7 +270,7 @@ test('an expired result shows why in a few words and has no menu', async () => {
   expect((camera as HTMLElement).querySelector('[data-still]')).toBeNull();
 });
 
-test('a live only user sees their camera events with no menu and the reason in words', async () => {
+test('live only results are marked in the list and have no menu or picture', async () => {
   renderSearch({ as: 'live', path: '?range=30d' });
   await loaded();
   // The recorder's own outage is for everyone and about no camera; every camera event is the gate's.
@@ -388,4 +389,113 @@ test('a camera in the address that the box does not list stays in the filters so
   await loaded();
   await user.click(screen.getByRole('button', { name: 'Remove ghost' }));
   expect(screen.queryByRole('button', { name: 'Remove ghost' })).toBeNull();
+});
+
+/** The first result with a camera and footage, as the button that opens it. */
+function firstPlayable() {
+  const row = results().find(
+    (item) =>
+      !item.textContent.includes('The box') &&
+      !item.textContent.includes('Footage removed') &&
+      !item.textContent.includes('Live view only'),
+  );
+  if (!row) throw new Error('no result with footage');
+  return {
+    row,
+    open: within(row)
+      .getAllByRole('button')
+      .find((button) => button.getAttribute('aria-label') !== 'More') as HTMLElement,
+    start: Date.parse(row.querySelector('time')?.getAttribute('datetime') ?? ''),
+  };
+}
+
+test('quick play starts five seconds before the event and open in timeline goes to the one camera view at that moment', async () => {
+  const seek = vi.spyOn(RecordedPlayer.prototype, 'seek').mockResolvedValue(undefined);
+  const stop = vi.spyOn(RecordedPlayer.prototype, 'stop').mockImplementation(() => undefined);
+  const { user } = renderSearch({ path: '?camera=gate' });
+  await loaded();
+  const { open, start } = firstPlayable();
+
+  await user.click(open);
+  const dialog = await screen.findByRole('dialog', { name: 'Gate' });
+  await waitFor(() => {
+    expect(seek).toHaveBeenCalledWith(start - 5000);
+  });
+  expect(within(dialog).getByRole('button', { name: 'Pause' })).toBeEnabled();
+  expect(within(dialog).getByRole('button', { name: 'Back 10 seconds' })).toBeEnabled();
+  expect(within(dialog).getByRole('button', { name: 'Forward 10 seconds' })).toBeEnabled();
+  const link = within(dialog).getByRole('link', { name: 'Open in timeline' });
+  const target = `#/live/gate?at=${String(start - 5000)}`;
+  expect(link).toHaveAttribute('href', target);
+
+  await user.click(link);
+  expect(window.location.hash).toBe(target);
+  expect(stop).not.toHaveBeenCalled();
+});
+
+test('closing the player stops it and lets it go', async () => {
+  vi.spyOn(RecordedPlayer.prototype, 'seek').mockResolvedValue(undefined);
+  const stop = vi.spyOn(RecordedPlayer.prototype, 'stop').mockImplementation(() => undefined);
+  const { user } = renderSearch({ path: '?camera=gate' });
+  await loaded();
+  await user.click(firstPlayable().open);
+  const dialog = await screen.findByRole('dialog', { name: 'Gate' });
+
+  await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(stop).toHaveBeenCalled();
+});
+
+test('the more menu of a row opens it in the timeline', async () => {
+  const { user } = renderSearch({ path: '?camera=gate' });
+  await loaded();
+  const { row, start } = firstPlayable();
+  await user.click(within(row).getByRole('button', { name: 'More' }));
+  expect(within(row).getByRole('menuitem', { name: 'Open in timeline' })).toHaveAttribute(
+    'href',
+    `#/live/gate?at=${String(start - 5000)}`,
+  );
+});
+
+test('an expired result offers no play and says why', async () => {
+  const seek = vi.spyOn(RecordedPlayer.prototype, 'seek').mockResolvedValue(undefined);
+  const { user } = renderSearch({
+    answer: (_url, body) => {
+      const page = body as { items: { footage: string; event: { cameraId: string | null } }[] };
+      return {
+        ...page,
+        items: page.items.map((hit) =>
+          hit.event.cameraId === null ? hit : { ...hit, footage: 'expired' },
+        ),
+      };
+    },
+  });
+  await loaded();
+  const row = results().find((item) => item.textContent.includes('Footage removed')) as HTMLElement;
+  await user.click(within(row).getByRole('button'));
+
+  const dialog = await screen.findByRole('dialog');
+  expect(
+    within(dialog).getByText('Footage of this time was removed by retention.'),
+  ).toBeInTheDocument();
+  expect(within(dialog).getByRole('button', { name: 'Play' })).toBeDisabled();
+  expect(within(dialog).queryByRole('link', { name: 'Open in timeline' })).toBeNull();
+  expect(seek).not.toHaveBeenCalled();
+});
+
+test("a live only user sees their camera's events with no play and a go to live link", async () => {
+  const seek = vi.spyOn(RecordedPlayer.prototype, 'seek').mockResolvedValue(undefined);
+  const { user } = renderSearch({ as: 'live' });
+  await loaded();
+  const row = results().find((item) => item.textContent.includes('Live view only')) as HTMLElement;
+  await user.click(within(row).getByRole('button'));
+
+  const dialog = await screen.findByRole('dialog', { name: 'Gate' });
+  expect(within(dialog).getByText('You can watch this camera live only.')).toBeInTheDocument();
+  expect(within(dialog).getByRole('button', { name: 'Play' })).toBeDisabled();
+  expect(within(dialog).getByRole('link', { name: 'Go to live' })).toHaveAttribute(
+    'href',
+    '#/live/gate',
+  );
+  expect(seek).not.toHaveBeenCalled();
 });

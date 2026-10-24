@@ -467,3 +467,76 @@ button.cardBody:focus-visible {
     min-height: var(--size-touch);
   }
 }
+
+/* ---------- The quick player ---------- */
+.player {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+  min-width: 0;
+}
+
+.playerFacts {
+  margin: 0;
+  color: var(--color-text-primary);
+}
+
+.playerVideo,
+.playerNone {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius-control);
+  background: var(--color-surface-inverse);
+}
+
+.playerNone {
+  background: var(--color-surface-control);
+}
+
+.playerTime {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.playerControls {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.playerButton {
+  flex: 1;
+  gap: var(--space-1);
+}
+
+.playerLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+}
+
+.playerLinks:empty {
+  display: none;
+}
+
+.playerLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--size-control);
+  color: var(--color-text-accent);
+}
+
+@media (max-width: 599px) {
+  /* The sheet fills the screen's height; the picture stays at the top. */
+  .player {
+    min-height: 60dvh;
+  }
+
+  .playerButton,
+  .playerLink {
+    min-height: var(--size-touch);
+  }
+}
