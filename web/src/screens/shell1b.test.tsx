@@ -171,10 +171,13 @@ test('an admin sees every 1b section in settings, each saying it comes later', a
     'System',
     'System health',
   ]);
-  for (const section of ['Notifications', 'Users & Access', 'Network']) {
+  for (const section of ['Notifications', 'Users & Access']) {
     await user.click(within(menu).getByRole('link', { name: section }));
     expect(await screen.findByText(/come in a later version of Bullseye/)).toBeInTheDocument();
   }
+  // The network page is built (Task 22).
+  await user.click(within(menu).getByRole('link', { name: 'Network' }));
+  expect(await screen.findByRole('form', { name: 'Network' })).toBeInTheDocument();
 });
 
 test('the settings search does not find a card of a section the user cannot open', async () => {
