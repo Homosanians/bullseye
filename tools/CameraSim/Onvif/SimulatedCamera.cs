@@ -93,6 +93,9 @@ public sealed record SimulatedCamera(
     /// <summary>False: the camera lists and raises the Profile T topics (motion, tamper) and not the Profile M ones (person, vehicle).</summary>
     public bool HasAnalyticsEvents { get; init; } = true;
 
+    /// <summary>True: a new subscription is sent the properties that are on now as Initialized messages at once (as some cameras do); false: nothing until an event, or a synchronization point.</summary>
+    public bool InitializedOnSubscribe { get; init; }
+
     /// <summary>The camera's clock minus real time at start. SetSystemDateAndTime changes it while the camera runs.</summary>
     public TimeSpan ClockOffset { get; init; }
 

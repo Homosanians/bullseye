@@ -42,6 +42,7 @@ using Bullseye.Tools.CameraSim.Onvif;
 //                                                               (any camera; either field may be left out)
 //                              A Basic Notification is posted to the address the subscriber named, whatever host that is: bind the
 //                              simulator to this machine only (the default) unless the network is trusted.
+//                              That address can be the simulator's own /camerasim/* control paths; redirects from it are not followed.
 //   CAMERASIM_ONVIF_DISCOVERY  set to 1 to answer WS-Discovery probes on UDP 3702. Off by default.
 //                              When on, a probe is answered with one datagram per camera, sent to the
 //                              probe's source address and nowhere else. A source address can be
@@ -126,11 +127,11 @@ if (!responders.TryAdd(ptzSlowPort, new OnvifResponder(SimulatedCamera.PtzSlowHt
 }
 
 // The event cameras (Task 33): four in a row from the first port, which does not follow the first camera's port.
-using var notifier = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+using var notifier = new NotificationPoster();
 int eventsFirstPort = int.Parse(Setting("CAMERASIM_ONVIF_EVENTS_PORT", SimulatedCamera.EventsFirstPort.ToString(CultureInfo.InvariantCulture)), CultureInfo.InvariantCulture);
 foreach ((int offset, SimulatedCamera eventsCamera) in SimulatedCamera.EventsByPort.Select(pair => (pair.Key - SimulatedCamera.EventsFirstPort, pair.Value)))
 {
-    var responder = new OnvifResponder(eventsCamera, TimeProvider.System) { RtspPort = rtspPort, NotificationSender = (consumer, envelope, cancellation) => PostNotificationAsync(notifier, consumer, envelope, cancellation) };
+    var responder = new OnvifResponder(eventsCamera, TimeProvider.System) { RtspPort = rtspPort, NotificationSender = (consumer, envelope, cancellation) => notifier.PostAsync(consumer, envelope, cancellation) };
     if (!responders.TryAdd(eventsFirstPort + offset, responder))
     {
         Console.Error.WriteLine($"CAMERASIM_ONVIF_EVENTS_PORT {eventsFirstPort} makes a port that is one of the other cameras' ports.");
@@ -413,13 +414,6 @@ static async Task<JsonElement> ReadJsonAsync(HttpRequest request, CancellationTo
     {
         return default;
     }
-}
-
-// Posts a Basic Notification to the address the subscriber named; the answer is not looked at.
-static async Task PostNotificationAsync(HttpClient http, Uri consumer, string envelope, CancellationToken cancellation)
-{
-    using var content = new StringContent(envelope, Encoding.UTF8, "application/soap+xml");
-    using HttpResponseMessage reply = await http.PostAsync(consumer, content, cancellation);
 }
 
 static string Setting(string name, string fallback)

@@ -347,6 +347,141 @@ public partial class OnvifEventsResponderTests
         Assert.All([create, pull, properties], reply => Assert.Equal(withLogin, !reply.Body.Contains("NotAuthorized", StringComparison.Ordinal)));
     }
 
+    [Fact]
+    public async Task A_camera_holds_sixteen_subscriptions_and_refuses_the_next_until_one_ends()
+    {
+        OnvifResponder responder = Responder(SimulatedCamera.EventsBoth);
+        List<string> paths = [];
+        for (int i = 0; i < 16; i++)
+        {
+            paths.Add(await PullPointAsync(responder));
+        }
+
+        OnvifReply seventeenth = await SendAsync(responder, Create());
+        await SendAsync(responder, $"<wsnt:Unsubscribe {Tev}/>", paths[0]);
+        OnvifReply afterEnding = await SendAsync(responder, Create());
+
+        Assert.Equal(400, seventeenth.Status);
+        Assert.Contains("ResourceUnavailable", seventeenth.Body, StringComparison.Ordinal);
+        Assert.Equal(200, afterEnding.Status);
+    }
+
+    [Fact]
+    public async Task Unsubscribing_during_a_poll_answers_the_poll_with_a_fault_at_once()
+    {
+        OnvifResponder responder = Responder(SimulatedCamera.EventsBoth);
+        string path = await PullPointAsync(responder);
+        Task<OnvifReply> pending = SendAsync(responder, Pull("PT30S"), path);
+        await _time.NextDelayAsync();
+
+        await SendAsync(responder, $"<wsnt:Unsubscribe {Tev}/>", path);
+        OnvifReply reply = await pending.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(400, reply.Status);
+        Assert.Contains("ResourceUnknownFault", reply.Body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_reset_during_a_poll_answers_the_poll_with_a_fault_at_once()
+    {
+        OnvifResponder responder = Responder(SimulatedCamera.EventsBoth);
+        string path = await PullPointAsync(responder);
+        Task<OnvifReply> pending = SendAsync(responder, Pull("PT30S"), path);
+        await _time.NextDelayAsync();
+
+        responder.CameraEvents.Reset();
+        OnvifReply reply = await pending.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(400, reply.Status);
+        Assert.Contains("ResourceUnknownFault", reply.Body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Tamper_and_tamper_stop_are_delivered_as_a_property_that_goes_on_and_off()
+    {
+        OnvifResponder responder = Responder(SimulatedCamera.EventsBoth);
+        string path = await PullPointAsync(responder);
+
+        await responder.CameraEvents.RaiseAsync(SimEvent.Tamper(true));
+        await responder.CameraEvents.RaiseAsync(SimEvent.Tamper(false));
+        string body = (await SendAsync(responder, Pull("PT0S"), path)).Body;
+
+        int on = body.IndexOf("Name=\"IsTamper\" Value=\"true\"", StringComparison.Ordinal);
+        int off = body.IndexOf("Name=\"IsTamper\" Value=\"false\"", StringComparison.Ordinal);
+        Assert.InRange(on, 1, off - 1);
+        Assert.Equal(2, Regex.Count(body, ">tns1:RuleEngine/TamperDetector/Tamper<"));
+        Assert.Equal(2, Regex.Count(body, "PropertyOperation=\"Changed\""));
+    }
+
+    [Fact]
+    public async Task A_camera_that_sends_initialized_on_subscribe_sends_the_properties_that_are_on_and_the_default_sends_nothing()
+    {
+        OnvifResponder eager = Responder(SimulatedCamera.EventsBoth with { InitializedOnSubscribe = true });
+        OnvifResponder plain = Responder(SimulatedCamera.EventsBoth);
+        await eager.CameraEvents.RaiseAsync(SimEvent.Motion(true));
+        await plain.CameraEvents.RaiseAsync(SimEvent.Motion(true));
+
+        string eagerPath = await PullPointAsync(eager);
+        string plainPath = await PullPointAsync(plain);
+        string eagerBody = (await SendAsync(eager, Pull("PT0S"), eagerPath)).Body;
+        string plainBody = (await SendAsync(plain, Pull("PT0S"), plainPath)).Body;
+
+        Assert.Contains("PropertyOperation=\"Initialized\"", eagerBody, StringComparison.Ordinal);
+        Assert.Contains("Name=\"IsMotion\" Value=\"true\"", eagerBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("NotificationMessage", plainBody, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_basic_notification_does_not_follow_a_redirect_from_the_consumer()
+    {
+        using var listener = new System.Net.HttpListener();
+        int port;
+        using (var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0))
+        {
+            probe.Start();
+            port = ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
+        }
+
+        listener.Prefixes.Add($"http://127.0.0.1:{port}/");
+        listener.Start();
+        List<string> hits = [];
+        Task serve = Task.Run(async () =>
+        {
+            while (listener.IsListening)
+            {
+                System.Net.HttpListenerContext context;
+                try
+                {
+                    context = await listener.GetContextAsync();
+                }
+                catch (Exception error) when (error is System.Net.HttpListenerException or ObjectDisposedException)
+                {
+                    return;
+                }
+
+                lock (hits)
+                {
+                    hits.Add(context.Request.Url!.AbsolutePath);
+                }
+
+                if (context.Request.Url!.AbsolutePath == "/notify")
+                {
+                    context.Response.StatusCode = 302;
+                    context.Response.RedirectLocation = $"http://127.0.0.1:{port}/camerasim/events/reset";
+                }
+
+                context.Response.Close();
+            }
+        });
+        using var poster = new NotificationPoster();
+
+        await poster.PostAsync(new Uri($"http://127.0.0.1:{port}/notify"), "<x/>", None);
+        listener.Stop();
+        await serve;
+
+        Assert.Equal(["/notify"], hits);
+    }
+
     private static string Subscribe(string consumer) =>
         $"<wsnt:Subscribe {Tev}><wsnt:ConsumerReference><wsa:Address>{consumer}</wsa:Address></wsnt:ConsumerReference>"
         + "<wsnt:InitialTerminationTime>PT60S</wsnt:InitialTerminationTime></wsnt:Subscribe>";

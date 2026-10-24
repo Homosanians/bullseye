@@ -242,6 +242,7 @@ public sealed partial class OnvifResponder(SimulatedCamera camera, TimeProvider 
         byte[] input = [.. nonceBytes, .. Encoding.UTF8.GetBytes(created), .. Encoding.UTF8.GetBytes(camera.Password)];
 #pragma warning disable CA5350 // The WS-Security UsernameToken digest is defined with SHA-1.
         string expected = Convert.ToBase64String(SHA1.HashData(input));
+#pragma warning restore CA5350
         return CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(expected), Encoding.UTF8.GetBytes(digest.Trim()));
     }
 

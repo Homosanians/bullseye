@@ -78,6 +78,11 @@ public sealed partial class OnvifResponder
                         return Fault("ter:ResourceUnavailable", "The camera holds no more subscriptions");
                     }
 
+                    if (camera.InitializedOnSubscribe)
+                    {
+                        await events.SynchronizeAsync(subscription, cancellation).ConfigureAwait(false);
+                    }
+
                     string root = pull ? "tev:CreatePullPointSubscriptionResponse" : "wsnt:SubscribeResponse";
                     string reference = pull ? "tev:SubscriptionReference" : "wsnt:SubscriptionReference";
                     string where = Service(services, $"events/{(pull ? "pull" : "sub")}/{subscription.Id}");
@@ -116,11 +121,16 @@ public sealed partial class OnvifResponder
                         return Fault("ter:InvalidArgVal", "The timeout or the message limit is not valid");
                     }
 
-                    IReadOnlyList<string> messages = await target.PullAsync(
+                    IReadOnlyList<string>? messages = await target.PullAsync(
                         limited ? Math.Min(limit, 1024) : 100,
                         wait ? TimeSpan.FromTicks(Math.Min(timeout.Value.Ticks, LongestPull.Ticks)) : TimeSpan.Zero,
                         time,
                         cancellation).ConfigureAwait(false);
+                    if (messages is null)
+                    {
+                        return ResourceUnknown();
+                    }
+
                     return Ok($"<tev:PullMessagesResponse {EventNamespaces}><tev:CurrentTime>{Stamp(CameraNow)}</tev:CurrentTime>"
                         + $"<tev:TerminationTime>{Termination(target)}</tev:TerminationTime>{string.Concat(messages)}</tev:PullMessagesResponse>");
                 }

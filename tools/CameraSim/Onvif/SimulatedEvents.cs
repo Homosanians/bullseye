@@ -90,6 +90,8 @@ internal sealed class SimulatedSubscription(string id, bool pull, Uri? consumer,
     private readonly Lock _gate = new();
     private readonly Queue<string> _queue = new();
     private TaskCompletionSource _signal = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private DateTimeOffset _expires = expires;
+    private bool _closed;
 
     public string Id => id;
 
@@ -99,7 +101,34 @@ internal sealed class SimulatedSubscription(string id, bool pull, Uri? consumer,
     public Uri? Consumer => consumer;
 
     /// <summary>When the subscription ends, by the real clock.</summary>
-    public DateTimeOffset Expires { get; set; } = expires;
+    public DateTimeOffset Expires
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _expires;
+            }
+        }
+
+        set
+        {
+            lock (_gate)
+            {
+                _expires = value;
+            }
+        }
+    }
+
+    /// <summary>Ends the subscription: a poll in flight wakes and gets null.</summary>
+    public void Close()
+    {
+        lock (_gate)
+        {
+            _closed = true;
+            _signal.TrySetResult();
+        }
+    }
 
     public void Enqueue(string message)
     {
@@ -116,11 +145,16 @@ internal sealed class SimulatedSubscription(string id, bool pull, Uri? consumer,
     }
 
     /// <summary>Takes up to <paramref name="limit"/> waiting messages; waits up to <paramref name="timeout"/> for the first when there are none.</summary>
-    public async Task<IReadOnlyList<string>> PullAsync(int limit, TimeSpan timeout, TimeProvider time, CancellationToken cancellation)
+    public async Task<IReadOnlyList<string>?> PullAsync(int limit, TimeSpan timeout, TimeProvider time, CancellationToken cancellation)
     {
         Task signal;
         lock (_gate)
         {
+            if (_closed)
+            {
+                return null;
+            }
+
             if (_queue.Count > 0 || timeout <= TimeSpan.Zero)
             {
                 return Take(limit);
@@ -136,7 +170,7 @@ internal sealed class SimulatedSubscription(string id, bool pull, Uri? consumer,
         cancellation.ThrowIfCancellationRequested();
         lock (_gate)
         {
-            return Take(limit);
+            return _closed ? null : Take(limit);
         }
     }
 
@@ -246,6 +280,11 @@ public sealed class SimulatedEvents(TimeProvider time, Func<DateTimeOffset> came
     {
         lock (_gate)
         {
+            foreach (SimulatedSubscription subscription in _subscriptions.Values)
+            {
+                subscription.Close();
+            }
+
             _subscriptions.Clear();
         }
     }
@@ -279,7 +318,13 @@ public sealed class SimulatedEvents(TimeProvider time, Func<DateTimeOffset> came
     {
         lock (_gate)
         {
-            return _subscriptions.Remove(id);
+            if (!_subscriptions.Remove(id, out SimulatedSubscription? removed))
+            {
+                return false;
+            }
+
+            removed.Close();
+            return true;
         }
     }
 
@@ -297,7 +342,8 @@ public sealed class SimulatedEvents(TimeProvider time, Func<DateTimeOffset> came
         DateTimeOffset now = time.GetUtcNow();
         foreach (string id in _subscriptions.Where(pair => pair.Value.Expires <= now).Select(pair => pair.Key).ToList())
         {
-            _subscriptions.Remove(id);
+            _subscriptions.Remove(id, out SimulatedSubscription? ended);
+            ended?.Close();
         }
     }
 
