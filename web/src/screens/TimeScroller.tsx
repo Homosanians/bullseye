@@ -69,6 +69,8 @@ import {
 } from './timeScale';
 import { useNow } from './useNow';
 import { formatDateWords } from '../time/boxTime';
+import { EventMarks, EventMarksMenu } from './timeline/EventMarks';
+import { useEventMarks, useMarkFilter } from './timeline/useEventMarks';
 import { useZoneClock } from './useZoneClock';
 import type { ZoneClock } from './zoneClock';
 
@@ -527,6 +529,13 @@ export interface TimeScrollerProps {
    */
   events?: readonly ScrollerEvent[];
   /**
+   * The one-camera view: the camera's events (Task 39) are drawn as marks in the lane beside the
+   * track, from the box and its events socket, with a legend and a filter in the header.
+   */
+  eventMarks?: boolean;
+  /** The camera's name, for the words a mark opens. */
+  cameraName?: string;
+  /**
    * The scale lies on its side, as on a phone: later is at the right end, earlier to the left,
    * the same drag, tap and keys as the vertical one. The size of the box decides the rest.
    */
@@ -565,6 +574,8 @@ export function TimeScroller({
   onZoom,
   onCoverage,
   events,
+  eventMarks = false,
+  cameraName,
   horizontal = false,
   onPreview,
   onPreviewCancel,
@@ -718,6 +729,15 @@ export function TimeScroller({
     callbacks.current = { onPreview, onPreviewCancel, setZoom };
   });
   const { loaded, loading, failed } = useFootage(footageKey, cameras, view, now, true);
+  // The camera's events as marks (the one-camera view only): what the server shows this user.
+  const markFilter = useMarkFilter();
+  const cameraEvents = useEventMarks(
+    deviceId,
+    eventMarks && cameras === undefined,
+    view.topMs - span,
+    view.topMs,
+  );
+  const shownEvents = cameraEvents.filter(markFilter.shows);
   const qualities = useMemo(() => qualitiesOf(loaded?.value ?? null, streams), [loaded, streams]);
   const bars = loaded === null ? [] : trackBars(qualities, view, height);
   const ticks = loaded === null ? [] : lostTicks(loaded.value.drops, view, height);
@@ -1062,6 +1082,13 @@ export function TimeScroller({
         >
           <Icon icon={CalendarDays} size="sm" />
         </button>
+        {eventMarks && cameras === undefined && (
+          <EventMarksMenu
+            hidden={markFilter.hidden}
+            onToggle={markFilter.toggle}
+            events={cameraEvents}
+          />
+        )}
         {choosing && (
           <DatePickerPopover
             anchor={dayButton}
@@ -1436,6 +1463,20 @@ export function TimeScroller({
           data-events={events?.length ?? 0}
           aria-hidden="true"
         />
+        {eventMarks && cameras === undefined && (
+          <EventMarks
+            events={shownEvents}
+            view={view}
+            height={height}
+            inset={inset}
+            horizontal={horizontal}
+            now={now}
+            clock={clock}
+            cameraName={cameraName ?? deviceId}
+            closeKey={`${String(zoom)}|${top === null ? 'live' : String(Math.round(top))}`}
+            onPlay={pick}
+          />
+        )}
         {hover !== null && hoverMs !== null && shown && side !== 'hidden' && (
           <span className={styles.scrollerHover} data-testid="hover-line" style={place(hover.y)}>
             <span

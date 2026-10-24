@@ -459,3 +459,62 @@ test('a non-admin cannot open the logs', () => {
   expect(screen.queryByRole('table')).not.toBeInTheDocument();
   expect(listEventsPage).not.toHaveBeenCalled();
 });
+
+test('The_events_tab_filters_by_source_then_kind_and_the_filters_are_in_the_address', async () => {
+  const user = userEvent.setup();
+  const { sent } = renderLogs();
+  const table = await eventsTable();
+  const all = bodyRows(table).length;
+
+  // The source first: only the camera's own analytics are left.
+  await user.click(await screen.findByRole('checkbox', { name: /^Camera analytics \(/ }));
+  await waitFor(() => {
+    const rows = bodyRows(screen.getByRole('table', { name: 'Events' }));
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.length).toBeLessThan(all);
+    for (const row of rows) expect(row).toHaveTextContent('Camera analytics');
+  });
+  expect(sent.some((url) => url.includes('source=onvif_profile_m'))).toBe(true);
+  expect(window.location.hash).toBe('#/logs?source=onvif_profile_m');
+
+  // Then a kind under it, and a camera.
+  await user.click(await screen.findByRole('checkbox', { name: /^Person \(/ }));
+  await waitFor(() => {
+    expect(bodyRows(screen.getByRole('table', { name: 'Events' }))).toHaveLength(1);
+  });
+  await user.click(await screen.findByRole('checkbox', { name: /^front-gate \(/ }));
+  await waitFor(() => {
+    expect(window.location.hash).toBe(
+      '#/logs?source=onvif_profile_m&kind=onvif_profile_m.person&camera=front-gate',
+    );
+  });
+});
+
+test('The_filters_in_the_address_are_the_filters_the_page_opens_with', async () => {
+  renderLogs({ path: '?source=onvif_profile_t&kind=onvif_profile_t.tamper&camera=front-gate' });
+  const rows = bodyRows(await eventsTable());
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toHaveTextContent('Tamper');
+  expect(await screen.findByRole('checkbox', { name: /^Camera alarms \(/ })).toBeChecked();
+  expect(screen.getByRole('checkbox', { name: /^Tamper \(/ })).toBeChecked();
+});
+
+test('Source_and_kind_are_two_cells', async () => {
+  renderLogs();
+  const table = await eventsTable();
+  const headers = within(table)
+    .getAllByRole('columnheader')
+    .map((header) => header.textContent);
+  expect(headers).toEqual(expect.arrayContaining(['Source', 'Kind']));
+  const row = bodyRows(table).find((one) => one.textContent.includes('Front Gate: tamper'));
+  expect(row).toBeDefined();
+  const cells = within(row as HTMLElement)
+    .getAllByRole('cell')
+    .map((cell) => cell.textContent.trim());
+  expect(cells).toContain('Camera alarms');
+  expect(cells.some((cell) => cell.startsWith('Tamper'))).toBe(true);
+  // Never one cell holding both.
+  expect(cells.some((cell) => cell.includes('Camera alarms') && cell.includes('Tamper'))).toBe(
+    false,
+  );
+});

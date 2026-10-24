@@ -27,9 +27,12 @@ import { Table, type TableColumn } from '../components/Table';
 import { TabPanel, Tabs } from '../components/Tabs';
 import { TextInput } from '../components/TextInput';
 import { PHONE_QUERY, useMediaQuery } from '../components/useMediaQuery';
-import { navigate } from '../navigation';
+import { EventGlyph } from '../events/EventGlyph';
+import { isMarkSource, kindLook } from '../events/eventKinds';
+import { navigate, replaceAddress } from '../navigation';
 import type { ScreenProps } from './areas';
 import { describeError } from './errors';
+import { readAddress, writeAddress } from './logsAddress';
 import {
   AUDIT_ACTION_LABEL,
   SEVERITY_LABEL,
@@ -50,6 +53,8 @@ type Range = 'any' | 'today' | 'day' | 'week' | 'custom';
 interface Filters {
   search: string;
   severities: readonly EventSeverity[];
+  /** The sources chosen (the Source filter); none is every source. */
+  sources: readonly string[];
   /** `source|kind` keys: a kind is always chosen under its own source. */
   kinds: readonly string[];
   actions: readonly string[];
@@ -64,6 +69,7 @@ interface Filters {
 const NO_FILTERS: Filters = {
   search: '',
   severities: [],
+  sources: [],
   kinds: [],
   actions: [],
   outcomes: [],
@@ -121,7 +127,11 @@ const only = <Value,>(list: readonly Value[]): Value | undefined =>
   list.length === 1 ? list[0] : undefined;
 
 function eventQuery(filters: Filters, now: number): EventQuery {
-  const sources = new Set(filters.kinds.map((key) => key.split('|')[0] ?? ''));
+  const sources = new Set(
+    filters.sources.length > 0
+      ? filters.sources
+      : filters.kinds.map((key) => key.split('|')[0] ?? ''),
+  );
   const kind = only(filters.kinds)?.split('|')[1];
   const source = only([...sources]);
   const camera = only(filters.cameras);
@@ -168,6 +178,7 @@ function eventKept(
 ): boolean {
   return (
     (filters.severities.length === 0 || filters.severities.includes(event.severity)) &&
+    (filters.sources.length === 0 || filters.sources.includes(event.source)) &&
     (filters.kinds.length === 0 || filters.kinds.includes(kindKey(event.source, event.kind))) &&
     (filters.cameras.length === 0 ||
       (event.cameraId !== null && filters.cameras.includes(event.cameraId))) &&
@@ -222,6 +233,28 @@ function actorName(entry: AuditEntryModel): string {
   return entry.actorKind === 'share' ? 'Share link' : 'System';
 }
 
+/** The source of an event, in its own cell; a camera source has its fill (outlined or filled) beside it. */
+function SourceCell({ source }: { source: string }) {
+  const look = kindLook(source, '');
+  return (
+    <span className={styles.logName}>
+      {isMarkSource(source) && <EventGlyph look={{ ...look, shape: 'circle', tone: 'neutral' }} />}
+      <span>{sourceLabel(source)}</span>
+    </span>
+  );
+}
+
+/** The kind of an event, in its own cell, with its glyph for a camera event. */
+function KindCell({ event }: { event: BoxEventModel }) {
+  return (
+    <span className={styles.logName}>
+      {isMarkSource(event.source) && <EventGlyph look={kindLook(event.source, event.kind)} />}
+      <span>{eventTitle(event)}</span>
+      {event.end === null && <Badge variant="subtle">Ongoing</Badge>}
+    </span>
+  );
+}
+
 function SeverityCell({ severity }: { severity: EventSeverity }) {
   return (
     <span className={styles.logSeverity}>
@@ -250,7 +283,15 @@ function LogsView({ path }: ScreenProps) {
   const tab: Tab = path.split(/[/?]/)[0] === 'audit' ? 'audit' : 'events';
   const idBase = 'logs';
 
-  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
+  // The source, kind and camera filters start from the address, and are kept in it.
+  const [filters, setFilters] = useState<Filters>(() => ({ ...NO_FILTERS, ...readAddress(path) }));
+  const addressKey = writeAddress(tab, filters);
+  const addressSeen = useRef(addressKey);
+  useEffect(() => {
+    if (addressSeen.current === addressKey) return;
+    addressSeen.current = addressKey;
+    replaceAddress(addressKey);
+  }, [addressKey]);
   // Typing in the search asks the server once the typing pauses.
   const [searchText, setSearchText] = useState('');
   const [open, setOpen] = useState(true);
@@ -390,7 +431,17 @@ function LogsView({ path }: ScreenProps) {
     const key = kindKey(event.source, event.kind);
     kindCounts.set(key, (kindCounts.get(key) ?? 0) + 1);
   }
-  const sources = [...new Set(kinds.map((kind) => kind.source))];
+  const sourceCounts = new Map<string, number>();
+  for (const event of loadedEvents) {
+    sourceCounts.set(event.source, (sourceCounts.get(event.source) ?? 0) + 1);
+  }
+  const sources = [
+    ...new Set([
+      ...kinds.map((kind) => kind.source),
+      ...filters.sources,
+      ...filters.kinds.map((key) => key.split('|')[0] ?? ''),
+    ]),
+  ];
 
   const actionCounts = new Map<string, number>();
   const outcomeCounts = new Map<string, number>();
@@ -404,7 +455,9 @@ function LogsView({ path }: ScreenProps) {
   const activeCount =
     (filters.search === '' ? 0 : 1) +
     (tab === 'events'
-      ? (filters.severities.length > 0 ? 1 : 0) + (filters.kinds.length > 0 ? 1 : 0)
+      ? (filters.severities.length > 0 ? 1 : 0) +
+        (filters.sources.length > 0 ? 1 : 0) +
+        (filters.kinds.length > 0 ? 1 : 0)
       : (filters.actions.length > 0 ? 1 : 0) + (filters.outcomes.length > 0 ? 1 : 0)) +
     (filters.cameras.length > 0 ? 1 : 0) +
     (filters.range === 'any' ? 0 : 1);
@@ -458,24 +511,38 @@ function LogsView({ path }: ScreenProps) {
               }));
             }}
           />
-          {/* One group per source: kinds are never merged across sources. */}
-          {sources.map((source) => (
-            <FilterGroup
-              key={source}
-              title={sourceLabel(source)}
-              options={kinds
-                .filter((kind) => kind.source === source)
-                .map((kind) => ({
-                  value: kindKey(source, kind.kind),
-                  label: kindLabel(kind.kind),
-                  count: kindCounts.get(kindKey(source, kind.kind)) ?? 0,
-                  checked: filters.kinds.includes(kindKey(source, kind.kind)),
-                }))}
-              onToggle={(value) => {
-                setFilters((last) => ({ ...last, kinds: toggled(last.kinds, value) }));
-              }}
-            />
-          ))}
+          <FilterGroup
+            title="Source"
+            options={sources.map((source) => ({
+              value: source,
+              label: sourceLabel(source),
+              count: sourceCounts.get(source) ?? 0,
+              checked: filters.sources.includes(source),
+            }))}
+            onToggle={(value) => {
+              setFilters((last) => ({ ...last, sources: toggled(last.sources, value) }));
+            }}
+          />
+          {/* One kind group per source: kinds are never merged across sources. */}
+          {sources
+            .filter((source) => filters.sources.length === 0 || filters.sources.includes(source))
+            .map((source) => (
+              <FilterGroup
+                key={source}
+                title={`Kind: ${sourceLabel(source)}`}
+                options={kinds
+                  .filter((kind) => kind.source === source)
+                  .map((kind) => ({
+                    value: kindKey(source, kind.kind),
+                    label: kindLabel(kind.kind),
+                    count: kindCounts.get(kindKey(source, kind.kind)) ?? 0,
+                    checked: filters.kinds.includes(kindKey(source, kind.kind)),
+                  }))}
+                onToggle={(value) => {
+                  setFilters((last) => ({ ...last, kinds: toggled(last.kinds, value) }));
+                }}
+              />
+            ))}
         </>
       )}
       {tab === 'audit' && (
@@ -582,16 +649,16 @@ function LogsView({ path }: ScreenProps) {
         render: eventGlyph,
       },
       {
-        key: 'event',
-        header: 'Event',
-        width: 240,
-        render: (event) => (
-          <span className={styles.logName}>
-            <span>{eventTitle(event)}</span>
-            <span className={styles.logSource}>{sourceLabel(event.source)}</span>
-            {event.end === null && <Badge variant="subtle">Ongoing</Badge>}
-          </span>
-        ),
+        key: 'source',
+        header: 'Source',
+        width: 170,
+        render: (event) => <SourceCell source={event.source} />,
+      },
+      {
+        key: 'kind',
+        header: 'Kind',
+        width: 220,
+        render: (event) => <KindCell event={event} />,
       },
       {
         key: 'description',
@@ -679,9 +746,10 @@ function LogsView({ path }: ScreenProps) {
               <span className={styles.logCardHead}>
                 {eventGlyph(event)}
                 <span className={styles.logName}>
-                  <span>{eventTitle(event)}</span>
-                  <span className={styles.logSource}>{sourceLabel(event.source)}</span>
-                  {event.end === null && <Badge variant="subtle">Ongoing</Badge>}
+                  <KindCell event={event} />
+                  <span className={styles.logSource}>
+                    <SourceCell source={event.source} />
+                  </span>
                 </span>
               </span>
               <span className={styles.logCardText}>{event.message}</span>

@@ -20,13 +20,7 @@ export type MarkShape =
 
 /** A colour from the design tokens (see `EventGlyph`). */
 export type MarkTone =
-  | 'neutral'
-  | 'muted'
-  | 'accent'
-  | 'warning'
-  | 'danger'
-  | 'series2'
-  | 'series3';
+  'neutral' | 'muted' | 'accent' | 'warning' | 'danger' | 'series2' | 'series3';
 
 export interface KindLook {
   source: string;
