@@ -372,6 +372,16 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     2 * MINUTE_MS,
     'The recorder did not answer for 2 minutes.',
   );
+  // Five rows in a row that only an administrator sees, so that a restricted user's scan has to follow `next`.
+  addEvent(
+    'system',
+    'storage_problem',
+    null,
+    'warning',
+    -12 * HOUR_MS,
+    30 * MINUTE_MS,
+    'The disk was slow for 30 minutes.',
+  );
   addEvent(
     'system',
     'camera_offline',

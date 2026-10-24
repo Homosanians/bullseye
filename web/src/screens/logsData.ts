@@ -6,7 +6,16 @@ import { LiveSocketContext } from '../video/context';
 import type { WebSocketLike } from '../video/liveStream';
 
 /** How many matching rows one "page" of the logs aims for, and how many the server is asked for at once. */
-export const PAGE_SIZE = 50;
+export const PAGE_SIZE = pageSize();
+
+/** 50; the mocked build takes `?logPage=<n>`, so a browser test can reach "Load more" with the demo's few rows. */
+function pageSize(): number {
+  if (import.meta.env.VITE_API_MOCK === '1') {
+    const asked = Number(new URLSearchParams(window.location.search).get('logPage'));
+    if (Number.isInteger(asked) && asked >= 1 && asked <= 500) return asked;
+  }
+  return 50;
+}
 /** The most requests one page may take when the filters leave few rows in each answer. */
 const MAX_REQUESTS = 5;
 
@@ -36,10 +45,10 @@ export async function scan<T extends { id: string }>(
   for (let request = 0; request < MAX_REQUESTS; request++) {
     const { items, next } = await fetchPage(cursor);
     // The server's own cursor says where its scan stopped (past rows this user may not see);
-    // without one, the last row read.
+    // without one, the last row read. A cursor that did not move is an end, or this would loop.
     const after = next ?? items[items.length - 1]?.id;
-    if (after === undefined) return { rows, cursor: null };
     rows.push(...items.filter(keep));
+    if (after === undefined || after === cursor) return { rows, cursor: null };
     cursor = after;
     if (rows.length >= want) break;
   }
@@ -95,9 +104,26 @@ export function useScannedList<T extends { id: string }>(
       ? held.value
       : { status: 'loading' };
 
+  /** A failed "Load more" keeps the rows that are there and says so beside them. */
+  const [moreFailed, setMoreFailed] = useState<{ key: string; error: unknown } | null>(null);
+
+  /** Reads the first page again without blanking the list, as after a reconnect. */
+  const refresh = () => {
+    if (!enabled) return;
+    scan(latest.current.load, latest.current.keep, undefined).then(
+      (page) => {
+        setHeld((last) =>
+          last.key === fullKey ? { key: fullKey, value: { status: 'ready', ...page } } : last,
+        );
+      },
+      () => undefined,
+    );
+  };
+
   const more = () => {
     if (state.status !== 'ready' || state.cursor === null || loadingMore) return;
     const cursor = state.cursor;
+    setMoreFailed(null);
     setLoadingMore(true);
     scan(latest.current.load, latest.current.keep, cursor).then(
       (page) => {
@@ -117,7 +143,7 @@ export function useScannedList<T extends { id: string }>(
       },
       (error: unknown) => {
         setLoadingMore(false);
-        setHeld({ key: fullKey, value: { status: 'failed', error } });
+        setMoreFailed({ key: fullKey, error });
       },
     );
   };
@@ -142,6 +168,8 @@ export function useScannedList<T extends { id: string }>(
     state,
     loadingMore,
     more,
+    moreError: moreFailed?.key === fullKey ? moreFailed.error : null,
+    refresh,
     put,
     retry: () => {
       setAttempt((count) => count + 1);

@@ -52,7 +52,7 @@ export function mockLiveScript(url: string): MockLiveScript {
 
 const eventSockets = new Set<WebSocketLike>();
 
-/** An events socket (the log screen's): it opens and stays open;  is what it hears. */
+/** An events socket (the log screen's): it opens and stays open, and hears `emitMockBoxEvent`. */
 function createMockEventsSocket(): WebSocketLike & { readonly label: string } {
   const socket: WebSocketLike & { readonly label: string } = {
     label: MOCK_LIVE_MARK,

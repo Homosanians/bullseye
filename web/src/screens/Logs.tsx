@@ -151,6 +151,16 @@ const includes = (text: string, search: string) =>
   search === '' || text.toLowerCase().includes(search.toLowerCase());
 
 /** Everything the server cannot filter by (several values, severity, words) is applied here too. */
+/** Whether a streamed event's start is inside the chosen time; the list's own request holds the bounds. */
+function eventInRange(event: BoxEventModel, filters: Filters): boolean {
+  const { from, to } = bounds(filters, Date.now());
+  const start = Date.parse(event.start);
+  return (
+    (from === undefined || start >= Date.parse(from)) &&
+    (to === undefined || start <= Date.parse(to))
+  );
+}
+
 function eventKept(
   event: BoxEventModel,
   filters: Filters,
@@ -314,9 +324,13 @@ function LogsView({ path }: ScreenProps) {
   );
 
   const freshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // New events are announced together, as a count, once they stop coming for a moment.
+  const announceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const arrived = useRef(0);
   useEffect(
     () => () => {
       if (freshTimer.current !== null) clearTimeout(freshTimer.current);
+      if (announceTimer.current !== null) clearTimeout(announceTimer.current);
     },
     [],
   );
@@ -324,16 +338,22 @@ function LogsView({ path }: ScreenProps) {
     tab === 'events',
     api.eventsSocketUrl(),
     (event) => {
-      if (!eventKept(event, filters, cameraName)) return;
+      if (!eventKept(event, filters, cameraName) || !eventInRange(event, filters)) return;
       events.put(event);
       setFresh(event.id);
-      setAnnouncement(`New event: ${eventTitle(event)}`);
       if (freshTimer.current !== null) clearTimeout(freshTimer.current);
       freshTimer.current = setTimeout(() => {
         setFresh(null);
       }, 3000);
+      arrived.current += 1;
+      if (announceTimer.current !== null) clearTimeout(announceTimer.current);
+      announceTimer.current = setTimeout(() => {
+        const count = arrived.current;
+        arrived.current = 0;
+        setAnnouncement(count === 1 ? '1 new event' : `${count} new events`);
+      }, 1000);
     },
-    events.retry,
+    events.refresh,
   );
 
   const list = tab === 'events' ? events : audit;
@@ -474,6 +494,7 @@ function LogsView({ path }: ScreenProps) {
           />
           <Button
             variant="link"
+            className={styles.logTouch}
             onClick={() => {
               setFilters((last) => ({
                 ...last,
@@ -659,6 +680,7 @@ function LogsView({ path }: ScreenProps) {
                 {eventGlyph(event)}
                 <span className={styles.logName}>
                   <span>{eventTitle(event)}</span>
+                  <span className={styles.logSource}>{sourceLabel(event.source)}</span>
                   {event.end === null && <Badge variant="subtle">Ongoing</Badge>}
                 </span>
               </span>
@@ -735,8 +757,13 @@ function LogsView({ path }: ScreenProps) {
         ))}
       {list.state.status === 'ready' && list.state.cursor !== null && (
         <div className={styles.logMore}>
-          <Button onClick={list.more} disabled={list.loadingMore}>
-            {list.loadingMore ? 'Loading…' : 'Load more'}
+          {list.moreError !== null && (
+            <div role="alert" className={`${styles.message} ${styles.messageError}`}>
+              <span>More could not be loaded. {describeError(list.moreError).title}.</span>
+            </div>
+          )}
+          <Button className={styles.logTouch} onClick={list.more} disabled={list.loadingMore}>
+            {list.loadingMore ? 'Loading…' : list.moreError !== null ? 'Try again' : 'Load more'}
           </Button>
         </div>
       )}
@@ -789,7 +816,7 @@ function LogsView({ path }: ScreenProps) {
             setSheet(false);
           }}
         >
-          {filterColumn(true)}
+          <div className={styles.logSheet}>{filterColumn(true)}</div>
           <ModalActions>
             <Button
               variant="primary"

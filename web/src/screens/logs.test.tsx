@@ -243,6 +243,78 @@ test('the stream reconnects after 4002, goes through the session flow on 4401, a
   unmount();
 });
 
+test('after a reconnect the list is read again quietly, and events outside the filters are ignored', async () => {
+  const user = userEvent.setup();
+  const { sockets, sent } = renderLogs();
+  const table = await eventsTable();
+  await waitFor(() => {
+    expect(sockets).toHaveLength(1);
+  });
+  const socket = sockets[0] as FakeSocket;
+  act(() => socket.onopen?.());
+  const rowsBefore = bodyRows(table).length;
+  const asked = () => sent.filter((url) => url.includes('/events?')).length;
+  const askedBefore = asked();
+
+  // The connection drops and comes back: the list is asked for again, and is never blank in between.
+  socket.hangUp(4002);
+  await waitFor(() => {
+    expect(sockets).toHaveLength(2);
+  });
+  act(() => (sockets[1] as FakeSocket).onopen?.());
+  await waitFor(() => {
+    expect(asked()).toBeGreaterThan(askedBefore);
+  });
+  expect(screen.queryByText(/^Loading events/)).not.toBeInTheDocument();
+  expect(bodyRows(screen.getByRole('table', { name: 'Events' }))).toHaveLength(rowsBefore);
+
+  // With Error chosen, a warning from the stream does not show, and an error does.
+  await user.click(await screen.findByRole('checkbox', { name: /^Error \(/ }));
+  await waitFor(() => {
+    for (const row of bodyRows(screen.getByRole('table', { name: 'Events' }))) {
+      expect(within(row).getByRole('img', { name: /Severity: Error/ })).toBeVisible();
+    }
+  });
+  const errors = bodyRows(screen.getByRole('table', { name: 'Events' })).length;
+  const live = sockets[1] as FakeSocket;
+  live.say(event('w1', { severity: 'warning', message: 'A warning.' }));
+  expect(bodyRows(screen.getByRole('table', { name: 'Events' }))).toHaveLength(errors);
+  live.say(event('e1', { severity: 'error', message: 'An error.' }));
+  expect(bodyRows(screen.getByRole('table', { name: 'Events' }))[0]).toHaveTextContent('An error.');
+});
+
+test('a failed load more keeps the rows and offers a retry', async () => {
+  const user = userEvent.setup();
+  let failing = true;
+  const client = {
+    listDevices: () => Promise.resolve([]),
+    listEventKinds: () => Promise.resolve([]),
+    eventsSocketUrl: () => 'ws://box/events/stream',
+    listEventsPage: (query: { before?: string }) => {
+      if (query.before === undefined) {
+        return Promise.resolve({
+          items: Array.from({ length: 50 }, (_, index) => event(`e${index + 1}`)),
+        });
+      }
+      if (failing) return Promise.reject(new Error('down'));
+      if (query.before === 'e50') return Promise.resolve({ items: [event('e51')] });
+      return Promise.resolve({ items: [] });
+    },
+  } as unknown as ApiClient;
+  renderLogs({ client });
+
+  expect(bodyRows(await eventsTable())).toHaveLength(50);
+  await user.click(screen.getByRole('button', { name: 'Load more' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('More could not be loaded');
+  expect(bodyRows(screen.getByRole('table', { name: 'Events' }))).toHaveLength(50);
+
+  failing = false;
+  await user.click(screen.getByRole('button', { name: 'Try again' }));
+  await waitFor(() => {
+    expect(bodyRows(screen.getByRole('table', { name: 'Events' }))).toHaveLength(51);
+  });
+});
+
 test('the socket is closed when the screen goes away', async () => {
   const { sockets, unmount } = renderLogs();
   await eventsTable();
@@ -348,16 +420,26 @@ test('an empty answer with a next goes on from next: rows hidden from a restrict
 test('the mock names where its scan stopped when a restricted user has hidden rows', async () => {
   const box = createMockControlPlane(Date.now(), { as: 'live' });
   const api = createApiClient({ fetch: box.fetch });
-  const first = await api.listEventsPage({ limit: 1 });
-  // Whatever this user may see, a short page that stopped early says where, and following it reaches every visible row.
-  const seen: string[] = first.items.map((row) => row.id);
-  let next = first.next ?? first.items[0]?.id;
-  for (let guard = 0; next !== undefined && guard < 20; guard++) {
-    const page = await api.listEventsPage({ limit: 1, before: next });
-    seen.push(...page.items.map((row) => row.id));
-    next = page.next ?? page.items[0]?.id;
-  }
   const all = (await api.listEvents({ limit: 500 })).map((row) => row.id);
+  expect(all.length).toBeGreaterThan(0);
+
+  // After the last row this user sees, five rows in a row are hidden: the answer holds nothing but says
+  // where its scan stopped. Reading on from the last row it had would stop here and could not tell
+  // that anything is behind; the scan must go on from `next`.
+  const lastVisible = all[all.length - 1] as string;
+  const first = await api.listEventsPage({ limit: 1, before: lastVisible });
+  expect(first.items).toHaveLength(0);
+  expect(first.next).toBeDefined();
+  expect(first.next).not.toBe(lastVisible);
+
+  const seen: string[] = [];
+  let page = await api.listEventsPage({ limit: 1 });
+  for (let guard = 0; guard < 30; guard++) {
+    seen.push(...page.items.map((row) => row.id));
+    const before = page.next ?? page.items[page.items.length - 1]?.id;
+    if (before === undefined) break;
+    page = await api.listEventsPage({ limit: 1, before });
+  }
   expect(seen).toEqual(all);
 });
 
