@@ -135,6 +135,9 @@ public sealed record SettingsLayer
     /// <summary><c>liveview.dim_when_catching_up</c>: dim the picture while catching up. Global only.</summary>
     public bool? DimWhenCatchingUp { get; init; }
 
+    /// <summary><c>liveview.thumbnails_follow_playback</c>: the thumbnails play the large view's moment. Global only.</summary>
+    public bool? ThumbnailsFollowPlayback { get; init; }
+
     /// <summary><c>liveview.fit</c>: how a picture fills its tile.</summary>
     public PictureFit? LiveFit { get; init; }
     /// <summary><c>ptz.return_home_after</c>: idle time after which a PTZ camera goes home; zero means never.</summary>
@@ -236,6 +239,8 @@ public sealed record EffectiveSettings
 
     public required bool DimWhenCatchingUp { get; init; }
 
+    public required bool ThumbnailsFollowPlayback { get; init; }
+
     public required PictureFit LiveFit { get; init; }
     public required TimeSpan PtzReturnHomeAfter { get; init; }
     public required CameraTimestamps Timestamps { get; init; }
@@ -300,6 +305,7 @@ public sealed record EffectiveSettings
         LiveQuality = LiveQuality,
         LiveLabels = LiveLabels,
         DimWhenCatchingUp = DimWhenCatchingUp,
+        ThumbnailsFollowPlayback = ThumbnailsFollowPlayback,
         LiveFit = LiveFit,
         PtzReturnHomeAfter = PtzReturnHomeAfter,
         Timestamps = Timestamps,
@@ -362,6 +368,8 @@ public static class BuiltInDefaults
         LiveQuality = LiveQuality.Auto,
         LiveLabels = LiveLabels.Hover,
         DimWhenCatchingUp = false,
+        // Task 84: while the large view plays a recording, the thumbnails play the same moment.
+        ThumbnailsFollowPlayback = true,
         LiveFit = PictureFit.Stretch,
         PtzReturnHomeAfter = TimeSpan.Zero,
         // Task 69: the camera's own timestamps, corrected only when its clock is found plainly off.

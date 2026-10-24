@@ -50,6 +50,7 @@ public class SettingsCodecTests
         [SettingPaths.LiveQuality] = "\"high\"",
         [SettingPaths.LiveLabels] = "\"hover\"",
         [SettingPaths.DimWhenCatchingUp] = "false",
+        [SettingPaths.ThumbnailsFollowPlayback] = "false",
         [SettingPaths.LiveFit] = "\"cover\"",
         [SettingPaths.PtzReturnHomeAfter] = "90",
         [SettingPaths.Timestamps] = "\"arrival\"",

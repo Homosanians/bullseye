@@ -15,6 +15,18 @@ public enum Role
 /// </summary>
 public sealed record User(string Id, Role Role, CameraScope ViewScope, CameraScope EditScope)
 {
+    // Record equality compares this backing field, so two users with the same effective
+    // permissions, one explicit and one by default, are not equal. That is intended:
+    // equality is used in tests only.
+    private readonly Permissions? _permissions;
+
+    /// <summary>What the user may do. When nobody sets it, it follows the role (Phase 1's rights).</summary>
+    public Permissions Permissions
+    {
+        get => _permissions ?? PermissionRules.DefaultFor(Role);
+        init => _permissions = value;
+    }
+
     public static User Admin(string id) => new(id, Role.Admin, CameraScope.All, CameraScope.All);
 
     public static User Editor(string id, CameraScope viewScope, CameraScope editScope) =>

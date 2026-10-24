@@ -86,6 +86,7 @@ public static class SettingsComparison
         Live(SettingPaths.LiveQuality, before.LiveQuality == after.LiveQuality);
         Live(SettingPaths.LiveLabels, before.LiveLabels == after.LiveLabels);
         Live(SettingPaths.DimWhenCatchingUp, before.DimWhenCatchingUp == after.DimWhenCatchingUp);
+        Live(SettingPaths.ThumbnailsFollowPlayback, before.ThumbnailsFollowPlayback == after.ThumbnailsFollowPlayback);
         Live(SettingPaths.LiveFit, before.LiveFit == after.LiveFit);
         Live(SettingPaths.PtzReturnHomeAfter, before.PtzReturnHomeAfter == after.PtzReturnHomeAfter);
         Live(SettingPaths.Timestamps, before.Timestamps == after.Timestamps);
