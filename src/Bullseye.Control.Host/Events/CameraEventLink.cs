@@ -1,0 +1,131 @@
+using Bullseye.Control.Host.Adoption;
+using Bullseye.Control.Onvif;
+
+namespace Bullseye.Control.Host.Events;
+
+/// <summary>Which camera events are taken from, and the login to do it with. Not a record: a record prints every member.</summary>
+public sealed class CameraEventTarget(Uri deviceService, string userName, string password)
+{
+    public Uri DeviceService { get; } = deviceService ?? throw new ArgumentNullException(nameof(deviceService));
+
+    public string UserName { get; } = userName ?? throw new ArgumentNullException(nameof(userName));
+
+    public string Password { get; } = password ?? throw new ArgumentNullException(nameof(password));
+
+    public override string ToString() => nameof(CameraEventTarget);
+}
+
+/// <summary>One PullPoint subscription of a camera: what the watch needs of it, so that the loop is tested against a camera that is not there.</summary>
+public interface IEventPullPoint
+{
+    /// <summary>Waits up to <paramref name="timeout"/> for notifications, at most <paramref name="limit"/>.</summary>
+    Task<PullMessagesResult> PullAsync(TimeSpan timeout, int limit, CancellationToken cancellation);
+
+    Task RenewAsync(TimeSpan termination, CancellationToken cancellation);
+
+    /// <summary>Asks for the state of every property again (Initialized messages).</summary>
+    Task SynchronizeAsync(CancellationToken cancellation);
+
+    Task UnsubscribeAsync(CancellationToken cancellation);
+}
+
+/// <summary>A camera that was reached, logged in to, and found to have an events service. Disposing it closes the connection.</summary>
+public interface ICameraEventSession : IDisposable
+{
+    /// <summary>The manufacturer string of <c>GetDeviceInformation</c>, which picks the topic map's vendor entry; empty when the camera did not say.</summary>
+    string Manufacturer { get; }
+
+    /// <summary>Opens a PullPoint subscription lasting <paramref name="termination"/> unless renewed. Null when the camera refuses PullPoint.</summary>
+    Task<IEventPullPoint?> SubscribeAsync(TimeSpan termination, CancellationToken cancellation);
+}
+
+/// <summary>
+/// Reaches a camera and finds its events service. Null when the camera has none; throws <see cref="OnvifException"/> when it cannot be
+/// reached or refuses the login. The product's goes through the connector that judges certificates; a test's is a fake.
+/// </summary>
+public delegate Task<ICameraEventSession?> CameraEventsConnect(CameraEventTarget target, CancellationToken cancellation);
+
+/// <summary>
+/// How far each camera's clock is from the box's (camera minus box), as the camera clock watch measured it. Null for a camera
+/// whose offset is not known, whose events are then dated by their arrival.
+/// </summary>
+public interface ICameraClockOffsets
+{
+    TimeSpan? OffsetOf(string cameraId);
+}
+
+/// <summary>Knows no offsets: every event is dated by its arrival, and says so.</summary>
+public sealed class NoCameraClockOffsets : ICameraClockOffsets
+{
+    public TimeSpan? OffsetOf(string cameraId) => null;
+}
+
+/// <summary>The real connection to a camera's events: the project's ONVIF client over the connector that judges certificates.</summary>
+public sealed class OnvifCameraEvents(OnvifConnector connect, TimeProvider time, ILoggerFactory loggers)
+{
+    public async Task<ICameraEventSession?> OpenAsync(CameraEventTarget target, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        HttpClient http = CameraNetwork.Client(connect(target.DeviceService));
+        try
+        {
+            var client = new OnvifClient(http, target.DeviceService, time, loggers.CreateLogger<OnvifClient>());
+            await client.SyncClockAsync(cancellation).ConfigureAwait(false);
+            client.SetCredentials(target.UserName, target.Password);
+            string manufacturer = string.Empty;
+            try
+            {
+                manufacturer = (await client.GetDeviceInformationAsync(cancellation).ConfigureAwait(false)).Manufacturer;
+            }
+            catch (OnvifException error) when (error.Failure is OnvifFailure.Fault or OnvifFailure.HttpStatus or OnvifFailure.UnreadableReply && !error.IsLoginRefused)
+            {
+                // A camera that will not say who it is still has events; the generic entry of the topic map serves it.
+            }
+
+            Uri? service = await client.GetEventServiceAsync(cancellation).ConfigureAwait(false);
+            if (service is null)
+            {
+                http.Dispose();
+                return null;
+            }
+
+            return new Session(client, service, http, manufacturer);
+        }
+        catch
+        {
+            http.Dispose();
+            throw;
+        }
+    }
+
+    private sealed class Session(OnvifClient client, Uri service, HttpClient http, string manufacturer) : ICameraEventSession
+    {
+        public string Manufacturer { get; } = manufacturer;
+
+        public async Task<IEventPullPoint?> SubscribeAsync(TimeSpan termination, CancellationToken cancellation)
+        {
+            try
+            {
+                return new PullPoint(client, await client.CreatePullPointAsync(service, termination, cancellation).ConfigureAwait(false));
+            }
+            catch (OnvifException error) when (error.Failure is OnvifFailure.Fault or OnvifFailure.HttpStatus && !error.IsLoginRefused)
+            {
+                return null;
+            }
+        }
+
+        public void Dispose() => http.Dispose();
+    }
+
+    private sealed class PullPoint(OnvifClient client, EventSubscription subscription) : IEventPullPoint
+    {
+        public Task<PullMessagesResult> PullAsync(TimeSpan timeout, int limit, CancellationToken cancellation) =>
+            client.PullMessagesAsync(subscription, timeout, limit, cancellation);
+
+        public Task RenewAsync(TimeSpan termination, CancellationToken cancellation) => client.RenewAsync(subscription, termination, cancellation);
+
+        public Task SynchronizeAsync(CancellationToken cancellation) => client.SynchronizeEventsAsync(subscription, cancellation);
+
+        public Task UnsubscribeAsync(CancellationToken cancellation) => client.UnsubscribeAsync(subscription, cancellation);
+    }
+}

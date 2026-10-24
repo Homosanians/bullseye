@@ -91,6 +91,9 @@ public sealed class PulseFolder
         return [.. ended.OrderBy(action => action.At)];
     }
 
+    /// <summary>True when an event of this identity is open in the folder.</summary>
+    public bool IsOpen(string source, string kind, string key) => _open.ContainsKey((source, kind, key));
+
     /// <summary>Forgets every open event without ending it: the caller closes them itself.</summary>
     public void Clear() => _open.Clear();
 

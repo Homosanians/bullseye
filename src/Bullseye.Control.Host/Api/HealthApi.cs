@@ -75,7 +75,7 @@ public static class HealthApi
 /// camera's id or null. An alert's <c>since</c> is when the media core says it began, or else when
 /// this report first saw it; an alert that goes away and comes back starts again.
 /// </summary>
-public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsStore settings, ControlDatabase database, TimeProvider time, Ptz.PtzStopAlerts? ptzStops = null)
+public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsStore settings, ControlDatabase database, TimeProvider time, Ptz.PtzStopAlerts? ptzStops = null, Events.CameraEventPaths? eventPaths = null)
 {
     private readonly Lock _gate = new();
     private Dictionary<(string Kind, string? Camera), DateTimeOffset> _seen = [];
@@ -181,6 +181,14 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
             if (ids.Contains(cameraId))
             {
                 alerts.Add((AlertKinds.PtzStopFailing, false, "A stop could not be sent to this camera for a minute. If it is moving, it may keep moving: check the camera and its network. Bullseye keeps trying.", cameraId, since));
+            }
+        }
+
+        foreach ((string cameraId, DateTimeOffset since) in eventPaths?.Failing() ?? [])
+        {
+            if (ids.Contains(cameraId))
+            {
+                alerts.Add((AlertKinds.CameraEventsFailing, false, "This camera's events have stopped coming in and the box cannot subscribe again. Recording is not affected. Bullseye keeps trying.", cameraId, since));
             }
         }
 

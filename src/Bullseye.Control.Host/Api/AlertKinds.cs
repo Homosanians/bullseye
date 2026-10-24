@@ -63,6 +63,12 @@ public static class AlertKinds
     /// </summary>
     public const string CameraCertificateUntrusted = "camera-certificate-untrusted";
 
+    /// <summary>
+    /// Warning, for a camera: it had a working event subscription, lost it, and the box could not make a new one for 5 minutes (Tasks 35 and 36).
+    /// A camera that never had one raises nothing; its panel says it sends no events. Ends with the next good pull.
+    /// </summary>
+    public const string CameraEventsFailing = "camera-events-failing";
+
     // ----- Raised by the media core (media_core.proto, Alert.kind) and passed on -----
 
     public const string DiskTooSlow = "disk-too-slow";
@@ -125,7 +131,7 @@ public static class AlertKinds
     public static IReadOnlyList<string> All { get; } =
     [
         MediaCoreUnreachable, CameraNeedsLogin, CameraRefused, CameraNotRecorded, ConfigurationRefused, ConfigurationReplacementHeld,
-        DatabaseBehindMediaCore, SettingsUnreadable, CameraRecordDamaged, RetentionTargetNotMet, CameraCertificateChanged, CameraCertificateUntrusted, PtzStopFailing,
+        DatabaseBehindMediaCore, SettingsUnreadable, CameraRecordDamaged, RetentionTargetNotMet, CameraCertificateChanged, CameraCertificateUntrusted, PtzStopFailing, CameraEventsFailing,
         DiskTooSlow, StorageFailing, StreamStopped, FilesystemUnreadable, IndexRebuilt, RetentionPolicyInvalid,
         RetentionLimitNotMet, RetentionLockedExceedsLimit, RetentionLimitUnreachable, RetentionDeleteFailed,
         SavedConfigurationUnreadable, IndexRowInvalid, ConfigurationNotSaved, WriteQueueBudgetTooSmall, IndexIncomplete, RetentionShortHistory, CameraClockRateCorrected,

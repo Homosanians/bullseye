@@ -1,0 +1,875 @@
+using System.Diagnostics.Metrics;
+using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Host.Events;
+using Bullseye.Control.Host.Media;
+using Bullseye.Control.Host.Store;
+using Bullseye.Control.Onvif;
+using Bullseye.Security;
+using Bullseye.Tests.Unit.Media;
+
+namespace Bullseye.Tests.Unit.ControlHost;
+
+/// <summary>
+/// The camera event watch against fake cameras, a clock the test moves and the real stores on a temporary directory. A loop runs on
+/// its own tasks, so a test waits for what it expects (<see cref="Rig.UntilAsync"/>) and moves the clock in small steps
+/// (<see cref="Rig.AdvanceAsync"/>); nothing sleeps for a fixed time.
+/// </summary>
+public sealed class CameraEventWatchTests
+{
+    private const string MotionTopic = "tns1:RuleEngine/CellMotionDetector/Motion";
+    private const string PersonTopic = "tns1:RuleEngine/ObjectDetector/Person";
+
+    [Fact]
+    public async Task A_motion_start_and_stop_make_one_event_with_a_start_and_an_end()
+    {
+        using var rig = new Rig();
+        FakeCamera camera = rig.AddCamera("gate", "Front Gate");
+        rig.Watch.Pass();
+        await Rig.UntilAsync(() => camera.Subscribes == 1);
+
+        DateTimeOffset start = rig.Now;
+        camera.Send(Motion(true, start));
+        await Rig.UntilAsync(() => rig.Logs.Open.Open().Count == 1);
+        rig.Logs.Time.Advance(TimeSpan.FromSeconds(7));
+        camera.Send(Motion(false, rig.Now));
+        await Rig.UntilAsync(() => rig.Logs.Open.Open().Count == 0);
+
+        BoxEvent e = Assert.Single(rig.Events());
+        Assert.Equal((CameraEventSources.ProfileT, CameraEventKinds.Motion, "gate", EventSeverity.Info), (e.Source, e.Kind, e.CameraId, e.Severity));
+        Assert.Equal(start, e.StartUtc);
+        Assert.Equal(start + TimeSpan.FromSeconds(7), e.EndUtc);
+        Assert.Equal("Front Gate: motion", e.Message);
+    }
+
+    [Fact]
+    public async Task The_event_is_dated_with_the_cameras_time_minus_the_offset()
+    {
+        using var rig = new Rig();
+        rig.Offsets.Set("gate", TimeSpan.FromSeconds(12));
+        FakeCamera camera = rig.AddCamera("gate", "Gate");
+        rig.Watch.Pass();
+        await Rig.UntilAsync(() => camera.Subscribes == 1);
+
+        DateTimeOffset happened = rig.Now - TimeSpan.FromSeconds(3);
+        camera.Send(Motion(true, happened + TimeSpan.FromSeconds(12)));
+        await Rig.UntilAsync(() => rig.Logs.Open.Open().Count == 1);
+
+        BoxEvent e = Assert.Single(rig.Logs.Open.Open());
+        Assert.Equal(happened, e.StartUtc);
+        Assert.Equal("camera", e.Data[CameraEventData.TimeSource]);
+    }
+
+    [Fact]
+    public async Task An_unknown_offset_dates_the_event_by_its_arrival_and_says_so_in_its_data()
+    {
+        using var rig = new Rig();
+        FakeCamera camera = rig.AddCamera("gate", "Gate");
+        rig.Watch.Pass();
+        await Rig.UntilAsync(() => camera.Subscribes == 1);
+
+        DateTimeOffset arrival = rig.Now;
+        camera.Send(Motion(true, arrival + TimeSpan.FromSeconds(12)));
+        await Rig.UntilAsync(() => rig.Logs.Open.Open().Count == 1);
+
+        BoxEvent e = Assert.Single(rig.Logs.Open.Open());
+        Assert.Equal(arrival, e.StartUtc);
+        Assert.Equal("arrival", e.Data[CameraEventData.TimeSource]);
+    }
+
+    [Fact]
+    public async Task A_person_from_profile_m_and_motion_from_profile_t_are_two_events_of_two_sources()
+    {
+        using var rig = new Rig();
+        FakeCamera camera = rig.AddCamera("gate", "Front Gate", manufacturer: "CameraSim");
+        rig.Watch.Pass();
+        await Rig.UntilAsync(() => camera.Subscribes == 1);
+
+        camera.Send(Motion(true, rig.Now));
+        camera.Send(Person(rig.Now, objectId: "1", confidence: "0.87", rule: "Dune"));
+        await Rig.UntilAsync(() => rig.Logs.Open.Open().Count == 2);
+
+        IReadOnlyList<BoxEvent> open = rig.Logs.Open.Open();
+        BoxEvent person = Assert.Single(open, e => e.Source == CameraEventSources.ProfileM);
+        BoxEvent motion = Assert.Single(open, e => e.Source == CameraEventSources.ProfileT);
+        Assert.Equal((CameraEventKinds.Person, "Front Gate: person"), (person.Kind, person.Message));
+        Assert.Equal(CameraEventKinds.Motion, motion.Kind);
+        Assert.Equal("person", person.Data[CameraEventData.ObjectClass]);
+        Assert.Equal("0.87", person.Data[CameraEventData.Confidence]);
+        Assert.Equal("Dune", person.Data[CameraEventData.Rule]);
+    }
+
+    [Fact]
+    public async Task A_busy_scene_is_one_event_and_it_ends_ten_seconds_after_its_last_pulse()
+    {
+        using var rig = new Rig();
+        rig.Offsets.Set("gate", TimeSpan.Zero);
+        FakeCamera camera = rig.AddCamera("gate", "Gate", manufacturer: "CameraSim");
+        rig.Watch.Pass();
+        await Rig.UntilAsync(() => camera.Subscribes == 1);
+
+        // Two hundred pulses in ten seconds, each for another tracked object, stamped by the camera.
+        DateTimeOffset first = rig.Now;
+        rig.Logs.Time.Advance(TimeSpan.FromSeconds(10));
+        for (int i = 0; i < 200; i++)
+        {
+            camera.Send(Person(first + TimeSpan.FromMilliseconds(i * 50), objectId: i.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        }
+
+        await Rig.UntilAsync(() => camera.Queued == 0 && rig.Logs.Open.Open().Count == 1);
+        await rig.AdvanceUntilAsync(() => rig.Logs.Open.Open().Count == 0, TimeSpan.FromSeconds(30));
+
+        BoxEvent e = Assert.Single(rig.Events());
+        Assert.Equal(first, e.StartUtc);
+        Assert.Equal(first + TimeSpan.FromMilliseconds(199 * 50) + TimeSpan.FromSeconds(10), e.EndUtc);
+    }
+
+    [Fact]
+    public async Task Two_zones_of_one_camera_are_two_events()
+    {
+        using var rig = new Rig();
+        FakeCamera camera = rig.AddCamera("gate", "Gate", manufacturer: "CameraSim");
+        rig.Watch.Pass();
+        await Rig.UntilAsync(() => camera.Subscribes == 1);
+
+        camera.Send(Person(rig.Now, objectId: "1", rule: "Dune"));
+        camera.Send(Person(rig.Now, objectId: "2", rule: "Porch"));
+        await Rig.UntilAsync(() => rig.Logs.Open.Open().Count == 2);
+
+        Assert.Equal(["Dune", "Porch"], rig.Logs.Open.Open().Select(e => e.Data[CameraEventData.Rule]).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_vendor_topic_with_no_rule_is_stored_as_vendor_dot_topic()
+    {
+        using var rig = new Rig();
+        FakeCamera camera = rig.AddCamera("gate", "Gate");
+        rig.Watch.Pass();
+        await Rig.UntilAsync(() => camera.Subscribes == 1);
+
+        camera.Send(new CameraNotification("tns1:RuleEngine/tnsx:CellMotion", rig.Now, PropertyOperation.None, [], [new("Whatever", "1")]));
+        await Rig.UntilAsync(() => rig.Logs.Open.Open().Count == 1);
+
+        BoxEvent e = Assert.Single(rig.Logs.Open.Open());
+        Assert.Equal((CameraEventSources.ProfileT, "vendor.RuleEngine/CellMotion", "Gate: camera event"), (e.Source, e.Kind, e.Message));
+    }
+
+    [Fact]
+    public async Task An_initialized_property_on_subscribe_opens_an_event_and_after_a_synchronization_point_it_can_close_it()
+    {
+        using var rig = new Rig();
+        FakeCamera camera = rig.AddCamera("gate", "Gate");
+        camera.Send(Motion(true, rig.Now, PropertyOperation.Initialized));
+        rig.Watch.Pass();
+        await Rig.UntilAsync(() => rig.Logs.Open.Open().Count == 1);
+        Assert.True(camera.Syncs >= 1);
+
+        camera.Send(Motion(false, rig.Now, PropertyOperation.Initialized));
+        await Rig.UntilAsync(() => rig.Logs.Open.Open().Count == 0);
+
+        Assert.Single(rig.Events(), e => e.EndUtc is not null);
+    }
+
+    [Fact]
+    public async Task A_message_that_cannot_be_read_is_dropped_and_counted_and_the_others_still_count()
+    {
+        using var rig = new Rig();
+        using var readings = new MeterReadings(rig.Meter);
+        FakeCamera camera = rig.AddCamera("gate", "Gate");
+        rig.Watch.Pass();
+        await Rig.UntilAsync(() => camera.Subscribes == 1);
+
+        camera.Send(new CameraNotification(MotionTopic, rig.Now, PropertyOperation.Changed, [], [new("IsMotion", "maybe")]), unreadable: 2);
+        camera.Send(Motion(true, rig.Now));
+        await Rig.UntilAsync(() => rig.Logs.Open.Open().Count == 1);
+
+        await Rig.UntilAsync(() => readings.Sum("bullseye.control.camera_events.dropped") >= 3);
+        Assert.Equal(3, readings.Sum("bullseye.control.camera_events.dropped"));
+    }
+
+    [Fact]
+    public async Task A_dropped_subscription_is_made_again_with_backoff_and_events_continue()
+    {
+        using var rig = new Rig();
+        FakeCamera camera = rig.AddCamera("gate", "Gate");
+        rig.Watch.Pass();
+        await Rig.UntilAsync(() => camera.Subscribes == 1);
+
+        camera.Break();
+        await Rig.UntilAsync(() => rig.Paths.Find("gate")?.State == "failing");
+        await rig.AdvanceAsync(TimeSpan.FromMilliseconds(500), step: TimeSpan.FromMilliseconds(100));
+        Assert.Equal(1, camera.Subscribes);
+        await rig.AdvanceUntilAsync(() => camera.Subscribes == 2, TimeSpan.FromSeconds(5), step: TimeSpan.FromMilliseconds(100));
+
+        // Broken at once again, the wait is 2 s: the first second is not enough.
+        camera.Break();
+        await Rig.UntilAsync(() => rig.Paths.Find("gate")?.State == "failing");
+        await rig.AdvanceAsync(TimeSpan.FromSeconds(1.2), step: TimeSpan.FromMilliseconds(100));
+        Assert.Equal(2, camera.Subscribes);
+        await rig.AdvanceUntilAsync(() => camera.Subscribes == 3, TimeSpan.FromSeconds(5), step: TimeSpan.FromMilliseconds(100));
+
+        camera.Send(Motion(true, rig.Now));
+        await Rig.UntilAsync(() => rig.Logs.Open.Open().Count == 1);
+        await Rig.UntilAsync(() => rig.Paths.Find("gate")?.State == "receiving");
+        Assert.Equal(2, camera.Unsubscribes);
+    }
+
+    [Fact]
+    public async Task The_wait_between_attempts_grows_to_thirty_seconds_and_no_further()
+    {
+        using var rig = new Rig();
+        FakeCamera camera = rig.AddCamera("gate", "Gate");
+        camera.ConnectFails = true;
+        rig.Watch.Pass();
+
+        await rig.AdvanceUntilAsync(() => camera.Connects >= 9, TimeSpan.FromMinutes(5), step: TimeSpan.FromMilliseconds(500));
+
+        // The waits are measured on a clock the test moves while the loop is catching up, so each has room above its value, and none below.
+        double[] gaps = [.. camera.ConnectTimes.Zip(camera.ConnectTimes.Skip(1), (a, b) => (b - a).TotalSeconds)];
+        Assert.True(gaps.Length >= 8);
+        Assert.InRange(gaps[0], 1, 3.5);
+        Assert.InRange(gaps[1], 2, 5);
+        Assert.InRange(gaps[2], 4, 7);
+        Assert.InRange(gaps[3], 8, 11);
+        Assert.InRange(gaps[4], 16, 19);
+        Assert.All(gaps.Skip(5), gap => Assert.InRange(gap, 30, 33));
+    }
+
+    [Fact]
+    public async Task The_subscription_is_renewed_before_it_ends()
+    {
+        using var rig = new Rig();
+        FakeCamera camera = rig.AddCamera("gate", "Gate");
+        rig.Watch.Pass();
+        await Rig.UntilAsync(() => camera.Subscribes == 1);
+
+        DateTimeOffset start = rig.Now;
+        await rig.AdvanceUntilAsync(() => camera.Renews >= 1, TimeSpan.FromSeconds(59));
+
+        Assert.True(rig.Now - start < TimeSpan.FromSeconds(59), "renewed before the 60 s of the subscription were over");
+        Assert.Equal(1, camera.Subscribes);
+        Assert.All(camera.PullTimeouts, timeout => Assert.True(timeout <= TimeSpan.FromSeconds(20)));
+    }
+
+    [Fact]
+    public async Task A_camera_with_no_events_service_has_path_none_and_the_reason()
+    {
+        using var rig = new Rig();
+        FakeCamera camera = rig.AddCamera("gate", "Gate");
+        camera.HasService = false;
+        rig.Watch.Pass();
+
+        await Rig.UntilAsync(() => rig.Paths.Find("gate") is { Path: "none" });
+
+        CameraEventPathModel path = rig.Paths.Find("gate")!;
+        Assert.Equal(("none", "none", "This camera sends no events"), (path.Path, path.State, path.Reason));
+
+        // Looked at again after six hours.
+        Assert.Equal(1, camera.Connects);
+        await rig.AdvanceUntilAsync(() => camera.Connects == 2, TimeSpan.FromHours(7), step: TimeSpan.FromMinutes(30));
+    }
+
+    [Fact]
+    public async Task A_camera_that_refuses_pullpoint_and_never_had_one_has_path_none()
+    {
+        using var rig = new Rig();
+        FakeCamera camera = rig.AddCamera("gate", "Gate");
+        camera.RefusesPullPoint = true;
+        rig.Watch.Pass();
+
+        await Rig.UntilAsync(() => rig.Paths.Find("gate") is { Path: "none" });
+
+        Assert.Equal("This camera does not offer PullPoint events", rig.Paths.Find("gate")!.Reason);
+    }
+
+    [Fact]
+    public void A_camera_added_by_stream_addresses_has_path_none_and_no_loop()
+    {
+        using var rig = new Rig();
+        rig.AddCamera("gate", "Gate", deviceService: false);
+
+        rig.Watch.Pass();
+
+        Assert.Equal("none", rig.Paths.Find("gate")!.Path);
+        Assert.Equal(0, rig.Watch.RunningLoops);
+    }
+
+    [Fact]
+    public async Task A_deleted_camera_ends_its_loop_and_closes_its_open_events()
+    {
+        using var rig = new Rig();
+        FakeCamera camera = rig.AddCamera("gate", "Gate");
+        rig.Watch.Pass();
+        await Rig.UntilAsync(() => camera.Subscribes == 1);
+        camera.Send(Motion(true, rig.Now));
+        await Rig.UntilAsync(() => rig.Logs.Open.Open().Count == 1);
+
+        rig.Cameras.Delete("gate");
+        rig.Watch.Pass();
+        await rig.Watch.RetiredAsync();
+
+        Assert.Empty(rig.Logs.Open.Open());
+        Assert.Equal(0, rig.Watch.RunningLoops);
+        Assert.NotNull(Assert.Single(rig.Events()).EndUtc);
+        Assert.Equal(1, camera.Unsubscribes);
+        Assert.Null(rig.Paths.Find("gate"));
+    }
+
+    [Fact]
+    public async Task A_camera_whose_login_changes_is_subscribed_to_again()
+    {
+        using var rig = new Rig();
+        FakeCamera camera = rig.AddCamera("gate", "Gate");
+        rig.Watch.Pass();
+        await Rig.UntilAsync(() => camera.Subscribes == 1);
+
+        rig.Cameras.ReplaceSecret("gate", new CameraSecret("other-user", "other-password", new Uri("rtsp://192.0.2.10/gate"), null));
+        rig.Watch.Pass();
+        await rig.Watch.RetiredAsync();
+
+        await Rig.UntilAsync(() => camera.Subscribes == 2);
+        Assert.Equal(1, camera.Unsubscribes);
+    }
+
+    [Fact]
+    public async Task Events_left_open_by_a_restart_are_closed_at_the_first_notification_of_that_camera()
+    {
+        using var rig = new Rig();
+        rig.Logs.Open.Ensure(CameraEventSources.ProfileT, CameraEventKinds.Motion, "gate", "RuleEngine/CellMotionDetector/Motion|VideoSourceConfigurationToken=source", EventSeverity.Info, "Gate: motion");
+        FakeCamera camera = rig.AddCamera("gate", "Gate");
+        rig.Watch.Pass();
+        await Rig.UntilAsync(() => camera.Subscribes == 1);
+        Assert.Single(rig.Logs.Open.Open());
+
+        camera.Send(new CameraNotification("tns1:Something/Else", rig.Now, PropertyOperation.None, [], []));
+        await Rig.UntilAsync(() => rig.Logs.Open.Open().All(e => e.Kind != CameraEventKinds.Motion));
+
+        Assert.Contains(rig.Events(), e => e.Kind == CameraEventKinds.Motion && e.EndUtc is not null);
+    }
+
+    [Fact]
+    public async Task An_event_left_open_by_a_restart_is_closed_even_when_the_camera_says_it_is_still_on()
+    {
+        using var rig = new Rig();
+        string key = CameraEventLoop.KeyOf(TopicMaps.Builtin().Resolve("generic", MotionTopic), Motion(true, rig.Now));
+        BoxEvent left = rig.Logs.Open.Ensure(CameraEventSources.ProfileT, CameraEventKinds.Motion, "gate", key, EventSeverity.Info, "Gate: motion");
+        rig.Logs.Time.Advance(TimeSpan.FromHours(2));
+        FakeCamera camera = rig.AddCamera("gate", "Gate");
+        camera.Send(Motion(true, rig.Now, PropertyOperation.Initialized));
+        rig.Watch.Pass();
+
+        await Rig.UntilAsync(() => rig.Events().Count == 2);
+
+        BoxEvent old = Assert.Single(rig.Events(), e => e.Id == left.Id);
+        BoxEvent fresh = Assert.Single(rig.Events(), e => e.Id != left.Id);
+        Assert.NotNull(old.EndUtc);
+        Assert.Null(fresh.EndUtc);
+        Assert.Equal(rig.Now, fresh.StartUtc);
+    }
+
+    [Fact]
+    public async Task A_camera_that_stays_away_is_warned_about_once_and_not_on_every_try()
+    {
+        using var rig = new Rig();
+        FakeCamera camera = rig.AddCamera("gate", "Gate");
+        camera.ConnectFails = true;
+        rig.Watch.Pass();
+
+        await rig.AdvanceUntilAsync(() => camera.Connects >= 6, TimeSpan.FromMinutes(3), step: TimeSpan.FromMilliseconds(500));
+
+        Assert.Equal(1, rig.Logs.Logs.Lines.Count(line => line.Level == Microsoft.Extensions.Logging.LogLevel.Warning && line.Message.Contains("events failed", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task Events_left_open_by_a_restart_are_closed_after_sixty_seconds_with_the_subscription_alive()
+    {
+        using var rig = new Rig();
+        rig.Logs.Open.Ensure(CameraEventSources.ProfileT, CameraEventKinds.Motion, "gate", "RuleEngine/CellMotionDetector/Motion|VideoSourceConfigurationToken=source", EventSeverity.Info, "Gate: motion");
+        FakeCamera camera = rig.AddCamera("gate", "Gate");
+        rig.Watch.Pass();
+        await Rig.UntilAsync(() => camera.Subscribes == 1);
+
+        await rig.AdvanceAsync(TimeSpan.FromSeconds(50));
+        Assert.Single(rig.Logs.Open.Open());
+        await rig.AdvanceUntilAsync(() => rig.Logs.Open.Open().Count == 0, TimeSpan.FromSeconds(100));
+    }
+
+    [Fact]
+    public async Task An_event_the_camera_confirms_when_the_subscription_is_made_again_goes_on_as_the_same_event()
+    {
+        using var rig = new Rig();
+        FakeCamera camera = rig.AddCamera("gate", "Gate");
+        rig.Watch.Pass();
+        await Rig.UntilAsync(() => camera.Subscribes == 1);
+        camera.Send(Motion(true, rig.Now));
+        await Rig.UntilAsync(() => rig.Logs.Open.Open().Count == 1);
+        BoxEvent before = Assert.Single(rig.Logs.Open.Open());
+
+        camera.Break();
+        await Rig.UntilAsync(() => rig.Paths.Find("gate")?.State == "failing");
+        await rig.AdvanceUntilAsync(() => camera.Subscribes == 2, TimeSpan.FromSeconds(5), step: TimeSpan.FromMilliseconds(100));
+        camera.Send(Motion(true, rig.Now, PropertyOperation.Initialized));
+        camera.Send(new CameraNotification("tns1:Something/Else", rig.Now, PropertyOperation.None, [], []));
+        await Rig.UntilAsync(() => rig.Logs.Open.Open().Count == 2);
+
+        Assert.Contains(rig.Logs.Open.Open(), e => e.Id == before.Id);
+        Assert.Equal(2, rig.Events().Count);
+    }
+
+    [Fact]
+    public async Task An_event_the_camera_does_not_confirm_when_the_subscription_is_made_again_is_ended()
+    {
+        using var rig = new Rig();
+        FakeCamera camera = rig.AddCamera("gate", "Gate");
+        rig.Watch.Pass();
+        await Rig.UntilAsync(() => camera.Subscribes == 1);
+        camera.Send(Motion(true, rig.Now));
+        await Rig.UntilAsync(() => rig.Logs.Open.Open().Count == 1);
+
+        camera.Break();
+        await Rig.UntilAsync(() => rig.Paths.Find("gate")?.State == "failing");
+        await rig.AdvanceUntilAsync(() => camera.Subscribes == 2, TimeSpan.FromSeconds(5), step: TimeSpan.FromMilliseconds(100));
+        camera.Send(new CameraNotification("tns1:Something/Else", rig.Now, PropertyOperation.None, [], []));
+        await Rig.UntilAsync(() => rig.Logs.Open.Open().All(e => e.Kind != CameraEventKinds.Motion));
+
+        Assert.Contains(rig.Events(), e => e.Kind == CameraEventKinds.Motion && e.EndUtc is not null);
+    }
+
+    [Fact]
+    public async Task Camera_events_keep_arriving_while_the_recorder_is_unreachable()
+    {
+        using var rig = new Rig();
+        rig.Media.Down = true;
+        var system = new SystemEventWatch(rig.Link, rig.Cameras, rig.Settings, rig.Logs.Open, rig.Logs.Time, rig.Logs.Loggers);
+        FakeCamera camera = rig.AddCamera("gate", "Gate");
+        rig.Watch.Pass();
+        await Rig.UntilAsync(() => camera.Subscribes == 1);
+
+        for (int i = 0; i < 4; i++)
+        {
+            await rig.Link.SyncOnceAsync(CancellationToken.None);
+            rig.Logs.Time.Advance(TimeSpan.FromSeconds(20));
+            system.Pass();
+        }
+
+        Assert.Contains(rig.Logs.Open.Open(), e => e.Kind == SystemEventKinds.RecorderUnreachable);
+        camera.Send(Motion(true, rig.Now));
+        await Rig.UntilAsync(() => rig.Logs.Open.Open().Any(e => e.Kind == CameraEventKinds.Motion));
+        camera.Send(Motion(false, rig.Now));
+        await Rig.UntilAsync(() => rig.Logs.Open.Open().All(e => e.Kind != CameraEventKinds.Motion));
+
+        Assert.Single(rig.Events(), e => e.Source == CameraEventSources.ProfileT && e.EndUtc is not null);
+    }
+
+    [Fact]
+    public async Task A_failing_camera_raises_the_alert_only_after_five_minutes_and_only_if_it_had_worked()
+    {
+        using var rig = new Rig();
+        FakeCamera worked = rig.AddCamera("worked", "Worked");
+        FakeCamera never = rig.AddCamera("never", "Never");
+        never.ConnectFails = true;
+        rig.Watch.Pass();
+        await Rig.UntilAsync(() => worked.Subscribes == 1);
+        worked.Send(Motion(true, rig.Now));
+        await Rig.UntilAsync(() => rig.Paths.Find("worked")?.State == "receiving");
+
+        worked.ConnectFails = true;
+        worked.Break();
+        await Rig.UntilAsync(() => rig.Paths.Find("worked")?.State == "failing");
+        await rig.AdvanceAsync(TimeSpan.FromMinutes(4) + TimeSpan.FromSeconds(30), step: TimeSpan.FromSeconds(10));
+        Assert.Empty(rig.Paths.Failing());
+
+        await rig.AdvanceAsync(TimeSpan.FromSeconds(40), step: TimeSpan.FromSeconds(10));
+        (string id, _) = Assert.Single(rig.Paths.Failing());
+        Assert.Equal("worked", id);
+
+        await rig.AdvanceAsync(TimeSpan.FromMinutes(5), step: TimeSpan.FromSeconds(10));
+        Assert.Equal(["worked"], rig.Paths.Failing().Select(item => item.CameraId));
+
+        // The next good pull clears it.
+        worked.ConnectFails = false;
+        worked.Send(Motion(false, rig.Now));
+        await rig.AdvanceUntilAsync(() => rig.Paths.Find("worked")?.State == "receiving", TimeSpan.FromSeconds(60), step: TimeSpan.FromSeconds(2));
+        Assert.Empty(rig.Paths.Failing());
+        Assert.False(rig.Paths.EverWorked("never"));
+    }
+
+    [Fact]
+    public void At_most_64_loops_run()
+    {
+        using var rig = new Rig();
+        for (int i = 0; i < 70; i++)
+        {
+            rig.AddCamera($"cam{i:00}", $"Camera {i}");
+        }
+
+        rig.Watch.Pass();
+        rig.Watch.Pass();
+
+        Assert.Equal(64, rig.Watch.RunningLoops);
+        Assert.Equal(6, Enumerable.Range(0, 70).Count(i => rig.Paths.Find($"cam{i:00}") is { Path: "none" }));
+        Assert.Contains("limited number", rig.Paths.Find("cam69")!.Reason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task One_camera_has_one_subscription_however_often_the_cameras_are_looked_at()
+    {
+        using var rig = new Rig();
+        FakeCamera camera = rig.AddCamera("gate", "Gate");
+
+        for (int i = 0; i < 5; i++)
+        {
+            rig.Watch.Pass();
+        }
+
+        await Rig.UntilAsync(() => camera.Subscribes == 1);
+        await rig.AdvanceAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal(1, camera.Subscribes);
+        Assert.Equal(1, camera.Connects);
+    }
+
+    [Fact]
+    public async Task No_log_line_holds_an_address_a_login_or_a_notification_body()
+    {
+        using var rig = new Rig();
+        FakeCamera camera = rig.AddCamera("gate", "Gate");
+        camera.ConnectFailureText = $"Could not reach http://{Rig.Host}/onvif/device_service as {Rig.User}:{Rig.Password}";
+        camera.ConnectFails = true;
+        rig.Watch.Pass();
+        await Rig.UntilAsync(() => rig.Paths.Find("gate")?.State == "failing");
+
+        camera.ConnectFails = false;
+        await rig.AdvanceUntilAsync(() => camera.Subscribes == 1, TimeSpan.FromSeconds(5), step: TimeSpan.FromMilliseconds(100));
+        camera.Send(new CameraNotification($"tns1:{Rig.TopicMarker}/Thing", rig.Now, PropertyOperation.None, [new("Token", Rig.Marker)], [new("Body", Rig.Marker)]));
+        camera.Send(new CameraNotification(MotionTopic, rig.Now, PropertyOperation.Changed, [], [new("IsMotion", Rig.Marker)]), unreadable: 1);
+        await Rig.UntilAsync(() => rig.Logs.Open.Open().Count == 1);
+        camera.ConnectFails = true;
+        camera.Break();
+        await Rig.UntilAsync(() => rig.Paths.Find("gate")?.State == "failing");
+
+        string everything = rig.Logs.Logs.Text + string.Join('\n', rig.Events().Select(e => e.Message));
+        foreach (string secret in new[] { Rig.Host, Rig.User, Rig.Password, Rig.Marker, Rig.TopicMarker })
+        {
+            Assert.DoesNotContain(secret, everything, StringComparison.Ordinal);
+        }
+
+        Assert.All(rig.Events(), e => Assert.DoesNotContain(e.Data.Values, value => value.Contains(Rig.Marker, StringComparison.Ordinal) || value.Contains(Rig.TopicMarker, StringComparison.Ordinal)));
+        Assert.NotEmpty(rig.Logs.Logs.Lines);
+    }
+
+    private static CameraNotification Motion(bool on, DateTimeOffset at, PropertyOperation operation = PropertyOperation.Changed) =>
+        new(MotionTopic, at, operation, [new("VideoSourceConfigurationToken", "source")], [new("IsMotion", on ? "true" : "false")]);
+
+    private static CameraNotification Person(DateTimeOffset at, string objectId, string? confidence = null, string? rule = null)
+    {
+        List<KeyValuePair<string, string>> source = [new("VideoSourceConfigurationToken", "source"), new("VideoAnalyticsConfigurationToken", "analytics")];
+        if (rule is not null)
+        {
+            source.Add(new("Rule", rule));
+        }
+
+        List<KeyValuePair<string, string>> data = [new("ObjectId", objectId)];
+        if (confidence is not null)
+        {
+            data.Add(new("Likelihood", confidence));
+        }
+
+        return new CameraNotification(PersonTopic, at, PropertyOperation.None, source, data);
+    }
+
+    /// <summary>What the clock watch will say of a camera's clock, set by hand.</summary>
+    private sealed class Offsets : ICameraClockOffsets
+    {
+        private readonly Dictionary<string, TimeSpan> _offsets = [];
+
+        public void Set(string cameraId, TimeSpan offset) => _offsets[cameraId] = offset;
+
+        public TimeSpan? OffsetOf(string cameraId) => _offsets.TryGetValue(cameraId, out TimeSpan offset) ? offset : null;
+    }
+
+    /// <summary>A camera that is not there: it hands out sessions and pull points that answer as the test says.</summary>
+    private sealed class FakeCamera(ManualTimeProvider time, string manufacturer)
+    {
+        private readonly Lock _gate = new();
+        private readonly List<CameraNotification> _queue = [];
+        private int _unreadable;
+        private bool _break;
+        private TaskCompletionSource _signal = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public string Manufacturer { get; } = manufacturer;
+
+        public bool HasService { get; set; } = true;
+
+        public bool RefusesPullPoint { get; set; }
+
+        public bool ConnectFails { get; set; }
+
+        public string ConnectFailureText { get; set; } = "Could not reach the camera.";
+
+        public int Connects { get; private set; }
+
+        public List<DateTimeOffset> ConnectTimes { get; } = [];
+
+        public int Subscribes { get; private set; }
+
+        public int Renews { get; private set; }
+
+        public int Unsubscribes { get; private set; }
+
+        public int Syncs { get; private set; }
+
+        public List<string> Calls { get; } = [];
+
+        public List<TimeSpan> PullTimeouts { get; } = [];
+
+        public int Queued
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _queue.Count;
+                }
+            }
+        }
+
+        public void Send(CameraNotification notification, int unreadable = 0)
+        {
+            lock (_gate)
+            {
+                _queue.Add(notification);
+                _unreadable += unreadable;
+                _signal.TrySetResult();
+            }
+        }
+
+        /// <summary>The next pull fails, as one does when the subscription is gone.</summary>
+        public void Break()
+        {
+            lock (_gate)
+            {
+                _break = true;
+                _signal.TrySetResult();
+            }
+        }
+
+        public Task<ICameraEventSession?> ConnectAsync(CameraEventTarget target, CancellationToken cancellation)
+        {
+            Connects++;
+            ConnectTimes.Add(time.GetUtcNow());
+            if (ConnectFails)
+            {
+                throw new OnvifException(ConnectFailureText) { Failure = OnvifFailure.Unreachable };
+            }
+
+            return Task.FromResult<ICameraEventSession?>(HasService ? new Session(this) : null);
+        }
+
+        private async Task<PullMessagesResult> PullAsync(TimeSpan timeout, int limit, CancellationToken cancellation)
+        {
+            lock (_gate)
+            {
+                PullTimeouts.Add(timeout);
+            }
+
+            while (true)
+            {
+                Task signal;
+                lock (_gate)
+                {
+                    if (_break)
+                    {
+                        _break = false;
+                        throw new OnvifException("The subscription is gone.") { Failure = OnvifFailure.Fault };
+                    }
+
+                    if (_queue.Count > 0 || _unreadable > 0)
+                    {
+                        List<CameraNotification> taken = [.. _queue.Take(limit)];
+                        _queue.RemoveRange(0, taken.Count);
+                        int unreadable = _unreadable;
+                        _unreadable = 0;
+                        return new PullMessagesResult(taken, unreadable);
+                    }
+
+                    _signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    signal = _signal.Task;
+                }
+
+                using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+                Task delay = Task.Delay(timeout, time, stop.Token);
+                Task done = await Task.WhenAny(signal, delay).ConfigureAwait(false);
+                await stop.CancelAsync().ConfigureAwait(false);
+                cancellation.ThrowIfCancellationRequested();
+                if (done == delay)
+                {
+                    return new PullMessagesResult([], 0);
+                }
+            }
+        }
+
+        private sealed class Session(FakeCamera camera) : ICameraEventSession
+        {
+            public string Manufacturer => camera.Manufacturer;
+
+            public Task<IEventPullPoint?> SubscribeAsync(TimeSpan termination, CancellationToken cancellation)
+            {
+                if (camera.RefusesPullPoint)
+                {
+                    return Task.FromResult<IEventPullPoint?>(null);
+                }
+
+                camera.Subscribes++;
+                return Task.FromResult<IEventPullPoint?>(new Point(camera));
+            }
+
+            public void Dispose()
+            {
+            }
+        }
+
+        private sealed class Point(FakeCamera camera) : IEventPullPoint
+        {
+            public Task<PullMessagesResult> PullAsync(TimeSpan timeout, int limit, CancellationToken cancellation) => camera.PullAsync(timeout, limit, cancellation);
+
+            public Task RenewAsync(TimeSpan termination, CancellationToken cancellation)
+            {
+                camera.Renews++;
+                camera.Calls.Add("Renew");
+                return Task.CompletedTask;
+            }
+
+            public Task SynchronizeAsync(CancellationToken cancellation)
+            {
+                camera.Syncs++;
+                return Task.CompletedTask;
+            }
+
+            public Task UnsubscribeAsync(CancellationToken cancellation)
+            {
+                camera.Unsubscribes++;
+                camera.Calls.Add("Unsubscribe");
+                return Task.CompletedTask;
+            }
+        }
+    }
+
+    private sealed class Rig : IDisposable
+    {
+        public const string Host = "192.0.2.10";
+        public const string User = "ivan-the-installer";
+        public const string Password = "Zx81-kettle-drum";
+        public const string Marker = "MARKER-3f9a1c";
+        public const string TopicMarker = "TOPIC-7d2e04";
+
+        private readonly ControlDatabase _control;
+        private readonly Dictionary<string, FakeCamera> _fakes = new(StringComparer.Ordinal);
+
+        public Rig()
+        {
+            Logs = new LogsHarness();
+            Meter = new Meter("Bullseye.Control.CameraEventTests." + Guid.NewGuid().ToString("N"));
+            _control = ControlDatabase.Open(Path.Combine(Logs.Directory.Path, ControlDatabase.FileName));
+            Cameras = new CameraStore(_control, new SecretBox([.. Enumerable.Range(1, 32).Select(i => (byte)i)], SecretPurposes.CameraCredential), Logs.Time);
+            Settings = new SettingsStore(_control, Logs.Time, Meter);
+            Media = new FakeMediaCore();
+            Link = new MediaLink(Media, _control, Cameras, Settings, Logs.Time, Logs.Loggers, Meter);
+            Paths = new CameraEventPaths(Logs.Time);
+            Offsets = new Offsets();
+            Watch = new CameraEventWatch(
+                Cameras,
+                Logs.Open,
+                (target, cancellation) => _fakes[IdOf(target)].ConnectAsync(target, cancellation),
+                TopicMaps.Builtin(),
+                Offsets,
+                Paths,
+                new CameraEventOptions(),
+                Logs.Time,
+                Logs.Loggers,
+                Meter);
+        }
+
+        public LogsHarness Logs { get; }
+
+        public Meter Meter { get; }
+
+        public CameraStore Cameras { get; }
+
+        public SettingsStore Settings { get; }
+
+        public FakeMediaCore Media { get; }
+
+        public MediaLink Link { get; }
+
+        public CameraEventPaths Paths { get; }
+
+        public Offsets Offsets { get; }
+
+        public CameraEventWatch Watch { get; }
+
+        public DateTimeOffset Now => Logs.Time.GetUtcNow();
+
+        public FakeCamera AddCamera(string id, string name, string manufacturer = "Acme", bool deviceService = true)
+        {
+            var fake = new FakeCamera(Logs.Time, manufacturer);
+            _fakes[id] = fake;
+            Cameras.Add(
+                new CameraRecord(id, name, manufacturer, "Dome", Host, deviceService ? new Uri($"http://{Host}/onvif/{id}") : null, null, null, Now),
+                new CameraSecret(User, Password, new Uri($"rtsp://{Host}/{id}"), null));
+            return fake;
+        }
+
+        public IReadOnlyList<BoxEvent> Events() => Logs.Events.List(new EventQuery(null, null, null, null, null, null, 1000));
+
+        /// <summary>The camera a target was made for: the path of its device service names it.</summary>
+        private static string IdOf(CameraEventTarget target) => target.DeviceService.Segments[^1];
+
+        /// <summary>Waits, in real time and a few milliseconds at a time, until the condition holds; fails after thirty seconds.</summary>
+        public static async Task UntilAsync(Func<bool> condition)
+        {
+            for (int waited = 0; waited < 6000; waited++)
+            {
+                if (condition())
+                {
+                    return;
+                }
+
+                await Task.Delay(5);
+            }
+
+            Assert.True(condition(), "What the test waited for did not happen.");
+        }
+
+        /// <summary>Moves the clock by <paramref name="total"/> in steps, letting the loops run between the steps.</summary>
+        public async Task AdvanceAsync(TimeSpan total, TimeSpan? step = null)
+        {
+            TimeSpan each = step ?? TimeSpan.FromSeconds(1);
+            for (TimeSpan done = TimeSpan.Zero; done < total; done += each)
+            {
+                Logs.Time.Advance(each <= total - done ? each : total - done);
+                await Task.Delay(25);
+            }
+        }
+
+        /// <summary>Moves the clock in steps until the condition holds, at most <paramref name="atMost"/> in all; fails if it never does.</summary>
+        public async Task AdvanceUntilAsync(Func<bool> condition, TimeSpan atMost, TimeSpan? step = null)
+        {
+            TimeSpan each = step ?? TimeSpan.FromSeconds(1);
+            for (TimeSpan done = TimeSpan.Zero; done < atMost && !condition(); done += each)
+            {
+                Logs.Time.Advance(each);
+                await Task.Delay(25);
+            }
+
+            await UntilAsync(condition);
+        }
+
+        public void Dispose()
+        {
+            Watch.StopLoopsAsync().GetAwaiter().GetResult();
+            Link.Dispose();
+            _control.Dispose();
+            Meter.Dispose();
+            Logs.Dispose();
+        }
+    }
+}

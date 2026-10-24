@@ -3,6 +3,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json.Serialization;
+using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Ptz;
 using Bullseye.Control.Host.Adoption;
 using Bullseye.Control.Host.Api;
@@ -148,7 +149,8 @@ public static class ControlApp
             services.GetRequiredService<SettingsStore>(),
             services.GetRequiredService<ControlDatabase>(),
             services.GetRequiredService<TimeProvider>(),
-            services.GetRequiredService<PtzStopAlerts>()));
+            services.GetRequiredService<PtzStopAlerts>(),
+            services.GetRequiredService<CameraEventPaths>()));
 
         // The adoption wizard: discovery, the ONVIF reader and the adoptions in progress. A test swaps
         // CameraDiscovery and OnvifConnector in configure, so no test sends to the network.
@@ -301,6 +303,28 @@ public static class ControlApp
             services.GetRequiredService<OpenEvents>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>()));
+        // Camera events by PullPoint (Task 35). The clock offsets are Task 34's; until its watch is wired in, no camera's offset is known and events
+        // are dated by their arrival (their data says so).
+        builder.Services.AddSingleton(TopicMaps.Builtin());
+        builder.Services.AddSingleton(new CameraEventOptions());
+        builder.Services.AddSingleton(services => new CameraEventPaths(services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton<ICameraClockOffsets, NoCameraClockOffsets>();
+        builder.Services.AddSingleton(services => new OnvifCameraEvents(
+            services.GetRequiredService<OnvifConnector>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>()));
+        builder.Services.AddSingleton<CameraEventsConnect>(services => services.GetRequiredService<OnvifCameraEvents>().OpenAsync);
+        builder.Services.AddSingleton(services => new CameraEventWatch(
+            services.GetRequiredService<CameraStore>(),
+            services.GetRequiredService<OpenEvents>(),
+            services.GetRequiredService<CameraEventsConnect>(),
+            services.GetRequiredService<TopicMap>(),
+            services.GetRequiredService<ICameraClockOffsets>(),
+            services.GetRequiredService<CameraEventPaths>(),
+            services.GetRequiredService<CameraEventOptions>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>(),
+            services.GetRequiredService<Meter>()));
         builder.Services.AddSingleton(services => new EventLogPurge(
             services.GetRequiredService<EventStore>(),
             services.GetRequiredService<SettingsStore>(),
