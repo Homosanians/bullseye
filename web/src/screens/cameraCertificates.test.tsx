@@ -449,7 +449,11 @@ test('Settings › Cameras has the Finding cameras and Certificates cards, saved
   expect(within(form).getByLabelText('Network to scan')).toHaveValue('');
   expect(within(form).getByRole('radio', { name: 'Trust on first use' })).toBeChecked();
   // No "accept any certificate".
-  expect(within(form).getAllByRole('radio')).toHaveLength(2);
+  // Two for the certificates, and the PTZ card's Joystick and Buttons.
+  expect(within(form).getAllByRole('radio')).toHaveLength(4);
+  expect(
+    within(form).getByRole('radio', { name: 'Require a trusted certificate' }),
+  ).toBeInTheDocument();
 
   await user.click(multicast);
   await user.click(scan);

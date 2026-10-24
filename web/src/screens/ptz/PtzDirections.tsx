@@ -115,9 +115,7 @@ export function PtzDirections({ control }: { control: PtzControl }) {
     setMessage(null);
     api.nudgePtz(deviceId, which.request).then(
       () => {
-        setMessage(
-          `Sent “${which.name}”. Did the camera go ${which.goes}? ${which.fix}`,
-        );
+        setMessage(`Sent “${which.name}”. Did the camera go ${which.goes}? ${which.fix}`);
       },
       (error: unknown) => {
         control.fail(error);
