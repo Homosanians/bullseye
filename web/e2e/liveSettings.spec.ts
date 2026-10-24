@@ -1,5 +1,6 @@
 import type { Locator } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { expectBoxesKept, fontsReady, settledBoxes } from './boxes';
 
 /*
  * Task 52 in a real browser, on the mocked box (which has no picture): a switch of quality
@@ -25,24 +26,30 @@ async function shape(tile: Locator) {
   });
 }
 
+/** The tile's box, and where its label starts (as a box without size), to compare within 1 px. */
+async function places(tile: Locator) {
+  const { tile: box, caption } = await shape(tile);
+  return [
+    [box.x, box.y, box.width, box.height],
+    [caption.x, caption.y, 0, 0],
+  ];
+}
+
 test('pressing the LQ/HQ buttons leaves one picture in front, and the tile and its label stay where they are', async ({
   page,
 }) => {
   await page.goto('./#/live/gate');
   const tile = page.locator('figure[data-device="gate"]');
   await expect(tile.getByRole('heading', { level: 2, name: 'Gate' })).toBeVisible();
-  const before = await shape(tile);
+  await fontsReady(page);
+  const placed = await settledBoxes(() => places(tile));
 
   await tile.getByRole('radio', { name: /Low quality/ }).check({ force: true });
   await tile.getByRole('radio', { name: /High quality/ }).check({ force: true });
 
+  await expectBoxesKept(() => places(tile), placed, 'tile and label');
   const after = await shape(tile);
   expect(after.fronts).toBe(1);
-  expect(after.tile).toEqual(before.tile);
-  expect({ x: after.caption.x, y: after.caption.y }).toEqual({
-    x: before.caption.x,
-    y: before.caption.y,
-  });
   // The front picture fills its box with the tile's colour: nothing behind it shows round it.
   expect(after.background).not.toBe('rgba(0, 0, 0, 0)');
 });
@@ -54,19 +61,16 @@ test('resting on a grid tile prepares its main stream without moving the tile or
   await page.goto('./');
   const tile = page.getByRole('list', { name: 'Cameras' }).getByRole('figure', { name: 'Gate' });
   await expect(tile).toBeVisible();
-  const before = await shape(tile);
+  await fontsReady(page);
+  const placed = await settledBoxes(() => places(tile));
 
   await tile.getByRole('button', { name: 'Show Gate large' }).hover();
   // The hover is rested on for 300 ms before the main stream is prepared: the page's clock, not ours.
   await page.clock.runFor(400);
 
+  await expectBoxesKept(() => places(tile), placed, 'tile and label');
   const after = await shape(tile);
   expect(after.fronts).toBe(1);
-  expect(after.tile).toEqual(before.tile);
-  expect({ x: after.caption.x, y: after.caption.y }).toEqual({
-    x: before.caption.x,
-    y: before.caption.y,
-  });
   expect(after.background).not.toBe('rgba(0, 0, 0, 0)');
 });
 

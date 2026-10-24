@@ -1,32 +1,7 @@
 import { expect, test } from './fixtures';
 import { boxOf } from './layout';
-import type { Locator, Page } from '@playwright/test';
-
-type Box = Awaited<ReturnType<typeof boxOf>>;
-
-/** Two boxes are the same when every edge is within 1 px. */
-function sameBox(a: Box, b: Box) {
-  return (
-    Math.abs(a.x - b.x) <= 1 &&
-    Math.abs(a.y - b.y) <= 1 &&
-    Math.abs(a.width - b.width) <= 1 &&
-    Math.abs(a.height - b.height) <= 1
-  );
-}
-
-/** The box of an element once two reads in a row agree: it has stopped moving. */
-async function settledBox(locator: Locator): Promise<Box> {
-  let last = await boxOf(locator);
-  await expect
-    .poll(async () => {
-      const next = await boxOf(locator);
-      const steady = sameBox(next, last);
-      last = next;
-      return steady;
-    })
-    .toBe(true);
-  return last;
-}
+import { expectBoxKept, fontsReady, settledBox } from './boxes';
+import type { Page } from '@playwright/test';
 
 const DAYS = 'Total days';
 const RESET_DAYS = 'Reset Total days to default: 30 days';
@@ -74,7 +49,7 @@ test('the reset appears beside the label when the value changes, takes no room, 
   await expect(form.getByRole('spinbutton', { name: DAYS })).toBeVisible();
   // Measure only once the fonts are in and the row has stopped moving, or the baseline is a
   // mid-load layout and the comparison below fails under load.
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
   const before = await settledBox(row);
   const labelBefore = await settledBox(row.locator('label'));
 
@@ -86,11 +61,7 @@ test('the reset appears beside the label when the value changes, takes no room, 
       message: 'row height',
     })
     .toBeLessThanOrEqual(1);
-  await expect
-    .poll(async () => sameBox(await boxOf(row.locator('label')), labelBefore), {
-      message: 'label box',
-    })
-    .toBe(true);
+  await expectBoxKept(row.locator('label'), labelBefore, 'label box');
   const tip = await boxOf(row.getByRole('button', { name: 'More about Total days' }));
   const mark = await boxOf(reset);
   expect(mark.x).toBeGreaterThanOrEqual(tip.x + tip.width - 1);
