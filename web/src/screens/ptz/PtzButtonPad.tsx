@@ -9,12 +9,48 @@ import type { PtzControl } from './usePtz';
 
 /** The buttons, by the key that presses them from the pad and by what they do. */
 const BUTTONS = [
-  { id: 'up', label: 'Move up', keys: ['ArrowUp'], direction: { pan: 0, tilt: 1, zoom: 0 }, icon: ChevronUp },
-  { id: 'left', label: 'Move left', keys: ['ArrowLeft'], direction: { pan: -1, tilt: 0, zoom: 0 }, icon: ChevronLeft },
-  { id: 'right', label: 'Move right', keys: ['ArrowRight'], direction: { pan: 1, tilt: 0, zoom: 0 }, icon: ChevronRight },
-  { id: 'down', label: 'Move down', keys: ['ArrowDown'], direction: { pan: 0, tilt: -1, zoom: 0 }, icon: ChevronDown },
-  { id: 'in', label: 'Optical zoom in', keys: ['+', '='], direction: { pan: 0, tilt: 0, zoom: 1 }, icon: Plus },
-  { id: 'out', label: 'Optical zoom out', keys: ['-', '_'], direction: { pan: 0, tilt: 0, zoom: -1 }, icon: Minus },
+  {
+    id: 'up',
+    label: 'Move up',
+    keys: ['ArrowUp'],
+    direction: { pan: 0, tilt: 1, zoom: 0 },
+    icon: ChevronUp,
+  },
+  {
+    id: 'left',
+    label: 'Move left',
+    keys: ['ArrowLeft'],
+    direction: { pan: -1, tilt: 0, zoom: 0 },
+    icon: ChevronLeft,
+  },
+  {
+    id: 'right',
+    label: 'Move right',
+    keys: ['ArrowRight'],
+    direction: { pan: 1, tilt: 0, zoom: 0 },
+    icon: ChevronRight,
+  },
+  {
+    id: 'down',
+    label: 'Move down',
+    keys: ['ArrowDown'],
+    direction: { pan: 0, tilt: -1, zoom: 0 },
+    icon: ChevronDown,
+  },
+  {
+    id: 'in',
+    label: 'Optical zoom in',
+    keys: ['+', '='],
+    direction: { pan: 0, tilt: 0, zoom: 1 },
+    icon: Plus,
+  },
+  {
+    id: 'out',
+    label: 'Optical zoom out',
+    keys: ['-', '_'],
+    direction: { pan: 0, tilt: 0, zoom: -1 },
+    icon: Minus,
+  },
 ] as const satisfies readonly {
   id: string;
   label: string;
@@ -42,12 +78,6 @@ export function ButtonPad({
 }) {
   const helpId = useId();
   const { hold, nudge, caps } = control;
-  const speedRef = useRef(control.buttonSpeed);
-  const continuousRef = useRef(caps?.offer.move === true);
-  useEffect(() => {
-    speedRef.current = control.buttonSpeed;
-    continuousRef.current = caps?.offer.move === true;
-  });
   const zoomShown = control.offer?.zoom === true || caps?.node?.relativeZoom === true;
 
   const presses = useMemo(() => {
@@ -63,12 +93,15 @@ export function ButtonPad({
           },
         },
         button.direction,
-        () => speedRef.current,
-        () => continuousRef.current,
       );
     }
     return made;
   }, [hold, nudge]);
+  // The speed of the buttons and the kind of camera as they are now (a press already held keeps what it began with).
+  const continuous = caps?.offer.move === true;
+  useEffect(() => {
+    for (const press of Object.values(presses)) press.configure(control.buttonSpeed, continuous);
+  }, [presses, control.buttonSpeed, continuous]);
   // Other buttons (another camera): the presses of the old ones are over.
   useEffect(
     () => () => {
@@ -117,7 +150,9 @@ export function ButtonPad({
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (disabled || event.ctrlKey || event.metaKey || event.altKey) return;
-    const button = BUTTONS.find((candidate) => (candidate.keys as readonly string[]).includes(event.key));
+    const button = BUTTONS.find((candidate) =>
+      (candidate.keys as readonly string[]).includes(event.key),
+    );
     if (!button) return;
     if (button.id === 'in' || button.id === 'out') {
       if (!zoomShown) return;
@@ -205,7 +240,6 @@ export function ButtonPad({
   const [up, left, right, down, zoomIn, zoomOut] = BUTTONS;
   return (
     <div className={styles.ptzButtonBox}>
-      {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions -- a key handler on the group of buttons, which each take keys themselves */}
       <div
         className={styles.ptzButtonPad}
         role="group"
@@ -239,8 +273,8 @@ export function ButtonPad({
         )}
       </div>
       <p id={helpId} className="sr-only">
-        Hold a button to move the camera, tap it for a small step. The arrow keys do the same
-        while this is focused, and plus and minus zoom the lens.{' '}
+        Hold a button to move the camera, tap it for a small step. The arrow keys do the same while
+        this is focused, and plus and minus zoom the lens.{' '}
         {control.caps?.home.supported === true ? 'H goes to the home position. ' : ''}Letting go
         stops it. {phone ? PHONE_CENTRE_HINT : CENTRE_HINT}
       </p>

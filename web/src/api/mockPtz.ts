@@ -83,7 +83,11 @@ export interface MockAxes {
 }
 
 /** What the box sends for what was asked (the inversions are the person's own directions, the swap comes last). */
-export function applyAxes(axes: MockAxes, pan: number, tilt: number): { pan: number; tilt: number } {
+export function applyAxes(
+  axes: MockAxes,
+  pan: number,
+  tilt: number,
+): { pan: number; tilt: number } {
   const turnedPan = axes.invertPan ? -pan : pan;
   const turnedTilt = axes.invertTilt ? -tilt : tilt;
   return axes.swap ? { pan: turnedTilt, tilt: turnedPan } : { pan: turnedPan, tilt: turnedTilt };
@@ -160,7 +164,9 @@ export interface MockPtz {
   /** Sets the axis corrections, as the settings would. */
   setAxes: (deviceId: string, axes: Partial<MockAxes>) => void;
   /** What the camera was told since the mock began (after the corrections): for a test. */
-  told: (deviceId: string) => readonly { pan: number; tilt: number; zoom: number; kind: 'move' | 'nudge' }[];
+  told: (
+    deviceId: string,
+  ) => readonly { pan: number; tilt: number; zoom: number; kind: 'move' | 'nudge' }[];
   capabilities: (deviceId: string) => PtzCapabilities;
   move: (deviceId: string, request: PtzMoveRequest) => PtzOutcome<PtzAction>;
   stop: (deviceId: string) => PtzOutcome<PtzAction>;
@@ -422,9 +428,7 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
             tilt: clamp(state.position.tilt + sent.tilt * 0.05, -1, 1),
             zoom: clamp(state.position.zoom + (request.zoom ?? 0) * 0.05, 0, 1),
           };
-          return done(
-            action({ note: 'The camera was told to move a small step.', method: 'fov' }),
-          );
+          return done(action({ note: 'The camera was told to move a small step.', method: 'fov' }));
         },
         true,
       ),

@@ -466,6 +466,12 @@ export interface MockControlPlane {
    */
   holdPtz(cameraId: string, by: 'person' | 'rule' | 'system', seconds: number): void;
   /**
+   * What a PTZ camera was told by moves and nudges, after the box applied the camera's axis settings (swap and invert), in order, for tests.
+   */
+  ptzTold(
+    cameraId: string,
+  ): readonly { pan: number; tilt: number; zoom: number; kind: 'move' | 'nudge' }[];
+  /**
    * Makes the stored settings hold something unreadable, until a save discards it, for tests:
    * the global layer, or one camera's.
    */
@@ -1654,6 +1660,7 @@ export function createMockControlPlane(
     holdPtz: (cameraId, by, seconds) => {
       ptz.hold(cameraId, by, seconds);
     },
+    ptzTold: (cameraId) => ptz.told(cameraId),
     signOut: () => {
       signedIn = false;
       phase1b.resetUser();

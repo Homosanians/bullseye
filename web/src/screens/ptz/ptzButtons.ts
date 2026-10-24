@@ -30,14 +30,21 @@ export class ButtonPress {
   private down = false;
   private holding = false;
 
+  /** The speed of a held button, 0.1 to 1 (`ptz.button_speed`). */
+  private speed = 0.5;
+  /** True when the camera takes a continuous move; false is a camera that takes steps only. */
+  private continuous = true;
+
   constructor(
     private readonly sink: ButtonSink,
     private readonly direction: ButtonDirection,
-    /** The speed of a held button, 0.1 to 1 (`ptz.button_speed`). */
-    private readonly speed: () => number,
-    /** True when the camera takes a continuous move; false is a camera that takes steps only. */
-    private readonly continuous: () => boolean,
   ) {}
+
+  /** The speed and the kind of camera as they are now: a press already held keeps what it began with. */
+  configure(speed: number, continuous: boolean): void {
+    this.speed = speed;
+    this.continuous = continuous;
+  }
 
   /** True from the press to the release. */
   get pressed(): boolean {
@@ -84,8 +91,8 @@ export class ButtonPress {
 
   private startHold(): void {
     this.holding = true;
-    if (this.continuous()) {
-      this.sink.hold(this.scaled(this.speed()));
+    if (this.continuous) {
+      this.sink.hold(this.scaled(this.speed));
       return;
     }
     // A camera that takes steps only: one now, and one more every so often while the button is held.
