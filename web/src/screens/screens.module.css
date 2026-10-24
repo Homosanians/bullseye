@@ -3183,6 +3183,10 @@ a.cardStorage:hover {
   margin-bottom: var(--space-4);
 }
 
+.logCameras > div:first-child {
+  width: 100%;
+}
+
 .logCameras,
 .logTime {
   display: flex;
@@ -3312,18 +3316,18 @@ a.cardStorage:hover {
     padding: var(--space-3) var(--space-4);
   }
 
-  .logTabs {
+  .logToolbar .logTabs {
     width: 100%;
     height: auto;
   }
 
-  .logTabs button,
+  .logToolbar .logTabs button,
   .logFilterButton,
   .logPhoneTools input {
     min-height: var(--size-touch);
   }
 
-  .logTabs button {
+  .logToolbar .logTabs button {
     flex: 1;
   }
 }

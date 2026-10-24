@@ -26,7 +26,7 @@ export const AUDIT_ACTION_LABEL: Record<(typeof AUDIT_ACTIONS)[number], string> 
   device_added: 'Added a camera',
   device_changed: 'Changed a camera',
   device_deleted: 'Removed a camera',
-  media_replaced: 'Replaced the recorder configuration',
+  media_replaced: 'Replaced recorder settings',
   mail_settings_changed: 'Changed the mail server',
   access_refused: 'Access refused',
 };

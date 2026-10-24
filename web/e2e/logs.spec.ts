@@ -1,0 +1,68 @@
+import { expect, test } from './fixtures';
+import { expectNoSidewaysScroll } from './layout';
+import { fontsReady, settledBox } from './boxes';
+
+/*
+ * The logs screen with the mocked box, at desktop width: the table, the filter column, the
+ * audit tab, and an event arriving over the (mocked) events socket.
+ */
+
+test('the events table lists the log and a filter narrows it', async ({ page }) => {
+  await page.goto('./#/logs');
+  const table = page.getByRole('table', { name: 'Events' });
+  await expect(table).toBeVisible();
+  await expect(table.getByRole('columnheader')).toHaveText([
+    'Type',
+    'Event',
+    'Description',
+    'Severity',
+    'Date and time',
+  ]);
+  await expect(page.getByRole('region', { name: 'Log filters' })).toBeVisible();
+  await expect(table.locator('tbody tr').first()).toContainText('Motion');
+  await expect(table.getByText('Ongoing').first()).toBeVisible();
+  await expectNoSidewaysScroll(page, '#/logs');
+
+  const rows = await table.locator('tbody tr').count();
+  await page.getByRole('checkbox', { name: /^Tamper \(/ }).check();
+  await expect(table.locator('tbody tr')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await expect(table.locator('tbody tr')).toHaveCount(rows);
+});
+
+test('the audit tab lists who did what', async ({ page }) => {
+  await page.goto('./#/logs');
+  await page.getByRole('tab', { name: 'Audit' }).click();
+  const table = page.getByRole('table', { name: 'Audit log' });
+  await expect(table).toBeVisible();
+  await expect(page).toHaveURL(/#\/logs\/audit$/);
+  await expect(table.locator('tbody tr').first()).toContainText('Ann');
+  await page.getByRole('button', { name: 'Select all actions' }).click();
+  await expect(page.getByRole('button', { name: 'Clear actions' })).toBeVisible();
+});
+
+test('an event that arrives over the socket is put at the top', async ({ page }) => {
+  await page.goto('./#/logs');
+  const table = page.getByRole('table', { name: 'Events' });
+  await expect(table).toBeVisible();
+  await fontsReady(page);
+  const firstBefore = await settledBox(table.locator('tbody tr').first());
+
+  await page.evaluate(() => {
+    (window as unknown as { __emitBoxEvent: (event: unknown) => void }).__emitBoxEvent({
+      id: 'live-1',
+      source: 'system',
+      kind: 'storage_problem',
+      cameraId: null,
+      severity: 'warning',
+      start: new Date().toISOString(),
+      end: null,
+      message: 'The disk is almost full.',
+    });
+  });
+  await expect(table.locator('tbody tr').first()).toContainText('The disk is almost full.');
+  const moved = await settledBox(table.locator('tbody tr').nth(1));
+  // The old first row moved down by one row, and the table kept its width.
+  expect(moved.y).toBeGreaterThan(firstBefore.y);
+  expect(Math.abs(moved.width - firstBefore.width)).toBeLessThanOrEqual(1);
+});
