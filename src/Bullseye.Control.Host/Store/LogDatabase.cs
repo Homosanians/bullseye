@@ -78,6 +78,10 @@ public sealed class LogDatabase : IDisposable
         CREATE INDEX audit_by_time ON audit (at_ms);
         CREATE INDEX audit_by_action ON audit (action, at_ms);
         """,
+        """
+        CREATE INDEX audit_by_actor ON audit (actor_name COLLATE NOCASE);
+        CREATE INDEX audit_by_actor_id ON audit (actor_id);
+        """,
 
         // Camera events (Task 35): the list of kinds reads these three columns of every row, and only these.
         """

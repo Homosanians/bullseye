@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Store;
 
@@ -126,6 +127,8 @@ public static class InvitesApi
         SessionTokens tokens = accounts.OpenSessionFromBrowser(user.Id, SessionMiddleware.BrowserToken(context));
         SessionMiddleware.SetCookies(context, tokens.SessionToken, tokens.BrowserToken);
         ControlLog.InviteAccepted(logger, user.Name, source);
+        context.Record(context.AuditAs(user, AuditActions.InviteAccepted, $"{user.Name} accepted their invite."));
+        context.Record(context.AuditAs(user, AuditActions.SignIn, $"{user.Name} signed in."));
         return Results.NoContent();
     }
 

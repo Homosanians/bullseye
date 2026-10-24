@@ -23,6 +23,7 @@ export const AUDIT_ACTION_LABEL: Record<(typeof AUDIT_ACTIONS)[number], string> 
   user_changed: 'Changed a user',
   user_deleted: 'Deleted a user',
   invite_accepted: 'Accepted an invitation',
+  invite_sent: 'Sent an invitation',
   settings_changed: 'Changed settings',
   device_added: 'Added a camera',
   device_changed: 'Changed a camera',

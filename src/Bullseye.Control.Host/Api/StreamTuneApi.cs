@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Host.Adoption;
+using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Media;
 using Bullseye.Control.Host.Store;
@@ -343,6 +344,12 @@ public static class StreamTuneApi
             TuneResult result = await tuning.ApplyAsync(target, wanted, context.RequestAborted).ConfigureAwait(false);
             ControlLog.StreamTuned(logger, resolved.Role, resolved.Kind, resolved.Id, user, changes, result.Differences.Count, result.RestartExpected);
             afterApplied?.Invoke(result);
+            if (resolved.Kind == "device")
+            {
+                string cameraName = context.RequestServices.GetService<CameraStore>()?.Find(resolved.Id)?.Name ?? resolved.Id;
+                context.Record(AuditActions.DeviceChanged, $"{user} changed the {resolved.Role} stream settings of {cameraName}.", resolved.Id);
+            }
+
             return Results.Ok(new EncoderAppliedModel(
                 Values(wanted),
                 result.ReadBack is null ? null : Values(result.ReadBack),

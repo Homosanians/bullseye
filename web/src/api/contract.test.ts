@@ -38,8 +38,6 @@ const API_ONLY: readonly string[] = [
  * for each group).
  */
 const NOT_YET_SERVED: readonly string[] = [
-  // Task 14: the audit log.
-  'GET logs/audit',
   // Tasks 16 and 17: the mail server and push (Task 15 serves the rules and the test).
   'GET notifications/push/key',
   'GET notifications/push/subscriptions',

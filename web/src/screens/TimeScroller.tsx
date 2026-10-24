@@ -574,6 +574,7 @@ export function TimeScroller({
   const boxClock = useZoneClock();
   const clock = given ?? boxClock;
   const scale = useRef<HTMLDivElement>(null);
+  const root = useRef<HTMLElement>(null);
   const dayButton = useRef<HTMLButtonElement>(null);
   const [choosing, setChoosing] = useState(false);
   const height = useHeight(scale, horizontal);
@@ -930,11 +931,12 @@ export function TimeScroller({
     const node = scale.current;
     if (!node) return;
     const onWheel = (event: WheelEvent) => {
+      // Over the scale the wheel is the scale's, whether or not it can move on: never the page's.
+      event.preventDefault();
       const here = latest.current;
       stopMotion();
       const lines = event.deltaMode === 1 ? WHEEL_LINE_PX : event.deltaMode === 2 ? here.height : 1;
       if (event.ctrlKey) {
-        event.preventDefault();
         const sum = wheelZoom.current;
         const at = frameClock();
         if (at - sum.at > WHEEL_ZOOM_REST_MS) sum.sum = 0;
@@ -981,6 +983,20 @@ export function TimeScroller({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [horizontal]);
 
+  // The rest of the scroller (its head, the zoom and jump buttons) consumes the wheel too, so the
+  // page or grid behind it never scrolls under a pointer that is over the scroller.
+  useEffect(() => {
+    const node = root.current;
+    if (!node) return;
+    const onWheel = (event: WheelEvent) => {
+      if (!scale.current?.contains(event.target as Node)) event.preventDefault();
+    };
+    node.addEventListener('wheel', onWheel, { passive: false });
+    return () => {
+      node.removeEventListener('wheel', onWheel);
+    };
+  }, []);
+
   /** What the track says at a moment, in words; null while it is not known (no coverage, or loading there). */
   const wordsAt = (timeMs: number): string | null => {
     if (loadingAt(unloaded, timeMs)) return 'Loading…';
@@ -1021,6 +1037,7 @@ export function TimeScroller({
 
   return (
     <section
+      ref={root}
       className={styles.scroller}
       aria-label="Time"
       data-horizontal={horizontal ? '' : undefined}

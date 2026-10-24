@@ -44,6 +44,17 @@ public class MediaLinkTests
     }
 
     [Fact]
+    public void A_clip_may_be_locked_only_while_a_media_core_of_the_right_revision_answers()
+    {
+        MediaLinkSnapshot answering(int revision) => MediaLinkSnapshot.Initial with { Reachable = true, Status = new Wire.StatusReply { ContractRevision = revision } };
+
+        Assert.False(MediaLinkSnapshot.Initial.CoreKeepsLockedFootage);
+        Assert.False(answering(1).CoreKeepsLockedFootage);
+        Assert.True(answering(2).CoreKeepsLockedFootage);
+        Assert.False((answering(2) with { Reachable = false }).CoreKeepsLockedFootage);
+    }
+
+    [Fact]
     public async Task Nothing_is_pushed_while_nothing_was_ever_configured()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
@@ -144,11 +155,13 @@ public class MediaLinkTests
         Assert.Equal((12L, 1L, false), (hold.Runs, hold.Database, hold.AnotherControlPlane));
         Assert.Equal(["gate"], hold.WouldStop);
 
+        await AuditHooksTests.StartAuditAsync(host);
         using HttpResponseMessage confirmed = await host.Client.PostAsync("api/v1/media/replace", null);
         Assert.Equal(System.Net.HttpStatusCode.NoContent, confirmed.StatusCode);
         Wire.DesiredConfiguration pushed = await host.Media.AppliedAsync(_ => true);
 
         Assert.Equal((13L, "yard"), (pushed.Version, Assert.Single(pushed.Cameras).Id));
+        Assert.Contains(await AuditHooksTests.FlushAuditAsync(host), row => row.Action == "media_replaced" && row.Description == "admin let this database's configuration replace the recorder's.");
         Assert.Null(host.Link.Snapshot.ReplacementHeld);
         Assert.Contains(host.Logs.Lines, line => line.Message.Contains("admin confirmed at", StringComparison.Ordinal) && line.Message.Contains("1 camera(s) it records will stop", StringComparison.Ordinal));
     }

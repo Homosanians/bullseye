@@ -595,6 +595,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
   );
   addAudit(600, 'user_created', 'user', 'Admin', null, 'Admin made the user Ben.');
   addAudit(610, 'invite_accepted', 'user', 'Ben', null, 'Ben accepted an invitation.');
+  addAudit(615, 'invite_sent', 'user', 'Admin', null, 'Admin sent an invite to Ben.');
   addAudit(700, 'user_changed', 'user', 'Admin', null, 'Admin changed the access of Ann.');
   addAudit(900, 'user_deleted', 'user', 'Admin', null, 'Admin removed the user Carl.');
   addAudit(1000, 'password_changed', 'user', 'Ann', null, 'Ann changed her password.');

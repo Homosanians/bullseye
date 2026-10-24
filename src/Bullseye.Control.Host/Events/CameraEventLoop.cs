@@ -419,7 +419,8 @@ internal sealed class CameraEventLoop(
                 long refused = _folder.Refused - _refusedSeen;
                 _refusedSeen = _folder.Refused;
                 dropped.Add(refused, new KeyValuePair<string, object?>("camera", camera.Id));
-                ControlLog.CameraEventsPulsesRefused(logger, camera.Id, (int)Math.Min(refused, int.MaxValue), PulseFolder.MaxOpen);
+                int count = (int)Math.Min(refused, int.MaxValue);
+                ControlLog.CameraEventsPulsesRefused(logger, camera.Id, count, PulseFolder.MaxOpen);
             }
 
             foreach (PulseAction action in actions)

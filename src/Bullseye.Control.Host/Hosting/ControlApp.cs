@@ -133,6 +133,8 @@ public static class ControlApp
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
         builder.Services.AddSingleton(services => new VideoMeasurements(services.GetRequiredService<Meter>()));
         builder.Services.AddSingleton(_ => new RecordingRelayLimit());
+        builder.Services.AddSingleton(_ => new ViewAuditThrottle());
+        builder.Services.AddSingleton(_ => new RefusedSignInFold());
         // Keyframe requests to cameras when a picture hands over to a stream (Task 49).
         builder.Services.AddSingleton(services => new KeyframeRequests(
             services.GetRequiredService<CameraStore>(),
@@ -512,6 +514,7 @@ public static class ControlApp
         VideoApi.Map(api);
         EventsApi.Map(api);
         CameraEventsApi.Map(api);
+        LogsApi.Map(api);
         NotificationsApi.Map(api);
         NetworkApi.Map(api);
 
