@@ -1,0 +1,298 @@
+import { FolderPlus } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { useApi } from '../../api/context';
+import { usePermissions } from '../../api/permissions';
+import type { CaseSummary, StreamRole } from '../../api/types';
+import { Button } from '../../components/Button';
+import { Icon } from '../../components/Icon';
+import { Modal, ModalActions } from '../../components/Modal';
+import { Select } from '../../components/Select';
+import { Toast, ToastRegion, ToastRow } from '../../components/Toast';
+import { TextInput } from '../../components/TextInput';
+import { describeError } from '../errors';
+import { ErrorAlert } from '../ErrorAlert';
+import { fromLocalInput, KEPT_ADDING, refusalOf, toLocalInput, type FieldName } from './caseText';
+import styles from './cases.module.css';
+
+/** A clip opens 30 s before the playhead and ends 30 s after it. */
+const AROUND_MS = 30_000;
+const NEW_CASE = 'new';
+const TOAST_MS = 8000;
+
+export interface AddToCaseDialogProps {
+  cameraId: string;
+  cameraName: string;
+  /** The playhead, in UTC ms. */
+  playheadMs: number;
+  /** The stream the view plays: `main` is HQ, `sub` LQ. */
+  stream: StreamRole;
+  onClose: () => void;
+  /** The clip is in the case. */
+  onAdded: (added: { caseId: string; title: string }) => void;
+}
+
+/**
+ * Adds a clip of the one-camera view to a case: the span around the playhead (editable), the
+ * stream in view, an open case or a new one, and a note. A refusal of the server is said under
+ * the field it is about. If the case was made and the clip then refused, the case is kept and
+ * chosen, so that a second try does not make another.
+ */
+export function AddToCaseDialog({
+  cameraId,
+  cameraName,
+  playheadMs,
+  stream,
+  onClose,
+  onAdded,
+}: AddToCaseDialogProps) {
+  const api = useApi();
+  const [open, setOpen] = useState<CaseSummary[] | null>(null);
+  const [loadFailure, setLoadFailure] = useState<string | null>(null);
+  const [caseId, setCaseId] = useState<string>(NEW_CASE);
+  const [title, setTitle] = useState('');
+  const [start, setStart] = useState(() => toLocalInput(playheadMs - AROUND_MS));
+  const [end, setEnd] = useState(() => toLocalInput(playheadMs + AROUND_MS));
+  const [note, setNote] = useState('');
+  const [errors, setErrors] = useState<Partial<Record<FieldName, string>>>({});
+  const [failure, setFailure] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    api.listCases().then(
+      (all) => {
+        if (!alive) return;
+        const mine = all.filter((each) => each.status === 'open');
+        setOpen(mine);
+        const first = mine[0];
+        if (first) setCaseId(first.id);
+      },
+      (error: unknown) => {
+        if (!alive) return;
+        setLoadFailure(describeError(error).title);
+        setOpen([]);
+      },
+    );
+    return () => {
+      alive = false;
+    };
+  }, [api]);
+
+  async function add() {
+    const startMs = fromLocalInput(start);
+    const endMs = fromLocalInput(end);
+    const found: Partial<Record<FieldName, string>> = {};
+    if (Number.isNaN(startMs)) found.start = 'Enter the start of the clip.';
+    if (Number.isNaN(endMs)) found.end = 'Enter the end of the clip.';
+    if (!Number.isNaN(startMs) && !Number.isNaN(endMs) && endMs <= startMs) {
+      found.end = 'The end must be after the start.';
+    }
+    if (caseId === NEW_CASE && title.trim() === '') found.title = 'Name the new case.';
+    setErrors(found);
+    setFailure(null);
+    if (Object.keys(found).length > 0) return;
+
+    setBusy(true);
+    let target = caseId;
+    let targetTitle = open?.find((each) => each.id === caseId)?.title ?? '';
+    try {
+      if (caseId === NEW_CASE) {
+        const made = await api.createCase(title.trim());
+        target = made.id;
+        targetTitle = made.title;
+        // Kept from here on: a refused clip must not make a second case on the next try.
+        setOpen((was) => [
+          ...(was ?? []),
+          {
+            id: made.id,
+            title: made.title,
+            status: 'open',
+            clipCount: 0,
+            cameraIds: [],
+            ownerName: made.ownerName,
+            updatedAt: made.updatedAt,
+          },
+        ]);
+        setCaseId(made.id);
+      }
+      await api.addClip(target, {
+        cameraId,
+        stream,
+        start: new Date(startMs).toISOString(),
+        end: new Date(endMs).toISOString(),
+        ...(note.trim() === '' ? {} : { note: note.trim() }),
+      });
+      onAdded({ caseId: target, title: targetTitle });
+    } catch (error) {
+      const refusal = refusalOf(error);
+      setErrors(refusal.fields);
+      setFailure(refusal.other === null ? null : describeError(refusal.other).title);
+      setBusy(false);
+    }
+  }
+
+  const options = [
+    ...(open ?? []).map((each) => ({ value: each.id, label: each.title })),
+    { value: NEW_CASE, label: 'New case…' },
+  ];
+
+  return (
+    <Modal title="Add to case" onClose={onClose}>
+      <form
+        className={styles.addForm}
+        aria-label="Add to case"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void add();
+        }}
+      >
+        <p className={styles.hint}>
+          {cameraName}, {stream === 'main' ? 'HQ' : 'LQ'}. {KEPT_ADDING}
+        </p>
+        <div className={styles.timesRow}>
+          <TextInput
+            label="Start"
+            type="datetime-local"
+            step={1}
+            value={start}
+            error={errors.start}
+            onChange={(event) => {
+              setStart(event.target.value);
+            }}
+          />
+          <TextInput
+            label="End"
+            type="datetime-local"
+            step={1}
+            value={end}
+            error={errors.end}
+            onChange={(event) => {
+              setEnd(event.target.value);
+            }}
+          />
+        </div>
+        <div className={styles.field}>
+          <Select
+            label="Case"
+            options={options}
+            value={caseId}
+            disabled={open === null}
+            invalid={errors.case !== undefined}
+            onChange={(event) => {
+              setCaseId(event.target.value);
+            }}
+          />
+          {errors.case && <p className={styles.fieldError}>{errors.case}</p>}
+        </div>
+        {caseId === NEW_CASE && (
+          <TextInput
+            label="Title of the new case"
+            value={title}
+            maxLength={200}
+            error={errors.title}
+            onChange={(event) => {
+              setTitle(event.target.value);
+            }}
+          />
+        )}
+        <TextInput
+          label="Note"
+          value={note}
+          placeholder="Describe what this clip shows"
+          error={errors.note}
+          onChange={(event) => {
+            setNote(event.target.value);
+          }}
+        />
+        {loadFailure && <p className={styles.fieldError}>{loadFailure}</p>}
+        <ErrorAlert className={styles.alert}>{failure}</ErrorAlert>
+        <ModalActions>
+          <Button block onClick={onClose}>
+            Cancel
+          </Button>
+          <Button block variant="primary" type="submit" disabled={busy || open === null}>
+            Add
+          </Button>
+        </ModalActions>
+      </form>
+    </Modal>
+  );
+}
+
+export interface AddToCaseButtonProps {
+  cameraId: string;
+  cameraName: string;
+  /** The playhead in UTC ms, or null while the picture has no time. */
+  playheadMs: number | null;
+  stream: StreamRole;
+  /** The bar's own button class, so that the button is one of its slots. */
+  className?: string;
+}
+
+/**
+ * The "Add to case" button of the playback bar, with its dialog and the toast that follows. Shown
+ * only to a user who may play back (the server refuses anyone else all the same). The button
+ * always takes its place when shown, so the bar's other buttons never move.
+ */
+export function AddToCaseButton({
+  cameraId,
+  cameraName,
+  playheadMs,
+  stream,
+  className,
+}: AddToCaseButtonProps) {
+  const { has } = usePermissions();
+  const [asking, setAsking] = useState<number | null>(null);
+  const [added, setAdded] = useState<{ caseId: string; title: string } | null>(null);
+  if (!has('playback')) return null;
+  return (
+    <>
+      <button
+        type="button"
+        className={className}
+        aria-label="Add to case"
+        title="Add to case"
+        disabled={playheadMs === null}
+        onClick={() => {
+          if (playheadMs !== null) setAsking(Math.round(playheadMs));
+        }}
+      >
+        <Icon icon={FolderPlus} />
+      </button>
+      {asking !== null && (
+        <AddToCaseDialog
+          cameraId={cameraId}
+          cameraName={cameraName}
+          playheadMs={asking}
+          stream={stream}
+          onClose={() => {
+            setAsking(null);
+          }}
+          onAdded={(result) => {
+            setAsking(null);
+            setAdded(result);
+          }}
+        />
+      )}
+      {createPortal(
+        <ToastRegion className={styles.toastCorner}>
+          {added && (
+            <Toast
+              title={`Added to ${added.title}`}
+              dismissAfterMs={TOAST_MS}
+              onDismiss={() => {
+                setAdded(null);
+              }}
+            >
+              <ToastRow done>
+                <a href={`#/cases/${encodeURIComponent(added.caseId)}`}>Open the case</a>
+              </ToastRow>
+            </Toast>
+          )}
+        </ToastRegion>,
+        document.body,
+      )}
+    </>
+  );
+}
