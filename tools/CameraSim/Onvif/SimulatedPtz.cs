@@ -33,6 +33,9 @@ public sealed record SimulatedPtz
     /// <summary>True: the node offers a field-of-view translation space for relative moves, as well as the generic one.</summary>
     public bool FovTranslation { get; init; } = true;
 
+    /// <summary>True: the node does not say how many presets it holds (it lists 0), so a full table shows only when SetPreset is refused.</summary>
+    public bool HidesPresetLimit { get; init; }
+
     /// <summary>How many presets the camera holds at most.</summary>
     public int PresetSlots { get; init; } = 8;
 

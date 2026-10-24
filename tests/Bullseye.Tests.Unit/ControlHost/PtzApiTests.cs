@@ -730,6 +730,23 @@ public class PtzApiTests
     }
 
     [Fact]
+    public async Task A_camera_that_hides_its_preset_limit_and_refuses_a_new_preset_when_full_gets_a_plain_no_free_slot_answer()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzBlind with { Ptz = new SimulatedPtz { ReportsPosition = false, SupportsAbsolute = false, FovTranslation = false, PresetSlots = 3, HidesPresetLimit = true } });
+        JsonElement tested = await PostAsync(rig, "self-test", new { consent = true });
+        Assert.True(tested.GetProperty("capabilities").GetProperty("canSavePreset").GetBoolean());
+        await PostAsync(rig, "presets", new { name = "One" });
+
+        JsonElement full = await PostAsync(rig, "presets", new { name = "Two" }, HttpStatusCode.UnprocessableEntity);
+
+        Assert.Equal("urn:bullseye:problem:ptz-cannot-save-presets", full.GetProperty("type").GetString());
+        Assert.Equal("The camera has no free preset slot", full.GetProperty("title").GetString());
+        Assert.DoesNotContain("TooManyPresets", full.ToString(), StringComparison.Ordinal);
+        using OnvifPtz direct = await DriverAsync(rig.Responder);
+        Assert.Equal(["Door", "Gate", "One"], (await direct.GetPresetsAsync(CancellationToken.None)).Select(preset => preset.Name).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
     public async Task A_camera_that_will_not_remove_the_test_preset_keeps_one_and_the_result_names_it()
     {
         await using Rig rig = await RigAsync(SimulatedCamera.PtzFull with { Ptz = new SimulatedPtz { IgnoresPresetRemoval = true } });
