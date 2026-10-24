@@ -274,6 +274,44 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "A session asked for more than {Limit} recordings at once; one was refused")]
     public static partial void RecordingsBusy(ILogger logger, int limit);
 
+    // Task 9 (users, invites). EventIds 4100-4119 are this task's block; the file's other lines carry none, so these carry none either.
+    // No line here holds a password, an invite token or an e-mail address.
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The stored {Which} scope of user {UserId} cannot be read; the user is given no cameras until an admin sets it again")]
+    public static partial void DamagedScope(ILogger logger, string userId, string which);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Admin} made user {UserId} ({Level}, {Status})")]
+    public static partial void UserCreated(ILogger logger, string admin, string userId, string level, string status);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Admin} changed user {UserId}; their sessions ended: {SessionsEnded}")]
+    public static partial void UserChanged(ILogger logger, string admin, string userId, bool sessionsEnded);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Admin} deleted user {UserId}")]
+    public static partial void UserDeleted(ILogger logger, string admin, string userId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Admin} made a new invite for user {UserId}")]
+    public static partial void InviteIssued(ILogger logger, string admin, string userId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Admin} set a new password for user {UserId}, to be changed at the next sign-in")]
+    public static partial void PasswordSetByAdmin(ILogger logger, string admin, string userId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{User} accepted an invite from {Source}")]
+    public static partial void InviteAccepted(ILogger logger, string user, IPAddress? source);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "An invite from {Source} was not valid: unknown, used or expired")]
+    public static partial void InviteRefused(ILogger logger, IPAddress? source);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Invite attempts from {Source} were turned away for {RetryAfterSeconds} s: too many that were not valid")]
+    public static partial void InviteTurnedAway(ILogger logger, IPAddress? source, int retryAfterSeconds);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{User} changed their password from {Source}")]
+    public static partial void PasswordChanged(ILogger logger, string user, IPAddress? source);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A password change from {Source} was refused: the current password was wrong")]
+    public static partial void PasswordChangeRefused(ILogger logger, IPAddress? source);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{UserId} asked for {Method} {Path} and must change their password first")]
+    public static partial void PasswordChangeRequired(ILogger logger, string userId, string method, PathString path);
+
     // The event log, the event bus and the audit writer (Phase 1b, Task 10). Event ids 4120 to 4139 are
     // Task 10's, but this file sets no event ids on any line, so none is set here either. No line holds an
     // address, a token or a camera's login; a camera is named by its id.

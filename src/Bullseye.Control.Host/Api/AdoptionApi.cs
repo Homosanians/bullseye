@@ -399,7 +399,7 @@ public static class AdoptionApi
         ConfirmOutcome outcome;
         try
         {
-            outcome = await adoptions.ConfirmAsync(id, context.RequestAborted, chosenName).ConfigureAwait(false);
+            outcome = await adoptions.ConfirmAsync(id, context.RequestAborted, chosenName, context.SignedInUser()?.Id).ConfigureAwait(false);
         }
         catch (AdoptionGoneException)
         {

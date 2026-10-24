@@ -26,7 +26,7 @@ public static class SessionApi
         RouteGroupBuilder session = api.MapGroup(string.Empty).WithTags("Session");
 
         session.MapGet("session", (HttpContext context, AccountStore accounts) =>
-            context.SignedInUser() is { } user ? SessionModel.SignedIn(user.Name)
+            context.SignedInUser() is { } user ? SessionModel.SignedIn(user)
             : accounts.AnyUser() ? SessionModel.SignedOut
             : SessionModel.Setup)
             .AllowWithoutSession()
@@ -54,9 +54,18 @@ public static class SessionApi
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
-        // Sign-out is checked with AddCamera only because the Phase 1 action list has no "any
-        // signed-in user" action and the one user is an admin. When Phase 5 adds viewers, sign-out
-        // states no action and relies on the session gate alone (Access.UseSessionGate).
+        // Any signed-in user may sign out and change their own password: UseApp is the action for "open the app at all".
+        session.MapPut("session/password", ChangePasswordAsync)
+            .RequireAccess(AccessAction.UseApp)
+            .WithName("ChangePassword")
+            .TakesJson<ChangePasswordRequest>()
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
+            .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
+
         session.MapDelete("session", (HttpContext context, AccountStore accounts, Bullseye.Control.Host.Ptz.IPtzSessionEnds ptz, ILoggerFactory loggers) =>
         {
             accounts.CloseSession(SessionMiddleware.SessionToken(context));
@@ -78,7 +87,7 @@ public static class SessionApi
             ControlLog.SignedOut(logger, user.Name);
             return Results.NoContent();
         })
-        .RequireAccess(AccessAction.AddCamera)
+        .RequireAccess(AccessAction.UseApp)
         .WithName("SignOut")
         .Produces(StatusCodes.Status204NoContent);
     }
@@ -128,7 +137,67 @@ public static class SessionApi
         ControlLog.FirstAdmin(logger, user.Name, "on the first-run screen");
         SessionTokens tokens = accounts.OpenSessionFromBrowser(user.Id, browserToken: null);
         SessionMiddleware.SetCookies(context, tokens.SessionToken, tokens.BrowserToken);
-        return Results.Ok(SessionModel.SignedIn(user.Name));
+        return Results.Ok(SessionModel.SignedIn(user));
+    }
+
+    private static async Task<IResult> ChangePasswordAsync(HttpContext context, AccountStore accounts, SignInService signIn, ILoggerFactory loggers)
+    {
+        JsonBody.Read<ChangePasswordRequest> body = await JsonBody.ReadAsync<ChangePasswordRequest>(context, MaxCredentialsBytes).ConfigureAwait(false);
+        if (body.Problem is not null)
+        {
+            return body.Problem;
+        }
+
+        ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
+        UserRecord user = context.SignedInUser()!;
+        IPAddress? source = ClientAddress.Of(context);
+        ChangePasswordRequest request = body.Value!;
+
+        // The current password goes through the sign-in throttle, so this route is no way to guess passwords unthrottled.
+        PasswordCheck check;
+        try
+        {
+            check = await signIn.CheckPasswordAsync(user.Name, request.CurrentPassword, source, SessionMiddleware.BrowserToken(context), context.RequestAborted).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+        {
+            return Results.Empty;
+        }
+
+        if (check.Outcome == SignInOutcome.TooManyAttempts)
+        {
+            ControlLog.SignInTurnedAway(logger, source, check.RetryAfterSeconds);
+            context.Response.Headers.RetryAfter = check.RetryAfterSeconds.ToString(CultureInfo.InvariantCulture);
+            return Problems.Of(StatusCodes.Status429TooManyRequests, Problems.TooManyAttempts, "Too many attempts to sign in", "Wait as long as Retry-After says and try again.");
+        }
+
+        if (check.Outcome == SignInOutcome.Refused)
+        {
+            ControlLog.PasswordChangeRefused(logger, source);
+            return Problems.Of(
+                StatusCodes.Status422UnprocessableEntity,
+                Problems.SignInRefused,
+                "The current password is wrong",
+                errors: [new FieldError("currentPassword", "This is not your current password.")]);
+        }
+
+        if (AccountRules.CheckPassword(request.NewPassword, user.Name) is { } problem)
+        {
+            return Problems.Invalid(new FieldError("newPassword", problem.Message));
+        }
+
+        try
+        {
+            // This session and this browser stay; every other session and known browser of the user ends.
+            accounts.ChangePassword(user.Id, request.NewPassword!, SessionMiddleware.SessionToken(context), SessionMiddleware.BrowserToken(context));
+        }
+        catch (ArgumentException)
+        {
+            return Problems.Invalid(new FieldError("newPassword", "This password cannot be used."));
+        }
+
+        ControlLog.PasswordChanged(logger, user.Name, source);
+        return Results.NoContent();
     }
 
     private static async Task<IResult> SignInAsync(HttpContext context, AccountStore accounts, SignInService signIn, ILoggerFactory loggers)
@@ -164,7 +233,7 @@ public static class SessionApi
         {
             ControlLog.SignedIn(logger, result.User!.Name, source);
             SessionMiddleware.SetCookies(context, result.SessionToken!, result.BrowserToken!);
-            return Results.Ok(SessionModel.SignedIn(result.User.Name));
+            return Results.Ok(SessionModel.SignedIn(result.User));
         }
 
         if (previous is not null)

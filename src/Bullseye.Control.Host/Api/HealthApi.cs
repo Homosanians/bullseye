@@ -21,8 +21,8 @@ public static class HealthApi
         api.MapGet("health", (HealthReport report) => report.Now())
             .WithName("GetHealth").WithTags("Health")
 
-            // AddCamera for the same reason sign-out uses it (Task 18): the action list has no "any signed-in user".
-            .RequireAccess(AccessAction.AddCamera)
+            // UseApp: any signed-in user.
+            .RequireAccess(AccessAction.UseApp)
             .Produces<HealthModel>();
 
         // For the container's health check, which has no session. It says whether the control plane answers and
