@@ -1,6 +1,7 @@
 using System.Globalization;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Media;
 using Bullseye.Control.Host.Store;
 using Wire = Bullseye.Contracts.Media;
@@ -18,10 +19,11 @@ public static class HealthApi
     public static void Map(RouteGroupBuilder api)
     {
         ArgumentNullException.ThrowIfNull(api);
-        api.MapGet("health", (HealthReport report) => report.Now())
+        api.MapGet("health", (HttpContext context, HealthReport report) => For(context.Principal(), report.Now()))
             .WithName("GetHealth").WithTags("Health")
 
-            // UseApp: any signed-in user.
+            // UseApp: any signed-in user, who is told of the cameras they may watch and of the recorder not answering (Q3), and
+            // not of the rest of the box.
             .RequireAccess(AccessAction.UseApp)
             .Produces<HealthModel>();
 
@@ -33,6 +35,29 @@ public static class HealthApi
             .WithName("GetReady").WithTags("Health")
             .AllowWithoutSession()
             .Produces<ReadyModel>();
+    }
+
+    /// <summary>
+    /// Health as <paramref name="who"/> may see it. An admin sees all of it. Anyone else keeps an alert about a camera they may
+    /// watch and the recorder not answering (Q3: their live view stops with it), and drops every other alert, the camera-less ones
+    /// too; the status is that of the alerts kept, so a dropped error does not colour it. The storage figures stay (they are the
+    /// box's), without the per-stream rows of cameras the user may not watch.
+    /// </summary>
+    internal static HealthModel For(Principal? who, HealthModel health)
+    {
+        ArgumentNullException.ThrowIfNull(health);
+        if (who?.User.Role == Role.Admin)
+        {
+            return health;
+        }
+
+        bool MayWatch(string? camera) => camera is not null && AccessControl.Decide(who, AccessAction.ViewLive, camera).Allowed;
+        List<HealthAlertModel> kept = [.. health.Alerts.Where(alert => alert.Kind == AlertKinds.MediaCoreUnreachable || MayWatch(alert.CameraId))];
+        string status = kept.Exists(alert => alert.Severity == "error") ? "error" : kept.Exists(alert => alert.Severity != "info") ? "warning" : "ok";
+        StorageHealthModel? storage = health.Storage is { } figures
+            ? figures with { Streams = [.. figures.Streams.Where(stream => MayWatch(stream.CameraId))] }
+            : null;
+        return new HealthModel(status, kept, storage);
     }
 }
 
