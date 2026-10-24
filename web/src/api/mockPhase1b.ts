@@ -67,17 +67,21 @@ export type Phase1bHandlers = {
   ) => Answer<ApiRoutes[Key]['response']>;
 };
 
-const ok = <Body>(status: 200 | 201, body: Body): Answer<Body> => ({ kind: 'ok', status, body });
+export const ok = <Body>(status: 200 | 201, body: Body): Answer<Body> => ({
+  kind: 'ok',
+  status,
+  body,
+});
 const noContent: Answer<undefined> = { kind: 'ok', status: 204, body: undefined };
-const problem = (status: number, title: string, extra: Partial<ProblemDetails> = {}) =>
+export const problem = (status: number, title: string, extra: Partial<ProblemDetails> = {}) =>
   ({
     kind: 'problem',
     problem: { type: 'about:blank', title, status, ...extra },
   }) satisfies Answer<never>;
-const invalid = (title: string, errors: FieldError[]) =>
+export const invalid = (title: string, errors: FieldError[]) =>
   problem(422, title, { type: PROBLEM_VALIDATION, errors });
-const notFound = (title: string) => problem(404, title, { type: PROBLEM_NOT_FOUND });
-const forbidden = () => problem(403, 'You may not do this', { type: PROBLEM_FORBIDDEN });
+export const notFound = (title: string) => problem(404, title, { type: PROBLEM_NOT_FOUND });
+export const forbidden = () => problem(403, 'You may not do this', { type: PROBLEM_FORBIDDEN });
 
 export interface Phase1bEnv {
   /** The mock's clock, in Unix milliseconds. */
@@ -104,6 +108,10 @@ export interface Phase1b {
   requirePasswordChange(userId: string, required?: boolean): void;
   /** Back to the user the box starts as: signing out ends an accepted invite's sign-in. */
   resetUser(): void;
+  /** Whether the signed-in user may see an event with this camera: the rule of `GET events`. */
+  maySeeEvent(event: Pick<BoxEventModel, 'cameraId'>): boolean;
+  /** Whether the signed-in user may play back this camera's footage. */
+  mayPlayBack(cameraId: string): boolean;
 }
 
 const BASE = 'https://bullseye.example.com';
@@ -459,8 +467,9 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
   events.sort((a, b) => Date.parse(b.start) - Date.parse(a.start));
 
   /** What the signed-in user may see: system events are for admins; camera events follow Live and the view scope. */
-  const visibleEvents = () =>
-    events.filter((event) => (event.cameraId === null ? isAdmin() : mayWatch(event.cameraId)));
+  const maySeeEvent = (event: Pick<BoxEventModel, 'cameraId'>) =>
+    event.cameraId === null ? isAdmin() : mayWatch(event.cameraId);
+  const visibleEvents = () => events.filter(maySeeEvent);
 
   /** Reads `limit`, `from` and `to` of a listing; a refused value is the 422 the server gives. */
   function listingErrors(query: URLSearchParams): FieldError[] {
@@ -1508,5 +1517,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     resetUser: () => {
       currentId = startId;
     },
+    maySeeEvent,
+    mayPlayBack: (cameraId) => mayWatch(cameraId) && may('playback'),
   };
 }
