@@ -9,10 +9,10 @@ public sealed class OpenEventsTests
     private const string Offline = SystemEventKinds.CameraOffline;
 
     [Fact]
-    public void Ensure_starts_an_event_once_writes_it_and_announces_it()
+    public async Task Ensure_starts_an_event_once_writes_it_and_announces_it()
     {
         using var harness = new LogsHarness();
-        List<EventChange> heard = Listen(harness);
+        Heard heard = Listen(harness);
 
         BoxEvent first = harness.Open.Ensure(Source, Offline, "gate", "camera", EventSeverity.Warning, "Gate stopped sending video.");
         BoxEvent again = harness.Open.Ensure(Source, Offline, "gate", "camera", EventSeverity.Warning, "Gate stopped sending video.");
@@ -21,7 +21,7 @@ public sealed class OpenEventsTests
         Assert.Equal(first.Id, Assert.Single(harness.Events.OpenEvents()).Id);
         Assert.Equal("camera", first.Data["key"]);
         Assert.Equal(harness.Time.GetUtcNow(), first.StartUtc);
-        Eventually(() => heard.Count == 1);
+        await heard.ReachAsync(1);
         Assert.Equal(EventPhase.Started, heard[0].Phase);
     }
 
@@ -38,10 +38,10 @@ public sealed class OpenEventsTests
     }
 
     [Fact]
-    public void Ensure_on_an_open_event_updates_its_message_and_severity_and_keeps_its_start()
+    public async Task Ensure_on_an_open_event_updates_its_message_and_severity_and_keeps_its_start()
     {
         using var harness = new LogsHarness();
-        List<EventChange> heard = Listen(harness);
+        Heard heard = Listen(harness);
         BoxEvent first = harness.Open.Ensure(Source, SystemEventKinds.StorageProblem, null, "disk-too-slow", EventSeverity.Warning, "The disk is slow.");
         harness.Time.Advance(TimeSpan.FromMinutes(1));
 
@@ -50,7 +50,7 @@ public sealed class OpenEventsTests
         Assert.Equal((first.Id, first.StartUtc), (changed.Id, changed.StartUtc));
         BoxEvent stored = Assert.Single(harness.Events.OpenEvents());
         Assert.Equal((EventSeverity.Error, "The disk cannot keep up."), (stored.Severity, stored.Message));
-        Eventually(() => heard.Count == 2);
+        await heard.ReachAsync(2);
         Assert.Equal([EventPhase.Started, EventPhase.Updated], heard.Select(change => change.Phase));
     }
 
@@ -68,10 +68,10 @@ public sealed class OpenEventsTests
     }
 
     [Fact]
-    public void Close_ends_the_event_writes_its_end_and_announces_it_and_a_second_close_does_nothing()
+    public async Task Close_ends_the_event_writes_its_end_and_announces_it_and_a_second_close_does_nothing()
     {
         using var harness = new LogsHarness();
-        List<EventChange> heard = Listen(harness);
+        Heard heard = Listen(harness);
         harness.Open.Ensure(Source, Offline, "gate", "camera", EventSeverity.Warning, "m");
         harness.Time.Advance(TimeSpan.FromMinutes(2));
 
@@ -82,7 +82,7 @@ public sealed class OpenEventsTests
         Assert.Null(again);
         Assert.Empty(harness.Open.Open());
         Assert.Empty(harness.Events.OpenEvents());
-        Eventually(() => heard.Count == 2);
+        await heard.ReachAsync(2);
         Assert.Equal([EventPhase.Started, EventPhase.Ended], heard.Select(change => change.Phase));
     }
 
@@ -99,28 +99,48 @@ public sealed class OpenEventsTests
         Assert.Empty(harness.Events.OpenEvents());
     }
 
-    private static List<EventChange> Listen(LogsHarness harness)
+    private static Heard Listen(LogsHarness harness)
     {
-        List<EventChange> heard = [];
+        var heard = new Heard();
         harness.Bus.Subscribe("test", (change, _) =>
         {
-            lock (heard)
-            {
-                heard.Add(change);
-            }
-
+            heard.Add(change);
             return ValueTask.CompletedTask;
         });
         return heard;
     }
 
-    private static void Eventually(Func<bool> condition)
+    /// <summary>The changes a subscriber was handed, with a way to wait for a number of them without polling.</summary>
+    private sealed class Heard : List<EventChange>
     {
-        DateTime limit = DateTime.UtcNow.AddSeconds(30);
-        while (!condition())
+        private readonly Lock _gate = new();
+        private readonly List<(int Count, TaskCompletionSource Done)> _waiters = [];
+
+        public new void Add(EventChange change)
         {
-            Assert.True(DateTime.UtcNow < limit, "The condition did not come true in time.");
-            Thread.Sleep(5);
+            lock (_gate)
+            {
+                base.Add(change);
+                foreach ((int count, TaskCompletionSource done) in _waiters.Where(waiter => Count >= waiter.Count))
+                {
+                    done.TrySetResult();
+                }
+            }
+        }
+
+        public Task ReachAsync(int count)
+        {
+            lock (_gate)
+            {
+                if (Count >= count)
+                {
+                    return Task.CompletedTask;
+                }
+
+                var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                _waiters.Add((count, done));
+                return done.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            }
         }
     }
 }

@@ -72,6 +72,9 @@ public sealed class SystemEventWatch : BackgroundService
         _logger = loggers.CreateLogger(ControlLog.HostCategory);
     }
 
+    /// <summary>A test hook, called when a pass of the loop is over.</summary>
+    internal Action? Passed { get; set; }
+
     /// <summary>One look at the media link. Passes run one at a time; the loop calls this, and a test may too.</summary>
     public void Pass()
     {
@@ -110,6 +113,8 @@ public sealed class SystemEventWatch : BackgroundService
             {
                 ControlLog.SystemEventWatchFailed(_logger, error.GetType().Name);
             }
+
+            Passed?.Invoke();
         }
         while (await WaitAsync(timer, stoppingToken).ConfigureAwait(false));
     }

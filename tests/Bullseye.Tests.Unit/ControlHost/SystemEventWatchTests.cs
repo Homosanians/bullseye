@@ -314,13 +314,15 @@ public sealed class SystemEventWatchTests
         MediaLinkTests.AddCamera(host, "gate");
         OpenEvents open = host.Services.GetRequiredService<OpenEvents>();
 
-        // Its streams never receive: after the delay the host's own watch says so, with nobody calling it.
-        DateTime limit = DateTime.UtcNow.AddSeconds(60);
-        while (open.Open().Count == 0)
+        // Its streams never receive: after the delay the host's own watch says so, with nobody calling it. Each five seconds of the
+        // clock is one pass of the watch, and the test goes on when that pass is over.
+        SystemEventWatch watch = host.Services.GetRequiredService<SystemEventWatch>();
+        for (int pass = 0; pass < 40 && open.Open().Count == 0; pass++)
         {
-            Assert.True(DateTime.UtcNow < limit, "The watch raised nothing.");
+            var passed = new TaskCompletionSource();
+            watch.Passed = () => passed.TrySetResult();
             host.Time.Advance(MediaLink.Interval);
-            await Task.Delay(20);
+            await passed.Task.WaitAsync(TimeSpan.FromSeconds(30));
         }
 
         BoxEvent offline = Assert.Single(open.Open());

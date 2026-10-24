@@ -5163,7 +5163,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ListModelOfBoxEventModel"
+                  "$ref": "#/components/schemas/EventListModel"
                 }
               }
             }
@@ -5822,6 +5822,26 @@
           }
         }
       },
+      "EventListModel": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BoxEventModel"
+            }
+          },
+          "next": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "EventSeverity": {
         "enum": [
           "info",
@@ -5900,20 +5920,6 @@
                 "$ref": "#/components/schemas/StorageHealthModel"
               }
             ]
-          }
-        }
-      },
-      "ListModelOfBoxEventModel": {
-        "required": [
-          "items"
-        ],
-        "type": "object",
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/BoxEventModel"
-            }
           }
         }
       },

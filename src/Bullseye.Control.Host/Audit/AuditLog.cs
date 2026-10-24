@@ -61,6 +61,7 @@ public sealed class AuditLog : IAuditLog, IHostedService, IDisposable
     private Task _writer = Task.CompletedTask;
     private ITimer? _purgeTimer;
     private long _dropped;
+    private readonly HashSet<string> _reported = new(StringComparer.Ordinal);
 
     public AuditLog(AuditStore store, SettingsStore settings, TimeProvider time, ILoggerFactory loggers, Meter meter)
     {
@@ -224,10 +225,16 @@ public sealed class AuditLog : IAuditLog, IHostedService, IDisposable
             _store.Append(batch, _time.GetUtcNow());
             _written.Add(batch.Count);
         }
-        catch (Exception error) when (error is SqliteException or IOException or InvalidOperationException)
+#pragma warning disable CA1031 // Whatever goes wrong, the one writer task must live on: a task that ended would leave every later entry unwritten.
+        catch (Exception error)
+#pragma warning restore CA1031
         {
             // The log is not worth stopping the box for: this batch is lost and the next is tried.
-            ControlLog.AuditNotWritten(_logger, batch.Count, error.GetType().Name);
+            // Said once for each kind of failure, so a disk that stays broken does not fill the log with the same line.
+            if (_reported.Add(error.GetType().Name))
+            {
+                ControlLog.AuditNotWritten(_logger, batch.Count, error.GetType().Name);
+            }
         }
     }
 }

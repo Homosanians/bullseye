@@ -282,7 +282,7 @@ public static class ControlApp
             Path.Combine(options.DataDirectory, LogDatabase.FileName),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
-        builder.Services.AddSingleton(services => new EventStore(services.GetRequiredService<LogDatabase>()));
+        builder.Services.AddSingleton(services => new EventStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new AuditStore(services.GetRequiredService<LogDatabase>()));
         builder.Services.AddSingleton(services => new EventBus(services.GetRequiredService<ILoggerFactory>(), services.GetRequiredService<Meter>()));
         builder.Services.AddSingleton<IEventBus>(services => services.GetRequiredService<EventBus>());

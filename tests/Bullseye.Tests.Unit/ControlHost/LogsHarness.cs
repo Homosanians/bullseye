@@ -25,7 +25,7 @@ internal sealed class LogsHarness : IDisposable
         Logs = new CapturedLogs();
         Loggers = LoggerFactory.Create(builder => builder.SetMinimumLevel(LogLevel.Trace).AddProvider(Logs));
         Database = LogDatabase.Open(System.IO.Path.Combine(Directory.Path, LogDatabase.FileName), Time, Loggers.CreateLogger("test"));
-        Events = new EventStore(Database);
+        Events = new EventStore(Database, Time);
         Audit = new AuditStore(Database);
         Bus = new EventBus(Loggers, _meter);
         Open = new OpenEvents(Events, Bus, Time, Loggers);

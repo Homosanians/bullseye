@@ -20,6 +20,12 @@ namespace Bullseye.Control.Host.Api;
 /// </summary>
 public sealed record BoxEventModel(string Id, string Source, string Kind, string? CameraId, EventSeverity Severity, DateTimeOffset Start, DateTimeOffset? End, string Message);
 
+/// <summary>
+/// The answer to <c>GET events</c>. <paramref name="Next"/> is left out unless the scan stopped before the end of the log with a page
+/// that is not full (the rows it passed were not the user's to see): it is the id to give as <c>before</c> to go on from there.
+/// </summary>
+public sealed record EventListModel(IReadOnlyList<BoxEventModel> Items, [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Next = null);
+
 /// <summary>A text message of the event stream.</summary>
 public sealed record EventStreamMessage(string Type, BoxEventModel Event);
 
@@ -58,7 +64,7 @@ public static class EventsApi
         api.MapGet("events", ListEvents)
             .WithName("ListEvents").WithTags("Events")
             .RequireAccess(AccessAction.UseApp)
-            .Produces<ListModel<BoxEventModel>>()
+            .Produces<EventListModel>()
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         api.MapGet("events/stream", StreamAsync)
@@ -78,6 +84,13 @@ public static class EventsApi
     {
         ArgumentNullException.ThrowIfNull(viewer);
         ArgumentNullException.ThrowIfNull(e);
+        // Q3: the recorder not answering is the one box-wide event everyone sees, because their live view stops too.
+        // Every other event about the whole box is for admins; an event about a camera follows the camera.
+        if (e.Source == EventSources.System && e.Kind == SystemEventKinds.RecorderUnreachable)
+        {
+            return true;
+        }
+
         return e.CameraId is null
             ? viewer.User.Role == Role.Admin
             : AccessControl.Decide(viewer, AccessAction.ViewEvents, e.CameraId).Allowed;
@@ -115,11 +128,14 @@ public static class EventsApi
         }
 
         // Pages are read until the user has as many rows as asked for, so that a user who may see few of them still gets a full page
-        // when there is one; five pages bound the work, and the answer may then be short (the next call goes on from its last row).
+        // when there is one. Five pages bound the work; if they end before the log does and the page is not full, the answer names
+        // where the scan stopped (next), and the caller asks again from there as it would from the last row of a full page.
         List<BoxEventModel> kept = [];
         string? cursor = before;
+        bool more = false;
         for (int page = 0; page < MaxPages && kept.Count < count; page++)
         {
+            more = false;
             IReadOnlyList<BoxEvent> rows = store.List(new EventQuery(start, end, source, kind, camera, cursor, count));
             foreach (BoxEvent row in rows)
             {
@@ -139,9 +155,10 @@ public static class EventsApi
             }
 
             cursor = rows[^1].Id;
+            more = true;
         }
 
-        return Results.Ok(new ListModel<BoxEventModel>(kept));
+        return Results.Ok(new EventListModel(kept, more && kept.Count < count ? cursor : null));
     }
 
     private static DateTimeOffset? Time(string? value, string field, List<FieldError> errors)
@@ -174,7 +191,8 @@ public static class EventsApi
 
         ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
 
-        // A stream lives no longer than the session that opened it: sign-out, a password change and expiry end it.
+        // A stream lives no longer than the session that opened it: sign-out, a password change and expiry end it. The viewer is read once, at the
+        // upgrade, and not again: a change of the user's scope or permissions ends their sessions (Task 9), which closes this stream with 4401.
         using var session = new SessionWatch(accounts, SessionMiddleware.SessionToken(context), time);
         using var done = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, lifetime.ApplicationStopping, session.Ended);
 

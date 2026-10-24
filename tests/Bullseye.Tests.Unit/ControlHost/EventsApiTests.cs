@@ -90,19 +90,24 @@ public sealed class EventsApiTests
     }
 
     [Fact]
-    public async Task System_events_without_a_camera_are_for_admins_only()
+    public async Task System_events_without_a_camera_are_for_admins_only_except_the_recorder_not_answering()
     {
+        // Q3: everyone sees the recorder not answering, because their live view stops too; the rest of the box's events are the admin's.
         await using ControlHostFixture scoped = await SignedInAsync(ViewOnlyOfGate);
         Raise(scoped, SystemEventKinds.RecorderUnreachable, null, "recorder", EventSeverity.Error);
+        Raise(scoped, SystemEventKinds.StorageProblem, null, "disk-too-slow");
         Raise(scoped, SystemEventKinds.CameraOffline, "gate");
 
-        Assert.Equal(["gate"], Cameras(await GetAsync(scoped, "api/v1/events")));
+        JsonElement seen = await GetAsync(scoped, "api/v1/events");
+        Assert.Equal(["gate", "-"], Cameras(seen));
+        Assert.Equal(["camera_offline", "recorder_unreachable"], seen.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("kind").GetString()!));
 
         await using ControlHostFixture admin = await SignedInAsync();
         Raise(admin, SystemEventKinds.RecorderUnreachable, null, "recorder", EventSeverity.Error);
+        Raise(admin, SystemEventKinds.StorageProblem, null, "disk-too-slow");
         Raise(admin, SystemEventKinds.CameraOffline, "gate");
 
-        Assert.Equal(["gate", "-"], Cameras(await GetAsync(admin, "api/v1/events")));
+        Assert.Equal(["gate", "-", "-"], Cameras(await GetAsync(admin, "api/v1/events")));
     }
 
     [Fact]
@@ -186,6 +191,37 @@ public sealed class EventsApiTests
         Assert.Equal(["gate"], Cameras(await GetAsync(host, "api/v1/events?limit=10")));
     }
 
+    [Fact]
+    public async Task A_user_whose_events_lie_beyond_five_pages_of_hidden_ones_reaches_them_by_following_next()
+    {
+        await using ControlHostFixture host = await SignedInAsync(ViewOnlyOfGate);
+        Raise(host, SystemEventKinds.CameraOffline, "gate");
+        for (int n = 0; n < 11; n++)
+        {
+            Raise(host, SystemEventKinds.CameraOffline, $"other-{n}");
+        }
+
+        // Two rows a page, five pages: ten rows read and none is the user's. The answer is empty, but it says where the scan stopped.
+        JsonElement first = await GetAsync(host, "api/v1/events?limit=2");
+        Assert.Empty(first.GetProperty("items").EnumerateArray());
+        string next = first.GetProperty("next").GetString()!;
+
+        JsonElement second = await GetAsync(host, $"api/v1/events?limit=2&before={next}");
+        Assert.Equal(["gate"], Cameras(second));
+        Assert.False(second.TryGetProperty("next", out _));
+    }
+
+    [Fact]
+    public async Task A_full_page_and_the_end_of_the_log_carry_no_next()
+    {
+        await using ControlHostFixture host = await SignedInAsync();
+        Raise(host, SystemEventKinds.CameraOffline, "gate");
+        Raise(host, SystemEventKinds.CameraOffline, "yard");
+
+        Assert.False((await GetAsync(host, "api/v1/events?limit=2")).TryGetProperty("next", out _));
+        Assert.False((await GetAsync(host, "api/v1/events")).TryGetProperty("next", out _));
+    }
+
     [Theory]
     [InlineData("limit=0")]
     [InlineData("limit=501")]
@@ -219,7 +255,7 @@ public sealed class EventsApiTests
         using WebSocket socket = await StreamAsync(host);
 
         Raise(host, SystemEventKinds.CameraOffline, "yard");
-        Raise(host, SystemEventKinds.RecorderUnreachable, null, "recorder", EventSeverity.Error);
+        Raise(host, SystemEventKinds.StorageProblem, null, "disk-too-slow");
         BoxEvent gate = Raise(host, SystemEventKinds.CameraOffline, "gate");
 
         // Changes arrive in the order they were made, so the first to arrive being the gate's means the two before it were left out.
@@ -234,6 +270,18 @@ public sealed class EventsApiTests
         Assert.Equal(JsonValueKind.String, ended.GetProperty("end").ValueKind);
         Task<WebSocketReceiveResult> more = socket.ReceiveAsync(new byte[1024], CancellationToken.None);
         await Assert.ThrowsAsync<TimeoutException>(() => more.WaitAsync(TimeSpan.FromMilliseconds(300)));
+    }
+
+    [Fact]
+    public async Task Everyones_stream_gets_the_recorder_not_answering()
+    {
+        await using ControlHostFixture host = await SignedInAsync(ViewOnlyOfGate);
+        using WebSocket socket = await StreamAsync(host);
+
+        Raise(host, SystemEventKinds.RecorderUnreachable, null, "recorder", EventSeverity.Error);
+
+        JsonElement sent = (await NextAsync(socket)).GetProperty("event");
+        Assert.Equal("recorder_unreachable", sent.GetProperty("kind").GetString());
     }
 
     [Fact]
@@ -283,11 +331,9 @@ public sealed class EventsApiTests
         }
 
         await overflowed.Task.WaitAsync(TimeSpan.FromSeconds(30));
-        await Task.Delay(100);
         Assert.True(feed.TooSlow);
         Assert.Equal(1, told);
         Assert.Equal(256, feed.Messages.Count);
-        Assert.Equal(4002, EventsApi.TooSlowCode);
     }
 
     [Fact]

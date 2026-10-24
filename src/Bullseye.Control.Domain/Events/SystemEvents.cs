@@ -74,9 +74,15 @@ public static class EventIds
     public static string New(DateTimeOffset start, RandomNumberGenerator random)
     {
         ArgumentNullException.ThrowIfNull(random);
-        long ms = Math.Max(0, start.ToUnixTimeMilliseconds()) & 0xFFFF_FFFF_FFFFL;
         Span<byte> bytes = stackalloc byte[RandomBytes];
         random.GetBytes(bytes);
-        return string.Create(CultureInfo.InvariantCulture, $"{ms:x12}{Convert.ToHexStringLower(bytes)}");
+        return Prefix(start) + Convert.ToHexStringLower(bytes);
+    }
+
+    /// <summary>The first 12 characters of an id of an event that started at <paramref name="start"/>: every id of that millisecond or later sorts at or after it.</summary>
+    public static string Prefix(DateTimeOffset start)
+    {
+        long ms = Math.Max(0, start.ToUnixTimeMilliseconds()) & 0xFFFF_FFFF_FFFFL;
+        return string.Create(CultureInfo.InvariantCulture, $"{ms:x12}");
     }
 }

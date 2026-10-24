@@ -17,6 +17,7 @@ public sealed class EventBusTests
         using var harness = new LogsHarness();
         var release = new TaskCompletionSource();
         var first = new TaskCompletionSource();
+        var last = new TaskCompletionSource();
         List<string> seen = [];
         using IDisposable slow = harness.Bus.Subscribe("slow", async (change, _) =>
         {
@@ -25,6 +26,11 @@ public sealed class EventBusTests
             lock (seen)
             {
                 seen.Add(change.Event.Id);
+            }
+
+            if (change.Event.Id == "001500")
+            {
+                last.TrySetResult();
             }
         });
         harness.Bus.Publish(Change(0));
@@ -38,13 +44,7 @@ public sealed class EventBusTests
 
         clock.Stop();
         release.SetResult();
-        await Until(() =>
-        {
-            lock (seen)
-            {
-                return seen.Contains("001500");
-            }
-        });
+        await last.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         // The publisher did not wait for the listener (it was held the whole time).
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5));
@@ -70,6 +70,7 @@ public sealed class EventBusTests
         List<string> a = [];
         List<string> b = [];
         var enough = new TaskCompletionSource();
+        var twoSeen = new TaskCompletionSource();
         using IDisposable one = harness.Bus.Subscribe("a", (change, _) =>
         {
             lock (a)
@@ -88,6 +89,10 @@ public sealed class EventBusTests
             lock (b)
             {
                 b.Add(change.Event.Id);
+                if (b.Count == 2)
+                {
+                    twoSeen.TrySetResult();
+                }
             }
 
             return ValueTask.CompletedTask;
@@ -98,13 +103,7 @@ public sealed class EventBusTests
             harness.Bus.Publish(Change(n));
         }
 
-        await Until(() =>
-        {
-            lock (b)
-            {
-                return b.Count == 2;
-            }
-        });
+        await twoSeen.Task.WaitAsync(TimeSpan.FromSeconds(30));
         two.Dispose();
         for (int n = 2; n < 5; n++)
         {
@@ -139,15 +138,5 @@ public sealed class EventBusTests
         harness.Bus.Publish(Change(1));
 
         Assert.Equal("000001", await second.Task.WaitAsync(TimeSpan.FromSeconds(30)));
-    }
-
-    private static async Task Until(Func<bool> condition)
-    {
-        DateTime limit = DateTime.UtcNow.AddSeconds(30);
-        while (!condition())
-        {
-            Assert.True(DateTime.UtcNow < limit, "The condition did not come true in time.");
-            await Task.Delay(5);
-        }
     }
 }

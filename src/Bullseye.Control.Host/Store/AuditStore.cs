@@ -37,6 +37,12 @@ public sealed class AuditStore(LogDatabase database)
     /// <summary>How many batches were committed. A test hook: it is how a test counts transactions.</summary>
     internal long Transactions => Interlocked.Read(ref _transactions);
 
+    /// <summary>A test hook, called at the start of every <see cref="Append"/> (inside its lock).</summary>
+    internal Action? BeforeAppend { get; set; }
+
+    /// <summary>A test hook, called after a batch has committed.</summary>
+    internal Action? Committed { get; set; }
+
     /// <summary>Writes the batch in one transaction. An entry without a time of its own is stamped <paramref name="at"/>.</summary>
     public void Append(IReadOnlyList<AuditEntry> batch, DateTimeOffset at)
     {
@@ -48,6 +54,8 @@ public sealed class AuditStore(LogDatabase database)
 
         lock (_folding)
         {
+            BeforeAppend?.Invoke();
+
             // The folds as this batch leaves them; they replace the remembered ones only if the batch commits.
             Dictionary<string, Fold> next = new(_folds, StringComparer.Ordinal);
             database.Write((connection, transaction) =>
@@ -83,6 +91,7 @@ public sealed class AuditStore(LogDatabase database)
             }
 
             Interlocked.Increment(ref _transactions);
+            Committed?.Invoke();
         }
     }
 
@@ -181,7 +190,9 @@ public sealed class AuditStore(LogDatabase database)
 
             using SqliteCommand byCount = connection.CreateCommand();
             byCount.Transaction = transaction;
-            byCount.CommandText = "DELETE FROM audit WHERE id NOT IN (SELECT id FROM audit ORDER BY id DESC LIMIT $keep);";
+
+            // The row just past the newest $keep, and everything before it; no row at that place means there is nothing to remove.
+            byCount.CommandText = "DELETE FROM audit WHERE id <= (SELECT id FROM audit ORDER BY id DESC LIMIT 1 OFFSET $keep);";
             byCount.Parameters.AddWithValue("$keep", keepAtMost);
             return removed + byCount.ExecuteNonQuery();
         });

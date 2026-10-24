@@ -146,21 +146,50 @@ public sealed class AuditLogTests
         await rig.Log.StartAsync(CancellationToken.None);
         rig.Log.Write(Entry("One."));
         // The writer starts its two seconds when it takes the first entry; the purge's timer was set at the start.
+        var written = new TaskCompletionSource();
+        rig.Logs.Audit.Committed = () => written.TrySetResult();
         while (await rig.Logs.Time.NextDelayAsync() != AuditLog.BatchInterval)
         {
         }
 
-
+        Assert.Equal(0, rig.Logs.Audit.Transactions);
         rig.Logs.Time.Advance(AuditLog.BatchInterval);
+        await written.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal(["One."], rig.Logs.Audit.List(All()).Select(row => row.Description));
 
-        DateTime limit = DateTime.UtcNow.AddSeconds(30);
-        while (rig.Logs.Audit.List(All()).Count == 0)
+        await rig.Log.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task A_failure_nobody_expected_loses_that_batch_and_the_writer_goes_on()
+    {
+        using var rig = new Rig();
+        await rig.Log.StartAsync(CancellationToken.None);
+        int calls = 0;
+        rig.Logs.Audit.BeforeAppend = () =>
         {
-            Assert.True(DateTime.UtcNow < limit, "The batch was not written.");
-            await Task.Delay(5);
+            if (Interlocked.Increment(ref calls) == 1)
+            {
+                throw new ArgumentException("Nobody thought of this.");
+            }
+        };
+
+        // A full batch is written at once, whatever the clock says: the first fails, the second must still be written.
+        for (int n = 0; n < AuditLog.MaxBatch; n++)
+        {
+            rig.Log.Write(Entry($"Lost {n}."));
+        }
+
+        for (int n = 0; n < AuditLog.MaxBatch; n++)
+        {
+            rig.Log.Write(Entry($"Kept {n}."));
         }
 
         await rig.Log.StopAsync(CancellationToken.None);
+
+        Assert.Equal(AuditLog.MaxBatch, rig.Logs.Audit.List(All()).Count);
+        Assert.All(rig.Logs.Audit.List(All()), row => Assert.StartsWith("Kept", row.Description, StringComparison.Ordinal));
+        Assert.Single(rig.Logs.Logs.Lines, line => line.Message.Contains("could not be written", StringComparison.Ordinal));
     }
 
     [Fact]

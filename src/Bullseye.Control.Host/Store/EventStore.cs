@@ -16,7 +16,7 @@ public sealed record EventQuery(DateTimeOffset? From, DateTimeOffset? To, string
 /// The event log: <c>events</c> in <c>logs.sqlite</c>. Events are listed newest first by id, and ids sort by
 /// the time an event started (<see cref="EventIds"/>), so a page is "the rows below this id".
 /// </summary>
-public sealed class EventStore(LogDatabase database)
+public sealed class EventStore(LogDatabase database, TimeProvider time)
 {
     private static readonly JsonSerializerOptions DataOptions = new() { WriteIndented = false };
 
@@ -130,8 +130,10 @@ public sealed class EventStore(LogDatabase database)
             using (SqliteCommand byAge = connection.CreateCommand())
             {
                 byAge.Transaction = transaction;
-                byAge.CommandText = "DELETE FROM events WHERE end_ms IS NOT NULL AND start_ms < $before;";
-                byAge.Parameters.AddWithValue("$before", olderThan.ToUnixTimeMilliseconds());
+
+                // Ids begin with the start time, so "started before" is a range of the primary key and reads no other row.
+                byAge.CommandText = "DELETE FROM events WHERE id < $before AND end_ms IS NOT NULL;";
+                byAge.Parameters.AddWithValue("$before", EventIds.Prefix(olderThan));
                 removed = byAge.ExecuteNonQuery();
             }
 
@@ -147,7 +149,7 @@ public sealed class EventStore(LogDatabase database)
         });
     }
 
-    private static void Bind(SqliteCommand command, BoxEvent e)
+    private void Bind(SqliteCommand command, BoxEvent e)
     {
         command.Parameters.AddWithValue("$id", e.Id);
         command.Parameters.AddWithValue("$source", e.Source);
@@ -159,8 +161,7 @@ public sealed class EventStore(LogDatabase database)
         command.Parameters.AddWithValue("$message", e.Message);
         command.Parameters.AddWithValue("$data", JsonSerializer.Serialize(e.Data, DataOptions));
 
-        // The change's own time would need a clock here; the end or the start is the last moment the event is known to have been at.
-        command.Parameters.AddWithValue("$updated", (e.EndUtc ?? e.StartUtc).ToUnixTimeMilliseconds());
+        command.Parameters.AddWithValue("$updated", time.GetUtcNow().ToUnixTimeMilliseconds());
     }
 
     private static List<BoxEvent> Read(SqliteCommand command)
