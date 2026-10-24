@@ -96,6 +96,7 @@ public sealed class CameraClockWatch : BackgroundService
     private readonly Lock _gate = new();
     private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
     private readonly HashSet<Task> _running = [];
+    private bool _stopped;
     private readonly SemaphoreSlim _slots = new(MaxLooks, MaxLooks);
 
     public CameraClockWatch(CameraStore cameras, SettingsStore settings, OnvifConnector connect, IEventBus events, TimeProvider time, ILoggerFactory loggers)
@@ -117,6 +118,9 @@ public sealed class CameraClockWatch : BackgroundService
 
     /// <summary>A test hook, called when a pass of the loop is over.</summary>
     internal Action? Passed { get; set; }
+
+    /// <summary>How long a retry after no answer is put off, 0 to 30 s. A test sets it.</summary>
+    internal Func<TimeSpan> RetryJitter { get; set; } = () => TimeSpan.FromSeconds(Random.Shared.NextDouble() * 30);
 
     /// <summary>How long the next regular measure or set is put off, 0 to <see cref="MaxJitter"/>. A test sets it.</summary>
     internal Func<TimeSpan> Jitter { get; set; } = () => TimeSpan.FromSeconds(Random.Shared.NextDouble() * MaxJitter.TotalSeconds);
@@ -158,6 +162,8 @@ public sealed class CameraClockWatch : BackgroundService
         }
 
         Entry entry = EntryOf(camera.Id);
+        // A sync the user asked for is not held to the cap of MaxLooks: it is one click on one camera, and must not wait behind a
+        // pass of other cameras. It still waits for that camera's own look to end, so two looks never overlap on one camera.
         await entry.Busy.WaitAsync(cancellation).ConfigureAwait(false);
         try
         {
@@ -297,10 +303,41 @@ public sealed class CameraClockWatch : BackgroundService
         {
             await LookAndReleaseAsync(camera, entry, effective, set, cancellation).ConfigureAwait(false);
         }
+        catch (OperationCanceledException)
+        {
+            // The watch is stopping: the look ends here and says nothing.
+        }
         finally
         {
-            _slots.Release();
+            try
+            {
+                _slots.Release();
+            }
+            catch (ObjectDisposedException)
+            {
+                // Stopped and drained past its time: nothing is waiting for a slot.
+            }
         }
+    }
+
+    /// <summary>How long a stop waits for the looks that are under way.</summary>
+    public static readonly TimeSpan DrainLimit = TimeSpan.FromSeconds(5);
+
+    /// <summary>Stops the loop, gives the looks under way a few seconds to end (they are cancelled with the loop), then lets none of them change a status or log.</summary>
+    public override async Task StopAsync(CancellationToken cancellationToken)
+    {
+        await base.StopAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await WhenIdleAsync().WaitAsync(DrainLimit, _time, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is TimeoutException or OperationCanceledException)
+        {
+            // A look that will not end is left behind; it cannot Apply.
+        }
+
+        Volatile.Write(ref _stopped, true);
+        _slots.Dispose();
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -618,6 +655,12 @@ public sealed class CameraClockWatch : BackgroundService
 
     private void Apply(string cameraId, Entry entry, ClockSyncMode mode, Result result, string? noServer, bool attempted)
     {
+        if (Volatile.Read(ref _stopped))
+        {
+            // A look that finished after the watch stopped changes and says nothing.
+            return;
+        }
+
         DateTimeOffset now = _time.GetUtcNow();
         ClockState was;
         ClockState state;
@@ -684,8 +727,9 @@ public sealed class CameraClockWatch : BackgroundService
             // What is due next.
             if (result.Reading is null)
             {
-                entry.NextMeasure = now + RetryUnanswered;
-                entry.NextSet = now + RetryUnanswered;
+                TimeSpan retry = RetryUnanswered + RetryJitter();
+                entry.NextMeasure = now + retry;
+                entry.NextSet = now + retry;
             }
             else
             {

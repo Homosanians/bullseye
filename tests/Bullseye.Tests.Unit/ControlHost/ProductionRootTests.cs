@@ -17,21 +17,13 @@ namespace Bullseye.Tests.Unit.ControlHost;
 /// </summary>
 public class ProductionRootTests
 {
-    /// <summary>The test server, and no NTP server asked: nothing else is swapped, but no unit test reaches a network.</summary>
-    private static void NoNetwork(WebApplicationBuilder builder)
-    {
-        builder.WebHost.UseTestServer();
-        builder.Services.RemoveAll<NtpQuery>();
-        builder.Services.AddSingleton<NtpQuery>(_ => (_, _) => Task.FromResult<NtpAnswer?>(null));
-    }
-
     [Fact]
     public async Task The_root_as_built_for_production_makes_the_admin_and_signs_in()
     {
         using var directory = new TempDirectory();
         ControlOptions options = ControlHostFixture.OptionsFor(directory.Path, withAdmin: true);
         var output = new StringWriter();
-        await using WebApplication app = ControlApp.Build(options, NoNetwork, output);
+        await using WebApplication app = ControlApp.Build(options, ControlHostFixture.UseTestServerWithoutNetwork, output);
         await app.StartAsync();
         using HttpClient client = app.GetTestClient();
         client.BaseAddress = new Uri("http://bullseye.test/");
@@ -51,7 +43,7 @@ public class ProductionRootTests
     {
         using var directory = new TempDirectory();
         ControlOptions options = ControlHostFixture.OptionsFor(directory.Path, withAdmin: false) with { ExposeOpenApi = false };
-        await using WebApplication app = ControlApp.Build(options, NoNetwork, TextWriter.Null);
+        await using WebApplication app = ControlApp.Build(options, ControlHostFixture.UseTestServerWithoutNetwork, TextWriter.Null);
         await app.StartAsync();
         using HttpClient client = app.GetTestClient();
 

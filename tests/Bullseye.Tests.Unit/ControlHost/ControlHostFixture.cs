@@ -143,6 +143,18 @@ internal sealed class ControlHostFixture : IAsyncDisposable
         return new ControlHostFixture(app, time, directory, logs, baseAddress);
     }
 
+    /// <summary>
+    /// For a test that builds the production root with nothing swapped but the server (and, so that no unit test reaches a network, the NTP
+    /// query, which answers nothing). Every such start uses this.
+    /// </summary>
+    public static void UseTestServerWithoutNetwork(WebApplicationBuilder builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.WebHost.UseTestServer();
+        builder.Services.RemoveAll<NtpQuery>();
+        builder.Services.AddSingleton<NtpQuery>(_ => (_, _) => Task.FromResult<NtpAnswer?>(null));
+    }
+
     /// <summary>The options the fixture starts with, for a test that builds the host itself.</summary>
     public static ControlOptions OptionsFor(string directory, bool withAdmin) => new()
     {

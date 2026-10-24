@@ -42,6 +42,10 @@ internal sealed class ClockRig : IAsyncDisposable
     private readonly ConcurrentDictionary<int, OnvifResponder> _responders = new();
     private readonly ConcurrentDictionary<int, bool> _silent = new();
     private readonly ConcurrentDictionary<int, bool> _hung = new();
+    private int _hangs;
+
+    /// <summary>How many requests have reached a camera that hangs.</summary>
+    public int Hangs => Volatile.Read(ref _hangs);
     private readonly ConcurrentQueue<string> _writes = new();
 
     private ClockRig(ControlHostFixture host, LateTime late)
@@ -76,6 +80,7 @@ internal sealed class ClockRig : IAsyncDisposable
         rig = new ClockRig(host, late);
         late.Inner = host.Time;
         rig.Watch.Jitter = () => TimeSpan.Zero;
+        rig.Watch.RetryJitter = () => TimeSpan.Zero;
         return rig;
     }
 
@@ -140,10 +145,11 @@ internal sealed class ClockRig : IAsyncDisposable
         }
     }
 
-    private sealed class HangingHandler : HttpMessageHandler
+    private sealed class HangingHandler(Action started) : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            started();
             await Task.Delay(Timeout.Infinite, cancellationToken);
             throw new InvalidOperationException("Not reached.");
         }
@@ -169,7 +175,7 @@ internal sealed class ClockRig : IAsyncDisposable
 
         if (_hung.TryGetValue(deviceService.Port, out bool hung) && hung)
         {
-            return new HangingHandler();
+            return new HangingHandler(() => Interlocked.Increment(ref _hangs));
         }
 
         HttpMessageHandler camera = new SimulatedCameraHandler(responder) { Unreachable = _silent.TryGetValue(deviceService.Port, out bool silent) && silent };

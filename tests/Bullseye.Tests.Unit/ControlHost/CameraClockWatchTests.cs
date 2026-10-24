@@ -345,6 +345,26 @@ public sealed class CameraClockWatchTests
     }
 
     [Fact]
+    public async Task Stopping_the_watch_ends_the_looks_under_way_and_none_changes_a_status_or_logs_after_it()
+    {
+        await using ClockRig rig = await ClockRig.StartAsync();
+        rig.AddCamera("gate", "Gate", Behind(12), Port);
+        rig.Hang(Port);
+        await rig.Watch.StartAsync(CancellationToken.None);
+        await ClockRig.UntilAsync(() => rig.Hangs == 1);
+
+        Task stopping = rig.Watch.StopAsync(CancellationToken.None);
+        await stopping.WaitAsync(TimeSpan.FromSeconds(20));
+        string logged = rig.Host.Logs.Text;
+
+        // The look was cut off with the loop; it left no reading, and it said nothing on its way out.
+        Assert.Equal(ClockState.Unknown, rig.Watch.StatusOf("gate")!.State);
+        await rig.Watch.WhenIdleAsync();
+        Assert.Equal(logged, rig.Host.Logs.Text);
+        Assert.DoesNotContain("looking at the clock failed", rig.Host.Logs.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task The_schedule_of_each_camera_is_put_off_by_a_jitter_so_they_are_not_all_set_on_the_hour_together()
     {
         await using ClockRig rig = await ClockRig.StartAsync();
