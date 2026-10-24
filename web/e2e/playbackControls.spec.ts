@@ -10,6 +10,8 @@ import { expectBoxesKept, fontsReady, sameBoxes, settledBoxes } from './boxes';
  */
 
 const HOUR = 3_600_000;
+/** How long the mouse rests on a menu button before its menu opens (HOVER_OPEN_MS in StageMenuButton.tsx). */
+const HOVER_OPEN_MS = 400;
 const bar = (page: Page) => page.getByRole('toolbar', { name: 'Controls of Gate' });
 const atOf = (page: Page) => Number(new URL(page.url()).hash.split('at=')[1]);
 
@@ -81,12 +83,26 @@ test('the step menu by keyboard: Up opens it, the arrows move, Enter picks, Esca
 test('the speed button opens its menu by resting on it; a click toggles; a pick sets the speed', async ({
   page,
 }) => {
+  // The rest is a timer in the page: its clock is driven, so a slow machine does not decide it.
+  await page.clock.install();
   await openPlayback(page);
   const speed = bar(page).getByRole('button', { name: 'Playback speed, 1×' });
-
-  await speed.hover();
-
   const menu = page.getByRole('menu', { name: 'Playback speed' });
+
+  // From here the page's time moves only when the test moves it, so a slow machine can neither
+  // open the menu early on a quick pass nor hold it back from a rest.
+  await page.clock.pauseAt(Date.now() + 5000);
+
+  // A pass over the button that leaves before the rest is over opens nothing.
+  await speed.hover();
+  await page.clock.runFor(HOVER_OPEN_MS - 100);
+  await page.mouse.move(5, 5);
+  await page.clock.runFor(HOVER_OPEN_MS);
+  await expect(menu).toHaveCount(0);
+
+  // Resting on it for the whole rest opens the menu.
+  await speed.hover();
+  await page.clock.runFor(HOVER_OPEN_MS + 100);
   await expect(menu.getByRole('menuitemradio')).toHaveText([
     '0.25×',
     '0.5×',
@@ -102,6 +118,7 @@ test('the speed button opens its menu by resting on it; a click toggles; a pick 
   );
   await expect(speed).toBeVisible();
 
+  await page.clock.resume();
   await menu.getByRole('menuitemradio', { name: '16×' }).click();
   await expect(bar(page).getByRole('button', { name: 'Playback speed, 16×' })).toHaveText('16×');
   await expect(menu).toHaveCount(0);
