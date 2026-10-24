@@ -129,7 +129,9 @@ test('a seek of the large view seeks every thumbnail, once each', async () => {
     expect(callsAt(seek, AT)).toBe(2);
   });
 
-  await user.click(screen.getByRole('button', { name: 'Forward 10 seconds' }));
+  await user.click(
+    screen.getByRole('button', { name: 'Forward 10 seconds (hold or press Up for steps)' }),
+  );
 
   await waitFor(() => {
     expect(atInHash()).toBe(AT + 10_000);
@@ -167,7 +169,7 @@ test('the speed of the large view is the thumbnails’ speed', async () => {
   renderView();
   await within(await screen.findByRole('figure', { name: 'Yard' })).findByText(/^Playback · /);
 
-  await user.click(screen.getByRole('button', { name: /^Playback speed/ }));
+  await user.hover(screen.getByRole('button', { name: /^Playback speed/ }));
   await user.click(await screen.findByRole('menuitemradio', { name: '4×' }));
 
   await waitFor(() => {
@@ -292,7 +294,9 @@ test('right after a seek, a picture still showing the old time does not pull the
   renderView();
   await within(await screen.findByRole('figure', { name: 'Yard' })).findByText(/^Playback · /);
 
-  await user.click(screen.getByRole('button', { name: 'Forward 10 seconds' }));
+  await user.click(
+    screen.getByRole('button', { name: 'Forward 10 seconds (hold or press Up for steps)' }),
+  );
   await waitFor(() => {
     expect(atInHash()).toBe(AT + 10_000);
   });
