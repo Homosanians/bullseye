@@ -12,6 +12,7 @@ using Bullseye.Control.Host.Media;
 using Bullseye.Control.Host.Network;
 using Bullseye.Control.Host.Notifications;
 using Bullseye.Control.Host.Ptz;
+using Bullseye.Control.Host.Search;
 using Bullseye.Control.Host.Store;
 using Bullseye.Control.Onvif;
 using Bullseye.Diagnostics;
@@ -289,6 +290,16 @@ public static class ControlApp
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
         builder.Services.AddSingleton(services => new EventStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new AuditStore(services.GetRequiredService<LogDatabase>()));
+
+        // Search (Phase 1c, Task 2): it only reads. The footage state of a result is asked of the media core once per camera in 30 s.
+        builder.Services.AddSingleton(services => new EventSearchStore(services.GetRequiredService<LogDatabase>()));
+        builder.Services.AddSingleton(services => new FootageExtents(services.GetRequiredService<IMediaCore>(), services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(services => new SearchMeasurements(services.GetRequiredService<Meter>()));
+        builder.Services.AddSingleton(services => new EventSearch(
+            services.GetRequiredService<EventSearchStore>(),
+            services.GetRequiredService<FootageExtents>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<SearchMeasurements>()));
         builder.Services.AddSingleton(services => new EventBus(services.GetRequiredService<ILoggerFactory>(), services.GetRequiredService<Meter>()));
         builder.Services.AddSingleton<IEventBus>(services => services.GetRequiredService<EventBus>());
         builder.Services.AddSingleton(services => new OpenEvents(
@@ -492,6 +503,7 @@ public static class ControlApp
         LogsApi.Map(api);
         NotificationsApi.Map(api);
         NetworkApi.Map(api);
+        SearchApi.Map(api);
 
         // Whatever under api/ matches no route is a problem in JSON, never the web app's page;
         // also a path with a dot in it, and a version that does not exist.
