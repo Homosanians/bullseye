@@ -43,10 +43,7 @@ const NOT_YET_SERVED: readonly string[] = [
   'GET devices/{id}/events',
   // Task 14: the audit log.
   'GET logs/audit',
-  // Tasks 15, 16 and 17: notifications, the mail server and push.
-  'GET notifications/rules',
-  'PUT notifications/rules',
-  'POST notifications/test',
+  // Tasks 16 and 17: the mail server and push (Task 15 serves the rules and the test).
   'GET notifications/push/key',
   'GET notifications/push/subscriptions',
   'POST notifications/push/subscriptions',
