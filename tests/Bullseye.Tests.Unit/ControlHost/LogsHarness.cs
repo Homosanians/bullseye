@@ -1,0 +1,66 @@
+using System.Diagnostics.Metrics;
+using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Host.Events;
+using Bullseye.Control.Host.Store;
+using Bullseye.Tests.Unit.Media;
+using Bullseye.Tests.Unit.Storage;
+using Microsoft.Extensions.Logging;
+
+namespace Bullseye.Tests.Unit.ControlHost;
+
+/// <summary>
+/// The logs database and what stands on it, on a temporary directory and a clock the test moves: no host,
+/// no sockets. A test that needs the control side builds the rest from <see cref="Directory"/>.
+/// </summary>
+internal sealed class LogsHarness : IDisposable
+{
+    public static readonly DateTimeOffset Start = new(2026, 10, 24, 8, 0, 0, TimeSpan.Zero);
+
+    private readonly Meter _meter = new("Bullseye.Control");
+
+    public LogsHarness(DateTimeOffset? start = null)
+    {
+        Directory = new TempDirectory();
+        Time = new ManualTimeProvider(start ?? Start);
+        Logs = new CapturedLogs();
+        Loggers = LoggerFactory.Create(builder => builder.SetMinimumLevel(LogLevel.Trace).AddProvider(Logs));
+        Database = LogDatabase.Open(System.IO.Path.Combine(Directory.Path, LogDatabase.FileName), Time, Loggers.CreateLogger("test"));
+        Events = new EventStore(Database, Time);
+        Audit = new AuditStore(Database);
+        Bus = new EventBus(Loggers, _meter);
+        Open = new OpenEvents(Events, Bus, Time, Loggers);
+    }
+
+    public TempDirectory Directory { get; }
+
+    public ManualTimeProvider Time { get; }
+
+    public CapturedLogs Logs { get; }
+
+    public ILoggerFactory Loggers { get; }
+
+    public LogDatabase Database { get; }
+
+    public EventStore Events { get; }
+
+    public AuditStore Audit { get; }
+
+    public EventBus Bus { get; }
+
+    public OpenEvents Open { get; }
+
+    public Meter Meter => _meter;
+
+    /// <summary>An event that has ended, for the store tests.</summary>
+    public static BoxEvent Event(string id, DateTimeOffset start, DateTimeOffset? end = null, string? camera = null, string kind = SystemEventKinds.CameraOffline, string source = EventSources.System) =>
+        new(id, source, kind, camera, EventSeverity.Warning, start, end, "A message.", new Dictionary<string, string> { ["key"] = "camera" });
+
+    public void Dispose()
+    {
+        Bus.Dispose();
+        Database.Dispose();
+        Loggers.Dispose();
+        _meter.Dispose();
+        Directory.Dispose();
+    }
+}

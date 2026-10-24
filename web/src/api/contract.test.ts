@@ -39,9 +39,7 @@ const API_ONLY: readonly string[] = [
  */
 const NOT_YET_SERVED: readonly string[] = [
   // Task 10: the event log (Task 35 adds the kinds, Task 36 the camera event path).
-  'GET events',
   'GET events/kinds',
-  'GET events/stream',
   'GET devices/{id}/events',
   // Task 14: the audit log.
   'GET logs/audit',

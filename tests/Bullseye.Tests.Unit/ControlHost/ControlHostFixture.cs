@@ -2,6 +2,7 @@ using System.Diagnostics.Metrics;
 using System.Net;
 using System.Net.Http.Json;
 using Bullseye.Control.Host.Adoption;
+using Bullseye.Control.Host.Events;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Media;
 using Bullseye.Control.Host.Store;
@@ -17,6 +18,7 @@ using Microsoft.AspNetCore.Mvc.Testing.Handlers;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace Bullseye.Tests.Unit.ControlHost;
@@ -83,6 +85,9 @@ internal sealed class ControlHostFixture : IAsyncDisposable
 
     /// <summary>The media core the host talks to: a <see cref="FakeMediaCore"/> unless the test registered another.</summary>
     public FakeMediaCore Media => (FakeMediaCore)Services.GetRequiredService<IMediaCore>();
+
+    /// <summary>The event log (<c>logs.sqlite</c>) the host writes to.</summary>
+    public EventStore Events => Services.GetRequiredService<EventStore>();
 
     public MediaLink Link => Services.GetRequiredService<MediaLink>();
 
@@ -183,6 +188,14 @@ internal sealed class ControlHostFixture : IAsyncDisposable
             SignInService.MaxConcurrentChecks,
             TimeSpan.Zero));
         builder.Services.AddSingleton<IStartupFilter, TestAddressFilter>();
+
+        // The background parts of the logs (the audit writer, the daily purges, the system event watch) keep timers on the test clock,
+        // and tests that read what timers the code under test sets (the media link's) would read these too. Left out unless a test
+        // puts them back: services.AddHostedService<LogServices>().
+        foreach (ServiceDescriptor logServices in builder.Services.Where(descriptor => descriptor.ServiceType == typeof(IHostedService) && descriptor.ImplementationType == typeof(LogServices)).ToList())
+        {
+            builder.Services.Remove(logServices);
+        }
 
         // The fake media core, before the caller's services, so a test can swap in another.
         builder.Services.RemoveAll<IMediaCore>();

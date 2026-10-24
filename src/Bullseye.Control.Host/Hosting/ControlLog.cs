@@ -308,4 +308,53 @@ internal static partial class ControlLog
 
     [LoggerMessage(Level = LogLevel.Information, Message = "{UserId} asked for {Method} {Path} and must change their password first")]
     public static partial void PasswordChangeRequired(ILogger logger, string userId, string method, PathString path);
+
+    // The event log, the event bus and the audit writer (Phase 1b, Task 10). Event ids 4120 to 4139 are
+    // Task 10's, but this file sets no event ids on any line, so none is set here either. No line holds an
+    // address, a token or a camera's login; a camera is named by its id.
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "{Path} is not a log database this release can use ({Reason}); it was moved to {SetAside} and a new one was made. Events and audit rows in the old file are not shown")]
+    public static partial void LogsSetAside(ILogger logger, string path, string setAside, string reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The event subscriber {Subscriber} cannot keep up: its queue of {Queue} is full and its oldest changes are dropped ({Dropped} in this run)")]
+    public static partial void EventSubscriberFull(ILogger logger, string subscriber, long dropped, int queue);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The event subscriber {Subscriber} failed on a change ({ErrorType}); it goes on with the next")]
+    public static partial void EventSubscriberFailed(ILogger logger, string subscriber, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "An event ({Source}, {Kind}) could not be written to the event log ({ErrorType}); it is held and published all the same")]
+    public static partial void EventNotWritten(ILogger logger, string source, string kind, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Camera {Camera} sent no video for {Seconds} s: an offline event was started")]
+    public static partial void CameraWentOffline(ILogger logger, string camera, int seconds);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} sends video again: its offline event ended")]
+    public static partial void CameraCameBack(ILogger logger, string camera);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The recorder process has not answered for {Seconds} s: one event was started for it, and no camera is judged until it answers")]
+    public static partial void RecorderUnreachableEvent(ILogger logger, int seconds);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The recorder process answers again: its event ended, and every camera has a fresh offline delay")]
+    public static partial void RecorderAnswersAgain(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The system event watch failed on a pass ({ErrorType}); it tries again at the next")]
+    public static partial void SystemEventWatchFailed(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The audit queue of {Queue} is full: {Dropped} entries have been dropped so far")]
+    public static partial void AuditDropped(ILogger logger, long dropped, int queue);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "A batch of {Count} audit entries could not be written ({ErrorType}); the batch is lost")]
+    public static partial void AuditNotWritten(ILogger logger, int count, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The {Log} log was purged: {Removed} rows removed (older than {Days} days, or beyond {Cap} rows)")]
+    public static partial void LogPurged(ILogger logger, string log, int removed, int days, int cap);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The {Log} log could not be purged ({ErrorType}); it is tried again tomorrow")]
+    public static partial void LogPurgeFailed(ILogger logger, string log, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{User} opened the event stream")]
+    public static partial void EventStreamOpened(ILogger logger, string user);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "An event stream ended: {End}, close code {Code}")]
+    public static partial void EventStreamEnded(ILogger logger, string end, int code);
 }
