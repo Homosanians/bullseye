@@ -6,6 +6,7 @@ import { SegmentedControl } from '../components/SegmentedControl';
 import type { ZoomStore } from '../video/zoomStore';
 import styles from './screens.module.css';
 import { ShortcutsHelp } from './ShortcutsHelp';
+import { StatsButton } from './StatsOverlay';
 import { useStageKeys } from './stageKeys';
 import { CENTRE_HINT } from './ptz/ptzText';
 import { useFullscreen } from './useFullscreen';
@@ -160,6 +161,7 @@ export function StageControls({
           </button>
         )}
         <span className={styles.stageBarEnd}>
+          <StatsButton mode="live" />
           <ShortcutsHelp mode="live" />
           {ptz && (
             <button

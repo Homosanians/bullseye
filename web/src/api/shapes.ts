@@ -91,6 +91,12 @@ import {
   type SettingScalar,
   type Settings,
   type StreamEncoder,
+  type StreamBoxStats,
+  type StreamIngestStats,
+  type StreamRelayStats,
+  type StreamSocketStats,
+  type StreamStall,
+  type StreamStats,
   type StreamProfile,
   type StreamTest,
   type StreamTestResult,
@@ -541,6 +547,77 @@ export function isStreamEncoder(value: unknown): value is StreamEncoder {
     typeof value.adjustable === 'boolean' &&
     Array.isArray(value.notes) &&
     value.notes.every(isString)
+  );
+}
+
+// ---------- Stream stats ----------
+
+function isStreamStall(value: unknown): value is StreamStall {
+  return isRecord(value) && isIso(value.start) && isNumber(value.durationMs);
+}
+
+function isIngestStats(value: unknown): value is StreamIngestStats {
+  return (
+    isRecord(value) &&
+    isNullable(isString)(value.codec) &&
+    isNullable(isNumber)(value.width) &&
+    isNullable(isNumber)(value.height) &&
+    isNullable(isNumber)(value.framesPerSecond) &&
+    isNullable(isNumber)(value.bitrateKbps) &&
+    isNullable(isNumber)(value.gopSeconds) &&
+    isNumber(value.framesReceived) &&
+    isNumber(value.framesWritten) &&
+    isNumber(value.framesDropped) &&
+    isNullable(isNumber)(value.lastFrameAgeMs) &&
+    isNullable(isNumber)(value.clockDriftMs) &&
+    isNumber(value.reconnects) &&
+    isNullable(isStreamStall)(value.lastStall)
+  );
+}
+
+function isSocketStats(value: unknown): value is StreamSocketStats {
+  return (
+    isRecord(value) &&
+    isNumber(value.bytesSent) &&
+    isNumber(value.sendingForMs) &&
+    isNumber(value.slowSends) &&
+    isNumber(value.longestSendMs) &&
+    isNumber(value.openMs)
+  );
+}
+
+function isRelayStats(value: unknown): value is StreamRelayStats {
+  return (
+    isRecord(value) &&
+    isNumber(value.viewers) &&
+    isNumber(value.waitingBytes) &&
+    isNumber(value.viewersTooSlow) &&
+    isNumber(value.sockets) &&
+    Array.isArray(value.items) &&
+    value.items.every(isSocketStats)
+  );
+}
+
+function isBoxStats(value: unknown): value is StreamBoxStats {
+  return (
+    isRecord(value) &&
+    isNullable(isNumber)(value.mediaCpuPercent) &&
+    isNullable(isNumber)(value.controlCpuPercent) &&
+    isNullable(isNumber)(value.systemCpuPercent) &&
+    isNumber(value.mediaWorkingSetBytes) &&
+    isNumber(value.controlWorkingSetBytes)
+  );
+}
+
+export function isStreamStats(value: unknown): value is StreamStats {
+  return (
+    isRecord(value) &&
+    isOneOf(STREAM_ROLES, value.role) &&
+    isOneOf(STREAM_STATES, value.state) &&
+    isIso(value.at) &&
+    isIngestStats(value.ingest) &&
+    isRelayStats(value.relay) &&
+    isBoxStats(value.box)
   );
 }
 

@@ -26,6 +26,7 @@ import {
   type StepDirection,
   type StepId,
 } from './stepping';
+import { StatsButton } from './StatsOverlay';
 import { useFullscreen } from './useFullscreen';
 import { useZoneClock } from './useZoneClock';
 import { ZoomControl } from './ZoomControl';
@@ -169,6 +170,9 @@ export function PlaybackControls({
         if (neighbours?.previous == null) return false;
         playback.jump(neighbours.previous);
         return true;
+      case 'stats':
+        // The Stats button is the one that acts on it.
+        return false;
     }
   });
 
@@ -255,6 +259,7 @@ export function PlaybackControls({
             className={styles.stageButton}
           />
         )}
+        {caseCamera !== undefined && <StatsButton mode="playback" />}
         <ShortcutsHelp mode="playback" />
         {zoom && <ZoomControl name={name} store={zoom} announce={announce} />}
         {streams.includes('main') && streams.includes('sub') && (

@@ -16,7 +16,8 @@ export type StageKeyAction =
   | { type: 'frame'; direction: Direction }
   | { type: 'speed'; direction: Direction }
   | { type: 'nextRecording' }
-  | { type: 'previousRecording' };
+  | { type: 'previousRecording' }
+  | { type: 'stats' };
 
 /** The part of a keyboard event the map reads. */
 export interface KeyEventLike {
@@ -74,8 +75,8 @@ export function stageKeyAction(
     const direction: Direction = key === 'ArrowLeft' ? 'back' : 'forward';
     return shiftKey ? { type: 'stepMinute', direction } : { type: 'step', direction };
   }
-  // Shift belongs to the arrows; with other keys it is a different character.
-  if (shiftKey) return null;
+  // Shift+D is the stats overlay (Task 88). Shift belongs to the arrows; with other keys it is a different character.
+  if (shiftKey) return key === 'D' || key === 'd' ? { type: 'stats' } : null;
 
   if (key === ' ') {
     // A focused button or link takes the Space itself.

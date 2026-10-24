@@ -18,6 +18,7 @@ import { canPlay, codecName, mediaSourceClass } from '../video/codecs';
 import { LiveGridContext, LiveSocketContext } from '../video/context';
 import { Lingering, OFFLINE_RETRY_MS, type ConnectionSlots } from '../video/liveGrid';
 import { LivePlayer, type SwitchFailure } from '../video/livePlayer';
+import { NetworkTally } from '../video/statsProbe';
 import type { LiveState } from '../video/liveStream';
 import { statusDot } from './deviceLook';
 import { focusIsFree } from './focusFree';
@@ -28,6 +29,8 @@ import type { Neighbours } from './stepping';
 import { useTime, type PlaybackView } from './playback';
 import { useGridTile, type GridTilePlayback } from './gridTile';
 import { holdFrame, StageControls, type StagePause, type StageQuality } from './StageControls';
+import { StatsOverlay } from './StatsOverlay';
+import { useStatsOpen } from './statsLogic';
 import { useZoneClock } from './useZoneClock';
 import { pictureLabel, useStageZoom, useZoomedIn } from './useStageZoom';
 import { FILL_WORDS } from './holeFill';
@@ -483,6 +486,9 @@ export function LiveTile({
   /** Until when the tile does not announce its state (STAGE_QUIET_MS). */
   const quietUntil = useRef(0);
   const playerRef = useRef<LivePlayer | null>(null);
+  // What the live sockets of this tile receive, for the stats overlay (a count per message).
+  const tally = useMemo(() => new NetworkTally(), []);
+  const [statsOn, setStatsOn] = useStatsOpen();
   const captionId = useId();
   const address = url ?? api.liveUrl(deviceId, stream);
   const staged = stage !== undefined;
@@ -706,6 +712,7 @@ export function LiveTile({
     if (!plays || !videos[0] || !videos[1]) return;
     const pair = [videos[0], videos[1]] as const;
     const player = new LivePlayer({
+      tally,
       url: known.current.address,
       videos: pair,
       mediaSource: mediaSourceClass(),
@@ -753,7 +760,7 @@ export function LiveTile({
       // What ended for good stays said; anything else starts over with the next player.
       setShown((last) => (last !== null && isFinal(last.state) ? last : null));
     };
-  }, [plays, offline, createSocket, checkSession]);
+  }, [plays, offline, createSocket, checkSession, tally]);
 
   // Another stream: a hand-over in the player that runs, not a new player.
   const codecOf = (role: StreamRole | null) =>
@@ -1156,6 +1163,28 @@ export function LiveTile({
           </Button>
         )}
       </figcaption>
+      {staged && statsOn && (
+        <StatsOverlay
+          deviceId={deviceId}
+          role={stagedRecording ? playback.view.role : stream}
+          recording={stagedRecording}
+          video={() =>
+            stagedRecording
+              ? recordedRef.current
+              : ([first.current, second.current].find((video) =>
+                  video?.hasAttribute('data-front'),
+                ) ?? null)
+          }
+          tally={stagedRecording ? undefined : tally}
+          latency={
+            stagedRecording ? undefined : () => playerRef.current?.liveLatencySeconds() ?? null
+          }
+          segment={stagedRecording ? () => playback.view.lastFetch?.() ?? null : undefined}
+          onClose={() => {
+            setStatsOn(false);
+          }}
+        />
+      )}
       {stage && (
         <Button className={styles.stageBack} onClick={stage.onClose}>
           Back to all cameras
