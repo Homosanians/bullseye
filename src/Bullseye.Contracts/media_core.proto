@@ -236,6 +236,16 @@ message CameraSettings {
   RetentionSettings retention = 5;
 }
 
+// A span of one camera's footage that retention must keep (a clip in a case). Both streams are kept.
+message LockedRange {
+  // A camera id as the media core names them (lowercase letters, digits, '-' and '_', at most 64).
+  string camera_id = 1;
+  // Inclusive.
+  int64 start_unix_ms = 2;
+  // Exclusive. Greater than start_unix_ms.
+  int64 end_unix_ms = 3;
+}
+
 // Everything the media core is to run, whole: a camera that is not listed in `cameras` or in
 // `kept_cameras` is stopped.
 message DesiredConfiguration {
@@ -271,6 +281,9 @@ message DesiredConfiguration {
   // How the space limit is divided between cameras under the space strategy. Unspecified or a
   // value the reader does not know: equal time.
   CameraSharing camera_sharing = 12;
+  // Footage retention must keep, whatever the limits say. Ranges may overlap and repeat. At most 10,000; more and the whole
+  // configuration is refused with INVALID_ARGUMENT. A change of these alone restarts no stream.
+  repeated LockedRange locked_ranges = 13;
 }
 
 // What became of a configuration that was sent.

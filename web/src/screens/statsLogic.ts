@@ -74,12 +74,15 @@ export const STUCK_SEND_MS = 1000;
 export const MIN_FPS_SAMPLES = 3;
 
 /**
- * What the stream usually gives: the highest rate it showed while the overlay was open, once there are
+ * What the stream usually gives: the 80th percentile of the rates it showed while the overlay was open (so one
+ * spike does not stick), once there are
  * `MIN_FPS_SAMPLES` of them. The box does not know the rate the camera is set to (reading it is an ONVIF
  * call), so a stream that gives less than it did is what is flagged.
  */
 export function usualFps(history: readonly number[]): number | null {
-  return history.length >= MIN_FPS_SAMPLES ? Math.max(...history) : null;
+  if (history.length < MIN_FPS_SAMPLES) return null;
+  const sorted = [...history].sort((a, b) => a - b);
+  return sorted[Math.floor(0.8 * (sorted.length - 1))] ?? null;
 }
 
 /** The figures that are amber now. `previous` is the snapshot before this one, for what is growing. */

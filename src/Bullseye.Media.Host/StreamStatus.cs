@@ -51,7 +51,6 @@ public sealed record StreamStatus(
     public long LiveViewersTooSlow { get; init; }
 }
 
-
 /// <summary>
 /// What the shared write-queue budget cost one stream since its pipeline was made. Times are of the
 /// stream's timeline, in UTC.

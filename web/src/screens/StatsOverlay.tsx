@@ -314,11 +314,26 @@ export function StatsOverlay(props: StatsOverlayProps) {
       );
     };
 
-    tick();
-    const timer = setInterval(tick, pollMs);
+    // A hidden tab asks nothing: the timer is let go, and made again with an asking at once when the tab shows.
+    let timer: ReturnType<typeof setInterval> | null = null;
+    const start = () => {
+      tick();
+      timer = setInterval(tick, pollMs);
+    };
+    const onVisibility = () => {
+      if (document.hidden) {
+        if (timer !== null) clearInterval(timer);
+        timer = null;
+      } else if (timer === null) {
+        start();
+      }
+    };
+    if (!document.hidden) start();
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
       stopped = true;
-      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (timer !== null) clearInterval(timer);
       probe.dispose();
     };
   }, [api, deviceId, role, pollMs]);

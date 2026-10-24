@@ -2017,6 +2017,7 @@ a.cardStorage:hover {
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-card);
   background: var(--color-surface-raised);
+  overscroll-behavior: contain;
 }
 
 .scrollerDate {
@@ -2148,6 +2149,7 @@ a.cardStorage:hover {
   border-radius: var(--radius-control);
   cursor: pointer;
   touch-action: none;
+  overscroll-behavior: contain;
   user-select: none;
 }
 

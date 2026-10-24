@@ -30,7 +30,9 @@ const reading = (change: Partial<VideoReading> = {}): VideoReading => ({
 
 test('what a stream usually gives is its best rate, once three are known', () => {
   expect(usualFps([20, 20])).toBeNull();
-  expect(usualFps([19, 20, 18])).toBe(20);
+  expect(usualFps([19, 20, 18])).toBe(19);
+  // One spike does not make the baseline.
+  expect(usualFps([20, 20, 20, 20, 20, 20, 20, 20, 20, 60])).toBe(20);
 });
 
 test('nothing is amber for a healthy stream', () => {

@@ -53,4 +53,44 @@ public static class AuditContext
         UserRecord? user = context.SignedInUser();
         return new AuditEntry(action, outcome, "user", user?.Id, user?.Name, cameraId, target, description, ClientAddress.Of(context)?.ToString());
     }
+
+    /// <summary>The entry for <paramref name="user"/>, who is not (yet) the request's signed-in user: a sign-in, a first-run setup, an accepted invite.</summary>
+    public static AuditEntry AuditAs(this HttpContext context, UserRecord user, string action, string description, string? cameraId = null)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(user);
+        return new AuditEntry(action, "done", "user", user.Id, user.Name, cameraId, null, description, ClientAddress.Of(context)?.ToString());
+    }
+
+    /// <summary>Writes the entry. Nothing here waits for the disk, and nothing here throws: the audit is never why a request fails.</summary>
+    public static void Record(this HttpContext context, AuditEntry entry)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        try
+        {
+            context.RequestServices.GetService<IAuditLog>()?.Write(entry);
+        }
+#pragma warning disable CA1031 // The request's work is never the audit's to stop.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            // Dropped.
+        }
+    }
+
+    /// <summary>Writes an entry for the signed-in user.</summary>
+    public static void Record(this HttpContext context, string action, string description, string? cameraId = null)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        try
+        {
+            context.Record(context.Audit(action, description, cameraId));
+        }
+#pragma warning disable CA1031 // The request's work is never the audit's to stop.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            // Dropped.
+        }
+    }
 }

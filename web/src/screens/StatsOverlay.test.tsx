@@ -183,3 +183,23 @@ test('Copy puts the values on the clipboard as text', async () => {
   expect(text).toContain('stream: HQ (main), live');
   expect(screen.getByText('Copied.')).toBeTruthy();
 });
+
+test('a hidden tab is not asked for, and shows again with an asking at once', async () => {
+  setStatsOpen(true);
+  render(<Harness />);
+  await flush();
+  expect(getStreamStats).toHaveBeenCalledTimes(1);
+
+  const hidden = vi.spyOn(document, 'hidden', 'get');
+  hidden.mockReturnValue(true);
+  document.dispatchEvent(new Event('visibilitychange'));
+  await flush(10 * STATS_POLL_MS);
+  expect(getStreamStats).toHaveBeenCalledTimes(1);
+
+  hidden.mockReturnValue(false);
+  document.dispatchEvent(new Event('visibilitychange'));
+  await flush();
+  expect(getStreamStats).toHaveBeenCalledTimes(2);
+  await flush(STATS_POLL_MS);
+  expect(getStreamStats).toHaveBeenCalledTimes(3);
+});

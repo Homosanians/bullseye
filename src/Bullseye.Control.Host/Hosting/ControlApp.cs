@@ -135,6 +135,8 @@ public static class ControlApp
         // What the open live sockets have done, and the box's own CPU, for the stats overlay (task 88).
         builder.Services.AddSingleton(services => new RelayRegistry(services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new CpuMeter(services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(_ => new ViewAuditThrottle());
+        builder.Services.AddSingleton(_ => new RefusedSignInFold());
         // Keyframe requests to cameras when a picture hands over to a stream (Task 49).
         builder.Services.AddSingleton(services => new KeyframeRequests(
             services.GetRequiredService<CameraStore>(),
@@ -491,6 +493,7 @@ public static class ControlApp
         VideoApi.Map(api);
         StreamStatsApi.Map(api);
         EventsApi.Map(api);
+        LogsApi.Map(api);
         NotificationsApi.Map(api);
         NetworkApi.Map(api);
 

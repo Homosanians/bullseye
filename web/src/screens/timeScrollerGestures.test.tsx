@@ -495,8 +495,18 @@ test('Ctrl+wheel zooms and keeps the page from zooming; the plain wheel only scr
   expect(onZoom).toHaveBeenLastCalledWith(1);
 
   onZoom.mockClear();
-  fireEvent.wheel(slider(), { deltaY: 100 });
+  const plain = fireEvent.wheel(slider(), { deltaY: 100 });
   expect(onZoom).not.toHaveBeenCalled();
+  // The page behind is not scrolled either.
+  expect(plain).toBe(false);
+});
+
+test('the wheel over the scroller outside its scale is consumed too', () => {
+  measure();
+  scroller();
+  expect(fireEvent.wheel(screen.getByRole('region', { name: 'Time' }), { deltaY: 100 })).toBe(
+    false,
+  );
 });
 
 test('small Ctrl+wheel deltas, as a trackpad pinch sends them, add up to a step', () => {

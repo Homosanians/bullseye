@@ -56,14 +56,14 @@ public sealed class AuditStore(LogDatabase database)
         {
             BeforeAppend?.Invoke();
 
-            // The folds as this batch leaves them; they replace the remembered ones only if the batch commits.
-            Dictionary<string, Fold> next = new(_folds, StringComparer.Ordinal);
+            // The folds this batch makes or moves; they join the remembered ones only if the batch commits (no copy of the remembered ones).
+            Dictionary<string, Fold> next = new(StringComparer.Ordinal);
             database.Write((connection, transaction) =>
             {
                 foreach (AuditEntry entry in batch)
                 {
                     DateTimeOffset when = entry.At ?? at;
-                    if (entry.FoldKey is { } key && next.TryGetValue(key, out Fold? earlier) && when - earlier.First <= earlier.Within && when >= earlier.First && Bump(connection, transaction, earlier.RowId))
+                    if (entry.FoldKey is { } key && (next.TryGetValue(key, out Fold? earlier) || _folds.TryGetValue(key, out earlier)) && when - earlier.First <= earlier.Within && when >= earlier.First && Bump(connection, transaction, earlier.RowId))
                     {
                         continue;
                     }
@@ -79,15 +79,14 @@ public sealed class AuditStore(LogDatabase database)
             });
 
             // Windows that have passed are forgotten, so the map does not grow without end.
-            foreach (string key in next.Where(pair => at - pair.Value.First > pair.Value.Within).Select(pair => pair.Key).ToList())
-            {
-                next.Remove(key);
-            }
-
-            _folds.Clear();
             foreach ((string key, Fold fold) in next)
             {
                 _folds[key] = fold;
+            }
+
+            foreach (string key in _folds.Where(pair => at - pair.Value.First > pair.Value.Within).Select(pair => pair.Key).ToList())
+            {
+                _folds.Remove(key);
             }
 
             Interlocked.Increment(ref _transactions);
@@ -116,7 +115,7 @@ public sealed class AuditStore(LogDatabase database)
 
         if (query.Actor is not null)
         {
-            where.Add("(actor_id = $actor OR actor_name = $actor)");
+            where.Add("(actor_id = $actor OR actor_name = $actor COLLATE NOCASE)");
             command.Parameters.AddWithValue("$actor", query.Actor);
         }
 

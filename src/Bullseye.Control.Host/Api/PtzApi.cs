@@ -1,7 +1,9 @@
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Ptz;
+using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Ptz;
+using Bullseye.Control.Host.Store;
 
 namespace Bullseye.Control.Host.Api;
 
@@ -198,6 +200,21 @@ public static class PtzApi
         ILogger logger = context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.ApiCategory);
         string user = UserName(context);
         ControlLog.PtzAction(logger, action, id, user, outcome);
+
+        // The audit log has no name of its own for PTZ: it is a change to the device. Never a preset's name or a position.
+        string camera = context.RequestServices.GetService<CameraStore>()?.Find(id)?.Name ?? id;
+        string what = action switch
+        {
+            "center" => $"centred the view of {camera}",
+            "save-preset" => $"saved a PTZ preset on {camera}",
+            "rename-preset" => $"renamed a PTZ preset on {camera}",
+            "delete-preset" => $"deleted a PTZ preset on {camera}",
+            "go-to-preset" => $"moved {camera} to a PTZ preset",
+            "go-home" => $"moved {camera} to its home position",
+            "set-home" => $"set the home position of {camera}",
+            _ => $"tested PTZ on {camera}",
+        };
+        context.Record(context.Audit(AuditActions.DeviceChanged, $"{user} {what}.", CameraIds.IsCanonical(id) ? id : null, outcome == "not done" ? "refused" : "done"));
     }
 
     private static string Outcome(PtzActionResult result) => result.Ok ? result.Verified ? "done and seen" : "done, not seen" : "not done";

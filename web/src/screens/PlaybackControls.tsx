@@ -259,7 +259,7 @@ export function PlaybackControls({
             className={styles.stageButton}
           />
         )}
-        {caseCamera !== undefined && <StatsButton mode="playback" />}
+        {zoom !== undefined && <StatsButton mode="playback" />}
         <ShortcutsHelp mode="playback" />
         {zoom && <ZoomControl name={name} store={zoom} announce={announce} />}
         {streams.includes('main') && streams.includes('sub') && (
