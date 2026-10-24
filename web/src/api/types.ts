@@ -981,6 +981,7 @@ export const ALERT_KINDS = [
   'camera-certificate-changed',
   'camera-certificate-untrusted',
   'ptz-stop-failing',
+  'case-locks-unsupported',
   'disk-too-slow',
   'storage-failing',
   'stream-stopped',

@@ -63,6 +63,12 @@ public static class AlertKinds
     /// </summary>
     public const string CameraCertificateUntrusted = "camera-certificate-untrusted";
 
+    /// <summary>
+    /// Warning: a case holds clips, and the recorder is older than the contract that can keep locked footage, so it ignores the
+    /// lock and retention may delete the footage of those clips. Update the recorder.
+    /// </summary>
+    public const string CaseLocksUnsupported = "case-locks-unsupported";
+
     // ----- Raised by the media core (media_core.proto, Alert.kind) and passed on -----
 
     public const string DiskTooSlow = "disk-too-slow";
@@ -125,7 +131,7 @@ public static class AlertKinds
     public static IReadOnlyList<string> All { get; } =
     [
         MediaCoreUnreachable, CameraNeedsLogin, CameraRefused, CameraNotRecorded, ConfigurationRefused, ConfigurationReplacementHeld,
-        DatabaseBehindMediaCore, SettingsUnreadable, CameraRecordDamaged, RetentionTargetNotMet, CameraCertificateChanged, CameraCertificateUntrusted, PtzStopFailing,
+        DatabaseBehindMediaCore, SettingsUnreadable, CameraRecordDamaged, RetentionTargetNotMet, CameraCertificateChanged, CameraCertificateUntrusted, PtzStopFailing, CaseLocksUnsupported,
         DiskTooSlow, StorageFailing, StreamStopped, FilesystemUnreadable, IndexRebuilt, RetentionPolicyInvalid,
         RetentionLimitNotMet, RetentionLockedExceedsLimit, RetentionLimitUnreachable, RetentionDeleteFailed,
         SavedConfigurationUnreadable, IndexRowInvalid, ConfigurationNotSaved, WriteQueueBudgetTooSmall, IndexIncomplete, RetentionShortHistory, CameraClockRateCorrected,

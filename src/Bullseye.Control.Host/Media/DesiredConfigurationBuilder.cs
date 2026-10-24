@@ -1,3 +1,4 @@
+using Bullseye.Control.Domain.Cases;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Store;
 using Bullseye.Media.Domain;
@@ -28,7 +29,12 @@ public static class DesiredConfigurationBuilder
     /// <param name="cameras">Every camera, in the order to send them.</param>
     /// <param name="settings">The stored setting layers.</param>
     /// <param name="generations">Each camera's restart counters (<see cref="CameraStore.RestartGenerations"/>); a camera without one has zero.</param>
-    public static Wire.DesiredConfiguration Build(long version, IReadOnlyList<StoredCamera> cameras, StoredSettings settings, IReadOnlyDictionary<string, (ulong Main, ulong Sub)>? generations = null)
+    /// <param name="locked">
+    /// The span of every clip of every case (<see cref="CaseStore.AllClipSpans"/>), or null for none. They are merged per camera
+    /// (<see cref="CaseRules.LockedRanges"/>) into <c>locked_ranges</c>; a camera that is not stored is left out, since its footage is
+    /// kept or not by the media core's rules for footage of removed cameras. The caller passes none to a media core that would ignore them.
+    /// </param>
+    public static Wire.DesiredConfiguration Build(long version, IReadOnlyList<StoredCamera> cameras, StoredSettings settings, IReadOnlyDictionary<string, (ulong Main, ulong Sub)>? generations = null, IReadOnlyList<(string CameraId, DateTimeOffset Start, DateTimeOffset End)>? locked = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(version, 1);
         ArgumentNullException.ThrowIfNull(cameras);
@@ -79,6 +85,16 @@ public static class DesiredConfigurationBuilder
             }
 
             desired.Cameras.Add(camera);
+        }
+
+        if (locked is { Count: > 0 })
+        {
+            // A camera kept as it runs is stored too: only an id the control plane does not have at all is left out.
+            HashSet<string> stored = [.. cameras.Select(camera => camera.Camera.Id)];
+            foreach ((string cameraId, DateTimeOffset start, DateTimeOffset end) in CaseRules.LockedRanges(locked.Where(span => stored.Contains(span.CameraId))))
+            {
+                desired.LockedRanges.Add(new Wire.LockedRange { CameraId = cameraId, StartUnixMs = start.ToUnixTimeMilliseconds(), EndUnixMs = end.ToUnixTimeMilliseconds() });
+            }
         }
 
         return desired;

@@ -392,6 +392,33 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "User {UserId} sent themselves a test notification by {Channel}: {Outcome}")]
     public static partial void NotificationTested(ILogger logger, string userId, string channel, string outcome);
 
+    // Task 18: cases (event ids 4230 to 4249 are Task 18's; this file sets none). A case and a clip are named by id, never by title or
+    // note, and no line holds a camera's address.
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "User {UserId} made case {CaseId}")]
+    public static partial void CaseCreated(ILogger logger, string userId, string caseId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "User {UserId} deleted case {CaseId} and the {Clips} clips it held; their footage is no longer kept for it")]
+    public static partial void CaseDeleted(ILogger logger, string userId, string caseId, int clips);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "User {UserId} added clip {ClipId} of camera {Camera} ({Stream}) to case {CaseId}")]
+    public static partial void ClipAdded(ILogger logger, string userId, string caseId, string clipId, string camera, string stream);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "User {UserId} removed clip {ClipId} from case {CaseId}")]
+    public static partial void ClipRemoved(ILogger logger, string userId, string caseId, string clipId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "User {UserId} moved clip {ClipId} of case {CaseId}")]
+    public static partial void ClipMoved(ILogger logger, string userId, string caseId, string clipId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A clip of case {CaseId} was refused: the recorder cannot keep locked footage (contract revision {Revision}, reachable {Reachable})")]
+    public static partial void ClipRefusedNoLocks(ILogger logger, string caseId, int revision, bool reachable);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "User {UserId} started the download of case {CaseId}: {Clips} clips")]
+    public static partial void CaseDownloadStarted(ILogger logger, string userId, string caseId, int clips);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The download of case {CaseId} stopped ({ErrorType}); the archive was cut off and is not whole")]
+    public static partial void CaseDownloadBroken(ILogger logger, string caseId, string errorType);
+
     // Task 22: the network page.
     [LoggerMessage(Level = LogLevel.Information, Message = "The connectivity check ran: {Failed} of {Total} targets did not answer")]
     public static partial void NetworkChecked(ILogger logger, int failed, int total);
