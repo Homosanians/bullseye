@@ -12,9 +12,9 @@ const PATH = 'events.counted';
 
 /** The four event sources, in the words a person reads (never merged). */
 const SOURCES = [
-  { value: 'onvif_profile_m', label: 'Camera detections (ONVIF Profile M)' },
+  { value: 'onvif_profile_m', label: 'Camera analytics' },
   { value: 'server_analytics', label: 'Server detections' },
-  { value: 'onvif_profile_t', label: 'Camera motion (ONVIF Profile T)' },
+  { value: 'onvif_profile_t', label: 'Camera alarms' },
   { value: 'server_motion', label: 'Server motion' },
 ] as const;
 

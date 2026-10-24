@@ -10,6 +10,7 @@ import type { Fetch } from './client';
 import { createMockEncoders } from './mockEncoders';
 import { mockStreamStats } from './mockStats';
 import { createMockPhase1b } from './mockPhase1b';
+import { createMockPhase1c } from './mockPhase1c';
 import { createMockPtz, type PtzOutcome } from './mockPtz';
 import { allocateBudgets } from './retentionShare';
 import { createMockSettings, type MockSettingsAnswer } from './mockSettings';
@@ -581,6 +582,13 @@ export function createMockControlPlane(
     ...(options.as === undefined ? {} : { as: options.as }),
   });
 
+  /** The Phase 1c routes: event search and footage days. Their visibility is the 1b mock's own. */
+  const phase1c = createMockPhase1c({
+    now,
+    maySeeEvent: (event) => phase1b.maySeeEvent(event),
+    mayPlayBack: (cameraId) => phase1b.mayPlayBack(cameraId),
+  });
+
   /** When each device just adopted was added: it stays connecting for CONNECTING_MS. */
   const connectingSince = new Map<string, number>();
   /** Device id to the id of the simulated camera it was adopted from. */
@@ -866,6 +874,7 @@ export function createMockControlPlane(
 
   const handlers: MockHandlers = {
     ...phase1b.handlers,
+    ...phase1c.handlers,
 
     'GET session': () => ok(200, session()),
 
