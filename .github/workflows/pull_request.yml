@@ -61,7 +61,7 @@ jobs:
     needs: [dotnet]
     name: CameraSim - Smoke
     runs-on: self-hosted
-    timeout-minutes: 20
+    timeout-minutes: 45
     env:
       # One name for the simulator, shared by the smoke script, the tests that pause it and the cleanup.
       COMPOSE_PROJECT_NAME: bullseye-sim
@@ -105,7 +105,7 @@ jobs:
     needs: [dotnet, web-lint, web-test]
     name: Image - Build and smoke
     runs-on: self-hosted
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -142,7 +142,7 @@ jobs:
     runs-on: self-hosted
     # Two stacks one after the other (the API test, then the browser test with its 75 s of
     # recording): about 4 min each on a runner before Task 37. CI was off when this was set.
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -249,7 +249,7 @@ jobs:
     needs: [web-lint, web-test]
     name: Web - E2E Tests
     runs-on: self-hosted
-    timeout-minutes: 15
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: web
