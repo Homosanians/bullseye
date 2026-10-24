@@ -11,7 +11,7 @@ import { chooseOption } from '../../test/chooseOption';
 import { AREAS } from '../areas';
 import { Cases } from '../Cases';
 import { AddToCaseButton, AddToCaseDialog } from './AddToCaseDialog';
-import { fromLocalInput, toLocalInput } from './caseText';
+import { fromLocalInput, KEPT_LINE, toLocalInput } from './caseText';
 import { CasePage } from './CasePage';
 
 afterEach(() => {
@@ -89,9 +89,7 @@ test('a case page shows clips oldest first with their notes and saves a note on 
     name: /^Note for the clip/,
   });
   expect(notes.map((note) => note.value)).toEqual(['The door opens.', '', 'Leaves by the gate.']);
-  expect(
-    screen.getByText('Footage in a case is kept until you remove it from the case.'),
-  ).toBeInTheDocument();
+  expect(screen.getByText(KEPT_LINE)).toBeInTheDocument();
 
   await user.click(notes[1] as HTMLInputElement);
   await user.type(notes[1] as HTMLInputElement, 'A second angle');
@@ -197,7 +195,7 @@ test('add to case fills the times around the playhead and adds to a new case', a
   expect(start.value).toBe(toLocalInput(playhead - 30_000));
   expect(end.value).toBe(toLocalInput(playhead + 30_000));
   expect(screen.getByText(/Shed, LQ\./)).toBeInTheDocument();
-  expect(screen.getByText(/Footage in a case is kept until the case is deleted\./)).toBeVisible();
+  expect(screen.getByText(KEPT_LINE, { exact: false })).toBeVisible();
 
   await chooseOption('Case', 'New case…', user);
   await user.type(screen.getByLabelText('Title of the new case'), 'Late visitor');

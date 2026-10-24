@@ -2,8 +2,8 @@ import { ApiError } from '../../api/client';
 import { PROBLEM_CASE_FULL, PROBLEM_CLIP_TOO_LONG } from '../../api/types';
 
 /** What a case says about footage it holds (Q11). */
-export const KEPT_LINE = 'Footage in a case is kept until you remove it from the case.';
-export const KEPT_ADDING = 'Footage in a case is kept until the case is deleted.';
+export const KEPT_LINE =
+  'Footage in a case is kept until you remove it from the case or delete the case.';
 
 /** Q6: what a share link lets a person do, and what it needs. */
 export function reachSentence(maxViewers: number): string {

@@ -47,6 +47,12 @@ test('a clip is added from the one-camera view, opened in its case, shared and t
   const dialog = page.getByRole('dialog', { name: 'Add to case' });
   await expect(dialog).toBeVisible();
   await expectNoSidewaysScroll(page, 'the add-to-case dialog');
+  if (touch) {
+    for (const name of ['Cancel', 'Add']) {
+      const target = dialog.getByRole('button', { name, exact: true });
+      expect((await boxOf(target)).height, name).toBeGreaterThanOrEqual(44);
+    }
+  }
   const start = dialog.getByLabel('Start');
   const end = dialog.getByLabel('End');
   await expect(start).not.toHaveValue('');
@@ -75,6 +81,14 @@ test('a clip is added from the one-camera view, opened in its case, shared and t
   );
   await expect(page.getByRole('link', { name: /^Play the clip from Gate/ })).toBeVisible();
   await expectNoSidewaysScroll(page, 'the case page');
+  if (touch) {
+    for (const target of [
+      page.getByRole('link', { name: /^Play the clip/ }).first(),
+      page.getByRole('button', { name: /^Remove the clip/ }).first(),
+    ]) {
+      expect((await boxOf(target)).height).toBeGreaterThanOrEqual(44);
+    }
+  }
 
   await page.getByRole('button', { name: 'Share link' }).click();
   await page.getByRole('button', { name: 'Create link' }).click();
@@ -94,6 +108,23 @@ test('a clip is added from the one-camera view, opened in its case, shared and t
   await list.getByRole('button', { name: /^Revoke/ }).click();
   await expect(list.getByText('Revoked')).toBeVisible();
   await expect(link).toHaveCount(0);
+});
+
+test('Play on a clip opens the camera in Playback at its start, and Back returns to the case', async ({
+  page,
+}) => {
+  await page.goto('./#/cases/shed-break-in');
+  const play = page.getByRole('link', { name: /^Play the clip from Shed/ }).first();
+  await expect(play).toBeVisible();
+  await play.click();
+
+  await expect(page).toHaveURL(/#\/live\/shed\?at=\d+$/);
+  // The mocked box has no camera `shed` in its device list (mockPhase1b.ts seeds clips for it), so the view itself is not asserted.
+  await expect(page.getByRole('textbox', { name: 'Case title' })).toHaveCount(0);
+
+  await page.goBack();
+  await expect(page).toHaveURL(/#\/cases\/shed-break-in$/);
+  await expect(page.getByRole('textbox', { name: 'Case title' })).toHaveValue('Shed break-in');
 });
 
 test('the case list opens a case and a case can be made from it', async ({ page }) => {

@@ -12,7 +12,7 @@ import { Toast, ToastRow } from '../../components/Toast';
 import { TextInput } from '../../components/TextInput';
 import { describeError } from '../errors';
 import { ErrorAlert } from '../ErrorAlert';
-import { fromLocalInput, KEPT_ADDING, refusalOf, toLocalInput, type FieldName } from './caseText';
+import { fromLocalInput, KEPT_LINE, refusalOf, toLocalInput, type FieldName } from './caseText';
 import styles from './cases.module.css';
 
 /** A clip opens 30 s before the playhead and ends 30 s after it. */
@@ -148,7 +148,7 @@ export function AddToCaseDialog({
         }}
       >
         <p className={styles.hint}>
-          {cameraName}, {stream === 'main' ? 'HQ' : 'LQ'}. {KEPT_ADDING}
+          {cameraName}, {stream === 'main' ? 'HQ' : 'LQ'}. {KEPT_LINE}
         </p>
         <div className={styles.timesRow}>
           <TextInput
@@ -234,6 +234,9 @@ export interface AddToCaseButtonProps {
  * The "Add to case" button of the playback bar, with its dialog and the toast that follows. Shown
  * only to a user who may play back (the server refuses anyone else all the same). The button
  * always takes its place when shown, so the bar's other buttons never move.
+ *
+ * Playback stands in for `ManageCases` here: the web has no permission of that name. The server
+ * enforces the real rule, including the per-camera one (a clip needs `ViewRecordings` on its camera).
  */
 export function AddToCaseButton({
   cameraId,

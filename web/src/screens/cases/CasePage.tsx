@@ -87,6 +87,7 @@ export function CasePage({ caseId }: { caseId: string }) {
   const [problem, setProblem] = useState<string | null>(null);
   const [infoShown, setInfoShown] = useState(true);
   const [deleting, setDeleting] = useState(false);
+  const [removing, setRemoving] = useState<CaseClip | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -240,7 +241,9 @@ export function CasePage({ caseId }: { caseId: string }) {
                           },
                     );
                   }}
-                  onRemove={(each) => void removeClip(each)}
+                  onRemove={(each) => {
+                    setRemoving(each);
+                  }}
                 />
               ))}
             </ol>
@@ -286,6 +289,23 @@ export function CasePage({ caseId }: { caseId: string }) {
           </Collapsible>
         </aside>
       </div>
+      {removing && (
+        <ConfirmDialog
+          title="Remove this clip?"
+          confirmLabel="Remove clip"
+          destructive
+          onCancel={() => {
+            setRemoving(null);
+          }}
+          onConfirm={() => {
+            const clip = removing;
+            setRemoving(null);
+            void removeClip(clip);
+          }}
+        >
+          The footage is no longer kept for this case, and the clip's note is dropped.
+        </ConfirmDialog>
+      )}
       {deleting && (
         <ConfirmDialog
           title="Delete this case?"
