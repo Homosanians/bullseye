@@ -1,0 +1,302 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Search;
+using Microsoft.Data.Sqlite;
+
+namespace Bullseye.Control.Host.Store;
+
+/// <summary>
+/// The reads of event search over <c>events</c> in <c>logs.sqlite</c> (D3, D20). Each read is one bounded range of an
+/// index, ordered by id, with a <c>LIMIT</c>; no read sorts a large set and no value is ever put into the text of a
+/// statement (source, kind, camera and every bound are parameters). It opens its own read connections and never takes the writer lock.
+/// </summary>
+public sealed class EventSearchStore(LogDatabase database)
+{
+    private const string Columns = "id, source, kind, camera_id, severity, start_ms, end_ms, message, data";
+
+    private static readonly JsonSerializerOptions DataOptions = new() { WriteIndented = false };
+
+    [ThreadStatic]
+    private static int s_rowsRead;
+
+    /// <summary>For the scale tests: rows read by the last call on this thread.</summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "Read through the store the test used, as the plan's interface has it.")]
+    internal int LastRowsRead => s_rowsRead;
+
+    /// <summary>At most <paramref name="take"/> closed rows of one lane, newest first, within the key bounds, ended at or after <paramref name="fromMs"/> (D20).</summary>
+    public IReadOnlyList<BoxEvent> Lane(Lane lane, string lowerId, string upperId, long? fromMs, int take, IReadOnlyList<string>? cameraIn = null)
+    {
+        ArgumentNullException.ThrowIfNull(lane);
+        ArgumentNullException.ThrowIfNull(lowerId);
+        ArgumentNullException.ThrowIfNull(upperId);
+        s_rowsRead = 0;
+        if (take <= 0)
+        {
+            return [];
+        }
+
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        string where = ClosedWhere(command, lane, lowerId, upperId, fromMs, cameraIn);
+        command.CommandText = $"SELECT {Columns} FROM events {IndexHint(lane)}WHERE {where} ORDER BY id DESC LIMIT $take;";
+        command.Parameters.AddWithValue("$take", take);
+        return Read(command);
+    }
+
+    /// <summary>
+    /// Open rows (end_ms IS NULL) of the given lanes that started before <paramref name="toMs"/> and sort below <paramref name="upperId"/>,
+    /// read through <c>events_open</c>; at most <paramref name="cap"/> (D20). A row is taken when any one lane holds it.
+    /// </summary>
+    public IReadOnlyList<BoxEvent> Open(IReadOnlyList<Lane> lanes, long? toMs, string upperId, int cap, IReadOnlyList<string>? cameraIn = null)
+    {
+        ArgumentNullException.ThrowIfNull(lanes);
+        ArgumentNullException.ThrowIfNull(upperId);
+        s_rowsRead = 0;
+        if (lanes.Count == 0 || cap <= 0)
+        {
+            return [];
+        }
+
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        StringBuilder where = new("end_ms IS NULL AND id < $upper");
+        command.Parameters.AddWithValue("$upper", upperId);
+        if (toMs is { } to)
+        {
+            where.Append(" AND start_ms < $to");
+            command.Parameters.AddWithValue("$to", to);
+        }
+
+        int parameter = 0;
+        List<string> alternatives = [];
+        foreach (Lane lane in lanes)
+        {
+            string one = LaneConditions(command, lane, cameraIn, ref parameter);
+            if (one.Length == 0)
+            {
+                // A lane of any camera and any type holds every open row: no condition at all.
+                alternatives.Clear();
+                break;
+            }
+
+            alternatives.Add("(" + one + ")");
+        }
+
+        if (alternatives.Count > 0)
+        {
+            where.Append(" AND (").Append(string.Join(" OR ", alternatives)).Append(')');
+        }
+
+        // The partial index holds the open rows and nothing else: reading through it is what keeps this query off the rest of the log.
+        command.CommandText = $"SELECT {Columns} FROM events INDEXED BY events_open WHERE {where} ORDER BY id DESC LIMIT $cap;";
+        command.Parameters.AddWithValue("$cap", cap);
+        return Read(command);
+    }
+
+    /// <summary>The distinct kinds of a source (a loose index scan: one seek per kind).</summary>
+    public IReadOnlyList<string> KindsOf(string source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        s_rowsRead = 0;
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = """
+            WITH RECURSIVE k(kind) AS (
+              SELECT (SELECT MIN(kind) FROM events WHERE source = $source)
+              UNION ALL
+              SELECT (SELECT MIN(kind) FROM events WHERE source = $source AND kind > k.kind) FROM k WHERE k.kind IS NOT NULL
+            )
+            SELECT kind FROM k;
+            """;
+        command.Parameters.AddWithValue("$source", source);
+        return ReadStrings(command);
+    }
+
+    /// <summary>The distinct non-null camera ids of the log (a loose index scan).</summary>
+    public IReadOnlyList<string> Cameras()
+    {
+        s_rowsRead = 0;
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = """
+            WITH RECURSIVE k(camera) AS (
+              SELECT (SELECT MIN(camera_id) FROM events WHERE camera_id IS NOT NULL)
+              UNION ALL
+              SELECT (SELECT MIN(camera_id) FROM events WHERE camera_id IS NOT NULL AND camera_id > k.camera) FROM k WHERE k.camera IS NOT NULL
+            )
+            SELECT camera FROM k;
+            """;
+        return ReadStrings(command);
+    }
+
+    /// <summary>Rows of the lane within the bounds, up to <paramref name="cap"/>.</summary>
+    public int Count(Lane lane, string lowerId, string upperId, long? fromMs, int cap, IReadOnlyList<string>? cameraIn = null)
+    {
+        ArgumentNullException.ThrowIfNull(lane);
+        ArgumentNullException.ThrowIfNull(lowerId);
+        ArgumentNullException.ThrowIfNull(upperId);
+        s_rowsRead = 0;
+        if (cap <= 0)
+        {
+            return 0;
+        }
+
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        string where = ClosedWhere(command, lane, lowerId, upperId, fromMs, cameraIn);
+        command.CommandText = $"SELECT COUNT(*) FROM (SELECT 1 FROM events {IndexHint(lane)}WHERE {where} LIMIT $cap);";
+        command.Parameters.AddWithValue("$cap", cap);
+        int count = Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture);
+        s_rowsRead = count;
+        return count;
+    }
+
+    /// <summary>The index a lane reads through, named so that the plan does not depend on what the planner guesses; empty where the primary key or the planner serves.</summary>
+    private static string IndexHint(Lane lane)
+    {
+        bool aboutCamera = lane.NoCamera || lane.Camera is not null;
+        return (aboutCamera, lane.Type is not null) switch
+        {
+            (true, true) => "INDEXED BY events_by_camera_type ",
+            (true, false) => "INDEXED BY events_by_camera ",
+            (false, true) => "INDEXED BY events_by_type ",
+            _ => string.Empty,
+        };
+    }
+
+    private static string ClosedWhere(SqliteCommand command, Lane lane, string lowerId, string upperId, long? fromMs, IReadOnlyList<string>? cameraIn)
+    {
+        StringBuilder where = new("id >= $lower AND id < $upper AND end_ms IS NOT NULL");
+        command.Parameters.AddWithValue("$lower", lowerId);
+        command.Parameters.AddWithValue("$upper", upperId);
+        if (fromMs is { } from)
+        {
+            where.Append(" AND end_ms >= $from");
+            command.Parameters.AddWithValue("$from", from);
+        }
+
+        int parameter = 0;
+        string conditions = LaneConditions(command, lane, cameraIn, ref parameter);
+        if (conditions.Length > 0)
+        {
+            where.Append(" AND ").Append(conditions);
+        }
+
+        return where.ToString();
+    }
+
+    /// <summary>
+    /// The conditions of one lane: its camera, and its source and kind, each bound as a parameter. Empty for a lane of any camera and any type.
+    /// <paramref name="cameraIn"/> narrows a lane that is not about a camera of its own, and never the lane of events about no camera.
+    /// </summary>
+    private static string LaneConditions(SqliteCommand command, Lane lane, IReadOnlyList<string>? cameraIn, ref int parameter)
+    {
+        List<string> conditions = [];
+        if (lane.NoCamera)
+        {
+            conditions.Add("camera_id IS NULL");
+        }
+        else if (lane.Camera is not null)
+        {
+            string name = "$p" + parameter.ToString(CultureInfo.InvariantCulture);
+            parameter++;
+            conditions.Add("camera_id = " + name);
+            command.Parameters.AddWithValue(name, lane.Camera);
+        }
+        else if (cameraIn is not null)
+        {
+            if (cameraIn.Count == 0)
+            {
+                conditions.Add("0");
+            }
+            else
+            {
+                List<string> names = [];
+                foreach (string camera in cameraIn)
+                {
+                    string name = "$p" + parameter.ToString(CultureInfo.InvariantCulture);
+                    parameter++;
+                    names.Add(name);
+                    command.Parameters.AddWithValue(name, camera);
+                }
+
+                conditions.Add("camera_id IN (" + string.Join(", ", names) + ")");
+            }
+        }
+
+        if (lane.Type is { } type)
+        {
+            string source = "$p" + parameter.ToString(CultureInfo.InvariantCulture);
+            string kind = "$p" + (parameter + 1).ToString(CultureInfo.InvariantCulture);
+            parameter += 2;
+            conditions.Add($"source = {source} AND kind = {kind}");
+            command.Parameters.AddWithValue(source, type.Source);
+            command.Parameters.AddWithValue(kind, type.Kind);
+        }
+
+        return string.Join(" AND ", conditions);
+    }
+
+    private static List<BoxEvent> Read(SqliteCommand command)
+    {
+        List<BoxEvent> events = [];
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            s_rowsRead++;
+            events.Add(new BoxEvent(
+                reader.GetString(0),
+                reader.GetString(1),
+                reader.GetString(2),
+                reader.IsDBNull(3) ? null : reader.GetString(3),
+                ParseSeverity(reader.GetString(4)),
+                DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(5)),
+                reader.IsDBNull(6) ? null : DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(6)),
+                reader.GetString(7),
+                ParseData(reader.GetString(8))));
+        }
+
+        return events;
+    }
+
+    /// <summary>The non-null values of a one-column scan; the null that ends a loose scan is a row read, and is not returned.</summary>
+    private static List<string> ReadStrings(SqliteCommand command)
+    {
+        List<string> values = [];
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            s_rowsRead++;
+            if (!reader.IsDBNull(0))
+            {
+                values.Add(reader.GetString(0));
+            }
+        }
+
+        return values;
+    }
+
+    private static Dictionary<string, string> ParseData(string json)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<Dictionary<string, string>>(json, DataOptions) ?? [];
+        }
+        catch (JsonException)
+        {
+            // A row made by hand: its data is not read, the rest of it is.
+            return new Dictionary<string, string>();
+        }
+    }
+
+    private static EventSeverity ParseSeverity(string name) => name switch
+    {
+        "info" => EventSeverity.Info,
+        "error" => EventSeverity.Error,
+
+        // A word this release does not know is shown as a warning, as the event list shows it.
+        _ => EventSeverity.Warning,
+    };
+}
