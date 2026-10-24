@@ -119,10 +119,17 @@ internal static class OnvifSim
         return string.IsNullOrWhiteSpace(value) ? fallback : value.Trim();
     }
 
+    private static Lazy<string?> EventsUnreachable { get; } = new(() => WhyUnreachable(EventsDeviceService(3), "the event cameras"));
+
+    /// <summary>Null when the event camera with the wrong clock answers ONVIF (an older simulator has none); otherwise why the tests that need it are skipped.</summary>
+    public static string? EventsSkipReason => CameraSim.Required ? null : SkipReason ?? EventsUnreachable.Value;
+
     /// <summary>Asks the first camera for its clock: anything else listening on the port is not the simulator.</summary>
-    private static string? WhyUnreachable()
+    private static string? WhyUnreachable() => WhyUnreachable(DeviceService(0), "the first camera");
+
+    private static string? WhyUnreachable(Uri camera, string what)
     {
-        string unreachable = $"CameraSim does not answer ONVIF at {First}. {HowToStart}";
+        string unreachable = $"CameraSim does not answer ONVIF for {what} at {camera}. {HowToStart}";
         try
         {
             using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
@@ -130,7 +137,7 @@ internal static class OnvifSim
                 "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\"><s:Body><GetSystemDateAndTime xmlns=\"http://www.onvif.org/ver10/device/wsdl\"/></s:Body></s:Envelope>",
                 Encoding.UTF8,
                 "application/soap+xml");
-            using HttpResponseMessage reply = http.PostAsync(DeviceService(0), content).GetAwaiter().GetResult();
+            using HttpResponseMessage reply = http.PostAsync(camera, content).GetAwaiter().GetResult();
             string body = reply.Content.ReadAsStringAsync().GetAwaiter().GetResult();
             return reply.IsSuccessStatusCode && body.Contains("UTCDateTime", StringComparison.Ordinal) ? null : unreachable;
         }
@@ -158,5 +165,15 @@ internal sealed class OnvifSimulatorTheoryAttribute : TheoryAttribute
     public OnvifSimulatorTheoryAttribute()
     {
         Skip = OnvifSim.SkipReason;
+    }
+}
+
+/// <summary>A test that needs the simulator's event cameras. It is skipped locally when they do not answer, and fails when the simulator is required.</summary>
+[AttributeUsage(AttributeTargets.Method)]
+internal sealed class OnvifEventsSimulatorFactAttribute : FactAttribute
+{
+    public OnvifEventsSimulatorFactAttribute()
+    {
+        Skip = OnvifSim.EventsSkipReason;
     }
 }

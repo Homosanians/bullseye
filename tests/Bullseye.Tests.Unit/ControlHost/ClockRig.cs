@@ -41,6 +41,7 @@ internal sealed class ClockRig : IAsyncDisposable
     private readonly LateTime _late;
     private readonly ConcurrentDictionary<int, OnvifResponder> _responders = new();
     private readonly ConcurrentDictionary<int, bool> _silent = new();
+    private readonly ConcurrentDictionary<int, bool> _hung = new();
     private readonly ConcurrentQueue<string> _writes = new();
 
     private ClockRig(ControlHostFixture host, LateTime late)
@@ -74,6 +75,7 @@ internal sealed class ClockRig : IAsyncDisposable
         });
         rig = new ClockRig(host, late);
         late.Inner = host.Time;
+        rig.Watch.Jitter = () => TimeSpan.Zero;
         return rig;
     }
 
@@ -114,7 +116,38 @@ internal sealed class ClockRig : IAsyncDisposable
         Assert.True(Settings.SaveCamera(id, layer).IsSaved);
     }
 
-    public Task PassAsync() => Watch.PassAsync(CancellationToken.None);
+    /// <summary>A pass of the watch, and the wait for every look it started.</summary>
+    public async Task PassAsync()
+    {
+        await Watch.PassAsync(CancellationToken.None);
+        await Watch.WhenIdleAsync();
+    }
+
+    /// <summary>A pass of the watch that does not wait for the looks.</summary>
+    public Task StartPassAsync() => Watch.PassAsync(CancellationToken.None);
+
+    /// <summary>A camera that takes the request and never answers, until the look is cut off.</summary>
+    public void Hang(int port, bool hung = true) => _hung[port] = hung;
+
+    /// <summary>Waits, without sleeping on a fixed time, until the condition holds.</summary>
+    public static async Task UntilAsync(Func<bool> condition)
+    {
+        DateTime limit = DateTime.UtcNow.AddSeconds(20);
+        while (!condition())
+        {
+            Assert.True(DateTime.UtcNow < limit, "the condition never held");
+            await Task.Delay(5);
+        }
+    }
+
+    private sealed class HangingHandler : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            throw new InvalidOperationException("Not reached.");
+        }
+    }
 
     /// <summary>The alerts of <c>GET health</c> of these kinds.</summary>
     public async Task<IReadOnlyList<JsonElement>> AlertsAsync(params string[] kinds)
@@ -132,6 +165,11 @@ internal sealed class ClockRig : IAsyncDisposable
         if (!_responders.TryGetValue(deviceService.Port, out OnvifResponder? responder))
         {
             return new SimulatedCameraHandler(new OnvifResponder(SimulatedCamera.Cam1, _late)) { Unreachable = true };
+        }
+
+        if (_hung.TryGetValue(deviceService.Port, out bool hung) && hung)
+        {
+            return new HangingHandler();
         }
 
         HttpMessageHandler camera = new SimulatedCameraHandler(responder) { Unreachable = _silent.TryGetValue(deviceService.Port, out bool silent) && silent };

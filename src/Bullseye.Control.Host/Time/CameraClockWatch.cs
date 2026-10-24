@@ -37,6 +37,7 @@ public static class ClockProblems
     public const string TimeRefused = "The camera did not accept the new time.";
     public const string ZoneRefused = "The camera did not accept the time zone.";
     public const string NtpRefused = "The camera did not accept the NTP server.";
+    public const string NotAnswering = "The camera is not answering. The last reading is shown.";
     public const string NoNtpServer = "No NTP server is set.";
     public const string NoOnvif = "This camera was added by its stream addresses, so the box cannot reach its clock.";
     public const string LoginClosed = "The box cannot open this camera's login.";
@@ -76,6 +77,12 @@ public sealed class CameraClockWatch : BackgroundService
     /// <summary>The longest one look at a camera, all its ONVIF calls together.</summary>
     public static readonly TimeSpan OperationLimit = TimeSpan.FromSeconds(20);
 
+    /// <summary>The most cameras looked at at once.</summary>
+    public const int MaxLooks = 8;
+
+    /// <summary>The longest a schedule is put off at random, so that the cameras are not all set on the hour together.</summary>
+    public static readonly TimeSpan MaxJitter = TimeSpan.FromSeconds(60);
+
     /// <summary>How often the loop looks at what is due.</summary>
     public static readonly TimeSpan Tick = TimeSpan.FromSeconds(2);
 
@@ -88,6 +95,8 @@ public sealed class CameraClockWatch : BackgroundService
     private readonly ILogger _logger;
     private readonly Lock _gate = new();
     private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
+    private readonly HashSet<Task> _running = [];
+    private readonly SemaphoreSlim _slots = new(MaxLooks, MaxLooks);
 
     public CameraClockWatch(CameraStore cameras, SettingsStore settings, OnvifConnector connect, IEventBus events, TimeProvider time, ILoggerFactory loggers)
     {
@@ -108,6 +117,9 @@ public sealed class CameraClockWatch : BackgroundService
 
     /// <summary>A test hook, called when a pass of the loop is over.</summary>
     internal Action? Passed { get; set; }
+
+    /// <summary>How long the next regular measure or set is put off, 0 to <see cref="MaxJitter"/>. A test sets it.</summary>
+    internal Func<TimeSpan> Jitter { get; set; } = () => TimeSpan.FromSeconds(Random.Shared.NextDouble() * MaxJitter.TotalSeconds);
 
     /// <summary>One camera's clock now; null when there is no such camera.</summary>
     public CameraClockStatus? StatusOf(string cameraId)
@@ -200,14 +212,13 @@ public sealed class CameraClockWatch : BackgroundService
     }
 
     /// <summary>One look at every camera that is due. Passes run one at a time; the loop calls this, and a test may too.</summary>
-    public async Task PassAsync(CancellationToken cancellation)
+    public Task PassAsync(CancellationToken cancellation)
     {
         DateTimeOffset now = _time.GetUtcNow();
         StoredSettings stored = _settings.Snapshot();
         IReadOnlyList<CameraRecord> cameras = _cameras.List();
         Forget(cameras);
 
-        var looks = new List<Task>();
         foreach (CameraRecord camera in cameras)
         {
             if (camera.DeviceService is null)
@@ -227,10 +238,69 @@ public sealed class CameraClockWatch : BackgroundService
                 continue;
             }
 
-            looks.Add(LookAndReleaseAsync(camera, entry, effective, set, cancellation));
+            // Not awaited: a camera that hangs holds its own look (and its own Busy) and nobody else's. At most MaxLooks run at once.
+            Task look = LookInSlotAsync(camera, entry, effective, set, cancellation);
+            lock (_gate)
+            {
+                _running.Add(look);
+            }
+
+            _ = look.ContinueWith(
+                finished =>
+                {
+                    lock (_gate)
+                    {
+                        _running.Remove(finished);
+                    }
+                },
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
         }
 
-        await Task.WhenAll(looks).ConfigureAwait(false);
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Completes when no look is running. For the tests: the loop never waits for the looks.</summary>
+    internal async Task WhenIdleAsync()
+    {
+        while (true)
+        {
+            Task[] running;
+            lock (_gate)
+            {
+                running = [.. _running];
+            }
+
+            if (running.Length == 0)
+            {
+                return;
+            }
+
+            await Task.WhenAll(running).ConfigureAwait(false);
+        }
+    }
+
+    private async Task LookInSlotAsync(CameraRecord camera, Entry entry, EffectiveSettings effective, bool set, CancellationToken cancellation)
+    {
+        try
+        {
+            await _slots.WaitAsync(cancellation).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            entry.Busy.Release();
+            return;
+        }
+
+        try
+        {
+            await LookAndReleaseAsync(camera, entry, effective, set, cancellation).ConfigureAwait(false);
+        }
+        finally
+        {
+            _slots.Release();
+        }
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -556,6 +626,7 @@ public sealed class CameraClockWatch : BackgroundService
         {
             was = entry.State;
             entry.Looked = true;
+            bool keepsLast = result.Reading is null && !result.Wrote && was is ClockState.Drifting or ClockState.Refused;
             if (result.Reading is { } reading)
             {
                 offset = ClockRules.Offset(reading.Clock.UtcTime, reading.SentAt, reading.ReceivedAt);
@@ -563,12 +634,18 @@ public sealed class CameraClockWatch : BackgroundService
                 entry.Offset = offset;
                 entry.MeasuredAt = now;
             }
+            else if (keepsLast)
+            {
+                // A camera that was drifting or refusing and now does not answer is not cleared by that: its alert stays until a reading
+                // says otherwise, so it does not come and go with the camera's network.
+            }
             else
             {
                 entry.Offset = null;
                 entry.MeasuredAt = null;
             }
 
+            entry.Unanswered = result.Reading is null;
             if (result.Wrote)
             {
                 entry.LastSetAt = now;
@@ -597,9 +674,11 @@ public sealed class CameraClockWatch : BackgroundService
                 entry.Problem = null;
             }
 
-            state = result.Reading is null
-                ? ClockState.Unknown
-                : entry.SetRefused ? ClockState.Refused : ClockRules.Classify(offset!.Value);
+            state = keepsLast
+                ? was
+                : result.Reading is null
+                    ? ClockState.Unknown
+                    : entry.SetRefused ? ClockState.Refused : ClockRules.Classify(offset!.Value);
             entry.State = state;
 
             // What is due next.
@@ -610,10 +689,10 @@ public sealed class CameraClockWatch : BackgroundService
             }
             else
             {
-                entry.NextMeasure = now + (mode == ClockSyncMode.Ntp && state == ClockState.Drifting && result.Wrote ? RetryCatchingUp : MeasureEvery);
+                entry.NextMeasure = now + (mode == ClockSyncMode.Ntp && state == ClockState.Drifting && result.Wrote ? RetryCatchingUp : MeasureEvery + Jitter());
                 if (attempted)
                 {
-                    entry.NextSet = now + SetEvery;
+                    entry.NextSet = now + SetEvery + Jitter();
                 }
             }
         }
@@ -722,7 +801,7 @@ public sealed class CameraClockWatch : BackgroundService
                 state = ClockState.Unknown;
             }
 
-            return new CameraClockStatus(camera.Id, mode, state, entry.Offset, entry.MeasuredAt, entry.ZoneTakenAs, entry.LastSetAt, mode == ClockSyncMode.Off ? null : entry.Problem);
+            return new CameraClockStatus(camera.Id, mode, state, entry.Offset, entry.MeasuredAt, entry.ZoneTakenAs, entry.LastSetAt, (mode == ClockSyncMode.Off ? null : entry.Problem) ?? (entry.Unanswered && entry.Looked && state != ClockState.Unknown ? ClockProblems.NotAnswering : null));
         }
     }
 
@@ -751,6 +830,9 @@ public sealed class CameraClockWatch : BackgroundService
         public string? Problem { get; set; }
 
         public bool SetRefused { get; set; }
+
+        /// <summary>True when the last look got no answer, so what the status shows is the last reading.</summary>
+        public bool Unanswered { get; set; }
 
         public DateTimeOffset NextMeasure { get; set; }
 

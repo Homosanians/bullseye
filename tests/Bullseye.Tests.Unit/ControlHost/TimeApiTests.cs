@@ -148,7 +148,7 @@ public sealed class TimeApiTests
         Assert.Equal(("box", "in-sync", 0L, "posix-rule"), (clock.GetProperty("mode").GetString(), clock.GetProperty("state").GetString(), clock.GetProperty("offsetMs").GetInt64(), clock.GetProperty("zoneTakenAs").GetString()));
         Assert.Equal(rig.Time.GetUtcNow(), clock.GetProperty("lastSetAt").GetDateTimeOffset());
         Assert.Equal(TimeSpan.Zero, sim.CameraClock.Offset);
-        AuditEntry entry = Assert.Single(audit.Entries);
+        AuditEntry entry = Assert.Single(audit.Entries, item => item.Action == AuditActions.DeviceChanged);
         Assert.Equal((AuditActions.DeviceChanged, "gate", "admin synced the clock of Front Gate."), (entry.Action, entry.CameraId, entry.Description));
     }
 
@@ -181,7 +181,7 @@ public sealed class TimeApiTests
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         Assert.Equal("urn:bullseye:problem:clock-sync-off", problem.GetProperty("type").GetString());
         Assert.Empty(rig.Writes);
-        Assert.Empty(audit.Entries);
+        Assert.DoesNotContain(audit.Entries, item => item.Action == AuditActions.DeviceChanged);
         Assert.Equal(TimeSpan.FromSeconds(12), rig.Camera(Port).CameraClock.Offset);
     }
 

@@ -30,7 +30,14 @@ public sealed class CameraClockComponentTests : IDisposable
         // The simulator goes on after the tests: its cameras are put back as they started (12 s ahead on the last, the others right, none refusing).
         foreach (Uri camera in _touched)
         {
-            OnvifSim.SetClockAsync(camera, camera == OnvifSim.EventsDeviceService(3) ? 12 : 0, refuseSet: false).GetAwaiter().GetResult();
+            try
+            {
+                OnvifSim.SetClockAsync(camera, camera == OnvifSim.EventsDeviceService(3) ? 12 : 0, refuseSet: false).GetAwaiter().GetResult();
+            }
+            catch (Exception error) when (error is HttpRequestException or TaskCanceledException)
+            {
+                // The simulator went away first; there is nothing left to put back.
+            }
         }
 
         foreach (IDisposable owned in _owned)
@@ -79,7 +86,7 @@ public sealed class CameraClockComponentTests : IDisposable
         return ClockRules.Offset(reading.Clock.UtcTime, reading.SentAt, reading.ReceivedAt);
     }
 
-    [OnvifSimulatorFact]
+    [OnvifEventsSimulatorFact]
     public async Task The_adoption_sync_puts_the_camera_that_is_12_seconds_out_right()
     {
         Uri camera = OnvifSim.EventsDeviceService(3);
@@ -103,7 +110,7 @@ public sealed class CameraClockComponentTests : IDisposable
         Assert.Equal("fixed-offset", status.ZoneTakenAs);
     }
 
-    [OnvifSimulatorFact]
+    [OnvifEventsSimulatorFact]
     public async Task A_camera_that_refuses_the_set_is_adopted_all_the_same_and_its_state_says_refused()
     {
         Uri camera = OnvifSim.EventsDeviceService(0);

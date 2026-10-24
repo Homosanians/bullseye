@@ -187,3 +187,55 @@ test('a handle held far past the end of the track scrolls the window much faster
   const fast = await timeToScrollThreeHours(page, 300);
   expect(fast * 3).toBeLessThan(slow);
 });
+
+test('the wheel over the scroller never scrolls the grid behind it, not even once the window reaches live; over a tile it does', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1100, height: 420 });
+  await page.goto('./#/live');
+  await expect(page.getByTestId('track').first()).toBeVisible();
+  const main = page.locator('main');
+  const room = await main.evaluate((element) => element.scrollHeight - element.clientHeight);
+  expect(room).toBeGreaterThan(40);
+  const scrolled = async () => ({
+    main: await main.evaluate((element) => element.scrollTop),
+    page: await page.evaluate(() => window.scrollY),
+  });
+
+  const box = await boxOf(page);
+  await page.mouse.move(box.x + 40, box.y + box.height / 2);
+  const before = await view(page);
+  await page.mouse.wheel(0, 200);
+  await expect.poll(async () => (await view(page)).min).toBeLessThan(before.min);
+  // Back toward now, and on past it: the window is at live and the wheel is simply consumed.
+  for (let step = 0; step < 6; step++) await page.mouse.wheel(0, -400);
+  await expect.poll(async () => (await view(page)).top).toBeGreaterThanOrEqual(before.top);
+  await page.mouse.wheel(0, -400);
+  expect(await scrolled()).toEqual({ main: 0, page: 0 });
+
+  // Over a tile, the grid scrolls.
+  const tile = await page
+    .locator('ul[aria-label="Cameras"] figure[data-device]')
+    .first()
+    .boundingBox();
+  await page.mouse.move((tile?.x ?? 0) + 20, (tile?.y ?? 0) + 20);
+  await page.mouse.wheel(0, 100);
+  await expect.poll(async () => (await scrolled()).main).toBeGreaterThan(0);
+});
+
+test('Ctrl+wheel over the scroller on the grid zooms the scale and does not scroll or zoom the page', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1100, height: 420 });
+  await page.goto('./#/live');
+  await expect(page.getByTestId('track').first()).toBeVisible();
+  const box = await boxOf(page);
+  await page.mouse.move(box.x + 40, box.y + box.height / 2);
+  const before = await view(page);
+  await page.keyboard.down('Control');
+  await page.mouse.wheel(0, -100);
+  await page.keyboard.up('Control');
+  await expect.poll(async () => (await view(page)).span).toBeLessThan(before.span);
+  expect(await page.evaluate(() => window.visualViewport?.scale ?? 1)).toBe(1);
+  expect(await page.locator('main').evaluate((element) => element.scrollTop)).toBe(0);
+});

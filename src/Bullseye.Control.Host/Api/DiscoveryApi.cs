@@ -2,6 +2,7 @@ using System.Net;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Adoption;
+using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Store;
 using Bullseye.Control.Onvif;
@@ -455,6 +456,9 @@ public static class DiscoveryApi
 
         ILogger logger = loggers.CreateLogger(ControlLog.AdoptionCategory);
         ControlLog.CertificateTrusted(logger, context.SignedInUser()?.Name ?? "-", outcome.Certificate!.Sha256, "a camera being added");
+
+        // A camera known by its address only is named by its id: an address is never recorded.
+        context.Record(AuditActions.DeviceChanged, $"{context.SignedInUser()?.Name ?? "-"} trusted a new certificate for {(found.NamedByAddress ? found.Id : found.Name)}.");
         DateTimeOffset trustedAt = time.GetUtcNow();
         string? identity = null;
         try

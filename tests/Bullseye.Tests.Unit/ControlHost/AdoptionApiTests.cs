@@ -181,6 +181,22 @@ public class AdoptionApiTests
         Assert.Equal(("off", "drifting", 12_000L, JsonValueKind.Null), (clock.GetProperty("mode").GetString(), clock.GetProperty("state").GetString(), clock.GetProperty("offsetMs").GetInt64(), clock.GetProperty("lastSetAt").ValueKind));
     }
 
+    [Fact]
+    public async Task Confirming_an_adoption_is_audited_with_the_camera()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        await AuditHooksTests.StartAuditAsync(host);
+        string id = IdOf(await LoggedInAsync(host));
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/test")).Status);
+        (HttpStatusCode status, JsonElement device, _) = await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/confirm", new { name = "Front door 9" });
+        Assert.Equal(HttpStatusCode.Created, status);
+
+        IReadOnlyList<Bullseye.Control.Host.Store.StoredAudit> rows = await AuditHooksTests.FlushAuditAsync(host);
+
+        Bullseye.Control.Host.Store.StoredAudit added = Assert.Single(rows, row => row.Action == "device_added");
+        Assert.Equal(("admin added Front door 9.", device.GetProperty("id").GetString()), (added.Description, added.CameraId));
+    }
+
     [Theory]
     [InlineData("Front door 2", HttpStatusCode.Created, "Front door 2")]
     [InlineData("  Front door 3  ", HttpStatusCode.Created, "Front door 3")]

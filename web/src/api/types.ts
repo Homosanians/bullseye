@@ -1233,6 +1233,7 @@ export const AUDIT_ACTIONS = [
   'user_changed',
   'user_deleted',
   'invite_accepted',
+  'invite_sent',
   'settings_changed',
   'device_added',
   'device_changed',

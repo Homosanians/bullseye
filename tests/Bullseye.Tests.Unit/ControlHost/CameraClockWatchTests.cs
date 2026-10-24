@@ -322,6 +322,75 @@ public sealed class CameraClockWatchTests
     }
 
     [Fact]
+    public async Task One_hung_camera_does_not_delay_another_cameras_set_after_a_reconnect()
+    {
+        await using ClockRig rig = await ClockRig.StartAsync();
+        rig.AddCamera("a", "Gate A", Behind(0), Port);
+        rig.AddCamera("b", "Gate B", Behind(0), Port + 1);
+        rig.Hang(Port);
+
+        await rig.StartPassAsync();
+        await ClockRig.UntilAsync(() => rig.Writes.Count == 1);
+
+        // B comes back from offline while A's look is still hanging: B is set five seconds later all the same.
+        await rig.Watch.OnEventAsync(OfflineEnded("b", rig.Time.GetUtcNow()), CancellationToken.None);
+        rig.Time.Advance(TimeSpan.FromSeconds(5));
+        await rig.StartPassAsync();
+        await ClockRig.UntilAsync(() => rig.Writes.Count == 2);
+
+        // The look at A is cut off at its limit, and A is unknown.
+        rig.Time.Advance(CameraClockWatch.OperationLimit);
+        await rig.Watch.WhenIdleAsync();
+        Assert.Equal((ClockState.Unknown, ClockState.InSync), (rig.Watch.StatusOf("a")!.State, rig.Watch.StatusOf("b")!.State));
+    }
+
+    [Fact]
+    public async Task The_schedule_of_each_camera_is_put_off_by_a_jitter_so_they_are_not_all_set_on_the_hour_together()
+    {
+        await using ClockRig rig = await ClockRig.StartAsync();
+        rig.Watch.Jitter = () => TimeSpan.FromSeconds(45);
+        rig.AddCamera("gate", "Gate", Behind(0), Port);
+        await rig.PassAsync();
+        Assert.Single(rig.Writes);
+
+        rig.Time.Advance(TimeSpan.FromHours(1));
+        await rig.PassAsync();
+        Assert.Single(rig.Writes);
+
+        rig.Time.Advance(TimeSpan.FromSeconds(45));
+        await rig.PassAsync();
+        Assert.Equal(2, rig.Writes.Count);
+        Assert.InRange(CameraClockWatch.MaxJitter.TotalSeconds, 60, 60);
+    }
+
+    [Fact]
+    public async Task A_drifting_camera_that_stops_answering_keeps_its_alert_until_a_reading_says_otherwise()
+    {
+        await using ClockRig rig = await ClockRig.StartAsync();
+        await rig.Host.SignInAsync();
+        rig.SetGlobal(new SettingsLayer { ClockSync = ClockSyncMode.Off });
+        OnvifResponder sim = rig.AddCamera("gate", "Gate", Behind(12), Port);
+        await rig.PassAsync();
+        Assert.Single(await rig.AlertsAsync("camera-clock-drift"));
+
+        rig.Silence(Port);
+        rig.Time.Advance(CameraClockWatch.MeasureEvery);
+        await rig.PassAsync();
+
+        CameraClockStatus away = rig.Watch.StatusOf("gate")!;
+        Assert.Equal((ClockState.Drifting, ClockProblems.NotAnswering), (away.State, away.Problem));
+        Assert.Single(await rig.AlertsAsync("camera-clock-drift"));
+
+        sim.CameraClock.Offset = TimeSpan.Zero;
+        rig.Silence(Port, silent: false);
+        rig.Time.Advance(CameraClockWatch.RetryUnanswered);
+        await rig.PassAsync();
+
+        Assert.Equal((ClockState.InSync, (string?)null), (rig.Watch.StatusOf("gate")!.State, rig.Watch.StatusOf("gate")!.Problem));
+        Assert.Empty(await rig.AlertsAsync("camera-clock-drift"));
+    }
+
+    [Fact]
     public async Task A_camera_that_does_not_answer_is_unknown_and_raises_no_drift_alert()
     {
         await using ClockRig rig = await ClockRig.StartAsync();
