@@ -55,7 +55,7 @@ namespace Bullseye.Control.Host.Store;
 public sealed class ControlDatabase : IDisposable
 {
     public const string FileName = "control.sqlite";
-    public const int SchemaVersion = 5;
+    public const int SchemaVersion = 6;
 
     private const string SchemaVersionKey = "schema_version";
     private const string ConfigVersionKey = "config_version";
@@ -267,6 +267,49 @@ public sealed class ControlDatabase : IDisposable
             last_ms INTEGER NOT NULL,
             PRIMARY KEY (link_id, viewer_hash)
         ) WITHOUT ROWID;
+        """,
+
+        // 6: Phase 1j. Live views, their filled slots, and each user's order of All cameras. The first migration with a trigger.
+        """
+        CREATE TABLE live_views (
+            id TEXT PRIMARY KEY,
+            owner_id TEXT,
+            name TEXT NOT NULL,
+            name_key TEXT NOT NULL,
+            shared INTEGER NOT NULL CHECK (shared IN (0, 1)),
+            layout TEXT NOT NULL CHECK (layout IN ('auto', 'fixed')),
+            preset TEXT,
+            pages INTEGER NOT NULL DEFAULT 1 CHECK (pages BETWEEN 1 AND 8),
+            cycle INTEGER NOT NULL DEFAULT 0 CHECK (cycle IN (0, 1)),
+            cycle_seconds INTEGER NOT NULL DEFAULT 10 CHECK (cycle_seconds BETWEEN 5 AND 300),
+            revision INTEGER NOT NULL DEFAULT 1,
+            created_ms INTEGER NOT NULL,
+            updated_ms INTEGER NOT NULL,
+            CHECK ((layout = 'auto' AND preset IS NULL AND pages = 1) OR (layout = 'fixed' AND preset IS NOT NULL)),
+            CHECK (shared = 1 OR owner_id IS NOT NULL)
+        ) WITHOUT ROWID;
+        CREATE UNIQUE INDEX live_views_private_names ON live_views (owner_id, name_key) WHERE shared = 0;
+        CREATE UNIQUE INDEX live_views_shared_names ON live_views (name_key) WHERE shared = 1;
+        CREATE TABLE live_view_slots (
+            view_id TEXT NOT NULL REFERENCES live_views (id) ON DELETE CASCADE,
+            position INTEGER NOT NULL CHECK (position >= 0 AND position < 200),
+            camera_id TEXT NOT NULL REFERENCES cameras (id) ON DELETE CASCADE,
+            PRIMARY KEY (view_id, position),
+            UNIQUE (view_id, camera_id)
+        ) WITHOUT ROWID;
+        CREATE TABLE live_order (
+            user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+            position INTEGER NOT NULL,
+            camera_id TEXT NOT NULL REFERENCES cameras (id) ON DELETE CASCADE,
+            PRIMARY KEY (user_id, position),
+            UNIQUE (user_id, camera_id)
+        ) WITHOUT ROWID;
+        -- A deleted user's private views go; their shared views stay, with no owner (owner question Q8).
+        CREATE TRIGGER live_views_owner_deleted AFTER DELETE ON users
+        BEGIN
+            DELETE FROM live_views WHERE owner_id = OLD.id AND shared = 0;
+            UPDATE live_views SET owner_id = NULL WHERE owner_id = OLD.id;
+        END;
         """,
     ];
 
