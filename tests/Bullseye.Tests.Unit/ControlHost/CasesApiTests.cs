@@ -15,9 +15,9 @@ public sealed class CasesApiTests
     private static readonly DateTimeOffset Noon = new(2026, 10, 13, 12, 0, 0, TimeSpan.Zero);
 
     /// <summary>The box with two cameras, a media core that keeps locked footage, and the admin signed in on <c>host.Client</c>.</summary>
-    internal static async Task<ControlHostFixture> HostAsync(int revision = Wire.ContractRevision.LockedRanges)
+    internal static async Task<ControlHostFixture> HostAsync(int revision = Wire.ContractRevision.LockedRanges, Action<IServiceCollection>? services = null)
     {
-        ControlHostFixture host = await ControlHostFixture.StartAsync();
+        ControlHostFixture host = await ControlHostFixture.StartAsync(services);
         MediaLinkTests.AddCamera(host, "gate");
         MediaLinkTests.AddCamera(host, "yard");
         host.Media.Status.ContractRevision = revision;
@@ -281,9 +281,84 @@ public sealed class CasesApiTests
         // A change to a user ends their sessions: they sign in again, with the password they chose.
         (await vic.PostAsJsonAsync("api/v1/session", new { username = "vic", password = "another-long-enough-password" })).EnsureSuccessStatusCode();
         (_, JsonElement narrowed) = await SendAsync(vic, HttpMethod.Get, $"cases/{vicsCase}");
-        (HttpStatusCode one, JsonElement oneProblem) = await SendAsync(vic, HttpMethod.Get, $"cases/{vicsCase}/download");
         Assert.False(narrowed.GetProperty("canShare").GetBoolean());
-        Assert.Equal((HttpStatusCode.Forbidden, Problems.Forbidden), (one, oneProblem.GetProperty("type").GetString()));
+
+        // What the user may still export is downloaded; the clip of the camera they lost is left out (see CaseArchiveTests).
+        using HttpResponseMessage one = await vic.GetAsync($"api/v1/cases/{vicsCase}/download");
+        Assert.Equal(HttpStatusCode.OK, one.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_clip_of_a_camera_the_user_lost_is_not_listed_or_changed_but_can_be_removed()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        (HttpClient vic, string vicId) = await UserAsync(host, ScopedUser.ViewOnly("vic", "gate", "yard"), 44);
+        string caseId = await MakeCaseAsync(vic);
+        (_, JsonElement gate) = await SendAsync(vic, HttpMethod.Post, $"cases/{caseId}/clips", Clip("gate", 0, 5));
+        (_, JsonElement yard) = await SendAsync(vic, HttpMethod.Post, $"cases/{caseId}/clips", Clip("yard", 10, 15));
+        string gateId = gate.GetProperty("id").GetString()!;
+        string yardId = yard.GetProperty("id").GetString()!;
+
+        host.Services.GetRequiredService<AccountStore>().UpdateUser(vicId, new UserChange(ViewScope: CameraScope.NoneExcept("gate")));
+        (await vic.PostAsJsonAsync("api/v1/session", new { username = "vic", password = "another-long-enough-password" })).EnsureSuccessStatusCode();
+
+        (_, JsonElement whole) = await SendAsync(vic, HttpMethod.Get, $"cases/{caseId}");
+        (_, JsonElement list) = await SendAsync(vic, HttpMethod.Get, "cases");
+        (HttpStatusCode changed, _) = await SendAsync(vic, HttpMethod.Patch, $"cases/{caseId}/clips/{yardId}", new { note = "x" });
+        (HttpStatusCode own, _) = await SendAsync(vic, HttpMethod.Patch, $"cases/{caseId}/clips/{gateId}", new { note = "x" });
+        (_, JsonElement adminView) = await SendAsync(host.Client, HttpMethod.Get, $"cases/{caseId}");
+
+        Assert.Equal([gateId], whole.GetProperty("clips").EnumerateArray().Select(clip => clip.GetProperty("id").GetString()));
+        JsonElement summary = list.GetProperty("items")[0];
+        Assert.Equal(1, summary.GetProperty("clipCount").GetInt32());
+        Assert.Equal(["gate"], summary.GetProperty("cameraIds").EnumerateArray().Select(id => id.GetString()));
+        Assert.Equal((HttpStatusCode.Forbidden, HttpStatusCode.OK), (changed, own));
+        Assert.Equal(2, adminView.GetProperty("clips").GetArrayLength());
+
+        // Removing it is still allowed, and lifts its lock.
+        (HttpStatusCode removed, _) = await SendAsync(vic, HttpMethod.Delete, $"cases/{caseId}/clips/{yardId}");
+        Assert.Equal(HttpStatusCode.NoContent, removed);
+        Assert.Equal(["gate"], host.Services.GetRequiredService<CaseStore>().Clips(caseId).Select(clip => clip.CameraId));
+    }
+
+    [Fact]
+    public async Task A_clip_starts_after_the_year_2000_and_not_more_than_a_day_ahead_and_a_note_has_its_limit()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        string caseId = await MakeCaseAsync(host.Client);
+        DateTimeOffset now = host.Time.GetUtcNow();
+
+        (HttpStatusCode old, JsonElement oldProblem) = await SendAsync(host.Client, HttpMethod.Post, $"cases/{caseId}/clips", new { cameraId = "gate", stream = "main", start = new DateTimeOffset(1999, 12, 31, 0, 0, 0, TimeSpan.Zero), end = new DateTimeOffset(1999, 12, 31, 0, 1, 0, TimeSpan.Zero) });
+        (HttpStatusCode future, _) = await SendAsync(host.Client, HttpMethod.Post, $"cases/{caseId}/clips", new { cameraId = "gate", stream = "main", start = now.AddDays(2), end = now.AddDays(2).AddMinutes(1) });
+        (HttpStatusCode longNote, JsonElement noteProblem) = await SendAsync(host.Client, HttpMethod.Post, $"cases/{caseId}/clips", new { cameraId = "gate", stream = "main", start = Noon, end = Noon.AddMinutes(1), note = new string('x', CaseRules.MaxNote + 1) });
+        (_, JsonElement ok) = await SendAsync(host.Client, HttpMethod.Post, $"cases/{caseId}/clips", Clip("gate", 0, 5));
+        string clipId = ok.GetProperty("id").GetString()!;
+        (HttpStatusCode patchNote, _) = await SendAsync(host.Client, HttpMethod.Patch, $"cases/{caseId}/clips/{clipId}", new { note = new string('x', CaseRules.MaxNote + 1) });
+        (HttpStatusCode patchOld, _) = await SendAsync(host.Client, HttpMethod.Patch, $"cases/{caseId}/clips/{clipId}", new { start = new DateTimeOffset(1999, 1, 1, 0, 0, 0, TimeSpan.Zero) });
+        (HttpStatusCode exact, _) = await SendAsync(host.Client, HttpMethod.Post, $"cases/{caseId}/clips", Clip("gate", 20, 21, new string('x', CaseRules.MaxNote)));
+
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, Problems.Validation, "start"), (old, oldProblem.GetProperty("type").GetString(), oldProblem.GetProperty("errors")[0].GetProperty("path").GetString()));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, future);
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, "note"), (longNote, noteProblem.GetProperty("errors")[0].GetProperty("path").GetString()));
+        Assert.Equal([HttpStatusCode.UnprocessableEntity, HttpStatusCode.UnprocessableEntity, HttpStatusCode.Created], [patchNote, patchOld, exact]);
+    }
+
+    [Fact]
+    public async Task A_media_core_that_restarted_and_lost_its_configuration_receives_the_locks_again()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        string caseId = await MakeCaseAsync(host.Client);
+        await SendAsync(host.Client, HttpMethod.Post, $"cases/{caseId}/clips", Clip("gate", 0, 5));
+        await host.SyncAsync();
+        Assert.Single(host.Media.Applied[^1].LockedRanges);
+        int applies = host.Media.ApplyCalls;
+
+        host.Media.Status.AppliedVersion = 0;
+        await host.SyncAsync();
+
+        Assert.True(host.Media.ApplyCalls > applies, "the configuration was pushed again");
+        Wire.LockedRange range = Assert.Single(host.Media.Applied[^1].LockedRanges);
+        Assert.Equal("gate", range.CameraId);
     }
 
     [Fact]

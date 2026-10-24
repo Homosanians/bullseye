@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Net;
+using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using Bullseye.Control.Host.Api;
@@ -7,6 +8,8 @@ using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Cases;
 using Bullseye.Control.Host.Media;
 using Bullseye.Control.Host.Store;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Wire = Bullseye.Contracts.Media;
 
@@ -43,10 +46,10 @@ public sealed class CaseArchiveTests
         host.Media.Segment = (camera, _, start, _) => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Body(camera, start)) };
     }
 
-    private static async Task<byte[]> ArchiveAsync(ControlHostFixture host, CaseRecord found, IReadOnlyList<ClipRecord> clips)
+    private static async Task<byte[]> ArchiveAsync(ControlHostFixture host, CaseRecord found, IReadOnlyList<ClipRecord> clips, int leftOut = 0, Func<string, bool>? exists = null)
     {
         using var output = new MemoryStream();
-        await CaseArchiveWriter.WriteAsync(found, clips, id => id == "gate" ? "Front gate" : id, host.Services.GetRequiredService<SegmentReader>(), host.Time, output, CancellationToken.None);
+        await CaseArchiveWriter.WriteAsync(found, clips, id => id == "gate" ? "Front gate" : id, exists ?? (_ => true), host.Services.GetRequiredService<SegmentReader>(), host.Time, leftOut, output, CancellationToken.None);
         return output.ToArray();
     }
 
@@ -171,7 +174,7 @@ public sealed class CaseArchiveTests
         var sink = new CountingSink(() => body.Position);
         SegmentReader reader = host.Services.GetRequiredService<SegmentReader>();
 
-        await CaseArchiveWriter.WriteAsync(found, clips, id => id, reader, host.Time, sink, CancellationToken.None);
+        await CaseArchiveWriter.WriteAsync(found, clips, id => id, _ => true, reader, host.Time, 0, sink, CancellationToken.None);
 
         Assert.True(sink.Bytes > Size, "the whole segment went through");
         Assert.True(body.LargestRead <= CaseArchiveWriter.BufferSize, $"a read of {body.LargestRead} bytes is more than the one buffer");
@@ -205,6 +208,153 @@ public sealed class CaseArchiveTests
         StoredAudit row = Assert.Single(rows, found => found.Action == AuditActions.CaseDownloaded);
         Assert.Equal(("done", ControlHostFixture.AdminUser), (row.Outcome, row.ActorName));
         Assert.Contains("Broken gate", row.Description, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_clip_of_a_deleted_camera_is_listed_with_no_files_and_the_media_core_is_not_asked()
+    {
+        await using ControlHostFixture host = await CasesApiTests.HostAsync();
+        Serve(host, "gate");
+        (CaseRecord found, ClipRecord[] clips) = await MakeCaseAsync(host, ("gate", 0, 1, string.Empty), ("yard", 5, 6, string.Empty));
+        host.Media.Segments = request => request.CameraId == "yard" ? throw new InvalidOperationException("the media core must not be asked") : new Wire.SegmentsReply();
+
+        byte[] bytes = await ArchiveAsync(host, found, clips, exists: id => id != "yard");
+
+        using var archive = new ZipArchive(new MemoryStream(bytes), ZipArchiveMode.Read);
+        Assert.Contains("No footage was found for this clip.", Text(archive, "README.txt"), StringComparison.Ordinal);
+        using JsonDocument json = JsonDocument.Parse(Text(archive, "case.json"));
+        Assert.Equal(2, json.RootElement.GetProperty("clips").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task A_download_leaves_out_the_clips_of_cameras_the_caller_may_not_export_and_says_so()
+    {
+        await using ControlHostFixture host = await CasesApiTests.HostAsync();
+        Serve(host, "gate", "yard");
+        (HttpClient vic, string vicId) = await CasesApiTests.UserAsync(host, ScopedUser.ViewOnly("vic", "gate", "yard"), 44);
+        string caseId = await CasesApiTests.MakeCaseAsync(vic);
+        await CasesApiTests.SendAsync(vic, HttpMethod.Post, $"cases/{caseId}/clips", CasesApiTests.Clip("gate", 0, 1));
+        await CasesApiTests.SendAsync(vic, HttpMethod.Post, $"cases/{caseId}/clips", CasesApiTests.Clip("yard", 5, 6));
+        host.Services.GetRequiredService<AccountStore>().UpdateUser(vicId, new UserChange(ViewScope: Bullseye.Control.Domain.Access.CameraScope.NoneExcept("gate")));
+        (await vic.PostAsJsonAsync("api/v1/session", new { username = "vic", password = "another-long-enough-password" })).EnsureSuccessStatusCode();
+
+        using HttpResponseMessage response = await vic.GetAsync($"api/v1/cases/{caseId}/download");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var archive = new ZipArchive(new MemoryStream(await response.Content.ReadAsByteArrayAsync()), ZipArchiveMode.Read);
+        Assert.DoesNotContain(archive.Entries, entry => entry.FullName.Contains("yard", StringComparison.Ordinal));
+        Assert.Contains(archive.Entries, entry => entry.FullName.Contains("gate", StringComparison.Ordinal));
+        string readme = Text(archive, "README.txt");
+        Assert.Contains("1 clips were left out: you may not export their cameras.", readme, StringComparison.Ordinal);
+        using JsonDocument json = JsonDocument.Parse(Text(archive, "case.json"));
+        Assert.Equal(1, json.RootElement.GetProperty("clips").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task A_download_the_browser_gives_up_on_is_audited_too()
+    {
+        var aborts = new AbortSource();
+        await using ControlHostFixture host = await CasesApiTests.HostAsync(services: services => services.AddSingleton<IStartupFilter>(new AbortFilter(aborts)));
+        await AuditHooksTests.StartAuditAsync(host);
+        var seenCancel = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        host.Media.Segments = _ => new Wire.SegmentsReply { Segments = { new Wire.Segment { StartUnixMs = Ms(0), DurationMs = 60_000, SizeBytes = 1000 } } };
+        host.Media.Segment = (_, _, _, _) => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new HangingStream(seenCancel)) };
+        string caseId = await CasesApiTests.MakeCaseAsync(host.Client);
+        await CasesApiTests.SendAsync(host.Client, HttpMethod.Post, $"cases/{caseId}/clips", CasesApiTests.Clip("gate", 0, 1));
+
+        using HttpResponseMessage response = await host.Client.SendAsync(new HttpRequestMessage(HttpMethod.Get, $"api/v1/cases/{caseId}/download"), HttpCompletionOption.ResponseHeadersRead);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        byte[] some = new byte[10];
+        await using Stream body = await response.Content.ReadAsStreamAsync();
+        Assert.True(await body.ReadAsync(some) > 0);
+
+        // The browser goes away: the connection's abort token (which the test server cannot fire itself) is cancelled.
+        await aborts.Current!.CancelAsync();
+
+        // The handler ends at once (the read may not even have started, so the stream cannot be the one to say so).
+        await Task.Delay(1000);
+        IReadOnlyList<StoredAudit> rows = await AuditHooksTests.FlushAuditAsync(host);
+        Assert.Single(rows, found => found.Action == AuditActions.CaseDownloaded);
+    }
+
+    private sealed class AbortSource
+    {
+        public CancellationTokenSource? Current { get; set; }
+    }
+
+    /// <summary>Puts a token of the test's on the download's request, as the connection's abort token, which a test server never fires.</summary>
+    private sealed class AbortFilter(AbortSource source) : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            app.Use(async (context, following) =>
+            {
+                if (context.Request.Path.Value?.EndsWith("/download", StringComparison.Ordinal) == true)
+                {
+                    source.Current = new CancellationTokenSource();
+                    context.RequestAborted = source.Current.Token;
+                }
+
+                await following(context);
+            });
+            next(app);
+        };
+    }
+
+    /// <summary>Gives a few bytes and then waits until the reader gives up.</summary>
+    private sealed class HangingStream(TaskCompletionSource cancelled) : Stream
+    {
+        private bool _gave;
+
+        public override bool CanRead => true;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => false;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (!_gave)
+            {
+                _gave = true;
+                buffer.Span[..100].Fill(1);
+                return 100;
+            }
+
+            try
+            {
+                await Task.Delay(Timeout.Infinite, cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                cancelled.TrySetResult();
+                throw;
+            }
+
+            return 0;
+        }
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) => ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override void Flush()
+        {
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
     [Fact]

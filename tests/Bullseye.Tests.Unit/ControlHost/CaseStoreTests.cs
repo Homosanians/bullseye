@@ -103,9 +103,9 @@ public sealed class CaseStoreTests
 
         Assert.Throws<CaseLimitException>(() => store.AddClip(made.Id, "gate", "main", Noon, Noon.AddMinutes(1), string.Empty, "Vera"));
         Assert.Equal(CaseRules.MaxClipsPerCase, store.Clips(made.Id).Count);
-        (int clips, IReadOnlyList<string> cameras) = store.Overview()[made.Id];
-        Assert.Equal(100, clips);
-        Assert.Equal(GateAndYard, cameras);
+        IReadOnlyList<(string Camera, int Clips)> counted = store.Overview()[made.Id];
+        Assert.Equal(GateAndYard, counted.Select(entry => entry.Camera));
+        Assert.Equal([50, 50], counted.Select(entry => entry.Clips));
         Assert.Throws<KeyNotFoundException>(() => store.AddClip("nothing", "gate", "main", Noon, Noon.AddMinutes(1), string.Empty, "Vera"));
     }
 

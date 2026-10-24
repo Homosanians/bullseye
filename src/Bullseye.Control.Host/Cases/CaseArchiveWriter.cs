@@ -37,8 +37,9 @@ public static class CaseArchiveWriter
     /// <param name="cameraName">A camera's name from its id; the id itself for a camera that is gone.</param>
     /// <param name="time">Its clock stamps the export; its zone is the box's zone the README gives times in.</param>
     /// <exception cref="Media.MediaUnavailableException">The media core does not answer.</exception>
-    public static async Task WriteAsync(CaseRecord @case, IReadOnlyList<ClipRecord> clips, Func<string, string> cameraName, SegmentReader segments, TimeProvider time, Stream output, CancellationToken cancellation)
+    public static async Task WriteAsync(CaseRecord @case, IReadOnlyList<ClipRecord> clips, Func<string, string> cameraName, Func<string, bool> cameraExists, SegmentReader segments, TimeProvider time, int leftOut, Stream output, CancellationToken cancellation)
     {
+        ArgumentNullException.ThrowIfNull(cameraExists);
         ArgumentNullException.ThrowIfNull(@case);
         ArgumentNullException.ThrowIfNull(clips);
         ArgumentNullException.ThrowIfNull(cameraName);
@@ -51,6 +52,14 @@ public static class CaseArchiveWriter
         for (int index = 0; index < ordered.Length; index++)
         {
             ClipRecord clip = ordered[index];
+
+            // The camera was deleted: nothing is asked of the media core for it, and the clip is listed with no files.
+            if (!cameraExists(clip.CameraId))
+            {
+                listed[index] = [];
+                continue;
+            }
+
             listed[index] = await segments.ListAsync(clip.CameraId, clip.Stream, clip.StartUtc, clip.EndUtc, cancellation).ConfigureAwait(false);
         }
 
@@ -83,7 +92,7 @@ public static class CaseArchiveWriter
             }
 
             await AddTextAsync(zip, "case.json", exported, ManifestJson(@case, ordered, written, cameraName, exported), cancellation).ConfigureAwait(false);
-            await AddTextAsync(zip, "README.txt", exported, Readme(@case, ordered, written, cameraName, exported, time.LocalTimeZone), cancellation).ConfigureAwait(false);
+            await AddTextAsync(zip, "README.txt", exported, Readme(@case, ordered, written, cameraName, exported, time.LocalTimeZone, leftOut), cancellation).ConfigureAwait(false);
             await zip.FinishAsync(cancellation).ConfigureAwait(false);
         }
         catch
@@ -130,7 +139,7 @@ public static class CaseArchiveWriter
         return JsonSerializer.Serialize(manifest, Json) + "\n";
     }
 
-    private static string Readme(CaseRecord @case, ClipRecord[] clips, List<string>[] files, Func<string, string> cameraName, DateTimeOffset exported, TimeZoneInfo zone)
+    private static string Readme(CaseRecord @case, ClipRecord[] clips, List<string>[] files, Func<string, string> cameraName, DateTimeOffset exported, TimeZoneInfo zone, int leftOut)
     {
         var text = new StringBuilder();
         text.Append("Case: ").Append(@case.Title).Append('\n');
@@ -141,6 +150,11 @@ public static class CaseArchiveWriter
         }
 
         text.Append('\n').Append(CaseRules.RetentionCopy).Append('\n');
+        if (leftOut > 0)
+        {
+            text.Append('\n').Append(leftOut.ToString(CultureInfo.InvariantCulture)).Append(" clips were left out: you may not export their cameras.\n");
+        }
+
         for (int index = 0; index < clips.Length; index++)
         {
             ClipRecord clip = clips[index];

@@ -134,13 +134,17 @@ public static class CasesApi
     private static IResult List(HttpContext context, CaseStore store)
     {
         UserRecord user = context.SignedInUser()!;
-        IReadOnlyDictionary<string, (int Clips, IReadOnlyList<string> Cameras)> overview = store.Overview();
+        Principal? principal = context.Principal();
+        IReadOnlyDictionary<string, IReadOnlyList<(string Camera, int Clips)>> overview = store.Overview();
         return Results.Ok(new ListModel<CaseSummaryModel>(
         [
             .. store.List(user.Role == Role.Admin ? null : user.Id).Select(found =>
             {
-                (int clips, IReadOnlyList<string> cameras) = overview.TryGetValue(found.Id, out (int Clips, IReadOnlyList<string> Cameras) known) ? known : (0, []);
-                return new CaseSummaryModel(found.Id, found.Title, found.Status, clips, cameras, found.OwnerName, found.UpdatedUtc);
+                // Clips of cameras the caller may no longer play back are not listed, nor counted.
+                (string Camera, int Clips)[] seen = overview.TryGetValue(found.Id, out IReadOnlyList<(string Camera, int Clips)>? known)
+                    ? [.. known.Where(entry => MayPlay(principal, entry.Camera))]
+                    : [];
+                return new CaseSummaryModel(found.Id, found.Title, found.Status, seen.Sum(entry => entry.Clips), [.. seen.Select(entry => entry.Camera)], found.OwnerName, found.UpdatedUtc);
             }),
         ]));
     }
@@ -244,7 +248,7 @@ public static class CasesApi
         return Results.NoContent();
     }
 
-    private static async Task<IResult> AddClipAsync(string caseId, HttpContext context, CaseStore store, CameraStore cameras, MediaLink link, ILoggerFactory loggers)
+    private static async Task<IResult> AddClipAsync(string caseId, HttpContext context, CaseStore store, CameraStore cameras, MediaLink link, TimeProvider time, ILoggerFactory loggers)
     {
         if (Mine(context, store, caseId) is null)
         {
@@ -303,6 +307,11 @@ public static class CasesApi
 
         DateTimeOffset start = Millisecond(request.Start!.Value);
         DateTimeOffset end = Millisecond(request.End!.Value);
+        if (StartProblem(start, time) is { } startProblem)
+        {
+            return Problems.Invalid(startProblem);
+        }
+
         if (!CaseRules.IsClipLength(end - start))
         {
             return ClipLength();
@@ -331,11 +340,17 @@ public static class CasesApi
         }
     }
 
-    private static async Task<IResult> UpdateClipAsync(string caseId, string clipId, HttpContext context, CaseStore store, CameraStore cameras, MediaLink link, ILoggerFactory loggers)
+    private static async Task<IResult> UpdateClipAsync(string caseId, string clipId, HttpContext context, CaseStore store, CameraStore cameras, MediaLink link, TimeProvider time, ILoggerFactory loggers)
     {
         if (Mine(context, store, caseId) is null || store.FindClip(clipId) is not { } clip || clip.CaseId != caseId)
         {
             return Problems.Missing("The clip");
+        }
+
+        // A clip is changed only by someone who may still play its camera back; removing it stays open to them.
+        if (!MayPlay(context.Principal(), clip.CameraId))
+        {
+            return Forbidden("You may not play back this clip's camera, so you may not change the clip.");
         }
 
         JsonBody.Read<UpdateClipRequest> body = await JsonBody.ReadAsync<UpdateClipRequest>(context, MaxBodyBytes).ConfigureAwait(false);
@@ -353,6 +368,11 @@ public static class CasesApi
         DateTimeOffset start = request.Start is { } newStart ? Millisecond(newStart) : clip.StartUtc;
         DateTimeOffset end = request.End is { } newEnd ? Millisecond(newEnd) : clip.EndUtc;
         bool moved = start != clip.StartUtc || end != clip.EndUtc;
+        if (request.Start is not null && StartProblem(start, time) is { } startProblem)
+        {
+            return Problems.Invalid(startProblem);
+        }
+
         if (moved && !CaseRules.IsClipLength(end - start))
         {
             return ClipLength();
@@ -394,22 +414,38 @@ public static class CasesApi
         return Results.NoContent();
     }
 
-    private static async Task<IResult> DownloadAsync(string caseId, HttpContext context, CaseStore store, CameraStore cameras, SegmentReader segments, TimeProvider time, ILoggerFactory loggers)
+    private static async Task<IResult> DownloadAsync(string caseId, HttpContext context, CaseStore store, CameraStore cameras, SegmentReader segments, RecordingRelayLimit limit, TimeProvider time, ILoggerFactory loggers)
     {
         if (Mine(context, store, caseId) is not { } found)
         {
             return Problems.Missing("The case");
         }
 
-        IReadOnlyList<ClipRecord> clips = store.Clips(caseId);
-        if (!MayExport(context, clips, cameras))
+        // Only the clips of cameras the caller may export are in the archive; the rest are counted in its README. At least one must be.
+        IReadOnlyList<ClipRecord> all = store.Clips(caseId);
+        Principal? principal = context.Principal();
+        ClipRecord[] clips = [.. all.Where(clip => AccessControl.Decide(principal, AccessAction.Export, clip.CameraId).Allowed)];
+        if (all.Count == 0 ? !MayExport(context, all, cameras) : clips.Length == 0)
         {
-            return Forbidden("You may not download the footage of every camera in this case.");
+            return Forbidden("You may not download the footage of any camera in this case.");
         }
 
+        int leftOut = all.Count - clips.Length;
+        IDisposable? place = null;
+        if (SessionMiddleware.SessionToken(context) is { } token)
+        {
+            place = limit.TryEnter(token);
+            if (place is null)
+            {
+                context.Response.Headers.RetryAfter = "1";
+                return Problems.Of(StatusCodes.Status429TooManyRequests, Problems.TooManyRecordings, "Too many recordings are being read at once", "Wait for one to finish, then ask again.");
+            }
+        }
+
+        using IDisposable? held = place;
         ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
         UserRecord user = context.SignedInUser()!;
-        IReadOnlyDictionary<string, string> names = CameraNames(cameras);
+        Dictionary<string, string> names = CameraNames(cameras);
 
         // The headers are set when the response starts and only for an archive: a problem answered before the first byte has its own.
         HttpResponse response = context.Response;
@@ -426,15 +462,16 @@ public static class CasesApi
             return Task.CompletedTask;
         });
 
+        bool cancelled = false;
         try
         {
-            ControlLog.CaseDownloadStarted(logger, user.Id, caseId, clips.Count);
-            await CaseArchiveWriter.WriteAsync(found, clips, id => names.GetValueOrDefault(id, id), segments, time, response.Body, context.RequestAborted).ConfigureAwait(false);
+            ControlLog.CaseDownloadStarted(logger, user.Id, caseId, clips.Length);
+            await CaseArchiveWriter.WriteAsync(found, clips, id => names.GetValueOrDefault(id, id), id => names.ContainsKey(id), segments, time, leftOut, response.Body, context.RequestAborted).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
         {
-            // The browser went away; nobody reads an answer.
-            return Results.Empty;
+            // The browser went away; nobody reads an answer, but what was sent was sent, so it is audited below.
+            cancelled = true;
         }
         catch (Exception error) when (error is MediaUnavailableException or MediaRefusedException or IOException or HttpRequestException)
         {
@@ -448,7 +485,7 @@ public static class CasesApi
             context.Abort();
         }
 
-        if (response.HasStarted)
+        if (response.HasStarted || cancelled)
         {
             context.Record(context.Audit(AuditActions.CaseDownloaded, $"{user.Name} downloaded the case {found.Title}.", target: found.Title));
         }
@@ -481,6 +518,7 @@ public static class CasesApi
     private static CaseModel View(HttpContext context, CaseStore store, CaseRecord found, IReadOnlyDictionary<string, string> names)
     {
         IReadOnlyList<ClipRecord> clips = store.Clips(found.Id);
+        Principal? principal = context.Principal();
         return new CaseModel(
             found.Id,
             found.Title,
@@ -489,10 +527,20 @@ public static class CasesApi
             found.OwnerName,
             found.CreatedUtc,
             found.UpdatedUtc,
-            [.. clips.Select(clip => ClipView(clip, names))],
+
+            // A clip of a camera the caller may no longer play back is not listed. A share exposes every clip, so canShare is judged on all of them.
+            [.. clips.Where(clip => MayPlay(principal, clip.CameraId)).Select(clip => ClipView(clip, names))],
             [],
             MayExport(context, clips, context.RequestServices.GetRequiredService<CameraStore>()));
     }
+
+    private static bool MayPlay(Principal? principal, string cameraId) => AccessControl.Decide(principal, AccessAction.ViewRecordings, cameraId).Allowed;
+
+    /// <summary>A clip starts after the year 2000 and not more than a day from now.</summary>
+    private static FieldError? StartProblem(DateTimeOffset start, TimeProvider time) =>
+        start < new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero) || start > time.GetUtcNow().AddDays(1)
+            ? new FieldError("start", "A clip starts after the year 2000 and not more than a day from now.")
+            : null;
 
     private static CaseClipModel ClipView(ClipRecord clip, IReadOnlyDictionary<string, string> names) =>
         new(clip.Id, clip.CameraId, names.GetValueOrDefault(clip.CameraId, clip.CameraId), clip.Stream, clip.StartUtc, clip.EndUtc, clip.Note, clip.AddedBy, clip.AddedUtc);
@@ -532,7 +580,7 @@ public static class CasesApi
     private static IResult Forbidden(string detail) =>
         Problems.Of(StatusCodes.Status403Forbidden, Problems.Forbidden, "You may not do this", detail);
 
-    /// <summary>A title as a file name: ASCII letters and digits in lower case, other runs as one dash; <c>case</c> when nothing is left.</summary>
+    /// <summary>A title as a file name: ASCII letters and digits in lower case, other runs as one dash; <c>export</c> when nothing is left, so the file is <c>case-export.zip</c>. At most 60 characters.</summary>
     internal static string Slug(string title)
     {
         var slug = new StringBuilder();

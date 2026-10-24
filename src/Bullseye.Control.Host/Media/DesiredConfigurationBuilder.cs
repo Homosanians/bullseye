@@ -89,7 +89,8 @@ public static class DesiredConfigurationBuilder
 
         if (locked is { Count: > 0 })
         {
-            // A camera kept as it runs is stored too: only an id the control plane does not have at all is left out.
+            // A camera kept as it runs is stored too: only an id the control plane does not have at all is left out. So the spans of a
+            // deleted camera are not locked (the Task 18 brief's rule): its footage ages out under the media core's rules for removed cameras.
             HashSet<string> stored = [.. cameras.Select(camera => camera.Camera.Id)];
             foreach ((string cameraId, DateTimeOffset start, DateTimeOffset end) in CaseRules.LockedRanges(locked.Where(span => stored.Contains(span.CameraId))))
             {

@@ -84,27 +84,27 @@ public sealed class CaseStore(ControlDatabase database, TimeProvider time)
         return clips;
     }
 
-    /// <summary>The clip counts and cameras of every case, for the list: case id to (clips, camera ids sorted).</summary>
-    public IReadOnlyDictionary<string, (int Clips, IReadOnlyList<string> Cameras)> Overview()
+    /// <summary>The clips of every case counted per camera, for the list: case id to (camera id, clips), cameras sorted.</summary>
+    public IReadOnlyDictionary<string, IReadOnlyList<(string Camera, int Clips)>> Overview()
     {
         using SqliteConnection connection = database.Connect();
         using SqliteCommand command = connection.CreateCommand();
         command.CommandText = "SELECT case_id, camera_id, COUNT(*) FROM case_clips GROUP BY case_id, camera_id ORDER BY case_id, camera_id;";
-        var found = new Dictionary<string, (int Clips, List<string> Cameras)>(StringComparer.Ordinal);
+        var found = new Dictionary<string, List<(string Camera, int Clips)>>(StringComparer.Ordinal);
         using SqliteDataReader reader = command.ExecuteReader();
         while (reader.Read())
         {
             string caseId = reader.GetString(0);
-            if (!found.TryGetValue(caseId, out (int Clips, List<string> Cameras) entry))
+            if (!found.TryGetValue(caseId, out List<(string Camera, int Clips)>? entry))
             {
-                entry = (0, []);
+                entry = [];
+                found[caseId] = entry;
             }
 
-            entry.Cameras.Add(reader.GetString(1));
-            found[caseId] = (entry.Clips + (int)reader.GetInt64(2), entry.Cameras);
+            entry.Add((reader.GetString(1), (int)reader.GetInt64(2)));
         }
 
-        return found.ToDictionary(pair => pair.Key, pair => (pair.Value.Clips, (IReadOnlyList<string>)pair.Value.Cameras), StringComparer.Ordinal);
+        return found.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<(string Camera, int Clips)>)pair.Value, StringComparer.Ordinal);
     }
 
     public ClipRecord? FindClip(string clipId)
