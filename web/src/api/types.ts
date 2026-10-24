@@ -200,6 +200,28 @@ export const PROBLEM_NOT_FOUND = 'urn:bullseye:problem:not-found';
 export const PROBLEM_FORBIDDEN = 'urn:bullseye:problem:forbidden';
 /** 403: a state-changing request claims an origin that is not this site's. */
 export const PROBLEM_CROSS_ORIGIN = 'urn:bullseye:problem:cross-origin';
+/** 409: the change would leave the box with no admin. */
+export const PROBLEM_LAST_ADMIN = 'urn:bullseye:problem:last-admin';
+/** 409: a user cannot delete their own account. */
+export const PROBLEM_CANNOT_DELETE_YOURSELF = 'urn:bullseye:problem:cannot-delete-yourself';
+/** 403 on every route but `GET session`, `PUT session/password` and `DELETE session` while the user must change their password. */
+export const PROBLEM_PASSWORD_CHANGE_REQUIRED = 'urn:bullseye:problem:password-change-required';
+/** 404: the invite is unknown, used or expired. */
+export const PROBLEM_INVITE_NOT_VALID = 'urn:bullseye:problem:invite-not-valid';
+/** 422: the push service address is not one the box will send to. */
+export const PROBLEM_PUSH_ENDPOINT_REFUSED = 'urn:bullseye:problem:push-endpoint-refused';
+/** 422: a case clip is longer than the limit. */
+export const PROBLEM_CLIP_TOO_LONG = 'urn:bullseye:problem:clip-too-long';
+/** 422: the case holds as many clips as it may. */
+export const PROBLEM_CASE_FULL = 'urn:bullseye:problem:case-full';
+/** 403 on the shared case: unknown, expired or revoked (one answer for all three). */
+export const PROBLEM_SHARE_NOT_VALID = 'urn:bullseye:problem:share-not-valid';
+/** 403 on the shared case: every viewer place of the link is taken. */
+export const PROBLEM_SHARE_VIEWERS_FULL = 'urn:bullseye:problem:share-viewers-full';
+/** The box has no mail server set, so nothing can be e-mailed. */
+export const PROBLEM_MAIL_NOT_CONFIGURED = 'urn:bullseye:problem:mail-not-configured';
+/** 409: the camera's clock setting is `off`, so the box does not set its time. */
+export const PROBLEM_CLOCK_SYNC_OFF = 'urn:bullseye:problem:clock-sync-off';
 
 // ---------- Session ----------
 
@@ -211,6 +233,8 @@ export interface Session {
   state: SessionState;
   /** Null unless signed in. */
   userName: string | null;
+  /** The signed-in user; null unless signed in. */
+  me: Me | null;
 }
 
 /** For `POST setup` (makes the first admin and signs in) and `POST session`. */
@@ -1029,6 +1053,444 @@ export interface Health {
   storage: StorageHealth | null;
 }
 
+// ---------- Phase 1b: people, events, audit, notifications, cases, network, time ----------
+//
+// Off-site archiving is in the backlog: there is no archive type, method or route.
+
+export const PERMISSIONS = [
+  'live',
+  'playback',
+  'playbackDownload',
+  'deleteFootage',
+  'editDeviceSettings',
+  'removeDevice',
+] as const;
+export type Permission = (typeof PERMISSIONS)[number];
+export const ACCESS_LEVELS = ['full', 'viewOnly', 'liveOnly', 'custom'] as const;
+export type AccessLevel = (typeof ACCESS_LEVELS)[number];
+/** Which cameras a scope holds: every camera but the listed ones, or none but the listed ones. */
+export interface CameraScopeModel {
+  kind: 'allExcept' | 'noneExcept';
+  cameras: string[];
+}
+export const EVENT_SOURCES = ['system', 'onvif_profile_t', 'onvif_profile_m'] as const; // Phase 6 adds 'server_motion', 'server_analytics'
+export const SYSTEM_EVENT_KINDS = [
+  'camera_offline',
+  'recorder_unreachable',
+  'storage_problem',
+] as const;
+/** Kinds with a matrix row (D26); other kinds are free strings, `vendor.<topic>` included. */
+export const PROFILE_T_KINDS = ['motion', 'tamper', 'audio_alarm', 'io_input'] as const;
+export const PROFILE_M_KINDS = [
+  'person',
+  'vehicle',
+  'face',
+  'plate',
+  'line_cross',
+  'intrusion',
+] as const;
+export const SYSTEM_TRIGGERS = [
+  'camera_offline',
+  'camera_online',
+  'recorder_unreachable',
+  'storage_problem',
+] as const;
+/** A camera-event trigger is `<source>.<kind>` (D26). */
+export const NOTIFICATION_TRIGGERS = [
+  ...SYSTEM_TRIGGERS,
+  'onvif_profile_t.motion',
+  'onvif_profile_t.tamper',
+  'onvif_profile_t.audio_alarm',
+  'onvif_profile_t.io_input',
+  'onvif_profile_m.person',
+  'onvif_profile_m.vehicle',
+  'onvif_profile_m.face',
+  'onvif_profile_m.plate',
+  'onvif_profile_m.line_cross',
+  'onvif_profile_m.intrusion',
+] as const;
+export type NotificationTrigger = (typeof NOTIFICATION_TRIGGERS)[number];
+export type EventSeverity = 'info' | 'warning' | 'error';
+export const EVENT_SEVERITIES = ['info', 'warning', 'error'] as const;
+
+/** The signed-in user, in `Session`. `permissions` holds every permission held (all six for an admin). */
+export interface Me {
+  id: string;
+  name: string;
+  email: string | null;
+  level: AccessLevel;
+  permissions: Permission[];
+  isAdmin: boolean;
+  /** Makes the app show the change-password screen before anything else. */
+  mustChangePassword: boolean;
+}
+
+export const USER_STATUSES = ['active', 'invited', 'disabled'] as const;
+export interface UserSummary {
+  id: string;
+  name: string;
+  email: string | null;
+  level: AccessLevel;
+  permissions: Permission[];
+  viewScope: CameraScopeModel;
+  editScope: CameraScopeModel;
+  status: (typeof USER_STATUSES)[number];
+  lastActiveAt: string | null;
+  isYou: boolean;
+}
+
+/**
+ * `permissions` is read only when `level` is `custom`; a set that breaks the nesting is a 422 on
+ * `permissions` ("Playback download needs Playback."). `editScope` is ignored unless the set holds
+ * `editDeviceSettings`. A user made without `password` is invited and the answer holds `invite`.
+ */
+export interface NewUserRequest {
+  name: string;
+  email?: string | null;
+  level: AccessLevel;
+  permissions?: Permission[];
+  viewScope: CameraScopeModel;
+  editScope?: CameraScopeModel;
+  password?: string;
+}
+export interface UpdateUserRequest {
+  name?: string;
+  email?: string | null;
+  level?: AccessLevel;
+  permissions?: Permission[];
+  viewScope?: CameraScopeModel;
+  editScope?: CameraScopeModel;
+  disabled?: boolean;
+}
+/** `link` is `<base>/#/invite/<token>` and is shown once. `emailed` is true when the mail server sent it. */
+export interface Invite {
+  link: string;
+  expiresAt: string;
+  emailed: boolean;
+}
+export interface UserCreated {
+  user: UserSummary;
+  invite: Invite | null;
+}
+export interface PasswordChangeRequest {
+  currentPassword: string;
+  newPassword: string;
+}
+export interface NewPasswordRequest {
+  newPassword: string;
+}
+export interface InviteInspected {
+  userName: string;
+  expiresAt: string;
+}
+
+/** `source` and `kind` are open sets (the constants above are what 1b sends). */
+export interface BoxEventModel {
+  id: string;
+  source: string;
+  kind: string;
+  cameraId: string | null;
+  severity: EventSeverity;
+  start: string;
+  end: string | null;
+  message: string;
+}
+/** `limit` is 1 to 500 (100 by default); `before` is an event id to page from. */
+export interface EventQuery {
+  from?: string;
+  to?: string;
+  source?: string;
+  kind?: string;
+  camera?: string;
+  before?: string;
+  limit?: number;
+}
+export interface EventKind {
+  source: string;
+  kind: string;
+}
+
+export const AUDIT_ACTIONS = [
+  'sign_in',
+  'sign_in_refused',
+  'sign_out',
+  'password_changed',
+  'live_viewed',
+  'playback_viewed',
+  'case_downloaded',
+  'share_created',
+  'share_revoked',
+  'share_opened',
+  'share_refused',
+  'user_created',
+  'user_changed',
+  'user_deleted',
+  'invite_accepted',
+  'settings_changed',
+  'device_added',
+  'device_changed',
+  'device_deleted',
+  'media_replaced',
+  'mail_settings_changed',
+  'access_refused',
+] as const;
+/** `description` is one plain sentence naming who and what; `count` is above 1 for refusals folded within a minute. */
+export interface AuditEntryModel {
+  id: string;
+  at: string;
+  actorKind: 'user' | 'share' | 'system';
+  actorName: string | null;
+  action: string;
+  outcome: 'done' | 'refused';
+  cameraId: string | null;
+  description: string;
+  count: number;
+}
+export interface AuditQuery {
+  from?: string;
+  to?: string;
+  actor?: string;
+  action?: string;
+  outcome?: string;
+  camera?: string;
+  before?: string;
+  limit?: number;
+}
+
+export const NOTIFICATION_GROUPS = [
+  'cameras',
+  'system',
+  'onvif_profile_t',
+  'onvif_profile_m',
+] as const;
+export interface NotificationRule {
+  trigger: NotificationTrigger;
+  group: (typeof NOTIFICATION_GROUPS)[number];
+  push: boolean;
+  email: boolean;
+  pushAvailable: boolean;
+  emailAvailable: boolean;
+  /** Says in plain words why a channel is unavailable. */
+  unavailableReason: string | null;
+}
+export interface NotificationRules {
+  rules: NotificationRule[];
+  cameras: CameraScopeModel;
+}
+export interface NotificationRuleChoice {
+  trigger: NotificationTrigger;
+  push: boolean;
+  email: boolean;
+}
+export interface PutNotificationRulesRequest {
+  rules: NotificationRuleChoice[];
+  cameras: CameraScopeModel;
+}
+export type NotificationChannel = 'push' | 'email';
+export interface NotificationTestResult {
+  sent: number;
+  failed: number;
+  problem: string | null;
+}
+export interface PushDevice {
+  id: string;
+  label: string;
+  createdAt: string;
+  lastDeliveredAt: string | null;
+  failing: boolean;
+}
+export interface PushSubscriptionRequest {
+  endpoint: string;
+  keys: { p256dh: string; auth: string };
+  label: string;
+}
+export const MAIL_SECURITIES = ['starttls', 'tls'] as const;
+/** The answer never carries the password: `passwordSet` says whether one is stored. */
+export interface MailServer {
+  configured: boolean;
+  host: string;
+  port: number;
+  security: (typeof MAIL_SECURITIES)[number];
+  userName: string;
+  passwordSet: boolean;
+  fromAddress: string;
+}
+/** `password` absent or null keeps the stored one; `""` clears it. */
+export interface MailServerRequest {
+  host: string;
+  port: number;
+  security: (typeof MAIL_SECURITIES)[number];
+  userName: string;
+  password?: string | null;
+  fromAddress: string;
+}
+
+export type CaseStatus = 'open' | 'closed';
+export interface CaseSummary {
+  id: string;
+  title: string;
+  status: CaseStatus;
+  clipCount: number;
+  cameraIds: string[];
+  ownerName: string;
+  updatedAt: string;
+}
+export interface CaseClip {
+  id: string;
+  cameraId: string;
+  cameraName: string;
+  stream: StreamRole;
+  start: string;
+  end: string;
+  note: string;
+  addedBy: string;
+  addedAt: string;
+}
+export interface ShareLinkModel {
+  id: string;
+  createdAt: string;
+  expiresAt: string;
+  maxViewers: number;
+  viewers: number;
+  state: 'active' | 'expired' | 'revoked';
+}
+/** Clips come oldest first. `canShare` is true when the user has Export on every camera of the case. */
+export interface Case {
+  id: string;
+  title: string;
+  summary: string;
+  status: CaseStatus;
+  ownerName: string;
+  createdAt: string;
+  updatedAt: string;
+  clips: CaseClip[];
+  shares: ShareLinkModel[];
+  canShare: boolean;
+}
+export interface NewCaseRequest {
+  title: string;
+}
+export interface UpdateCaseRequest {
+  title?: string;
+  summary?: string;
+  status?: CaseStatus;
+}
+export interface NewClipRequest {
+  cameraId: string;
+  stream: StreamRole;
+  start: string;
+  end: string;
+  note?: string;
+}
+export interface UpdateClipRequest {
+  note?: string;
+  start?: string;
+  end?: string;
+}
+export const SHARE_DURATIONS = ['1h', '1d', '7d', '30d'] as const;
+export type ShareDuration = (typeof SHARE_DURATIONS)[number];
+/** `maxViewers` is 1 to 6. */
+export interface NewShareRequest {
+  expiresIn: ShareDuration;
+  maxViewers: number;
+}
+/** `link` is `<base>/#/share/<token>`, shown once. */
+export interface ShareCreated {
+  share: ShareLinkModel;
+  link: string;
+}
+/** A share never answers a camera id, a user name or an address. */
+export interface SharedClip {
+  id: string;
+  cameraName: string;
+  stream: StreamRole;
+  start: string;
+  end: string;
+  note: string;
+}
+export interface SharedCase {
+  title: string;
+  summary: string;
+  expiresAt: string;
+  clips: SharedClip[];
+}
+/** A same-origin path, `api/v1/shared/download?ticket=…`, valid 60 s and once. */
+export interface SharedDownload {
+  url: string;
+}
+/** The request header that carries a share's token; the token is never in an address. */
+export const SHARE_HEADER = 'X-Bullseye-Share';
+
+export interface NetworkInterfaceFacts {
+  name: string;
+  up: boolean;
+  mac: string | null;
+  addresses: string[];
+}
+export interface NetworkFacts {
+  hostname: string;
+  inContainer: boolean;
+  interfaces: NetworkInterfaceFacts[];
+  gateways: string[];
+  dnsServers: string[];
+  httpsPort: number | null;
+  httpPort: number | null;
+  proxyMode: boolean;
+  basePath: string;
+  trustedProxies: string[];
+  hostnames: string[];
+  certificateAddresses: string[];
+  publicUrl: string | null;
+}
+/** The targets are `pushGoogle`, `pushMozilla`, `pushApple`, `pushMicrosoft` and, when one is set, `mailServer`. */
+export interface NetworkCheck {
+  target: string;
+  ok: boolean;
+  detail: string;
+}
+export interface NetworkChecks {
+  checks: NetworkCheck[];
+}
+
+export type ClockSyncMode = 'box' | 'ntp' | 'off';
+export interface BoxTime {
+  zone: string;
+  clockFormat: '24h' | '12h';
+  dateFormat: 'dmy' | 'mdy' | 'ymd';
+  now: string;
+  /** `offsetMs` is the box's own clock against its NTP server (D28). */
+  ntp: {
+    server: string;
+    state: 'ok' | 'no-answer' | 'unchecked';
+    offsetMs: number | null;
+    answeredAt: string | null;
+  };
+}
+export const CLOCK_STATES = ['in-sync', 'drifting', 'refused', 'unknown', 'unmanaged'] as const;
+export type ClockState = (typeof CLOCK_STATES)[number];
+/**
+ * `offsetMs` is the camera's clock minus the box's, rounded to 100 ms. `drifting` is above 5,000 ms
+ * either way; `refused` when the last set failed; `unknown` when the camera has not answered;
+ * `unmanaged` with `off` and no measure yet.
+ */
+export interface CameraClock {
+  cameraId: string;
+  mode: ClockSyncMode;
+  state: ClockState;
+  offsetMs: number | null;
+  measuredAt: string | null;
+  zoneTakenAs: 'posix-rule' | 'fixed-offset' | null;
+  lastSetAt: string | null;
+  problem: string | null;
+}
+export interface CameraEventPath {
+  path: 'pullpoint' | 'basic' | 'none';
+  state: 'receiving' | 'subscribing' | 'failing' | 'none';
+  lastEventAt: string | null;
+  /** Such as "This camera sends no events". */
+  reason: string | null;
+}
+
 // ---------- Endpoints ----------
 
 interface Route<Request, Response> {
@@ -1193,12 +1655,80 @@ export interface ApiRoutes {
   'POST devices/{id}/ptz/home/set': Route<undefined, PtzAction>;
   /** Admin only. Moves the camera and writes a test preset to it; 422 `PROBLEM_VALIDATION` (path `consent`) without consent. About ten seconds. */
   'POST devices/{id}/ptz/self-test': Route<PtzSelfTestRequest, PtzSelfTest>;
+
+  // ---------- Phase 1b ----------
+
+  /** Changes the signed-in user's password (204). 422 `PROBLEM_VALIDATION` or `PROBLEM_SIGN_IN_REFUSED`; 429 with `Retry-After`. */
+  'PUT session/password': Route<PasswordChangeRequest, undefined>;
+  /** Admin (ManageUsers). By name. */
+  'GET users': Route<undefined, ListResponse<UserSummary>>;
+  /** Makes a user (201). 422 `PROBLEM_VALIDATION` on `name` for a taken name or on `permissions` for a set that breaks the nesting. */
+  'POST users': Route<NewUserRequest, UserCreated>;
+  'PATCH users/{userId}': Route<UpdateUserRequest, UserSummary>;
+  /** 204; 409 `PROBLEM_LAST_ADMIN`; 409 `PROBLEM_CANNOT_DELETE_YOURSELF`. */
+  'DELETE users/{userId}': Route<undefined, undefined>;
+  /** A new invite; the old one stops working. */
+  'POST users/{userId}/invite': Route<undefined, Invite>;
+  /** Sets the password (204); the user must change it at next sign-in. */
+  'PUT users/{userId}/password': Route<NewPasswordRequest, undefined>;
+  /** Open, rate-limited like sign-in. 404 `PROBLEM_INVITE_NOT_VALID`. */
+  'POST invites/inspect': Route<{ token: string }, InviteInspected>;
+  /** Open. 204 with the session cookie set; 404 `PROBLEM_INVITE_NOT_VALID`; 422 `PROBLEM_VALIDATION`. */
+  'POST invites/accept': Route<{ token: string; password: string }, undefined>;
+  /** Newest first, filtered to what the user may see. */
+  'GET events': Route<undefined, ListResponse<BoxEventModel>>;
+  /** The source and kind pairs the user's visible events hold, sorted by source, then kind. */
+  'GET events/kinds': Route<undefined, ListResponse<EventKind>>;
+  /** Admin (ViewAudit). Newest first. */
+  'GET logs/audit': Route<undefined, ListResponse<AuditEntryModel>>;
+  'GET notifications/rules': Route<undefined, NotificationRules>;
+  'PUT notifications/rules': Route<PutNotificationRulesRequest, NotificationRules>;
+  'POST notifications/test': Route<{ channel: NotificationChannel }, NotificationTestResult>;
+  /** The box's public key for Web Push, base64url. */
+  'GET notifications/push/key': Route<undefined, { publicKey: string }>;
+  'GET notifications/push/subscriptions': Route<undefined, ListResponse<PushDevice>>;
+  /** 201; 422 `PROBLEM_PUSH_ENDPOINT_REFUSED`. */
+  'POST notifications/push/subscriptions': Route<PushSubscriptionRequest, PushDevice>;
+  /** 204; another user's is 404. */
+  'DELETE notifications/push/subscriptions/{subscriptionId}': Route<undefined, undefined>;
+  'GET notifications/mail': Route<undefined, MailServer>;
+  'PUT notifications/mail': Route<MailServerRequest, MailServer>;
+  'DELETE notifications/mail': Route<undefined, undefined>;
+  'GET cases': Route<undefined, ListResponse<CaseSummary>>;
+  'POST cases': Route<NewCaseRequest, Case>;
+  'GET cases/{caseId}': Route<undefined, Case>;
+  'PATCH cases/{caseId}': Route<UpdateCaseRequest, Case>;
+  /** 204; its links stop at once and its locks are lifted. */
+  'DELETE cases/{caseId}': Route<undefined, undefined>;
+  /** 201; 403 unless the user may play back the camera; 422 `PROBLEM_CLIP_TOO_LONG` or `PROBLEM_CASE_FULL`. */
+  'POST cases/{caseId}/clips': Route<NewClipRequest, CaseClip>;
+  'PATCH cases/{caseId}/clips/{clipId}': Route<UpdateClipRequest, CaseClip>;
+  'DELETE cases/{caseId}/clips/{clipId}': Route<undefined, undefined>;
+  /** 201; 403 unless the user may export every camera of the case. The link is shown once. */
+  'POST cases/{caseId}/shares': Route<NewShareRequest, ShareCreated>;
+  /** 204, revoked at once. */
+  'DELETE cases/{caseId}/shares/{shareId}': Route<undefined, undefined>;
+  /** Open; the token goes in the header `X-Bullseye-Share`. 403 `PROBLEM_SHARE_NOT_VALID` or `PROBLEM_SHARE_VIEWERS_FULL`. */
+  'GET shared': Route<undefined, SharedCase>;
+  'GET shared/clips/{clipId}/segments': Route<undefined, ListResponse<RecordedSegment>>;
+  /** A same-origin path to the case archive, valid 60 s, once. */
+  'POST shared/download': Route<undefined, SharedDownload>;
+  /** Admin (ChangeSystemSettings). */
+  'GET network': Route<undefined, NetworkFacts>;
+  'POST network/check': Route<undefined, NetworkChecks>;
+  'GET time': Route<undefined, BoxTime>;
+  /** Needs Live on the camera. */
+  'GET devices/{id}/clock': Route<undefined, CameraClock>;
+  /** The clock after the attempt; 409 `PROBLEM_CLOCK_SYNC_OFF` when the camera's clock setting is `off`. */
+  'POST devices/{id}/clock/sync': Route<undefined, CameraClock>;
+  /** Needs Live on the camera. */
+  'GET devices/{id}/events': Route<undefined, CameraEventPath>;
 }
 
 export type RouteKey = keyof ApiRoutes;
 
 /** Every key of `ApiRoutes` as a value, for the mock's router and for the contract test. */
-export const ROUTES = [
+const PHASE_1_ROUTES = [
   'GET session',
   'POST setup',
   'POST session',
@@ -1250,6 +1780,56 @@ export const ROUTES = [
   'POST devices/{id}/ptz/self-test',
 ] as const satisfies readonly RouteKey[];
 
+/** The routes Phase 1b adds. */
+export const PHASE_1B_ROUTES = [
+  'PUT session/password',
+  'GET users',
+  'POST users',
+  'PATCH users/{userId}',
+  'DELETE users/{userId}',
+  'POST users/{userId}/invite',
+  'PUT users/{userId}/password',
+  'POST invites/inspect',
+  'POST invites/accept',
+  'GET events',
+  'GET events/kinds',
+  'GET logs/audit',
+  'GET notifications/rules',
+  'PUT notifications/rules',
+  'POST notifications/test',
+  'GET notifications/push/key',
+  'GET notifications/push/subscriptions',
+  'POST notifications/push/subscriptions',
+  'DELETE notifications/push/subscriptions/{subscriptionId}',
+  'GET notifications/mail',
+  'PUT notifications/mail',
+  'DELETE notifications/mail',
+  'GET cases',
+  'POST cases',
+  'GET cases/{caseId}',
+  'PATCH cases/{caseId}',
+  'DELETE cases/{caseId}',
+  'POST cases/{caseId}/clips',
+  'PATCH cases/{caseId}/clips/{clipId}',
+  'DELETE cases/{caseId}/clips/{clipId}',
+  'POST cases/{caseId}/shares',
+  'DELETE cases/{caseId}/shares/{shareId}',
+  'GET shared',
+  'GET shared/clips/{clipId}/segments',
+  'POST shared/download',
+  'GET network',
+  'POST network/check',
+  'GET time',
+  'GET devices/{id}/clock',
+  'POST devices/{id}/clock/sync',
+  'GET devices/{id}/events',
+] as const satisfies readonly RouteKey[];
+
+export const ROUTES = [
+  ...PHASE_1_ROUTES,
+  ...PHASE_1B_ROUTES,
+] as const satisfies readonly RouteKey[];
+
 // Fails to compile when a route is in ApiRoutes and not in ROUTES.
 type UnlistedRoute = Exclude<RouteKey, (typeof ROUTES)[number]>;
 export const ALL_ROUTES_LISTED: UnlistedRoute extends never ? true : never = true;
@@ -1274,4 +1854,9 @@ export const MEDIA_ROUTES = [
   'GET devices/{id}/live/{stream}',
   'GET adoptions/{id}/preview/{stream}',
   'GET devices/{id}/recordings/{stream}/{start}',
+  // Phase 1b: the events socket, the case archive, and the shared case's footage and archive.
+  'GET events/stream',
+  'GET cases/{caseId}/download',
+  'GET shared/clips/{clipId}/recordings/{start}',
+  'GET shared/download',
 ] as const;
