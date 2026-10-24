@@ -308,6 +308,81 @@ public class PtzApiTests
     }
 
     [Fact]
+    public async Task Reading_the_capabilities_opens_the_session_once_per_idle_period_and_backs_off_for_a_minute_after_a_failed_opening()
+    {
+        var responder = new OnvifResponder(SimulatedCamera.PtzFull, TimeProvider.System);
+        int opened = 0;
+        bool refuse = false;
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(services =>
+        {
+            services.RemoveAll<OnvifConnector>();
+            services.AddSingleton<OnvifConnector>(_ => _ =>
+            {
+                Interlocked.Increment(ref opened);
+                return refuse ? throw new HttpRequestException("no answer") : new SimulatedCameraHandler(responder);
+            });
+            services.RemoveAll<PtzOptions>();
+            services.AddSingleton(FastOptions);
+        });
+        await host.SignInAsync();
+        host.Services.GetRequiredService<CameraStore>().Add(
+            new CameraRecord("gate", "Gate", "CameraSim", "PTZ", "192.0.2.10", new Uri("http://192.0.2.10:8581/onvif/device_service"), "main", "sub", host.Time.GetUtcNow()),
+            new CameraSecret("viewer", CameraPassword, new Uri("rtsp://192.0.2.10/main"), new Uri("rtsp://192.0.2.10/sub")));
+        PtzSessions sessions = host.Services.GetRequiredService<PtzSessions>();
+        using (HttpResponseMessage tested = await host.Client.PostAsJsonAsync(Base + "self-test", new { consent = true }))
+        {
+            Assert.Equal(HttpStatusCode.OK, tested.StatusCode);
+        }
+
+        async Task ReadAsync()
+        {
+            using HttpResponseMessage response = await host.Client.GetAsync(Base + "capabilities");
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        }
+
+        async Task OpenedAsync(int expected)
+        {
+            for (int i = 0; i < 100 && Volatile.Read(ref opened) < expected; i++)
+            {
+                await Task.Delay(20);
+            }
+
+            await Task.Delay(150);
+            Assert.Equal(expected, Volatile.Read(ref opened));
+        }
+
+        // The self-test's warm-up period is over a few idle periods on.
+        host.Time.Advance(TimeSpan.FromSeconds(10));
+        sessions.Invalidate("gate");
+        int before = Volatile.Read(ref opened);
+        await ReadAsync();
+        await OpenedAsync(before + 1);
+
+        // Another read inside the period (the blocked poll) opens nothing.
+        sessions.Invalidate("gate");
+        await ReadAsync();
+        await OpenedAsync(before + 1);
+
+        // A new idle period: once more, and the camera now refuses.
+        host.Time.Advance(TimeSpan.FromSeconds(6));
+        await ReadAsync();
+        await OpenedAsync(before + 2);
+        sessions.Invalidate("gate");
+        refuse = true;
+        host.Time.Advance(TimeSpan.FromSeconds(6));
+        await ReadAsync();
+        await OpenedAsync(before + 3);
+
+        // After the failure: nothing for a minute, then another try.
+        host.Time.Advance(TimeSpan.FromSeconds(30));
+        await ReadAsync();
+        await OpenedAsync(before + 3);
+        host.Time.Advance(TimeSpan.FromSeconds(31));
+        await ReadAsync();
+        await OpenedAsync(before + 4);
+    }
+
+    [Fact]
     public async Task The_swapped_camera_is_nudged_and_centred_the_way_it_is_asked_once_swap_and_invert_are_set()
     {
         await using Rig rig = await RigAsync(SimulatedCamera.PtzSwapped);

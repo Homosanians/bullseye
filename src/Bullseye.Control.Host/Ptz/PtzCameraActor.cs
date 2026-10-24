@@ -649,10 +649,10 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
         return end;
     }
 
-    /// <summary>Applies one move or zoom to what is wanted.</summary>
     /// <summary>When the camera is wanted stopped if nothing newer comes: the move's time and the watchdog's grace (or the move's own), counted from now.</summary>
     private long DeadlineOf(MotionCommand command) => After(command.Timeout + (command.Grace ?? _options.WatchdogGrace));
 
+    /// <summary>Applies one move or zoom to what is wanted.</summary>
     private void Apply(MotionCommand command)
     {
         long deadline = DeadlineOf(command);

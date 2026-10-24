@@ -200,6 +200,24 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_stop_posted_while_a_move_waits_out_the_direction_gap_drops_that_move_and_the_camera_ends_stopped()
+    {
+        _options = new PtzOptions { MinInterval = TimeSpan.FromMilliseconds(100), DirectionGap = TimeSpan.FromMilliseconds(20), ScriptWait = TimeSpan.FromSeconds(30) };
+        await Actor.MoveAsync(new PtzVelocity(1, 0, 0), Half, 1, CancellationToken.None);
+        Task<bool> turned = Actor.MoveAsync(new PtzVelocity(0, 1, 0), Half, 1, CancellationToken.None);
+        await _time.UntilAsync(time => time.ActiveTimers >= 2);
+
+        Actor.PostStop();
+        _time.Advance(TimeSpan.FromMilliseconds(20));
+
+        Assert.False(await turned.WaitAsync(TimeSpan.FromSeconds(30)));
+        await IdleAsync();
+        Assert.Equal([new PtzVelocity(1, 0, 0)], _camera.Moves.ToArray());
+        Assert.Equal(1, _camera.Stops);
+        Assert.False(Actor.MayBeMoving);
+    }
+
+    [Fact]
     public async Task The_same_move_again_within_the_minimum_interval_is_not_sent_again_and_still_keeps_the_camera_moving()
     {
         _options = new PtzOptions { MinInterval = TimeSpan.FromMilliseconds(100), DirectionGap = TimeSpan.Zero, ScriptWait = TimeSpan.FromSeconds(30) };
