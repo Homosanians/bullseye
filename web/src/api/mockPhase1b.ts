@@ -463,10 +463,12 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     rows: Row[],
     query: URLSearchParams,
     startOf: (row: Row) => string,
+    /** Where to page from; the query's `before` when not given. */
+    cursor?: string | null,
   ): Row[] {
     const from = query.get('from');
     const to = query.get('to');
-    const before = query.get('before');
+    const before = cursor === undefined ? query.get('before') : cursor;
     let kept = rows.filter(
       (row) =>
         (from === null || startOf(row) >= new Date(from).toISOString()) &&
@@ -1003,13 +1005,33 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
       const source = query.get('source');
       const kind = query.get('kind');
       const camera = query.get('camera');
-      const rows = visibleEvents().filter(
+      const rows = events.filter(
         (event) =>
           (source === null || event.source === source) &&
           (kind === null || event.kind === kind) &&
           (camera === null || event.cameraId === camera),
       );
-      return ok(200, { items: page(rows, query, (event) => event.start) });
+      // Like the server: read pages of `limit` rows, keep what the user may see, and stop after five
+      // pages; a short page that stopped before the log ended names where, in `next`.
+      const limit = Number(query.get('limit') ?? 100);
+      const visible = new Set(visibleEvents().map((event) => event.id));
+      const kept: BoxEventModel[] = [];
+      let cursor = query.get('before');
+      let more = false;
+      for (let pageAt = 0; pageAt < 5 && kept.length < limit; pageAt++) {
+        more = false;
+        const raw = page(rows, new URLSearchParams(query), (event) => event.start, cursor);
+        for (const event of raw) {
+          if (visible.has(event.id) && kept.length < limit) kept.push(event);
+        }
+        if (raw.length < limit) break;
+        cursor = raw[raw.length - 1]?.id ?? null;
+        more = true;
+      }
+      return ok(200, {
+        items: kept,
+        ...(more && kept.length < limit && cursor !== null ? { next: cursor } : {}),
+      });
     },
 
     'GET events/kinds': () => {

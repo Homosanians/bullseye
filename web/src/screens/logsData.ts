@@ -23,10 +23,10 @@ export interface Scanned<T> {
  * Reads the log from `before` until `want` rows pass `keep`, or the log ends. Paging is by the
  * id of the last row read, never by an offset. An answer can hold fewer rows than asked for
  * without the log having ended (the server hides rows a restricted user may not see, or a filter
- * kept few), so only an empty answer ends the scan.
+ * kept few), so only an answer with neither rows nor a `next` ends the scan.
  */
 export async function scan<T extends { id: string }>(
-  fetchPage: (before: string | undefined) => Promise<T[]>,
+  fetchPage: (before: string | undefined) => Promise<{ items: T[]; next?: string }>,
   keep: (row: T) => boolean,
   before: string | undefined,
   want = PAGE_SIZE,
@@ -34,11 +34,13 @@ export async function scan<T extends { id: string }>(
   const rows: T[] = [];
   let cursor = before;
   for (let request = 0; request < MAX_REQUESTS; request++) {
-    const page = await fetchPage(cursor);
-    const last = page[page.length - 1];
-    if (!last) return { rows, cursor: null };
-    rows.push(...page.filter(keep));
-    cursor = last.id;
+    const { items, next } = await fetchPage(cursor);
+    // The server's own cursor says where its scan stopped (past rows this user may not see);
+    // without one, the last row read.
+    const after = next ?? items[items.length - 1]?.id;
+    if (after === undefined) return { rows, cursor: null };
+    rows.push(...items.filter(keep));
+    cursor = after;
     if (rows.length >= want) break;
   }
   return { rows, cursor: cursor ?? null };
@@ -59,7 +61,7 @@ type Held<T> = { key: string; value: ListState<T> };
 export function useScannedList<T extends { id: string }>(
   enabled: boolean,
   key: string,
-  load: (before: string | undefined) => Promise<T[]>,
+  load: (before: string | undefined) => Promise<{ items: T[]; next?: string }>,
   keep: (row: T) => boolean,
 ) {
   const [held, setHeld] = useState<Held<T>>({ key: '', value: { status: 'idle' } });

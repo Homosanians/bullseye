@@ -300,14 +300,16 @@ function LogsView({ path }: ScreenProps) {
     tab === 'events',
     `events:${filterKey}`,
     (before) =>
-      api.listEvents({ ...eventQuery(filters, Date.now()), ...(before ? { before } : {}) }),
+      api.listEventsPage({ ...eventQuery(filters, Date.now()), ...(before ? { before } : {}) }),
     (event) => eventKept(event, filters, cameraName),
   );
   const audit = useScannedList<AuditEntryModel>(
     tab === 'audit',
     `audit:${filterKey}`,
     (before) =>
-      api.listAudit({ ...auditQuery(filters, Date.now()), ...(before ? { before } : {}) }),
+      api
+        .listAudit({ ...auditQuery(filters, Date.now()), ...(before ? { before } : {}) })
+        .then((items) => ({ items })),
     (entry) => auditKept(entry, filters, cameraName),
   );
 

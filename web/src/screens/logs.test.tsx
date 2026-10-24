@@ -280,11 +280,11 @@ test('load more pages by the last id', async () => {
     listDevices: () => Promise.resolve([]),
     listEventKinds: () => Promise.resolve([]),
     eventsSocketUrl: () => 'ws://box/events/stream',
-    listEvents: (query: { before?: string }) => {
+    listEventsPage: (query: { before?: string }) => {
       asked.push(query.before);
-      if (query.before === undefined) return Promise.resolve(page(1, 50));
-      if (query.before === 'e50') return Promise.resolve(page(51, 3));
-      return Promise.resolve([]);
+      if (query.before === undefined) return Promise.resolve({ items: page(1, 50) });
+      if (query.before === 'e50') return Promise.resolve({ items: page(51, 3) });
+      return Promise.resolve({ items: [] });
     },
   } as unknown as ApiClient;
   renderLogs({ client });
@@ -307,11 +307,11 @@ test('a short page does not end the log: it goes on from the last row until an e
     listDevices: () => Promise.resolve([]),
     listEventKinds: () => Promise.resolve([]),
     eventsSocketUrl: () => 'ws://box/events/stream',
-    listEvents: (query: { before?: string }) => {
+    listEventsPage: (query: { before?: string }) => {
       asked.push(query.before);
-      if (query.before === undefined) return Promise.resolve([event('a1'), event('a2')]);
-      if (query.before === 'a2') return Promise.resolve([event('a3')]);
-      return Promise.resolve([]);
+      if (query.before === undefined) return Promise.resolve({ items: [event('a1'), event('a2')] });
+      if (query.before === 'a2') return Promise.resolve({ items: [event('a3')] });
+      return Promise.resolve({ items: [] });
     },
   } as unknown as ApiClient;
   renderLogs({ client });
@@ -323,9 +323,48 @@ test('a short page does not end the log: it goes on from the last row until an e
   expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
 });
 
+test('an empty answer with a next goes on from next: rows hidden from a restricted user do not end the log', async () => {
+  const asked: (string | undefined)[] = [];
+  const client = {
+    listDevices: () => Promise.resolve([]),
+    listEventKinds: () => Promise.resolve([]),
+    eventsSocketUrl: () => 'ws://box/events/stream',
+    listEventsPage: (query: { before?: string }) => {
+      asked.push(query.before);
+      if (query.before === undefined) return Promise.resolve({ items: [], next: 'h250' });
+      if (query.before === 'h250') return Promise.resolve({ items: [], next: 'h500' });
+      if (query.before === 'h500') return Promise.resolve({ items: [event('v1')] });
+      return Promise.resolve({ items: [] });
+    },
+  } as unknown as ApiClient;
+  renderLogs({ client });
+
+  await waitFor(() => {
+    expect(bodyRows(screen.getByRole('table', { name: 'Events' }))).toHaveLength(1);
+  });
+  expect(asked.slice(0, 3)).toEqual([undefined, 'h250', 'h500']);
+});
+
+test('the mock names where its scan stopped when a restricted user has hidden rows', async () => {
+  const box = createMockControlPlane(Date.now(), { as: 'live' });
+  const api = createApiClient({ fetch: box.fetch });
+  const first = await api.listEventsPage({ limit: 1 });
+  // Whatever this user may see, a short page that stopped early says where, and following it reaches every visible row.
+  const seen: string[] = first.items.map((row) => row.id);
+  let next = first.next ?? first.items[0]?.id;
+  for (let guard = 0; next !== undefined && guard < 20; guard++) {
+    const page = await api.listEventsPage({ limit: 1, before: next });
+    seen.push(...page.items.map((row) => row.id));
+    next = page.next ?? page.items[0]?.id;
+  }
+  const all = (await api.listEvents({ limit: 500 })).map((row) => row.id);
+  expect(seen).toEqual(all);
+});
+
 test('a non-admin cannot open the logs', () => {
   const listEvents = vi.fn();
-  const client = { listEvents } as unknown as ApiClient;
+  const listEventsPage = vi.fn();
+  const client = { listEvents, listEventsPage } as unknown as ApiClient;
   render(
     <ApiContext value={client}>
       <AsAdmin me={{ ...ADMIN_ME, isAdmin: false, permissions: ['live', 'playback'] }}>
@@ -336,5 +375,5 @@ test('a non-admin cannot open the logs', () => {
 
   expect(screen.getByText('The logs are for administrators.')).toBeInTheDocument();
   expect(screen.queryByRole('table')).not.toBeInTheDocument();
-  expect(listEvents).not.toHaveBeenCalled();
+  expect(listEventsPage).not.toHaveBeenCalled();
 });

@@ -61,6 +61,7 @@ import type {
   Case,
   CaseClip,
   CaseSummary,
+  EventListResponse,
   EventQuery,
   Invite,
   MailServer,
@@ -280,6 +281,8 @@ export interface ApiClient {
   inspectInvite(token: string): Promise<{ userName: string; expiresAt: string }>;
   acceptInvite(token: string, password: string): Promise<void>;
   listEvents(query: EventQuery): Promise<BoxEventModel[]>;
+  /** The same list with the server's scan cursor: `next`, when there, is the `before` to go on with past rows the user may not see. */
+  listEventsPage(query: EventQuery): Promise<EventListResponse>;
   /** The WebSocket address of the event stream, on this page's origin. */
   eventsSocketUrl(): string;
   listAudit(query: AuditQuery): Promise<AuditEntryModel[]>;
@@ -793,6 +796,9 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     acceptInvite(token, password) {
       return call('POST invites/accept', null, { token, password });
+    },
+    listEventsPage(query) {
+      return call('GET events', null, undefined, queryOf(query));
     },
     async listEvents(query) {
       return (await call('GET events', null, undefined, queryOf(query))).items;
