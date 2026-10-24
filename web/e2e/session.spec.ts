@@ -7,7 +7,8 @@ test('signing out and in again through the top bar, by keyboard, returns to the 
   await openDevices(page);
 
   await page.getByRole('button', { name: 'Signed in as Admin' }).click();
-  await expect(page.getByRole('menuitem', { name: 'Sign out' })).toBeFocused();
+  await expect(page.getByRole('menuitem', { name: 'Change password' })).toBeFocused();
+  await page.keyboard.press('Tab');
   await page.keyboard.press('Enter');
 
   const form = page.getByRole('form', { name: 'Sign in' });

@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ApiError } from '../api/client';
 import { useApi } from '../api/context';
+import { MeContext } from '../api/permissions';
 import { sessionLost } from '../api/sessionLost';
 import type { Session } from '../api/types';
 import { Button } from '../components/Button';
 import { Status } from '../components/Status';
+import { ChangePassword } from './ChangePassword';
 import { describeError } from './errors';
 import { ErrorAlert } from './ErrorAlert';
 import styles from './screens.module.css';
@@ -35,6 +37,7 @@ function failed(error: unknown): State {
 export function SessionGate({ children }: SessionGateProps) {
   const api = useApi();
   const [state, setState] = useState<State>({ kind: 'asking' });
+  const asking = useRef(false);
   const load = useCallback(
     (notice: string | null) => {
       api.getSession().then(
@@ -65,17 +68,36 @@ export function SessionGate({ children }: SessionGateProps) {
   useEffect(
     () =>
       sessionLost.subscribe(() => {
-        setState((current) =>
-          current.kind === 'known' && current.session.state === 'signedIn'
-            ? {
-                kind: 'known',
-                session: { state: 'signedOut', userName: null, me: null },
-                notice: 'Your session ended. Sign in again.',
-              }
-            : current,
+        // The question below can itself be answered 401, which raises this again: one at a time.
+        if (asking.current) return;
+        asking.current = true;
+        // A 403 "change your password first" leaves the session alive: ask who is signed in, and a user who must
+        // change the password gets that screen. Anything else is a session that ended.
+        const ended = () => {
+          setState((current) =>
+            current.kind === 'known' && current.session.state === 'signedIn'
+              ? {
+                  kind: 'known',
+                  session: { state: 'signedOut', userName: null, me: null },
+                  notice: 'Your session ended. Sign in again.',
+                }
+              : current,
+          );
+        };
+        api.getSession().then(
+          (session) => {
+            asking.current = false;
+            if (session.state === 'signedIn' && session.me?.mustChangePassword) {
+              setState({ kind: 'known', session, notice: null });
+            } else ended();
+          },
+          () => {
+            asking.current = false;
+            ended();
+          },
         );
       }),
-    [],
+    [api],
   );
 
   const signOut = useCallback(() => {
@@ -123,6 +145,30 @@ export function SessionGate({ children }: SessionGateProps) {
           ask('An account exists already. Sign in with it.');
         }}
       />
+    );
+  }
+  // The server refuses everything but the session until the password is changed, so nothing of the app is shown.
+  if (state.session.me?.mustChangePassword) {
+    return (
+      <MeContext value={null}>
+        <div className={styles.gate}>
+          <div className={styles.signIn}>
+            <h1 className={styles.signInTitle}>Change your password</h1>
+            <p className={styles.signInHelp}>
+              You need a new password before you go on. Choose one only you know.
+            </p>
+            <ChangePassword
+              forced
+              onDone={() => {
+                ask();
+              }}
+            />
+            <Button variant="text" className={styles.forcedSignOut} onClick={signOut}>
+              Sign out
+            </Button>
+          </div>
+        </div>
+      </MeContext>
     );
   }
   return <>{children(state.session, signOut)}</>;

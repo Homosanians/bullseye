@@ -25,6 +25,7 @@ import { describeError } from './errors';
 import { focusIsFree } from './focusFree';
 import { rememberCamera } from './lastCamera';
 import { atIn, liveHref, openedIn } from './liveAddress';
+import { usePermissions } from '../api/permissions';
 import { preparesMain, streamFor, useLiveSettings } from './liveQuality';
 import { LiveTile } from './LiveTile';
 import type { LoadedCoverage } from './nextFootage';
@@ -110,12 +111,16 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   const [chosen, setChosen] = useState<Record<string, StreamRole>>({});
   const [announcement, setAnnouncement] = useState<string | null>(null);
   const opened = openedIn(path);
-  const pathAt = atIn(path);
+  // Without Playback the address's `?at=` is ignored: the view is live, with no scroller and no playback bar.
+  const canPlay = usePermissions().has('playback');
+  const pathAt = canPlay ? atIn(path) : null;
   /**
    * The moment the view plays from, or null while it is live. It follows the address, and moves
    * a step ahead of it when this screen writes the address itself (the event comes after).
    */
-  const [addressAt, setAddressAt] = useState(pathAt);
+  const [wantedAt, setAddressAt] = useState(pathAt);
+  // A setter called from anywhere cannot bring Playback to a user who may not have it.
+  const addressAt = canPlay ? wantedAt : null;
   const [seenPathAt, setSeenPathAt] = useState(pathAt);
   if (seenPathAt !== pathAt) {
     setSeenPathAt(pathAt);
@@ -786,7 +791,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
       data-grid={gridMode ? 'playback' : undefined}
     >
       {!stagedMode && <SystemCards devices={devices} />}
-      {!stagedMode && devices.length > 0 && (
+      {canPlay && !stagedMode && devices.length > 0 && (
         // The same scroller as the one-camera view, for all the cameras: its track is where at
         // least one of them has footage, and a past time picked on it plays every tile. On the
         // left, between the cards and the pictures, as the one-camera view has it (the
@@ -931,7 +936,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                         <span className={styles.thumbCurrentNote}>Shown large</span>
                       </button>
                     )}
-                    {staged && (
+                    {canPlay && staged && (
                       // Here, between the list's stop and the picture, so that the keyboard
                       // goes as the screen reads: the thumbnails, the time, the picture.
                       <TimeScroller
@@ -981,8 +986,11 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                       href={
                         stagedMode && !staged
                           ? undefined
-                          : `#/timeline/${encodeURIComponent(device.id)}`
+                          : canPlay
+                            ? `#/timeline/${encodeURIComponent(device.id)}`
+                            : liveHref(device.id)
                       }
+                      linkTitle={canPlay ? undefined : `Open ${device.name} large`}
                       openTabIndex={stagedMode ? -1 : undefined}
                       labels={liveSettings.labels}
                       quiet={wallIdle}
