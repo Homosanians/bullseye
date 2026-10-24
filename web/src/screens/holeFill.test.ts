@@ -1,0 +1,57 @@
+import { expect, test } from 'vitest';
+import { holeEnd, MIN_FILL_MS, worthFilling } from './holeFill';
+import { closeSmallHoles, trackBars, type Qualities } from './scrollerTrack';
+
+const span = (startMs: number, endMs: number) => ({ startMs, endMs });
+
+/** Main has a hole from 10 000 to 11 500; sub has none. */
+const stalled: Qualities = {
+  main: [span(0, 10_000), span(11_500, 60_000)],
+  sub: [span(0, 60_000)],
+  single: false,
+};
+
+test('a moment in a hole of main that sub covers ends where main starts again', () => {
+  expect(holeEnd(stalled, 10_200)).toBe(11_500);
+  expect(holeEnd(stalled, 9_999)).toBeNull();
+  expect(holeEnd(stalled, 11_500)).toBeNull();
+});
+
+test('where sub has no footage either, there is no hole to fill', () => {
+  const both: Qualities = { ...stalled, sub: [span(0, 10_000), span(11_500, 60_000)] };
+  expect(holeEnd(both, 10_200)).toBeNull();
+});
+
+test('a camera with one stream has nothing to fill from', () => {
+  expect(holeEnd({ ...stalled, single: true }, 10_200)).toBeNull();
+});
+
+test('a hole whose end the coverage held does not reach is a hole to the end', () => {
+  const open: Qualities = { main: [span(0, 10_000)], sub: [span(0, 60_000)], single: false };
+  expect(holeEnd(open, 20_000)).toBe(Number.POSITIVE_INFINITY);
+});
+
+test('a hole is worth the switch while at least a little of it is left', () => {
+  expect(worthFilling(stalled, 10_000)).toBe(true);
+  expect(worthFilling(stalled, 11_500 - MIN_FILL_MS)).toBe(true);
+  expect(worthFilling(stalled, 11_500 - MIN_FILL_MS + 1)).toBe(false);
+});
+
+test('holes narrower than a pixel are closed, wider ones kept', () => {
+  expect(closeSmallHoles(stalled.main, 2_000)).toEqual([span(0, 60_000)]);
+  expect(closeSmallHoles(stalled.main, 1_500)).toEqual(stalled.main);
+});
+
+test('the track draws no low quality hairline for a stall of main that is under a pixel', () => {
+  // A day on 1000 px: a pixel is 86.4 s, a stall of 1.5 s is nothing on it.
+  const day = 24 * 3_600_000;
+  const view = { topMs: day, zoom: 7 };
+  const wide: Qualities = {
+    main: [span(0, 10 * 3_600_000), span(10 * 3_600_000 + 1_500, day)],
+    sub: [span(0, day)],
+    single: false,
+  };
+  const bars = trackBars(wide, view, 1000);
+  expect(bars.filter((bar) => bar.shade === 'low')).toEqual([]);
+  expect(bars.filter((bar) => bar.shade === 'full')).toHaveLength(1);
+});
