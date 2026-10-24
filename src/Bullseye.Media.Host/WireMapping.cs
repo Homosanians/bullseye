@@ -23,6 +23,11 @@ public static class WireMapping
 
     public const int MaxSegmentSeconds = 600;
 
+    /// <summary>The times a <see cref="DateTimeOffset"/> can hold, in Unix milliseconds: a locked range outside them is refused.</summary>
+    private const long MinUnixMs = -62_135_596_800_000;
+
+    private const long MaxUnixMs = 253_402_300_799_999;
+
     /// <summary>The ingest driver's own default, for a stream that does not say (<c>silence_seconds</c> absent).</summary>
     public static readonly TimeSpan DefaultSilenceTimeout = TimeSpan.FromSeconds(20);
 
@@ -92,6 +97,30 @@ public static class WireMapping
             found.Add("The global retention is missing.");
         }
 
+        List<LockedRange> locked = [];
+        if (desired.LockedRanges.Count > CoreRules.MaxLockedRanges)
+        {
+            found.Add($"At most {CoreRules.MaxLockedRanges} locked ranges may be sent.");
+        }
+        else
+        {
+            foreach (Wire.LockedRange range in desired.LockedRanges)
+            {
+                if (range.StartUnixMs is < MinUnixMs or > MaxUnixMs || range.EndUnixMs is < MinUnixMs or > MaxUnixMs)
+                {
+                    found.Add("A locked range has a time that is not a time.");
+                    break;
+                }
+
+                locked.Add(new LockedRange(range.CameraId, DateTimeOffset.FromUnixTimeMilliseconds(range.StartUnixMs), DateTimeOffset.FromUnixTimeMilliseconds(range.EndUnixMs)));
+            }
+
+            if (found.Count == 0 && CoreRules.ProblemOfLocks(locked) is { } lockProblem)
+            {
+                found.Add(lockProblem);
+            }
+        }
+
         CameraRetention global = Retention(desired.GlobalRetention);
         var cameras = new List<CoreCamera>();
         var held = new List<CameraHold>();
@@ -142,6 +171,7 @@ public static class WireMapping
 
             // Unspecified, or one this build does not know: equal time.
             CameraSharing = desired.CameraSharing == Wire.CameraSharing.EqualSpace ? CameraSharing.EqualSpace : CameraSharing.EqualTime,
+            Locked = locked,
         };
     }
 

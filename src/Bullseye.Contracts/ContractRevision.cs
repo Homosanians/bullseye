@@ -9,8 +9,8 @@ namespace Bullseye.Contracts.Media;
 /// </summary>
 public static class ContractRevision
 {
-    /// <summary>The revision of this build. Revision 1 is the contract of Phase 1.</summary>
-    public const int Current = 1;
+    /// <summary>The revision of this build. Revision 1 is the contract of Phase 1; revision 2 adds locked ranges, which a media core of revision 1 ignores.</summary>
+    public const int Current = 2;
 
     /// <summary>The revision the media core that sent <paramref name="status"/> was built with.</summary>
     public static int Of(StatusReply status)

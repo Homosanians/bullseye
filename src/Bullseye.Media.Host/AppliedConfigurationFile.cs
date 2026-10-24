@@ -79,7 +79,8 @@ public sealed class AppliedConfigurationFile
                 RetentionModel.Of(camera.Retention)))],
             [.. cameras.Select(camera => new CameraStateModel(camera.CameraId, camera.RunsVersion, camera.RefusedReason))],
             configuration.RetentionStrategy,
-            configuration.CameraSharing);
+            configuration.CameraSharing,
+            [.. configuration.Locked.Select(range => new LockedModel(range.CameraId, range.StartUtc.ToUnixTimeMilliseconds(), range.EndUtc.ToUnixTimeMilliseconds()))]);
         byte[] plain = JsonSerializer.SerializeToUtf8Bytes(model, Json);
         byte[] sealedBytes;
         try
@@ -238,6 +239,9 @@ public sealed class AppliedConfigurationFile
             // A file saved before the strategy existed has none: it was deleting by days.
             RetentionStrategy = model.Strategy ?? RetentionStrategy.Days,
             CameraSharing = model.Sharing ?? CameraSharing.EqualTime,
+
+            // A file saved before locks existed has none.
+            Locked = [.. (model.Locked ?? []).Where(range => range?.CameraId is not null).Select(range => new LockedRange(range.CameraId, DateTimeOffset.FromUnixTimeMilliseconds(range.StartMs), DateTimeOffset.FromUnixTimeMilliseconds(range.EndMs)))],
         };
     }
 
@@ -254,7 +258,10 @@ public sealed class AppliedConfigurationFile
         List<CameraModel> Cameras,
         List<CameraStateModel>? States,
         RetentionStrategy? Strategy = null,
-        CameraSharing? Sharing = null);
+        CameraSharing? Sharing = null,
+        List<LockedModel>? Locked = null);
+
+    private sealed record LockedModel(string CameraId, long StartMs, long EndMs);
 
     private sealed record CameraStateModel(string Id, long? RunsVersion, string? Reason);
 

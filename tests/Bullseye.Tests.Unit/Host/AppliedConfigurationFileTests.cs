@@ -54,7 +54,8 @@ public sealed class AppliedConfigurationFileTests : IDisposable
         CoreConfiguration loaded = file.Load(out bool unreadable)!;
 
         Assert.False(unreadable);
-        Assert.Equal(saved with { Cameras = [] }, loaded with { Cameras = [] });
+        Assert.Equal(saved with { Cameras = [], Locked = [] }, loaded with { Cameras = [], Locked = [] });
+        Assert.Empty(loaded.Locked);
         Assert.Equal(saved.Cameras.Count, loaded.Cameras.Count);
         for (int i = 0; i < saved.Cameras.Count; i++)
         {
@@ -86,6 +87,20 @@ public sealed class AppliedConfigurationFileTests : IDisposable
         file.Save(Sample());
         file.Load(out _, out IReadOnlyList<AppliedCamera> none);
         Assert.Empty(none);
+    }
+
+    [Fact]
+    public void Locked_ranges_survive_a_restart()
+    {
+        AppliedConfigurationFile file = File();
+        var first = new Bullseye.Media.Retention.LockedRange("gate", new DateTimeOffset(2026, 10, 12, 8, 30, 0, TimeSpan.Zero), new DateTimeOffset(2026, 10, 12, 8, 35, 0, TimeSpan.Zero));
+        var second = new Bullseye.Media.Retention.LockedRange("yard", DateTimeOffset.FromUnixTimeMilliseconds(1_760_000_000_123), DateTimeOffset.FromUnixTimeMilliseconds(1_760_000_060_456));
+
+        file.Save(Sample() with { Locked = [first, second] });
+        CoreConfiguration loaded = file.Load(out bool unreadable)!;
+
+        Assert.False(unreadable);
+        Assert.Equal([first, second], loaded.Locked);
     }
 
     [Fact]

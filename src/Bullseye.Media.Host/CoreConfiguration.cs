@@ -68,6 +68,12 @@ public sealed record CoreConfiguration(
     /// <summary>How the space limit is divided between cameras under the space strategy (<c>retention.camera_sharing</c>). Equal time unless said.</summary>
     public CameraSharing CameraSharing { get; init; } = CameraSharing.EqualTime;
 
+    /// <summary>
+    /// Footage retention keeps whatever the limits say (<c>locked_ranges</c>: a clip in a case). Read at each retention
+    /// pass. Not a stream setting: a change of these alone restarts nothing.
+    /// </summary>
+    public IReadOnlyList<LockedRange> Locked { get; init; } = [];
+
     /// <summary>The built-in retention: 30 days for everything, the high/low quality feature off.</summary>
     public static CameraRetention DefaultRetention { get; } = new() { TotalDays = 30, Tiered = false, HighQualityDays = null, EventDays = null };
 
@@ -207,7 +213,44 @@ internal static class CoreRules
             return "The list of cameras is missing or holds an empty entry.";
         }
 
-        return configuration.GlobalRetention is null ? "The global retention is missing." : null;
+        if (configuration.GlobalRetention is null)
+        {
+            return "The global retention is missing.";
+        }
+
+        return ProblemOfLocks(configuration.Locked);
+    }
+
+    /// <summary>The most locked ranges a configuration may carry.</summary>
+    public const int MaxLockedRanges = 10_000;
+
+    /// <summary>What is wrong with the locked ranges, or null. Such a configuration is refused whole.</summary>
+    public static string? ProblemOfLocks(IReadOnlyList<LockedRange>? locked)
+    {
+        if (locked is null)
+        {
+            return "The list of locked ranges is missing.";
+        }
+
+        if (locked.Count > MaxLockedRanges)
+        {
+            return $"At most {MaxLockedRanges} locked ranges may be sent.";
+        }
+
+        foreach (LockedRange range in locked)
+        {
+            if (!SegmentPath.IsValidCameraId(range.CameraId))
+            {
+                return "A locked range names a camera id that is not usable as a directory name (lowercase letters, digits, '-' and '_', at most 64).";
+            }
+
+            if (range.EndUtc <= range.StartUtc)
+            {
+                return "A locked range must end after it starts.";
+            }
+        }
+
+        return null;
     }
 
     /// <summary>What is wrong with one camera, or null. Such a camera is refused alone.</summary>
