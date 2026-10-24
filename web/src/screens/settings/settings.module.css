@@ -451,3 +451,66 @@
   font-size: var(--font-size-badge);
   white-space: nowrap;
 }
+
+/* Network (Task 22): the facts as plain text, the interfaces table and the connectivity results. */
+.fact {
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.interfacesWrap {
+  min-width: 0;
+}
+
+.interfaces {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--font-size-table);
+}
+
+.interfaces th,
+.interfaces td {
+  padding: var(--space-2);
+  text-align: left;
+  vertical-align: top;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.interfaces thead th {
+  font-weight: var(--font-weight-bold);
+}
+
+.interfaces tbody th {
+  font-weight: var(--font-weight-regular);
+  color: var(--color-text-primary);
+}
+
+.checks {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.checks li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--space-3);
+  align-items: baseline;
+  padding: var(--space-2) 0;
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.checks li > :nth-child(3) {
+  grid-column: 1 / -1;
+}
+
+/* A text link that is still a large target on a phone. */
+.touchLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--size-touch);
+}

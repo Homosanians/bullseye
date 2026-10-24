@@ -7,6 +7,7 @@ import { Icon } from '../../../components/Icon';
 import { RowHighlightContext, type RowHighlight } from '../../../components/SettingRow';
 import { Status } from '../../../components/Status';
 import { useTheme, type ThemeChoice } from '../../../theme';
+import { NetworkFactsCard, PublicAddressCard } from '../NetworkSection';
 import { SectionForm } from '../SectionForm';
 import { isAdminOnlyHref } from '../sectionList';
 import {
@@ -139,6 +140,10 @@ export function CardView({
       return <CertificatesCard scope={scope} />;
     case 'cameras.ptz':
       return <PtzCard scope={scope} />;
+    case 'network.facts':
+      return <NetworkFactsCard />;
+    case 'network.public':
+      return <PublicAddressCard scope={scope} />;
     case 'system.logs':
       return <LogsCard scope={scope} />;
   }

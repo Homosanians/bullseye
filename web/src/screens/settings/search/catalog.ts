@@ -8,6 +8,16 @@ import {
   SPLIT_INFO,
   STRATEGY_INFO,
 } from '../retentionText';
+import {
+  BASE_PATH_INFO,
+  CERT_ADDRESSES_INFO,
+  HOSTNAMES_INFO,
+  HTTP_PORT_INFO,
+  HTTPS_PORT_INFO,
+  PROXY_INFO,
+  PUBLIC_ADDRESS_INFO,
+  TRUSTED_PROXIES_INFO,
+} from '../networkText';
 import type { SettingsScope } from '../useSettingsScope';
 import { words } from './match';
 import type { IndexedRow } from './rank';
@@ -37,6 +47,8 @@ export const CARD_IDS = [
   'cameras.finding',
   'cameras.certificates',
   'cameras.ptz',
+  'network.facts',
+  'network.public',
   'system.logs',
 ] as const;
 
@@ -126,6 +138,18 @@ export const SEARCH_CARDS: Readonly<Record<CardId, SearchCard>> = {
     page: ['Cameras'],
     title: 'PTZ',
     href: `${settings}/cameras`,
+  },
+  'network.facts': {
+    id: 'network.facts',
+    page: ['Network'],
+    title: null,
+    href: `${settings}/network`,
+  },
+  'network.public': {
+    id: 'network.public',
+    page: ['Network'],
+    title: 'Public address',
+    href: `${settings}/network`,
   },
   'system.logs': { id: 'system.logs', page: ['System'], title: 'Logs', href: `${settings}/system` },
 };
@@ -543,6 +567,96 @@ export const CATALOG: readonly CatalogEntry[] = [
     label: 'Return home after idle',
     help: 'A PTZ camera goes back to its home position after this many seconds without anyone controlling it. 0 means never. It gives way to anyone who takes control.',
     keywords: ['ptz', 'home', 'idle', 'park', 'pan tilt zoom', 'return to home', 'timeout'],
+  },
+  // ---------- Network ----------
+  {
+    key: 'label:Host name',
+    card: 'network.facts',
+    label: 'Host name',
+    keywords: ['hostname', 'machine name', 'computer name', 'this box', 'name'],
+  },
+  {
+    key: 'label:Container',
+    card: 'network.facts',
+    label: 'Container',
+    keywords: ['docker', 'podman', 'running in a container'],
+  },
+  {
+    key: 'label:Gateway',
+    card: 'network.facts',
+    label: 'Gateway',
+    keywords: ['router', 'default route', 'ip address', 'network'],
+  },
+  {
+    key: 'label:DNS servers',
+    card: 'network.facts',
+    label: 'DNS servers',
+    keywords: ['dns', 'name server', 'resolver', 'resolve names', 'ip address'],
+  },
+  {
+    key: 'label:HTTPS port',
+    card: 'network.facts',
+    label: 'HTTPS port',
+    help: HTTPS_PORT_INFO,
+    keywords: ['port', 'tls', 'ssl', 'secure', 'BULLSEYE_HTTPS_PORT', 'BULLSEYE_PUBLIC_HTTPS_PORT'],
+  },
+  {
+    key: 'label:HTTP port',
+    card: 'network.facts',
+    label: 'HTTP port',
+    help: HTTP_PORT_INFO,
+    keywords: ['port', 'plain', 'redirect', 'BULLSEYE_HTTP_PORT'],
+  },
+  {
+    key: 'label:Proxy mode',
+    card: 'network.facts',
+    label: 'Proxy mode',
+    help: PROXY_INFO,
+    keywords: ['reverse proxy', 'nginx', 'caddy', 'traefik', 'BULLSEYE_PROXY'],
+  },
+  {
+    key: 'label:Base path',
+    card: 'network.facts',
+    label: 'Base path',
+    help: BASE_PATH_INFO,
+    keywords: ['prefix', 'subpath', 'proxy path', 'BULLSEYE_BASE_PATH'],
+  },
+  {
+    key: 'label:Trusted proxies',
+    card: 'network.facts',
+    label: 'Trusted proxies',
+    help: TRUSTED_PROXIES_INFO,
+    keywords: ['forwarded headers', 'x-forwarded-for', 'reverse proxy', 'BULLSEYE_TRUSTED_PROXIES'],
+  },
+  {
+    key: 'label:Host names',
+    card: 'network.facts',
+    label: 'Host names',
+    help: HOSTNAMES_INFO,
+    keywords: ['hostname', 'domain', 'dns name', 'allowed names', 'BULLSEYE_HOSTNAMES'],
+  },
+  {
+    key: 'label:Certificate addresses',
+    card: 'network.facts',
+    label: 'Certificate addresses',
+    help: CERT_ADDRESSES_INFO,
+    keywords: ['tls', 'https', 'self-signed', 'ip address', 'BULLSEYE_CERT_ADDRESSES'],
+  },
+  {
+    key: 'network.public_url',
+    card: 'network.public',
+    label: 'Public address',
+    help: PUBLIC_ADDRESS_INFO,
+    keywords: [
+      'public url',
+      'external address',
+      'share link',
+      'invite link',
+      'outside',
+      'domain',
+      'vpn',
+      'reverse proxy',
+    ],
   },
   // ---------- System ----------
   {
