@@ -265,6 +265,53 @@ test('a checkbox tree enables a child only under a checked parent and shows the 
   expect(download).toBeDisabled();
 });
 
+test('a checkbox tree that ticks parents lets a child go first and ticks everything above it', async () => {
+  const user = userEvent.setup();
+  function Harness() {
+    const [checked, setChecked] = useState(new Set<string>());
+    return (
+      <CheckboxTree
+        label="Permissions"
+        tickParents
+        checked={checked}
+        onChange={setChecked}
+        items={[
+          {
+            id: 'live',
+            label: 'Live',
+            children: [
+              {
+                id: 'playback',
+                label: 'Playback',
+                children: [{ id: 'download', label: 'Playback download' }],
+              },
+              { id: 'edit', label: 'Edit device settings' },
+            ],
+          },
+        ]}
+      />
+    );
+  }
+  render(<Harness />);
+  const live = screen.getByRole('checkbox', { name: 'Live' });
+  const playback = screen.getByRole('checkbox', { name: 'Playback' });
+  const download = screen.getByRole('checkbox', { name: 'Playback download' });
+  const edit = screen.getByRole('checkbox', { name: 'Edit device settings' });
+  expect(download).toBeEnabled();
+
+  await user.click(download);
+  expect(download).toBeChecked();
+  expect(playback).toBeChecked();
+  expect(live).toBeChecked();
+  expect(edit).not.toBeChecked();
+
+  await user.click(playback);
+  expect(download).not.toBeChecked();
+  expect(live).toBeChecked();
+  await user.click(live);
+  expect(playback).not.toBeChecked();
+});
+
 test('a checkbox with an info tip keeps the tip out of its name', () => {
   render(<Checkbox label="Heatmap" after={<InfoTip about="Heatmap">Shows where.</InfoTip>} />);
   expect(screen.getByRole('checkbox', { name: 'Heatmap' })).toBeInTheDocument();
