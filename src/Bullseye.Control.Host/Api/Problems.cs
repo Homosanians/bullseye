@@ -146,6 +146,12 @@ public static class Problems
     /// </summary>
     public const string TooManyRecordings = "urn:bullseye:problem:too-many-recordings";
 
+    /// <summary>422: a case clip is shorter than a second or longer than six hours.</summary>
+    public const string ClipTooLong = "urn:bullseye:problem:clip-too-long";
+
+    /// <summary>422: the case holds as many clips as it may, or the box holds as many clips (or cases) as it may.</summary>
+    public const string CaseFull = "urn:bullseye:problem:case-full";
+
     /// <summary>5xx: something failed on the server. Nothing about it is in the answer; the log has the type and the stack.</summary>
     public const string Internal = "urn:bullseye:problem:internal-error";
 

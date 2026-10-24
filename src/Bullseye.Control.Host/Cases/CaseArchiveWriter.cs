@@ -1,0 +1,178 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using Bullseye.Control.Domain.Cases;
+using Bullseye.Control.Host.Store;
+using Wire = Bullseye.Contracts.Media;
+
+namespace Bullseye.Control.Host.Cases;
+
+/// <summary>
+/// Writes a case as one ZIP archive (D11). It holds the segment files that overlap each clip, copied as they are (nothing is remuxed,
+/// so there is no audio the recording did not have), a <c>case.json</c> and a <c>README.txt</c> that say what the clips are and
+/// which files belong to them.
+/// <para>
+/// The segments of every clip are listed first, before a byte is written, so that a media core that does not answer is found
+/// while the caller can still answer with a problem. The two description files are written last, after the footage: a segment
+/// that retention removed between the listing and the reading is left out of them instead of being named in them.
+/// Each segment is read through <see cref="SegmentReader"/> and copied with one 64 KiB buffer; no segment is held in memory.
+/// </para>
+/// A failure after the first byte leaves an archive without a central directory (see <see cref="StoredZipWriter"/>), which no reader
+/// takes for a whole one, and the exception reaches the caller.
+/// </summary>
+public static class CaseArchiveWriter
+{
+    /// <summary>The size of the one buffer a segment is copied with.</summary>
+    public const int BufferSize = 64 * 1024;
+
+    private static readonly JsonSerializerOptions Json = new()
+    {
+        WriteIndented = true,
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
+    /// <summary>Writes the case's ZIP to <paramref name="output"/> as D11 says.</summary>
+    /// <param name="cameraName">A camera's name from its id; the id itself for a camera that is gone.</param>
+    /// <param name="time">Its clock stamps the export; its zone is the box's zone the README gives times in.</param>
+    /// <exception cref="Media.MediaUnavailableException">The media core does not answer.</exception>
+    public static async Task WriteAsync(CaseRecord @case, IReadOnlyList<ClipRecord> clips, Func<string, string> cameraName, SegmentReader segments, TimeProvider time, Stream output, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(@case);
+        ArgumentNullException.ThrowIfNull(clips);
+        ArgumentNullException.ThrowIfNull(cameraName);
+        ArgumentNullException.ThrowIfNull(segments);
+        ArgumentNullException.ThrowIfNull(time);
+        ArgumentNullException.ThrowIfNull(output);
+
+        ClipRecord[] ordered = [.. clips.OrderBy(clip => clip.StartUtc).ThenBy(clip => clip.EndUtc).ThenBy(clip => clip.Id, StringComparer.Ordinal)];
+        var listed = new IReadOnlyList<Wire.Segment>[ordered.Length];
+        for (int index = 0; index < ordered.Length; index++)
+        {
+            ClipRecord clip = ordered[index];
+            listed[index] = await segments.ListAsync(clip.CameraId, clip.Stream, clip.StartUtc, clip.EndUtc, cancellation).ConfigureAwait(false);
+        }
+
+        DateTimeOffset exported = time.GetUtcNow();
+        var zip = new StoredZipWriter(output);
+        try
+        {
+            var written = new List<string>[ordered.Length];
+            for (int index = 0; index < ordered.Length; index++)
+            {
+                ClipRecord clip = ordered[index];
+                written[index] = [];
+                foreach (Wire.Segment segment in listed[index])
+                {
+                    Stream? body = await segments.OpenAsync(clip.CameraId, clip.Stream, segment.StartUnixMs, cancellation).ConfigureAwait(false);
+                    if (body is null)
+                    {
+                        // Removed since it was listed.
+                        continue;
+                    }
+
+                    await using (body.ConfigureAwait(false))
+                    {
+                        DateTimeOffset started = DateTimeOffset.FromUnixTimeMilliseconds(segment.StartUnixMs);
+                        string name = FileName(index + 1, clip, started);
+                        await zip.AddAsync(name, started, (entry, token) => body.CopyToAsync(entry, BufferSize, token), cancellation).ConfigureAwait(false);
+                        written[index].Add(name);
+                    }
+                }
+            }
+
+            await AddTextAsync(zip, "case.json", exported, ManifestJson(@case, ordered, written, cameraName, exported), cancellation).ConfigureAwait(false);
+            await AddTextAsync(zip, "README.txt", exported, Readme(@case, ordered, written, cameraName, exported, time.LocalTimeZone), cancellation).ConfigureAwait(false);
+            await zip.FinishAsync(cancellation).ConfigureAwait(false);
+        }
+        catch
+        {
+            zip.Abandon();
+            throw;
+        }
+        finally
+        {
+            await zip.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>The path of a segment in the archive: <c>clips/&lt;nn&gt;-&lt;camera id&gt;/&lt;yyyyMMdd-HHmmss&gt;Z-&lt;stream&gt;.mp4</c>.</summary>
+    internal static string FileName(int number, ClipRecord clip, DateTimeOffset segmentStart) =>
+        string.Create(CultureInfo.InvariantCulture, $"clips/{number:00}-{clip.CameraId}/{segmentStart.UtcDateTime:yyyyMMdd-HHmmss}Z-{clip.Stream}.mp4");
+
+    private static Task AddTextAsync(StoredZipWriter zip, string name, DateTimeOffset modified, string text, CancellationToken cancellation)
+    {
+        byte[] bytes = new UTF8Encoding(false).GetBytes(text);
+        return zip.AddAsync(name, modified, async (entry, token) => await entry.WriteAsync(bytes, token).ConfigureAwait(false), cancellation);
+    }
+
+    private static string Utc(DateTimeOffset moment) => moment.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
+
+    private static string ManifestJson(CaseRecord @case, ClipRecord[] clips, List<string>[] files, Func<string, string> cameraName, DateTimeOffset exported)
+    {
+        var manifest = new
+        {
+            title = @case.Title,
+            summary = @case.Summary,
+            exportedAt = Utc(exported),
+            clips = clips.Select((clip, index) => new
+            {
+                camera = cameraName(clip.CameraId),
+                cameraId = clip.CameraId,
+                stream = clip.Stream,
+                start = Utc(clip.StartUtc),
+                end = Utc(clip.EndUtc),
+                note = clip.Note,
+                files = files[index],
+            }).ToArray(),
+        };
+        return JsonSerializer.Serialize(manifest, Json) + "\n";
+    }
+
+    private static string Readme(CaseRecord @case, ClipRecord[] clips, List<string>[] files, Func<string, string> cameraName, DateTimeOffset exported, TimeZoneInfo zone)
+    {
+        var text = new StringBuilder();
+        text.Append("Case: ").Append(@case.Title).Append('\n');
+        text.Append("Exported: ").Append(Both(exported, zone)).Append('\n');
+        if (@case.Summary.Length > 0)
+        {
+            text.Append('\n').Append("Summary:\n").Append(@case.Summary).Append('\n');
+        }
+
+        text.Append('\n').Append(CaseRules.RetentionCopy).Append('\n');
+        for (int index = 0; index < clips.Length; index++)
+        {
+            ClipRecord clip = clips[index];
+            text.Append('\n');
+            text.Append("Clip ").Append((index + 1).ToString(CultureInfo.InvariantCulture)).Append(": ").Append(cameraName(clip.CameraId)).Append(", ").Append(clip.Stream).Append(" stream\n");
+            text.Append("  From: ").Append(Both(clip.StartUtc, zone)).Append('\n');
+            text.Append("  To:   ").Append(Both(clip.EndUtc, zone)).Append('\n');
+            if (clip.Note.Length > 0)
+            {
+                text.Append("  Note: ").Append(clip.Note).Append('\n');
+            }
+
+            if (files[index].Count == 0)
+            {
+                text.Append("  No footage was found for this clip.\n");
+                continue;
+            }
+
+            text.Append("  Files:\n");
+            foreach (string file in files[index])
+            {
+                text.Append("    ").Append(file).Append('\n');
+            }
+        }
+
+        return text.ToString();
+    }
+
+    /// <summary>A moment in the box's zone and in UTC.</summary>
+    private static string Both(DateTimeOffset moment, TimeZoneInfo zone)
+    {
+        DateTimeOffset local = TimeZoneInfo.ConvertTime(moment, zone);
+        return string.Create(CultureInfo.InvariantCulture, $"{local:yyyy-MM-dd HH:mm:ss zzz} (box time), {moment.UtcDateTime:yyyy-MM-dd HH:mm:ss} UTC");
+    }
+}
