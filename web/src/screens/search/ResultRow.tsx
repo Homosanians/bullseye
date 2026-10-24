@@ -1,0 +1,153 @@
+import { Ellipsis, Server, VideoOff } from 'lucide-react';
+import { useCallback, useRef, useState } from 'react';
+import type { EventHit } from '../../api/types';
+import { Icon } from '../../components/Icon';
+import { EventGlyph } from '../../events/EventGlyph';
+import { isMarkSource, kindLook } from '../../events/eventKinds';
+import { StillImage } from '../../search/StillImage';
+import { formatClock } from '../../time/boxTime';
+import { liveHref } from '../liveAddress';
+import { useDismiss } from '../useDismiss';
+import {
+  PREROLL_MS,
+  accessOf,
+  durationWords,
+  kindWords,
+  shortNoPlay,
+  sourceWords,
+  type ResultAccess,
+} from './searchWords';
+import styles from './search.module.css';
+
+export interface ResultProps {
+  hit: EventHit;
+  cameraName: string;
+  onOpen: (hit: EventHit) => void;
+}
+
+/** The slot at the left of a row: the picture's, or a plain box where there is no picture to ask for. */
+export function Slot({
+  hit,
+  access,
+  cameraName,
+}: {
+  hit: EventHit;
+  access: ResultAccess;
+  cameraName: string;
+}) {
+  if (access === 'play') {
+    return (
+      <StillImage
+        cameraName={cameraName}
+        time={formatClock(hit.event.start, { seconds: true })}
+        className={styles.rowPicture}
+      />
+    );
+  }
+  return (
+    <span className={styles.rowNoPicture} aria-hidden="true">
+      <Icon icon={access === 'no-camera' ? Server : VideoOff} />
+    </span>
+  );
+}
+
+/** The text of a result: camera and time, what and from which source, and how long. */
+function Facts({
+  hit,
+  cameraName,
+  access,
+}: {
+  hit: EventHit;
+  cameraName: string;
+  access: ResultAccess;
+}) {
+  const { event } = hit;
+  const look = isMarkSource(event.source) ? kindLook(event.source, event.kind) : null;
+  const start = Date.parse(event.start);
+  const note = shortNoPlay(access);
+  return (
+    <span className={styles.rowText}>
+      <span className={styles.rowTitle}>
+        <span className={styles.rowCamera}>{event.cameraId === null ? 'The box' : cameraName}</span>{' '}
+        <time dateTime={event.start}>{formatClock(start, { seconds: true })}</time>
+      </span>
+      <span className={styles.rowKind}>
+        {look && <EventGlyph look={look} />}
+        <span className={styles.kind}>{kindWords(event.source, event.kind)}</span>{' '}
+        <span className={styles.source}>{sourceWords(event.source)}</span>
+      </span>
+      <span className={styles.rowDuration}>
+        {durationWords(start, event.end === null ? null : Date.parse(event.end))}
+        {note !== null && <span className={styles.rowNote}> · {note}</span>}
+      </span>
+    </span>
+  );
+}
+
+/** The "More" menu of a row: what else can be done with a result. */
+function More({ hit }: { hit: EventHit }) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLSpanElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const close = useCallback((byKeyboard: boolean) => {
+    setOpen(false);
+    if (byKeyboard) button.current?.focus();
+  }, []);
+  useDismiss(open, root, close);
+  const { event } = hit;
+  if (event.cameraId === null) return null;
+  return (
+    <span ref={root} className={styles.more}>
+      <button
+        ref={button}
+        type="button"
+        className={styles.moreButton}
+        aria-label="More"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => {
+          setOpen((last) => !last);
+        }}
+      >
+        <Icon icon={Ellipsis} />
+      </button>
+      {open && (
+        <ul role="menu" aria-label="More" className={styles.menu}>
+          <li role="none">
+            <a
+              role="menuitem"
+              className={styles.menuItem}
+              href={liveHref(event.cameraId, Date.parse(event.start) - PREROLL_MS)}
+            >
+              Open in timeline
+            </a>
+          </li>
+        </ul>
+      )}
+    </span>
+  );
+}
+
+/** One result on a phone: a row at least 72 px high. */
+export function ResultRow({ hit, cameraName, onOpen }: ResultProps) {
+  const access = accessOf(hit);
+  const open = () => {
+    onOpen(hit);
+  };
+  return (
+    <li className={styles.row}>
+      {access === 'no-camera' ? (
+        <div className={styles.rowBody}>
+          <Slot hit={hit} access={access} cameraName={cameraName} />
+          <Facts hit={hit} cameraName={cameraName} access={access} />
+        </div>
+      ) : (
+        <button type="button" className={styles.rowBody} onClick={open}>
+          <Slot hit={hit} access={access} cameraName={cameraName} />
+          <Facts hit={hit} cameraName={cameraName} access={access} />
+        </button>
+      )}
+      {access === 'play' && <More hit={hit} />}
+    </li>
+  );
+}
