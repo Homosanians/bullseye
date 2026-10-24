@@ -17,7 +17,7 @@ test('opens on the live grid inside the shell', async ({ page }) => {
   await page.goto('./');
 
   await expect(page.getByRole('banner')).toContainText('Home');
-  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveCount(7);
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveCount(8);
   await expect(page.getByRole('link', { name: 'Live' })).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('list', { name: 'Cameras' })).toBeVisible();
   await expect(page).toHaveTitle('Live · Bullseye');

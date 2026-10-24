@@ -5,6 +5,7 @@ import { sessionLost } from '../api/sessionLost';
 import type { Session } from '../api/types';
 import { Button } from '../components/Button';
 import { Status } from '../components/Status';
+import { ChangePassword } from './ChangePassword';
 import { describeError } from './errors';
 import { ErrorAlert } from './ErrorAlert';
 import styles from './screens.module.css';
@@ -123,6 +124,28 @@ export function SessionGate({ children }: SessionGateProps) {
           ask('An account exists already. Sign in with it.');
         }}
       />
+    );
+  }
+  // The server refuses everything but the session until the password is changed, so nothing of the app is shown.
+  if (state.session.me?.mustChangePassword) {
+    return (
+      <div className={styles.gate}>
+        <div className={styles.signIn}>
+          <h1 className={styles.signInTitle}>Change your password</h1>
+          <p className={styles.signInHelp}>
+            You need a new password before you go on. Choose one only you know.
+          </p>
+          <ChangePassword
+            forced
+            onDone={() => {
+              ask();
+            }}
+          />
+          <Button variant="text" className={styles.forcedSignOut} onClick={signOut}>
+            Sign out
+          </Button>
+        </div>
+      </div>
     );
   }
   return <>{children(state.session, signOut)}</>;

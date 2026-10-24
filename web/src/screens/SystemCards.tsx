@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useApi } from '../api/context';
+import { usePermissions } from '../api/permissions';
 import type { Device, Health } from '../api/types';
 import { Badge } from '../components/Badge';
 import { Icon } from '../components/Icon';
@@ -25,6 +26,9 @@ import { coverageFailed, coverageServed } from './coverageServed';
 import styles from './screens.module.css';
 import { useNow } from './useNow';
 import { ZoneClock } from './zoneClock';
+
+/** A stable empty list: the hook's key does not change with each render. */
+const NO_IDS: readonly string[] = [];
 
 /** Health is read again this often: the storage line moves slowly. */
 export const HEALTH_REFRESH_MS = 30_000;
@@ -144,7 +148,9 @@ export function SystemCards({ devices }: { devices: readonly Device[] }) {
   const clock = useMemo(() => new ZoneClock(), []);
   const health = useHealth();
   const ids = useMemo(() => devices.map((device) => device.id), [devices]);
-  const oldest = useOldest(ids);
+  // The oldest recording is a fact about Playback: a user without it neither sees it nor makes the calls.
+  const canPlay = usePermissions().has('playback');
+  const oldest = useOldest(canPlay ? ids : NO_IDS);
 
   const storage = health?.storage ?? null;
   // An info alert (short recording history) is worth knowing and is no trouble with the storage.

@@ -1,5 +1,5 @@
 import { X } from 'lucide-react';
-import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { ConfirmDialog } from './ConfirmDialog';
 import { cx } from './cx';
@@ -104,7 +104,8 @@ function ModalPanel(props: FrameProps & { scope?: string }) {
   const layer = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   useFocusTrap(layer, panel, { onEscape: props.onCloseRequest, initialFocus: 'container' });
-  useEffect(() => {
+  // A layout effect: the title has the focus in the commit that shows the panel, before the first paint.
+  useLayoutEffect(() => {
     props.titleRef.current?.focus();
     // On open only.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -139,7 +140,8 @@ function ModalPanel(props: FrameProps & { scope?: string }) {
 /** The docked panel: beside the page, which stays usable. */
 function DockedPanel(props: FrameProps & { scope?: string }) {
   const panel = useRef<HTMLElement>(null);
-  useEffect(() => {
+  // A layout effect: the title has the focus in the commit that shows the panel, before the first paint.
+  useLayoutEffect(() => {
     props.titleRef.current?.focus();
     // On open only.
     // eslint-disable-next-line react-hooks/exhaustive-deps

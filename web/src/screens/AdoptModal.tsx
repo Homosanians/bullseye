@@ -1,5 +1,14 @@
 import { Cctv, Eye, EyeOff, Plus, Radar } from 'lucide-react';
-import { useCallback, useEffect, useId, useRef, useState, type Ref, type SubmitEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type Ref,
+  type SubmitEvent,
+} from 'react';
 import { ApiError } from '../api/client';
 import { useApi } from '../api/context';
 import {
@@ -707,7 +716,7 @@ function FindStep({
   // The dialog opens before the list exists, with the focus on the dialog itself.
   // When discovery ends, the focus goes to the first camera, or to the address field
   // when there is none. A user who has already moved on is left alone.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (discovery.status === 'looking') return;
     if (document.activeElement?.getAttribute('role') !== 'dialog') return;
     (list.current?.querySelector('button') ?? addressField.current)?.focus();
