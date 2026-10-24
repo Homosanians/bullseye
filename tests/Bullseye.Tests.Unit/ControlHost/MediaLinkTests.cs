@@ -44,6 +44,17 @@ public class MediaLinkTests
     }
 
     [Fact]
+    public void A_clip_may_be_locked_only_while_a_media_core_of_the_right_revision_answers()
+    {
+        MediaLinkSnapshot answering(int revision) => MediaLinkSnapshot.Initial with { Reachable = true, Status = new Wire.StatusReply { ContractRevision = revision } };
+
+        Assert.False(MediaLinkSnapshot.Initial.CoreKeepsLockedFootage);
+        Assert.False(answering(1).CoreKeepsLockedFootage);
+        Assert.True(answering(2).CoreKeepsLockedFootage);
+        Assert.False((answering(2) with { Reachable = false }).CoreKeepsLockedFootage);
+    }
+
+    [Fact]
     public async Task Nothing_is_pushed_while_nothing_was_ever_configured()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
