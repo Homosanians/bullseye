@@ -18,15 +18,38 @@ export const FILLER: Record<StreamRole, StreamRole> = { main: 'sub', sub: 'main'
 export const FILL_WORDS = 'LQ: HQ has no footage here';
 
 /**
- * The moment high quality has footage again after `ms`, when `ms` is in a hole of it that low
- * quality has footage over: null when it is not (high quality is there, low quality is not, or the
- * camera has one stream), and Infinity when the coverage held does not reach the end of the hole.
+ * A hole of high quality up to this long is a stall of the camera, filled from low quality and
+ * marked on the picture. A longer one is a quality that was not kept (retention keeps high quality
+ * for less time): the picture says so in words.
  */
-export function holeEnd(q: Qualities, ms: number): number | null {
+export const STALL_MAX_MS = 60_000;
+
+/**
+ * The hole of high quality that `ms` is in, when low quality has footage over `ms`: where high
+ * quality ended before it (-Infinity when the coverage held shows none) and where it starts again
+ * (Infinity when the coverage held does not reach so far). Null when `ms` is in no such hole (high
+ * quality is there, low quality is not, or the camera has one stream).
+ */
+export function holeAround(q: Qualities, ms: number): { startMs: number; endMs: number } | null {
   if (q.single) return null;
   if (hasFootageAt(q, 'main', ms) || !hasFootageAt(q, 'sub', ms)) return null;
+  const before = q.main.findLast((span) => span.endMs <= ms);
   const next = q.main.find((span) => span.startMs > ms);
-  return next === undefined ? Number.POSITIVE_INFINITY : next.startMs;
+  return {
+    startMs: before?.endMs ?? Number.NEGATIVE_INFINITY,
+    endMs: next?.startMs ?? Number.POSITIVE_INFINITY,
+  };
+}
+
+/** The moment high quality has footage again after `ms`, when `ms` is in a hole of it that low quality fills. */
+export function holeEnd(q: Qualities, ms: number): number | null {
+  return holeAround(q, ms)?.endMs ?? null;
+}
+
+/** Whether `ms` is in a hole short enough to be a stall of the camera, which low quality fills. */
+export function inStall(q: Qualities, ms: number): boolean {
+  const hole = holeAround(q, ms);
+  return hole !== null && hole.endMs - hole.startMs <= STALL_MAX_MS;
 }
 
 /** Whether the picture at `ms` is worth the switch to low quality: it is in a hole that lasts a while yet. */

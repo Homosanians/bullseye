@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { holeEnd, MIN_FILL_MS, worthFilling } from './holeFill';
+import { holeEnd, inStall, MIN_FILL_MS, STALL_MAX_MS, worthFilling } from './holeFill';
 import { closeSmallHoles, trackBars, type Qualities } from './scrollerTrack';
 
 const span = (startMs: number, endMs: number) => ({ startMs, endMs });
@@ -35,6 +35,19 @@ test('a hole is worth the switch while at least a little of it is left', () => {
   expect(worthFilling(stalled, 10_000)).toBe(true);
   expect(worthFilling(stalled, 11_500 - MIN_FILL_MS)).toBe(true);
   expect(worthFilling(stalled, 11_500 - MIN_FILL_MS + 1)).toBe(false);
+});
+
+test('a hole of a minute or less is a stall, a longer one is a quality that was not kept', () => {
+  expect(inStall(stalled, 10_200)).toBe(true);
+  const tiered: Qualities = {
+    main: [span(0, 10_000), span(10_000 + STALL_MAX_MS + 1, 3_600_000)],
+    sub: [span(0, 3_600_000)],
+    single: false,
+  };
+  expect(inStall(tiered, 20_000)).toBe(false);
+  // No main footage before it in the coverage held: its length is not known, so it is no stall.
+  const open: Qualities = { main: [span(30_000, 60_000)], sub: [span(0, 60_000)], single: false };
+  expect(inStall(open, 10_000)).toBe(false);
 });
 
 test('holes narrower than a pixel are closed, wider ones kept', () => {

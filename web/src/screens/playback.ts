@@ -21,7 +21,7 @@ import { FetchBytesContext } from '../video/context';
 import { PreviewSeeker } from '../video/previewSeeker';
 import { RecordedPlayer, type PlaybackNote, type PlaybackState } from '../video/recordedPlayer';
 import { nextFootageOf, type LoadedCoverage } from './nextFootage';
-import { FILLER, worthFilling } from './holeFill';
+import { FILLER, inStall, worthFilling } from './holeFill';
 import { hasFootageAt, qualitiesOf } from './scrollerTrack';
 import { footageOf, frameDurationMs, FrameMeter, stepTarget, type PlaybackSpeed } from './stepping';
 import { causesIn, QUALITY_WORDS } from './timelineWords';
@@ -426,6 +426,8 @@ export function usePlayback({
       said?: string;
       /** Set when the other quality plays only because the wanted one has no footage here. */
       fellFrom?: StreamRole;
+      /** Set when that is a stall of the wanted stream: the picture is marked, no words. */
+      fill?: boolean;
     } => {
       const { wanted: want, coverage: held, roles: have } = latest.current;
       const forRole: StreamRole = have.includes(want) ? want : (have[0] ?? want);
@@ -434,6 +436,10 @@ export function usePlayback({
       if (loaded && have.includes(other) && timeMs >= loaded.fromMs && timeMs < loaded.toMs) {
         const q = qualitiesOf(loaded.value, have);
         if (!hasFootageAt(q, forRole, timeMs) && hasFootageAt(q, other, timeMs)) {
+          // A stall of the camera's main stream is marked on the picture; a quality that was not kept is told in words.
+          if (forRole === 'main' && inStall(q, timeMs)) {
+            return { role: other, fellFrom: forRole, fill: true };
+          }
           return {
             role: other,
             said: `Only ${QUALITY_WORDS[other]} quality is kept for this moment.`,
@@ -548,6 +554,7 @@ export function usePlayback({
     written.current = [];
     const choice = choose(at);
     fellBack.current = choice.fellFrom ?? null;
+    fillNext.current = choice.fill === true;
     void begin(at, choice.role, choice.said);
     // The first player took the pause if there was one to take (a player is made at once, before
     // anything is awaited); whatever is left must not pause a later, unrelated player.
@@ -599,6 +606,7 @@ export function usePlayback({
       latest.current.onAddress(target);
       const choice = choose(target);
       fellBack.current = choice.fellFrom ?? null;
+      fillNext.current = choice.fill === true;
       void begin(target, choice.role, choice.said);
     },
     [begin, choose],
@@ -615,6 +623,7 @@ export function usePlayback({
     // Back to where the picture was, and on as before (a viewer who had paused stays paused).
     const choice = choose(from);
     fellBack.current = choice.fellFrom ?? null;
+    fillNext.current = choice.fill === true;
     void begin(from, choice.role, choice.said);
   }, [begin, choose, endPreview]);
 

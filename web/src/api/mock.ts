@@ -61,6 +61,14 @@ export const MOCK_ONVIF_USERNAME = 'onvif';
 export const MOCK_ONVIF_PASSWORD = 'sim-camera-1';
 
 /** The mock's only account. Test values, not real credentials. */
+/**
+ * A stall of the camera's main stream, as the mocked box has it (Task 86): `MOCK_STALL_AGO_MS`
+ * before the box was made, for `MOCK_STALL_MS`, main has no footage and sub has. A browser test
+ * opens Playback inside it.
+ */
+export const MOCK_STALL_AGO_MS = 5 * 3_600_000 + 23 * 60_000;
+export const MOCK_STALL_MS = 10_000;
+
 export const MOCK_ADMIN_USERNAME = 'admin';
 export const MOCK_ADMIN_PASSWORD = 'sim-admin-1';
 
@@ -715,6 +723,24 @@ export function createMockControlPlane(
     orchard: [[now - (14 * 24 + 1) * HOUR_MS - 19 * 60_000, now - 13 * 24 * HOUR_MS]],
   };
   const footageOf = (id: string): [number, number][] => [...(archived[id] ?? []), ...recorded];
+  // A stall of the main stream alone: the connection stayed up, the stream said nothing, and its
+  // coverage is split there (the recorder marks it, Task 86). Sub is whole.
+  const stalled: [number, number][] = [
+    [now - MOCK_STALL_AGO_MS, now - MOCK_STALL_AGO_MS + MOCK_STALL_MS],
+  ];
+  /** `ranges` with the stalls cut out, which is how main's coverage reads. */
+  const withoutStalls = (ranges: [number, number][]): [number, number][] =>
+    ranges.flatMap(([start, end]) => {
+      const left: [number, number][] = [];
+      let from = start;
+      for (const [cutStart, cutEnd] of stalled) {
+        if (cutEnd <= from || cutStart >= end) continue;
+        if (cutStart > from) left.push([from, cutStart]);
+        from = Math.max(from, cutEnd);
+      }
+      if (from < end) left.push([from, end]);
+      return left;
+    });
 
   /**
    * Reads `from` and `to` of a query. Like the server, it reports one error, and the UI must not
@@ -771,17 +797,19 @@ export function createMockControlPlane(
   const withoutDrops = (ranges: [number, number][], role: StreamRole): [number, number][] =>
     role !== 'main'
       ? ranges
-      : ranges.flatMap(([start, end]) => {
-          const left: [number, number][] = [];
-          let from = start;
-          for (const [cutStart, cutEnd] of dropped) {
-            if (cutEnd <= from || cutStart >= end) continue;
-            if (cutStart > from) left.push([from, cutStart]);
-            from = Math.max(from, cutEnd);
-          }
-          if (from < end) left.push([from, end]);
-          return left;
-        });
+      : withoutStalls(
+          ranges.flatMap(([start, end]) => {
+            const left: [number, number][] = [];
+            let from = start;
+            for (const [cutStart, cutEnd] of dropped) {
+              if (cutEnd <= from || cutStart >= end) continue;
+              if (cutStart > from) left.push([from, cutStart]);
+              from = Math.max(from, cutEnd);
+            }
+            if (from < end) left.push([from, end]);
+            return left;
+          }),
+        );
 
   const handlers: MockHandlers = {
     'GET session': () => ok(200, session()),
@@ -897,14 +925,17 @@ export function createMockControlPlane(
       if (!devices.some((candidate) => candidate.id === id)) return deviceMissing();
       const { from, to, errors } = readRange(query);
       if (errors.length > 0) return invalid('The range is not valid', errors);
-      const ranges = footageOf(id)
-        .filter(([start, end]) => end > from && start < to)
-        .map(([start, end]) => ({
-          start: iso(Math.max(start, from)),
-          end: iso(Math.min(end, to)),
-        }));
+      const within = (ranges: [number, number][]) =>
+        ranges
+          .filter(([start, end]) => end > from && start < to)
+          .map(([start, end]) => ({
+            start: iso(Math.max(start, from)),
+            end: iso(Math.min(end, to)),
+          }));
+      const whole = within(footageOf(id));
+      const split = within(withoutStalls(footageOf(id)));
       return ok(200, {
-        streams: STREAM_ROLES.map((role) => ({ role, ranges })),
+        streams: STREAM_ROLES.map((role) => ({ role, ranges: role === 'main' ? split : whole })),
         drops: dropped
           .filter(([start, end]) => end > from && start < to)
           .map(([start, end]) => ({
