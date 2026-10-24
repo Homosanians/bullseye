@@ -14,14 +14,10 @@ public partial class ProblemTypesTests
     /// </summary>
     private static readonly string[] NotYetServed =
     [
-        "urn:bullseye:problem:cannot-delete-yourself", // Task 9
         "urn:bullseye:problem:case-full", // Task 18
         "urn:bullseye:problem:clip-too-long", // Task 18
         "urn:bullseye:problem:clock-sync-off", // Task 34
-        "urn:bullseye:problem:invite-not-valid", // Task 9
-        "urn:bullseye:problem:last-admin", // Task 9
         "urn:bullseye:problem:mail-not-configured", // Task 16
-        "urn:bullseye:problem:password-change-required", // Task 9
         "urn:bullseye:problem:push-endpoint-refused", // Task 17
         "urn:bullseye:problem:share-not-valid", // Task 19
         "urn:bullseye:problem:share-viewers-full", // Task 19
