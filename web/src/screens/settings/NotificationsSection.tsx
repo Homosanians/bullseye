@@ -23,6 +23,7 @@ import {
   turnOnPush,
   type PushState,
 } from '../../push/pushSetup';
+import { formatDateTime } from '../../time/boxTime';
 import { describeError, type ErrorMessage } from '../errors';
 import { ErrorAlert } from '../ErrorAlert';
 import { NumberSetting } from './fields';
@@ -41,14 +42,6 @@ export const PUSH_STATE_WORDS: Readonly<Partial<Record<PushState, string>>> = {
   failed: 'Bullseye could not set up push in this browser just now. Try again in a moment.',
   unsupported: 'This browser cannot receive push. E-mail still works.',
 };
-
-const formatWhen = (iso: string) =>
-  new Date(iso).toLocaleString(undefined, {
-    day: 'numeric',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
 
 const messageOf = (error: unknown): string => {
   const { title, detail }: ErrorMessage = describeError(error);
@@ -216,11 +209,11 @@ export function PushDevicesCard() {
                     {device.id === thisDeviceId() ? ' (this device)' : ''}
                   </span>
                   <span className={styles.deviceFacts}>
-                    Added {formatWhen(device.createdAt)}
+                    Added {formatDateTime(device.createdAt)}
                     {' · '}
                     {device.lastDeliveredAt === null
                       ? 'Nothing sent yet'
-                      : `Last sent ${formatWhen(device.lastDeliveredAt)}`}
+                      : `Last sent ${formatDateTime(device.lastDeliveredAt)}`}
                     {device.failing ? ' · Not getting through' : ''}
                   </span>
                 </div>

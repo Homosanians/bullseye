@@ -53,6 +53,7 @@ import {
   type Layer,
 } from './fields';
 import { SectionForm, type SettingPlace } from './SectionForm';
+import { TIME_PATHS } from './TimeSection';
 import styles from './settings.module.css';
 import type { SettingsScope } from './useSettingsScope';
 
@@ -1328,6 +1329,7 @@ const STORAGE_WHERE = { where: 'Storage', href: `${areaHref('settings')}/storage
 const RETENTION_WHERE = { where: 'Retention', href: `${areaHref('settings')}/storage/retention` };
 const GENERAL_WHERE = { where: 'General', href: `${areaHref('settings')}/general` };
 const CAMERAS_WHERE = { where: 'Cameras', href: `${areaHref('settings')}/cameras` };
+const TIME_WHERE = { where: 'Time', href: `${areaHref('settings')}/time` };
 const NETWORK_WHERE = { where: 'Network', href: `${areaHref('settings')}/network` };
 
 /** Where each global setting's row is: a refusal of one not in the page links to it. */
@@ -1382,6 +1384,11 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
     where: 'Notifications',
     href: `${areaHref('settings')}/notifications`,
   },
+  'time.zone': { label: 'Time zone', ...TIME_WHERE },
+  'time.clock_format': { label: 'Clock', ...TIME_WHERE },
+  'time.date_format': { label: 'Date format', ...TIME_WHERE },
+  'clock.sync': { label: 'Keep cameras on time', ...TIME_WHERE },
+  'clock.ntp_server': { label: 'NTP server', ...TIME_WHERE },
   'network.public_url': { label: 'Public address', ...NETWORK_WHERE },
 };
 
@@ -1396,5 +1403,6 @@ export const SECTION_PATHS: Readonly<Record<string, readonly string[]>> = {
   retention: RETENTION_PATHS,
   cameras: CAMERAS_PATHS,
   notifications: NOTIFICATIONS_PATHS,
+  time: TIME_PATHS,
   network: ['network.public_url'],
 };

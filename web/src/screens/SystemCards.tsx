@@ -25,7 +25,7 @@ import { RESOLUTION_LABEL } from './devices/deviceFilters';
 import { coverageFailed, coverageServed } from './coverageServed';
 import styles from './screens.module.css';
 import { useNow } from './useNow';
-import { ZoneClock } from './zoneClock';
+import { useZoneClock } from './useZoneClock';
 
 /** A stable empty list: the hook's key does not change with each render. */
 const NO_IDS: readonly string[] = [];
@@ -169,7 +169,7 @@ export function SystemCards({ devices }: { devices: readonly Device[] }) {
   const [folded, setFolded] = useState(readFolded);
   const [phoneOpen, setPhoneOpen] = useState(false);
   const now = useNow();
-  const clock = useMemo(() => new ZoneClock(), []);
+  const clock = useZoneClock();
   const health = useHealth();
   const ids = useMemo(() => devices.map((device) => device.id), [devices]);
   // The oldest recording is a fact about Playback: a user without it neither sees it nor makes the calls.

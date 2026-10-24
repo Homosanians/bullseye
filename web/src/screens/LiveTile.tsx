@@ -28,7 +28,7 @@ import type { Neighbours } from './stepping';
 import { useTime, type PlaybackView } from './playback';
 import { useGridTile, type GridTilePlayback } from './gridTile';
 import { holdFrame, StageControls, type StagePause, type StageQuality } from './StageControls';
-import { ZoneClock } from './zoneClock';
+import { useZoneClock } from './useZoneClock';
 import { pictureLabel, useStageZoom, useZoomedIn } from './useStageZoom';
 import { FILL_WORDS } from './holeFill';
 import { ZoomBadge, ZoomMinimap } from './ZoomControl';
@@ -497,7 +497,7 @@ export function LiveTile({
   const recordedTime = gridRecording
     ? gridTime
     : (cellTime ?? (stagedRecording ? playback.at : null));
-  const clock = useMemo(() => new ZoneClock(), []);
+  const clock = useZoneClock();
   const leaving = useRef<HTMLCanvasElement>(null);
   const focusHeading = useRef(true);
   const wantsHeading = stage?.focusHeading !== false;
