@@ -56,6 +56,13 @@
 #                      8456 read only (refuses to save or remove a preset), 8457 fixed home (go home works,
 #                      set home is refused), 8458 no home (the node has none)
 #                      POST /camerasim/ptz-reset on one of them puts its head and presets back
+#     8460-8463  event cameras, cam1 again with an Events service (published on 8607-8610, CAMERASIM_ONVIF_EVENTS_PUBLISH):
+#                      8460 PullPoint and Basic Notification, motion (Profile T) and person/vehicle (Profile M), clock right,
+#                      8461 Basic Notification only (CreatePullPointSubscription is a fault), 8462 no Events service,
+#                      8463 PullPoint only, clock 12 s ahead, a time zone that takes a fixed offset and no rule.
+#                      POST /camerasim/events/raise {"event": "motion-start"} (also motion-stop, tamper, person, vehicle, pulse) raises an
+#                      event, POST /camerasim/events/reset drops every subscription, and POST /camerasim/clock
+#                      {"offsetSeconds": 12, "refuseSet": true} changes any camera's clock, all on the camera's own port.
 #     8899  moved      cam1 again, on a port cameras use other than 80 (not in the range above;
 #                      CAMERASIM_ONVIF_MOVED_PUBLISH moves where it is published on the host)
 #
@@ -96,6 +103,8 @@ services:
       # The seven PTZ cameras (full, fixed slots, blind, home lies, read only, fixed home, no home), 8596-8602 on the host.
       - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_PTZ_PUBLISH:-8596-8602}:8452-8458"
       - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_WIDE_PUBLISH:-8595}:8447"
+      # The four event cameras (both profiles, Basic Notification only, no Events service, PullPoint with a wrong clock), 8607-8610 on the host.
+      - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_EVENTS_PUBLISH:-8607-8610}:8460-8463"
       # The two HTTPS PTZ cameras of Task 72 (slow to answer; names its PTZ service on plain HTTP, port 80).
       - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_PTZ_SLOW_PUBLISH:-8605}:8448"
       - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_PTZ_ADDRESS_PUBLISH:-8606}:8449"

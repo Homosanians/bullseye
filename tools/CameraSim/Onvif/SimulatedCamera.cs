@@ -84,6 +84,30 @@ public sealed record SimulatedCamera(
     /// <summary>True for a camera that accepts the connection and the request and then says nothing.</summary>
     public bool NeverAnswers { get; init; }
 
+    /// <summary>False: no Events service in GetCapabilities and GetServices, and every events call is refused.</summary>
+    public bool HasEventsService { get; init; }
+
+    /// <summary>False: CreatePullPointSubscription is a SOAP fault, and Subscribe (Basic Notification) works.</summary>
+    public bool HasPullPoint { get; init; } = true;
+
+    /// <summary>False: Subscribe is a SOAP fault.</summary>
+    public bool HasBasicNotification { get; init; } = true;
+
+    /// <summary>False: the camera lists and raises the Profile T topics (motion, tamper) and not the Profile M ones (person, vehicle).</summary>
+    public bool HasAnalyticsEvents { get; init; } = true;
+
+    /// <summary>True: a new subscription is sent the properties that are on now as Initialized messages at once (as some cameras do); false: nothing until an event, or a synchronization point.</summary>
+    public bool InitializedOnSubscribe { get; init; }
+
+    /// <summary>The camera's clock minus real time at start. SetSystemDateAndTime changes it while the camera runs.</summary>
+    public TimeSpan ClockOffset { get; init; }
+
+    /// <summary>True: SetSystemDateAndTime and SetNTP answer a SOAP fault, and the clock stays as it is.</summary>
+    public bool RefuseClockSet { get; init; }
+
+    /// <summary>What time zone strings the camera takes.</summary>
+    public ZoneRuleSupport ZoneRules { get; init; } = ZoneRuleSupport.PosixRule;
+
     /// <summary>How the camera's PTZ behaves; null for a camera that has no PTZ service at all.</summary>
     public SimulatedPtz? Ptz { get; init; }
 
@@ -312,6 +336,46 @@ public sealed record SimulatedCamera(
         [PtzFirstPort + 4] = PtzReadOnly,
         [PtzFirstPort + 5] = PtzFixedHome,
         [PtzFirstPort + 6] = PtzNoHome,
+    };
+
+    /// <summary>The port of <see cref="EventsBoth"/>; the other event cameras follow it, one port each. They do not follow the first port.</summary>
+    public const int EventsFirstPort = 8460;
+
+    /// <summary>Cam1 with an Events service: PullPoint and Basic Notification, Profile T and Profile M topics, and a clock that is right.</summary>
+    public static SimulatedCamera EventsBoth { get; } = Cam1 with { Name = "Sim events", Model = "H264 Events", HasEventsService = true };
+
+    /// <summary>Cam1 with an Events service that has Basic Notification only: CreatePullPointSubscription is a fault.</summary>
+    public static SimulatedCamera EventsBasicOnly { get; } = Cam1 with
+    {
+        Name = "Sim events basic only",
+        Model = "H264 Events Basic",
+        HasEventsService = true,
+        HasPullPoint = false,
+        HasAnalyticsEvents = false,
+    };
+
+    /// <summary>Cam1 with no Events service at all.</summary>
+    public static SimulatedCamera EventsNone { get; } = Cam1 with { Name = "Sim events none", Model = "H264 No Events" };
+
+    /// <summary>Cam1 with PullPoint only, a clock 12 s ahead of real time, and a time zone that takes a fixed offset and no rule.</summary>
+    public static SimulatedCamera EventsDrifting { get; } = Cam1 with
+    {
+        Name = "Sim events drifting",
+        Model = "H264 Events Drift",
+        HasEventsService = true,
+        HasBasicNotification = false,
+        HasAnalyticsEvents = false,
+        ClockOffset = TimeSpan.FromSeconds(12),
+        ZoneRules = ZoneRuleSupport.FixedOffsetOnly,
+    };
+
+    /// <summary>The event cameras, by port: <see cref="EventsFirstPort"/> and the three after it.</summary>
+    public static IReadOnlyDictionary<int, SimulatedCamera> EventsByPort { get; } = new Dictionary<int, SimulatedCamera>
+    {
+        [EventsFirstPort] = EventsBoth,
+        [EventsFirstPort + 1] = EventsBasicOnly,
+        [EventsFirstPort + 2] = EventsNone,
+        [EventsFirstPort + 3] = EventsDrifting,
     };
 
     /// <summary>The port of <see cref="PtzSlowHttps"/>. It does not follow the PTZ cameras' ports.</summary>
