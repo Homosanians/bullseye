@@ -395,4 +395,8 @@ internal static partial class ControlLog
     // Task 22: the network page.
     [LoggerMessage(Level = LogLevel.Information, Message = "The connectivity check ran: {Failed} of {Total} targets did not answer")]
     public static partial void NetworkChecked(ILogger logger, int failed, int total);
+
+    // Phase 1c Task 4 (block 4420-4429): footage days. Counts and timings only, never the dates asked for.
+    [LoggerMessage(Level = LogLevel.Debug, Message = "The footage days of {Camera} were answered: {Days} days in {Milliseconds} ms")]
+    public static partial void FootageDaysServed(ILogger logger, string camera, int days, long milliseconds);
 }

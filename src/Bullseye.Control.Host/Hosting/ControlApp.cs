@@ -488,6 +488,7 @@ public static class ControlApp
         PtzApi.Map(api);
         SettingsApi.Map(api);
         VideoApi.Map(api);
+        FootageSearchApi.Map(api);
         EventsApi.Map(api);
         LogsApi.Map(api);
         NotificationsApi.Map(api);
