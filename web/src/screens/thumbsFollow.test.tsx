@@ -9,6 +9,7 @@ import { createMockControlPlane } from '../api/mock';
 import { FetchBytesContext, LiveSocketContext } from '../video/context';
 import { fakeSockets, fakeSourceClass } from '../video/fakes';
 import { RecordedPlayer } from '../video/recordedPlayer';
+import { SharedClock } from './gridClock';
 import { Live } from './Live';
 
 /*
@@ -249,6 +250,7 @@ test('turning the setting off in View options puts the thumbnails back to live',
 
 test('picking a thumbnail while they follow shows it large at the same moment, and the camera left follows', async () => {
   window.location.hash = `#/live/gate?at=${AT}`;
+  const seek = vi.spyOn(RecordedPlayer.prototype, 'seek');
   const { opened } = renderView();
   const yard = await screen.findByRole('figure', { name: 'Yard' });
   await within(yard).findByText(/^Playback · /);
@@ -258,11 +260,44 @@ test('picking a thumbnail while they follow shows it large at the same moment, a
   await waitFor(() => {
     expect(window.location.hash).toMatch(/^#\/live\/yard\?at=\d+$/);
   });
-  expect(atInHash()).toBeGreaterThanOrEqual(AT);
+  // The moment is the one the large picture was at, to within a moment of the clock.
+  expect(Math.abs(atInHash() - AT)).toBeLessThan(500);
+  const moment = atInHash();
+  await waitFor(() => {
+    expect(seek.mock.calls.filter(([at]) => at === moment).length).toBeGreaterThanOrEqual(2);
+  });
   expect(
     await within(await screen.findByRole('figure', { name: 'Gate' })).findByText(/^Playback · /),
   ).toBeInTheDocument();
   expect(opened('gate')).toHaveLength(0);
   expect(opened('yard')).toHaveLength(0);
   act(() => undefined);
+});
+
+test('right after a seek, a picture still showing the old time does not pull the thumbnails back to it', async () => {
+  const user = userEvent.setup();
+  window.location.hash = `#/live/gate?at=${AT}`;
+  // Every player says it plays, at the old time, whatever it was asked to seek to.
+  vi.spyOn(RecordedPlayer.prototype, 'seek').mockImplementation(function (this: RecordedPlayer) {
+    const options = (
+      this as unknown as {
+        options: { onTime: (ms: number) => void; onState: (state: string) => void };
+      }
+    ).options;
+    options.onState('playing');
+    options.onTime(AT);
+    return Promise.resolve();
+  });
+  const retime = vi.spyOn(SharedClock.prototype, 'retime');
+  renderView();
+  await within(await screen.findByRole('figure', { name: 'Yard' })).findByText(/^Playback · /);
+
+  await user.click(screen.getByRole('button', { name: 'Forward 10 seconds' }));
+  await waitFor(() => {
+    expect(atInHash()).toBe(AT + 10_000);
+  });
+  await new Promise((resolve) => setTimeout(resolve, 800));
+
+  expect(retime.mock.calls.filter(([ms]) => ms === AT)).toHaveLength(0);
+  expect(within(tile('Yard')).getByText('Playback · 9:00:10 AM')).toBeInTheDocument();
 });

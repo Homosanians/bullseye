@@ -377,7 +377,11 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   // here follows the large view (its picture time, pause and speed) instead of leading.
   const followAt = stagedId !== null && liveSettings.follow ? addressAt : null;
   const followThumbs = followAt !== null;
-  const thumbFootage = useThumbFootage(deviceIds, followAt, followThumbs);
+  const thumbFootage = useThumbFootage(
+    deviceIds.filter((id) => id !== stagedId),
+    followAt,
+    followThumbs,
+  );
   const playbackNow = useRef(playback);
   useEffect(() => {
     playbackNow.current = playback;
@@ -391,7 +395,9 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   const syncThumbs = useCallback(() => {
     const view = playbackNow.current;
     gridClock.settle();
-    const shown = view.time.value;
+    // A seek the picture has not reached: it still shows the time from before, which is not where
+    // the viewer is. The clock stands at the target (start) until the picture lands.
+    const shown = pendingTarget(view.time.value) === null ? view.time.value : null;
     if (view.paused) {
       if (!gridClock.paused) {
         gridClock.pause();
@@ -411,7 +417,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
       }
     }
     gridLabel.set(Math.floor(gridClock.position() / 1000) * 1000);
-  }, [gridClock, gridLabel]);
+  }, [gridClock, gridLabel, pendingTarget]);
   useEffect(() => {
     if (!followThumbs) return;
     syncThumbs();
