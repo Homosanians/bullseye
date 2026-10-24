@@ -1330,6 +1330,7 @@ const RETENTION_WHERE = { where: 'Retention', href: `${areaHref('settings')}/sto
 const GENERAL_WHERE = { where: 'General', href: `${areaHref('settings')}/general` };
 const CAMERAS_WHERE = { where: 'Cameras', href: `${areaHref('settings')}/cameras` };
 const TIME_WHERE = { where: 'Time', href: `${areaHref('settings')}/time` };
+const NETWORK_WHERE = { where: 'Network', href: `${areaHref('settings')}/network` };
 
 /** Where each global setting's row is: a refusal of one not in the page links to it. */
 export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
@@ -1383,6 +1384,7 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   'time.date_format': { label: 'Date format', ...TIME_WHERE },
   'clock.sync': { label: 'Keep cameras on time', ...TIME_WHERE },
   'clock.ntp_server': { label: 'NTP server', ...TIME_WHERE },
+  'network.public_url': { label: 'Public address', ...NETWORK_WHERE },
 };
 
 /** The settings of the global layer's rows, by the section that shows them. */
@@ -1393,4 +1395,5 @@ export const SECTION_PATHS: Readonly<Record<string, readonly string[]>> = {
   retention: RETENTION_PATHS,
   cameras: CAMERAS_PATHS,
   time: TIME_PATHS,
+  network: ['network.public_url'],
 };

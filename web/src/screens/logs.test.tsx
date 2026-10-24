@@ -1,0 +1,461 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { act } from 'react';
+import { afterEach, expect, test, vi } from 'vitest';
+import { createApiClient, type ApiClient, type Fetch } from '../api/client';
+import { ApiContext } from '../api/context';
+import { createMockControlPlane } from '../api/mock';
+import { sessionLost } from '../api/sessionLost';
+import { AUDIT_ACTIONS, SYSTEM_EVENT_KINDS, type BoxEventModel } from '../api/types';
+import { ADMIN_ME, AsAdmin } from '../test/asAdmin';
+import { chooseOption } from '../test/chooseOption';
+import { LiveSocketContext } from '../video/context';
+import type { WebSocketLike } from '../video/liveStream';
+import { AREAS, type Area } from './areas';
+import { Logs } from './Logs';
+import { AUDIT_ACTION_LABEL, actionLabel, kindLabel } from './logLabels';
+
+const area = AREAS.find((candidate) => candidate.id === 'logs') as Area;
+
+/** A socket the test drives by hand, as the server's events socket would. */
+class FakeSocket implements WebSocketLike {
+  binaryType = '';
+  onopen: (() => void) | null = null;
+  onmessage: ((event: { data: unknown }) => void) | null = null;
+  onclose: ((event: { code: number }) => void) | null = null;
+  onerror: (() => void) | null = null;
+  closed = false;
+  close() {
+    this.closed = true;
+  }
+  say(event: BoxEventModel) {
+    act(() => {
+      this.onmessage?.({ data: JSON.stringify({ type: 'event', event }) });
+    });
+  }
+  hangUp(code: number) {
+    act(() => {
+      this.onclose?.({ code });
+    });
+  }
+}
+
+function renderLogs({
+  path = '',
+  client,
+  fetch,
+  sockets = [],
+}: {
+  path?: string;
+  client?: ApiClient;
+  fetch?: Fetch;
+  sockets?: FakeSocket[];
+} = {}) {
+  const box = createMockControlPlane(Date.now());
+  const sent: string[] = [];
+  const api =
+    client ??
+    createApiClient({
+      fetch: (input, init) => {
+        sent.push(input);
+        return (fetch ?? box.fetch)(input, init);
+      },
+    });
+  const open = (): WebSocketLike => {
+    const socket = new FakeSocket();
+    sockets.push(socket);
+    return socket;
+  };
+  const view = render(
+    <ApiContext value={api}>
+      <LiveSocketContext value={open}>
+        <Logs area={area} path={path} />
+      </LiveSocketContext>
+    </ApiContext>,
+  );
+  return { box, sent, sockets, ...view };
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+const eventsTable = () => screen.findByRole('table', { name: 'Events' });
+const bodyRows = (table: HTMLElement) =>
+  within(table.querySelector('tbody') as HTMLElement).getAllByRole('row');
+
+function event(id: string, overrides: Partial<BoxEventModel> = {}): BoxEventModel {
+  return {
+    id,
+    source: 'system',
+    kind: 'storage_problem',
+    cameraId: null,
+    severity: 'warning',
+    start: new Date().toISOString(),
+    end: null,
+    message: `Event ${id}`,
+    ...overrides,
+  };
+}
+
+test('the events tab lists events newest first with severity and an open event marked as ongoing', async () => {
+  renderLogs();
+  const rows = bodyRows(await eventsTable());
+
+  // The mock's newest event is a motion event ten minutes ago; the oldest is the cellar outage.
+  expect(rows[0]).toHaveTextContent('Motion');
+  expect(rows[rows.length - 1]).toHaveTextContent('Camera offline');
+  expect(rows[rows.length - 1]).toHaveTextContent('Cellar was offline for an hour.');
+
+  const tamper = rows.find((row) => row.textContent.includes('Front Gate: tamper'));
+  expect(within(tamper as HTMLElement).getByText('Ongoing')).toBeInTheDocument();
+  expect(
+    within(tamper as HTMLElement).getByRole('img', { name: /Severity: Warning/ }),
+  ).toBeVisible();
+  const finished = rows.find((row) => row.textContent.includes('Orchard was offline'));
+  expect(within(finished as HTMLElement).queryByText('Ongoing')).not.toBeInTheDocument();
+  expect(finished).toHaveTextContent(/Camera offline until \d{1,2}:\d\d/);
+  expect(finished).toHaveTextContent(/Today at \d\d:\d\d:\d\d|Yesterday at/);
+});
+
+test('the audit tab lists actions with who did them', async () => {
+  renderLogs({ path: 'audit' });
+  const table = await screen.findByRole('table', { name: 'Audit log' });
+  const row = bodyRows(table).find((candidate) =>
+    candidate.textContent.includes('Ann watched Front Gate, main stream.'),
+  ) as HTMLElement;
+
+  expect(row).toHaveTextContent('Watched live');
+  expect(within(row).getByRole('cell', { name: 'Ann' })).toBeInTheDocument();
+  const refused = bodyRows(table).find((candidate) =>
+    candidate.textContent.includes('Access refused'),
+  );
+  expect(refused).toHaveTextContent('Refused');
+  expect(refused).toHaveTextContent('(4 times)');
+});
+
+test('filters narrow the list and are sent as query parameters', async () => {
+  const user = userEvent.setup();
+  const { sent } = renderLogs();
+  const table = await eventsTable();
+  const before = bodyRows(table).length;
+
+  // A kind is chosen under its own source, and the server filters by it.
+  await user.click(await screen.findByRole('checkbox', { name: /^Tamper \(/ }));
+  await waitFor(() => {
+    expect(bodyRows(screen.getByRole('table', { name: 'Events' }))).toHaveLength(1);
+  });
+  expect(
+    sent.some((url) => url.includes('source=onvif_profile_t') && url.includes('kind=tamper')),
+  ).toBe(true);
+  await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+  await waitFor(() => {
+    expect(bodyRows(screen.getByRole('table', { name: 'Events' }))).toHaveLength(before);
+  });
+
+  // One camera is a query parameter; the time is a pair of bounds.
+  await user.click(await screen.findByRole('checkbox', { name: /^front-gate \(/ }));
+  await waitFor(() => {
+    expect(sent.some((url) => url.includes('camera=front-gate'))).toBe(true);
+  });
+  await chooseOption('Time', 'Last 24 hours', user);
+  await waitFor(() => {
+    expect(sent.some((url) => url.includes('camera=front-gate') && url.includes('from='))).toBe(
+      true,
+    );
+  });
+
+  // Severity is narrowed here, and does not reach the server.
+  await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+  await user.click(await screen.findByRole('checkbox', { name: /^Error \(/ }));
+  await waitFor(() => {
+    for (const row of bodyRows(screen.getByRole('table', { name: 'Events' }))) {
+      expect(within(row).getByRole('img', { name: /Severity: Error/ })).toBeVisible();
+    }
+  });
+  expect(sent.some((url) => url.includes('severity'))).toBe(false);
+});
+
+test('audit filters by action and outcome, and Select all chooses every action', async () => {
+  const user = userEvent.setup();
+  const { sent } = renderLogs({ path: 'audit' });
+  await screen.findByRole('table', { name: 'Audit log' });
+
+  await user.click(await screen.findByRole('checkbox', { name: /^Signed in \(/ }));
+  await waitFor(() => {
+    expect(sent.some((url) => url.includes('logs/audit') && url.includes('action=sign_in'))).toBe(
+      true,
+    );
+  });
+  await user.click(screen.getByRole('button', { name: 'Select all actions' }));
+  for (const action of AUDIT_ACTIONS) {
+    expect(
+      screen.getByRole('checkbox', { name: new RegExp(`^${AUDIT_ACTION_LABEL[action]} \\(`) }),
+    ).toBeChecked();
+  }
+  await user.click(screen.getByRole('button', { name: 'Clear actions' }));
+  await user.click(screen.getByRole('checkbox', { name: /^Refused \(/ }));
+  await waitFor(() => {
+    expect(sent.some((url) => url.includes('outcome=refused'))).toBe(true);
+  });
+});
+
+test('a new event over the stream appears at the top', async () => {
+  const { sockets } = renderLogs();
+  await eventsTable();
+  await waitFor(() => {
+    expect(sockets).toHaveLength(1);
+  });
+  const socket = sockets[0] as FakeSocket;
+  act(() => socket.onopen?.());
+
+  socket.say(event('stream-1', { message: 'The disk is full.' }));
+  const first = bodyRows(await eventsTable())[0] as HTMLElement;
+  expect(first).toHaveTextContent('Storage problem');
+  expect(first).toHaveTextContent('The disk is full.');
+
+  // An update of the same event replaces its row instead of adding one.
+  const count = bodyRows(await eventsTable()).length;
+  socket.say(event('stream-1', { message: 'The disk is full.', end: new Date().toISOString() }));
+  expect(bodyRows(await eventsTable())).toHaveLength(count);
+});
+
+test('the stream reconnects after 4002, goes through the session flow on 4401, and closes on unmount', async () => {
+  const lost = vi.fn();
+  const stop = sessionLost.subscribe(lost);
+  const { sockets, unmount } = renderLogs();
+  await eventsTable();
+  await waitFor(() => {
+    expect(sockets).toHaveLength(1);
+  });
+
+  (sockets[0] as FakeSocket).hangUp(4002);
+  await waitFor(() => {
+    expect(sockets).toHaveLength(2);
+  });
+  expect(lost).not.toHaveBeenCalled();
+
+  (sockets[1] as FakeSocket).hangUp(4401);
+  expect(lost).toHaveBeenCalledTimes(1);
+  expect(sockets).toHaveLength(2);
+
+  stop();
+  unmount();
+});
+
+test('after a reconnect the list is read again quietly, and events outside the filters are ignored', async () => {
+  const user = userEvent.setup();
+  const { sockets, sent } = renderLogs();
+  const table = await eventsTable();
+  await waitFor(() => {
+    expect(sockets).toHaveLength(1);
+  });
+  const socket = sockets[0] as FakeSocket;
+  act(() => socket.onopen?.());
+  const rowsBefore = bodyRows(table).length;
+  const asked = () => sent.filter((url) => url.includes('/events?')).length;
+  const askedBefore = asked();
+
+  // The connection drops and comes back: the list is asked for again, and is never blank in between.
+  socket.hangUp(4002);
+  await waitFor(() => {
+    expect(sockets).toHaveLength(2);
+  });
+  act(() => (sockets[1] as FakeSocket).onopen?.());
+  await waitFor(() => {
+    expect(asked()).toBeGreaterThan(askedBefore);
+  });
+  expect(screen.queryByText(/^Loading events/)).not.toBeInTheDocument();
+  expect(bodyRows(screen.getByRole('table', { name: 'Events' }))).toHaveLength(rowsBefore);
+
+  // With Error chosen, a warning from the stream does not show, and an error does.
+  await user.click(await screen.findByRole('checkbox', { name: /^Error \(/ }));
+  await waitFor(() => {
+    for (const row of bodyRows(screen.getByRole('table', { name: 'Events' }))) {
+      expect(within(row).getByRole('img', { name: /Severity: Error/ })).toBeVisible();
+    }
+  });
+  const errors = bodyRows(screen.getByRole('table', { name: 'Events' })).length;
+  const live = sockets[1] as FakeSocket;
+  live.say(event('w1', { severity: 'warning', message: 'A warning.' }));
+  expect(bodyRows(screen.getByRole('table', { name: 'Events' }))).toHaveLength(errors);
+  live.say(event('e1', { severity: 'error', message: 'An error.' }));
+  expect(bodyRows(screen.getByRole('table', { name: 'Events' }))[0]).toHaveTextContent('An error.');
+});
+
+test('a failed load more keeps the rows and offers a retry', async () => {
+  const user = userEvent.setup();
+  let failing = true;
+  const client = {
+    listDevices: () => Promise.resolve([]),
+    listEventKinds: () => Promise.resolve([]),
+    eventsSocketUrl: () => 'ws://box/events/stream',
+    listEventsPage: (query: { before?: string }) => {
+      if (query.before === undefined) {
+        return Promise.resolve({
+          items: Array.from({ length: 50 }, (_, index) => event(`e${index + 1}`)),
+        });
+      }
+      if (failing) return Promise.reject(new Error('down'));
+      if (query.before === 'e50') return Promise.resolve({ items: [event('e51')] });
+      return Promise.resolve({ items: [] });
+    },
+  } as unknown as ApiClient;
+  renderLogs({ client });
+
+  expect(bodyRows(await eventsTable())).toHaveLength(50);
+  await user.click(screen.getByRole('button', { name: 'Load more' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('More could not be loaded');
+  expect(bodyRows(screen.getByRole('table', { name: 'Events' }))).toHaveLength(50);
+
+  failing = false;
+  await user.click(screen.getByRole('button', { name: 'Try again' }));
+  await waitFor(() => {
+    expect(bodyRows(screen.getByRole('table', { name: 'Events' }))).toHaveLength(51);
+  });
+});
+
+test('the socket is closed when the screen goes away', async () => {
+  const { sockets, unmount } = renderLogs();
+  await eventsTable();
+  await waitFor(() => {
+    expect(sockets).toHaveLength(1);
+  });
+  unmount();
+  expect((sockets[0] as FakeSocket).closed).toBe(true);
+});
+
+test('every audit action has a label', () => {
+  const labels = new Set<string>();
+  for (const action of AUDIT_ACTIONS) {
+    const label = AUDIT_ACTION_LABEL[action];
+    expect(label.trim(), action).not.toBe('');
+    expect(actionLabel(action)).toBe(label);
+    labels.add(label);
+  }
+  // One label per action, and none repeated.
+  expect(labels.size).toBe(AUDIT_ACTIONS.length);
+  expect(Object.keys(AUDIT_ACTION_LABEL).sort()).toEqual([...AUDIT_ACTIONS].sort());
+  expect(SYSTEM_EVENT_KINDS.map(kindLabel)).toEqual([
+    'Camera offline',
+    'Recorder not answering',
+    'Storage problem',
+  ]);
+});
+
+test('load more pages by the last id', async () => {
+  const user = userEvent.setup();
+  const asked: (string | undefined)[] = [];
+  const page = (from: number, count: number) =>
+    Array.from({ length: count }, (_, index) => event(`e${from + index}`));
+  const client = {
+    listDevices: () => Promise.resolve([]),
+    listEventKinds: () => Promise.resolve([]),
+    eventsSocketUrl: () => 'ws://box/events/stream',
+    listEventsPage: (query: { before?: string }) => {
+      asked.push(query.before);
+      if (query.before === undefined) return Promise.resolve({ items: page(1, 50) });
+      if (query.before === 'e50') return Promise.resolve({ items: page(51, 3) });
+      return Promise.resolve({ items: [] });
+    },
+  } as unknown as ApiClient;
+  renderLogs({ client });
+
+  expect(bodyRows(await eventsTable())).toHaveLength(50);
+  await user.click(screen.getByRole('button', { name: 'Load more' }));
+  await waitFor(() => {
+    expect(bodyRows(screen.getByRole('table', { name: 'Events' }))).toHaveLength(53);
+  });
+  // The second request asks past the last row it had, not for an offset; the empty answer ends the log.
+  expect(asked.slice(0, 2)).toEqual([undefined, 'e50']);
+  await waitFor(() => {
+    expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
+  });
+});
+
+test('a short page does not end the log: it goes on from the last row until an empty answer', async () => {
+  const asked: (string | undefined)[] = [];
+  const client = {
+    listDevices: () => Promise.resolve([]),
+    listEventKinds: () => Promise.resolve([]),
+    eventsSocketUrl: () => 'ws://box/events/stream',
+    listEventsPage: (query: { before?: string }) => {
+      asked.push(query.before);
+      if (query.before === undefined) return Promise.resolve({ items: [event('a1'), event('a2')] });
+      if (query.before === 'a2') return Promise.resolve({ items: [event('a3')] });
+      return Promise.resolve({ items: [] });
+    },
+  } as unknown as ApiClient;
+  renderLogs({ client });
+
+  await waitFor(() => {
+    expect(bodyRows(screen.getByRole('table', { name: 'Events' }))).toHaveLength(3);
+  });
+  expect(asked).toEqual([undefined, 'a2', 'a3']);
+  expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
+});
+
+test('an empty answer with a next goes on from next: rows hidden from a restricted user do not end the log', async () => {
+  const asked: (string | undefined)[] = [];
+  const client = {
+    listDevices: () => Promise.resolve([]),
+    listEventKinds: () => Promise.resolve([]),
+    eventsSocketUrl: () => 'ws://box/events/stream',
+    listEventsPage: (query: { before?: string }) => {
+      asked.push(query.before);
+      if (query.before === undefined) return Promise.resolve({ items: [], next: 'h250' });
+      if (query.before === 'h250') return Promise.resolve({ items: [], next: 'h500' });
+      if (query.before === 'h500') return Promise.resolve({ items: [event('v1')] });
+      return Promise.resolve({ items: [] });
+    },
+  } as unknown as ApiClient;
+  renderLogs({ client });
+
+  await waitFor(() => {
+    expect(bodyRows(screen.getByRole('table', { name: 'Events' }))).toHaveLength(1);
+  });
+  expect(asked.slice(0, 3)).toEqual([undefined, 'h250', 'h500']);
+});
+
+test('the mock names where its scan stopped when a restricted user has hidden rows', async () => {
+  const box = createMockControlPlane(Date.now(), { as: 'live' });
+  const api = createApiClient({ fetch: box.fetch });
+  const all = (await api.listEvents({ limit: 500 })).map((row) => row.id);
+  expect(all.length).toBeGreaterThan(0);
+
+  // After the last row this user sees, five rows in a row are hidden: the answer holds nothing but says
+  // where its scan stopped. Reading on from the last row it had would stop here and could not tell
+  // that anything is behind; the scan must go on from `next`.
+  const lastVisible = all[all.length - 1] as string;
+  const first = await api.listEventsPage({ limit: 1, before: lastVisible });
+  expect(first.items).toHaveLength(0);
+  expect(first.next).toBeDefined();
+  expect(first.next).not.toBe(lastVisible);
+
+  const seen: string[] = [];
+  let page = await api.listEventsPage({ limit: 1 });
+  for (let guard = 0; guard < 30; guard++) {
+    seen.push(...page.items.map((row) => row.id));
+    const before = page.next ?? page.items[page.items.length - 1]?.id;
+    if (before === undefined) break;
+    page = await api.listEventsPage({ limit: 1, before });
+  }
+  expect(seen).toEqual(all);
+});
+
+test('a non-admin cannot open the logs', () => {
+  const listEvents = vi.fn();
+  const listEventsPage = vi.fn();
+  const client = { listEvents, listEventsPage } as unknown as ApiClient;
+  render(
+    <ApiContext value={client}>
+      <AsAdmin me={{ ...ADMIN_ME, isAdmin: false, permissions: ['live', 'playback'] }}>
+        <Logs area={area} path="" />
+      </AsAdmin>
+    </ApiContext>,
+  );
+
+  expect(screen.getByText('The logs are for administrators.')).toBeInTheDocument();
+  expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  expect(listEventsPage).not.toHaveBeenCalled();
+});

@@ -157,9 +157,8 @@ test('a section without a server part says so instead of a broken page', async (
   renderSettings();
   expect(await screen.findByText(/come in a later version of Bullseye/)).toBeInTheDocument();
   go('#/settings/network');
-  expect(
-    screen.getByText(/Network settings: the address, the certificate and the time come in a later/),
-  ).toBeInTheDocument();
+  expect(await screen.findByRole('form', { name: 'Network' })).toBeInTheDocument();
+  expect(screen.queryByText(/come in a later version of Bullseye/)).not.toBeInTheDocument();
 });
 
 test('the storage tabs are a tab list that moves between the two forms', async () => {

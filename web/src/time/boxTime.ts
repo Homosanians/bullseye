@@ -244,7 +244,7 @@ export function formatDateTime(at: Date | number | string, options: ClockOptions
 /** A date with the month in words, in the box's order: `Nov 01, 2026`, `01 Nov 2026` or `2026 Nov 01`. */
 export function formatDateWords(
   at: Date | number | string,
-  options: Pick<ClockOptions, 'timeZone' | 'format'> = {},
+  options: Pick<ClockOptions, 'timeZone' | 'format'> & { year?: boolean } = {},
 ): string {
   const box = options.format === undefined ? current : options.format;
   const zone = options.timeZone ?? box?.zone;
@@ -258,6 +258,10 @@ export function formatDateWords(
   }).formatToParts(ms(at));
   const part = (type: string) => parts.find((candidate) => candidate.type === type)?.value ?? '';
   const [year, month, day] = [part('year'), part('month'), part('day')];
+  if (options.year === false) {
+    const plain = String(Number(day));
+    return box?.dateFormat === 'dmy' ? `${plain} ${month}` : `${month} ${plain}`;
+  }
   if (box?.dateFormat === 'dmy') return `${day} ${month} ${year}`;
   if (box?.dateFormat === 'ymd') return `${year} ${month} ${day}`;
   return `${month} ${day}, ${year}`;

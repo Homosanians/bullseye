@@ -360,4 +360,8 @@ internal static partial class ControlLog
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "An event stream ended: {End}, close code {Code}")]
     public static partial void EventStreamEnded(ILogger logger, string end, int code);
+
+    // Task 22: the network page.
+    [LoggerMessage(Level = LogLevel.Information, Message = "The connectivity check ran: {Failed} of {Total} targets did not answer")]
+    public static partial void NetworkChecked(ILogger logger, int failed, int total);
 }
