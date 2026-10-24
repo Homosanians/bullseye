@@ -156,7 +156,7 @@ public sealed class CameraEventsComponentTests
                 TopicMaps.Builtin(),
                 new Offsets(offset),
                 Paths,
-                new CameraEventOptions { PullTimeout = TimeSpan.FromSeconds(2), CallLimit = TimeSpan.FromSeconds(10), PullMargin = TimeSpan.FromSeconds(10) },
+                new CameraEventOptions { Jitter = 0, StartSpread = TimeSpan.Zero, PullTimeout = TimeSpan.FromSeconds(2), CallLimit = TimeSpan.FromSeconds(10), PullMargin = TimeSpan.FromSeconds(10) },
                 TimeProvider.System,
                 _loggers,
                 _meter);

@@ -435,6 +435,105 @@ public sealed class CameraEventWatchTests
     }
 
     [Fact]
+    public async Task Stopping_the_watch_lets_every_subscription_go()
+    {
+        using var rig = new Rig();
+        FakeCamera one = rig.AddCamera("one", "One");
+        FakeCamera two = rig.AddCamera("two", "Two");
+        await rig.Watch.StartAsync(CancellationToken.None);
+        await Rig.UntilAsync(() => one.Subscribes == 1 && two.Subscribes == 1);
+
+        await rig.Watch.StopAsync(CancellationToken.None);
+
+        Assert.Equal((1, 1), (one.Unsubscribes, two.Unsubscribes));
+        Assert.Equal(0, rig.Watch.RunningLoops);
+    }
+
+    [Fact]
+    public async Task A_renewal_that_fails_ends_the_subscription_and_a_new_one_is_made()
+    {
+        using var rig = new Rig();
+        FakeCamera camera = rig.AddCamera("gate", "Gate");
+        rig.Watch.Pass();
+        await Rig.UntilAsync(() => camera.Subscribes == 1);
+        camera.RenewFailsOnce = true;
+
+        await rig.AdvanceUntilAsync(() => camera.Subscribes == 2, TimeSpan.FromSeconds(80), step: TimeSpan.FromMilliseconds(500));
+
+        Assert.Equal(1, camera.Renews);
+        Assert.Equal(1, camera.Unsubscribes);
+        camera.Send(Motion(true, rig.Now));
+        await Rig.UntilAsync(() => rig.Logs.Open.Open().Count == 1);
+    }
+
+    [Fact]
+    public async Task Events_an_earlier_run_left_open_end_when_the_camera_turns_out_to_send_none()
+    {
+        using var rig = new Rig();
+        rig.Logs.Open.Ensure(CameraEventSources.ProfileT, CameraEventKinds.Motion, "gate", "left", EventSeverity.Info, "Gate: motion");
+        FakeCamera camera = rig.AddCamera("gate", "Gate");
+        camera.HasService = false;
+
+        rig.Watch.Pass();
+
+        await Rig.UntilAsync(() => rig.Logs.Open.Open().Count == 0);
+        Assert.NotNull(Assert.Single(rig.Events()).EndUtc);
+    }
+
+    [Fact]
+    public async Task Events_an_earlier_run_left_open_end_at_the_first_failure_of_the_run()
+    {
+        using var rig = new Rig();
+        rig.Logs.Open.Ensure(CameraEventSources.ProfileT, CameraEventKinds.Motion, "gate", "left", EventSeverity.Info, "Gate: motion");
+        FakeCamera camera = rig.AddCamera("gate", "Gate");
+        camera.ConnectFails = true;
+
+        rig.Watch.Pass();
+
+        await Rig.UntilAsync(() => rig.Logs.Open.Open().Count == 0);
+        Assert.NotNull(Assert.Single(rig.Events()).EndUtc);
+    }
+
+    [Fact]
+    public async Task The_wait_before_a_new_try_is_spread_by_a_fifth_either_way_and_a_new_loop_starts_after_a_random_wait()
+    {
+        using var rig = new Rig(new CameraEventOptions { StartSpread = TimeSpan.FromSeconds(5) });
+        FakeCamera camera = rig.AddCamera("gate", "Gate");
+        camera.ConnectFails = true;
+        rig.Watch.Pass();
+        await Task.Delay(100);
+        Assert.Equal(0, camera.Connects);
+
+        await rig.AdvanceUntilAsync(() => camera.Connects >= 6, TimeSpan.FromMinutes(5), step: TimeSpan.FromMilliseconds(250));
+
+        double[] gaps = [.. camera.ConnectTimes.Zip(camera.ConnectTimes.Skip(1), (a, b) => (b - a).TotalSeconds)];
+        Assert.InRange(gaps[0], 0.8, 3.5);
+        Assert.InRange(gaps[1], 1.6, 5);
+        Assert.InRange(gaps[2], 3.2, 7);
+        Assert.InRange(gaps[3], 6.4, 11);
+        Assert.InRange(gaps[4], 12.8, 19);
+    }
+
+    [Fact]
+    public async Task Pulses_that_could_not_be_folded_because_too_many_keys_are_open_are_counted()
+    {
+        using var rig = new Rig();
+        using var readings = new MeterReadings(rig.Meter);
+        FakeCamera camera = rig.AddCamera("gate", "Gate", manufacturer: "CameraSim");
+        rig.Watch.Pass();
+        await Rig.UntilAsync(() => camera.Subscribes == 1);
+
+        for (int i = 0; i < PulseFolder.MaxOpen + 3; i++)
+        {
+            camera.Send(Person(rig.Now, objectId: "1", rule: $"zone {i}"));
+        }
+
+        await Rig.UntilAsync(() => readings.Sum("bullseye.control.camera_events.dropped") >= 3);
+        Assert.Equal(3, readings.Sum("bullseye.control.camera_events.dropped"));
+        Assert.Equal(PulseFolder.MaxOpen, rig.Logs.Open.Open().Count);
+    }
+
+    [Fact]
     public async Task Camera_events_keep_arriving_while_the_recorder_is_unreachable()
     {
         using var rig = new Rig();
@@ -603,6 +702,9 @@ public sealed class CameraEventWatchTests
 
         public bool ConnectFails { get; set; }
 
+        /// <summary>The next renewal fails once, as it does when the camera has dropped the subscription.</summary>
+        public bool RenewFailsOnce { get; set; }
+
         public string ConnectFailureText { get; set; } = "Could not reach the camera.";
 
         public int Connects { get; private set; }
@@ -735,6 +837,12 @@ public sealed class CameraEventWatchTests
             {
                 camera.Renews++;
                 camera.Calls.Add("Renew");
+                if (camera.RenewFailsOnce)
+                {
+                    camera.RenewFailsOnce = false;
+                    throw new OnvifException("The subscription is gone.") { Failure = OnvifFailure.Fault };
+                }
+
                 return Task.CompletedTask;
             }
 
@@ -764,7 +872,7 @@ public sealed class CameraEventWatchTests
         private readonly ControlDatabase _control;
         private readonly Dictionary<string, FakeCamera> _fakes = new(StringComparer.Ordinal);
 
-        public Rig()
+        public Rig(CameraEventOptions? options = null)
         {
             Logs = new LogsHarness();
             Meter = new Meter("Bullseye.Control.CameraEventTests." + Guid.NewGuid().ToString("N"));
@@ -782,7 +890,7 @@ public sealed class CameraEventWatchTests
                 TopicMaps.Builtin(),
                 Offsets,
                 Paths,
-                new CameraEventOptions(),
+                options ?? new CameraEventOptions { Jitter = 0, StartSpread = TimeSpan.Zero },
                 Logs.Time,
                 Logs.Loggers,
                 Meter);

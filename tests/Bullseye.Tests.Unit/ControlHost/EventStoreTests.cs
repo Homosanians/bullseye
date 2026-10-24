@@ -108,4 +108,38 @@ public sealed class EventStoreTests
             [("onvif_profile_t", "motion", "gate"), ("onvif_profile_t", "motion", "yard"), ("system", "storage_problem", null)],
             harness.Events.Kinds());
     }
+
+    [Fact]
+    public void The_query_for_kinds_reads_the_covering_index_and_not_the_table()
+    {
+        using var harness = new LogsHarness();
+        harness.Events.Insert(LogsHarness.Event(Id(0), T0, null, "gate", "motion", "onvif_profile_t"));
+
+        using Microsoft.Data.Sqlite.SqliteConnection connection = harness.Database.Connect();
+        using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "EXPLAIN QUERY PLAN SELECT DISTINCT source, kind, camera_id FROM events ORDER BY source, kind, camera_id;";
+        using Microsoft.Data.Sqlite.SqliteDataReader reader = command.ExecuteReader();
+        var plan = new List<string>();
+        while (reader.Read())
+        {
+            plan.Add(reader.GetString(3));
+        }
+
+        Assert.Contains(plan, step => step.Contains("COVERING INDEX events_kinds", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Kinds_is_kept_for_thirty_seconds_and_read_again_after_that()
+    {
+        using var harness = new LogsHarness();
+        harness.Events.Insert(LogsHarness.Event(Id(0), T0, null, "gate", "motion", "onvif_profile_t"));
+        Assert.Single(harness.Events.Kinds());
+
+        harness.Events.Insert(LogsHarness.Event(Id(1), T0.AddMinutes(1), null, "gate", "tamper", "onvif_profile_t"));
+        harness.Time.Advance(TimeSpan.FromSeconds(29));
+        Assert.Single(harness.Events.Kinds());
+
+        harness.Time.Advance(TimeSpan.FromSeconds(2));
+        Assert.Equal(2, harness.Events.Kinds().Count);
+    }
 }

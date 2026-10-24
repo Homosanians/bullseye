@@ -95,7 +95,7 @@ public sealed class LogDatabaseTests
         }
 
         Assert.Equal(["audit", "audit_by_action", "audit_by_time", "events", "events_by_camera", "events_open", "meta"], names);
-        Assert.Equal(1, LogDatabase.SchemaVersion);
+        Assert.Equal(2, LogDatabase.SchemaVersion);
     }
 
     [Fact]

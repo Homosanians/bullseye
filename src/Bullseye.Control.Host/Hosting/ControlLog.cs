@@ -403,6 +403,9 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Debug, Message = "Camera {Camera} events are still failing ({Failure}); a new subscription is tried in {RetrySeconds} s")]
     public static partial void CameraEventsStillFailing(ILogger logger, string camera, string failure, int retrySeconds);
 
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Camera {Camera} named more than {Limit} event keys at once; {Count} pulses were not folded and were dropped")]
+    public static partial void CameraEventsPulsesRefused(ILogger logger, string camera, int count, int limit);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} events are coming in again")]
     public static partial void CameraEventsRecovered(ILogger logger, string camera);
 

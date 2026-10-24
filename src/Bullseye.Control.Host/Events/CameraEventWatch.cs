@@ -243,8 +243,27 @@ public sealed class CameraEventWatch : BackgroundService
             _logger,
             _received,
             _dropped);
-        Task task = Task.Run(() => loop.RunAsync(stop.Token), CancellationToken.None);
+        Task task = Task.Run(() => RunObservedAsync(loop, stop.Token), CancellationToken.None);
         return new Running(fingerprint, stop, task);
+    }
+
+    // A loop catches a camera's faults itself; one that ends by anything else is logged here and not left unobserved.
+    private async Task RunObservedAsync(CameraEventLoop loop, CancellationToken stopping)
+    {
+        try
+        {
+            await loop.RunAsync(stopping).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // Stopped.
+        }
+#pragma warning disable CA1031 // The loop is over either way; its fault is logged by type and not rethrown into the thread pool.
+        catch (Exception error)
+#pragma warning restore CA1031
+        {
+            ControlLog.CameraEventWatchFailed(_logger, error.GetType().Name);
+        }
     }
 
     private void Retire(Running running, string cameraId, bool closeEvents)
@@ -253,10 +272,19 @@ public sealed class CameraEventWatch : BackgroundService
         Task finished = running.Task.ContinueWith(
             _ =>
             {
-                running.Stop.Dispose();
-                if (closeEvents)
+                try
                 {
-                    CameraEventLoop.CloseAll(_events, cameraId);
+                    running.Stop.Dispose();
+                    if (closeEvents)
+                    {
+                        CameraEventLoop.CloseAll(_events, cameraId);
+                    }
+                }
+#pragma warning disable CA1031 // Observed and logged by type; a camera's retirement must not fault the task that stop waits for.
+                catch (Exception error)
+#pragma warning restore CA1031
+                {
+                    ControlLog.CameraEventWatchFailed(_logger, error.GetType().Name);
                 }
             },
             CancellationToken.None,

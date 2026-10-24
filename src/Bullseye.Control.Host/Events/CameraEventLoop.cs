@@ -48,6 +48,12 @@ public sealed class CameraEventOptions
     /// <summary>How often the watch looks at the list of cameras.</summary>
     public TimeSpan ScanEvery { get; init; } = TimeSpan.FromSeconds(5);
 
+    /// <summary>How far each wait between attempts is spread either way (0.2 is 20 %), so that cameras that fail together do not retry together.</summary>
+    public double Jitter { get; init; } = 0.2;
+
+    /// <summary>A new loop starts after a random wait of up to this, so that a box with many cameras does not connect to all of them in one moment.</summary>
+    public TimeSpan StartSpread { get; init; } = TimeSpan.FromSeconds(5);
+
     /// <summary>The most event loops that run at once.</summary>
     public int MaxLoops { get; init; } = 64;
 }
@@ -81,11 +87,24 @@ internal sealed class CameraEventLoop(
     private TimeSpan _backoff = options.FirstBackoff;
     private bool _restartHandled;
     private bool _failureLogged;
+    private long _refusedSeen;
 
     /// <summary>Runs until <paramref name="stopping"/> is cancelled. Never throws for a camera's fault.</summary>
     public async Task RunAsync(CancellationToken stopping)
     {
         paths.Subscribing(camera.Id);
+        if (options.StartSpread > TimeSpan.Zero)
+        {
+            try
+            {
+                await Task.Delay(TimeSpan.FromTicks((long)(Random.Shared.NextDouble() * options.StartSpread.Ticks)), time, stopping).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+        }
+
         while (!stopping.IsCancellationRequested)
         {
             DateTimeOffset begun = time.GetUtcNow();
@@ -95,6 +114,7 @@ internal sealed class CameraEventLoop(
                 if (login is null)
                 {
                     paths.None(camera.Id, "The camera's login cannot be opened. Give it again in the camera's settings.");
+                    EndLeftovers();
                     await Task.Delay(options.RecheckNone, time, stopping).ConfigureAwait(false);
                     continue;
                 }
@@ -103,6 +123,7 @@ internal sealed class CameraEventLoop(
                 if (session is null)
                 {
                     paths.None(camera.Id, CameraEventPaths.NoEventsReason);
+                    EndLeftovers();
                     ControlLog.CameraEventsNone(logger, camera.Id, CameraEventPaths.NoEventsReason, (int)options.RecheckNone.TotalHours);
                     await Task.Delay(options.RecheckNone, time, stopping).ConfigureAwait(false);
                     continue;
@@ -132,6 +153,7 @@ internal sealed class CameraEventLoop(
 
                 string kind = Describe(failure, out string reason);
                 paths.Failed(camera.Id, reason);
+                EndLeftovers();
                 int retrySeconds = (int)Math.Ceiling(_backoff.TotalSeconds);
                 if (_failureLogged)
                 {
@@ -144,7 +166,7 @@ internal sealed class CameraEventLoop(
                     ControlLog.CameraEventsFailed(logger, camera.Id, kind, retrySeconds);
                 }
 
-                TimeSpan wait = _backoff;
+                TimeSpan wait = Spread(_backoff);
                 _backoff = TimeSpan.FromTicks(Math.Min(options.MaxBackoff.Ticks, _backoff.Ticks * 2));
                 try
                 {
@@ -156,6 +178,23 @@ internal sealed class CameraEventLoop(
                 }
             }
         }
+    }
+
+    // A wait with its jitter, never below zero.
+    private TimeSpan Spread(TimeSpan wait) =>
+        options.Jitter <= 0 ? wait : TimeSpan.FromTicks((long)(wait.Ticks * (1 + (((Random.Shared.NextDouble() * 2) - 1) * options.Jitter))));
+
+    // Events an earlier run left open, when this run learns it cannot hear the camera (no events, a failure) before it hears anything: nothing
+    // will confirm them, so they end now and not at some later subscription. Once per run; a later subscription uses the confirmation.
+    private void EndLeftovers()
+    {
+        if (_restartHandled)
+        {
+            return;
+        }
+
+        _restartHandled = true;
+        EndStale([.. events.Open().Where(e => e.CameraId == camera.Id && CameraEventSources.IsKnown(e.Source))]);
     }
 
     /// <summary>Ends every event of this camera that this loop's sources hold open. For a camera that is gone.</summary>
@@ -184,6 +223,7 @@ internal sealed class CameraEventLoop(
 
             const string Reason = "This camera does not offer PullPoint events";
             paths.None(camera.Id, Reason);
+            EndLeftovers();
             ControlLog.CameraEventsNone(logger, camera.Id, Reason, (int)options.RecheckNone.TotalHours);
             await Task.Delay(options.RecheckNone, time, stopping).ConfigureAwait(false);
             return true;
@@ -373,7 +413,16 @@ internal sealed class CameraEventLoop(
             // A pulse, or a state topic whose message is no property (it never says false): folded, and ended by the timeout.
             TimeSpan endAfter = rule.EndAfter ?? TopicMap.UnknownEndAfter;
             _touched.Add((rule.Source, rule.Kind, key));
-            foreach (PulseAction action in _folder.Pulse(rule.Source, rule.Kind, key, at, endAfter))
+            IReadOnlyList<PulseAction> actions = _folder.Pulse(rule.Source, rule.Kind, key, at, endAfter);
+            if (_folder.Refused > _refusedSeen)
+            {
+                long refused = _folder.Refused - _refusedSeen;
+                _refusedSeen = _folder.Refused;
+                dropped.Add(refused, new KeyValuePair<string, object?>("camera", camera.Id));
+                ControlLog.CameraEventsPulsesRefused(logger, camera.Id, (int)Math.Min(refused, int.MaxValue), PulseFolder.MaxOpen);
+            }
+
+            foreach (PulseAction action in actions)
             {
                 if (action.Change == PulseChange.Started)
                 {
