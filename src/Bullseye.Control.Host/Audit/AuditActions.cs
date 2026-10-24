@@ -21,6 +21,7 @@ public static class AuditActions
     public const string UserChanged = "user_changed";
     public const string UserDeleted = "user_deleted";
     public const string InviteAccepted = "invite_accepted";
+    public const string InviteSent = "invite_sent";
     public const string SettingsChanged = "settings_changed";
     public const string DeviceAdded = "device_added";
     public const string DeviceChanged = "device_changed";
@@ -33,7 +34,7 @@ public static class AuditActions
     public static IReadOnlyList<string> All { get; } =
     [
         SignIn, SignInRefused, SignOut, PasswordChanged, LiveViewed, PlaybackViewed, CaseDownloaded, ShareCreated, ShareRevoked,
-        ShareOpened, ShareRefused, UserCreated, UserChanged, UserDeleted, InviteAccepted, SettingsChanged, DeviceAdded,
+        ShareOpened, ShareRefused, UserCreated, UserChanged, UserDeleted, InviteAccepted, InviteSent, SettingsChanged, DeviceAdded,
         DeviceChanged, DeviceDeleted, MediaReplaced, MailSettingsChanged, AccessRefused,
     ];
 }

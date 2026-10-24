@@ -1,0 +1,235 @@
+using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Domain.Events;
+
+namespace Bullseye.Control.Domain.Notifications;
+
+/// <summary>
+/// What a user can be told about. Each trigger is one row of the user's matrix. Triggers are by source and kind and are never
+/// pooled: camera events of later tasks add their own rows, named <c>&lt;source&gt;.&lt;kind&gt;</c>.
+/// </summary>
+public static class NotificationTriggers
+{
+    public const string CameraOffline = "camera_offline";
+    public const string CameraOnline = "camera_online";
+    public const string RecorderUnreachable = "recorder_unreachable";
+    public const string StorageProblem = "storage_problem";
+
+    /// <summary>Every trigger of this release, in the order the matrix lists them.</summary>
+    public static IReadOnlyList<string> All { get; } = [CameraOffline, CameraOnline, RecorderUnreachable, StorageProblem];
+
+    /// <summary>True for a trigger about one camera: the first two.</summary>
+    public static bool IsAboutACamera(string trigger) => trigger is CameraOffline or CameraOnline;
+}
+
+/// <summary>One row of a user's matrix: whether the trigger is sent by push, and by e-mail.</summary>
+public sealed record RuleSetting(string Trigger, bool Push, bool Email);
+
+/// <summary>Which events become notices, what the matrix starts as, and who may be told.</summary>
+public static class NotificationRules
+{
+    /// <summary>
+    /// The matrix a user has until they change it (Q20). Admins: a camera offline by push and e-mail, back online by push,
+    /// the recorder not answering and storage by push and e-mail. Everyone else: a camera offline by push. One row per trigger.
+    /// </summary>
+    public static IReadOnlyList<RuleSetting> Defaults(bool isAdmin) =>
+    [
+        new(NotificationTriggers.CameraOffline, Push: true, Email: isAdmin),
+        new(NotificationTriggers.CameraOnline, Push: isAdmin, Email: false),
+        new(NotificationTriggers.RecorderUnreachable, Push: isAdmin, Email: isAdmin),
+        new(NotificationTriggers.StorageProblem, Push: isAdmin, Email: isAdmin),
+    ];
+
+    /// <summary>
+    /// <c>camera_offline</c> Started gives <c>camera_offline</c>; <c>camera_offline</c> Ended gives <c>camera_online</c>;
+    /// <c>recorder_unreachable</c> and <c>storage_problem</c> Started give their own name; anything else (an update, another source,
+    /// an event about a camera that names none) gives null.
+    /// </summary>
+    public static string? TriggerOf(EventChange change)
+    {
+        ArgumentNullException.ThrowIfNull(change);
+        BoxEvent e = change.Event;
+        if (e.Source != EventSources.System)
+        {
+            return null;
+        }
+
+        return (e.Kind, change.Phase) switch
+        {
+            (SystemEventKinds.CameraOffline, EventPhase.Started) when e.CameraId is not null => NotificationTriggers.CameraOffline,
+            (SystemEventKinds.CameraOffline, EventPhase.Ended) when e.CameraId is not null => NotificationTriggers.CameraOnline,
+            (SystemEventKinds.RecorderUnreachable, EventPhase.Started) => NotificationTriggers.RecorderUnreachable,
+            (SystemEventKinds.StorageProblem, EventPhase.Started) => NotificationTriggers.StorageProblem,
+            _ => null,
+        };
+    }
+
+    /// <summary>
+    /// Whether the trigger has a row in the user's matrix (the ruling on Q3 and Q20): the camera triggers and the recorder not
+    /// answering are listed for everyone, the rest for admins.
+    /// </summary>
+    public static bool IsListedFor(bool isAdmin, string trigger)
+    {
+        ArgumentNullException.ThrowIfNull(trigger);
+        return NotificationTriggers.IsAboutACamera(trigger) || trigger == NotificationTriggers.RecorderUnreachable || isAdmin;
+    }
+
+    /// <summary>
+    /// Q3. A camera trigger: the user may see events of the camera (<see cref="AccessAction.ViewEvents"/>: Live, and the camera in
+    /// their view scope). The recorder not answering: everyone, because their live view stops too. Every other trigger about the
+    /// whole box: admins. Nothing else reaches anyone.
+    /// </summary>
+    public static bool MayReceive(User user, string trigger, string? cameraId)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        ArgumentNullException.ThrowIfNull(trigger);
+        if (NotificationTriggers.IsAboutACamera(trigger))
+        {
+            return cameraId is not null && AccessControl.Decide(new Principal(user), AccessAction.ViewEvents, cameraId).Allowed;
+        }
+
+        return trigger switch
+        {
+            NotificationTriggers.RecorderUnreachable => true,
+            NotificationTriggers.StorageProblem => user.Role == Role.Admin,
+            _ => false,
+        };
+    }
+}
+
+/// <summary>What <see cref="NoticeCoalescer.Offer"/> decided.</summary>
+/// <param name="Send">True to send a notice now.</param>
+/// <param name="Folded">How many held notices this one stands for; 0 when none.</param>
+/// <param name="Summarise">True once an hour, when the user's hourly cap first holds a notice back: send one summary in its place.</param>
+/// <param name="HeldOverCap">On a send: how many notices the cap held back since the last one that went; for the log.</param>
+public readonly record struct CoalesceDecision(bool Send, int Folded, bool Summarise = false, int HeldOverCap = 0);
+
+/// <summary>
+/// Keeps a user's phone from buzzing for every flap. Per (user, trigger, camera) at most one notice in
+/// <see cref="Window"/>; what comes between is counted into the next. Over all of a user's notices, at most
+/// <see cref="MaxPerHour"/> in an hour, so that many cameras failing at once cannot bury one person.
+/// Held notices are not queued: they are only counted. In memory: a restart starts fresh, and the delivery log (not this)
+/// is what stops a change being sent twice. Safe from several threads.
+/// </summary>
+public sealed class NoticeCoalescer
+{
+    public static readonly TimeSpan Window = TimeSpan.FromMinutes(5);
+
+    /// <summary>The most notices one user is sent in an hour, over every trigger and camera.</summary>
+    public const int MaxPerHour = 60;
+
+    private static readonly TimeSpan Hour = TimeSpan.FromHours(1);
+
+    private readonly Lock _gate = new();
+    private readonly Dictionary<(string User, string Trigger, string Camera), Slot> _slots = [];
+    private readonly Dictionary<string, Queue<DateTimeOffset>> _sentByUser = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, CapState> _caps = new(StringComparer.Ordinal);
+    private DateTimeOffset _lastSweep;
+
+    /// <returns>Send with the number folded into it, or Hold.</returns>
+    public CoalesceDecision Offer(string userId, string trigger, string? cameraId, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(userId);
+        ArgumentNullException.ThrowIfNull(trigger);
+        lock (_gate)
+        {
+            Sweep(now);
+            (string, string, string) key = (userId, trigger, cameraId ?? string.Empty);
+            if (!_slots.TryGetValue(key, out Slot? slot))
+            {
+                slot = new Slot();
+                _slots[key] = slot;
+            }
+
+            Queue<DateTimeOffset> sent = SentBy(userId);
+            while (sent.Count > 0 && now - sent.Peek() >= Hour)
+            {
+                sent.Dequeue();
+            }
+
+            bool windowOpen = slot.LastSent is not { } last || now - last >= Window || now < last;
+            if (!windowOpen)
+            {
+                slot.Held++;
+                return new CoalesceDecision(false, 0);
+            }
+
+            if (sent.Count >= MaxPerHour)
+            {
+                // Over the cap: the notice is held, and the first one held in an hour asks for a summary to be sent in its place.
+                slot.Held++;
+                if (!_caps.TryGetValue(userId, out CapState? cap))
+                {
+                    cap = new CapState();
+                    _caps[userId] = cap;
+                }
+
+                cap.Held++;
+                bool summarise = cap.SummaryAt is not { } at || now - at >= Hour || now < at;
+                if (summarise)
+                {
+                    cap.SummaryAt = now;
+                }
+
+                return new CoalesceDecision(false, 0, summarise);
+            }
+
+            int folded = slot.Held;
+            slot.Held = 0;
+            slot.LastSent = now;
+            sent.Enqueue(now);
+            int overCap = 0;
+            if (_caps.TryGetValue(userId, out CapState? state))
+            {
+                overCap = state.Held;
+                state.Held = 0;
+            }
+
+            return new CoalesceDecision(true, folded, false, overCap);
+        }
+    }
+
+    private Queue<DateTimeOffset> SentBy(string userId)
+    {
+        if (!_sentByUser.TryGetValue(userId, out Queue<DateTimeOffset>? sent))
+        {
+            sent = new Queue<DateTimeOffset>();
+            _sentByUser[userId] = sent;
+        }
+
+        return sent;
+    }
+
+    // Slots that have nothing held and whose window has passed carry no information; forgetting them bounds the memory.
+    private void Sweep(DateTimeOffset now)
+    {
+        if (now - _lastSweep < Hour && now >= _lastSweep)
+        {
+            return;
+        }
+
+        _lastSweep = now;
+        foreach ((string, string, string) key in _slots.Where(pair => pair.Value.Held == 0 && pair.Value.LastSent is { } last && now - last >= Window).Select(pair => pair.Key).ToList())
+        {
+            _slots.Remove(key);
+        }
+
+        foreach (string user in _sentByUser.Where(pair => pair.Value.Count == 0 || now - pair.Value.Peek() >= Hour && now - pair.Value.Last() >= Hour).Select(pair => pair.Key).ToList())
+        {
+            _sentByUser.Remove(user);
+        }
+    }
+
+    private sealed class CapState
+    {
+        public DateTimeOffset? SummaryAt { get; set; }
+
+        public int Held { get; set; }
+    }
+
+    private sealed class Slot
+    {
+        public DateTimeOffset? LastSent { get; set; }
+
+        public int Held { get; set; }
+    }
+}

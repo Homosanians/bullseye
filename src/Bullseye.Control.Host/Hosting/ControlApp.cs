@@ -9,6 +9,8 @@ using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Events;
 using Bullseye.Control.Host.Media;
+using Bullseye.Control.Host.Network;
+using Bullseye.Control.Host.Notifications;
 using Bullseye.Control.Host.Ptz;
 using Bullseye.Control.Host.Store;
 using Bullseye.Control.Onvif;
@@ -130,6 +132,8 @@ public static class ControlApp
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
         builder.Services.AddSingleton(services => new VideoMeasurements(services.GetRequiredService<Meter>()));
         builder.Services.AddSingleton(_ => new RecordingRelayLimit());
+        builder.Services.AddSingleton(_ => new ViewAuditThrottle());
+        builder.Services.AddSingleton(_ => new RefusedSignInFold());
         // Keyframe requests to cameras when a picture hands over to a stream (Task 49).
         builder.Services.AddSingleton(services => new KeyframeRequests(
             services.GetRequiredService<CameraStore>(),
@@ -311,7 +315,32 @@ public static class ControlApp
             services.GetRequiredService<ILoggerFactory>(),
             services.GetRequiredService<Meter>()));
         builder.Services.AddSingleton<IAuditLog>(services => services.GetRequiredService<AuditLog>());
+
+        // The notification core (Phase 1b, Task 15). The channels (e-mail, push) register themselves as INotificationChannel; the
+        // dispatcher is started with the logs' services, after the audit writer and before the system event watch.
+        builder.Services.AddSingleton(services => new NotificationStore(services.GetRequiredService<ControlDatabase>()));
+        builder.Services.AddSingleton(services => new PushSubscriptionStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(services => new NotificationDispatcher(
+            services.GetRequiredService<IEventBus>(),
+            services.GetRequiredService<NotificationStore>(),
+            services.GetRequiredService<AccountStore>(),
+            services.GetRequiredService<CameraStore>(),
+            services.GetRequiredService<SettingsStore>(),
+            services.GetRequiredService<EventStore>(),
+            services.GetServices<INotificationChannel>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>(),
+            services.GetRequiredService<Meter>()));
         builder.Services.AddHostedService<LogServices>();
+
+        // Task 22: the network page. One named client for the connectivity check: 15 s to connect, 60 s a request, no redirect, no cookie.
+        builder.Services.AddHttpClient(ConnectivityCheck.ClientName, client => client.Timeout = TimeSpan.FromSeconds(60))
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(15), AllowAutoRedirect = false, UseCookies = false })
+            .RemoveAllLoggers();
+
+        // The mail server is read from the mail settings once Task 16 stores them; until then there is none to check.
+        // Task 16 must validate the host and port it passes in here.
+        builder.Services.AddSingleton(services => new ConnectivityCheck(services.GetRequiredService<IHttpClientFactory>(), services.GetRequiredService<TimeProvider>(), () => null));
 
         builder.Services.AddProblemDetails(problems => problems.CustomizeProblemDetails = context =>
         {
@@ -421,7 +450,22 @@ public static class ControlApp
         {
             var files = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(Path.GetFullPath(options.WebRoot));
             app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = files });
-            app.UseStaticFiles(new StaticFileOptions { FileProvider = files });
+            // The web app manifest is not a type the server knows; without this it is a 404.
+            var types = new Microsoft.AspNetCore.StaticFiles.FileExtensionContentTypeProvider();
+            types.Mappings[".webmanifest"] = "application/manifest+json";
+            app.UseStaticFiles(new StaticFileOptions
+            {
+                FileProvider = files,
+                ContentTypeProvider = types,
+                // A new service worker must be found at once: the browser asks again every time.
+                OnPrepareResponse = context =>
+                {
+                    if (string.Equals(context.File.Name, "sw.js", StringComparison.Ordinal))
+                    {
+                        context.Context.Response.Headers.CacheControl = "no-cache";
+                    }
+                },
+            });
         }
 
         app.UseRouting();
@@ -445,6 +489,9 @@ public static class ControlApp
         SettingsApi.Map(api);
         VideoApi.Map(api);
         EventsApi.Map(api);
+        LogsApi.Map(api);
+        NotificationsApi.Map(api);
+        NetworkApi.Map(api);
 
         // Whatever under api/ matches no route is a problem in JSON, never the web app's page;
         // also a path with a dot in it, and a version that does not exist.

@@ -8,10 +8,13 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createApiClient, type Fetch } from './api/client';
 import { ApiContext } from './api/context';
+import { BoxTimeProvider } from './time/boxTime';
+import { browserZone } from './screens/zoneClock';
 import { sessionLost } from './api/sessionLost';
 import { App } from './App';
 import { Root } from './Root';
 import { applyThemeChoice, readThemeChoice } from './theme';
+import { listenForNotificationClicks } from './push/pushSetup';
 import { SessionGate } from './screens/SessionGate';
 import { FetchBytesContext, LiveSocketContext } from './video/context';
 import type { WebSocketLike } from './video/liveStream';
@@ -37,6 +40,9 @@ async function start() {
     const box = (await import('./api/mock')).createMockControlPlane(Date.now(), {
       ...(fixedDays ? { retentionStrategy: 'days' as const } : {}),
       ...(liveOnly ? { as: 'live' as const } : {}),
+      // The demo box starts with times the way this browser shows them (its zone, a 12-hour clock,
+      // month first); the Time page changes them, and the settings and the drawn times agree.
+      timeDefaults: { zone: browserZone(), clockFormat: '12h', dateFormat: 'mdy' },
     });
     // ?mustChange=1 has the signed-in user change their password first, to see that screen.
     if (new URLSearchParams(window.location.search).get('mustChange') === '1') {
@@ -107,7 +113,11 @@ async function start() {
       }
       return covering(input, init);
     };
-    mockSocket = (await import('./video/mockLive')).createMockLiveSocket;
+    const mockLive = await import('./video/mockLive');
+    mockSocket = mockLive.createMockLiveSocket;
+    // A browser test says an event to the open log screen as the server's events socket would (`window.__emitBoxEvent`).
+    (window as unknown as { __emitBoxEvent: (event: unknown) => void }).__emitBoxEvent =
+      mockLive.emitMockBoxEvent;
     mockFetchBytes = () =>
       Promise.reject(new RecordingsUnavailable('The demo has no recordings to play.'));
   }
@@ -129,7 +139,11 @@ async function start() {
           <FetchBytesContext value={mockFetchBytes}>
             <Root>
               <SessionGate>
-                {(session, signOut) => <App session={session} onSignOut={signOut} />}
+                {(session, signOut) => (
+                  <BoxTimeProvider>
+                    <App session={session} onSignOut={signOut} />
+                  </BoxTimeProvider>
+                )}
               </SessionGate>
             </Root>
           </FetchBytesContext>
@@ -139,4 +153,5 @@ async function start() {
   );
 }
 
+listenForNotificationClicks();
 void start();

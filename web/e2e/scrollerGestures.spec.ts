@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { fontsReady, settledBox } from './boxes';
 
 /*
  * The time scroller's gestures with a mouse, on the vertical scale (Task 71): dragging the track
@@ -23,9 +24,8 @@ async function view(page: Page) {
 }
 
 async function boxOf(page: Page) {
-  const box = await slider(page).boundingBox();
-  if (!box) throw new Error('the scale has no box');
-  return box;
+  await fontsReady(page);
+  return settledBox(slider(page));
 }
 
 test('dragging the track with the mouse pans the window under the pointer, and picks nothing', async ({
@@ -79,6 +79,9 @@ test('the wheel scrolls the window and Ctrl+wheel zooms it', async ({ page }) =>
 test('a handle held at the end of the track scrolls the window on, previewing the picture, and the release seeks once', async ({
   page,
 }) => {
+  // The scrolling at the end runs a frame at a time, and a slow frame scrolls less: the page's
+  // clock is driven (below), so the frames are as many as the test says, on any machine.
+  await page.clock.install();
   await page.goto('./?segmentDelay=250#/live/gate');
   await expect(page.getByTestId('track').first()).toBeVisible();
   const box = await boxOf(page);
@@ -106,9 +109,13 @@ test('a handle held at the end of the track scrolls the window on, previewing th
 
   // The picture is a preview while it is dragged, and the label says so.
   await expect(tile.getByText(/^Preview · /)).toBeVisible();
-  // The window goes on into the past by itself, the pointer still.
+  // The window goes on into the past by itself, the pointer still: half a second of frames at a
+  // time, until it has gone ten minutes on.
   await expect
-    .poll(async () => (await view(page)).min, { timeout: 8000 })
+    .poll(async () => {
+      await page.clock.runFor(500);
+      return (await view(page)).min;
+    })
     .toBeLessThan(picked.min - 10 * 60_000);
   const held = await view(page);
   expect(held.now).toBeLessThan(picked.now - 10 * 60_000);
@@ -179,4 +186,56 @@ test('a handle held far past the end of the track scrolls the window much faster
   const slow = await timeToScrollThreeHours(page, 10);
   const fast = await timeToScrollThreeHours(page, 300);
   expect(fast * 3).toBeLessThan(slow);
+});
+
+test('the wheel over the scroller never scrolls the grid behind it, not even once the window reaches live; over a tile it does', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1100, height: 420 });
+  await page.goto('./#/live');
+  await expect(page.getByTestId('track').first()).toBeVisible();
+  const main = page.locator('main');
+  const room = await main.evaluate((element) => element.scrollHeight - element.clientHeight);
+  expect(room).toBeGreaterThan(40);
+  const scrolled = async () => ({
+    main: await main.evaluate((element) => element.scrollTop),
+    page: await page.evaluate(() => window.scrollY),
+  });
+
+  const box = await boxOf(page);
+  await page.mouse.move(box.x + 40, box.y + box.height / 2);
+  const before = await view(page);
+  await page.mouse.wheel(0, 200);
+  await expect.poll(async () => (await view(page)).min).toBeLessThan(before.min);
+  // Back toward now, and on past it: the window is at live and the wheel is simply consumed.
+  for (let step = 0; step < 6; step++) await page.mouse.wheel(0, -400);
+  await expect.poll(async () => (await view(page)).top).toBeGreaterThanOrEqual(before.top);
+  await page.mouse.wheel(0, -400);
+  expect(await scrolled()).toEqual({ main: 0, page: 0 });
+
+  // Over a tile, the grid scrolls.
+  const tile = await page
+    .locator('ul[aria-label="Cameras"] figure[data-device]')
+    .first()
+    .boundingBox();
+  await page.mouse.move((tile?.x ?? 0) + 20, (tile?.y ?? 0) + 20);
+  await page.mouse.wheel(0, 100);
+  await expect.poll(async () => (await scrolled()).main).toBeGreaterThan(0);
+});
+
+test('Ctrl+wheel over the scroller on the grid zooms the scale and does not scroll or zoom the page', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1100, height: 420 });
+  await page.goto('./#/live');
+  await expect(page.getByTestId('track').first()).toBeVisible();
+  const box = await boxOf(page);
+  await page.mouse.move(box.x + 40, box.y + box.height / 2);
+  const before = await view(page);
+  await page.keyboard.down('Control');
+  await page.mouse.wheel(0, -100);
+  await page.keyboard.up('Control');
+  await expect.poll(async () => (await view(page)).span).toBeLessThan(before.span);
+  expect(await page.evaluate(() => window.visualViewport?.scale ?? 1)).toBe(1);
+  expect(await page.locator('main').evaluate((element) => element.scrollTop)).toBe(0);
 });

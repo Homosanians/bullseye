@@ -1,0 +1,199 @@
+import type { Locator, Page } from '@playwright/test';
+import { fontsReady, settledBox } from './boxes';
+import { expect, test } from './fixtures';
+
+/*
+ * Settings › Users & Access in the built app with the mocked box. The mock keeps its state for one
+ * page load, so "another browser" here is the same page opening the invite address without a
+ * reload: the invite is in the box's memory, the page is a visitor's.
+ */
+
+const TARGET = 44;
+
+async function openUsers(page: Page) {
+  await page.goto('./#/settings/users');
+  await expect(
+    page.getByRole('table', { name: 'Users' }).or(page.getByRole('list', { name: 'Users' })),
+  ).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Ann/ })).toBeVisible();
+}
+
+/** The settings content scrolls inside `main`: it must not scroll sideways. */
+async function expectNoSidewaysScroll(page: Page) {
+  const { scrollWidth, clientWidth } = await page.evaluate(() => {
+    const main = document.querySelector('main');
+    return { scrollWidth: main?.scrollWidth ?? 0, clientWidth: main?.clientWidth ?? 0 };
+  });
+  expect(scrollWidth, 'main scrolls sideways').toBeLessThanOrEqual(clientWidth);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+    page.viewportSize()?.width ?? 0,
+  );
+}
+
+test('an admin adds a View only user with an invite, who opens the link, sets a password and lands on Live', async ({
+  page,
+}) => {
+  await openUsers(page);
+  await page.getByRole('button', { name: 'Add user' }).click();
+  const form = page.getByRole('form', { name: 'New user' });
+  await form.getByRole('textbox', { name: 'Name' }).fill('Cleo');
+  await expect(form.getByRole('radio', { name: 'View only' })).toBeChecked();
+  await page.getByRole('button', { name: 'Add and invite' }).click();
+
+  const dialog = page.getByRole('dialog', { name: 'Invite link' });
+  const link = await dialog.getByRole('textbox', { name: 'Invite link' }).inputValue();
+  expect(link).toContain('/#/invite/');
+  await dialog.getByRole('button', { name: 'Done' }).click();
+  await expect(page.getByRole('table', { name: 'Users' }).getByText('Invited')).toBeVisible();
+
+  // The visitor: the same page, at the invite address, with no reload (the mock lives in the page).
+  await page.evaluate(
+    (hash) => {
+      window.location.hash = hash;
+    },
+    link.slice(link.indexOf('#')),
+  );
+  await expect(page.getByText('Welcome, Cleo. Choose a password for Bullseye.')).toBeVisible();
+  // The token is out of the address bar once it is read.
+  await expect.poll(() => page.url()).not.toContain('invite-token');
+  expect(new URL(page.url()).hash).toBe('#/invite');
+  await page.getByLabel('Password', { exact: true }).fill('a-made-up-secret-1');
+  await page.getByLabel('Password again').fill('a-made-up-secret-1');
+  await page.getByRole('button', { name: 'Set password' }).click();
+
+  await expect(page).toHaveURL(/#\/live$/);
+  await expect(page.getByRole('button', { name: /Signed in as Cleo/ })).toBeVisible();
+});
+
+test('custom permissions: playback download ticks playback and live, and clearing live clears them all', async ({
+  page,
+}) => {
+  await openUsers(page);
+  await page.getByRole('button', { name: /^Ben/ }).click();
+  const form = page.getByRole('form', { name: 'User Ben' });
+  await form.getByRole('radio', { name: 'Custom' }).check({ force: true });
+  const tree = form.getByRole('group', { name: 'Permissions' });
+  await tree.getByRole('checkbox', { name: 'Playback download' }).check();
+  await expect(tree.getByRole('checkbox', { name: 'Playback', exact: true })).toBeChecked();
+  await expect(tree.getByRole('checkbox', { name: 'Live', exact: true })).toBeChecked();
+  await tree.getByRole('checkbox', { name: 'Live', exact: true }).uncheck();
+  await expect(tree.getByRole('checkbox', { name: 'Playback download' })).not.toBeChecked();
+  await expect(
+    tree.getByText('Used when deleting footage arrives in a later version.'),
+  ).toBeVisible();
+});
+
+test("the last admin's panel explains why it cannot be demoted", async ({ page }) => {
+  await openUsers(page);
+  await page.getByRole('button', { name: /^Admin/ }).click();
+  const form = page.getByRole('form', { name: 'User Admin' });
+  await form.getByRole('radio', { name: 'View only' }).check({ force: true });
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('There must be at least one active admin.')).toBeVisible();
+});
+
+test('the docked panel leaves the table readable beside it', async ({ page }) => {
+  await openUsers(page);
+  await fontsReady(page);
+  const table = page.getByRole('table', { name: 'Users' });
+  const before = await settledBox(table);
+  await page.getByRole('button', { name: /^Ann/ }).click();
+  const panel = page.getByRole('complementary', { name: 'Ann' });
+  await expect(panel).toBeVisible();
+  const after = await settledBox(table);
+  const side = await settledBox(panel);
+  expect(after.x + after.width, 'the table ends where the panel begins').toBeLessThanOrEqual(
+    side.x + 1,
+  );
+  expect(after.width).toBeLessThan(before.width);
+});
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 375, height: 812 }, hasTouch: true });
+
+  /** Every target is as tall as a finger. */
+  async function expectTall(targets: Locator, what: string) {
+    const count = await targets.count();
+    expect(count, `${what}: nothing to measure`).toBeGreaterThan(0);
+    for (let at = 0; at < count; at++) {
+      const box = await targets.nth(at).boundingBox();
+      expect(box?.height ?? 0, `${what} #${at.toString()} is too short`).toBeGreaterThanOrEqual(
+        TARGET - 1,
+      );
+    }
+  }
+
+  test('the list is cards, the add form fits and its targets are as tall as a finger', async ({
+    page,
+  }) => {
+    await page.goto('./#/settings/users');
+    await expect(page.getByRole('list', { name: 'Users' })).toBeVisible();
+    await expect(page.getByRole('table', { name: 'Users' })).toHaveCount(0);
+    await fontsReady(page);
+    await expectNoSidewaysScroll(page);
+    await expectTall(page.getByRole('list', { name: 'Users' }).getByRole('button'), 'a user card');
+    await expectTall(page.getByRole('button', { name: 'Add user' }), 'Add user');
+
+    await page.getByRole('button', { name: 'Add user' }).click();
+    const form = page.getByRole('form', { name: 'New user' });
+    await expect(form).toBeVisible();
+    await expectNoSidewaysScroll(page);
+    await expectTall(form.locator('label:has(input[type="radio"])'), 'a choice');
+    await expectTall(form.getByRole('textbox'), 'a field');
+    await form.getByRole('radio', { name: 'Custom' }).check({ force: true });
+    await expectTall(form.locator('label:has(input[type="checkbox"])'), 'a permission');
+    // The cameras they may watch: the add list and a chip's remove button.
+    const scope = form.getByRole('group', { name: 'Cameras they may watch' });
+    await scope.getByRole('radio', { name: 'Only' }).check({ force: true });
+    await expectTall(scope.getByRole('combobox'), 'the add-camera list');
+    await scope.getByRole('combobox').click();
+    await page.getByRole('option').nth(1).click();
+    await expectTall(scope.getByRole('button', { name: /^Remove / }), 'a chip remove button');
+    // The choices stack: none runs off the side.
+    for (const group of await form.getByRole('radiogroup').all()) {
+      const box = await group.boundingBox();
+      expect((box?.x ?? 0) + (box?.width ?? 0), 'a choice overflows').toBeLessThanOrEqual(375);
+    }
+    await expectNoSidewaysScroll(page);
+    await expectTall(
+      page.getByRole('dialog', { name: 'Add user' }).getByRole('button', { name: 'Close' }),
+      'Close',
+    );
+    const dialog = page.getByRole('dialog', { name: 'Add user' });
+    await expectTall(dialog.getByRole('button', { name: 'Cancel' }), 'Cancel');
+    await expectTall(dialog.getByRole('button', { name: 'Add and invite' }), 'Save');
+    const box = await dialog.boundingBox();
+    expect(box?.width ?? 0).toBeLessThanOrEqual(375);
+    await expectNoSidewaysScroll(page);
+  });
+
+  test("a person's actions are tall enough, and the invite link fits the screen", async ({
+    page,
+  }) => {
+    await page.goto('./#/settings/users');
+    await page.getByRole('button', { name: /^Ann/ }).click();
+    const dialog = page.getByRole('dialog', { name: 'Ann' });
+    await expectTall(
+      dialog.getByRole('group', { name: 'Actions' }).getByRole('button'),
+      'an action',
+    );
+    await dialog.getByRole('button', { name: 'Send an invite to reset the password' }).click();
+    await page
+      .getByRole('dialog', { name: 'Send an invite to reset the password' })
+      .getByRole('button', { name: 'Send invite' })
+      .click();
+    const invite = page.getByRole('dialog', { name: 'Invite link' });
+    await expect(invite).toBeVisible();
+    const box = await invite.boundingBox();
+    expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(375);
+    await expectTall(invite.getByRole('button'), 'an invite button');
+  });
+
+  test('the invite page fits a phone', async ({ page }) => {
+    await page.goto('./#/invite/not-a-token');
+    await expect(page.getByText(/expired or was already used/)).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      375,
+    );
+  });
+});

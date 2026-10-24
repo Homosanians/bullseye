@@ -250,3 +250,29 @@ test('a finger on the handle dragged from live puts the view in Playback with on
     .click();
   await expect(page).toHaveURL(/#\/live\/gate$/);
 });
+
+test('a finger dragged on the horizontal scale of the grid pans the window and does not scroll the page', async ({
+  page,
+}) => {
+  // Short enough that the grid scrolls on the tablet too.
+  await page.setViewportSize({ width: page.viewportSize()?.width ?? 390, height: 480 });
+  await page.goto('./#/live');
+  await expect(slider(page)).toHaveAttribute('aria-orientation', 'horizontal');
+  await expect(page.getByTestId('track').first()).toBeVisible();
+  const main = page.locator('main');
+  const room = await main.evaluate((element) => element.scrollHeight - element.clientHeight);
+  expect(room).toBeGreaterThan(40);
+  const box = await boxOf(page);
+  const before = await view(page);
+  const fingers = await Fingers.on(page);
+
+  // Mostly down, a little sideways: a drag that would scroll the page anywhere else.
+  const x = box.x + 80;
+  const y = box.y + box.height / 2;
+  await fingers.down({ x, y });
+  for (let step = 1; step <= 8; step++) await fingers.move({ x: x + step * 8, y: y + step * 12 });
+  await expect.poll(async () => (await view(page)).top).not.toBe(before.top);
+  await fingers.up();
+  expect(await main.evaluate((element) => element.scrollTop)).toBe(0);
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+});

@@ -166,6 +166,7 @@ test('the events are the system ones and the front gate ones, newest first', asy
     'recorder_unreachable',
     'storage_problem',
     'camera_offline',
+    'storage_problem',
     'camera_offline',
   ]);
   expect(
@@ -269,12 +270,17 @@ test('the notification defaults are those of D7 and D26, in their groups', async
   expect(cameras).toEqual(ALL);
 });
 
-test('a user who is not an admin gets no system rows', async () => {
+test('a user who is not an admin gets the recorder row, off, and no storage row', async () => {
   const { client } = box({ as: 'live' });
 
   const { rules } = await client.getNotificationRules();
 
-  expect(rules.some((rule) => rule.group === 'system')).toBe(false);
+  expect(rules.some((rule) => rule.trigger === 'storage_problem')).toBe(false);
+  expect(rules.find((rule) => rule.trigger === 'recorder_unreachable')).toMatchObject({
+    group: 'system',
+    push: false,
+    email: false,
+  });
   expect(rules.find((rule) => rule.trigger === 'camera_offline')).toMatchObject({ push: true });
 });
 
@@ -467,13 +473,13 @@ test('the network has eth0 and lo, no public address, and a check that fails onl
   ]);
 });
 
-test('the box time is Berlin, 24 hours, day first, with NTP answering', async () => {
+test('the box time follows the settings (UTC, 24 hours, day first by default), with NTP answering', async () => {
   const { client } = box();
 
   const time = await client.getBoxTime();
 
   expect(time).toMatchObject({
-    zone: 'Europe/Berlin',
+    zone: 'UTC',
     clockFormat: '24h',
     dateFormat: 'dmy',
     ntp: { state: 'ok', offsetMs: 40 },

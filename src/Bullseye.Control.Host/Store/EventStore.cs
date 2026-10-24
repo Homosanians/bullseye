@@ -57,6 +57,17 @@ public sealed class EventStore(LogDatabase database, TimeProvider time)
         });
     }
 
+    /// <summary>One event by id, or null when there is none (or it was purged).</summary>
+    public BoxEvent? Find(string id)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = $"SELECT {Columns} FROM events WHERE id = $id;";
+        command.Parameters.AddWithValue("$id", id);
+        return Read(command).FirstOrDefault();
+    }
+
     /// <summary>The events that have not ended, oldest first.</summary>
     public IReadOnlyList<BoxEvent> OpenEvents()
     {

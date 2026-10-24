@@ -68,7 +68,9 @@ import {
   type ScaleView,
 } from './timeScale';
 import { useNow } from './useNow';
-import { ZoneClock } from './zoneClock';
+import { formatDateWords } from '../time/boxTime';
+import { useZoneClock } from './useZoneClock';
+import type { ZoneClock } from './zoneClock';
 
 /** A scale whose height cannot be measured (no layout) counts as this high. */
 const FALLBACK_HEIGHT_PX = 600;
@@ -90,14 +92,6 @@ const HOVER_SLOP_PX = 4;
 const HOVER_PILL_ALONG_PX = 96;
 /** After the wheel moved the scale, a playing picture does not pull it back for this long. */
 const WHEEL_HOLD_MS = 5000;
-
-const dateFormat = (timeZone: string) =>
-  new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    month: 'short',
-    day: '2-digit',
-    year: 'numeric',
-  });
 
 /**
  * The length of an element along the scale (its height, or its width when the scale lies on its
@@ -577,9 +571,10 @@ export function TimeScroller({
 }: TimeScrollerProps) {
   /** Now, ticking: the top of the scale while it is live. */
   const now = useNow();
-  const clock = useMemo(() => given ?? new ZoneClock(), [given]);
-  const date = useMemo(() => dateFormat(clock.timeZone), [clock]);
+  const boxClock = useZoneClock();
+  const clock = given ?? boxClock;
   const scale = useRef<HTMLDivElement>(null);
+  const root = useRef<HTMLElement>(null);
   const dayButton = useRef<HTMLButtonElement>(null);
   const [choosing, setChoosing] = useState(false);
   const height = useHeight(scale, horizontal);
@@ -936,11 +931,12 @@ export function TimeScroller({
     const node = scale.current;
     if (!node) return;
     const onWheel = (event: WheelEvent) => {
+      // Over the scale the wheel is the scale's, whether or not it can move on: never the page's.
+      event.preventDefault();
       const here = latest.current;
       stopMotion();
       const lines = event.deltaMode === 1 ? WHEEL_LINE_PX : event.deltaMode === 2 ? here.height : 1;
       if (event.ctrlKey) {
-        event.preventDefault();
         const sum = wheelZoom.current;
         const at = frameClock();
         if (at - sum.at > WHEEL_ZOOM_REST_MS) sum.sum = 0;
@@ -987,6 +983,20 @@ export function TimeScroller({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [horizontal]);
 
+  // The rest of the scroller (its head, the zoom and jump buttons) consumes the wheel too, so the
+  // page or grid behind it never scrolls under a pointer that is over the scroller.
+  useEffect(() => {
+    const node = root.current;
+    if (!node) return;
+    const onWheel = (event: WheelEvent) => {
+      if (!scale.current?.contains(event.target as Node)) event.preventDefault();
+    };
+    node.addEventListener('wheel', onWheel, { passive: false });
+    return () => {
+      node.removeEventListener('wheel', onWheel);
+    };
+  }, []);
+
   /** What the track says at a moment, in words; null while it is not known (no coverage, or loading there). */
   const wordsAt = (timeMs: number): string | null => {
     if (loadingAt(unloaded, timeMs)) return 'Loading…';
@@ -1027,6 +1037,7 @@ export function TimeScroller({
 
   return (
     <section
+      ref={root}
       className={styles.scroller}
       aria-label="Time"
       data-horizontal={horizontal ? '' : undefined}
@@ -1036,7 +1047,7 @@ export function TimeScroller({
       onFocusCapture={touch}
     >
       <div className={styles.scrollerHead}>
-        <p className={styles.scrollerDate}>{date.format(at)}</p>
+        <p className={styles.scrollerDate}>{formatDateWords(at, { timeZone: clock.timeZone })}</p>
         <button
           ref={dayButton}
           type="button"

@@ -53,6 +53,7 @@ const REVEALING: Readonly<Record<string, SettingData>> = {
   'storage.space_limit_bytes': 500e9,
   'analysis.unknown_face_days': 30,
   'events.counted': [{ source: 'onvif_profile_m' }],
+  'clock.sync': 'ntp',
 };
 
 function renderSettings(

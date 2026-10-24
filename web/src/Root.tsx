@@ -1,6 +1,7 @@
 import { useSyncExternalStore, type ReactNode } from 'react';
 import { MeContext } from './api/permissions';
 import { parseRoute } from './navigation';
+import { InviteAccept } from './screens/InviteAccept';
 import { PublicPlaceholder, type PublicKind } from './screens/PublicPlaceholder';
 
 /** The first segments of the addresses that need no sign-in. */
@@ -28,7 +29,7 @@ export function Root({ children }: { children: ReactNode }) {
   if (kind !== undefined) {
     return (
       <MeContext value={null}>
-        <PublicPlaceholder kind={kind} />
+        {kind === 'invite' ? <InviteAccept /> : <PublicPlaceholder kind={kind} />}
       </MeContext>
     );
   }

@@ -360,4 +360,39 @@ internal static partial class ControlLog
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "An event stream ended: {End}, close code {Code}")]
     public static partial void EventStreamEnded(ILogger logger, string end, int code);
+
+    // The notification core (Phase 1b, Task 15). Event ids 4170 to 4189 are Task 15's, but this file sets no event ids on any
+    // line, so none is set here either. No line holds a user's name or address (a user is named by id), a notice's text, or the text of an exception
+    // or of a channel's answer; a camera is named by its id ("-" for none).
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "A {Trigger} notice for camera {Camera} was taken by the {Channel} channel (try {Attempt})")]
+    public static partial void NotificationSent(ILogger logger, string channel, string trigger, string camera, int attempt);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The {Channel} channel did not take a {Trigger} notice for camera {Camera} (try {Attempt}); it is tried again in {Minutes} min")]
+    public static partial void NotificationWillRetry(ILogger logger, string channel, string trigger, string camera, int attempt, int minutes);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A {Trigger} notice for camera {Camera} was given up on by the {Channel} channel after {Attempts} tries")]
+    public static partial void NotificationGivenUp(ILogger logger, string channel, string trigger, string camera, int attempts);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The {Channel} channel failed while sending for camera {Camera} ({ErrorType}); this counts as a try")]
+    public static partial void NotificationChannelThrew(ILogger logger, string channel, string camera, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Count} notifications left by the last run were set aside: a send that was cut off is not repeated, and a retry over an hour old is too late")]
+    public static partial void NotificationsSetAside(ILogger logger, int count);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "A pass over the notifications that are due failed ({ErrorType}); it tries again in 30 s")]
+    public static partial void NotificationPassFailed(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A user has had {Limit} notifications in an hour: the rest are held back, and one summary was sent in place of them")]
+    public static partial void NotificationCapReached(ILogger logger, int limit);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Count} notifications were held back by a user's hourly limit before this one went out")]
+    public static partial void NotificationsHeldOverCap(ILogger logger, int count);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "User {UserId} sent themselves a test notification by {Channel}: {Outcome}")]
+    public static partial void NotificationTested(ILogger logger, string userId, string channel, string outcome);
+
+    // Task 22: the network page.
+    [LoggerMessage(Level = LogLevel.Information, Message = "The connectivity check ran: {Failed} of {Total} targets did not answer")]
+    public static partial void NetworkChecked(ILogger logger, int failed, int total);
 }

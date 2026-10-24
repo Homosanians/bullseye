@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Store;
 
@@ -173,6 +174,7 @@ public static class UsersApi
         string levelText = UserWire.LevelText(created.Level);
         string statusText = created.Status.ToString();
         ControlLog.UserCreated(logger, admin.Name, created.Id, levelText, statusText);
+        context.Record(context.Audit(AuditActions.UserCreated, $"{admin.Name} created {created.Name} ({levelText}{(invite is null ? string.Empty : ", invited")}).", target: created.Name));
         return Results.Created($"/api/v1/users/{created.Id}", new UserCreatedModel(UserSummaryModel.Of(created, admin.Id), invite));
     }
 
@@ -316,6 +318,46 @@ public static class UsersApi
         UserRecord admin = context.SignedInUser()!;
         ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
         ControlLog.UserChanged(logger, admin.Name, userId, sessionsEnded);
+
+        // Which fields changed, never what they changed to.
+        List<string> fields = [];
+        if (!string.Equals(updated.Name, before.Name, StringComparison.Ordinal))
+        {
+            fields.Add("name");
+        }
+
+        if (!string.Equals(updated.Email, before.Email, StringComparison.Ordinal))
+        {
+            fields.Add("email");
+        }
+
+        if (updated.Level != before.Level)
+        {
+            fields.Add("level");
+        }
+
+        if (updated.Permissions != before.Permissions)
+        {
+            fields.Add("permissions");
+        }
+
+        if (!updated.ViewScope.Equals(before.ViewScope))
+        {
+            fields.Add("viewScope");
+        }
+
+        if (!updated.EditScope.Equals(before.EditScope))
+        {
+            fields.Add("editScope");
+        }
+
+        if (updated.Status != before.Status)
+        {
+            fields.Add("status");
+        }
+
+        string what = fields.Count == 0 ? "nothing" : string.Join(", ", fields);
+        context.Record(context.Audit(AuditActions.UserChanged, $"{admin.Name} changed {updated.Name}: {what}.", target: updated.Name));
         return Results.Ok(UserSummaryModel.Of(updated, admin.Id));
     }
 
@@ -329,6 +371,7 @@ public static class UsersApi
             return Problems.Of(StatusCodes.Status409Conflict, Problems.CannotDeleteYourself, "You cannot delete yourself", "Ask another admin to delete this account.");
         }
 
+        string? deletedName = accounts.FindUser(userId)?.Name;
         try
         {
             if (!accounts.DeleteUser(userId))
@@ -343,6 +386,7 @@ public static class UsersApi
 
         ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
         ControlLog.UserDeleted(logger, admin.Name, userId);
+        context.Record(context.Audit(AuditActions.UserDeleted, $"{admin.Name} deleted {deletedName ?? "a user"}.", target: deletedName));
         return Results.NoContent();
     }
 
@@ -362,6 +406,7 @@ public static class UsersApi
         ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
         string adminName = context.SignedInUser()!.Name;
         ControlLog.InviteIssued(logger, adminName, userId);
+        context.Record(context.Audit(AuditActions.InviteSent, $"{adminName} sent an invite to {user.Name}.", target: user.Name));
         return Results.Ok(invite);
     }
 
@@ -399,6 +444,7 @@ public static class UsersApi
         ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
         string adminName = context.SignedInUser()!.Name;
         ControlLog.PasswordSetByAdmin(logger, adminName, userId);
+        context.Record(context.Audit(AuditActions.PasswordChanged, $"{adminName} set a new password for {user.Name}.", target: user.Name));
         return Results.NoContent();
     }
 

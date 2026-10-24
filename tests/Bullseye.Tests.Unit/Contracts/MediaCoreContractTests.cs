@@ -134,6 +134,18 @@ public class MediaCoreContractTests
         Assert.NotEqual(StreamStatusState.Receiving, read.State);
     }
 
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, false)]
+    [InlineData(2, true)]
+    [InlineData(7, true)]
+    public void Only_a_media_core_of_revision_two_or_later_keeps_locked_footage(int revision, bool keeps)
+    {
+        Assert.Equal(keeps, ContractRevision.KeepsLockedFootage(new StatusReply { ContractRevision = revision }));
+        Assert.False(ContractRevision.KeepsLockedFootage(null));
+        Assert.True(ContractRevision.KeepsLockedFootage(new StatusReply { ContractRevision = ContractRevision.Current }));
+    }
+
     [Fact]
     public void The_revision_a_peer_did_not_send_reads_as_zero_which_stands_for_the_first()
     {

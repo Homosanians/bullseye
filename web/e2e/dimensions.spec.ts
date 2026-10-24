@@ -221,6 +221,45 @@ test('controls are one control token high and cards have the control radius', as
   expect(toast.height).toBe(40 + 44);
 });
 
+test('users: the table rows are one row token high, and the add panel measures the tokens', async ({
+  page,
+}) => {
+  await page.goto('./#/settings/users');
+  const table = page.getByRole('table', { name: 'Users' });
+  await expect(table.getByRole('button', { name: /^Ann/ })).toBeVisible();
+  await ready(page);
+  const rowToken = await token(page, '--size-row');
+  const control = await token(page, '--size-control');
+
+  const tops = await table
+    .locator('tr')
+    .evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().top));
+  expect(tops).toHaveLength(4);
+  const pitches = tops.slice(1).map((top, index) => top - (tops[index] ?? 0));
+  expect(pitches).toEqual([rowToken, rowToken, rowToken]);
+
+  await page.getByRole('button', { name: 'Add user' }).click();
+  const form = page.getByRole('form', { name: 'New user' });
+  await expect(form).toBeVisible();
+  await ready(page);
+  const measured = {
+    nameField: form.getByLabel('Name').locator('..'),
+    levelChoice: form.getByRole('radiogroup', { name: 'Level' }),
+    scopeChoice: form.getByRole('radiogroup', { name: /^Cameras they may watch/ }),
+    firstSignInChoice: form.getByRole('radiogroup', { name: 'First sign-in' }),
+    save: page.getByRole('complementary').getByRole('button', { name: 'Add and invite' }),
+    cancel: page.getByRole('complementary').getByRole('button', { name: 'Cancel' }),
+  };
+  for (const [name, locator] of Object.entries(measured)) {
+    expect((await rect(locator)).height, name).toBe(control);
+  }
+  // The permission boxes are the checkbox token wide.
+  await form.getByRole('radio', { name: 'Custom' }).check({ force: true });
+  expect((await rect(form.getByRole('checkbox', { name: 'Live', exact: true }))).width).toBe(
+    await token(page, '--size-check'),
+  );
+});
+
 test('modal: width, padding, radius and button row equal the tokens', async ({ page }) => {
   await openDevices(page);
   await ready(page);
@@ -261,4 +300,21 @@ test('modal: width, padding, radius and button row equal the tokens', async ({ p
   expect(cancel.y - (password.y + password.height)).toBe(padding);
   expect(box.y + box.height - (cancel.y + cancel.height)).toBe(padding);
   expect(box.x + box.width - (proceed.x + proceed.width)).toBe(padding);
+});
+
+test('notifications: a channel toggle is one rail item square, the pair side by side', async ({
+  page,
+}) => {
+  await page.goto('./#/settings/notifications');
+  await expect(page.getByRole('heading', { name: 'What to notify' })).toBeVisible();
+  await ready(page);
+  const item = await token(page, '--size-rail-item');
+  expect(item).toBe(44);
+
+  const bell = await rect(page.getByRole('button', { name: 'Push for Camera goes offline' }));
+  const envelope = await rect(page.getByRole('button', { name: 'E-mail for Camera goes offline' }));
+  expect([bell.width, bell.height]).toEqual([item, item]);
+  expect([envelope.width, envelope.height]).toEqual([item, item]);
+  expect(envelope.x - (bell.x + bell.width)).toBe(await token(page, '--space-1'));
+  expect(envelope.y).toBe(bell.y);
 });

@@ -23,7 +23,7 @@ internal sealed class SimulatedCameraHandler(OnvifResponder responder) : HttpMes
         }
 
         string body = request.Content is null ? string.Empty : await request.Content.ReadAsStringAsync(cancellationToken);
-        OnvifReply reply = responder.Handle(body, request.RequestUri!.Authority);
+        OnvifReply reply = await responder.HandleAsync(body, request.RequestUri!.Authority, request.RequestUri.AbsolutePath, cancellationToken);
         return new HttpResponseMessage((HttpStatusCode)reply.Status)
         {
             Content = new StringContent(reply.Body, Encoding.UTF8, "application/soap+xml"),

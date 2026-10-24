@@ -2017,6 +2017,7 @@ a.cardStorage:hover {
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-card);
   background: var(--color-surface-raised);
+  overscroll-behavior: contain;
 }
 
 .scrollerDate {
@@ -2148,6 +2149,7 @@ a.cardStorage:hover {
   border-radius: var(--radius-control);
   cursor: pointer;
   touch-action: none;
+  overscroll-behavior: contain;
   user-select: none;
 }
 
@@ -2465,6 +2467,17 @@ a.cardStorage:hover {
     flex-wrap: wrap;
     align-content: center;
     row-gap: var(--space-1);
+  }
+
+  /*
+   * On a phone the bar has "Add to case" as well: the buttons sit 4 px apart so that the bar stays
+   * two rows at 360 px (the time and four buttons on the first, the end group on the second).
+   */
+  @media (max-width: 599px) {
+    .liveStagedPage[data-mode='playback'] .stageBar,
+    .liveStagedPage[data-mode='playback'] .stageBarEnd {
+      column-gap: var(--space-1);
+    }
   }
 
   .liveStagedPage .tileStaged {
@@ -3157,6 +3170,194 @@ a.cardStorage:hover {
 /* The account menu's rows are targets of 44 px at least on a phone. */
 @media (max-width: 599px) {
   .menuItem {
+    min-height: var(--size-touch);
+  }
+}
+
+/* ---------- Logs (Task 28) ---------- */
+.logScreen {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+}
+
+.logContent {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding: var(--space-4);
+}
+
+.logToolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.logCameras > div:first-child {
+  width: 100%;
+}
+
+.logCameras,
+.logTime {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.logGlyph {
+  display: inline-flex;
+  color: var(--color-text-secondary);
+}
+
+.logName {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  color: var(--color-text-primary);
+}
+
+.logSource {
+  color: var(--color-text-tertiary-small);
+}
+
+.logSeverity {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* Descriptions wrap: a log row is read, so it is allowed to be taller than one line. */
+.logTable td,
+.logTable th {
+  height: auto;
+  min-height: var(--size-row);
+  padding-block: var(--space-2);
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+.logMore {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-4) 0;
+}
+
+/* A new event shows a short highlight behind its time, then settles. */
+.logFresh {
+  padding: var(--space-0-5) var(--space-1);
+  border-radius: var(--radius-control);
+  background: var(--color-accent-subtle);
+  animation: logFresh 3s ease-out forwards;
+}
+
+@keyframes logFresh {
+  to {
+    background: transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .logFresh {
+    animation: none;
+  }
+}
+
+.logCards {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.logCard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3) 0;
+  border-top: var(--border-width) solid var(--color-border);
+  overflow-wrap: anywhere;
+}
+
+.logCard:last-child {
+  border-bottom: var(--border-width) solid var(--color-border);
+}
+
+.logCardHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.logCardText {
+  color: var(--color-text-secondary);
+}
+
+.logCardMeta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+  color: var(--color-text-tertiary-small);
+}
+
+.logPhoneTools {
+  display: flex;
+  flex: 1 1 100%;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.logPhoneTools > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.logFilterCount {
+  margin-left: var(--space-1);
+  color: var(--color-text-accent);
+}
+
+@media (max-width: 599px) {
+  .logContent {
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .logToolbar .logTabs {
+    width: 100%;
+    height: auto;
+  }
+
+  .logToolbar .logTabs button,
+  .logFilterButton,
+  .logPhoneTools input {
+    min-height: var(--size-touch);
+  }
+
+  .logToolbar .logTabs button {
+    flex: 1;
+  }
+
+  /* Every control of the filter sheet and the list's foot is a 44 px target at least. */
+  .logTouch {
+    min-height: var(--size-touch);
+    min-width: var(--size-touch);
+  }
+
+  .logSheet ul li {
+    min-height: var(--size-touch);
+  }
+
+  .logSheet li label {
+    width: 100%;
     min-height: var(--size-touch);
   }
 }

@@ -78,6 +78,10 @@ public sealed class LogDatabase : IDisposable
         CREATE INDEX audit_by_time ON audit (at_ms);
         CREATE INDEX audit_by_action ON audit (action, at_ms);
         """,
+        """
+        CREATE INDEX audit_by_actor ON audit (actor_name COLLATE NOCASE);
+        CREATE INDEX audit_by_actor_id ON audit (actor_id);
+        """,
     ];
 
     public static int SchemaVersion => Migrations.Count;

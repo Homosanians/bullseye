@@ -2,6 +2,7 @@ import { Maximize, Minimize, Pause, Play } from 'lucide-react';
 import { useMemo, useState, type RefObject } from 'react';
 import type { StreamRole } from '../api/types';
 import { Icon } from '../components/Icon';
+import { AddToCaseButton } from './cases/AddToCaseDialog';
 import { SegmentedControl } from '../components/SegmentedControl';
 import type { ZoomStore } from '../video/zoomStore';
 import type { PlaybackState } from '../video/recordedPlayer';
@@ -26,7 +27,7 @@ import {
   type StepId,
 } from './stepping';
 import { useFullscreen } from './useFullscreen';
-import { ZoneClock } from './zoneClock';
+import { useZoneClock } from './useZoneClock';
 import { ZoomControl } from './ZoomControl';
 
 /** The states in which there is a picture to pause or play. */
@@ -76,6 +77,8 @@ export interface PlaybackControlsProps {
   neighbours?: Neighbours | null;
   /** Back to live (the L key). */
   onLive?: () => void;
+  /** The camera of the one-camera view: with it, the bar offers "Add to case" (the grid has none). */
+  caseCamera?: string;
 }
 
 /**
@@ -97,8 +100,9 @@ export function PlaybackControls({
   fallbackAt = null,
   neighbours = null,
   onLive,
+  caseCamera,
 }: PlaybackControlsProps) {
-  const clock = useMemo(() => new ZoneClock(), []);
+  const clock = useZoneClock();
   const cellAt = useTime(playback.time);
   const at = cellAt ?? fallbackAt;
   const { supported: fullscreen, full, toggle: toggleFull } = useFullscreen(figure);
@@ -241,6 +245,16 @@ export function PlaybackControls({
       </StageMenuButton>
       {/* "Download a clip" goes here. */}
       <span className={styles.stageBarEnd}>
+        {/* The first of the end group, so that the left cluster is as wide as it was and the bar still wraps to two rows at 360 px. */}
+        {caseCamera !== undefined && (
+          <AddToCaseButton
+            cameraId={caseCamera}
+            cameraName={name}
+            playheadMs={at}
+            stream={playback.role}
+            className={styles.stageButton}
+          />
+        )}
         <ShortcutsHelp mode="playback" />
         {zoom && <ZoomControl name={name} store={zoom} announce={announce} />}
         {streams.includes('main') && streams.includes('sub') && (

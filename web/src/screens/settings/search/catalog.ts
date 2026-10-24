@@ -8,6 +8,17 @@ import {
   SPLIT_INFO,
   STRATEGY_INFO,
 } from '../retentionText';
+import {
+  BASE_PATH_INFO,
+  CERT_ADDRESSES_INFO,
+  HOSTNAMES_INFO,
+  HOST_NAME_INFO,
+  HTTP_PORT_INFO,
+  HTTPS_PORT_INFO,
+  PROXY_INFO,
+  PUBLIC_ADDRESS_INFO,
+  TRUSTED_PROXIES_INFO,
+} from '../networkText';
 import type { SettingsScope } from '../useSettingsScope';
 import { words } from './match';
 import type { IndexedRow } from './rank';
@@ -37,7 +48,14 @@ export const CARD_IDS = [
   'cameras.finding',
   'cameras.certificates',
   'cameras.ptz',
+  'time.box',
+  'time.cameras',
+  'network.facts',
+  'network.public',
   'system.logs',
+  'notifications.device',
+  'notifications.offline',
+  'notifications.mail',
 ] as const;
 
 export type CardId = (typeof CARD_IDS)[number];
@@ -50,6 +68,8 @@ export interface SearchCard {
   title: string | null;
   /** The page the card is on. */
   href: string;
+  /** Only an administrator has the card (the page itself is for everyone). */
+  adminOnly?: boolean;
 }
 
 const settings = areaHref('settings');
@@ -127,7 +147,46 @@ export const SEARCH_CARDS: Readonly<Record<CardId, SearchCard>> = {
     title: 'PTZ',
     href: `${settings}/cameras`,
   },
+  'time.box': { id: 'time.box', page: ['Time'], title: 'Box time', href: `${settings}/time` },
+  'time.cameras': {
+    id: 'time.cameras',
+    page: ['Time'],
+    title: 'Cameras on time',
+    href: `${settings}/time`,
+  },
+  'network.facts': {
+    id: 'network.facts',
+    page: ['Network'],
+    title: null,
+    href: `${settings}/network`,
+  },
+  'network.public': {
+    id: 'network.public',
+    page: ['Network'],
+    title: 'Public address',
+    href: `${settings}/network`,
+  },
   'system.logs': { id: 'system.logs', page: ['System'], title: 'Logs', href: `${settings}/system` },
+  'notifications.device': {
+    id: 'notifications.device',
+    page: ['Notifications'],
+    title: 'This device',
+    href: `${settings}/notifications`,
+  },
+  'notifications.offline': {
+    id: 'notifications.offline',
+    page: ['Notifications'],
+    title: 'Offline cameras',
+    href: `${settings}/notifications`,
+    adminOnly: true,
+  },
+  'notifications.mail': {
+    id: 'notifications.mail',
+    page: ['Notifications'],
+    title: 'Mail server',
+    href: `${settings}/notifications`,
+    adminOnly: true,
+  },
 };
 
 /** "Storage & Retention › Storage › Space": where a card is, as read. */
@@ -544,6 +603,132 @@ export const CATALOG: readonly CatalogEntry[] = [
     help: 'A PTZ camera goes back to its home position after this many seconds without anyone controlling it. 0 means never. It gives way to anyone who takes control.',
     keywords: ['ptz', 'home', 'idle', 'park', 'pan tilt zoom', 'return to home', 'timeout'],
   },
+  // ---------- Time ----------
+  {
+    key: 'time.zone',
+    card: 'time.box',
+    label: 'Time zone',
+    keywords: ['timezone', 'utc', 'gmt', 'region', 'city', 'daylight saving', 'dst', 'clock'],
+  },
+  {
+    key: 'time.clock_format',
+    card: 'time.box',
+    label: 'Clock',
+    options: ['24-hour', '12-hour'],
+    keywords: ['am pm', '12h', '24h', 'time format', 'hours'],
+  },
+  {
+    key: 'time.date_format',
+    card: 'time.box',
+    label: 'Date format',
+    options: ['Day, month, year', 'Month, day, year', 'Year, month, day'],
+    keywords: ['dd mm yyyy', 'mm dd yyyy', 'yyyy mm dd', 'iso', 'dmy', 'mdy', 'ymd'],
+  },
+  {
+    key: 'clock.sync',
+    card: 'time.cameras',
+    label: 'Keep cameras on time',
+    options: ['Sync from the box', 'Use NTP server', 'Off'],
+    keywords: ['camera time', 'set time', 'drift', 'ntp', 'time sync', 'clock offset'],
+  },
+  {
+    key: 'clock.ntp_server',
+    card: 'time.cameras',
+    label: 'NTP server',
+    parent: 'clock.sync',
+    keywords: ['ntp', 'time server', 'pool', 'sntp'],
+  },
+  // ---------- Network ----------
+  {
+    key: 'label:Host name',
+    card: 'network.facts',
+    label: 'Host name',
+    help: HOST_NAME_INFO,
+    keywords: ['hostname', 'machine name', 'computer name', 'this box', 'name'],
+  },
+  {
+    key: 'label:Container',
+    card: 'network.facts',
+    label: 'Container',
+    keywords: ['docker', 'podman', 'running in a container'],
+  },
+  {
+    key: 'label:Gateway',
+    card: 'network.facts',
+    label: 'Gateway',
+    keywords: ['router', 'default route', 'ip address', 'network'],
+  },
+  {
+    key: 'label:DNS servers',
+    card: 'network.facts',
+    label: 'DNS servers',
+    keywords: ['dns', 'name server', 'resolver', 'resolve names', 'ip address'],
+  },
+  {
+    key: 'label:HTTPS port',
+    card: 'network.facts',
+    label: 'HTTPS port',
+    help: HTTPS_PORT_INFO,
+    keywords: ['port', 'tls', 'ssl', 'secure', 'BULLSEYE_HTTPS_PORT', 'BULLSEYE_PUBLIC_HTTPS_PORT'],
+  },
+  {
+    key: 'label:HTTP port',
+    card: 'network.facts',
+    label: 'HTTP port',
+    help: HTTP_PORT_INFO,
+    keywords: ['port', 'plain', 'redirect', 'BULLSEYE_HTTP_PORT'],
+  },
+  {
+    key: 'label:Proxy mode',
+    card: 'network.facts',
+    label: 'Proxy mode',
+    help: PROXY_INFO,
+    keywords: ['reverse proxy', 'nginx', 'caddy', 'traefik', 'BULLSEYE_PROXY'],
+  },
+  {
+    key: 'label:Base path',
+    card: 'network.facts',
+    label: 'Base path',
+    help: BASE_PATH_INFO,
+    keywords: ['prefix', 'subpath', 'proxy path', 'BULLSEYE_BASE_PATH'],
+  },
+  {
+    key: 'label:Trusted proxies',
+    card: 'network.facts',
+    label: 'Trusted proxies',
+    help: TRUSTED_PROXIES_INFO,
+    keywords: ['forwarded headers', 'x-forwarded-for', 'reverse proxy', 'BULLSEYE_TRUSTED_PROXIES'],
+  },
+  {
+    key: 'label:Host names',
+    card: 'network.facts',
+    label: 'Host names',
+    help: HOSTNAMES_INFO,
+    keywords: ['hostname', 'domain', 'dns name', 'allowed names', 'BULLSEYE_HOSTNAMES'],
+  },
+  {
+    key: 'label:Certificate addresses',
+    card: 'network.facts',
+    label: 'Certificate addresses',
+    help: CERT_ADDRESSES_INFO,
+    keywords: ['tls', 'https', 'self-signed', 'ip address', 'BULLSEYE_CERT_ADDRESSES'],
+  },
+  {
+    key: 'network.public_url',
+    card: 'network.public',
+    label: 'Public address',
+    help: PUBLIC_ADDRESS_INFO,
+    keywords: [
+      'public url',
+      'external address',
+      'share link',
+      'invite link',
+      'outside',
+      'domain',
+      'vpn',
+      'reverse proxy',
+    ],
+  },
   // ---------- System ----------
   {
     key: 'label:Log level',
@@ -552,6 +737,81 @@ export const CATALOG: readonly CatalogEntry[] = [
     help: 'Bullseye reads the log level when it starts, from BULLSEYE_LOG_LEVEL. Changing it here comes in a later version.',
     needs: 'system.log_rules',
     keywords: ['logging', 'debug', 'verbose', 'trace', 'BULLSEYE_LOG_LEVEL'],
+  },
+  // ---------- Notifications ----------
+  {
+    key: 'label:Push on this device',
+    card: 'notifications.device',
+    label: 'Push on this device',
+    keywords: [
+      'push',
+      'notifications',
+      'alerts',
+      'phone',
+      'browser',
+      'web push',
+      'service worker',
+      'home screen',
+      'certificate',
+      'https',
+      'bell',
+      'test',
+    ],
+  },
+  {
+    key: 'events.offline_after',
+    card: 'notifications.offline',
+    label: 'Camera counts as offline after',
+    help: 'How long a camera sends nothing before it counts as offline, and the offline notice goes out.',
+    keywords: [
+      'offline',
+      'camera offline',
+      'disconnected',
+      'lost',
+      'not responding',
+      'timeout',
+      'alert',
+      'notify',
+    ],
+  },
+  {
+    key: 'label:Mail host',
+    card: 'notifications.mail',
+    label: 'Mail host',
+    help: "The address of your mail provider's outgoing (SMTP) server.",
+    keywords: ['mail server', 'smtp', 'e-mail', 'email', 'outgoing mail', 'server address'],
+  },
+  {
+    key: 'label:Security',
+    card: 'notifications.mail',
+    label: 'Security',
+    options: ['STARTTLS', 'TLS'],
+    keywords: ['mail server', 'starttls', 'tls', 'ssl', 'e-mail', 'email', 'smtp'],
+  },
+  {
+    key: 'label:Mail port',
+    card: 'notifications.mail',
+    label: 'Mail port',
+    keywords: ['mail server', 'smtp', '587', '465', 'e-mail', 'email'],
+  },
+  {
+    key: 'label:User name',
+    card: 'notifications.mail',
+    label: 'User name',
+    keywords: ['mail server', 'smtp', 'login', 'e-mail', 'email'],
+  },
+  {
+    key: 'label:Password',
+    card: 'notifications.mail',
+    label: 'Password',
+    help: "Gmail and Yandex need an app password, made in the account's security settings.",
+    keywords: ['mail server', 'smtp', 'app password', 'gmail', 'yandex', 'e-mail', 'email'],
+  },
+  {
+    key: 'label:Mail from address',
+    card: 'notifications.mail',
+    label: 'Mail from address',
+    keywords: ['mail server', 'sender', 'smtp', 'e-mail', 'email'],
   },
 ];
 
