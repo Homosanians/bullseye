@@ -305,7 +305,8 @@ public sealed class MediaControl
             reply.Streams.Add(stream);
         }
 
-        reply.Drops.AddRange(drops.Select(drop => new Wire.DroppedRange
+        // A stall is a hole in its stream's footage (cut out above), not a drop: it is not told as one.
+        reply.Drops.AddRange(drops.Where(drop => drop.Cause != DropCause.Stall).Select(drop => new Wire.DroppedRange
         {
             Role = WireMapping.ToWire(drop.Stream),
             Range = Wired(new TimeRange(drop.Start, drop.End)),

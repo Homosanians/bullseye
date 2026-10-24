@@ -89,6 +89,12 @@ public sealed class StreamRecorder
     private readonly long _jumpGopCapTicks;
     private readonly long _maxGopBytes;
     private readonly long _logIntervalTicks;
+    private readonly long _gapThresholdTicks;
+    private readonly int _maxGaps;
+
+    // The gaps of the open segment so far, and the last one (stream ticks) that a gap past the cap is merged into.
+    private int _gapsInSegment;
+    private long _lastGapStart;
 
     private List<AccessUnit> _pending = [];
     private long _pendingBytes;
@@ -163,6 +169,8 @@ public sealed class StreamRecorder
 
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.MaxGopBytes, nameof(options));
         ArgumentOutOfRangeException.ThrowIfLessThan(options.FailureLogInterval, TimeSpan.Zero, nameof(options));
+        ArgumentOutOfRangeException.ThrowIfLessThan(options.GapThreshold, TimeSpan.Zero, nameof(options));
+        ArgumentOutOfRangeException.ThrowIfLessThan(options.MaxGapsPerSegment, 1, nameof(options));
 
         CameraId = cameraId;
         Stream = stream;
@@ -178,6 +186,8 @@ public sealed class StreamRecorder
         _jumpGopCapTicks = Ticks(options.JumpGopCap);
         _maxGopBytes = options.MaxGopBytes;
         _logIntervalTicks = Ticks(options.FailureLogInterval);
+        _gapThresholdTicks = Ticks(options.GapThreshold);
+        _maxGaps = options.MaxGapsPerSegment;
         _restartAfter = Math.Max(1, options.RestartAfterRefusedGroups);
         _restartCooldown = options.RestartCooldown;
         _time = options.Time;
@@ -336,7 +346,7 @@ public sealed class StreamRecorder
         _lastTime = unit.Time;
         if (before is { } last)
         {
-            NoteStep(unit.Time.Ticks - last.Ticks);
+            NoteStep(last, unit.Time.Ticks - last.Ticks);
         }
 
         if (unit.IsKeyframe)
@@ -404,7 +414,7 @@ public sealed class StreamRecorder
     private static long Ticks(TimeSpan span) => span.Ticks >= long.MaxValue / 9 ? long.MaxValue : span.Ticks * 9 / 1000;
 
     /// <summary>Looks at the step from the frame before to this one, and ends the segment when the step is a break.</summary>
-    private void NoteStep(long step)
+    private void NoteStep(MediaTime before, long step)
     {
         string? reason = null;
         if (step <= 0)
@@ -435,6 +445,11 @@ public sealed class StreamRecorder
             _awaitingKeyframe = true;
         }
 
+        if (reason is null && _gapThresholdTicks > 0 && _segmentStart is not null && !_awaitingKeyframe && step >= Math.Max(_gapThresholdTicks, 2 * _pace))
+        {
+            NoteGap(before.Ticks + (_pace > 0 && _pace < step ? _pace : 0), before.Ticks + step);
+        }
+
         if (step <= 0 || step > _maxSampleTicks)
         {
             return;
@@ -447,6 +462,37 @@ public sealed class StreamRecorder
         }
 
         _lastStep = step;
+    }
+
+    /// <summary>
+    /// Tells the index that the stream said nothing from <paramref name="start"/> to <paramref name="end"/> (stream ticks) and
+    /// then went on in the same segment. The file is untouched: it holds the pause as one long frame. At most
+    /// <see cref="StreamRecorderOptions.MaxGapsPerSegment"/> are told for a segment; past that a new one widens the last one
+    /// (the report of the same start with a later end), so the number of records stays bounded.
+    /// </summary>
+    private void NoteGap(long start, long end)
+    {
+        if (_report is null || end <= start)
+        {
+            return;
+        }
+
+        if (_gapsInSegment >= _maxGaps)
+        {
+            start = _lastGapStart;
+        }
+        else
+        {
+            _gapsInSegment++;
+            _lastGapStart = start;
+        }
+
+        DateTimeOffset from = FileName(new SegmentId(CameraId, Stream, new MediaTime(start).ToUtc())).StartUtc;
+        DateTimeOffset to = FileName(new SegmentId(CameraId, Stream, new MediaTime(end).ToUtc())).StartUtc;
+        if (to > from)
+        {
+            _report.Dropped(new DropRange(CameraId, Stream, from, to, DropCause.Stall));
+        }
     }
 
     /// <summary>
@@ -697,6 +743,7 @@ public sealed class StreamRecorder
 
     private void CompleteSegment()
     {
+        _gapsInSegment = 0;
         ISegmentWriter? segment = _segment;
         int fragments = _fragmentsInSegment;
         _segment = null;
@@ -730,6 +777,7 @@ public sealed class StreamRecorder
     /// <summary>Gives up the open segment without completing it. What the store already has of it stays.</summary>
     private void AbandonSegment()
     {
+        _gapsInSegment = 0;
         ISegmentWriter? segment = _segment;
         _segment = null;
         _writer = null;
