@@ -58,8 +58,8 @@ public sealed class CameraStoreTests : IDisposable
     private static CameraRecord Camera(string id, string host = "192.0.2.10") =>
         new(id, "Gate", "CameraSim", "H264 Dual", host, new Uri($"http://{host}/onvif/device_service"), "main", "sub", Created);
 
-    private static CameraSecret Secret(string password = "sim-password") =>
-        new("viewer", password, new Uri("rtsp://192.0.2.10:554/main"), new Uri("rtsp://192.0.2.10:554/sub"));
+    private static CameraSecret Secret(string password = "sim-password", string userName = "viewer") =>
+        new(userName, password, new Uri("rtsp://192.0.2.10:554/main"), new Uri("rtsp://192.0.2.10:554/sub"));
 
     private void Run(string sql, params (string Name, object Value)[] parameters)
     {
@@ -113,8 +113,8 @@ public sealed class CameraStoreTests : IDisposable
     [Fact]
     public void The_database_file_does_not_hold_the_password_in_clear()
     {
-        _store.Add(Camera("gate"), Secret("a-password-nobody-else-uses"));
-        _store.ReplaceSecret("gate", Secret("another-password-nobody-uses"));
+        _store.Add(Camera("gate"), Secret("a-password-nobody-else-uses", "login-nobody-else-uses"));
+        _store.ReplaceSecret("gate", Secret("another-password-nobody-uses", "login-nobody-else-uses"));
         _database.Dispose();
 
         string[] files = Directory.GetFiles(_directory.Path);
@@ -125,7 +125,7 @@ public sealed class CameraStoreTests : IDisposable
             Assert.DoesNotContain("a-password-nobody-else-uses", content, StringComparison.Ordinal);
             Assert.DoesNotContain("another-password-nobody-uses", content, StringComparison.Ordinal);
             Assert.DoesNotContain("rtsp://", content, StringComparison.Ordinal);
-            Assert.DoesNotContain("viewer", content, StringComparison.Ordinal);
+            Assert.DoesNotContain("login-nobody-else-uses", content, StringComparison.Ordinal);
         }
     }
 

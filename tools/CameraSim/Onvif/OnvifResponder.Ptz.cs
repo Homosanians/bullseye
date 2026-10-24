@@ -225,7 +225,7 @@ public sealed partial class OnvifResponder
         spaces += Space("ContinuousPanTiltVelocitySpace", GenericPanTilt + "VelocityGenericSpace", "-1", "1", twoAxes: true)
             + Space("ContinuousZoomVelocitySpace", GenericZoom + "VelocityGenericSpace", "-1", "1", twoAxes: false);
         return $"<tptz:PTZNode token=\"ptz_node\" FixedHomePosition=\"{(behaviour.FixedHome ? "true" : "false")}\"><tt:Name>PTZ</tt:Name><tt:SupportedPTZSpaces>{spaces}</tt:SupportedPTZSpaces>"
-            + $"<tt:MaximumNumberOfPresets>{behaviour.PresetSlots.ToString(CultureInfo.InvariantCulture)}</tt:MaximumNumberOfPresets>"
+            + $"<tt:MaximumNumberOfPresets>{(behaviour.HidesPresetLimit ? 0 : behaviour.PresetSlots).ToString(CultureInfo.InvariantCulture)}</tt:MaximumNumberOfPresets>"
             + $"<tt:HomeSupported>{(behaviour.HomeClaimed ? "true" : "false")}</tt:HomeSupported></tptz:PTZNode>";
     }
 }

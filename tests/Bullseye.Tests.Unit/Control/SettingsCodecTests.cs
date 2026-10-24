@@ -54,6 +54,15 @@ public class SettingsCodecTests
         [SettingPaths.LiveFit] = "\"cover\"",
         [SettingPaths.PtzReturnHomeAfter] = "90",
         [SettingPaths.Timestamps] = "\"arrival\"",
+        [SettingPaths.OfflineAfter] = "120",
+        [SettingPaths.PublicUrl] = "\"https://nvr.example/bullseye\"",
+        [SettingPaths.LogsAuditDays] = "730",
+        [SettingPaths.LogsEventDays] = "30",
+        [SettingPaths.ClockSync] = "\"ntp\"",
+        [SettingPaths.ClockNtpServer] = "\"ntp.example\"",
+        [SettingPaths.TimeZone] = "\"Europe/Berlin\"",
+        [SettingPaths.TimeClockFormat] = "\"12h\"",
+        [SettingPaths.TimeDateFormat] = "\"mdy\"",
     };
 
     private static readonly string[] OptionalPaths = [SettingPaths.RetentionEventDays, SettingPaths.RetentionMaxDays, SettingPaths.SpaceLimitBytes, SettingPaths.WriteQueueBudgetBytes];

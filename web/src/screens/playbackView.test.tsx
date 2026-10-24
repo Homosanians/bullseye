@@ -893,7 +893,8 @@ test('choosing a day plays from the start of that day', async () => {
   await screen.findByRole('button', { name: 'Choose a day' });
   fireEvent.click(screen.getByRole('button', { name: 'Choose a day' }));
   await screen.findByRole('dialog', { name: 'Choose a day' });
-  fireEvent.click(await screen.findByRole('button', { name: 'Sunday, October 11, 2026' }));
+  // Named "no footage" once the extent of the footage is read, which a busy machine may do before this click.
+  fireEvent.click(await screen.findByRole('button', { name: /^Sunday, October 11, 2026/ }));
 
   await waitFor(() => {
     expect(seek).toHaveBeenCalledWith(Date.parse('2026-10-11T00:00:00Z'));

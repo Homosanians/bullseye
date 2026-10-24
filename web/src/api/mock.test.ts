@@ -601,7 +601,7 @@ test('each scope lists only what may be set there, and a camera inherits until i
   const camera = await client.getCameraSettings('gate');
   const paths = (settings: Settings) => settings.values.map((value) => value.path);
 
-  expect(paths(global)).toHaveLength(40);
+  expect(paths(global)).toHaveLength(49);
   expect(paths(global)).toContain('storage.space_limit_percent');
   expect(paths(global)).not.toContain('alerts.disabled_rules');
   expect(paths(camera)).toContain('retention.total_days');
@@ -625,6 +625,20 @@ test('each scope lists only what may be set there, and a camera inherits until i
   expect(paths(camera)).toContain('ptz.return_home_after');
   expect(paths(camera)).not.toContain('storage.space_limit_percent');
   expect(paths(camera)).not.toContain('recording.segment_length');
+  // Phase 1b: the offline delay and the camera clock have a camera override; the rest is global only.
+  expect(paths(camera)).toContain('events.offline_after');
+  expect(paths(camera)).toContain('clock.sync');
+  for (const global_only of [
+    'network.public_url',
+    'logs.audit_days',
+    'logs.event_days',
+    'clock.ntp_server',
+    'time.zone',
+    'time.clock_format',
+    'time.date_format',
+  ]) {
+    expect(paths(camera)).not.toContain(global_only);
+  }
 
   await client.updateSettings({ values: { 'retention.total_days': 21 } });
   expect(entry(await client.getCameraSettings('gate'), 'retention.total_days')).toMatchObject({
@@ -916,4 +930,42 @@ test('every setting the mock lists has a built-in default in the shared copy', a
     expect(Object.hasOwn(SETTING_DEFAULTS, value.path), value.path).toBe(true);
     expect(value.value).toEqual(SETTING_DEFAULTS[value.path]);
   }
+});
+
+test('the Phase 1b settings keep the server levels and refuse what the server refuses', async () => {
+  const { client } = box();
+  const paths = (await client.getSettings()).values.map((value) => value.path);
+  expect(paths).toEqual(
+    expect.arrayContaining([
+      'events.offline_after',
+      'network.public_url',
+      'logs.audit_days',
+      'logs.event_days',
+      'clock.sync',
+      'clock.ntp_server',
+      'time.zone',
+      'time.clock_format',
+      'time.date_format',
+    ]),
+  );
+
+  for (const [path, value] of [
+    ['events.offline_after', 9],
+    ['logs.audit_days', 29],
+    ['logs.event_days', 6],
+    ['network.public_url', 'http://x.example'],
+    ['network.public_url', 'https://user:pw@x.example'],
+    ['clock.ntp_server', 'x.example:123'],
+    ['time.zone', 'Mars/Base'],
+    ['clock.sync', 'auto'],
+  ] as const) {
+    const bad = await problemOf(client.updateSettings({ values: { [path]: value } }));
+    expect(bad.errors?.map((error) => error.path)).toEqual([path]);
+    expect(JSON.stringify(bad.errors)).not.toContain('pw');
+  }
+
+  const saved = await client.updateSettings({
+    values: { 'network.public_url': 'https://nvr.example/' },
+  });
+  expect(entry(saved, 'network.public_url')?.value).toBe('https://nvr.example');
 });

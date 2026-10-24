@@ -452,3 +452,28 @@
 .ptzOverlay[data-short] .ptzPadBox {
   --pad: 96px;
 }
+
+/* The last row has no line under it: the list ends, it does not need a divider. */
+.ptzPresetRow:last-child {
+  border-bottom: 0;
+}
+
+.ptzPresetTools {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.ptzAddForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-bottom: var(--space-2);
+  border-bottom: var(--border-width) solid var(--color-border);
+}
+
+.ptzAddButtons {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}

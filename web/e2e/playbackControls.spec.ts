@@ -163,9 +163,10 @@ test('the zoomed picture keeps its arrows for panning: they do not step the play
 });
 
 test('Space after a click on a bar button is not that button pressed again', async ({ page }) => {
-  await openPlayback(page);
+  const start = await openPlayback(page);
   await bar(page).getByRole('button', { name: 'Forward 10 seconds' }).click();
-  await expect.poll(() => atOf(page)).toBeGreaterThan(0);
+  // The address moves by the step once the click has been handled: wait for that move, as it is the one the keys follow.
+  await expect.poll(() => atOf(page)).toBeGreaterThanOrEqual(start + 10_000 - 2000);
   const stepped = atOf(page);
 
   await page.keyboard.press('Space');
