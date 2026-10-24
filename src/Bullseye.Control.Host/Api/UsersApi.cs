@@ -3,6 +3,7 @@ using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Hosting;
+using Bullseye.Control.Host.Notifications;
 using Bullseye.Control.Host.Store;
 
 namespace Bullseye.Control.Host.Api;
@@ -85,7 +86,7 @@ public static class UsersApi
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
     }
 
-    private static async Task<IResult> CreateAsync(HttpContext context, AccountStore accounts, CameraStore cameras, SettingsStore settings, ILoggerFactory loggers)
+    private static async Task<IResult> CreateAsync(HttpContext context, AccountStore accounts, CameraStore cameras, SettingsStore settings, IMailSender mail, ILoggerFactory loggers)
     {
         JsonBody.Read<NewUserRequest> body = await JsonBody.ReadAsync<NewUserRequest>(context, MaxBodyBytes).ConfigureAwait(false);
         if (body.Problem is not null)
@@ -166,7 +167,7 @@ public static class UsersApi
         InviteModel? invite = null;
         if (request.Password is null)
         {
-            invite = NewInvite(context, accounts, settings, created.Id);
+            invite = await NewInviteAsync(context, accounts, settings, mail, created, loggers).ConfigureAwait(false);
         }
 
         UserRecord admin = context.SignedInUser()!;
@@ -390,7 +391,7 @@ public static class UsersApi
         return Results.NoContent();
     }
 
-    private static IResult IssueInvite(string userId, HttpContext context, AccountStore accounts, SettingsStore settings, ILoggerFactory loggers)
+    private static async Task<IResult> IssueInvite(string userId, HttpContext context, AccountStore accounts, SettingsStore settings, IMailSender mail, ILoggerFactory loggers)
     {
         if (accounts.FindUser(userId) is not { } user)
         {
@@ -402,7 +403,7 @@ public static class UsersApi
             return Problems.Invalid(new FieldError("status", "Enable this user before inviting them."));
         }
 
-        InviteModel invite = NewInvite(context, accounts, settings, userId);
+        InviteModel invite = await NewInviteAsync(context, accounts, settings, mail, user, loggers).ConfigureAwait(false);
         ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
         string adminName = context.SignedInUser()!.Name;
         ControlLog.InviteIssued(logger, adminName, userId);
@@ -448,11 +449,25 @@ public static class UsersApi
         return Results.NoContent();
     }
 
-    /// <summary>A new invite for a user, with its link. The token is in the link and nowhere else.</summary>
-    private static InviteModel NewInvite(HttpContext context, AccountStore accounts, SettingsStore settings, string userId)
+    /// <summary>
+    /// A new invite for a user, with its link. The token is in the link and nowhere else: in the answer, and in the mail when a
+    /// mail server is set and the user has an address. A mail that cannot be sent leaves <c>emailed</c> false; the answer is the same.
+    /// </summary>
+    private static async Task<InviteModel> NewInviteAsync(HttpContext context, AccountStore accounts, SettingsStore settings, IMailSender mail, UserRecord user, ILoggerFactory loggers)
     {
-        (string token, DateTimeOffset expires) = accounts.IssueInviteExpiring(userId);
-        return new InviteModel($"{BaseAddress(context, settings)}/#/invite/{token}", expires, Emailed: false);
+        (string token, DateTimeOffset expires) = accounts.IssueInviteExpiring(user.Id);
+        string link = $"{BaseAddress(context, settings)}/#/invite/{token}";
+        bool emailed = false;
+        if (mail.IsConfigured && !string.IsNullOrWhiteSpace(user.Email))
+        {
+            string admin = context.SignedInUser()!.Name;
+            var message = new MailMessage(user.Email, "[Bullseye] You are invited", $"{admin} invited you to Bullseye. Choose a password here within 72 hours: {link}");
+            emailed = await mail.SendAsync(message, context.RequestAborted).ConfigureAwait(false) is null;
+            ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
+            ControlLog.InviteMailed(logger, user.Id, emailed);
+        }
+
+        return new InviteModel(link, expires, emailed);
     }
 
     /// <summary>The address people outside the box open it by when one is set, otherwise the one this request came to.</summary>

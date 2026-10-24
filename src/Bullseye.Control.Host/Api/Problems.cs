@@ -146,6 +146,9 @@ public static class Problems
     /// </summary>
     public const string TooManyRecordings = "urn:bullseye:problem:too-many-recordings";
 
+    /// <summary>422: a test mail was asked for and no mail server is set up.</summary>
+    public const string MailNotConfigured = "urn:bullseye:problem:mail-not-configured";
+
     /// <summary>5xx: something failed on the server. Nothing about it is in the answer; the log has the type and the stack.</summary>
     public const string Internal = "urn:bullseye:problem:internal-error";
 

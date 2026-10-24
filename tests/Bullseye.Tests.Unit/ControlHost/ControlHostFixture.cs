@@ -219,6 +219,15 @@ internal sealed class ControlHostFixture : IAsyncDisposable
         builder.Services.RemoveAll<Bullseye.Control.Host.Api.ScanNetworkFacts>();
         builder.Services.AddSingleton(new Bullseye.Control.Host.Api.ScanNetworkFacts(() => [IPAddress.Parse("198.51.100.7")], InContainer: false));
         services?.Invoke(builder.Services);
+
+        // A test that registers channels of its own (fakes) is not given the product's: two channels of one name would both be asked.
+        if (builder.Services.Any(descriptor => descriptor.ServiceType == typeof(Bullseye.Control.Host.Notifications.INotificationChannel) && descriptor.ImplementationInstance is not null))
+        {
+            foreach (ServiceDescriptor product in builder.Services.Where(descriptor => descriptor.ServiceType == typeof(Bullseye.Control.Host.Notifications.INotificationChannel) && descriptor.ImplementationFactory is not null).ToList())
+            {
+                builder.Services.Remove(product);
+            }
+        }
     }
 
     /// <summary>A browser of its own: an empty cookie jar, and the given client address (null: <see cref="DefaultAddress"/>).</summary>

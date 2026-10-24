@@ -35,6 +35,7 @@ export const HEALTH_LABELS: Readonly<Record<string, string>> = {
   'index-incomplete': 'Recordings cannot all be read',
   'retention-short-history': 'Short recording history',
   'camera-clock-rate-corrected': 'Camera clock corrected',
+  'mail-failing': 'Mail is not being sent',
 };
 
 export const GENERIC_HEALTH_LABEL = 'Needs attention';

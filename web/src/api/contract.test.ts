@@ -41,14 +41,11 @@ const NOT_YET_SERVED: readonly string[] = [
   // Task 10: the event log (Task 35 adds the kinds, Task 36 the camera event path).
   'GET events/kinds',
   'GET devices/{id}/events',
-  // Tasks 16 and 17: the mail server and push (Task 15 serves the rules and the test).
+  // Task 17: push (Task 15 serves the rules and the test, Task 16 the mail server).
   'GET notifications/push/key',
   'GET notifications/push/subscriptions',
   'POST notifications/push/subscriptions',
   'DELETE notifications/push/subscriptions/{subscriptionId}',
-  'GET notifications/mail',
-  'PUT notifications/mail',
-  'DELETE notifications/mail',
   // Task 18: cases (Task 19 adds the shares).
   'GET cases',
   'POST cases',

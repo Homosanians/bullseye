@@ -998,6 +998,7 @@ export const ALERT_KINDS = [
   'index-incomplete',
   'retention-short-history',
   'camera-clock-rate-corrected',
+  'mail-failing',
 ] as const;
 
 export interface HealthAlert {
