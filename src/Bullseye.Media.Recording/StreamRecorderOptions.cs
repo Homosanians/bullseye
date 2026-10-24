@@ -54,10 +54,10 @@ public sealed class StreamRecorderOptions
     public TimeSpan GapThreshold { get; init; } = TimeSpan.FromSeconds(1);
 
     /// <summary>
-    /// The most gaps one segment gets. Past it a new gap is merged into the last one (the footage between them counts as
-    /// gap), so a stream that stalls without end costs a bounded number of records.
+    /// The most gaps one segment gets. Past it the two nearest gaps are merged (only the footage between those two counts
+    /// as gap), so a stream that stalls without end costs a bounded number of records.
     /// </summary>
-    public int MaxGapsPerSegment { get; init; } = 32;
+    public int MaxGapsPerSegment { get; init; } = 12;
 
     /// <summary>
     /// The most bytes one group of pictures may hold while it waits for its end. A camera that

@@ -49,8 +49,8 @@ namespace Bullseye.Media.Recording;
 /// <para>
 /// Gaps: a pause that is no break, and lasts at least <see cref="StreamRecorderOptions.GapThreshold"/> (1 s) or twice the
 /// stream's frame interval when that is more, is told to the index as a <see cref="DropCause.Stall"/> from where the last
-/// frame ends to the next frame (at most <see cref="StreamRecorderOptions.MaxGapsPerSegment"/> per segment; past that a new
-/// one widens the last). The file is not touched: it holds the pause as one long frame. Coverage cuts the gap out of this
+/// frame ends to the next frame (at most <see cref="StreamRecorderOptions.MaxGapsPerSegment"/> per segment; past that the two nearest are merged;
+/// a pause that is the stream's own routine, as a smart codec's, is no stall). The file is not touched: it holds the pause as one long frame. Coverage cuts the gap out of this
 /// stream's ranges only, so playback can fill the hole from the other stream. Record the truth, adapt when showing it.
 /// </para>
 /// <para>
@@ -99,9 +99,31 @@ public sealed class StreamRecorder
     private readonly long _gapThresholdTicks;
     private readonly int _maxGaps;
 
-    // The gaps of the open segment so far, and the last one (stream ticks) that a gap past the cap is merged into.
-    private int _gapsInSegment;
-    private long _lastGapStart;
+    // The gaps of the open segment, not told yet (stream ticks): told when the segment ends, at most _maxGaps of them.
+    private readonly List<PendingGap> _gaps = [];
+
+    // The long pauses (at least the gap threshold) seen in the last two minutes, marked or not, to tell a stream's
+    // routine pauses from a stall.
+    private readonly List<LongStep> _longSteps = [];
+
+    private sealed class PendingGap(long start, long end)
+    {
+        public long Start { get; } = start;
+
+        public long End { get; set; } = end;
+    }
+
+    private sealed class LongStep(long at, long length, PendingGap? gap)
+    {
+        public long At { get; } = at;
+
+        public long Length { get; } = length;
+
+        public PendingGap? Gap { get; set; } = gap;
+    }
+
+    private const long RoutineWindowTicks = 120L * MediaTime.ClockRate;
+    private const long RoutineNearTicks = 15L * MediaTime.ClockRate;
 
     private List<AccessUnit> _pending = [];
     private long _pendingBytes;
@@ -455,7 +477,7 @@ public sealed class StreamRecorder
         // Judged against the pace the stream has shown: with no pace yet (the first step of a recorder) a step proves nothing.
         if (reason is null && _gapThresholdTicks > 0 && _pace > 0 && _segmentStart is not null && !_awaitingKeyframe && step >= Math.Max(_gapThresholdTicks, 2 * _pace))
         {
-            NoteGap(before.Ticks + Math.Min(_pace, step), before.Ticks + step);
+            NoteLongStep(before.Ticks + Math.Min(_pace, step), before.Ticks + step, step);
         }
 
         if (step <= 0 || step > _maxSampleTicks)
@@ -473,33 +495,93 @@ public sealed class StreamRecorder
     }
 
     /// <summary>
-    /// Tells the index that the stream said nothing from <paramref name="start"/> to <paramref name="end"/> (stream ticks) and
-    /// then went on in the same segment. The file is untouched: it holds the pause as one long frame. At most
-    /// <see cref="StreamRecorderOptions.MaxGapsPerSegment"/> are told for a segment; past that a new one widens the last one
-    /// (the report of the same start with a later end), so the number of records stays bounded.
+    /// A pause that is no break and lasts at least the gap threshold (and twice the frame interval): the stream said nothing
+    /// from <paramref name="start"/> to <paramref name="end"/> (stream ticks) and then went on in the same segment. It is a
+    /// stall, and a gap in this stream's coverage, unless it is the stream's own routine: the pause must be longer than 1.5
+    /// times the longest routine pause of the last two minutes. A pause is routine when another long pause lies within 15 s of
+    /// it (a smart codec's bursts), so a smooth stream's lone stall is marked, a bursty stream's 2 to 3.6 s pauses are not, and
+    /// a freeze of 10 s in a bursty stream is. A pause marked before its neighbour came is taken back, unless it is that much
+    /// longer than the routine. The file is untouched either way. Gaps are told when the segment ends, at most
+    /// <see cref="StreamRecorderOptions.MaxGapsPerSegment"/> of them: past that the two nearest are merged.
     /// </summary>
-    private void NoteGap(long start, long end)
+    private void NoteLongStep(long start, long end, long step)
     {
         if (_report is null || end <= start)
         {
             return;
         }
 
-        if (_gapsInSegment >= _maxGaps)
+        _longSteps.RemoveAll(each => each.At > end || each.At < end - RoutineWindowTicks);
+        List<LongStep> neighbours = [.. _longSteps.Where(each => end - each.At <= RoutineNearTicks)];
+        List<LongStep> routine = [.. _longSteps.Where(each => neighbours.Contains(each) || _longSteps.Any(other => other != each && Math.Abs(other.At - each.At) <= RoutineNearTicks))];
+        long routineMax = routine.Count == 0 ? 0 : routine.Max(each => each.Length);
+        bool stall = step > routineMax + (routineMax / 2);
+
+        // Those that have a neighbour now are routine, unless much longer than the rest.
+        foreach (LongStep each in neighbours.Where(each => each.Gap is not null))
         {
-            start = _lastGapStart;
-        }
-        else
-        {
-            _gapsInSegment++;
-            _lastGapStart = start;
+            long others = Math.Max(step, routine.Where(other => other != each).Select(other => other.Length).DefaultIfEmpty(0).Max());
+            if (each.Length <= others + (others / 2))
+            {
+                _gaps.Remove(each.Gap!);
+                each.Gap = null;
+            }
         }
 
-        DateTimeOffset from = FileName(new SegmentId(CameraId, Stream, new MediaTime(start).ToUtc())).StartUtc;
-        DateTimeOffset to = FileName(new SegmentId(CameraId, Stream, new MediaTime(end).ToUtc())).StartUtc;
-        if (to > from)
+        PendingGap? gap = null;
+        if (stall)
         {
-            _report.Dropped(new DropRange(CameraId, Stream, from, to, DropCause.Stall));
+            gap = new PendingGap(start, end);
+            _gaps.Add(gap);
+            if (_gaps.Count > _maxGaps)
+            {
+                MergeNearestGaps();
+            }
+        }
+
+        _longSteps.Add(new LongStep(end, step, gap));
+    }
+
+    /// <summary>Merges the two gaps of the segment that lie nearest to each other: the footage between them counts as gap, and nothing else does.</summary>
+    private void MergeNearestGaps()
+    {
+        int nearest = 0;
+        for (int i = 1; i + 1 < _gaps.Count; i++)
+        {
+            if (_gaps[i + 1].Start - _gaps[i].End < _gaps[nearest + 1].Start - _gaps[nearest].End)
+            {
+                nearest = i;
+            }
+        }
+
+        PendingGap kept = _gaps[nearest];
+        PendingGap gone = _gaps[nearest + 1];
+        kept.End = gone.End;
+        _gaps.RemoveAt(nearest + 1);
+        foreach (LongStep each in _longSteps.Where(each => each.Gap == gone))
+        {
+            each.Gap = kept;
+        }
+    }
+
+    /// <summary>Tells the gaps of the segment that ends, and forgets them.</summary>
+    private void FlushGaps()
+    {
+        List<PendingGap> told = [.. _gaps];
+        _gaps.Clear();
+        if (_report is null)
+        {
+            return;
+        }
+
+        foreach (PendingGap gap in told)
+        {
+            DateTimeOffset from = FileName(new SegmentId(CameraId, Stream, new MediaTime(gap.Start).ToUtc())).StartUtc;
+            DateTimeOffset to = FileName(new SegmentId(CameraId, Stream, new MediaTime(gap.End).ToUtc())).StartUtc;
+            if (to > from)
+            {
+                _report.Dropped(new DropRange(CameraId, Stream, from, to, DropCause.Stall));
+            }
         }
     }
 
@@ -751,7 +833,7 @@ public sealed class StreamRecorder
 
     private void CompleteSegment()
     {
-        _gapsInSegment = 0;
+        FlushGaps();
         ISegmentWriter? segment = _segment;
         int fragments = _fragmentsInSegment;
         _segment = null;
@@ -785,7 +867,7 @@ public sealed class StreamRecorder
     /// <summary>Gives up the open segment without completing it. What the store already has of it stays.</summary>
     private void AbandonSegment()
     {
-        _gapsInSegment = 0;
+        FlushGaps();
         ISegmentWriter? segment = _segment;
         _segment = null;
         _writer = null;

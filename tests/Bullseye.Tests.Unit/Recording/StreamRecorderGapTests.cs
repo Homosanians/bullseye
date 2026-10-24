@@ -91,29 +91,115 @@ public class StreamRecorderGapTests
     }
 
     [Fact]
-    public async Task Past_the_cap_a_new_gap_widens_the_last_one_so_the_records_stay_bounded()
+    public async Task Past_the_cap_the_two_nearest_gaps_are_merged_and_the_footage_after_the_last_stall_stays_covered()
     {
-        StreamRecorder recorder = Recorder(new StreamRecorderOptions { MaxGapsPerSegment = 3, SegmentLength = TimeSpan.FromMinutes(5) });
-        Frames(recorder, 0, 2 * S);
-        long last = (2 * S) - F;
-        long resume = 0;
-        for (int i = 0; i < 10; i++)
+        StreamRecorder recorder = Recorder(new StreamRecorderOptions { SegmentLength = TimeSpan.FromMinutes(30) });
+        Frames(recorder, 0, S);
+        long last = S - F;
+        List<(long Start, long End)> stalls = [];
+
+        // Forty stalls of 1.5 s, 20 s apart (one pair 16 s apart: the nearest), all in one segment.
+        for (int i = 0; i < 40; i++)
         {
-            // Normal frames, then 1.5 s of nothing, ten times over.
-            resume = last + (3 * S / 2);
+            long spacing = i == 20 ? 16 * S : 20 * S;
+            long resume = last + (3 * S / 2);
+            stalls.Add((last + F, resume));
             recorder.Append(Delta(resume));
-            Frames(recorder, resume + F, resume + (10 * F));
-            last = resume + (9 * F);
+            Frames(recorder, resume + F, resume + spacing);
+            last = resume + spacing - F;
         }
 
         IReadOnlyList<DropRange> told = await Told(recorder);
 
-        // Ten stalls, three starts: the seven past the cap widen the third.
-        Assert.Equal(10, told.Count);
-        Assert.Equal(3, told.Select(drop => drop.Start).Distinct().Count());
-        DropRange widest = told.MaxBy(drop => drop.End - drop.Start);
-        Assert.Equal(told[2].Start, widest.Start);
-        Assert.Equal(StartUtc.AddMilliseconds(resume * 1000 / S), told[^1].End);
+        Assert.Single(_store.Inner.Segments);
+        Assert.True(told.Count <= 12, $"{told.Count} gaps");
+        Assert.All(told, drop => Assert.Equal(DropCause.Stall, drop.Cause));
+        DateTimeOffset At(long ticks) => StartUtc.AddMilliseconds(ticks * 1000 / S);
+        HashSet<DateTimeOffset> starts = [.. stalls.Select(stall => At(stall.Start))];
+        HashSet<DateTimeOffset> ends = [.. stalls.Select(stall => At(stall.End))];
+
+        // Every gap runs from the start of a real stall to the end of a real one, and none reaches past the last stall.
+        Assert.All(told, drop =>
+        {
+            Assert.Contains(drop.Start, starts);
+            Assert.Contains(drop.End, ends);
+        });
+        Assert.Equal(At(stalls[0].Start), told.Min(drop => drop.Start));
+        Assert.Equal(At(stalls[^1].End), told.Max(drop => drop.End));
+
+        // Footage stays covered between the gaps that were not merged: they are apart, and the last one ends at the last stall.
+        DropRange[] ordered = [.. told.OrderBy(drop => drop.Start)];
+        for (int i = 1; i < ordered.Length; i++)
+        {
+            Assert.True(ordered[i].Start > ordered[i - 1].End, "gaps that touch");
+        }
+
+        Assert.True(ordered.Length >= 6, $"{ordered.Length} gaps");
+    }
+
+    private static long Burst(StreamRecorder recorder, long start, bool key)
+    {
+        for (int i = 0; i < 10; i++)
+        {
+            long at = start + (i * F);
+            recorder.Append(i == 0 && key ? Key(at) : Delta(at));
+        }
+
+        return start + (9 * F);
+    }
+
+    [Fact]
+    public async Task A_smooth_stream_with_a_stall_of_exactly_one_second_has_a_gap()
+    {
+        StreamRecorder recorder = Recorder();
+        Frames(recorder, 0, 4 * S);
+        long resume = (4 * S) - F + S;
+        recorder.Append(Delta(resume));
+        Frames(recorder, resume + F, resume + S);
+
+        DropRange gap = Assert.Single(await Told(recorder));
+        Assert.Equal(StartUtc.AddSeconds(4), gap.Start);
+        Assert.Equal(StartUtc.AddMilliseconds((resume * 1000) / S), gap.End);
+    }
+
+    [Fact]
+    public async Task A_bursty_stream_with_pauses_of_three_seconds_has_no_gaps()
+    {
+        StreamRecorder recorder = Recorder();
+        long last = -3 * S;
+        for (int burst = 0; burst < 10; burst++)
+        {
+            last = Burst(recorder, last + (3 * S), key: burst % 2 == 0);
+        }
+
+        Assert.Empty(await Told(recorder));
+        Assert.Single(_store.Inner.Segments);
+    }
+
+    [Fact]
+    public async Task A_bursty_stream_that_freezes_for_nine_and_a_half_seconds_has_that_one_gap()
+    {
+        StreamRecorder recorder = Recorder();
+        long last = -3 * S;
+        for (int burst = 0; burst < 8; burst++)
+        {
+            last = Burst(recorder, last + (3 * S), key: burst % 2 == 0);
+        }
+
+        // The freeze: the connection stays up and nothing comes for 9.5 s; then the bursts go on.
+        long freezeStart = last + F;
+        last = Burst(recorder, last + (19 * S / 2), key: false);
+        long freezeEnd = last - (9 * F);
+        for (int burst = 0; burst < 4; burst++)
+        {
+            last = Burst(recorder, last + (3 * S), key: burst % 2 == 0);
+        }
+
+        DropRange gap = Assert.Single(await Told(recorder));
+        Assert.Equal(DropCause.Stall, gap.Cause);
+        Assert.Equal(StartUtc.AddMilliseconds(freezeStart * 1000 / S), gap.Start);
+        Assert.Equal(StartUtc.AddMilliseconds(freezeEnd * 1000 / S), gap.End);
+        Assert.Single(_store.Inner.Segments);
     }
 
     [Fact]
