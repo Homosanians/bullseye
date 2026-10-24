@@ -28,7 +28,7 @@ public sealed record EventStreamMessage(string Type, BoxEventModel Event);
 /// (until the users of Phase 1b exist to sign in as).
 /// </summary>
 /// <returns>The viewer, or null for none.</returns>
-public delegate Principal? EventViewerSource(HttpContext context);
+internal delegate Principal? EventViewerSource(HttpContext context);
 
 /// <summary>
 /// The event list and the live event stream (D7, Q3). Every route needs a session (<see cref="AccessAction.UseApp"/>)

@@ -86,6 +86,9 @@ internal sealed class ControlHostFixture : IAsyncDisposable
     /// <summary>The media core the host talks to: a <see cref="FakeMediaCore"/> unless the test registered another.</summary>
     public FakeMediaCore Media => (FakeMediaCore)Services.GetRequiredService<IMediaCore>();
 
+    /// <summary>The event log (<c>logs.sqlite</c>) the host writes to.</summary>
+    public EventStore Events => Services.GetRequiredService<EventStore>();
+
     public MediaLink Link => Services.GetRequiredService<MediaLink>();
 
     /// <summary>Stops the host as a shutdown does (ApplicationStopping, then the server); <see cref="DisposeAsync"/> still follows.</summary>
