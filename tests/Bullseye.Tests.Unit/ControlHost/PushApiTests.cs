@@ -130,6 +130,35 @@ public sealed class PushApiTests
     }
 
     [Fact]
+    public async Task An_eleventh_device_is_refused_until_one_is_removed()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await UsersApiTests.SignInAdminAsync(host);
+        using var device = new PushTestDevice();
+        string? first = null;
+        for (int number = 1; number <= 10; number++)
+        {
+            (HttpStatusCode status, JsonElement added) = await UsersApiTests.ReadAsync(await host.Client.PostAsJsonAsync(Subscriptions, Body(device, $"https://fcm.googleapis.com/fcm/send/d{number}")));
+            Assert.Equal(HttpStatusCode.Created, status);
+            first ??= added.GetProperty("id").GetString();
+        }
+
+        (HttpStatusCode refused, JsonElement problem) = await UsersApiTests.ReadAsync(await host.Client.PostAsJsonAsync(Subscriptions, Body(device, "https://fcm.googleapis.com/fcm/send/d11")));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, refused);
+        Assert.Equal("urn:bullseye:problem:validation", problem.GetProperty("type").GetString());
+        Assert.Equal("You have 10 devices with notifications. Remove one first.", problem.GetProperty("errors")[0].GetProperty("message").GetString());
+
+        // A device that is one of the ten already is a refresh, not an eleventh.
+        (HttpStatusCode again, _) = await UsersApiTests.ReadAsync(await host.Client.PostAsJsonAsync(Subscriptions, Body(device, "https://fcm.googleapis.com/fcm/send/d3", "Renamed")));
+        Assert.Equal(HttpStatusCode.Created, again);
+
+        using HttpResponseMessage removed = await host.Client.DeleteAsync($"{Subscriptions}/{first}");
+        Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
+        (HttpStatusCode fits, _) = await UsersApiTests.ReadAsync(await host.Client.PostAsJsonAsync(Subscriptions, Body(device, "https://fcm.googleapis.com/fcm/send/d11")));
+        Assert.Equal(HttpStatusCode.Created, fits);
+    }
+
+    [Fact]
     public async Task The_box_gives_its_public_key_to_a_signed_in_user_only()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();

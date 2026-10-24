@@ -7,13 +7,13 @@ namespace Bullseye.Control.Host.Notifications;
 /// </summary>
 public static class PushEndpoints
 {
-    /// <summary>The environment variable that adds exact host names to the list. For tests only; nothing in a real install sets it.</summary>
+    /// <summary>The environment variable that adds exact <c>host:port</c> entries to the list. For tests only; nothing in a real install sets it.</summary>
     public const string ExtraHostsVariable = "BULLSEYE_PUSH_EXTRA_HOSTS";
 
     /// <summary>Google (Chrome, Android), Mozilla (Firefox), Apple (Safari, iPhone) and Microsoft (Edge). Each starts with a dot, so <c>evilgoogleapis.com</c> does not match.</summary>
     public static IReadOnlyList<string> AllowedSuffixes { get; } = [".googleapis.com", ".mozilla.com", ".mozaws.net", ".push.apple.com", ".notify.windows.com"];
 
-    /// <summary>True for an absolute https URI without a login whose host ends with an allowed suffix (case-insensitive), or is a host listed in BULLSEYE_PUSH_EXTRA_HOSTS (test only).</summary>
+    /// <summary>True for an absolute https URI without a login whose host ends with an allowed suffix (case-insensitive), or is a <c>host:port</c> listed in BULLSEYE_PUSH_EXTRA_HOSTS (test only).</summary>
     public static bool IsAllowed(Uri endpoint, IReadOnlyCollection<string> extraHosts)
     {
         ArgumentNullException.ThrowIfNull(endpoint);
@@ -23,7 +23,7 @@ public static class PushEndpoints
             return false;
         }
 
-        if (extraHosts.Contains(endpoint.Host, StringComparer.OrdinalIgnoreCase))
+        if (extraHosts.Contains($"{endpoint.Host}:{endpoint.Port}", StringComparer.OrdinalIgnoreCase))
         {
             return true;
         }
@@ -55,7 +55,11 @@ public static class PushEndpoints
     public static string ForLog(string endpoint) =>
         Uri.TryCreate(endpoint, UriKind.Absolute, out Uri? parsed) ? SuffixOf(parsed) ?? "other" : "other";
 
-    /// <summary>The host names in <see cref="ExtraHostsVariable"/>, comma separated.</summary>
+    /// <summary>The <c>host:port</c> entries in <see cref="ExtraHostsVariable"/>, comma separated; an entry with no port means 443.</summary>
     public static IReadOnlyList<string> ExtraHostsFromEnvironment() =>
-        [.. (Environment.GetEnvironmentVariable(ExtraHostsVariable) ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
+        [
+            .. (Environment.GetEnvironmentVariable(ExtraHostsVariable) ?? string.Empty)
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(entry => entry.Contains(':', StringComparison.Ordinal) ? entry : entry + ":443"),
+        ];
 }

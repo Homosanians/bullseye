@@ -169,7 +169,7 @@ public sealed class PushChannelTests
     }
 
     [Fact]
-    public async Task The_named_push_client_gives_up_in_about_ten_seconds_and_follows_no_redirect()
+    public async Task The_named_push_client_gives_up_in_ten_seconds()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
 
@@ -177,6 +177,85 @@ public sealed class PushChannelTests
 
         Assert.True(client.Timeout <= TimeSpan.FromSeconds(10));
         Assert.True(WebPushSender.Limit <= TimeSpan.FromSeconds(10));
+    }
+
+    [Fact]
+    public async Task The_real_app_registers_the_push_channel()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(keepRealChannels: true);
+
+        INotificationChannel[] channels = [.. host.Services.GetServices<INotificationChannel>()];
+
+        Assert.Contains(channels, channel => channel is PushChannel { Name: "push" });
+    }
+
+    [Fact]
+    public async Task No_more_than_four_devices_are_sent_to_at_once()
+    {
+        (ControlHostFixture host, FakePushSender sender, UserRecord admin) = await HostAsync();
+        await using ControlHostFixture fixture = host;
+        for (int number = 0; number < 9; number++)
+        {
+            Add(host, admin, $"d{number}");
+        }
+
+        sender.Delay = TimeSpan.FromMilliseconds(30);
+        DeliveryResult result = await Channel(host).DeliverAsync(admin, NoticeOf(), CancellationToken.None);
+
+        Assert.Equal(DeliveryOutcome.Sent, result.Outcome);
+        Assert.Equal(9, sender.Calls.Count);
+        Assert.InRange(sender.MostAtOnce, 2, PushChannel.MaxParallelSends);
+    }
+
+    [Fact]
+    public async Task A_device_the_push_service_refuses_ten_times_in_a_row_is_removed()
+    {
+        (ControlHostFixture host, FakePushSender sender, UserRecord admin) = await HostAsync();
+        await using ControlHostFixture fixture = host;
+        Add(host, admin, "refused");
+        var store = host.Services.GetRequiredService<PushSubscriptionStore>();
+        sender.Answer = _ => new PushSendResult(PushOutcome.Failed, null, 403);
+
+        for (int number = 1; number <= 9; number++)
+        {
+            await Channel(host).DeliverAsync(admin, NoticeOf(), CancellationToken.None);
+        }
+
+        Assert.Single(store.ForUser(admin.Id));
+        await Channel(host).DeliverAsync(admin, NoticeOf(), CancellationToken.None);
+        Assert.Empty(store.ForUser(admin.Id));
+        Assert.Contains("removed after 10 refusals", host.Logs.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_device_that_fails_in_other_ways_is_kept()
+    {
+        (ControlHostFixture host, FakePushSender sender, UserRecord admin) = await HostAsync();
+        await using ControlHostFixture fixture = host;
+        Add(host, admin, "odd");
+        sender.Answer = _ => new PushSendResult(PushOutcome.Failed, null, 413);
+
+        for (int number = 1; number <= 12; number++)
+        {
+            await Channel(host).DeliverAsync(admin, NoticeOf(), CancellationToken.None);
+        }
+
+        Assert.Single(host.Services.GetRequiredService<PushSubscriptionStore>().ForUser(admin.Id));
+    }
+
+    [Fact]
+    public void A_title_too_long_for_one_push_is_cut_and_never_an_exception()
+    {
+        Notice notice = NoticeOf() with { Title = new string('T', 9000), Body = "Short." };
+
+        byte[] payload = PushChannel.PayloadFor(notice);
+
+        Assert.True(payload.Length <= WebPushCrypto.MaxPlaintextBytes);
+        using JsonDocument json = JsonDocument.Parse(payload);
+        string title = json.RootElement.GetProperty("title").GetString()!;
+        Assert.EndsWith("…", title, StringComparison.Ordinal);
+        Assert.StartsWith("TTT", title, StringComparison.Ordinal);
+        Assert.Equal("#/devices/gate", json.RootElement.GetProperty("path").GetString());
     }
 
     [Fact]
@@ -206,6 +285,14 @@ public sealed class PushChannelTests
     private sealed class FakePushSender : IPushSender
     {
         private readonly List<Call> _calls = [];
+        private int _now;
+        private int _most;
+
+        /// <summary>How long each send takes.</summary>
+        public TimeSpan Delay { get; set; }
+
+        /// <summary>The most sends that were under way at one time.</summary>
+        public int MostAtOnce => Volatile.Read(ref _most);
 
         public Func<PushSubscriptionRecord, PushSendResult> Answer { get; set; } = _ => new PushSendResult(PushOutcome.Delivered);
 
@@ -230,8 +317,21 @@ public sealed class PushChannelTests
                 _calls.Add(new Call(subscription.Id, payload.ToArray(), ttl, urgency));
             }
 
-            await Task.Yield();
-            return Answer(subscription);
+            int now = Interlocked.Increment(ref _now);
+            int seen;
+            while (now > (seen = Volatile.Read(ref _most)) && Interlocked.CompareExchange(ref _most, now, seen) != seen)
+            {
+            }
+
+            try
+            {
+                await Task.Delay(Delay);
+                return Answer(subscription);
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _now);
+            }
         }
 
         internal sealed record Call(string SubscriptionId, byte[] Payload, TimeSpan Ttl, string Urgency);

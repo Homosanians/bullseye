@@ -16,6 +16,12 @@ public sealed class PushChannel(PushSubscriptionStore subscriptions, IPushSender
     /// <summary>How long a push service keeps a message for a device that is off.</summary>
     public static readonly TimeSpan Ttl = TimeSpan.FromHours(24);
 
+    /// <summary>How many devices of one user are sent to at once.</summary>
+    public const int MaxParallelSends = 4;
+
+    /// <summary>A device the push service refused (400 or 403) this many times in a row is removed.</summary>
+    public const int PruneAfterRefusals = 10;
+
     private const string Ellipsis = "…";
 
     private static readonly JsonSerializerOptions PayloadJson = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
@@ -47,8 +53,20 @@ public sealed class PushChannel(PushSubscriptionStore subscriptions, IPushSender
         byte[] payload = PayloadFor(notice);
         string urgency = UrgencyOf(notice.Trigger);
 
-        // All devices at once: each send has a limit of its own, so the whole takes as long as the slowest and not their sum.
-        PushSendResult[] results = await Task.WhenAll(devices.Select(device => SendOneAsync(device, payload, urgency, cancellation))).ConfigureAwait(false);
+        // Up to four devices at once: each send has a limit of its own, so the whole takes a few of the slowest and not their sum.
+        using var slots = new SemaphoreSlim(MaxParallelSends);
+        PushSendResult[] results = await Task.WhenAll(devices.Select(async device =>
+        {
+            await slots.WaitAsync(cancellation).ConfigureAwait(false);
+            try
+            {
+                return await SendOneAsync(device, payload, urgency, cancellation).ConfigureAwait(false);
+            }
+            finally
+            {
+                slots.Release();
+            }
+        })).ConfigureAwait(false);
 
         if (results.Any(result => result.Outcome == PushOutcome.Delivered))
         {
@@ -73,34 +91,54 @@ public sealed class PushChannel(PushSubscriptionStore subscriptions, IPushSender
     public static byte[] PayloadFor(Notice notice)
     {
         ArgumentNullException.ThrowIfNull(notice);
-        if (Serialize(notice, notice.Body) is { } whole)
+        if (Serialize(notice, notice.Title, notice.Body) is { } whole)
         {
             return whole;
         }
 
         // The longest start of the body that fits: the fit only gets worse with length, so search for it.
-        int low = 0;
-        int high = notice.Body.Length;
+        if (Longest(notice.Body, body => Serialize(notice, notice.Title, body)) is { } cutBody)
+        {
+            return cutBody;
+        }
+
+        // Not even an empty body fits: the title is cut too (never an exception: the notice must still go).
+        return Longest(notice.Title, title => Serialize(notice, title, string.Empty))
+            ?? Serialize(notice with { Path = string.Empty, EventId = string.Empty }, string.Empty, string.Empty)!;
+    }
+
+    private static byte[]? Longest(string text, Func<string, byte[]?> serialize)
+    {
+        int low = -1;
+        int high = text.Length;
+        byte[]? best = null;
         while (low < high)
         {
             int middle = (low + high + 1) / 2;
-            if (Serialize(notice, Cut(notice.Body, middle)) is null)
+            byte[]? fitted = serialize(Cut(text, middle));
+            if (fitted is null)
             {
                 high = middle - 1;
             }
             else
             {
                 low = middle;
+                best = fitted;
             }
         }
 
-        return Serialize(notice, Cut(notice.Body, low)) ?? throw new InvalidOperationException("A notice's title and path alone do not fit in one push.");
+        return best;
     }
 
     private static string Cut(string text, int length)
     {
+        if (length <= 0)
+        {
+            return string.Empty;
+        }
+
         // Not between the halves of a surrogate pair.
-        if (length > 0 && length < text.Length && char.IsHighSurrogate(text[length - 1]))
+        if (length < text.Length && char.IsHighSurrogate(text[length - 1]))
         {
             length--;
         }
@@ -108,13 +146,13 @@ public sealed class PushChannel(PushSubscriptionStore subscriptions, IPushSender
         return text[..length] + Ellipsis;
     }
 
-    private static byte[]? Serialize(Notice notice, string body)
+    private static byte[]? Serialize(Notice notice, string title, string body)
     {
         byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(
             new
             {
                 v = 1,
-                title = notice.Title,
+                title,
                 body,
                 path = notice.Path,
                 eventId = notice.EventId,
@@ -155,6 +193,14 @@ public sealed class PushChannel(PushSubscriptionStore subscriptions, IPushSender
                 break;
             default:
                 subscriptions.Failed(device.Id);
+                if (result.Outcome == PushOutcome.Failed && result.Status is 400 or 403
+                    && subscriptions.Find(device.Id) is { } failing && failing.Failures >= PruneAfterRefusals)
+                {
+                    subscriptions.Gone(device.Id);
+                    string where = PushEndpoints.ForLog(device.Endpoint);
+                    ControlLog.PushDevicePruned(_logger, device.Id, where, failing.Failures);
+                }
+
                 break;
         }
 

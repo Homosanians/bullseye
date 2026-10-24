@@ -418,6 +418,12 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "Push device {SubscriptionId} ({Service}) is gone and was removed")]
     public static partial void PushDeviceGone(ILogger logger, string subscriptionId, string service);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Variable} is set: push is also sent to {Hosts}. This is for tests only")]
+    public static partial void PushExtraHostsEnabled(ILogger logger, string variable, string hosts);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Push device {SubscriptionId} ({Service}) was removed after {Failures} refusals in a row")]
+    public static partial void PushDevicePruned(ILogger logger, string subscriptionId, string service, int failures);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "Sending push to device {SubscriptionId} failed ({ErrorType})")]
     public static partial void PushSenderThrew(ILogger logger, string subscriptionId, string errorType);
 }

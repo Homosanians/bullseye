@@ -31,7 +31,7 @@ public sealed class WebPushSenderTests : IDisposable
         _device.Dispose();
     }
 
-    private WebPushSender Sender(Handler handler, string? contact = null, string[]? extraHosts = null) => new(
+    private WebPushSender Sender(HttpMessageHandler handler, string? contact = null, string[]? extraHosts = null) => new(
         new Factory(handler),
         _signer,
         () => contact,
@@ -134,6 +134,72 @@ public sealed class WebPushSenderTests : IDisposable
     }
 
     [Fact]
+    public async Task A_retry_after_given_as_a_date_is_the_time_until_then()
+    {
+        var handler = new Handler(_ =>
+        {
+            var busy = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
+            busy.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(_time.GetUtcNow().AddSeconds(90));
+            return busy;
+        });
+
+        PushSendResult result = await Sender(handler).SendDetailedAsync(_device.Subscription(Endpoint), Payload(), TimeSpan.FromHours(1), "normal", CancellationToken.None);
+
+        Assert.Equal(TimeSpan.FromSeconds(90), result.RetryAfter);
+    }
+
+    [Fact]
+    public async Task A_retry_after_date_in_the_past_asks_for_no_wait()
+    {
+        var handler = new Handler(_ =>
+        {
+            var busy = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
+            busy.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(_time.GetUtcNow().AddMinutes(-5));
+            return busy;
+        });
+
+        PushSendResult result = await Sender(handler).SendDetailedAsync(_device.Subscription(Endpoint), Payload(), TimeSpan.FromHours(1), "normal", CancellationToken.None);
+
+        Assert.Equal(PushOutcome.Retry, result.Outcome);
+        Assert.Null(result.RetryAfter);
+    }
+
+    [Fact]
+    public async Task A_send_that_hangs_is_a_retry_after_ten_seconds_on_the_clock()
+    {
+        using var hang = new Hanging();
+        Task<PushOutcome> send = Sender(hang).SendAsync(_device.Subscription(Endpoint), Payload(), TimeSpan.FromHours(1), "normal", CancellationToken.None);
+        await hang.Started.Task.WaitAsync(TimeSpan.FromSeconds(30));
+
+        _time.Advance(TimeSpan.FromSeconds(9));
+        Assert.False(send.IsCompleted);
+        _time.Advance(TimeSpan.FromSeconds(1));
+
+        Assert.Equal(PushOutcome.Retry, await send.WaitAsync(TimeSpan.FromSeconds(30)));
+    }
+
+    [Fact]
+    public void The_push_client_is_built_without_a_redirect_a_cookie_or_a_long_connect()
+    {
+        using SocketsHttpHandler handler = WebPushSender.CreateHandler();
+
+        Assert.False(handler.AllowAutoRedirect);
+        Assert.False(handler.UseCookies);
+        Assert.Equal(TimeSpan.FromSeconds(5), handler.ConnectTimeout);
+    }
+
+    [Fact]
+    public void Hosts_added_for_tests_are_called_out_in_a_warning_at_start()
+    {
+        _ = Sender(new Handler(_ => new HttpResponseMessage(HttpStatusCode.Created)), extraHosts: ["push.test:8443"]);
+
+        CapturedLogs.Line line = Assert.Single(_logs.Lines);
+        Assert.Equal(LogLevel.Warning, line.Level);
+        Assert.Contains("push.test:8443", line.ToString(), StringComparison.Ordinal);
+        Assert.Contains("BULLSEYE_PUSH_EXTRA_HOSTS", line.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task A_wait_longer_than_an_hour_is_cut_to_an_hour()
     {
         var handler = new Handler(_ =>
@@ -213,6 +279,18 @@ public sealed class WebPushSenderTests : IDisposable
     {
         string padded = text.Replace('-', '+').Replace('_', '/');
         return Convert.FromBase64String(padded.PadRight(padded.Length + ((4 - (padded.Length % 4)) % 4), '='));
+    }
+
+    private sealed class Hanging : HttpMessageHandler
+    {
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Started.TrySetResult();
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            return new HttpResponseMessage(HttpStatusCode.Created);
+        }
     }
 
     private sealed class Factory(HttpMessageHandler handler) : IHttpClientFactory

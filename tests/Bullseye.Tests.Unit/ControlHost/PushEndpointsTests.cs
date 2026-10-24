@@ -35,15 +35,17 @@ public sealed class PushEndpointsTests
     }
 
     [Fact]
-    public void A_host_listed_for_tests_is_taken_and_only_that_exact_host()
+    public void A_host_and_port_listed_for_tests_is_taken_and_only_that_one()
     {
-        string[] extra = ["push.test"];
+        string[] extra = ["push.test:8443"];
 
         Assert.True(PushEndpoints.IsAllowed(new Uri("https://push.test:8443/x"), extra));
-        Assert.True(PushEndpoints.IsAllowed(new Uri("https://PUSH.test/x"), extra));
-        Assert.False(PushEndpoints.IsAllowed(new Uri("https://other.push.test/x"), extra));
-        Assert.False(PushEndpoints.IsAllowed(new Uri("http://push.test/x"), extra));
-        Assert.False(PushEndpoints.IsAllowed(new Uri("https://u:p@push.test/x"), extra));
+        Assert.True(PushEndpoints.IsAllowed(new Uri("https://PUSH.test:8443/x"), extra));
+        Assert.False(PushEndpoints.IsAllowed(new Uri("https://push.test/x"), extra));
+        Assert.False(PushEndpoints.IsAllowed(new Uri("https://push.test:9443/x"), extra));
+        Assert.False(PushEndpoints.IsAllowed(new Uri("https://other.push.test:8443/x"), extra));
+        Assert.False(PushEndpoints.IsAllowed(new Uri("http://push.test:8443/x"), extra));
+        Assert.False(PushEndpoints.IsAllowed(new Uri("https://u:p@push.test:8443/x"), extra));
     }
 
     [Fact]

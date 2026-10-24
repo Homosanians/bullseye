@@ -253,6 +253,23 @@ public sealed class NotificationDispatcherTests
     }
 
     [Fact]
+    public async Task A_service_that_asks_for_three_hours_is_waited_for_one()
+    {
+        var push = new FakeNotificationChannel("push") { Outcome = number => number == 1 ? DeliveryOutcome.Retry : DeliveryOutcome.Sent, RetryAfter = TimeSpan.FromHours(3) };
+        await using ControlHostFixture host = await HostAsync(push);
+        BoxEvent offline = Raise(host, SystemEventKinds.CameraOffline, "gate");
+        await HandleAsync(host.Services.GetRequiredService<NotificationDispatcher>(), offline);
+
+        host.Time.Advance(TimeSpan.FromMinutes(59));
+        await host.Services.GetRequiredService<NotificationDispatcher>().DeliverDueAsync(CancellationToken.None);
+        Assert.Single(push.Calls);
+
+        host.Time.Advance(TimeSpan.FromMinutes(2));
+        await host.Services.GetRequiredService<NotificationDispatcher>().DeliverDueAsync(CancellationToken.None);
+        Assert.Equal(2, push.Calls.Count);
+    }
+
+    [Fact]
     public async Task A_retry_over_an_hour_old_and_a_send_that_was_cut_off_are_set_aside_at_start()
     {
         var push = new FakeNotificationChannel("push") { Outcome = _ => DeliveryOutcome.Retry };

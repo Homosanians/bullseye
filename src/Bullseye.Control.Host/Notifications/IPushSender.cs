@@ -19,7 +19,7 @@ public enum PushOutcome
 }
 
 /// <summary><see cref="PushOutcome"/> with the wait the push service asked for (<c>Retry-After</c>), when it did.</summary>
-public readonly record struct PushSendResult(PushOutcome Outcome, TimeSpan? RetryAfter = null);
+public readonly record struct PushSendResult(PushOutcome Outcome, TimeSpan? RetryAfter = null, int? Status = null);
 
 /// <summary>Sends one push to one device.</summary>
 public interface IPushSender

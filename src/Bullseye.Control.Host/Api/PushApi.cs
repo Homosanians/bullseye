@@ -32,6 +32,9 @@ public static class PushApi
     public const int MaxEndpointLength = 2048;
     public const int MaxLabelLength = 100;
 
+    /// <summary>The most devices one user may have set up for push.</summary>
+    public const int MaxDevicesPerUser = 10;
+
     private const int PublicKeyBytes = 65;
     private const int AuthBytes = 16;
 
@@ -91,6 +94,13 @@ public static class PushApi
         {
             ControlLog.PushEndpointRefused(logger, user.Id);
             return Problems.Of(StatusCodes.Status422UnprocessableEntity, Problems.PushEndpointRefused, "This push service is not one Bullseye sends to.");
+        }
+
+        // A device that is already the user's (the same address) is a refresh, not one more.
+        IReadOnlyList<PushSubscriptionRecord> own = store.ForUser(user.Id);
+        if (own.Count >= MaxDevicesPerUser && !own.Any(device => device.Endpoint == endpoint.AbsoluteUri))
+        {
+            return Problems.Invalid(new FieldError("endpoint", $"You have {MaxDevicesPerUser} devices with notifications. Remove one first."));
         }
 
         var errors = new List<FieldError>();

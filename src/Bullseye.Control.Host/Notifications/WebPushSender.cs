@@ -49,7 +49,15 @@ public sealed class WebPushSender : IPushSender
         _extraHosts = extraHosts;
         _time = time;
         _logger = loggers.CreateLogger(ControlLog.HostCategory);
+        if (extraHosts.Count > 0)
+        {
+            string hosts = string.Join(", ", extraHosts);
+            ControlLog.PushExtraHostsEnabled(_logger, PushEndpoints.ExtraHostsVariable, hosts);
+        }
     }
+
+    /// <summary>The handler of the <c>push</c> client: 5 s to connect, no redirect, no cookie.</summary>
+    public static SocketsHttpHandler CreateHandler() => new() { ConnectTimeout = TimeSpan.FromSeconds(5), AllowAutoRedirect = false, UseCookies = false };
 
     public async Task<PushOutcome> SendAsync(PushSubscriptionRecord subscription, ReadOnlyMemory<byte> payload, TimeSpan ttl, string urgency, CancellationToken cancellation) =>
         (await SendDetailedAsync(subscription, payload, ttl, urgency, cancellation).ConfigureAwait(false)).Outcome;
@@ -106,7 +114,7 @@ public sealed class WebPushSender : IPushSender
                 ControlLog.PushRefused(_logger, subscription.Id, where, (int)response.StatusCode);
             }
 
-            return new PushSendResult(outcome, outcome == PushOutcome.Retry ? RetryAfterOf(response) : null);
+            return new PushSendResult(outcome, outcome == PushOutcome.Retry ? RetryAfterOf(response) : null, (int)response.StatusCode);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {

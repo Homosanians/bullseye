@@ -98,15 +98,16 @@ internal sealed class ControlHostFixture : IAsyncDisposable
     /// <summary>One pass of the media link, so that what the API reads is what the media core says now.</summary>
     public Task SyncAsync() => Link.SyncOnceAsync(CancellationToken.None);
 
-    public static Task<ControlHostFixture> StartAsync(Action<IServiceCollection>? services = null, bool withAdmin = true, Func<ControlOptions, ControlOptions>? options = null) =>
-        StartAsync(services, withAdmin, https: false, options: options);
+    public static Task<ControlHostFixture> StartAsync(Action<IServiceCollection>? services = null, bool withAdmin = true, Func<ControlOptions, ControlOptions>? options = null, bool keepRealChannels = false) =>
+        StartAsync(services, withAdmin, https: false, options: options, keepRealChannels: keepRealChannels);
 
     /// <param name="services">Changes to the services after the fixture's own.</param>
     /// <param name="withAdmin">Make the admin from the environment options at start.</param>
     /// <param name="https">Send every request as HTTPS, as a browser on the LAN does.</param>
     /// <param name="routes">Routes to add to the built application before it starts.</param>
     /// <param name="options">Changes to the options the fixture starts with (<see cref="OptionsFor"/>).</param>
-    public static async Task<ControlHostFixture> StartAsync(Action<IServiceCollection>? services, bool withAdmin, bool https, Action<WebApplication>? routes = null, Func<ControlOptions, ControlOptions>? options = null)
+    /// <param name="keepRealChannels">True to keep the notification channels the app registers (push, e-mail) instead of starting with none; for a test of the real wiring.</param>
+    public static async Task<ControlHostFixture> StartAsync(Action<IServiceCollection>? services, bool withAdmin, bool https, Action<WebApplication>? routes = null, Func<ControlOptions, ControlOptions>? options = null, bool keepRealChannels = false)
     {
         var directory = new TempDirectory();
         var time = new ManualTimeProvider(new DateTimeOffset(2026, 10, 13, 8, 0, 0, TimeSpan.Zero));
@@ -117,7 +118,7 @@ internal sealed class ControlHostFixture : IAsyncDisposable
         WebApplication app;
         try
         {
-            app = ControlApp.Build(started, builder => Configure(builder, time, logs, services));
+            app = ControlApp.Build(started, builder => Configure(builder, time, logs, services, keepRealChannels: keepRealChannels));
         }
         catch
         {
@@ -162,7 +163,7 @@ internal sealed class ControlHostFixture : IAsyncDisposable
 
     /// <summary>What the fixture does to the composition root, for a test that builds the host itself.</summary>
     /// <param name="testServer">False for a test that listens on a real socket (Kestrel).</param>
-    public static void Configure(WebApplicationBuilder builder, ManualTimeProvider time, CapturedLogs logs, Action<IServiceCollection>? services = null, bool testServer = true)
+    public static void Configure(WebApplicationBuilder builder, ManualTimeProvider time, CapturedLogs logs, Action<IServiceCollection>? services = null, bool testServer = true, bool keepRealChannels = false)
     {
         ArgumentNullException.ThrowIfNull(builder);
         if (testServer)
@@ -191,7 +192,10 @@ internal sealed class ControlHostFixture : IAsyncDisposable
         builder.Services.AddSingleton<IStartupFilter, TestAddressFilter>();
 
         // The real channels (push, e-mail) would answer for the matrix in tests that mean to use a fake; a test that wants one adds it.
-        builder.Services.RemoveAll<INotificationChannel>();
+        if (!keepRealChannels)
+        {
+            builder.Services.RemoveAll<INotificationChannel>();
+        }
 
         // The background parts of the logs (the audit writer, the daily purges, the system event watch) keep timers on the test clock,
         // and tests that read what timers the code under test sets (the media link's) would read these too. Left out unless a test

@@ -350,7 +350,7 @@ public static class ControlApp
         // 10 s in all, no redirect, no cookie, so a hung push service cannot stall the notifications behind it.
         builder.Services.AddSingleton(services => new VapidSigner(VapidKey(options), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddHttpClient(WebPushSender.ClientName, client => client.Timeout = WebPushSender.Limit)
-            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(5), AllowAutoRedirect = false, UseCookies = false })
+            .ConfigurePrimaryHttpMessageHandler(WebPushSender.CreateHandler)
             .RemoveAllLoggers();
         builder.Services.AddSingleton(new PushHosts(PushEndpoints.ExtraHostsFromEnvironment()));
         builder.Services.AddSingleton<IPushSender>(services => new WebPushSender(
