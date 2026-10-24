@@ -28,13 +28,17 @@ public static class DeviceApi
             MediaLinkSnapshot known = link.Snapshot;
             StoredSettings stored = settings.Snapshot();
 
-            // The list holds the cameras in the caller's view scope (Task 13 refines it by the Live permission).
-            CameraScope view = context.SignedInUser()!.ViewScope;
-            return new ListModel<DeviceModel>([.. cameras.List().Where(camera => view.Contains(camera.Id)).Select(camera => states.Model(camera, known, stored.Resolve(camera.Id).Settings))]);
+            // The list holds the cameras the caller may watch (their view scope and the Live permission). Where they may not edit
+            // the camera they see its name and state but not where it is: no address and no certificate.
+            Principal? who = context.Principal();
+            return new ListModel<DeviceModel>([.. cameras.List()
+                .Where(camera => AccessControl.Decide(who, AccessAction.ViewLive, camera.Id).Allowed)
+                .Select(camera => states.Model(camera, known, stored.Resolve(camera.Id).Settings))
+                .Select(model => AccessControl.Decide(who, AccessAction.EditCamera, model.Id).Allowed ? model : model with { Address = string.Empty, Certificate = null, OfferedCertificate = null })]);
         })
         .WithName("ListDevices").WithTags("Devices")
 
-        // UseApp: any signed-in user. Task 13 narrows the list to the cameras the user may see; this task changed only the action.
+        // UseApp: any signed-in user; the list is cut to the cameras they may watch.
         .RequireAccess(AccessAction.UseApp)
         .Produces<ListModel<DeviceModel>>();
 
