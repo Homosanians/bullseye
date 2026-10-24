@@ -250,7 +250,7 @@ public class StreamTuneApiTests
     {
         using Microsoft.Data.Sqlite.SqliteConnection connection = host.Services.GetRequiredService<ControlDatabase>().Connect();
         using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
-        command.CommandText = "UPDATE users SET role = $role;";
+        command.CommandText = "UPDATE users SET role = $role, edit_scope = '{\"kind\":\"allExcept\",\"cameras\":[]}';";
         command.Parameters.AddWithValue("$role", role);
         command.ExecuteNonQuery();
     }

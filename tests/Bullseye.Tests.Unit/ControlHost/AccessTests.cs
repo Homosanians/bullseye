@@ -14,7 +14,19 @@ public class AccessTests
 {
     /// <summary>The routes that answer without a session. Nothing is added here without a reason in the report.</summary>
     /// <remarks><c>GET health/ready</c> (Task 30): the container's health check has no session, and the answer names no camera.</remarks>
-    private static readonly string[] Open = ["GET api/v1/session", "POST api/v1/session", "POST api/v1/setup", "GET api/v1/health/ready"];
+    /// <remarks>
+    /// <c>POST invites/inspect</c> and <c>POST invites/accept</c> (Task 9): the person opening an invite has no account yet; the
+    /// token is the credential, guessing is throttled like a sign-in, and a token that is wrong, used or expired gets one answer.
+    /// </remarks>
+    private static readonly string[] Open =
+    [
+        "GET api/v1/session",
+        "POST api/v1/session",
+        "POST api/v1/setup",
+        "GET api/v1/health/ready",
+        "POST api/v1/invites/inspect",
+        "POST api/v1/invites/accept",
+    ];
 
     private static string PathOf(RouteEndpoint endpoint) => (endpoint.RoutePattern.RawText ?? string.Empty).TrimStart('/');
 
@@ -24,7 +36,7 @@ public class AccessTests
     private static bool IsApi(RouteEndpoint endpoint) => PathOf(endpoint) == "api" || PathOf(endpoint).StartsWith("api/", StringComparison.OrdinalIgnoreCase);
 
     [Fact]
-    public async Task Every_api_route_states_its_access_action_or_is_one_of_the_four_open_ones()
+    public async Task Every_api_route_states_its_access_action_or_is_one_of_the_open_ones()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
         RouteEndpoint[] all = [.. host.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()];

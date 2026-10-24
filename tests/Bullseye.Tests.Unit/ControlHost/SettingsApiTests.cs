@@ -472,7 +472,7 @@ public class SettingsApiTests
     public async Task The_global_settings_are_an_admins_and_a_cameras_are_an_editors(string role, HttpStatusCode global, HttpStatusCode camera)
     {
         await using ControlHostFixture host = await HostAsync(withCamera: true);
-        Run(host, $"UPDATE users SET role = '{role}';");
+        Run(host, $"UPDATE users SET role = '{role}', edit_scope = '{{\"kind\":\"allExcept\",\"cameras\":[]}}';");
 
         using HttpResponseMessage readGlobal = await host.Client.GetAsync("api/v1/settings");
         (HttpStatusCode changeGlobal, _, _) = await SetAsync(host.Client, "settings", new() { [SettingPaths.RetentionTotalDays] = 9 });
