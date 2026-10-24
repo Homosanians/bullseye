@@ -262,7 +262,8 @@ test('the one-camera view is stacked: the picture, its bar, the scroller on its 
   // Tap on the scale: later is to the right, so a tap left of the middle is in the past.
   const box = await scale.boundingBox();
   if (!box) throw new Error('no scale box');
-  await page.touchscreen.tap(box.x + box.width * 0.4, box.y + box.height / 2);
+  // Above the marks of the camera's events (a tap on a mark opens the mark: event-marks tests).
+  await page.touchscreen.tap(box.x + box.width * 0.4, box.y + box.height / 4);
   await expect(page).toHaveURL(/#\/live\/gate\?at=\d+$/);
   const picked = Number(new URL(page.url()).hash.split('at=')[1]);
   expect(picked).toBeLessThan(Date.now());
