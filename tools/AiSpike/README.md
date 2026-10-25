@@ -31,3 +31,7 @@ docker compose -p bullseye-dev -f tools/AiSpike/compose.yaml run --rm aispike --
 Only as a one-off container of the `bullseye-dev` project. The image is built on the build machine only. Models come from
 the git-ignored folder `AISPIKE_MODELS` (see `tools/ModelExport`); the captured units, frames and the owner's clips stay in
 git-ignored folders and are never committed.
+
+## Lifetime
+
+This project is throwaway: it is built by CI only because it sits in `Bullseye.slnx`, and no host references it. It is deleted or frozen once Tasks 8, 9 and 11 of block 1d have landed. It uses `Console`, the clock and a long `NoWarn` list on purpose; none of that is a pattern for `src/`.

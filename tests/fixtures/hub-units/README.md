@@ -6,8 +6,8 @@ frame, never a demuxed file. The content is synthetic (`testsrc2`), about 22 s e
 
 | File | Stream | Units |
 | --- | --- | --- |
-| `cam1-sub.bhu` | `cam1/sub`, H.264, 25 fps, 300 kbit/s | 538, 22 keyframes |
-| `cam2-sub.bhu` | `cam2/sub`, H.265, 25 fps, 300 kbit/s | 538, 22 keyframes |
+| `cam1-sub.bhu` | `cam1/sub`, H.264, 25 fps, about 320 kbit/s (317 measured) | 538, 22 keyframes |
+| `cam2-sub.bhu` | `cam2/sub`, H.265, 25 fps, about 330 kbit/s (327 measured) | 538, 22 keyframes |
 
 Layout (little-endian, as `BinaryWriter` writes it): the bytes `BHU1`; the codec (1 byte: 0 H.264, 1 H.265); width and height (int32 each);
 the length (int32) and bytes of the `CodecConfiguration.ConfigurationRecord` (avcC or hvcC); the unit count (int32); then per unit the
