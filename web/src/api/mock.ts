@@ -523,6 +523,8 @@ export interface MockOptions {
    * days starts from `days`.
    */
   retentionStrategy?: 'space' | 'days';
+  /** At least this many cameras (the seed has 10), for a browser test of a grid taller than the screen. */
+  cameras?: number;
   /** `live` makes the box sign in as `ben`, a live-only user who sees one camera, to try that experience. */
   as?: 'live';
   /**
@@ -537,6 +539,12 @@ export function createMockControlPlane(
   options: MockOptions = {},
 ): MockControlPlane {
   const devices = seedDevices();
+  // A browser test of a long grid asks for more cameras than the seed has.
+  for (let at = devices.length + 1; at <= (options.cameras ?? 0); at += 1) {
+    devices.push(
+      device(`cam${String(at)}`, `Camera ${String(at)}`, `Bullet 2K`, `192.0.2.${String(at)}`),
+    );
+  }
   const adoptions = new Map<string, Adoption>();
   /** The measured streams of each adoption whose current roles passed their test. */
   const tested = new Map<string, StreamTestResult[]>();

@@ -3127,6 +3127,52 @@ a.cardStorage:hover {
   opacity: 0;
 }
 
+/*
+ * One scroller (Phase 1b, task L0). On a desktop, and a tablet held sideways, the page is exactly
+ * the screen area's height and nothing around the grid scrolls: the grid's own box does, and
+ * keeps its wheel and its scrollbar to itself. The time scroller and the cards stand beside it
+ * at the full height, so the scroller needs no `100dvh` sum. A phone, and a tablet held upright,
+ * scroll the page as a whole, as before, and so does a phone held sideways (short, with a touch
+ * screen: PHONE_LANDSCAPE_QUERY).
+ */
+@media (min-width: 1024px),
+  (min-width: 600px) and (orientation: landscape) and (min-height: 501px),
+  (min-width: 600px) and (orientation: landscape) and (pointer: fine) {
+  .liveGridPage {
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .liveGridPage > .liveMain {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+  }
+
+  .liveGridPage > .gridScroller {
+    position: static;
+    align-self: stretch;
+    height: auto;
+  }
+
+  /* Folded, the column is a strip over the grid: it must not clip it. */
+  .liveGridPage > .cardsColumn:not([data-folded]) {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  /* Full screen: the wall's own box scrolls, not the page that covers the screen. */
+  .livePage[data-fullscreen].liveGridPage {
+    overflow: hidden;
+  }
+
+  .livePage[data-fullscreen].liveGridPage > .liveMain {
+    justify-content: safe center;
+  }
+}
+
 /* ---------- Phase 1b shell: change password, public pages, not found ---------- */
 .changePassword {
   display: flex;
