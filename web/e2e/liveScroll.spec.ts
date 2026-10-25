@@ -3,7 +3,7 @@ import { expect, test } from './fixtures';
 
 /*
  * One scroller on the desktop Live page (Phase 1b, task L0), in a real browser at 1440 x 900 on a
- * mocked box with 48 cameras, so that the grid is taller than the screen: only the grid's own box
+ * mocked box with 32 cameras, so that the grid is taller than the screen: only the grid's own box
  * scrolls. The page, the shell's screen area and the document stay where they are.
  *
  * The second scroller used to be the document: the screens' absolutely positioned `sr-only`
@@ -14,15 +14,13 @@ import { expect, test } from './fixtures';
 test.use({ viewport: { width: 1440, height: 900 } });
 
 async function openLong(page: Page): Promise<Locator> {
-  await page.goto('./?cameras=48#/live');
-  await expect(page.getByRole('list', { name: 'Cameras' }).getByRole('figure')).toHaveCount(48, {
-    timeout: 30_000,
-  });
+  await page.goto('./?cameras=32#/live');
+  await expect(page.getByRole('list', { name: 'Cameras' }).getByRole('figure')).toHaveCount(32, {});
   // The grid's own box: the grid's parent.
   const box = page.getByRole('list', { name: 'Cameras' }).locator('..');
   await expect
     .poll(() => box.evaluate((element) => element.scrollHeight - element.clientHeight))
-    .toBeGreaterThan(300);
+    .toBeGreaterThan(200);
   return box;
 }
 

@@ -3134,6 +3134,11 @@ a.cardStorage:hover {
  * at the full height, so the scroller needs no `100dvh` sum. A phone, and a tablet held upright,
  * scroll the page as a whole, as before, and so does a phone held sideways (short, with a touch
  * screen: PHONE_LANDSCAPE_QUERY).
+ *
+ * The query below is the complement of the phone, the tablet held upright and
+ * PHONE_LANDSCAPE_QUERY (`(orientation: landscape) and (max-height: 500px) and (pointer:
+ * coarse)`, src/breakpoints.ts:24), written out by hand: a style sheet cannot import it.
+ * breakpoints.test.ts reads both and fails when they drift. App.module.css repeats it for `.main`.
  */
 @media (min-width: 1024px),
   (min-width: 600px) and (orientation: landscape) and (min-height: 501px),
@@ -3144,7 +3149,22 @@ a.cardStorage:hover {
     overflow: hidden;
   }
 
+  /*
+   * A scroll box clips what is drawn outside it, such as the focus ring of a control at its edge
+   * (the cards' fold button, the full screen and View options buttons). The boxes take a margin
+   * of room for it from the page's own padding: padding inside, the same negative margin outside.
+   */
+  .liveGridPage {
+    --ring-room: var(--space-1);
+  }
+
+  .liveGridPage[data-fullscreen] {
+    --ring-room: 0px;
+  }
+
   .liveGridPage > .liveMain {
+    padding: var(--ring-room);
+    margin: calc(-1 * var(--ring-room));
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-gutter: stable;
@@ -3158,7 +3178,10 @@ a.cardStorage:hover {
 
   /* Folded, the column is a strip over the grid: it must not clip it. */
   .liveGridPage > .cardsColumn:not([data-folded]) {
+    width: calc(var(--live-cards) + 2 * var(--ring-room));
     min-height: 0;
+    padding: var(--ring-room);
+    margin: calc(-1 * var(--ring-room));
     overflow-y: auto;
     overscroll-behavior: contain;
   }

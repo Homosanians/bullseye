@@ -708,6 +708,18 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   const rememberScroll = () => {
     wallScroll.current = wallBoxOf(page.current)?.scrollTop ?? null;
   };
+  /** Ends the watch that puts the scroll back after full screen (its observer and its timer). */
+  const stopSettling = useRef<(() => void) | null>(null);
+  useEffect(
+    () => () => {
+      stopSettling.current?.();
+    },
+    [],
+  );
+  /** The browser refused full screen: the position taken for it is not waiting for an exit. */
+  const forgetScroll = () => {
+    wallScroll.current = null;
+  };
   useLayoutEffect(() => {
     const was = wasWall.current;
     wasWall.current = wallOn;
@@ -725,12 +737,17 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
         if (Math.abs(scroller.scrollTop - target) > 1 && typeof ResizeObserver !== 'undefined') {
           const watch = new ResizeObserver(() => {
             scroller.scrollTop = target;
-            if (Math.abs(scroller.scrollTop - target) <= 1) watch.disconnect();
+            if (Math.abs(scroller.scrollTop - target) <= 1) stopSettling.current?.();
           });
           watch.observe(scroller);
-          window.setTimeout(() => {
-            watch.disconnect();
+          const timer = window.setTimeout(() => {
+            stopSettling.current?.();
           }, 1000);
+          stopSettling.current = () => {
+            watch.disconnect();
+            window.clearTimeout(timer);
+            stopSettling.current = null;
+          };
         }
       }
       wallScroll.current = null;
@@ -740,7 +757,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   // F: full screen, on the grid, unless the keys are going into a text field or a dialog.
   const wallToggle = useEffectEvent(() => {
     if (!wallOn) rememberScroll();
-    wall.toggle();
+    wall.toggle(forgetScroll);
   });
   const wallSupported = wall.supported;
   useEffect(() => {
@@ -884,7 +901,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                 title="Full screen (F)"
                 onClick={() => {
                   rememberScroll();
-                  wall.enter();
+                  wall.enter(forgetScroll);
                 }}
               >
                 <Icon icon={Maximize} size="sm" />

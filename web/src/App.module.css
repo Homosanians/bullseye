@@ -48,7 +48,19 @@
 .main {
   min-width: 0;
   overflow: auto;
-  overscroll-behavior: contain;
+}
+
+/*
+ * The desktop frame (the same query as the Live page's frame in screens/screens.module.css,
+ * kept in step with breakpoints.ts by breakpoints.test.ts): the screen area keeps its wheel to
+ * itself. Not on a phone, where it would turn off pull to refresh on every screen.
+ */
+@media (min-width: 1024px),
+  (min-width: 600px) and (orientation: landscape) and (min-height: 501px),
+  (min-width: 600px) and (orientation: landscape) and (pointer: fine) {
+  .main {
+    overscroll-behavior: contain;
+  }
 }
 
 /*

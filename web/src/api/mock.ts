@@ -542,7 +542,7 @@ export function createMockControlPlane(
   // A browser test of a long grid asks for more cameras than the seed has.
   for (let at = devices.length + 1; at <= (options.cameras ?? 0); at += 1) {
     devices.push(
-      device(`cam${String(at)}`, `Camera ${String(at)}`, `Bullet 2K`, `192.0.2.${String(at)}`),
+      device(`cam${String(at)}`, `Camera ${String(at)}`, 'Bullet 2K', `192.0.2.${String(at)}`),
     );
   }
   const adoptions = new Map<string, Adoption>();
