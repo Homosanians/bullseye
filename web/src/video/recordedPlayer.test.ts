@@ -326,6 +326,24 @@ test('a video that has data to play (readyState 4) but has not moved is not move
   expect(box.video.seeks.length).toBe(before);
 });
 
+test('a decoder stall of 1.5 s 20 s before the end of the range, with a later range buffered, is not moved over', async () => {
+  const box = setup([segment(0, 55), segment(78.3, 61.6)]);
+  void box.player.seek(T0 + 30 * SECOND);
+  await box.settle();
+  await playLikeChrome(box, 8, (edge) => (edge === 55 ? 2.4 : 0.04));
+  expect(box.ranges()).toHaveLength(2);
+  // The picture stands still for 1.5 s while the video is playing.
+  for (let step = 0; step < 6; step += 1) {
+    await vi.advanceTimersByTimeAsync(TICK_MS);
+    await box.settle();
+  }
+  expect(box.notes).toEqual([]);
+  await playLikeChrome(box, 3, (edge) => (edge === 55 ? 2.4 : 0.04));
+  expect(box.notes).toEqual([]);
+  expect(box.video.currentTime).toBeLessThan(55);
+  expect(box.diagnostics).toEqual([]);
+});
+
 test('a long hold does not count as time stood still: the first tick after it moves nothing', async () => {
   const box = setup([segment(0, 55), segment(78.3, 61.6)]);
   void box.player.seek(T0 + 30 * SECOND);

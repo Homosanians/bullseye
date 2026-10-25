@@ -188,8 +188,8 @@ export const SKIP_WITHIN_SECONDS = 0.15;
 export const NOTE_GAP_SECONDS = 1;
 /** A playing video that has not moved for this long, at a picture, on the last frame of a stretch with more after it, is stuck there. */
 export const STUCK_MS = 1000;
-/** The last frame of a stretch is taken to last as long as this at most. */
-const LAST_FRAME_MAX_SECONDS = 30;
+/** The last frame of a stretch is taken to last as long as this at most (the box's was 2.4 s): a stall further from the end is a decoder stall, not a frozen last frame. */
+const LAST_FRAME_MAX_SECONDS = 5;
 export const TICK_MS = 250;
 export const FETCH_ATTEMPTS = 3;
 /** The wait before the second attempt; it doubles for each one after. */

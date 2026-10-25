@@ -96,6 +96,8 @@ export function skipFill(
 ): SkipFill | null {
   if (q.single || toMs <= fromMs) return null;
   if (!hasFootageAt(q, FILLER[wanted], fromMs)) return null;
+  // Spans of one stream never abut: the box joins ranges closer than a second, and a hole is cut
+  // out wider than that, so the span holding `fromMs` ends at the hole.
   const own = wanted === 'main' ? q.main : q.sub;
   const holding = own.find((span) => span.startMs <= fromMs && fromMs < span.endMs);
   if (holding !== undefined) {
