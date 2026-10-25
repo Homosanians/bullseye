@@ -17,6 +17,10 @@ namespace Bullseye.Media.Delivery;
 /// frame holds at least as much as every other is it the one ended.
 /// </para>
 /// <para>
+/// The analysis feed's subscriptions (<see cref="LiveSubscriptionKind.Feed"/>, Phase 1d) share the budget and give way first:
+/// while a feed holds anything, no viewer is ended for memory, and a frame offered to a feed ends only a feed, never a viewer.
+/// </para>
+/// <para>
 /// A frame shared by several viewers is charged once per viewer, so this counts what viewers hold as
 /// if none shared: more than the real memory, never less. Safe from any thread; a charge that fits takes
 /// no lock, and one that does not looks once through the viewers that hold anything.

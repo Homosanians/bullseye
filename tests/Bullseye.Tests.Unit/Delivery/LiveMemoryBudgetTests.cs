@@ -18,6 +18,42 @@ public class LiveMemoryBudgetTests
     }
 
     [Fact]
+    public void A_feed_gives_way_before_a_viewer_that_holds_more_and_a_frame_for_a_feed_never_ends_a_viewer()
+    {
+        int frame = Delta(0).Data.Length;
+        var budget = new LiveMemoryBudget(6L * frame);
+        LiveHub gate = Started(budget);
+        LiveHub yard = Started(budget);
+        using LiveSubscription viewer = gate.Subscribe()!;
+        for (int i = 1; i <= 4; i++)
+        {
+            gate.Publish(Delta(i * F));
+        }
+
+        // The yard's feed holds two frames, the gate's viewer four: the budget is spent.
+        using LiveSubscription feed = yard.Subscribe(LiveSubscriptionKind.Feed)!;
+        yard.Publish(Delta(F));
+        yard.Publish(Delta(2 * F));
+        Assert.Equal(6L * frame, budget.UsedBytes);
+
+        // A frame for the viewer ends the feed, which holds less; what the feed held is given back at once.
+        gate.Publish(Delta(5 * F));
+        Assert.Equal(LiveEnd.TooSlow, feed.End);
+        Assert.Equal(LiveEnd.None, viewer.End);
+        Assert.Equal(5L * frame, budget.UsedBytes);
+
+        // A second feed, past what is left, ends itself and not the viewer, though the viewer holds the most.
+        using LiveSubscription second = yard.Subscribe(LiveSubscriptionKind.Feed)!;
+        yard.Publish(Delta(3 * F));
+        yard.Publish(Delta(4 * F));
+        Assert.Equal(LiveEnd.TooSlow, second.End);
+        Assert.Equal(LiveEnd.None, viewer.End);
+        Assert.Equal(2, yard.FeedsCut);
+        Assert.Equal(2, yard.FeedsCutForMemory);
+        Assert.Equal(0, gate.SlowViewersEnded);
+    }
+
+    [Fact]
     public void A_frame_is_charged_when_offered_and_given_back_when_taken()
     {
         int frame = Delta(0).Data.Length;
