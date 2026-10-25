@@ -404,7 +404,7 @@ public sealed class VideoMetrics
     public VideoMetrics(Meter meter)
     {
         ArgumentNullException.ThrowIfNull(meter);
-        _stills = meter.CreateCounter<long>("bullseye.video.stills.responses", unit: "{response}", description: "Answers to requests for the bytes of a still that carried a good ticket, by status.");
+        _stills = meter.CreateCounter<long>("bullseye.search.stills.core_responses", unit: "{response}", description: "Answers to requests for the bytes of a still that carried a good ticket, by status.");
         _live = meter.CreateCounter<long>("bullseye.video.live.sessions", unit: "{session}", description: "Live viewers that ended or were turned away, by kind (camera or preview) and close code (4004: turned away).");
         _files = meter.CreateCounter<long>("bullseye.video.recordings.responses", unit: "{response}", description: "Answers to requests for segment files that carried a good ticket, by status.");
     }

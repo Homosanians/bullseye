@@ -10,7 +10,7 @@ namespace Bullseye.Control.Host.Stills;
 /// answer deletes nothing: not knowing is not a reason to throw away a picture. (What is served never depends on this sweep: a
 /// picture is served only when the media core still holds its keyframe.)
 /// </summary>
-public sealed class StillSweeper(StillCache cache, IMediaCore media, TimeProvider time, ILogger logger) : BackgroundService
+public sealed class StillSweeper(StillCache cache, IMediaCore media, TimeProvider time, ILoggerFactory loggers) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -54,6 +54,7 @@ public sealed class StillSweeper(StillCache cache, IMediaCore media, TimeProvide
 
         if (deleted > 0)
         {
+            ILogger logger = loggers.CreateLogger(ControlLog.HostCategory);
             ControlLog.StillsSwept(logger, deleted);
         }
 

@@ -138,6 +138,18 @@ public sealed class StillEndpointTests : IAsyncLifetime, IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_moment_past_the_newest_fragment_of_the_open_segment_answers_not_yet_and_not_not_found()
+    {
+        Record(_index, _store, File([0, 2], durationSeconds: 4), open: true);
+        _store.ResetReads();
+
+        using HttpResponseMessage live = await AskAsync(T0.AddSeconds(40));
+
+        Assert.Equal(HttpStatusCode.Conflict, live.StatusCode);
+        Assert.Equal(0, _store.Reads);
+    }
+
+    [Fact]
     public async Task Head_answers_the_place_and_reads_no_file()
     {
         StillFile file = File([0, 2, 4], durationSeconds: 6);

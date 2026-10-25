@@ -198,7 +198,7 @@ public sealed class StillServiceTests : IDisposable
                 new Wire.StreamExtent { Role = Wire.StreamRole.Sub, Range = new Wire.TimeRange { StartUnixMs = 3_000, EndUnixMs = 9_000 } },
             },
         };
-        var sweeper = new StillSweeper(_cache, _media, _time, NullLogger.Instance);
+        var sweeper = new StillSweeper(_cache, _media, _time, NullLoggerFactory.Instance);
 
         int deleted = await sweeper.SweepAsync(CancellationToken.None);
 
@@ -215,7 +215,7 @@ public sealed class StillServiceTests : IDisposable
     {
         _cache.Put("gate", "sub", 1_000, [0xFF, 0xD8, 1, 2]);
         _media.Extent = _ => new Wire.ExtentReply();
-        var sweeper = new StillSweeper(_cache, _media, _time, NullLogger.Instance);
+        var sweeper = new StillSweeper(_cache, _media, _time, NullLoggerFactory.Instance);
 
         Assert.Equal(1, await sweeper.SweepAsync(CancellationToken.None));
         Assert.Equal(0, _cache.Count);
@@ -226,7 +226,7 @@ public sealed class StillServiceTests : IDisposable
     {
         _cache.Put("gate", "sub", 1_000, [0xFF, 0xD8, 1, 2]);
         _media.Down = true;
-        var sweeper = new StillSweeper(_cache, _media, _time, NullLogger.Instance);
+        var sweeper = new StillSweeper(_cache, _media, _time, NullLoggerFactory.Instance);
 
         Assert.Equal(0, await sweeper.SweepAsync(CancellationToken.None));
         Assert.Equal(1, _cache.Count);

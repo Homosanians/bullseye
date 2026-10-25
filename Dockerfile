@@ -116,8 +116,8 @@ COPY --from=build --chown=${APP_UID}:${APP_UID} /out/recordings /recordings
 COPY --from=build /out/media /app/media
 COPY --from=build /out/control /app/control
 COPY --from=web /src/web/dist /app/web
-COPY --from=ffmpeg /out/ffmpeg /app/ffmpeg
-COPY --from=ffmpeg /out/licenses /app/licenses
+COPY --from=ffmpeg --chown=0:0 /out/ffmpeg /app/ffmpeg
+COPY --from=ffmpeg --chown=0:0 /out/licenses /app/licenses
 COPY --from=build /out/supervisor.sh /app/supervisor.sh
 USER ${APP_UID}
 WORKDIR /data

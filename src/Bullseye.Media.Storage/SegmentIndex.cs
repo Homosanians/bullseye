@@ -621,7 +621,17 @@ public sealed class SegmentIndex : IDisposable
 
         if (holder is null)
         {
-            return null;
+            // A moment past the last fragment written of the segment being written is not a gap: it is the live edge, and the
+            // picture is not there yet (not "not there"). Nothing is read for it.
+            return OpenSegmentStartedBy(cameraId, stream, at) is { } growing
+                ? new StillPlace(growing, 0, 0, 0, growing.Id.StartUtc, FromFile: false, SegmentOpen: true)
+                : null;
+        }
+
+        if (holder.Open)
+        {
+            // The segment is being written: no picture is made from it, so its keyframes are not copied under the writer's lock.
+            return new StillPlace(holder, 0, 0, 0, holder.Id.StartUtc, FromFile: false, SegmentOpen: true);
         }
 
         if (Keyframes(holder.Id) is not { Count: > 0 } keyframes)
@@ -646,6 +656,28 @@ public sealed class SegmentIndex : IDisposable
         // The first fragment follows the init segment directly, and each ends where the next starts.
         long end = found + 1 < keyframes.Count ? keyframes[found + 1].ByteOffset : holder.SizeBytes;
         return new StillPlace(holder, keyframes[0].ByteOffset, keyframes[found].ByteOffset, end, TimeOf(holder, keyframes[found]), FromFile: false, holder.Open);
+    }
+
+    /// <summary>The segment of a stream being written that started at or before the moment (the newest such); null when none is.</summary>
+    private IndexedSegment? OpenSegmentStartedBy(string cameraId, StreamRole stream, DateTimeOffset at)
+    {
+        IndexedSegment? newest = null;
+        lock (_openGate)
+        {
+            foreach ((SegmentId id, OpenSegment open) in _open)
+            {
+                if (!open.Closed
+                    && id.Stream == stream
+                    && string.Equals(id.CameraId, cameraId, StringComparison.Ordinal)
+                    && id.StartUtc <= at
+                    && (newest is null || id.StartUtc > newest.Id.StartUtc))
+                {
+                    newest = new IndexedSegment(id, open.DurationTicks, open.SizeBytes, Open: true);
+                }
+            }
+        }
+
+        return newest;
     }
 
     /// <summary>The time of a keyframe: the segment's start and the offset in the 90 kHz clock.</summary>

@@ -159,11 +159,7 @@ public static class ControlApp
             services.GetRequiredService<StillMeasurements>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
-        builder.Services.AddHostedService(services => new StillSweeper(
-            services.GetRequiredService<StillCache>(),
-            services.GetRequiredService<IMediaCore>(),
-            services.GetRequiredService<TimeProvider>(),
-            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
+        builder.Services.AddHostedService<StillSweeper>();
         // What the open live sockets have done, and the box's own CPU, for the stats overlay (task 88).
         builder.Services.AddSingleton(services => new RelayRegistry(services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new CpuMeter(services.GetRequiredService<TimeProvider>()));

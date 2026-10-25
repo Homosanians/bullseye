@@ -579,6 +579,53 @@ public sealed class ServeHostTests : IDisposable
     }
 
     [Fact]
+    public async Task A_still_reaches_the_control_planes_own_client_as_a_place_and_as_the_bytes_of_one_fragment()
+    {
+        await using WebApplication app = await StartAsync();
+        using GrpcMediaCore media = Client(app);
+        StillFile file = StillFixtures.File([0, 2, 4], durationSeconds: 6);
+        StillFixtures.Record(app.Services.GetRequiredService<SegmentIndex>(), app.Services.GetRequiredService<ISegmentStore>(), file, stream: StreamRole.Main);
+        MediaTicketSigner signer = Signer();
+        string ticket = signer.Issue("gate", "main", MediaTicket.UseRecordings, TimeSpan.FromSeconds(60));
+        long at = StillFixtures.T0.AddSeconds(3).ToUnixTimeMilliseconds();
+        byte[] expected = [.. file.Bytes.AsSpan(0, (int)file.Init), .. file.Bytes.AsSpan((int)file.Fragments[1], (int)(file.Fragments[2] - file.Fragments[1]))];
+
+        using HttpResponseMessage head = await media.GetStillAsync("gate", "main", at, ticket, head: true, CancellationToken.None);
+        using HttpResponseMessage get = await media.GetStillAsync("gate", "main", at, ticket, head: false, CancellationToken.None);
+        using HttpResponseMessage gap = await media.GetStillAsync("gate", "main", StillFixtures.T0.AddHours(1).ToUnixTimeMilliseconds(), ticket, head: false, CancellationToken.None);
+        using HttpResponseMessage gapHead = await media.GetStillAsync("gate", "main", StillFixtures.T0.AddHours(1).ToUnixTimeMilliseconds(), ticket, head: true, CancellationToken.None);
+        using HttpResponseMessage live = await media.GetStillAsync("gate", "main", at, signer.Issue("gate", "main", MediaTicket.UseLive, TimeSpan.FromSeconds(60)), head: true, CancellationToken.None);
+
+        string keyframe = StillFixtures.T0.AddSeconds(2).ToUnixTimeMilliseconds().ToString(System.Globalization.CultureInfo.InvariantCulture);
+        Assert.Equal(HttpStatusCode.OK, head.StatusCode);
+        Assert.Equal(keyframe, Assert.Single(head.Headers.GetValues("X-Bullseye-Still-At")));
+        Assert.Equal(expected.Length, head.Content.Headers.ContentLength);
+        Assert.Empty(await head.Content.ReadAsByteArrayAsync());
+        Assert.Equal(HttpStatusCode.OK, get.StatusCode);
+        Assert.Equal(expected, await get.Content.ReadAsByteArrayAsync());
+        Assert.Equal((HttpStatusCode.NotFound, HttpStatusCode.NotFound), (gap.StatusCode, gapHead.StatusCode));
+        Assert.Equal(HttpStatusCode.Unauthorized, live.StatusCode);
+        await app.StopAsync();
+    }
+
+    [Fact]
+    public async Task A_still_of_a_segment_being_written_is_not_yet_for_both_methods_over_the_wire()
+    {
+        await using WebApplication app = await StartAsync();
+        using GrpcMediaCore media = Client(app);
+        StillFile file = StillFixtures.File([0, 2], durationSeconds: 4);
+        StillFixtures.Record(app.Services.GetRequiredService<SegmentIndex>(), app.Services.GetRequiredService<ISegmentStore>(), file, open: true, stream: StreamRole.Main);
+        string ticket = Signer().Issue("gate", "main", MediaTicket.UseRecordings, TimeSpan.FromSeconds(60));
+        long at = StillFixtures.T0.AddSeconds(1).ToUnixTimeMilliseconds();
+
+        using HttpResponseMessage head = await media.GetStillAsync("gate", "main", at, ticket, head: true, CancellationToken.None);
+        using HttpResponseMessage get = await media.GetStillAsync("gate", "main", at, ticket, head: false, CancellationToken.None);
+
+        Assert.Equal((HttpStatusCode.Conflict, HttpStatusCode.Conflict), (head.StatusCode, get.StatusCode));
+        await app.StopAsync();
+    }
+
+    [Fact]
     public async Task A_live_ticket_is_refused_on_the_recordings_route()
     {
         await using WebApplication app = await StartAsync();

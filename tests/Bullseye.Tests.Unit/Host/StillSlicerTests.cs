@@ -81,6 +81,20 @@ public sealed class StillSlicerTests : IDisposable
     }
 
     [Fact]
+    public void A_moment_past_the_last_fragment_of_the_segment_being_written_is_not_yet_and_not_a_gap()
+    {
+        Record(_index, _store, File([0, 2], durationSeconds: 4), open: true);
+
+        StillPlace? live = _index.KeyframeAt("gate", StreamRole.Sub, T0.AddSeconds(30));
+        StillPlace? before = _index.KeyframeAt("gate", StreamRole.Sub, T0.AddSeconds(-1));
+        StillPlace? otherStream = _index.KeyframeAt("gate", StreamRole.Main, T0.AddSeconds(30));
+
+        Assert.True(live?.SegmentOpen);
+        Assert.Null(before);
+        Assert.Null(otherStream);
+    }
+
+    [Fact]
     public void A_row_made_from_the_file_has_no_offsets_until_the_file_is_walked()
     {
         StillFile file = File([0, 2, 4], durationSeconds: 6);
