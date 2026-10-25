@@ -40,11 +40,13 @@ interface Options {
   /** Changes what the search answers: the path and the parsed body in, the body out. */
   answer?: (url: URL, body: unknown) => unknown;
   kinds?: EventKind[];
+  /** Holds the answer of `events/kinds` until it settles. */
+  kindsLate?: Promise<void>;
   /** Holds an answer until the promise settles. */
   hold?: (url: URL) => Promise<void> | null;
 }
 
-function renderSearch({ path = '', as, answer, kinds, hold }: Options = {}) {
+function renderSearch({ path = '', as, answer, kinds, kindsLate, hold }: Options = {}) {
   const box = createMockControlPlane(NOW, as ? { as } : {});
   const sent: URL[] = [];
   const fetch: Fetch = async (input, init) => {
@@ -54,6 +56,7 @@ function renderSearch({ path = '', as, answer, kinds, hold }: Options = {}) {
       await hold?.(url);
     }
     if (kinds && url.pathname.endsWith('/events/kinds')) {
+      await kindsLate;
       return new Response(JSON.stringify({ items: kinds }), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
@@ -166,6 +169,24 @@ test('the event types are grouped by where they come from and camera status star
   expect(
     within(sheet).getByRole('checkbox', { name: 'Restart, Camera status' }),
   ).toBeInTheDocument();
+});
+
+test('camera status starts folded when the address names a camera alarm, whenever the kinds arrive', async () => {
+  let answerKinds = () => undefined as void;
+  const kindsLate = new Promise<void>((resolve) => {
+    answerKinds = resolve;
+  });
+  const { user } = renderSearch({ kinds: KINDS, path: '?type=onvif_profile_t.motion', kindsLate });
+  await loaded();
+  const sheet = await openFilters(user);
+  // The tree is there before the kinds are: it holds the group the address names.
+  expect(within(sheet).getByRole('checkbox', { name: 'Motion, Camera' })).toBeChecked();
+  answerKinds();
+
+  expect(
+    await within(sheet).findByRole('button', { name: 'Unfold Camera status' }),
+  ).toBeInTheDocument();
+  expect(within(sheet).queryByRole('checkbox', { name: /^Processor load/ })).toBeNull();
 });
 
 test('the same words from the camera alarms and its analytics are two checkboxes told apart', async () => {

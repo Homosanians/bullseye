@@ -75,14 +75,11 @@ export function CheckboxTree({
   tickParents = false,
   mixedTicksAll = false,
 }: CheckboxTreeProps) {
-  const [folded, setFolded] = useState<ReadonlySet<string>>(
-    () =>
-      new Set(
-        collect(items)
-          .filter((item) => item.fold === 'folded')
-          .map((item) => item.id),
-      ),
-  );
+  // Each parent folds as its `fold` said when it first appeared (items can arrive after the tree
+  // does); after that only the person's own clicks change it.
+  const [folded, setFolded] = useState<ReadonlyMap<string, boolean>>(() => foldsOf(items));
+  const unseen = collect(items).filter((item) => item.fold !== undefined && !folded.has(item.id));
+  if (unseen.length > 0) setFolded(new Map([...folded, ...foldsOf(unseen)]));
 
   function toggle(item: CheckboxTreeItem, on: boolean, mixed: boolean) {
     const next = new Set(checked);
@@ -106,7 +103,7 @@ export function CheckboxTree({
           const all = children.length > 0 && children.every((child) => checked.has(child.id));
           const mixed = on && some && !all;
           const foldable = item.fold !== undefined && children.length > 0;
-          const open = !foldable || !folded.has(item.id);
+          const open = !foldable || !(folded.get(item.id) ?? item.fold === 'folded');
           const name = item.title ?? (typeof item.label === 'string' ? item.label : '');
           return (
             <li key={item.id}>
@@ -132,12 +129,7 @@ export function CheckboxTree({
                     aria-label={open ? `Fold ${name}` : `Unfold ${name}`}
                     title={open ? `Fold ${name}` : `Unfold ${name}`}
                     onClick={() => {
-                      setFolded((was) => {
-                        const next = new Set(was);
-                        if (next.has(item.id)) next.delete(item.id);
-                        else next.add(item.id);
-                        return next;
-                      });
+                      setFolded((was) => new Map([...was, [item.id, open]]));
                     }}
                   >
                     <Icon
@@ -160,6 +152,15 @@ export function CheckboxTree({
     <div role="group" aria-label={label} className={styles.tree}>
       {render(items, true)}
     </div>
+  );
+}
+
+/** Whether each item with a `fold` starts folded. */
+function foldsOf(list: readonly CheckboxTreeItem[]): Map<string, boolean> {
+  return new Map(
+    collect(list)
+      .filter((item) => item.fold !== undefined)
+      .map((item) => [item.id, item.fold === 'folded']),
   );
 }
 
