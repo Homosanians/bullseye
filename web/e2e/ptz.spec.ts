@@ -284,3 +284,19 @@ test('delete asks first and removes the preset from the window and the menu, on 
   await expect(menu.getByRole('menuitem', { name: 'Gate' })).toBeVisible();
   await expect(menu.getByRole('menuitem', { name: 'Door' })).toHaveCount(0);
 });
+
+test('a double-click on the picture where the docked window stands does not centre the camera', async ({
+  page,
+}) => {
+  await showPtz(page);
+  const picture = await settledBox(page.getByRole('group', { name: /^Picture of Yard/ }));
+  const panel = await settledBox(page.getByTestId('ptz-panel'));
+  // The window's footprint is on purpose: a point 300 px in from the left edge is the window's, not the picture's.
+  const x = picture.x + 300;
+  const y = picture.y + 120;
+  expect(x).toBeGreaterThan(panel.x);
+  expect(x).toBeLessThan(panel.x + panel.width);
+  await page.mouse.dblclick(x, y);
+  await page.waitForTimeout(500);
+  expect((await sent(page)).some((line) => line.startsWith('POST center'))).toBe(false);
+});

@@ -3,16 +3,18 @@ import { useMemo, useRef, useState } from 'react';
 import { useApi } from '../../api/context';
 import type { PtzPreset } from '../../api/types';
 import { Icon } from '../../components/Icon';
+import type { ListMenuOption } from '../../components/ListMenu';
 import { StageMenuButton } from '../StageMenuButton';
 import { actionText } from './PtzPanel';
 import styles from './ptz.module.css';
-import type { PtzControl } from './usePtz';
+import { BUSY_NOTICE, type PtzControl } from './usePtz';
 
 /** The menu lists this many presets; more are behind "All presets…". */
 export const MENU_PRESETS = 20;
 export const ALL_PRESETS_LABEL = 'All presets…';
 const ALL = '\u0000all';
 const NONE = '\u0000none';
+const BLOCKED = '\u0000blocked';
 
 /**
  * The Presets button of the overlay. A click shows or hides the presets window, as it always did. Resting the pointer
@@ -36,7 +38,7 @@ export function PtzPresetsMenu({
   const [presets, setPresets] = useState<PtzPreset[] | null>(null);
   /** The newest reading wins. */
   const reading = useRef(0);
-  const going = useRef(false);
+  const [going, setGoing] = useState(false);
 
   const read = () => {
     reading.current += 1;
@@ -53,35 +55,39 @@ export function PtzPresetsMenu({
   };
 
   const options = useMemo(() => {
-    if (presets === null) return [{ value: NONE, label: 'Reading presets…' }];
-    // A preset the camera no longer has cannot be gone to.
+    if (presets === null) return [{ value: NONE, label: 'Reading presets…', disabled: true }];
+    // A preset the camera no longer has cannot be gone to. While the camera is held by someone else, or a go is on its
+    // way, the rows are shown off and the reason is the first row: a pick would otherwise only close the menu.
+    const off = blocked || going;
     const usable = presets.filter((preset) => !preset.missing);
-    const listed = usable.slice(0, MENU_PRESETS).map((preset) => ({
+    const listed: ListMenuOption[] = usable.slice(0, MENU_PRESETS).map((preset) => ({
       value: preset.key,
       label: preset.name,
+      disabled: off,
     }));
     if (usable.length > MENU_PRESETS || usable.length === 0) {
-      return [...listed, { value: ALL, label: ALL_PRESETS_LABEL }];
+      listed.push({ value: ALL, label: ALL_PRESETS_LABEL });
     }
+    if (blocked) listed.unshift({ value: BLOCKED, label: BUSY_NOTICE, disabled: true });
     return listed;
-  }, [presets]);
+  }, [presets, blocked, going]);
 
   const choose = (value: string) => {
-    if (value === NONE) return;
+    if (value === NONE || value === BLOCKED) return;
     if (value === ALL) {
       onOpenPanel();
       return;
     }
     const preset = presets?.find((each) => each.key === value);
-    if (!preset || blocked || going.current) return;
-    going.current = true;
+    if (!preset || blocked || going) return;
+    setGoing(true);
     api.goToPtzPreset(deviceId, preset.key).then(
       (result) => {
-        going.current = false;
+        setGoing(false);
         setNotice(result.ok && result.verified ? null : actionText(result, preset.name));
       },
       (error: unknown) => {
-        going.current = false;
+        setGoing(false);
         fail(error);
       },
     );

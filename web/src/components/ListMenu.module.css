@@ -55,6 +55,12 @@
   }
 }
 
+/* A row that is shown but cannot be picked now. */
+.option[data-disabled] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .optionText {
   min-width: 0;
   overflow: hidden;

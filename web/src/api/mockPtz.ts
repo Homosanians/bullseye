@@ -589,7 +589,7 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
               result: action({
                 ok: false,
                 verified: false,
-                note: 'The camera said it removed the preset, but it is still in its list. It was kept in Bullseye.',
+                note: 'The camera said it removed the preset, but it is still in its list. It was kept in Bullseye. Run the PTZ test to check what this camera supports.',
               }),
               uses: using,
             });

@@ -7,6 +7,8 @@ import styles from './ListMenu.module.css';
 export interface ListMenuOption {
   value: string;
   label: string;
+  /** Shown but not choosable (a reason, or a command that is off for now): aria-disabled, dimmed, a pick does nothing. */
+  disabled?: boolean;
 }
 
 export interface ListMenuProps {
@@ -66,6 +68,9 @@ export function ListMenu({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  /** The rows by their values: the effect below runs when the rows change, not on every new array of the same rows. */
+  const rowsKey = options.map((option) => option.value).join('\u0001');
+
   // A list that is read while the menu is open (the presets) replaces the rows: the keys' focus is put back.
   useEffect(() => {
     if (!takeFocus) return;
@@ -75,7 +80,7 @@ export function ListMenu({
     }
     // Only when the rows change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [options]);
+  }, [rowsKey]);
 
   const move = (to: number) => {
     const at = Math.min(options.length - 1, Math.max(0, to));
@@ -86,7 +91,7 @@ export function ListMenu({
   const onKeyDown = (event: KeyboardEvent<HTMLUListElement>) => {
     const choose = () => {
       const option = options[active];
-      if (option) onChoose(option.value);
+      if (option && option.disabled !== true) onChoose(option.value);
     };
     switch (event.key) {
       case 'ArrowDown':
@@ -151,12 +156,14 @@ export function ListMenu({
           tabIndex={index === active ? 0 : -1}
           data-active={index === active ? '' : undefined}
           className={styles.option}
-          title={option.label}
+          title={plain ? option.label : undefined}
+          aria-disabled={option.disabled === true ? true : undefined}
+          data-disabled={option.disabled === true ? '' : undefined}
           onMouseMove={() => {
             if (index !== active) setActive(index);
           }}
           onClick={() => {
-            onChoose(option.value);
+            if (option.disabled !== true) onChoose(option.value);
           }}
         >
           <span className={styles.optionText}>{option.label}</span>

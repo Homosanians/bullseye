@@ -45,7 +45,7 @@ public class PtzApiTests
         SessionIdle = TimeSpan.FromSeconds(5),
     };
 
-    private static async Task<Rig> RigAsync(SimulatedCamera camera, bool withDeviceService = true)
+    private static async Task<Rig> RigAsync(SimulatedCamera camera, bool withDeviceService = true, IPtzQuirkProfiles? quirks = null)
     {
         var responder = new OnvifResponder(camera, TimeProvider.System);
         ControlHostFixture host = await ControlHostFixture.StartAsync(services =>
@@ -54,6 +54,11 @@ public class PtzApiTests
             services.AddSingleton<OnvifConnector>(_ => _ => new SimulatedCameraHandler(responder));
             services.RemoveAll<PtzOptions>();
             services.AddSingleton(FastOptions);
+            if (quirks is not null)
+            {
+                services.RemoveAll<IPtzQuirkProfiles>();
+                services.AddSingleton(quirks);
+            }
         });
         await host.SignInAsync();
         host.Services.GetRequiredService<CameraStore>().Add(
@@ -1125,19 +1130,37 @@ public class PtzApiTests
         await using Rig rig = await RigAsync(SimulatedCamera.PtzFull with { Ptz = new SimulatedPtz { IgnoresPresetRemoval = true } });
         await PostAsync(rig, "self-test", new { consent = true });
         await rig.Client.GetAsync(Base + "presets");
-        int before;
-        using (OnvifPtz first = await DriverAsync(rig.Responder))
-        {
-            before = (await first.GetPresetsAsync(CancellationToken.None)).Count;
-        }
 
         using HttpResponseMessage response = await rig.Client.DeleteAsync(Base + "presets/slot:1");
         JsonElement body = await JsonAsync(response);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal("This camera doesn't allow removing presets", body.GetProperty("title").GetString());
+        Assert.NotNull(rig.Host.Services.GetRequiredService<PtzStore>().Find("gate", "slot:1"));
+    }
+
+    private sealed class ModelCannotRemove : IPtzQuirkProfiles
+    {
+        public PtzQuirk? Lookup(string manufacturer, string model) => new(CanSavePreset: false, CanRemovePreset: false);
+    }
+
+    [Fact]
+    public async Task A_model_profile_that_says_no_to_removal_counts_as_known_for_an_untested_camera_in_the_offer_and_the_refusal()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull, quirks: new ModelCannotRemove());
+        await rig.Client.GetAsync(Base + "presets");
+
+        JsonElement caps = await JsonAsync(await rig.Client.GetAsync(Base + "capabilities"));
+        using HttpResponseMessage response = await rig.Client.DeleteAsync(Base + "presets/slot:1");
+        JsonElement body = await JsonAsync(response);
+
+        Assert.False(caps.GetProperty("tested").GetBoolean());
+        Assert.False(caps.GetProperty("offer").GetProperty("removePreset").GetBoolean());
+        Assert.Equal("This camera model can't remove presets from the camera.", caps.GetProperty("reasons").GetProperty("canRemovePreset").GetString());
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("This camera model can't remove presets from the camera.", body.GetProperty("detail").GetString());
         using OnvifPtz direct = await DriverAsync(rig.Responder);
-        Assert.Equal(before, (await direct.GetPresetsAsync(CancellationToken.None)).Count);
+        Assert.Contains(await direct.GetPresetsAsync(CancellationToken.None), preset => preset.Token == "1");
     }
 
     [Fact]
@@ -1170,6 +1193,7 @@ public class PtzApiTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.False(body.GetProperty("result").GetProperty("ok").GetBoolean());
         Assert.Contains("still in its list", body.GetProperty("result").GetProperty("note").GetString(), StringComparison.Ordinal);
+        Assert.Contains("Run the PTZ test to check what this camera supports.", body.GetProperty("result").GetProperty("note").GetString(), StringComparison.Ordinal);
         Assert.NotNull(rig.Host.Services.GetRequiredService<PtzStore>().Find("gate", "slot:1"));
     }
 

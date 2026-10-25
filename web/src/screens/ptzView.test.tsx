@@ -862,6 +862,9 @@ test('a camera that has not been tested and will not remove the preset says so, 
   );
   await waitFor(() => {
     expect(within(panel).getByRole('status')).toHaveTextContent('still in its list');
+    expect(within(panel).getByRole('status')).toHaveTextContent(
+      'Run the PTZ test to check what this camera supports',
+    );
   });
   expect(within(panel).getByRole('button', { name: /^Preset001/ })).toBeInTheDocument();
 });
@@ -1504,4 +1507,66 @@ test('a long preset name is cut in the menu, which is capped at 20 rem, and the 
   const css = readFileSync(join(process.cwd(), 'src/components/ListMenu.module.css'), 'utf8');
   expect(css).toMatch(/max-width:\s*min\(20rem/);
   expect(css).toMatch(/\.optionText\s*\{[^}]*text-overflow:\s*ellipsis/);
+});
+
+test('while the camera is held by someone else the menu rows are off and the reason is the first row', async () => {
+  const { client } = await renderPtz('yard', (_client, plane) => {
+    plane.holdPtz('yard', 'person', 30);
+  });
+  const user = await showPtz();
+  fireEvent.pointerDown(sizedPad(), { pointerId: 1, clientX: 72 + 60, clientY: 72, button: 0 });
+  await screen.findByText(BUSY_NOTICE, undefined, LATE);
+  const go = vi.spyOn(client, 'goToPtzPreset');
+  await user.hover(presetsButton());
+  const menu = await screen.findByRole('menu', { name: 'Presets' }, LATE);
+  await waitFor(() => {
+    expect(within(menu).getAllByRole('menuitem').length).toBeGreaterThan(2);
+  });
+  const rows = within(menu).getAllByRole('menuitem');
+  expect(rows[0]).toHaveTextContent(BUSY_NOTICE);
+  expect(rows.every((row) => row.getAttribute('aria-disabled') === 'true')).toBe(true);
+  await user.click(rows[1] as HTMLElement);
+  // A pick of an off row does not go, and does not close the menu.
+  expect(go).not.toHaveBeenCalled();
+  expect(screen.getByRole('menu', { name: 'Presets' })).toBeInTheDocument();
+});
+
+test('the Reading presets row of the menu is not choosable', async () => {
+  const { client } = await renderPtz('yard');
+  const user = await showPtz();
+  vi.spyOn(client, 'listPtzPresets').mockReturnValue(new Promise(() => undefined));
+  await user.hover(presetsButton());
+  const menu = await screen.findByRole('menu', { name: 'Presets' }, LATE);
+  const row = within(menu).getByRole('menuitem', { name: 'Reading presets…' });
+  expect(row).toHaveAttribute('aria-disabled', 'true');
+});
+
+test('a model whose profile says it cannot remove presets shows Delete off with the model’s reason, untested', async () => {
+  const { client } = await renderPtz('yard', async (c) => {
+    const real = await c.getPtzCapabilities('yard');
+    vi.spyOn(c, 'getPtzCapabilities').mockResolvedValue({
+      ...real,
+      tested: false,
+      reasons: { canRemovePreset: 'This camera model can’t remove presets from the camera.' },
+      offer: { ...real.offer, removePreset: false },
+    });
+  });
+  await showPtz();
+  const panel = await screen.findByTestId('ptz-panel');
+  const trash = await within(panel).findByRole('button', { name: 'Delete preset Door' });
+  expect(trash).toHaveAttribute('aria-disabled', 'true');
+  expect(panel.textContent).toContain('This camera model can’t remove presets from the camera.');
+  expect(panel.textContent).not.toContain('The PTZ test found');
+  expect(client).toBeDefined();
+});
+
+test('the speed-style menus carry no tooltip on their rows; the presets menu does', async () => {
+  await renderPtz('yard');
+  const user = await showPtz();
+  await user.hover(presetsButton());
+  const menu = await screen.findByRole('menu', { name: 'Presets' }, LATE);
+  const row = await within(menu).findByRole('menuitem', { name: 'Door' });
+  expect(row).toHaveAttribute('title', 'Door');
+  const source = readFileSync(join(process.cwd(), 'src/components/ListMenu.tsx'), 'utf8');
+  expect(source).toContain('title={plain ? option.label : undefined}');
 });

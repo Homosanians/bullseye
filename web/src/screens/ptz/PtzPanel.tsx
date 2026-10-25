@@ -137,8 +137,11 @@ function whyNoSaving(caps: PtzCapabilities): string {
 
 /** Why a preset of the camera cannot be deleted, in words for the person. */
 export function whyNoDeleting(caps: PtzCapabilities | null): string {
-  // Only a PTZ test that measured a no gets here: an untested camera is asked, and says no itself if it must.
+  // Only a known no gets here: a PTZ test that measured it, or (untested) the model's profile. An unknown is asked.
   const reason = caps?.reasons.canRemovePreset;
+  if (caps !== null && !caps.tested) {
+    return reason ?? 'This camera model can’t remove presets from the camera.';
+  }
   return reason
     ? `The PTZ test found that this camera does not allow deleting its presets. ${reason}`
     : 'The PTZ test found that this camera does not allow deleting its presets.';
