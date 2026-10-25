@@ -92,6 +92,22 @@ test('a handle held at the end of the track scrolls the window on, previewing th
   await expect(tile).toContainText('The demo has no recordings to play.');
   const picked = await view(page);
   const startUrl = page.url();
+  // The click's seek also made the other cameras' thumbnails list (they follow the picture), and
+  // under load some of those listings are still open when the gate's own text is up. They are not
+  // the preview's: let them end (the page's clock is driven, so run it) before the count begins.
+  // The click asked for eight listings (the gate's and seven thumbnails'): wait until all eight
+  // were asked and none is open. The page's clock is driven, so the listings only end as it runs:
+  // the `runFor` inside the poll is what lets them end, a step at a time.
+  await expect
+    .poll(async () => {
+      await page.clock.runFor(300);
+      return page.evaluate(() => {
+        const log = (window as unknown as { __segmentLog: { open: number; asked: string[] } })
+          .__segmentLog;
+        return log.asked.length >= 8 && log.open === 0;
+      });
+    })
+    .toBe(true);
   await page.evaluate(() => {
     const log = (window as unknown as { __segmentLog: { asked: string[]; mostOpen: number } })
       .__segmentLog;
