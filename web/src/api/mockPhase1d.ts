@@ -1,0 +1,567 @@
+/*
+ * The mock's Phase 1d routes: zones, the review feed and intelligence. The best frames and the
+ * snapshots are JPEGs and the mock serves none: `bestFrameUrl` and `snapshotUrl` give the address,
+ * and the image loader shows its empty state, as it does for 1c's stills. Kept apart from mock.ts as
+ * mockPhase1b.ts and mockPhase1c.ts are. All data is made up, from a fixed seed (no `Math.random`),
+ * and the 200 review items hang off the mock's clock, so a test with a fixed clock sees the same feed.
+ *
+ * What the mock gives, for tests and the gallery:
+ * - `gate` has an alert zone "Gate" (person, evenings) and an exclude zone "Street"; every other
+ *   camera has no zones;
+ * - the review feed holds 200 items over 7 days, about a fifth of them alerts. An item holds 1 to 3
+ *   objects, some from `server_analytics` and some from `onvif_profile_m`; the two sources are never
+ *   pooled: an item's labels count each source and label apart, and a pair of objects of the two
+ *   sources at one moment is linked;
+ * - what a user may see is the 1b mock's own rule (passed in as `maySeeCamera`), so the live-only
+ *   user (`?as=live`, `ben`) sees `gate` items only;
+ * - reviewed marks and wrong-detection marks are kept per user; `ann` has marked three items wrong;
+ * - intelligence is for administrators (`ManageSystem`): the host runs on `openvino-gpu`, `gantry`
+ *   sheds 120 frames an hour, `yard` is a PTZ camera that is looking away, and `shed` is off.
+ */
+import {
+  DETECTOR_LABELS,
+  PHASE_1D_ROUTES,
+  REVIEW_DEFAULT_LIMIT,
+  REVIEW_MARK_MAX,
+  REVIEW_MAX_LIMIT,
+  ZONES_MAX,
+  ZONE_KINDS,
+  ZONE_POINTS_MAX,
+  type ApiRoutes,
+  type DetectorLabel,
+  type FieldError,
+  type IntelligenceStatus,
+  type ObjectModel,
+  type ReviewItemModel,
+  type Zone,
+} from './types';
+import { forbidden, invalid, noContent, notFound, ok, type Answer } from './mockPhase1b';
+import { SEARCH_CAMERAS, generator } from './mockPhase1c';
+
+export type Phase1dHandlers = {
+  [Key in (typeof PHASE_1D_ROUTES)[number]]: (
+    request: ApiRoutes[Key]['request'],
+    id: string,
+    query: URLSearchParams,
+  ) => Answer<ApiRoutes[Key]['response']>;
+};
+
+export interface Phase1dEnv {
+  /** The mock's clock, in Unix milliseconds. */
+  now: number;
+  /** The 1b mock's own rule for what the signed-in user sees of a camera (`GET events`). */
+  maySeeCamera(cameraId: string): boolean;
+  /** Whether the signed-in user may play back this camera's footage (`ViewRecordings`). */
+  mayPlayBack(cameraId: string): boolean;
+  /** Whether the signed-in user may edit this camera's settings (`EditDeviceSettings`). */
+  mayEditDevice(cameraId: string): boolean;
+  /** Whether the signed-in user holds `ManageSystem`. */
+  mayManageSystem(): boolean;
+  /** The signed-in user's id: the marks are kept under it. */
+  userId(): string;
+  /** Whether the box has this camera. */
+  hasCamera(cameraId: string): boolean;
+}
+
+const DAY_MS = 86_400_000;
+const ITEM_COUNT = 200;
+const HISTORY_DAYS = 7;
+const ALERT_SHARE = 0.2;
+const SEED = 20_261_025;
+const SERVER = 'server_analytics';
+const CAMERA = 'onvif_profile_m';
+const MODEL = 'mock-detector';
+const MODEL_VERSION = '1.0';
+/** What one stored wrong-detection mark weighs on disk, in the mock. */
+const WRONG_MARK_BYTES = 61_440;
+const NAME_MAX = 40;
+const MIN_BOX_HEIGHT_MAX = 30;
+const REVIEW_FILTERS = ['alerts', 'detections', 'all'] as const;
+const REVIEW_STATES = ['unreviewed', 'all'] as const;
+const CAMERA_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const SCHEDULE_DAY = /^[01]{24}$/;
+const CAMERA_IDS = Object.keys(SEARCH_CAMERAS);
+/** The camera the mock calls a PTZ one in the intelligence figures (the 1b mock's own). */
+const PTZ_CAMERA = 'yard';
+
+const GATE_ZONES: readonly Zone[] = [
+  {
+    id: 'zone-gate',
+    name: 'Gate',
+    kind: 'alert',
+    points: [
+      { x: 0.12, y: 0.35 },
+      { x: 0.62, y: 0.3 },
+      { x: 0.7, y: 0.9 },
+      { x: 0.1, y: 0.92 },
+    ],
+    labels: ['person'],
+    // Evenings: 18:00 to 22:59 on every day.
+    schedule: Array.from({ length: 7 }, () => `${'0'.repeat(18)}${'1'.repeat(5)}0`),
+    minBoxHeight: null,
+    color: 'status-warning',
+  },
+  {
+    id: 'zone-street',
+    name: 'Street',
+    kind: 'exclude',
+    points: [
+      { x: 0.7, y: 0.0 },
+      { x: 1.0, y: 0.0 },
+      { x: 1.0, y: 0.5 },
+      { x: 0.7, y: 0.45 },
+    ],
+    labels: [],
+    schedule: null,
+    minBoxHeight: 5,
+    color: 'status-neutral',
+  },
+];
+
+interface StoredItem {
+  item: Omit<ReviewItemModel, 'reviewed' | 'wrong'>;
+  objects: ObjectModel[];
+}
+
+const iso = (ms: number) => new Date(ms).toISOString();
+
+/** The 200 items, newest first. The same on every call. */
+function makeItems(now: number): StoredItem[] {
+  const random = generator(SEED);
+  const pick = <Value>(values: readonly Value[]): Value => {
+    const found = values[Math.floor(random() * values.length)];
+    if (found === undefined) throw new Error('Nothing to pick');
+    return found;
+  };
+  const starts = Array.from({ length: ITEM_COUNT }, () =>
+    Math.floor(now - random() * HISTORY_DAYS * DAY_MS),
+  ).sort((a, b) => b - a);
+
+  return starts.map((startMs, index): StoredItem => {
+    const id = `rev-${String(index + 1).padStart(4, '0')}`;
+    const camera = pick(CAMERA_IDS);
+    const alert = random() < ALERT_SHARE;
+    const endMs = startMs + 5000 + Math.floor(random() * 55_000);
+    const objects: ObjectModel[] = Array.from(
+      { length: 1 + Math.floor(random() * 3) },
+      (_, at): ObjectModel => {
+        const server = random() < 0.6;
+        const label = server
+          ? pick<DetectorLabel>(DETECTOR_LABELS)
+          : pick<DetectorLabel>(['person', 'vehicle']);
+        const objectStartMs = startMs + Math.floor(random() * 2000);
+        const objectEndMs = endMs - Math.floor(random() * 2000);
+        const span = Math.max(objectEndMs - objectStartMs, 1000);
+        const left = 0.1 + random() * 0.5;
+        const top = 0.2 + random() * 0.4;
+        const path = Array.from({ length: 6 }, (_unused, step) => ({
+          t: Math.round((span * step) / 5),
+          x1: Math.round((left + step * 0.04) * 1000) / 1000,
+          y1: Math.round((top + step * 0.02) * 1000) / 1000,
+          x2: Math.round((left + 0.12 + step * 0.04) * 1000) / 1000,
+          y2: Math.round((top + 0.3 + step * 0.02) * 1000) / 1000,
+        }));
+        return {
+          id: `obj-${String(index + 1).padStart(4, '0')}-${String(at + 1)}`,
+          camera,
+          source: server ? SERVER : CAMERA,
+          label,
+          subLabel: null,
+          start: iso(objectStartMs),
+          end: iso(objectEndMs),
+          maxScore: Math.round((0.5 + random() * 0.49) * 100) / 100,
+          zones:
+            alert && camera === 'gate'
+              ? [{ zone: 'zone-gate', in: iso(objectStartMs), out: iso(objectEndMs) }]
+              : [],
+          path,
+          bestFrame: server ? iso(objectStartMs + Math.floor(span * 0.4)) : null,
+          model: server ? MODEL : null,
+          modelVersion: server ? MODEL_VERSION : null,
+          ptzAway: server && camera === PTZ_CAMERA && random() < 0.15,
+          links: [],
+        };
+      },
+    );
+
+    // The first pair of two sources is the same moment seen twice: one link, held by both ends.
+    const fromServer = objects.find((object) => object.source === SERVER);
+    const fromCamera = objects.find((object) => object.source === CAMERA);
+    if (fromServer && fromCamera) {
+      const score = Math.round((0.6 + random() * 0.35) * 100) / 100;
+      fromServer.links.push({ objectId: fromCamera.id, reason: 'same_moment', score });
+      fromCamera.links.push({ objectId: fromServer.id, reason: 'same_moment', score });
+    }
+
+    // Source and label are kept apart: one entry for each pair, never pooled.
+    const counted = new Map<string, { source: string; label: string; count: number }>();
+    for (const object of objects) {
+      const key = `${object.source}|${object.label}`;
+      const found = counted.get(key);
+      if (found) found.count += 1;
+      else counted.set(key, { source: object.source, label: object.label, count: 1 });
+    }
+    const best = objects
+      .filter((object) => object.bestFrame !== null)
+      .sort((a, b) => (b.maxScore ?? 0) - (a.maxScore ?? 0))[0];
+
+    return {
+      item: {
+        id,
+        camera,
+        start: iso(startMs),
+        end: iso(endMs),
+        severity: alert ? 'alert' : 'detection',
+        labels: [...counted.values()],
+        bestFrame: best?.bestFrame ? { objectId: best.id, at: best.bestFrame } : null,
+      },
+      objects,
+    };
+  });
+}
+
+/** What is wrong with a zone list; each failure is one field error with a plain message. */
+function zoneErrors(zones: Zone[]): FieldError[] {
+  const errors: FieldError[] = [];
+  if (zones.length > ZONES_MAX) {
+    errors.push({ path: 'zones', message: `At most ${String(ZONES_MAX)} zones.` });
+  }
+  const names = new Set<string>();
+  const ids = new Set<string>();
+  zones.forEach((zone, at) => {
+    const path = (field: string) => `zones[${String(at)}].${field}`;
+    const name = typeof zone.name === 'string' ? zone.name.trim() : '';
+    if (name.length < 1 || name.length > NAME_MAX) {
+      errors.push({
+        path: path('name'),
+        message: `A name is 1 to ${String(NAME_MAX)} characters.`,
+      });
+    } else if (names.has(name.toLowerCase())) {
+      errors.push({ path: path('name'), message: 'Another zone has this name.' });
+    }
+    names.add(name.toLowerCase());
+    if (zone.id !== '' && ids.has(zone.id)) {
+      errors.push({ path: path('id'), message: 'Another zone has this id.' });
+    }
+    ids.add(zone.id);
+    if (!ZONE_KINDS.includes(zone.kind)) {
+      errors.push({ path: path('kind'), message: 'Choose alert, exclude or motion mask.' });
+    }
+    const points = Array.isArray(zone.points) ? zone.points : [];
+    if (
+      points.length < 3 ||
+      points.length > ZONE_POINTS_MAX ||
+      points.some((point) => !(point.x >= 0 && point.x <= 1) || !(point.y >= 0 && point.y <= 1))
+    ) {
+      errors.push({
+        path: path('points'),
+        message: `A zone has 3 to ${String(ZONE_POINTS_MAX)} points, each from 0 to 1.`,
+      });
+    }
+    const labels = Array.isArray(zone.labels) ? zone.labels : [];
+    if (labels.some((label) => !DETECTOR_LABELS.includes(label))) {
+      errors.push({ path: path('labels'), message: 'Choose person, vehicle or animal.' });
+    } else if (zone.kind !== 'alert' && labels.length > 0) {
+      errors.push({ path: path('labels'), message: 'Only an alert zone has labels.' });
+    }
+    if (
+      zone.schedule !== null &&
+      !(
+        Array.isArray(zone.schedule) &&
+        zone.schedule.length === 7 &&
+        zone.schedule.every((day) => SCHEDULE_DAY.test(day))
+      )
+    ) {
+      errors.push({
+        path: path('schedule'),
+        message: 'A schedule is 7 days of 24 hours, each 0 or 1.',
+      });
+    }
+    if (
+      zone.minBoxHeight !== null &&
+      !(zone.minBoxHeight >= 0 && zone.minBoxHeight <= MIN_BOX_HEIGHT_MAX)
+    ) {
+      errors.push({
+        path: path('minBoxHeight'),
+        message: `The smallest box is empty or 0 to ${String(MIN_BOX_HEIGHT_MAX)} percent.`,
+      });
+    }
+    if (typeof zone.color !== 'string' || zone.color === '') {
+      errors.push({ path: path('color'), message: 'Choose a colour.' });
+    }
+  });
+  return errors;
+}
+
+export function createMockPhase1d(env: Phase1dEnv): { handlers: Phase1dHandlers } {
+  const stored = makeItems(env.now);
+  const byId = new Map(stored.map((entry) => [entry.item.id, entry]));
+  const zones = new Map<string, Zone[]>([
+    ['gate', GATE_ZONES.map((zone) => structuredClone(zone))],
+  ]);
+  let nextZone = 1;
+
+  /** Reviewed ids and wrong-detection ids, each under the user who marked them. */
+  const reviewed = new Map<string, Set<string>>();
+  const wrong = new Map<string, Set<string>>([
+    ['ann', new Set(['rev-0010', 'rev-0030', 'rev-0050'])],
+  ]);
+  const marksOf = (marks: Map<string, Set<string>>) => {
+    const own = marks.get(env.userId()) ?? new Set<string>();
+    marks.set(env.userId(), own);
+    return own;
+  };
+
+  const modelOf = (entry: StoredItem): ReviewItemModel => ({
+    ...entry.item,
+    labels: entry.item.labels.map((label) => ({ ...label })),
+    reviewed: marksOf(reviewed).has(entry.item.id),
+    wrong: marksOf(wrong).has(entry.item.id),
+  });
+  const visible = () => stored.filter((entry) => env.maySeeCamera(entry.item.camera));
+  /** The item the signed-in user may see, or the answer that says why not. */
+  const seen = (id: string): StoredItem | Answer<never> => {
+    const entry = byId.get(id);
+    return entry && env.maySeeCamera(entry.item.camera) ? entry : notFound('No such review item');
+  };
+  const isAnswer = (value: StoredItem | Answer<never>): value is Answer<never> => 'kind' in value;
+
+  const wrongCount = () => [...wrong.values()].reduce((sum, ids) => sum + ids.size, 0);
+
+  function reviewErrors(query: URLSearchParams): FieldError[] {
+    const errors: FieldError[] = [];
+    const filter = query.get('filter');
+    if (filter !== null && !(REVIEW_FILTERS as readonly string[]).includes(filter)) {
+      errors.push({ path: 'filter', message: 'Choose alerts, detections or all.' });
+    }
+    const state = query.get('reviewed');
+    if (state !== null && !(REVIEW_STATES as readonly string[]).includes(state)) {
+      errors.push({ path: 'reviewed', message: 'Choose unreviewed or all.' });
+    }
+    if (query.getAll('camera').some((camera) => !CAMERA_ID.test(camera))) {
+      errors.push({ path: 'camera', message: 'Must be a camera id.' });
+    }
+    const limit = query.get('limit');
+    if (
+      limit !== null &&
+      !(/^\d+$/.test(limit) && Number(limit) >= 1 && Number(limit) <= REVIEW_MAX_LIMIT)
+    ) {
+      errors.push({
+        path: 'limit',
+        message: `Must be a whole number from 1 to ${String(REVIEW_MAX_LIMIT)}.`,
+      });
+    }
+    return errors;
+  }
+
+  const intelligence = (): IntelligenceStatus => {
+    const count = wrongCount();
+    return {
+      running: true,
+      siteId: 'site-mock-0001',
+      device: 'openvino-gpu',
+      model: MODEL,
+      modelVersion: MODEL_VERSION,
+      modelLoaded: true,
+      models: [
+        {
+          name: MODEL,
+          version: MODEL_VERSION,
+          family: 'yolo',
+          licence: 'Apache-2.0',
+          trainingData: 'COCO',
+          refused: null,
+        },
+        {
+          name: 'mock-large',
+          version: '0.9',
+          family: 'yolo',
+          licence: 'Apache-2.0',
+          trainingData: 'COCO',
+          refused: 'The file does not match its pinned SHA-256.',
+        },
+      ],
+      gpuBusy: 0.35,
+      gpuMemoryBytes: 1_288_490_188,
+      capacityEstimate: 6,
+      wrongDetections: { count, bytes: count * WRONG_MARK_BYTES },
+      cameras: [
+        {
+          camera: 'gate',
+          enabled: true,
+          motionSource: 'both',
+          decodeMsPerFrame: 4.2,
+          inferenceMs: 11.5,
+          decodedFps: 5,
+          rateInForce: 5,
+          shedFramesHour: 0,
+          feed: 'sub',
+          ptzAway: false,
+          note: null,
+        },
+        {
+          camera: PTZ_CAMERA,
+          enabled: true,
+          motionSource: 'server',
+          decodeMsPerFrame: 3.1,
+          inferenceMs: 10.9,
+          decodedFps: 5,
+          rateInForce: 5,
+          shedFramesHour: 0,
+          feed: 'sub',
+          ptzAway: true,
+          note: null,
+        },
+        {
+          camera: 'gantry',
+          enabled: true,
+          motionSource: 'camera',
+          decodeMsPerFrame: 7.8,
+          inferenceMs: 12.4,
+          decodedFps: 3,
+          rateInForce: 2,
+          shedFramesHour: 120,
+          feed: 'sub',
+          ptzAway: false,
+          note: null,
+        },
+        {
+          camera: 'shed',
+          enabled: false,
+          motionSource: 'camera',
+          decodeMsPerFrame: null,
+          inferenceMs: null,
+          decodedFps: null,
+          rateInForce: null,
+          shedFramesHour: null,
+          feed: null,
+          ptzAway: false,
+          note: 'Detection is off for this camera.',
+        },
+      ],
+    };
+  };
+
+  const handlers: Phase1dHandlers = {
+    'GET devices/{id}/zones': (_request, id) => {
+      if (!env.hasCamera(id)) return notFound('No such camera');
+      if (!env.maySeeCamera(id)) return forbidden();
+      return ok(200, structuredClone(zones.get(id) ?? []));
+    },
+
+    'PUT devices/{id}/zones': (request, id) => {
+      if (!env.hasCamera(id)) return notFound('No such camera');
+      if (!env.mayEditDevice(id)) return forbidden();
+      if (!Array.isArray(request)) {
+        return invalid('The zones cannot be used', [{ path: 'zones', message: 'Send a list.' }]);
+      }
+      const errors = zoneErrors(request);
+      if (errors.length > 0) return invalid('The zones cannot be used', errors);
+      const kept = request.map((zone) => ({
+        ...structuredClone(zone),
+        name: zone.name.trim(),
+        id: zone.id === '' ? `zone-new-${String(nextZone++)}` : zone.id,
+      }));
+      zones.set(id, kept);
+      return ok(200, structuredClone(kept));
+    },
+
+    'GET review': (_request, _id, query) => {
+      const errors = reviewErrors(query);
+      if (errors.length > 0) return invalid('The query cannot be used', errors);
+      const filter = query.get('filter') ?? 'all';
+      const unreviewed = query.get('reviewed') === 'unreviewed';
+      const cameras = new Set(query.getAll('camera'));
+      const before = query.get('before');
+      const limit = Number(query.get('limit') ?? REVIEW_DEFAULT_LIMIT);
+
+      const matching = visible()
+        .map(modelOf)
+        .filter(
+          (item) =>
+            (filter === 'all' || item.severity === (filter === 'alerts' ? 'alert' : 'detection')) &&
+            (!unreviewed || !item.reviewed) &&
+            (cameras.size === 0 || cameras.has(item.camera)),
+        );
+      let rest = matching;
+      if (before !== null) {
+        const at = matching.findIndex((item) => item.id === before);
+        rest = at < 0 ? [] : matching.slice(at + 1);
+      }
+      const items = rest.slice(0, limit);
+      const last = items.at(-1);
+      return ok(200, {
+        items,
+        ...(rest.length > limit && last !== undefined ? { next: last.id } : {}),
+      });
+    },
+
+    'GET review/{id}': (_request, id) => {
+      const found = seen(id);
+      if (isAnswer(found)) return found;
+      return ok(200, { item: modelOf(found), objects: structuredClone(found.objects) });
+    },
+
+    'PUT review/{id}/reviewed': (_request, id) => {
+      const found = seen(id);
+      if (isAnswer(found)) return found;
+      marksOf(reviewed).add(id);
+      return noContent;
+    },
+
+    'DELETE review/{id}/reviewed': (_request, id) => {
+      const found = seen(id);
+      if (isAnswer(found)) return found;
+      marksOf(reviewed).delete(id);
+      return noContent;
+    },
+
+    'POST review/reviewed': (request) => {
+      const ids: unknown = request.ids;
+      if (!Array.isArray(ids) || ids.some((id) => typeof id !== 'string')) {
+        return invalid('The ids cannot be used', [{ path: 'ids', message: 'Send a list of ids.' }]);
+      }
+      if (ids.length > REVIEW_MARK_MAX) {
+        return invalid('The ids cannot be used', [
+          { path: 'ids', message: `At most ${String(REVIEW_MARK_MAX)} ids.` },
+        ]);
+      }
+      // An id the user may not see (or that does not exist) is ignored, and not counted.
+      const mine = marksOf(reviewed);
+      const marked = new Set(
+        (ids as string[]).filter((id) => {
+          const entry = byId.get(id);
+          return entry !== undefined && env.maySeeCamera(entry.item.camera);
+        }),
+      );
+      marked.forEach((id) => mine.add(id));
+      return ok(200, { marked: marked.size });
+    },
+
+    'PUT review/{id}/wrong': (_request, id) => {
+      const found = seen(id);
+      if (isAnswer(found)) return found;
+      if (!env.mayPlayBack(found.item.camera)) return forbidden();
+      marksOf(wrong).add(id);
+      return noContent;
+    },
+
+    'DELETE review/{id}/wrong': (_request, id) => {
+      const found = seen(id);
+      if (isAnswer(found)) return found;
+      if (!env.mayPlayBack(found.item.camera)) return forbidden();
+      marksOf(wrong).delete(id);
+      return noContent;
+    },
+
+    'DELETE intelligence/wrong-detections': () => {
+      if (!env.mayManageSystem()) return forbidden();
+      wrong.clear();
+      return noContent;
+    },
+
+    'GET intelligence': () => (env.mayManageSystem() ? ok(200, intelligence()) : forbidden()),
+  };
+
+  return { handlers };
+}
