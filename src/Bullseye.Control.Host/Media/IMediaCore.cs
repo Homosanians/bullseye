@@ -111,6 +111,9 @@ public interface IMediaCore
     /// <summary>The oldest start and the newest end of a camera's footage, per stream.</summary>
     Task<Wire.ExtentReply> GetExtentAsync(Wire.ExtentRequest request, CancellationToken cancellation);
 
+    /// <summary>The footage of a camera per bucket of time, both streams (2 to 32 ascending boundaries).</summary>
+    Task<Wire.FootageDaysReply> GetFootageDaysAsync(Wire.FootageDaysRequest request, CancellationToken cancellation);
+
     Task<Wire.PreviewReply> StartPreviewAsync(Wire.PreviewRequest request, CancellationToken cancellation);
 
     Task StopPreviewAsync(string previewId, CancellationToken cancellation);

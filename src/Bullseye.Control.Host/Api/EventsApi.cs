@@ -186,7 +186,7 @@ public static class EventsApi
         return Results.Ok(new EventKindListModel([.. pairs.OrderBy(pair => pair.Item1, StringComparer.Ordinal).ThenBy(pair => pair.Item2, StringComparer.Ordinal).Select(pair => new EventKindModel(pair.Item1, pair.Item2, EventClasses.Of(pair.Item1, pair.Item2)))]));
     }
 
-    private static DateTimeOffset? Time(string? value, string field, List<FieldError> errors)
+    internal static DateTimeOffset? Time(string? value, string field, List<FieldError> errors)
     {
         if (value is null)
         {

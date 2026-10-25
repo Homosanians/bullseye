@@ -395,7 +395,7 @@ public static class VideoApi
 
                     try
                     {
-                        CopyEnd end = await VideoRelay.CopyAsync(upstream, context.Response, context.RequestAborted).ConfigureAwait(false);
+                        CopyEnd end = await VideoRelay.CopyAsync(upstream, context.Response, context.RequestAborted, measurements.RecordingRelayed).ConfigureAwait(false);
                         if (end == CopyEnd.CoreBroke)
                         {
                             ControlLog.RecordingBroken(logger, id, stream, start);

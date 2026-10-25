@@ -45,6 +45,7 @@ import styles from './screens.module.css';
 import { SystemCards } from './SystemCards';
 import { DEFAULT_ZOOM } from './timeScale';
 import { TimeScroller } from './TimeScroller';
+import { KeepRanking } from '../video/keepRanking';
 import { ViewOptions } from './ViewOptions';
 import { useZoneClock } from './useZoneClock';
 
@@ -235,6 +236,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
       }),
       announce: setAnnouncement,
       prepared: new PreparedOne(),
+      ranking: new KeepRanking(),
     }),
     [api],
   );
@@ -676,6 +678,16 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
       opener.focus({ preventScroll: true });
       delete opener.dataset.returning;
     }
+    // The Live item of the rail or bottom bar was pressed: the grid is what is shown now, so the
+    // focus goes to it (and "All cameras." is said), not left on the item pressed.
+    const active = document.activeElement;
+    if (
+      !free &&
+      active instanceof HTMLAnchorElement &&
+      active.getAttribute('href') === liveHref()
+    ) {
+      grid.current?.focus({ preventScroll: true });
+    }
     // Another camera was picked in the view than the one opened: the scroll position kept is
     // the first one's, so the tile with the focus is brought into view.
     if (free && tile && back !== openedFrom.current && typeof tile.scrollIntoView === 'function') {
@@ -940,6 +952,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
               className={stagedMode ? `${styles.liveGrid} ${styles.thumbList}` : styles.liveGrid}
               data-seamless={!stagedMode && liveSettings.seamless ? '' : undefined}
               aria-label="Cameras"
+              tabIndex={-1}
               style={
                 {
                   '--live-columns':
@@ -1098,7 +1111,6 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                       stage={
                         staged
                           ? {
-                              onClose: close,
                               focusHeading: pickedId !== device.id,
                               recordedRef,
                               // Zoomed in past 1.5× on auto: the main stream, the point of
