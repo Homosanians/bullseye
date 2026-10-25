@@ -1,5 +1,5 @@
 import { Camera, ListFilter, Link2, Server, User, type LucideIcon } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApi } from '../api/context';
 import { usePermissions } from '../api/permissions';
 import {
@@ -28,6 +28,7 @@ import { TabPanel, Tabs } from '../components/Tabs';
 import { TextInput } from '../components/TextInput';
 import { PHONE_QUERY, useMediaQuery } from '../components/useMediaQuery';
 import { EventGlyph, SourceGlyph } from '../events/EventGlyph';
+import { CAMERA_STATUS_GROUP, classOf, classesOf, groupWords } from '../events/eventGroups';
 import { isMarkSource, kindLook } from '../events/eventKinds';
 import { navigate, replaceAddress } from '../navigation';
 import type { ScreenProps } from './areas';
@@ -234,7 +235,16 @@ function actorName(entry: AuditEntryModel): string {
 }
 
 /** The source of an event, in its own cell; a camera source has its fill (outlined or filled) beside it. */
-function SourceCell({ source }: { source: string }) {
+function SourceCell({ event, status }: { event: BoxEventModel; status: boolean }) {
+  const { source } = event;
+  // A camera's status report says so: it is not one of its alarms, and it draws no mark.
+  if (status && isMarkSource(source)) {
+    return (
+      <span className={styles.logName}>
+        <span>{groupWords(CAMERA_STATUS_GROUP)}</span>
+      </span>
+    );
+  }
   const camera = isMarkSource(source);
   return (
     <span
@@ -249,11 +259,13 @@ function SourceCell({ source }: { source: string }) {
   );
 }
 
-/** The kind of an event, in its own cell, with its glyph for a camera event. */
-function KindCell({ event }: { event: BoxEventModel }) {
+/** The kind of an event, in its own cell, with its glyph for a camera alarm. */
+function KindCell({ event, status }: { event: BoxEventModel; status: boolean }) {
   return (
     <span className={styles.logName}>
-      {isMarkSource(event.source) && <EventGlyph look={kindLook(event.source, event.kind)} />}
+      {isMarkSource(event.source) && !status && (
+        <EventGlyph look={kindLook(event.source, event.kind)} />
+      )}
       <span>{eventTitle(event)}</span>
       {event.end === null && <Badge variant="subtle">Ongoing</Badge>}
     </span>
@@ -325,6 +337,12 @@ function LogsView({ path }: ScreenProps) {
 
   const [devices, setDevices] = useState<Device[]>([]);
   const [kinds, setKinds] = useState<EventKind[]>([]);
+  const classes = useMemo(() => classesOf(kinds), [kinds]);
+  const isStatus = useCallback(
+    (event: Pick<BoxEventModel, 'source' | 'kind'>) =>
+      classOf(classes, event.source, event.kind) === 'status',
+    [classes],
+  );
   useEffect(() => {
     let current = true;
     api.listDevices().then(
@@ -528,26 +546,45 @@ function LogsView({ path }: ScreenProps) {
               setFilters((last) => ({ ...last, sources: toggled(last.sources, value) }));
             }}
           />
-          {/* One kind group per source: kinds are never merged across sources. */}
+          {/* One kind group per source: kinds are never merged across sources. A camera's status
+              reports are a group of their own, folded, after its alarms. */}
           {sources
             .filter((source) => filters.sources.length === 0 || filters.sources.includes(source))
-            .map((source) => (
-              <FilterGroup
-                key={source}
-                title={`Kind: ${sourceLabel(source)}`}
-                options={kinds
-                  .filter((kind) => kind.source === source)
-                  .map((kind) => ({
-                    value: kindKey(source, kind.kind),
-                    label: kindLabel(kind.kind),
-                    count: kindCounts.get(kindKey(source, kind.kind)) ?? 0,
-                    checked: filters.kinds.includes(kindKey(source, kind.kind)),
-                  }))}
-                onToggle={(value) => {
-                  setFilters((last) => ({ ...last, kinds: toggled(last.kinds, value) }));
-                }}
-              />
-            ))}
+            .flatMap((source) => {
+              const own = kinds.filter((kind) => kind.source === source);
+              const status = isMarkSource(source) ? own.filter(isStatus) : [];
+              const rest = own.filter((kind) => !status.includes(kind));
+              const option = (kind: EventKind) => ({
+                value: kindKey(source, kind.kind),
+                label: kindLabel(kind.kind),
+                count: kindCounts.get(kindKey(source, kind.kind)) ?? 0,
+                checked: filters.kinds.includes(kindKey(source, kind.kind)),
+              });
+              const onToggle = (value: string) => {
+                setFilters((last) => ({ ...last, kinds: toggled(last.kinds, value) }));
+              };
+              return [
+                <FilterGroup
+                  key={source}
+                  title={`Kind: ${sourceLabel(source)}`}
+                  options={rest.map(option)}
+                  onToggle={onToggle}
+                />,
+                ...(status.length > 0
+                  ? [
+                      <FilterGroup
+                        key={`${source}:status`}
+                        title={`Kind: ${groupWords(CAMERA_STATUS_GROUP)}`}
+                        defaultOpen={status.some((kind) =>
+                          filters.kinds.includes(kindKey(source, kind.kind)),
+                        )}
+                        options={status.map(option)}
+                        onToggle={onToggle}
+                      />,
+                    ]
+                  : []),
+              ];
+            })}
         </>
       )}
       {tab === 'audit' && (
@@ -657,13 +694,13 @@ function LogsView({ path }: ScreenProps) {
         key: 'source',
         header: 'Source',
         width: 170,
-        render: (event) => <SourceCell source={event.source} />,
+        render: (event) => <SourceCell event={event} status={isStatus(event)} />,
       },
       {
         key: 'kind',
         header: 'Kind',
         width: 220,
-        render: (event) => <KindCell event={event} />,
+        render: (event) => <KindCell event={event} status={isStatus(event)} />,
       },
       {
         key: 'description',
@@ -687,7 +724,7 @@ function LogsView({ path }: ScreenProps) {
         ),
       },
     ],
-    [fresh, now],
+    [fresh, now, isStatus],
   );
 
   const auditColumns = useMemo<TableColumn<AuditEntryModel>[]>(
@@ -750,9 +787,9 @@ function LogsView({ path }: ScreenProps) {
             <li key={event.id} className={styles.logCard}>
               <span className={styles.logCardHead}>
                 {eventGlyph(event)}
-                <KindCell event={event} />
+                <KindCell event={event} status={isStatus(event)} />
                 <span className={styles.logSource}>
-                  <SourceCell source={event.source} />
+                  <SourceCell event={event} status={isStatus(event)} />
                 </span>
               </span>
               <span className={styles.logCardText}>{event.message}</span>

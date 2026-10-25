@@ -51,6 +51,20 @@ p {
   outline-offset: 2px;
 }
 
+/*
+ * Links (README, Type: "Link"): accent text with no underline; a visited link looks the same. A
+ * plain link is underlined while pointed at or focused. Zero specificity, so a component's own
+ * link style always wins. Inside a table a plain link reads as the cell's text (Table.module.css).
+ */
+:where(a) {
+  color: var(--color-text-accent);
+  text-decoration: none;
+}
+
+:where(a:not([class]):hover, a:not([class]):focus-visible) {
+  text-decoration: underline;
+}
+
 /* Text for assistive technology only. */
 .sr-only {
   position: absolute;

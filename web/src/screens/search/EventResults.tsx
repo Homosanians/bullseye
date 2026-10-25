@@ -1,7 +1,10 @@
+import { Search as SearchIcon } from 'lucide-react';
 import { useEffect, useRef, type ReactNode } from 'react';
 import type { EventHit } from '../../api/types';
 import { Button } from '../../components/Button';
+import { Icon } from '../../components/Icon';
 import { Status } from '../../components/Status';
+import { isRouteMissing } from '../coverageServed';
 import { ZoneClock } from '../zoneClock';
 import { ErrorAlert } from '../ErrorAlert';
 import { describeError } from '../errors';
@@ -86,6 +89,8 @@ export interface EventResultsProps {
   now: number;
   cameraName: (id: string | null) => string;
   onOpen: (hit: EventHit) => void;
+  /** The tag after a result's kind: "Camera status", "Server", or null for the camera's alarms. */
+  tagOf: (hit: EventHit) => string | null;
   /** Shown above the count: the banner of new results. */
   banner?: ReactNode;
 }
@@ -98,6 +103,7 @@ export function EventResults({
   now,
   cameraName,
   onOpen,
+  tagOf,
   banner,
 }: EventResultsProps) {
   const sentinel = useRef<HTMLDivElement>(null);
@@ -118,10 +124,22 @@ export function EventResults({
     };
   }, [hasMore, loadingMore, moreError, more, loaded]);
 
+  if (search.status === 'failed' && isRouteMissing(search.error)) {
+    // A server older than the app: nothing failed, the feature is simply not there yet.
+    return (
+      <div className={styles.state} role="status">
+        <Icon icon={SearchIcon} className={styles.stateIcon} />
+        <p className={styles.stateTitle}>Search arrives with the next server update</p>
+        <p className={styles.stateText}>
+          This server cannot search events yet. Live view and recordings work as before.
+        </p>
+      </div>
+    );
+  }
   if (search.status === 'failed') {
     return (
-      <div className={styles.failed}>
-        <ErrorAlert className={`${styles.message} ${styles.messageError}`}>
+      <div className={styles.state}>
+        <ErrorAlert className={styles.stateError}>
           {`The search could not be run. ${describeError(search.error).title}.`}
         </ErrorAlert>
         <Button className={styles.touch} onClick={search.reload}>
@@ -149,7 +167,11 @@ export function EventResults({
           {total === null ? countWords(loaded, hasMore) : countWords(total.count, total.more)}
         </p>
         {loaded === 0 ? (
-          <p className={styles.message}>Nothing matches. Try a longer time or fewer filters.</p>
+          <div className={styles.state}>
+            <Icon icon={SearchIcon} className={styles.stateIcon} />
+            <p className={styles.stateTitle}>No events match</p>
+            <p className={styles.stateText}>Try a longer time range or fewer filters.</p>
+          </div>
         ) : (
           <div className={styles.days}>
             {days.map((day) => (
@@ -163,6 +185,7 @@ export function EventResults({
                         hit={hit}
                         cameraName={cameraName(hit.event.cameraId)}
                         onOpen={onOpen}
+                        tag={tagOf(hit)}
                       />
                     ) : (
                       <ResultRow
@@ -170,6 +193,7 @@ export function EventResults({
                         hit={hit}
                         cameraName={cameraName(hit.event.cameraId)}
                         onOpen={onOpen}
+                        tag={tagOf(hit)}
                       />
                     ),
                   )}

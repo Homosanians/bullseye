@@ -172,6 +172,37 @@ test('An_event_that_began_before_the_view_and_ended_in_it_keeps_a_mark_at_the_ed
   expect(from).toBeLessThanOrEqual(NOW - 2 * HOUR - 6 * HOUR);
 });
 
+test('A_camera_status_report_draws_no_mark_and_its_alarms_do', async () => {
+  const at = (minutes: number) => new Date(NOW - minutes * MINUTE).toISOString();
+  scroller({
+    answer: () =>
+      json({
+        items: [
+          event('motion', { source: 'onvif_profile_t', kind: 'motion', start: at(5) }),
+          // The server classes this vendor topic as an alarm (`events/kinds`).
+          event('cell', {
+            source: 'onvif_profile_t',
+            kind: 'vendor.RuleEngine/CellMotion',
+            start: at(10),
+          }),
+          // Status reports: one the server classes so, one it has not listed yet.
+          event('load', {
+            source: 'onvif_profile_t',
+            kind: 'vendor.Monitoring/ProcessorUsage',
+            start: at(15),
+          }),
+          event('unheard', { source: 'onvif_profile_t', kind: 'vendor.Some/Thing', start: at(20) }),
+        ],
+      }),
+  });
+  await waitFor(async () => {
+    expect((await marks()).map((mark) => mark.getAttribute('data-kind'))).toEqual([
+      'motion',
+      'vendor.RuleEngine/CellMotion',
+    ]);
+  });
+});
+
 test('An_open_event_says_happening_now', async () => {
   scroller();
   const tamper = (await marks()).find((one) => one.getAttribute('data-kind') === 'tamper');

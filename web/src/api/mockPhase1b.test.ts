@@ -179,6 +179,10 @@ test('the events are the system ones and the front gate ones, newest first', asy
     ['onvif_profile_m', 'person', false],
     ['onvif_profile_t', 'tamper', true],
     ['onvif_profile_t', 'vendor.RuleEngine/CellMotion', false],
+    ['onvif_profile_t', 'vendor.Monitoring/ProcessorUsage', false],
+    ['onvif_profile_t', 'vendor.Monitoring/OperatingTime/LastReboot', false],
+    ['onvif_profile_t', 'vendor.Monitoring/OperatingTime/LastClockSynchronization', false],
+    ['onvif_profile_t', 'vendor.Device/HardwareFailure/StorageFailure', false],
     ['onvif_profile_m', 'vehicle', false],
   ]);
   const motion = gate[0];
@@ -215,13 +219,30 @@ test('a live-only user sees only the events of the cameras in their scope', asyn
   expect(events.filter((event) => event.cameraId === null).map((event) => event.kind)).toEqual([
     'recorder_unreachable',
   ]);
+  // Each with its class: a camera's status reports are not alarms, and the server's own are status.
   expect(kinds).toEqual([
-    { source: 'onvif_profile_m', kind: 'person' },
-    { source: 'onvif_profile_m', kind: 'vehicle' },
-    { source: 'onvif_profile_t', kind: 'motion' },
-    { source: 'onvif_profile_t', kind: 'tamper' },
-    { source: 'onvif_profile_t', kind: 'vendor.RuleEngine/CellMotion' },
-    { source: 'system', kind: 'recorder_unreachable' },
+    { source: 'onvif_profile_m', kind: 'person', class: 'alarm' },
+    { source: 'onvif_profile_m', kind: 'vehicle', class: 'alarm' },
+    { source: 'onvif_profile_t', kind: 'motion', class: 'alarm' },
+    { source: 'onvif_profile_t', kind: 'tamper', class: 'alarm' },
+    {
+      source: 'onvif_profile_t',
+      kind: 'vendor.Device/HardwareFailure/StorageFailure',
+      class: 'status',
+    },
+    {
+      source: 'onvif_profile_t',
+      kind: 'vendor.Monitoring/OperatingTime/LastClockSynchronization',
+      class: 'status',
+    },
+    {
+      source: 'onvif_profile_t',
+      kind: 'vendor.Monitoring/OperatingTime/LastReboot',
+      class: 'status',
+    },
+    { source: 'onvif_profile_t', kind: 'vendor.Monitoring/ProcessorUsage', class: 'status' },
+    { source: 'onvif_profile_t', kind: 'vendor.RuleEngine/CellMotion', class: 'alarm' },
+    { source: 'system', kind: 'recorder_unreachable', class: 'status' },
   ]);
 });
 

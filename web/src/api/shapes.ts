@@ -6,6 +6,7 @@ import {
   ACCESS_LEVELS,
   CLOCK_STATES,
   DEVICE_KINDS,
+  EVENT_CLASSES,
   EVENT_SEVERITIES,
   DETECTOR_LABELS,
   EVENT_TIME_SOURCES,
@@ -870,7 +871,12 @@ export function isBoxEvent(value: unknown): value is BoxEventModel {
 }
 
 export function isEventKind(value: unknown): value is EventKind {
-  return isRecord(value) && isString(value.source) && isString(value.kind);
+  return (
+    isRecord(value) &&
+    isString(value.source) &&
+    isString(value.kind) &&
+    isOneOf(EVENT_CLASSES, value.class)
+  );
 }
 
 export function isAuditEntry(value: unknown): value is AuditEntryModel {

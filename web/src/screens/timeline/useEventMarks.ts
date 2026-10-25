@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApi } from '../../api/context';
 import type { BoxEventModel } from '../../api/types';
-import { isMarkSource } from '../../events/eventKinds';
+import { drawsMark, useKindClasses } from '../../events/useKindClasses';
 import { useEventStream } from '../logsData';
 
 interface Asked {
@@ -68,6 +68,8 @@ export function useEventMarks(
   toMs: number,
 ): EventMarks {
   const api = useApi();
+  // A camera's status reports (a restart, its processor load) are kept, but never drawn as marks.
+  const classes = useKindClasses(enabled);
   const [held, setHeld] = useState<{
     deviceId: string;
     events: ReadonlyMap<string, BoxEventModel>;
@@ -202,9 +204,9 @@ export function useEventMarks(
       !enabled || held.deviceId !== deviceId
         ? []
         : [...held.events.values()].filter(
-            (event) => event.cameraId === deviceId && isMarkSource(event.source),
+            (event) => event.cameraId === deviceId && drawsMark(classes, event),
           ),
-    [enabled, held, deviceId],
+    [enabled, held, deviceId, classes],
   );
   if (!enabled || held.deviceId !== deviceId) return { events, tooMany: false, failed: false };
   return { events, tooMany: held.tooMany, failed: held.failed };

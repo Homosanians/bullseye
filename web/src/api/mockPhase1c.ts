@@ -123,6 +123,24 @@ function makeEvents(now: number): Stored[] {
     const arrival = random() < 0.1;
     return { startMs, band, systemKind, cameraChoice, open, lengthMs, confidence, arrival };
   });
+  // A camera's status reports, a few a day: kept and searchable, never alarms (EventClasses).
+  const STATUS = [
+    'vendor.Monitoring/ProcessorUsage',
+    'vendor.Monitoring/OperatingTime/LastReboot',
+    'vendor.Device/HardwareFailure/StorageFailure',
+  ];
+  for (let at = 0; at < HISTORY_DAYS * 3; at++) {
+    made.push({
+      startMs: now - 47 * 60_000 - at * 8 * 3_600_000,
+      band: { source: 'onvif_profile_t', kind: STATUS[at % STATUS.length] ?? 'vendor.unnamed' },
+      systemKind: 'storage_problem',
+      cameraChoice: CAMERA_IDS[at % CAMERA_IDS.length] ?? GATE,
+      open: false,
+      lengthMs: 1000,
+      confidence: 0,
+      arrival: false,
+    });
+  }
   made.sort((a, b) => b.startMs - a.startMs);
   return made.map((row, index): Stored => {
     const { band } = row;

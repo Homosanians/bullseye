@@ -9224,7 +9224,8 @@
       "EventKindModel": {
         "required": [
           "source",
-          "kind"
+          "kind",
+          "class"
         ],
         "type": "object",
         "properties": {
@@ -9232,6 +9233,9 @@
             "type": "string"
           },
           "kind": {
+            "type": "string"
+          },
+          "class": {
             "type": "string"
           }
         }
