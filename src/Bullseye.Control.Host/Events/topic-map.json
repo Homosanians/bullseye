@@ -1,0 +1,26 @@
+{
+  "generic": [
+    { "topic": "RuleEngine/CellMotionDetector/Motion", "source": "onvif_profile_t", "kind": "motion", "shape": "state", "stateProperty": "IsMotion" },
+    { "topic": "VideoSource/MotionAlarm", "source": "onvif_profile_t", "kind": "motion", "shape": "state", "stateProperty": "State" },
+    { "topic": "RuleEngine/TamperDetector/Tamper", "source": "onvif_profile_t", "kind": "tamper", "shape": "state", "stateProperty": "IsTamper" },
+    { "topic": "VideoSource/GlobalSceneChange/ImagingService", "source": "onvif_profile_t", "kind": "tamper", "shape": "state", "stateProperty": "IsMotion" },
+    { "topic": "AudioAnalytics/Audio/DetectedSound", "source": "onvif_profile_t", "kind": "audio_alarm", "shape": "state", "stateProperty": "IsSoundDetected" },
+    { "topic": "Device/Trigger/DigitalInput", "source": "onvif_profile_t", "kind": "io_input", "shape": "state", "stateProperty": "LogicalState" },
+    { "topic": "Device/IO/VirtualPort", "source": "onvif_profile_t", "kind": "io_input", "shape": "state", "stateProperty": "LogicalState" },
+    { "topic": "RuleEngine/LineDetector/Crossed", "source": "onvif_profile_m", "kind": "line_cross", "shape": "pulse", "endAfterSeconds": 10 },
+    { "topic": "RuleEngine/FieldDetector/ObjectsInside", "source": "onvif_profile_m", "kind": "intrusion", "shape": "state", "stateProperty": "IsInside" }
+  ],
+  "vendors": [
+    { "name": "dahua", "manufacturers": ["dahua"], "rules": [] },
+    { "name": "hikvision", "manufacturers": ["hikvision"], "rules": [] },
+    { "name": "nvt", "manufacturers": ["nvt"], "rules": [] },
+    {
+      "name": "camerasim",
+      "manufacturers": ["camerasim"],
+      "rules": [
+        { "topic": "RuleEngine/ObjectDetector/Person", "source": "onvif_profile_m", "kind": "person", "shape": "pulse", "endAfterSeconds": 10 },
+        { "topic": "RuleEngine/ObjectDetector/Vehicle", "source": "onvif_profile_m", "kind": "vehicle", "shape": "pulse", "endAfterSeconds": 10 }
+      ]
+    }
+  ]
+}

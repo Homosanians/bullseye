@@ -53,7 +53,7 @@ test('a past time on the grid’s scroller puts every tile in Playback at the sa
   await expect(page.getByRole('heading', { level: 2, name: 'Gate' })).toBeVisible();
   await expect(page.locator('figure[data-device="gate"]')).toHaveAttribute('data-mode', 'playback');
 
-  await page.getByRole('button', { name: 'Back to all cameras' }).click();
+  await page.keyboard.press('Escape');
   await expect(page).toHaveURL(/#\/live\?at=\d+$/);
   await expect(tiles(page).first()).toHaveAttribute('data-mode', 'playback');
 
@@ -148,7 +148,7 @@ test('the Recordings item opens the camera last watched, and the grid after none
 }) => {
   await page.goto('./#/live/yard');
   await expect(page.getByRole('heading', { level: 2, name: 'Yard' })).toBeVisible();
-  await page.getByRole('button', { name: 'Back to all cameras' }).click();
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Live' }).click();
 
   await page
     .getByRole('navigation', { name: 'Main' })

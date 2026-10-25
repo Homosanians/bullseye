@@ -1,0 +1,171 @@
+using System.Net;
+using System.Text.Json;
+using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Host.Api;
+using Bullseye.Control.Host.Events;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Bullseye.Tests.Unit.ControlHost;
+
+/// <summary>The camera's event path, the list of event kinds, and the alert of a camera whose events fail.</summary>
+public sealed class CameraEventsApiTests
+{
+    private static async Task<JsonElement> GetAsync(HttpClient client, string path, HttpStatusCode expected = HttpStatusCode.OK)
+    {
+        using HttpResponseMessage response = await client.GetAsync(path);
+        Assert.Equal(expected, response.StatusCode);
+        return JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.Clone();
+    }
+
+    private static void Raise(ControlHostFixture host, string source, string kind, string? camera, string key = "k")
+    {
+        host.Services.GetRequiredService<OpenEvents>().Ensure(source, kind, camera, key, EventSeverity.Info, "A message.");
+        host.Time.Advance(TimeSpan.FromSeconds(1));
+    }
+
+    [Fact]
+    public async Task The_path_route_gives_the_path_the_state_the_last_event_and_the_reason()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await host.SignInAsync();
+        MediaLinkTests.AddCamera(host, "gate");
+        MediaLinkTests.AddCamera(host, "yard");
+        var paths = host.Services.GetRequiredService<CameraEventPaths>();
+        paths.Receiving("gate");
+        paths.EventSeen("gate", host.Time.GetUtcNow());
+        paths.None("yard", CameraEventPaths.NoEventsReason);
+
+        JsonElement gate = await GetAsync(host.Client, "api/v1/devices/gate/events");
+        JsonElement yard = await GetAsync(host.Client, "api/v1/devices/yard/events");
+
+        Assert.Equal(("pullpoint", "receiving", JsonValueKind.Null), (gate.GetProperty("path").GetString(), gate.GetProperty("state").GetString(), gate.GetProperty("reason").ValueKind));
+        Assert.Equal(host.Time.GetUtcNow(), gate.GetProperty("lastEventAt").GetDateTimeOffset());
+        Assert.Equal(("none", "none", "This camera sends no events"), (yard.GetProperty("path").GetString(), yard.GetProperty("state").GetString(), yard.GetProperty("reason").GetString()));
+        Assert.Equal(JsonValueKind.Null, yard.GetProperty("lastEventAt").ValueKind);
+    }
+
+    [Fact]
+    public async Task A_camera_the_watch_has_not_looked_at_yet_is_being_subscribed_to()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await host.SignInAsync();
+        MediaLinkTests.AddCamera(host, "gate");
+
+        JsonElement gate = await GetAsync(host.Client, "api/v1/devices/gate/events");
+
+        Assert.Equal("subscribing", gate.GetProperty("state").GetString());
+    }
+
+    [Fact]
+    public async Task The_path_route_needs_live_on_the_camera_and_the_camera_to_be_there()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        MediaLinkTests.AddCamera(host, "gate");
+        MediaLinkTests.AddCamera(host, "yard");
+
+        var liveOnly = ScopedUser.LiveOnly("ben", "gate");
+        await liveOnly.SignInAsync(host, host.Client);
+        await GetAsync(host.Client, "api/v1/devices/gate/events");
+        await GetAsync(host.Client, "api/v1/devices/yard/events", HttpStatusCode.Forbidden);
+
+        HttpClient other = host.NewBrowser(IPAddress.Parse("192.0.2.77"));
+        await ScopedUser.Custom("cora", Permissions.Playback, "gate").SignInAsync(host, other);
+        await GetAsync(other, "api/v1/devices/gate/events", HttpStatusCode.Forbidden);
+
+        HttpClient admin = host.NewBrowser(IPAddress.Parse("192.0.2.78"));
+        await ScopedUser.Admin("amy").SignInAsync(host, admin);
+        await GetAsync(admin, "api/v1/devices/nothing/events", HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Event_kinds_lists_each_source_and_kind_once_sorted_by_source_then_kind()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await host.SignInAsync();
+        Raise(host, CameraEventSources.ProfileT, "motion", "gate", "a");
+        Raise(host, CameraEventSources.ProfileT, "motion", "yard", "b");
+        Raise(host, CameraEventSources.ProfileM, "person", "gate", "c");
+        Raise(host, EventSources.System, SystemEventKinds.CameraOffline, "gate", "d");
+        Raise(host, CameraEventSources.ProfileT, "audio_alarm", "gate", "e");
+
+        JsonElement list = await GetAsync(host.Client, "api/v1/events/kinds");
+
+        Assert.Equal(
+            ["onvif_profile_m/person", "onvif_profile_t/audio_alarm", "onvif_profile_t/motion", "system/camera_offline"],
+            list.GetProperty("items").EnumerateArray().Select(item => $"{item.GetProperty("source").GetString()}/{item.GetProperty("kind").GetString()}"));
+    }
+
+    [Fact]
+    public async Task Event_kinds_lists_only_pairs_the_user_may_see()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        MediaLinkTests.AddCamera(host, "gate");
+        MediaLinkTests.AddCamera(host, "yard");
+        Raise(host, CameraEventSources.ProfileT, "motion", "gate", "a");
+        Raise(host, CameraEventSources.ProfileM, "person", "yard", "b");
+        Raise(host, EventSources.System, SystemEventKinds.StorageProblem, null, "c");
+        Raise(host, EventSources.System, SystemEventKinds.RecorderUnreachable, null, "d");
+
+        await ScopedUser.ViewOnly("vic", "gate").SignInAsync(host, host.Client);
+        JsonElement list = await GetAsync(host.Client, "api/v1/events/kinds");
+
+        // The camera in scope, and the one box-wide event everyone sees; not another camera's person, not the storage problem.
+        Assert.Equal(
+            ["onvif_profile_t/motion", "system/recorder_unreachable"],
+            list.GetProperty("items").EnumerateArray().Select(item => $"{item.GetProperty("source").GetString()}/{item.GetProperty("kind").GetString()}"));
+    }
+
+    [Fact]
+    public async Task A_user_without_live_on_a_camera_sees_none_of_its_event_kinds()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        MediaLinkTests.AddCamera(host, "gate");
+        Raise(host, CameraEventSources.ProfileT, "motion", "gate", "a");
+
+        await ScopedUser.Custom("cora", Permissions.Playback, "gate").SignInAsync(host, host.Client);
+        JsonElement list = await GetAsync(host.Client, "api/v1/events/kinds");
+
+        Assert.Empty(list.GetProperty("items").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task A_camera_whose_events_failed_for_five_minutes_after_working_raises_the_alert_and_a_good_pull_clears_it()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await host.SignInAsync();
+        MediaLinkTests.AddCamera(host, "gate");
+        MediaLinkTests.AddCamera(host, "yard");
+        var paths = host.Services.GetRequiredService<CameraEventPaths>();
+        paths.Receiving("gate");
+        paths.Failed("gate", "The camera does not answer.");
+        paths.Failed("yard", "The camera does not answer.");
+
+        host.Time.Advance(TimeSpan.FromMinutes(4));
+        Assert.DoesNotContain(await AlertCameras(host), camera => camera == "gate");
+
+        host.Time.Advance(TimeSpan.FromMinutes(2));
+        Assert.Equal(["gate"], await AlertCameras(host));
+
+        paths.Receiving("gate");
+        Assert.Empty(await AlertCameras(host));
+    }
+
+    [Fact]
+    public void The_new_alert_kind_is_one_the_box_knows()
+    {
+        Assert.Contains(AlertKinds.CameraEventsFailing, AlertKinds.All);
+        Assert.Equal("camera-events-failing", AlertKinds.CameraEventsFailing);
+    }
+
+    private static async Task<string[]> AlertCameras(ControlHostFixture host)
+    {
+        JsonElement health = await GetAsync(host.Client, "api/v1/health");
+        return
+        [
+            .. health.GetProperty("alerts").EnumerateArray()
+                .Where(alert => alert.GetProperty("kind").GetString() == AlertKinds.CameraEventsFailing)
+                .Select(alert => alert.GetProperty("cameraId").GetString()!),
+        ];
+    }
+}

@@ -520,6 +520,11 @@
   list-style: none;
 }
 
+/* The grid takes the focus, with no ring around all of it, when the Live item brings the view back. */
+.liveGrid:focus {
+  outline: none;
+}
+
 /* Seamless tiles (liveview.seamless_tiles): the pictures touch, like a video wall. */
 .liveGrid[data-seamless] {
   --live-tile-gap: 0px;
@@ -640,6 +645,12 @@
   display: flex;
   align-items: center;
   gap: var(--space-1);
+  /*
+   * One line of the text's own height, not the 16 px line pitch: under the name it left a gap
+   * that read as a margin above the status. The name and status block is the same height in
+   * every state ("Connecting…", "Live", "Catching up…").
+   */
+  line-height: 1;
 }
 
 .tileMessage {
@@ -1202,13 +1213,6 @@
 
 .stageHeading:focus-visible {
   outline: 2px solid var(--color-focus-ring);
-}
-
-.stageBack {
-  position: absolute;
-  z-index: 3;
-  top: var(--space-2);
-  right: var(--space-2);
 }
 
 /* Why the picture is not on the stream asked for: the third line of the label. */
@@ -2654,8 +2658,8 @@ a.cardStorage:hover {
 /*
  * A phone held sideways: the picture is the screen. It fills the screen area, the control bar
  * and the time scroller lie over it, and both fade after a few seconds without a touch (Live
- * sets data-idle); a touch brings them back. The thumbnails are left out: Back to all cameras
- * is on the picture.
+ * sets data-idle); a touch brings them back. The thumbnails are left out: the way back is the Live item
+ * of the rail (or the bottom bar), and Escape.
  */
 @media (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {
   /* The grid of a phone held sideways has room for two to a row, whatever the width. */
