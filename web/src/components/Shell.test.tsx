@@ -1,9 +1,11 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Cctv, LayoutGrid, Settings } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { expect, test } from 'vitest';
 import { IconRail } from './IconRail';
 import { TopBar } from './TopBar';
+import { TopBarSlot, TopBarSlotsProvider, useTopBarSlotTargets } from './TopBarSlots';
 
 const ITEMS = [
   { id: 'live', label: 'Live', icon: LayoutGrid, href: '#/live' },
@@ -77,4 +79,84 @@ test('top bar: shows no avatar without a user', () => {
   render(<TopBar siteName="Home" />);
 
   expect(screen.queryByText(/Signed in/)).not.toBeInTheDocument();
+});
+
+function SlotsShell({ screen: content }: { screen: ReactNode }) {
+  const slots = useTopBarSlotTargets();
+  return (
+    <>
+      <TopBar siteName="Home" {...slots}>
+        <span>health</span>
+      </TopBar>
+      <main>
+        <h1 className="sr-only">Live</h1>
+        {content}
+      </main>
+    </>
+  );
+}
+
+test('a screen can fill the top bars start and end slots and they empty when it unmounts', () => {
+  function Screen() {
+    return (
+      <>
+        <TopBarSlot at="start">
+          <button type="button">All cameras</button>
+        </TopBarSlot>
+        <TopBarSlot at="end">
+          <button type="button">View options</button>
+        </TopBarSlot>
+      </>
+    );
+  }
+  const { rerender } = render(
+    <TopBarSlotsProvider>
+      <SlotsShell screen={<Screen />} />
+    </TopBarSlotsProvider>,
+  );
+
+  const bar = screen.getByRole('banner');
+  expect(within(bar).getByRole('button', { name: 'All cameras' })).toBeInTheDocument();
+  expect(within(bar).getByRole('button', { name: 'View options' })).toBeInTheDocument();
+  // The start slot is after the site name; the end slot is before the bar's own children.
+  const text = bar.textContent;
+  expect(text.indexOf('Home')).toBeLessThan(text.indexOf('All cameras'));
+  expect(text.indexOf('View options')).toBeLessThan(text.indexOf('health'));
+
+  rerender(
+    <TopBarSlotsProvider>
+      <SlotsShell screen={null} />
+    </TopBarSlotsProvider>,
+  );
+
+  expect(within(bar).queryByRole('button', { name: 'All cameras' })).not.toBeInTheDocument();
+  expect(within(bar).queryByRole('button', { name: 'View options' })).not.toBeInTheDocument();
+  for (const slot of bar.querySelectorAll('[class*="Slot"]')) expect(slot).toBeEmptyDOMElement();
+});
+
+test('on a phone a start slot with replace title takes the titles place and the h1 stays for screen readers', () => {
+  function Screen({ replace }: { replace: boolean }) {
+    return (
+      <TopBarSlot at="start" replaceTitle={replace}>
+        <button type="button">All cameras</button>
+      </TopBarSlot>
+    );
+  }
+  const { rerender } = render(
+    <TopBarSlotsProvider>
+      <SlotsShell screen={<Screen replace />} />
+    </TopBarSlotsProvider>,
+  );
+
+  // The bar is marked, and its style sheet hides the site cell under 600 px.
+  expect(screen.getByRole('banner')).toHaveClass('replaceTitle');
+  expect(screen.getByRole('heading', { level: 1, name: 'Live' })).toHaveClass('sr-only');
+
+  rerender(
+    <TopBarSlotsProvider>
+      <SlotsShell screen={<Screen replace={false} />} />
+    </TopBarSlotsProvider>,
+  );
+
+  expect(screen.getByRole('banner')).not.toHaveClass('replaceTitle');
 });

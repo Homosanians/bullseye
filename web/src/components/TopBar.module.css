@@ -63,6 +63,43 @@
   }
 }
 
+/*
+ * The current screen's slots. Empty, they take no room at all, so a screen that fills nothing
+ * has the top bar it always had. The start slot gives way before the health indicator does.
+ */
+.startSlot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0 var(--space-2);
+}
+
+.endSlot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.startSlot:empty,
+.endSlot:empty {
+  display: none;
+}
+
+@media (max-width: 599px) {
+  /* A start slot that replaces the title: the site cell steps aside and the slot takes its room. */
+  .replaceTitle .site {
+    display: none;
+  }
+
+  .replaceTitle .startSlot {
+    flex: 1;
+    padding-left: var(--space-4);
+  }
+}
+
 /* A 24 px round avatar; a grey box stands in for the picture. */
 .avatar {
   width: var(--space-6);
