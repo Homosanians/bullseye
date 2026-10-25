@@ -67,19 +67,26 @@ export function useTime(cell: TimeCell | null | undefined): number | null {
  * before the source goes, so the tile paints at once, not at its next render.
  */
 export class PictureHold {
-  private readonly listeners = new Set<(on: boolean) => void>();
+  private readonly listeners = new Set<(on: boolean, discard: boolean) => void>();
   private held = false;
 
   get on(): boolean {
     return this.held;
   }
 
-  set(on: boolean): void {
+  /**
+   * Holds (`on`) or lets go. Told to hold while it holds already, it does nothing: the copy of the
+   * first frame stays (a second switch before the first has a frame must not copy an empty video).
+   * `discard` lets go and drops the copy at once, with no fade: the frame is of a picture that is
+   * not the next one (another camera).
+   */
+  set(on: boolean, discard = false): void {
+    if (on && this.held) return;
     this.held = on;
-    for (const listener of this.listeners) listener(on);
+    for (const listener of this.listeners) listener(on, discard);
   }
 
-  subscribe(listener: (on: boolean) => void): () => void {
+  subscribe(listener: (on: boolean, discard: boolean) => void): () => void {
     this.listeners.add(listener);
     return () => {
       this.listeners.delete(listener);
@@ -282,7 +289,6 @@ export function usePlayback({
     (timeMs: number, forRole: StreamRole, said?: string, preview = false): Promise<void> => {
       const element = videoRef.current;
       if (!element || deviceId === null) return Promise.resolve();
-      const wasPreviewing = previewOn.current;
       if (!preview) {
         // Playing a moment ends a preview: the exact picture, in the quality wanted.
         endPreview();
@@ -294,10 +300,11 @@ export function usePlayback({
       if (player.current?.role === forRole) {
         made = player.current.player;
       } else {
-        // Another stream while dragging, or on the release that ends the drag: the picture on
-        // screen is the old player's, and goes with it. Its frame is held first (the tile paints
-        // it at once), and the new player lets it go with its own first picture.
-        const swapped = player.current !== null && (preview || wasPreviewing);
+        // Another stream (a quality chosen, a hole filled from the other quality and back, a drag
+        // of the handle and its release): the picture on screen is the old player's, and goes
+        // with it. Its frame is held first (the tile paints it at once), and the new player
+        // lets it go with its own first picture, so that no blank shows between the two.
+        const swapped = player.current !== null;
         if (swapped) pictureHold.set(true);
         stopPlayer();
         const created: RecordedPlayer = new RecordedPlayer({
@@ -512,7 +519,7 @@ export function usePlayback({
     return () => {
       carryPause.current = player.current?.player.paused ?? false;
       stopPlayer();
-      pictureHold.set(false);
+      pictureHold.set(false, true);
       endPreview();
       written.current = [];
       fellBack.current = null;
@@ -534,7 +541,7 @@ export function usePlayback({
       carryPause.current = false;
       if (written.current.length > 0 || player.current !== null) {
         stopPlayer();
-        pictureHold.set(false);
+        pictureHold.set(false, true);
         endPreview();
         time.set(null);
         setShown({ state: 'idle', paused: false });
