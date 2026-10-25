@@ -87,6 +87,9 @@ internal sealed class CameraEventLoop(
 
     // The last state each property of this camera is known to have (from Initialized or Changed), so that a Changed to the same value is no event.
     private readonly Dictionary<(string Source, string Kind, string Key), bool> _known = [];
+
+    // The topic followed for each (source, kind) of this camera, and the keys of the events it opened.
+    private readonly Dictionary<(string Source, string Kind), Chosen> _chosen = [];
     private TimeSpan _backoff = options.FirstBackoff;
     private bool _restartHandled;
     private bool _failureLogged;
@@ -391,6 +394,14 @@ internal sealed class CameraEventLoop(
         string message = $"{camera.Name}: {CameraEventKinds.PlainWords(rule.Kind)}";
         EventSeverity severity = rule.Kind == CameraEventKinds.Tamper ? EventSeverity.Warning : EventSeverity.Info;
 
+        if (!Admit(rule))
+        {
+            // The same thing the camera says on another topic that this loop already follows: one occurrence is one event.
+            paths.EventSeen(camera.Id, arrival);
+            received.Add(1, new KeyValuePair<string, object?>("camera", camera.Id));
+            return true;
+        }
+
         if (notification.Operation == PropertyOperation.Initialized && rule.Shape != TopicShape.State)
         {
             // The camera's current value of a property that is no state we track (clock sync, processor usage...): never an event.
@@ -430,10 +441,12 @@ internal sealed class CameraEventLoop(
             else if (on)
             {
                 _touched.Add((rule.Source, rule.Kind, key));
+                _chosen[(rule.Source, rule.Kind)].Keys.Add(key);
                 events.Ensure(rule.Source, rule.Kind, camera.Id, key, severity, message, at, DataOf(rule, notification, stamped));
             }
             else
             {
+                _chosen[(rule.Source, rule.Kind)].Keys.Remove(key);
                 events.Close(rule.Source, rule.Kind, camera.Id, key, at);
             }
         }
@@ -468,6 +481,45 @@ internal sealed class CameraEventLoop(
         paths.EventSeen(camera.Id, arrival);
         received.Add(1, new KeyValuePair<string, object?>("camera", camera.Id));
         return true;
+    }
+
+    // Two topics that the map gives one kind (Hikvision sends both a rule-engine motion and a video-source motion alarm) are one thing
+    // said twice. The camera's rule-engine topic is followed in preference; otherwise the first one heard. When a preferred topic
+    // appears after a lesser one, the events the lesser one opened are ended so that nothing is left open that nobody will close.
+    private bool Admit(TopicRule rule)
+    {
+        (string, string) id = (rule.Source, rule.Kind);
+        if (!_chosen.TryGetValue(id, out Chosen? held))
+        {
+            _chosen[id] = new Chosen(rule.Topic);
+            return true;
+        }
+
+        if (string.Equals(held.Topic, rule.Topic, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (!rule.Topic.StartsWith("RuleEngine/", StringComparison.OrdinalIgnoreCase) || held.Topic.StartsWith("RuleEngine/", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        foreach (string key in held.Keys)
+        {
+            events.Close(rule.Source, rule.Kind, camera.Id, key);
+            _known.Remove((rule.Source, rule.Kind, key));
+        }
+
+        _chosen[id] = new Chosen(rule.Topic);
+        return true;
+    }
+
+    private sealed class Chosen(string topic)
+    {
+        public string Topic { get; } = topic;
+
+        public HashSet<string> Keys { get; } = [];
     }
 
     // The topic and what the message says it is about, as a short hash: two zones of one camera are two events, and the objects of one
@@ -506,6 +558,12 @@ internal sealed class CameraEventLoop(
     private static Dictionary<string, string> DataOf(TopicRule rule, CameraNotification notification, CameraEventTime time)
     {
         var data = new Dictionary<string, string> { [CameraEventData.TimeSource] = time.Source };
+        if (!rule.Kind.StartsWith(CameraEventKinds.VendorPrefix, StringComparison.Ordinal))
+        {
+            // Only a topic of the map is recorded; one a camera made up is not kept.
+            data[CameraEventData.Topic] = rule.Topic;
+        }
+
         string? name = Find(notification.Source, "Rule", "RuleName");
         if (name is not null && Plain(name, 80) is { Length: > 0 } ruleName)
         {

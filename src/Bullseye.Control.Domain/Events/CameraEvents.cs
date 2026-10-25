@@ -63,6 +63,9 @@ public static class CameraEventData
     public const string Confidence = "confidence";
     public const string TimeSource = "timeSource";
 
+    /// <summary>The ONVIF topic the event was heard on, as the topic map writes it.</summary>
+    public const string Topic = "topic";
+
     /// <summary>The event's time is the camera's own, corrected by its measured offset.</summary>
     public const string FromCamera = "camera";
 

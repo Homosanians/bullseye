@@ -174,6 +174,54 @@ public sealed class CameraEventWatchTests
     }
 
     [Fact]
+    public async Task Two_topics_for_one_kind_are_one_event_and_the_rule_engine_topic_is_the_one_kept()
+    {
+        using var rig = new Rig();
+        FakeCamera camera = rig.AddCamera("gate", "Gate");
+        rig.Watch.Pass();
+        await Rig.UntilAsync(() => camera.Subscribes == 1);
+
+        // The subscribe burst names both topics, the lesser first; the rule-engine one is followed from then on.
+        camera.Send(new CameraNotification("tns1:VideoSource/MotionAlarm", rig.Now, PropertyOperation.Initialized, [new("Source", "source")], [new("State", "false")]));
+        camera.Send(Motion(false, rig.Now, PropertyOperation.Initialized));
+        await Rig.UntilAsync(() => camera.Queued == 0);
+
+        DateTimeOffset start = rig.Now;
+        camera.Send(MotionAlarm(true, start));
+        camera.Send(Motion(true, start));
+        await Rig.UntilAsync(() => camera.Queued == 0);
+        await rig.AdvanceAsync(TimeSpan.FromSeconds(2), step: TimeSpan.FromMilliseconds(500));
+        camera.Send(Motion(false, rig.Now));
+        camera.Send(MotionAlarm(false, rig.Now));
+        await Rig.UntilAsync(() => camera.Queued == 0);
+        await rig.AdvanceAsync(TimeSpan.FromSeconds(2), step: TimeSpan.FromMilliseconds(500));
+
+        BoxEvent only = Assert.Single(rig.Events());
+        Assert.NotNull(only.EndUtc);
+        Assert.Equal("RuleEngine/CellMotionDetector/Motion", only.Data[CameraEventData.Topic]);
+        Assert.Empty(rig.Logs.Open.Open());
+    }
+
+    [Fact]
+    public async Task A_second_on_while_one_is_open_and_a_repeated_pulse_are_not_new_events()
+    {
+        using var rig = new Rig();
+        FakeCamera camera = rig.AddCamera("gate", "Gate");
+        rig.Watch.Pass();
+        await Rig.UntilAsync(() => camera.Subscribes == 1);
+
+        camera.Send(Motion(true, rig.Now));
+        await Rig.UntilAsync(() => rig.Logs.Open.Open().Count == 1);
+        camera.Send(MotionAlarm(true, rig.Now));
+        camera.Send(Person(rig.Now, "1"));
+        camera.Send(Person(rig.Now + TimeSpan.FromMilliseconds(500), "1"));
+        await Rig.UntilAsync(() => camera.Queued == 0);
+        await rig.AdvanceAsync(TimeSpan.FromSeconds(1), step: TimeSpan.FromMilliseconds(500));
+
+        Assert.Equal(2, rig.Events().Count);
+    }
+
+    [Fact]
     public async Task A_resubscribe_after_a_drop_records_nothing_new()
     {
         using var rig = new Rig();
@@ -722,6 +770,9 @@ public sealed class CameraEventWatchTests
 
     private static CameraNotification Motion(bool on, DateTimeOffset at, PropertyOperation operation = PropertyOperation.Changed) =>
         new(MotionTopic, at, operation, [new("VideoSourceConfigurationToken", "source")], [new("IsMotion", on ? "true" : "false")]);
+
+    private static CameraNotification MotionAlarm(bool on, DateTimeOffset at) =>
+        new("tns1:VideoSource/MotionAlarm", at, PropertyOperation.Changed, [new("Source", "source")], [new("State", on ? "true" : "false")]);
 
     private static CameraNotification Person(DateTimeOffset at, string objectId, string? confidence = null, string? rule = null)
     {
