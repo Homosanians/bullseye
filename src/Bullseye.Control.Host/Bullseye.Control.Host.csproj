@@ -12,6 +12,9 @@
     <PackageReference Include="Microsoft.Data.Sqlite" />
   </ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Events\topic-map.json" LogicalName="topic-map.json" />
+  </ItemGroup>
+  <ItemGroup>
     <InternalsVisibleTo Include="Bullseye.Tests.Unit" />
   </ItemGroup>
 </Project>

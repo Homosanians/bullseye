@@ -5,7 +5,7 @@ using Microsoft.Extensions.Logging;
 namespace Bullseye.Tools.CameraProbe;
 
 /// <summary>A real camera, spoken to with the project's ONVIF client.</summary>
-public sealed class OnvifCameraSession : ICameraSession
+public sealed class OnvifCameraSession : ICameraSession, IEventsSession
 {
     private readonly HttpClientHandler _handler;
     private readonly HttpClient _http;
@@ -72,6 +72,83 @@ public sealed class OnvifCameraSession : ICameraSession
 
     public Task<bool> RequestKeyframeAsync(string profileToken, CancellationToken cancellation) =>
         _client.RequestKeyframeAsync(Media, profileToken, cancellation);
+
+    public async Task<EventsReading> ReadEventsAsync(TimeSpan listenFor, CancellationToken cancellation)
+    {
+        Uri? service = await _client.GetEventServiceAsync(cancellation).ConfigureAwait(false);
+        if (service is null)
+        {
+            return new EventsReading(false, false, [], []);
+        }
+
+        AllowLogin(service);
+        IReadOnlyList<AdvertisedTopic> advertised = [];
+        try
+        {
+            advertised = await _client.GetEventTopicsAsync(service, cancellation).ConfigureAwait(false);
+        }
+        catch (OnvifException) when (!cancellation.IsCancellationRequested)
+        {
+            // A camera that will not list its topics may still send them.
+        }
+
+        EventSubscription subscription;
+        try
+        {
+            subscription = await _client.CreatePullPointAsync(service, TimeSpan.FromSeconds(60), cancellation).ConfigureAwait(false);
+        }
+        catch (OnvifException error) when (!error.IsLoginRefused && error.Failure is OnvifFailure.Fault or OnvifFailure.HttpStatus)
+        {
+            return new EventsReading(true, false, advertised, []);
+        }
+
+        var seen = new List<CameraNotification>();
+        try
+        {
+            AllowLogin(subscription.Address);
+            try
+            {
+                await _client.SynchronizeEventsAsync(subscription, cancellation).ConfigureAwait(false);
+            }
+            catch (OnvifException) when (!cancellation.IsCancellationRequested)
+            {
+                // Some cameras send their state on their own, and some do not know the call.
+            }
+
+            using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+            stop.CancelAfter(listenFor);
+            try
+            {
+                while (!stop.IsCancellationRequested)
+                {
+                    PullMessagesResult pulled = await _client.PullMessagesAsync(subscription, TimeSpan.FromSeconds(5), 50, stop.Token).ConfigureAwait(false);
+                    seen.AddRange(pulled.Notifications);
+                }
+            }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested && !cancellation.IsCancellationRequested)
+            {
+                // The time is up.
+            }
+            catch (OnvifException) when (seen.Count > 0)
+            {
+                // What came in before the camera stopped answering is still what it sends.
+            }
+        }
+        finally
+        {
+            try
+            {
+                using var quick = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+                await _client.UnsubscribeAsync(subscription, quick.Token).ConfigureAwait(false);
+            }
+            catch (Exception error) when (error is OnvifException or OperationCanceledException)
+            {
+                // The subscription ends by itself in a minute.
+            }
+        }
+
+        return new EventsReading(true, true, advertised, seen);
+    }
 
     public void Dispose()
     {

@@ -82,6 +82,11 @@ public sealed class LogDatabase : IDisposable
         CREATE INDEX audit_by_actor ON audit (actor_name COLLATE NOCASE);
         CREATE INDEX audit_by_actor_id ON audit (actor_id);
         """,
+
+        // Camera events (Task 35): the list of kinds reads these three columns of every row, and only these.
+        """
+        CREATE INDEX events_kinds ON events (source, kind, camera_id);
+        """,
     ];
 
     public static int SchemaVersion => Migrations.Count;
