@@ -256,6 +256,49 @@ public sealed partial class SegmentIndexScaleTests(ITestOutputHelper output) : I
     }
 
     [Fact]
+    public void Thirty_one_days_of_one_stream_in_days()
+    {
+        Seed(Scheduled);
+
+        // A few thousand drops of the stream (5 s inside every third segment), so that the budget covers the cuts too.
+        const int Drops = 3_000;
+        using (SqliteConnection connection = Connect())
+        {
+            using SqliteTransaction transaction = connection.BeginTransaction();
+            using SqliteCommand drop = connection.CreateCommand();
+            drop.Transaction = transaction;
+            drop.CommandText = "INSERT INTO drops (camera, start_ms, stream, cause, end_ms) VALUES ('camera-07', $start, 0, 2, $end);";
+            SqliteParameter start = drop.Parameters.Add("$start", SqliteType.Integer);
+            SqliteParameter end = drop.Parameters.Add("$end", SqliteType.Integer);
+            for (int k = 0; k < Drops; k++)
+            {
+                DateTimeOffset at = T0.AddMinutes(Scheduled(k * 3)).AddSeconds(10);
+                start.Value = at.ToUnixTimeMilliseconds();
+                end.Value = at.AddSeconds(5).ToUnixTimeMilliseconds();
+                drop.ExecuteNonQuery();
+            }
+
+            transaction.Commit();
+        }
+
+        using SegmentIndex index = SegmentIndex.OpenOrRebuild(IndexPath, new InMemorySegmentStore(), TimeProvider.System, out _, fill: false);
+        DateTimeOffset first = new(T0.Year, T0.Month, T0.Day, 0, 0, 0, TimeSpan.Zero);
+        DateTimeOffset[] boundaries = [.. Enumerable.Range(0, 32).Select(day => first.AddDays(day))];
+
+        IReadOnlyList<DayStream> days = Timed("Footage days of one stream over 31 days", TimeSpan.FromSeconds(2), () => index.Days("camera-07", StreamRole.Main, boundaries, TimeSpan.FromSeconds(1)));
+
+        // The rows are one minute each and the runs are whole minutes, so what is recorded is what the rows add up to.
+        int offset = (int)(T0 - first).TotalMinutes;
+        long inside = Enumerable.Range(0, SegmentsPerStream).Count(i => offset + Scheduled(i) < 31 * 1_440);
+        Assert.Equal(31, days.Count);
+        long dropped = Enumerable.Range(0, Drops).Count(k => offset + Scheduled(k * 3) < 31 * 1_440) * 5_000L;
+        Assert.Equal(dropped, days.Sum(day => day.DroppedMs));
+        Assert.Equal((inside * 60_000L) - dropped, days.Sum(day => day.RecordedMs));
+        Assert.True(days.Sum(day => day.Holes) > 100, "The runs have a gap between them, and each gap is a hole.");
+        Assert.Equal(inside, index.LastDaysRows);
+    }
+
+    [Fact]
     public void Opening_without_the_check_does_not_read_the_whole_file()
     {
         Seed();
