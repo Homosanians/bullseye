@@ -92,7 +92,11 @@ export function UsageBar({ label, segments, marker, format, legendEnd, className
             />
           ))}
           {marker && total > 0 && (
-            <span className={styles.marker} style={{ left: `${share(marker.value)}%` }} />
+            <span
+              className={styles.marker}
+              data-overlay=""
+              style={{ left: `${share(marker.value)}%` }}
+            />
           )}
         </button>
         <div

@@ -104,6 +104,17 @@ test('pause and speed are one control for the whole grid', async ({ page }) => {
   await expect(bar.getByText('Paused', { exact: true })).toBeVisible();
   // Pausing moves nothing: the Play button, the badge and the rest are where they were.
   await expectBoxesKept(boxes, before);
+  // The word sits in the capsule beside the time, on its line: it was once on a second line of
+  // the capsule, half out of it, over its bottom right corner.
+  const capsule = await bar.locator('> *').first().boundingBox();
+  const time = await bar.locator('time').boundingBox();
+  const word = await bar.getByText('Paused', { exact: true }).boundingBox();
+  if (!capsule || !time || !word) throw new Error('The capsule, the time or the word has no box.');
+  expect(word.y).toBeGreaterThanOrEqual(capsule.y);
+  expect(word.y + word.height).toBeLessThanOrEqual(capsule.y + capsule.height);
+  expect(word.x).toBeGreaterThanOrEqual(time.x + time.width);
+  expect(word.x + word.width).toBeLessThanOrEqual(capsule.x + capsule.width);
+  expect(Math.abs(word.y + word.height / 2 - (time.y + time.height / 2))).toBeLessThanOrEqual(2);
   await bar.getByRole('button', { name: 'Play', exact: true }).click();
   await expect(bar.getByRole('button', { name: 'Pause' })).toBeVisible();
   await expectBoxesKept(boxes, before);

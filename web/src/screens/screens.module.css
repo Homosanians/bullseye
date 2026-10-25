@@ -1774,6 +1774,7 @@ a.cardStorage:hover {
 }
 
 .stageClock > *,
+.stagePaused[data-widest] > *,
 .stageClock::before,
 .stagePaused[data-widest]::before {
   grid-area: 1 / 1;
@@ -3458,6 +3459,16 @@ a.cardStorage:hover {
   white-space: normal;
   overflow: visible;
   text-overflow: clip;
+}
+
+/*
+ * The audit table's fixed columns take 640 px and the Description gets the rest. Where the
+ * table is narrower (a tablet beside the filters) the rest was nothing, and the text of the
+ * Description spilled over the date: the table is at least as wide as the columns plus 240 px
+ * for the Description, and scrolls sideways by itself below that.
+ */
+.logAudit {
+  min-width: calc(640px + 240px);
 }
 
 .logMore {

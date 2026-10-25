@@ -823,7 +823,7 @@ function LogsView({ path }: ScreenProps) {
             rows={rows as AuditEntryModel[]}
             rowKey={(entry) => entry.id}
             empty={<span className={styles.message}>{emptyText}</span>}
-            className={styles.logTable}
+            className={`${styles.logTable} ${styles.logAudit}`}
           />
         ))}
       {list.state.status === 'ready' && list.state.cursor !== null && (

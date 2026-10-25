@@ -1,0 +1,302 @@
+import type { Page } from '@playwright/test';
+
+/**
+ * One flaw the sweep found. `check` says which rule, `where` names the elements (tag, class and
+ * the start of the text), `detail` the numbers.
+ */
+export interface Flaw {
+  check: 'overlap' | 'clipped' | 'outside parent' | 'escape' | 'alignment';
+  where: string;
+  detail: string;
+}
+
+/**
+ * Intended exceptions to the sweep, each with its reason. Prefer `data-overlay` on the element
+ * in the source (it covers the element and everything inside it); an entry here is for a thing
+ * the source cannot mark. `match` is tested against the flaw's `where`.
+ */
+export const SWEEP_ALLOW: readonly { check: Flaw['check']; match: RegExp; why: string }[] = [
+  // KNOWN FLAW, not an intended overlay: in a small Playback tile (a tablet's grid, 190 x 110 px)
+  // the "no recordings" message is taller than the tile and runs over the tile's label. It is in
+  // LiveTile's area (PR 197, p1b-keep-sub-open): listed in .superpowers/ui-sweep-report.md.
+  // Remove these two entries when the message is fixed.
+  {
+    check: 'escape',
+    match: /^p\._tileMessage\S* /,
+    why: 'Known flaw in the Live tile (listed in the sweep report); fixed with the tile.',
+  },
+  {
+    check: 'overlap',
+    match: /\| p\._tileMessage\S* /,
+    why: 'Known flaw in the Live tile (listed in the sweep report); fixed with the tile.',
+  },
+];
+
+/**
+ * Looks for layout flaws on the screen that shows, in the page:
+ *  - overlap: the text of two elements that are not one inside the other shares a spot;
+ *  - clipped: text cut off by its box (scrollWidth over clientWidth) without an ellipsis;
+ *  - outside parent: a box in the flow reaches past the padding box of a parent that does not scroll;
+ *  - escape: an absolutely positioned box sits partly outside the box it is positioned against;
+ *  - alignment: controls in one row of a toolbar do not share a vertical centre (1 px).
+ * `[data-overlay]` (on the element or an ancestor) marks an intended overlay and is skipped by
+ * overlap, escape and outside-parent; sr-only, hidden and aria-hidden things are never looked at.
+ */
+export async function findFlaws(page: Page): Promise<Flaw[]> {
+  const found = await page.evaluate((): Flaw[] => {
+    const flaws: Flaw[] = [];
+    const describe = (element: Element) => {
+      const text = element.textContent.trim().replace(/\s+/g, ' ').slice(0, 24);
+      const cls = (element.getAttribute('class') ?? '').split(' ')[0] ?? '';
+      const role = element.getAttribute('role');
+      return `${element.tagName.toLowerCase()}${cls ? `.${cls}` : ''}${role ? `[${role}]` : ''}${text ? ` "${text}"` : ''}`;
+    };
+    const round = (n: number) => String(Math.round(n * 10) / 10);
+
+    const skipped = (element: Element) =>
+      element.closest('.sr-only, [hidden], [aria-hidden="true"], svg, script, style') !== null;
+    const overlay = (element: Element) => element.closest('[data-overlay]') !== null;
+
+    /** The rectangle the element is cut to by the boxes around it that hide their overflow. */
+    const visibleRect = (element: Element, rect: DOMRect) => {
+      let left = rect.left;
+      let top = rect.top;
+      let right = rect.right;
+      let bottom = rect.bottom;
+      for (let at: Element | null = element; at; at = at.parentElement) {
+        const style = getComputedStyle(at);
+        if (style.display === 'contents') continue;
+        // Fixed boxes are not cut by the ancestors' overflow.
+        if (style.position === 'fixed') break;
+        const box = at.getBoundingClientRect();
+        if (style.overflowX !== 'visible') {
+          left = Math.max(left, box.left);
+          right = Math.min(right, box.right);
+        }
+        if (style.overflowY !== 'visible') {
+          top = Math.max(top, box.top);
+          bottom = Math.min(bottom, box.bottom);
+        }
+      }
+      return right - left > 0.5 && bottom - top > 0.5 ? { left, top, right, bottom } : null;
+    };
+
+    // An open modal (a dialog, a side panel, a sheet) covers the page: only it is looked at.
+    const modal = document.querySelector('[aria-modal="true"]');
+    const showing = (element: Element) => {
+      if (modal && !modal.contains(element) && !element.contains(modal)) return false;
+      for (let at: Element | null = element; at; at = at.parentElement) {
+        const style = getComputedStyle(at);
+        if (style.display === 'none' || style.visibility === 'hidden') return false;
+        if (Number(style.opacity) === 0) return false;
+        // The visually-hidden pattern (a skip link until it has focus): cut to nothing.
+        if (style.clipPath.startsWith('inset(50%')) return false;
+      }
+      return true;
+    };
+
+    const scrollsAbove = (element: Element): boolean => {
+      for (let at: Element | null = element; at && at !== document.body; at = at.parentElement) {
+        const { overflowX } = getComputedStyle(at);
+        if (overflowX === 'auto' || overflowX === 'scroll' || overflowX === 'hidden') return true;
+      }
+      return false;
+    };
+
+    // --- overlap: the rectangles of the text each element holds itself.
+    interface Piece {
+      element: Element;
+      left: number;
+      top: number;
+      right: number;
+      bottom: number;
+    }
+    const pieces: Piece[] = [];
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const parent = node.parentElement;
+      if (!parent || !(node.textContent ?? '').trim()) continue;
+      if (skipped(parent) || overlay(parent) || !showing(parent)) continue;
+      if (parent.closest('option, textarea')) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const rects = [...range.getClientRects()].filter((r) => r.width > 0.5 && r.height > 0.5);
+      for (const rect of rects) {
+        const clipped = visibleRect(parent, rect);
+        if (clipped) pieces.push({ element: parent, ...clipped });
+      }
+    }
+    const reported = new Set<string>();
+    for (let i = 0; i < pieces.length; i++) {
+      for (let j = i + 1; j < pieces.length; j++) {
+        const a = pieces[i];
+        const b = pieces[j];
+        if (!a || !b || a.element === b.element) continue;
+        if (a.element.contains(b.element) || b.element.contains(a.element)) continue;
+        const w = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+        const h = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+        // Line boxes of tight text touch by a pixel or two; a real overlap is more.
+        if (w <= 2 || h <= 2) continue;
+        const key = `${describe(a.element)} | ${describe(b.element)}`;
+        if (reported.has(key)) continue;
+        reported.add(key);
+        flaws.push({
+          check: 'overlap',
+          where: key,
+          detail: `${round(w)} x ${round(h)} px shared at ${round(Math.max(a.left, b.left))},${round(Math.max(a.top, b.top))}`,
+        });
+      }
+    }
+
+    // --- clipped text, a box past its parent, an escape from the positioned parent.
+    for (const element of document.body.querySelectorAll('*')) {
+      if (skipped(element) || !showing(element)) continue;
+      const box = element.getBoundingClientRect();
+      if (box.width === 0 || box.height === 0) continue;
+      const style = getComputedStyle(element);
+
+      const ownText = [...element.childNodes].some(
+        (n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? '').trim() !== '',
+      );
+      if (ownText && style.overflowX !== 'visible' && style.textOverflow !== 'ellipsis') {
+        if (element.scrollWidth > element.clientWidth + 1 && element.clientWidth > 0) {
+          flaws.push({
+            check: 'clipped',
+            where: describe(element),
+            detail: `scrollWidth ${String(element.scrollWidth)} > clientWidth ${String(element.clientWidth)}`,
+          });
+        }
+      }
+
+      if (overlay(element)) continue;
+      const parent = element.parentElement;
+      if (!parent || parent === document.body || parent === document.documentElement) continue;
+      const parentStyle = getComputedStyle(parent);
+      if (parentStyle.display === 'contents') continue;
+
+      const positioned = style.position === 'absolute' || style.position === 'fixed';
+      if (!positioned && style.position !== 'sticky') {
+        const pb = parent.getBoundingClientRect();
+        const bl = parseFloat(parentStyle.borderLeftWidth);
+        const br = parseFloat(parentStyle.borderRightWidth);
+        const bt = parseFloat(parentStyle.borderTopWidth);
+        const bb = parseFloat(parentStyle.borderBottomWidth);
+        const out = Math.max(
+          box.right - (pb.right - br),
+          pb.left + bl - box.left,
+          box.bottom - (pb.bottom - bb),
+          pb.top + bt - box.top,
+        );
+        // A parent that hides or scrolls its overflow does so on purpose.
+        if (out > 1 && !scrollsAbove(parent)) {
+          flaws.push({
+            check: 'outside parent',
+            where: `${describe(element)} in ${describe(parent)}`,
+            detail: `${round(out)} px past the parent's padding box`,
+          });
+        }
+      } else if (style.position === 'absolute') {
+        const holder = (element as HTMLElement).offsetParent;
+        if (holder && holder !== document.body && holder !== document.documentElement) {
+          const hb = holder.getBoundingClientRect();
+          const hs = getComputedStyle(holder);
+          const l = hb.left + parseFloat(hs.borderLeftWidth);
+          const r = hb.right - parseFloat(hs.borderRightWidth);
+          const t = hb.top + parseFloat(hs.borderTopWidth);
+          const b = hb.bottom - parseFloat(hs.borderBottomWidth);
+          const out = Math.max(l - box.left, box.right - r, t - box.top, box.bottom - b);
+          if (out > 1) {
+            flaws.push({
+              check: 'escape',
+              where: `${describe(element)} in ${describe(holder)}`,
+              detail: `${round(out)} px outside the box it is positioned against`,
+            });
+          }
+        }
+      }
+    }
+
+    // --- alignment of the text in a row: in a row of boxes that centre their contents, the
+    // lines of text of the boxes share one centre (the "Paused" that fell to a second line of
+    // its capsule had its box centred and its text 20 px low).
+    const textCentre = (box: Element) => {
+      const tops: number[] = [];
+      const bottoms: number[] = [];
+      const inner = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+      for (let node = inner.nextNode(); node; node = inner.nextNode()) {
+        if (!(node.textContent ?? '').trim()) continue;
+        const parent = node.parentElement;
+        if (!parent || !showing(parent) || skipped(parent)) continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        for (const rect of range.getClientRects()) {
+          if (rect.width < 0.5 || rect.height < 0.5) continue;
+          tops.push(rect.top);
+          bottoms.push(rect.bottom);
+        }
+      }
+      if (tops.length !== 1) return null; // no text, or more than one line: not compared
+      return ((tops[0] ?? 0) + (bottoms[0] ?? 0)) / 2;
+    };
+    for (const row of document.body.querySelectorAll('*')) {
+      if (skipped(row) || !showing(row) || overlay(row)) continue;
+      const style = getComputedStyle(row);
+      if (!style.display.endsWith('flex') || !style.flexDirection.startsWith('row')) continue;
+      if (style.alignItems !== 'center' || style.flexWrap !== 'nowrap') continue;
+      const lines = [...row.children]
+        .filter((c) => !skipped(c) && showing(c) && getComputedStyle(c).position !== 'absolute')
+        .map((c) => ({ c, y: textCentre(c) }))
+        .filter((x): x is { c: Element; y: number } => x.y !== null);
+      if (lines.length < 2) continue;
+      const ys = lines.map((x) => x.y);
+      const spread = Math.max(...ys) - Math.min(...ys);
+      if (spread > 1.5) {
+        flaws.push({
+          check: 'alignment',
+          where: describe(row),
+          detail: `text centres differ by ${round(spread)} px (${lines.map((x) => describe(x.c)).join(', ')})`,
+        });
+      }
+    }
+
+    // --- alignment in the toolbars.
+    for (const bar of document.querySelectorAll('[role="toolbar"]')) {
+      if (skipped(bar) || !showing(bar)) continue;
+      const items = [
+        ...bar.querySelectorAll(
+          'button, a[href], input, select, [role="button"], [role="tab"], [role="slider"]',
+        ),
+      ]
+        .filter((e) => !skipped(e) && showing(e))
+        .map((e) => ({ e, r: e.getBoundingClientRect() }))
+        .filter((x) => x.r.width > 0 && x.r.height > 0)
+        .sort((x, y) => x.r.top + x.r.height / 2 - (y.r.top + y.r.height / 2));
+      // Rows: an item whose centre lies inside the first item's box of a row belongs to it.
+      const rows: (typeof items)[] = [];
+      for (const item of items) {
+        const cy = item.r.top + item.r.height / 2;
+        const row = rows.find((r) => {
+          const first = r[0];
+          return first !== undefined && cy >= first.r.top && cy <= first.r.bottom;
+        });
+        if (row) row.push(item);
+        else rows.push([item]);
+      }
+      for (const row of rows) {
+        const centres = row.map((x) => x.r.top + x.r.height / 2);
+        const spread = Math.max(...centres) - Math.min(...centres);
+        if (spread > 1) {
+          flaws.push({
+            check: 'alignment',
+            where: describe(bar),
+            detail: `centres differ by ${round(spread)} px (${row.map((x) => describe(x.e)).join(', ')})`,
+          });
+        }
+      }
+    }
+    return flaws;
+  });
+  return found.filter(
+    (flaw) => !SWEEP_ALLOW.some((a) => a.check === flaw.check && a.match.test(flaw.where)),
+  );
+}

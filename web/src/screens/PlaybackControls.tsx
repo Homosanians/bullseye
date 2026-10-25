@@ -212,7 +212,7 @@ export function PlaybackControls({
           {at !== null && <time dateTime={new Date(at).toISOString()}>{clock.clock(at)}</time>}
         </span>
         <span className={styles.stagePaused} data-widest="Paused">
-          {paused ? 'Paused' : null}
+          {paused ? <span>Paused</span> : null}
         </span>
       </span>
       {/* Where there is no picture to pause the place stays, so that the buttons after it never move. */}

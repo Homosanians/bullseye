@@ -158,7 +158,10 @@ export function StageControls({
       <div className={styles.stageBar} role="toolbar" aria-label={`Controls of ${name}`}>
         <span className={styles.stageTime}>
           <time dateTime={new Date(time).toISOString()}>{clock.clock(time)}</time>
-          {paused && <span className={styles.stagePaused}>Paused</span>}
+          {/* The place of the word is held always (CSS), so that pausing does not widen the capsule. */}
+          <span className={styles.stagePaused} data-widest="Paused">
+            {paused ? <span>Paused</span> : null}
+          </span>
         </span>
         {pause && (picture || paused) && (
           <button
