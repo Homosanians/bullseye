@@ -572,6 +572,28 @@
   filter: brightness(0.35);
 }
 
+/*
+ * A live stream that takes over (sub to main or back) fades in over the one it replaces, which
+ * is still behind it and plays until it is let go (RETIRE_MS, longer than the fade). The picture
+ * in front is never absent: it fades in over a frame, not over the tile's background. Not for
+ * a picture still hidden (below), and not for anyone who asked for no motion.
+ */
+.tileVideo[data-front]:not([data-hidden]) {
+  animation: tile-switch-fade-in var(--motion-switch-fade) linear;
+}
+
+@keyframes tile-switch-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tileVideo[data-front] {
+    animation: none;
+  }
+}
+
 /* A first picture still being decoded up to the live moment (livePlayer.ts): not to be seen yet. */
 .tile .tileVideo[data-hidden] {
   opacity: 0;
@@ -1663,15 +1685,32 @@ a.cardStorage:hover {
   position: absolute;
   z-index: 1;
   inset: 0;
-  display: none;
+  display: block;
   width: 100%;
   height: 100%;
   object-fit: contain;
   background: var(--color-surface-inverse);
+  /*
+   * Not there until held. It goes by fading out over the picture under it (the new stream's
+   * first frame, when a stream was switched), so the change is a crossfade and never a blank.
+   */
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity var(--motion-switch-fade) linear,
+    visibility 0s linear var(--motion-switch-fade);
 }
 
 .stageHold[data-held] {
-  display: block;
+  visibility: visible;
+  opacity: 1;
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stageHold {
+    transition: none;
+  }
 }
 
 .stageBar {

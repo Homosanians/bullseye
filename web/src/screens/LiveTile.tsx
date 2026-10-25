@@ -504,21 +504,7 @@ export function LiveTile({
 
   const holdCanvas = useRef<HTMLCanvasElement>(null);
   const recordedVideo = stage?.recordedRef;
-  // A preview that fetches another file loses the video's picture with its source: the player
-  // tells the hold before that, and the last frame stays on this canvas until the new one is up.
-  // Written to the canvas itself, not through a render, which would come too late.
   const previewHold = useRef<HTMLCanvasElement>(null);
-  const pictureHold = playback?.view.pictureHold;
-  useEffect(() => {
-    const canvas = previewHold.current;
-    if (!pictureHold || !canvas) return;
-    const show = (on: boolean) => {
-      if (on && holdFrame(recordedVideo?.current ?? null, canvas)) canvas.dataset.held = '';
-      else delete canvas.dataset.held;
-    };
-    show(pictureHold.on);
-    return pictureHold.subscribe(show);
-  }, [pictureHold, recordedVideo]);
   // PTZ (Live, large picture): a double-click centres the camera there while the PTZ controls are shown.
   const centering = useRef<((point: { x: number; y: number }) => void) | null>(null);
   const ptz = usePtz(deviceId, staged && !recording);
@@ -679,6 +665,25 @@ export function LiveTile({
   // live grid that never did carries none of them.
   const [gridShown, setGridShown] = useState(false);
   if (gridRecording && !gridShown) setGridShown(true);
+  // A recording that changes stream (a preview that fetches another file, a quality chosen, a
+  // hole filled from the other quality and back) loses the video's picture with its source: the
+  // player tells the hold before that, and the last frame stays on this canvas until the new
+  // source has a frame, then fades out over it (a crossfade; none with reduced motion, see
+  // screens.module.css). Written to the canvas itself, not through a render, which would come
+  // too late.
+  const pictureHold = (playback?.view ?? gridTile.view).pictureHold;
+  const holdSource = stage?.recordedRef ?? gridTile.videoRef;
+  const holdCanvasMade = Boolean(playback) || gridShown;
+  useEffect(() => {
+    const canvas = previewHold.current;
+    if (!canvas) return;
+    const show = (on: boolean) => {
+      if (on && holdFrame(holdSource.current, canvas)) canvas.dataset.held = '';
+      else delete canvas.dataset.held;
+    };
+    show(pictureHold.on);
+    return pictureHold.subscribe(show);
+  }, [pictureHold, holdSource, holdCanvasMade]);
   const checkSession = grid?.checkSession;
 
   // A camera started on main shows its sub stream first, decoded to the live moment at once,
@@ -1028,7 +1033,7 @@ export function LiveTile({
               disableRemotePlayback
             />
           )}
-          {playback && (
+          {holdCanvasMade && (
             <canvas
               ref={previewHold}
               className={styles.stageHold}

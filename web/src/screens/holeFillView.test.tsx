@@ -209,3 +209,40 @@ test('with LQ wanted a hole of HQ is of no concern: nothing switches', async () 
   expect(seek).toHaveBeenCalledTimes(calls);
   expect(screen.queryByTestId('fill-badge')).not.toBeInTheDocument();
 });
+
+test('the picture is held across the change to LQ at the hole and the change back to HQ after it, never blank', async () => {
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+    drawImage: vi.fn(),
+  } as never);
+  vi.spyOn(HTMLMediaElement.prototype, 'readyState', 'get').mockReturnValue(4);
+  vi.spyOn(HTMLVideoElement.prototype, 'videoWidth', 'get').mockReturnValue(640);
+  vi.spyOn(HTMLVideoElement.prototype, 'videoHeight', 'get').mockReturnValue(360);
+  const held = () => within(gate()).getByTestId('preview-hold').hasAttribute('data-held');
+  const release = (player: unknown) => {
+    (player as { holdPicture: (on: boolean) => void }).holdPicture(false);
+  };
+  const { seek, optionsOf } = await playingHigh(['main']);
+  expect(held()).toBe(false);
+
+  // HQ reaches the hole: LQ takes over, the HQ frame held until LQ has a frame.
+  act(() => {
+    optionsOf(0).onTime(STALL_AT + 100);
+  });
+  expect(seek).toHaveBeenCalledTimes(2);
+  expect(held()).toBe(true);
+  act(() => {
+    release(optionsOf(1));
+  });
+  expect(held()).toBe(false);
+
+  // The hole is over: HQ takes over again, the LQ frame held until HQ has a frame.
+  act(() => {
+    optionsOf(1).onTime(STALL_AT + STALL_MS + 40);
+  });
+  expect(seek).toHaveBeenCalledTimes(3);
+  expect(held()).toBe(true);
+  act(() => {
+    release(optionsOf(2));
+  });
+  expect(held()).toBe(false);
+});

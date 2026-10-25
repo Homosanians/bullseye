@@ -282,7 +282,6 @@ export function usePlayback({
     (timeMs: number, forRole: StreamRole, said?: string, preview = false): Promise<void> => {
       const element = videoRef.current;
       if (!element || deviceId === null) return Promise.resolve();
-      const wasPreviewing = previewOn.current;
       if (!preview) {
         // Playing a moment ends a preview: the exact picture, in the quality wanted.
         endPreview();
@@ -294,10 +293,11 @@ export function usePlayback({
       if (player.current?.role === forRole) {
         made = player.current.player;
       } else {
-        // Another stream while dragging, or on the release that ends the drag: the picture on
-        // screen is the old player's, and goes with it. Its frame is held first (the tile paints
-        // it at once), and the new player lets it go with its own first picture.
-        const swapped = player.current !== null && (preview || wasPreviewing);
+        // Another stream (a quality chosen, a hole filled from the other quality and back, a drag
+        // of the handle and its release): the picture on screen is the old player's, and goes
+        // with it. Its frame is held first (the tile paints it at once), and the new player
+        // lets it go with its own first picture, so that no blank shows between the two.
+        const swapped = player.current !== null;
         if (swapped) pictureHold.set(true);
         stopPlayer();
         const created: RecordedPlayer = new RecordedPlayer({

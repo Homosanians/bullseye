@@ -1,0 +1,76 @@
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { FakeVideo } from './fakes';
+import { FIRST_FRAME_LIMIT_MS, onNextFrame } from './firstFrame';
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+test('it waits for the first frame the browser presents, and says so once', () => {
+  const video = new FakeVideo();
+  const done = vi.fn();
+  onNextFrame(video, done);
+
+  expect(done).not.toHaveBeenCalled();
+  video.present(1);
+  video.present(2);
+
+  expect(done).toHaveBeenCalledTimes(1);
+  expect(video.frameCallbacksWaiting).toBe(0);
+});
+
+test('a paused, seeked frame that comes without a frame callback counts, once a frame is decoded', () => {
+  const video = new FakeVideo();
+  const done = vi.fn();
+  onNextFrame(video, done);
+
+  // Seeked, but nothing decoded yet: not a picture.
+  video.emit('seeked');
+  expect(done).not.toHaveBeenCalled();
+
+  video.readyState = 2;
+  video.emit('seeked');
+  expect(done).toHaveBeenCalledTimes(1);
+});
+
+test('a browser without frame callbacks is told by loadeddata', () => {
+  const video = new FakeVideo();
+  Object.defineProperty(video, 'requestVideoFrameCallback', { value: undefined });
+  const done = vi.fn();
+  onNextFrame(video, done);
+
+  video.readyState = 2;
+  video.emit('loadeddata');
+
+  expect(done).toHaveBeenCalledTimes(1);
+});
+
+test('a frame that is never reported ends the wait after the limit', () => {
+  const video = new FakeVideo();
+  const done = vi.fn();
+  onNextFrame(video, done);
+
+  vi.advanceTimersByTime(FIRST_FRAME_LIMIT_MS - 1);
+  expect(done).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(1);
+
+  expect(done).toHaveBeenCalledTimes(1);
+  expect(video.frameCallbacksWaiting).toBe(0);
+});
+
+test('giving up leaves nothing waiting and never calls back', () => {
+  const video = new FakeVideo();
+  const done = vi.fn();
+  const cancel = onNextFrame(video, done);
+
+  cancel();
+  video.present(1);
+  vi.advanceTimersByTime(FIRST_FRAME_LIMIT_MS * 2);
+
+  expect(done).not.toHaveBeenCalled();
+  expect(video.frameCallbacksWaiting).toBe(0);
+});
