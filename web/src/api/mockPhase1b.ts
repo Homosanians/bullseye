@@ -67,17 +67,21 @@ export type Phase1bHandlers = {
   ) => Answer<ApiRoutes[Key]['response']>;
 };
 
-const ok = <Body>(status: 200 | 201, body: Body): Answer<Body> => ({ kind: 'ok', status, body });
-const noContent: Answer<undefined> = { kind: 'ok', status: 204, body: undefined };
-const problem = (status: number, title: string, extra: Partial<ProblemDetails> = {}) =>
+export const ok = <Body>(status: 200 | 201, body: Body): Answer<Body> => ({
+  kind: 'ok',
+  status,
+  body,
+});
+export const noContent: Answer<undefined> = { kind: 'ok', status: 204, body: undefined };
+export const problem = (status: number, title: string, extra: Partial<ProblemDetails> = {}) =>
   ({
     kind: 'problem',
     problem: { type: 'about:blank', title, status, ...extra },
   }) satisfies Answer<never>;
-const invalid = (title: string, errors: FieldError[]) =>
+export const invalid = (title: string, errors: FieldError[]) =>
   problem(422, title, { type: PROBLEM_VALIDATION, errors });
-const notFound = (title: string) => problem(404, title, { type: PROBLEM_NOT_FOUND });
-const forbidden = () => problem(403, 'You may not do this', { type: PROBLEM_FORBIDDEN });
+export const notFound = (title: string) => problem(404, title, { type: PROBLEM_NOT_FOUND });
+export const forbidden = () => problem(403, 'You may not do this', { type: PROBLEM_FORBIDDEN });
 
 export interface Phase1bEnv {
   /** The mock's clock, in Unix milliseconds. */
@@ -108,6 +112,16 @@ export interface Phase1b {
   mayWatch(cameraId: string): boolean;
   /** Phase 1j: the name of a user, or null when there is none of that id. */
   userName(userId: string): string | null;
+  /** Whether the signed-in user may see an event with this camera: the rule of `GET events`. */
+  maySeeEvent(event: Pick<BoxEventModel, 'cameraId' | 'source' | 'kind'>): boolean;
+  /** Whether the signed-in user may play back this camera's footage. */
+  mayPlayBack(cameraId: string): boolean;
+  /** The signed-in user's id: what the per-user marks of Phase 1d are kept under. */
+  userId(): string;
+  /** Whether the signed-in user holds `ManageSystem`: the administrators. */
+  mayManageSystem(): boolean;
+  /** Whether the signed-in user may edit this camera's settings. */
+  mayEditDevice(cameraId: string): boolean;
 }
 
 const BASE = 'https://bullseye.example.com';
@@ -385,7 +399,16 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     2 * MINUTE_MS,
     'The recorder did not answer for 2 minutes.',
   );
-  // Five rows in a row that only an administrator sees, so that a restricted user's scan has to follow `next`.
+  // Rows in a row that only an administrator sees, so that a restricted user's scan has to follow `next`.
+  addEvent(
+    'system',
+    'storage_problem',
+    null,
+    'warning',
+    -25 * HOUR_MS,
+    20 * MINUTE_MS,
+    'The disk was slow for 20 minutes.',
+  );
   addEvent(
     'system',
     'storage_problem',
@@ -430,8 +453,13 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
   events.sort((a, b) => Date.parse(b.start) - Date.parse(a.start));
 
   /** What the signed-in user may see: system events are for admins; camera events follow Live and the view scope. */
-  const visibleEvents = () =>
-    events.filter((event) => (event.cameraId === null ? isAdmin() : mayWatch(event.cameraId)));
+  // Like the server's `EventsApi.MaySee`: `system.recorder_unreachable` is for everyone, any other
+  // event without a camera is for admins. (The server gates camera events on `ViewEvents`; the mock on Live.)
+  const maySeeEvent = (event: Pick<BoxEventModel, 'cameraId' | 'source' | 'kind'>) =>
+    event.cameraId === null
+      ? (event.source === 'system' && event.kind === 'recorder_unreachable') || isAdmin()
+      : mayWatch(event.cameraId);
+  const visibleEvents = () => events.filter(maySeeEvent);
 
   /** Reads `limit`, `from` and `to` of a listing; a refused value is the 422 the server gives. */
   function listingErrors(query: URLSearchParams): FieldError[] {
@@ -1474,5 +1502,11 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     },
     mayWatch,
     userName: (userId) => users.find((user) => user.id === userId)?.name ?? null,
+    maySeeEvent,
+    mayPlayBack: (cameraId) => mayWatch(cameraId) && may('playback'),
+    userId: () => currentId,
+    mayManageSystem: isAdmin,
+    mayEditDevice: (cameraId) =>
+      may('editDeviceSettings') && inScope(current().editScope, cameraId),
   };
 }

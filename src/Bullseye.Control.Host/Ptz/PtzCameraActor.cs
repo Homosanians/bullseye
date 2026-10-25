@@ -8,6 +8,9 @@ public readonly record struct PtzVelocity(double Pan, double Tilt, double Zoom)
     public bool IsZero => Pan == 0 && Tilt == 0 && Zoom == 0;
 }
 
+/// <summary>How long a move waited in the camera's queue (from the post to the start of its send) and how long its send to the camera took.</summary>
+public readonly record struct PtzSendTiming(TimeSpan Queue, TimeSpan Send);
+
 /// <summary>The actor of a camera has ended (its loop is gone). Whoever posted to it makes a new one and posts again; nothing posted to a dead actor is taken for done.</summary>
 public sealed class PtzActorDeadException : Exception
 {
@@ -121,6 +124,11 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
     private readonly Action<string, int>? _recovered;
     private readonly PtzStopAlerts? _alerts;
     private readonly Func<string, CancellationToken, Task>? _prepare;
+    private readonly Action<string, string, TimeSpan>? _sent;
+    private PtzVelocity _lastSent;
+    private long? _lastSentAt;
+    private TimeSpan _lastSentTimeout;
+    private ITimer? _deadline;
     private TaskCompletionSource? _interrupt;
     private long _stopSeq;
     private long _batchStopSeq;
@@ -136,8 +144,10 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
         PtzCameraActor? predecessor = null,
         Action<string, int>? recovered = null,
         PtzStopAlerts? alerts = null,
-        Func<string, CancellationToken, Task>? prepare = null)
+        Func<string, CancellationToken, Task>? prepare = null,
+        Action<string, string, TimeSpan>? sent = null)
     {
+        _sent = sent;
         _cameraId = cameraId;
         _options = options;
         _time = time;
@@ -175,12 +185,23 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
     /// A continuous move. True when it was sent, false when a newer one took its place before it went out. Throws what the send threw (the camera's refusal
     /// or silence); the camera is then stopped. <paramref name="epoch"/> is the epoch of the lease it was made under.
     /// </summary>
-    public Task<bool> MoveAsync(PtzVelocity velocity, TimeSpan timeout, long epoch, CancellationToken cancellationToken) =>
-        PostMotionAsync(new MotionCommand(velocity.Pan, velocity.Tilt, velocity.Zoom, timeout, epoch), cancellationToken);
+    public async Task<bool> MoveAsync(PtzVelocity velocity, TimeSpan timeout, long epoch, CancellationToken cancellationToken, TimeSpan? grace = null) =>
+        (await MoveTimedAsync(velocity, timeout, epoch, cancellationToken, grace).ConfigureAwait(false)).Sent;
+
+    /// <summary>
+    /// The same, with how long the move waited and how long its send took (zero for a move that was not sent). <paramref name="grace"/> replaces the watchdog's
+    /// grace for this move: a nudge, which is to end by itself, takes none.
+    /// </summary>
+    public async Task<(bool Sent, PtzSendTiming Timing)> MoveTimedAsync(PtzVelocity velocity, TimeSpan timeout, long epoch, CancellationToken cancellationToken, TimeSpan? grace = null)
+    {
+        var command = new MotionCommand(velocity.Pan, velocity.Tilt, velocity.Zoom, timeout, epoch, grace, Now);
+        bool sent = await PostMotionAsync(command, cancellationToken).ConfigureAwait(false);
+        return (sent, command.Timing);
+    }
 
     /// <summary>A zoom alone: it sets the zoom of the velocity and leaves pan and tilt as they are. A zoom of zero ends the zoom only.</summary>
     public Task<bool> ZoomAsync(double velocity, TimeSpan timeout, long epoch, CancellationToken cancellationToken) =>
-        PostMotionAsync(new MotionCommand(null, null, velocity, timeout, epoch), cancellationToken);
+        PostMotionAsync(new MotionCommand(null, null, velocity, timeout, epoch, null, Now), cancellationToken);
 
     private async Task<bool> PostMotionAsync(MotionCommand command, CancellationToken cancellationToken)
     {
@@ -628,10 +649,13 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
         return end;
     }
 
+    /// <summary>When the camera is wanted stopped if nothing newer comes: the move's time and the watchdog's grace (or the move's own), counted from now.</summary>
+    private long DeadlineOf(MotionCommand command) => After(command.Timeout + (command.Grace ?? _options.WatchdogGrace));
+
     /// <summary>Applies one move or zoom to what is wanted.</summary>
     private void Apply(MotionCommand command)
     {
-        long deadline = After(command.Timeout + _options.WatchdogGrace);
+        long deadline = DeadlineOf(command);
         if (command.Pan is { } pan && command.Tilt is { } tilt)
         {
             _velocity = new PtzVelocity(pan, tilt, command.Zoom);
@@ -674,6 +698,33 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
 
         long started = _time.GetTimestamp();
 
+        // The same move again within the minimum interval (a held control resending) is not sent: the camera has it, and what it came for is a longer time,
+        // which the watchdog below keeps. A move that differs is not held back by more than the short gap that keeps a flood of changes from reaching the camera.
+        if (_lastSentAt is { } lastSentAt && _sentMoving)
+        {
+            TimeSpan since = _time.GetElapsedTime(lastSentAt, started);
+            if (_velocity == _lastSent && newest.Timeout <= _lastSentTimeout && since < _options.MinInterval)
+            {
+                _until = Math.Max(_until, DeadlineOf(newest));
+                ArmDeadline();
+                newest.Done.TrySetResult(true);
+                return;
+            }
+
+            TimeSpan gap = _options.DirectionGap - since;
+            if (_velocity != _lastSent && gap > TimeSpan.Zero)
+            {
+                await Task.Delay(gap, _time).ConfigureAwait(false);
+
+                // A stop, a lease's end or a script posted meanwhile decides it: this move is not sent.
+                if (Interlocked.Read(ref _stopSeq) != _batchStopSeq || _wantedStopped)
+                {
+                    newest.Done.TrySetResult(false);
+                    return;
+                }
+            }
+        }
+
         // The session first, which no send's time counts: a stop decided meanwhile lets this move go unsent.
         try
         {
@@ -692,9 +743,25 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
 
         // It may land whether or not the answer comes.
         MarkMoving(true);
+        long sendStarted = _time.GetTimestamp();
+        PtzVelocity sending = _velocity;
         try
         {
-            await SendBoundedAsync(token => _sendMove(_cameraId, _velocity, newest.Timeout, token), _options.SendTimeout, CancellationToken.None).ConfigureAwait(false);
+            await SendBoundedAsync(token => _sendMove(_cameraId, sending, newest.Timeout, token), _options.SendTimeout, CancellationToken.None).ConfigureAwait(false);
+            TimeSpan send = _time.GetElapsedTime(sendStarted);
+            newest.Timing = new PtzSendTiming(_time.GetElapsedTime(newest.Created, sendStarted), send);
+            ReportSent("move", send);
+
+            // The camera has it now, and its own timeout runs from here: the watchdog counts from the answer, not from the start of a send that may have taken seconds.
+            _lastSent = sending;
+            _lastSentAt = _time.GetTimestamp();
+            _lastSentTimeout = newest.Timeout;
+            if (!_wantedStopped)
+            {
+                _until = Math.Max(_until, DeadlineOf(newest));
+                ArmDeadline();
+            }
+
             newest.Done.TrySetResult(true);
         }
         catch (Exception error)
@@ -708,11 +775,40 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
 
             newest.Done.TrySetException(error);
         }
+    }
 
-        TimeSpan pause = _options.MinInterval - _time.GetElapsedTime(started);
-        if (pause > TimeSpan.Zero)
+    /// <summary>
+    /// Wakes the loop when the move's time is up, so that a short move (a nudge) ends when it should and not at the next quarter second. A move whose time is
+    /// longer than a tick is left to the ticks, as it always was.
+    /// </summary>
+    private void ArmDeadline()
+    {
+        TimeSpan wait = TimeSpan.FromSeconds(Math.Max(0, (_until - Now) / (double)_time.TimestampFrequency)) + TimeSpan.FromMilliseconds(1);
+        // The 1 ms above is a margin for the comparison with the deadline, not part of the length: a 250 ms nudge is a short move.
+        if (wait - TimeSpan.FromMilliseconds(1) > _options.TickInterval)
         {
-            await Task.Delay(pause, _time).ConfigureAwait(false);
+            return;
+        }
+
+        if (_deadline is null)
+        {
+            _deadline = _time.CreateTimer(_ => PostTick(), null, wait, Timeout.InfiniteTimeSpan);
+        }
+        else
+        {
+            _deadline.Change(wait, Timeout.InfiniteTimeSpan);
+        }
+    }
+
+    private void ReportSent(string kind, TimeSpan took)
+    {
+        try
+        {
+            _sent?.Invoke(_cameraId, kind, took);
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            // A logger that fails must not end the loop.
         }
     }
 
@@ -875,7 +971,10 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
         try
         {
             await WaitReadyAsync(interruptible: false, outer).ConfigureAwait(false);
+            long stopStarted = _time.GetTimestamp();
             await SendBoundedAsync(token => _sendStop(_cameraId, token), _options.StopSendTimeout, outer).ConfigureAwait(false);
+            ReportSent("stop", _time.GetElapsedTime(stopStarted));
+            _lastSentAt = null;
             if (_failures > 0)
             {
                 int tries = _failures + 1;
@@ -981,6 +1080,8 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
 
     private void StopTick()
     {
+        _deadline?.Dispose();
+        _deadline = null;
         _tick?.Dispose();
         _tick = null;
     }
@@ -1010,8 +1111,15 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
         }
     }
 
-    private sealed class MotionCommand(double? pan, double? tilt, double zoom, TimeSpan timeout, long epoch) : Command
+    private sealed class MotionCommand(double? pan, double? tilt, double zoom, TimeSpan timeout, long epoch, TimeSpan? grace, long created) : Command
     {
+        public TimeSpan? Grace { get; } = grace;
+
+        /// <summary>The clock's timestamp when the move was posted.</summary>
+        public long Created { get; } = created;
+
+        public PtzSendTiming Timing { get; set; }
+
         public double? Pan { get; } = pan;
 
         public double? Tilt { get; } = tilt;

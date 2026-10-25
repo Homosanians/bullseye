@@ -37,6 +37,7 @@ import { DeliveryLead } from './deliveryLead';
 import { HandOver, type FramedVideo, type TimeSegment } from './handOver';
 import { LiveStream, type LiveInit, type LiveState, type WebSocketLike } from './liveStream';
 import { LIVE_EDGE_SECONDS, MsePlayer, type MediaSourceClass } from './mse';
+import type { NetworkTally } from './statsProbe';
 
 /**
  * A switch to another stream without a decoded picture by then is said to be slow
@@ -89,6 +90,8 @@ const MAX_SEGMENTS = 8;
 export interface LivePlayerOptions {
   /** The WebSocket address of the stream to start with. */
   url: string;
+  /** Counts what the streams receive, for the stats overlay. */
+  tally?: NetworkTally;
   /** The tile's two video elements. Both muted, or a browser will not let them start. */
   videos: readonly [FramedVideo, FramedVideo];
   /** `MediaSource` or its like; null where the browser has none. */
@@ -209,6 +212,11 @@ export class LivePlayer {
     return this.shown?.url ?? null;
   }
 
+  /** How far behind real time the picture on screen is, in seconds (Task 73's delivery lead); null while it is not known. For the stats overlay. */
+  liveLatencySeconds(): number | null {
+    return this.current?.player.liveLatencySeconds() ?? null;
+  }
+
   start(): void {
     this.startWith(true);
   }
@@ -316,6 +324,7 @@ export class LivePlayer {
       state: null,
       stream: new LiveStream({
         url: ask ? askingKeyframe(url) : url,
+        tally: this.options.tally,
         createSocket: this.options.createSocket,
         checkSession: this.options.checkSession,
         waitForStreamMs: this.options.waitForStreamMs,

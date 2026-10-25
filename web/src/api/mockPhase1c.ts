@@ -1,0 +1,343 @@
+/*
+ * The mock's Phase 1c routes: event search and footage days. The still is a JPEG and the mock
+ * serves none: `footageStillUrl` gives the address, and the still loader is handed a fetch that
+ * refuses, so a result shows its camera and time only. Kept apart from mock.ts as mockPhase1b.ts
+ * is. All data is made up, from a fixed seed (no `Math.random`).
+ *
+ * Failure conventions for tests and the gallery:
+ * - `shed` answers its footage days with 503, and its hits have an `unknown` footage state;
+ * - `gate` keeps footage for the last 7 days only, so older hits there are `expired`;
+ * - the live-only user (`?as=live`) sees only `gate` events, all `not-allowed`.
+ */
+import {
+  FOOTAGE_DAYS_MAX,
+  PHASE_1C_ROUTES,
+  PROBLEM_MEDIA_UNAVAILABLE,
+  SEARCH_COUNT_CAP,
+  SEARCH_DEFAULT_LIMIT,
+  SEARCH_MAX_CAMERAS,
+  SEARCH_MAX_LIMIT,
+  SEARCH_MAX_TYPES,
+  STREAM_ROLES,
+  type ApiRoutes,
+  type BoxEventModel,
+  type EventDetails,
+  type EventHit,
+  type FieldError,
+  type FootageDay,
+  type FootageDayStream,
+  type FootageState,
+  type StreamRole,
+} from './types';
+import { forbidden, invalid, notFound, ok, problem, type Answer } from './mockPhase1b';
+
+export type Phase1cHandlers = {
+  [Key in (typeof PHASE_1C_ROUTES)[number]]: (
+    request: ApiRoutes[Key]['request'],
+    id: string,
+    query: URLSearchParams,
+  ) => Answer<ApiRoutes[Key]['response']>;
+};
+
+export interface Phase1cEnv {
+  /** The mock's clock, in Unix milliseconds. */
+  now: number;
+  /** The rule of `GET events`, from the 1b mock: system events for admins, camera events by Live and view scope. */
+  maySeeEvent(event: Pick<BoxEventModel, 'cameraId' | 'source' | 'kind'>): boolean;
+  /** Whether the signed-in user may play back this camera's footage. */
+  mayPlayBack(cameraId: string): boolean;
+}
+
+const HOUR_MS = 3_600_000;
+const DAY_MS = 24 * HOUR_MS;
+const EVENT_COUNT = 1200;
+const HISTORY_DAYS = 30;
+/** The camera ids of the search data: one place, so a rename is one line. */
+const GATE = 'gate';
+const YARD = 'yard';
+const GANTRY = 'gantry';
+const SHED = 'shed';
+/** `gate` keeps its footage for this long. */
+const FRONT_GATE_KEEPS_DAYS = 7;
+const FRONT_GATE_KEEPS_MS = FRONT_GATE_KEEPS_DAYS * DAY_MS;
+const SEED = 20_261_024;
+
+/** The cameras of the search data, with the names the 1b mock gives them. */
+export const SEARCH_CAMERAS: Readonly<Record<string, string>> = {
+  [GATE]: 'Gate',
+  [YARD]: 'Yard',
+  [GANTRY]: 'Gantry',
+  [SHED]: 'Shed',
+};
+const CAMERA_IDS = Object.keys(SEARCH_CAMERAS);
+/** The cameras whose footage days the mock answers (`shed` answers 503). */
+const DAYS_CAMERAS = [GATE, YARD, GANTRY];
+
+/** mulberry32: a small deterministic generator. */
+export function generator(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296;
+  };
+}
+
+interface Kind {
+  source: string;
+  kind: string;
+  object?: string;
+}
+
+/** Cumulative share of the events and the kind each band holds. */
+const MIX: readonly (readonly [number, Kind])[] = [
+  [0.7, { source: 'onvif_profile_t', kind: 'motion' }],
+  [0.82, { source: 'onvif_profile_m', kind: 'person', object: 'person' }],
+  [0.9, { source: 'onvif_profile_m', kind: 'vehicle', object: 'vehicle' }],
+  [0.93, { source: 'onvif_profile_t', kind: 'tamper' }],
+  [0.95, { source: 'onvif_profile_t', kind: 'vendor.RuleEngine/CellMotion' }],
+  [0.96, { source: 'onvif_profile_m', kind: 'line_cross' }],
+];
+const SYSTEM_KINDS = ['camera_offline', 'recorder_unreachable', 'storage_problem'] as const;
+
+interface Stored {
+  event: BoxEventModel;
+  details: EventDetails;
+}
+
+/** The mock's events, newest first. The same on every call. */
+function makeEvents(now: number): Stored[] {
+  const random = generator(SEED);
+  const made = Array.from({ length: EVENT_COUNT }, () => {
+    const startMs = now - Math.floor(random() * HISTORY_DAYS * DAY_MS);
+    const pick = random();
+    const band = MIX.find(([limit]) => pick < limit)?.[1];
+    const systemKind =
+      SYSTEM_KINDS[Math.floor(random() * SYSTEM_KINDS.length)] ?? 'storage_problem';
+    const cameraChoice = CAMERA_IDS[Math.floor(random() * CAMERA_IDS.length)] ?? GATE;
+    const open = random() < 0.08;
+    const lengthMs = 5000 + Math.floor(random() * 55_000);
+    const confidence = Math.round((0.5 + random() * 0.49) * 100) / 100;
+    const arrival = random() < 0.1;
+    return { startMs, band, systemKind, cameraChoice, open, lengthMs, confidence, arrival };
+  });
+  made.sort((a, b) => b.startMs - a.startMs);
+  return made.map((row, index): Stored => {
+    const { band } = row;
+    const source = band?.source ?? 'system';
+    const kind = band?.kind ?? row.systemKind;
+    const cameraId = band === undefined && kind !== 'camera_offline' ? null : row.cameraChoice;
+    const name = cameraId === null ? 'The box' : (SEARCH_CAMERAS[cameraId] ?? cameraId);
+    const camera = band !== undefined || cameraId !== null;
+    return {
+      event: {
+        id: `hit-${String(index + 1).padStart(4, '0')}`,
+        source,
+        kind,
+        cameraId,
+        severity: kind === 'tamper' ? 'warning' : band === undefined ? 'error' : 'info',
+        start: new Date(row.startMs).toISOString(),
+        end: row.open ? null : new Date(row.startMs + row.lengthMs).toISOString(),
+        message: camera ? `${name}: ${kind}` : `${kind} on ${name}`,
+      },
+      details: {
+        rule: kind === 'line_cross' ? 'Dune' : null,
+        objectClass: band?.object ?? null,
+        confidence: source === 'onvif_profile_m' ? row.confidence : null,
+        timeSource: band === undefined ? null : row.arrival ? 'arrival' : 'camera',
+      },
+    };
+  });
+}
+
+const CAMERA_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+const isTime = (value: string) => !Number.isNaN(Date.parse(value));
+const dateMs = (date: string) => Date.parse(`${date}T00:00:00Z`);
+const isDate = (date: string) =>
+  DATE.test(date) &&
+  !Number.isNaN(dateMs(date)) &&
+  new Date(dateMs(date)).toISOString().startsWith(date);
+
+export function createMockPhase1c(env: Phase1cEnv): { handlers: Phase1cHandlers } {
+  const { now } = env;
+  const events = makeEvents(now);
+
+  /** What the signed-in user may do with a hit's footage. */
+  const footageOf = (event: BoxEventModel): FootageState => {
+    if (event.cameraId === null) return 'not-allowed';
+    if (!env.mayPlayBack(event.cameraId)) return 'not-allowed';
+    if (event.cameraId === SHED) return 'unknown';
+    const endedMs = Date.parse(event.end ?? event.start);
+    if (event.end !== null && event.cameraId === GATE && now - endedMs > FRONT_GATE_KEEPS_MS) {
+      return 'expired';
+    }
+    return 'available';
+  };
+
+  function searchErrors(query: URLSearchParams): FieldError[] {
+    const errors: FieldError[] = [];
+    const cameras = query.getAll('camera');
+    if (cameras.some((camera) => !CAMERA_ID.test(camera))) {
+      errors.push({ path: 'camera', message: 'Must be a camera id.' });
+    } else if (cameras.length > SEARCH_MAX_CAMERAS) {
+      errors.push({ path: 'camera', message: `At most ${String(SEARCH_MAX_CAMERAS)} cameras.` });
+    }
+    const types = query.getAll('type');
+    // A pair is `<source>.<kind>`: the first dot splits it, and neither side may be empty.
+    if (types.some((type) => type.indexOf('.') < 1 || type.indexOf('.') === type.length - 1)) {
+      errors.push({
+        path: 'type',
+        message: 'Must be a source and a kind, such as onvif_profile_m.person.',
+      });
+    } else if (types.length > SEARCH_MAX_TYPES) {
+      errors.push({ path: 'type', message: `At most ${String(SEARCH_MAX_TYPES)} types.` });
+    }
+    const from = query.get('from');
+    const to = query.get('to');
+    if (from !== null && !isTime(from)) {
+      errors.push({ path: 'from', message: 'Must be an ISO 8601 time.' });
+    }
+    if (to !== null && !isTime(to)) {
+      errors.push({ path: 'to', message: 'Must be an ISO 8601 time.' });
+    } else if (from !== null && to !== null && isTime(from) && Date.parse(to) <= Date.parse(from)) {
+      errors.push({ path: 'to', message: 'Must be after from.' });
+    }
+    const limit = query.get('limit');
+    if (
+      limit !== null &&
+      !(/^\d+$/.test(limit) && Number(limit) >= 1 && Number(limit) <= SEARCH_MAX_LIMIT)
+    ) {
+      errors.push({
+        path: 'limit',
+        message: `Must be a whole number from 1 to ${String(SEARCH_MAX_LIMIT)}.`,
+      });
+    }
+    return errors;
+  }
+
+  const handlers: Phase1cHandlers = {
+    'GET search/events': (_request, _id, query) => {
+      const errors = searchErrors(query);
+      if (errors.length > 0) return invalid('The query cannot be used', errors);
+      const cameras = new Set(query.getAll('camera'));
+      const sources = new Set(query.getAll('source'));
+      const types = new Set(query.getAll('type'));
+      const from = query.get('from');
+      const to = query.get('to');
+      const before = query.get('before');
+      const limit = Number(query.get('limit') ?? SEARCH_DEFAULT_LIMIT);
+
+      const matching = events.filter(
+        ({ event }) =>
+          env.maySeeEvent(event) &&
+          (cameras.size === 0 || (event.cameraId !== null && cameras.has(event.cameraId))) &&
+          // Source and type together are a union: a hit may match either.
+          (sources.size + types.size === 0 ||
+            sources.has(event.source) ||
+            types.has(`${event.source}.${event.kind}`)) &&
+          // Overlap: it began before `to` (exclusive) and is open or ended at or after `from`.
+          (to === null || Date.parse(event.start) < Date.parse(to)) &&
+          (from === null || event.end === null || Date.parse(event.end) >= Date.parse(from)),
+      );
+      let rest = matching;
+      if (before !== null) {
+        const at = matching.findIndex(({ event }) => event.id === before);
+        rest = at < 0 ? [] : matching.slice(at + 1);
+      }
+      const items: EventHit[] = rest.slice(0, limit).map(({ event, details }) => ({
+        event,
+        details,
+        footage: footageOf(event),
+      }));
+      const last = items.at(-1);
+      return ok(200, {
+        items,
+        ...(rest.length > limit && last !== undefined ? { next: last.event.id } : {}),
+        ...(before === null
+          ? {
+              total: {
+                count: Math.min(matching.length, SEARCH_COUNT_CAP),
+                more: matching.length > SEARCH_COUNT_CAP,
+              },
+            }
+          : {}),
+      });
+    },
+
+    'GET devices/{id}/footage/days': (_request, id, query) => {
+      if (!(id in SEARCH_CAMERAS)) return notFound('No such camera');
+      if (!env.mayPlayBack(id)) return forbidden();
+      const from = query.get('from');
+      const to = query.get('to');
+      const errors: FieldError[] = [];
+      if (from === null || !isDate(from)) {
+        errors.push({ path: 'from', message: 'Must be a date, YYYY-MM-DD.' });
+      }
+      if (to === null || !isDate(to)) {
+        errors.push({ path: 'to', message: 'Must be a date, YYYY-MM-DD.' });
+      }
+      if (errors.length === 0 && from !== null && to !== null) {
+        const span = (dateMs(to) - dateMs(from)) / DAY_MS;
+        if (span < 0) errors.push({ path: 'to', message: 'Must not be before from.' });
+        else if (span > FOOTAGE_DAYS_MAX - 1) {
+          errors.push({
+            path: 'to',
+            message: `At most ${String(FOOTAGE_DAYS_MAX)} days.`,
+          });
+        }
+      }
+      if (errors.length > 0 || from === null || to === null) {
+        return invalid('The query cannot be used', errors);
+      }
+      if (!DAYS_CAMERAS.includes(id)) {
+        return problem(503, 'The recorder does not answer', { type: PROBLEM_MEDIA_UNAVAILABLE });
+      }
+
+      const todayMs = Math.floor(now / DAY_MS) * DAY_MS;
+      const days: FootageDay[] = [];
+      for (let startMs = dateMs(from); startMs <= dateMs(to); startMs += DAY_MS) {
+        if (startMs > todayMs) break;
+        const back = (todayMs - startMs) / DAY_MS;
+        days.push(dayOf(id, startMs, back));
+      }
+      return ok(200, { zone: 'UTC', days });
+    },
+  };
+
+  /** One day of a camera's footage; `back` counts the days back from today. */
+  function dayOf(cameraId: string, startMs: number, back: number): FootageDay {
+    const endMs = startMs + DAY_MS;
+    const recordedUntil = Math.min(endMs, now);
+    const stream = (role: StreamRole): FootageDayStream => {
+      const kept =
+        back < (cameraId === GATE ? FRONT_GATE_KEEPS_DAYS : HISTORY_DAYS) &&
+        !(cameraId === GANTRY && back === 3) &&
+        !(cameraId === GANTRY && back === 2 && role === 'main');
+      if (!kept) {
+        return { role, recordedMs: 0, holes: 0, droppedMs: 0, first: null, last: null };
+      }
+      const holes = cameraId === YARD && back === 4 && role === 'main' ? 3 : 0;
+      const droppedMs = holes > 0 ? 120_000 : 0;
+      return {
+        role,
+        recordedMs: recordedUntil - startMs - droppedMs,
+        holes,
+        droppedMs,
+        first: new Date(startMs).toISOString(),
+        last: new Date(recordedUntil).toISOString(),
+      };
+    };
+    return {
+      date: new Date(startMs).toISOString().slice(0, 10),
+      start: new Date(startMs).toISOString(),
+      end: new Date(endMs).toISOString(),
+      streams: STREAM_ROLES.map(stream),
+    };
+  }
+
+  return { handlers };
+}

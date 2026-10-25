@@ -1,0 +1,433 @@
+import { Activity } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useApi } from '../api/context';
+import type { StreamRole, StreamStats } from '../api/types';
+import { PHONE_QUERY } from '../breakpoints';
+import { BottomSheet } from '../components/BottomSheet';
+import { Icon } from '../components/Icon';
+import { useMediaQuery } from '../components/useMediaQuery';
+import { NetworkTally, VideoProbe, type VideoReading } from '../video/statsProbe';
+import { useStageKeys, type StageMode } from './stageKeys';
+import styles from './StatsOverlay.module.css';
+import stageStyles from './screens.module.css';
+import {
+  amberFigures,
+  copyText,
+  CPU_PERCENT,
+  fixed,
+  kilobytes,
+  megabytes,
+  percent,
+  size,
+  usualFps,
+  useStatsOpen,
+  whole,
+  type AmberKey,
+  type BrowserFigures,
+} from './statsLogic';
+
+/** How often the box is asked while the overlay is open. */
+export const STATS_POLL_MS = 2000;
+
+/** The most fps samples kept, to tell what the stream usually gives. */
+const FPS_HISTORY = 30;
+
+export interface StatsOverlayProps {
+  deviceId: string;
+  /** The stream whose picture shows. */
+  role: StreamRole;
+  /** True in playback: no socket, and a segment instead. */
+  recording: boolean;
+  /** The video whose picture shows: the front one live, the only one in playback. */
+  video: () => HTMLVideoElement | null;
+  /** What the live sockets received (live only). */
+  tally?: NetworkTally;
+  /** Seconds behind live (live only). */
+  latency?: () => number | null;
+  /** The segment playing and what its file took to fetch (playback only). */
+  segment?: () => { startMs: number; fetchMs: number } | null;
+  onClose: () => void;
+  /** For tests: the time between two polls. */
+  pollMs?: number;
+}
+
+function Row({ label, value, amber }: { label: string; value: ReactNode; amber?: boolean }) {
+  return (
+    <>
+      <dt>{label}</dt>
+      <dd data-amber={amber === true ? '' : undefined}>{value}</dd>
+    </>
+  );
+}
+
+function Rows({ children }: { children: ReactNode }) {
+  return <dl className={styles.rows}>{children}</dl>;
+}
+
+interface Figures {
+  stats: StreamStats | null;
+  /** The box did not answer the last time it was asked. */
+  failed: boolean;
+  browser: BrowserFigures;
+  amber: ReadonlySet<AmberKey>;
+}
+
+const NOTHING: Figures = {
+  stats: null,
+  failed: false,
+  browser: {
+    video: null,
+    latencySeconds: null,
+    socketBytesPerSecond: null,
+    socketReconnects: null,
+    segment: null,
+  },
+  amber: new Set(),
+};
+
+/** What the overlay says: the browser's figures, then the box's. */
+function Body({
+  figures,
+  recording,
+  role,
+}: {
+  figures: Figures;
+  recording: boolean;
+  role: StreamRole;
+}) {
+  const { stats, browser, amber } = figures;
+  const video: VideoReading | null = browser.video;
+  const ingest = stats?.ingest;
+  const relay = stats?.relay;
+  const box = stats?.box;
+  return (
+    <>
+      <h3 className={styles.group}>Browser</h3>
+      <Rows>
+        <Row label="Stream" value={role === 'main' ? 'HQ (main)' : 'LQ (sub)'} />
+        <Row
+          label="Picture"
+          value={`${ingest?.codec ?? '–'}  ${size(video?.width ?? null, video?.height ?? null)}`}
+        />
+        <Row label="Decoded fps" value={fixed(video?.decodedFps ?? null)} />
+        <Row
+          label="Frames dropped"
+          value={`${whole(video?.droppedFrames ?? null)} of ${whole(video?.totalFrames ?? null)}`}
+          amber={amber.has('browserDropped')}
+        />
+        <Row label="Buffer ahead" value={`${fixed(video?.bufferAheadSeconds ?? null)} s`} />
+        {!recording && <Row label="Behind live" value={`${fixed(browser.latencySeconds)} s`} />}
+        <Row
+          label="Stalls"
+          value={`${whole(video?.stalls ?? null)}, ${fixed((video?.stallMs ?? 0) / 1000)} s in all`}
+        />
+        <Row
+          label="Last stall"
+          value={video?.lastStall ? `${whole(video.lastStall.durationMs)} ms` : 'none'}
+        />
+        {!recording && (
+          <>
+            <Row label="Socket in" value={`${kilobytes(browser.socketBytesPerSecond ?? 0)}/s`} />
+            <Row label="Socket reconnects" value={whole(browser.socketReconnects)} />
+          </>
+        )}
+        {recording && (
+          <Row
+            label="Segment"
+            value={
+              browser.segment
+                ? `${new Date(browser.segment.startMs).toISOString().slice(11, 19)} (fetched in ${whole(browser.segment.fetchMs)} ms)`
+                : '–'
+            }
+          />
+        )}
+      </Rows>
+      <h3 className={styles.group}>Box: from the camera</h3>
+      {stats === null ? (
+        <p className={styles.note}>
+          {figures.failed ? 'The box did not answer.' : 'Asking the box…'}
+        </p>
+      ) : (
+        <Rows>
+          <Row
+            label="Received fps"
+            value={fixed(ingest?.framesPerSecond ?? null, 2)}
+            amber={amber.has('fps')}
+          />
+          <Row label="Bitrate in" value={`${whole(ingest?.bitrateKbps ?? null)} kbit/s`} />
+          <Row label="Keyframe every" value={`${fixed(ingest?.gopSeconds ?? null, 2)} s`} />
+          <Row
+            label="Frames"
+            value={`${String(ingest?.framesReceived)} in, ${String(ingest?.framesWritten)} written, ${String(ingest?.framesDropped)} dropped`}
+            amber={amber.has('dropped')}
+          />
+          <Row
+            label="Last frame"
+            value={`${whole(ingest?.lastFrameAgeMs ?? null)} ms ago`}
+            amber={amber.has('age')}
+          />
+          <Row label="Clock drift" value={`${fixed(ingest?.clockDriftMs ?? null)} ms`} />
+          <Row label="Reconnects" value={String(ingest?.reconnects)} />
+          <Row
+            label="Last stall"
+            value={
+              ingest?.lastStall
+                ? `${String(ingest.lastStall.durationMs)} ms at ${ingest.lastStall.start.slice(11, 19)}`
+                : 'none'
+            }
+          />
+        </Rows>
+      )}
+      {stats !== null && relay && box && (
+        <>
+          <h3 className={styles.group}>Box: to browsers</h3>
+          <Rows>
+            <Row
+              label="Viewers"
+              value={`${String(relay.viewers)} (${String(relay.sockets)} sockets)`}
+            />
+            <Row
+              label="Send queue"
+              value={kilobytes(relay.waitingBytes)}
+              amber={amber.has('queue')}
+            />
+            <Row label="Cut off as too slow" value={String(relay.viewersTooSlow)} />
+            {relay.items.map((item, index) => (
+              <Row
+                key={index}
+                label={`Socket ${String(index + 1)}`}
+                value={`${megabytes(item.bytesSent)} sent, send ${String(item.sendingForMs)} ms, ${String(item.slowSends)} slow`}
+              />
+            ))}
+          </Rows>
+          <h3 className={styles.group}>Box: machine</h3>
+          <Rows>
+            <Row
+              label="CPU recorder"
+              value={percent(box.mediaCpuPercent)}
+              amber={amber.has('cpu') && (box.mediaCpuPercent ?? 0) > CPU_PERCENT}
+            />
+            <Row
+              label="CPU web"
+              value={percent(box.controlCpuPercent)}
+              amber={amber.has('cpu') && (box.controlCpuPercent ?? 0) > CPU_PERCENT}
+            />
+            <Row
+              label="CPU system"
+              value={percent(box.systemCpuPercent)}
+              amber={amber.has('cpu') && (box.systemCpuPercent ?? 0) > CPU_PERCENT}
+            />
+            <Row
+              label="Memory"
+              value={`${megabytes(box.mediaWorkingSetBytes)} recorder, ${megabytes(box.controlWorkingSetBytes)} web`}
+            />
+          </Rows>
+        </>
+      )}
+    </>
+  );
+}
+
+/**
+ * The stats for nerds panel (Task 88): the picture's figures from the browser, and the box's from
+ * `GET devices/{id}/streams/{role}/stats`, to tell a freeze of the camera or the network from one of
+ * the box or the browser. It exists only while it is open: it asks the box every two seconds from
+ * the moment it is shown, and stops when it goes. A translucent panel over the picture; a sheet on a phone.
+ */
+export function StatsOverlay(props: StatsOverlayProps) {
+  const { deviceId, role, recording, onClose } = props;
+  const pollMs = props.pollMs ?? STATS_POLL_MS;
+  const api = useApi();
+  const phone = useMediaQuery(PHONE_QUERY);
+  const [figures, setFigures] = useState<Figures>(NOTHING);
+  const [copied, setCopied] = useState<string | null>(null);
+  const latest = useRef(props);
+  const shown = useRef<Figures>(NOTHING);
+  useEffect(() => {
+    latest.current = props;
+  });
+
+  useEffect(() => {
+    const probe = new VideoProbe();
+    const fps: number[] = [];
+    // The newest answer of the box and the one before it: what grew is read from the two.
+    let last: StreamStats | null = null;
+    let before: StreamStats | null = null;
+    let tallied: { bytes: number; at: number } | null = null;
+    let stopped = false;
+    let waiting = false;
+
+    const tick = () => {
+      const { video, tally, latency, segment } = latest.current;
+      probe.attach(video());
+      const reading = probe.read();
+      const now = Date.now();
+      let rate: number | null = null;
+      let reconnects: number | null = null;
+      if (tally) {
+        const read = tally.read();
+        if (tallied !== null && now > tallied.at) {
+          rate = ((read.bytes - tallied.bytes) * 1000) / (now - tallied.at);
+        }
+        tallied = { bytes: read.bytes, at: now };
+        reconnects = read.reconnects;
+      }
+      const browser: BrowserFigures = {
+        video: reading,
+        latencySeconds: latency?.() ?? null,
+        socketBytesPerSecond: rate,
+        socketReconnects: reconnects,
+        segment: segment?.() ?? null,
+      };
+      const apply = (fresh: StreamStats | null, failed: boolean) => {
+        if (stopped) return;
+        if (fresh !== null) {
+          before = last;
+          last = fresh;
+        }
+        const next: Figures = {
+          stats: last,
+          failed,
+          browser,
+          amber: amberFigures(last, before, usualFps(fps), reading),
+        };
+        shown.current = next;
+        setFigures(next);
+      };
+      apply(null, shown.current.failed);
+      if (waiting) return;
+      waiting = true;
+      api.getStreamStats(deviceId, role).then(
+        (stats) => {
+          waiting = false;
+          if (stopped) return;
+          if (stats.ingest.framesPerSecond !== null) {
+            fps.push(stats.ingest.framesPerSecond);
+            if (fps.length > FPS_HISTORY) fps.shift();
+          }
+          apply(stats, false);
+        },
+        () => {
+          waiting = false;
+          apply(null, true);
+        },
+      );
+    };
+
+    // A hidden tab asks nothing: the timer is let go, and made again with an asking at once when the tab shows.
+    let timer: ReturnType<typeof setInterval> | null = null;
+    const start = () => {
+      tick();
+      timer = setInterval(tick, pollMs);
+    };
+    const onVisibility = () => {
+      if (document.hidden) {
+        if (timer !== null) clearInterval(timer);
+        timer = null;
+      } else if (timer === null) {
+        start();
+      }
+    };
+    if (!document.hidden) start();
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      stopped = true;
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (timer !== null) clearInterval(timer);
+      probe.dispose();
+    };
+  }, [api, deviceId, role, pollMs]);
+
+  const copy = useCallback(() => {
+    const text = copyText({
+      role,
+      recording,
+      stats: shown.current.stats,
+      browser: shown.current.browser,
+      at: new Date(),
+    });
+    const done = (note: string) => {
+      setCopied(note);
+    };
+    try {
+      void navigator.clipboard.writeText(text).then(
+        () => {
+          done('Copied.');
+        },
+        () => {
+          done('Could not copy.');
+        },
+      );
+    } catch {
+      done('Could not copy.');
+    }
+  }, [role, recording]);
+
+  const actions = (
+    <span className={styles.actions}>
+      <button type="button" className={styles.action} onClick={copy}>
+        Copy
+      </button>
+      {!phone && (
+        <button type="button" className={styles.action} onClick={onClose}>
+          Close
+        </button>
+      )}
+    </span>
+  );
+  const status = (
+    <p className={styles.note} role="status">
+      {copied}
+    </p>
+  );
+
+  if (phone) {
+    return (
+      <BottomSheet title="Stats" onClose={onClose}>
+        <div className={styles.sheetBody}>
+          <div className={styles.head}>{actions}</div>
+          <Body figures={figures} recording={recording} role={role} />
+          {status}
+        </div>
+      </BottomSheet>
+    );
+  }
+  return (
+    <section className={styles.overlay} aria-label="Stats" data-testid="stats-overlay">
+      <div className={styles.head}>
+        <h2 className={styles.title}>Stats</h2>
+        {actions}
+      </div>
+      <Body figures={figures} recording={recording} role={role} />
+      {status}
+    </section>
+  );
+}
+
+/**
+ * The bar's "Stats" button and the key that does the same, Shift+D. The overlay is one switch for the
+ * browser (`statsLogic.ts`), so the live bar, the playback bar and the key all turn the same one.
+ */
+export function StatsButton({ mode }: { mode: StageMode }) {
+  const [open, setOpen] = useStatsOpen();
+  useStageKeys(mode, (action) => {
+    if (action.type !== 'stats') return false;
+    setOpen(!open);
+    return true;
+  });
+  return (
+    <button
+      type="button"
+      className={stageStyles.stageButton}
+      aria-label="Stats"
+      title="Stats for nerds (Shift+D)"
+      aria-pressed={open}
+      data-zoomed={open ? '' : undefined}
+      onClick={() => {
+        setOpen(!open);
+      }}
+    >
+      <Icon icon={Activity} />
+    </button>
+  );
+}

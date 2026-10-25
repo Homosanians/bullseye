@@ -119,6 +119,7 @@ public sealed class MediaLink : BackgroundService
     private readonly ControlDatabase _database;
     private readonly CameraStore _cameras;
     private readonly SettingsStore _settings;
+    private readonly CaseStore? _cases;
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private readonly SemaphoreSlim _syncing = new(1, 1);
@@ -142,7 +143,7 @@ public sealed class MediaLink : BackgroundService
     private long? _lastRetiredCheck;
     private int _failures;
 
-    public MediaLink(IMediaCore media, ControlDatabase database, CameraStore cameras, SettingsStore settings, TimeProvider time, ILoggerFactory loggers, Meter meter)
+    public MediaLink(IMediaCore media, ControlDatabase database, CameraStore cameras, SettingsStore settings, TimeProvider time, ILoggerFactory loggers, Meter meter, CaseStore? cases = null)
     {
         ArgumentNullException.ThrowIfNull(loggers);
         ArgumentNullException.ThrowIfNull(meter);
@@ -150,6 +151,13 @@ public sealed class MediaLink : BackgroundService
         _database = database ?? throw new ArgumentNullException(nameof(database));
         _cameras = cameras ?? throw new ArgumentNullException(nameof(cameras));
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
+        _cases = cases;
+        if (cases is not null)
+        {
+            // A clip added, moved or removed changes what the media core must keep: push at once.
+            cases.Changed += Changed;
+        }
+
         _time = time ?? throw new ArgumentNullException(nameof(time));
         _logger = loggers.CreateLogger(ControlLog.MediaCategory);
         _pushes = meter.CreateCounter<long>("bullseye.control.media.pushes", "{push}", "Configurations pushed to the media core, by outcome: applied, superseded, older_version, refused, unavailable, held_for_confirmation.");
@@ -197,6 +205,11 @@ public sealed class MediaLink : BackgroundService
 
     public override void Dispose()
     {
+        if (_cases is not null)
+        {
+            _cases.Changed -= Changed;
+        }
+
         _syncing.Dispose();
         base.Dispose();
     }
@@ -362,6 +375,9 @@ public sealed class MediaLink : BackgroundService
             // The version first, then one snapshot of each store: a change in between gets its own push.
             IReadOnlyList<StoredCamera> stored = _cameras.ListWithSecrets();
             StoredSettings settings = _settings.Snapshot();
+
+            // A media core that would ignore the ranges is sent none, and the health report says the clips are not protected.
+            IReadOnlyList<(string CameraId, DateTimeOffset Start, DateTimeOffset End)>? locked = _cases is not null && Wire.ContractRevision.KeepsLockedFootage(status) ? _cases.AllClipSpans() : null;
             IReadOnlySet<string> needsLogin = NeedsLogin(stored);
             _needsLoginRead = true;
             if (runs > wanted)
@@ -379,7 +395,7 @@ public sealed class MediaLink : BackgroundService
             }
 
             Publish(Snapshot with { ReplacementHeld = null });
-            Wire.DesiredConfiguration desired = DesiredConfigurationBuilder.Build(wanted, stored, settings, _cameras.RestartGenerations());
+            Wire.DesiredConfiguration desired = DesiredConfigurationBuilder.Build(wanted, stored, settings, _cameras.RestartGenerations(), locked);
             int cameras = desired.Cameras.Count;
             Wire.ContractLog.Configuration(_logger, desired);
             long started = _time.GetTimestamp();

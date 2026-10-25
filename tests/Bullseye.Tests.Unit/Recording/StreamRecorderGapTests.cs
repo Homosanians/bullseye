@@ -61,6 +61,23 @@ public class StreamRecorderGapTests
     }
 
     [Fact]
+    public async Task The_last_stall_is_kept_for_the_stats_overlay_and_is_none_before_one()
+    {
+        StreamRecorder recorder = Recorder();
+        Frames(recorder, 0, 4 * S);
+        Assert.Null(recorder.LastStall);
+
+        long resume = (4 * S) - F + (3 * S / 2);
+        recorder.Append(Delta(resume));
+        Frames(recorder, resume + F, resume + (2 * S));
+
+        StallMark mark = Assert.IsType<StallMark>(recorder.LastStall);
+        Assert.Equal(StartUtc.AddSeconds(4.0), mark.Start);
+        Assert.Equal(TimeSpan.FromSeconds(1.46), mark.Length);
+        await Told(recorder);
+    }
+
+    [Fact]
     public async Task A_pause_shorter_than_the_threshold_is_no_gap()
     {
         StreamRecorder recorder = Recorder();

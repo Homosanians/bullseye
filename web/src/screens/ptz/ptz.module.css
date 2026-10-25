@@ -27,6 +27,7 @@
 
 .ptzControls {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
   gap: var(--space-3);
 }
@@ -144,6 +145,123 @@
   top: calc(50% - 5px);
   right: var(--space-1);
   border-left-color: var(--color-text-on-inverse);
+}
+
+/* ---------- the button pad (ptz.pad = buttons): a cross and the lens pair; every target is 44 px or more ---------- */
+
+.ptzButtonBox {
+  display: block;
+}
+
+.ptzButtonPad {
+  --cell: max(44px, var(--size-control));
+
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-1);
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--color-surface-inverse) 62%, transparent);
+  color: var(--color-text-on-inverse);
+}
+
+.ptzButtonPad:focus {
+  outline: none;
+}
+
+.ptzButtonPad:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.ptzButtonPad[data-disabled] {
+  opacity: 0.4;
+}
+
+/* A short stage (a phone on its side) and a narrow one (360 px): the pad packs tighter, and the controls beside it wrap under it. The buttons stay 44 px. */
+.ptzOverlay[data-short] .ptzButtonPad {
+  gap: var(--space-2);
+  padding: 2px;
+}
+
+.ptzOverlay[data-short] .ptzCross {
+  gap: 2px;
+}
+
+.ptzCross {
+  display: grid;
+  grid-template-columns: repeat(3, var(--cell));
+  grid-template-rows: repeat(3, var(--cell));
+  gap: var(--space-1);
+}
+
+.ptzCrossHub {
+  grid-area: 2 / 2;
+  align-self: center;
+  justify-self: center;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-round);
+  background: var(--color-text-on-inverse);
+  opacity: 0.4;
+}
+
+.ptzButtonLens {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.ptzDir {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--cell);
+  height: var(--cell);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--color-surface-inverse) 40%, transparent);
+  color: var(--color-text-on-inverse);
+  font: inherit;
+  cursor: pointer;
+  /* A finger on a button is the button's: it never scrolls the page or pans the picture. */
+  touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.ptzDir[data-dir='up'] {
+  grid-area: 1 / 2;
+}
+
+.ptzDir[data-dir='left'] {
+  grid-area: 2 / 1;
+}
+
+.ptzDir[data-dir='right'] {
+  grid-area: 2 / 3;
+}
+
+.ptzDir[data-dir='down'] {
+  grid-area: 3 / 2;
+}
+
+.ptzDir:hover:not(:disabled) {
+  background: var(--color-surface-inverse-soft);
+}
+
+.ptzDir:active:not(:disabled) {
+  background: var(--color-accent);
+}
+
+.ptzDir:disabled {
+  cursor: not-allowed;
+}
+
+.ptzDir:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
 }
 
 /* ---------- the lens pair ---------- */
@@ -476,4 +594,32 @@
   display: flex;
   justify-content: flex-end;
   gap: var(--space-2);
+}
+
+/* "Controls go the wrong way?": the tests and the three switches, under the presets. */
+.ptzDirections {
+  margin-top: var(--space-3);
+}
+
+.ptzDirectionTests {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: var(--space-2) 0;
+}
+
+.ptzAxisList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+
+.ptzAxisRow {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
 }

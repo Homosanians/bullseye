@@ -41,6 +41,7 @@
  * after three seconds or three frame intervals without a frame, the stream says "stalled":
  * the socket is kept, but a still picture is no longer called live. The next frame clears it.
  */
+import type { NetworkTally } from './statsProbe';
 
 export interface LiveInit {
   codec: string;
@@ -223,6 +224,8 @@ function parseInit(data: unknown): LiveInit | null {
 
 export interface LiveStreamOptions {
   url: string;
+  /** Counts the bytes that arrive and the connections that were lost (the stats overlay reads it). */
+  tally?: NetworkTally;
   createSocket?: (url: string) => WebSocketLike;
   /** The stream's description, at the start of every connection. Return false when it cannot be played. */
   onInit: (init: LiveInit) => boolean;
@@ -376,6 +379,7 @@ export class LiveStream {
         return;
       }
       binaryMessages += 1;
+      this.options.tally?.bytes(event.data.byteLength);
       const now = Date.now();
       // The frames of the first burst are milliseconds apart; that is not the camera's pace.
       const interval = now - this.lastMediaAt;
@@ -480,6 +484,7 @@ export class LiveStream {
     report?: [LiveState, string | undefined],
   ): void {
     if (this.stopped || this.socket !== socket) return;
+    this.options.tally?.reconnect();
     this.drop();
     if (
       code === CLOSE_NO_STREAM &&
