@@ -60,6 +60,7 @@ public sealed class CameraEventWatch : BackgroundService
         ArgumentNullException.ThrowIfNull(time);
         ArgumentNullException.ThrowIfNull(loggers);
         ArgumentNullException.ThrowIfNull(meter);
+        options.Validate();
         _cameras = cameras;
         _events = events;
         _connect = connect;

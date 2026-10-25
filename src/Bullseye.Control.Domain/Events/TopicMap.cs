@@ -21,7 +21,18 @@ public enum TopicShape
 /// <param name="Shape">State or pulse.</param>
 /// <param name="EndAfter">For a pulse, how long without a new one ends the event. Null for a state.</param>
 /// <param name="StateProperty">For a state, the name of the data item that goes true and false.</param>
-public sealed record TopicRule(string Topic, string Source, string Kind, TopicShape Shape, TimeSpan? EndAfter, string? StateProperty);
+public sealed record TopicRule(string Topic, string Source, string Kind, TopicShape Shape, TimeSpan? EndAfter, string? StateProperty)
+{
+    /// <summary>True for a rule of the map's file; false for the one <see cref="TopicMap.Resolve"/> makes up for a topic the file does not name.</summary>
+    public bool Mapped { get; init; }
+
+    /// <summary>
+    /// The name of the map's group of alternates this topic is in (topics a camera sends side by side for one occurrence, such as a
+    /// rule-engine motion and a video-source motion alarm), or null. Only a group the map names is one occurrence; two topics that only
+    /// share a kind are two.
+    /// </summary>
+    public string? Alternates { get; init; }
+}
 
 /// <summary>
 /// Turns the topics a camera sends into a source and a kind. The map is a file (<c>topic-map.json</c>): a generic entry that holds
@@ -101,6 +112,11 @@ public sealed class TopicMap
             }
 
             RejectTopicsWithTwoSources(entries);
+            if (root.TryGetProperty("alternates", out JsonElement groups))
+            {
+                ReadAlternates(groups, entries);
+            }
+
             return new TopicMap(entries, vendors);
         }
     }
@@ -241,13 +257,76 @@ public sealed class TopicMap
                 endAfter = null;
             }
 
-            if (!rules.TryAdd(topic.ToLowerInvariant(), new TopicRule(topic, source, kind, shape, endAfter, property)))
+            if (!rules.TryAdd(topic.ToLowerInvariant(), new TopicRule(topic, source, kind, shape, endAfter, property) { Mapped = true }))
             {
                 throw new InvalidDataException($"The entry {entry} holds a topic twice.");
             }
         }
 
         return rules;
+    }
+
+    // The groups of alternates: state topics of the generic entry, of one source and kind, that a camera sends side by side for one
+    // occurrence. A topic is in one group at most. A vendor's rule for a member is in the group too when it keeps the member's source,
+    // kind and shape; one that makes the topic something else is not.
+    private static void ReadAlternates(JsonElement groups, Dictionary<string, Dictionary<string, TopicRule>> entries)
+    {
+        if (groups.ValueKind != JsonValueKind.Array)
+        {
+            throw new InvalidDataException("alternates is not a list.");
+        }
+
+        var grouped = new Dictionary<string, string>(StringComparer.Ordinal);
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (JsonElement group in groups.EnumerateArray())
+        {
+            string name = Text(group, "name");
+            if (!names.Add(name))
+            {
+                throw new InvalidDataException("A group of alternates is named twice.");
+            }
+
+            JsonElement topics = Member(group, "topics");
+            if (topics.ValueKind != JsonValueKind.Array)
+            {
+                throw new InvalidDataException("The topics of a group of alternates are not a list.");
+            }
+
+            List<TopicRule> members = [];
+            foreach (JsonElement item in topics.EnumerateArray())
+            {
+                string key = Normalize(item.ValueKind == JsonValueKind.String ? item.GetString()! : throw new InvalidDataException("A topic of a group of alternates is not text.")).ToLowerInvariant();
+                if (!entries[Generic].TryGetValue(key, out TopicRule? rule) || rule.Shape != TopicShape.State)
+                {
+                    throw new InvalidDataException("A group of alternates names a topic that is no state topic of the generic entry.");
+                }
+
+                if (!grouped.TryAdd(key, name))
+                {
+                    throw new InvalidDataException("A topic is in two groups of alternates, or twice in one.");
+                }
+
+                members.Add(rule);
+            }
+
+            if (members.Count < 2 || members.Any(rule => rule.Source != members[0].Source || rule.Kind != members[0].Kind))
+            {
+                throw new InvalidDataException("A group of alternates is not two or more topics of one source and kind.");
+            }
+        }
+
+        TopicRule Standard(string key) => entries[Generic][key];
+        foreach (Dictionary<string, TopicRule> rules in entries.Values)
+        {
+            foreach ((string key, string name) in grouped)
+            {
+                if (rules.TryGetValue(key, out TopicRule? rule)
+                    && rule.Source == Standard(key).Source && rule.Kind == Standard(key).Kind && rule.Shape == TopicShape.State)
+                {
+                    rules[key] = rule with { Alternates = name };
+                }
+            }
+        }
     }
 
     // A topic that is two things in two entries would be one fact told as two sources.
