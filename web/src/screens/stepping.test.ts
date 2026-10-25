@@ -1,8 +1,10 @@
 import { afterEach, expect, test, vi } from 'vitest';
+import type { Coverage } from '../api/types';
 import type { Span } from '../video/playbackSchedule';
 import {
   DEFAULT_STEP,
   FALLBACK_FRAME_MS,
+  footageOf,
   FrameMeter,
   frameDurationMs,
   neighboursIn,
@@ -188,6 +190,36 @@ test('inside footage, the next recording is the footage after this stretch; ther
   expect(near).toMatchObject({ next: T0 + 20 * MIN, previous: null, inGap: false });
   expect(near.anchor).toBe(T0 + 10 * MIN);
   expect(neighboursIn(FOOTAGE, T0 + 25 * MIN).next).toBeNull();
+});
+
+test('a hole of HQ that LQ covers is inside a run: next is the real gap after it, because playback plays the hole from LQ (ruling, 2026-10-25)', () => {
+  // The box's nvt: main has a hole 13:40:06.386 to 13:40:29.729, sub is whole, and main has a real gap
+  // from 14:45:25 to 14:49:24.906 that sub does not cover either.
+  const clock = (time: string) => new Date(`2026-10-25T${time}Z`).toISOString();
+  const range = (from: string, to: string) => ({ start: clock(from), end: clock(to) });
+  const coverage: Coverage = {
+    drops: [],
+    streams: [
+      {
+        role: 'main',
+        ranges: [
+          range('13:35:04.210', '13:40:06.386'),
+          range('13:40:29.729', '14:45:25.000'),
+          range('14:49:24.906', '15:00:00.000'),
+        ],
+      },
+      {
+        role: 'sub',
+        ranges: [range('13:35:04.991', '14:45:30.000'), range('14:49:20.000', '15:00:00.000')],
+      },
+    ],
+  };
+  const footage = footageOf(coverage) ?? [];
+  const inHole = neighboursIn(footage, Date.parse('2026-10-25T13:40:15Z'));
+  expect(inHole.inGap).toBe(false);
+  expect(inHole.next).toBe(Date.parse('2026-10-25T14:49:20Z'));
+  // Where the player stopped (the last HQ frame): the same.
+  expect(neighboursIn(footage, Date.parse('2026-10-25T13:40:04Z')).next).toBe(inHole.next);
 });
 
 test('in a gap, the next recording starts after it and the previous ends before it', () => {

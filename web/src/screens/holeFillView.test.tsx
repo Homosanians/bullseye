@@ -192,6 +192,83 @@ test('a hole of 1.5 s is not filled: HQ plays on and nothing is marked', async (
   expect(screen.queryByTestId('fill-badge')).not.toBeInTheDocument();
 });
 
+type Noted = PlayerOptions & { onNote: (note: unknown) => void };
+
+/*
+ * The box's own case (2026-10-25, nvt): HQ's file ended with the camera quiet for 23.3 s. The
+ * player cannot play on, jumps to the next HQ file, and tells the screen which stretch it skipped.
+ * The picture must play LQ over it, not stop and not skip it.
+ */
+const CAMERA_QUIET_MS = 23_300;
+
+test.each([
+  ['from the end of HQ in the coverage', 0],
+  [
+    'from before it, where the coverage still has HQ (the playhead stopped on a long last frame)',
+    2400,
+  ],
+])(
+  'a jump over a stall of HQ %s plays LQ over it, marked, and HQ returns only where the jump landed',
+  async (_name, before) => {
+    const { asked, seek, optionsOf } = await playingHigh(['main'], CAMERA_QUIET_MS);
+    const from = STALL_AT - before;
+    const landed = STALL_AT + CAMERA_QUIET_MS;
+
+    act(() => {
+      (optionsOf(0) as Noted).onNote({ kind: 'skipped', fromMs: from, toMs: landed });
+    });
+
+    expect(seek).toHaveBeenCalledTimes(2);
+    expect(seek).toHaveBeenLastCalledWith(from);
+    await waitFor(() => {
+      expect(asked.at(-1)).toMatch(/\/recordings\/sub\//);
+    });
+    expect(await screen.findByTestId('fill-badge')).toHaveTextContent('LQ');
+    expect(screen.getByRole('radio', { name: /^High quality/ })).toBeChecked();
+    expect(within(gate()).queryByText(/is kept here/)).not.toBeInTheDocument();
+
+    // LQ plays through the hole, also where the coverage says HQ has footage (the stretch before it).
+    for (const ms of [from + 100, STALL_AT + 500, landed - 100]) {
+      act(() => {
+        optionsOf(1).onTime(ms);
+      });
+    }
+    expect(seek).toHaveBeenCalledTimes(2);
+
+    // Where the player jumped to, HQ is back, once.
+    act(() => {
+      optionsOf(1).onTime(landed + 40);
+    });
+    expect(seek).toHaveBeenCalledTimes(3);
+    expect(seek).toHaveBeenLastCalledWith(landed + 40);
+    await waitFor(() => {
+      expect(asked.at(-1)).toMatch(/\/recordings\/main\//);
+    });
+    await waitFor(() => {
+      expect(screen.queryByTestId('fill-badge')).not.toBeInTheDocument();
+    });
+    act(() => {
+      optionsOf(2).onTime(landed + 600);
+    });
+    expect(seek).toHaveBeenCalledTimes(3);
+  },
+);
+
+test('a jump over a hole that LQ does not cover is left to the player', async () => {
+  const { seek, optionsOf } = await playingHigh(['main', 'sub'], CAMERA_QUIET_MS);
+
+  act(() => {
+    (optionsOf(0) as Noted).onNote({
+      kind: 'skipped',
+      fromMs: STALL_AT,
+      toMs: STALL_AT + CAMERA_QUIET_MS,
+    });
+  });
+
+  expect(seek).toHaveBeenCalledTimes(1);
+  expect(screen.queryByTestId('fill-badge')).not.toBeInTheDocument();
+});
+
 test('with LQ wanted a hole of HQ is of no concern: nothing switches', async () => {
   const asked: string[] = [];
   const seek = vi.spyOn(RecordedPlayer.prototype, 'seek');

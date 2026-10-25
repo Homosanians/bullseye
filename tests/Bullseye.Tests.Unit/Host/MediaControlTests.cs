@@ -313,6 +313,29 @@ public sealed class MediaControlTests : IAsyncDisposable
     }
 
     [Fact]
+    public void A_camera_that_went_quiet_for_23_seconds_between_two_files_is_a_hole_of_main_alone_that_sub_covers_and_the_next_footage_starts_after_it()
+    {
+        // The box's nvt, 2026-10-25: a file of main ends 55.001 s in, the camera is quiet, and the next
+        // file begins 78.343 s in (13:40:06.386 and 13:40:29.729 on the clock). Sub is written throughout,
+        // and main stalled for under a second twice more in the second file.
+        Indexed(StreamRole.Main, 0, 55.001);
+        Indexed(StreamRole.Main, 78.343, 61.589);
+        Indexed(StreamRole.Sub, 7, 64.5);
+        Indexed(StreamRole.Sub, 71.5, 64.5);
+        _index.Dropped(new DropRange("yard", StreamRole.Main, StartUtc.AddSeconds(107), StartUtc.AddSeconds(107.9), DropCause.Stall));
+
+        Wire.CoverageReply coverage = CoverageOf(0, 200);
+
+        Assert.Equal([(0, 55.001), (78.343, 107), (107.9, 139.932)], Seconds(coverage.Streams[0].Ranges));
+        Assert.Equal([(7, 136)], Seconds(coverage.Streams[1].Ranges));
+        Assert.Empty(coverage.Drops);
+        // The next footage of main from inside the hole, and from the last second of the file before it.
+        Assert.Equal([(78.343, 107)], Seconds(NextOf(60).Ranges));
+        Assert.Equal([(54.0, 55.001)], Seconds(NextOf(54).Ranges));
+        Assert.Equal([(78.343, 107)], Seconds(NextOf(55.5).Ranges));
+    }
+
+    [Fact]
     public void Coverage_and_drops_are_clipped_to_the_range_asked_oldest_first_and_a_camera_away_is_a_hole_without_a_drop()
     {
         Indexed(StreamRole.Main, 0, 60);
