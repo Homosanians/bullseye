@@ -117,7 +117,8 @@ public static class VideoRelay
     /// <c>Accept-Ranges</c>, <c>Cache-Control</c>) unchanged, and the body, streamed through one
     /// buffer at the browser's pace. Nothing else of the media core's answer is passed on.
     /// </summary>
-    public static async Task<CopyEnd> CopyAsync(HttpResponseMessage upstream, HttpResponse response, CancellationToken cancellation)
+    /// <param name="relayed">Told, once, however the copy ends, how many bytes of the body were handed to the browser's connection.</param>
+    public static async Task<CopyEnd> CopyAsync(HttpResponseMessage upstream, HttpResponse response, CancellationToken cancellation, Action<long>? relayed = null)
     {
         ArgumentNullException.ThrowIfNull(upstream);
         ArgumentNullException.ThrowIfNull(response);
@@ -181,6 +182,7 @@ public static class VideoRelay
         }
 
         byte[] buffer = ArrayPool<byte>.Shared.Rent(FileBufferBytes);
+        long handedOn = 0;
         try
         {
             while (true)
@@ -223,6 +225,7 @@ public static class VideoRelay
                     // The pipe says at once that its reader has gone (the browser left); RequestAborted follows a moment
                     // later from the thread pool, and a loop the disk or the core does not slow would read on meanwhile.
                     System.IO.Pipelines.FlushResult written = await response.BodyWriter.WriteAsync(buffer.AsMemory(0, read), cancellation).ConfigureAwait(false);
+                    handedOn += read;
                     if (written.IsCompleted || written.IsCanceled)
                     {
                         return CopyEnd.BrowserLeft;
@@ -245,6 +248,7 @@ public static class VideoRelay
         finally
         {
             ArrayPool<byte>.Shared.Return(buffer);
+            relayed?.Invoke(handedOn);
         }
     }
 

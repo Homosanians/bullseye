@@ -26,6 +26,8 @@ public sealed class MediaControlService(MediaControl control) : Wire.MediaCoreCo
 
     public override Task<Wire.ExtentReply> GetExtent(Wire.ExtentRequest request, ServerCallContext context) => Guarded(() => Task.FromResult(control.Extent(request)));
 
+    public override Task<Wire.FootageDaysReply> GetFootageDays(Wire.FootageDaysRequest request, ServerCallContext context) => Guarded(() => Task.FromResult(control.FootageDays(request)));
+
     public override Task<Wire.PreviewReply> StartPreview(Wire.PreviewRequest request, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
