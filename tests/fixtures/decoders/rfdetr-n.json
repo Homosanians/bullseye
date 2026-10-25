@@ -1,0 +1,64 @@
+{
+  "model": "rfdetr-n",
+  "family": "detr",
+  "input": {
+    "Width": 384,
+    "Height": 384,
+    "resize": "Stretch",
+    "rgb": true,
+    "scale": 0.003921569,
+    "mean": [
+      0.485,
+      0.456,
+      0.406
+    ],
+    "std": [
+      0.229,
+      0.224,
+      0.225
+    ],
+    "pad": 114
+  },
+  "geometry": {
+    "Scale": 0,
+    "PadX": 0,
+    "PadY": 0,
+    "SourceW": 640,
+    "SourceH": 360
+  },
+  "decodeVariant": true,
+  "outputs": [
+    {
+      "name": "dets",
+      "dtype": "float32",
+      "shape": [
+        1,
+        300,
+        4
+      ],
+      "offset": 0,
+      "bytes": 4800
+    },
+    {
+      "name": "labels",
+      "dtype": "float32",
+      "shape": [
+        1,
+        300,
+        91
+      ],
+      "offset": 4800,
+      "bytes": 109200
+    }
+  ],
+  "expected": [
+    {
+      "Class": 1,
+      "Score": 0.9308086,
+      "X1": 362.50482,
+      "Y1": 83.06479,
+      "X2": 415.86154,
+      "Y2": 184.42079
+    }
+  ]
+}

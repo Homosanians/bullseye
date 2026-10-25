@@ -275,7 +275,7 @@ test('Tab goes as the screen reads: the thumbnails, the time scroller, then the 
   // Each thumbnail is one target: no name link of its own (only the large picture's heading).
   await expect(list.getByRole('link')).toHaveCount(1);
   const order: string[] = [];
-  for (let step = 0; step < 13; step++) {
+  for (let step = 0; step < 14; step++) {
     await page.keyboard.press('Tab');
     order.push(
       await page.evaluate(() => {
@@ -297,8 +297,7 @@ test('Tab goes as the screen reads: the thumbnails, the time scroller, then the 
     // The heading's name leads to the camera's recordings.
     'Hall',
     'Back to all cameras',
-    // 1b Task 88 (PR 155) adds "Stats" before "Keyboard shortcuts": whichever merges second carries
-    // both "Event marks" (Task 39) and "Stats", and a step more.
+    'Stats',
     'Keyboard shortcuts',
     'Zoom',
     'High quality (main stream)',

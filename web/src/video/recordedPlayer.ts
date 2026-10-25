@@ -150,6 +150,8 @@ export interface RecordedPlayerOptions {
   /** The wall-clock time of the picture on screen, a few times a second while there is one. */
   onTime: (timeMs: number) => void;
   onNote?: (note: PlaybackNote) => void;
+  /** A segment's file answered: the segment's start (ms) and how long the answer took (ms). For the stats overlay. */
+  onFetched?: (startMs: number, fetchMs: number) => void;
   /** The server answered 401: the session ended. */
   onSessionLost?: () => void;
   /**
@@ -909,8 +911,13 @@ export class RecordedPlayer {
       }
     }
 
+    const asked = typeof performance === 'undefined' ? Date.now() : performance.now();
     const stream = await this.open(run, this.options.url(item.segment), had?.bytes ?? 0);
     current();
+    if (stream !== 'gone') {
+      const answered = typeof performance === 'undefined' ? Date.now() : performance.now();
+      this.options.onFetched?.(item.startMs, Math.max(0, answered - asked));
+    }
     if (stream === 'gone') {
       run.files.delete(item.startMs);
       this.removed(run, item);

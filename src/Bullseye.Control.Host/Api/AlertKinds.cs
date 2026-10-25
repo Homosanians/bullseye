@@ -64,6 +64,12 @@ public static class AlertKinds
     public const string CameraCertificateUntrusted = "camera-certificate-untrusted";
 
     /// <summary>
+    /// Warning: a case holds clips, and the recorder is older than the contract that can keep locked footage, so it ignores the
+    /// lock and retention may delete the footage of those clips. Update the recorder.
+    /// </summary>
+    public const string CaseLocksUnsupported = "case-locks-unsupported";
+
+    /// <summary>
     /// Warning, for a camera: its clock is more than 5 s from the box's, so the times in its own events are off by that much. It names the
     /// camera and the offset, and ends when the offset is 5 s or less. A health alert only: no notification is sent.
     /// </summary>
@@ -143,7 +149,7 @@ public static class AlertKinds
     public static IReadOnlyList<string> All { get; } =
     [
         MediaCoreUnreachable, CameraNeedsLogin, CameraRefused, CameraNotRecorded, ConfigurationRefused, ConfigurationReplacementHeld,
-        DatabaseBehindMediaCore, SettingsUnreadable, CameraRecordDamaged, RetentionTargetNotMet, CameraCertificateChanged, CameraCertificateUntrusted, PtzStopFailing, CameraClockDrift, CameraClockRefused, CameraEventsFailing,
+        DatabaseBehindMediaCore, SettingsUnreadable, CameraRecordDamaged, RetentionTargetNotMet, CameraCertificateChanged, CameraCertificateUntrusted, PtzStopFailing, CaseLocksUnsupported, CameraClockDrift, CameraClockRefused, CameraEventsFailing,
         DiskTooSlow, StorageFailing, StreamStopped, FilesystemUnreadable, IndexRebuilt, RetentionPolicyInvalid,
         RetentionLimitNotMet, RetentionLockedExceedsLimit, RetentionLimitUnreachable, RetentionDeleteFailed,
         SavedConfigurationUnreadable, IndexRowInvalid, ConfigurationNotSaved, WriteQueueBudgetTooSmall, IndexIncomplete, RetentionShortHistory, CameraClockRateCorrected,

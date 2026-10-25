@@ -76,7 +76,7 @@ public static class HealthApi
 /// camera's id or null. An alert's <c>since</c> is when the media core says it began, or else when
 /// this report first saw it; an alert that goes away and comes back starts again.
 /// </summary>
-public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsStore settings, ControlDatabase database, TimeProvider time, Ptz.PtzStopAlerts? ptzStops = null, Time.CameraClockWatch? clocks = null, Events.CameraEventPaths? eventPaths = null)
+public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsStore settings, ControlDatabase database, TimeProvider time, Ptz.PtzStopAlerts? ptzStops = null, Time.CameraClockWatch? clocks = null, CaseStore? cases = null, Events.CameraEventPaths? eventPaths = null)
 {
     private readonly Lock _gate = new();
     private Dictionary<(string Kind, string? Camera), DateTimeOffset> _seen = [];
@@ -125,6 +125,11 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
         if (status is not null)
         {
             AddCameraAlerts(alerts, (Wire.StatusReply)status, push, known, ids);
+            if (cases is not null && !Wire.ContractRevision.KeepsLockedFootage(status) && cases.HasClips())
+            {
+                alerts.Add((AlertKinds.CaseLocksUnsupported, false, "The recorder is too old to keep the footage of cases: it ignores the lock, so it may delete that footage as it ages out. Update the recorder.", null, null));
+            }
+
             // Under the automatic (space) retention the box manages the proportion itself, so "not enough space for the days
             // asked" can never be true: it belongs to the fixed-days strategy alone.
             if (stored.ResolveGlobal().Settings.RetentionStrategy == RetentionStrategy.Days
