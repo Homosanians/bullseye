@@ -25,6 +25,7 @@
     <ProjectReference Include="..\..\src\Bullseye.Diagnostics\Bullseye.Diagnostics.csproj" />
     <ProjectReference Include="..\..\src\Bullseye.Control.Onvif\Bullseye.Control.Onvif.csproj" />
     <ProjectReference Include="..\..\tools\CameraProbe\CameraProbe.csproj" />
+    <ProjectReference Include="..\..\tools\AiSpike\AiSpike.csproj" />
     <ProjectReference Include="..\..\src\Bullseye.Security\Bullseye.Security.csproj" />
     <ProjectReference Include="..\..\tools\CameraSim\Onvif\CameraSim.Onvif.csproj" />
     <ProjectReference Include="..\..\src\Bullseye.Contracts\Bullseye.Contracts.csproj" />
