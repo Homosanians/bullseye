@@ -1610,7 +1610,7 @@ a.cardStorage:hover {
   overflow: hidden;
   padding: var(--space-0-5) var(--space-2);
   border-radius: var(--radius-control);
-  background: var(--color-accent);
+  background: var(--color-accent-fill);
   color: var(--color-text-on-accent);
   font-weight: var(--font-weight-bold);
   text-overflow: ellipsis;
@@ -2151,7 +2151,7 @@ a.cardStorage:hover {
 }
 
 .scrollerLive[aria-pressed='true'] {
-  background: var(--color-accent);
+  background: var(--color-accent-fill);
   color: var(--color-text-on-accent);
 }
 
@@ -2455,7 +2455,7 @@ a.cardStorage:hover {
   margin-top: calc(-1 * var(--size-badge) / 2);
   padding: 0 var(--space-1-5);
   border-radius: var(--radius-round);
-  background: var(--color-accent);
+  background: var(--color-accent-fill);
   color: var(--color-text-on-accent);
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-bold);
