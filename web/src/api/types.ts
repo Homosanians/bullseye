@@ -1077,6 +1077,8 @@ export interface Health {
   alerts: HealthAlert[];
   /** Null while the media core cannot be asked. */
   storage: StorageHealth | null;
+  /** The box's own id, for an admin; absent or null for anyone else. */
+  siteId?: string | null;
 }
 
 // ---------- Phase 1b: people, events, audit, notifications, cases, network, time ----------
