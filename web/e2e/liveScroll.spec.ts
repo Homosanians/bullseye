@@ -15,7 +15,7 @@ test.use({ viewport: { width: 1440, height: 900 } });
 
 async function openLong(page: Page): Promise<Locator> {
   await page.goto('./?cameras=32#/live');
-  await expect(page.getByRole('list', { name: 'Cameras' }).getByRole('figure')).toHaveCount(32, {});
+  await expect(page.getByRole('list', { name: 'Cameras' }).getByRole('figure')).toHaveCount(32);
   // The grid's own box: the grid's parent.
   const box = page.getByRole('list', { name: 'Cameras' }).locator('..');
   await expect
