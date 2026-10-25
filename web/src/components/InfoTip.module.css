@@ -81,6 +81,12 @@
   bottom: 100%;
 }
 
+/* A fixed tip that had no room below flips above its button: the bridge goes to its lower side. */
+.bottom[data-above]::before {
+  top: 100%;
+  bottom: auto;
+}
+
 /*
  * Start: the tip is placed against the nearest positioned ancestor (the row's label column),
  * from its left edge and no wider than it, so it stays inside a narrow panel.
@@ -105,6 +111,41 @@
     left: 0;
     max-width: min(var(--size-tooltip), 100%);
     transform: none;
+  }
+}
+
+/*
+ * A badge: a 16 px glyph and a few words in the warning colour, on the warning tint, as tall as
+ * the (i)'s box. On touch it keeps the 44 px target.
+ */
+.badge {
+  width: auto;
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-warning);
+  color: var(--color-text-warning);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* The glyph alone: the box of the (i), tinted. */
+.badgeCompact {
+  width: var(--size-icon);
+  padding: 0;
+}
+
+@media (pointer: coarse) {
+  .badge {
+    width: auto;
+    min-width: var(--size-control);
+    margin: calc((var(--size-icon) - var(--size-control)) / 2) 0;
+  }
+
+  .badgeCompact {
+    width: var(--size-control);
   }
 }
 
