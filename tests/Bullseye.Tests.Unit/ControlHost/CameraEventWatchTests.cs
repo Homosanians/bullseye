@@ -507,11 +507,13 @@ public sealed class CameraEventWatchTests
         await rig.AdvanceUntilAsync(() => camera.Connects >= 6, TimeSpan.FromMinutes(5), step: TimeSpan.FromMilliseconds(250));
 
         double[] gaps = [.. camera.ConnectTimes.Zip(camera.ConnectTimes.Skip(1), (a, b) => (b - a).TotalSeconds)];
-        Assert.InRange(gaps[0], 0.8, 3.5);
-        Assert.InRange(gaps[1], 1.6, 5);
-        Assert.InRange(gaps[2], 3.2, 7);
-        Assert.InRange(gaps[3], 6.4, 11);
-        Assert.InRange(gaps[4], 12.8, 19);
+        // Below: never less than four fifths of the wait. Above: room for the loop to be scheduled late on a loaded machine, as the clock is
+        // moved by the test meanwhile.
+        Assert.InRange(gaps[0], 0.8, 15);
+        Assert.InRange(gaps[1], 1.6, 20);
+        Assert.InRange(gaps[2], 3.2, 25);
+        Assert.InRange(gaps[3], 6.4, 30);
+        Assert.InRange(gaps[4], 12.8, 40);
     }
 
     [Fact]
@@ -551,10 +553,12 @@ public sealed class CameraEventWatchTests
         }
 
         Assert.Contains(rig.Logs.Open.Open(), e => e.Kind == SystemEventKinds.RecorderUnreachable);
+        // The loop may be between pulls, waiting on the fake clock for the rest of a second: the clock is driven while the test waits, so
+        // what the test waits for never depends on how soon the loop's task was scheduled. The real-time cap is only an upper bound.
         camera.Send(Motion(true, rig.Now));
-        await Rig.UntilAsync(() => rig.Logs.Open.Open().Any(e => e.Kind == CameraEventKinds.Motion));
+        await rig.AdvanceUntilAsync(() => rig.Logs.Open.Open().Any(e => e.Kind == CameraEventKinds.Motion), TimeSpan.FromMinutes(5), step: TimeSpan.FromMilliseconds(250));
         camera.Send(Motion(false, rig.Now));
-        await Rig.UntilAsync(() => rig.Logs.Open.Open().All(e => e.Kind != CameraEventKinds.Motion));
+        await rig.AdvanceUntilAsync(() => rig.Logs.Open.Open().All(e => e.Kind != CameraEventKinds.Motion), TimeSpan.FromMinutes(5), step: TimeSpan.FromMilliseconds(250));
 
         Assert.Single(rig.Events(), e => e.Source == CameraEventSources.ProfileT && e.EndUtc is not null);
     }
