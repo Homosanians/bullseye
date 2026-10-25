@@ -239,42 +239,111 @@ test('the live bar has the question mark too, with the keys of Live', async ({ p
   await expect(help.getByText('One frame back or forward')).toHaveCount(0);
 });
 
-test('Next recording and Previous recording sit by Back to live and jump over the gap', async ({
+/** The moment in the mocked box's gap: footage ended at two hours back, and began again 110 minutes and 20 seconds back. */
+const inGap = () => Date.now() - 2 * HOUR + 5 * 60_000;
+
+test('in a gap a chip on the scale jumps to the next footage, and nothing sits in a row under it', async ({
   page,
 }) => {
-  const at = await openPlayback(page);
+  await page.goto(`./#/live/gate?at=${inGap()}`);
   const scroller = page.getByRole('region', { name: 'Time' });
+  const scale = page.getByRole('slider', { name: 'Time on the scale' });
 
-  // Three hours back is inside the first footage: the next starts at the end of the gap.
-  const next = scroller.getByRole('button', { name: /^Next recording · / });
-  await expect(next).toBeVisible();
-  await expect(scroller.getByRole('button', { name: /^Previous recording/ })).toHaveCount(0);
-  await expect(scroller.getByRole('button', { name: 'Back to live' })).toBeVisible();
+  const chip = scroller.getByTestId('gap-chip');
+  await expect(chip).toBeVisible();
+  await expect(chip).toContainText(/^No footage · next /);
+  // On the scale, at the playhead, not a row of its own: it lies inside the scale's box.
+  const chipBox = await chip.boundingBox();
+  const scaleBox = await scale.boundingBox();
+  if (!chipBox || !scaleBox) throw new Error('no box');
+  expect(chipBox.x).toBeGreaterThanOrEqual(scaleBox.x - 1);
+  expect(chipBox.y).toBeGreaterThanOrEqual(scaleBox.y - 1);
+  expect(chipBox.x + chipBox.width).toBeLessThanOrEqual(scaleBox.x + scaleBox.width + 1);
+  expect(chipBox.y + chipBox.height).toBeLessThanOrEqual(scaleBox.y + scaleBox.height + 1);
+  // The two big buttons are gone.
+  await expect(scroller.getByRole('button', { name: /^(Next|Previous) recording/ })).toHaveCount(0);
 
-  await next.click();
+  await chip.click();
   const gapEnd = Date.now() - 110 * 60_000 - 20_000;
   await expect.poll(() => Math.abs(atOf(page) - gapEnd)).toBeLessThan(5000);
-  expect(atOf(page)).toBeGreaterThan(at);
+  // Under footage again: the chip is gone.
+  await expect(scroller.getByTestId('gap-chip')).toHaveCount(0);
+});
 
-  // N and P from the keyboard: back to the gap's near side by P needs a gap, so go there.
-  await page.goto(`./#/live/gate?at=${Date.now() - 2 * HOUR + 5 * 60_000}`);
-  await expect(scroller.getByRole('button', { name: /^Previous recording · / })).toBeVisible();
+test('P and N in a gap still jump, from the keyboard', async ({ page }) => {
+  await page.goto(`./#/live/gate?at=${inGap()}`);
+  await expect(page.getByTestId('gap-chip')).toBeVisible();
   await page.locator('body').click({ position: { x: 5, y: 5 } });
   await page.keyboard.press('p');
   await expect
     .poll(() => Math.abs(atOf(page) - (Date.now() - 2 * HOUR - 10_000)))
     .toBeLessThan(5000);
+  await page.goto(`./#/live/gate?at=${inGap()}`);
+  await expect(page.getByTestId('gap-chip')).toBeVisible();
+  await page.locator('body').click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press('n');
+  await expect
+    .poll(() => Math.abs(atOf(page) - (Date.now() - 110 * 60_000 - 20_000)))
+    .toBeLessThan(5000);
 });
 
-test('near now only Back to live shows', async ({ page }) => {
+test('inside footage there is no chip, and the scale does not move when the chip comes and goes', async ({
+  page,
+}) => {
+  await openPlayback(page);
+  const scroller = page.getByRole('region', { name: 'Time' });
+  const scale = page.getByRole('slider', { name: 'Time on the scale' });
+  await expect(page.getByTestId('track').first()).toBeVisible();
+  await expect(scroller.getByTestId('gap-chip')).toHaveCount(0);
+  const boxes = async () =>
+    Promise.all([scale.boundingBox(), scroller.boundingBox(), bar(page).boundingBox()]);
+  const before = await boxes();
+
+  // The same view, the picture in a gap: the chip appears.
+  await page.evaluate((at) => {
+    window.location.hash = `#/live/gate?at=${at}`;
+  }, inGap());
+  await expect(scroller.getByTestId('gap-chip')).toBeVisible();
+  const during = await boxes();
+  expect(during).toEqual(before);
+
+  await page.evaluate(
+    (at) => {
+      window.location.hash = `#/live/gate?at=${at}`;
+    },
+    Date.now() - 3 * HOUR,
+  );
+  await expect(scroller.getByTestId('gap-chip')).toHaveCount(0);
+  expect(await boxes()).toEqual(before);
+});
+
+test('near now only the round button back to live shows, at the corner of the scale', async ({
+  page,
+}) => {
   await page.goto(`./#/live/gate?at=${Date.now() - 5 * 60_000}`);
   const scroller = page.getByRole('region', { name: 'Time' });
-  await expect(scroller.getByRole('button', { name: 'Back to live' })).toBeVisible();
-  // The track is drawn from the coverage: once it is there, the buttons have had their answer.
+  const now = scroller.getByRole('button', { name: 'Back to live' });
+  await expect(now).toBeVisible();
+  // The track is drawn from the coverage: once it is there, the chip has had its answer.
   await expect(page.getByTestId('track').first()).toBeVisible();
-  await expect(scroller.getByRole('button', { name: /^(Next|Previous) recording/ })).toHaveCount(0);
+  await expect(scroller.getByTestId('gap-chip')).toHaveCount(0);
+  const scaleBox = await page.getByRole('slider', { name: 'Time on the scale' }).boundingBox();
+  const nowBox = await now.boundingBox();
+  if (!scaleBox || !nowBox) throw new Error('no box');
+  // Round, small, in the bottom right corner of the scale.
+  expect(Math.abs(nowBox.width - nowBox.height)).toBeLessThan(1);
+  expect(nowBox.width).toBeLessThanOrEqual(36);
+  expect(nowBox.x + nowBox.width).toBeGreaterThan(scaleBox.x + scaleBox.width - 12);
+  expect(nowBox.y + nowBox.height).toBeGreaterThan(scaleBox.y + scaleBox.height - 12);
+  await now.click();
+  await expect(page).toHaveURL(/#\/live\/gate$/);
 });
 
+test('the scale draws minor ticks between its labels', async ({ page }) => {
+  await page.goto('./#/live/gate');
+  await expect(page.getByTestId('minor-tick').first()).toBeVisible();
+  expect(await page.getByTestId('minor-tick').count()).toBeGreaterThan(20);
+});
 /** The box of every control in the bar, in order: a label can change, its place may not. */
 async function barBoxes(toolbar: Locator) {
   return toolbar.locator('> *, > * > button, > * > [role="radiogroup"]').evaluateAll((items) =>

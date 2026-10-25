@@ -144,6 +144,16 @@ test('a finger on the handle held at the end of the track scrolls the window on,
   const playing = await boxOf(page);
   const picked = await view(page);
   const startUrl = page.url();
+  // The pick also made the other cameras' thumbnails list (they follow the picture), and under
+  // load some of those listings are still open here. They are not the preview's: let them end
+  // before the count begins.
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => (window as unknown as { __segmentLog: { open: number } }).__segmentLog.open,
+      ),
+    )
+    .toBe(0);
   await page.evaluate(() => {
     const log = (window as unknown as { __segmentLog: { asked: string[]; mostOpen: number } })
       .__segmentLog;

@@ -287,6 +287,43 @@ test('the one-camera view is stacked: the picture, its bar, the scroller on its 
   await expect(page.getByRole('button', { name: 'Gate, shown large' })).toBeVisible();
 });
 
+test('on a phone a gap shows a 44 px chip on the scale, and the scale does not move when it comes', async ({
+  page,
+}) => {
+  await page.goto(`./#/live/gate?at=${Date.now() - 3 * 3_600_000}`);
+  const scroller = page.getByRole('region', { name: 'Time' });
+  const scale = scroller.getByRole('slider', { name: 'Time on the scale' });
+  await expect(page.getByTestId('track').first()).toBeVisible();
+  await expect(scroller.getByTestId('gap-chip')).toHaveCount(0);
+  const before = await scale.boundingBox();
+
+  await page.evaluate(
+    (at) => {
+      window.location.hash = `#/live/gate?at=${at}`;
+    },
+    Date.now() - 2 * 3_600_000 + 5 * 60_000,
+  );
+  const chip = scroller.getByTestId('gap-chip');
+  await expect(chip).toBeVisible();
+  await expect(chip).toContainText(/^No footage · next /);
+  expect(await scale.boundingBox()).toEqual(before);
+  const chipBox = await chip.boundingBox();
+  if (!before || !chipBox) throw new Error('no box');
+  expect(chipBox.height).toBeGreaterThanOrEqual(44);
+  // On the scale, and inside the screen.
+  expect(chipBox.y).toBeGreaterThanOrEqual(before.y - 1);
+  expect(chipBox.y + chipBox.height).toBeLessThanOrEqual(before.y + before.height + 1);
+  expect(chipBox.x).toBeGreaterThanOrEqual(0);
+  expect(chipBox.x + chipBox.width).toBeLessThanOrEqual(390);
+  await expectNoSidewaysScroll(page, 'a gap on the phone');
+  // The round button back to now is 44 px as well.
+  const now = await scroller.getByRole('button', { name: 'Back to live' }).boundingBox();
+  expect(now && Math.min(now.width, now.height)).toBeGreaterThanOrEqual(44);
+
+  await chip.tap();
+  await expect(scroller.getByTestId('gap-chip')).toHaveCount(0);
+});
+
 test('a settings section opens as its own screen with a back arrow', async ({ page }) => {
   await page.goto('./#/settings');
   const menu = page.getByRole('navigation', { name: 'Settings' });

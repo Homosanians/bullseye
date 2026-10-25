@@ -1,4 +1,4 @@
-import { CalendarDays, Minus, Plus, SkipBack, SkipForward, type LucideIcon } from 'lucide-react';
+import { ArrowRight, ArrowUp, CalendarDays, Minus, Plus } from 'lucide-react';
 import {
   useEffect,
   useMemo,
@@ -61,6 +61,7 @@ import {
   clampTop,
   clampZoom,
   keyStepMs,
+  minorTicks,
   positionOf,
   scaleLabels,
   showMoment,
@@ -458,41 +459,95 @@ export interface ScrollerPlayback {
   at: number;
 }
 
-/** "Next recording · 11:42 PM": a jump to footage that is not under the moment. */
-function JumpButton({
-  icon,
-  word,
-  at,
-  clock,
+/** What the gap chip says: the nearest footage, later if there is any, else before. */
+function gapChipWords(
+  clock: ZoneClock,
+  neighbours: Pick<Neighbours, 'next' | 'previous' | 'previousEnd'>,
+): { words: string; to: number } | null {
+  if (neighbours.next != null) {
+    return { words: `No footage · next ${clock.minute(neighbours.next)}`, to: neighbours.next };
+  }
+  if (neighbours.previous != null && neighbours.previousEnd != null) {
+    return {
+      words: `No footage · previous ${clock.minute(neighbours.previousEnd)}`,
+      to: neighbours.previous,
+    };
+  }
+  return null;
+}
+
+/**
+ * The moment is in a gap: a small chip on the scale at the moment, in the empty track, that says
+ * where the nearest footage is and plays it when tapped. It is the scale's sibling (a button in a
+ * slider cannot be reached), and a press on it is never the scale's gesture.
+ */
+function GapChip({
+  words,
+  title,
+  along,
+  length,
+  horizontal,
   onClick,
 }: {
-  icon: LucideIcon;
-  word: string;
-  at: number;
-  clock: ZoneClock;
+  words: string;
+  title: string;
+  /** Pixels from the top (from the now end, on its side) of the moment, in the host's box. */
+  along: number;
+  length: number;
+  horizontal: boolean;
   onClick: () => void;
 }) {
-  const time = clock.minute(at);
+  // Past the middle the chip goes the other way, so that it stays on the scale.
+  const flip = along > length / 2;
+  const stop = (event: { stopPropagation: () => void }) => {
+    event.stopPropagation();
+  };
   return (
     <button
       type="button"
-      className={styles.scrollerJump}
-      aria-label={`${word} · ${time}`}
-      title={`${word}: ${clock.full(at)}`}
+      className={styles.scrollerGapChip}
+      data-testid="gap-chip"
+      data-flip={flip ? '' : undefined}
+      style={horizontal ? { right: along } : { top: along }}
+      aria-label={words}
+      title={title}
+      onPointerDown={stop}
+      onPointerMove={stop}
+      onPointerUp={stop}
       onClick={onClick}
     >
-      <Icon icon={icon} size="sm" />
-      <span className={styles.scrollerJumpText} aria-hidden="true">
-        <span className={styles.scrollerJumpWord}>{word}</span>
-        <span className={styles.scrollerJumpTime}>{time}</span>
-      </span>
+      {words}
+    </button>
+  );
+}
+
+/** A small round button at the scale's corner that goes back to now. */
+function BackToNow({ horizontal, onClick }: { horizontal: boolean; onClick: () => void }) {
+  const stop = (event: { stopPropagation: () => void }) => {
+    event.stopPropagation();
+  };
+  return (
+    <button
+      type="button"
+      className={styles.scrollerNow}
+      data-testid="back-to-now"
+      aria-label="Back to live"
+      title="Back to live"
+      onPointerDown={stop}
+      onPointerMove={stop}
+      onPointerUp={stop}
+      onClick={onClick}
+    >
+      <Icon icon={horizontal ? ArrowRight : ArrowUp} size="sm" />
     </button>
   );
 }
 
 /**
- * With event marks the scale has a host of its own, so that the marks (buttons) are the scale's
- * sibling: a slider's children are presentational, and a button in one cannot be reached.
+ * The scale has a host of its own, so that what lies over it (the gap chip, the back-to-now
+ * button, and with event marks the marks) are the scale's siblings: a slider's children are
+ * presentational, and a button in one cannot be reached. With marks the host also takes the
+ * pointer, so that the marks and the scale share one gesture.
  */
 function ScaleHost({
   on,
@@ -500,6 +555,7 @@ function ScaleHost({
   handlers,
   suppressClickRef,
   layer,
+  over,
   children,
 }: {
   on: boolean;
@@ -509,24 +565,30 @@ function ScaleHost({
   /** A gesture that began on a mark moved: the click that follows it is not a tap on the mark. */
   suppressClickRef: RefObject<boolean>;
   layer: ReactNode;
+  /** The buttons over the scale. */
+  over: ReactNode;
   children: ReactNode;
 }) {
-  if (!on) return <>{children}</>;
   return (
     <div
       ref={hostRef}
       className={styles.scrollerScaleHost}
-      {...handlers}
-      onClickCapture={(event) => {
-        // Only the click of a pointer: a key (Enter on a mark) has no position and is never swallowed.
-        if (!suppressClickRef.current || event.detail === 0) return;
-        suppressClickRef.current = false;
-        event.stopPropagation();
-        event.preventDefault();
-      }}
+      {...(on ? handlers : {})}
+      onClickCapture={
+        on
+          ? (event) => {
+              // Only the click of a pointer: a key (Enter on a mark) has no position and is never swallowed.
+              if (!suppressClickRef.current || event.detail === 0) return;
+              suppressClickRef.current = false;
+              event.stopPropagation();
+              event.preventDefault();
+            }
+          : undefined
+      }
     >
       {children}
-      {layer}
+      {on && layer}
+      {over}
     </div>
   );
 }
@@ -554,11 +616,11 @@ export interface TimeScrollerProps {
   /** Live again: the scroller left a picked moment or a pause. */
   onLive?: () => void;
   /**
-   * Playback: the recordings around the moment. "Next recording" shows when one is later, and
-   * "Previous recording" when the moment is in a gap with footage before it. Both play through
-   * `onPlayAt`.
+   * Playback: the recordings around the moment. When the moment is in a gap, a small chip on the
+   * scale says where the next footage starts (the previous one's end when nothing is later) and
+   * plays it through `onJump`, or `onPlayAt`. The N and P keys are the player's, not the scroller's.
    */
-  neighbours?: Pick<Neighbours, 'next' | 'previous' | 'previousEnd'> | null;
+  neighbours?: Pick<Neighbours, 'next' | 'previous' | 'previousEnd' | 'inGap'> | null;
   /** A jump to another recording: plays on, even from a pause. Without it, `onPlayAt`. */
   onJump?: (timeMs: number) => void;
   /** The zoom level, kept by the view so that it stays when another camera is picked. */
@@ -764,6 +826,7 @@ export function TimeScroller({
   const playing = playbackAt !== null;
   const live = !playing && heldAt === null && drag === null;
   const labels = scaleLabels(clock, view, height, labelMin);
+  const minors = minorTicks(clock, view, height, labelMin);
   // The cameras of the grid are one key (not their list, which is new at every reading of the
   // devices), so that the window is asked for again only when a camera is added or removed.
   const footageKey =
@@ -1094,6 +1157,11 @@ export function TimeScroller({
 
   const playheadY = positionOf(at, view, height);
   const onScale = playheadY >= 0 && playheadY <= height;
+  // The moment is in a gap of the footage: a chip on the scale says where the nearest is.
+  const gap =
+    playing && drag === null && neighbours !== null && neighbours.inGap
+      ? gapChipWords(clock, neighbours)
+      : null;
   // The hover pill: the time, and after a rest what the track says there. It keeps clear of the
   // playhead's pill by going to the other side of its line.
   const shown = hover !== null && (drag === null || held);
@@ -1457,13 +1525,8 @@ export function TimeScroller({
         className={styles.scrollerJumps}
         data-marks={eventMarks && cameras === undefined ? '' : undefined}
       >
-        <button
-          type="button"
-          className={styles.scrollerLive}
-          aria-pressed={playing ? undefined : live}
-          onClick={goLive}
-        >
-          {playing ? 'Back to live' : 'LIVE'}
+        <button type="button" className={styles.scrollerLive} aria-pressed={live} onClick={goLive}>
+          LIVE
         </button>
         {eventMarks && cameras === undefined && (
           <EventMarksMenu
@@ -1471,28 +1534,6 @@ export function TimeScroller({
             onToggle={markFilter.toggle}
             events={cameraEvents}
             scale={scale}
-          />
-        )}
-        {playing && neighbours?.previous != null && neighbours.previousEnd !== null && (
-          <JumpButton
-            icon={SkipBack}
-            word="Previous recording"
-            at={neighbours.previousEnd}
-            clock={clock}
-            onClick={() => {
-              (onJump ?? onPlayAt)?.(neighbours.previous ?? 0);
-            }}
-          />
-        )}
-        {playing && neighbours?.next != null && (
-          <JumpButton
-            icon={SkipForward}
-            word="Next recording"
-            at={neighbours.next}
-            clock={clock}
-            onClick={() => {
-              (onJump ?? onPlayAt)?.(neighbours.next ?? 0);
-            }}
           />
         )}
       </div>
@@ -1516,6 +1557,23 @@ export function TimeScroller({
             scale={scale}
           />
         }
+        over={
+          <>
+            {gap !== null && onScale && (
+              <GapChip
+                words={gap.words}
+                title={`${gap.words} (${clock.full(gap.to)})`}
+                along={playheadY + inset}
+                length={height + 2 * inset}
+                horizontal={horizontal}
+                onClick={() => {
+                  (onJump ?? onPlayAt)?.(gap.to);
+                }}
+              />
+            )}
+            {!live && <BackToNow horizontal={horizontal} onClick={goLive} />}
+          </>
+        }
       >
         <div
           ref={scale}
@@ -1537,6 +1595,15 @@ export function TimeScroller({
           {...(marksOn ? {} : pointerHandlers)}
           data-panning={panning ? '' : undefined}
         >
+          {minors.map((tick) => (
+            <span
+              key={tick.timeMs}
+              className={styles.scrollerTick}
+              data-testid="minor-tick"
+              style={place(tick.y)}
+              aria-hidden="true"
+            />
+          ))}
           {labels.map((label) => (
             <span
               key={label.timeMs}
