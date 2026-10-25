@@ -1,10 +1,16 @@
 .shell {
   display: grid;
   grid-template-columns: var(--size-rail) 1fr;
-  grid-template-rows: var(--size-topbar) 1fr;
+  grid-template-rows: var(--size-topbar) minmax(0, 1fr);
   height: 100%;
   background: var(--color-surface-page);
   overflow: hidden;
+  /*
+   * The containing block of the absolutely positioned (`sr-only`) texts inside the screens. Without
+   * it their containing block is the page, `overflow: hidden` here does not clip them, and the one
+   * at the end of a long screen makes the document itself scroll as a second scroller.
+   */
+  position: relative;
 }
 
 /* Out of the grid and out of sight until it has the focus. */
@@ -42,6 +48,19 @@
 .main {
   min-width: 0;
   overflow: auto;
+}
+
+/*
+ * The desktop frame (the same query as the Live page's frame in screens/screens.module.css,
+ * kept in step with breakpoints.ts by breakpoints.test.ts): the screen area keeps its wheel to
+ * itself. Not on a phone, where it would turn off pull to refresh on every screen.
+ */
+@media (min-width: 1024px),
+  (min-width: 600px) and (orientation: landscape) and (min-height: 501px),
+  (min-width: 600px) and (orientation: landscape) and (pointer: fine) {
+  .main {
+    overscroll-behavior: contain;
+  }
 }
 
 /*
