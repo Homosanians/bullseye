@@ -72,7 +72,7 @@ export const ok = <Body>(status: 200 | 201, body: Body): Answer<Body> => ({
   status,
   body,
 });
-const noContent: Answer<undefined> = { kind: 'ok', status: 204, body: undefined };
+export const noContent: Answer<undefined> = { kind: 'ok', status: 204, body: undefined };
 export const problem = (status: number, title: string, extra: Partial<ProblemDetails> = {}) =>
   ({
     kind: 'problem',
@@ -112,6 +112,12 @@ export interface Phase1b {
   maySeeEvent(event: Pick<BoxEventModel, 'cameraId' | 'source' | 'kind'>): boolean;
   /** Whether the signed-in user may play back this camera's footage. */
   mayPlayBack(cameraId: string): boolean;
+  /** The signed-in user's id: what the per-user marks of Phase 1d are kept under. */
+  userId(): string;
+  /** Whether the signed-in user holds `ManageSystem`: the administrators. */
+  mayManageSystem(): boolean;
+  /** Whether the signed-in user may edit this camera's settings. */
+  mayEditDevice(cameraId: string): boolean;
 }
 
 const BASE = 'https://bullseye.example.com';
@@ -1492,5 +1498,9 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     },
     maySeeEvent,
     mayPlayBack: (cameraId) => mayWatch(cameraId) && may('playback'),
+    userId: () => currentId,
+    mayManageSystem: isAdmin,
+    mayEditDevice: (cameraId) =>
+      may('editDeviceSettings') && inScope(current().editScope, cameraId),
   };
 }

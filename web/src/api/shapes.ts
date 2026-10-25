@@ -7,8 +7,11 @@ import {
   CLOCK_STATES,
   DEVICE_KINDS,
   EVENT_SEVERITIES,
+  DETECTOR_LABELS,
   EVENT_TIME_SOURCES,
   FOOTAGE_STATES,
+  REVIEW_SEVERITIES,
+  ZONE_KINDS,
   MAIL_SECURITIES,
   NOTIFICATION_GROUPS,
   NOTIFICATION_TRIGGERS,
@@ -73,6 +76,14 @@ import {
   type FootageDay,
   type FootageDayStream,
   type FootageDays,
+  type IntelligenceStatus,
+  type MarkReviewedResponse,
+  type ObjectModel,
+  type ReviewItemDetail,
+  type ReviewItemModel,
+  type ReviewPage,
+  type Zone,
+  type ZonePoint,
   type FootageExtent,
   type FieldError,
   type Health,
@@ -1200,3 +1211,166 @@ export function isFootageDays(value: unknown): value is FootageDays {
     value.days.every(isFootageDay)
   );
 }
+
+// ---------- Phase 1d ----------
+
+const isUnit = (value: unknown): value is number => isNumber(value) && value >= 0 && value <= 1;
+const isScheduleDay = (value: unknown): value is string =>
+  isString(value) && /^[01]{24}$/.test(value);
+
+function isZonePoint(value: unknown): value is ZonePoint {
+  return isRecord(value) && isUnit(value.x) && isUnit(value.y);
+}
+
+export function isZone(value: unknown): value is Zone {
+  return (
+    isRecord(value) &&
+    isString(value.id) &&
+    isString(value.name) &&
+    isOneOf(ZONE_KINDS, value.kind) &&
+    Array.isArray(value.points) &&
+    value.points.every(isZonePoint) &&
+    Array.isArray(value.labels) &&
+    value.labels.every((label) => isOneOf(DETECTOR_LABELS, label)) &&
+    (value.schedule === null ||
+      (Array.isArray(value.schedule) &&
+        value.schedule.length === 7 &&
+        value.schedule.every(isScheduleDay))) &&
+    isNullable(isNumber)(value.minBoxHeight) &&
+    isString(value.color)
+  );
+}
+
+export const isZoneList = (value: unknown): value is Zone[] =>
+  Array.isArray(value) && value.every(isZone);
+
+function isReviewItem(value: unknown): value is ReviewItemModel {
+  return (
+    isRecord(value) &&
+    isString(value.id) &&
+    isString(value.camera) &&
+    isIso(value.start) &&
+    isNullableIso(value.end) &&
+    isOneOf(REVIEW_SEVERITIES, value.severity) &&
+    isBoolean(value.reviewed) &&
+    isBoolean(value.wrong) &&
+    Array.isArray(value.labels) &&
+    value.labels.every(
+      (entry: unknown) =>
+        isRecord(entry) && isString(entry.source) && isString(entry.label) && isNumber(entry.count),
+    ) &&
+    (value.bestFrame === null ||
+      (isRecord(value.bestFrame) &&
+        isString(value.bestFrame.objectId) &&
+        isIso(value.bestFrame.at)))
+  );
+}
+
+export function isReviewPage(value: unknown): value is ReviewPage {
+  return (
+    isListOf(isReviewItem)(value) &&
+    isRecord(value) &&
+    (value.next === undefined || isString(value.next))
+  );
+}
+
+function isObjectModel(value: unknown): value is ObjectModel {
+  return (
+    isRecord(value) &&
+    isString(value.id) &&
+    isString(value.camera) &&
+    isString(value.source) &&
+    isString(value.label) &&
+    isNullable(isString)(value.subLabel) &&
+    isIso(value.start) &&
+    isNullableIso(value.end) &&
+    isNullable(isNumber)(value.maxScore) &&
+    Array.isArray(value.zones) &&
+    value.zones.every(
+      (entry: unknown) =>
+        isRecord(entry) && isString(entry.zone) && isIso(entry.in) && isNullableIso(entry.out),
+    ) &&
+    Array.isArray(value.path) &&
+    value.path.every(
+      (point: unknown) =>
+        isRecord(point) &&
+        isNumber(point.t) &&
+        isNumber(point.x1) &&
+        isNumber(point.y1) &&
+        isNumber(point.x2) &&
+        isNumber(point.y2),
+    ) &&
+    isNullableIso(value.bestFrame) &&
+    isNullable(isString)(value.model) &&
+    isNullable(isString)(value.modelVersion) &&
+    isBoolean(value.ptzAway) &&
+    Array.isArray(value.links) &&
+    value.links.every(
+      (link: unknown) =>
+        isRecord(link) &&
+        isString(link.objectId) &&
+        isString(link.reason) &&
+        isNullable(isNumber)(link.score),
+    )
+  );
+}
+
+export function isReviewItemDetail(value: unknown): value is ReviewItemDetail {
+  return (
+    isRecord(value) &&
+    isReviewItem(value.item) &&
+    Array.isArray(value.objects) &&
+    value.objects.every(isObjectModel)
+  );
+}
+
+const INTELLIGENCE_DEVICES = ['openvino-gpu', 'openvino-cpu', 'cpu', 'fake'] as const;
+const MOTION_SOURCES = ['server', 'camera', 'both'] as const;
+
+export function isIntelligenceStatus(value: unknown): value is IntelligenceStatus {
+  return (
+    isRecord(value) &&
+    isBoolean(value.running) &&
+    isString(value.siteId) &&
+    (value.device === null || isOneOf(INTELLIGENCE_DEVICES, value.device)) &&
+    isNullable(isString)(value.model) &&
+    isNullable(isString)(value.modelVersion) &&
+    isBoolean(value.modelLoaded) &&
+    Array.isArray(value.models) &&
+    value.models.every(
+      (entry: unknown) =>
+        isRecord(entry) &&
+        isString(entry.name) &&
+        isString(entry.version) &&
+        isString(entry.family) &&
+        isString(entry.licence) &&
+        isString(entry.trainingData) &&
+        isNullable(isString)(entry.refused),
+    ) &&
+    isNullable(isNumber)(value.gpuBusy) &&
+    isNullable(isNumber)(value.gpuMemoryBytes) &&
+    isNullable(isNumber)(value.capacityEstimate) &&
+    isRecord(value.wrongDetections) &&
+    isNumber(value.wrongDetections.count) &&
+    isNumber(value.wrongDetections.bytes) &&
+    Array.isArray(value.cameras) &&
+    value.cameras.every(
+      (entry: unknown) =>
+        isRecord(entry) &&
+        isString(entry.camera) &&
+        isBoolean(entry.enabled) &&
+        isOneOf(MOTION_SOURCES, entry.motionSource) &&
+        isNullable(isNumber)(entry.decodeMsPerFrame) &&
+        isNullable(isNumber)(entry.inferenceMs) &&
+        isNullable(isNumber)(entry.decodedFps) &&
+        isNullable(isNumber)(entry.rateInForce) &&
+        isNullable(isNumber)(entry.shedFramesHour) &&
+        isNullable(isString)(entry.feed) &&
+        isBoolean(entry.ptzAway) &&
+        isNullable(isString)(entry.note),
+    )
+  );
+}
+
+export const isMarkReviewedResponse = (value: unknown): value is MarkReviewedResponse =>
+  isRecord(value) && isNumber(value.marked);
