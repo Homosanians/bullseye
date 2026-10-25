@@ -144,39 +144,41 @@ export function EventResults({
   return (
     <>
       {banner}
-      <p className={styles.count}>
-        {total === null ? countWords(loaded, hasMore) : countWords(total.count, total.more)}
-      </p>
-      {loaded === 0 ? (
-        <p className={styles.message}>Nothing matches. Try a longer time or fewer filters.</p>
-      ) : (
-        <div className={styles.days}>
-          {days.map((day) => (
-            <section key={day.key} aria-label={day.heading} className={styles.day}>
-              <h3 className={styles.dayHeading}>{day.heading}</h3>
-              <ul className={view === 'grid' ? styles.grid : styles.rows}>
-                {day.hits.map((hit) =>
-                  view === 'grid' ? (
-                    <ResultCard
-                      key={hit.event.id}
-                      hit={hit}
-                      cameraName={cameraName(hit.event.cameraId)}
-                      onOpen={onOpen}
-                    />
-                  ) : (
-                    <ResultRow
-                      key={hit.event.id}
-                      hit={hit}
-                      cameraName={cameraName(hit.event.cameraId)}
-                      onOpen={onOpen}
-                    />
-                  ),
-                )}
-              </ul>
-            </section>
-          ))}
-        </div>
-      )}
+      <div className={search.stale ? styles.stale : undefined} aria-busy={search.stale}>
+        <p className={styles.count}>
+          {total === null ? countWords(loaded, hasMore) : countWords(total.count, total.more)}
+        </p>
+        {loaded === 0 ? (
+          <p className={styles.message}>Nothing matches. Try a longer time or fewer filters.</p>
+        ) : (
+          <div className={styles.days}>
+            {days.map((day) => (
+              <section key={day.key} aria-label={day.heading} className={styles.day}>
+                <h3 className={styles.dayHeading}>{day.heading}</h3>
+                <ul className={view === 'grid' ? styles.grid : styles.rows}>
+                  {day.hits.map((hit) =>
+                    view === 'grid' ? (
+                      <ResultCard
+                        key={hit.event.id}
+                        hit={hit}
+                        cameraName={cameraName(hit.event.cameraId)}
+                        onOpen={onOpen}
+                      />
+                    ) : (
+                      <ResultRow
+                        key={hit.event.id}
+                        hit={hit}
+                        cameraName={cameraName(hit.event.cameraId)}
+                        onOpen={onOpen}
+                      />
+                    ),
+                  )}
+                </ul>
+              </section>
+            ))}
+          </div>
+        )}
+      </div>
       <div ref={sentinel} className={styles.foot}>
         {moreError !== null && (
           <p role="alert" className={`${styles.message} ${styles.messageError}`}>

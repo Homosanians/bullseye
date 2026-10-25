@@ -48,7 +48,7 @@ export function QuickPlayer({ hit, cameraName, onClose }: QuickPlayerProps) {
       {body}
     </BottomSheet>
   ) : (
-    <Modal title={title} onClose={onClose}>
+    <Modal title={title} size="wide" onClose={onClose}>
       {body}
     </Modal>
   );

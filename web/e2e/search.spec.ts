@@ -130,7 +130,11 @@ test.describe('on a phone', () => {
     await expectTouchTargets(region, '#/search');
 
     // More pages do not move the rows already there.
-    await region.getByRole('button', { name: 'Load more' }).click();
+    // The end of the list coming into view loads the next page by itself (the button is the fallback), so only scroll to it.
+    await region
+      .getByRole('button', { name: 'Load more' })
+      .scrollIntoViewIfNeeded({ timeout: 3000 })
+      .catch(() => undefined);
     await expect.poll(() => results(region).count()).toBeGreaterThan(50);
     // Loading scrolls the list, so the row's place on the screen moves; its size and column do not.
     await expect
@@ -164,7 +168,10 @@ test.describe('on a phone', () => {
 
   test('the more menu of a row opens it in the timeline', async ({ page }) => {
     const region = await open(page, './#/search?camera=gate');
-    await results(region).first().getByRole('button', { name: 'More' }).click();
+    await results(region)
+      .first()
+      .getByRole('button', { name: /^More for / })
+      .click();
     await results(region).first().getByRole('menuitem', { name: 'Open in timeline' }).click();
     await expect(page).toHaveURL(/#\/live\/gate\?at=\d+$/);
   });

@@ -130,6 +130,12 @@
   color: var(--color-status-danger);
 }
 
+/* The last search's results while the next one loads. */
+.stale {
+  opacity: 0.5;
+  transition: opacity 0.15s;
+}
+
 .failed {
   display: flex;
   flex-direction: column;
@@ -315,6 +321,11 @@ button.rowBody:focus-visible {
   box-shadow: var(--shadow-popover);
 }
 
+.menuAbove {
+  top: auto;
+  bottom: 100%;
+}
+
 .menuItem {
   display: flex;
   align-items: center;
@@ -388,14 +399,28 @@ button.cardBody:focus-visible {
   color: var(--color-text-tertiary);
 }
 
-.cardGlyph {
+/* The kind, as its glyph and its word, at the bottom left; the confidence has the right. */
+.cardKind {
   position: absolute;
   bottom: var(--space-1-5);
   left: var(--space-1-5);
   display: flex;
-  padding: var(--space-0-5);
+  align-items: center;
+  gap: var(--space-1);
+  max-width: calc(100% - 64px);
+  padding: 0 var(--space-1) 0 var(--space-0-5);
   border-radius: var(--radius-control);
   background: var(--color-surface-raised);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}
+
+.cardKindWord {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .cardConfidence {

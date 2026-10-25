@@ -16,6 +16,8 @@ export interface SearchTotal {
 
 interface Held {
   key: string;
+  /** The search these results answer. */
+  state: EventSearchState;
   items: EventHit[];
   next: string | null;
   total: SearchTotal | null;
@@ -28,7 +30,9 @@ interface Held {
 }
 
 export interface EventSearch {
+  /** `loading`: nothing to show yet (the first load). `ready` with `stale`: a new search is loading and the results are the last one's. */
   status: 'loading' | 'ready' | 'failed';
+  stale: boolean;
   items: readonly EventHit[];
   total: SearchTotal | null;
   /** More pages exist and can be loaded. */
@@ -82,9 +86,9 @@ export function useEventSearch(api: ApiClient, state: EventSearchState, zone: st
   const [loadingFor, setLoadingFor] = useState<string | null>(null);
   const loadingMore = loadingFor === key;
   const [moreFailed, setMoreFailed] = useState<{ key: string; error: unknown } | null>(null);
-  const latest = useRef({ held, loadingMore });
+  const latest = useRef({ held, loadingMore, key });
   useEffect(() => {
-    latest.current = { held, loadingMore };
+    latest.current = { held, loadingMore, key };
   });
 
   useEffect(() => {
@@ -106,6 +110,7 @@ export function useEventSearch(api: ApiClient, state: EventSearchState, zone: st
           if (!current) return;
           setHeld({
             key,
+            state,
             items: page.items,
             next: page.next ?? null,
             total: page.total ?? null,
@@ -119,6 +124,7 @@ export function useEventSearch(api: ApiClient, state: EventSearchState, zone: st
           if (!current) return;
           setHeld({
             key,
+            state,
             items: [],
             next: null,
             total: null,
@@ -137,8 +143,9 @@ export function useEventSearch(api: ApiClient, state: EventSearchState, zone: st
   }, [api, key, zone]);
 
   const more = useCallback(() => {
-    const { held: now, loadingMore: busy } = latest.current;
-    if (now === null || busy || now.next === null || now.failed !== null) return;
+    const { held: now, loadingMore: busy, key: wanted } = latest.current;
+    if (now === null || busy || now.key !== wanted || now.next === null || now.failed !== null)
+      return;
     const base = now;
     const next = now.next;
     setLoadingFor(base.key);
@@ -147,9 +154,9 @@ export function useEventSearch(api: ApiClient, state: EventSearchState, zone: st
       .searchEvents({
         from: base.from,
         to: base.to,
-        cameras: state.cameras,
-        sources: state.sources,
-        types: state.types,
+        cameras: base.state.cameras,
+        sources: base.state.sources,
+        types: base.state.types,
         before: next,
         limit: PAGE_SIZE,
       })
@@ -175,21 +182,25 @@ export function useEventSearch(api: ApiClient, state: EventSearchState, zone: st
           setLoadingFor(null);
         },
       );
-  }, [api, state.cameras, state.sources, state.types]);
+  }, [api]);
 
   const reload = useCallback(() => {
     setAttempt((count) => count + 1);
   }, []);
 
-  const here = held?.key === key ? held : null;
-  const status = here === null ? 'loading' : here.failed === null ? 'ready' : 'failed';
+  // While a new search loads, the last one's results stay (stale) and are swapped when the new page lands.
+  const stale = held !== null && held.key !== key;
+  const failed = held !== null && held.failed !== null;
+  const status = held === null || (stale && failed) ? 'loading' : failed ? 'failed' : 'ready';
+  const shown = status === 'ready' ? held : null;
   return {
     status,
-    items: here?.items ?? [],
-    total: here?.total ?? null,
-    hasMore: here !== null && here.next !== null,
-    capped: here?.capped ?? false,
-    error: here?.failed ?? null,
+    stale: status === 'ready' && stale,
+    items: shown?.items ?? [],
+    total: shown?.total ?? null,
+    hasMore: shown !== null && !stale && shown.next !== null,
+    capped: shown?.capped ?? false,
+    error: held?.failed ?? null,
     loadingMore,
     moreError: moreFailed?.key === key ? moreFailed.error : null,
     more,

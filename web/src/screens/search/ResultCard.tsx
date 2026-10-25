@@ -41,11 +41,10 @@ export function ResultCard({ hit, cameraName, onOpen }: ResultProps) {
           <span>{time}</span>
         </span>
       )}
-      {look && (
-        <span className={styles.cardGlyph} aria-hidden="true">
-          <EventGlyph look={look} />
-        </span>
-      )}
+      <span className={styles.cardKind} aria-hidden="true">
+        {look && <EventGlyph look={look} />}
+        <span className={styles.cardKindWord}>{kindWords(event.source, event.kind)}</span>
+      </span>
       {details.confidence !== null && (
         <span className={styles.cardConfidence} aria-hidden="true">
           {Math.round(details.confidence * 100)}%

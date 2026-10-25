@@ -1,6 +1,7 @@
 import { Ellipsis, Server, VideoOff } from 'lucide-react';
 import { useCallback, useRef, useState } from 'react';
 import type { EventHit } from '../../api/types';
+import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { EventGlyph } from '../../events/EventGlyph';
 import { isMarkSource, kindLook } from '../../events/eventKinds';
@@ -84,9 +85,25 @@ function Facts({
   );
 }
 
+const MENU_HEIGHT_PX = 64;
+
+/** The pixels between an element and the bottom of what clips it: its scrolling parent, or the window. */
+function roomBelow(element: HTMLElement): number {
+  let bottom = window.innerHeight;
+  for (let at = element.parentElement; at; at = at.parentElement) {
+    const { overflowY } = getComputedStyle(at);
+    if (overflowY === 'auto' || overflowY === 'scroll') {
+      bottom = Math.min(bottom, at.getBoundingClientRect().bottom);
+    }
+  }
+  return bottom - element.getBoundingClientRect().bottom;
+}
+
 /** The "More" menu of a row: what else can be done with a result. */
-function More({ hit }: { hit: EventHit }) {
+function More({ hit, name }: { hit: EventHit; name: string }) {
   const [open, setOpen] = useState(false);
+  // Near the end of the scrolling list the menu would be cut off below: it opens above its button then.
+  const [above, setAbove] = useState(false);
   const root = useRef<HTMLSpanElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const close = useCallback((byKeyboard: boolean) => {
@@ -102,17 +119,18 @@ function More({ hit }: { hit: EventHit }) {
         ref={button}
         type="button"
         className={styles.moreButton}
-        aria-label="More"
+        aria-label={name}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => {
+          if (!open && button.current) setAbove(roomBelow(button.current) < MENU_HEIGHT_PX);
           setOpen((last) => !last);
         }}
       >
         <Icon icon={Ellipsis} />
       </button>
       {open && (
-        <ul role="menu" aria-label="More" className={styles.menu}>
+        <ul role="menu" aria-label={name} className={cx(styles.menu, above && styles.menuAbove)}>
           <li role="none">
             <a
               role="menuitem"
@@ -147,7 +165,12 @@ export function ResultRow({ hit, cameraName, onOpen }: ResultProps) {
           <Facts hit={hit} cameraName={cameraName} access={access} />
         </button>
       )}
-      {access === 'play' && <More hit={hit} />}
+      {access === 'play' && (
+        <More
+          hit={hit}
+          name={`More for ${kindWords(hit.event.source, hit.event.kind)}, ${cameraName} at ${formatClock(hit.event.start, { seconds: true })}`}
+        />
+      )}
     </li>
   );
 }

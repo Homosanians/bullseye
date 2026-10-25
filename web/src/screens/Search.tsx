@@ -122,10 +122,6 @@ export function Search({ path }: ScreenProps) {
     key: '',
     ids: new Set(),
   });
-  const listed = useRef<ReadonlySet<string>>(new Set());
-  useEffect(() => {
-    listed.current = new Set(search.items.map((hit) => hit.event.id));
-  }, [search.items]);
   const searchKey = JSON.stringify(state);
   const latestState = useRef(state);
   useEffect(() => {
@@ -135,7 +131,6 @@ export function Search({ path }: ScreenProps) {
     true,
     api.eventsSocketUrl(),
     (event: BoxEventModel) => {
-      if (listed.current.has(event.id)) return;
       if (!eventMatches(event, latestState.current, Date.now(), zone)) return;
       setArrived((last) => {
         const key = JSON.stringify(latestState.current);
@@ -146,7 +141,11 @@ export function Search({ path }: ScreenProps) {
     },
     () => undefined,
   );
-  const newCount = arrived.key === searchKey ? arrived.ids.size : 0;
+  // Counted against the results now on the page: a reload that brought an event in takes it off the banner.
+  const newCount =
+    arrived.key === searchKey
+      ? [...arrived.ids].filter((id) => !search.items.some((hit) => hit.event.id === id)).length
+      : 0;
   const reloadFromTop = () => {
     setArrived({ key: '', ids: new Set() });
     search.reload();

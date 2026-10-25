@@ -6,9 +6,9 @@ import { SegmentedControl } from '../../components/SegmentedControl';
 import { TextInput } from '../../components/TextInput';
 import { formatDateWords, formatClock } from '../../time/boxTime';
 import { ZoneClock } from '../zoneClock';
+import { wallInstant } from './searchZone';
 import styles from './search.module.css';
 
-const MINUTE_MS = 60_000;
 const DAY_MS = 86_400_000;
 
 interface Edge {
@@ -21,14 +21,6 @@ function edgeOf(clock: ZoneClock, ms: number): Edge {
   const p = clock.parts(ms);
   const two = (value: number) => String(value).padStart(2, '0');
   return { day: clock.dateValue(ms), time: `${two(p.hour)}:${two(p.minute)}` };
-}
-
-/** The instant of a day and a time of day in the zone; null when either is not a value. */
-function instantOf(clock: ZoneClock, edge: Edge): number | null {
-  const day = clock.dayOfDateValue(edge.day);
-  const match = /^(\d{2}):(\d{2})$/.exec(edge.time);
-  if (day === null || !match) return null;
-  return day.fromMs + (Number(match[1]) * 60 + Number(match[2])) * MINUTE_MS;
 }
 
 export interface CustomRangeProps {
@@ -50,7 +42,7 @@ export function CustomRange({ zone, now, initial, onApply, onCancel }: CustomRan
   const edge = editing === 'from' ? from : to;
   const setEdge = editing === 'from' ? setFrom : setTo;
   const words = (value: Edge) => {
-    const ms = instantOf(clock, value);
+    const ms = wallInstant(zone, value.day, value.time);
     return ms === null
       ? 'not set'
       : `${formatDateWords(ms, { timeZone: zone, year: false })}, ${formatClock(ms, { timeZone: zone })}`;
@@ -104,10 +96,13 @@ export function CustomRange({ zone, now, initial, onApply, onCancel }: CustomRan
           variant="primary"
           block
           onClick={() => {
-            const start = instantOf(clock, from);
-            const end = instantOf(clock, to);
+            const start = wallInstant(zone, from.day, from.time);
+            const end = wallInstant(zone, to.day, to.time);
             if (start === null || end === null) {
-              setRefused('Choose a day and a time for both ends.');
+              // The clocks skip an hour when they go forward: that time never shows on that day.
+              setRefused(
+                'That is not a time on the clock of the box: a field is empty, or the clocks skip that hour. Choose another time.',
+              );
             } else if (end <= start) {
               setRefused('The end must be after the start.');
             } else {

@@ -12,6 +12,12 @@ import { RecordedPlayer } from '../../video/recordedPlayer';
 import { AREAS, type Area } from '../areas';
 import { Search } from '../Search';
 
+// The days of the box are the zone's: pinned here, whatever zone the test runs in.
+vi.mock('./searchZone', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./searchZone')>()),
+  searchZone: () => 'UTC',
+}));
+
 const area = AREAS.find((candidate) => candidate.id === 'search') as Area;
 const NOW = Date.parse('2026-10-24T12:00:00Z');
 
@@ -34,14 +40,19 @@ interface Options {
   /** Changes what the search answers: the path and the parsed body in, the body out. */
   answer?: (url: URL, body: unknown) => unknown;
   kinds?: EventKind[];
+  /** Holds an answer until the promise settles. */
+  hold?: (url: URL) => Promise<void> | null;
 }
 
-function renderSearch({ path = '', as, answer, kinds }: Options = {}) {
+function renderSearch({ path = '', as, answer, kinds, hold }: Options = {}) {
   const box = createMockControlPlane(NOW, as ? { as } : {});
   const sent: URL[] = [];
   const fetch: Fetch = async (input, init) => {
     const url = new URL(input, 'http://box');
-    if (url.pathname.endsWith('/search/events')) sent.push(url);
+    if (url.pathname.endsWith('/search/events')) {
+      sent.push(url);
+      await hold?.(url);
+    }
     if (kinds && url.pathname.endsWith('/events/kinds')) {
       return new Response(JSON.stringify({ items: kinds }), {
         status: 200,
@@ -160,10 +171,24 @@ test('ticking a whole source sends the source and ticking one kind sends the pai
   });
   expect(last(sent).searchParams.getAll('source')).toEqual([]);
 
-  // Clearing the branch clears what is left of it, and one kind of another source sends its pair.
-  await user.click(within(sheet).getByRole('checkbox', { name: 'Camera analytics' }));
-  await user.click(within(sheet).getByRole('checkbox', { name: 'Camera analytics' }));
-  await user.click(within(sheet).getByRole('checkbox', { name: 'Camera analytics' }));
+  // The branch is mixed now (one kind of it is on). Pressing it clears what is left of it...
+  const branch = within(sheet).getByRole('checkbox', { name: 'Camera analytics' });
+  await user.click(branch);
+  await waitFor(() => {
+    expect(last(sent).searchParams.getAll('type')).toEqual([]);
+  });
+  expect(last(sent).searchParams.getAll('source')).toEqual([]);
+  // ...pressing it again ticks the whole source...
+  await user.click(branch);
+  await waitFor(() => {
+    expect(last(sent).searchParams.getAll('source')).toEqual(['onvif_profile_m']);
+  });
+  expect(last(sent).searchParams.getAll('type')).toEqual([]);
+  // ...and a third time clears it. Then one kind of another source sends its pair.
+  await user.click(branch);
+  await waitFor(() => {
+    expect(last(sent).searchParams.getAll('source')).toEqual([]);
+  });
   await user.click(within(sheet).getByRole('checkbox', { name: /^Motion/ }));
   await waitFor(() => {
     expect(last(sent).searchParams.getAll('type')).toEqual(['onvif_profile_t.motion']);
@@ -266,7 +291,7 @@ test('an expired result is marked in the list and has no menu or picture', async
   await loaded();
   const camera = results().find((row) => !row.textContent.includes('The box'));
   expect(camera).toHaveTextContent('Footage removed');
-  expect(within(camera as HTMLElement).queryByRole('button', { name: 'More' })).toBeNull();
+  expect(within(camera as HTMLElement).queryByRole('button', { name: /^More for / })).toBeNull();
   expect((camera as HTMLElement).querySelector('[data-still]')).toBeNull();
 });
 
@@ -279,7 +304,7 @@ test('live only results are marked in the list and have no menu or picture', asy
   for (const row of rows) {
     expect(row).toHaveTextContent('Gate');
     expect(row).toHaveTextContent('Live view only');
-    expect(within(row).queryByRole('button', { name: 'More' })).toBeNull();
+    expect(within(row).queryByRole('button', { name: /^More for / })).toBeNull();
     expect(row.querySelector('[data-still]')).toBeNull();
   }
 });
@@ -404,7 +429,9 @@ function firstPlayable() {
     row,
     open: within(row)
       .getAllByRole('button')
-      .find((button) => button.getAttribute('aria-label') !== 'More') as HTMLElement,
+      .find(
+        (button) => button.getAttribute('aria-label')?.startsWith('More for') !== true,
+      ) as HTMLElement,
     start: Date.parse(row.querySelector('time')?.getAttribute('datetime') ?? ''),
   };
 }
@@ -450,7 +477,18 @@ test('the more menu of a row opens it in the timeline', async () => {
   const { user } = renderSearch({ path: '?camera=gate' });
   await loaded();
   const { row, start } = firstPlayable();
-  await user.click(within(row).getByRole('button', { name: 'More' }));
+  // Each button says which result it is for, so a list of them is not fifty identical names.
+  const names = screen
+    .getAllByRole('button', { name: /^More for / })
+    .map((button) => button.getAttribute('aria-label'));
+  expect(names.length).toBeGreaterThan(1);
+  expect(new Set(names).size).toBe(names.length);
+  expect(names[0]).toMatch(/^More for [A-Za-z ()]+, Gate at \d{1,2}:\d{2}:\d{2} [AP]M$/);
+  const more = within(row).getByRole('button', { name: /^More for / });
+  await user.click(more);
+  expect(
+    within(row).getByRole('menu', { name: more.getAttribute('aria-label') ?? '' }),
+  ).toBeVisible();
   expect(within(row).getByRole('menuitem', { name: 'Open in timeline' })).toHaveAttribute(
     'href',
     `#/live/gate?at=${String(start - 5000)}`,
@@ -498,4 +536,64 @@ test("a live only user sees their camera's events with no play and a go to live 
     '#/live/gate',
   );
   expect(seek).not.toHaveBeenCalled();
+});
+
+test('the last results stay, dimmed and busy, while a new search loads, and are swapped when it lands', async () => {
+  let release: () => void = () => undefined;
+  let holding = false;
+  const { user } = renderSearch({
+    hold: () => {
+      if (!holding) return null;
+      return new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    },
+  });
+  await loaded();
+  const before = results().length;
+  const countBefore = (await loaded()).textContent;
+  expect(before).toBeGreaterThan(0);
+  expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+
+  holding = true;
+  await chooseOption('Time', 'Last hour', user);
+  await waitFor(() => {
+    expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
+  });
+  // Nothing is blanked: the old rows are there, and no "Searching…" replaces them.
+  expect(results()).toHaveLength(before);
+  expect(screen.queryByText('Searching…')).toBeNull();
+
+  holding = false;
+  act(() => {
+    release();
+  });
+  await waitFor(() => {
+    expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+  });
+  // The count is the new search's, not the old one's.
+  expect((await loaded()).textContent).not.toBe(countBefore);
+});
+
+test('on a wide screen the filters sit beside the cards and each card names its kind', async () => {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query.includes('min-width: 1024px'),
+    media: query,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
+  try {
+    renderSearch({ path: '?camera=gate' });
+    await loaded();
+    expect(screen.getByRole('region', { name: 'Event filters' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Filters/ })).toBeNull();
+    const card = results().find((item) => item.textContent.includes('Person'));
+    expect(card).toBeDefined();
+    // A visible word beside the glyph, and the same facts in words for a screen reader.
+    const word = (card as HTMLElement).querySelector('.cardKindWord');
+    expect(word).toHaveTextContent('Person');
+    expect((card as HTMLElement).querySelector('.sr-only')).toHaveTextContent('Camera analytics');
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
