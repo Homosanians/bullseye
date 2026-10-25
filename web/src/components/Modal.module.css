@@ -23,6 +23,10 @@
   box-shadow: var(--shadow-modal);
 }
 
+.wide {
+  width: var(--size-modal-wide);
+}
+
 /* The dialog itself takes focus only as a fallback; a ring around the whole card adds nothing. */
 .modal:focus-visible {
   outline: 0;

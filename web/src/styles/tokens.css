@@ -149,6 +149,7 @@
   --size-slider-track: 4px;
   --size-slider-thumb: 16px;
   --size-modal: 340px;
+  --size-modal-wide: min(720px, 100%);   /* a modal that holds a picture (the Search quick player); the reference has none, so a layout width */
   --size-filter-sidebar: 244px;
   --size-settings-nav: 220px;
   /* Settings area (Task 42). */

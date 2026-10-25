@@ -19,6 +19,8 @@ export interface ModalProps {
   initialFocus?: 'content' | 'dialog' | 'title';
   /** On a phone, a short question rises from the bottom instead of filling the screen. */
   compact?: boolean;
+  /** `wide`: room for a picture (`--size-modal-wide`) instead of the 340 px dialog. */
+  size?: 'default' | 'wide';
   children: ReactNode;
 }
 
@@ -37,6 +39,7 @@ export function Modal({
   onClose,
   initialFocus = 'content',
   compact = false,
+  size = 'default',
   children,
 }: ModalProps) {
   const titleId = useId();
@@ -87,7 +90,7 @@ export function Modal({
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className={cx(styles.modal, compact && styles.compact)}
+        className={cx(styles.modal, compact && styles.compact, size === 'wide' && styles.wide)}
         onFocus={keepInView}
         onBlur={clearSettle}
       >
