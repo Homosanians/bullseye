@@ -205,7 +205,12 @@ export function PlaybackControls({
   };
 
   return (
-    <div className={styles.stageBar} role="toolbar" aria-label={`Controls of ${name}`}>
+    <div
+      className={styles.stageBar}
+      role="toolbar"
+      aria-label={`Controls of ${name}`}
+      data-overlay=""
+    >
       <span className={styles.stageTime}>
         {/* The widest the time can be is held in hidden text under it (CSS), so it never grows. */}
         <span className={styles.stageClock} data-widest="00:00:00 MM">

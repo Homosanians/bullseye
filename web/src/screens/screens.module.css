@@ -540,6 +540,7 @@
  */
 .tile {
   position: relative;
+  container-type: inline-size;
   aspect-ratio: 16 / 9;
   margin: 0;
   overflow: hidden;
@@ -667,6 +668,13 @@
   line-height: var(--line-height-sm);
   text-align: center;
   pointer-events: none;
+}
+
+/* A small tile (a tablet's grid) has no room for the message between the label and the stream switch: it is the name and the state, like a thumbnail. */
+@container (width <= 240px) {
+  .tileMessage {
+    display: none;
+  }
 }
 
 /*
@@ -1989,6 +1997,15 @@ a.cardStorage:hover {
   position: relative;
   display: inline-flex;
   align-items: center;
+}
+
+/*
+ * The menu opens above the bar, inside the picture: where the picture is short (a phone) it is
+ * no taller than the room over the bar and scrolls, so that it does not push the picture away.
+ */
+.menuGroup [role='menu'] {
+  max-height: calc(var(--stage-height, 100vh) - var(--stage-bar) - var(--space-4));
+  overflow-y: auto;
 }
 
 /*
@@ -3465,16 +3482,6 @@ a.cardStorage:hover {
   text-overflow: clip;
 }
 
-/*
- * The audit table's fixed columns take 640 px and the Description gets the rest. Where the
- * table is narrower (a tablet beside the filters) the rest was nothing, and the text of the
- * Description spilled over the date: the table is at least as wide as the columns plus 240 px
- * for the Description, and scrolls sideways by itself below that.
- */
-.logAudit {
-  min-width: calc(640px + 240px);
-}
-
 .logMore {
   display: flex;
   flex-direction: column;
@@ -3547,6 +3554,7 @@ a.cardStorage:hover {
   flex: 1 1 100%;
   gap: var(--space-2);
   align-items: center;
+  min-width: 0;
 }
 
 .logPhoneTools > :first-child {

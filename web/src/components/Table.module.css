@@ -1,3 +1,14 @@
+/* Where the screen is narrower than the columns, the table scrolls sideways inside its own box. */
+.scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+/* The least width, by the columns (Table.tsx); any rule of a screen for the table wins over it. */
+:where(.table) {
+  min-width: var(--table-min);
+}
+
 .table {
   width: 100%;
   border-collapse: collapse;

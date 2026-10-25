@@ -1,6 +1,7 @@
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import {
   memo,
+  type CSSProperties,
   useCallback,
   useEffect,
   useRef,
@@ -192,6 +193,9 @@ function useUnstableColumnsWarning(label: string, columns: readonly { key: strin
   });
 }
 
+/** The least width, in px, of a column that has no width of its own (the table is fixed-layout). */
+const AUTO_COLUMN_MIN = 96;
+
 export function Table<Row>({
   label,
   columns,
@@ -213,69 +217,77 @@ export function Table<Row>({
     onSelect.current?.(key);
   }, []);
   useUnstableColumnsWarning(label, columns);
+  // The table never squeezes a column to nothing: below this width it scrolls inside its box.
+  const minWidth = columns.reduce((sum, column) => sum + (column.width ?? AUTO_COLUMN_MIN), 0);
 
   return (
-    <table aria-label={label} className={cx(styles.table, className)}>
-      <colgroup>
-        {columns.map((column) => (
-          <col key={column.key} style={column.width ? { width: column.width } : undefined} />
-        ))}
-      </colgroup>
-      <thead>
-        <tr>
-          {columns.map((column) => {
-            const direction = sort?.key === column.key ? sort.direction : null;
+    <div className={styles.scroll}>
+      <table
+        aria-label={label}
+        className={cx(styles.table, className)}
+        style={{ '--table-min': `${String(minWidth)}px` } as CSSProperties}
+      >
+        <colgroup>
+          {columns.map((column) => (
+            <col key={column.key} style={column.width ? { width: column.width } : undefined} />
+          ))}
+        </colgroup>
+        <thead>
+          <tr>
+            {columns.map((column) => {
+              const direction = sort?.key === column.key ? sort.direction : null;
+              return (
+                <th
+                  key={column.key}
+                  scope="col"
+                  aria-sort={column.sortable ? (direction ?? 'none') : undefined}
+                  aria-label={column.fullHeader}
+                  className={cx(column.kind === 'dot' && styles.dotCell)}
+                >
+                  {column.sortable ? (
+                    <button
+                      type="button"
+                      className={cx(styles.sortButton, direction && styles.sorted)}
+                      aria-label={column.fullHeader}
+                      onClick={() => onSort?.(column.key)}
+                    >
+                      {column.header}
+                      <Icon icon={direction === 'ascending' ? ArrowUp : ArrowDown} size="sm" />
+                    </button>
+                  ) : column.hideHeader ? (
+                    <span className="sr-only">{column.header}</span>
+                  ) : (
+                    column.header
+                  )}
+                </th>
+              );
+            })}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => {
+            const key = rowKey(row);
             return (
-              <th
-                key={column.key}
-                scope="col"
-                aria-sort={column.sortable ? (direction ?? 'none') : undefined}
-                aria-label={column.fullHeader}
-                className={cx(column.kind === 'dot' && styles.dotCell)}
-              >
-                {column.sortable ? (
-                  <button
-                    type="button"
-                    className={cx(styles.sortButton, direction && styles.sorted)}
-                    aria-label={column.fullHeader}
-                    onClick={() => onSort?.(column.key)}
-                  >
-                    {column.header}
-                    <Icon icon={direction === 'ascending' ? ArrowUp : ArrowDown} size="sm" />
-                  </button>
-                ) : column.hideHeader ? (
-                  <span className="sr-only">{column.header}</span>
-                ) : (
-                  column.header
-                )}
-              </th>
+              <BodyRow
+                key={key}
+                row={row}
+                rowId={key}
+                columns={columns}
+                selectColumn={selection?.columnKey ?? null}
+                selected={selection ? selection.selectedKey === key : undefined}
+                onSelect={select}
+              />
             );
           })}
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((row) => {
-          const key = rowKey(row);
-          return (
-            <BodyRow
-              key={key}
-              row={row}
-              rowId={key}
-              columns={columns}
-              selectColumn={selection?.columnKey ?? null}
-              selected={selection ? selection.selectedKey === key : undefined}
-              onSelect={select}
-            />
-          );
-        })}
-        {rows.length === 0 && empty !== undefined && (
-          <tr>
-            <td colSpan={columns.length} className={styles.empty}>
-              {empty}
-            </td>
-          </tr>
-        )}
-      </tbody>
-    </table>
+          {rows.length === 0 && empty !== undefined && (
+            <tr>
+              <td colSpan={columns.length} className={styles.empty}>
+                {empty}
+              </td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+    </div>
   );
 }

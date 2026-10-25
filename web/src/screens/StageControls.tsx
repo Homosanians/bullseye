@@ -155,7 +155,12 @@ export function StageControls({
 
   return (
     <>
-      <div className={styles.stageBar} role="toolbar" aria-label={`Controls of ${name}`}>
+      <div
+        className={styles.stageBar}
+        role="toolbar"
+        aria-label={`Controls of ${name}`}
+        data-overlay=""
+      >
         <span className={styles.stageTime}>
           <time dateTime={new Date(time).toISOString()}>{clock.clock(time)}</time>
           {/* The place of the word is held always (CSS), so that pausing does not widen the capsule. */}

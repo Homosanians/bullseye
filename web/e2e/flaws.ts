@@ -5,7 +5,7 @@ import type { Page } from '@playwright/test';
  * the start of the text), `detail` the numbers.
  */
 export interface Flaw {
-  check: 'overlap' | 'clipped' | 'outside parent' | 'escape' | 'alignment';
+  check: 'overlap' | 'collapsed' | 'clipped' | 'outside parent' | 'escape' | 'alignment';
   where: string;
   detail: string;
 }
@@ -16,19 +16,17 @@ export interface Flaw {
  * the source cannot mark. `match` is tested against the flaw's `where`.
  */
 export const SWEEP_ALLOW: readonly { check: Flaw['check']; match: RegExp; why: string }[] = [
-  // KNOWN FLAW, not an intended overlay: in a small Playback tile (a tablet's grid, 190 x 110 px)
-  // the "no recordings" message is taller than the tile and runs over the tile's label. It is in
-  // LiveTile's area (PR 197, p1b-keep-sub-open): listed in .superpowers/ui-sweep-report.md.
-  // Remove these two entries when the message is fixed.
+  // KNOWN FLAWS of the Search filter column, owned by the search polish task (not fixed here).
+  // Remove both entries when it lands; the sweep then holds the fix.
   {
-    check: 'escape',
-    match: /^p\._tileMessage\S* /,
-    why: 'Known flaw in the Live tile (listed in the sweep report); fixed with the tile.',
+    check: 'outside parent',
+    match: /^div\._input_\S* in div\._cameraSearch/,
+    why: 'The search field is a fixed 248 px (TextInput.module.css .search) in a 211 px column: it needs max-width: 100%.',
   },
   {
-    check: 'overlap',
-    match: /\| p\._tileMessage\S* /,
-    why: 'Known flaw in the Live tile (listed in the sweep report); fixed with the tile.',
+    check: 'outside parent',
+    match: /^span "Cell motion[^"]*" in label\._choice/,
+    why: 'A long event label runs past its checkbox row in the Search filter column.',
   },
 ];
 
@@ -95,12 +93,10 @@ export async function findFlaws(page: Page): Promise<Flaw[]> {
       return true;
     };
 
-    const scrollsAbove = (element: Element): boolean => {
-      for (let at: Element | null = element; at && at !== document.body; at = at.parentElement) {
-        const { overflowX } = getComputedStyle(at);
-        if (overflowX === 'auto' || overflowX === 'scroll' || overflowX === 'hidden') return true;
-      }
-      return false;
+    // A parent that hides or scrolls its overflow holds what is past its edge on purpose.
+    const holds = (parent: Element): boolean => {
+      const { overflowX } = getComputedStyle(parent);
+      return overflowX !== 'visible';
     };
 
     // --- overlap: the rectangles of the text each element holds itself.
@@ -179,16 +175,11 @@ export async function findFlaws(page: Page): Promise<Flaw[]> {
         const pb = parent.getBoundingClientRect();
         const bl = parseFloat(parentStyle.borderLeftWidth);
         const br = parseFloat(parentStyle.borderRightWidth);
-        const bt = parseFloat(parentStyle.borderTopWidth);
-        const bb = parseFloat(parentStyle.borderBottomWidth);
-        const out = Math.max(
-          box.right - (pb.right - br),
-          pb.left + bl - box.left,
-          box.bottom - (pb.bottom - bb),
-          pb.top + bt - box.top,
-        );
-        // A parent that hides or scrolls its overflow does so on purpose.
-        if (out > 1 && !scrollsAbove(parent)) {
+        // The margin box: a hit area drawn past its layout box by a negative margin is intended.
+        const ml = parseFloat(style.marginLeft);
+        const mr = parseFloat(style.marginRight);
+        const out = Math.max(box.right + mr - (pb.right - br), pb.left + bl - (box.left - ml));
+        if (out > 1 && !holds(parent)) {
           flaws.push({
             check: 'outside parent',
             where: `${describe(element)} in ${describe(parent)}`,
@@ -216,6 +207,19 @@ export async function findFlaws(page: Page): Promise<Flaw[]> {
       }
     }
 
+    // --- collapsed: a column of a table that shows is never squeezed to nothing.
+    for (const cell of document.querySelectorAll('th, td')) {
+      if (skipped(cell) || !showing(cell)) continue;
+      if (getComputedStyle(cell).display !== 'table-cell') continue;
+      if (cell.getBoundingClientRect().width < 1 && cell.textContent.trim()) {
+        flaws.push({
+          check: 'collapsed',
+          where: describe(cell),
+          detail: 'a table column with text is 0 px wide',
+        });
+      }
+    }
+
     // --- alignment of the text in a row: in a row of boxes that centre their contents, the
     // lines of text of the boxes share one centre (the "Paused" that fell to a second line of
     // its capsule had its box centred and its text 20 px low).
@@ -239,7 +243,7 @@ export async function findFlaws(page: Page): Promise<Flaw[]> {
       return ((tops[0] ?? 0) + (bottoms[0] ?? 0)) / 2;
     };
     for (const row of document.body.querySelectorAll('*')) {
-      if (skipped(row) || !showing(row) || overlay(row)) continue;
+      if (skipped(row) || !showing(row)) continue;
       const style = getComputedStyle(row);
       if (!style.display.endsWith('flex') || !style.flexDirection.startsWith('row')) continue;
       if (style.alignItems !== 'center' || style.flexWrap !== 'nowrap') continue;

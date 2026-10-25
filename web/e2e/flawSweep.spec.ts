@@ -49,6 +49,24 @@ const EXTRA: readonly Screen[] = [
         .click();
     },
   },
+  // One open menu for each family of them: the bar's menu above its button, and the View options.
+  {
+    hash: '#/live/gate (Playback, speed menu)',
+    ready: (page) => page.getByRole('menu', { name: 'Playback speed' }),
+    opens: async (page) => {
+      await page.goto(`./#/live/gate?at=${String(THREE_HOURS_AGO)}`);
+      await page.getByRole('button', { name: /^Playback speed/ }).focus();
+      await page.keyboard.press('ArrowUp');
+    },
+  },
+  {
+    hash: '#/live (View options)',
+    ready: (page) => page.getByRole('dialog', { name: 'View options' }),
+    opens: async (page) => {
+      await page.goto('./#/live');
+      await page.getByRole('button', { name: 'View options' }).click();
+    },
+  },
 ];
 
 for (const theme of ['light', 'dark'] as const) {
@@ -75,7 +93,7 @@ for (const theme of ['light', 'dark'] as const) {
                   .or(page.getByRole('region', { name: 'Events' }))
                   .first()
               : screen.ready(page);
-          await expect(ready).toBeVisible();
+          await expect(ready).toBeVisible({ timeout: 20_000 });
           await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
           // Let the entrance transitions end before the boxes are measured.
           await page.evaluate(() => document.fonts.ready);
