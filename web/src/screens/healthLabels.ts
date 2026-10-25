@@ -11,6 +11,7 @@ export const HEALTH_LABELS: Readonly<Record<string, string>> = {
   'camera-certificate-changed': "A camera's certificate changed",
   'camera-certificate-untrusted': "A camera's certificate is not trusted",
   'ptz-stop-failing': 'A camera may not stop moving',
+  'case-locks-unsupported': 'Case footage is not protected',
   'camera-clock-drift': "A camera's clock is off",
   'camera-clock-refused': "A camera's clock cannot be set",
   'configuration-refused': 'Changes were refused',

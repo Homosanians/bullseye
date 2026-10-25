@@ -49,16 +49,6 @@ const NOT_YET_SERVED: readonly string[] = [
   'GET notifications/mail',
   'PUT notifications/mail',
   'DELETE notifications/mail',
-  // Task 18: cases (Task 19 adds the shares).
-  'GET cases',
-  'POST cases',
-  'GET cases/{caseId}',
-  'PATCH cases/{caseId}',
-  'DELETE cases/{caseId}',
-  'POST cases/{caseId}/clips',
-  'PATCH cases/{caseId}/clips/{clipId}',
-  'DELETE cases/{caseId}/clips/{clipId}',
-  'GET cases/{caseId}/download',
   // Task 19: share links and the shared case.
   'POST cases/{caseId}/shares',
   'DELETE cases/{caseId}/shares/{shareId}',

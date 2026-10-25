@@ -7,6 +7,7 @@ using Bullseye.Control.Domain.Ptz;
 using Bullseye.Control.Host.Adoption;
 using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Audit;
+using Bullseye.Control.Host.Cases;
 using Bullseye.Control.Host.Events;
 using Bullseye.Control.Host.Media;
 using Bullseye.Control.Host.Network;
@@ -124,7 +125,8 @@ public static class ControlApp
             services.GetRequiredService<SettingsStore>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>(),
-            services.GetRequiredService<Meter>()));
+            services.GetRequiredService<Meter>(),
+            services.GetRequiredService<CaseStore>()));
         builder.Services.AddHostedService(services => services.GetRequiredService<MediaLink>());
         // The video relay (Task 28): the tickets it hands the media core, signed with the key file the core checks them with.
         builder.Services.AddSingleton(services => new MediaTickets(
@@ -155,7 +157,12 @@ public static class ControlApp
             services.GetRequiredService<ControlDatabase>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<PtzStopAlerts>(),
-            services.GetRequiredService<CameraClockWatch>()));
+            services.GetRequiredService<CameraClockWatch>(),
+            services.GetRequiredService<CaseStore>()));
+
+        // Cases (Phase 1b, Task 18): the cases and clips, and the reader that copies their segments into the archive.
+        builder.Services.AddSingleton(services => new CaseStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(services => new SegmentReader(services.GetRequiredService<IMediaCore>(), services.GetRequiredService<MediaTickets>()));
 
         // The adoption wizard: discovery, the ONVIF reader and the adoptions in progress. A test swaps
         // CameraDiscovery and OnvifConnector in configure, so no test sends to the network.
@@ -521,6 +528,7 @@ public static class ControlApp
         LogsApi.Map(api);
         NotificationsApi.Map(api);
         NetworkApi.Map(api);
+        CasesApi.Map(api);
         TimeApi.Map(api);
 
         // Whatever under api/ matches no route is a problem in JSON, never the web app's page;
