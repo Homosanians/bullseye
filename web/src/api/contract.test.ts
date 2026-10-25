@@ -38,11 +38,7 @@ const API_ONLY: readonly string[] = [
  * for each group).
  */
 const NOT_YET_SERVED: readonly string[] = [
-  // Tasks 16 and 17: the mail server and push (Task 15 serves the rules and the test).
-  'GET notifications/push/key',
-  'GET notifications/push/subscriptions',
-  'POST notifications/push/subscriptions',
-  'DELETE notifications/push/subscriptions/{subscriptionId}',
+  // Task 16: the mail server (Task 15 serves the rules and the test; Task 17 served push).
   'GET notifications/mail',
   'PUT notifications/mail',
   'DELETE notifications/mail',

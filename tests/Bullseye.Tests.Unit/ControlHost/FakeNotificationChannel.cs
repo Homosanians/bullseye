@@ -21,6 +21,9 @@ internal sealed class FakeNotificationChannel(string name) : INotificationChanne
     /// <summary>How each send ends; every send is <see cref="DeliveryOutcome.Sent"/> unless the test says.</summary>
     public Func<int, DeliveryOutcome> Outcome { get; set; } = _ => DeliveryOutcome.Sent;
 
+    /// <summary>The wait a retry asks for, as a push service's Retry-After does.</summary>
+    public TimeSpan? RetryAfter { get; set; }
+
     /// <summary>When set, a send throws this.</summary>
     public Exception? Throws { get; set; }
 
@@ -78,7 +81,7 @@ internal sealed class FakeNotificationChannel(string name) : INotificationChanne
         }
 
         DeliveryOutcome outcome = Outcome(number);
-        return Task.FromResult(new DeliveryResult(outcome, outcome == DeliveryOutcome.Sent ? null : "The service did not answer."));
+        return Task.FromResult(new DeliveryResult(outcome, outcome == DeliveryOutcome.Sent ? null : "The service did not answer.") { RetryAfter = RetryAfter });
     }
 
     private static async Task<DeliveryResult> HangAsync(CancellationToken cancellation)
