@@ -1,0 +1,7 @@
+# Adds the host's render node and its group. A GPU that works only as root is not a pass: the image runs as the app user.
+services:
+  aispike:
+    devices:
+      - /dev/dri:/dev/dri
+    group_add:
+      - "${RENDER_GID:?set RENDER_GID to the group id of /dev/dri/renderD128}"

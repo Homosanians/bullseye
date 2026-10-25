@@ -1,0 +1,53 @@
+{
+  "model": "yolo11n",
+  "family": "yolo",
+  "input": {
+    "Width": 640,
+    "Height": 640,
+    "resize": "Letterbox",
+    "rgb": true,
+    "scale": 0.003921569,
+    "mean": null,
+    "std": null,
+    "pad": 114
+  },
+  "geometry": {
+    "Scale": 1,
+    "PadX": 0,
+    "PadY": 140,
+    "SourceW": 640,
+    "SourceH": 360
+  },
+  "decodeVariant": false,
+  "outputs": [
+    {
+      "name": "output0",
+      "dtype": "float32",
+      "shape": [
+        1,
+        84,
+        8400
+      ],
+      "offset": 0,
+      "bytes": 2822400
+    }
+  ],
+  "expected": [
+    {
+      "Class": 0,
+      "Score": 0.90326154,
+      "X1": 362.9328,
+      "Y1": 80.662155,
+      "X2": 416.04126,
+      "Y2": 183.53339
+    },
+    {
+      "Class": 14,
+      "Score": 0.6180256,
+      "X1": 545.4864,
+      "Y1": 283.03473,
+      "X2": 604.6086,
+      "Y2": 330.4264
+    }
+  ]
+}
