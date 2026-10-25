@@ -109,7 +109,14 @@ public sealed class AiHostService : AiHostControl.AiHostControlBase
         {
             // The queue keeps what the first watcher had not read; the second one gets it.
             AiLog.WatcherReplaced(_logger);
-            await previous.CancelAsync().ConfigureAwait(false);
+            try
+            {
+                await previous.CancelAsync().ConfigureAwait(false);
+            }
+            catch (ObjectDisposedException)
+            {
+                // That watcher ended and disposed its source between our look and our cancel: it is over already.
+            }
         }
 
         try

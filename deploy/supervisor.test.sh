@@ -121,7 +121,6 @@ The_ai_host_does_not_start_while_the_marker_is_absent() {
 The_ai_host_starts_within_two_seconds_of_the_marker_with_a_one_second_poll() {
   start_supervisor
   wait_for 10 both_hosts_run || fail "the other hosts did not start"
-  sleep 1
   before="$(date +%s.%N)"
   raise_marker
   wait_for 6 has_lines "$sandbox/logs/ai.starts" 1 || fail "the AI host did not start"
@@ -203,6 +202,25 @@ The_heap_limit_of_the_ai_host_is_512_mib_by_default() {
   stop_supervisor
 }
 
+A_heap_limit_with_a_leading_zero_is_read_as_decimal_and_a_bad_one_falls_back_to_the_default() {
+  raise_marker
+  start_supervisor BULLSEYE_AI_HEAP_LIMIT=0256M
+  wait_for 10 has_lines "$sandbox/logs/ai.starts" 1 || fail "the AI host did not start (octal?)"
+  grep -qx 'DOTNET_GCHeapHardLimit=10000000' "$sandbox/logs/ai.env" || fail "0256M is not 256 MiB: $(grep GCHeap "$sandbox/logs/ai.env")"
+  stop_supervisor
+  rm -f "$sandbox/logs/ai.starts" "$sandbox/logs/ai.env"
+  start_supervisor BULLSEYE_AI_HEAP_LIMIT=08
+  wait_for 10 has_lines "$sandbox/logs/ai.starts" 1 || fail "the AI host did not start with 08"
+  grep -qx 'DOTNET_GCHeapHardLimit=8' "$sandbox/logs/ai.env" || fail "08 is 8 bytes: $(grep GCHeap "$sandbox/logs/ai.env")"
+  stop_supervisor
+  rm -f "$sandbox/logs/ai.starts" "$sandbox/logs/ai.env"
+  start_supervisor BULLSEYE_AI_HEAP_LIMIT=lots
+  wait_for 10 has_lines "$sandbox/logs/ai.starts" 1 || fail "the AI host did not start with a bad limit"
+  grep -qx 'DOTNET_GCHeapHardLimit=20000000' "$sandbox/logs/ai.env" || fail "a bad limit must give 512 MiB"
+  grep -q 'BULLSEYE_AI_HEAP_LIMIT is not a size' "$sandbox/supervisor.log" || fail "the bad limit was not said"
+  stop_supervisor
+}
+
 The_run_directory_is_made_for_its_owner_only_before_any_host_starts() {
   mkdir -p "$sandbox/data/run"
   chmod 755 "$sandbox/data/run"
@@ -243,6 +261,7 @@ tests=(
   A_refused_oom_score_is_said_once_and_the_host_still_runs
   The_container_environment_reaches_the_ai_host
   The_heap_limit_of_the_ai_host_is_512_mib_by_default
+  A_heap_limit_with_a_leading_zero_is_read_as_decimal_and_a_bad_one_falls_back_to_the_default
   The_run_directory_is_made_for_its_owner_only_before_any_host_starts
   The_stop_ends_the_ai_host_first_and_its_exit_code_is_not_the_supervisors
   The_media_core_failing_still_decides_the_exit_code

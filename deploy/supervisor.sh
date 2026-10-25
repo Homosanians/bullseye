@@ -63,6 +63,8 @@ bytes() {
   case "$size" in
     ''|*[!0-9]*) return 0 ;;
   esac
+  # Base ten: the shell reads a number with a leading zero (08, 0512) as octal and stops on it.
+  while [ "${size#0}" != "$size" ] && [ "${#size}" -gt 1 ]; do size="${size#0}"; done
   echo $(( size * unit ))
 }
 

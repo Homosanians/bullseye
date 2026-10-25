@@ -20,7 +20,7 @@ internal static partial class AiLog
     [LoggerMessage(EventId = 4, Level = LogLevel.Error, Message = "The analysis configuration version {Version} could not be saved and runs unsaved: {Reason}")]
     public static partial void SaveFailed(ILogger logger, long version, string reason);
 
-    [LoggerMessage(EventId = 5, Level = LogLevel.Warning, Message = "A connection to the control link was refused before HTTP: {Reason}")]
+    [LoggerMessage(EventId = 5, Level = LogLevel.Debug, Message = "A connection to the control link was refused before HTTP: {Reason}")]
     public static partial void PeerRefused(ILogger logger, string reason);
 
     [LoggerMessage(EventId = 6, Level = LogLevel.Warning, Message = "A call to the control link was refused: it did not present the control host's identity")]
