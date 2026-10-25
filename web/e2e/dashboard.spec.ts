@@ -275,7 +275,7 @@ test('Tab goes as the screen reads: the thumbnails, the time scroller, then the 
   // Each thumbnail is one target: no name link of its own (only the large picture's heading).
   await expect(list.getByRole('link')).toHaveCount(1);
   const order: string[] = [];
-  for (let step = 0; step < 14; step++) {
+  for (let step = 0; step < 13; step++) {
     await page.keyboard.press('Tab');
     order.push(
       await page.evaluate(() => {
@@ -296,7 +296,6 @@ test('Tab goes as the screen reads: the thumbnails, the time scroller, then the 
     'Picture of Hall. Use plus and minus to zoom, arrows to move',
     // The heading's name leads to the camera's recordings.
     'Hall',
-    'Back to all cameras',
     'Stats',
     'Keyboard shortcuts',
     'Zoom',

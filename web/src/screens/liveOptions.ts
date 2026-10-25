@@ -19,6 +19,9 @@ export const DIM_INFO =
 export const FOLLOW_INFO =
   'While the large view plays a recording, the small pictures beside it play the same moment of their own cameras, and the pause, play, speed and seeks of the large view move them too. A camera with no footage at that moment says "No recording". Off: the small pictures stay live. Thumbnails always play the sub stream.';
 
+export const KEEP_SUB_OPEN_INFO =
+  'Shows every camera at once when you scroll back. Costs one low-quality stream per camera on this device and on the box; best on a PC or tablet on Wi-Fi. On a phone it uses mobile data. A camera that is offline keeps being retried in the background. Kept for this browser only.';
+
 export const FIT_CHOICES = [
   { value: 'contain', label: 'Fit (bars)' },
   { value: 'cover', label: 'Fill (crop)' },
