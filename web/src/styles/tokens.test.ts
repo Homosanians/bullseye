@@ -46,6 +46,9 @@ test('the explicit dark block sets every token the system dark block sets, and n
 
   expect(system.length).toBeGreaterThan(30);
   expect([...new Set(explicit)].sort()).toEqual([...new Set(system)].sort());
+  expect(declaredValues(blockBody(css, EXPLICIT_DARK))).toEqual(
+    declaredValues(blockBody(css, SYSTEM_DARK)),
+  );
 });
 
 test.each([
