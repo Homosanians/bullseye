@@ -9175,6 +9175,12 @@
                 "$ref": "#/components/schemas/StorageHealthModel"
               }
             ]
+          },
+          "siteId": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

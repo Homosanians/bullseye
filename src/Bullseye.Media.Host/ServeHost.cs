@@ -100,7 +100,7 @@ internal sealed record TicketKey(byte[] Key, string? SetAside)
 public static class ServeHost
 {
     /// <summary>The shared identity, in the key directory; the control plane's client reads the same file.</summary>
-    public const string IdentityFileName = "interprocess.pfx";
+    public const string IdentityFileName = SharedIdentity.FileName;
 
     /// <summary>The media core's own key, in the key directory: it seals the saved configuration.</summary>
     public const string KeyFileName = "media.key";

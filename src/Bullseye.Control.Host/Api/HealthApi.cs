@@ -231,7 +231,7 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
                     estimate.Settled))],
             }
             : null;
-        return new HealthModel(worst, models, storage);
+        return new HealthModel(worst, models, storage, database.SiteId());
     }
 
     /// <summary>Cameras that do not run what they were asked to: refused by the media core, or not there at all.</summary>
