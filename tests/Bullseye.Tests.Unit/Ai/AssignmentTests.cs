@@ -58,6 +58,48 @@ public sealed class AssignmentTests
     }
 
     [Fact]
+    public void Equal_costs_give_the_same_pairs_every_time()
+    {
+        float[,] cost = { { 0.5f, 0.5f }, { 0.5f, 0.5f } };
+        var big = new float[65, 65];
+        for (int r = 0; r < 65; r++)
+        {
+            for (int c = 0; c < 65; c++)
+            {
+                big[r, c] = 0.5f;
+            }
+        }
+
+        Assert.Equal(Assignment.Solve(cost, 1f), Assignment.Solve(cost, 1f));
+        Assert.Equal(2, Assignment.Solve(cost, 1f).Count);
+        Assert.Equal(Enumerable.Range(0, 65).Select(i => (i, i)), Assignment.Solve(big, 1f));
+    }
+
+    [Fact]
+    public void A_nan_or_infinite_cost_is_never_matched()
+    {
+        float[,] cost =
+        {
+            { float.NaN, 0.1f },
+            { 0.1f, float.PositiveInfinity },
+        };
+
+        Assert.Equal([(0, 1), (1, 0)], Assignment.Solve(cost, 0.8f));
+        Assert.Empty(Assignment.Solve(new float[,] { { float.NaN, float.PositiveInfinity } }, 0.8f));
+
+        var big = new float[65, 65];
+        for (int r = 0; r < 65; r++)
+        {
+            for (int c = 0; c < 65; c++)
+            {
+                big[r, c] = float.NaN;
+            }
+        }
+
+        Assert.Empty(Assignment.Solve(big, 0.8f));
+    }
+
+    [Fact]
     public void Past_sixty_four_rows_the_greedy_result_is_used()
     {
         // Rows 0 and 1 are a trap for greedy: it takes the cheapest pair (0,0) and is left with (1,1) at 100,

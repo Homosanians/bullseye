@@ -53,10 +53,32 @@ public sealed class ByteTracker
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(nextTrackNumber);
+        Validate(options);
         _options = options;
         _nextTrackNumber = nextTrackNumber;
         _lostAfter = options.LostAfter ?? TimeSpan.FromSeconds(1.5);
         _removeAfter = options.RemoveAfter ?? TimeSpan.FromSeconds(3);
+    }
+
+    private static void Validate(Options o)
+    {
+        static void Require(bool ok, string name, object? value)
+        {
+            if (!ok)
+            {
+                throw new ArgumentOutOfRangeException(name, value, "The tracker option is out of range.");
+            }
+        }
+
+        TimeSpan lost = o.LostAfter ?? TimeSpan.FromSeconds(1.5);
+        TimeSpan remove = o.RemoveAfter ?? TimeSpan.FromSeconds(3);
+        Require(o.Low > 0f && o.Low <= 1f, nameof(o.Low), o.Low);
+        Require(o.High >= o.Low && o.High <= 1f, nameof(o.High), o.High);
+        Require(o.NewTrack >= 0f && o.NewTrack <= 1f, nameof(o.NewTrack), o.NewTrack);
+        Require(o.MatchIoU > 0f && o.MatchIoU <= 1f, nameof(o.MatchIoU), o.MatchIoU);
+        Require(o.ConfirmHits >= 1, nameof(o.ConfirmHits), o.ConfirmHits);
+        Require(lost > TimeSpan.Zero, nameof(o.LostAfter), o.LostAfter);
+        Require(remove >= lost, nameof(o.RemoveAfter), o.RemoveAfter);
     }
 
     /// <summary>One step at <paramref name="at"/>; returns every track changed by it.</summary>
@@ -91,11 +113,12 @@ public sealed class ByteTracker
         _rowTracks.AddRange(_tracks);
         Associate(_rowTracks, _highDetections, detections, at, ref changes);
 
-        // Second association: the tracks still unmatched (a lost one is not tried again) against the low-score ones.
+        // Second association: the confirmed tracks still unmatched (a lost or unconfirmed one is not tried again,
+        // as in the paper) against the low-score ones.
         _rowTracks.Clear();
         foreach (Track track in _tracks)
         {
-            if (!track.MatchedNow && !track.IsLost)
+            if (!track.MatchedNow && track.IsConfirmed && !track.IsLost)
             {
                 _rowTracks.Add(track);
             }
@@ -134,14 +157,14 @@ public sealed class ByteTracker
 
                 if (unseen >= _removeAfter)
                 {
-                    (changes ??= []).Add(Report(track, TrackPhase.Ended, track.Kalman.Box, at, matched: false));
+                    (changes ??= []).Add(Report(track, TrackPhase.Ended, track.LastBox, at, matched: false));
                     continue;
                 }
 
                 if (unseen >= _lostAfter && !track.IsLost)
                 {
                     track.IsLost = true;
-                    (changes ??= []).Add(Report(track, TrackPhase.Lost, track.Kalman.Box, at, matched: false));
+                    (changes ??= []).Add(Report(track, TrackPhase.Lost, track.LastBox, at, matched: false));
                 }
             }
 
@@ -160,7 +183,7 @@ public sealed class ByteTracker
         {
             if (track.IsConfirmed)
             {
-                (changes ??= []).Add(Report(track, TrackPhase.Ended, track.Kalman.Box, at, matched: false));
+                (changes ??= []).Add(Report(track, TrackPhase.Ended, track.LastBox, at, matched: false));
             }
         }
 

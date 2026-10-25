@@ -353,6 +353,83 @@ public sealed class ByteTrackerTests
     }
 
     [Fact]
+    public void Lost_and_ended_report_the_last_detected_box_not_the_extrapolated_one()
+    {
+        ByteTracker tracker = NewTracker();
+        for (int step = 0; step < 5; step++)
+        {
+            tracker.Step(T(0.2 * step), [Person(0.1f + (0.05f * step))]);
+        }
+
+        Box lastSeen = Person(0.1f + (0.05f * 4)).Box;
+        double seen = 0.8;
+        TrackUpdate lost = Assert.Single(tracker.Step(T(seen + 1.5), []));
+        TrackUpdate ended = Assert.Single(tracker.Step(T(seen + 3.0), []));
+
+        Assert.Equal(TrackPhase.Lost, lost.Phase);
+        Assert.Equal(lastSeen, lost.Box);
+        Assert.Equal(TrackPhase.Ended, ended.Phase);
+        Assert.Equal(lastSeen, ended.Box);
+    }
+
+    [Fact]
+    public void End_all_reports_the_last_detected_box()
+    {
+        ByteTracker tracker = NewTracker();
+        for (int step = 0; step < 5; step++)
+        {
+            tracker.Step(T(0.2 * step), [Person(0.1f + (0.05f * step))]);
+        }
+
+        tracker.Step(T(1.4), []);
+        TrackUpdate ended = Assert.Single(tracker.EndAll(T(1.6)));
+
+        Assert.Equal(Person(0.1f + (0.05f * 4)).Box, ended.Box);
+    }
+
+    [Fact]
+    public void An_unconfirmed_track_is_not_fed_by_a_low_score_detection()
+    {
+        ByteTracker tracker = NewTracker();
+        tracker.Step(T(0), [Person(0.5f)]);
+        tracker.Step(T(0.2), [Person(0.5f)]);
+
+        Assert.Empty(tracker.Step(T(0.4), [Person(0.5f, score: 0.2f)]));
+    }
+
+    [Fact]
+    public void A_track_is_lost_and_ended_by_time_at_one_frame_per_second()
+    {
+        ByteTracker tracker = NewTracker();
+        for (int second = 0; second < 3; second++)
+        {
+            tracker.Step(T(second), [Person(0.5f)]);
+        }
+
+        Assert.Empty(tracker.Step(T(3), []));
+        Assert.Equal(TrackPhase.Lost, Assert.Single(tracker.Step(T(4), [])).Phase);
+        Assert.Equal(TrackPhase.Ended, Assert.Single(tracker.Step(T(5), [])).Phase);
+    }
+
+    [Fact]
+    public void Options_out_of_range_are_refused_by_the_tracker()
+    {
+        static void Refused(ByteTracker.Options options) =>
+            Assert.Throws<ArgumentOutOfRangeException>(() => new ByteTracker(options, () => 1));
+
+        Refused(new ByteTracker.Options(High: 0.5f, Low: 0.6f));
+        Refused(new ByteTracker.Options(High: 0.5f, Low: 0f));
+        Refused(new ByteTracker.Options(High: 1.5f));
+        Refused(new ByteTracker.Options(High: 0.5f, NewTrack: -0.1f));
+        Refused(new ByteTracker.Options(High: 0.5f, NewTrack: 1.1f));
+        Refused(new ByteTracker.Options(High: 0.5f, MatchIoU: 0f));
+        Refused(new ByteTracker.Options(High: 0.5f, ConfirmHits: 0));
+        Refused(new ByteTracker.Options(High: 0.5f, LostAfter: TimeSpan.Zero));
+        Refused(new ByteTracker.Options(High: 0.5f, LostAfter: TimeSpan.FromSeconds(4)));
+        Refused(new ByteTracker.Options(High: float.NaN));
+    }
+
+    [Fact]
     public void A_steady_step_allocates_little()
     {
         ByteTracker tracker = NewTracker();
