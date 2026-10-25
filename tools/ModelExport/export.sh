@@ -3,7 +3,9 @@
 # Usage: export.sh yolo11n|yolo11s|rtdetr-r18|rfdetr-n|rfdetr-s|dfine-n|dfine-s|all|freeze
 # Every run ends by printing each file's SHA-256, input names and output names (inspect.py), which is
 # what decides the model family (detr or detr-post, decision D2). Weights are downloaded from the
-# publishers' own release pages, checked against the SHA-256 written here once they are known.
+# publishers' own release pages and checked against the SHA-256 written below (the GitHub digest of each release asset).
+# The one exception: RF-DETR's weights are downloaded and checked by the rfdetr package itself, against the
+# MD5 in rfdetr/assets/model_weights.py (nano fb6504cce7fbdc783f7a46991f07639f, small fb37061c1af7bace359c91b723a8d5c1).
 set -euo pipefail
 
 OPSET=17
@@ -16,16 +18,23 @@ cd /tmp/w
 # No curl in the Python image: the weights come down through Python's own HTTPS client.
 fetch() { python -c "import sys, urllib.request; urllib.request.urlretrieve(sys.argv[2], sys.argv[1])" "$1" "$2"; }
 
+# fetch_checked <file> <url> <sha256>: downloads and refuses a file that does not match.
+fetch_checked() { fetch "$1" "$2"; echo "$3  $1" | sha256sum -c -; }
+
 export_yolo11() {
   local size="$1"
+  # Fetched here, checked, and left in the working folder: Ultralytics uses a local file and downloads nothing.
+  case "$size" in
+    n) fetch_checked yolo11n.pt https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo11n.pt 0ebbc80d4a7680d14987a577cd21342b65ecfd94632bd9a8da63ae6417644ee1 ;;
+    s) fetch_checked yolo11s.pt https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo11s.pt 85a76fe86dd8afe384648546b56a7a78580c7cb7b404fc595f97969322d502d5 ;;
+  esac
   yolo export model="yolo11${size}.pt" format=onnx opset=$OPSET imgsz=640 simplify=True dynamic=False
   mv "yolo11${size}.onnx" "$OUT/yolo11${size}.onnx"
 }
 
 export_rtdetr() {
   # The checkpoint of the 6x COCO schedule, converted from PaddlePaddle by the authors.
-  fetch rtdetr_r18vd.pth https://github.com/lyuwenyu/storage/releases/download/v0.1/rtdetr_r18vd_dec3_6x_coco_from_paddle.pth
-  sha256sum rtdetr_r18vd.pth
+  fetch_checked rtdetr_r18vd.pth https://github.com/lyuwenyu/storage/releases/download/v0.1/rtdetr_r18vd_dec3_6x_coco_from_paddle.pth 3ba8b5c909c9a1c4f21e96d0a7251ab1a485093955ca327d0061fef8d33c66f0
   cd /opt/rtdetr/rtdetr_pytorch
   sed -i 's/opset_version=16/opset_version=17, dynamo=False/; s/torch.rand(32,/torch.rand(1,/' tools/export_onnx.py
   # The training half of the package needs an older torchvision; the export does not use it.
@@ -37,8 +46,12 @@ export_rtdetr() {
 
 export_dfine() {
   local size="$1"
-  fetch "dfine_${size}_coco.pth" "https://github.com/Peterande/storage/releases/download/dfinev1.0/dfine_${size}_coco.pth"
-  sha256sum "dfine_${size}_coco.pth"
+  local sha
+  case "$size" in
+    n) sha=41973938d2784d38a9836990d805b8392855ebf611aba55f0f7add90e110744c ;;
+    s) sha=48a6c8cc43eb57186843f752e2e8461ddd3326e0d3c575e71e6e960844683e89 ;;
+  esac
+  fetch_checked "dfine_${size}_coco.pth" "https://github.com/Peterande/storage/releases/download/dfinev1.0/dfine_${size}_coco.pth" "$sha"
   cd /opt/dfine
   sed -i 's/opset_version=16/opset_version=17, dynamo=False/; s/torch.rand(32,/torch.rand(1,/' tools/deployment/export_onnx.py
   PYTHONPATH=/opt/dfine python tools/deployment/export_onnx.py \

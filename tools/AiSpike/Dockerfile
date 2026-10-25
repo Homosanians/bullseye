@@ -25,11 +25,15 @@ RUN dotnet publish tools/AiSpike/AiSpike.csproj --configuration Release --runtim
 FROM mcr.microsoft.com/dotnet/sdk:10.0.401@sha256:e70cdb7f80b0348f5cb85f19a8f670fca061f033d57eed12fa003d58b0e06317 AS ffmpeg
 ARG FFMPEG_TAR=ffmpeg-n9.0.2-17-g2a571b6068-linux64-lgpl-shared-9.0.tar.xz
 ARG FFMPEG_SHA256=7a1ba2af36e5beeb98151e766a903b1d115f2206a86571f17f873cd7292c424f
-# xz-utils is a build-stage tool only (signed apt repository); the SDK image has no xz.
-RUN apt-get update && apt-get install -y --no-install-recommends xz-utils && rm -rf /var/lib/apt/lists/* \
+# The SDK image has no xz. The xz binary comes from Ubuntu's xz-utils package, fetched by hash and unpacked with dpkg-deb -x
+# (a build-stage tool only; the image's own liblzma5 serves it).
+RUN curl -fsSL -o /tmp/xz-utils.deb "https://archive.ubuntu.com/ubuntu/pool/main/x/xz-utils/xz-utils_5.6.1%2Breally5.4.5-1ubuntu0.4_amd64.deb" \
+ && echo "18ef3c30308990626cfbda8b6336ef6ef5a412d1991bdad0cdaa226fd2041ffe  /tmp/xz-utils.deb" | sha256sum -c - \
+ && mkdir /xz && dpkg-deb -x /tmp/xz-utils.deb /xz \
  && curl -fsSL -o /tmp/ffmpeg.tar.xz "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-09-30-13-08/${FFMPEG_TAR}" \
  && echo "${FFMPEG_SHA256}  /tmp/ffmpeg.tar.xz" | sha256sum -c - \
- && mkdir /x && tar -xJf /tmp/ffmpeg.tar.xz -C /x --strip-components=1 \
+ && /xz/usr/bin/xz -dk /tmp/ffmpeg.tar.xz \
+ && mkdir /x && tar -xf /tmp/ffmpeg.tar -C /x --strip-components=1 \
  && mkdir -p /out/ffmpeg/bin /out/licenses/ffmpeg \
  && cp -a /x/lib /out/ffmpeg/lib && cp /x/bin/ffmpeg /out/ffmpeg/bin/ffmpeg \
  && cp /x/LICENSE.txt /out/licenses/ffmpeg/ \
