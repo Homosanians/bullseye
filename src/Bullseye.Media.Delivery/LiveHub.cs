@@ -24,6 +24,19 @@ public enum LiveEnd
     Closed,
 }
 
+/// <summary>Who a live subscription is for.</summary>
+public enum LiveSubscriptionKind
+{
+    /// <summary>A person watching: one of the hub's places for viewers (<c>maxViewers</c>).</summary>
+    Viewer,
+
+    /// <summary>
+    /// The analysis feed to the AI host (Phase 1d, D3): outside the viewers' places, under the same cap per subscriber and
+    /// inside the same shared memory budget, where it is cut before any viewer when the budget runs short.
+    /// </summary>
+    Feed,
+}
+
 /// <summary>
 /// One viewer's place in a stream: the frames from the last keyframe up to the moment of
 /// subscribing (<see cref="Backlog"/>), then every later frame exactly once (<see cref="Frames"/>),
@@ -52,9 +65,10 @@ public sealed class LiveSubscription : IDisposable
 
     private readonly LiveMemoryBudget? _budget;
 
-    internal LiveSubscription(LiveHub hub, CodecConfiguration configuration, IReadOnlyList<AccessUnit> backlog, TimeSpan? cameraOffset, LiveMemoryBudget? budget = null)
+    internal LiveSubscription(LiveHub hub, CodecConfiguration configuration, IReadOnlyList<AccessUnit> backlog, TimeSpan? cameraOffset, LiveMemoryBudget? budget = null, LiveSubscriptionKind kind = LiveSubscriptionKind.Viewer)
     {
         _hub = hub;
+        Kind = kind;
         Configuration = configuration;
         _backlog = backlog;
         _budget = budget;
@@ -83,6 +97,9 @@ public sealed class LiveSubscription : IDisposable
     }
 
     public VideoCodec Codec => Configuration.Codec;
+
+    /// <summary>A viewer's or the analysis feed's.</summary>
+    public LiveSubscriptionKind Kind { get; }
 
     /// <summary>
     /// The parameter sets every frame of this subscription decodes with: the configuration of the
@@ -153,6 +170,7 @@ public sealed class LiveSubscription : IDisposable
         if (WaitingBytes + length > maxBytes)
         {
             Finish(LiveEnd.TooSlow);
+            GiveBackIfFeed();
             return false;
         }
 
@@ -160,6 +178,7 @@ public sealed class LiveSubscription : IDisposable
         {
             overBudget = true;
             Finish(LiveEnd.TooSlow);
+            GiveBackIfFeed();
             return false;
         }
 
@@ -189,6 +208,25 @@ public sealed class LiveSubscription : IDisposable
     }
 
     private int _endedForMemory;
+
+    /// <summary>
+    /// A feed that is cut sends none of what it had not taken (its writer drops it), and its writer may be stuck on a stream
+    /// nobody reads for as long as the call lasts: what it held goes back to the budget at once, so that a stalled feed
+    /// never makes a viewer give way. A viewer's session still sends what it holds, so it keeps it until it is disposed.
+    /// </summary>
+    private void GiveBackIfFeed()
+    {
+        if (Kind != LiveSubscriptionKind.Feed)
+        {
+            return;
+        }
+
+        long waiting = Interlocked.Exchange(ref _waitingBytes, 0);
+        if (waiting > 0)
+        {
+            _budget?.Release(waiting);
+        }
+    }
 
     /// <summary>Called by the hub under its lock as the subscription is disposed: whatever it still holds goes back to the budget.</summary>
     internal void ReleaseWaiting()
@@ -260,8 +298,9 @@ public sealed class LiveSubscription : IDisposable
 /// frames between the oldest one a viewer has not yet taken and the newest: viewers share the
 /// frames, so that is at most the cached group plus <c>maxViewerBytes</c>, however many watch.
 /// A subscription that was ended but not yet disposed may hold as much again by itself; there are
-/// never more than <c>maxViewers</c> subscriptions that are not disposed, which makes
-/// <c>maxViewers × (gopCacheBytes + maxViewerBytes)</c> the most a hub's viewers can ever hold.
+/// never more than <c>maxViewers</c> viewer subscriptions and <see cref="MaxFeeds"/> feed subscriptions that are not
+/// disposed, which makes <c>(maxViewers + MaxFeeds) × (gopCacheBytes + maxViewerBytes)</c> the most a hub's subscribers
+/// can ever hold. A feed subscription is a viewer in every other way: the same cap, the same budget, the same rules.
 /// The queue in front of the lock holds <c>maxViewerBytes</c> at most besides. A <see cref="LiveMemoryBudget"/>
 /// given to the hubs of a process bounds what the viewers of all of them wait on together; a frame that does not
 /// fit ends its viewer as <see cref="LiveEnd.TooSlow"/>, as its own cap would.
@@ -283,6 +322,12 @@ public sealed class LiveHub
 
     /// <summary>How many frames may wait for the hub's lock before live view is broken off instead.</summary>
     public const int MaxPendingFrames = 256;
+
+    /// <summary>
+    /// How many feed subscriptions a stream has room for besides its viewers. One feed call runs at a time and a second
+    /// ends the first, so one is the rule; the room for more covers a call that is ending while the next one subscribes.
+    /// </summary>
+    public const int MaxFeeds = 4;
 
     private const int NoCodec = -1;
     private static readonly long MaxStepTicks = (long)(MaxFrameStep.TotalSeconds * MediaTime.ClockRate);
@@ -310,6 +355,9 @@ public sealed class LiveHub
     private bool _dropping;
     private long _pendingOverflows;
     private int _open;
+    private int _openFeeds;
+    private long _feedsCut;
+    private long _feedsCutForMemory;
     private bool _closed;
     private long _slowViewersEnded;
     private long _viewersRefused;
@@ -367,7 +415,7 @@ public sealed class LiveHub
         }
     }
 
-    /// <summary>The viewers that are being given frames.</summary>
+    /// <summary>The viewers that are being given frames; feed subscriptions are not counted (<see cref="Feeds"/>).</summary>
     public int Viewers
     {
         get
@@ -375,7 +423,7 @@ public sealed class LiveHub
             Enter();
             try
             {
-                return _viewers.Count;
+                return _viewers.Count(viewer => viewer.Kind == LiveSubscriptionKind.Viewer);
             }
             finally
             {
@@ -384,7 +432,30 @@ public sealed class LiveHub
         }
     }
 
-    /// <summary>The most bytes of frames waiting for one viewer to take them (the slowest viewer's send queue); 0 without viewers.</summary>
+    /// <summary>The feed subscriptions that are being given frames.</summary>
+    public int Feeds
+    {
+        get
+        {
+            Enter();
+            try
+            {
+                return _viewers.Count(viewer => viewer.Kind == LiveSubscriptionKind.Feed);
+            }
+            finally
+            {
+                Exit();
+            }
+        }
+    }
+
+    /// <summary>How many feed subscriptions were cut because they did not take their frames fast enough, or did not fit the shared budget.</summary>
+    public long FeedsCut => Interlocked.Read(ref _feedsCut);
+
+    /// <summary>How many of the <see cref="FeedsCut"/> were cut because a frame did not fit in the budget all subscribers share.</summary>
+    public long FeedsCutForMemory => Interlocked.Read(ref _feedsCutForMemory);
+
+    /// <summary>The most bytes of frames waiting for one viewer to take them (the slowest viewer's send queue); 0 without viewers. Feeds are not counted.</summary>
     public long MaxViewerWaitingBytes
     {
         get
@@ -395,7 +466,10 @@ public sealed class LiveHub
                 long most = 0;
                 foreach (LiveSubscription viewer in _viewers)
                 {
-                    most = Math.Max(most, viewer.WaitingBytes);
+                    if (viewer.Kind == LiveSubscriptionKind.Viewer)
+                    {
+                        most = Math.Max(most, viewer.WaitingBytes);
+                    }
                 }
 
                 return most;
@@ -493,9 +567,10 @@ public sealed class LiveHub
     /// <summary>
     /// Null when there is nothing to start from, or no room: no session yet, no keyframe cached
     /// whose parameter sets are known, every place taken, or the hub is closed. All of them pass,
-    /// so the viewer tries again shortly.
+    /// so the viewer tries again shortly. A <see cref="LiveSubscriptionKind.Feed"/> takes none of the viewers' places: it is
+    /// counted against <see cref="MaxFeeds"/> instead.
     /// </summary>
-    public LiveSubscription? Subscribe()
+    public LiveSubscription? Subscribe(LiveSubscriptionKind kind = LiveSubscriptionKind.Viewer)
     {
         Enter();
         try
@@ -505,9 +580,14 @@ public sealed class LiveHub
                 return null;
             }
 
-            if (_open >= _maxViewers)
+            bool feed = kind == LiveSubscriptionKind.Feed;
+            if (feed ? _openFeeds >= MaxFeeds : _open >= _maxViewers)
             {
-                _viewersRefused++;
+                if (!feed)
+                {
+                    _viewersRefused++;
+                }
+
                 return null;
             }
 
@@ -517,10 +597,18 @@ public sealed class LiveHub
                 return null;
             }
 
-            var subscription = new LiveSubscription(this, configuration, backlog, _cameraOffset, _budget);
+            var subscription = new LiveSubscription(this, configuration, backlog, _cameraOffset, _budget, kind);
             _budget?.Register(subscription);
             _viewers.Add(subscription);
-            _open++;
+            if (feed)
+            {
+                _openFeeds++;
+            }
+            else
+            {
+                _open++;
+            }
+
             return subscription;
         }
         finally
@@ -560,7 +648,15 @@ public sealed class LiveHub
 
             subscription.Disposed = true;
             subscription.ReleaseWaiting();
-            _open--;
+            if (subscription.Kind == LiveSubscriptionKind.Feed)
+            {
+                _openFeeds--;
+            }
+            else
+            {
+                _open--;
+            }
+
             _viewers.Remove(subscription);
             subscription.Finish(LiveEnd.Closed);
         }
@@ -768,15 +864,26 @@ public sealed class LiveHub
         _cache.Append(unit);
         for (int i = _viewers.Count - 1; i >= 0; i--)
         {
-            if (!_viewers[i].Offer(unit, _maxViewerBytes, out bool overBudget))
+            LiveSubscription subscriber = _viewers[i];
+            if (!subscriber.Offer(unit, _maxViewerBytes, out bool overBudget))
             {
                 _viewers.RemoveAt(i);
-                _slowViewersEnded++;
-                if (overBudget)
+                if (subscriber.Kind == LiveSubscriptionKind.Feed)
                 {
-                    _endedForMemory++;
+                    _feedsCut++;
+                    if (overBudget)
+                    {
+                        _feedsCutForMemory++;
+                    }
                 }
-
+                else
+                {
+                    _slowViewersEnded++;
+                    if (overBudget)
+                    {
+                        _endedForMemory++;
+                    }
+                }
             }
         }
     }

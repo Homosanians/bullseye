@@ -79,9 +79,9 @@ public sealed class LiveMemoryBudget
                 Interlocked.Increment(ref _refusals);
             }
 
-            // Viewers are ended, the largest first, until the frame fits: each gives back what it held at once, and
-            // none is ended twice (an ended viewer is passed over), so this ends at most every other viewer.
-            LiveSubscription? largest = Largest(viewer);
+            // Subscribers are ended, the largest first, until the frame fits: each gives back what it held at once, and
+            // none is ended twice (an ended one is passed over), so this ends at most every other subscriber.
+            LiveSubscription? largest = NextToEnd(viewer);
             Interlocked.Increment(ref _ended);
             if (largest is null)
             {
@@ -92,15 +92,28 @@ public sealed class LiveMemoryBudget
         }
     }
 
-    /// <summary>The viewer that has not ended and holds more than <paramref name="than"/>, the most of them; null when none does.</summary>
-    private LiveSubscription? Largest(LiveSubscription than)
+    /// <summary>
+    /// Who gives way for a frame offered to <paramref name="than"/>, or null when it is <paramref name="than"/> itself. The
+    /// analysis feed gives way before any viewer (Phase 1d, D3): a feed that holds anything is ended before a viewer is,
+    /// and a frame offered to a feed never ends a viewer, only a feed that holds more than this one. Among viewers, the
+    /// one that holds the most, when it holds more than <paramref name="than"/>.
+    /// </summary>
+    private LiveSubscription? NextToEnd(LiveSubscription than)
+    {
+        bool forFeed = than.Kind == LiveSubscriptionKind.Feed;
+        LiveSubscription? feed = Largest(than, LiveSubscriptionKind.Feed, forFeed ? than.WaitingBytes : 0);
+        return feed ?? (forFeed ? null : Largest(than, LiveSubscriptionKind.Viewer, than.WaitingBytes));
+    }
+
+    /// <summary>The subscriber of <paramref name="kind"/> that has not ended and holds more than <paramref name="above"/>, the most of them; null when none does.</summary>
+    private LiveSubscription? Largest(LiveSubscription than, LiveSubscriptionKind kind, long above)
     {
         LiveSubscription? largest = null;
-        long most = than.WaitingBytes;
+        long most = above;
         foreach (LiveSubscription other in _viewers.Keys)
         {
             long holds = other.WaitingBytes;
-            if (other != than && other.End == LiveEnd.None && holds > most)
+            if (other != than && other.Kind == kind && other.End == LiveEnd.None && holds > most)
             {
                 (largest, most) = (other, holds);
             }

@@ -272,4 +272,29 @@ internal static partial class HostLog
     // Phase 1c Task 4: footage days. Counts and timings only.
     [LoggerMessage(Level = LogLevel.Debug, Message = "The footage of {Camera} was read in {Buckets} buckets in {Milliseconds} ms")]
     public static partial void FootageDaysRead(ILogger logger, string camera, int buckets, long milliseconds);
+
+    // Phase 1d Task 7: the analysis feed. Per call and per camera; never per packet (those are counters).
+    [LoggerMessage(Level = LogLevel.Information, Message = "The AI host opened the analysis feed")]
+    public static partial void FeedOpened(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The analysis feed closed: {Reason}; every camera's subscription is let go of")]
+    public static partial void FeedClosed(ILogger logger, string reason);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "A second analysis feed call came; the one before it ends")]
+    public static partial void FeedReplaced(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The analysis feed of {Camera} {Stream} was cut: it fell behind (the AI host did not keep up, or live memory ran short). The other cameras go on")]
+    public static partial void FeedCameraCut(ILogger logger, string camera, string stream);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The AI host asked to be fed {Camera}, which was refused: {Reason}")]
+    public static partial void FeedCameraRefused(ILogger logger, string camera, string reason);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "The analysis feed ended while a batch was being written: the AI host went")]
+    public static partial void FeedWriteFailed(ILogger logger, Exception error);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A connection to the analysis feed's socket was refused before HTTP: {Reason}")]
+    public static partial void FeedPeerRefused(ILogger logger, string reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A call on the {Endpoint} was refused: {Reason}")]
+    public static partial void FeedIdentityRefused(ILogger logger, string endpoint, string reason);
 }
