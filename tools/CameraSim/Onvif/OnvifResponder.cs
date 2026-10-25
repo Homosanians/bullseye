@@ -139,6 +139,8 @@ public sealed partial class OnvifResponder(SimulatedCamera camera, TimeProvider 
                 + (camera.HasEventsService ? ServiceEntry(EventsWsdl, Service(services, "events"), 2) : string.Empty)
                 + (camera.Ptz is null ? string.Empty : ServiceEntry(PtzWsdl, Service(services, "ptz"), 2))
                 + "</tds:GetServicesResponse>"),
+            "GetProfiles" when media2 && (!camera.HasSecondMediaService || camera.RefusesMedia2Profiles) => NotSupported(name),
+            "GetProfiles" when media2 => Ok("<tr2:GetProfilesResponse>" + string.Concat(camera.Profiles.Select(Media2Profile)) + "</tr2:GetProfilesResponse>"),
             "GetProfiles" when camera.RefusesFirstMediaService => NotSupported(name),
             "GetProfiles" => Ok("<trt:GetProfilesResponse>" + string.Concat(camera.Profiles.Select(Profile)) + "</trt:GetProfilesResponse>"),
             "GetStreamUri" => camera.Profiles.FirstOrDefault(profile => profile.Token == token) is { } profile
@@ -151,7 +153,7 @@ public sealed partial class OnvifResponder(SimulatedCamera camera, TimeProvider 
                 : NoProfile(),
             "GetVideoEncoderConfigurations" when !media2 || !camera.HasSecondMediaService => NotSupported(name),
             "GetVideoEncoderConfigurations" => Find(token) is { } profile
-                ? Ok("<tr2:GetVideoEncoderConfigurationsResponse>" + (camera.ListsEveryEncoderConfiguration ? string.Concat(camera.Profiles.Select(Media2Configuration)) : Media2Configuration(profile)) + "</tr2:GetVideoEncoderConfigurationsResponse>")
+                ? Ok("<tr2:GetVideoEncoderConfigurationsResponse>" + (camera.ListsEveryEncoderConfiguration ? string.Concat(camera.Profiles.Select(Media2Configuration)) : camera.ListsOnlyFirstEncoderConfiguration ? Media2Configuration(camera.Profiles[0]) : Media2Configuration(profile)) + "</tr2:GetVideoEncoderConfigurationsResponse>")
                 : NoProfile(),
             "SetVideoEncoderConfiguration" when media2 && !camera.HasSecondMediaService => NotSupported(name),
             "SetVideoEncoderConfiguration" => SetEncoder(call),
@@ -262,7 +264,7 @@ public sealed partial class OnvifResponder(SimulatedCamera camera, TimeProvider 
             return $"<trt:Profiles token=\"{Escape(profile.Token)}\" fixed=\"true\"><tt:Name>{Escape(profile.Name)}</tt:Name>"
                 + $"<tt:VideoSourceConfiguration token=\"source\"><tt:Name>source</tt:Name><tt:UseCount>{Number(1)}</tt:UseCount><tt:SourceToken>source</tt:SourceToken>"
                 + $"<tt:Bounds x=\"0\" y=\"0\" width=\"{Number(profile.Width)}\" height=\"{Number(profile.Height)}\"/></tt:VideoSourceConfiguration>"
-                + $"<tt:VideoEncoderConfiguration token=\"enc_{Escape(profile.Token)}\"><tt:Name>{Escape(profile.Name)}</tt:Name><tt:UseCount>{Number(1)}</tt:UseCount>"
+                + $"<tt:VideoEncoderConfiguration token=\"enc_{Escape(profile.Token)}\"><tt:Name>{Escape(profile.Name)}</tt:Name><tt:UseCount>{Number(camera.SharedEncoderConfiguration ? 2 : 1)}</tt:UseCount>"
                 + $"<tt:Encoding>{Escape(encoder.Encoding)}</tt:Encoding>"
                 + $"<tt:Resolution><tt:Width>{Number(encoder.Width)}</tt:Width><tt:Height>{Number(encoder.Height)}</tt:Height></tt:Resolution>"
                 + $"<tt:Quality>{Fraction(encoder.Quality)}</tt:Quality>"
@@ -281,12 +283,18 @@ public sealed partial class OnvifResponder(SimulatedCamera camera, TimeProvider 
         lock (encoder)
         {
             return $"<tr2:Configurations token=\"enc_{Escape(profile.Token)}\" GovLength=\"{Number(encoder.GovLength)}\" Profile=\"{Escape(encoder.Profile)}\">"
-                + $"<tt:Name>{Escape(profile.Name)}</tt:Name><tt:UseCount>{Number(1)}</tt:UseCount><tt:Encoding>{Escape(encoder.Encoding)}</tt:Encoding>"
+                + $"<tt:Name>{Escape(profile.Name)}</tt:Name><tt:UseCount>{Number(camera.SharedEncoderConfiguration ? 2 : 1)}</tt:UseCount><tt:Encoding>{Escape(encoder.Encoding)}</tt:Encoding>"
                 + $"<tt:Resolution><tt:Width>{Number(encoder.Width)}</tt:Width><tt:Height>{Number(encoder.Height)}</tt:Height></tt:Resolution>"
                 + $"<tt:RateControl ConstantBitRate=\"{(encoder.ConstantBitRate ? "true" : "false")}\"><tt:FrameRateLimit>{Number(encoder.FrameRate)}</tt:FrameRateLimit><tt:BitrateLimit>{Number(encoder.BitrateKbps)}</tt:BitrateLimit></tt:RateControl>"
                 + $"<tt:Quality>{Fraction(encoder.Quality)}</tt:Quality></tr2:Configurations>";
         }
     }
+
+    /// <summary>The second media service's profile with the encoder configuration it names, as Type=VideoEncoder asks for it.</summary>
+    private string Media2Profile(SimulatedProfile profile) =>
+        $"<tr2:Profiles token=\"{Escape(profile.Token)}\" fixed=\"true\"><tr2:Name>{Escape(profile.Name)}</tr2:Name>"
+        + (camera.Media2ProfilesNameNoEncoder ? "<tr2:Configurations/>" : $"<tr2:Configurations><tr2:VideoEncoder token=\"enc_{Escape(profile.Token)}\"/></tr2:Configurations>")
+        + "</tr2:Profiles>";
 
     private Encoder EncoderOf(SimulatedProfile profile) =>
         _encoders.GetOrAdd(profile.Token, _ => new Encoder(profile));

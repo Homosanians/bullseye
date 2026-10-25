@@ -25,6 +25,16 @@ public interface ICameraSession : IDisposable
 
     /// <summary>Asks the camera for a keyframe now. False when the camera refuses.</summary>
     Task<bool> RequestKeyframeAsync(string profileToken, CancellationToken cancellation);
+
+    /// <summary>True when the profiles came from the second media service, which has no stream address call here.</summary>
+    bool ProfilesFromSecondService => false;
+
+    /// <summary>What was met finding the profiles, in the probe's fixed words.</summary>
+    IReadOnlyList<string> ProfileNotes => [];
+
+    /// <summary>The encoder configuration of each profile as the camera answers for it (the <c>encoders</c> mode).</summary>
+    Task<IReadOnlyList<ProfileEncoderReport>> ReadEncodersAsync(CancellationToken cancellation) =>
+        Task.FromResult<IReadOnlyList<ProfileEncoderReport>>([]);
 }
 
 /// <summary>Everything the probe does to the world outside its process, apart from printing.</summary>
@@ -187,6 +197,18 @@ public sealed class ProbeRun
 
             IStreamWatcher watcher = seams.WatchStreams(loggers);
             bool failed = false;
+            if (options.Encoders)
+            {
+                output.WriteLine(EncoderProbe.Header);
+                output.WriteLine(EncoderProbe.Rule);
+                foreach (RosterCamera camera in roster.Cameras)
+                {
+                    failed |= !await ProbeEncodersAsync(camera, login, cancellation).ConfigureAwait(false);
+                }
+
+                return failed ? 1 : 0;
+            }
+
             foreach (RosterCamera camera in roster.Cameras)
             {
                 failed |= !await ProbeCameraAsync(camera, login, watcher, cancellation).ConfigureAwait(false);
@@ -289,6 +311,48 @@ public sealed class ProbeRun
             rules.Current = new LogRuleSet(level, debug);
         }
 
+        /// <summary>The <c>encoders</c> mode for one camera: its rows, named by make, model and index. False when it could not be read.</summary>
+        private async Task<bool> ProbeEncodersAsync(RosterCamera camera, ProbeLogin login, CancellationToken cancellation)
+        {
+            using IDisposable? scope = _log.BeginScope(new Dictionary<string, object?>(StringComparer.Ordinal) { ["Camera"] = camera.ScopeValue });
+            string label = $"{Field(camera.Device.Name)} {Field(camera.Device.Hardware)}".Trim();
+            try
+            {
+                using ICameraSession session = seams.OpenCamera(camera.Device, login, loggers);
+                error.WriteLine($"[{camera.Name}] logging in...");
+                DeviceInformation info = await session.LogInAsync(cancellation).ConfigureAwait(false);
+                label = $"{Field(info.Manufacturer)} {Field(info.Model)}".Trim();
+                IReadOnlyList<ProfileEncoderReport> reports = await session.ReadEncodersAsync(cancellation).ConfigureAwait(false);
+                if (reports.Count == 0)
+                {
+                    foreach (string note in session.ProfileNotes)
+                    {
+                        error.WriteLine($"[{camera.Name}] {label}: {note}.");
+                    }
+
+                    error.WriteLine($"[{camera.Name}] no profiles found.");
+                    return false;
+                }
+
+                foreach (string row in EncoderProbe.Rows(string.Create(CultureInfo.InvariantCulture, $"{(label.Length == 0 ? UnknownCamera : label)} ({camera.Name})"), reports, Field))
+                {
+                    output.WriteLine(row);
+                }
+
+                return true;
+            }
+            catch (OnvifException refused)
+            {
+                ProbeLog.CameraFailed(_log, label.Length == 0 ? UnknownCamera : label, InWords(refused));
+                return false;
+            }
+            catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
+            {
+                error.WriteLine($"[{camera.Name}] the camera did not answer in time");
+                return false;
+            }
+        }
+
         /// <summary>Reads one camera and adds its rows. False when anything about it failed.</summary>
         private async Task<bool> ProbeCameraAsync(RosterCamera camera, ProbeLogin login, IStreamWatcher watcher, CancellationToken cancellation)
         {
@@ -306,6 +370,19 @@ public sealed class ProbeRun
                 IReadOnlyList<MediaProfile> profiles = await session.GetProfilesAsync(cancellation).ConfigureAwait(false);
                 string shown = Shown();
                 ProbeLog.Profiles(_log, shown, profiles.Count);
+                if (profiles.Count == 0 || session.ProfilesFromSecondService)
+                {
+                    foreach (string note in session.ProfileNotes)
+                    {
+                        error.WriteLine($"[{camera.Name}] {shown}: {note}.");
+                    }
+
+                    _rows.Add(profiles.Count == 0
+                        ? $"| {shown} | | no profiles found; the lines above say why | | | | | |"
+                        : $"| {shown} | | profiles found only in the second media service, whose streams this tool cannot open; try the encoders mode | | | | | |");
+                    return false;
+                }
+
                 error.WriteLine(string.Create(
                     CultureInfo.InvariantCulture,
                     $"[{camera.Name}] {shown}: {profiles.Count} profile(s), about 25 s each and up to one keyframe interval more"));

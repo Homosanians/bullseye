@@ -78,6 +78,18 @@ public sealed record SimulatedCamera(
     /// <summary>True for a camera that ignores the profile in GetVideoEncoderConfigurations of the second media service and lists the encoder configuration of every profile, the first profile's first.</summary>
     public bool ListsEveryEncoderConfiguration { get; init; }
 
+    /// <summary>True for a camera that ignores the profile in GetVideoEncoderConfigurations of the second media service and lists only the first profile's encoder configuration.</summary>
+    public bool ListsOnlyFirstEncoderConfiguration { get; init; }
+
+    /// <summary>True for a camera whose second media service lists profiles that name no encoder configuration.</summary>
+    public bool Media2ProfilesNameNoEncoder { get; init; }
+
+    /// <summary>True for a camera whose second media service refuses GetProfiles.</summary>
+    public bool RefusesMedia2Profiles { get; init; }
+
+    /// <summary>True for a camera that reports every encoder configuration as used by two profiles (UseCount 2).</summary>
+    public bool SharedEncoderConfiguration { get; init; }
+
     /// <summary>True for a camera whose encoder options list no resolution at all.</summary>
     public bool OffersNoResolutions { get; init; }
 

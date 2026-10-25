@@ -10,16 +10,20 @@ public sealed record ProbeOptions(
     bool Verbose,
     bool ShowHosts,
     bool Help,
+    bool Encoders,
     IReadOnlyList<string> DebugCameras,
     IReadOnlyList<string> Addresses,
     string? Problem)
 {
-    public const string Usage = "usage: cameraprobe [--verbose] [--show-hosts] [--debug-camera <index|host>] [address ...]";
+    public const string Usage = "usage: cameraprobe [--verbose] [--show-hosts] [--debug-camera <index|host>] [encoders] [address ...]";
+
+    /// <summary>An IP address, a name with a dot, or a URL. A bare word is a mistyped mode, not a host.</summary>
+    private static bool LooksLikeAddress(string argument) => argument.AsSpan().IndexOfAny('.', ':', '/') >= 0;
 
     public static ProbeOptions Parse(IReadOnlyList<string> arguments)
     {
         ArgumentNullException.ThrowIfNull(arguments);
-        bool verbose = false, showHosts = false, help = false;
+        bool verbose = false, showHosts = false, help = false, encoders = false;
         var debugCameras = new List<string>();
         var addresses = new List<string>();
         string? problem = null;
@@ -35,6 +39,9 @@ public sealed record ProbeOptions(
                 case "--show-hosts":
                     showHosts = true;
                     break;
+                case "encoders":
+                    encoders = true;
+                    break;
                 case "--help" or "-h":
                     help = true;
                     break;
@@ -45,7 +52,11 @@ public sealed record ProbeOptions(
                     problem ??= "--debug-camera needs a camera's index or host after it.";
                     break;
                 default:
-                    if (argument.StartsWith('-'))
+                    if (!argument.StartsWith('-') && !LooksLikeAddress(argument))
+                    {
+                        problem ??= $"Argument {i + 1} is neither a mode this tool knows (encoders) nor a camera's address.";
+                    }
+                    else if (argument.StartsWith('-'))
                     {
                         // Not repeated: a mistyped argument can be anything, an address included.
                         problem ??= $"Argument {i + 1} is not an option this tool knows.";
@@ -59,6 +70,6 @@ public sealed record ProbeOptions(
             }
         }
 
-        return new ProbeOptions(verbose, showHosts, help, debugCameras, addresses, problem);
+        return new ProbeOptions(verbose, showHosts, help, encoders, debugCameras, addresses, problem);
     }
 }

@@ -479,7 +479,49 @@ test('a resolution the camera holds is no error when its offer for that codec li
   const size = await screen.findByRole('combobox', { name: 'Main stream resolution' });
   expect(size).toHaveTextContent('1920×1080');
   expect(screen.queryByText(/Not offered for/)).not.toBeInTheDocument();
-  expect(screen.getByText("The camera doesn't offer other sizes for H.265.")).toBeVisible();
+  expect(screen.getByText('The camera lists no other sizes for H.265.')).toBeVisible();
+});
+
+test('a setting the camera shares with the main stream says so on the sub stream card', async () => {
+  const client = withEncoderAnswer((_url, init, answer) =>
+    init?.method === 'PUT' ? answer : { ...(answer as object), shared: true },
+  );
+  const [device] = await client.listDevices();
+  render(
+    <ApiContext value={client}>
+      <StreamTunePanel owner={{ device: device?.id ?? 'x' }} roles={['sub']} />
+    </ApiContext>,
+  );
+
+  expect(
+    await screen.findByText(
+      'This setting is shared with the main stream on this camera: a change here changes both.',
+    ),
+  ).toBeVisible();
+});
+
+test('no note about sizes is made when the camera holds none', async () => {
+  const client = withEncoderAnswer((_url, init, answer) =>
+    init?.method === 'PUT'
+      ? answer
+      : {
+          ...(answer as object),
+          current: {},
+          options: (answer as { options: object[] }).options.map((o) => ({
+            ...o,
+            resolutions: [],
+          })),
+        },
+  );
+  const [device] = await client.listDevices();
+  render(
+    <ApiContext value={client}>
+      <StreamTunePanel owner={{ device: device?.id ?? 'x' }} roles={['main']} />
+    </ApiContext>,
+  );
+
+  await screen.findByRole('combobox', { name: 'Main stream resolution' });
+  expect(screen.queryByText(/lists no other sizes/)).not.toBeInTheDocument();
 });
 
 test('problemsOf blames a value the camera does not hold, and never one it holds', () => {

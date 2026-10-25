@@ -25,22 +25,14 @@ public sealed partial class OnvifClient
     {
         if (media2)
         {
-            string reply = await PostAsync(
-                service,
-                $"<GetVideoEncoderConfigurations xmlns=\"{Media2Namespace}\"><ProfileToken>{SecurityElement.Escape(profileToken)}</ProfileToken></GetVideoEncoderConfigurations>",
-                signed: true,
-                cancellationToken).ConfigureAwait(false);
-            List<XElement> listed = [.. OnvifMessages.TryParse(reply)?.Descendants().Where(element => element.Name.LocalName == "Configurations") ?? []];
-            if (listed.Count == 1)
-            {
-                return listed[0];
-            }
-
-            // Some cameras ignore the profile and list every encoder configuration they have. The first one is then
-            // another stream's (the main stream's, usually), and reading it would show, and later set, its values on
-            // this stream. Take the one the profile itself names; if the profile does not say, none.
-            string? wanted = listed.Count > 1 ? await EncoderTokenOfAsync(service, profileToken, cancellationToken).ConfigureAwait(false) : null;
-            return wanted is null ? throw NoEncoder() : listed.FirstOrDefault(element => element.Attribute("token")?.Value == wanted) ?? throw NoEncoder();
+            // Some cameras ignore the profile and list every encoder configuration they have, or only the first or
+            // active one. Whatever comes back is another stream's (the main stream's, usually) unless its token is the
+            // one the profile itself names, and reading it would show, and later set, its values on this stream.
+            // So the profile is asked first, and only the configuration with its token is taken; none otherwise.
+            string wanted = await GetOwnEncoderTokenAsync(service, media2, profileToken, cancellationToken).ConfigureAwait(false) ?? throw NoEncoder();
+            return (await ListEncoderConfigurationsAsync(service, profileToken, cancellationToken).ConfigureAwait(false))
+                .FirstOrDefault(element => element.Attribute("token")?.Value == wanted)
+                ?? throw NoEncoder();
         }
 
         string profiles = await PostAsync(service, OnvifMessages.GetProfiles, signed: true, cancellationToken).ConfigureAwait(false);
@@ -69,12 +61,48 @@ public sealed partial class OnvifClient
         await PostAsync(service, request.ToString(SaveOptions.DisableFormatting), signed: true, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>The token of the video encoder configuration a profile holds, from the second media service's profile list; null when it names none.</summary>
-    private async Task<string?> EncoderTokenOfAsync(Uri service, string profileToken, CancellationToken cancellationToken)
+    /// <summary>
+    /// Every configuration the second media service lists when asked for those of one profile: one on a camera that
+    /// honours the filter, more (or another stream's) on one that does not. As the camera wrote them.
+    /// </summary>
+    public async Task<IReadOnlyList<XElement>> ListEncoderConfigurationsAsync(Uri media2Service, string profileToken, CancellationToken cancellationToken)
+    {
+        string reply = await PostAsync(
+            media2Service,
+            $"<GetVideoEncoderConfigurations xmlns=\"{Media2Namespace}\"><ProfileToken>{SecurityElement.Escape(profileToken)}</ProfileToken></GetVideoEncoderConfigurations>",
+            signed: true,
+            cancellationToken).ConfigureAwait(false);
+        return [.. OnvifMessages.TryParse(reply)?.Descendants().Where(element => element.Name.LocalName == "Configurations") ?? []];
+    }
+
+    /// <summary>The profiles the second media service lists (token and name only), for a camera whose first media service lists none.</summary>
+    public async Task<IReadOnlyList<MediaProfile>> GetMedia2ProfilesAsync(Uri media2Service, CancellationToken cancellationToken)
+    {
+        string reply = await PostAsync(
+            media2Service,
+            $"<GetProfiles xmlns=\"{Media2Namespace}\"><Type>VideoEncoder</Type></GetProfiles>",
+            signed: true,
+            cancellationToken).ConfigureAwait(false);
+        return [.. OnvifMessages.TryParse(reply)?.Descendants()
+            .Where(element => element.Name.LocalName == "Profiles" && !string.IsNullOrEmpty(element.Attribute("token")?.Value))
+            .Select(element => new MediaProfile(
+                element.Attribute("token")!.Value,
+                element.Elements().FirstOrDefault(child => child.Name.LocalName == "Name")?.Value ?? string.Empty,
+                null,
+                null,
+                null)) ?? []];
+    }
+
+    /// <summary>
+    /// The token of the video encoder configuration a profile itself holds, from the profile list of the same media
+    /// service; null when the profile names none. Asked afresh each time, so that a write can check its target
+    /// independently of the read that chose it.
+    /// </summary>
+    public async Task<string?> GetOwnEncoderTokenAsync(Uri service, bool media2, string profileToken, CancellationToken cancellationToken)
     {
         string reply = await PostAsync(
             service,
-            $"<GetProfiles xmlns=\"{Media2Namespace}\"><Type>VideoEncoder</Type></GetProfiles>",
+            media2 ? $"<GetProfiles xmlns=\"{Media2Namespace}\"><Type>VideoEncoder</Type></GetProfiles>" : OnvifMessages.GetProfiles,
             signed: true,
             cancellationToken).ConfigureAwait(false);
         return OnvifMessages.TryParse(reply)?.Descendants()
@@ -83,7 +111,7 @@ public sealed partial class OnvifClient
             .Attribute("token")?.Value;
     }
 
-    private static OnvifException NoEncoder() => new("The camera lists no video encoder for this profile.")
+    internal static OnvifException NoEncoder() => new("The camera lists no video encoder for this profile.")
     {
         Failure = OnvifFailure.Other,
         Check = "the profile has no video encoder configuration",

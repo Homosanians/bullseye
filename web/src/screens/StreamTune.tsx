@@ -558,6 +558,11 @@ export function StreamTuneCard({ tuner, measured, buttons }: CardProps) {
     <Card title={title}>
       <div className={styles.card}>
         {measuredLine && <p className={styles.measured}>Measured now: {measuredLine}.</p>}
+        {encoder.shared && (
+          <p className={styles.fact}>
+            {`This setting is shared with the ${tuner.role === 'main' ? 'sub' : 'main'} stream on this camera: a change here changes both.`}
+          </p>
+        )}
         <div className={styles.fields}>
           <div className={styles.field}>
             <Select
@@ -591,9 +596,9 @@ export function StreamTuneCard({ tuner, measured, buttons }: CardProps) {
               invalid={Boolean(fieldProblem('size'))}
             />
             {fieldProblem('size') && <p className={styles.error}>{fieldProblem('size')}</p>}
-            {sizes.length <= 1 && (
+            {draft.size !== '' && sizes.length <= 1 && (
               <p className={styles.fact}>
-                {`The camera doesn't offer other sizes for ${codecLabel(draft.encoding || codec?.encoding || 'H264')}.`}
+                {`The camera lists no other sizes for ${codecLabel(draft.encoding || codec?.encoding || 'H264')}.`}
               </p>
             )}
             {differs.size && <p className={styles.differs}>{differs.size}</p>}
