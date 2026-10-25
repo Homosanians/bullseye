@@ -39,6 +39,9 @@ public sealed class NotificationDispatcher : BackgroundService
     /// <summary>The most sends of one notice: the first and three retries.</summary>
     public static int MaxAttempts => RetryDelays.Count + 1;
 
+    /// <summary>The longest a channel's own <c>Retry-After</c> postpones a retry.</summary>
+    public static readonly TimeSpan MaxRetryAfter = TimeSpan.FromHours(1);
+
     private const int DueBatch = 50;
 
     private readonly IEventBus _bus;
@@ -313,12 +316,14 @@ public sealed class NotificationDispatcher : BackgroundService
     {
         string camera = notice.CameraId ?? "-";
         DeliveryOutcome outcome;
+        TimeSpan? retryAfter = null;
         try
         {
             using var limit = new CancellationTokenSource(SendLimit, _time);
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation, limit.Token);
             DeliveryResult result = await channel.DeliverAsync(user, notice, linked.Token).ConfigureAwait(false);
             outcome = result.Outcome;
+            retryAfter = result.RetryAfter;
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
@@ -344,6 +349,11 @@ public sealed class NotificationDispatcher : BackgroundService
                 break;
             case DeliveryOutcome.Retry when attempts < MaxAttempts:
                 TimeSpan delay = RetryDelays[attempts - 1];
+                if (retryAfter is { } asked && asked > delay)
+                {
+                    delay = asked > MaxRetryAfter ? MaxRetryAfter : asked;
+                }
+
                 _store.FinishDelivery(notice.EventId, notice.Phase, user.Id, channel.Name, DeliveryStates.Pending, _time.GetUtcNow() + delay);
                 ControlLog.NotificationWillRetry(_logger, channel.Name, notice.Trigger, camera, attempts, (int)delay.TotalMinutes);
                 break;

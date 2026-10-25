@@ -18,6 +18,7 @@ import { Logs } from './Logs';
 import { Placeholder } from './Placeholder';
 import { Settings as SettingsScreen } from './Settings';
 import { Recordings } from './Recordings';
+import { Search } from './Search';
 
 export interface ScreenProps {
   area: Area;
@@ -53,7 +54,7 @@ export const AREAS: readonly Area[] = [
     screen: Recordings,
     needs: 'playback',
   },
-  { id: 'search', label: 'Search', icon: ScanSearch, group: 'main', screen: Placeholder },
+  { id: 'search', label: 'Search', icon: ScanSearch, group: 'main', screen: Search },
   { id: 'rules', label: 'Rules', icon: Workflow, group: 'main', screen: Placeholder },
   { id: 'devices', label: 'Devices', icon: Cctv, group: 'main', screen: Devices },
   {

@@ -48,6 +48,7 @@ function BaseGallery() {
   const [confidence, setConfidence] = useState(60);
   const [receivers, setReceivers] = useState(['Ada', 'Lin']);
   const [modalOpen, setModalOpen] = useState(false);
+  const [wideOpen, setWideOpen] = useState(false);
 
   return (
     <div className={styles.page}>
@@ -72,6 +73,13 @@ function BaseGallery() {
               }}
             >
               Open modal
+            </Button>
+            <Button
+              onClick={() => {
+                setWideOpen(true);
+              }}
+            >
+              Open wide modal
             </Button>
           </div>
         </Card>
@@ -233,6 +241,21 @@ function BaseGallery() {
           </ToastRow>
         </Toast>
       </div>
+
+      {wideOpen && (
+        <Modal
+          title="Wide example"
+          size="wide"
+          onClose={() => {
+            setWideOpen(false);
+          }}
+        >
+          <p className={styles.intro}>
+            A modal for a picture: --size-modal-wide, 720 px at most and never wider than the
+            screen.
+          </p>
+        </Modal>
+      )}
 
       {modalOpen && (
         <Modal

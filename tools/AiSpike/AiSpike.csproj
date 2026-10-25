@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <!-- Block 1d, Task 1: a throwaway spike. Its code is not reused; its findings are the 1d spike notes. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Bullseye.Tools.AiSpike</RootNamespace>
+    <AssemblyName>aispike</AssemblyName>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- A spike: the style rules that ask for logging, localisation and sealed-ness of throwaway code are off. -->
+    <NoWarn>$(NoWarn);CA1303;CA1848;CA1849;CA2007;CA1305;CA1031;CA1307;CA1308;CA1812;CA1822;CA2000;CA1859;CA1861;CS8981;IDE0058</NoWarn>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Bullseye.Media.Domain\Bullseye.Media.Domain.csproj" />
+    <ProjectReference Include="..\..\src\Bullseye.Media.Mp4\Bullseye.Media.Mp4.csproj" />
+    <ProjectReference Include="..\..\src\Bullseye.Media.Ingest.Rtsp\Bullseye.Media.Ingest.Rtsp.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="FFmpeg.AutoGen" />
+    <PackageReference Include="Google.Protobuf" />
+    <PackageReference Include="Grpc.AspNetCore" />
+    <PackageReference Include="Grpc.Net.Client" />
+    <PackageReference Include="Grpc.Tools" PrivateAssets="all" />
+    <PackageReference Include="Intel.ML.OnnxRuntime.EP.OpenVINO" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Condition="'$(AiSpikeOrtVersion)' == ''" />
+    <!-- V6: a different ONNX Runtime can be tried with -p:AiSpikeOrtVersion=<version> (a VersionOverride of the central version). -->
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" VersionOverride="$(AiSpikeOrtVersion)" Condition="'$(AiSpikeOrtVersion)' != ''" />
+  </ItemGroup>
+  <ItemGroup>
+    <Protobuf Include="feed.proto" GrpcServices="Both" />
+  </ItemGroup>
+</Project>

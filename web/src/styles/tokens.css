@@ -48,6 +48,7 @@
 
   /* ---------- Colour: accent blue and its states ---------- */
   --color-accent: #006fff;                /* primary button, links, checked controls, active icon */
+  --color-accent-fill: var(--color-accent); /* the primary button's fill; dark darkens it so white text passes 4.5:1 */
   --color-accent-hover: #0062e0;          /* estimate: accent + 12 % black */
   --color-accent-pressed: #0056c7;        /* estimate: accent + 22 % black */
   --color-accent-disabled: #cce2ff;       /* accent at 20 % on white (disabled primary button) */
@@ -112,6 +113,9 @@
   --radius-round: 999px;                  /* radio, status dot, slider thumb, map cluster */
   --radius-card: 8px;                     /* setting group card, capsule tab track, side panel sections, callout */
 
+  /* ---------- Motion ---------- */
+  --motion-switch-fade: 150ms;            /* crossfade between two pictures of one camera (HQ and LQ, live or recorded); none under reduced motion */
+
   /* ---------- Border widths ---------- */
   --border-width: 1px;
 
@@ -146,6 +150,7 @@
   --size-slider-track: 4px;
   --size-slider-thumb: 16px;
   --size-modal: 340px;
+  --size-modal-wide: min(720px, 100%);   /* a modal that holds a picture (the Search quick player); the reference has none, so a layout width */
   --size-filter-sidebar: 244px;
   --size-settings-nav: 220px;
   /* Settings area (Task 42). */
@@ -217,28 +222,29 @@
     --color-surface-raised: #18191c;
     --color-surface-menu: #161719;
     --color-surface-pill: #33363b;
-  --color-surface-menu-active: #232528;
-  --color-text-on-accent-disabled: #8e9196;
     --color-surface-menu-active: #232528;
     --color-text-on-accent-disabled: #8e9196;
     --color-surface-warning: #33270f;
     --color-surface-danger: #3a1a1b;
     --color-border: #2a2c30;
-    --color-border-control: #4a4d52;
+    --color-border-control: #6a6e75;
     --color-text-primary: #e8e9eb;
     --color-text-secondary: #c2c4c8;
     --color-text-tertiary: #8e9196;
-    --color-text-placeholder: #5d6066;
+    --color-text-placeholder: #878b92;
     --color-text-tertiary-small: #9a9da2;
     --color-text-success: #4fd17a;
     --color-text-warning: #f5b13d;
     --color-text-danger: #ff6b6b;
     --color-text-accent: #5ea3ff;
+    --color-accent-fill: #0062e0;
+    --color-accent-hover: #0056c7;
+    --color-accent-pressed: #004aad;
     --color-accent-disabled: #1d3557;
     --color-accent-subtle: #13253d;
     --color-accent-line: #1d4f99;
     --color-focus-ring: #4d9bff;
-    --color-status-neutral: #5d6066;
+    --color-status-neutral: #70747b;
     --color-status-info: #4d9bff;
     --color-chart-grid: #2a2c30;
     --color-chart-axis-text: #8e9196;
@@ -268,24 +274,29 @@
   --color-surface-raised: #18191c;
   --color-surface-menu: #161719;
   --color-surface-pill: #33363b;
+  --color-surface-menu-active: #232528;
+  --color-text-on-accent-disabled: #8e9196;
   --color-surface-warning: #33270f;
   --color-surface-danger: #3a1a1b;
   --color-border: #2a2c30;
-  --color-border-control: #4a4d52;
+  --color-border-control: #6a6e75;
   --color-text-primary: #e8e9eb;
   --color-text-secondary: #c2c4c8;
   --color-text-tertiary: #8e9196;
-  --color-text-placeholder: #5d6066;
+  --color-text-placeholder: #878b92;
   --color-text-tertiary-small: #9a9da2;
   --color-text-success: #4fd17a;
   --color-text-warning: #f5b13d;
   --color-text-danger: #ff6b6b;
   --color-text-accent: #5ea3ff;
+  --color-accent-fill: #0062e0;
+  --color-accent-hover: #0056c7;
+  --color-accent-pressed: #004aad;
   --color-accent-disabled: #1d3557;
   --color-accent-subtle: #13253d;
   --color-accent-line: #1d4f99;
   --color-focus-ring: #4d9bff;
-  --color-status-neutral: #5d6066;
+  --color-status-neutral: #70747b;
   --color-status-info: #4d9bff;
   --color-chart-grid: #2a2c30;
   --color-chart-axis-text: #8e9196;

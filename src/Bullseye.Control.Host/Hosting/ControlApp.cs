@@ -3,10 +3,12 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json.Serialization;
+using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Ptz;
 using Bullseye.Control.Host.Adoption;
 using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Audit;
+using Bullseye.Control.Host.Cases;
 using Bullseye.Control.Host.Events;
 using Bullseye.Control.Host.Media;
 using Bullseye.Control.Host.Network;
@@ -14,9 +16,11 @@ using Bullseye.Control.Host.Notifications;
 using Bullseye.Control.Host.Ptz;
 using Bullseye.Control.Host.Search;
 using Bullseye.Control.Host.Store;
+using Bullseye.Control.Host.Time;
 using Bullseye.Control.Onvif;
 using Bullseye.Diagnostics;
 using Bullseye.Security;
+using Bullseye.Security.WebPush;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
 
@@ -49,6 +53,9 @@ public static class ControlApp
 
     /// <summary>The camera-credential key, in the key directory.</summary>
     public const string CameraKeyFileName = "control.key";
+
+    /// <summary>The file in the key directory that holds the box's VAPID key for Web Push.</summary>
+    public const string VapidKeyFileName = "push-vapid.key";
 
     private const string FromEnvironment = $"from {FirstAdminFromEnvironment.UserVariable} and {FirstAdminFromEnvironment.PasswordVariable}";
 
@@ -124,7 +131,8 @@ public static class ControlApp
             services.GetRequiredService<SettingsStore>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>(),
-            services.GetRequiredService<Meter>()));
+            services.GetRequiredService<Meter>(),
+            services.GetRequiredService<CaseStore>()));
         builder.Services.AddHostedService(services => services.GetRequiredService<MediaLink>());
         // The video relay (Task 28): the tickets it hands the media core, signed with the key file the core checks them with.
         builder.Services.AddSingleton(services => new MediaTickets(
@@ -133,6 +141,9 @@ public static class ControlApp
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
         builder.Services.AddSingleton(services => new VideoMeasurements(services.GetRequiredService<Meter>()));
         builder.Services.AddSingleton(_ => new RecordingRelayLimit());
+        // What the open live sockets have done, and the box's own CPU, for the stats overlay (task 88).
+        builder.Services.AddSingleton(services => new RelayRegistry(services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(services => new CpuMeter(services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(_ => new ViewAuditThrottle());
         builder.Services.AddSingleton(_ => new RefusedSignInFold());
         // Keyframe requests to cameras when a picture hands over to a stream (Task 49).
@@ -151,7 +162,14 @@ public static class ControlApp
             services.GetRequiredService<SettingsStore>(),
             services.GetRequiredService<ControlDatabase>(),
             services.GetRequiredService<TimeProvider>(),
-            services.GetRequiredService<PtzStopAlerts>()));
+            services.GetRequiredService<PtzStopAlerts>(),
+            services.GetRequiredService<CameraClockWatch>(),
+            services.GetRequiredService<CaseStore>(),
+            services.GetRequiredService<CameraEventPaths>()));
+
+        // Cases (Phase 1b, Task 18): the cases and clips, and the reader that copies their segments into the archive.
+        builder.Services.AddSingleton(services => new CaseStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(services => new SegmentReader(services.GetRequiredService<IMediaCore>(), services.GetRequiredService<MediaTickets>()));
 
         // The adoption wizard: discovery, the ONVIF reader and the adoptions in progress. A test swaps
         // CameraDiscovery and OnvifConnector in configure, so no test sends to the network.
@@ -229,7 +247,8 @@ public static class ControlApp
             services.GetRequiredService<CameraStore>(),
             services.GetRequiredService<MediaLink>(),
             services.GetRequiredService<TimeProvider>(),
-            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.AdoptionCategory)));
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.AdoptionCategory),
+            services.GetRequiredService<CameraClockWatch>()));
 
         // A camera stream's encoder over ONVIF (Task 58): through the connector that judges certificates, at most one set per camera every two seconds.
         builder.Services.AddSingleton(services => new StreamTuning(
@@ -241,6 +260,7 @@ public static class ControlApp
         // PTZ (Task 65): leases, one open session per camera driven, moves held to ten a second, the self-test and the presets.
         builder.Services.AddSingleton(new PtzOptions());
         builder.Services.AddSingleton<PtzStopAlerts>();
+        builder.Services.AddSingleton<PtzRoundTrips>();
         builder.Services.AddSingleton(services => new PtzLeases(services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton<PtzConnect>(services =>
         {
@@ -283,6 +303,27 @@ public static class ControlApp
         builder.Services.AddHostedService(services => new PtzShutdown(services.GetRequiredService<PtzService>()));
         builder.Services.AddHostedService(services => services.GetRequiredService<PtzIdleHome>());
 
+        // The box's time and the cameras' clocks (Phase 1b, Task 34). A test swaps NtpQuery, so no test sends to a network.
+        builder.Services.AddSingleton(services => new SntpClient(services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton<NtpQuery>(services =>
+        {
+            SntpClient client = services.GetRequiredService<SntpClient>();
+            return (server, cancellation) => client.QueryAsync(server, BoxTimeService.QueryLimit, cancellation);
+        });
+        builder.Services.AddSingleton(services => new BoxTimeService(
+            services.GetRequiredService<SettingsStore>(),
+            services.GetRequiredService<NtpQuery>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>()));
+        builder.Services.AddSingleton(services => new CameraClockWatch(
+            services.GetRequiredService<CameraStore>(),
+            services.GetRequiredService<SettingsStore>(),
+            services.GetRequiredService<OnvifConnector>(),
+            services.GetRequiredService<IEventBus>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>()));
+        builder.Services.AddHostedService<ClockServices>();
+
         // The event log, the event bus, the system events and the audit writer (Phase 1b, Task 10): logs.sqlite, beside the control database.
         builder.Services.AddSingleton(services => LogDatabase.Open(
             Path.Combine(options.DataDirectory, LogDatabase.FileName),
@@ -314,6 +355,28 @@ public static class ControlApp
             services.GetRequiredService<OpenEvents>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>()));
+        // Camera events by PullPoint (Task 35). Events are dated by the offsets the camera clock watch (Task 34) measures; a camera whose offset is
+        // not known yet has its events dated by their arrival, and their data says so.
+        builder.Services.AddSingleton(TopicMaps.Builtin());
+        builder.Services.AddSingleton(new CameraEventOptions());
+        builder.Services.AddSingleton(services => new CameraEventPaths(services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton<ICameraClockOffsets>(services => new CameraClockOffsets(services.GetRequiredService<CameraClockWatch>()));
+        builder.Services.AddSingleton(services => new OnvifCameraEvents(
+            services.GetRequiredService<OnvifConnector>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>()));
+        builder.Services.AddSingleton<CameraEventsConnect>(services => services.GetRequiredService<OnvifCameraEvents>().OpenAsync);
+        builder.Services.AddSingleton(services => new CameraEventWatch(
+            services.GetRequiredService<CameraStore>(),
+            services.GetRequiredService<OpenEvents>(),
+            services.GetRequiredService<CameraEventsConnect>(),
+            services.GetRequiredService<TopicMap>(),
+            services.GetRequiredService<ICameraClockOffsets>(),
+            services.GetRequiredService<CameraEventPaths>(),
+            services.GetRequiredService<CameraEventOptions>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>(),
+            services.GetRequiredService<Meter>()));
         builder.Services.AddSingleton(services => new EventLogPurge(
             services.GetRequiredService<EventStore>(),
             services.GetRequiredService<SettingsStore>(),
@@ -352,6 +415,26 @@ public static class ControlApp
         // The mail server is read from the mail settings once Task 16 stores them; until then there is none to check.
         // Task 16 must validate the host and port it passes in here.
         builder.Services.AddSingleton(services => new ConnectivityCheck(services.GetRequiredService<IHttpClientFactory>(), services.GetRequiredService<TimeProvider>(), () => null));
+
+        // Task 17: browser push. The box's VAPID key is made once (push-vapid.key) and kept. One named client, "push": 5 s to connect,
+        // 10 s in all, no redirect, no cookie, so a hung push service cannot stall the notifications behind it.
+        builder.Services.AddSingleton(services => new VapidSigner(VapidKey(options), services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddHttpClient(WebPushSender.ClientName, client => client.Timeout = WebPushSender.Limit)
+            .ConfigurePrimaryHttpMessageHandler(WebPushSender.CreateHandler)
+            .RemoveAllLoggers();
+        builder.Services.AddSingleton(new PushHosts(PushEndpoints.ExtraHostsFromEnvironment()));
+        builder.Services.AddSingleton<IPushSender>(services => new WebPushSender(
+            services.GetRequiredService<IHttpClientFactory>(),
+            services.GetRequiredService<VapidSigner>(),
+            () => services.GetRequiredService<AccountStore>().ListUsers().FirstOrDefault(user => user.Role == Bullseye.Control.Domain.Access.Role.Admin && !string.IsNullOrEmpty(user.Email))?.Email,
+            services.GetRequiredService<PushHosts>().Extra,
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>()));
+        builder.Services.AddSingleton<INotificationChannel>(services => new PushChannel(
+            services.GetRequiredService<PushSubscriptionStore>(),
+            services.GetRequiredService<IPushSender>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>()));
 
         builder.Services.AddProblemDetails(problems => problems.CustomizeProblemDetails = context =>
         {
@@ -499,11 +582,16 @@ public static class ControlApp
         PtzApi.Map(api);
         SettingsApi.Map(api);
         VideoApi.Map(api);
+        StreamStatsApi.Map(api);
         EventsApi.Map(api);
+        CameraEventsApi.Map(api);
         LogsApi.Map(api);
         NotificationsApi.Map(api);
+        PushApi.Map(api);
         NetworkApi.Map(api);
         SearchApi.Map(api);
+        CasesApi.Map(api);
+        TimeApi.Map(api);
 
         // Whatever under api/ matches no route is a problem in JSON, never the web app's page;
         // also a path with a dot in it, and a version that does not exist.
@@ -616,6 +704,18 @@ public static class ControlApp
             default:
                 break;
         }
+    }
+
+    /// <summary>The box's VAPID key (a P-256 key, PKCS#8), made the first time and kept in the key directory.</summary>
+    private static byte[] VapidKey(ControlOptions options)
+    {
+        string path = Path.Combine(options.Keys, VapidKeyFileName);
+        KeyFile.CreateOnce(path, () =>
+        {
+            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            return key.ExportPkcs8PrivateKey();
+        });
+        return File.ReadAllBytes(path);
     }
 
     private static SecretBox CameraKey(ControlOptions options)

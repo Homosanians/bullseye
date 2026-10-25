@@ -181,6 +181,36 @@ public class DesiredConfigurationBuilderTests
     }
 
     [Fact]
+    public void Locked_ranges_are_built_from_the_clips_of_stored_cameras_only()
+    {
+        DateTimeOffset noon = new(2026, 10, 13, 12, 0, 0, TimeSpan.Zero);
+        IReadOnlyList<StoredCamera> cameras =
+        [
+            new StoredCamera(Camera("gate"), Two("gate")),
+            new StoredCamera(Camera("yard"), null),
+        ];
+        var settings = new StoredSettings(SettingsLayer.Empty, new Dictionary<string, SettingsLayer>(), [], new Dictionary<string, long>());
+
+        Wire.DesiredConfiguration desired = DesiredConfigurationBuilder.Build(
+            9,
+            cameras,
+            settings,
+            locked:
+            [
+                ("gate", noon, noon.AddMinutes(10)),
+                ("gate", noon.AddMinutes(10), noon.AddMinutes(20)),
+                ("yard", noon, noon.AddMinutes(1)),
+                ("gone", noon, noon.AddMinutes(5)),
+            ]);
+
+        // Merged where they touch; the kept camera counts as stored; the camera that is not stored is left out; the end is exclusive.
+        Assert.Equal(
+            [("gate", noon.ToUnixTimeMilliseconds(), noon.AddMinutes(20).ToUnixTimeMilliseconds()), ("yard", noon.ToUnixTimeMilliseconds(), noon.AddMinutes(1).ToUnixTimeMilliseconds())],
+            desired.LockedRanges.Select(range => (range.CameraId, range.StartUnixMs, range.EndUnixMs)));
+        Assert.Empty(DesiredConfigurationBuilder.Build(9, cameras, settings).LockedRanges);
+    }
+
+    [Fact]
     public void Version_zero_is_never_built_since_the_media_core_refuses_it()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => DesiredConfigurationBuilder.Build(0, [], Two, SettingsLayer.Empty, new Dictionary<string, SettingsLayer>()));

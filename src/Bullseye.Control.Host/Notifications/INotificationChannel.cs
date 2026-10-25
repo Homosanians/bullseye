@@ -24,7 +24,11 @@ public enum DeliveryOutcome
 
 /// <param name="Outcome">How it went.</param>
 /// <param name="Problem">Plain words for the user when it did not go; never the text of an exception or a server's answer. Not logged.</param>
-public sealed record DeliveryResult(DeliveryOutcome Outcome, string? Problem);
+public sealed record DeliveryResult(DeliveryOutcome Outcome, string? Problem)
+{
+    /// <summary>For a <see cref="DeliveryOutcome.Retry"/>: the wait the service asked for (<c>Retry-After</c>). The dispatcher waits at least this long, up to an hour.</summary>
+    public TimeSpan? RetryAfter { get; init; }
+}
 
 /// <summary>
 /// A way of reaching a user: e-mail (Task 16) and push (Task 17) plug in here, registered as

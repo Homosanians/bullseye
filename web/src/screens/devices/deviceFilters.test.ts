@@ -74,6 +74,7 @@ test('every filter, the view, the sort and the open camera survive a trip throug
       mode: ['never'],
       resolution: ['4K'],
       needsLogin: true,
+      alerts: true,
     },
     view: 'grid',
     sort: { key: 'address', direction: 'descending' },
@@ -124,7 +125,7 @@ test('values the app does not know are left out of what is read, not trusted', (
 
 test('the search looks in the name, the model and the address, ignoring case', () => {
   const shown = (query: string) =>
-    applyFilters(ALL, { ...EMPTY_FILTERS, query }, NO_LOGIN).map((d) => d.id);
+    applyFilters(ALL, { ...EMPTY_FILTERS, query }, NO_LOGIN, NO_LOGIN).map((d) => d.id);
   expect(shown('YARD')).toEqual(['yard']);
   expect(shown('turret')).toEqual(['hall', 'cellar']);
   expect(shown('  ')).toEqual(['gate', 'yard', 'hall', 'cellar']);
@@ -132,7 +133,7 @@ test('the search looks in the name, the model and the address, ignoring case', (
 
 test('values of one group widen the list, and groups narrow it', () => {
   const shown = (filters: Partial<typeof EMPTY_FILTERS>) =>
-    applyFilters(ALL, { ...EMPTY_FILTERS, ...filters }, NO_LOGIN).map((d) => d.id);
+    applyFilters(ALL, { ...EMPTY_FILTERS, ...filters }, NO_LOGIN, NO_LOGIN).map((d) => d.id);
   expect(shown({ status: ['online', 'unreachable'] })).toEqual(['gate', 'yard', 'hall']);
   expect(shown({ status: ['online', 'unreachable'], model: ['Turret HD'] })).toEqual(['hall']);
   expect(shown({ mode: ['never'] })).toEqual(['hall']);
@@ -141,13 +142,15 @@ test('values of one group widen the list, and groups narrow it', () => {
 
 test('"needs its login" keeps the cameras whose login cannot be opened', () => {
   expect(
-    applyFilters(ALL, { ...EMPTY_FILTERS, needsLogin: true }, new Set(['hall'])).map((d) => d.id),
+    applyFilters(ALL, { ...EMPTY_FILTERS, needsLogin: true }, new Set(['hall']), NO_LOGIN).map(
+      (d) => d.id,
+    ),
   ).toEqual(['hall']);
 });
 
 test('a facet counts what checking it would show, given the other groups and the search', () => {
   const filters = { ...EMPTY_FILTERS, status: ['online' as const], query: 'u' };
-  const groups = facets(ALL, filters, new Set(['hall']));
+  const groups = facets(ALL, filters, new Set(['hall']), NO_LOGIN);
 
   // The search keeps gate, hall and cellar ("u" is in their models).
   expect(groups.status).toEqual([
@@ -163,10 +166,11 @@ test('a facet counts what checking it would show, given the other groups and the
     { value: 'Turret HD', label: 'Turret HD', count: 0, checked: false },
   ]);
   expect(groups.needsLogin).toEqual({ count: 0, checked: false });
+  expect(groups.alerts).toEqual({ count: 0, checked: false });
 });
 
 test('a checked value stays listed when nothing has it any more, so it can be unchecked', () => {
-  const groups = facets(ALL, { ...EMPTY_FILTERS, model: ['Gone 8K'] }, NO_LOGIN);
+  const groups = facets(ALL, { ...EMPTY_FILTERS, model: ['Gone 8K'] }, NO_LOGIN, NO_LOGIN);
   expect(groups.model.find((option) => option.value === 'Gone 8K')).toEqual({
     value: 'Gone 8K',
     label: 'Gone 8K',

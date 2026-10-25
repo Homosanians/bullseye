@@ -14,12 +14,18 @@ public sealed record ProbeOptions(
     IReadOnlyList<string> Addresses,
     string? Problem)
 {
-    public const string Usage = "usage: cameraprobe [--verbose] [--show-hosts] [--debug-camera <index|host>] [address ...]";
+    public const string Usage = "usage: cameraprobe [events] [--verbose] [--show-hosts] [--debug-camera <index|host>] [address ...]";
+
+    /// <summary>
+    /// True for <c>cameraprobe events</c>: instead of watching streams, list the topics each camera says it sends, listen for about
+    /// half a minute for what it does send, and print topic paths and item names only. For filling in the topic map.
+    /// </summary>
+    public bool Events { get; init; }
 
     public static ProbeOptions Parse(IReadOnlyList<string> arguments)
     {
         ArgumentNullException.ThrowIfNull(arguments);
-        bool verbose = false, showHosts = false, help = false;
+        bool verbose = false, showHosts = false, help = false, events = false;
         var debugCameras = new List<string>();
         var addresses = new List<string>();
         string? problem = null;
@@ -29,6 +35,9 @@ public sealed record ProbeOptions(
             string argument = arguments[i];
             switch (argument)
             {
+                case "events" when i == 0:
+                    events = true;
+                    break;
                 case "--verbose":
                     verbose = true;
                     break;
@@ -59,6 +68,6 @@ public sealed record ProbeOptions(
             }
         }
 
-        return new ProbeOptions(verbose, showHosts, help, debugCameras, addresses, problem);
+        return new ProbeOptions(verbose, showHosts, help, debugCameras, addresses, problem) { Events = events };
     }
 }

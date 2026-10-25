@@ -13,6 +13,8 @@
     <Using Include="Xunit" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\..\src\Bullseye.Ai.Domain\Bullseye.Ai.Domain.csproj" />
+    <ProjectReference Include="..\..\src\Bullseye.Ai.Host\Bullseye.Ai.Host.csproj" />
     <ProjectReference Include="..\..\src\Bullseye.Media.Domain\Bullseye.Media.Domain.csproj" />
     <ProjectReference Include="..\..\src\Bullseye.Control.Domain\Bullseye.Control.Domain.csproj" />
     <ProjectReference Include="..\..\src\Bullseye.Media.Mp4\Bullseye.Media.Mp4.csproj" />
@@ -25,6 +27,8 @@
     <ProjectReference Include="..\..\src\Bullseye.Diagnostics\Bullseye.Diagnostics.csproj" />
     <ProjectReference Include="..\..\src\Bullseye.Control.Onvif\Bullseye.Control.Onvif.csproj" />
     <ProjectReference Include="..\..\tools\CameraProbe\CameraProbe.csproj" />
+    <!-- The spike's packages carry native libraries for every platform (640 MB); the test only reads the assembly. -->
+    <ProjectReference Include="..\..\tools\AiSpike\AiSpike.csproj" ExcludeAssets="all" />
     <ProjectReference Include="..\..\src\Bullseye.Security\Bullseye.Security.csproj" />
     <ProjectReference Include="..\..\tools\CameraSim\Onvif\CameraSim.Onvif.csproj" />
     <ProjectReference Include="..\..\src\Bullseye.Contracts\Bullseye.Contracts.csproj" />

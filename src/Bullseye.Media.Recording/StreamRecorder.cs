@@ -272,6 +272,11 @@ public sealed class StreamRecorder
     /// <summary>Says whether <see cref="ReportsLost"/> was true, and clears it; the host reconciles when this returns true.</summary>
     public bool TakeReportsLost() => _report?.TakeReportsLost() ?? false;
 
+    private StallMark? _lastStall;
+
+    /// <summary>The last stall marked as a gap (it is kept even when the gap was merged into another); null when there has been none. May be read from any thread.</summary>
+    public StallMark? LastStall => Volatile.Read(ref _lastStall);
+
     public RecorderCounters Counters => new(
         Volatile.Read(ref _segmentsCompleted),
         Volatile.Read(ref _fragmentsWritten),
@@ -529,6 +534,7 @@ public sealed class StreamRecorder
         if (!routine || step > routineMax + (routineMax / 2))
         {
             _gaps.Add(new PendingGap(start, end));
+            Volatile.Write(ref _lastStall, new StallMark(new MediaTime(start).ToUtc(), TimeSpan.FromTicks((end - start) * TimeSpan.TicksPerSecond / MediaTime.ClockRate)));
             if (_gaps.Count > _maxGaps)
             {
                 MergeNearestGaps();

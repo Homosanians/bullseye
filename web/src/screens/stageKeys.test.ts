@@ -139,3 +139,12 @@ test('a menu opened by hover does not count as open; one opened any other way do
   element('<ul role="menu" data-stage-menu></ul>');
   expect(aMenuIsOpen()).toBe(true);
 });
+
+test('Shift+D is the stats overlay in both modes, and no other modifier makes it so', () => {
+  expect(live(press('D', { shiftKey: true }))).toEqual({ type: 'stats' });
+  expect(playback(press('d', { shiftKey: true }))).toEqual({ type: 'stats' });
+  expect(live(press('d'))).toBeNull();
+  expect(live(press('D', { shiftKey: true, ctrlKey: true }))).toBeNull();
+  expect(live(press('D', { shiftKey: true }), true)).toBeNull();
+  expect(live(press('D', { shiftKey: true }, element('<input type="text">')))).toBeNull();
+});

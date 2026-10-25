@@ -63,6 +63,30 @@ public static class AlertKinds
     /// </summary>
     public const string CameraCertificateUntrusted = "camera-certificate-untrusted";
 
+    /// <summary>
+    /// Warning: a case holds clips, and the recorder is older than the contract that can keep locked footage, so it ignores the
+    /// lock and retention may delete the footage of those clips. Update the recorder.
+    /// </summary>
+    public const string CaseLocksUnsupported = "case-locks-unsupported";
+
+    /// <summary>
+    /// Warning, for a camera: its clock is more than 5 s from the box's, so the times in its own events are off by that much. It names the
+    /// camera and the offset, and ends when the offset is 5 s or less. A health alert only: no notification is sent.
+    /// </summary>
+    public const string CameraClockDrift = "camera-clock-drift";
+
+    /// <summary>
+    /// Warning, for a camera: it refused the box's change of its time, its time zone or its NTP server. It names the camera and says which,
+    /// in the box's words. Ends when the camera takes a set, or its clock setting is Off.
+    /// </summary>
+    public const string CameraClockRefused = "camera-clock-refused";
+
+    /// <summary>
+    /// Warning, for a camera: it had a working event subscription, lost it, and the box could not make a new one for 5 minutes (Tasks 35 and 36).
+    /// A camera that never had one raises nothing; its panel says it sends no events. Ends with the next good pull.
+    /// </summary>
+    public const string CameraEventsFailing = "camera-events-failing";
+
     // ----- Raised by the media core (media_core.proto, Alert.kind) and passed on -----
 
     public const string DiskTooSlow = "disk-too-slow";
@@ -125,7 +149,7 @@ public static class AlertKinds
     public static IReadOnlyList<string> All { get; } =
     [
         MediaCoreUnreachable, CameraNeedsLogin, CameraRefused, CameraNotRecorded, ConfigurationRefused, ConfigurationReplacementHeld,
-        DatabaseBehindMediaCore, SettingsUnreadable, CameraRecordDamaged, RetentionTargetNotMet, CameraCertificateChanged, CameraCertificateUntrusted, PtzStopFailing,
+        DatabaseBehindMediaCore, SettingsUnreadable, CameraRecordDamaged, RetentionTargetNotMet, CameraCertificateChanged, CameraCertificateUntrusted, PtzStopFailing, CaseLocksUnsupported, CameraClockDrift, CameraClockRefused, CameraEventsFailing,
         DiskTooSlow, StorageFailing, StreamStopped, FilesystemUnreadable, IndexRebuilt, RetentionPolicyInvalid,
         RetentionLimitNotMet, RetentionLockedExceedsLimit, RetentionLimitUnreachable, RetentionDeleteFailed,
         SavedConfigurationUnreadable, IndexRowInvalid, ConfigurationNotSaved, WriteQueueBudgetTooSmall, IndexIncomplete, RetentionShortHistory, CameraClockRateCorrected,
