@@ -6,7 +6,7 @@
  *
  * `requestVideoFrameCallback` says it exactly where the browser has it. Chrome often presents a
  * paused, seeked frame without a frame callback, and some browsers have none, so `seeked`,
- * `loadeddata` and `playing` count too, when the element has a decoded frame at the time
+ * `loadeddata`, `playing` and `timeupdate` count too, when the element has a decoded frame at the time
  * (`readyState` of HAVE_CURRENT_DATA or more). The wait has no end of its own: a frame that is
  * slow is said to be (`onSlow`, once) and the old frame stays; the owner of the wait gives up
  * when its stream stops or fails.
@@ -25,7 +25,7 @@ export interface FrameSource {
 }
 
 const HAVE_CURRENT_DATA = 2;
-const EVENTS = ['seeked', 'loadeddata', 'playing'] as const;
+const EVENTS = ['seeked', 'loadeddata', 'playing', 'timeupdate'] as const;
 
 /**
  * Runs `done` once, when `video` has presented a frame from now on. `onSlow` runs once if that

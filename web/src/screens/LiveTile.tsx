@@ -677,12 +677,46 @@ export function LiveTile({
   useEffect(() => {
     const canvas = previewHold.current;
     if (!canvas) return;
-    const show = (on: boolean) => {
-      if (on && holdFrame(holdSource.current, canvas)) canvas.dataset.held = '';
-      else delete canvas.dataset.held;
+    let shrink: ReturnType<typeof setTimeout> | undefined;
+    /** The copy is let go of: no memory is kept for a frame no one sees. */
+    const empty = () => {
+      canvas.width = 0;
+      canvas.height = 0;
+    };
+    const show = (on: boolean, discard = false) => {
+      clearTimeout(shrink);
+      if (on) {
+        // Held already: the copy stays. A second switch before the first has a frame finds an
+        // empty video, and copying that would drop the hold.
+        if (canvas.hasAttribute('data-held') || holdFrame(holdSource.current, canvas, true)) {
+          canvas.dataset.held = '';
+        } else {
+          delete canvas.dataset.held;
+        }
+        return;
+      }
+      delete canvas.dataset.held;
+      if (discard) {
+        empty();
+        return;
+      }
+      // Let go once the fade over the new picture has ended (none with reduced motion).
+      const fade = Math.max(
+        0,
+        ...getComputedStyle(canvas)
+          .transitionDuration.split(',')
+          .map((time) => parseFloat(time) * (time.includes('ms') ? 1 : 1000) || 0),
+      );
+      shrink = setTimeout(() => {
+        if (!canvas.hasAttribute('data-held')) empty();
+      }, fade);
     };
     show(pictureHold.on);
-    return pictureHold.subscribe(show);
+    const unsubscribe = pictureHold.subscribe(show);
+    return () => {
+      clearTimeout(shrink);
+      unsubscribe();
+    };
   }, [pictureHold, holdSource, holdCanvasMade]);
   const checkSession = grid?.checkSession;
 
@@ -1046,7 +1080,7 @@ export function LiveTile({
           {holdCanvasMade && (
             <canvas
               ref={previewHold}
-              className={styles.stageHold}
+              className={`${styles.stageHold} ${styles.stageHoldFade}`}
               data-testid="preview-hold"
               aria-hidden="true"
             />

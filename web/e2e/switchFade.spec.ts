@@ -89,6 +89,92 @@ for (const size of [
   });
 }
 
+/*
+ * The mocked box has no picture, so a recorded video never has a frame. To run the hold in a real
+ * browser anyway, the page pretends its videos have a decoded 640 x 360 picture while
+ * `window.__frame` is true (a canvas copy of a video with nothing in it draws nothing, and does
+ * not fail). The mocked box also says at once that it has nothing to play, which lets the hold go;
+ * a switch is therefore sampled while it lasts, and a double switch within one task.
+ */
+async function pretendPictures(page: Page) {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __frame: boolean };
+    w.__frame = true;
+    Object.defineProperty(HTMLMediaElement.prototype, 'readyState', {
+      configurable: true,
+      get: () => (w.__frame ? 4 : 0),
+    });
+    Object.defineProperty(HTMLVideoElement.prototype, 'videoWidth', { get: () => 640 });
+    Object.defineProperty(HTMLVideoElement.prototype, 'videoHeight', { get: () => 360 });
+  });
+}
+
+/** What the tile shows of a recording now: the held frame (rendered and visible) and the video's readyState. */
+function recordingNow(tile: Locator) {
+  return tile.evaluate((figure) => {
+    const hold = figure.querySelector<HTMLCanvasElement>('[data-testid="preview-hold"]');
+    const video = figure.querySelector<HTMLVideoElement>('video[class*="tileRecorded"]');
+    const style = hold ? getComputedStyle(hold) : null;
+    return {
+      held:
+        hold !== null &&
+        hold.hasAttribute('data-held') &&
+        style?.visibility === 'visible' &&
+        Number(style.opacity) > 0,
+      ready: (video?.readyState ?? 0) >= 2,
+      width: hold?.width ?? -1,
+    };
+  });
+}
+
+test('across a switch in Playback, at every sample the held frame is shown or the recording has a frame; the copy is let go after', async ({
+  page,
+}) => {
+  await pretendPictures(page);
+  await page.clock.install();
+  await page.goto(`./#/live/gate?at=${Date.now() - 80 * 60_000}`);
+  const tile = page.locator('figure[data-device="gate"]');
+  await expect(tile).toHaveAttribute('data-mode', 'playback');
+  await page.clock.runFor(500);
+
+  await tile.getByRole('radio', { name: /Low quality/ }).check({ force: true });
+  const samples = [];
+  for (let step = 0; step < 20; step++) {
+    samples.push(await recordingNow(tile));
+    await page.clock.runFor(15);
+  }
+
+  expect(samples.every((sample) => sample.held || sample.ready)).toBe(true);
+  // The hold is over (the mocked box has nothing to play) and the fade has run: nothing is kept.
+  await page.clock.runFor(500);
+  expect((await recordingNow(tile)).width).toBe(0);
+});
+
+test('a second switch before the first has a frame keeps the hold', async ({ page }) => {
+  await pretendPictures(page);
+  await page.goto(`./#/live/gate?at=${Date.now() - 80 * 60_000}`);
+  const tile = page.locator('figure[data-device="gate"]');
+  await expect(tile).toHaveAttribute('data-mode', 'playback');
+  await expect(tile.getByRole('radio', { name: /High quality/ })).toBeChecked();
+
+  const after = await page.evaluate(() => {
+    const w = window as unknown as { __frame: boolean };
+    const radio = (label: string) =>
+      document.querySelector<HTMLInputElement>(`input[type="radio"][aria-label^="${label}"]`);
+    const canvas = document.querySelector<HTMLCanvasElement>('[data-testid="preview-hold"]');
+    radio('Low quality')?.click();
+    const first = { held: canvas?.hasAttribute('data-held'), width: canvas?.width };
+    // The new source has no picture yet, and the other quality is asked for.
+    w.__frame = false;
+    radio('High quality')?.click();
+    return { first, held: canvas?.hasAttribute('data-held'), width: canvas?.width };
+  });
+
+  expect(after.first.held).toBe(true);
+  expect(after.held).toBe(true);
+  expect(after.width).toBe(after.first.width);
+});
+
 test('the fade is 150 ms on the held frame and on the picture that takes over, and none under reduced motion', async ({
   page,
 }) => {

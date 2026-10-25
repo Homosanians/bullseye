@@ -37,6 +37,19 @@ test('a paused, seeked frame that comes without a frame callback counts, once a 
   expect(done).toHaveBeenCalledTimes(1);
 });
 
+test('a time update with a decoded frame counts, for a paused video that shows no frame callback', () => {
+  const video = new FakeVideo();
+  const done = vi.fn();
+  onNextFrame(video, done);
+
+  video.emit('timeupdate');
+  expect(done).not.toHaveBeenCalled();
+  video.readyState = 2;
+  video.emit('timeupdate');
+
+  expect(done).toHaveBeenCalledTimes(1);
+});
+
 test('a browser without frame callbacks is told by loadeddata', () => {
   const video = new FakeVideo();
   Object.defineProperty(video, 'requestVideoFrameCallback', { value: undefined });

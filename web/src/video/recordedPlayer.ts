@@ -568,6 +568,10 @@ export class RecordedPlayer {
 
   private end(): void {
     this.runs += 1;
+    // The wait for a frame was for this run's source; a new run waits for its own.
+    this.cancelFrameWait?.();
+    this.cancelFrameWait = null;
+    this.frameSlow = false;
     const run = this.run;
     if (run) {
       run.abort.abort();
@@ -1056,9 +1060,14 @@ export class RecordedPlayer {
     const targetS = Math.max(run.targetS ?? 0, piece.startS ?? 0);
     run.targetS = null;
     const atMs = run.originMs + targetS * 1000;
-    this.options.video.currentTime = targetS;
+    const video = this.options.video;
+    // A paused video moved to where it already is does not seek: it says nothing more, and a
+    // picture it has is the one to show (HAVE_CURRENT_DATA and not seeking).
+    const stays = video.currentTime === targetS && video.readyState >= 2 && !video.seeking;
+    video.currentTime = targetS;
     this.options.onTime(Math.max(run.askedMs, atMs));
-    this.releasePictureAtFirstFrame(run);
+    if (stays) this.releasePicture();
+    else this.releasePictureAtFirstFrame(run);
     if (!this.userPaused && !this.held) this.play();
     this.say(run, this.userPaused ? 'paused' : 'playing', true);
     run.settle();

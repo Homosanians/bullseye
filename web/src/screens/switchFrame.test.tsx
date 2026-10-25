@@ -39,6 +39,7 @@ function LiveRoute() {
 }
 
 beforeEach(() => {
+  picture.up = true;
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOW);
   window.location.hash = '#/live';
@@ -51,13 +52,18 @@ afterEach(() => {
   window.location.hash = '';
 });
 
+/** Whether the videos have a decoded picture now (a new source has none until its first frame). */
+const picture = { up: true };
+
 /** A picture is decoded in every video, and a canvas can take a copy of it. */
 function aPictureIsUp() {
   const draw = vi.fn();
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
     drawImage: draw,
   } as never);
-  vi.spyOn(HTMLMediaElement.prototype, 'readyState', 'get').mockReturnValue(4);
+  vi.spyOn(HTMLMediaElement.prototype, 'readyState', 'get').mockImplementation(() =>
+    picture.up ? 4 : 0,
+  );
   vi.spyOn(HTMLVideoElement.prototype, 'videoWidth', 'get').mockReturnValue(640);
   vi.spyOn(HTMLVideoElement.prototype, 'videoHeight', 'get').mockReturnValue(360);
   return draw;
@@ -81,7 +87,8 @@ function renderRoute() {
 }
 
 const gate = () => screen.getByRole('figure', { name: 'Gate' });
-const held = () => within(gate()).getByTestId('preview-hold').hasAttribute('data-held');
+const canvas = () => within(gate()).getByTestId<HTMLCanvasElement>('preview-hold');
+const held = () => canvas().hasAttribute('data-held');
 
 async function playing() {
   const seek = vi.spyOn(RecordedPlayer.prototype, 'seek');
@@ -131,6 +138,53 @@ test('choosing the other quality holds the old frame until the new stream has a 
     optionsOf(first + 1).holdPicture(false);
   });
   expect(held()).toBe(false);
+});
+
+test('a second switch before the first has a frame keeps the first frame held', async () => {
+  aPictureIsUp();
+  const { seek } = await playing();
+  const first = seek.mock.calls.length;
+
+  await userEvent.click(screen.getByRole('radio', { name: /^Low quality/ }));
+  await waitFor(() => {
+    expect(seek).toHaveBeenCalledTimes(first + 1);
+  });
+  expect(held()).toBe(true);
+  const copied = canvas().width;
+  // The new source has no picture yet, and High is asked for already.
+  picture.up = false;
+  await userEvent.click(screen.getByRole('radio', { name: /^High quality/ }));
+  await waitFor(() => {
+    expect(seek).toHaveBeenCalledTimes(first + 2);
+  });
+
+  expect(held()).toBe(true);
+  expect(canvas().width).toBe(copied);
+});
+
+test('the copy is no bigger than the tile is shown, and is let go of after the hold', async () => {
+  aPictureIsUp();
+  vi.spyOn(HTMLCanvasElement.prototype, 'clientWidth', 'get').mockReturnValue(320);
+  vi.spyOn(HTMLCanvasElement.prototype, 'clientHeight', 'get').mockReturnValue(180);
+  const { seek, optionsOf } = await playing();
+  const first = seek.mock.calls.length;
+
+  await userEvent.click(screen.getByRole('radio', { name: /^Low quality/ }));
+  await waitFor(() => {
+    expect(seek).toHaveBeenCalledTimes(first + 1);
+  });
+
+  // 640 x 360 shown at 320 x 180 (a device pixel ratio of 1 in jsdom).
+  expect(canvas().width).toBe(320);
+  expect(canvas().height).toBe(180);
+  act(() => {
+    optionsOf(first).holdPicture(false);
+  });
+  expect(held()).toBe(false);
+  await waitFor(() => {
+    expect(canvas().width).toBe(0);
+  });
+  expect(canvas().height).toBe(0);
 });
 
 test('the frame is held before the old player is stopped, so that the tile paints it at once', async () => {
@@ -197,11 +251,17 @@ test('the fade is a design-system token, and with reduced motion the picture is 
   expect(Number(fade?.[1])).toBe(150);
   expect(screens).toContain('transition:\n    opacity var(--motion-switch-fade) linear');
   expect(screens).toContain('animation: tile-switch-fade-in var(--motion-switch-fade) linear');
+  // A hidden picture stays hidden whatever it animates, so showing it does not restart the fade.
+  expect(screens).toMatch(/\.tileVideo\[data-hidden\] \{\s*opacity: 0 !important;/);
+  // A held frame takes no click, and only the one held across a switch fades (a pause's goes at once).
+  expect(screens).toMatch(/\.stageHold \{[^}]*pointer-events: none;/);
+  expect(screens).not.toMatch(/\.stageHold \{[^}]*transition/);
+  expect(screens).toMatch(/\.tile:not\(\[data-state='playing'\]\) \.stageHold \{\s*filter/);
   expect(screens).toMatch(
-    /prefers-reduced-motion: reduce\) \{\s*\.stageHold \{\s*transition: none;/,
+    /prefers-reduced-motion: reduce\) \{\s*\.stageHoldFade \{\s*transition: none;/,
   );
   expect(screens).toMatch(
-    /prefers-reduced-motion: reduce\) \{\s*\.tileVideo\[data-front\]\[data-fade\]:not\(\[data-hidden\]\) \{\s*animation: none;/,
+    /prefers-reduced-motion: reduce\) \{\s*\.tileVideo\[data-front\]\[data-fade\] \{\s*animation: none;/,
   );
 });
 

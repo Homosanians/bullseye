@@ -67,19 +67,26 @@ export function useTime(cell: TimeCell | null | undefined): number | null {
  * before the source goes, so the tile paints at once, not at its next render.
  */
 export class PictureHold {
-  private readonly listeners = new Set<(on: boolean) => void>();
+  private readonly listeners = new Set<(on: boolean, discard: boolean) => void>();
   private held = false;
 
   get on(): boolean {
     return this.held;
   }
 
-  set(on: boolean): void {
+  /**
+   * Holds (`on`) or lets go. Told to hold while it holds already, it does nothing: the copy of the
+   * first frame stays (a second switch before the first has a frame must not copy an empty video).
+   * `discard` lets go and drops the copy at once, with no fade: the frame is of a picture that is
+   * not the next one (another camera).
+   */
+  set(on: boolean, discard = false): void {
+    if (on && this.held) return;
     this.held = on;
-    for (const listener of this.listeners) listener(on);
+    for (const listener of this.listeners) listener(on, discard);
   }
 
-  subscribe(listener: (on: boolean) => void): () => void {
+  subscribe(listener: (on: boolean, discard: boolean) => void): () => void {
     this.listeners.add(listener);
     return () => {
       this.listeners.delete(listener);
@@ -512,7 +519,7 @@ export function usePlayback({
     return () => {
       carryPause.current = player.current?.player.paused ?? false;
       stopPlayer();
-      pictureHold.set(false);
+      pictureHold.set(false, true);
       endPreview();
       written.current = [];
       fellBack.current = null;
@@ -534,7 +541,7 @@ export function usePlayback({
       carryPause.current = false;
       if (written.current.length > 0 || player.current !== null) {
         stopPlayer();
-        pictureHold.set(false);
+        pictureHold.set(false, true);
         endPreview();
         time.set(null);
         setShown({ state: 'idle', paused: false });

@@ -1198,6 +1198,22 @@ test('a seek to a time that is not buffered holds the frame on screen until the 
   expect(box.video.paused).toBe(false);
 });
 
+test('a seek that replaces one still waiting for its frame leaves one wait, not two', async () => {
+  const hold = vi.fn();
+  const box = setup(HOUR_OF_FOOTAGE, { holdPicture: hold, holdingPicture: true });
+  void box.player.seek(T0 + 20 * 60 * SECOND);
+  await box.settle();
+  expect(box.video.frameCallbacksWaiting).toBe(1);
+
+  void box.player.seek(T0 + 40 * 60 * SECOND);
+  await box.settle();
+
+  expect(box.video.frameCallbacksWaiting).toBe(1);
+  expect(hold).not.toHaveBeenCalled();
+  box.video.present(2400);
+  expect(hold.mock.calls).toEqual([[false]]);
+});
+
 test('stopping while the old frame waits for the new one lets it go once, and nothing later calls back', async () => {
   const hold = vi.fn();
   const box = setup(HOUR_OF_FOOTAGE, { holdPicture: hold, holdingPicture: true });
