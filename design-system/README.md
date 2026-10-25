@@ -421,6 +421,12 @@ A dark surface appears only in shot 9 ("add to case" panel over video): header a
 | `--shadow-card` | none | Shot 1: pixels just outside the card border are `#ffffff` |
 | `--shadow-pill`, `--shadow-toast`, `--shadow-modal` | see `tokens.css` | Estimates |
 
+### Motion
+
+| Token | Value | Evidence |
+|---|---|---|
+| `--motion-switch-fade` | 150 ms | Owner's request (2026-10-25): a switch between HQ and LQ fades from the old picture to the new one, never through the tile's background. Applied as a CSS animation or transition; under `prefers-reduced-motion` the picture is swapped in one step. Not measured from references. |
+
 ### Type
 
 The whole UI uses two sizes and two weights.

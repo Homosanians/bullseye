@@ -92,6 +92,22 @@ test('a handle held at the end of the track scrolls the window on, previewing th
   await expect(tile).toContainText('The demo has no recordings to play.');
   const picked = await view(page);
   const startUrl = page.url();
+  // The click's seek also made the other cameras' thumbnails list (they follow the picture), and
+  // under load some of those listings are still open when the gate's own text is up. They are not
+  // the preview's: let them end (the page's clock is driven, so run it) before the count begins.
+  // The click asked for eight listings (the gate's and seven thumbnails'): wait until all eight
+  // were asked and none is open. The page's clock is driven, so the listings only end as it runs:
+  // the `runFor` inside the poll is what lets them end, a step at a time.
+  await expect
+    .poll(async () => {
+      await page.clock.runFor(300);
+      return page.evaluate(() => {
+        const log = (window as unknown as { __segmentLog: { open: number; asked: string[] } })
+          .__segmentLog;
+        return log.asked.length >= 8 && log.open === 0;
+      });
+    })
+    .toBe(true);
   await page.evaluate(() => {
     const log = (window as unknown as { __segmentLog: { asked: string[]; mostOpen: number } })
       .__segmentLog;
@@ -194,12 +210,14 @@ test('the wheel over the scroller never scrolls the grid behind it, not even onc
   await page.setViewportSize({ width: 1100, height: 420 });
   await page.goto('./#/live');
   await expect(page.getByTestId('track').first()).toBeVisible();
-  const main = page.locator('main');
+  // The grid is its own box on a desktop; the screen area around it does not scroll (task L0).
+  const main = page.locator('[data-live-main]');
   const room = await main.evaluate((element) => element.scrollHeight - element.clientHeight);
   expect(room).toBeGreaterThan(40);
   const scrolled = async () => ({
     main: await main.evaluate((element) => element.scrollTop),
     page: await page.evaluate(() => window.scrollY),
+    screen: await page.locator('main').evaluate((element) => element.scrollTop),
   });
 
   const box = await boxOf(page);
@@ -211,7 +229,7 @@ test('the wheel over the scroller never scrolls the grid behind it, not even onc
   for (let step = 0; step < 6; step++) await page.mouse.wheel(0, -400);
   await expect.poll(async () => (await view(page)).top).toBeGreaterThanOrEqual(before.top);
   await page.mouse.wheel(0, -400);
-  expect(await scrolled()).toEqual({ main: 0, page: 0 });
+  expect(await scrolled()).toEqual({ main: 0, page: 0, screen: 0 });
 
   // Over a tile, the grid scrolls.
   const tile = await page
