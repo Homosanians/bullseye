@@ -9,18 +9,31 @@ import { useSyncExternalStore } from 'react';
 
 const KEY = 'bullseye.keepSubOpen';
 const listeners = new Set<() => void>();
-/** What this tab holds when the browser would not let it keep the choice. */
-let held = false;
+/**
+ * The choice as this page knows it: read from the browser's storage once, then the source of
+ * truth, so that a browser that will not keep it still has the page's own answer. Null until read.
+ */
+let held: boolean | null = null;
 
-function read(): boolean {
+function stored(): boolean {
   try {
-    const stored = window.localStorage.getItem(KEY);
-    if (stored !== null) return stored === '1';
+    return window.localStorage.getItem(KEY) === '1';
   } catch {
     // Storage is blocked: the choice lasts as long as the page.
+    return false;
   }
+}
+
+function read(): boolean {
+  held ??= stored();
   return held;
 }
+
+const tell = () => {
+  listeners.forEach((listener) => {
+    listener();
+  });
+};
 
 /** Whether the grid keeps the sub streams of tiles out of view open. */
 export function getKeepSubOpen(): boolean {
@@ -35,15 +48,22 @@ export function setKeepSubOpen(on: boolean): void {
   } catch {
     // Not kept past this page.
   }
-  listeners.forEach((listener) => {
-    listener();
-  });
+  tell();
+}
+
+/** Another tab of this browser changed it. */
+function onStorage(event: StorageEvent) {
+  if (event.key !== null && event.key !== KEY) return;
+  held = stored();
+  tell();
 }
 
 const subscribe = (listener: () => void) => {
+  if (listeners.size === 0) window.addEventListener('storage', onStorage);
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
+    if (listeners.size === 0) window.removeEventListener('storage', onStorage);
   };
 };
 

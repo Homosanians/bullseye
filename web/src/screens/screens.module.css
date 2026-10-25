@@ -520,6 +520,11 @@
   list-style: none;
 }
 
+/* The grid takes the focus, with no ring around all of it, when the Live item brings the view back. */
+.liveGrid:focus {
+  outline: none;
+}
+
 /* Seamless tiles (liveview.seamless_tiles): the pictures touch, like a video wall. */
 .liveGrid[data-seamless] {
   --live-tile-gap: 0px;
@@ -2653,7 +2658,7 @@ a.cardStorage:hover {
  * A phone held sideways: the picture is the screen. It fills the screen area, the control bar
  * and the time scroller lie over it, and both fade after a few seconds without a touch (Live
  * sets data-idle); a touch brings them back. The thumbnails are left out: the way back is the Live item
- * of the bottom bar, and Escape.
+ * of the rail (or the bottom bar), and Escape.
  */
 @media (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {
   /* The grid of a phone held sideways has room for two to a row, whatever the width. */

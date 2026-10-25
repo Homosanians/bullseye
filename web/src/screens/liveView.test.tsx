@@ -314,6 +314,28 @@ test('the way back is the Live item of the rail, and the browser’s Back', asyn
   expect(screen.getByRole('button', { name: 'Show Gate large' })).toHaveFocus();
 });
 
+test('Live pressed in the one-camera view puts the focus on the grid and says All cameras', async () => {
+  const user = userEvent.setup();
+  const { gatePlays } = renderRoute();
+  await gatePlays();
+  await user.click(screen.getByRole('button', { name: 'Show Gate large' }));
+  await screen.findByRole('heading', { level: 2, name: 'Gate' });
+
+  // The rail's Live item, as the shell has it: a link the press has focused.
+  const link = document.createElement('a');
+  link.href = '#/live';
+  link.textContent = 'Live';
+  document.body.append(link);
+  link.focus();
+  goToLive();
+
+  await waitFor(() => {
+    expect(screen.getByRole('list', { name: 'Cameras' })).toHaveFocus();
+  });
+  expect(screen.getByRole('status')).toHaveTextContent('All cameras.');
+  link.remove();
+});
+
 test('the view can be linked to: a reload opens the camera on main, and the thumbnails beside it on sub', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   window.location.hash = '#/live/gate';

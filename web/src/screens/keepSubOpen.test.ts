@@ -1,5 +1,6 @@
+import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { getKeepSubOpen, setKeepSubOpen } from './keepSubOpen';
+import { getKeepSubOpen, setKeepSubOpen, useKeepSubOpen } from './keepSubOpen';
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -32,4 +33,28 @@ test('a browser that will not keep the choice still holds it for the page', () =
   });
   setKeepSubOpen(true);
   expect(getKeepSubOpen()).toBe(true);
+});
+
+test('a browser that keeps reading while it refuses to write still gives the page its own answer', () => {
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new Error('full');
+  });
+  setKeepSubOpen(true);
+  expect(getKeepSubOpen()).toBe(true);
+});
+
+test('a change in another tab of the browser is picked up, and the browser is read once per change', () => {
+  const { result } = renderHook(() => useKeepSubOpen());
+  expect(result.current[0]).toBe(false);
+  const read = vi.spyOn(Storage.prototype, 'getItem');
+
+  act(() => {
+    window.localStorage.setItem('bullseye.keepSubOpen', '1');
+    window.dispatchEvent(new StorageEvent('storage', { key: 'bullseye.keepSubOpen' }));
+  });
+  expect(result.current[0]).toBe(true);
+  // Rendering again reads nothing more.
+  const reads = read.mock.calls.length;
+  act(() => undefined);
+  expect(read.mock.calls.length).toBe(reads);
 });

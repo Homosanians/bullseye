@@ -357,15 +357,17 @@ export function switchNote(
  *
  * `keep` (the View option "Keep sub streams of all cameras open") adds `holding`: true at once,
  * on screen or not, while the tab shows and the tile is not suspended. It says nothing about
- * what is in view; the tile uses it to stay connected on its sub stream.
+ * what is in view; the tile uses it to stay connected on its sub stream. `viewing` is whether the
+ * tile is in view now, with no delay: a tile coming into view outranks the kept ones at once.
  */
 function useOnScreen(
   element: RefObject<Element | null>,
   suspended: boolean,
   keep: boolean,
-): { onScreen: boolean | null; holding: boolean } {
+): { onScreen: boolean | null; holding: boolean; viewing: boolean } {
   const [onScreen, setOnScreen] = useState<boolean | null>(null);
   const [holding, setHolding] = useState(false);
+  const [viewing, setViewing] = useState(false);
   const update = useRef<() => void>(() => undefined);
   const isSuspended = useRef(suspended);
   const isKeeping = useRef(keep);
@@ -376,19 +378,23 @@ function useOnScreen(
     const lingering = new Lingering(setOnScreen);
     // Where the browser cannot say what is in view, everything counts as in view.
     let inView = typeof IntersectionObserver === 'undefined';
+    // The observer reports once as it starts; until it has, nothing is known of where the tile is.
+    let reported = typeof IntersectionObserver === 'undefined';
     const check = () => {
       const shows = document.visibilityState !== 'hidden' && !isSuspended.current;
       const wanted = inView && shows;
       setHolding(isKeeping.current && shows);
+      setViewing(wanted);
       lingering.set(wanted);
       // A tile that starts out of view is paused at once; there is nothing to linger for.
-      if (!wanted) setOnScreen((known) => known ?? false);
+      if (!wanted && reported) setOnScreen((known) => known ?? false);
     };
     update.current = check;
     const observer =
       typeof IntersectionObserver === 'undefined'
         ? null
         : new IntersectionObserver((entries) => {
+            reported = true;
             inView = entries.at(-1)?.isIntersecting ?? false;
             check();
           });
@@ -409,7 +415,7 @@ function useOnScreen(
     update.current();
   }, [suspended, keep]);
 
-  return { onScreen, holding };
+  return { onScreen, holding, viewing };
 }
 
 /**
@@ -544,8 +550,9 @@ export function LiveTile({
   const [keepSetting] = useKeepSubOpen();
   const keeping =
     keepSetting && grid !== null && !staged && !recording && url === undefined && hasSub;
-  const { onScreen, holding } = useOnScreen(figure, suspended, keeping);
-  const wantedRole = keeping && holding && onScreen !== true ? 'sub' : stream;
+  const { onScreen, holding, viewing } = useOnScreen(figure, suspended, keeping);
+  // Only a tile known to be out of view: one in view starts as ever (a tile not yet known is in view).
+  const wantedRole = keeping && onScreen === false ? 'sub' : stream;
   const address = url ?? api.liveUrl(deviceId, wantedRole);
   const cellTime = useTime(stagedRecording ? playback.view.time : null);
   const gridTime = useTime(gridRecording ? gridPlayback.labelTime : null);
@@ -699,7 +706,7 @@ export function LiveTile({
   }, [codec, onOther]);
   const ended = shown !== null && isFinal(shown.state);
   // A tile that keeps its sub stream open stays connected out of view (`holding`).
-  const connected = onScreen === true || (keeping && holding);
+  const connected = onScreen === true || (keeping && holding && onScreen === false);
   // In the one-camera view's Playback the live stream is let go, and its place with it: Back to
   // live starts it anew, through the same start as ever (a sub picture first, then main,
   // "Catching up…" until live). A tile of the grid in Playback keeps its place: the recording
@@ -709,8 +716,24 @@ export function LiveTile({
     grid?.slots,
     order,
     keeping ? grid.ranking : undefined,
-    onScreen === true,
+    // In view now, not after the delay: a tile coming into view outranks the kept ones at once.
+    viewing || onScreen === true,
   );
+  // A tile the box refused (or lost) while it was kept out of view has been retrying with its
+  // growing waits; coming into view it asks again at once, with the waits starting over.
+  const [restart, setRestart] = useState(0);
+  const [wasViewing, setWasViewing] = useState(false);
+  if (viewing !== wasViewing) {
+    setWasViewing(viewing);
+    const state = shown?.state;
+    if (
+      viewing &&
+      keeping &&
+      (state === 'waiting' || state === 'reconnecting' || state === 'failed')
+    ) {
+      setRestart((count) => count + 1);
+    }
+  }
   const plays = connected && place === true && !recording;
   const gridTile = useGridTile(
     gridPlayback,
@@ -860,7 +883,7 @@ export function LiveTile({
       // What ended for good stays said; anything else starts over with the next player.
       setShown((last) => (last !== null && isFinal(last.state) ? last : null));
     };
-  }, [plays, offline, createSocket, checkSession, tally]);
+  }, [plays, offline, createSocket, checkSession, tally, restart]);
 
   // Another stream: a hand-over in the player that runs, not a new player.
   const codecOf = (role: StreamRole | null) =>

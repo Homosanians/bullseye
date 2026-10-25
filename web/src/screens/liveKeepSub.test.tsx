@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createApiClient } from '../api/client';
@@ -6,7 +6,7 @@ import { ApiContext } from '../api/context';
 import { createMockControlPlane } from '../api/mock';
 import type { StreamRole } from '../api/types';
 import { LiveGridContext, LiveSocketContext } from '../video/context';
-import { fakeSockets, fakeSourceClass } from '../video/fakes';
+import { fakeSockets, fakeSourceClass, initSegment, keyframe } from '../video/fakes';
 import { KeepRanking } from '../video/keepRanking';
 import { ConnectionSlots, HIDE_DELAY_MS, SHOW_DELAY_MS } from '../video/liveGrid';
 import { setKeepSubOpen } from './keepSubOpen';
@@ -72,10 +72,14 @@ afterEach(() => {
 
 function renderTiles(
   names: string[],
-  options: { slots?: ConnectionSlots; stream?: StreamRole } = {},
+  options: {
+    slots?: ConnectionSlots;
+    stream?: StreamRole;
+    sources?: ReturnType<typeof fakeSourceClass>;
+  } = {},
 ) {
   const sockets = fakeSockets();
-  vi.stubGlobal('MediaSource', fakeSourceClass(() => true).Source);
+  vi.stubGlobal('MediaSource', (options.sources ?? fakeSourceClass(() => true)).Source);
   const box = createApiClient({ fetch: createMockControlPlane().fetch });
   const shared = {
     slots: options.slots ?? new ConnectionSlots(),
@@ -83,7 +87,7 @@ function renderTiles(
     announce: () => undefined,
     ranking: new KeepRanking(),
   };
-  render(
+  const view = render(
     <ApiContext value={box}>
       <LiveSocketContext value={sockets.create}>
         <LiveGridContext value={shared}>
@@ -115,7 +119,7 @@ function renderTiles(
         .map((socket) => /devices\/([^/]+)\//.exec(socket.url)?.[1] ?? ''),
     ),
   ];
-  return { sockets, open, playing };
+  return { sockets, open, playing, unmount: view.unmount };
 }
 
 test('by default a tile that scrolls out of view closes its stream after the delay, and opens it again when it is back', async () => {
@@ -168,21 +172,18 @@ test('with the option on, a tile that was never in view opens its sub stream all
   expect(open('yard', 'sub')).toHaveLength(1);
 });
 
-test('with the option on, a tile that wants main goes to sub out of view and back to main in view; main is never kept out of view', async () => {
+test('with the option on, main is never kept out of view: a tile that wants main holds its sub stream', async () => {
   setKeepSubOpen(true);
   const { open } = renderTiles(['Gate'], { stream: 'main' });
   scroll('Gate', true);
   await later(SHOW_DELAY_MS + 10);
-  expect(open('gate', 'main')).toHaveLength(1);
+  // It starts as ever, behind its sub lead-in.
+  expect(open('gate', 'sub')).toHaveLength(1);
 
   scroll('Gate', false);
   await later(HIDE_DELAY_MS + 1000);
   expect(open('gate', 'main')).toHaveLength(0);
   expect(open('gate', 'sub').length).toBeGreaterThan(0);
-
-  scroll('Gate', true);
-  await later(SHOW_DELAY_MS + 10);
-  expect(open('gate', 'main')).toHaveLength(1);
 });
 
 test('with the option off, a tile that wants main lets everything go out of view and opens nothing', async () => {
@@ -217,6 +218,123 @@ test('when there are fewer places than cameras, the tiles in view play first and
   scroll('E', true);
   await later(SHOW_DELAY_MS + HIDE_DELAY_MS + 10);
   expect(playing().sort()).toEqual(['c', 'd', 'e']);
+});
+
+test('a hidden tab lets the kept tiles go at once, and the tab coming back brings them back', async () => {
+  setKeepSubOpen(true);
+  const { playing } = renderTiles(['Gate', 'Yard']);
+  scroll('Gate', true);
+  scroll('Yard', false);
+  await later(SHOW_DELAY_MS + 10);
+  expect(playing().sort()).toEqual(['gate', 'yard']);
+
+  const hide = (state: 'hidden' | 'visible') => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state);
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+  };
+  hide('hidden');
+  // The tile out of view goes at once; the one in view after its usual delay.
+  expect(playing()).toEqual(['gate']);
+  await later(HIDE_DELAY_MS + 10);
+  expect(playing()).toEqual([]);
+
+  hide('visible');
+  await later(SHOW_DELAY_MS + 10);
+  expect(playing().sort()).toEqual(['gate', 'yard']);
+});
+
+test('turning the option off lets the kept tiles go and keeps the ones in view', async () => {
+  setKeepSubOpen(true);
+  const { playing } = renderTiles(['Gate', 'Yard']);
+  scroll('Gate', true);
+  scroll('Yard', false);
+  await later(SHOW_DELAY_MS + 10);
+  expect(playing().sort()).toEqual(['gate', 'yard']);
+
+  act(() => {
+    setKeepSubOpen(false);
+  });
+  await later(10);
+  expect(playing()).toEqual(['gate']);
+});
+
+test('leaving the page closes the kept streams', async () => {
+  setKeepSubOpen(true);
+  const { playing, unmount } = renderTiles(['Gate', 'Yard']);
+  scroll('Gate', false);
+  scroll('Yard', false);
+  await later(SHOW_DELAY_MS + 10);
+  expect(playing().sort()).toEqual(['gate', 'yard']);
+
+  unmount();
+  expect(playing()).toEqual([]);
+});
+
+test('a tile the box refused while it was out of view asks again as soon as it is in view', async () => {
+  setKeepSubOpen(true);
+  const { sockets, open } = renderTiles(['Gate']);
+  scroll('Gate', false);
+  await later(SHOW_DELAY_MS + 10);
+  const refused = sockets.opened[0];
+  act(() => {
+    refused?.open();
+    refused?.serverCloses(4004);
+  });
+  await later(100);
+  expect(screen.getByRole('figure', { name: 'Gate' })).toHaveAttribute('data-state', 'waiting');
+  const before = sockets.opened.length;
+
+  scroll('Gate', true);
+  await later(100);
+  // Not after the wait the player had grown to: at once.
+  expect(sockets.opened.length).toBeGreaterThan(before);
+  expect(open('gate', 'sub').length).toBeGreaterThan(0);
+});
+
+test('a tile that wants main drops to sub out of view and comes back to main with no pause and no catching up', async () => {
+  setKeepSubOpen(true);
+  const sources = fakeSourceClass(() => true);
+  const { sockets, open } = renderTiles(['Gate'], { stream: 'main', sources });
+  scroll('Gate', true);
+  await later(SHOW_DELAY_MS + 10);
+  // Its sub lead-in plays; main waits behind it.
+  const lead = sockets.opened.find((socket) => socket.url.includes('/live/sub'));
+  act(() => {
+    lead?.open();
+    lead?.text({ type: 'init', codec: 'avc1.64001E', width: 640, height: 360, startMs: 1_000_000 });
+    lead?.binary(initSegment());
+    const source = sources.made.at(-1);
+    source?.open();
+    source?.buffer.finish([]);
+    lead?.binary(keyframe());
+    source?.buffer.grow(0.04);
+  });
+  const figure = screen.getByRole('figure', { name: 'Gate' });
+  await waitFor(() => {
+    expect(figure).toHaveAttribute('data-state', 'playing');
+  });
+
+  const states: (string | null)[] = [];
+  const watch = () => {
+    states.push(figure.getAttribute('data-state'));
+  };
+  scroll('Gate', false);
+  await later(HIDE_DELAY_MS + 100);
+  watch();
+  expect(open('gate', 'main')).toHaveLength(0);
+  scroll('Gate', true);
+  watch();
+  await later(SHOW_DELAY_MS + 10);
+  watch();
+
+  expect(states.every((state) => state === 'playing')).toBe(true);
+  expect(figure).not.toHaveTextContent('Catching up');
+  // And main is asked for again.
+  expect(sockets.opened.some((socket) => socket.url.includes('/live/main') && !socket.closed)).toBe(
+    true,
+  );
 });
 
 test('the View options have the switch, off at first, and it is kept for this browser', async () => {
