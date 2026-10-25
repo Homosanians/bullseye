@@ -84,6 +84,9 @@ internal sealed class CameraEventLoop(
 {
     private readonly PulseFolder _folder = new();
     private readonly HashSet<(string Source, string Kind, string Key)> _touched = [];
+
+    // The last state each property of this camera is known to have (from Initialized or Changed), so that a Changed to the same value is no event.
+    private readonly Dictionary<(string Source, string Kind, string Key), bool> _known = [];
     private TimeSpan _backoff = options.FirstBackoff;
     private bool _restartHandled;
     private bool _failureLogged;
@@ -388,10 +391,19 @@ internal sealed class CameraEventLoop(
         string message = $"{camera.Name}: {CameraEventKinds.PlainWords(rule.Kind)}";
         EventSeverity severity = rule.Kind == CameraEventKinds.Tamper ? EventSeverity.Warning : EventSeverity.Info;
 
+        if (notification.Operation == PropertyOperation.Initialized && rule.Shape != TopicShape.State)
+        {
+            // The camera's current value of a property that is no state we track (clock sync, processor usage...): never an event.
+            paths.EventSeen(camera.Id, arrival);
+            received.Add(1, new KeyValuePair<string, object?>("camera", camera.Id));
+            return true;
+        }
+
         if (rule.Shape == TopicShape.State && notification.Operation != PropertyOperation.None)
         {
             if (notification.Operation == PropertyOperation.Deleted)
             {
+                _known.Remove((rule.Source, rule.Kind, key));
                 events.Close(rule.Source, rule.Kind, camera.Id, key, at);
                 return true;
             }
@@ -401,7 +413,21 @@ internal sealed class CameraEventLoop(
                 return false;
             }
 
-            if (on)
+            (string, string, string) id = (rule.Source, rule.Kind, key);
+            bool initialized = notification.Operation == PropertyOperation.Initialized;
+            bool unchanged = _known.TryGetValue(id, out bool previous) && previous == on;
+            _known[id] = on;
+            if (initialized && on)
+            {
+                // What the camera says is still true on a (re)subscribe: it keeps an event an earlier run left open, but opens none.
+                _touched.Add(id);
+            }
+            else if (!initialized && unchanged && on)
+            {
+                // A Changed to the value it already had is no new event.
+                _touched.Add(id);
+            }
+            else if (on)
             {
                 _touched.Add((rule.Source, rule.Kind, key));
                 events.Ensure(rule.Source, rule.Kind, camera.Id, key, severity, message, at, DataOf(rule, notification, stamped));

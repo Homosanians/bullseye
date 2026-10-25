@@ -154,19 +154,62 @@ public sealed class CameraEventWatchTests
     }
 
     [Fact]
-    public async Task An_initialized_property_on_subscribe_opens_an_event_and_after_a_synchronization_point_it_can_close_it()
+    public async Task A_subscribe_burst_of_initialized_messages_records_nothing_and_a_later_change_records_one_event()
+    {
+        using var rig = new Rig();
+        FakeCamera camera = rig.AddCamera("gate", "Gate");
+        camera.Send(Motion(true, rig.Now, PropertyOperation.Initialized));
+        camera.Send(new CameraNotification("tns1:Monitoring/ProcessorUsage", rig.Now, PropertyOperation.Initialized, [], [new("Value", "12")]));
+        camera.Send(new CameraNotification("tns1:Device/Trigger/LastReset", rig.Now, PropertyOperation.Initialized, [], [new("Value", "x")]));
+        rig.Watch.Pass();
+        await Rig.UntilAsync(() => camera.Syncs >= 1 && camera.Queued == 0);
+        await rig.AdvanceAsync(TimeSpan.FromSeconds(30), step: TimeSpan.FromMilliseconds(500));
+        Assert.Empty(rig.Logs.Open.Open());
+        Assert.Empty(rig.Events());
+
+        camera.Send(Motion(false, rig.Now));
+        camera.Send(Motion(true, rig.Now));
+        await Rig.UntilAsync(() => rig.Logs.Open.Open().Count == 1);
+        Assert.Single(rig.Events());
+    }
+
+    [Fact]
+    public async Task A_resubscribe_after_a_drop_records_nothing_new()
+    {
+        using var rig = new Rig();
+        FakeCamera camera = rig.AddCamera("gate", "Gate");
+        rig.Watch.Pass();
+        await Rig.UntilAsync(() => camera.Subscribes == 1);
+        camera.Send(Motion(false, rig.Now, PropertyOperation.Initialized));
+        camera.Send(new CameraNotification("tns1:Monitoring/ProcessorUsage", rig.Now, PropertyOperation.Initialized, [], [new("Value", "12")]));
+        await Rig.UntilAsync(() => camera.Queued == 0);
+
+        camera.Break();
+        await Rig.UntilAsync(() => rig.Paths.Find("gate")?.State == "failing");
+        await rig.AdvanceUntilAsync(() => camera.Subscribes == 2, TimeSpan.FromSeconds(5), step: TimeSpan.FromMilliseconds(100));
+        camera.Send(Motion(false, rig.Now, PropertyOperation.Initialized));
+        camera.Send(new CameraNotification("tns1:Monitoring/ProcessorUsage", rig.Now, PropertyOperation.Initialized, [], [new("Value", "13")]));
+        await rig.AdvanceAsync(TimeSpan.FromSeconds(30), step: TimeSpan.FromMilliseconds(500));
+
+        Assert.Empty(rig.Events());
+    }
+
+    [Fact]
+    public async Task A_change_to_the_value_a_property_already_had_records_nothing()
     {
         using var rig = new Rig();
         FakeCamera camera = rig.AddCamera("gate", "Gate");
         camera.Send(Motion(true, rig.Now, PropertyOperation.Initialized));
         rig.Watch.Pass();
+        await Rig.UntilAsync(() => camera.Syncs >= 1 && camera.Queued == 0);
+
+        camera.Send(Motion(true, rig.Now));
+        await rig.AdvanceAsync(TimeSpan.FromSeconds(30), step: TimeSpan.FromMilliseconds(500));
+        Assert.Empty(rig.Events());
+
+        camera.Send(Motion(false, rig.Now));
+        camera.Send(Motion(true, rig.Now));
         await Rig.UntilAsync(() => rig.Logs.Open.Open().Count == 1);
-        Assert.True(camera.Syncs >= 1);
-
-        camera.Send(Motion(false, rig.Now, PropertyOperation.Initialized));
-        await Rig.UntilAsync(() => rig.Logs.Open.Open().Count == 0);
-
-        Assert.Single(rig.Events(), e => e.EndUtc is not null);
     }
 
     [Fact]
@@ -376,13 +419,12 @@ public sealed class CameraEventWatchTests
         camera.Send(Motion(true, rig.Now, PropertyOperation.Initialized));
         rig.Watch.Pass();
 
-        await Rig.UntilAsync(() => rig.Events().Count == 2);
+        await Rig.UntilAsync(() => rig.Events().Single(e => e.Id == left.Id).EndUtc is not null);
+        await rig.AdvanceAsync(TimeSpan.FromSeconds(5), step: TimeSpan.FromMilliseconds(500));
 
-        BoxEvent old = Assert.Single(rig.Events(), e => e.Id == left.Id);
-        BoxEvent fresh = Assert.Single(rig.Events(), e => e.Id != left.Id);
-        Assert.NotNull(old.EndUtc);
-        Assert.Null(fresh.EndUtc);
-        Assert.Equal(rig.Now, fresh.StartUtc);
+        // The old event ends; the camera's Initialized "on" is only its state, so it opens no new one.
+        Assert.Single(rig.Events());
+        Assert.Empty(rig.Logs.Open.Open());
     }
 
     [Fact]
