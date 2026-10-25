@@ -5,6 +5,9 @@
  * mockPhase1b.ts and mockPhase1c.ts are. All data is made up, from a fixed seed (no `Math.random`),
  * and the 200 review items hang off the mock's clock, so a test with a fixed clock sees the same feed.
  *
+ * Refusals: an item the user may not see is a 404; a missing right on an item they see, or on a
+ * camera that exists, is a 403; an unknown camera is a 404.
+ *
  * What the mock gives, for tests and the gallery:
  * - `gate` has an alert zone "Gate" (person, evenings) and an exclude zone "Street"; every other
  *   camera has no zones;
@@ -236,10 +239,10 @@ function zoneErrors(zones: Zone[]): FieldError[] {
         path: path('name'),
         message: `A name is 1 to ${String(NAME_MAX)} characters.`,
       });
-    } else if (names.has(name.toLowerCase())) {
+    } else if (names.has(name)) {
       errors.push({ path: path('name'), message: 'Another zone has this name.' });
     }
-    names.add(name.toLowerCase());
+    names.add(name);
     if (zone.id !== '' && ids.has(zone.id)) {
       errors.push({ path: path('id'), message: 'Another zone has this id.' });
     }
@@ -475,19 +478,20 @@ export function createMockPhase1d(env: Phase1dEnv): { handlers: Phase1dHandlers 
       const before = query.get('before');
       const limit = Number(query.get('limit') ?? REVIEW_DEFAULT_LIMIT);
 
-      const matching = visible()
-        .map(modelOf)
-        .filter(
-          (item) =>
-            (filter === 'all' || item.severity === (filter === 'alerts' ? 'alert' : 'detection')) &&
-            (!unreviewed || !item.reviewed) &&
-            (cameras.size === 0 || cameras.has(item.camera)),
-        );
-      let rest = matching;
+      // The cursor is a place in the whole ordered feed, found before any filter: an item that
+      // drops out of the filter (marked reviewed) must not lose the place.
+      const ordered = visible().map(modelOf);
+      let from = ordered;
       if (before !== null) {
-        const at = matching.findIndex((item) => item.id === before);
-        rest = at < 0 ? [] : matching.slice(at + 1);
+        const at = ordered.findIndex((item) => item.id === before);
+        from = at < 0 ? [] : ordered.slice(at + 1);
       }
+      const rest = from.filter(
+        (item) =>
+          (filter === 'all' || item.severity === (filter === 'alerts' ? 'alert' : 'detection')) &&
+          (!unreviewed || !item.reviewed) &&
+          (cameras.size === 0 || cameras.has(item.camera)),
+      );
       const items = rest.slice(0, limit);
       const last = items.at(-1);
       return ok(200, {

@@ -1099,7 +1099,7 @@ export interface CameraScopeModel {
   kind: 'allExcept' | 'noneExcept';
   cameras: string[];
 }
-export const EVENT_SOURCES = ['system', 'onvif_profile_t', 'onvif_profile_m'] as const; // Phase 6 adds 'server_motion', 'server_analytics'
+export const EVENT_SOURCES = ['system', 'onvif_profile_t', 'onvif_profile_m'] as const; // Phase 1d Task 13 adds 'server_motion', 'server_analytics'
 export const SYSTEM_EVENT_KINDS = [
   'camera_offline',
   'recorder_unreachable',
@@ -1840,7 +1840,7 @@ export interface ApiRoutes {
    * (1 to 200, 50 by default). Newest first. 422 `PROBLEM_VALIDATION`.
    */
   'GET review': Route<undefined, ReviewPage>;
-  /** Phase 1d. Needs `ViewEvents` on the item's camera. 404. */
+  /** Phase 1d. Needs `ViewEvents` on the item's camera. 404, also for an item the user may not see. */
   'GET review/{id}': Route<undefined, ReviewItemDetail>;
   /** Phase 1d. Marks the item reviewed by this user (204). As `GET review/{id}`. */
   'PUT review/{id}/reviewed': Route<undefined, undefined>;
@@ -1956,6 +1956,7 @@ export interface IntelligenceStatus {
     trainingData: string;
     refused: string | null;
   }[];
+  /** A share from 0 to 1; null when not reported. */
   gpuBusy: number | null;
   gpuMemoryBytes: number | null; // displayed only (D11)
   capacityEstimate: number | null;

@@ -607,6 +607,7 @@ export function createMockControlPlane(
   /** The Phase 1d routes: zones, the review feed and intelligence. Their visibility is the 1b mock's own. */
   const phase1d = createMockPhase1d({
     now,
+    // The 1b mock has no camera-only check; its event rule is the one for a camera's events.
     maySeeCamera: (cameraId) =>
       phase1b.maySeeEvent({ cameraId, source: 'server_analytics', kind: 'review' }),
     mayPlayBack: (cameraId) => phase1b.mayPlayBack(cameraId),

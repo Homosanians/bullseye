@@ -89,6 +89,23 @@ test('the mock review page gives a live-only user only front gate items', async 
   );
 });
 
+test('the unreviewed feed keeps its place when the last card of a page is marked reviewed', async () => {
+  const { client } = box();
+  const first = await client.listReview({ reviewed: 'unreviewed', limit: 10 });
+  const last = first.items.at(-1);
+  expect(first.next).toBe(last?.id);
+
+  await client.setReviewed(last?.id ?? '', true);
+  const second = await client.listReview({
+    reviewed: 'unreviewed',
+    limit: 10,
+    before: first.next ?? '',
+  });
+
+  expect(second.items).toHaveLength(10);
+  expect(second.items[0]?.id).toBe('rev-0011');
+});
+
 test('the mock review filters by severity reviewed state and camera', async () => {
   const { client } = box();
   const all = await allItems(client);
