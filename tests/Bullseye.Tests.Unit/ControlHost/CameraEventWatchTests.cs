@@ -235,6 +235,25 @@ public sealed class CameraEventWatchTests
     }
 
     [Fact]
+    public async Task A_camera_that_holds_every_empty_pull_longer_than_asked_is_not_given_up_and_not_subscribed_again()
+    {
+        using var rig = new Rig();
+        FakeCamera camera = rig.AddCamera("gate", "Gate");
+        camera.HoldAtLeast = TimeSpan.FromSeconds(25);
+        rig.Watch.Pass();
+        await Rig.UntilAsync(() => camera.Subscribes == 1);
+
+        await rig.AdvanceAsync(TimeSpan.FromSeconds(150), step: TimeSpan.FromMilliseconds(500));
+
+        Assert.Equal(1, camera.Subscribes);
+        Assert.Equal(1, camera.Connects);
+        Assert.True(camera.Renews >= 2, "the subscription was renewed while the camera held its pulls");
+        Assert.Equal("receiving", rig.Paths.Find("gate")?.State);
+        camera.Send(Motion(true, rig.Now));
+        await rig.AdvanceUntilAsync(() => rig.Logs.Open.Open().Count == 1, TimeSpan.FromSeconds(60), step: TimeSpan.FromMilliseconds(500));
+    }
+
+    [Fact]
     public async Task The_subscription_is_renewed_before_it_ends()
     {
         using var rig = new Rig();
@@ -706,6 +725,9 @@ public sealed class CameraEventWatchTests
 
         public bool ConnectFails { get; set; }
 
+        /// <summary>The least a pull is held when nothing comes, whatever timeout it asked for, as some Hikvision firmware does.</summary>
+        public TimeSpan HoldAtLeast { get; set; }
+
         /// <summary>The next renewal fails once, as it does when the camera has dropped the subscription.</summary>
         public bool RenewFailsOnce { get; set; }
 
@@ -802,7 +824,7 @@ public sealed class CameraEventWatchTests
                 }
 
                 using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-                Task delay = Task.Delay(timeout, time, stop.Token);
+                Task delay = Task.Delay(timeout > HoldAtLeast ? timeout : HoldAtLeast, time, stop.Token);
                 Task done = await Task.WhenAny(signal, delay).ConfigureAwait(false);
                 await stop.CancelAsync().ConfigureAwait(false);
                 cancellation.ThrowIfCancellationRequested();

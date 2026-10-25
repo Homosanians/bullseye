@@ -281,7 +281,10 @@ internal sealed class CameraEventLoop(
                     timeout = Shortest(timeout, nextEnd - now);
                 }
 
-                PullMessagesResult result = await LimitedAsync(timeout + options.PullMargin, token => point.PullAsync(timeout, options.PullLimit, token), stopping).ConfigureAwait(false);
+                // The wait for the answer is measured from the full pull timeout, not from this pull's shortened one: a camera (Hikvision) that
+                // holds an empty pull for its own time, whatever timeout it was asked for, is not a camera that failed. An empty reply is success.
+                TimeSpan answerLimit = (timeout > options.PullTimeout ? timeout : options.PullTimeout) + options.PullMargin;
+                PullMessagesResult result = await LimitedAsync(answerLimit, token => point.PullAsync(timeout, options.PullLimit, token), stopping).ConfigureAwait(false);
                 DateTimeOffset arrival = time.GetUtcNow();
                 if (first)
                 {
