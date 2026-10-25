@@ -31,6 +31,12 @@ compose up --detach --wait --wait-timeout 120 || fail "the container did not bec
 location="$(curl --silent --output /dev/null --write-out '%{redirect_url}' http://localhost:18080/)"
 [ "$location" = "$base/" ] || fail "plain HTTP redirects to '$location', not $base/"
 
+# ffmpeg makes the stills of search: it runs as the image's user, and the licence and the source note travel with it.
+ffmpeg_version="$(in_box 'ffmpeg -version' || true)"
+[[ "$ffmpeg_version" == 'ffmpeg version'* ]] || fail "ffmpeg does not run in the image"
+[[ "$ffmpeg_version" != *--enable-gpl* && "$ffmpeg_version" != *--enable-nonfree* ]] || fail "ffmpeg in the image is a GPL or non-free build"
+in_box 'test -s /app/licenses/ffmpeg/LICENSE.txt && test -s /app/licenses/ffmpeg/SOURCE.txt' || fail "the ffmpeg licence or its SOURCE.txt is missing"
+
 # The control plane reaches the media core over their mutual-TLS link on the loopback.
 linked() { [[ "$(get /api/v1/health/ready)" == *'"mediaCore":"answers"'* ]]; }
 for _ in $(seq 1 30); do linked && break; sleep 1; done

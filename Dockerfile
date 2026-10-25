@@ -43,6 +43,57 @@ RUN mkdir -p /out/data /out/recordings
 COPY deploy/supervisor.sh /out/supervisor.sh
 RUN chmod 0755 /out/supervisor.sh
 
+# FFmpeg for the stills of search (1c) and for the AI host (1d): BtbN/FFmpeg-Builds' LGPL build with shared libraries (not the
+# static one), so that one copy serves both: the ffmpeg binary is on the PATH and the libraries are in /app/ffmpeg/lib, where the
+# AI host links them. It is FFmpeg under the LGPL version 3 (the build is --enable-version3; it is not "2.1 or later"), built
+# without --enable-gpl and --enable-nonfree. Only the binary, its libraries and the licence move on: no ffprobe, no ffplay, no
+# headers. The ffmpeg binary needs every one of its libraries, so none is dropped.
+#
+# To update the pin: pick a newer month-end release of https://github.com/BtbN/FFmpeg-Builds/releases, change FFMPEG_RELEASE,
+# FFMPEG_BUILD and FFMPEG_COMMIT, copy the two SHA-256 values of the lgpl-shared-9.0 files for linux64 and linuxarm64 from that
+# release's checksums.sha256, build the image, rerun deploy/smoke.sh (it runs ffmpeg -version and looks for the licence files) and
+# redo gate B8's timing. A hash that does not match fails the build.
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0.401@sha256:e70cdb7f80b0348f5cb85f19a8f670fca061f033d57eed12fa003d58b0e06317 AS ffmpeg
+ARG TARGETARCH
+ARG FFMPEG_RELEASE=autobuild-2026-09-30-13-08
+ARG FFMPEG_BUILD=n9.0.2-17-g2a571b6068
+ARG FFMPEG_COMMIT=2a571b6068
+ARG FFMPEG_SHA256_AMD64=7a1ba2af36e5beeb98151e766a903b1d115f2206a86571f17f873cd7292c424f
+ARG FFMPEG_SHA256_ARM64=1aa02c59afe06dea2602b40517a5cb75c0ff6d524f217b5aea1f0ca07977cd51
+# The SDK image has no xz, which the tarball needs (a tool of this build stage only; apt checks the package's signature).
+RUN apt-get update && apt-get install --no-install-recommends --yes xz-utils && rm -rf /var/lib/apt/lists/*
+RUN <<'EOF'
+set -eu
+case "$TARGETARCH" in
+  amd64) kind=linux64; sha="$FFMPEG_SHA256_AMD64" ;;
+  arm64) kind=linuxarm64; sha="$FFMPEG_SHA256_ARM64" ;;
+  *) echo "unsupported architecture: $TARGETARCH" >&2; exit 1 ;;
+esac
+file="ffmpeg-${FFMPEG_BUILD}-${kind}-lgpl-shared-9.0.tar.xz"
+curl -fsSL -o /tmp/ffmpeg.tar.xz "https://github.com/BtbN/FFmpeg-Builds/releases/download/${FFMPEG_RELEASE}/${file}"
+echo "${sha}  /tmp/ffmpeg.tar.xz" | sha256sum -c -
+mkdir /x
+tar -xJf /tmp/ffmpeg.tar.xz -C /x --strip-components=1
+mkdir -p /out/ffmpeg/bin /out/licenses/ffmpeg
+cp /x/bin/ffmpeg /out/ffmpeg/bin/ffmpeg
+cp -a /x/lib /out/ffmpeg/lib
+rm -rf /out/ffmpeg/lib/pkgconfig
+cp /x/LICENSE.txt /out/licenses/ffmpeg/LICENSE.txt
+cat > /out/licenses/ffmpeg/SOURCE.txt <<TXT
+This is FFmpeg, under the GNU Lesser General Public License version 3 (see LICENSE.txt),
+built without --enable-gpl and --enable-nonfree by the scripts of BtbN/FFmpeg-Builds.
+
+Release:  https://github.com/BtbN/FFmpeg-Builds/releases/tag/${FFMPEG_RELEASE}
+File:     ${file}
+FFmpeg:   https://github.com/FFmpeg/FFmpeg/commit/${FFMPEG_COMMIT}  (${FFMPEG_BUILD})
+Scripts:  https://github.com/BtbN/FFmpeg-Builds
+
+Only bin/ffmpeg, the shared libraries and the licence were taken from the file. They are
+used as built; nothing was changed.
+TXT
+ls /x /out/ffmpeg/lib
+EOF
+
 # The ASP.NET runtime image, not a chiseled or globalization-invariant one: the account store
 # normalises user names with ICU and refuses to start without it, so ICU stays in the image.
 FROM mcr.microsoft.com/dotnet/aspnet:10.0.12@sha256:222759b391a1aaf241166672c8f99b2d4ada452e7b5319f3c6e8f265a37b5ad4 AS final
@@ -58,11 +109,15 @@ ENV DOTNET_gcServer=0 \
     BULLSEYE_KEY_DIR=/data/keys \
     BULLSEYE_RECORDINGS=/recordings \
     BULLSEYE_WEB_ROOT=/app/web
+# The control host starts ffmpeg by this name (stills); the AI host finds the libraries in /app/ffmpeg/lib.
+ENV PATH="/app/ffmpeg/bin:${PATH}"
 COPY --from=build --chown=${APP_UID}:${APP_UID} /out/data /data
 COPY --from=build --chown=${APP_UID}:${APP_UID} /out/recordings /recordings
 COPY --from=build /out/media /app/media
 COPY --from=build /out/control /app/control
 COPY --from=web /src/web/dist /app/web
+COPY --from=ffmpeg /out/ffmpeg /app/ffmpeg
+COPY --from=ffmpeg /out/licenses /app/licenses
 COPY --from=build /out/supervisor.sh /app/supervisor.sh
 USER ${APP_UID}
 WORKDIR /data
