@@ -459,42 +459,55 @@ export interface ScrollerPlayback {
   at: number;
 }
 
-/** What the gap chip says: the nearest footage, later if there is any, else before. */
+/**
+ * What the gap chip says: the nearest footage, later if there is any, else before. The chip shows
+ * the short `words`; the accessible name adds that there is no footage. A jump to "previous"
+ * lands in the last seconds before the earlier footage ends (`previous`, as the N and P keys do),
+ * so that it plays a while; the time it names is that footage's end.
+ */
 function gapChipWords(
   clock: ZoneClock,
   neighbours: Pick<Neighbours, 'next' | 'previous' | 'previousEnd'>,
-): { words: string; to: number } | null {
+): { words: string; name: string; to: number } | null {
   if (neighbours.next != null) {
-    return { words: `No footage · next ${clock.minute(neighbours.next)}`, to: neighbours.next };
+    const words = `next ${clock.minute(neighbours.next)}`;
+    return { words, name: `No footage · ${words}`, to: neighbours.next };
   }
   if (neighbours.previous != null && neighbours.previousEnd != null) {
-    return {
-      words: `No footage · previous ${clock.minute(neighbours.previousEnd)}`,
-      to: neighbours.previous,
-    };
+    const words = `previous ${clock.minute(neighbours.previousEnd)}`;
+    return { words, name: `No footage · ${words}`, to: neighbours.previous };
   }
   return null;
 }
 
+/** Half the width of the playhead's pill, and a little: the chip on a scale on its side stays beside it. */
+const PILL_CLEAR_PX = 44;
+
 /**
- * The moment is in a gap: a small chip on the scale at the moment, in the empty track, that says
- * where the nearest footage is and plays it when tapped. It is the scale's sibling (a button in a
- * slider cannot be reached), and a press on it is never the scale's gesture.
+ * The moment is in a gap: a small chip on the scale next to the moment that says where the nearest
+ * footage is and plays it when tapped. It is the scale's sibling (a button in a slider cannot be
+ * reached), a press on it is never the scale's gesture, and it lies under the event marks and
+ * clear of their column, so that a mark beside the gap stays tappable.
  */
 function GapChip({
   words,
+  name,
   title,
   along,
   length,
   horizontal,
+  marks,
   onClick,
 }: {
   words: string;
+  name: string;
   title: string;
   /** Pixels from the top (from the now end, on its side) of the moment, in the host's box. */
   along: number;
   length: number;
   horizontal: boolean;
+  /** The scale has event marks, which keep the edge. */
+  marks: boolean;
   onClick: () => void;
 }) {
   // Past the middle the chip goes the other way, so that it stays on the scale.
@@ -502,14 +515,22 @@ function GapChip({
   const stop = (event: { stopPropagation: () => void }) => {
     event.stopPropagation();
   };
+  // On its side the chip lies in the row of the pill, a pill's half width off the playhead; the
+  // far end of its reach is clamped to the scale by the side it takes.
+  const beside = horizontal ? (flip ? along - PILL_CLEAR_PX : along + PILL_CLEAR_PX) : along;
   return (
     <button
       type="button"
       className={styles.scrollerGapChip}
       data-testid="gap-chip"
       data-flip={flip ? '' : undefined}
-      style={horizontal ? { right: along } : { top: along }}
-      aria-label={words}
+      data-marks={marks ? '' : undefined}
+      style={
+        horizontal
+          ? { right: Math.max(0, beside), maxWidth: Math.max(0, length / 2 - PILL_CLEAR_PX) }
+          : { top: beside }
+      }
+      aria-label={name}
       title={title}
       onPointerDown={stop}
       onPointerMove={stop}
@@ -521,8 +542,19 @@ function GapChip({
   );
 }
 
-/** A small round button at the scale's corner that goes back to now. */
-function BackToNow({ horizontal, onClick }: { horizontal: boolean; onClick: () => void }) {
+/**
+ * A small round button that goes back to now: at the past corner of a vertical scale, and in the
+ * slot of the LIVE pill (`slot`) on a scale on its side, where it covers nothing.
+ */
+function BackToNow({
+  horizontal,
+  slot,
+  onClick,
+}: {
+  horizontal: boolean;
+  slot: boolean;
+  onClick: () => void;
+}) {
   const stop = (event: { stopPropagation: () => void }) => {
     event.stopPropagation();
   };
@@ -531,6 +563,7 @@ function BackToNow({ horizontal, onClick }: { horizontal: boolean; onClick: () =
       type="button"
       className={styles.scrollerNow}
       data-testid="back-to-now"
+      data-slot={slot ? '' : undefined}
       aria-label="Back to live"
       title="Back to live"
       onPointerDown={stop}
@@ -542,7 +575,6 @@ function BackToNow({ horizontal, onClick }: { horizontal: boolean; onClick: () =
     </button>
   );
 }
-
 /**
  * The scale has a host of its own, so that what lies over it (the gap chip, the back-to-now
  * button, and with event marks the marks) are the scale's siblings: a slider's children are
@@ -1078,7 +1110,7 @@ export function TimeScroller({
   // The wheel moves the window; with Ctrl (also a trackpad's pinch) it zooms around the pointer.
   // A listener of its own, because React's is passive and could not stop the page from zooming.
   useEffect(() => {
-    const node = marksOn ? host.current : scale.current;
+    const node = host.current;
     if (!node) return;
     const onWheel = (event: WheelEvent) => {
       // Over the scale the wheel is the scale's, whether or not it can move on: never the page's.
@@ -1157,6 +1189,8 @@ export function TimeScroller({
 
   const playheadY = positionOf(at, view, height);
   const onScale = playheadY >= 0 && playheadY <= height;
+  // The way back to now is a round button in Playback, not while a drag is on.
+  const showNow = playing && drag === null;
   // The moment is in a gap of the footage: a chip on the scale says where the nearest is.
   const gap =
     playing && drag === null && neighbours !== null && neighbours.inGap
@@ -1521,31 +1555,37 @@ export function TimeScroller({
           <Icon icon={Plus} size="sm" />
         </button>
       </div>
-      <div
-        className={styles.scrollerJumps}
-        data-marks={eventMarks && cameras === undefined ? '' : undefined}
-      >
-        {/* In Playback the way back is the round button on the scale; the pill keeps its place, so that nothing moves. */}
-        <button
-          type="button"
-          className={styles.scrollerLive}
-          aria-pressed={live}
-          aria-hidden={playing ? true : undefined}
-          tabIndex={playing ? -1 : undefined}
-          data-away={playing ? '' : undefined}
-          onClick={goLive}
-        >
-          LIVE
-        </button>
-        {eventMarks && cameras === undefined && (
-          <EventMarksMenu
-            hidden={markFilter.hidden}
-            onToggle={markFilter.toggle}
-            events={cameraEvents}
-            scale={scale}
-          />
-        )}
-      </div>
+      {(horizontal || !playing || marksOn) && (
+        <div className={styles.scrollerJumps} data-marks={marksOn ? '' : undefined}>
+          {/*
+           * In Playback the way back is the round button: on a scale on its side it takes the
+           * pill's slot (the pill keeps its place, hidden, so that nothing moves); on a vertical
+           * scale the pill is gone, and the scale takes its row.
+           */}
+          {(horizontal || !playing) && (
+            <button
+              type="button"
+              className={styles.scrollerLive}
+              aria-pressed={live}
+              aria-hidden={playing ? true : undefined}
+              tabIndex={playing ? -1 : undefined}
+              data-away={playing ? '' : undefined}
+              onClick={goLive}
+            >
+              LIVE
+            </button>
+          )}
+          {horizontal && showNow && <BackToNow horizontal slot onClick={goLive} />}
+          {marksOn && (
+            <EventMarksMenu
+              hidden={markFilter.hidden}
+              onToggle={markFilter.toggle}
+              events={cameraEvents}
+              scale={scale}
+            />
+          )}
+        </div>
+      )}{' '}
       <ScaleHost
         on={marksOn}
         hostRef={host}
@@ -1571,16 +1611,20 @@ export function TimeScroller({
             {gap !== null && onScale && (
               <GapChip
                 words={gap.words}
-                title={`${gap.words} (${clock.full(gap.to)})`}
+                name={gap.name}
+                title={`${gap.name} (${clock.full(gap.to)})`}
                 along={playheadY + inset}
                 length={height + 2 * inset}
                 horizontal={horizontal}
+                marks={marksOn}
                 onClick={() => {
                   (onJump ?? onPlayAt)?.(gap.to);
                 }}
               />
             )}
-            {!live && <BackToNow horizontal={horizontal} onClick={goLive} />}
+            {!horizontal && showNow && (
+              <BackToNow horizontal={false} slot={false} onClick={goLive} />
+            )}
           </>
         }
       >

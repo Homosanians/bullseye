@@ -251,7 +251,8 @@ test('in a gap a chip on the scale jumps to the next footage, and nothing sits i
 
   const chip = scroller.getByTestId('gap-chip');
   await expect(chip).toBeVisible();
-  await expect(chip).toContainText(/^No footage · next /);
+  await expect(chip).toHaveText(/^next /);
+  await expect(chip).toHaveAccessibleName(/^No footage/);
   // On the scale, at the playhead, not a row of its own: it lies inside the scale's box.
   const chipBox = await chip.boundingBox();
   const scaleBox = await scale.boundingBox();
@@ -268,6 +269,49 @@ test('in a gap a chip on the scale jumps to the next footage, and nothing sits i
   await expect.poll(() => Math.abs(atOf(page) - gapEnd)).toBeLessThan(5000);
   // Under footage again: the chip is gone.
   await expect(scroller.getByTestId('gap-chip')).toHaveCount(0);
+});
+
+test('a camera event mark beside the gap stays tappable: the chip keeps clear of its column and lies under it', async ({
+  page,
+}) => {
+  const at = inGap();
+  await page.goto(`./#/live/gate?at=${at}`);
+  const chip = page.getByTestId('gap-chip');
+  await expect(chip).toBeVisible();
+  // A camera event three minutes after the moment, near the band the chip lies in (a press nearer the playhead takes the handle).
+  await page.evaluate(
+    (start) => {
+      (window as unknown as { __emitBoxEvent: (event: unknown) => void }).__emitBoxEvent({
+        id: 'e2e-gap-offline',
+        source: 'onvif_profile_t',
+        kind: 'audio_alarm',
+        cameraId: 'gate',
+        severity: 'warning',
+        start: new Date(start).toISOString(),
+        end: null,
+        message: 'Gate: audio alarm',
+      });
+    },
+    at + 3 * 60_000,
+  );
+  const mark = page.getByRole('button', { name: /^Audio alarm, / });
+  await expect(mark).toBeVisible();
+  const markBox = await mark.boundingBox();
+  const chipBox = await chip.boundingBox();
+  if (!markBox || !chipBox) throw new Error('no box');
+  // Clear of the marks' column, and the mark is what a tap at its middle reaches.
+  expect(chipBox.x + chipBox.width).toBeLessThanOrEqual(markBox.x + 1);
+  const hit = await page.evaluate(
+    ({ x, y }) => document.elementFromPoint(x, y)?.closest('[data-event-mark]') !== null,
+    { x: markBox.x + markBox.width / 2, y: markBox.y + markBox.height / 2 },
+  );
+  expect(hit).toBe(true);
+  // The tap is the mark's: it opens, and does not jump over the gap, as the chip would have.
+  await page.waitForTimeout(300);
+  const before = atOf(page);
+  await mark.click();
+  await expect(page.getByRole('dialog', { name: 'Camera event' })).toBeVisible();
+  expect(atOf(page)).toBe(before);
 });
 
 test('P and N in a gap still jump, from the keyboard', async ({ page }) => {

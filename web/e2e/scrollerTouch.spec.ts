@@ -147,13 +147,18 @@ test('a finger on the handle held at the end of the track scrolls the window on,
   // The pick also made the other cameras' thumbnails list (they follow the picture), and under
   // load some of those listings are still open here. They are not the preview's: let them end
   // before the count begins.
+  // The pick asked for a listing for the gate and for each thumbnail in view (3 on a phone, 5 on
+  // a tablet): wait until those were asked and none is open. Here the clock is the browser's own,
+  // so waiting is enough.
   await expect
     .poll(() =>
-      page.evaluate(
-        () => (window as unknown as { __segmentLog: { open: number } }).__segmentLog.open,
-      ),
+      page.evaluate(() => {
+        const log = (window as unknown as { __segmentLog: { open: number; asked: string[] } })
+          .__segmentLog;
+        return log.asked.length >= 3 && log.open === 0;
+      }),
     )
-    .toBe(0);
+    .toBe(true);
   await page.evaluate(() => {
     const log = (window as unknown as { __segmentLog: { asked: string[]; mostOpen: number } })
       .__segmentLog;

@@ -104,6 +104,36 @@ test('the back-to-now button lies at the corner of the scale, beside the slider 
   const button = screen.getByRole('button', { name: 'Back to live' });
   expect(slider().contains(button)).toBe(false);
   expect(button.parentElement).toBe(slider().parentElement);
+  expect(button).toHaveAttribute('data-testid', 'back-to-now');
+  // The LIVE pill and its row are gone from the vertical scale: it takes the row.
+  expect(document.querySelector('[data-away]')).toBeNull();
+});
+
+test('on a scale on its side the round button takes the slot of the LIVE pill, and covers no part of the scale', () => {
+  const time = new TimeCell();
+  scroller({ horizontal: true, playback: { time, at: NOW - 30 * MINUTE } });
+
+  const button = screen.getByRole('button', { name: 'Back to live' });
+  expect(slider().parentElement?.contains(button)).toBe(false);
+  expect(button).toHaveAttribute('data-slot');
+  // Beside the pill that holds the slot, hidden.
+  const pill = document.querySelector('[data-away]');
+  expect(pill).toHaveTextContent('LIVE');
+  expect(pill?.parentElement).toBe(button.parentElement);
+});
+
+test('the back-to-now button is not shown in live, nor while the handle is dragged', () => {
+  measure();
+  const time = new TimeCell();
+  const at = NOW - 10 * MINUTE;
+  time.set(at);
+  scroller({ playback: { time, at } });
+  expect(screen.getByRole('button', { name: 'Back to live' })).toBeInTheDocument();
+
+  fireEvent.pointerDown(slider(), { pointerId: 1, clientY: 12 + (10 * MINUTE) / 6000 });
+  fireEvent.pointerMove(slider(), { pointerId: 1, clientY: 12 + (25 * MINUTE) / 6000 });
+  expect(screen.queryByRole('button', { name: 'Back to live' })).toBeNull();
+  fireEvent.pointerUp(slider(), { pointerId: 1, clientY: 12 + (25 * MINUTE) / 6000 });
 });
 
 // ---------- Minor ticks ----------
@@ -141,7 +171,8 @@ test('in a gap a chip on the scale says where the next footage starts, and plays
   });
 
   const chip = screen.getByRole('button', { name: 'No footage · next 11:40 AM' });
-  expect(chip).toHaveTextContent('No footage · next 11:40 AM');
+  // Compact on the scale; the words about the gap are in its name.
+  expect(chip).toHaveTextContent(/^next 11:40 AM$/);
   // It is on the scale's box, not in a row of its own, and not in the slider.
   expect(slider().contains(chip)).toBe(false);
   expect(chip.parentElement).toBe(slider().parentElement);
@@ -178,7 +209,7 @@ test('the next footage wins over the previous when both are known', () => {
   });
 
   expect(screen.getAllByTestId('gap-chip')).toHaveLength(1);
-  expect(screen.getByTestId('gap-chip')).toHaveTextContent('No footage · next');
+  expect(screen.getByTestId('gap-chip')).toHaveTextContent(/^next /);
 });
 
 test('no chip when the moment is under footage, in live, or when nothing is known', () => {

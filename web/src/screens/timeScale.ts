@@ -195,7 +195,8 @@ export function minorTicks(
   const span = spanOf(view);
   if ((step / span) * heightPx < MINOR_TICK_MIN_PX) return [];
   const bottom = view.topMs - span;
-  const labelled = new Set(clock.ticks(bottom, view.topMs, labelStep));
+  // The labels drawn: a label the overlap with a day's label took away keeps its minor tick.
+  const labelled = new Set(scaleLabels(clock, view, heightPx, minPx).map((label) => label.timeMs));
   const out: MinorTick[] = [];
   const keep = (timeMs: number) => {
     if (!labelled.has(timeMs)) out.push({ timeMs, y: positionOf(timeMs, view, heightPx) });

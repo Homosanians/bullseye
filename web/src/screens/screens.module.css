@@ -2252,7 +2252,8 @@ a.cardStorage:hover {
 /* The chip in a gap, on the scale at the moment: says where the nearest footage is, and plays it. */
 .scrollerGapChip {
   position: absolute;
-  z-index: 2;
+  /* Under the marks' layer (z-index 1 in the host): a mark beside the gap stays tappable. */
+  z-index: 0;
   right: var(--space-1);
   max-width: calc(100% - var(--space-2));
   min-height: var(--size-chip);
@@ -2270,6 +2271,12 @@ a.cardStorage:hover {
   cursor: pointer;
   -webkit-touch-callout: none;
   user-select: none;
+}
+
+/* With marks the chip keeps clear of their 44 px column. */
+.scrollerGapChip[data-marks] {
+  right: calc(44px + var(--space-1));
+  max-width: calc(100% - 44px - 2 * var(--space-1));
 }
 
 /* The moment is in the lower half: the chip goes above the playhead's pill. */
@@ -2827,7 +2834,7 @@ a.cardStorage:hover {
   border-left: var(--border-width) solid var(--color-border-control);
 }
 
-/* On its side the ticks hang from the labels, and the chip lies over the empty track under them. */
+/* On its side the ticks hang from the labels, and the chip lies in the pill's row, beside the playhead's pill. */
 .scroller[data-horizontal] .scrollerTick {
   top: calc(var(--size-scroller-pills) + var(--line-height-sm));
   width: 0;
@@ -2838,8 +2845,8 @@ a.cardStorage:hover {
 }
 
 .scroller[data-horizontal] .scrollerGapChip {
-  top: auto;
-  bottom: calc(var(--scroller-events) + var(--space-1));
+  top: 0;
+  right: auto;
   margin-top: 0;
   transform: none;
 }
@@ -2847,6 +2854,7 @@ a.cardStorage:hover {
 .scroller[data-horizontal] .scrollerGapChip[data-flip] {
   transform: translateX(100%);
 }
+
 .scroller[data-horizontal] .scrollerTrackBar {
   top: auto;
   right: auto;
@@ -3575,4 +3583,17 @@ a.cardStorage:hover {
 /* In Playback the pill is not shown (the round button on the scale goes back to live), but keeps its place. */
 .scrollerLive[data-away] {
   visibility: hidden;
+}
+
+/* On a scale on its side the round button takes the slot of the hidden LIVE pill. */
+.scrollerJumps {
+  position: relative;
+}
+
+.scrollerNow[data-slot] {
+  top: 50%;
+  right: auto;
+  bottom: auto;
+  left: 0;
+  transform: translateY(-50%);
 }

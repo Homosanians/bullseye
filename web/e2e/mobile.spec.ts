@@ -305,7 +305,7 @@ test('on a phone a gap shows a 44 px chip on the scale, and the scale does not m
   );
   const chip = scroller.getByTestId('gap-chip');
   await expect(chip).toBeVisible();
-  await expect(chip).toContainText(/^No footage · next /);
+  await expect(chip).toHaveText(/^next /);
   expect(await scale.boundingBox()).toEqual(before);
   const chipBox = await chip.boundingBox();
   if (!before || !chipBox) throw new Error('no box');
@@ -319,6 +319,15 @@ test('on a phone a gap shows a 44 px chip on the scale, and the scale does not m
   // The round button back to now is 44 px as well.
   const now = await scroller.getByRole('button', { name: 'Back to live' }).boundingBox();
   expect(now && Math.min(now.width, now.height)).toBeGreaterThanOrEqual(44);
+  // Clamped to the scale on its side, and clear of the playhead's pill.
+  const pill = await page.getByTestId('playhead').locator('span').boundingBox();
+  if (pill) {
+    const apart = chipBox.x + chipBox.width <= pill.x + 1 || chipBox.x >= pill.x + pill.width - 1;
+    expect(apart).toBe(true);
+  }
+  // The round button is in the slot of the LIVE pill, off the scale.
+  const slot = await scroller.getByRole('button', { name: 'Back to live' }).boundingBox();
+  expect(slot && slot.y + slot.height <= before.y + 1).toBe(true);
 
   await chip.tap();
   await expect(scroller.getByTestId('gap-chip')).toHaveCount(0);
