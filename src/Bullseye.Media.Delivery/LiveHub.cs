@@ -384,6 +384,29 @@ public sealed class LiveHub
         }
     }
 
+    /// <summary>The most bytes of frames waiting for one viewer to take them (the slowest viewer's send queue); 0 without viewers.</summary>
+    public long MaxViewerWaitingBytes
+    {
+        get
+        {
+            Enter();
+            try
+            {
+                long most = 0;
+                foreach (LiveSubscription viewer in _viewers)
+                {
+                    most = Math.Max(most, viewer.WaitingBytes);
+                }
+
+                return most;
+            }
+            finally
+            {
+                Exit();
+            }
+        }
+    }
+
     /// <summary>How many viewers were ended because they did not take their frames fast enough.</summary>
     public long SlowViewersEnded => Interlocked.Read(ref _slowViewersEnded);
 

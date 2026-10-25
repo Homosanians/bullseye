@@ -53,8 +53,22 @@ internal sealed class Box : IDisposable
 
     public async Task<JsonElement> SendAsync(HttpMethod method, string path, object? body = null, HttpStatusCode expected = HttpStatusCode.OK)
     {
-        using var request = new HttpRequestMessage(method, path) { Content = body is null ? null : JsonContent.Create(body) };
-        using HttpResponseMessage response = await Http.SendAsync(request);
+        HttpResponseMessage first;
+        try
+        {
+            first = await SendOnceAsync(method, path, body);
+        }
+        catch (HttpRequestException error) when (WasResetDuringTlsHandshake(error))
+        {
+            // A new TCP connection to the box's published port was reset while the TLS handshake was
+            // being read (WSAECONNRESET), seen on Docker Desktop with nothing in the box's log: the request
+            // never reached Kestrel, so nothing was answered and nothing is hidden by trying once more
+            // on a fresh socket, with a new request (one cannot be sent twice). Any other failure, and a
+            // second reset, still fails the test.
+            first = await SendOnceAsync(method, path, body);
+        }
+
+        using HttpResponseMessage response = first;
         string text = await response.Content.ReadAsStringAsync();
         Assert.True(response.StatusCode == expected, $"{method} {path} answered {(int)response.StatusCode}, not {(int)expected}: {text}");
         if (text.Length == 0)
@@ -64,6 +78,12 @@ internal sealed class Box : IDisposable
 
         using JsonDocument document = JsonDocument.Parse(text);
         return document.RootElement.Clone();
+    }
+
+    private async Task<HttpResponseMessage> SendOnceAsync(HttpMethod method, string path, object? body)
+    {
+        using var request = new HttpRequestMessage(method, path) { Content = body is null ? null : JsonContent.Create(body) };
+        return await Http.SendAsync(request);
     }
 
     /// <summary>A WebSocket to a route of the API, with the session's cookie, as the page's own script would open it.</summary>

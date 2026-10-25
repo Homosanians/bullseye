@@ -1,0 +1,29 @@
+/* The picture's slot: it takes the width its parent gives it, and is 16:9 (set on the element). */
+.slot {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  padding: var(--space-1) var(--space-1-5);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-inverse-soft);
+  color: var(--color-text-on-inverse);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}
+
+.camera,
+.time {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.camera {
+  font-weight: var(--font-weight-bold);
+}

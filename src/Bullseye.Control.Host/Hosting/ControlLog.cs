@@ -158,6 +158,10 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "Device {Id} was not sent home after idle time: {Problem}")]
     public static partial void PtzReturnHomeFailed(ILogger logger, string id, string problem);
 
+    // Task 89: how long each PTZ send took, so that a slow camera is seen before it is guessed at. The device id and a number of milliseconds, nothing else.
+    [LoggerMessage(Level = LogLevel.Debug, Message = "PTZ {Kind} sent to device {Id} in {Milliseconds} ms")]
+    public static partial void PtzSent(ILogger logger, string id, string kind, long milliseconds);
+
     // Stream tuning (Task 58). The changes are the user's numbers and the two codec names, never a camera's words.
     [LoggerMessage(Level = LogLevel.Information, Message = "Stream {Role} of {Kind} {Id} was tuned by {User}: {Changes}; {Differences} not taken as asked; restart expected: {Restart}")]
     public static partial void StreamTuned(ILogger logger, string role, string kind, string id, string user, string changes, int differences, bool restart);
@@ -392,9 +396,93 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "User {UserId} sent themselves a test notification by {Channel}: {Outcome}")]
     public static partial void NotificationTested(ILogger logger, string userId, string channel, string outcome);
 
+    // Task 18: cases (event ids 4230 to 4249 are Task 18's; this file sets none). A case and a clip are named by id, never by title or
+    // note, and no line holds a camera's address.
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "User {UserId} made case {CaseId}")]
+    public static partial void CaseCreated(ILogger logger, string userId, string caseId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "User {UserId} deleted case {CaseId} and the {Clips} clips it held; their footage is no longer kept for it")]
+    public static partial void CaseDeleted(ILogger logger, string userId, string caseId, int clips);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "User {UserId} added clip {ClipId} of camera {Camera} ({Stream}) to case {CaseId}")]
+    public static partial void ClipAdded(ILogger logger, string userId, string caseId, string clipId, string camera, string stream);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "User {UserId} removed clip {ClipId} from case {CaseId}")]
+    public static partial void ClipRemoved(ILogger logger, string userId, string caseId, string clipId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "User {UserId} moved clip {ClipId} of case {CaseId}")]
+    public static partial void ClipMoved(ILogger logger, string userId, string caseId, string clipId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A clip of case {CaseId} was refused: the recorder cannot keep locked footage (contract revision {Revision}, reachable {Reachable})")]
+    public static partial void ClipRefusedNoLocks(ILogger logger, string caseId, int revision, bool reachable);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "User {UserId} started the download of case {CaseId}: {Clips} clips")]
+    public static partial void CaseDownloadStarted(ILogger logger, string userId, string caseId, int clips);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The download of case {CaseId} stopped ({ErrorType}); the archive was cut off and is not whole")]
+    public static partial void CaseDownloadBroken(ILogger logger, string caseId, string errorType);
+
     // Task 22: the network page.
     [LoggerMessage(Level = LogLevel.Information, Message = "The connectivity check ran: {Failed} of {Total} targets did not answer")]
     public static partial void NetworkChecked(ILogger logger, int failed, int total);
+
+    // Task 17: push. Never the address of a device, its keys or the payload; the service's host suffix and the device's id only.
+    [LoggerMessage(Level = LogLevel.Information, Message = "User {UserId} added push device {SubscriptionId} ({Service})")]
+    public static partial void PushDeviceAdded(ILogger logger, string userId, string subscriptionId, string service);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "User {UserId} removed push device {SubscriptionId}")]
+    public static partial void PushDeviceRemoved(ILogger logger, string userId, string subscriptionId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "User {UserId} offered a push address that is not a known push service; it was refused")]
+    public static partial void PushEndpointRefused(ILogger logger, string userId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Push device {SubscriptionId} holds an address that is not a known push service; nothing is sent to it")]
+    public static partial void PushEndpointNotAllowed(ILogger logger, string subscriptionId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The push service ({Service}) answered {Status} for device {SubscriptionId}")]
+    public static partial void PushRefused(ILogger logger, string subscriptionId, string service, int status);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The push service ({Service}) did not answer for device {SubscriptionId} ({ErrorType})")]
+    public static partial void PushUnreachable(ILogger logger, string subscriptionId, string service, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Push device {SubscriptionId} ({Service}) is gone and was removed")]
+    public static partial void PushDeviceGone(ILogger logger, string subscriptionId, string service);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Variable} is set: push is also sent to {Hosts}. This is for tests only")]
+    public static partial void PushExtraHostsEnabled(ILogger logger, string variable, string hosts);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Push device {SubscriptionId} ({Service}) was removed after {Failures} refusals in a row")]
+    public static partial void PushDevicePruned(ILogger logger, string subscriptionId, string service, int failures);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Sending push to device {SubscriptionId} failed ({ErrorType})")]
+    public static partial void PushSenderThrew(ILogger logger, string subscriptionId, string errorType);
+
+    // Task 34: the box's time and the cameras' clocks (event ids 4330 to 4349 are this task's; none is set, as above). A camera is named by its id,
+    // and no line holds an address, a login or a word of a camera's own: a failure is said by its kind.
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The box could not ask its NTP server for the time ({ErrorType})")]
+    public static partial void NtpQueryFailed(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Camera {Camera}: the clock was set in mode {Mode}, the time zone taken as {ZoneTakenAs}")]
+    public static partial void CameraClockSet(ILogger logger, string camera, Domain.Settings.ClockSyncMode mode, string zoneTakenAs);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Camera {Camera}: the clock is {OffsetSeconds:F1} s from the box's")]
+    public static partial void CameraClockMeasured(ILogger logger, string camera, double offsetSeconds);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Camera {Camera}: the clock is {OffsetSeconds:F1} s from the box's, more than {LimitSeconds:F0} s")]
+    public static partial void CameraClockDrifting(ILogger logger, string camera, double offsetSeconds, double limitSeconds);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Camera {Camera}: the camera refused a change of its clock ({Reason})")]
+    public static partial void CameraClockRefused(ILogger logger, string camera, string reason);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera}: the clock is within {LimitSeconds:F0} s of the box's again")]
+    public static partial void CameraClockInSync(ILogger logger, string camera, double limitSeconds);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera}: the clock was set once when the camera was adopted: {Outcome}")]
+    public static partial void CameraClockAtAdoption(ILogger logger, string camera, string outcome);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Camera {Camera}: looking at the clock failed ({ErrorType})")]
+    public static partial void CameraClockPassFailed(ILogger logger, string camera, string errorType);
 
     // Phase 1c Task 4 (block 4420-4429): footage days. Counts and timings only, never the dates asked for.
     [LoggerMessage(Level = LogLevel.Debug, Message = "The footage days of {Camera} were answered: {Days} days in {Milliseconds} ms")]

@@ -1,4 +1,5 @@
 using Bullseye.Media.Domain;
+using Bullseye.Media.Recording;
 
 namespace Bullseye.Media.Host;
 
@@ -27,6 +28,27 @@ public sealed record StreamStatus(
 
     /// <summary>What is done about the camera's media clock: none, its timestamps scaled by a measured rate, or frames stamped by arrival.</summary>
     public ClockCorrection ClockCorrection { get; init; } = ClockCorrection.None;
+
+    /// <summary>How many frames the camera sent since the stream was started (task 88, stats overlay).</summary>
+    public long FramesReceived { get; init; }
+
+    /// <summary>How many frames reached a segment file since the stream was started.</summary>
+    public long FramesWritten { get; init; }
+
+    /// <summary>The camera's timeline minus the box's clock at the newest video frame, in milliseconds; null before the first frame.</summary>
+    public double? ClockDriftMilliseconds { get; init; }
+
+    /// <summary>The last stall the recorder marked as a gap; null when there has been none.</summary>
+    public StallMark? LastStall { get; init; }
+
+    /// <summary>How many live viewers are given this stream's frames now.</summary>
+    public int LiveViewers { get; init; }
+
+    /// <summary>The most bytes waiting for one live viewer: the slowest viewer's send queue.</summary>
+    public long LiveWaitingBytes { get; init; }
+
+    /// <summary>How many live viewers were ended as too slow since the stream was started.</summary>
+    public long LiveViewersTooSlow { get; init; }
 }
 
 /// <summary>

@@ -47,7 +47,7 @@ test('the system cards show what the box serves, say it is demo data, and leave 
   // The demo box has one camera whose login cannot be opened (the top bar says so too).
   await expect(cards.getByRole('link', { name: '1 With alerts' })).toHaveAttribute(
     'href',
-    '#/devices?login=needs',
+    '#/devices?alerts=with',
   );
   await expect(cards.getByRole('list', { name: 'By resolution' }).getByRole('listitem')).toHaveText(
     [/HD\s*×0/, /2K\s*×0/, /4K\s*×10/, /5K\s*×0/],
@@ -275,7 +275,7 @@ test('Tab goes as the screen reads: the thumbnails, the time scroller, then the 
   // Each thumbnail is one target: no name link of its own (only the large picture's heading).
   await expect(list.getByRole('link')).toHaveCount(1);
   const order: string[] = [];
-  for (let step = 0; step < 13; step++) {
+  for (let step = 0; step < 14; step++) {
     await page.keyboard.press('Tab');
     order.push(
       await page.evaluate(() => {
@@ -297,8 +297,7 @@ test('Tab goes as the screen reads: the thumbnails, the time scroller, then the 
     // The heading's name leads to the camera's recordings.
     'Hall',
     'Back to all cameras',
-    // 1b Task 88 (PR 155) adds "Stats" before "Keyboard shortcuts": whichever merges second carries
-    // both "Event marks" (Task 39) and "Stats", and a step more.
+    'Stats',
     'Keyboard shortcuts',
     'Zoom',
     'High quality (main stream)',

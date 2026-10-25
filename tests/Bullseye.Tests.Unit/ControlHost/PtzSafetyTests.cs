@@ -562,7 +562,7 @@ public class PtzSafetyTests
     public async Task Sessions_that_were_idle_too_long_are_closed_by_the_sweep()
     {
         var time = new ManualTimeProvider(new DateTimeOffset(2026, 10, 22, 8, 0, 0, TimeSpan.Zero));
-        using var sessions = new PtzSessions((_, _) => Task.FromResult<OpenedPtz?>(new OpenedPtz(new GateFake(), null)), time, new PtzOptions());
+        using var sessions = new PtzSessions((_, _) => Task.FromResult<OpenedPtz?>(new OpenedPtz(new GateFake(), null)), time, new PtzOptions { SessionIdle = TimeSpan.FromSeconds(60) });
         var target = new PtzTarget(new Uri("http://192.0.2.10/onvif/device_service"), "viewer", "p", "main");
         await sessions.GetAsync("gate", target, CancellationToken.None);
         time.Advance(TimeSpan.FromSeconds(30));

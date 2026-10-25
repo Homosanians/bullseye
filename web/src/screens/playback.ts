@@ -21,7 +21,7 @@ import { FetchBytesContext } from '../video/context';
 import { PreviewSeeker } from '../video/previewSeeker';
 import { RecordedPlayer, type PlaybackNote, type PlaybackState } from '../video/recordedPlayer';
 import { nextFootageOf, type LoadedCoverage } from './nextFootage';
-import { FILLER, inBriefHole, inStall, worthFilling } from './holeFill';
+import { FILLER, inBriefHole, inStall, skipFill, worthFilling } from './holeFill';
 import { hasFootageAt, qualitiesOf } from './scrollerTrack';
 import { footageOf, frameDurationMs, FrameMeter, stepTarget, type PlaybackSpeed } from './stepping';
 import { causesIn, QUALITY_WORDS } from './timelineWords';
@@ -67,19 +67,26 @@ export function useTime(cell: TimeCell | null | undefined): number | null {
  * before the source goes, so the tile paints at once, not at its next render.
  */
 export class PictureHold {
-  private readonly listeners = new Set<(on: boolean) => void>();
+  private readonly listeners = new Set<(on: boolean, discard: boolean) => void>();
   private held = false;
 
   get on(): boolean {
     return this.held;
   }
 
-  set(on: boolean): void {
+  /**
+   * Holds (`on`) or lets go. Told to hold while it holds already, it does nothing: the copy of the
+   * first frame stays (a second switch before the first has a frame must not copy an empty video).
+   * `discard` lets go and drops the copy at once, with no fade: the frame is of a picture that is
+   * not the next one (another camera).
+   */
+  set(on: boolean, discard = false): void {
+    if (on && this.held) return;
     this.held = on;
-    for (const listener of this.listeners) listener(on);
+    for (const listener of this.listeners) listener(on, discard);
   }
 
-  subscribe(listener: (on: boolean) => void): () => void {
+  subscribe(listener: (on: boolean, discard: boolean) => void): () => void {
     this.listeners.add(listener);
     return () => {
       this.listeners.delete(listener);
@@ -143,6 +150,8 @@ export interface PlaybackView {
   setSpeed: (speed: PlaybackSpeed) => void;
   /** Plays the stream, from where the picture is. */
   changeRole: (role: StreamRole) => void;
+  /** The segment whose file was fetched last and how long it took to answer (the stats overlay); null before the first. */
+  lastFetch?: () => { startMs: number; fetchMs: number } | null;
 }
 
 export interface UsePlaybackOptions {
@@ -217,7 +226,11 @@ export function usePlayback({
   /** The next player is made to fill a hole of the quality wanted (the picture says so), and not for want of footage (a note says that). */
   const fillNext = useRef(false);
   const [filling, setFilling] = useState(false);
+  /** The other quality plays a stretch the player jumped over: the quality wanted waits until here (set for the next player only). */
+  const lowUntilNext = useRef<number | null>(null);
+  const lowUntil = useRef<number | null>(null);
   const speedRef = useRef<PlaybackSpeed>(1);
+  const lastFetched = useRef<{ startMs: number; fetchMs: number } | null>(null);
   const latest = useRef({ wanted, coverage, clock, onAddress, roles });
   useEffect(() => {
     latest.current = { wanted, coverage, clock, onAddress, roles };
@@ -282,7 +295,6 @@ export function usePlayback({
     (timeMs: number, forRole: StreamRole, said?: string, preview = false): Promise<void> => {
       const element = videoRef.current;
       if (!element || deviceId === null) return Promise.resolve();
-      const wasPreviewing = previewOn.current;
       if (!preview) {
         // Playing a moment ends a preview: the exact picture, in the quality wanted.
         endPreview();
@@ -294,10 +306,11 @@ export function usePlayback({
       if (player.current?.role === forRole) {
         made = player.current.player;
       } else {
-        // Another stream while dragging, or on the release that ends the drag: the picture on
-        // screen is the old player's, and goes with it. Its frame is held first (the tile paints
-        // it at once), and the new player lets it go with its own first picture.
-        const swapped = player.current !== null && (preview || wasPreviewing);
+        // Another stream (a quality chosen, a hole filled from the other quality and back, a drag
+        // of the handle and its release): the picture on screen is the old player's, and goes
+        // with it. Its frame is held first (the tile paints it at once), and the new player
+        // lets it go with its own first picture, so that no blank shows between the two.
+        const swapped = player.current !== null;
         if (swapped) pictureHold.set(true);
         stopPlayer();
         const created: RecordedPlayer = new RecordedPlayer({
@@ -312,6 +325,9 @@ export function usePlayback({
           nextFootage: nextFootageOf(api, deviceId, forRole, () => latest.current.coverage()),
           url: (segment) => api.segmentUrl(deviceId, forRole, segment.start),
           fetchBytes,
+          onFetched: (startMs, fetchMs) => {
+            lastFetched.current = { startMs, fetchMs };
+          },
           onState: (state, detail) => {
             if (player.current?.player !== created) return;
             // A preview fetches files as it goes: that is not "Loading" for the viewer.
@@ -333,6 +349,7 @@ export function usePlayback({
               loaded &&
               timeMs >= loaded.fromMs &&
               timeMs < loaded.toMs &&
+              (lowUntil.current === null || timeMs >= lowUntil.current) &&
               hasFootageAt(qualitiesOf(loaded.value, latest.current.roles), wantedRole, timeMs)
             ) {
               fellBack.current = null;
@@ -362,10 +379,19 @@ export function usePlayback({
               const loaded = latest.current.coverage();
               const other = OTHER[forRole];
               if (loaded && latest.current.roles.includes(other)) {
-                const q = qualitiesOf(loaded.value, latest.current.roles);
-                if (!hasFootageAt(q, forRole, told.fromMs) && hasFootageAt(q, other, told.fromMs)) {
+                const fill = skipFill(
+                  qualitiesOf(loaded.value, latest.current.roles),
+                  forRole,
+                  told.fromMs,
+                  told.toMs,
+                );
+                if (fill !== null) {
+                  // Played from where the player stopped, which may be before the coverage's edge
+                  // of the hole: the quality wanted comes back only where the player jumped to.
                   fellBack.current ??= forRole;
-                  void start.current(told.fromMs, other, ONLY_WORDS[other]);
+                  lowUntilNext.current = fill.untilMs;
+                  fillNext.current = fill.stall;
+                  void start.current(fill.atMs, other, fill.stall ? undefined : ONLY_WORDS[other]);
                   return;
                 }
               }
@@ -392,6 +418,9 @@ export function usePlayback({
             }
             setNote(noteText(told, forRole));
           },
+          onDiagnostic: (line) => {
+            console.debug(line);
+          },
           onSessionLost: () => {
             sessionLost.raise();
           },
@@ -405,6 +434,8 @@ export function usePlayback({
       }
       made.setRate(speedRef.current);
       if (preview) return made.previewSeek(timeMs);
+      lowUntil.current = lowUntilNext.current;
+      lowUntilNext.current = null;
       setFell(fellBack.current);
       setFilling(fillNext.current);
       fillNext.current = false;
@@ -512,7 +543,7 @@ export function usePlayback({
     return () => {
       carryPause.current = player.current?.player.paused ?? false;
       stopPlayer();
-      pictureHold.set(false);
+      pictureHold.set(false, true);
       endPreview();
       written.current = [];
       fellBack.current = null;
@@ -534,7 +565,7 @@ export function usePlayback({
       carryPause.current = false;
       if (written.current.length > 0 || player.current !== null) {
         stopPlayer();
-        pictureHold.set(false);
+        pictureHold.set(false, true);
         endPreview();
         time.set(null);
         setShown({ state: 'idle', paused: false });
@@ -698,6 +729,7 @@ export function usePlayback({
       setSpeedState(next);
       player.current?.player.setRate(next);
     },
+    lastFetch: () => lastFetched.current,
     changeRole: (next) => {
       // A pick by the viewer sticks: it is the wanted quality now.
       fellBack.current = null;

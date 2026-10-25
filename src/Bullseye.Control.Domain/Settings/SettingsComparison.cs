@@ -89,6 +89,11 @@ public static class SettingsComparison
         Live(SettingPaths.ThumbnailsFollowPlayback, before.ThumbnailsFollowPlayback == after.ThumbnailsFollowPlayback);
         Live(SettingPaths.LiveFit, before.LiveFit == after.LiveFit);
         Live(SettingPaths.PtzReturnHomeAfter, before.PtzReturnHomeAfter == after.PtzReturnHomeAfter);
+        Live(SettingPaths.PtzSwapAxes, before.PtzSwapAxes == after.PtzSwapAxes);
+        Live(SettingPaths.PtzInvertPan, before.PtzInvertPan == after.PtzInvertPan);
+        Live(SettingPaths.PtzInvertTilt, before.PtzInvertTilt == after.PtzInvertTilt);
+        Live(SettingPaths.PtzPad, before.PtzPad == after.PtzPad);
+        Live(SettingPaths.PtzButtonSpeed, before.PtzButtonSpeed == after.PtzButtonSpeed);
         Live(SettingPaths.Timestamps, before.Timestamps == after.Timestamps);
         Live(SettingPaths.OfflineAfter, before.OfflineAfter == after.OfflineAfter);
         Live(SettingPaths.PublicUrl, before.PublicUrl == after.PublicUrl);

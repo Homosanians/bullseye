@@ -74,7 +74,7 @@ const CAMERA_IDS = Object.keys(SEARCH_CAMERAS);
 const DAYS_CAMERAS = [GATE, YARD, GANTRY];
 
 /** mulberry32: a small deterministic generator. */
-function generator(seed: number): () => number {
+export function generator(seed: number): () => number {
   let state = seed >>> 0;
   return () => {
     state = (state + 0x6d2b79f5) >>> 0;
