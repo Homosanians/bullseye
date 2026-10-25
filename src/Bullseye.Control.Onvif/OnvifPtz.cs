@@ -21,7 +21,7 @@ public sealed class OnvifPtz : IPtz
     public string ProfileToken => _profile;
 
     public Task ContinuousMoveAsync(double pan, double tilt, double zoom, TimeSpan timeout, CancellationToken cancellationToken) =>
-        _client.CallAsync(_service, PtzMessages.ContinuousMove(_profile, pan, tilt, zoom, timeout), cancellationToken);
+        _client.CallAsync(_service, PtzMessages.ContinuousMove(_profile, pan, tilt, zoom, timeout, pan != 0 || tilt != 0 ? Node.ContinuousPanTiltSpace : null, zoom != 0 ? Node.ContinuousZoomSpace : null), cancellationToken);
 
     public Task StopAsync(bool panTilt, bool zoom, CancellationToken cancellationToken) =>
         _client.CallAsync(_service, PtzMessages.Stop(_profile, panTilt, zoom), cancellationToken);

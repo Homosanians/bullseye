@@ -49,6 +49,9 @@ public static class PtzNudge
     /// <summary>How long a continuous nudge moves.</summary>
     public const int TimedMilliseconds = 250;
 
+    /// <summary>The share of the camera's speed a continuous nudge moves at: a short, gentle nudge, never a quarter second at full speed.</summary>
+    public const double TimedSpeed = 0.4;
+
     /// <summary>
     /// How to send a nudge of <paramref name="pan"/>, <paramref name="tilt"/> and <paramref name="zoom"/> (-1..1 each, as asked). A camera with a
     /// relative pan and tilt (and a relative zoom, when a zoom is asked) takes it as a relative move. Anything else falls back to the timed move if

@@ -25,10 +25,26 @@ public static class PtzMessages
 
     public static string GetConfigurations => $"<GetConfigurations xmlns=\"{PtzWsdl}\"/>";
 
-    public static string ContinuousMove(string profile, double pan, double tilt, double zoom, TimeSpan timeout) =>
+    /// <summary>
+    /// A continuous move. The velocities are in the space the node lists (<paramref name="panTiltSpace"/>, <paramref name="zoomSpace"/>), named in the
+    /// request so that a camera does not read them in whatever space its configuration happens to default to; with none named the camera's default is used.
+    /// </summary>
+    public static string ContinuousMove(string profile, double pan, double tilt, double zoom, TimeSpan timeout, string? panTiltSpace = null, string? zoomSpace = null) =>
         $"<ContinuousMove xmlns=\"{PtzWsdl}\">{Profile(profile)}<Velocity>"
-        + $"<PanTilt xmlns=\"{Schema}\" x=\"{N(pan)}\" y=\"{N(tilt)}\"/><Zoom xmlns=\"{Schema}\" x=\"{N(zoom)}\"/></Velocity>"
+        + $"<PanTilt xmlns=\"{Schema}\" x=\"{N(pan)}\" y=\"{N(tilt)}\"{SpaceAttribute(panTiltSpace)}/><Zoom xmlns=\"{Schema}\" x=\"{N(zoom)}\"{SpaceAttribute(zoomSpace)}/></Velocity>"
         + $"<Timeout>{Duration(timeout)}</Timeout></ContinuousMove>";
+
+    private static string SpaceAttribute(string? space) => string.IsNullOrWhiteSpace(space) ? string.Empty : $" space=\"{Escape(space)}\"";
+
+    /// <summary>
+    /// The velocity space of a node to use: the generic one (-1..1, a share of the camera's speed) when the node lists it, otherwise the first listed.
+    /// A node that lists several (a vendor's own in degrees per second next to the generic one) is read in the generic one, never the first by chance.
+    /// </summary>
+    private static XElement? VelocitySpace(IEnumerable<XElement> spaces)
+    {
+        XElement[] all = [.. spaces];
+        return all.FirstOrDefault(space => Child(space, "URI")?.Contains("VelocityGenericSpace", StringComparison.OrdinalIgnoreCase) == true) ?? all.FirstOrDefault();
+    }
 
     public static string Stop(string profile, bool panTilt, bool zoom) =>
         $"<Stop xmlns=\"{PtzWsdl}\">{Profile(profile)}<PanTilt>{Bool(panTilt)}</PanTilt><Zoom>{Bool(zoom)}</Zoom></Stop>";
@@ -112,7 +128,8 @@ public static class PtzMessages
         static bool IsFov(XElement space) => Child(space, "URI")?.Contains("TranslationSpaceFov", StringComparison.OrdinalIgnoreCase) == true;
 
         XElement? absolutePanTilt = Spaces("AbsolutePanTiltPositionSpace").FirstOrDefault();
-        XElement? continuousPanTilt = Spaces("ContinuousPanTiltVelocitySpace").FirstOrDefault();
+        XElement? continuousPanTilt = VelocitySpace(Spaces("ContinuousPanTiltVelocitySpace"));
+        XElement? continuousZoom = VelocitySpace(Spaces("ContinuousZoomVelocitySpace"));
         XElement? relativePanTilt = Spaces("RelativePanTiltTranslationSpace").FirstOrDefault(space => !IsFov(space));
         XElement? fovPanTilt = Spaces("RelativePanTiltTranslationSpace").FirstOrDefault(IsFov);
         XElement? relativeZoom = Spaces("RelativeZoomTranslationSpace").FirstOrDefault(space => !IsFov(space));
@@ -128,7 +145,9 @@ public static class PtzMessages
             AbsoluteZoom = Range(Spaces("AbsoluteZoomPositionSpace").FirstOrDefault(), "XRange"),
             ContinuousPan = Range(continuousPanTilt, "XRange"),
             ContinuousTilt = Range(continuousPanTilt, "YRange"),
-            ContinuousZoom = Range(Spaces("ContinuousZoomVelocitySpace").FirstOrDefault(), "XRange"),
+            ContinuousZoom = Range(continuousZoom, "XRange"),
+            ContinuousPanTiltSpace = Child(continuousPanTilt, "URI")?.Trim(),
+            ContinuousZoomSpace = Child(continuousZoom, "URI")?.Trim(),
             RelativePan = Range(relativePanTilt, "XRange"),
             RelativeTilt = Range(relativePanTilt, "YRange"),
             RelativeZoom = Range(relativeZoom, "XRange"),
@@ -216,7 +235,7 @@ public static class PtzMessages
         return new PtzRange(min, max);
     }
 
-    private static string? Child(XElement parent, string name) => parent.Elements().FirstOrDefault(element => element.Name.LocalName == name)?.Value;
+    private static string? Child(XElement? parent, string name) => parent?.Elements().FirstOrDefault(element => element.Name.LocalName == name)?.Value;
 
     private static double? ParseDouble(string? text) =>
         double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double value) && double.IsFinite(value) ? value : null;

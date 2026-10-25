@@ -194,6 +194,33 @@ public class PtzMessagesTests
     }
 
     [Fact]
+    public void A_continuous_move_with_the_nodes_spaces_names_them_and_signs_are_kept()
+    {
+        const string panTiltSpace = "http://www.onvif.org/ver10/tptz/PanTiltSpaces/VelocityGenericSpace";
+        string request = PtzMessages.ContinuousMove("main", -0.4, 0.4, -0.2, TimeSpan.FromSeconds(1), panTiltSpace, "http://www.onvif.org/ver10/tptz/ZoomSpaces/VelocityGenericSpace");
+
+        Assert.Contains($"x=\"-0.4\" y=\"0.4\" space=\"{panTiltSpace}\"", request, StringComparison.Ordinal);
+        Assert.Contains("<Zoom xmlns=\"http://www.onvif.org/ver10/schema\" x=\"-0.2\" space=\"http://www.onvif.org/ver10/tptz/ZoomSpaces/VelocityGenericSpace\"/>", request, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_node_that_lists_several_velocity_spaces_is_read_in_the_generic_one()
+    {
+        const string reply = """
+            <e:Envelope xmlns:e="http://www.w3.org/2003/05/soap-envelope"><e:Body><tptz:GetNodesResponse xmlns:tptz="http://www.onvif.org/ver20/ptz/wsdl" xmlns:tt="http://www.onvif.org/ver10/schema">
+              <tptz:PTZNode token="n"><tt:SupportedPTZSpaces>
+                <tt:ContinuousPanTiltVelocitySpace><tt:URI>http://example.invalid/own/DegreesPerSecond</tt:URI><tt:XRange><tt:Min>-100</tt:Min><tt:Max>100</tt:Max></tt:XRange><tt:YRange><tt:Min>-100</tt:Min><tt:Max>100</tt:Max></tt:YRange></tt:ContinuousPanTiltVelocitySpace>
+                <tt:ContinuousPanTiltVelocitySpace><tt:URI>http://www.onvif.org/ver10/tptz/PanTiltSpaces/VelocityGenericSpace</tt:URI><tt:XRange><tt:Min>-1</tt:Min><tt:Max>1</tt:Max></tt:XRange><tt:YRange><tt:Min>-1</tt:Min><tt:Max>1</tt:Max></tt:YRange></tt:ContinuousPanTiltVelocitySpace>
+              </tt:SupportedPTZSpaces></tptz:PTZNode></tptz:GetNodesResponse></e:Body></e:Envelope>
+            """;
+
+        PtzNode node = PtzMessages.ParseNode(reply, "n")!;
+
+        Assert.Equal(new PtzRange(-1, 1), node.ContinuousPan);
+        Assert.Equal("http://www.onvif.org/ver10/tptz/PanTiltSpaces/VelocityGenericSpace", node.ContinuousPanTiltSpace);
+    }
+
+    [Fact]
     public void Numbers_are_written_with_a_point_whatever_the_culture()
     {
         var previous = System.Globalization.CultureInfo.CurrentCulture;

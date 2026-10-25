@@ -269,7 +269,7 @@ public sealed partial class PtzService(
             // Ended by the camera's own timeout and, a moment later, by the stop of the camera's loop, which counts from the camera's answer.
             TimeSpan prepared = time.GetElapsedTime(begun);
             (bool timedSent, PtzSendTiming timed) = await ThroughActorAsync(
-                WithActorAsync(cameraId, actor => actor.MoveTimedAsync(new PtzVelocity(sentPan, sentTilt, zoom), TimeSpan.FromMilliseconds(PtzNudge.TimedMilliseconds), lease.Epoch, cancellationToken, TimeSpan.Zero)),
+                WithActorAsync(cameraId, actor => actor.MoveTimedAsync(new PtzVelocity(sentPan * PtzNudge.TimedSpeed, sentTilt * PtzNudge.TimedSpeed, zoom * PtzNudge.TimedSpeed), TimeSpan.FromMilliseconds(PtzNudge.TimedMilliseconds), lease.Epoch, cancellationToken, TimeSpan.Zero)),
                 PtzOperation.Move).ConfigureAwait(false);
             return new PtzActionResult(true, false, timedSent ? "The camera was told to move for a quarter of a second." : "A newer move took the place of this one.", Superseded: !timedSent, Method: "timed", Timing: new PtzTiming(prepared, timed.Queue, timed.Send));
         }

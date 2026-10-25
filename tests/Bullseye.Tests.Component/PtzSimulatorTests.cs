@@ -279,4 +279,27 @@ public sealed class PtzSimulatorTests : IDisposable
         Assert.True(caps.HasPtz);
         Assert.True(caps.Capabilities.Node!.RelativeFov);
     }
+
+    [OnvifSimulatorFact]
+    public async Task Pressing_up_and_right_moves_the_head_to_a_positive_tilt_and_a_positive_pan()
+    {
+        Rig rig = await RigAsync(0);
+
+        // What a held Up (tilt +) and Right (pan +) button asks, through the control host, ended by a stop as a release is.
+        await rig.Service.MoveAsync(CameraId, Person, 0.4, 0.4, 0, TimeSpan.FromSeconds(1), CancellationToken.None);
+        await Task.Delay(500);
+        await rig.Service.StopAsync(CameraId, Person, CancellationToken.None);
+        await Task.Delay(300);
+
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+        var client = new OnvifClient(http, OnvifSim.PtzDeviceService(0), TimeProvider.System, NullLogger<OnvifClient>.Instance);
+        await client.SyncClockAsync(CancellationToken.None);
+        client.SetCredentials(CameraSim.User, CameraSim.Password);
+        using OnvifPtz ptz = (await client.OpenPtzAsync("main", CancellationToken.None))!;
+        PtzPosition position = (await ptz.GetStatusAsync(CancellationToken.None)).Position!.Value;
+
+        Assert.True(position.Tilt > 0, "Up must tilt the camera up (positive).");
+        Assert.True(position.Pan > 0, "Right must pan the camera right (positive).");
+        Assert.True(position.Tilt < 0.9 && position.Pan < 0.9, "A gentle half-second move must not swing the head across its range.");
+    }
 }

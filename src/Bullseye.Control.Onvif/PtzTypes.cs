@@ -59,6 +59,12 @@ public sealed record PtzNode(string Token)
 
     public PtzRange? ContinuousZoom { get; init; }
 
+    /// <summary>The URI of the velocity space <see cref="ContinuousPan"/> and <see cref="ContinuousTilt"/> are read in; sent with every continuous move.</summary>
+    public string? ContinuousPanTiltSpace { get; init; }
+
+    /// <summary>The URI of the velocity space <see cref="ContinuousZoom"/> is read in.</summary>
+    public string? ContinuousZoomSpace { get; init; }
+
     public PtzRange? RelativePan { get; init; }
 
     public PtzRange? RelativeTilt { get; init; }

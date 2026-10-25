@@ -6,11 +6,13 @@
 /** Inside this share of the pad's radius the camera stands still: a thumb resting on the centre moves nothing. */
 export const DEAD_ZONE = 0.15;
 /** The speed rises with this power of the distance past the dead zone: fine control near the centre, full speed at the rim. */
-export const SPEED_CURVE = 1.7;
+export const SPEED_CURVE = 2;
+/** The fastest the pad ever asks for: a full push is this share of the camera's range, never all of it. */
+export const MAX_SPEED = 0.8;
 /** The speed of a press on the optical zoom buttons or the zoom keys. */
-export const ZOOM_SPEED = 0.5;
+export const ZOOM_SPEED = 0.4;
 /** The speed of an arrow key on the pad: a steady, not a fast, move. */
-export const KEY_SPEED = 0.6;
+export const KEY_SPEED = 0.4;
 
 export interface Velocity {
   pan: number;
@@ -28,7 +30,7 @@ export function padVelocity(dx: number, dy: number, radius: number): Velocity {
   const distance = Math.hypot(dx, dy);
   const share = Math.min(1, distance / radius);
   if (share <= DEAD_ZONE || distance === 0) return { pan: 0, tilt: 0 };
-  const speed = ((share - DEAD_ZONE) / (1 - DEAD_ZONE)) ** SPEED_CURVE;
+  const speed = MAX_SPEED * ((share - DEAD_ZONE) / (1 - DEAD_ZONE)) ** SPEED_CURVE;
   return { pan: round((dx / distance) * speed), tilt: round((-dy / distance) * speed) };
 }
 
@@ -53,6 +55,6 @@ export function zoomKeyVelocity(held: ReadonlySet<string>): number {
 export function knobOffset(velocity: Velocity): { x: number; y: number } {
   const speed = Math.hypot(velocity.pan, velocity.tilt);
   if (speed === 0) return { x: 0, y: 0 };
-  const share = DEAD_ZONE + (1 - DEAD_ZONE) * Math.min(1, speed) ** (1 / SPEED_CURVE);
+  const share = DEAD_ZONE + (1 - DEAD_ZONE) * Math.min(1, speed / MAX_SPEED) ** (1 / SPEED_CURVE);
   return { x: (velocity.pan / speed) * share, y: (-velocity.tilt / speed) * share };
 }
