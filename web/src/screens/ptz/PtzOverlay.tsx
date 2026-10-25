@@ -1,5 +1,5 @@
 /* eslint-disable jsx-a11y/no-noninteractive-element-interactions -- the pad is an application region: pointer and keys are its job */
-import { House, ListChecks, Minus, Plus, TriangleAlert } from 'lucide-react';
+import { Crosshair, House, ListChecks, Minus, Plus, TriangleAlert } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { Icon } from '../../components/Icon';
 import { Status } from '../../components/Status';
@@ -7,7 +7,7 @@ import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
 import { ButtonPad } from './PtzButtonPad';
 import { keyVelocity, knobOffset, padVelocity, zoomKeyVelocity, ZOOM_SPEED } from './ptzMath';
 import styles from './ptz.module.css';
-import { CENTRE_HINT, PHONE_CENTRE_HINT, UNREACHABLE_LABEL } from './ptzText';
+import { CENTRE_HINT, CLICK_TO_MOVE_HINT, PHONE_CENTRE_HINT, UNREACHABLE_LABEL } from './ptzText';
 import type { PtzControl } from './usePtz';
 
 /** On a phone the controls fade after this long without use, and come back with a tap. */
@@ -48,11 +48,12 @@ function Pad({
     if (knob.current) knob.current.style.transform = `translate(${String(x)}%, ${String(y)}%)`;
   };
 
-  const letGo = () => {
+  /** The thumb lifts (a let-go: a tap still makes the shortest move), or, with `now`, the drag ends otherwise (an exit: the Stop goes at once). */
+  const letGo = (now = false) => {
     pointer.current = null;
     place(0, 0);
     setMoving(false);
-    hold.update({ pan: 0, tilt: 0 });
+    hold.update({ pan: 0, tilt: 0 }, { now });
   };
 
   const steer = (event: PointerEvent<HTMLDivElement>) => {
@@ -162,19 +163,19 @@ function Pad({
           if (pointer.current === event.pointerId) letGo();
         }}
         onPointerCancel={(event) => {
-          if (pointer.current === event.pointerId) letGo();
+          if (pointer.current === event.pointerId) letGo(true);
         }}
         onPointerLeave={(event) => {
           // Without capture the pad cannot follow the pointer out: the drag ends here, with a Stop.
-          if (!captured.current && pointer.current === event.pointerId) letGo();
+          if (!captured.current && pointer.current === event.pointerId) letGo(true);
         }}
         onLostPointerCapture={(event) => {
-          if (pointer.current === event.pointerId) letGo();
+          if (pointer.current === event.pointerId) letGo(true);
         }}
         onBlur={() => {
           keys.current.clear();
-          letGo();
-          hold.update({ zoom: 0 });
+          letGo(true);
+          hold.update({ zoom: 0 }, { now: true });
         }}
         onKeyDown={onKeyDown}
         onKeyUp={onKeyUp}
@@ -210,10 +211,11 @@ function ZoomButton({
   const start = () => {
     hold.update({ zoom: direction * ZOOM_SPEED });
   };
-  const stop = () => {
+  /** Let go (a tap still makes the shortest move), or, with `now`, an exit: the Stop goes at once. */
+  const stop = (now = false) => {
     pressed.current = null;
     byKey.current = false;
-    hold.update({ zoom: 0 });
+    hold.update({ zoom: 0 }, { now });
   };
   const inward = direction === 1;
   return (
@@ -242,12 +244,14 @@ function ZoomButton({
         if (pressed.current === event.pointerId) stop();
       }}
       onPointerCancel={(event) => {
-        if (pressed.current === event.pointerId) stop();
+        if (pressed.current === event.pointerId) stop(true);
       }}
       onLostPointerCapture={(event) => {
-        if (pressed.current === event.pointerId) stop();
+        if (pressed.current === event.pointerId) stop(true);
       }}
-      onBlur={stop}
+      onBlur={() => {
+        stop(true);
+      }}
       onKeyDown={(event) => {
         if (event.key !== ' ' && event.key !== 'Enter') return;
         event.preventDefault();
@@ -439,6 +443,21 @@ export function PtzOverlay({ control, panelOpen, onTogglePanel }: PtzOverlayProp
         )}
         {control.caps?.home.supported === true && (
           <HomeButton control={control} disabled={blocked} />
+        )}
+        {offer.center && (
+          <button
+            type="button"
+            className={styles.ptzPresetsButton}
+            aria-pressed={control.clickToMove}
+            disabled={blocked}
+            title={CLICK_TO_MOVE_HINT}
+            onClick={() => {
+              control.setClickToMove(!control.clickToMove);
+            }}
+          >
+            <Icon icon={Crosshair} />
+            <span>Click to move</span>
+          </button>
         )}
         {offer.presets && (
           <button

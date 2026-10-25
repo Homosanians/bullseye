@@ -92,13 +92,18 @@ export class PtzHold {
     return this.moving;
   }
 
-  /** Sets part of the vector (the pad's pan and tilt, or the zoom). All zeros is a Stop. */
-  update(part: Partial<PtzVector>): void {
+  /** Sets part of the vector (the pad's pan and tilt, or the zoom). All zeros is a Stop: with `now`, at once (an exit, not a let-go). */
+  update(part: Partial<PtzVector>, options: { now?: boolean } = {}): void {
     const next = { ...this.vector, ...part };
+    if (options.now === true && isZero(next)) {
+      // An exit: a Stop held back for the shortest move goes now too.
+      this.release(options);
+      return;
+    }
     if (sameMove(next, this.vector)) return;
     this.vector = next;
     if (isZero(next)) {
-      this.release();
+      this.release(options);
       return;
     }
     if (this.stopTimer !== null) {
@@ -142,12 +147,14 @@ export class PtzHold {
       // A tap shorter than the rate: its move had not gone out. It goes now, and the Stop after the shortest move.
       this.firstSentAt = Date.now();
       this.lastMoveAt = this.firstSentAt;
-      this.sender.move({ ...held, timeoutMs: MOVE_TIMEOUT_MS }, AbortSignal.timeout(MOVE_TIMEOUT_MS)).then(
-        () => {
-          this.onOk();
-        },
-        () => undefined,
-      );
+      this.sender
+        .move({ ...held, timeoutMs: MOVE_TIMEOUT_MS }, AbortSignal.timeout(MOVE_TIMEOUT_MS))
+        .then(
+          () => {
+            this.onOk();
+          },
+          () => undefined,
+        );
     }
     this.armStop(this.firstSentAt ?? Date.now());
   }

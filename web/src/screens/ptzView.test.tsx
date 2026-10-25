@@ -26,13 +26,7 @@ import { Live, liveHref } from './Live';
 import { HOME_LABEL, PHONE_HIDE_MS } from './ptz/PtzOverlay';
 import { defaultPresetName } from './ptz/PtzPanel';
 import { UNREACHABLE_LABEL } from './ptz/ptzText';
-import {
-  BLOCKED_POLL_MS,
-  BUSY_NOTICE,
-  UNAVAILABLE_NOTICE,
-  busyNotice,
-  usePtz,
-} from './ptz/usePtz';
+import { BLOCKED_POLL_MS, BUSY_NOTICE, UNAVAILABLE_NOTICE, busyNotice, usePtz } from './ptz/usePtz';
 
 /*
  * PTZ in the one-camera view (Task 66): what the capabilities gate, the pad and its Stops, the lens buttons,
@@ -265,7 +259,10 @@ test('dragging the pad sends moves that follow the thumb, and letting go sends a
   expect(stop).not.toHaveBeenCalled();
 
   fireEvent.pointerUp(element, { pointerId: 1, clientX: 72 + 60, clientY: 72 });
-  expect(stop).toHaveBeenCalledTimes(1);
+  // A press shorter than the shortest move still makes it: the Stop follows it.
+  await waitFor(() => {
+    expect(stop).toHaveBeenCalledTimes(1);
+  }, LATE);
 });
 
 test('a thumb on the dead zone sends nothing', async () => {
@@ -355,14 +352,20 @@ test('the arrow keys move while held and stop when released; plus zooms the lens
   expect(move.mock.calls.at(-1)?.[1].pan).toBeLessThan(0);
   expect(stop).not.toHaveBeenCalled();
   await user.keyboard('{/ArrowLeft}');
-  expect(stop).toHaveBeenCalledTimes(1);
+  // A press shorter than the shortest move still makes it: the Stop follows it.
+  await waitFor(() => {
+    expect(stop).toHaveBeenCalledTimes(1);
+  }, LATE);
 
   await user.keyboard('{+>}');
   await waitFor(() => {
     expect(move.mock.calls.at(-1)?.[1].zoom).toBeGreaterThan(0);
   });
   await user.keyboard('{/+}');
-  expect(stop).toHaveBeenCalledTimes(2);
+  // A press shorter than the shortest move still makes it: the Stop follows it.
+  await waitFor(() => {
+    expect(stop).toHaveBeenCalledTimes(2);
+  }, LATE);
 });
 
 test('the optical zoom buttons move the lens while pressed and stop on release, with tooltips that tell them from the digital zoom', async () => {
@@ -378,7 +381,10 @@ test('the optical zoom buttons move the lens while pressed and stop on release, 
   });
   expect(move.mock.calls[0]?.[1].zoom).toBeGreaterThan(0);
   fireEvent.pointerUp(inButton, { pointerId: 2 });
-  expect(stop).toHaveBeenCalledTimes(1);
+  // A press shorter than the shortest move still makes it: the Stop follows it.
+  await waitFor(() => {
+    expect(stop).toHaveBeenCalledTimes(1);
+  }, LATE);
 
   const outButton = screen.getByRole('button', { name: 'Optical zoom out' });
   fireEvent.pointerDown(outButton, { pointerId: 3, button: 0 });
@@ -437,6 +443,41 @@ test('while PTZ is shown, a double-click centres the camera on the point instead
   expect(screen.getByRole('button', { name: 'Zoom' }).getAttribute('title')).toBe(
     'Digital zoom, 1×',
   );
+});
+
+test('with Click to move on, one click centres the camera on the point, shows a ring there, and a double-click adds nothing', async () => {
+  const { client } = await renderPtz('yard', (c) => capsWith(c, { center: true, zoom: true }));
+  await showPtz();
+  const center = vi.spyOn(client, 'centerPtz');
+  const region = screen.getByRole('group', { name: /^Picture of Yard/ });
+  region.getBoundingClientRect = () => new DOMRect(0, 0, 800, 450);
+  const toggle = screen.getByRole('button', { name: 'Click to move' });
+  expect(toggle).toHaveAttribute('aria-pressed', 'false');
+
+  // Off: a single click is not a move.
+  fireEvent.click(region, { clientX: 200, clientY: 100 });
+  expect(center).not.toHaveBeenCalled();
+
+  fireEvent.click(toggle);
+  expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.click(region, { clientX: 200, clientY: 337.5 });
+
+  await waitFor(() => {
+    expect(center).toHaveBeenCalledTimes(1);
+  });
+  // Left of the middle by a quarter of the picture, below it by a quarter: the offset the box turns into a move.
+  expect(center.mock.calls[0]?.[1]).toEqual({ x: 0.25, y: 0.75 });
+  expect(screen.getByTestId('ptz-target')).toBeInTheDocument();
+  fireEvent.doubleClick(region, { clientX: 200, clientY: 337.5 });
+  expect(center).toHaveBeenCalledTimes(1);
+  // The picture was not zoomed by it either.
+  expect(screen.getByRole('button', { name: 'Zoom' }).getAttribute('title')).toBe(
+    'Digital zoom, 1×',
+  );
+
+  fireEvent.click(toggle);
+  fireEvent.click(region, { clientX: 600, clientY: 225 });
+  expect(center).toHaveBeenCalledTimes(1);
 });
 
 test('with PTZ hidden, a double-click zooms the picture as before', async () => {

@@ -756,7 +756,9 @@ export function isPtzCapabilities(value: unknown): value is PtzCapabilities {
     isNullable(isString)(value.leftoverTestPreset) &&
     isPtzOffer(value.offer) &&
     isNullable(isPtzNode)(value.node) &&
-    isPtzHome(value.home)
+    isPtzHome(value.home) &&
+    (value.moveModes === undefined ||
+      (Array.isArray(value.moveModes) && value.moveModes.every(isString)))
   );
 }
 

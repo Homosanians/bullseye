@@ -616,6 +616,8 @@ export interface PtzCapabilities {
   offer: PtzOffer;
   node: PtzNode | null;
   home: PtzHome;
+  /** The move modes the camera supports for click to move (`ptz.move_mode`): `generic`, `fov`, `absolute`; `auto` always. Older boxes leave it out. */
+  moveModes?: string[];
 }
 
 /** The self-test's result: the capabilities now, and notes for the person (a test preset left behind, a camera that could not be put back). */

@@ -1,10 +1,32 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { BottomSheet } from '../../components/BottomSheet';
 import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
 import { PtzOverlay } from './PtzOverlay';
 import { PtzPanel, PtzPresets } from './PtzPanel';
 import styles from './ptz.module.css';
 import type { PtzControl } from './usePtz';
+
+/** The ring of a click to move, where the picture was clicked (screen coordinates, placed against the stage it is drawn on). */
+function PtzTarget({ target }: { target: PtzControl['target'] }) {
+  const ring = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const element = ring.current;
+    if (!element || target === null) return;
+    const stage = (element.offsetParent ?? element.parentElement)?.getBoundingClientRect();
+    element.style.left = `${String(target.x - (stage?.left ?? 0))}px`;
+    element.style.top = `${String(target.y - (stage?.top ?? 0))}px`;
+  }, [target]);
+  if (target === null) return null;
+  return (
+    <span
+      key={target.id}
+      ref={ring}
+      className={styles.ptzTarget}
+      data-testid="ptz-target"
+      aria-hidden="true"
+    />
+  );
+}
 
 /**
  * What the one-camera view adds for a camera that moves, while PTZ is shown: the pad and lens buttons over the
@@ -23,6 +45,7 @@ export function PtzLayer({ control }: { control: PtzControl }) {
   };
   return (
     <>
+      <PtzTarget target={control.target} />
       <PtzOverlay
         control={control}
         panelOpen={panelOpen}

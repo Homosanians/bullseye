@@ -12,7 +12,7 @@ import { mockStreamStats } from './mockStats';
 import { createMockPhase1b } from './mockPhase1b';
 import { createMockPhase1c } from './mockPhase1c';
 import { createMockPhase1d } from './mockPhase1d';
-import { createMockPtz, type PtzOutcome } from './mockPtz';
+import { createMockPtz, type MockHolder, type PtzOutcome } from './mockPtz';
 import { allocateBudgets } from './retentionShare';
 import { createMockSettings, type MockSettingsAnswer } from './mockSettings';
 import {
@@ -467,7 +467,7 @@ export interface MockControlPlane {
    * Has someone else hold a PTZ camera (`yard` or `orchard`) for a number of seconds, so that its writes answer
    * 409 `PROBLEM_PTZ_BUSY`, for tests.
    */
-  holdPtz(cameraId: string, by: 'person' | 'rule' | 'system', seconds: number): void;
+  holdPtz(cameraId: string, by: MockHolder, seconds: number): void;
   /**
    * What a PTZ camera was told by moves and nudges, after the box applied the camera's axis settings (swap and invert), in order, for tests.
    */

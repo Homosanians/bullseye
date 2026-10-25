@@ -85,8 +85,8 @@ export function ButtonPad({
     for (const button of BUTTONS) {
       made[button.id] = new ButtonPress(
         {
-          hold: (part) => {
-            hold.update(part);
+          hold: (part, options) => {
+            hold.update(part, options);
           },
           nudge: (direction) => {
             nudge(direction);

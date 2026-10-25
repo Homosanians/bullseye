@@ -25,6 +25,8 @@ const SHOWN_KEY = 'bullseye.ptzShown';
 
 /** The capabilities are read again this often while the camera is held by someone else. */
 export const BLOCKED_POLL_MS = 4000;
+/** How long the target ring of a click to move stays on the picture. */
+export const TARGET_MS = 900;
 /** How long the pad stays off when the server does not say. */
 const BLOCKED_DEFAULT_S = 5;
 
@@ -149,8 +151,13 @@ export interface PtzControl {
   buttonSpeed: number;
   /** Taps the camera one small step in a direction (-1, 0 or 1 on each axis); says what came of it, or why not, as a centring does. */
   nudge: (direction: PtzNudgeRequest) => void;
-  /** Click-to-center on a point of the picture (0 to 1 from its top left). */
-  centerAt: (point: { x: number; y: number }) => void;
+  /** Click-to-center on a point of the picture (0 to 1 from its top left); `client` is where on the screen, for the target ring. */
+  centerAt: (point: { x: number; y: number }, client?: { x: number; y: number }) => void;
+  /** Click to move (PTZ round 2): while on, a single click or tap of the picture centres the camera there. */
+  clickToMove: boolean;
+  setClickToMove: (on: boolean) => void;
+  /** The ring shown for a moment where the picture was clicked to move the camera (screen coordinates); null when there is none. */
+  target: { x: number; y: number; id: number } | null;
   /** Sends the camera to its home position; says what came of it, or why not, as a click to center does. */
   goHome: () => void;
   /** The capabilities again (after a self-test). */
@@ -315,8 +322,33 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
     writeShown(next);
   }, []);
 
+  const [clickToMove, setClickToMove] = useState(false);
+  const [target, setTarget] = useState<{ x: number; y: number; id: number } | null>(null);
+  const targetId = useRef(0);
+  useEffect(() => {
+    if (target === null) return;
+    const gone = setTimeout(() => {
+      setTarget(null);
+    }, TARGET_MS);
+    return () => {
+      clearTimeout(gone);
+    };
+  }, [target]);
+  // Another camera, or the view closing: click to move is off again.
+  useEffect(
+    () => () => {
+      setClickToMove(false);
+      setTarget(null);
+    },
+    [deviceId, enabled],
+  );
+
   const centerAt = useCallback(
-    (point: { x: number; y: number }) => {
+    (point: { x: number; y: number }, client?: { x: number; y: number }) => {
+      if (client) {
+        targetId.current += 1;
+        setTarget({ ...client, id: targetId.current });
+      }
       api.centerPtz(deviceId, point).then(
         (result) => {
           setUnreachable(false);
@@ -377,6 +409,9 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
     buttonSpeed: prefs.buttonSpeed,
     nudge,
     centerAt,
+    clickToMove: clickToMove && enabled && usable && caps.offer.center && shown,
+    setClickToMove,
+    target,
     goHome,
     reload: () => {
       setAttempt((count) => count + 1);

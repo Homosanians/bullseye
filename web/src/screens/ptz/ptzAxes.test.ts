@@ -36,18 +36,45 @@ function heldButton(direction: PtzVector, speed: number): Partial<PtzVector> {
 }
 
 const TABLE = [
-  { name: 'left', keys: ['ArrowLeft'], drag: [-1, 0], button: { pan: -1, tilt: 0, zoom: 0 }, want: { pan: -1, tilt: 0 } },
-  { name: 'right', keys: ['ArrowRight'], drag: [1, 0], button: { pan: 1, tilt: 0, zoom: 0 }, want: { pan: 1, tilt: 0 } },
-  { name: 'up', keys: ['ArrowUp'], drag: [0, -1], button: { pan: 0, tilt: 1, zoom: 0 }, want: { pan: 0, tilt: 1 } },
-  { name: 'down', keys: ['ArrowDown'], drag: [0, 1], button: { pan: 0, tilt: -1, zoom: 0 }, want: { pan: 0, tilt: -1 } },
+  {
+    name: 'left',
+    keys: ['ArrowLeft'],
+    drag: [-1, 0],
+    button: { pan: -1, tilt: 0, zoom: 0 },
+    want: { pan: -1, tilt: 0 },
+  },
+  {
+    name: 'right',
+    keys: ['ArrowRight'],
+    drag: [1, 0],
+    button: { pan: 1, tilt: 0, zoom: 0 },
+    want: { pan: 1, tilt: 0 },
+  },
+  {
+    name: 'up',
+    keys: ['ArrowUp'],
+    drag: [0, -1],
+    button: { pan: 0, tilt: 1, zoom: 0 },
+    want: { pan: 0, tilt: 1 },
+  },
+  {
+    name: 'down',
+    keys: ['ArrowDown'],
+    drag: [0, 1],
+    button: { pan: 0, tilt: -1, zoom: 0 },
+    want: { pan: 0, tilt: -1 },
+  },
 ] as const;
 
-test.each(TABLE)('$name is the same axis from the keys, the joystick and the buttons', ({ keys, drag, button, want }) => {
-  expect(signs(keyVelocity(new Set(keys)))).toEqual(want);
-  expect(signs(padVelocity(drag[0] * R, drag[1] * R, R))).toEqual(want);
-  const held = heldButton(button, 0.5);
-  expect(signs({ pan: held.pan ?? 0, tilt: held.tilt ?? 0 })).toEqual(want);
-});
+test.each(TABLE)(
+  '$name is the same axis from the keys, the joystick and the buttons',
+  ({ keys, drag, button, want }) => {
+    expect(signs(keyVelocity(new Set(keys)))).toEqual(want);
+    expect(signs(padVelocity(drag[0] * R, drag[1] * R, R))).toEqual(want);
+    const held = heldButton(button, 0.5);
+    expect(signs({ pan: held.pan ?? 0, tilt: held.tilt ?? 0 })).toEqual(want);
+  },
+);
 
 test('a joystick drag a little off the horizontal sends no tilt at all', () => {
   // A thumb dragged left and a few pixels low (the NVT moved down for this).

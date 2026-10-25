@@ -52,12 +52,17 @@ export function useStageZoom(
   enabled: boolean,
   /**
    * While it holds a function, a double-click or double-tap hands the point of the picture (0 to 1) to it
-   * instead of toggling the zoom (PTZ click-to-center).
+   * instead of toggling the zoom (PTZ click-to-center), with where it was on the screen.
    */
-  centering: RefObject<((point: Point) => void) | null>,
+  centering: RefObject<((point: Point, client?: Point) => void) | null>,
   media: () => Size | null,
   fit: PictureFit = DEFAULT_FIT,
   place: ZoomPlace = 'stage',
+  /**
+   * While true (PTZ click to move, PTZ round 2), a single click or tap of the large picture hands its point to
+   * `centering` at once; a double-click then does nothing more.
+   */
+  singleClick?: RefObject<boolean>,
 ) {
   const [store] = useState(() => new ZoomStore());
   const picture = useRef<HTMLDivElement>(null);
@@ -139,14 +144,14 @@ export function useStageZoom(
     };
 
     /** A double-click or double-tap: the camera is centred there when PTZ asks for it, else the picture zooms. */
-    const doubled = (at: Point) => {
+    const doubled = (at: Point, client?: Point) => {
       const center = centering.current;
       if (!center) {
         store.toggleAt(at);
         return;
       }
       const spot = store.pictureAt(at);
-      if (spot) center(spot);
+      if (spot) center(spot, client);
     };
 
     const onDown = (event: PointerEvent) => {
@@ -225,14 +230,15 @@ export function useStageZoom(
       } else if (pointers.size === 0) {
         gesture = { kind: 'none' };
       }
-      if (wasTap) {
+      // In click to move a tap is the click that follows it, not half of a double-tap.
+      if (wasTap && !(singleClick?.current === true && centering.current)) {
         const now = Date.now();
         if (
           lastTap !== null &&
           now - lastTap.at <= DOUBLE_TAP_MS &&
           Math.hypot(at.x - lastTap.point.x, at.y - lastTap.point.y) <= DOUBLE_TAP_PX
         ) {
-          doubled(at);
+          doubled(at, { x: event.clientX, y: event.clientY });
           toggledAt = now;
           lastTap = null;
         } else {
@@ -247,6 +253,15 @@ export function useStageZoom(
         event.stopPropagation();
         event.preventDefault();
         dragged = false;
+        return;
+      }
+      // Click to move: the click (or the tap) is the camera's, and nothing else on the stage hears of it.
+      const center = centering.current;
+      if (placeOf.current === 'stage' && singleClick?.current === true && center) {
+        event.stopPropagation();
+        event.preventDefault();
+        const spot = store.pictureAt(point(event));
+        if (spot) center(spot, { x: event.clientX, y: event.clientY });
       }
     };
 
@@ -255,7 +270,9 @@ export function useStageZoom(
       if (placeOf.current === 'grid') return;
       // A double-tap already toggled, and the browser says it again as a double-click.
       if (Date.now() - toggledAt < 600) return;
-      doubled(point(event));
+      // Click to move moved the camera on each of the two clicks already.
+      if (singleClick?.current === true && centering.current) return;
+      doubled(point(event), { x: event.clientX, y: event.clientY });
     };
 
     // The grid's tile takes the wheel and the pinch over its whole face (badge, map, label and
@@ -382,7 +399,7 @@ export function useStageZoom(
       });
       store.reset();
     };
-  }, [enabled, store, centering]);
+  }, [enabled, store, centering, singleClick]);
 
   return { store, picture, layer };
 }
