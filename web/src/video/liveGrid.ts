@@ -24,6 +24,9 @@ export const OFFLINE_RETRY_MS = 30_000;
 /** Tiles ask about the session at most this often between them. */
 export const SESSION_CHECK_INTERVAL_MS = 5000;
 
+/** Gives the place, or the spot in the line, back; `reorder` asks for it in another rank. */
+export type Place = (() => void) & { reorder: (order: number) => void };
+
 interface Asker {
   onChange: (granted: boolean) => void;
   order: number;
@@ -48,18 +51,32 @@ export class ConnectionSlots {
    * changes: a place comes free, or an asker earlier in order takes it. Returns the function
    * that gives the place, or the spot in the line, back.
    */
-  request(onChange: (granted: boolean) => void, order = 0): () => void {
+  request(onChange: (granted: boolean) => void, order = 0): Place {
     const asker: Asker = { onChange, order, granted: false };
-    // Kept sorted; a newcomer goes behind those of its own order.
-    const behind = this.askers.findIndex((other) => other.order > order);
-    this.askers.splice(behind < 0 ? this.askers.length : behind, 0, asker);
+    this.insert(asker);
     this.settle(asker);
-    return () => {
+    const release = (() => {
       const index = this.askers.indexOf(asker);
       if (index < 0) return;
       this.askers.splice(index, 1);
       this.settle(null);
+    }) as Place;
+    // Another rank for the same place (a tile kept open out of view ranks after those in view).
+    release.reorder = (next) => {
+      const index = this.askers.indexOf(asker);
+      if (index < 0 || next === asker.order) return;
+      this.askers.splice(index, 1);
+      asker.order = next;
+      this.insert(asker);
+      this.settle(null);
     };
+    return release;
+  }
+
+  /** Kept sorted; a newcomer goes behind those of its own order. */
+  private insert(asker: Asker): void {
+    const behind = this.askers.findIndex((other) => other.order > asker.order);
+    this.askers.splice(behind < 0 ? this.askers.length : behind, 0, asker);
   }
 
   /**

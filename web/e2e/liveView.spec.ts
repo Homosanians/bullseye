@@ -22,7 +22,8 @@ test('a tile opens large with its name as the heading, and Escape brings the foc
   await expect(page).toHaveURL(/#\/live\/gate$/);
   const heading = page.getByRole('heading', { level: 2, name: 'Gate' });
   await expect(heading).toBeFocused();
-  await expect(page.getByRole('button', { name: 'Back to all cameras' })).toBeVisible();
+  // The way back is the Live item of the rail, not a button on the picture.
+  await expect(page.getByRole('button', { name: 'Back to all cameras' })).toHaveCount(0);
   await expect(page.getByRole('status').filter({ hasText: 'Gate, shown large' })).toHaveCount(1);
   // It covers the screen area under the top bar, beside the thumbnails and the time scroller
   // (Task 44), to the right edge and the bottom.
@@ -46,7 +47,7 @@ test('a tile opens large with its name as the heading, and Escape brings the foc
   await expect(page.getByRole('button', { name: 'Show Gate large' })).toBeFocused();
 });
 
-test('the way back is a button and the browser’s Back, and the scroll position holds', async ({
+test('the way back is the Live item of the rail and the browser’s Back, and the scroll position holds', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 520, height: 420 });
@@ -58,10 +59,13 @@ test('the way back is a button and the browser’s Back, and the scroll position
   expect(scrolled).toBeGreaterThan(0);
 
   await page.getByRole('button', { name: 'Show Orchard large' }).click();
-  await page.getByRole('button', { name: 'Back to all cameras' }).click();
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Live' }).click();
   await expect(page).toHaveURL(GRID);
   expect(await main.evaluate((element) => element.scrollTop)).toBe(scrolled);
-  await expect(page.getByRole('button', { name: 'Show Orchard large' })).toBeFocused();
+  // The focus stays on the rail's Live item, where the click was: the grid does not take it.
+  await expect(
+    page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Live' }),
+  ).toBeFocused();
 
   await page.getByRole('button', { name: 'Show Orchard large' }).click();
   await expect(page.getByRole('heading', { level: 2, name: 'Orchard' })).toBeVisible();
@@ -83,7 +87,7 @@ test('the view has an address of its own that can be linked to and reloaded', as
   await page.reload();
   await expect(page.getByRole('heading', { level: 2, name: 'Yard' })).toBeVisible();
   // There being no grid behind it in this tab's history, the way back goes to the grid.
-  await page.getByRole('button', { name: 'Back to all cameras' }).click();
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Live' }).click();
   await expect(page).toHaveURL(/#\/live$/);
   await expect(page.getByRole('list', { name: 'Cameras' }).getByRole('listitem')).toHaveCount(10);
 });

@@ -42,6 +42,13 @@ async function later(ms: number) {
   });
 }
 
+/** The Live item of the rail or the bottom bar: a link to `#/live`. */
+function goToLive() {
+  act(() => {
+    window.location.hash = '#/live';
+  });
+}
+
 /** The live area as the shell gives it its path. */
 function LiveRoute() {
   const hash = useSyncExternalStore(subscribe, () => window.location.hash);
@@ -201,7 +208,7 @@ test('a tile opens large on main, with its name as the heading, and Escape takes
   const heading = await screen.findByRole('heading', { level: 2, name: 'Gate' });
   expect(heading).toHaveFocus();
   expect(screen.getByRole('status')).toHaveTextContent('Gate, shown large on the main stream.');
-  expect(screen.getByRole('button', { name: 'Back to all cameras' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Back to all cameras' })).not.toBeInTheDocument();
   // The main socket is the one the press opened: one more socket in all, and the sub picture stays.
   // The one-camera scroller listens to the events socket for its marks (Task 39): the 12th.
   const main = await socketOf('gate', 'main');
@@ -282,13 +289,15 @@ test('the focus given back on the way out opens no main stream again', async () 
   expect(mains().every((socket) => socket.closed)).toBe(true);
 });
 
-test('the way back is a button, and the browser’s Back', async () => {
+test('the way back is the Live item of the rail, and the browser’s Back', async () => {
   const user = userEvent.setup();
   const { gatePlays } = renderRoute();
   await gatePlays();
 
   await user.click(screen.getByRole('button', { name: 'Show Gate large' }));
-  await user.click(await screen.findByRole('button', { name: 'Back to all cameras' }));
+  await screen.findByRole('heading', { level: 2, name: 'Gate' });
+  // The Live item of the rail or the bottom bar is a link to the grid.
+  goToLive();
   await waitFor(() => {
     expect(window.location.hash).toBe('#/live');
   });
@@ -382,7 +391,7 @@ test('a thumbnail picked beside the view shows that camera large on its own tile
   // Gate is a thumbnail again, with its own button.
   expect(screen.getByRole('button', { name: 'Show Gate large' })).toBeInTheDocument();
 
-  await user.click(screen.getByRole('button', { name: 'Back to all cameras' }));
+  goToLive();
   await waitFor(() => {
     expect(window.location.hash).toBe('#/live');
   });
