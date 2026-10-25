@@ -5,7 +5,7 @@
   height: var(--size-badge);
   padding: 0 var(--space-1);
   border-radius: var(--radius-control);
-  background: var(--color-accent);
+  background: var(--color-accent-fill);
   color: var(--color-text-on-accent);
   font-size: var(--font-size-badge);
   line-height: var(--line-height-sm);

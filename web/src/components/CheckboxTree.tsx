@@ -4,7 +4,7 @@ import styles from './CheckboxTree.module.css';
 
 export interface CheckboxTreeItem {
   id: string;
-  label: string;
+  label: ReactNode;
   /** After the label: an `InfoTip`. */
   after?: ReactNode;
   /** Options that only mean something while this one is on ("Playback" → "Playback download"). */

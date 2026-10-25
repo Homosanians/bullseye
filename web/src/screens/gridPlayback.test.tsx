@@ -112,6 +112,8 @@ test('an address with a moment opens the grid in Playback: every tile says Playb
     ).toBeInTheDocument();
     expect(tile(name)).toHaveAttribute('data-mode', 'playback');
     expect(within(tile(name)).queryByText('Live')).not.toBeInTheDocument();
+    // A grid tile can hold its last frame across a change of stream, like the large picture.
+    expect(within(tile(name)).getByTestId('preview-hold')).not.toHaveAttribute('data-held');
   }
   expect(slider().getAttribute('aria-valuetext')).toMatch(/^Playback, /);
   expect(screen.getByRole('button', { name: 'Back to live' })).toBeInTheDocument();
