@@ -119,6 +119,40 @@ public sealed class CameraEventsComponentTests
         Assert.Single(rig.Events());
     }
 
+    [OnvifHeldPullsSimulatorFact]
+    public async Task A_camera_that_holds_empty_pulls_and_says_motion_twice_records_motion_on_and_off_once_without_subscribing_again()
+    {
+        // The plan's own times (a 20 s pull, a 10 s margin): the camera holds every empty pull 25 s, whatever it was asked.
+        Uri camera = OnvifSim.EventsHeldPullsDeviceService;
+        await OnvifSim.RaiseEventAsync(camera, "motion-stop");
+        using var rig = new Rig(camera, new CameraEventOptions { Jitter = 0, StartSpread = TimeSpan.Zero });
+        List<string?> states = [];
+        rig.Watch.Pass();
+        await rig.ReceivingAsync();
+
+        // Its Initialized burst (motion off on both topics, processor usage, last reset) is no event; then an empty pull is held to the end.
+        DateTimeOffset held = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(28);
+        while (DateTimeOffset.UtcNow < held)
+        {
+            states.Add(rig.Paths.Find(CameraId)?.State);
+            await Task.Delay(200);
+        }
+
+        Assert.Empty(rig.Events());
+        await OnvifSim.RaiseEventAsync(camera, "motion-start");
+        await Rig.UntilAsync(() => rig.Events().Count == 1);
+        await OnvifSim.RaiseEventAsync(camera, "motion-stop");
+        await Rig.UntilAsync(() => rig.Events().All(e => e.EndUtc is not null));
+        await Task.Delay(TimeSpan.FromSeconds(1));
+        states.Add(rig.Paths.Find(CameraId)?.State);
+
+        BoxEvent motion = Assert.Single(rig.Events());
+        Assert.Equal((CameraEventSources.ProfileT, CameraEventKinds.Motion), (motion.Source, motion.Kind));
+        Assert.Equal(CameraEventData.FromArrival, motion.Data[CameraEventData.TimeSource]);
+        Assert.NotNull(motion.EndUtc);
+        Assert.All(states, state => Assert.Equal("receiving", state));
+    }
+
     /// <summary>
     /// Puts the properties the simulator remembers (it replays them to a new subscription) back to false, so that a test does not start with
     /// an event an earlier one raised. The simulator keeps its state from one test to the next.
@@ -141,6 +175,11 @@ public sealed class CameraEventsComponentTests
         private readonly EventStore _store;
 
         public Rig(int camera)
+            : this(OnvifSim.EventsDeviceService(camera), new CameraEventOptions { Jitter = 0, StartSpread = TimeSpan.Zero, PullTimeout = TimeSpan.FromSeconds(2), CallLimit = TimeSpan.FromSeconds(10), PullMargin = TimeSpan.FromSeconds(10) })
+        {
+        }
+
+        public Rig(Uri deviceService, CameraEventOptions options)
         {
             Directory.CreateDirectory(_directory);
             _control = ControlDatabase.Open(Path.Combine(_directory, "control.sqlite"));
@@ -152,7 +191,7 @@ public sealed class CameraEventsComponentTests
             Assert.True(settings.SaveGlobal(new SettingsLayer { ClockSync = ClockSyncMode.Off, TimeZone = "Europe/Berlin" }).IsSaved);
             var cameras = new CameraStore(_control, new SecretBox(new byte[32], SecretPurposes.CameraCredential), TimeProvider.System);
             cameras.Add(
-                new CameraRecord(CameraId, "CameraSim events", "CameraSim", "H264 Events", "192.0.2.10", OnvifSim.EventsDeviceService(camera), null, null, DateTimeOffset.UtcNow),
+                new CameraRecord(CameraId, "CameraSim events", "CameraSim", "H264 Events", "192.0.2.10", deviceService, null, null, DateTimeOffset.UtcNow),
                 new CameraSecret(CameraSim.User, CameraSim.Password, new Uri("rtsp://192.0.2.10/events"), null));
             Paths = new CameraEventPaths(TimeProvider.System);
 
@@ -165,7 +204,7 @@ public sealed class CameraEventsComponentTests
                 TopicMaps.Builtin(),
                 new CameraClockOffsets(Clocks),
                 Paths,
-                new CameraEventOptions { Jitter = 0, StartSpread = TimeSpan.Zero, PullTimeout = TimeSpan.FromSeconds(2), CallLimit = TimeSpan.FromSeconds(10), PullMargin = TimeSpan.FromSeconds(10) },
+                options,
                 TimeProvider.System,
                 _loggers,
                 _meter);
