@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { FakeVideo } from './fakes';
-import { FIRST_FRAME_LIMIT_MS, onNextFrame } from './firstFrame';
+import { FIRST_FRAME_SLOW_MS, onNextFrame } from './firstFrame';
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -49,17 +49,21 @@ test('a browser without frame callbacks is told by loadeddata', () => {
   expect(done).toHaveBeenCalledTimes(1);
 });
 
-test('a frame that is never reported ends the wait after the limit', () => {
+test('a frame that is slow is said to be once, and the wait goes on to the frame', () => {
   const video = new FakeVideo();
   const done = vi.fn();
-  onNextFrame(video, done);
+  const slow = vi.fn();
+  onNextFrame(video, done, slow);
 
-  vi.advanceTimersByTime(FIRST_FRAME_LIMIT_MS - 1);
-  expect(done).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(FIRST_FRAME_SLOW_MS - 1);
+  expect(slow).not.toHaveBeenCalled();
   vi.advanceTimersByTime(1);
+  vi.advanceTimersByTime(FIRST_FRAME_SLOW_MS * 5);
 
+  expect(slow).toHaveBeenCalledTimes(1);
+  expect(done).not.toHaveBeenCalled();
+  video.present(1);
   expect(done).toHaveBeenCalledTimes(1);
-  expect(video.frameCallbacksWaiting).toBe(0);
 });
 
 test('giving up leaves nothing waiting and never calls back', () => {
@@ -69,7 +73,7 @@ test('giving up leaves nothing waiting and never calls back', () => {
 
   cancel();
   video.present(1);
-  vi.advanceTimersByTime(FIRST_FRAME_LIMIT_MS * 2);
+  vi.advanceTimersByTime(FIRST_FRAME_SLOW_MS * 2);
 
   expect(done).not.toHaveBeenCalled();
   expect(video.frameCallbacksWaiting).toBe(0);

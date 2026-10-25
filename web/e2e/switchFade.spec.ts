@@ -95,20 +95,23 @@ test('the fade is 150 ms on the held frame and on the picture that takes over, a
   await page.goto(`./#/live/gate?at=${Date.now() - 80 * 60_000}`);
   const tile = page.locator('figure[data-device="gate"]');
   await expect(tile).toHaveAttribute('data-mode', 'playback');
-  const read = () =>
-    tile.evaluate((figure) => {
+  const read = (switching: boolean) =>
+    tile.evaluate((figure, switched) => {
       const hold = figure.querySelector('[data-testid="preview-hold"]');
-      // The live videos are not in front in Playback, but they carry the animation all the same.
+      // The live videos are not in front in Playback, and the first picture of a tile has no fade: only a switch does.
       const front = figure.querySelector('video[data-front]');
+      // What the tile marks on a picture that takes over from another one.
+      if (front && switched) front.setAttribute('data-fade', '');
       return {
         hold: hold ? getComputedStyle(hold).transitionDuration : null,
         front: front ? getComputedStyle(front).animationDuration : null,
       };
-    });
+    }, switching);
 
-  expect(await read()).toEqual({ hold: '0.15s, 0s', front: '0.15s' });
+  expect(await read(false)).toEqual({ hold: '0.15s, 0s', front: '0s' });
+  expect(await read(true)).toEqual({ hold: '0.15s, 0s', front: '0.15s' });
 
   await page.emulateMedia({ reducedMotion: 'reduce' });
 
-  expect(await read()).toEqual({ hold: '0s', front: '0s' });
+  expect(await read(true)).toEqual({ hold: '0s', front: '0s' });
 });

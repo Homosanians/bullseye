@@ -371,6 +371,8 @@ export class RecordedPlayer {
   private previewHeld = false;
   /** Gives up the wait for the new source's first frame (see `releasePictureAtFirstFrame`). */
   private cancelFrameWait: (() => void) | null = null;
+  /** The wait for that frame is slow: the picture says it is loading, over the frame it holds. */
+  private frameSlow = false;
   /** Showing a preview: only the first pictures of a file are fetched. */
   private previewing = false;
   /** The moment the last preview asked for. */
@@ -474,6 +476,7 @@ export class RecordedPlayer {
   private releasePicture(): void {
     this.cancelFrameWait?.();
     this.cancelFrameWait = null;
+    this.frameSlow = false;
     if (!this.previewHeld) return;
     this.previewHeld = false;
     this.options.holdPicture?.(false);
@@ -483,13 +486,25 @@ export class RecordedPlayer {
    * The new source is in and placed: the held frame goes with the first picture the element
    * presents, not before it (an element shows nothing between its source and its first frame).
    */
-  private releasePictureAtFirstFrame(): void {
+  private releasePictureAtFirstFrame(run: Run): void {
     if (!this.previewHeld) return;
     this.cancelFrameWait?.();
-    this.cancelFrameWait = onNextFrame(this.options.video, () => {
-      this.cancelFrameWait = null;
-      this.releasePicture();
-    });
+    this.frameSlow = false;
+    this.cancelFrameWait = onNextFrame(
+      this.options.video,
+      () => {
+        this.cancelFrameWait = null;
+        const slow = this.frameSlow;
+        this.releasePicture();
+        if (slow && this.run === run) this.say(run, this.userPaused ? 'paused' : 'playing', true);
+      },
+      // No frame yet: the old frame stays, and the picture says it is loading. It is let go
+      // when a frame shows, or when the player stops or fails.
+      () => {
+        this.frameSlow = true;
+        if (this.run === run) this.say(run, 'loading', true);
+      },
+    );
   }
 
   pause(): void {
@@ -600,12 +615,19 @@ export class RecordedPlayer {
   }
 
   private async fullSeek(timeMs: number): Promise<void> {
+    // A seek to a time that is not buffered replaces the media source, and the picture goes
+    // with it: the frame on screen is held (told before it goes) until the new source shows one.
+    if (!this.previewHeld && this.run) {
+      this.previewHeld = true;
+      this.options.holdPicture?.(true);
+    }
     this.end();
     const id = this.runs;
     const { onState } = this.options;
     const Source =
       this.options.mediaSource === undefined ? mediaSourceClass() : this.options.mediaSource;
     if (Source === null) {
+      this.releasePicture();
       onState('unsupported');
       return;
     }
@@ -636,6 +658,7 @@ export class RecordedPlayer {
         from = next;
       }
       if (begin === null) {
+        this.releasePicture();
         onState('nothing');
         return;
       }
@@ -1035,7 +1058,7 @@ export class RecordedPlayer {
     const atMs = run.originMs + targetS * 1000;
     this.options.video.currentTime = targetS;
     this.options.onTime(Math.max(run.askedMs, atMs));
-    this.releasePictureAtFirstFrame();
+    this.releasePictureAtFirstFrame(run);
     if (!this.userPaused && !this.held) this.play();
     this.say(run, this.userPaused ? 'paused' : 'playing', true);
     run.settle();
@@ -1113,6 +1136,7 @@ export class RecordedPlayer {
     if (this.userPaused) this.say(run, 'paused');
     else if (run.cushion && run.polls > 0) this.say(run, 'caughtUp');
     else if (run.cushion) this.say(run, 'loading');
+    else if (this.frameSlow) this.say(run, 'loading');
     else if (atEnd && run.ended && !inHand) this.say(run, 'ended');
     else if (atEnd && run.polls > 0) this.say(run, 'caughtUp');
     else if (atEnd && inHand) this.say(run, 'loading');

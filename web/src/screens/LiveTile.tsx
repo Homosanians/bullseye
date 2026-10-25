@@ -729,9 +729,19 @@ export function LiveTile({
       onFront: (index) => {
         // At once, not at the next render: the picture behind already plays, and a render that
         // comes late (a busy page) would show it some frames on. React then writes the same.
+        // A picture that takes over from another fades in over it (`data-fade`); the tile's
+        // very first picture has nothing to fade from and appears at once.
+        const switching = pair.some(
+          (video, at) => at !== index && video.hasAttribute('data-front'),
+        );
         pair.forEach((video, at) => {
-          if (at === index) video.setAttribute('data-front', '');
-          else video.removeAttribute('data-front');
+          if (at === index) {
+            video.setAttribute('data-front', '');
+            if (switching) video.setAttribute('data-fade', '');
+          } else {
+            video.removeAttribute('data-front');
+            video.removeAttribute('data-fade');
+          }
         });
         setFront(index);
       },

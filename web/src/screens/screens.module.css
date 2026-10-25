@@ -578,7 +578,7 @@
  * in front is never absent: it fades in over a frame, not over the tile's background. Not for
  * a picture still hidden (below), and not for anyone who asked for no motion.
  */
-.tileVideo[data-front]:not([data-hidden]) {
+.tileVideo[data-front][data-fade]:not([data-hidden]) {
   animation: tile-switch-fade-in var(--motion-switch-fade) linear;
 }
 
@@ -589,7 +589,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tileVideo[data-front]:not([data-hidden]) {
+  .tileVideo[data-front][data-fade]:not([data-hidden]) {
     animation: none;
   }
 }
