@@ -1,11 +1,111 @@
+using System.Net.Sockets;
 using System.Security.Cryptography.X509Certificates;
 using Bullseye.Diagnostics;
 using Bullseye.Media.Storage;
 using Bullseye.Security;
+using Microsoft.AspNetCore.Connections;
+using Microsoft.AspNetCore.Connections.Features;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.AspNetCore.Server.Kestrel.Https;
 
 namespace Bullseye.Media.Host;
+
+/// <summary>
+/// The check on every connection to the analysis feed's socket (D3): the peer's user must be the box's and its process the
+/// AI host's, as the kernel reports them (<c>SO_PEERCRED</c>) and as the supervisor's pid file names the AI host, read again
+/// at every connection. It runs as connection middleware, so a peer that fails is closed before HTTP/2 starts. A connection
+/// whose credentials cannot be read is refused, never let through.
+/// </summary>
+internal sealed class FeedPeerGate(Func<Socket, PeerCredentials> read, Lazy<uint> expectedUid, Func<int?> expectedPid, ILogger logger)
+{
+    /// <summary>True when the peer behind <paramref name="socket"/> may talk to the feed. <paramref name="reason"/> says why not.</summary>
+    public bool Admit(Socket? socket, out string reason)
+    {
+        if (socket is null)
+        {
+            reason = "the connection has no socket to ask";
+            return false;
+        }
+
+        PeerCredentials peer;
+        uint uid;
+        try
+        {
+            peer = read(socket);
+            uid = expectedUid.Value;
+        }
+        catch (Exception error) when (error is SocketException or PlatformNotSupportedException or InvalidDataException or ObjectDisposedException or IOException or UnauthorizedAccessException)
+        {
+            reason = $"the peer's credentials, or the box's own user, cannot be read ({error.GetType().Name})";
+            return false;
+        }
+
+        if (!PeerCredentials.IsAllowed(peer, uid, expectedPid()))
+        {
+            reason = "the peer is not the AI host's process";
+            return false;
+        }
+
+        reason = string.Empty;
+        return true;
+    }
+
+    /// <summary>Puts the check in front of <paramref name="next"/>.</summary>
+    public ConnectionDelegate Wrap(ConnectionDelegate next)
+    {
+        ArgumentNullException.ThrowIfNull(next);
+        return context =>
+        {
+            if (Admit(context.Features.Get<IConnectionSocketFeature>()?.Socket, out string reason))
+            {
+                return next(context);
+            }
+
+            HostLog.FeedPeerRefused(logger, reason);
+            context.Abort();
+            return Task.CompletedTask;
+        };
+    }
+}
+
+/// <summary>
+/// Who may call what (D21). On the feed's socket: only <c>OpenAnalysisFeed</c>, and only with the AI host's token. On the
+/// control plane's endpoint (TLS on the loopback): never the feed, and nothing that presents the AI host's token. The
+/// two endpoints are told apart by their address: the socket's connections have no IP address.
+/// </summary>
+internal static class FeedCallGate
+{
+    /// <summary>The feed's path, as gRPC names it.</summary>
+    public const string FeedPath = "/bullseye.media.v1.MediaCoreControl/OpenAnalysisFeed";
+
+    /// <summary>Why the request is refused, with the HTTP status that says so; null when it may go on.</summary>
+    public static (int Status, string Endpoint, string Reason)? Refusal(HttpContext context, AiIdentity ai)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(ai);
+        bool onFeedSocket = context.Features.Get<IConnectionSocketFeature>()?.Socket is { AddressFamily: AddressFamily.Unix } || context.Connection.LocalIpAddress is null;
+        bool feedCall = string.Equals(context.Request.Path.Value, FeedPath, StringComparison.Ordinal);
+        string? header = context.Request.Headers.Authorization;
+        string? presented = header is not null && header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? header["Bearer ".Length..].Trim() : null;
+        bool isAi = ai.IsAiHost(presented);
+        if (onFeedSocket)
+        {
+            if (!isAi)
+            {
+                return (StatusCodes.Status401Unauthorized, "feed socket", "the call does not carry the AI host's identity");
+            }
+
+            return feedCall ? null : (StatusCodes.Status403Forbidden, "feed socket", "the AI host's identity may open the analysis feed and nothing else");
+        }
+
+        if (feedCall)
+        {
+            return (StatusCodes.Status403Forbidden, "control endpoint", "the analysis feed is served on its own socket only");
+        }
+
+        return isAi ? (StatusCodes.Status403Forbidden, "control endpoint", "the AI host's identity may open the analysis feed and nothing else") : null;
+    }
+}
 
 /// <summary>The saved configuration as it was read at the start: null when there was none or it could not be used.</summary>
 internal sealed record SavedAtStart(CoreConfiguration? Configuration, bool Unreadable, IReadOnlyList<AppliedCamera> Cameras);
@@ -139,6 +239,31 @@ public static class ServeHost
             });
         }));
 
+        // The AI host's identity (D21), made now if the AI host has not made it yet: it may open the analysis feed and nothing else.
+        AiIdentity ai = AiIdentity.LoadOrCreate(options.Keys);
+        builder.Services.AddSingleton(ai);
+
+        // The analysis feed's own endpoint (Phase 1d, D3): a Unix socket in a directory for its owner only, HTTP/2 without TLS,
+        // and the kernel's word on the peer before HTTP starts: the box's user, and the AI host's process.
+        // Recording comes first: a socket that cannot be made costs the feed, said at the start, never the media core.
+        string? feedProblem = null;
+        if (options.FeedSocket is { } feedSocket && (feedProblem = PrepareFeedSocket(feedSocket)) is null)
+        {
+            Func<System.Net.Sockets.Socket, PeerCredentials> read = options.ReadPeer ?? PeerCredentials.Read;
+            // Read at the first connection, not here: a /proc that cannot be read refuses peers, it does not stop the start.
+            uint? expected = options.ExpectedUid;
+            var uid = new Lazy<uint>(() => expected ?? PeerCredentials.CurrentUid());
+            Func<int?> pid = options.AiPid ?? (() => PeerCredentials.ReadPidFile(options.AiPidFile));
+            builder.Services.AddSingleton(services => new FeedPeerGate(read, uid, pid, services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Media.Host")));
+            builder.WebHost.ConfigureKestrel(kestrel => kestrel.ListenUnixSocket(feedSocket, listen =>
+            {
+                listen.Protocols = HttpProtocols.Http2;
+
+                // Connection middleware, before the HTTP stage Kestrel adds last: a refused peer is closed before HTTP/2 starts.
+                listen.Use(next => kestrel.ApplicationServices.GetRequiredService<FeedPeerGate>().Wrap(next));
+            }));
+        }
+
         // The rule-based console logger of file mode. Microsoft's and gRPC's own lines at Warning: below that they speak of every request.
         var rules = new LogRuleSource(new LogRuleSet(options.LogLevel, [new LogRule(LogLevel.Warning, CategoryPrefix: "Microsoft"), new LogRule(LogLevel.Warning, CategoryPrefix: "Grpc")]));
         builder.Logging.SetMinimumLevel(LogLevel.Trace);
@@ -237,11 +362,41 @@ public static class ServeHost
                 services.GetRequiredService<TimeProvider>(),
                 new ServeStart(services.GetRequiredService<SavedAtStart>().Unreadable, services.GetRequiredService<OpenedVolume>().SetAside));
         });
-        builder.Services.AddSingleton(services => new MediaControlService(services.GetRequiredService<MediaControl>()));
+        builder.Services.AddSingleton(services =>
+        {
+            MediaControl control = services.GetRequiredService<MediaControl>();
+            return new AnalysisFeeds(
+                control.FeedStreamOf,
+                services.GetRequiredService<MediaCore>().Meter,
+                services.GetRequiredService<TimeProvider>(),
+                services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Media.Host"),
+                services.GetService<IHostApplicationLifetime>()?.ApplicationStopping ?? CancellationToken.None);
+        });
+        builder.Services.AddSingleton(services => new MediaControlService(services.GetRequiredService<MediaControl>(), services.GetRequiredService<AnalysisFeeds>()));
         builder.Services.AddHostedService<MediaCoreService>();
         configure?.Invoke(builder);
 
         WebApplication app = builder.Build();
+
+        // Who may call what, before any endpoint (D21): on the feed's socket, only the AI host's identity and only the feed;
+        // on the control plane's endpoint, never the feed and never the AI host's identity.
+        ILogger gateLogger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Media.Host");
+        if (feedProblem is not null)
+        {
+            HostLog.FeedSocketUnavailable(gateLogger, options.FeedSocket!, feedProblem);
+        }
+
+        app.Use(async (context, next) =>
+        {
+            if (FeedCallGate.Refusal(context, ai) is { } refusal)
+            {
+                HostLog.FeedIdentityRefused(gateLogger, refusal.Endpoint, refusal.Reason);
+                context.Response.StatusCode = refusal.Status;
+                return;
+            }
+
+            await next(context).ConfigureAwait(false);
+        });
         app.MapGrpcService<MediaControlService>();
 
         // The client certificate gates every request on the listener, WebSockets included; the ticket gates each video request.
@@ -254,10 +409,63 @@ public static class ServeHost
         return app;
     }
 
+    /// <summary>
+    /// Makes the feed socket's directory for its owner only when it is not there, and removes a socket a process before this
+    /// one left. A directory that is there and open to others is refused, not narrowed: it may be a shared one such as
+    /// <c>/tmp</c>, whose mode is not ours to change.
+    /// </summary>
+    /// <returns>Null when the socket can be listened on; otherwise why not, for the log.</returns>
+    private static string? PrepareFeedSocket(string socketPath)
+    {
+        // sun_path holds 108 bytes on Linux and 104 elsewhere, the terminating zero included.
+        if (System.Text.Encoding.UTF8.GetByteCount(Path.GetFullPath(socketPath)) > MaxSocketPathBytes)
+        {
+            return $"the path is longer than {MaxSocketPathBytes} bytes, which a Unix socket cannot have";
+        }
+
+        try
+        {
+            string directory = Path.GetDirectoryName(Path.GetFullPath(socketPath))!;
+            if (!Directory.Exists(directory))
+            {
+                // The mode goes to every directory the call makes, and only the last one is the socket's.
+                if (Path.GetDirectoryName(directory) is { Length: > 0 } parent)
+                {
+                    Directory.CreateDirectory(parent);
+                }
+
+                if (OperatingSystem.IsWindows())
+                {
+                    Directory.CreateDirectory(directory);
+                }
+                else
+                {
+                    Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                }
+            }
+
+            if (KeyFile.IsOpenToOthers(directory))
+            {
+                return "its directory can be reached by others than its owner: make it for its owner only (chmod 700) or name another with BULLSEYE_MEDIA_FEED_SOCKET";
+            }
+
+            // A socket file outlives its process; listening on its path again needs it gone.
+            File.Delete(socketPath);
+            return null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return $"its directory cannot be made or the old socket removed ({error.GetType().Name})";
+        }
+    }
+
+    /// <summary>The longest path of a Unix socket, in bytes, on every system the media core runs on.</summary>
+    private const int MaxSocketPathBytes = 103;
+
     /// <summary>On Unix, a key directory or a key file that others may read is said at every start (Windows has no mode to look at).</summary>
     private static void WarnOfOpenSecrets(ILogger logger, ServeOptions options)
     {
-        foreach (string path in (string[])[options.Keys, Path.Combine(options.Keys, IdentityFileName), Path.Combine(options.Keys, KeyFileName), Path.Combine(options.Keys, TicketKeyFileName)])
+        foreach (string path in (string[])[options.Keys, Path.Combine(options.Keys, IdentityFileName), Path.Combine(options.Keys, KeyFileName), Path.Combine(options.Keys, TicketKeyFileName), Path.Combine(options.Keys, AiIdentity.FileName)])
         {
             if ((File.Exists(path) || Directory.Exists(path)) && KeyFile.IsOpenToOthers(path))
             {

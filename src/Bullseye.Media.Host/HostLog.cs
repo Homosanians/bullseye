@@ -295,6 +295,9 @@ internal static partial class HostLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "A connection to the analysis feed's socket was refused before HTTP: {Reason}")]
     public static partial void FeedPeerRefused(ILogger logger, string reason);
 
+    [LoggerMessage(Level = LogLevel.Error, Message = "The analysis feed's socket {Path} cannot be listened on: {Reason}. The media core records as before; the AI host gets no frames until this is put right")]
+    public static partial void FeedSocketUnavailable(ILogger logger, string path, string reason);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "A call on the {Endpoint} was refused: {Reason}")]
     public static partial void FeedIdentityRefused(ILogger logger, string endpoint, string reason);
 }

@@ -52,6 +52,9 @@ public sealed class ServeHostTests : IDisposable
         DataDirectory = Path.Combine(_directory.Path, "data"),
         ListenAddress = new IPEndPoint(IPAddress.Loopback, 0),
         LogLevel = LogLevel.Trace,
+
+        // The analysis feed's socket has tests of its own (AnalysisFeedServeTests), on a path short enough for any temp directory.
+        FeedSocketOff = true,
     };
 
     private string IdentityFile => Path.Combine(Options.Keys, ServeHost.IdentityFileName);

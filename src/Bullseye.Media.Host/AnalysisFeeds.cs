@@ -65,6 +65,9 @@ public sealed class AnalysisFeeds
     /// <summary>How long the last batch, which tells every camera "stopping", may take when the host stops.</summary>
     internal static readonly TimeSpan StoppingWrite = TimeSpan.FromMilliseconds(500);
 
+    /// <summary>How often a camera whose stream does not run, or has nothing to start from yet, is looked for again.</summary>
+    internal static readonly TimeSpan RetrySubscribe = TimeSpan.FromMilliseconds(100);
+
     private readonly Func<string, StreamRole, FeedStream> _streams;
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
@@ -445,6 +448,7 @@ public sealed class AnalysisFeeds
         private bool _subscribedOnce;
         private string? _endReason;
         private FeedItem? _head;
+        private long _retryAt;
 
         public override string CameraId => camera;
 
@@ -558,6 +562,14 @@ public sealed class AnalysisFeeds
 
         private bool TrySubscribe()
         {
+            // A stream that is away is asked for again a few times a second, not at every look.
+            TimeProvider time = call.Feeds._time;
+            if (_retryAt != 0 && time.GetTimestamp() < _retryAt)
+            {
+                return false;
+            }
+
+            _retryAt = time.GetTimestamp() + (long)(RetrySubscribe.TotalSeconds * time.TimestampFrequency);
             FeedStream stream = call.Find(camera);
             switch (stream.State)
             {

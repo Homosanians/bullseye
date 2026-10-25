@@ -10,8 +10,24 @@ namespace Bullseye.Media.Host;
 /// answered now is UNAVAILABLE, which the caller asks again after, and a preview past the limit is RESOURCE_EXHAUSTED. Anything else is left to gRPC, which with detailed
 /// errors off says nothing of it.
 /// </summary>
-public sealed class MediaControlService(MediaControl control) : Wire.MediaCoreControl.MediaCoreControlBase
+public sealed class MediaControlService(MediaControl control, AnalysisFeeds? feeds = null) : Wire.MediaCoreControl.MediaCoreControlBase
 {
+    /// <summary>
+    /// The analysis feed (Phase 1d, D3). Who may call it, and where, is settled before the call gets here (the feed socket's
+    /// peer check and the identity gate in <see cref="ServeHost"/>). A media core without the feed answers UNIMPLEMENTED.
+    /// </summary>
+    public override Task OpenAnalysisFeed(IAsyncStreamReader<Wire.FeedControl> requestStream, IServerStreamWriter<Wire.FeedBatch> responseStream, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(responseStream);
+        ArgumentNullException.ThrowIfNull(context);
+        if (feeds is null)
+        {
+            throw new RpcException(new Status(StatusCode.Unimplemented, "This media core has no analysis feed."));
+        }
+
+        return feeds.RunAsync(requestStream, responseStream.WriteAsync, context.CancellationToken);
+    }
+
     public override Task<Wire.ApplyReply> Apply(Wire.DesiredConfiguration request, ServerCallContext context) => Guarded(() => control.ApplyAsync(request));
 
     public override Task<Wire.StatusReply> GetStatus(Wire.StatusRequest request, ServerCallContext context) => Guarded(() => Task.FromResult(control.Status()));
