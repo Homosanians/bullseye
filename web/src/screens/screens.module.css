@@ -572,9 +572,32 @@
   filter: brightness(0.35);
 }
 
+/*
+ * A live stream that takes over (sub to main or back) fades in over the one it replaces, which
+ * is still behind it and plays until it is let go (RETIRE_MS, longer than the fade). The picture
+ * in front is never absent: it fades in over a frame, not over the tile's background. Not for
+ * anyone who asked for no motion. A picture hidden for a moment (below) stays hidden whatever it
+ * animates, and showing it again does not start the fade over.
+ */
+.tileVideo[data-front][data-fade] {
+  animation: tile-switch-fade-in var(--motion-switch-fade) linear;
+}
+
+@keyframes tile-switch-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tileVideo[data-front][data-fade] {
+    animation: none;
+  }
+}
+
 /* A first picture still being decoded up to the live moment (livePlayer.ts): not to be seen yet. */
 .tile .tileVideo[data-hidden] {
-  opacity: 0;
+  opacity: 0 !important;
 }
 
 /* The thumbnail's overlay label: 4 px inset, radius 4, padding 4, two 12 px lines, the name bold. */
@@ -1658,7 +1681,7 @@ a.cardStorage:hover {
   outline-offset: -2px;
 }
 
-/* The held frame of a pause: over both videos, under the label and the bar. */
+/* The held frame of a pause: over both videos, under the label and the bar. It takes no click. */
 .stageHold {
   position: absolute;
   z-index: 1;
@@ -1668,10 +1691,42 @@ a.cardStorage:hover {
   height: 100%;
   object-fit: contain;
   background: var(--color-surface-inverse);
+  pointer-events: none;
 }
 
 .stageHold[data-held] {
   display: block;
+}
+
+/* A frame held over a picture that is not live is dimmed like the picture (see .tileVideo above). */
+.tile:not([data-state='playing']) .stageHold {
+  filter: brightness(0.35);
+}
+
+/*
+ * The frame held across a change of stream goes by fading out over the picture under it (the
+ * new stream's first frame), so the change is a crossfade and never a blank. Only this one:
+ * the held frame of a pause and the one of back to live go at once.
+ */
+.stageHoldFade {
+  display: block;
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity var(--motion-switch-fade) linear,
+    visibility 0s linear var(--motion-switch-fade);
+}
+
+.stageHoldFade[data-held] {
+  visibility: visible;
+  opacity: 1;
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stageHoldFade {
+    transition: none;
+  }
 }
 
 .stageBar {
