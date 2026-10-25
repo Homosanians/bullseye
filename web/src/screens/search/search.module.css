@@ -1,0 +1,568 @@
+/* The Search screen: a filter column at the left from 1024 px, the header, the chips, the results. */
+.screen {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+}
+
+.content {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding: var(--space-4);
+}
+
+/* ---------- Header ---------- */
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.timeSelect {
+  width: 200px;
+  max-width: 100%;
+}
+
+.filterButton {
+  gap: var(--space-1);
+}
+
+.filterCount {
+  margin-left: var(--space-1);
+  color: var(--color-text-accent);
+}
+
+.viewSwitch {
+  margin-left: auto;
+}
+
+.rangeWords {
+  margin: 0 0 var(--space-3);
+  color: var(--color-text-secondary);
+}
+
+/* ---------- Active filters: they wrap, they never scroll sideways ---------- */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  list-style: none;
+}
+
+.chips li {
+  max-width: 100%;
+}
+
+.chips li > span {
+  max-width: 100%;
+  height: auto;
+  min-height: var(--size-chip);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- Filters ---------- */
+.filterGroup {
+  font-size: var(--font-size-table);
+}
+
+.cameraSearch {
+  margin-bottom: var(--space-2);
+}
+
+.cameraList {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cameraList li {
+  display: flex;
+  align-items: center;
+  min-height: var(--size-list-row-dense);
+}
+
+.cameraList li > label {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.whatTree {
+  padding-bottom: var(--space-2);
+}
+
+.filterEmpty {
+  margin: 0;
+  color: var(--color-text-tertiary-small);
+}
+
+.sheetBody {
+  margin-bottom: var(--space-3);
+}
+
+/* ---------- Words and states ---------- */
+.count {
+  margin: 0 0 var(--space-2);
+  color: var(--color-text-tertiary-small);
+}
+
+.message {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--size-control);
+  margin: 0;
+  color: var(--color-text-tertiary-small);
+}
+
+.message:empty {
+  min-height: 0;
+}
+
+.messageError {
+  color: var(--color-status-danger);
+}
+
+/* The last search's results while the next one loads. */
+.stale {
+  opacity: 0.5;
+  transition: opacity 0.15s;
+}
+
+.failed {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.foot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-4) 0;
+}
+
+.banner {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  margin-bottom: var(--space-2);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--color-accent-subtle);
+}
+
+/* ---------- Days ---------- */
+.days {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.dayHeading {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin: 0;
+  padding: var(--space-2) 0;
+  background: var(--color-surface-page);
+  font-size: var(--font-size-md);
+  line-height: var(--line-height-md);
+  font-weight: var(--font-weight-bold);
+  color: var(--color-text-primary);
+}
+
+/* ---------- Rows (phone, and the list on wider screens) ---------- */
+.rows {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.rowBody {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: 72px;
+  box-sizing: border-box;
+  padding: var(--space-2) 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+button.rowBody {
+  cursor: pointer;
+}
+
+button.rowBody:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 0;
+}
+
+/* Under .rowBody so that it outranks the slot's own width of 100%, whatever order the sheets load in. */
+.rowBody .rowPicture {
+  flex: none;
+  width: 96px;
+}
+
+.rowNoPicture {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 96px;
+  height: 54px;
+  border-radius: var(--radius-control);
+  background: var(--color-surface-control);
+  color: var(--color-text-tertiary);
+}
+
+.rowText {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: var(--space-0-5);
+  min-width: 0;
+}
+
+.rowTitle,
+.rowKind,
+.rowDuration {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rowCamera {
+  font-weight: var(--font-weight-bold);
+  color: var(--color-text-primary);
+}
+
+.rowKind {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.kind {
+  color: var(--color-text-primary);
+}
+
+.source,
+.rowDuration {
+  color: var(--color-text-tertiary-small);
+}
+
+.rowNote {
+  color: var(--color-text-secondary);
+}
+
+.more {
+  position: relative;
+  flex: none;
+}
+
+.moreButton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--color-text-tertiary);
+  cursor: pointer;
+}
+
+.moreButton:hover {
+  background: var(--color-surface-hover);
+}
+
+.menu {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 5;
+  min-width: 180px;
+  margin: 0;
+  padding: var(--space-1) 0;
+  list-style: none;
+  border-radius: var(--radius-control);
+  background: var(--color-surface-menu);
+  box-shadow: var(--shadow-popover);
+}
+
+.menuAbove {
+  top: auto;
+  bottom: 100%;
+}
+
+.menuItem {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 var(--space-3);
+  color: var(--color-text-primary);
+  text-decoration: none;
+}
+
+.menuItem:hover {
+  background: var(--color-surface-menu-active);
+}
+
+/* ---------- Cards (the detections grid) ---------- */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.card {
+  min-width: 0;
+}
+
+.cardBody {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+button.cardBody {
+  cursor: pointer;
+}
+
+button.cardBody:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.cardPicture {
+  position: relative;
+  display: block;
+}
+
+.cardNoPicture {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  box-sizing: border-box;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  padding: var(--space-1) var(--space-1-5);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-control);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}
+
+.cardNoPicture > svg {
+  margin-top: auto;
+  color: var(--color-text-tertiary);
+}
+
+/* The kind, as its glyph and its word, at the bottom left; the confidence has the right. */
+.cardKind {
+  position: absolute;
+  bottom: var(--space-1-5);
+  left: var(--space-1-5);
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: calc(100% - 64px);
+  padding: 0 var(--space-1) 0 var(--space-0-5);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-raised);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}
+
+.cardKindWord {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cardConfidence {
+  position: absolute;
+  right: var(--space-1-5);
+  bottom: var(--space-1-5);
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-inverse);
+  color: var(--color-text-on-inverse);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-sm);
+}
+
+/* ---------- The custom time ---------- */
+.custom {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}
+
+.customSummary {
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+
+/* ---------- Phone: 44 px targets and one column ---------- */
+@media (max-width: 599px) {
+  .content {
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .timeSelect {
+    flex: 1 1 160px;
+  }
+
+  .filterButton,
+  .touch,
+  .menuItem {
+    min-height: var(--size-touch);
+  }
+
+  .filterButton {
+    min-width: var(--size-touch);
+  }
+
+  .chips {
+    row-gap: var(--space-5);
+  }
+
+  /* The remove button is a finger's size; the chip keeps its own height around it. */
+  .chips button {
+    min-width: 44px;
+    min-height: 44px;
+    margin: -10px -12px -10px 0;
+    justify-content: center;
+    align-items: center;
+  }
+
+  .cameraList li,
+  .sheetBody li {
+    min-height: var(--size-touch);
+  }
+
+  .cameraList li > label,
+  .sheetBody li label {
+    width: 100%;
+    min-height: var(--size-touch);
+  }
+}
+
+/* ---------- The quick player ---------- */
+.player {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+  min-width: 0;
+}
+
+.playerFacts {
+  margin: 0;
+  color: var(--color-text-primary);
+}
+
+.playerVideo,
+.playerNone {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius-control);
+  background: var(--color-surface-inverse);
+}
+
+.playerNone {
+  background: var(--color-surface-control);
+}
+
+.playerTime {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.playerControls {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.playerButton {
+  flex: 1;
+  gap: var(--space-1);
+}
+
+.playerLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+}
+
+.playerLinks:empty {
+  display: none;
+}
+
+.playerLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--size-control);
+  color: var(--color-text-accent);
+}
+
+@media (max-width: 599px) {
+  /* The sheet fills the screen's height; the picture stays at the top. */
+  .player {
+    min-height: 60dvh;
+  }
+
+  .playerButton,
+  .playerLink {
+    min-height: var(--size-touch);
+  }
+}

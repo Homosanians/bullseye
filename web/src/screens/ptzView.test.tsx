@@ -132,6 +132,7 @@ function offer(on: Partial<PtzOffer>): PtzOffer {
     setHome: false,
     homeKind: null,
     selfTest: false,
+    nudge: false,
     ...on,
   };
 }

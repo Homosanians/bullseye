@@ -4,6 +4,7 @@ using Bullseye.Control.Domain.Cameras;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Media;
 using Bullseye.Control.Host.Store;
+using Bullseye.Control.Host.Time;
 using Wire = Bullseye.Contracts.Media;
 
 namespace Bullseye.Control.Host.Adoption;
@@ -204,8 +205,11 @@ public readonly record struct AdoptionPreview(string PreviewId, CancellationToke
 /// <see cref="MediaUnavailableException"/>.
 /// </para>
 /// </summary>
-public sealed class AdoptionService(IMediaCore media, CameraStore cameras, MediaLink link, TimeProvider time, ILogger logger) : IDisposable
+public sealed class AdoptionService(IMediaCore media, CameraStore cameras, MediaLink link, TimeProvider time, ILogger logger, CameraClockWatch? clocks = null) : IDisposable
 {
+    /// <summary>The longest the first set of a new camera's clock holds up the adoption. A camera that is slower is adopted all the same.</summary>
+    public static readonly TimeSpan ClockSyncLimit = TimeSpan.FromSeconds(10);
+
     /// <summary>How long an adoption nobody confirms or cancels is kept.</summary>
     public static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(15);
 
@@ -428,6 +432,14 @@ public sealed class AdoptionService(IMediaCore media, CameraStore cameras, Media
             {
                 Certificate = adoption.Certificate,
             };
+
+            // The camera's clock is set from the box once, with the login that has just worked, before the camera is stored. It cannot stop the
+            // adoption: a camera that refuses, or does not answer, is adopted and raises its alert.
+            if (clocks is not null && adoption.Found?.DeviceService is { } onvif)
+            {
+                await clocks.SyncNewAsync(record.Id, onvif, userName, password, ClockSyncLimit, cancellation).ConfigureAwait(false);
+            }
+
             try
             {
                 cameras.Add(record, new CameraSecret(userName, password, main, sub) { StreamLogin = streamLogin }, addedByUserId);

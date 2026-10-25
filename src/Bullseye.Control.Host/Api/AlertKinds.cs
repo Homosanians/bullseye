@@ -63,6 +63,18 @@ public static class AlertKinds
     /// </summary>
     public const string CameraCertificateUntrusted = "camera-certificate-untrusted";
 
+    /// <summary>
+    /// Warning, for a camera: its clock is more than 5 s from the box's, so the times in its own events are off by that much. It names the
+    /// camera and the offset, and ends when the offset is 5 s or less. A health alert only: no notification is sent.
+    /// </summary>
+    public const string CameraClockDrift = "camera-clock-drift";
+
+    /// <summary>
+    /// Warning, for a camera: it refused the box's change of its time, its time zone or its NTP server. It names the camera and says which,
+    /// in the box's words. Ends when the camera takes a set, or its clock setting is Off.
+    /// </summary>
+    public const string CameraClockRefused = "camera-clock-refused";
+
     // ----- Raised by the media core (media_core.proto, Alert.kind) and passed on -----
 
     public const string DiskTooSlow = "disk-too-slow";
@@ -125,7 +137,7 @@ public static class AlertKinds
     public static IReadOnlyList<string> All { get; } =
     [
         MediaCoreUnreachable, CameraNeedsLogin, CameraRefused, CameraNotRecorded, ConfigurationRefused, ConfigurationReplacementHeld,
-        DatabaseBehindMediaCore, SettingsUnreadable, CameraRecordDamaged, RetentionTargetNotMet, CameraCertificateChanged, CameraCertificateUntrusted, PtzStopFailing,
+        DatabaseBehindMediaCore, SettingsUnreadable, CameraRecordDamaged, RetentionTargetNotMet, CameraCertificateChanged, CameraCertificateUntrusted, PtzStopFailing, CameraClockDrift, CameraClockRefused,
         DiskTooSlow, StorageFailing, StreamStopped, FilesystemUnreadable, IndexRebuilt, RetentionPolicyInvalid,
         RetentionLimitNotMet, RetentionLockedExceedsLimit, RetentionLimitUnreachable, RetentionDeleteFailed,
         SavedConfigurationUnreadable, IndexRowInvalid, ConfigurationNotSaved, WriteQueueBudgetTooSmall, IndexIncomplete, RetentionShortHistory, CameraClockRateCorrected,

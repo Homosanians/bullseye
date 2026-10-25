@@ -144,6 +144,21 @@ test('a finger on the handle held at the end of the track scrolls the window on,
   const playing = await boxOf(page);
   const picked = await view(page);
   const startUrl = page.url();
+  // The pick also made the other cameras' thumbnails list (they follow the picture), and under
+  // load some of those listings are still open here. They are not the preview's: let them end
+  // before the count begins.
+  // The pick asked for a listing for the gate and for each thumbnail in view (3 on a phone, 5 on
+  // a tablet): wait until those were asked and none is open. Here the clock is the browser's own,
+  // so waiting is enough.
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const log = (window as unknown as { __segmentLog: { open: number; asked: string[] } })
+          .__segmentLog;
+        return log.asked.length >= 3 && log.open === 0;
+      }),
+    )
+    .toBe(true);
   await page.evaluate(() => {
     const log = (window as unknown as { __segmentLog: { asked: string[]; mostOpen: number } })
       .__segmentLog;
@@ -275,4 +290,53 @@ test('a finger dragged on the horizontal scale of the grid pans the window and d
   await fingers.up();
   expect(await main.evaluate((element) => element.scrollTop)).toBe(0);
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
+});
+
+/** The centre of the first mark of the camera's events, once the box has told them. */
+async function firstMark(page: Page): Promise<Point> {
+  const mark = page.getByTestId('event-mark').first();
+  await expect(mark).toBeVisible();
+  const box = await mark.boundingBox();
+  if (!box) throw new Error('the mark has no box');
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+test('a finger that starts on a mark pans the scale and opens nothing', async ({ page }) => {
+  await page.goto('./#/live/gate');
+  await expect(page.getByTestId('track').first()).toBeVisible();
+  const from = await firstMark(page);
+  const before = await view(page);
+  const fingers = await Fingers.on(page);
+
+  // To the right pulls the past in. It starts at the middle of a mark, which lies over the scale.
+  await fingers.swipe(page, from, { x: from.x + 80, y: from.y }, 10);
+  // The pan went on past the first move: the scale took the touch from the mark and kept it.
+  await expect.poll(async () => (await view(page)).top).toBeLessThan(before.top - 60_000);
+  await fingers.up();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(slider(page)).toHaveAttribute('aria-valuetext', /^Live, /);
+  await expect(page).toHaveURL(/#\/live\/gate$/);
+});
+
+test('two fingers, one of them on a mark, zoom the scale and open nothing', async ({ page }) => {
+  await page.goto('./#/live/gate');
+  await expect(page.getByTestId('track').first()).toBeVisible();
+  const from = await firstMark(page);
+  const before = await view(page);
+  const fingers = await Fingers.on(page);
+
+  await fingers.down(from, { x: from.x - 60, y: from.y });
+  for (let step = 1; step <= 8; step++) {
+    await fingers.move(
+      { x: from.x + step * 10, y: from.y },
+      { x: from.x - 60 - step * 10, y: from.y },
+    );
+    await page.waitForTimeout(12);
+  }
+  await fingers.up();
+
+  await expect.poll(async () => (await view(page)).span).toBeLessThan(before.span);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(slider(page)).toHaveAttribute('aria-valuetext', /^Live, /);
+  await expect(page).toHaveURL(/#\/live\/gate$/);
 });

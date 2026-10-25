@@ -1,5 +1,13 @@
-import { Info } from 'lucide-react';
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { Info, type LucideIcon } from 'lucide-react';
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
 import { cx } from './cx';
 import { Icon } from './Icon';
 import styles from './InfoTip.module.css';
@@ -14,6 +22,17 @@ export interface InfoTipProps {
   /** `center` (default) over the button, or `start`: from the button's left edge, for a narrow column. */
   align?: 'center' | 'start';
   className?: string;
+  /**
+   * A visible mark instead of the (i): a glyph and a few words (`Alert`), in the warning colour.
+   * The button's name is then `buttonLabel`, which must start with those words.
+   */
+  badge?: { icon: LucideIcon; text: string; compact?: boolean };
+  buttonLabel?: string;
+  /**
+   * The tip is placed against the screen, not its parent, so a table or a list that clips what
+   * overflows (or scrolls) cannot cut it off. A scroll or a resize closes it.
+   */
+  fixed?: boolean;
 }
 
 /** How long the tip stays after the pointer leaves, so it can cross to the tip (WCAG 1.4.13). */
@@ -33,6 +52,9 @@ export function InfoTip({
   placement = 'top',
   align = 'center',
   className,
+  badge,
+  buttonLabel,
+  fixed = false,
 }: InfoTipProps) {
   const tipId = useId();
   const wrap = useRef<HTMLSpanElement>(null);
@@ -41,9 +63,46 @@ export function InfoTip({
   const [pinned, setPinned] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   const leaveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  // Whether the tip was open when the press began, before the press's focus opened it.
-  const openAtPress = useRef(false);
+  // Whether a click had pinned the tip when the press began: a second click then closes it.
+  const pinnedAtPress = useRef(false);
   const open = (hovered || focused || pinned) && !dismissed;
+  const button = useRef<HTMLButtonElement>(null);
+  const tip = useRef<HTMLSpanElement>(null);
+  const [spot, setSpot] = useState<{ style: CSSProperties; above: boolean } | undefined>(undefined);
+  // Closed, the place is let go: the next opening is measured afresh, not drawn first where it was.
+  if (!open && spot !== undefined) setSpot(undefined);
+
+  // Fixed: below the button (above it where there is no room), inside the screen.
+  useLayoutEffect(() => {
+    if (!fixed || !open || !button.current || !tip.current) return;
+    const anchor = button.current.getBoundingClientRect();
+    const box = tip.current.getBoundingClientRect();
+    const margin = 8;
+    const left = Math.max(margin, Math.min(anchor.left, window.innerWidth - box.width - margin));
+    const below = anchor.bottom + margin;
+    const above = below + box.height > window.innerHeight - margin;
+    const top = above ? Math.max(margin, anchor.top - margin - box.height) : below;
+    setSpot({
+      style: { position: 'fixed', top, left, bottom: 'auto', transform: 'none' },
+      above,
+    });
+  }, [fixed, open]);
+
+  useEffect(() => {
+    if (!fixed || !open) return;
+    const close = () => {
+      setPinned(false);
+      setHovered(false);
+      setFocused(false);
+      setDismissed(true);
+    };
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('resize', close);
+    return () => {
+      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('resize', close);
+    };
+  }, [fixed, open]);
 
   useEffect(
     () => () => {
@@ -85,16 +144,18 @@ export function InfoTip({
       }}
     >
       <button
+        ref={button}
         type="button"
-        className={styles.button}
-        aria-label={`More about ${about}`}
+        className={cx(styles.button, badge && styles.badge, badge?.compact && styles.badgeCompact)}
+        aria-label={buttonLabel ?? `More about ${about}`}
         aria-describedby={tipId}
         onPointerDown={() => {
-          openAtPress.current = open;
+          pinnedAtPress.current = pinned;
         }}
         onClick={(event) => {
-          // A click from the keyboard (Enter, Space) has no press before it.
-          const wasOpen = event.detail === 0 ? open : openAtPress.current;
+          // A click pins the tip, also one the hover had opened; a second click lets go. A click
+          // from the keyboard (Enter, Space) has no press before it: it toggles what is shown.
+          const wasOpen = event.detail === 0 ? open : pinnedAtPress.current;
           if (wasOpen) {
             setPinned(false);
             setDismissed(true);
@@ -121,9 +182,14 @@ export function InfoTip({
           }
         }}
       >
-        <Icon icon={Info} size="sm" />
+        <Icon icon={badge?.icon ?? Info} size="sm" />
+        {badge && !badge.compact && <span>{badge.text}</span>}
       </button>
       <span
+        ref={tip}
+        style={fixed && open ? spot?.style : undefined}
+        // Flipped above the button: the hover bridge is on the tip's lower side.
+        data-above={fixed && open && spot?.above ? '' : undefined}
         id={tipId}
         role="tooltip"
         className={cx(

@@ -184,7 +184,7 @@ export function SystemCards({ devices }: { devices: readonly Device[] }) {
     false;
   const line = storage === null ? null : storageLine(storage, storageAlert);
   const states = cameraStates(devices, health);
-  const hrefs = stateHrefs(devices, health);
+  const hrefs = stateHrefs();
   const resolutions = resolutionCounts(devices);
 
   // Folded, the expand button shows while the pointer is over the left edge of the grid, which

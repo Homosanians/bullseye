@@ -79,16 +79,79 @@ test('a Stop with nothing held sends nothing', () => {
   expect(api.move).not.toHaveBeenCalled();
 });
 
-test('never more than four moves a second, however fast the thumb moves', async () => {
-  const { api } = sender();
+test('never more than one move per 100 ms, however fast the thumb moves', async () => {
+  const stamps: number[] = [];
+  const api: PtzSender = {
+    move: vi.fn(() => {
+      stamps.push(Date.now());
+      return Promise.resolve();
+    }),
+    stop: vi.fn(() => Promise.resolve()),
+  };
   const hold = new PtzHold(api);
   for (let at = 0; at < 2000; at += 10) {
     hold.update({ pan: (at % 100) / 200 + 0.1, tilt: 0.3 });
     await vi.advanceTimersByTimeAsync(10);
   }
-  // 2 s at 4 a second, and the first one is at once.
+  // 2 s at one every 120 ms, and the first one is at once.
+  expect(stamps.length).toBeLessThanOrEqual(17);
+  expect(stamps.length).toBeGreaterThanOrEqual(14);
+  for (let i = 1; i < stamps.length; i += 1) {
+    expect((stamps[i] ?? 0) - (stamps[i - 1] ?? 0)).toBeGreaterThanOrEqual(100);
+  }
+});
+
+test('a tremble of the thumb that does not change the speed by a step sends nothing', async () => {
+  const { api } = sender();
+  const hold = new PtzHold(api);
+  hold.update({ pan: 0.5, tilt: 0.3 });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(api.move).toHaveBeenCalledTimes(1);
+  for (let i = 0; i < 20; i += 1) {
+    hold.update({ pan: 0.5 + (i % 2 === 0 ? 0.01 : -0.01), tilt: 0.3 });
+    await vi.advanceTimersByTimeAsync(MIN_GAP_MS);
+  }
+  // Only the resend of the held move every 300 ms, 2.4 s of it: eight.
   expect(vi.mocked(api.move).mock.calls.length).toBeLessThanOrEqual(9);
-  expect(vi.mocked(api.move).mock.calls.length).toBeGreaterThanOrEqual(7);
+  const pans = vi.mocked(api.move).mock.calls.map((call) => call[0].pan);
+  expect(pans.every((pan) => pan === 0.5)).toBe(true);
+});
+
+test('a change of direction goes out the moment the gap since the last move allows, when the move before it answered', async () => {
+  const { api, calls } = sender();
+  const hold = new PtzHold(api);
+  hold.update({ pan: 1 });
+  await vi.advanceTimersByTimeAsync(0);
+  await vi.advanceTimersByTimeAsync(40);
+  hold.update({ pan: -1 });
+  await vi.advanceTimersByTimeAsync(MIN_GAP_MS - 41);
+  expect(calls).toEqual(['move 1 0 0']);
+  await vi.advanceTimersByTimeAsync(2);
+  expect(calls).toEqual(['move 1 0 0', 'move -1 0 0']);
+});
+
+test('a change of direction waits for the move in flight and then goes at once, not at the next look of a timer', async () => {
+  const answers: (() => void)[] = [];
+  const move = vi.fn<PtzSender['move']>(
+    () =>
+      new Promise<void>((resolve) => {
+        answers.push(resolve);
+      }),
+  );
+  const hold = new PtzHold({ move, stop: vi.fn(() => Promise.resolve()) });
+  hold.update({ pan: 1 });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(move).toHaveBeenCalledTimes(1);
+
+  // The camera takes 700 ms to answer; the thumb turns meanwhile.
+  await vi.advanceTimersByTimeAsync(700);
+  hold.update({ pan: -1 });
+  await vi.advanceTimersByTimeAsync(300);
+  expect(move).toHaveBeenCalledTimes(1);
+  answers[0]?.();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(move).toHaveBeenCalledTimes(2);
+  expect(move.mock.calls[1]?.[0].pan).toBe(-1);
 });
 
 test('the latest vector is the one sent when the rate lets it go', async () => {

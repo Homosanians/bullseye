@@ -572,9 +572,32 @@
   filter: brightness(0.35);
 }
 
+/*
+ * A live stream that takes over (sub to main or back) fades in over the one it replaces, which
+ * is still behind it and plays until it is let go (RETIRE_MS, longer than the fade). The picture
+ * in front is never absent: it fades in over a frame, not over the tile's background. Not for
+ * anyone who asked for no motion. A picture hidden for a moment (below) stays hidden whatever it
+ * animates, and showing it again does not start the fade over.
+ */
+.tileVideo[data-front][data-fade] {
+  animation: tile-switch-fade-in var(--motion-switch-fade) linear;
+}
+
+@keyframes tile-switch-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tileVideo[data-front][data-fade] {
+    animation: none;
+  }
+}
+
 /* A first picture still being decoded up to the live moment (livePlayer.ts): not to be seen yet. */
 .tile .tileVideo[data-hidden] {
-  opacity: 0;
+  opacity: 0 !important;
 }
 
 /* The thumbnail's overlay label: 4 px inset, radius 4, padding 4, two 12 px lines, the name bold. */
@@ -1587,7 +1610,7 @@ a.cardStorage:hover {
   overflow: hidden;
   padding: var(--space-0-5) var(--space-2);
   border-radius: var(--radius-control);
-  background: var(--color-accent);
+  background: var(--color-accent-fill);
   color: var(--color-text-on-accent);
   font-weight: var(--font-weight-bold);
   text-overflow: ellipsis;
@@ -1658,7 +1681,7 @@ a.cardStorage:hover {
   outline-offset: -2px;
 }
 
-/* The held frame of a pause: over both videos, under the label and the bar. */
+/* The held frame of a pause: over both videos, under the label and the bar. It takes no click. */
 .stageHold {
   position: absolute;
   z-index: 1;
@@ -1668,10 +1691,42 @@ a.cardStorage:hover {
   height: 100%;
   object-fit: contain;
   background: var(--color-surface-inverse);
+  pointer-events: none;
 }
 
 .stageHold[data-held] {
   display: block;
+}
+
+/* A frame held over a picture that is not live is dimmed like the picture (see .tileVideo above). */
+.tile:not([data-state='playing']) .stageHold {
+  filter: brightness(0.35);
+}
+
+/*
+ * The frame held across a change of stream goes by fading out over the picture under it (the
+ * new stream's first frame), so the change is a crossfade and never a blank. Only this one:
+ * the held frame of a pause and the one of back to live go at once.
+ */
+.stageHoldFade {
+  display: block;
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity var(--motion-switch-fade) linear,
+    visibility 0s linear var(--motion-switch-fade);
+}
+
+.stageHoldFade[data-held] {
+  visibility: visible;
+  opacity: 1;
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stageHoldFade {
+    transition: none;
+  }
 }
 
 .stageBar {
@@ -1945,12 +2000,6 @@ a.cardStorage:hover {
   user-select: none;
 }
 
-@media (pointer: coarse) {
-  .scrollerJump {
-    min-height: var(--size-control);
-  }
-}
-
 /* The shortcuts panel: above the bar, in the surface of the zoom panel. */
 .shortcutsPanel {
   position: absolute;
@@ -2096,7 +2145,7 @@ a.cardStorage:hover {
 }
 
 .scrollerLive[aria-pressed='true'] {
-  background: var(--color-accent);
+  background: var(--color-accent-fill);
   color: var(--color-text-on-accent);
 }
 
@@ -2108,37 +2157,10 @@ a.cardStorage:hover {
   gap: var(--space-1);
 }
 
-.scrollerJump {
-  display: inline-flex;
+/* With the legend of the event marks beside LIVE: the two on one line, the jumps under them. */
+.scrollerJumps[data-marks] {
+  flex-flow: row wrap;
   align-items: center;
-  gap: var(--space-1);
-  max-width: 100%;
-  min-height: var(--size-chip);
-  padding: 0 var(--space-2);
-  border: var(--border-width) solid var(--color-border-control);
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--color-text-primary);
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-bold);
-  line-height: var(--line-height-sm);
-  text-align: left;
-  cursor: pointer;
-}
-
-.scrollerJump:hover {
-  background: var(--color-surface-menu-active);
-}
-
-.scrollerJumpText {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.scrollerJumpTime {
-  font-weight: var(--font-weight-regular);
-  font-variant-numeric: tabular-nums;
 }
 
 .scrollerScale {
@@ -2153,6 +2175,28 @@ a.cardStorage:hover {
   user-select: none;
 }
 
+/* The scale with event marks: the marks lie over it as its sibling, in the same box. */
+.scrollerScaleHost {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 160px;
+}
+
+.scrollerScaleHost > .scrollerScale {
+  flex: 1;
+  min-height: 0;
+}
+
+.scroller[data-horizontal] .scrollerScaleHost {
+  grid-area: scale;
+  flex: none;
+  height: var(--scroller-scale);
+  min-height: 0;
+}
+
 .scrollerScale:focus {
   outline: none;
 }
@@ -2162,9 +2206,17 @@ a.cardStorage:hover {
   outline-offset: -2px;
 }
 
+/* Where the ticks end, beside the track: labels' ticks are longer than the minor ones, both end here. */
+.scroller {
+  --scroller-tick-edge: calc(
+    var(--space-1) + var(--scroller-events) + var(--space-0-5) + var(--space-1-5) + var(--space-1)
+  );
+}
+
 .scrollerLabel {
   position: absolute;
   left: var(--space-1);
+  right: var(--scroller-tick-edge);
   display: flex;
   align-items: center;
   gap: var(--space-1);
@@ -2179,8 +2231,88 @@ a.cardStorage:hover {
 
 .scrollerLabel::after {
   content: '';
-  width: var(--space-1-5);
+  flex: none;
+  width: var(--space-2);
+  margin-left: auto;
   border-top: var(--border-width) solid var(--color-border-control);
+}
+
+/* A minor tick between the labels: short and dim. A label's own tick is longer. */
+.scrollerTick {
+  position: absolute;
+  right: var(--scroller-tick-edge);
+  width: var(--space-1);
+  height: 0;
+  margin-top: -0.5px;
+  border-top: var(--border-width) solid var(--color-border-control);
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+/* The chip in a gap, on the scale at the moment: says where the nearest footage is, and plays it. */
+.scrollerGapChip {
+  position: absolute;
+  /* Under the marks' layer (z-index 1 in the host): a mark beside the gap stays tappable. */
+  z-index: 0;
+  right: var(--space-1);
+  max-width: calc(100% - var(--space-2));
+  min-height: var(--size-chip);
+  margin-top: var(--space-2);
+  padding: var(--space-0-5) var(--space-2);
+  border: var(--border-width) solid var(--color-border-control);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-raised);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-sm);
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  cursor: pointer;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+
+/* With marks the chip keeps clear of their 44 px column. */
+.scrollerGapChip[data-marks] {
+  right: calc(44px + var(--space-1));
+  max-width: calc(100% - 44px - 2 * var(--space-1));
+}
+
+/* The moment is in the lower half: the chip goes above the playhead's pill. */
+.scrollerGapChip[data-flip] {
+  margin-top: 0;
+  transform: translateY(calc(-100% - var(--space-2)));
+}
+
+.scrollerGapChip:hover {
+  background: var(--color-surface-menu-active);
+}
+
+/* Back to now: a small round button at the bottom corner of the scale, outside the slider. */
+.scrollerNow {
+  position: absolute;
+  z-index: 3;
+  right: var(--space-1);
+  bottom: var(--space-1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-control);
+  height: var(--size-control);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-round);
+  background: var(--color-accent);
+  color: var(--color-text-on-accent);
+  cursor: pointer;
+}
+
+/* A finger needs 44 px. */
+@media (pointer: coarse) {
+  .scrollerGapChip {
+    min-height: var(--size-control);
+  }
 }
 
 .scrollerLabel[data-day] {
@@ -2372,7 +2504,7 @@ a.cardStorage:hover {
   margin-top: calc(-1 * var(--size-badge) / 2);
   padding: 0 var(--space-1-5);
   border-radius: var(--radius-round);
-  background: var(--color-accent);
+  background: var(--color-accent-fill);
   color: var(--color-text-on-accent);
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-bold);
@@ -2676,11 +2808,6 @@ a.cardStorage:hover {
   align-self: center;
 }
 
-/* On its side there is room for the time only; the name is in the accessible name. */
-.scroller[data-horizontal] .scrollerJumpWord {
-  display: none;
-}
-
 .scroller[data-horizontal] .scrollerScale {
   grid-area: scale;
   flex: none;
@@ -2701,9 +2828,31 @@ a.cardStorage:hover {
 
 .scroller[data-horizontal] .scrollerLabel::after {
   width: 0;
+  margin-left: 0;
   height: var(--space-1);
   border-top: 0;
   border-left: var(--border-width) solid var(--color-border-control);
+}
+
+/* On its side the ticks hang from the labels, and the chip lies in the pill's row, beside the playhead's pill. */
+.scroller[data-horizontal] .scrollerTick {
+  top: calc(var(--size-scroller-pills) + var(--line-height-sm));
+  width: 0;
+  height: var(--space-1);
+  margin: 0;
+  border-top: 0;
+  border-left: var(--border-width) solid var(--color-border-control);
+}
+
+.scroller[data-horizontal] .scrollerGapChip {
+  top: 0;
+  right: auto;
+  margin-top: 0;
+  transform: none;
+}
+
+.scroller[data-horizontal] .scrollerGapChip[data-flip] {
+  transform: translateX(100%);
 }
 
 .scroller[data-horizontal] .scrollerTrackBar {
@@ -3099,6 +3248,75 @@ a.cardStorage:hover {
   opacity: 0;
 }
 
+/*
+ * One scroller (Phase 1b, task L0). On a desktop, and a tablet held sideways, the page is exactly
+ * the screen area's height and nothing around the grid scrolls: the grid's own box does, and
+ * keeps its wheel and its scrollbar to itself. The time scroller and the cards stand beside it
+ * at the full height, so the scroller needs no `100dvh` sum. A phone, and a tablet held upright,
+ * scroll the page as a whole, as before, and so does a phone held sideways (short, with a touch
+ * screen: PHONE_LANDSCAPE_QUERY).
+ *
+ * The query below is the complement of the phone, the tablet held upright and
+ * PHONE_LANDSCAPE_QUERY (`(orientation: landscape) and (max-height: 500px) and (pointer:
+ * coarse)`, src/breakpoints.ts:24), written out by hand: a style sheet cannot import it.
+ * breakpoints.test.ts reads both and fails when they drift. App.module.css repeats it for `.main`.
+ */
+@media (min-width: 1024px),
+  (min-width: 600px) and (orientation: landscape) and (min-height: 501px),
+  (min-width: 600px) and (orientation: landscape) and (pointer: fine) {
+  .liveGridPage {
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  /*
+   * A scroll box clips what is drawn outside it, such as the focus ring of a control at its edge
+   * (the cards' fold button, the full screen and View options buttons). The boxes take a margin
+   * of room for it from the page's own padding: padding inside, the same negative margin outside.
+   */
+  .liveGridPage {
+    --ring-room: var(--space-1);
+  }
+
+  .liveGridPage[data-fullscreen] {
+    --ring-room: 0px;
+  }
+
+  .liveGridPage > .liveMain {
+    padding: var(--ring-room);
+    margin: calc(-1 * var(--ring-room));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+  }
+
+  .liveGridPage > .gridScroller {
+    position: static;
+    align-self: stretch;
+    height: auto;
+  }
+
+  /* Folded, the column is a strip over the grid: it must not clip it. */
+  .liveGridPage > .cardsColumn:not([data-folded]) {
+    width: calc(var(--live-cards) + 2 * var(--ring-room));
+    min-height: 0;
+    padding: var(--ring-room);
+    margin: calc(-1 * var(--ring-room));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  /* Full screen: the wall's own box scrolls, not the page that covers the screen. */
+  .livePage[data-fullscreen].liveGridPage {
+    overflow: hidden;
+  }
+
+  .livePage[data-fullscreen].liveGridPage > .liveMain {
+    justify-content: safe center;
+  }
+}
+
 /* ---------- Phase 1b shell: change password, public pages, not found ---------- */
 .changePassword {
   display: flex;
@@ -3360,4 +3578,22 @@ a.cardStorage:hover {
     width: 100%;
     min-height: var(--size-touch);
   }
+}
+
+/* In Playback the pill is not shown (the round button on the scale goes back to live), but keeps its place. */
+.scrollerLive[data-away] {
+  visibility: hidden;
+}
+
+/* On a scale on its side the round button takes the slot of the hidden LIVE pill. */
+.scrollerJumps {
+  position: relative;
+}
+
+.scrollerNow[data-slot] {
+  top: 50%;
+  right: auto;
+  bottom: auto;
+  left: 0;
+  transform: translateY(-50%);
 }

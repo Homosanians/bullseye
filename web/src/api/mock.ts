@@ -9,6 +9,7 @@
 import type { Fetch } from './client';
 import { createMockEncoders } from './mockEncoders';
 import { createMockPhase1b } from './mockPhase1b';
+import { createMockPhase1c } from './mockPhase1c';
 import { createMockPtz, type PtzOutcome } from './mockPtz';
 import { allocateBudgets } from './retentionShare';
 import { createMockSettings, type MockSettingsAnswer } from './mockSettings';
@@ -466,6 +467,12 @@ export interface MockControlPlane {
    */
   holdPtz(cameraId: string, by: 'person' | 'rule' | 'system', seconds: number): void;
   /**
+   * What a PTZ camera was told by moves and nudges, after the box applied the camera's axis settings (swap and invert), in order, for tests.
+   */
+  ptzTold(
+    cameraId: string,
+  ): readonly { pan: number; tilt: number; zoom: number; kind: 'move' | 'nudge' }[];
+  /**
    * Makes the stored settings hold something unreadable, until a save discards it, for tests:
    * the global layer, or one camera's.
    */
@@ -516,6 +523,8 @@ export interface MockOptions {
    * days starts from `days`.
    */
   retentionStrategy?: 'space' | 'days';
+  /** At least this many cameras (the seed has 10), for a browser test of a grid taller than the screen. */
+  cameras?: number;
   /** `live` makes the box sign in as `ben`, a live-only user who sees one camera, to try that experience. */
   as?: 'live';
   /**
@@ -530,6 +539,12 @@ export function createMockControlPlane(
   options: MockOptions = {},
 ): MockControlPlane {
   const devices = seedDevices();
+  // A browser test of a long grid asks for more cameras than the seed has.
+  for (let at = devices.length + 1; at <= (options.cameras ?? 0); at += 1) {
+    devices.push(
+      device(`cam${String(at)}`, `Camera ${String(at)}`, 'Bullet 2K', `192.0.2.${String(at)}`),
+    );
+  }
   const adoptions = new Map<string, Adoption>();
   /** The measured streams of each adoption whose current roles passed their test. */
   const tested = new Map<string, StreamTestResult[]>();
@@ -578,6 +593,13 @@ export function createMockControlPlane(
       signedIn = true;
     },
     ...(options.as === undefined ? {} : { as: options.as }),
+  });
+
+  /** The Phase 1c routes: event search and footage days. Their visibility is the 1b mock's own. */
+  const phase1c = createMockPhase1c({
+    now,
+    maySeeEvent: (event) => phase1b.maySeeEvent(event),
+    mayPlayBack: (cameraId) => phase1b.mayPlayBack(cameraId),
   });
 
   /** When each device just adopted was added: it stays connecting for CONNECTING_MS. */
@@ -865,6 +887,7 @@ export function createMockControlPlane(
 
   const handlers: MockHandlers = {
     ...phase1b.handlers,
+    ...phase1c.handlers,
 
     'GET session': () => ok(200, session()),
 
@@ -1478,6 +1501,22 @@ export function createMockControlPlane(
       if (result.status === 200 && typeof after === 'number') {
         ptz.setReturnHomeAfter(id, after);
       }
+      // The axes are applied by the box, so the mock camera follows what is saved for it.
+      if (result.status === 200) {
+        const axes: Partial<Record<'swap' | 'invertPan' | 'invertTilt', boolean>> = {};
+        const swap = request.values?.['ptz.swap_axes'];
+        const invertPan = request.values?.['ptz.invert_pan'];
+        const invertTilt = request.values?.['ptz.invert_tilt'];
+        if (typeof swap === 'boolean') axes.swap = swap;
+        if (typeof invertPan === 'boolean') axes.invertPan = invertPan;
+        if (typeof invertTilt === 'boolean') axes.invertTilt = invertTilt;
+        for (const path of request.inherit ?? []) {
+          if (path === 'ptz.swap_axes') axes.swap = false;
+          if (path === 'ptz.invert_pan') axes.invertPan = false;
+          if (path === 'ptz.invert_tilt') axes.invertTilt = false;
+        }
+        if (Object.keys(axes).length > 0) ptz.setAxes(id, axes);
+      }
       return settingsAnswer(result);
     },
 
@@ -1515,6 +1554,9 @@ export function createMockControlPlane(
 
     'POST devices/{id}/ptz/zoom': (request, id) =>
       findDevice(id) ? ptzAnswer(ptz.zoom(id, request)) : deviceMissing(),
+
+    'POST devices/{id}/ptz/nudge': (request, id) =>
+      findDevice(id) ? ptzAnswer(ptz.nudge(id, request)) : deviceMissing(),
 
     'GET devices/{id}/ptz/presets': (_request, id) =>
       findDevice(id) ? ptzAnswer(ptz.presets(id)) : deviceMissing(),
@@ -1635,6 +1677,7 @@ export function createMockControlPlane(
     holdPtz: (cameraId, by, seconds) => {
       ptz.hold(cameraId, by, seconds);
     },
+    ptzTold: (cameraId) => ptz.told(cameraId),
     signOut: () => {
       signedIn = false;
       phase1b.resetUser();

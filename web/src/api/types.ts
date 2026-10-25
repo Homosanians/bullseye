@@ -227,6 +227,12 @@ export const PROBLEM_SHARE_VIEWERS_FULL = 'urn:bullseye:problem:share-viewers-fu
 export const PROBLEM_MAIL_NOT_CONFIGURED = 'urn:bullseye:problem:mail-not-configured';
 /** 409: the camera's clock setting is `off`, so the box does not set its time. */
 export const PROBLEM_CLOCK_SYNC_OFF = 'urn:bullseye:problem:clock-sync-off';
+/** 422: this moment's picture is too large to show as a still. */
+export const PROBLEM_STILL_TOO_LARGE = 'urn:bullseye:problem:still-too-large';
+/** 409: the segment holding the moment is still being written, so the picture is not ready yet. */
+export const PROBLEM_STILL_NOT_YET = 'urn:bullseye:problem:still-not-yet';
+/** 503: the picture could not be made (the ffmpeg run failed or passed its time limit). */
+export const PROBLEM_STILL_UNAVAILABLE = 'urn:bullseye:problem:still-unavailable';
 
 // ---------- Session ----------
 
@@ -465,6 +471,16 @@ export interface PtzZoomRequest {
   timeoutMs?: number;
 }
 
+/**
+ * A tap of a pad button (Task 89): a direction for each axis, -1..1 (pan right, tilt up, zoom in are positive), at least one not zero.
+ * The box sends a small relative step where the camera has one, and a continuous move of a quarter of a second otherwise.
+ */
+export interface PtzNudgeRequest {
+  pan?: number;
+  tilt?: number;
+  zoom?: number;
+}
+
 /** Click-to-center: the point of the picture, `x` and `y` in 0..1 from the top left, and an optional zoom step -1..1. */
 export interface PtzCenterRequest {
   x: number;
@@ -553,6 +569,8 @@ export interface PtzOffer {
   setHome: boolean;
   homeKind: (typeof PTZ_HOME_KINDS)[number] | null;
   selfTest: boolean;
+  /** The buttons can tap-nudge the camera: it takes a relative step or a continuous move. A camera that takes steps only has `move` false and `nudge` true. */
+  nudge: boolean;
 }
 
 /**
@@ -981,6 +999,8 @@ export const ALERT_KINDS = [
   'camera-certificate-changed',
   'camera-certificate-untrusted',
   'ptz-stop-failing',
+  'camera-clock-drift',
+  'camera-clock-refused',
   'disk-too-slow',
   'storage-failing',
   'stream-stopped',
@@ -1644,6 +1664,8 @@ export interface ApiRoutes {
   /** Moves the camera so that the point clicked becomes the middle of the picture. */
   'POST devices/{id}/ptz/center': Route<PtzCenterRequest, PtzAction>;
   'POST devices/{id}/ptz/zoom': Route<PtzZoomRequest, PtzAction>;
+  /** A tap of a pad button: a small relative step, or a continuous move of a quarter of a second where the camera has no relative move. The answer's `method` says which. */
+  'POST devices/{id}/ptz/nudge': Route<PtzNudgeRequest, PtzAction>;
   /** Reads the camera's presets now and merges them with Bullseye's names: ask when the panel opens. */
   'GET devices/{id}/ptz/presets': Route<undefined, PtzPresets>;
   /** Saves a preset (as a position in Bullseye or in a slot of the camera, see `PtzOffer.saveStorage`); 422 `PROBLEM_PTZ_CANNOT_SAVE_PRESETS`. */
@@ -1729,6 +1751,75 @@ export interface ApiRoutes {
   'POST devices/{id}/clock/sync': Route<undefined, CameraClock>;
   /** Needs Live on the camera. */
   'GET devices/{id}/events': Route<undefined, CameraEventPath>;
+  /**
+   * Phase 1c. Query: `from`, `to`, repeatable `camera`, `source` and `type` (`<source>.<kind>`),
+   * `before` (an event id) and `limit` (1 to 200, 50 by default). Newest first. 422 `PROBLEM_VALIDATION`.
+   */
+  'GET search/events': Route<undefined, EventSearchResponse>;
+  /** Phase 1c. Query: `from`, `to` as `YYYY-MM-DD` in the box's zone, 31 days at most. 404; 422; 503. */
+  'GET devices/{id}/footage/days': Route<undefined, FootageDays>;
+}
+
+// ---------- Phase 1c: search, footage days and the still ----------
+
+export const SEARCH_MAX_CAMERAS = 64;
+export const SEARCH_MAX_TYPES = 64;
+export const SEARCH_MAX_LIMIT = 200;
+export const SEARCH_DEFAULT_LIMIT = 50;
+export const SEARCH_COUNT_CAP = 1000;
+/** `<source>.<kind>`; the first dot splits it (a source never holds one). */
+export type EventType = string;
+export interface EventSearchQuery {
+  from?: string;
+  to?: string;
+  cameras?: string[];
+  sources?: string[];
+  types?: EventType[];
+  before?: string;
+  limit?: number;
+}
+export const FOOTAGE_STATES = ['available', 'expired', 'not-allowed', 'unknown'] as const;
+export type FootageState = (typeof FOOTAGE_STATES)[number];
+export const EVENT_TIME_SOURCES = ['camera', 'arrival'] as const;
+export interface EventDetails {
+  rule: string | null;
+  objectClass: string | null;
+  confidence: number | null;
+  timeSource: 'camera' | 'arrival' | null;
+}
+export interface EventHit {
+  event: BoxEventModel;
+  details: EventDetails;
+  footage: FootageState;
+}
+export interface EventSearchResponse {
+  items: EventHit[];
+  /** The id to pass as `before` for the next page; absent at the end. */
+  next?: string;
+  /** On the first page only (no `before`). */
+  total?: { count: number; more: boolean };
+}
+
+export const FOOTAGE_DAYS_MAX = 31;
+export interface FootageDayStream {
+  role: StreamRole;
+  recordedMs: number;
+  holes: number;
+  droppedMs: number;
+  first: string | null;
+  last: string | null;
+}
+export interface FootageDay {
+  /** `YYYY-MM-DD` in `zone`. */
+  date: string;
+  start: string;
+  end: string;
+  /** One entry per stream role, also for a role with no footage that day. */
+  streams: FootageDayStream[];
+}
+export interface FootageDays {
+  zone: string;
+  days: FootageDay[];
 }
 
 export type RouteKey = keyof ApiRoutes;
@@ -1776,6 +1867,7 @@ const PHASE_1_ROUTES = [
   'POST devices/{id}/ptz/stop',
   'POST devices/{id}/ptz/center',
   'POST devices/{id}/ptz/zoom',
+  'POST devices/{id}/ptz/nudge',
   'GET devices/{id}/ptz/presets',
   'POST devices/{id}/ptz/presets',
   'PATCH devices/{id}/ptz/presets/{key}',
@@ -1831,9 +1923,16 @@ export const PHASE_1B_ROUTES = [
   'GET devices/{id}/events',
 ] as const satisfies readonly RouteKey[];
 
+/** The routes Phase 1c adds (the still is a media route, below). */
+export const PHASE_1C_ROUTES = [
+  'GET search/events',
+  'GET devices/{id}/footage/days',
+] as const satisfies readonly RouteKey[];
+
 export const ROUTES = [
   ...PHASE_1_ROUTES,
   ...PHASE_1B_ROUTES,
+  ...PHASE_1C_ROUTES,
 ] as const satisfies readonly RouteKey[];
 
 // Fails to compile when a route is in ApiRoutes and not in ROUTES.
@@ -1865,4 +1964,6 @@ export const MEDIA_ROUTES = [
   'GET cases/{caseId}/download',
   'GET shared/clips/{clipId}/recordings/{start}',
   'GET shared/download',
+  // Phase 1c: a JPEG made from the keyframe at or before `at` (query `at` in ms, `stream`).
+  'GET devices/{id}/footage/still',
 ] as const;

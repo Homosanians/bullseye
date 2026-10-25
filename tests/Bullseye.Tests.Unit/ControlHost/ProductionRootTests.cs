@@ -1,9 +1,12 @@
 using System.Net;
 using System.Net.Http.Json;
 using Bullseye.Control.Host.Hosting;
+using Bullseye.Control.Host.Time;
 using Bullseye.Tests.Unit.Storage;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Bullseye.Tests.Unit.ControlHost;
 
@@ -20,7 +23,7 @@ public class ProductionRootTests
         using var directory = new TempDirectory();
         ControlOptions options = ControlHostFixture.OptionsFor(directory.Path, withAdmin: true);
         var output = new StringWriter();
-        await using WebApplication app = ControlApp.Build(options, builder => builder.WebHost.UseTestServer(), output);
+        await using WebApplication app = ControlApp.Build(options, ControlHostFixture.UseTestServerWithoutNetwork, output);
         await app.StartAsync();
         using HttpClient client = app.GetTestClient();
         client.BaseAddress = new Uri("http://bullseye.test/");
@@ -40,7 +43,7 @@ public class ProductionRootTests
     {
         using var directory = new TempDirectory();
         ControlOptions options = ControlHostFixture.OptionsFor(directory.Path, withAdmin: false) with { ExposeOpenApi = false };
-        await using WebApplication app = ControlApp.Build(options, builder => builder.WebHost.UseTestServer(), TextWriter.Null);
+        await using WebApplication app = ControlApp.Build(options, ControlHostFixture.UseTestServerWithoutNetwork, TextWriter.Null);
         await app.StartAsync();
         using HttpClient client = app.GetTestClient();
 
