@@ -401,6 +401,7 @@ public sealed class RtspMediaReceiver : IDisposable
         // A frame that arrives long after its time (a camera that sends in bursts) is not a clock that has moved;
         // the bounds differ so that a drift hovering at the first does not flap, a drift that doubles is told of
         // again, and the lines are limited in time.
+        _timelines.NoteVideoDrift(unit.Sample.Drift);
         TimeSpan driftInterval = _timelines.Video.Correction.IsActive ? CorrectedDriftLineInterval : AnomalyLineInterval;
         DriftChange change = _driftWatch.Update(unit.Sample.Drift, _driftLine.WouldPass(_time, driftInterval));
         if (change != DriftChange.None && _driftLine.Passes(_time, driftInterval, out long suppressed))

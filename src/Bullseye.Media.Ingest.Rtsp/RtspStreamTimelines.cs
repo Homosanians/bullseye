@@ -28,6 +28,19 @@ public sealed class RtspStreamTimelines
 
     public StreamTimeline Video { get; }
 
+    private long _videoDriftTicks;
+    private int _videoDriftSeen;
+
+    /// <summary>Says how far the video timeline is from the clock at the newest video frame (the stats overlay shows it). One write per frame.</summary>
+    public void NoteVideoDrift(TimeSpan drift)
+    {
+        Volatile.Write(ref _videoDriftTicks, drift.Ticks);
+        Volatile.Write(ref _videoDriftSeen, 1);
+    }
+
+    /// <summary>The drift last noted; null before the first video frame. May be read from any thread.</summary>
+    public TimeSpan? VideoDrift => Volatile.Read(ref _videoDriftSeen) == 0 ? null : TimeSpan.FromTicks(Volatile.Read(ref _videoDriftTicks));
+
     /// <summary>
     /// <c>cameras.timestamps</c> for both tracks. May be set from any thread; it takes effect at the next keyframe of the
     /// stream, and for audio at its next frame.

@@ -60,6 +60,7 @@ public sealed class MediaControl
     private readonly ServeStart _start;
     private readonly DateTimeOffset _startedAt;
     private readonly Lock _saveGate = new();
+    private readonly CpuMeter _cpu;
     private readonly Counter<long> _pushes;
     private readonly Counter<long> _saves;
 
@@ -92,6 +93,7 @@ public sealed class MediaControl
         _time = time;
         _start = start;
         _startedAt = time.GetUtcNow();
+        _cpu = new CpuMeter(time);
         _savedUnreadable = start.SavedConfigurationUnreadable;
 
         // On the core's meter: no tag holds an address, a login or anything a camera said.
@@ -195,6 +197,16 @@ public sealed class MediaControl
             ContractRevision = Wire.ContractRevision.Current,
             StartedUnixMs = _core.StartedAt.ToUnixTimeMilliseconds(),
         };
+        (double? processCpu, double? systemCpu) = _cpu.Read();
+        if (processCpu is { } process)
+        {
+            reply.ProcessCpuPercent = process;
+        }
+
+        if (systemCpu is { } machine)
+        {
+            reply.SystemCpuPercent = machine;
+        }
 
         var alerts = new List<(Wire.Alert Alert, DateTimeOffset? Since)>();
         IReadOnlyList<StreamStatus> streams = _core.Status();
@@ -513,7 +525,23 @@ public sealed class MediaControl
             FramesDropped = stream.FramesDropped,
             StorageFailures = stream.StorageFailures,
             StoppedReason = stream.StoppedReason is { } stopped ? SecretRedactor.RedactAddress(stopped) : string.Empty,
+            FramesReceived = stream.FramesReceived,
+            FramesWritten = stream.FramesWritten,
+            LiveViewers = stream.LiveViewers,
+            LiveWaitingBytes = stream.LiveWaitingBytes,
+            LiveViewersTooSlow = stream.LiveViewersTooSlow,
         };
+        if (stream.ClockDriftMilliseconds is { } drift)
+        {
+            status.ClockDriftMs = drift;
+        }
+
+        if (stream.LastStall is { } stall)
+        {
+            status.LastStallUnixMs = stall.Start.ToUnixTimeMilliseconds();
+            status.LastStallMs = (long)stall.Length.TotalMilliseconds;
+        }
+
         StreamMeasurement measured = stream.Measured;
         if (measured.FramesPerSecond is { } frames)
         {

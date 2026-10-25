@@ -8,6 +8,7 @@
  */
 import type { Fetch } from './client';
 import { createMockEncoders } from './mockEncoders';
+import { mockStreamStats } from './mockStats';
 import { createMockPhase1b } from './mockPhase1b';
 import { createMockPhase1c } from './mockPhase1c';
 import { createMockPtz, type PtzOutcome } from './mockPtz';
@@ -1518,6 +1519,16 @@ export function createMockControlPlane(
         if (Object.keys(axes).length > 0) ptz.setAxes(id, axes);
       }
       return settingsAnswer(result);
+    },
+
+    'GET devices/{id}/streams/{role}/stats': (_request, id, query) => {
+      const device = findDevice(id);
+      if (!device) return deviceMissing();
+      const role = roleOf(query);
+      const stream = device.streams.find((candidate) => candidate.role === role);
+      return stream
+        ? ok(200, mockStreamStats(stream, Date.now()))
+        : notFound('The stream was not found');
     },
 
     'GET devices/{id}/streams/{role}/encoder': (_request, id, query) => {
