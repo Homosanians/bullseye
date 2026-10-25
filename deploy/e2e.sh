@@ -101,12 +101,17 @@ box up --detach --wait --wait-timeout 150
 
 # Healthy inside Docker is not yet reachable from the host: on Docker Desktop the first TLS handshake
 # to the published port can be reset while the port forward comes up. Wait until one completes.
+# openssl, which this script already needs and which, unlike a curl built on Schannel (Git Bash on
+# Windows), checks neither revocation nor the certificate; localhost, as the tests reach it. What the
+# last attempt said is kept for the failure message.
 ready=0
+probe=""
 for _ in $(seq 1 60); do
-  if curl -sk -o /dev/null --max-time 5 "https://localhost:$BULLSEYE_HTTPS_PUBLISH/"; then ready=1; break; fi
+  probe="$(timeout 5 openssl s_client -connect "localhost:$BULLSEYE_HTTPS_PUBLISH" </dev/null 2>&1 || true)"
+  if grep -q 'BEGIN CERTIFICATE' <<<"$probe"; then ready=1; break; fi
   sleep 1
 done
-[ "$ready" = 1 ] || fail "the box's published port $BULLSEYE_HTTPS_PUBLISH completed no TLS handshake from the host within 60 s"
+[ "$ready" = 1 ] || fail "the box's published port $BULLSEYE_HTTPS_PUBLISH completed no TLS handshake from the host within 60 s; the last attempt said: $(tail -n 5 <<<"$probe" | tr '\n' ' ')"
 
 # The box's own certificate, by the thumbprint of the one in its key directory: the test trusts
 # only that one. Only the certificate leaves the pipe; the key in the same store is never written out.
