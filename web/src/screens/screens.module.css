@@ -3516,3 +3516,8 @@ a.cardStorage:hover {
     min-height: var(--size-touch);
   }
 }
+
+/* In Playback the pill is not shown (the round button on the scale goes back to live), but keeps its place. */
+.scrollerLive[data-away] {
+  visibility: hidden;
+}

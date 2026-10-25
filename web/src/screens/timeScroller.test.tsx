@@ -79,11 +79,11 @@ test('the marker waits at the moment asked for until the picture has a time of i
   expect(slider()).toHaveAttribute('aria-valuenow', String(at));
 });
 
-test('in Playback a round button on the scale goes back to live, and the LIVE pill is not pressed; in live there is no such button', async () => {
+test('in Playback a round button on the scale goes back to live, in place of the LIVE pill; in live there is no such button', async () => {
   const time = new TimeCell();
   const { onLive, rerender } = scroller({ playback: { time, at: NOW - 30 * MINUTE } });
 
-  expect(screen.getByRole('button', { name: 'LIVE' })).toHaveAttribute('aria-pressed', 'false');
+  expect(screen.queryByRole('button', { name: 'LIVE' })).toBeNull();
   await userEvent.click(screen.getByRole('button', { name: 'Back to live' }));
   expect(onLive).toHaveBeenCalledTimes(1);
 

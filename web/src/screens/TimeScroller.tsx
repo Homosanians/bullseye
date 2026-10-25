@@ -1525,7 +1525,16 @@ export function TimeScroller({
         className={styles.scrollerJumps}
         data-marks={eventMarks && cameras === undefined ? '' : undefined}
       >
-        <button type="button" className={styles.scrollerLive} aria-pressed={live} onClick={goLive}>
+        {/* In Playback the way back is the round button on the scale; the pill keeps its place, so that nothing moves. */}
+        <button
+          type="button"
+          className={styles.scrollerLive}
+          aria-pressed={live}
+          aria-hidden={playing ? true : undefined}
+          tabIndex={playing ? -1 : undefined}
+          data-away={playing ? '' : undefined}
+          onClick={goLive}
+        >
           LIVE
         </button>
         {eventMarks && cameras === undefined && (
