@@ -504,21 +504,7 @@ export function LiveTile({
 
   const holdCanvas = useRef<HTMLCanvasElement>(null);
   const recordedVideo = stage?.recordedRef;
-  // A preview that fetches another file loses the video's picture with its source: the player
-  // tells the hold before that, and the last frame stays on this canvas until the new one is up.
-  // Written to the canvas itself, not through a render, which would come too late.
   const previewHold = useRef<HTMLCanvasElement>(null);
-  const pictureHold = playback?.view.pictureHold;
-  useEffect(() => {
-    const canvas = previewHold.current;
-    if (!pictureHold || !canvas) return;
-    const show = (on: boolean) => {
-      if (on && holdFrame(recordedVideo?.current ?? null, canvas)) canvas.dataset.held = '';
-      else delete canvas.dataset.held;
-    };
-    show(pictureHold.on);
-    return pictureHold.subscribe(show);
-  }, [pictureHold, recordedVideo]);
   // PTZ (Live, large picture): a double-click centres the camera there while the PTZ controls are shown.
   const centering = useRef<((point: { x: number; y: number }) => void) | null>(null);
   const ptz = usePtz(deviceId, staged && !recording);
@@ -679,6 +665,59 @@ export function LiveTile({
   // live grid that never did carries none of them.
   const [gridShown, setGridShown] = useState(false);
   if (gridRecording && !gridShown) setGridShown(true);
+  // A recording that changes stream (a preview that fetches another file, a quality chosen, a
+  // hole filled from the other quality and back) loses the video's picture with its source: the
+  // player tells the hold before that, and the last frame stays on this canvas until the new
+  // source has a frame, then fades out over it (a crossfade; none with reduced motion, see
+  // screens.module.css). Written to the canvas itself, not through a render, which would come
+  // too late.
+  const pictureHold = (playback?.view ?? gridTile.view).pictureHold;
+  const holdSource = stage?.recordedRef ?? gridTile.videoRef;
+  const holdCanvasMade = Boolean(playback) || gridShown;
+  useEffect(() => {
+    const canvas = previewHold.current;
+    if (!canvas) return;
+    let shrink: ReturnType<typeof setTimeout> | undefined;
+    /** The copy is let go of: no memory is kept for a frame no one sees. */
+    const empty = () => {
+      canvas.width = 0;
+      canvas.height = 0;
+    };
+    const show = (on: boolean, discard = false) => {
+      clearTimeout(shrink);
+      if (on) {
+        // Held already: the copy stays. A second switch before the first has a frame finds an
+        // empty video, and copying that would drop the hold.
+        if (canvas.hasAttribute('data-held') || holdFrame(holdSource.current, canvas, true)) {
+          canvas.dataset.held = '';
+        } else {
+          delete canvas.dataset.held;
+        }
+        return;
+      }
+      delete canvas.dataset.held;
+      if (discard) {
+        empty();
+        return;
+      }
+      // Let go once the fade over the new picture has ended (none with reduced motion).
+      const fade = Math.max(
+        0,
+        ...getComputedStyle(canvas)
+          .transitionDuration.split(',')
+          .map((time) => parseFloat(time) * (time.includes('ms') ? 1 : 1000) || 0),
+      );
+      shrink = setTimeout(() => {
+        if (!canvas.hasAttribute('data-held')) empty();
+      }, fade);
+    };
+    show(pictureHold.on);
+    const unsubscribe = pictureHold.subscribe(show);
+    return () => {
+      clearTimeout(shrink);
+      unsubscribe();
+    };
+  }, [pictureHold, holdSource, holdCanvasMade]);
   const checkSession = grid?.checkSession;
 
   // A camera started on main shows its sub stream first, decoded to the live moment at once,
@@ -724,9 +763,19 @@ export function LiveTile({
       onFront: (index) => {
         // At once, not at the next render: the picture behind already plays, and a render that
         // comes late (a busy page) would show it some frames on. React then writes the same.
+        // A picture that takes over from another fades in over it (`data-fade`); the tile's
+        // very first picture has nothing to fade from and appears at once.
+        const switching = pair.some(
+          (video, at) => at !== index && video.hasAttribute('data-front'),
+        );
         pair.forEach((video, at) => {
-          if (at === index) video.setAttribute('data-front', '');
-          else video.removeAttribute('data-front');
+          if (at === index) {
+            video.setAttribute('data-front', '');
+            if (switching) video.setAttribute('data-fade', '');
+          } else {
+            video.removeAttribute('data-front');
+            video.removeAttribute('data-fade');
+          }
         });
         setFront(index);
       },
@@ -1028,10 +1077,10 @@ export function LiveTile({
               disableRemotePlayback
             />
           )}
-          {playback && (
+          {holdCanvasMade && (
             <canvas
               ref={previewHold}
-              className={styles.stageHold}
+              className={`${styles.stageHold} ${styles.stageHoldFade}`}
               data-testid="preview-hold"
               aria-hidden="true"
             />

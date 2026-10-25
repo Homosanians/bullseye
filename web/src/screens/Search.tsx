@@ -1,0 +1,345 @@
+import { LayoutGrid, List, ListFilter } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useApi } from '../api/context';
+import {
+  PROFILE_M_KINDS,
+  PROFILE_T_KINDS,
+  SYSTEM_EVENT_KINDS,
+  type BoxEventModel,
+  type Device,
+  type EventHit,
+  type EventKind,
+} from '../api/types';
+import { DESKTOP_QUERY, TABLET_QUERY } from '../breakpoints';
+import { BottomSheet } from '../components/BottomSheet';
+import { Button } from '../components/Button';
+import { Chip } from '../components/Chip';
+import { Icon } from '../components/Icon';
+import { SegmentedControl } from '../components/SegmentedControl';
+import { Select } from '../components/Select';
+import { useMediaQuery } from '../components/useMediaQuery';
+import { replaceAddress } from '../navigation';
+import { formatClock, formatDateWords } from '../time/boxTime';
+import type { ScreenProps } from './areas';
+import { useEventStream } from './logsData';
+import { QuickPlayer } from './search/QuickPlayer';
+import { CustomRange } from './search/CustomRange';
+import { EventResults, type ResultsView } from './search/EventResults';
+import { SearchFilters } from './search/SearchFilters';
+import {
+  parseSearch,
+  searchHref,
+  type EventSearchState,
+  type FootageSearchState,
+  type RangePreset,
+} from './search/searchAddress';
+import { kindWords, sourceWords } from './search/searchWords';
+import { searchZone } from './search/searchZone';
+import { eventMatches, useEventSearch } from './search/useEventSearch';
+import styles from './search/search.module.css';
+import { useNow } from './useNow';
+
+const RANGE_OPTIONS: readonly { value: RangePreset | 'custom'; label: string }[] = [
+  { value: '1h', label: 'Last hour' },
+  { value: '24h', label: 'Last 24 hours' },
+  { value: 'today', label: 'Today' },
+  { value: 'yesterday', label: 'Yesterday' },
+  { value: '7d', label: 'Last 7 days' },
+  { value: '30d', label: 'Last 30 days' },
+  { value: 'custom', label: 'Custom…' },
+];
+
+/** The kinds the contract names, for a box that cannot say which it holds (D16). */
+const KNOWN_KINDS: readonly EventKind[] = [
+  ...SYSTEM_EVENT_KINDS.map((kind) => ({ source: 'system', kind })),
+  ...PROFILE_T_KINDS.map((kind) => ({ source: 'onvif_profile_t', kind })),
+  ...PROFILE_M_KINDS.map((kind) => ({ source: 'onvif_profile_m', kind })),
+];
+
+/** The events search: filters by time, camera, source and kind, and results that open footage at their time. */
+export function Search({ path }: ScreenProps) {
+  const api = useApi();
+  const zone = searchZone();
+  const now = useNow(60_000);
+  const desktop = useMediaQuery(DESKTOP_QUERY);
+  const tablet = useMediaQuery(TABLET_QUERY);
+  const wide = desktop || tablet;
+
+  // The Footage tab is Task 8's. Until then the screen is the events search whatever `tab` says;
+  // the footage state is held so that it survives a round trip through the address.
+  const [state, setState] = useState<EventSearchState>(() => parseSearch(path).events);
+  const footage = useRef<FootageSearchState>(parseSearch(path).footage);
+  const addressKey = searchHref({ tab: 'events', events: state });
+  const addressSeen = useRef(searchHref({ tab: 'events', events: parseSearch(path).events }));
+  const lastPath = useRef(path);
+  useEffect(() => {
+    // A new address from outside (a link, the rail, Back) replaces the state.
+    if (lastPath.current === path) return;
+    lastPath.current = path;
+    const parsed = parseSearch(path);
+    footage.current = parsed.footage;
+    setState(parsed.events);
+  }, [path]);
+  useEffect(() => {
+    if (addressSeen.current === addressKey) return;
+    addressSeen.current = addressKey;
+    replaceAddress(addressKey);
+  }, [addressKey]);
+
+  const [devices, setDevices] = useState<Device[]>([]);
+  const [kinds, setKinds] = useState<readonly EventKind[]>([]);
+  useEffect(() => {
+    let current = true;
+    api.listDevices().then(
+      (list) => {
+        if (current) setDevices(list);
+      },
+      () => undefined,
+    );
+    api.listEventKinds().then(
+      (list) => {
+        if (current) setKinds(list.length > 0 ? list : KNOWN_KINDS);
+      },
+      () => {
+        if (current) setKinds(KNOWN_KINDS);
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [api]);
+  const cameraNames = useMemo(
+    () => new Map(devices.map((device) => [device.id, device.name])),
+    [devices],
+  );
+  const cameraName = (id: string | null) => (id === null ? 'The box' : (cameraNames.get(id) ?? id));
+
+  const search = useEventSearch(api, state, zone);
+
+  // New results: events that match, start inside the range and are not in the list yet. Whether
+  // the person may see them is the server's decision; this match only decides what the banner says.
+  const [arrived, setArrived] = useState<{ key: string; ids: ReadonlySet<string> }>({
+    key: '',
+    ids: new Set(),
+  });
+  const searchKey = JSON.stringify(state);
+  const latestState = useRef(state);
+  useEffect(() => {
+    latestState.current = state;
+  });
+  useEventStream(
+    true,
+    api.eventsSocketUrl(),
+    (event: BoxEventModel) => {
+      if (!eventMatches(event, latestState.current, Date.now(), zone)) return;
+      setArrived((last) => {
+        const key = JSON.stringify(latestState.current);
+        const ids = new Set(last.key === key ? last.ids : []);
+        ids.add(event.id);
+        return { key, ids };
+      });
+    },
+    () => undefined,
+  );
+  // Counted against the results now on the page: a reload that brought an event in takes it off the banner.
+  const newCount =
+    arrived.key === searchKey
+      ? [...arrived.ids].filter((id) => !search.items.some((hit) => hit.event.id === id)).length
+      : 0;
+  const reloadFromTop = () => {
+    setArrived({ key: '', ids: new Set() });
+    search.reload();
+  };
+
+  const [view, setView] = useState<ResultsView>('grid');
+  const showGrid = wide && view === 'grid';
+  const [open, setOpen] = useState(true);
+  const [sheet, setSheet] = useState(false);
+  const [choosingRange, setChoosingRange] = useState(false);
+  const [opened, setOpened] = useState<EventHit | null>(null);
+
+  const chips = [
+    ...state.cameras.map((id) => ({
+      id: `camera:${id}`,
+      label: cameraName(id),
+      remove: () => {
+        setState({ ...state, cameras: state.cameras.filter((chosen) => chosen !== id) });
+      },
+    })),
+    ...state.sources.map((source) => ({
+      id: `source:${source}`,
+      label: sourceWords(source),
+      remove: () => {
+        setState({ ...state, sources: state.sources.filter((chosen) => chosen !== source) });
+      },
+    })),
+    ...state.types.map((type) => {
+      const dot = type.indexOf('.');
+      const source = type.slice(0, dot);
+      return {
+        id: `type:${type}`,
+        // A kind is never shown without its source: the same word under two sources is two filters.
+        label: `${kindWords(source, type.slice(dot + 1))} · ${sourceWords(source)}`,
+        remove: () => {
+          setState({ ...state, types: state.types.filter((chosen) => chosen !== type) });
+        },
+      };
+    }),
+  ];
+  const activeCount = chips.length;
+  const clearFilters = () => {
+    setState({ ...state, cameras: [], sources: [], types: [] });
+  };
+
+  const filters = (inSheet: boolean) => (
+    <SearchFilters
+      cameras={devices}
+      kinds={kinds}
+      state={state}
+      onChange={setState}
+      sheet={inSheet}
+      open={open}
+      onOpenChange={setOpen}
+      activeCount={activeCount}
+      onClear={clearFilters}
+    />
+  );
+
+  const customRange = typeof state.range === 'string' ? null : state.range;
+  const rangeWords = customRange
+    ? `${formatDateWords(customRange.from, { timeZone: zone, year: false })}, ${formatClock(customRange.from, { timeZone: zone })} to ${formatDateWords(customRange.to, { timeZone: zone, year: false })}, ${formatClock(customRange.to, { timeZone: zone })}`
+    : null;
+
+  return (
+    <section aria-label="Search" className={styles.screen}>
+      {desktop && filters(false)}
+      <div className={styles.content}>
+        <div className={styles.header}>
+          <Select
+            label="Time"
+            hideLabel
+            className={styles.timeSelect}
+            options={RANGE_OPTIONS}
+            value={typeof state.range === 'string' ? state.range : 'custom'}
+            onChange={(event) => {
+              if (event.target.value === 'custom') {
+                setChoosingRange(true);
+              } else {
+                setState({ ...state, range: event.target.value as RangePreset });
+              }
+            }}
+          />
+          {!desktop && (
+            <Button
+              className={styles.filterButton}
+              onClick={() => {
+                setSheet(true);
+              }}
+            >
+              <Icon icon={ListFilter} />
+              Filters
+              {activeCount > 0 && <span className={styles.filterCount}>{activeCount}</span>}
+            </Button>
+          )}
+          {wide && (
+            <SegmentedControl
+              label="Show results as"
+              className={styles.viewSwitch}
+              options={[
+                { value: 'grid', label: <Icon icon={LayoutGrid} />, ariaLabel: 'Grid' },
+                { value: 'list', label: <Icon icon={List} />, ariaLabel: 'List' },
+              ]}
+              value={view}
+              onChange={setView}
+            />
+          )}
+        </div>
+        {rangeWords !== null && (
+          <p className={styles.rangeWords}>
+            {rangeWords}{' '}
+            <Button
+              variant="link"
+              className={styles.touch}
+              onClick={() => {
+                setChoosingRange(true);
+              }}
+            >
+              Change
+            </Button>
+          </p>
+        )}
+        {chips.length > 0 && (
+          <ul className={styles.chips} aria-label="Active filters">
+            {chips.map((chip) => (
+              <li key={chip.id}>
+                <Chip label={chip.label} onRemove={chip.remove} />
+              </li>
+            ))}
+          </ul>
+        )}
+        <EventResults
+          search={search}
+          view={showGrid ? 'grid' : 'list'}
+          zone={zone}
+          now={now}
+          cameraName={cameraName}
+          onOpen={setOpened}
+          banner={
+            newCount > 0 ? (
+              <div className={styles.banner}>
+                <Button variant="link" className={styles.touch} onClick={reloadFromTop}>
+                  {newCount === 1 ? '1 new result' : `${String(newCount)} new results`} · Show
+                </Button>
+              </div>
+            ) : undefined
+          }
+        />
+      </div>
+      {!desktop && sheet && (
+        <BottomSheet
+          title="Filters"
+          onClose={() => {
+            setSheet(false);
+          }}
+        >
+          <div className={styles.sheetBody}>{filters(true)}</div>
+          <Button
+            variant="primary"
+            block
+            className={styles.touch}
+            onClick={() => {
+              setSheet(false);
+            }}
+          >
+            {search.total === null
+              ? 'Show results'
+              : `Show ${search.total.count.toLocaleString('en-US')}${search.total.more ? '+' : ''} ${search.total.count === 1 && !search.total.more ? 'result' : 'results'}`}
+          </Button>
+        </BottomSheet>
+      )}
+      {opened !== null && (
+        <QuickPlayer
+          hit={opened}
+          cameraName={cameraName(opened.event.cameraId)}
+          onClose={() => {
+            setOpened(null);
+          }}
+        />
+      )}
+      {choosingRange && (
+        <CustomRange
+          zone={zone}
+          now={now}
+          initial={customRange}
+          onCancel={() => {
+            setChoosingRange(false);
+          }}
+          onApply={(range) => {
+            setChoosingRange(false);
+            setState({ ...state, range });
+          }}
+        />
+      )}
+    </section>
+  );
+}

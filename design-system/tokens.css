@@ -113,6 +113,9 @@
   --radius-round: 999px;                  /* radio, status dot, slider thumb, map cluster */
   --radius-card: 8px;                     /* setting group card, capsule tab track, side panel sections, callout */
 
+  /* ---------- Motion ---------- */
+  --motion-switch-fade: 150ms;            /* crossfade between two pictures of one camera (HQ and LQ, live or recorded); none under reduced motion */
+
   /* ---------- Border widths ---------- */
   --border-width: 1px;
 
@@ -147,6 +150,7 @@
   --size-slider-track: 4px;
   --size-slider-thumb: 16px;
   --size-modal: 340px;
+  --size-modal-wide: min(720px, 100%);   /* a modal that holds a picture (the Search quick player); the reference has none, so a layout width */
   --size-filter-sidebar: 244px;
   --size-settings-nav: 220px;
   /* Settings area (Task 42). */
