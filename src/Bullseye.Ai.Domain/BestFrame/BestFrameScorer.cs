@@ -17,6 +17,12 @@ public static class BestFrameScorer
     /// <summary>D15: score × area factor × relative sharpness; × 0.5 when the box touches the frame edge.</summary>
     public static float Score(float detectorScore, Box box, float sharpness, float trackMedianSharpness)
     {
+        if (!float.IsFinite(box.X1) || !float.IsFinite(box.Y1) || !float.IsFinite(box.X2) || !float.IsFinite(box.Y2)
+            || !float.IsFinite(detectorScore) || float.IsNaN(sharpness) || float.IsNaN(trackMedianSharpness))
+        {
+            return 0f;
+        }
+
         float area = Math.Max(0f, box.Width) * Math.Max(0f, box.Height);
         float areaFactor = MathF.Sqrt(Math.Clamp(area / FullAreaFraction, 0f, 1f));
         float relative = trackMedianSharpness <= 0f

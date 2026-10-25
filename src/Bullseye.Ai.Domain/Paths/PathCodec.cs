@@ -11,6 +11,7 @@ public static class PathCodec
 
     private const int BoxRecord = 12, GroundRecord = 8;
 
+    /// <summary>Writes the records in order; records past <see cref="MaxRecords"/> are dropped, the newest ones (the first 2048 are kept).</summary>
     public static byte[] WriteBoxes(IReadOnlyList<(int Ms, Box Box)> records)
     {
         ArgumentNullException.ThrowIfNull(records);
@@ -56,6 +57,7 @@ public static class PathCodec
         return result;
     }
 
+    /// <summary>Writes the records in order; records past <see cref="MaxRecords"/> are dropped, the newest ones (the first 2048 are kept).</summary>
     public static byte[] WriteGround(IReadOnlyList<(int Ms, float X, float Y)> records)
     {
         ArgumentNullException.ThrowIfNull(records);
@@ -138,6 +140,7 @@ public sealed class PathRecorder
     public byte[] Ground() =>
         PathCodec.WriteGround([.. _records.Select(r => (r.Ms, r.Box.GroundPoint.X, r.Box.GroundPoint.Y))]);
 
+    // The 1 % move is measured on the box corners (the largest change of any of the four), as a fraction of the frame.
     private static float Move(Box a, Box b) =>
         MathF.Max(
             MathF.Max(MathF.Abs(a.X1 - b.X1), MathF.Abs(a.Y1 - b.Y1)),

@@ -43,6 +43,15 @@ public sealed class SizeFilterTests
     }
 
     [Fact]
+    public void Where_zones_overlap_the_smallest_minimum_height_wins()
+    {
+        var filter = new SizeFilter(0.5f, [FarZone(0.2f), FarZone(0.02f), FarZone(0.1f)]);
+
+        Assert.True(filter.Keep(Person(0.62f, 0.65f)));
+        Assert.Equal(0, filter.Dropped);
+    }
+
+    [Fact]
     public void A_minimum_of_zero_keeps_everything()
     {
         var filter = new SizeFilter(0f, []);

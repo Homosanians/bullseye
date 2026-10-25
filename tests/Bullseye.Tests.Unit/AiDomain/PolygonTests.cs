@@ -43,6 +43,38 @@ public sealed class PolygonTests
     }
 
     [Fact]
+    public void A_ray_through_a_vertex_counts_once()
+    {
+        var diamond = new Polygon([(0.5f, 0.1f), (0.9f, 0.5f), (0.5f, 0.9f), (0.1f, 0.5f)]);
+
+        Assert.True(diamond.Contains(0.3f, 0.5f));
+        Assert.True(diamond.Contains(0.5f, 0.5f));
+        Assert.False(diamond.Contains(0.95f, 0.5f));
+        Assert.False(diamond.Contains(0.05f, 0.5f));
+    }
+
+    [Fact]
+    public void A_self_intersecting_polygon_is_tested_even_odd()
+    {
+        var bowtie = new Polygon([(0.1f, 0.1f), (0.9f, 0.9f), (0.9f, 0.1f), (0.1f, 0.9f)]);
+
+        Assert.True(bowtie.Contains(0.8f, 0.5f));
+        Assert.True(bowtie.Contains(0.2f, 0.5f));
+        Assert.False(bowtie.Contains(0.5f, 0.2f));
+        Assert.False(bowtie.Contains(0.5f, 0.8f));
+    }
+
+    [Fact]
+    public void A_collinear_polygon_contains_only_points_on_its_line()
+    {
+        var line = new Polygon([(0.1f, 0.5f), (0.5f, 0.5f), (0.9f, 0.5f)]);
+
+        Assert.True(line.Contains(0.3f, 0.5f));
+        Assert.False(line.Contains(0.3f, 0.6f));
+        Assert.False(line.Contains(0.95f, 0.5f));
+    }
+
+    [Fact]
     public void A_point_outside_the_picture_is_refused()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => new Polygon([(0f, 0f), (1.5f, 0f), (1f, 1f)]));

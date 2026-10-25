@@ -142,6 +142,67 @@ public sealed class ZoneTrackerTests
     }
 
     [Fact]
+    public void A_track_that_ends_inside_a_zone_gets_its_end_time_as_out()
+    {
+        var tracker = new ZoneTracker([Alert()]);
+        for (int i = 0; i < 5; i++)
+        {
+            tracker.Step(1, At(i), Inside);
+        }
+
+        ZoneVisit visit = Assert.Single(tracker.Close(1, At(9)));
+
+        Assert.Equal(At(0), visit.In);
+        Assert.Equal(At(9), visit.Out);
+        Assert.Empty(tracker.Visits(1));
+    }
+
+    [Fact]
+    public void Closing_an_unknown_track_gives_nothing()
+    {
+        Assert.Empty(new ZoneTracker([Alert()]).Close(5, At(0)));
+    }
+
+    [Fact]
+    public void A_track_keeps_only_its_newest_sixty_four_visits()
+    {
+        var tracker = new ZoneTracker([Alert()]);
+        int step = 0;
+        const int cycles = 70;
+
+        for (int c = 0; c < cycles; c++)
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                tracker.Step(1, At(step++), Inside);
+            }
+
+            for (int i = 0; i < 3; i++)
+            {
+                tracker.Step(1, At(step++), Outside);
+            }
+        }
+
+        // One more entry that stays open, to see that the open visit still closes after the eviction.
+        for (int i = 0; i < 3; i++)
+        {
+            tracker.Step(1, At(step++), Inside);
+        }
+
+        IReadOnlyList<ZoneVisit> visits = tracker.Visits(1);
+        Assert.Equal(ZoneTracker.MaxVisitsPerTrack, visits.Count);
+        Assert.Null(visits[^1].Out);
+        Assert.Equal(At((cycles * 6) + 0), visits[^1].In);
+
+        for (int i = 0; i < 3; i++)
+        {
+            tracker.Step(1, At(step++), Outside);
+        }
+
+        Assert.NotNull(tracker.Visits(1)[^1].Out);
+    }
+
+    [Fact]
     public void A_forgotten_track_starts_afresh_and_a_motion_mask_zone_is_ignored()
     {
         var mask = new ZoneSpec("mask", "motion_mask", Square(), [], null);

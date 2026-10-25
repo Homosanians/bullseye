@@ -31,6 +31,14 @@ public sealed class BestFrameScorerTests
     }
 
     [Fact]
+    public void An_invalid_box_scores_zero()
+    {
+        Assert.Equal(0f, BestFrameScorer.Score(0.9f, new Box(float.NaN, 0.1f, 0.5f, 0.5f), 100f, 100f));
+        Assert.Equal(0f, BestFrameScorer.Score(0.9f, new Box(0.1f, 0.1f, float.PositiveInfinity, 0.5f), 100f, 100f));
+        Assert.Equal(0f, BestFrameScorer.Score(0.9f, Middle, float.NaN, 100f));
+    }
+
+    [Fact]
     public void A_tiny_box_scores_below_a_large_one_of_equal_score()
     {
         var tiny = new Box(0.5f, 0.5f, 0.52f, 0.54f);

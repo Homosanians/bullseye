@@ -15,6 +15,9 @@ public sealed class ZoneTracker
 {
     public const int EnterAfter = 3, LeaveAfter = 3;
 
+    /// <summary>The newest visits kept per track; older closed ones are dropped.</summary>
+    public const int MaxVisitsPerTrack = 64;
+
     private static readonly string[] None = [];
 
     private readonly ZoneSpec[] _zones;
@@ -52,8 +55,7 @@ public sealed class ZoneTracker
                 {
                     // Excluded from its start: no inertia on the way in.
                     zs.In = true;
-                    state.Visits.Add(new ZoneVisit(zone.Id, at, null));
-                    zs.VisitIndex = state.Visits.Count - 1;
+                    AddVisit(state, zs, new ZoneVisit(zone.Id, at, null));
                     (entered ??= []).Add(zone.Id);
                 }
             }
@@ -73,8 +75,7 @@ public sealed class ZoneTracker
                     {
                         zs.In = true;
                         zs.Inside = 0;
-                        state.Visits.Add(new ZoneVisit(zone.Id, zs.RunStart, null));
-                        zs.VisitIndex = state.Visits.Count - 1;
+                        AddVisit(state, zs, new ZoneVisit(zone.Id, zs.RunStart, null));
                         (entered ??= []).Add(zone.Id);
                     }
                 }
@@ -112,7 +113,50 @@ public sealed class ZoneTracker
     public IReadOnlyList<ZoneVisit> Visits(long track) =>
         _tracks.TryGetValue(track, out TrackState? state) ? [.. state.Visits] : [];
 
+    /// <summary>Drops a track without closing its visits. Use <see cref="Close"/> when the track ended, so an open visit gets its Out.</summary>
     public void Forget(long track) => _tracks.Remove(track);
+
+    /// <summary>Ends a track: stamps <paramref name="at"/> as Out on every open visit, forgets the track and returns its visits.</summary>
+    public IReadOnlyList<ZoneVisit> Close(long track, DateTimeOffset at)
+    {
+        if (!_tracks.Remove(track, out TrackState? state))
+        {
+            return [];
+        }
+
+        for (int i = 0; i < state.Visits.Count; i++)
+        {
+            if (state.Visits[i].Out is null)
+            {
+                state.Visits[i] = state.Visits[i] with { Out = at };
+            }
+        }
+
+        return [.. state.Visits];
+    }
+
+    private static void AddVisit(TrackState state, ZoneState zs, ZoneVisit visit)
+    {
+        // Bounded: past MaxVisitsPerTrack the oldest closed visit goes. Open visits (at most one per zone) are never evicted.
+        if (state.Visits.Count >= MaxVisitsPerTrack)
+        {
+            int oldest = state.Visits.FindIndex(v => v.Out is not null);
+            if (oldest >= 0)
+            {
+                state.Visits.RemoveAt(oldest);
+                foreach (ZoneState other in state.Zones)
+                {
+                    if (other.In && other.VisitIndex > oldest)
+                    {
+                        other.VisitIndex--;
+                    }
+                }
+            }
+        }
+
+        state.Visits.Add(visit);
+        zs.VisitIndex = state.Visits.Count - 1;
+    }
 
     private sealed class ZoneState
     {
