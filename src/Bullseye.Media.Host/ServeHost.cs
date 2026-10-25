@@ -220,6 +220,7 @@ public static class ServeHost
             return new MediaTicketSigner(key.Key, services.GetRequiredService<TimeProvider>());
         });
         builder.Services.AddSingleton(services => new VideoMetrics(services.GetRequiredService<MediaCore>().Meter));
+        builder.Services.AddSingleton(services => new StillReads(services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(MediaComposition.Retention);
         builder.Services.AddSingleton(services => new PreviewStreams(
             services.GetRequiredService<MediaCore>().Services,
