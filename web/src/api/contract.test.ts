@@ -58,6 +58,21 @@ const NOT_YET_SERVED: readonly string[] = [
   'GET devices/{id}/footage/days',
   // Phase 1c, Task 5: the still is a media route.
   'GET devices/{id}/footage/still',
+  // Phase 1d, Tasks 12a, 12b, 13 and 15: zones, the review feed, intelligence, the best frame
+  // and the snapshot (the last two are media routes).
+  'GET devices/{id}/zones',
+  'PUT devices/{id}/zones',
+  'GET review',
+  'GET review/{id}',
+  'PUT review/{id}/reviewed',
+  'DELETE review/{id}/reviewed',
+  'POST review/reviewed',
+  'PUT review/{id}/wrong',
+  'DELETE review/{id}/wrong',
+  'DELETE intelligence/wrong-detections',
+  'GET intelligence',
+  'GET objects/{id}/best-frame',
+  'GET devices/{id}/snapshot',
 ];
 
 const known: readonly string[] = [...ROUTES, ...MEDIA_ROUTES];
