@@ -50,13 +50,13 @@ describe('the clock of a camera', () => {
   test('front_gate says in sync', async () => {
     renderCard('gate');
     expect(await screen.findByText('In sync (+0.3 s)')).toBeInTheDocument();
-    expect(screen.getByText('Following the box')).toBeInTheDocument();
+    expect(screen.getByText('Following the server')).toBeInTheDocument();
     expect(screen.queryByText(/off\. Events from it/)).not.toBeInTheDocument();
   });
 
   test('yard says 12 point 4 seconds ahead and shows the warning', async () => {
     renderCard('yard');
-    expect(await screen.findByText('12.4 s ahead of the box')).toBeInTheDocument();
+    expect(await screen.findByText('12.4 s ahead of the server')).toBeInTheDocument();
     expect(
       screen.getByText(
         /This camera.s clock is 12 s off\. Events from it may sit in the wrong place\./,
@@ -80,7 +80,7 @@ describe('the clock of a camera', () => {
   test('Sync now calls the route and the card updates', async () => {
     const user = userEvent.setup();
     const { calls } = renderCard('yard');
-    await screen.findByText('12.4 s ahead of the box');
+    await screen.findByText('12.4 s ahead of the server');
     await user.click(screen.getByRole('button', { name: 'Sync now' }));
     expect(await screen.findByText('In sync (+0.0 s)')).toBeInTheDocument();
     expect(calls).toContain('POST api/v1/devices/yard/clock/sync');
@@ -111,7 +111,7 @@ describe('the clock of a camera', () => {
         </AsAdmin>
       </ApiContext>,
     );
-    await screen.findByText('12.4 s ahead of the box');
+    await screen.findByText('12.4 s ahead of the server');
     expect(screen.queryByRole('button', { name: 'Sync now' })).not.toBeInTheDocument();
   });
 
@@ -143,18 +143,18 @@ describe('the clock of a camera', () => {
   test('the mode override can be reset to inherited', async () => {
     const user = userEvent.setup();
     renderCard('yard', (card) => <WithScope cameraId="yard">{card}</WithScope>);
-    await screen.findByText('12.4 s ahead of the box');
+    await screen.findByText('12.4 s ahead of the server');
     const group = await screen.findByRole('radiogroup', { name: 'Clock mode' });
-    expect(within(group).getByRole('radio', { name: 'Sync from the box' })).toBeChecked();
+    expect(within(group).getByRole('radio', { name: 'Sync from the server' })).toBeChecked();
     await user.click(within(group).getByRole('radio', { name: 'Off' }));
     expect(within(group).getByRole('radio', { name: 'Off' })).toBeChecked();
     await user.click(screen.getByRole('button', { name: /Use the global value for Clock mode/ }));
     await waitFor(() => {
-      expect(within(group).getByRole('radio', { name: 'Sync from the box' })).toBeChecked();
+      expect(within(group).getByRole('radio', { name: 'Sync from the server' })).toBeChecked();
     });
   });
 
-  test('a sync the box refuses because the mode is off says so, while an unsaved override to off still shows Sync now', async () => {
+  test('a sync the server refuses because the mode is off says so, while an unsaved override to off still shows Sync now', async () => {
     const user = userEvent.setup();
     const box = createMockControlPlane(Date.now());
     const refusing: typeof box.fetch = (input, init) =>
@@ -163,7 +163,7 @@ describe('the clock of a camera', () => {
             new Response(
               JSON.stringify({
                 type: PROBLEM_CLOCK_SYNC_OFF,
-                title: "This camera's clock is not set by the box",
+                title: "This camera's clock is not set by the server",
                 status: 409,
               }),
               { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
@@ -179,21 +179,21 @@ describe('the clock of a camera', () => {
         </AsAdmin>
       </ApiContext>,
     );
-    await screen.findByText('12.4 s ahead of the box');
+    await screen.findByText('12.4 s ahead of the server');
     const group = await screen.findByRole('radiogroup', { name: 'Clock mode' });
     await user.click(within(group).getByRole('radio', { name: 'Off' }));
     // Unsaved: the box still follows its old mode, so the button stays.
     await user.click(screen.getByRole('button', { name: 'Sync now' }));
     expect(
       await within(screen.getByRole('region', { name: 'Clock' })).findByRole('alert'),
-    ).toHaveTextContent("This camera's clock is not set by the box");
+    ).toHaveTextContent("This camera's clock is not set by the server");
     expect(screen.getByRole('button', { name: 'Sync now' })).toBeEnabled();
-    expect(screen.getByText('12.4 s ahead of the box')).toBeInTheDocument();
+    expect(screen.getByText('12.4 s ahead of the server')).toBeInTheDocument();
   });
 
   test('the card has no accessibility violations', async () => {
     const { container } = renderCard('yard');
-    await screen.findByText('12.4 s ahead of the box');
+    await screen.findByText('12.4 s ahead of the server');
     const result = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } });
     expect(result.violations).toEqual([]);
   });

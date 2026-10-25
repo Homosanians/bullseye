@@ -489,9 +489,9 @@ export function ManyStep({
         <section className={styles.batchSection} aria-label="Trust these certificates">
           <h3 className={styles.certificateHeading}>Trust these certificates</h3>
           <p className={`${styles.wizardHint} ${styles.textSm}`}>
-            These cameras answer over HTTPS with a certificate this box does not know. Compare each
-            fingerprint with the one on the camera’s own web page or label. Once trusted, Bullseye
-            accepts only that certificate from the camera.
+            These cameras answer over HTTPS with a certificate this server does not know. Compare
+            each fingerprint with the one on the camera’s own web page or label. Once trusted,
+            Bullseye accepts only that certificate from the camera.
           </p>
           <ul className={styles.batchList}>
             {trusting.map((row) =>

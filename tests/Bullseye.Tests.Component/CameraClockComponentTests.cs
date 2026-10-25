@@ -102,7 +102,7 @@ public sealed class CameraClockComponentTests : IDisposable
 
         CameraClockStatus status = rig.Watch.StatusOf("sim-drift")!;
         Assert.True(before > TimeSpan.FromSeconds(10), $"the camera started {before.TotalSeconds:F1} s ahead");
-        Assert.True(after.Duration() < TimeSpan.FromSeconds(2), $"the camera is {after.TotalSeconds:F1} s from the box after the set");
+        Assert.True(after.Duration() < TimeSpan.FromSeconds(2), $"the camera is {after.TotalSeconds:F1} s from the server after the set");
         Assert.Equal(ClockState.InSync, status.State);
         Assert.True(status.Offset!.Value.Duration() < ClockRules.DriftLimit);
 

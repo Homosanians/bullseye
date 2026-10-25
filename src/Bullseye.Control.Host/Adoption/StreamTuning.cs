@@ -173,7 +173,7 @@ public sealed class StreamTuning(OnvifConnector connect, TimeProvider time, ILog
         OnvifException { Failure: OnvifFailure.Fault or OnvifFailure.HttpStatus } when wanted is not null =>
             new StreamTuneException($"The camera refused {EncoderWords.Describe(wanted)}.", error) { Failure = TuneFailure.Refused },
         OnvifException { Failure: OnvifFailure.Fault or OnvifFailure.HttpStatus or OnvifFailure.UnreadableReply or OnvifFailure.Other } =>
-            new StreamTuneException("The camera did not give its stream settings in a form this box can read.", error) { Failure = TuneFailure.Unreadable },
-        _ => new StreamTuneException("The box could not reach the camera.", error) { Failure = TuneFailure.Unreachable },
+            new StreamTuneException("The camera did not give its stream settings in a form this server can read.", error) { Failure = TuneFailure.Unreadable },
+        _ => new StreamTuneException("The server could not reach the camera.", error) { Failure = TuneFailure.Unreachable },
     };
 }

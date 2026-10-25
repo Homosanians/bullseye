@@ -171,7 +171,7 @@ public static class CasesApi
         }
         catch (CaseLimitException)
         {
-            return Full("The box holds as many cases as it may. Delete one you no longer need.");
+            return Full("The server holds as many cases as it may. Delete one you no longer need.");
         }
 
         ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
@@ -332,7 +332,7 @@ public static class CasesApi
         }
         catch (CaseLimitException)
         {
-            return Full($"A case holds {CaseRules.MaxClipsPerCase} clips, and the box {CaseRules.MaxClipsPerBox}. Remove a clip you no longer need.");
+            return Full($"A case holds {CaseRules.MaxClipsPerCase} clips, and the server {CaseRules.MaxClipsPerBox}. Remove a clip you no longer need.");
         }
         catch (KeyNotFoundException)
         {

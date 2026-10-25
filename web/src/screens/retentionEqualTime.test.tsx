@@ -72,7 +72,7 @@ async function lowColumn(form: HTMLElement): Promise<string[]> {
     .map((row) => within(row).getAllByRole('cell')[2]?.textContent ?? '');
 }
 
-test('the box offers how cameras share the disk and how quality is split, by default the same history and by time', async () => {
+test('the server offers how cameras share the disk and how quality is split, by default the same history and by time', async () => {
   renderSettings();
   const form = await retention();
 

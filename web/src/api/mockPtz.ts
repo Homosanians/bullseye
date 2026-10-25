@@ -208,7 +208,7 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
         ? 'Someone else is controlling this camera'
         : state.held.by === 'rule'
           ? 'A rule is controlling this camera'
-          : 'The box is moving this camera',
+          : 'The server is moving this camera',
       `Try again in ${seconds} second${seconds === 1 ? '' : 's'}, or when they let go.`,
       { heldBy: state.held.by, retryAfterSeconds: seconds },
     );

@@ -43,7 +43,7 @@ test('a fit from a setting that is not known is stretch', () => {
   expect(asFit(undefined)).toBe('stretch');
 });
 
-test('under cover the pan limits are the box: panned as far as it goes, no empty area shows', () => {
+test('under cover the pan limits are the server: panned as far as it goes, no empty area shows', () => {
   const content = fitRect('cover', BOX, MEDIA);
   const zoomed = zoomAt(IDENTITY, 2, { x: 400, y: 225 }, BOX, content);
 
@@ -55,7 +55,7 @@ test('under cover the pan limits are the box: panned as far as it goes, no empty
   expect(right.y).toBeCloseTo(0, 6);
 });
 
-test('under contain the same zoom pans within the narrower picture, not the box', () => {
+test('under contain the same zoom pans within the narrower picture, not the server', () => {
   const content = fitRect('contain', BOX, MEDIA);
   const zoomed = zoomAt(IDENTITY, 2, { x: 400, y: 225 }, BOX, content);
   // The picture's edges are 100 px in: at 2× its left edge may go as far as the box's left side.
@@ -65,7 +65,7 @@ test('under contain the same zoom pans within the narrower picture, not the box'
   expect(right.x).toBeCloseTo(-200, 6);
 });
 
-test('under stretch the limits are the box too, whatever the picture’s own shape', () => {
+test('under stretch the limits are the server too, whatever the picture’s own shape', () => {
   for (const media of [MEDIA, { width: 1920, height: 1080 }, { width: 100, height: 400 }]) {
     const content = fitRect('stretch', BOX, media);
     const view = clampView({ scale: 3, x: 99999, y: -99999 }, BOX, content);

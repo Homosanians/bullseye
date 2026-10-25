@@ -200,7 +200,7 @@ test('creating a user with an invite shows the link once with a copy button', as
   });
 });
 
-test('an invite the box also sent says to which address', async () => {
+test('an invite the server also sent says to which address', async () => {
   renderUsers(async (method, url, answer) => {
     if (method !== 'POST' || url !== 'api/v1/users') return answer;
     const body = (await answer.json()) as UserCreated;
@@ -435,7 +435,7 @@ test('a custom level with no permission is refused with its reason', async () =>
   expect(requests).not.toContain('PATCH api/v1/users/ann');
 });
 
-test('the box refuses an empty custom set too', async () => {
+test('the server refuses an empty custom set too', async () => {
   const box = createMockControlPlane(Date.now(), {});
   const client = createApiClient({ fetch: box.fetch });
   await expect(

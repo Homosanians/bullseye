@@ -180,7 +180,7 @@ public static class SettingCatalog
         SettingPaths.UnknownFaceDays, GlobalAndCamera, "days", "How long faces of unknown people are kept: 0 discards at once, or indefinitely.");
 
     public static SettingInfo TlsTrust { get; } = new(
-        SettingPaths.TlsTrust, GlobalAndCamera, "trust", "How a camera's HTTPS certificate is trusted: on first use, after you check its fingerprint, or only when the box trusts it already.");
+        SettingPaths.TlsTrust, GlobalAndCamera, "trust", "How a camera's HTTPS certificate is trusted: on first use, after you check its fingerprint, or only when the server trusts it already.");
 
     public static SettingInfo Multicast { get; } = new(
         SettingPaths.Multicast, GlobalOnly, "on/off", "Look for cameras with WS-Discovery multicast when Add camera opens.");
@@ -189,7 +189,7 @@ public static class SettingCatalog
         SettingPaths.NetworkScan, GlobalOnly, "on/off", "Also scan the network for cameras when Add camera opens.");
 
     public static SettingInfo NetworkScanRange { get; } = new(
-        SettingPaths.NetworkScanRange, GlobalOnly, "network", "The private network the scan covers, at most a /16, or a list of them; empty means the box's own network.");
+        SettingPaths.NetworkScanRange, GlobalOnly, "network", "The private network the scan covers, at most a /16, or a list of them; empty means the server's own network.");
 
     public static SettingInfo SeamlessTiles { get; } = new(
         SettingPaths.SeamlessTiles, GlobalOnly, "on/off", "Live view tiles touch, with no gaps, rounded corners or padding, like a video wall.");
@@ -212,13 +212,13 @@ public static class SettingCatalog
         SettingPaths.PtzReturnHomeAfter, GlobalAndCamera, "seconds", "Seconds without control after which a PTZ camera goes home, 0 to 3600; 0 means never.");
 
     public static SettingInfo PtzSwapAxes { get; } = new(
-        SettingPaths.PtzSwapAxes, GlobalAndCamera, "on/off", "For a PTZ camera whose up and down move it left and right. Pan and tilt trade places. The box applies it before a move is sent.");
+        SettingPaths.PtzSwapAxes, GlobalAndCamera, "on/off", "For a PTZ camera whose up and down move it left and right. Pan and tilt trade places. The server applies it before a move is sent.");
 
     public static SettingInfo PtzInvertPan { get; } = new(
-        SettingPaths.PtzInvertPan, GlobalAndCamera, "on/off", "For a PTZ camera that pans the wrong way: left and right trade places. The box applies it before a move is sent.");
+        SettingPaths.PtzInvertPan, GlobalAndCamera, "on/off", "For a PTZ camera that pans the wrong way: left and right trade places. The server applies it before a move is sent.");
 
     public static SettingInfo PtzInvertTilt { get; } = new(
-        SettingPaths.PtzInvertTilt, GlobalAndCamera, "on/off", "For a PTZ camera that tilts the wrong way: up and down trade places. The box applies it before a move is sent.");
+        SettingPaths.PtzInvertTilt, GlobalAndCamera, "on/off", "For a PTZ camera that tilts the wrong way: up and down trade places. The server applies it before a move is sent.");
 
     public static SettingInfo PtzPad { get; } = new(
         SettingPaths.PtzPad, GlobalAndCamera, "pad", "The PTZ control: a joystick (drag to move) or buttons (up, down, left, right, zoom and home; hold to move, tap to nudge).");
@@ -227,7 +227,7 @@ public static class SettingCatalog
         SettingPaths.PtzButtonSpeed, GlobalAndCamera, "speed", "How fast a held PTZ button moves the camera, 0.1 to 1; the joystick does not use it.");
 
     public static SettingInfo RetentionStrategy { get; } = new(
-        SettingPaths.RetentionStrategy, GlobalOnly, "strategy", "How footage ages out: automatically by space (the box shares the disk by each camera's bitrate), or after a fixed number of days.");
+        SettingPaths.RetentionStrategy, GlobalOnly, "strategy", "How footage ages out: automatically by space (the server shares the disk by each camera's bitrate), or after a fixed number of days.");
 
     public static SettingInfo RetentionHighQualityShare { get; } = new(
         SettingPaths.RetentionHighQualityShare, GlobalAndCamera, "percent", "Automatic retention: the share of a camera's space kept for the main stream, 10 to 90; the rest keeps the sub stream longer.");
@@ -248,7 +248,7 @@ public static class SettingCatalog
         SettingPaths.OfflineAfter, GlobalAndCamera, "seconds", "How long a camera sends nothing before it counts as offline.");
 
     public static SettingInfo PublicUrl { get; } = new(
-        SettingPaths.PublicUrl, GlobalOnly, "address", "The address people outside the box open it by; share and invite links are built from it.");
+        SettingPaths.PublicUrl, GlobalOnly, "address", "The address people outside the server open it by; share and invite links are built from it.");
 
     public static SettingInfo LogsAuditDays { get; } = new(
         SettingPaths.LogsAuditDays, GlobalOnly, "days", "How long the audit log keeps who did what.");
@@ -257,13 +257,13 @@ public static class SettingCatalog
         SettingPaths.LogsEventDays, GlobalOnly, "days", "How long the event log keeps events.");
 
     public static SettingInfo ClockSync { get; } = new(
-        SettingPaths.ClockSync, GlobalAndCamera, "choice", "How the box keeps a camera's clock right: set it from the box, point it at an NTP server, or leave it alone.");
+        SettingPaths.ClockSync, GlobalAndCamera, "choice", "How the server keeps a camera's clock right: set it from the server, point it at an NTP server, or leave it alone.");
 
     public static SettingInfo ClockNtpServer { get; } = new(
-        SettingPaths.ClockNtpServer, GlobalOnly, "host name or address", "The NTP server cameras are pointed at, and the one the box checks its own time against. Unset means the box uses a public pool for its check and points no camera at it.");
+        SettingPaths.ClockNtpServer, GlobalOnly, "host name or address", "The NTP server cameras are pointed at, and the one the server checks its own time against. Unset means the server uses a public pool for its check and points no camera at it.");
 
     public static SettingInfo TimeZone { get; } = new(
-        SettingPaths.TimeZone, GlobalOnly, "IANA name", "The time zone the box shows times in and sets cameras to.");
+        SettingPaths.TimeZone, GlobalOnly, "IANA name", "The time zone the server shows times in and sets cameras to.");
 
     public static SettingInfo TimeClockFormat { get; } = new(
         SettingPaths.TimeClockFormat, GlobalOnly, "choice", "Whether times show on a 24-hour or a 12-hour clock.");

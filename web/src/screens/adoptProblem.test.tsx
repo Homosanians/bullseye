@@ -54,7 +54,7 @@ test('a Dahua-shaped camera over HTTPS is trusted on first use, logged in to and
   expect(roles).toHaveTextContent(/MediaProfile_Channel1_MainStream.*H\.265, 1280×720, 25 fps/);
 });
 
-test('a camera that lists no stream the box can record is told so in the window, with the codec named', async () => {
+test('a camera that lists no stream the server can record is told so in the window, with the codec named', async () => {
   const user = userEvent.setup();
   renderWizard();
   await find(user, '10.0.9.20');

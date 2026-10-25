@@ -82,7 +82,7 @@ function Facts({
       <span className={styles.rowKind}>
         {look && <EventGlyph look={look} />}
         <span className={styles.kind}>{kindWords(event.kind)}</span>{' '}
-        {tag !== null && <span className={styles.source}>{tag}</span>}
+        {tag !== null && <span className={styles.source}>· {tag}</span>}
       </span>
       <span className={styles.rowDuration}>
         {durationWords(start, event.end === null ? null : Date.parse(event.end))}

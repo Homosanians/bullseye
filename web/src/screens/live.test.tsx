@@ -145,7 +145,7 @@ test('each tile says in words what its stream is doing', async () => {
   expect(within(await tile('Porch')).getByText('Connecting…')).toBeInTheDocument();
 });
 
-test('a camera the box has as offline says so, and still plays as soon as its stream is there', async () => {
+test('a camera the server has as offline says so, and still plays as soon as its stream is there', async () => {
   const { socketOf, tile } = renderLive();
 
   const workshop = await socketOf('workshop');
@@ -212,7 +212,7 @@ test('a stream that stops delivering says "No signal" on its tile, and "Live" ag
   expect(within(figure).getByText('Live')).toBeInTheDocument();
 });
 
-test('a slow camera whose frame rate the box knows is not called stalled between its frames', async () => {
+test('a slow camera whose frame rate the server knows is not called stalled between its frames', async () => {
   const slow = { ...measured('sub', 'avc1.64001E'), frameRate: 0.2 };
   const { socketOf, tile } = renderLive({ fetch: devicesOnly([camera('pier', 'Pier', [slow])]) });
   const pier = await socketOf('pier');
@@ -236,7 +236,7 @@ test('a slow camera whose frame rate the box knows is not called stalled between
   expect(within(figure).getByText('No signal')).toBeInTheDocument();
 });
 
-test('what the box learns later about a playing stream does not restart its tile', async () => {
+test('what the server learns later about a playing stream does not restart its tile', async () => {
   const sockets = fakeSockets();
   vi.stubGlobal('MediaSource', fakeSourceClass().Source);
   const api = createApiClient({ fetch: createMockControlPlane().fetch });
@@ -267,7 +267,7 @@ test('what the box learns later about a playing stream does not restart its tile
   expect(screen.getByText('Live')).toBeInTheDocument();
 });
 
-test('a codec the box learns later that this device cannot play does stop the tile, and names it', async () => {
+test('a codec the server learns later that this device cannot play does stop the tile, and names it', async () => {
   const sockets = fakeSockets();
   vi.stubGlobal('MediaSource', fakeSourceClass(ONLY_H264).Source);
   const api = createApiClient({ fetch: createMockControlPlane().fetch });

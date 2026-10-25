@@ -23,7 +23,7 @@ test('only what a user has to fix is red, and only a camera in progress is blue'
   expect(blue).toEqual(['connecting']);
 });
 
-test('a state this build does not know is grey and shows the word the box sent', () => {
+test('a state this build does not know is grey and shows the word the server sent', () => {
   expect(statusDot('asleep')).toBe('neutral');
   expect(statusWord('asleep')).toBe('muted');
   expect(statusLabel('asleep')).toBe('asleep');

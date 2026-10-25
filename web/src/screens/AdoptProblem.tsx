@@ -49,7 +49,7 @@ export function AdoptProblem({
         <details className={styles.details}>
           <summary>Details</summary>
           <p>
-            What the box found in each stream the camera listed. It holds no address, host, user
+            What the server found in each stream the camera listed. It holds no address, host, user
             name or password, so it is safe to send to us.
           </p>
           <ul aria-label="Streams left out">

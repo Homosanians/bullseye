@@ -396,8 +396,8 @@ export function UserPanel({
               />
               {how === 'invite' ? (
                 <p className={styles.levelHelp}>
-                  You get a link to pass on. If the box can send e-mail and you gave an address, it
-                  is sent too. The link works once, until the time shown after you add them.
+                  You get a link to pass on. If the server can send e-mail and you gave an address,
+                  it is sent too. The link works once, until the time shown after you add them.
                 </p>
               ) : (
                 <>

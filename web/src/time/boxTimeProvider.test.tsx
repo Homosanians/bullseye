@@ -40,7 +40,7 @@ function Controls() {
   );
 }
 
-test('a saved change is applied at once and the box is asked again', async () => {
+test('a saved change is applied at once and the server is asked again', async () => {
   const answers: ((value: BoxTime) => void)[] = [];
   let asked = 0;
   const api = {

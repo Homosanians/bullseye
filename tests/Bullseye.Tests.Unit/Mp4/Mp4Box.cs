@@ -28,7 +28,7 @@ internal sealed record Mp4Box(string Type, byte[] Body)
         {
             Assert.True(at + 8 <= data.Length, $"A box header at {at} runs past the end.");
             uint size = BinaryPrimitives.ReadUInt32BigEndian(data[at..]);
-            Assert.True(size >= 8 && size <= data.Length - at, $"The box at {at} states {size} bytes of {data.Length - at} left.");
+            Assert.True(size >= 8 && size <= data.Length - at, $"The server at {at} states {size} bytes of {data.Length - at} left.");
             boxes.Add(new Mp4Box(Encoding.ASCII.GetString(data.Slice(at + 4, 4)), data.Slice(at + 8, (int)size - 8).ToArray()));
             at += (int)size;
         }

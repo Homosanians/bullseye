@@ -140,7 +140,7 @@ test('the zone guard refuses a wrong kind label or schedule', () => {
   expect(isZone({ ...ZONE, schedule: null, minBoxHeight: null })).toBe(true);
 });
 
-test('a put that the box answers with a bad zone is a malformed response', async () => {
+test('a put that the server answers with a bad zone is a malformed response', async () => {
   const { api } = clientWithAnswers({
     'GET devices/{id}/zones': [{ ...ZONE, points: [{ x: 2, y: 0 }] }],
   });

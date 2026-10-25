@@ -78,7 +78,7 @@ public static class TimeApi
                 StatusCodes.Status409Conflict,
                 Problems.ClockSyncOff,
                 "The clock of this camera is not managed",
-                "The box does not set this camera's clock while its clock setting is Off. Choose Sync from the box or Use NTP server first.");
+                "The server does not set this camera's clock while its clock setting is Off. Choose Sync from the server or Use NTP server first.");
         }
 
         CameraClockStatus? after = await clocks.SyncNowAsync(id, context.RequestAborted).ConfigureAwait(false);

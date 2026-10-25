@@ -65,7 +65,7 @@ const pressShiftD = () => {
   fireEvent.keyDown(document.body, { key: 'D', shiftKey: true });
 };
 
-test('it asks the box at once and every two seconds while open, and not after it closes', async () => {
+test('it asks the server at once and every two seconds while open, and not after it closes', async () => {
   setStatsOpen(true);
   render(<Harness />);
   await flush();
@@ -104,13 +104,13 @@ test('Shift+D and the button turn the overlay on and off, and the choice is kept
   await flush();
   expect(screen.getByTestId('stats-overlay')).toBeTruthy();
   expect(window.localStorage.getItem('bullseye.statsOverlay')).toBe('1');
-  expect(screen.getByRole('button', { name: 'Stats' }).getAttribute('aria-pressed')).toBe('true');
+  expect(screen.getByRole('button', { name: 'Debug' }).getAttribute('aria-pressed')).toBe('true');
 
   pressShiftD();
   await flush();
   expect(screen.queryByTestId('stats-overlay')).toBeNull();
 
-  fireEvent.click(screen.getByRole('button', { name: 'Stats' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Debug' }));
   await flush();
   expect(screen.getByTestId('stats-overlay')).toBeTruthy();
 });
@@ -127,12 +127,12 @@ test('Shift+D in a text field is left to the field', async () => {
   expect(screen.queryByTestId('stats-overlay')).toBeNull();
 });
 
-test('it shows the box and the browser figures, and what was not answered yet', async () => {
+test('it shows the server and the browser figures, and what was not answered yet', async () => {
   setStatsOpen(true);
   getStreamStats.mockReturnValue(new Promise(() => undefined));
   render(<Harness tally={new NetworkTally()} />);
   await flush();
-  expect(screen.getByText('Asking the box…')).toBeTruthy();
+  expect(screen.getByText('Asking the server…')).toBeTruthy();
   expect(screen.getByText('0.8 s')).toBeTruthy();
 
   cleanup();
@@ -164,7 +164,7 @@ test('a box that does not answer is said, and the overlay goes on asking', async
   getStreamStats.mockReturnValue(Promise.reject(new Error('down')));
   render(<Harness />);
   await flush();
-  expect(screen.getByText('The box did not answer.')).toBeTruthy();
+  expect(screen.getByText('The server did not answer.')).toBeTruthy();
   await flush(STATS_POLL_MS);
   expect(getStreamStats).toHaveBeenCalledTimes(2);
 });

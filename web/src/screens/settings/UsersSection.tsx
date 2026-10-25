@@ -260,7 +260,7 @@ export function UsersSection({ onDirty }: { onDirty?: (dirty: boolean) => void }
     <div className={panelOpen && !phone ? settingsStyles.dockedRoom : undefined}>
       <div className={styles.stackGap}>
         <SettingNote>
-          Everyone who can sign in to this box. Full is an administrator; the other levels watch,
+          Everyone who can sign in to this server. Full is an administrator; the other levels watch,
           and Custom chooses what each person may do.
         </SettingNote>
         {phone ? (

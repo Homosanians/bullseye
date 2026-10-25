@@ -35,7 +35,7 @@ import type { SettingsScope } from './useSettingsScope';
 /** The words a state of push gets on the page (Q2): plain, and what to do about it. */
 export const PUSH_STATE_WORDS: Readonly<Partial<Record<PushState, string>>> = {
   insecure:
-    "This browser does not trust the box's address, so it cannot receive push. Open Bullseye by an address with a trusted certificate (see the docs: Push notifications). A private or incognito window cannot receive push either.",
+    "This browser does not trust the server's address, so it cannot receive push. Open Bullseye by an address with a trusted certificate (see the docs: Push notifications). A private or incognito window cannot receive push either.",
   iosNeedsInstall:
     'On iPhone and iPad, add Bullseye to the Home Screen (Share, then Add to Home Screen) and open it from there.',
   blocked: "Notifications are blocked for this site in the browser's settings.",
@@ -252,7 +252,7 @@ const RULE_LABEL: Readonly<Record<NotificationTrigger, string>> = {
   'onvif_profile_m.vehicle': 'Vehicle',
   'onvif_profile_m.face': 'Face',
   'onvif_profile_m.plate': 'Licence plate',
-  'onvif_profile_m.line_cross': 'Line crossed',
+  'onvif_profile_m.line_cross': 'Line crossing',
   'onvif_profile_m.intrusion': 'Intrusion',
 };
 

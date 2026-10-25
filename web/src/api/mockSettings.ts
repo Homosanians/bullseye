@@ -294,7 +294,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['cameras.tls_trust'] ?? null,
     unit: 'trust',
     description:
-      "How a camera's HTTPS certificate is trusted: on first use, after you check its fingerprint, or only when the box trusts it already.",
+      "How a camera's HTTPS certificate is trusted: on first use, after you check its fingerprint, or only when the server trusts it already.",
     check: oneOf(['trust_on_first_use', 'require_trusted']),
   },
   {
@@ -319,7 +319,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['discovery.network_scan_range'] ?? null,
     unit: 'network',
     description:
-      "The private network the scan covers, at most a /16, or several separated by commas; empty means the box's own network.",
+      "The private network the scan covers, at most a /16, or several separated by commas; empty means the server's own network.",
     check: (value) =>
       value === '' || (typeof value === 'string' && isScanRange(value))
         ? null
@@ -331,7 +331,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['retention.strategy'] ?? null,
     unit: 'strategy',
     description:
-      "How footage ages out: automatically by space (the box shares the disk by each camera's bitrate), or after a fixed number of days.",
+      "How footage ages out: automatically by space (the server shares the disk by each camera's bitrate), or after a fixed number of days.",
     check: oneOf(['space', 'days']),
   },
   {
@@ -444,7 +444,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['ptz.swap_axes'] ?? null,
     unit: 'on/off',
     description:
-      'For a PTZ camera whose up and down move it left and right. Pan and tilt trade places. The box applies it before a move is sent.',
+      'For a PTZ camera whose up and down move it left and right. Pan and tilt trade places. The server applies it before a move is sent.',
     check: onOff,
   },
   {
@@ -453,7 +453,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['ptz.invert_pan'] ?? null,
     unit: 'on/off',
     description:
-      'For a PTZ camera that pans the wrong way: left and right trade places. The box applies it before a move is sent.',
+      'For a PTZ camera that pans the wrong way: left and right trade places. The server applies it before a move is sent.',
     check: onOff,
   },
   {
@@ -462,7 +462,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['ptz.invert_tilt'] ?? null,
     unit: 'on/off',
     description:
-      'For a PTZ camera that tilts the wrong way: up and down trade places. The box applies it before a move is sent.',
+      'For a PTZ camera that tilts the wrong way: up and down trade places. The server applies it before a move is sent.',
     check: onOff,
   },
   {
@@ -509,7 +509,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['network.public_url'] ?? null,
     unit: 'address',
     description:
-      'The address people outside the box open it by; share and invite links are built from it.',
+      'The address people outside the server open it by; share and invite links are built from it.',
     check: (value) => (isPublicUrl(value) ? null : PUBLIC_URL_RULE),
   },
   {
@@ -534,7 +534,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['clock.sync'] ?? null,
     unit: 'choice',
     description:
-      "How the box keeps a camera's clock right: set it from the box, point it at an NTP server, or leave it alone.",
+      "How the server keeps a camera's clock right: set it from the server, point it at an NTP server, or leave it alone.",
     check: oneOf(['box', 'ntp', 'off']),
   },
   {
@@ -543,7 +543,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['clock.ntp_server'] ?? null,
     unit: 'host name or address',
     description:
-      'The NTP server cameras are pointed at, and the one the box checks its own time against. Unset means the box uses a public pool for its check and points no camera at it.',
+      'The NTP server cameras are pointed at, and the one the server checks its own time against. Unset means the server uses a public pool for its check and points no camera at it.',
     check: (value) => (isHostOrAddress(value) ? null : NTP_SERVER_RULE),
   },
   {
@@ -551,7 +551,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     levels: GLOBAL,
     fallback: SETTING_DEFAULTS['time.zone'] ?? null,
     unit: 'IANA name',
-    description: 'The time zone the box shows times in and sets cameras to.',
+    description: 'The time zone the server shows times in and sets cameras to.',
     check: (value) => (isTimeZone(value) ? null : TIME_ZONE_RULE),
   },
   {
@@ -626,7 +626,7 @@ function isTimeZone(value: SettingData): boolean {
 
 /** The server's words for a scan range it would not scan (`SettingsValidator.NetworkScanRangeRule`). */
 export const NETWORK_SCAN_RANGE_RULE =
-  "Give a private IPv4 network such as 192.168.1.0/24 (at most a /16), or several separated by commas, together at most 65536 addresses; or leave it empty for the box's own network.";
+  "Give a private IPv4 network such as 192.168.1.0/24 (at most a /16), or several separated by commas, together at most 65536 addresses; or leave it empty for the server's own network.";
 
 /** The most addresses a list of ranges covers, and the most ranges in it. */
 export const SCAN_MAX_ADDRESSES = 65536;

@@ -94,7 +94,7 @@ test('a clip is added from the one-camera view, opened in its case, shared and t
   await page.getByRole('button', { name: 'Create link' }).click();
   const link = page.getByRole('textbox', { name: 'Share link' });
   await expect(link).toHaveValue(/\/#\/share\//);
-  await expect(page.getByText(/on at most 1 device, if they can reach this box/)).toBeVisible();
+  await expect(page.getByText(/on at most 1 device, if they can reach this server/)).toBeVisible();
   await expectNoSidewaysScroll(page, 'the share panel');
   if (touch) {
     for (const name of ['Copy', 'Create link', 'Revoke']) {
@@ -131,6 +131,25 @@ test('the case list opens a case and a case can be made from it', async ({ page 
   await page.goto('./#/cases');
   await expect(page.getByRole('link', { name: 'Shed break-in' })).toBeVisible();
   await expectNoSidewaysScroll(page, 'the case list');
+  // A case's title takes our tokens, never the browser's link blue, visited purple or underline:
+  // the table's name text (primary) on a desktop; the phone's cards style their own.
+  const look = await page.getByRole('link', { name: 'Shed break-in' }).evaluate((link) => {
+    const probe = document.createElement('span');
+    probe.style.color = 'var(--color-text-primary)';
+    link.parentElement?.append(probe);
+    const primary = getComputedStyle(probe).color;
+    probe.remove();
+    const style = getComputedStyle(link);
+    return {
+      inTable: link.closest('td') !== null,
+      color: style.color,
+      primary,
+      line: style.textDecorationLine,
+    };
+  });
+  expect(look.line).toBe('none');
+  expect(look.color).not.toBe('rgb(0, 0, 238)');
+  if (look.inTable) expect(look.color).toBe(look.primary);
 
   await page.getByRole('button', { name: /New case/ }).click();
   await page.getByLabel('Title').fill('Parked car');

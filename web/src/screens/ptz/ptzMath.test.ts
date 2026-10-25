@@ -85,7 +85,7 @@ const BOX = { width: 800, height: 450 };
 const FILL: Rect = { x: 0, y: 0, width: 800, height: 450 };
 const ONE: View = { scale: 1, x: 0, y: 0 };
 
-test('at 1× a point of the box is the same fraction of the picture', () => {
+test('at 1× a point of the server is the same fraction of the picture', () => {
   expect(normalizedAt(ONE, { x: 600, y: 225 }, FILL)).toEqual({ x: 0.75, y: 0.5 });
   expect(normalizedAt(ONE, { x: 0, y: 0 }, FILL)).toEqual({ x: 0, y: 0 });
 });

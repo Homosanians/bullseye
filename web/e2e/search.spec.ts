@@ -41,7 +41,7 @@ test.describe('on a desktop', () => {
     const filters = region.getByRole('region', { name: 'Event filters' });
     await filters.getByRole('checkbox', { name: 'Gate', exact: true }).check();
     await filters.getByRole('checkbox', { name: 'Yard', exact: true }).check();
-    // Person under the camera's analytics: a whole kind of one source, not the source.
+    // Person under Camera: the one kind of one source, not the source.
     await filters.getByRole('checkbox', { name: /^Person/ }).check();
 
     await expect(page).toHaveURL(
@@ -49,13 +49,12 @@ test.describe('on a desktop', () => {
     );
     await expect(region.getByRole('list', { name: 'Active filters' })).toContainText('Gate');
     await expect(region.getByRole('list', { name: 'Active filters' })).toContainText(
-      'Person · Camera analytics',
+      'Person · Camera',
     );
     await expect.poll(() => results(region).count()).toBeGreaterThan(0);
     for (const text of await results(region).allTextContents()) {
       expect(text).toMatch(/Gate|Yard/);
       expect(text).toContain('Person');
-      expect(text).toContain('Camera analytics');
     }
 
     await results(region).first().getByRole('button').first().click();
@@ -77,6 +76,44 @@ test.describe('on a desktop', () => {
       .toBeGreaterThan(card.width);
     await expectNoSidewaysScroll(page, '#/search list');
   });
+
+  for (const width of [1440, 1024]) {
+    test(`at ${String(width)} px everything in the filter column stays inside it`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      // A long camera name and every group open, the folded camera status too.
+      const region = await open(
+        page,
+        './#/search?type=onvif_profile_t.vendor.Monitoring%2FProcessorUsage',
+      );
+      await fontsReady(page);
+      const column = region.getByRole('region', { name: 'Event filters' });
+      const edges = await column.evaluate((element) => {
+        const right = element.getBoundingClientRect().right;
+        const over = [...element.querySelectorAll('input, label, button, li, h3')]
+          .map((child) => ({ child, box: child.getBoundingClientRect() }))
+          .filter(({ box }) => box.width > 0 && box.right > right + 0.5)
+          .map(
+            ({ child, box }) =>
+              `${child.tagName} "${child.textContent.slice(0, 30)}" ends at ${String(box.right)}`,
+          );
+        return { right, over, sideways: element.scrollWidth > element.clientWidth };
+      });
+      expect(edges.over, `past the column's right edge at ${String(edges.right)}`).toEqual([]);
+      expect(edges.sideways).toBe(false);
+      // The camera search fills the column and ends at its padding.
+      const field = await column
+        .getByRole('searchbox', { name: 'Search cameras' })
+        .locator('xpath=..')
+        .boundingBox();
+      expect((field?.x ?? 0) + (field?.width ?? Infinity)).toBeLessThanOrEqual(edges.right);
+      // The results start right of the column, never under it.
+      const content = await region.getByText(/^[\d,]+\+? results?$/).boundingBox();
+      expect(content?.x ?? 0).toBeGreaterThanOrEqual(edges.right);
+      await expectNoSidewaysScroll(page, `#/search at ${String(width)} px`);
+    });
+  }
 
   test('the address restores a search', async ({ page }) => {
     const region = await open(page, './#/search?tab=events&range=7d&camera=gantry');

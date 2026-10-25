@@ -128,7 +128,7 @@ test('the worker is registered beside the page, so a base path is kept', async (
   expect(new URL(register.mock.calls[0]?.[0] ?? '').pathname).toMatch(/\/sw\.js$/);
 });
 
-test('turning push on registers the worker, subscribes with the box key and stores the device', async () => {
+test('turning push on registers the worker, subscribes with the server key and stores the device', async () => {
   const { register, subscribe } = pushBrowser();
   const stored: PushDevice = {
     id: 'push-1',
@@ -173,7 +173,7 @@ test('a worker that fails to register for another reason is a failure to try aga
   expect(await pushState()).toBe('failed');
 });
 
-test('a key the box changed drops the old subscription and subscribes once more', async () => {
+test('a key the server changed drops the old subscription and subscribes once more', async () => {
   const old = subscription();
   const { subscribe, made } = pushBrowser({ existing: old });
   subscribe.mockRejectedValueOnce(new DOMException('different key', 'InvalidStateError'));
@@ -196,7 +196,7 @@ test('a key the box changed drops the old subscription and subscribes once more'
   expect(addPushDevice).toHaveBeenCalledTimes(1);
 });
 
-test('a subscription the box refuses is dropped in the browser too', async () => {
+test('a subscription the server refuses is dropped in the browser too', async () => {
   const { made } = pushBrowser();
   const api = {
     getPushKey: () => Promise.resolve('BAQE'),
@@ -208,7 +208,7 @@ test('a subscription the box refuses is dropped in the browser too', async () =>
   expect(made.unsubscribe).toHaveBeenCalled();
 });
 
-test('turning push off unsubscribes the browser and removes the device from the box', async () => {
+test('turning push off unsubscribes the browser and removes the device from the server', async () => {
   const existing = subscription();
   pushBrowser({ existing });
   window.localStorage.setItem('bullseye.push.device', 'push-1');

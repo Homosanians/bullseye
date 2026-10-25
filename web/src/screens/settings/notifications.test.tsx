@@ -311,7 +311,7 @@ test('the mail card saves without the password when it is not changed', async ()
 });
 
 test.each([
-  ['insecure', /does not trust the box's address/],
+  ['insecure', /does not trust the server's address/],
   ['iosNeedsInstall', /add Bullseye to the Home Screen/],
   ['blocked', /blocked for this site/],
 ] as const)(

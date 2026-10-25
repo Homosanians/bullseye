@@ -27,7 +27,7 @@ internal sealed class Box : IDisposable
         // the one the script read from the box's key directory, by its SHA-256 thumbprint.
         _thumbprint = Environment.GetEnvironmentVariable("BULLSEYE_E2E_CERT_SHA256")?.Trim().ToUpperInvariant() is { Length: 64 } pinned
             ? pinned
-            : throw new InvalidOperationException("BULLSEYE_E2E_CERT_SHA256 must hold the SHA-256 thumbprint of the box's certificate, as deploy/e2e.sh sets it.");
+            : throw new InvalidOperationException("BULLSEYE_E2E_CERT_SHA256 must hold the SHA-256 thumbprint of the server's certificate, as deploy/e2e.sh sets it.");
         _handler = new HttpClientHandler { CookieContainer = _cookies, ServerCertificateCustomValidationCallback = (_, certificate, _, _) => IsTheBox(certificate) };
         Http = new HttpClient(_handler) { BaseAddress = new Uri(Url!.TrimEnd('/') + "/api/v1/"), Timeout = TimeSpan.FromSeconds(60) };
         Http.DefaultRequestHeaders.Add("Sec-Fetch-Site", "same-origin");

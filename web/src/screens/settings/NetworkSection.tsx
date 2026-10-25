@@ -127,7 +127,7 @@ export function NetworkFactsView({
           </div>
         </div>
       )}
-      <SettingGroup title="This box">
+      <SettingGroup title="This server">
         <Fact label="Host name" info={HOST_NAME_INFO}>
           {facts ? facts.hostname : wait}
         </Fact>
@@ -276,7 +276,7 @@ export function ConnectivityCard() {
   return (
     <SettingGroup
       title="Connectivity"
-      description="Whether this box reaches the services that deliver push notifications, and your mail server. Each is given 5 seconds."
+      description="Whether this server reaches the services that deliver push notifications, and your mail server. Each is given 5 seconds."
       action={
         <Button variant="link" className={styles.touchLink} disabled={running} onClick={run}>
           Check connections

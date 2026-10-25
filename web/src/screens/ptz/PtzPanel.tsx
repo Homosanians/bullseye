@@ -26,7 +26,7 @@ export function actionText(result: PtzAction, where: string): string {
   if (result.ok && result.verified) return `At ${where}`;
   if (result.note !== '') return result.note;
   return result.ok
-    ? `Sent to the camera. This box could not see it arrive at ${where}.`
+    ? `Sent to the camera. This server could not see it arrive at ${where}.`
     : `The camera did not go to ${where}.`;
 }
 
@@ -284,7 +284,7 @@ export function PtzPresets({ control }: { control: PtzControl }) {
       setMessage(
         result.verified
           ? `Saved “${name}”.${result.note ? ` ${result.note}` : ''}`
-          : result.note || `Sent “${name}” to the camera. This box could not see it saved.`,
+          : result.note || `Sent “${name}” to the camera. This server could not see it saved.`,
       );
       read();
       return null;
@@ -344,7 +344,7 @@ export function PtzPresets({ control }: { control: PtzControl }) {
       setMessage(
         result.ok && result.verified
           ? `Home is set here.${result.note ? ` ${result.note}` : ''}`
-          : result.note || 'Sent to the camera. This box could not see home change.',
+          : result.note || 'Sent to the camera. This server could not see home change.',
       );
       read();
     } catch (error) {

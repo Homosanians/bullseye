@@ -147,7 +147,7 @@ function makeEvents(now: number): Stored[] {
     const source = band?.source ?? 'system';
     const kind = band?.kind ?? row.systemKind;
     const cameraId = band === undefined && kind !== 'camera_offline' ? null : row.cameraChoice;
-    const name = cameraId === null ? 'The box' : (SEARCH_CAMERAS[cameraId] ?? cameraId);
+    const name = cameraId === null ? 'The server' : (SEARCH_CAMERAS[cameraId] ?? cameraId);
     const camera = band !== undefined || cameraId !== null;
     return {
       event: {

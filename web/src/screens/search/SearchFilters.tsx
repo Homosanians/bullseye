@@ -238,7 +238,8 @@ export function SearchFilters({
         id: group.id,
         label: <Truncate>{group.label}</Truncate>,
         title: group.label,
-        fold: groupStartsOpen(group.group) ? 'open' : 'folded',
+        // Folded at first unless it holds a chosen kind (an address that names one).
+        fold: groupStartsOpen(group.group) || checked.has(group.id) ? 'open' : 'folded',
         children: group.leaves.map((leaf) => ({
           id: leaf.id,
           label: <Truncate>{leaf.label}</Truncate>,
@@ -247,7 +248,7 @@ export function SearchFilters({
           ariaLabel: `${leaf.label}, ${group.label}`,
         })),
       })),
-    [groups],
+    [groups, checked],
   );
 
   const known = new Set(cameras.map((camera) => camera.id));

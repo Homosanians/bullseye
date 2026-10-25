@@ -155,7 +155,7 @@ test('plain motion is off in the matrix until it is turned on, under the camera 
   await expect(page.getByText('Saved.')).toBeVisible();
 });
 
-test('the camera panel says how events reach the box', async ({ page }) => {
+test('the camera panel says how events reach the server', async ({ page }) => {
   await page.goto('./#/devices/gate');
   await expect(
     page.getByRole('region', { name: 'Events' }).getByText('Receiving by PullPoint'),

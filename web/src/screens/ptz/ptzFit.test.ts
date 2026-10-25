@@ -23,7 +23,7 @@ test('contain: the bars are not the picture, and the picture starts under the to
   expect(store.pictureAt({ x: 400, y: 300 })).toEqual({ x: 0.5, y: 0.5 });
 });
 
-test('cover: the frame is wider than the box, so the left edge of the box is not the left edge of the frame', () => {
+test('cover: the frame is wider than the server, so the left edge of the server is not the left edge of the frame', () => {
   const store = storeFor('cover');
   expect(store.pictureAt({ x: 400, y: 300 })).toEqual({ x: 0.5, y: 0.5 });
   const edge = store.pictureAt({ x: 0, y: 300 });
@@ -32,7 +32,7 @@ test('cover: the frame is wider than the box, so the left edge of the box is not
   expect(store.pictureAt({ x: 400, y: 0 })?.y).toBeCloseTo(0, 5);
 });
 
-test('stretch: the box is the frame', () => {
+test('stretch: the server is the frame', () => {
   const store = storeFor('stretch');
   expect(store.pictureAt({ x: 200, y: 300 })).toEqual({ x: 0.25, y: 0.5 });
 });

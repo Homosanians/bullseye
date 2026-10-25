@@ -231,7 +231,8 @@ test('an address with a whole camera source ticks both camera groups and splits 
   const { user, sent } = renderSearch({ kinds: KINDS, path: '?source=onvif_profile_t' });
   await loaded();
   const sheet = await openFilters(user);
-  await user.click(within(sheet).getByRole('button', { name: 'Unfold Camera status' }));
+  // Camera status holds a chosen kind, so it starts open.
+  expect(within(sheet).getByRole('button', { name: 'Fold Camera status' })).toBeInTheDocument();
 
   expect(within(sheet).getByRole('checkbox', { name: 'Motion, Camera' })).toBeChecked();
   expect(within(sheet).getByRole('checkbox', { name: 'Restart, Camera status' })).toBeChecked();
@@ -492,7 +493,7 @@ test('the events socket closes when the screen goes away', async () => {
   expect(sockets[0]?.closed).toBe(true);
 });
 
-test('a camera in the address that the box does not list stays in the filters so it can be cleared', async () => {
+test('a camera in the address that the server does not list stays in the filters so it can be cleared', async () => {
   const { user } = renderSearch({ path: '?camera=ghost' });
   await loaded();
   await user.click(screen.getByRole('button', { name: 'Remove ghost' }));

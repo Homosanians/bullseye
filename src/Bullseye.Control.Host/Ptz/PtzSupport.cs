@@ -185,7 +185,7 @@ public sealed class PtzProblemException : Exception
     public static PtzProblemException Missing(string what) => new(StatusCodes.Status404NotFound, Problems.NotFound, $"{what} was not found");
 
     /// <summary>The box is shutting down: no camera is driven any more.</summary>
-    public static PtzProblemException Closed() => new(StatusCodes.Status503ServiceUnavailable, Problems.MediaUnavailable, "The box is shutting down", "Try again in a moment.");
+    public static PtzProblemException Closed() => new(StatusCodes.Status503ServiceUnavailable, Problems.MediaUnavailable, "The server is shutting down", "Try again in a moment.");
 }
 
 /// <summary>

@@ -482,7 +482,7 @@ test('the live test presses Up and Right and says which switch fits what was see
   });
 });
 
-test('the box applies the axis settings: the camera is told what the settings make of a press, not what was pressed', async () => {
+test('the server applies the axis settings: the camera is told what the settings make of a press, not what was pressed', async () => {
   const { client, box } = await renderYard((api) => capsWith(api, { presets: true }));
   await showJoystick();
   const { panel, user } = await openDirections();

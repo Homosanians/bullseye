@@ -633,7 +633,7 @@ export function StreamTuneCard({ tuner, measured, buttons }: CardProps) {
               {govFact}{' '}
               <InfoTip about="the keyframe interval">
                 The keyframe interval (GOP) is the number of frames between full pictures. Playback
-                can only start at one, and the box can only cut footage at one.
+                can only start at one, and the server can only cut footage at one.
               </InfoTip>
             </p>
             {differs.govLength && <p className={styles.differs}>{differs.govLength}</p>}

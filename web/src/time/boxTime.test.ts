@@ -8,7 +8,7 @@ afterEach(() => {
   setBoxFormat(null);
 });
 
-test('a time shows in the box zone, not the browsers', () => {
+test('a time shows in the server zone, not the browsers', () => {
   setBoxFormat({ zone: 'Asia/Tokyo', clockFormat: '24h', dateFormat: 'dmy' });
   expect(formatClock(AT)).toBe('00:05');
   expect(formatDate(AT)).toBe('14/10/2026');

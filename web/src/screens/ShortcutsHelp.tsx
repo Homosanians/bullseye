@@ -14,7 +14,7 @@ export function shortcutsOf(mode: StageMode): readonly Shortcut[] {
     return [
       { keys: ['Space'], does: 'Pause or resume' },
       { keys: ['L'], does: 'Resume live after a pause' },
-      { keys: ['Shift', 'D'], does: 'Stats for nerds' },
+      { keys: ['Shift', 'D'], does: 'Debug' },
       { keys: ['Esc'], does: 'Back to all cameras' },
     ];
   }
@@ -26,7 +26,7 @@ export function shortcutsOf(mode: StageMode): readonly Shortcut[] {
     { keys: ['[', ']'], does: 'Slower or faster' },
     { keys: ['N', 'P'], does: 'Next or previous recording' },
     { keys: ['L'], does: 'Back to live' },
-    { keys: ['Shift', 'D'], does: 'Stats for nerds' },
+    { keys: ['Shift', 'D'], does: 'Debug' },
     { keys: ['Esc'], does: 'Back to all cameras' },
   ];
 }

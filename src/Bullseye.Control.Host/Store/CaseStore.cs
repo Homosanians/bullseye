@@ -134,7 +134,7 @@ public sealed class CaseStore(ControlDatabase database, TimeProvider time)
         {
             if (Count(connection, transaction, "SELECT COUNT(*) FROM cases;", null) >= CaseRules.MaxCases)
             {
-                throw new CaseLimitException("The box holds as many cases as it may.");
+                throw new CaseLimitException("The server holds as many cases as it may.");
             }
 
             string id = NewId();
@@ -233,7 +233,7 @@ public sealed class CaseStore(ControlDatabase database, TimeProvider time)
             if (Count(connection, transaction, "SELECT COUNT(*) FROM case_clips WHERE case_id = $case;", caseId) >= CaseRules.MaxClipsPerCase
                 || Count(connection, transaction, "SELECT COUNT(*) FROM case_clips;", null) >= CaseRules.MaxClipsPerBox)
             {
-                throw new CaseLimitException("The case or the box holds as many clips as it may.");
+                throw new CaseLimitException("The case or the server holds as many clips as it may.");
             }
 
             string id = NewId();

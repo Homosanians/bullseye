@@ -374,7 +374,7 @@ test('A_range_of_more_than_a_page_is_read_page_by_page_and_too_many_says_so', as
 test('A_failed_ask_says_so_and_is_made_again', async () => {
   let failing = true;
   const { asked } = scroller({
-    answer: () => (failing ? json({ title: 'The box did not answer' }, 503) : null),
+    answer: () => (failing ? json({ title: 'The server did not answer' }, 503) : null),
   });
   await waitFor(() => {
     expect(screen.getByTestId('marks-note')).toHaveTextContent('Event marks could not be loaded.');

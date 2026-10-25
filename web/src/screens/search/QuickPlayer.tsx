@@ -145,7 +145,7 @@ function PlayerBody({
     <div className={styles.player}>
       <p className={styles.playerFacts}>
         <span>{kindWords(event.kind)}</span>{' '}
-        {tag !== null && <span className={styles.source}>{tag}</span>}
+        {tag !== null && <span className={styles.source}>· {tag}</span>}
       </p>
       {playable ? (
         <video

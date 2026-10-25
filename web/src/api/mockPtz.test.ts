@@ -36,7 +36,7 @@ test('a camera without a PTZ says so, and a camera with one offers the basics be
   expect(fresh.offer).toMatchObject({ removePreset: false, goHome: false, selfTest: true });
 });
 
-test('a camera that has no PTZ refuses its moves in the box’s words', async () => {
+test('a camera that has no PTZ refuses its moves in the server’s words', async () => {
   const { client } = box();
 
   const problem = await problemOf(client.movePtz('gate', { pan: 0.5 }));
@@ -227,7 +227,7 @@ test.each([
     { pan: -1, tilt: 0 },
   ],
 ])(
-  'the mock applies the axis settings as the box does: %j turns %j into %j',
+  'the mock applies the axis settings as the server does: %j turns %j into %j',
   (axes, asked, sent) => {
     expect(applyAxes(axes, asked.pan, asked.tilt)).toEqual(sent);
   },

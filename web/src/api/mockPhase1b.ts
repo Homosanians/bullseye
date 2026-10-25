@@ -951,7 +951,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
         if (errors.length > 0) return invalid('The user cannot be changed like this', errors);
         const losesAdmin = user.level === 'full' && (level !== 'full' || request.disabled === true);
         if (losesAdmin && !adminsLeft(id)) {
-          return problem(409, 'The box needs an admin', { type: PROBLEM_LAST_ADMIN });
+          return problem(409, 'The server needs an admin', { type: PROBLEM_LAST_ADMIN });
         }
         if (request.name !== undefined) user.name = request.name.trim();
         if (request.email !== undefined) user.email = request.email?.trim() || null;
@@ -980,7 +980,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
           });
         }
         if (user.level === 'full' && !adminsLeft(id)) {
-          return problem(409, 'The box needs an admin', { type: PROBLEM_LAST_ADMIN });
+          return problem(409, 'The server needs an admin', { type: PROBLEM_LAST_ADMIN });
         }
         if (user.inviteToken !== undefined) invites.delete(user.inviteToken);
         users.splice(index, 1);
@@ -1156,7 +1156,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
 
     'POST notifications/push/subscriptions': (request) => {
       if (!request.endpoint.startsWith('https://')) {
-        return problem(422, 'The box will not send to that address', {
+        return problem(422, 'The server will not send to that address', {
           type: PROBLEM_PUSH_ENDPOINT_REFUSED,
         });
       }
@@ -1478,7 +1478,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
       if (!may('editDeviceSettings') || !inScope(current().editScope, id)) return forbidden();
       const before = clockFor(id);
       if (before.mode === 'off') {
-        return problem(409, "This camera's clock is not set by the box", {
+        return problem(409, "This camera's clock is not set by the server", {
           type: PROBLEM_CLOCK_SYNC_OFF,
         });
       }

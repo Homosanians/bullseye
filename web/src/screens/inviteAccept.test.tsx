@@ -79,7 +79,7 @@ test('two passwords that differ are refused before anything is sent', async () =
   expect(requests.filter((request) => request.includes('accept'))).toEqual([]);
 });
 
-test('a password the box refuses is shown under the field', async () => {
+test('a password the server refuses is shown under the field', async () => {
   const box = createMockControlPlane(Date.now(), {});
   window.location.hash = await inviteFor(box, 'Cleo');
   renderInvite(box);

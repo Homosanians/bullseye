@@ -90,7 +90,7 @@ test('a 16:9 picture in a 4:3 box is letterboxed at the top and bottom, and the 
   expect(containRect(BOX, { width: 0, height: 0 })).toEqual(FILL);
 });
 
-test('zooming at a point in a letterbox bar still keeps that point fixed while the picture is smaller than the box', () => {
+test('zooming at a point in a letterbox bar still keeps that point fixed while the picture is smaller than the server', () => {
   const box = { width: 800, height: 600 };
   const content = containRect(box, { width: 1920, height: 1080 });
   // At 1.2× the picture (450 * 1.2 = 540) is still shorter than the box (600): it stays in the middle.
@@ -104,7 +104,7 @@ test('zooming at a point in a letterbox bar still keeps that point fixed while t
   expect(bottom).toBeGreaterThanOrEqual(600 - 1e-9);
 });
 
-test('the pan limit follows the picture, not the box, when the picture has bars at the sides', () => {
+test('the pan limit follows the picture, not the server, when the picture has bars at the sides', () => {
   const content = containRect(BOX, { width: 1440, height: 1080 });
   const view = clampView({ scale: 2, x: 1000, y: 0 }, BOX, content);
   // The left edge of the picture (not of the box) is the farthest it may go.
@@ -147,7 +147,7 @@ test('the minimap leaves the bars of a letterbox out', () => {
   expect(rect.height).toBeCloseTo(600 / 900, 9);
 });
 
-test('centring on a point of the minimap puts it in the middle of the box, as far as the edges allow', () => {
+test('centring on a point of the minimap puts it in the middle of the server, as far as the edges allow', () => {
   const view = { scale: 4, x: 0, y: 0 };
   const centred = centerOn(view, { x: 0.5, y: 0.5 }, BOX, FILL);
   const rect = visibleRect(centred, BOX, FILL);
