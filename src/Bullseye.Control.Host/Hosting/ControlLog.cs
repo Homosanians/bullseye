@@ -427,6 +427,37 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "The connectivity check ran: {Failed} of {Total} targets did not answer")]
     public static partial void NetworkChecked(ILogger logger, int failed, int total);
 
+    // Task 17: push. Never the address of a device, its keys or the payload; the service's host suffix and the device's id only.
+    [LoggerMessage(Level = LogLevel.Information, Message = "User {UserId} added push device {SubscriptionId} ({Service})")]
+    public static partial void PushDeviceAdded(ILogger logger, string userId, string subscriptionId, string service);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "User {UserId} removed push device {SubscriptionId}")]
+    public static partial void PushDeviceRemoved(ILogger logger, string userId, string subscriptionId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "User {UserId} offered a push address that is not a known push service; it was refused")]
+    public static partial void PushEndpointRefused(ILogger logger, string userId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Push device {SubscriptionId} holds an address that is not a known push service; nothing is sent to it")]
+    public static partial void PushEndpointNotAllowed(ILogger logger, string subscriptionId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The push service ({Service}) answered {Status} for device {SubscriptionId}")]
+    public static partial void PushRefused(ILogger logger, string subscriptionId, string service, int status);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The push service ({Service}) did not answer for device {SubscriptionId} ({ErrorType})")]
+    public static partial void PushUnreachable(ILogger logger, string subscriptionId, string service, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Push device {SubscriptionId} ({Service}) is gone and was removed")]
+    public static partial void PushDeviceGone(ILogger logger, string subscriptionId, string service);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Variable} is set: push is also sent to {Hosts}. This is for tests only")]
+    public static partial void PushExtraHostsEnabled(ILogger logger, string variable, string hosts);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Push device {SubscriptionId} ({Service}) was removed after {Failures} refusals in a row")]
+    public static partial void PushDevicePruned(ILogger logger, string subscriptionId, string service, int failures);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Sending push to device {SubscriptionId} failed ({ErrorType})")]
+    public static partial void PushSenderThrew(ILogger logger, string subscriptionId, string errorType);
+
     // Task 34: the box's time and the cameras' clocks (event ids 4330 to 4349 are this task's; none is set, as above). A camera is named by its id,
     // and no line holds an address, a login or a word of a camera's own: a failure is said by its kind.
     [LoggerMessage(Level = LogLevel.Warning, Message = "The box could not ask its NTP server for the time ({ErrorType})")]
