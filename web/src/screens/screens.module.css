@@ -589,7 +589,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tileVideo[data-front] {
+  .tileVideo[data-front]:not([data-hidden]) {
     animation: none;
   }
 }

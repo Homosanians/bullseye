@@ -201,7 +201,7 @@ test('the fade is a design-system token, and with reduced motion the picture is 
     /prefers-reduced-motion: reduce\) \{\s*\.stageHold \{\s*transition: none;/,
   );
   expect(screens).toMatch(
-    /prefers-reduced-motion: reduce\) \{\s*\.tileVideo\[data-front\] \{\s*animation: none;/,
+    /prefers-reduced-motion: reduce\) \{\s*\.tileVideo\[data-front\]:not\(\[data-hidden\]\) \{\s*animation: none;/,
   );
 });
 
