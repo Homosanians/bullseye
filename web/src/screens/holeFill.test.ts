@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { holeEnd, inBriefHole, inStall, STALL_MAX_MS, worthFilling } from './holeFill';
+import { holeEnd, inBriefHole, inStall, skipFill, STALL_MAX_MS, worthFilling } from './holeFill';
 import { closeSmallHoles, trackBars, type Qualities } from './scrollerTrack';
 
 const span = (startMs: number, endMs: number) => ({ startMs, endMs });
@@ -69,6 +69,67 @@ test('a hole of a minute or less is a stall, a longer one is a quality that was 
 test('holes narrower than a pixel are closed, wider ones kept', () => {
   expect(closeSmallHoles(stalled.main, 2_000)).toEqual([span(0, 60_000)]);
   expect(closeSmallHoles(stalled.main, 1_500)).toEqual(stalled.main);
+});
+
+/** The box's nvt of 2026-10-25: main ends 13:40:06.386 and goes on at 13:40:29.729, sub is whole. */
+const at = (clock: string) => Date.parse(`2026-10-25T${clock}Z`);
+const nvt: Qualities = {
+  main: [
+    span(at('13:35:04.210'), at('13:40:06.386')),
+    span(at('13:40:29.729'), at('14:45:25.000')),
+  ],
+  sub: [span(at('13:35:04.991'), at('14:50:00.000'))],
+  single: false,
+};
+
+test('a jump over the hole of main at the box fills it from sub, as a stall, until main starts again', () => {
+  expect(skipFill(nvt, 'main', at('13:40:06.386'), at('13:40:29.729'))).toEqual({
+    atMs: at('13:40:06.386'),
+    untilMs: at('13:40:29.729'),
+    stall: true,
+  });
+});
+
+test('a jump that starts before the end of main in the coverage (the playhead stopped on a long last frame) is filled too', () => {
+  expect(skipFill(nvt, 'main', at('13:40:04.000'), at('13:40:29.729'))).toEqual({
+    atMs: at('13:40:04.000'),
+    untilMs: at('13:40:29.729'),
+    stall: true,
+  });
+});
+
+test('a jump of main within footage that is shorter than a hole worth filling is left to the player', () => {
+  expect(skipFill(nvt, 'main', at('13:40:04.000'), at('13:40:05.500'))).toBeNull();
+});
+
+test('a jump where sub has no footage at the place the player stopped, or a camera of one stream, is left to the player', () => {
+  const noSub: Qualities = { ...nvt, sub: [span(at('13:40:20.000'), at('14:50:00.000'))] };
+  expect(skipFill(noSub, 'main', at('13:40:06.386'), at('13:40:29.729'))).toBeNull();
+  expect(
+    skipFill({ ...nvt, single: true }, 'main', at('13:40:06.386'), at('13:40:29.729')),
+  ).toBeNull();
+});
+
+test('a hole of main longer than a stall that sub covers is a quality not kept: told in words, not marked', () => {
+  const kept: Qualities = {
+    main: [span(0, 10_000), span(10_000 + 2 * STALL_MAX_MS, 10_000 + 3 * STALL_MAX_MS)],
+    sub: [span(0, 10_000 + 3 * STALL_MAX_MS)],
+    single: false,
+  };
+  expect(skipFill(kept, 'main', 10_000, 10_000 + 2 * STALL_MAX_MS)?.stall).toBe(false);
+});
+
+test('a jump of sub is filled from main, with no mark (only main stalls are marked)', () => {
+  const lowHole: Qualities = {
+    main: [span(0, 60_000)],
+    sub: [span(0, 10_000), span(15_000, 60_000)],
+    single: false,
+  };
+  expect(skipFill(lowHole, 'sub', 10_000, 15_000)).toEqual({
+    atMs: 10_000,
+    untilMs: 15_000,
+    stall: false,
+  });
 });
 
 test('the track draws no low quality hairline for a stall of main that is under a pixel', () => {

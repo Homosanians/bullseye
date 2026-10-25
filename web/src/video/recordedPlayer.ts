@@ -184,6 +184,10 @@ export const KEEP_BEHIND_SECONDS = 30;
 export const TRIM_SLACK_SECONDS = 10;
 export const SKIP_WITHIN_SECONDS = 0.15;
 export const NOTE_GAP_SECONDS = 1;
+/** A playing video that has not moved for this long, at a picture, on the last frame of a stretch with more after it, is stuck there. */
+export const STUCK_MS = 1000;
+/** The last frame of a stretch is taken to last as long as this at most. */
+const LAST_FRAME_MAX_SECONDS = 30;
 export const TICK_MS = 250;
 export const FETCH_ATTEMPTS = 3;
 /** The wait before the second attempt; it doubles for each one after. */
@@ -355,6 +359,9 @@ interface Run {
   drained: (() => void)[];
   /** A preview stopped reading after the first pictures: this run holds no more than those. */
   capped: boolean;
+  /** Where the playhead was at the last tick, and when it last moved (Date.now()): a stuck video is found by them. */
+  lastAt: number;
+  movedAt: number;
 }
 
 const bytesOf = (items: readonly { bytes: number }[]) =>
@@ -704,6 +711,8 @@ export class RecordedPlayer {
         inBuffer: [],
         drained: [],
         capped: false,
+        lastAt: Number.NaN,
+        movedAt: Date.now(),
       };
       this.run = run;
       this.mse = new MsePlayer(this.options.video, Source, {
@@ -1102,6 +1111,25 @@ export class RecordedPlayer {
     // say so when the hole is more than a moment and not a file already told as removed.
     let index = 0;
     while (index < ranges.length && ranges.end(index) <= at + SKIP_WITHIN_SECONDS) index += 1;
+    // A playing video stops where the last buffered frame of its range begins. That frame lasts
+    // as long as the camera was quiet after it (a stall that ends the file), seconds it may be:
+    // far from the end of the range for the reach above. Stopped there for a moment, with a
+    // picture and footage buffered later, the range is as good as ended.
+    const now = Date.now();
+    if (Math.abs(at - run.lastAt) > 0.001 || video.paused || video.seeking) {
+      run.lastAt = at;
+      run.movedAt = now;
+    }
+    if (
+      index < ranges.length &&
+      ranges.start(index) <= at + 0.05 &&
+      index + 1 < ranges.length &&
+      ranges.end(index) - at <= LAST_FRAME_MAX_SECONDS &&
+      now - run.movedAt >= STUCK_MS &&
+      video.readyState < 3
+    ) {
+      index += 1;
+    }
     if (index < ranges.length && ranges.start(index) > at + 0.05) {
       const to = ranges.start(index);
       if (index > 0 && to - ranges.end(index - 1) > NOTE_GAP_SECONDS) {
@@ -1115,6 +1143,9 @@ export class RecordedPlayer {
         );
         if (untold > NOTE_GAP_SECONDS * 1000) {
           this.options.onNote?.({ kind: 'skipped', fromMs: hole.startMs, toMs: hole.endMs });
+          // The note may have replaced this player (low quality plays over the hole): the video
+          // is the new player's now, and this one writes nothing more to it.
+          if (this.run !== run) return;
         }
       }
       video.currentTime = to;

@@ -69,3 +69,37 @@ export function inBriefHole(q: Qualities, ms: number): boolean {
   const length = holeLength(q, ms);
   return length !== null && length < MIN_HOLE_MS;
 }
+
+/** What to play when the player has skipped over `[fromMs, toMs)` of the quality it was playing. */
+export interface SkipFill {
+  /** Where the other quality starts: where the player stopped. */
+  atMs: number;
+  /** Where the quality wanted plays again: the footage the player jumped to. The other quality stays until then. */
+  untilMs: number;
+  /** A stall of the camera (marked on the picture), not a quality that was not kept (told in words). */
+  stall: boolean;
+}
+
+/**
+ * The player of `wanted` jumped over `[fromMs, toMs)`, as it does when the footage in its buffer
+ * stops and more lies later. The other quality plays that stretch where it has footage at the
+ * place the player stopped. The coverage may say the wanted quality has footage there too (the
+ * player stopped before its recorded end: the last pictures of a segment cannot be played); then
+ * a jump of at least `MIN_HOLE_MS` is still filled, and the picture is marked as a stall. Null
+ * when the player should do what it did (jump), because the other quality has nothing there.
+ */
+export function skipFill(
+  q: Qualities,
+  wanted: StreamRole,
+  fromMs: number,
+  toMs: number,
+): SkipFill | null {
+  if (q.single || toMs <= fromMs) return null;
+  if (!hasFootageAt(q, FILLER[wanted], fromMs)) return null;
+  const length = toMs - fromMs;
+  if (hasFootageAt(q, wanted, fromMs)) {
+    if (length < MIN_HOLE_MS) return null;
+    return { atMs: fromMs, untilMs: toMs, stall: wanted === 'main' && length <= STALL_MAX_MS };
+  }
+  return { atMs: fromMs, untilMs: toMs, stall: wanted === 'main' && inStall(q, fromMs) };
+}
