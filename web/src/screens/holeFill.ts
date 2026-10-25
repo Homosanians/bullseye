@@ -96,8 +96,12 @@ export function skipFill(
 ): SkipFill | null {
   if (q.single || toMs <= fromMs) return null;
   if (!hasFootageAt(q, FILLER[wanted], fromMs)) return null;
-  const length = toMs - fromMs;
-  if (hasFootageAt(q, wanted, fromMs)) {
+  const own = wanted === 'main' ? q.main : q.sub;
+  const holding = own.find((span) => span.startMs <= fromMs && fromMs < span.endMs);
+  if (holding !== undefined) {
+    // The coverage has footage where the player stopped: the hole is what lies past its end, not
+    // the frozen tail before it.
+    const length = toMs - Math.min(holding.endMs, toMs);
     if (length < MIN_HOLE_MS) return null;
     return { atMs: fromMs, untilMs: toMs, stall: wanted === 'main' && length <= STALL_MAX_MS };
   }

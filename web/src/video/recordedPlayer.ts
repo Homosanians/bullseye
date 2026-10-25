@@ -154,6 +154,8 @@ export interface RecordedPlayerOptions {
   onFetched?: (startMs: number, fetchMs: number) => void;
   /** The server answered 401: the session ended. */
   onSessionLost?: () => void;
+  /** One line of what the player did on its own that a report may need (a stuck video moved on). */
+  onDiagnostic?: (line: string) => void;
   /**
    * A preview that has to fetch another file tears the media source down, and the picture with
    * it: this is told to hold the last frame (`true`, before it goes) until the new source has
@@ -1099,9 +1101,23 @@ export class RecordedPlayer {
     }
     this.fill(run);
     this.pump(run);
+    const video = this.options.video;
+    // Where the playhead is and since when it has stood still, for the stuck check below. Kept
+    // up to date also while held or not started, so that the first tick after a long hold does
+    // not find a playhead that "has not moved for minutes".
+    const now = Date.now();
+    if (
+      !(Math.abs(video.currentTime - run.lastAt) <= 0.001) ||
+      video.paused ||
+      video.seeking ||
+      this.held ||
+      run.targetS !== null
+    ) {
+      run.lastAt = video.currentTime;
+      run.movedAt = now;
+    }
     // Held where there is no footage, or not started: nothing to report or move yet.
     if (this.held || run.targetS !== null) return;
-    const video = this.options.video;
     const ranges = mse.buffered;
     let at = video.currentTime;
     this.options.onTime(run.originMs + at * 1000);
@@ -1115,11 +1131,6 @@ export class RecordedPlayer {
     // as long as the camera was quiet after it (a stall that ends the file), seconds it may be:
     // far from the end of the range for the reach above. Stopped there for a moment, with a
     // picture and footage buffered later, the range is as good as ended.
-    const now = Date.now();
-    if (Math.abs(at - run.lastAt) > 0.001 || video.paused || video.seeking) {
-      run.lastAt = at;
-      run.movedAt = now;
-    }
     if (
       index < ranges.length &&
       ranges.start(index) <= at + 0.05 &&
@@ -1128,6 +1139,9 @@ export class RecordedPlayer {
       now - run.movedAt >= STUCK_MS &&
       video.readyState < 3
     ) {
+      this.options.onDiagnostic?.(
+        `playback stuck on the last frame of a stretch; moving on: time ${at.toFixed(3)} s, readyState ${String(video.readyState)}, stretch ends ${ranges.end(index).toFixed(3)} s, next starts ${ranges.start(index + 1).toFixed(3)} s`,
+      );
       index += 1;
     }
     if (index < ranges.length && ranges.start(index) > at + 0.05) {

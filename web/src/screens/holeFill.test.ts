@@ -98,6 +98,16 @@ test('a jump that starts before the end of main in the coverage (the playhead st
   });
 });
 
+test('the badge rule counts the hole past the end of main in the coverage, not the frozen tail before it', () => {
+  const tail: Qualities = {
+    main: [span(0, 100_000), span(100_000 + STALL_MAX_MS - 1000, 400_000)],
+    sub: [span(0, 400_000)],
+    single: false,
+  };
+  // Stopped 20 s before the end of main's footage: the jump is longer than a stall, the hole is not.
+  expect(skipFill(tail, 'main', 80_000, 100_000 + STALL_MAX_MS - 1000)?.stall).toBe(true);
+});
+
 test('a jump of main within footage that is shorter than a hole worth filling is left to the player', () => {
   expect(skipFill(nvt, 'main', at('13:40:04.000'), at('13:40:05.500'))).toBeNull();
 });

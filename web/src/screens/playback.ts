@@ -418,6 +418,9 @@ export function usePlayback({
             }
             setNote(noteText(told, forRole));
           },
+          onDiagnostic: (line) => {
+            console.debug(line);
+          },
           onSessionLost: () => {
             sessionLost.raise();
           },
