@@ -205,12 +205,14 @@ test('the wheel over the scroller never scrolls the grid behind it, not even onc
   await page.setViewportSize({ width: 1100, height: 420 });
   await page.goto('./#/live');
   await expect(page.getByTestId('track').first()).toBeVisible();
-  const main = page.locator('main');
+  // The grid is its own box on a desktop; the screen area around it does not scroll (task L0).
+  const main = page.locator('[data-live-main]');
   const room = await main.evaluate((element) => element.scrollHeight - element.clientHeight);
   expect(room).toBeGreaterThan(40);
   const scrolled = async () => ({
     main: await main.evaluate((element) => element.scrollTop),
     page: await page.evaluate(() => window.scrollY),
+    screen: await page.locator('main').evaluate((element) => element.scrollTop),
   });
 
   const box = await boxOf(page);
@@ -222,7 +224,7 @@ test('the wheel over the scroller never scrolls the grid behind it, not even onc
   for (let step = 0; step < 6; step++) await page.mouse.wheel(0, -400);
   await expect.poll(async () => (await view(page)).top).toBeGreaterThanOrEqual(before.top);
   await page.mouse.wheel(0, -400);
-  expect(await scrolled()).toEqual({ main: 0, page: 0 });
+  expect(await scrolled()).toEqual({ main: 0, page: 0, screen: 0 });
 
   // Over a tile, the grid scrolls.
   const tile = await page
