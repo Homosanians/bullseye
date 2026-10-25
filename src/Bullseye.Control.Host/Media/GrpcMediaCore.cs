@@ -207,6 +207,37 @@ public sealed class GrpcMediaCore : IMediaCore, IDisposable
         }
     }
 
+    /// <summary>
+    /// The media core's answer for the bytes of a still: the place (<paramref name="head"/>) or the init segment and one fragment.
+    /// Like <see cref="GetSegmentAsync"/>, the time limit covers the headers only.
+    /// </summary>
+    public async Task<HttpResponseMessage> GetStillAsync(string camera, string stream, long atMs, string ticket, bool head, CancellationToken cancellation)
+    {
+        RequireId(camera, nameof(camera));
+        RequireStream(stream);
+        ArgumentNullException.ThrowIfNull(ticket);
+        string path = string.Create(CultureInfo.InvariantCulture, $"/stills/{Uri.EscapeDataString(camera)}/{Uri.EscapeDataString(stream)}?at={atMs}");
+        using var request = new HttpRequestMessage(head ? HttpMethod.Head : HttpMethod.Get, path);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ticket);
+
+        using var timeout = new CancellationTokenSource(CallTimeout, _time);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation, timeout.Token);
+        try
+        {
+            HttpResponseMessage response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, linked.Token).ConfigureAwait(false);
+            timeout.Dispose();
+            return response;
+        }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested && !cancellation.IsCancellationRequested)
+        {
+            throw new MediaUnavailableException("The media core did not answer in time.");
+        }
+        catch (HttpRequestException error)
+        {
+            throw new MediaUnavailableException("The media core did not answer.", error);
+        }
+    }
+
     public void Dispose()
     {
         _channel.Dispose();

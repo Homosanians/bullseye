@@ -56,8 +56,6 @@ const NOT_YET_SERVED: readonly string[] = [
   // Phase 1c, Tasks 2 and 4: the event search and the footage days.
   'GET search/events',
   'GET devices/{id}/footage/days',
-  // Phase 1c, Task 5: the still is a media route.
-  'GET devices/{id}/footage/still',
   // Phase 1d, Tasks 12a, 12b, 13 and 15: zones, the review feed, intelligence, the best frame
   // and the snapshot (the last two are media routes).
   'GET devices/{id}/zones',

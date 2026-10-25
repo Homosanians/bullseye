@@ -133,4 +133,11 @@ public interface IMediaCore
 
     /// <summary>The media core's answer for one segment file, headers read and body not yet. The caller disposes it.</summary>
     Task<HttpResponseMessage> GetSegmentAsync(string camera, string stream, long startMs, string ticket, string? range, CancellationToken cancellation);
+
+    /// <summary>
+    /// The media core's answer for the bytes of a still at a moment (Unix milliseconds): with <paramref name="head"/> the place only
+    /// (the time of the keyframe in <c>X-Bullseye-Still-At</c>, no body), otherwise the init segment and the fragment of that keyframe.
+    /// Headers read, body not yet; the status is the media core's as it is, 401 included. The caller disposes it.
+    /// </summary>
+    Task<HttpResponseMessage> GetStillAsync(string camera, string stream, long atMs, string ticket, bool head, CancellationToken cancellation);
 }

@@ -13,6 +13,7 @@ using Bullseye.Control.Host.Media;
 using Bullseye.Control.Host.Network;
 using Bullseye.Control.Host.Notifications;
 using Bullseye.Control.Host.Ptz;
+using Bullseye.Control.Host.Stills;
 using Bullseye.Control.Host.Store;
 using Bullseye.Control.Host.Time;
 using Bullseye.Control.Onvif;
@@ -139,6 +140,30 @@ public static class ControlApp
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
         builder.Services.AddSingleton(services => new VideoMeasurements(services.GetRequiredService<Meter>()));
         builder.Services.AddSingleton(_ => new RecordingRelayLimit());
+        // Stills for search (Phase 1c Task 5): a picture of a recorded keyframe, made by a short ffmpeg run, kept in a capped folder.
+        builder.Services.AddSingleton(_ => new StillRelayLimit());
+        builder.Services.AddSingleton(services => new StillCache(
+            options.DataDirectory,
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
+        builder.Services.AddSingleton(services => new StillMeasurements(services.GetRequiredService<Meter>(), () => services.GetRequiredService<StillCache>().Bytes));
+        builder.Services.AddSingleton(services => new FfmpegStillEncoder(
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
+        builder.Services.AddSingleton<IStillEncoder>(services => services.GetRequiredService<FfmpegStillEncoder>());
+        builder.Services.AddSingleton(services => new StillService(
+            services.GetRequiredService<IMediaCore>(),
+            services.GetRequiredService<MediaTickets>(),
+            services.GetRequiredService<IStillEncoder>(),
+            services.GetRequiredService<StillCache>(),
+            services.GetRequiredService<StillMeasurements>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
+        builder.Services.AddHostedService(services => new StillSweeper(
+            services.GetRequiredService<StillCache>(),
+            services.GetRequiredService<IMediaCore>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
         // What the open live sockets have done, and the box's own CPU, for the stats overlay (task 88).
         builder.Services.AddSingleton(services => new RelayRegistry(services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new CpuMeter(services.GetRequiredService<TimeProvider>()));
@@ -547,6 +572,7 @@ public static class ControlApp
         PtzApi.Map(api);
         SettingsApi.Map(api);
         VideoApi.Map(api);
+        FootageSearchApi.Map(api);
         StreamStatsApi.Map(api);
         EventsApi.Map(api);
         LogsApi.Map(api);
