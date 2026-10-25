@@ -65,7 +65,8 @@
 
 /*
  * The current screen's slots. Empty, they take no room at all, so a screen that fills nothing
- * has the top bar it always had. The start slot gives way before the health indicator does.
+ * has the top bar it always had. The start slot gives way before the health indicator does (min-width 0; the content truncates its own
+ * text, so a focus ring is never clipped).
  */
 .startSlot {
   display: flex;
@@ -73,7 +74,6 @@
   gap: var(--space-2);
   flex: 0 1 auto;
   min-width: 0;
-  overflow: hidden;
   padding: 0 var(--space-2);
 }
 
@@ -90,7 +90,7 @@
 
 @media (max-width: 599px) {
   /* A start slot that replaces the title: the site cell steps aside and the slot takes its room. */
-  .replaceTitle .site {
+  .replaceTitle:has(.startSlot:not(:empty)) .site {
     display: none;
   }
 

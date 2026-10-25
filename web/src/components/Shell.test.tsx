@@ -118,10 +118,10 @@ test('a screen can fill the top bars start and end slots and they empty when it 
   const bar = screen.getByRole('banner');
   expect(within(bar).getByRole('button', { name: 'All cameras' })).toBeInTheDocument();
   expect(within(bar).getByRole('button', { name: 'View options' })).toBeInTheDocument();
-  // The start slot is after the site name; the end slot is before the bar's own children.
+  // The start slot is after the site name; the end slot is after the bar's own children.
   const text = bar.textContent;
   expect(text.indexOf('Home')).toBeLessThan(text.indexOf('All cameras'));
-  expect(text.indexOf('View options')).toBeLessThan(text.indexOf('health'));
+  expect(text.indexOf('health')).toBeLessThan(text.indexOf('View options'));
 
   rerender(
     <TopBarSlotsProvider>

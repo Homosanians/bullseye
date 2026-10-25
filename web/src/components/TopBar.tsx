@@ -10,7 +10,7 @@ export interface TopBarProps {
   userName?: string;
   /** Extra content of the right group, before the avatar. */
   children?: ReactNode;
-  /** Where the current screen puts its controls: after the site name, and before the children. */
+  /** Where the current screen puts its controls: after the site name, and after everything else (after the health dot). */
   startSlotRef?: Ref<HTMLDivElement>;
   endSlotRef?: Ref<HTMLDivElement>;
   /** On a phone the start slot takes the place of the title (the site name). */
@@ -35,13 +35,13 @@ export function TopBar({
       </div>
       <div ref={startSlotRef} className={styles.startSlot} />
       <div className={styles.end}>
-        <div ref={endSlotRef} className={styles.endSlot} />
         {children}
         {userName && (
           <span className={styles.avatar}>
             <span className="sr-only">Signed in as {userName}</span>
           </span>
         )}
+        <div ref={endSlotRef} className={styles.endSlot} />
       </div>
     </header>
   );

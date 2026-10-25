@@ -11,6 +11,7 @@ const TOPBAR_HEIGHT = 50;
 for (const viewport of [
   { width: 1440, height: 900 },
   { width: 390, height: 844 },
+  { width: 360, height: 800 },
 ] as const) {
   test.describe(`at ${viewport.width} px`, () => {
     test.use({ viewport });
