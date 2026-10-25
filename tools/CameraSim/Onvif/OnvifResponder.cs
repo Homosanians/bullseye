@@ -151,7 +151,7 @@ public sealed partial class OnvifResponder(SimulatedCamera camera, TimeProvider 
                 : NoProfile(),
             "GetVideoEncoderConfigurations" when !media2 || !camera.HasSecondMediaService => NotSupported(name),
             "GetVideoEncoderConfigurations" => Find(token) is { } profile
-                ? Ok("<tr2:GetVideoEncoderConfigurationsResponse>" + Media2Configuration(profile) + "</tr2:GetVideoEncoderConfigurationsResponse>")
+                ? Ok("<tr2:GetVideoEncoderConfigurationsResponse>" + (camera.ListsEveryEncoderConfiguration ? string.Concat(camera.Profiles.Select(Media2Configuration)) : Media2Configuration(profile)) + "</tr2:GetVideoEncoderConfigurationsResponse>")
                 : NoProfile(),
             "SetVideoEncoderConfiguration" when media2 && !camera.HasSecondMediaService => NotSupported(name),
             "SetVideoEncoderConfiguration" => SetEncoder(call),
@@ -413,7 +413,7 @@ public sealed partial class OnvifResponder(SimulatedCamera camera, TimeProvider 
     }
 
     /// <summary>The size the stream has, and a smaller one. Real lists are not sorted either.</summary>
-    private string Resolutions(SimulatedProfile profile) =>
+    private string Resolutions(SimulatedProfile profile) => camera.OffersNoResolutions ? string.Empty :
         Resolution(profile.Width, profile.Height) + Resolution(profile.Width / 2, profile.Height / 2) + string.Concat(camera.ExtraResolutions.Select(size => Resolution(size.Width, size.Height)));
 
     private static string Resolution(int width, int height) =>

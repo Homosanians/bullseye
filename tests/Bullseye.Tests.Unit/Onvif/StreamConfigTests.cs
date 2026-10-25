@@ -279,6 +279,44 @@ public class StreamConfigTests
     }
 
     [Fact]
+    public async Task A_camera_that_lists_every_encoder_configuration_gives_the_sub_stream_its_own_values()
+    {
+        SimulatedCamera camera = SimulatedCamera.Cam2 with { ListsEveryEncoderConfiguration = true };
+        (StreamConfig config, _) = await ConfigFor(camera);
+
+        EncoderSettings sub = await config.GetCurrentAsync("sub", None);
+        EncoderSettings main = await config.GetCurrentAsync("main", None);
+
+        Assert.Equal((640, 360), (sub.Width, sub.Height));
+        Assert.Equal((1280, 720), (main.Width, main.Height));
+    }
+
+    [Fact]
+    public async Task Setting_the_sub_stream_of_a_camera_that_lists_every_configuration_leaves_the_main_stream_alone()
+    {
+        SimulatedCamera camera = SimulatedCamera.Cam2 with { ListsEveryEncoderConfiguration = true };
+        (StreamConfig config, _) = await ConfigFor(camera);
+        EncoderSettings mainBefore = await config.GetCurrentAsync("main", None);
+
+        EncoderSettings after = (await config.ApplyAsync("sub", new EncoderSettings(FrameRate: 10), None))!;
+
+        Assert.Equal((640, 360, 10), (after.Width, after.Height, after.FrameRate));
+        Assert.Equal(mainBefore, await config.GetCurrentAsync("main", None));
+    }
+
+    [Fact]
+    public async Task A_camera_whose_options_list_no_resolution_offers_none_and_still_reports_the_one_it_holds()
+    {
+        (StreamConfig config, _) = await ConfigFor(SimulatedCamera.Cam2 with { OffersNoResolutions = true });
+
+        EncoderCapabilities offered = await config.GetOptionsAsync("sub", None);
+        EncoderSettings current = await config.GetCurrentAsync("sub", None);
+
+        Assert.All(offered.Codecs, codec => Assert.Empty(codec.Resolutions));
+        Assert.Equal((640, 360), (current.Width, current.Height));
+    }
+
+    [Fact]
     public void A_request_is_worded_from_its_own_values_and_never_from_a_cameras_words()
     {
         Assert.Equal("2560×1440 at 25 fps for H.265", EncoderWords.Describe(new EncoderSettings("H265", 2560, 1440, 25)));
