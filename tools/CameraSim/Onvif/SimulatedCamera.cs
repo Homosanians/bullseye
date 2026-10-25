@@ -402,6 +402,18 @@ public sealed record SimulatedCamera(
         PtzAdvertisedOnPlainHttp = true,
     };
 
+    /// <summary>The port of <see cref="PtzRelativeOnly"/>. It does not follow the PTZ cameras' ports.</summary>
+    public const int PtzRelativeOnlyPort = 8450;
+
+    /// <summary>The port of <see cref="PtzSwapped"/>. It does not follow the PTZ cameras' ports.</summary>
+    public const int PtzSwappedPort = 8451;
+
+    /// <summary>A PTZ camera that only takes steps: no continuous move (the node lists none and ContinuousMove is refused), RelativeMove, AbsoluteMove and presets work.</summary>
+    public static SimulatedCamera PtzRelativeOnly { get; } = Cam1 with { Name = "Sim ptz relative only", Model = "H264 PTZ Steps", Ptz = new SimulatedPtz { RelativeOnly = true } };
+
+    /// <summary>A cheap camera whose controls go the wrong way: its pan and tilt are crossed, and what it is told for up it does downwards.</summary>
+    public static SimulatedCamera PtzSwapped { get; } = Cam1 with { Name = "Sim ptz swapped", Model = "H264 PTZ Swapped", Ptz = new SimulatedPtz { SwapsAxes = true, InvertsTilt = true } };
+
     /// <summary>The port of <see cref="Wide"/>. It does not follow the first port.</summary>
     public const int WidePort = 8447;
 

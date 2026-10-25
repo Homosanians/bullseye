@@ -78,6 +78,11 @@ public static class SettingsCodec
         new Plain<bool>(SettingPaths.ThumbnailsFollowPlayback, layer => layer.ThumbnailsFollowPlayback, (layer, value) => layer with { ThumbnailsFollowPlayback = value }, Kinds.Boolean, settings => settings.ThumbnailsFollowPlayback),
         new Plain<PictureFit>(SettingPaths.LiveFit, layer => layer.LiveFit, (layer, value) => layer with { LiveFit = value }, Kinds.PictureFit, settings => settings.LiveFit),
         new Plain<TimeSpan>(SettingPaths.PtzReturnHomeAfter, layer => layer.PtzReturnHomeAfter, (layer, value) => layer with { PtzReturnHomeAfter = value }, Kinds.Seconds, settings => settings.PtzReturnHomeAfter),
+        new Plain<bool>(SettingPaths.PtzSwapAxes, layer => layer.PtzSwapAxes, (layer, value) => layer with { PtzSwapAxes = value }, Kinds.Boolean, settings => settings.PtzSwapAxes),
+        new Plain<bool>(SettingPaths.PtzInvertPan, layer => layer.PtzInvertPan, (layer, value) => layer with { PtzInvertPan = value }, Kinds.Boolean, settings => settings.PtzInvertPan),
+        new Plain<bool>(SettingPaths.PtzInvertTilt, layer => layer.PtzInvertTilt, (layer, value) => layer with { PtzInvertTilt = value }, Kinds.Boolean, settings => settings.PtzInvertTilt),
+        new Plain<PtzPad>(SettingPaths.PtzPad, layer => layer.PtzPad, (layer, value) => layer with { PtzPad = value }, Kinds.PtzPad, settings => settings.PtzPad),
+        new Plain<double>(SettingPaths.PtzButtonSpeed, layer => layer.PtzButtonSpeed, (layer, value) => layer with { PtzButtonSpeed = value }, Kinds.Number, settings => settings.PtzButtonSpeed),
         new Plain<CameraTimestamps>(SettingPaths.Timestamps, layer => layer.Timestamps, (layer, value) => layer with { Timestamps = value }, Kinds.Timestamps, settings => settings.Timestamps),
         new Plain<TimeSpan>(SettingPaths.OfflineAfter, layer => layer.OfflineAfter, (layer, value) => layer with { OfflineAfter = value }, Kinds.Seconds, settings => settings.OfflineAfter),
         new Reference<string>(SettingPaths.PublicUrl, layer => layer.PublicUrl, (layer, value) => layer with { PublicUrl = value }, Kinds.PublicUrl, settings => settings.PublicUrl is null ? null : PublicUrlText(settings.PublicUrl)),
@@ -370,6 +375,11 @@ public static class SettingsCodec
             ("contain", Settings.PictureFit.Contain),
             ("cover", Settings.PictureFit.Cover),
             ("stretch", Settings.PictureFit.Stretch));
+
+        public static readonly Codec<PtzPad> PtzPad = Names(
+            ("joystick", Settings.PtzPad.Joystick),
+            ("buttons", Settings.PtzPad.Buttons));
+
         public static readonly Codec<CameraTimestamps> Timestamps = Names(
             ("auto", CameraTimestamps.Auto),
             ("camera", CameraTimestamps.Camera),

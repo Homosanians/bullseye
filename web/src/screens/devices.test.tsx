@@ -62,6 +62,7 @@ test('the filter column is a named region with a heading per group and counts', 
   for (const heading of [
     'Filters',
     'Status',
+    'Alerts',
     'Model',
     'Recording mode',
     'Recording resolution',
@@ -155,6 +156,107 @@ test('"Needs its login" keeps the cameras health names, and the row is marked', 
   expect(await rowNames()).toEqual(['Workshop']);
   expect(screen.getByRole('row', { name: /Workshop/ })).toHaveTextContent('needs its login');
   expect(window.location.hash).toBe('#/devices?login=needs');
+});
+
+test('a camera health names gets an alert badge after its name, and its dot and status stay the connection', async () => {
+  const user = userEvent.setup();
+  const box = createMockControlPlane(Date.now(), { retentionStrategy: 'days' });
+  box.raiseCameraAlert('workshop', 'camera-refused');
+  box.raiseCameraAlert('workshop', 'camera-not-recorded');
+  box.raiseCameraAlert('yard', 'stream-stopped', undefined, 'warning');
+  renderDevices({ box });
+  await table();
+
+  const workshop = await screen.findByRole('row', { name: /Workshop/ });
+  const badge = within(workshop).getByRole('button', { name: '2 alerts on Workshop' });
+  expect(badge).toHaveTextContent('2 alerts');
+  // One alert says "Alert"; a camera health does not name has no badge.
+  const yard = screen.getByRole('row', { name: /Yard/ });
+  expect(within(yard).getByRole('button', { name: 'Alert on Yard' })).toHaveTextContent('Alert');
+  expect(
+    within(screen.getByRole('row', { name: /Stairs/ })).queryByRole('button', { name: /alert/i }),
+  ).not.toBeInTheDocument();
+  // The status is still the connection: an alert does not turn the camera's state into one.
+  expect(workshop).toHaveTextContent(/online|connecting|unreachable/i);
+  expect(workshop).not.toHaveTextContent('Needs attention');
+
+  // The tip lists each alert in the top bar's words, and the badge is described by it.
+  // The badge is a button, so the keyboard reaches it, and its focus opens the tip.
+  act(() => {
+    badge.focus();
+  });
+  const tip = await screen.findByRole('tooltip');
+  expect(badge).toHaveAccessibleDescription('A camera was refused A camera is not recorded');
+  expect(
+    within(tip)
+      .getAllByRole('listitem')
+      .map((item) => item.textContent),
+  ).toEqual(['A camera was refused', 'A camera is not recorded']);
+
+  // Escape closes it.
+  await user.keyboard('{Escape}');
+  expect(tip).not.toBeVisible();
+});
+
+test('an info alert gives no badge and no count, and a warning does', async () => {
+  const box = createMockControlPlane(Date.now(), { retentionStrategy: 'days' });
+  box.raiseCameraAlert('gate', 'camera-clock-rate-corrected', undefined, 'info');
+  renderDevices({ box, refreshMs: 50 });
+  await table();
+
+  expect(
+    await within(filters()).findByRole('checkbox', { name: 'With alerts (0)' }),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /^Alert on / })).not.toBeInTheDocument();
+
+  // A warning on the same camera is shown, and only it.
+  box.raiseCameraAlert('gate', 'stream-stopped', undefined, 'warning');
+  expect(
+    await screen.findByRole('button', { name: 'Alert on Gate' }, { timeout: 3000 }),
+  ).toBeInTheDocument();
+});
+
+test('"With alerts" is a group of its own, keeps the cameras health names, and lives in the address', async () => {
+  const user = userEvent.setup();
+  const box = createMockControlPlane(Date.now(), { retentionStrategy: 'days' });
+  box.raiseCameraAlert('workshop', 'camera-refused');
+  box.raiseCameraAlert('yard', 'stream-stopped', undefined, 'warning');
+  renderDevices({ box });
+  await table();
+
+  const group = await within(filters()).findByRole('checkbox', { name: 'With alerts (2)' });
+  // Not among the connection states.
+  expect(
+    within(filters()).getByRole('heading', { name: 'Status' }).parentElement,
+  ).not.toContainElement(group);
+  await user.click(group);
+
+  expect((await rowNames()).sort()).toEqual(['Workshop', 'Yard']);
+  expect(window.location.hash).toBe('#/devices?alerts=with');
+
+  // A status filter narrows it further; the alert group is another source, not a status.
+  await user.click(within(filters()).getByRole('checkbox', { name: /^Unreachable/ }));
+  expect(window.location.hash).toBe('#/devices?status=unreachable&alerts=with');
+  // Workshop is the demo's unreachable camera: the two groups together keep exactly it.
+  expect(await rowNames()).toEqual(['Workshop']);
+});
+
+test('an address with the alerts filter opens the filtered list, and the grid and the phone cards carry the badge', async () => {
+  const user = userEvent.setup();
+  const box = createMockControlPlane(Date.now(), { retentionStrategy: 'days' });
+  box.raiseCameraAlert('workshop', 'camera-needs-login');
+  window.history.replaceState(null, '', '#/devices?alerts=with');
+  renderDevices({ box });
+
+  expect(await rowNames()).toEqual(['Workshop']);
+  expect(
+    await within(filters()).findByRole('checkbox', { name: 'With alerts (1)', checked: true }),
+  ).toBeInTheDocument();
+
+  await user.click(within(filters()).getByRole('radio', { name: 'Grid' }));
+  const grid = screen.getByRole('list', { name: 'Cameras' });
+  expect(within(grid).getAllByRole('listitem')).toHaveLength(1);
+  expect(within(grid).getByRole('button', { name: 'Alert on Workshop' })).toBeInTheDocument();
 });
 
 test('the grid shows the same cameras as live pictures with their names, with the same filters', async () => {

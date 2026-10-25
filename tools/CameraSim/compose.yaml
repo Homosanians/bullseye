@@ -49,6 +49,10 @@
 #     8448  ptz slow    a PTZ camera over HTTPS that takes 1.5 s over every request (published on 8605, CAMERASIM_ONVIF_PTZ_SLOW_PUBLISH)
 #     8449  ptz address a PTZ camera over HTTPS that names its PTZ service http://...:80, as Dahua does
 #                      (published on 8606, CAMERASIM_ONVIF_PTZ_ADDRESS_PUBLISH)
+#     8450  ptz steps   a PTZ camera that only takes steps: no continuous move, RelativeMove and presets work
+#                      (published on 8611, CAMERASIM_ONVIF_PTZ_RELATIVE_PUBLISH)
+#     8451  ptz swapped a PTZ camera whose controls go the wrong way: pan and tilt crossed, and tilt inverted
+#                      (published on 8612, CAMERASIM_ONVIF_PTZ_SWAPPED_PUBLISH)
 #     8452-8458  PTZ cameras, cam1 again with a PTZ service (published on 8596-8602, CAMERASIM_ONVIF_PTZ_PUBLISH):
 #                      8452 ptz (position, absolute, field-of-view moves, named presets, working home),
 #                      8453 fixed slots (drops the name given to a preset), 8454 blind (no position, no
@@ -108,6 +112,9 @@ services:
       # The two HTTPS PTZ cameras of Task 72 (slow to answer; names its PTZ service on plain HTTP, port 80).
       - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_PTZ_SLOW_PUBLISH:-8605}:8448"
       - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_PTZ_ADDRESS_PUBLISH:-8606}:8449"
+      # The two PTZ cameras of Task 89 (only takes steps; controls go the wrong way).
+      - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_PTZ_RELATIVE_PUBLISH:-8611}:8450"
+      - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_PTZ_SWAPPED_PUBLISH:-8612}:8451"
     volumes:
       - ./mediamtx.yml:/mediamtx.yml:ro
       - media:/media:ro

@@ -72,6 +72,8 @@ const CHOICE_WORDS: Record<string, string> = {
   dmy: 'Day, month, year',
   mdy: 'Month, day, year',
   ymd: 'Year, month, day',
+  joystick: 'Joystick',
+  buttons: 'Buttons',
 };
 
 export interface Caption {

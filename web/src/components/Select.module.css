@@ -31,6 +31,7 @@
 
 .filled {
   border-color: transparent;
+  border-bottom-color: var(--color-border-control);
   background: var(--color-surface-control);
   color: var(--color-text-primary);
 }

@@ -36,6 +36,21 @@ public sealed record SimulatedPtz
     /// <summary>True: the node does not say how many presets it holds (it lists 0), so a full table shows only when SetPreset is refused.</summary>
     public bool HidesPresetLimit { get; init; }
 
+    /// <summary>True: the node lists no continuous space and ContinuousMove is refused; only RelativeMove, AbsoluteMove and the presets move it (a camera that takes steps).</summary>
+    public bool RelativeOnly { get; init; }
+
+    /// <summary>True: the node lists no relative space and RelativeMove is refused; ContinuousMove moves it.</summary>
+    public bool NoRelativeMove { get; init; }
+
+    /// <summary>True: pan and tilt are crossed in ContinuousMove and RelativeMove (what it is told for up it does as left or right), as a cheap camera's can be.</summary>
+    public bool SwapsAxes { get; init; }
+
+    /// <summary>True: a pan to the right moves it left, in ContinuousMove and RelativeMove (after any swap).</summary>
+    public bool InvertsPan { get; init; }
+
+    /// <summary>True: a tilt up moves it down, in ContinuousMove and RelativeMove (after any swap).</summary>
+    public bool InvertsTilt { get; init; }
+
     /// <summary>How many presets the camera holds at most.</summary>
     public int PresetSlots { get; init; } = 8;
 
@@ -115,8 +130,16 @@ internal sealed class SimulatedPtzState(SimulatedPtz behaviour, TimeProvider tim
     {
         lock (_gate)
         {
-            Begin(null, velocity, timeout);
+            Begin(null, Orient(velocity), timeout);
         }
+    }
+
+    /// <summary>What this camera does for a pan and tilt it is told: crossed and turned the way its flags say. Zoom is as told.</summary>
+    private SimulatedPosition Orient(SimulatedPosition asked)
+    {
+        double pan = Behaviour.SwapsAxes ? asked.Tilt : asked.Pan;
+        double tilt = Behaviour.SwapsAxes ? asked.Pan : asked.Tilt;
+        return asked with { Pan = Behaviour.InvertsPan ? -pan : pan, Tilt = Behaviour.InvertsTilt ? -tilt : tilt };
     }
 
     public void MoveTo(SimulatedPosition target)
@@ -131,6 +154,7 @@ internal sealed class SimulatedPtzState(SimulatedPtz behaviour, TimeProvider tim
     {
         lock (_gate)
         {
+            delta = Orient(delta);
             SimulatedPosition now = PositionAt(time.GetUtcNow());
             Begin((now with { Pan = now.Pan + delta.Pan, Tilt = now.Tilt + delta.Tilt, Zoom = now.Zoom + delta.Zoom }).Clamped(), default, Behaviour.MoveTime);
         }

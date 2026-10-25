@@ -37,6 +37,11 @@ export const CAMERA_PANEL_PATHS = [
   'cameras.tls_trust',
   'liveview.quality',
   'ptz.return_home_after',
+  'ptz.swap_axes',
+  'ptz.invert_pan',
+  'ptz.invert_tilt',
+  'ptz.pad',
+  'ptz.button_speed',
   'liveview.fit',
   'clock.sync',
 ] as const;

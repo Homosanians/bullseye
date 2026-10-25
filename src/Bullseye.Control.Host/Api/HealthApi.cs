@@ -1,6 +1,7 @@
 using System.Globalization;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Domain.Time;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Media;
 using Bullseye.Control.Host.Store;
@@ -75,7 +76,7 @@ public static class HealthApi
 /// camera's id or null. An alert's <c>since</c> is when the media core says it began, or else when
 /// this report first saw it; an alert that goes away and comes back starts again.
 /// </summary>
-public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsStore settings, ControlDatabase database, TimeProvider time, Ptz.PtzStopAlerts? ptzStops = null, CaseStore? cases = null)
+public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsStore settings, ControlDatabase database, TimeProvider time, Ptz.PtzStopAlerts? ptzStops = null, Time.CameraClockWatch? clocks = null, CaseStore? cases = null)
 {
     private readonly Lock _gate = new();
     private Dictionary<(string Kind, string? Camera), DateTimeOffset> _seen = [];
@@ -186,6 +187,24 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
             if (ids.Contains(cameraId))
             {
                 alerts.Add((AlertKinds.PtzStopFailing, false, "A stop could not be sent to this camera for a minute. If it is moving, it may keep moving: check the camera and its network. Bullseye keeps trying.", cameraId, since));
+            }
+        }
+
+        // A camera's clock: its name and what is wrong, never the camera's own words or its address (Task 34).
+        foreach (CameraRecord camera in all)
+        {
+            if (clocks?.StatusOf(camera.Id) is not { } clock)
+            {
+                continue;
+            }
+
+            if (clock is { State: ClockState.Drifting, Offset: { } offset })
+            {
+                alerts.Add((AlertKinds.CameraClockDrift, false, $"The clock of {camera.Name} is {TimeApi.Describe(offset)} the box's. Set the camera's clock from its panel.", camera.Id, null));
+            }
+            else if (clock.State == ClockState.Refused)
+            {
+                alerts.Add((AlertKinds.CameraClockRefused, false, $"The box could not set the clock of {camera.Name}. {clock.Problem}", camera.Id, null));
             }
         }
 

@@ -8,7 +8,7 @@ import {
   DEFAULT_SORT,
   EMPTY_FILTERS,
   devicesHref,
-  needingLogin,
+  alertsByCamera,
   resolutionClass,
   type DeviceFilters,
   type ResolutionClass,
@@ -36,9 +36,7 @@ export interface CameraStates {
 
 /** The ids of the cameras the health report has an alert about. */
 export function camerasWithAlerts(health: Health | null): Set<string> {
-  return new Set(
-    (health?.alerts ?? []).flatMap((alert) => (alert.cameraId === null ? [] : [alert.cameraId])),
-  );
+  return new Set(alertsByCamera(health).keys());
 }
 
 export function cameraStates(devices: readonly Device[], health: Health | null): CameraStates {
@@ -60,25 +58,15 @@ const listOf = (filters: Partial<DeviceFilters>) =>
   });
 
 /**
- * Where each count leads: the Devices list filtered by that state. The cameras that need
- * attention have a filter of their own when every one of them needs its login; otherwise no
- * single filter matches them, and the count leads to the whole list.
+ * Where each count leads: the Devices list filtered by that state. The alerts have a filter of
+ * their own ("With alerts"), apart from the states, so that the count and the list agree.
  */
-export function stateHrefs(
-  devices: readonly Device[],
-  health: Health | null,
-): Record<keyof CameraStates, string> {
-  const ids = new Set(devices.map((device) => device.id));
-  const alerted = [...camerasWithAlerts(health)].filter((id) => ids.has(id));
-  const login = needingLogin(health);
+export function stateHrefs(): Record<keyof CameraStates, string> {
   return {
     online: listOf({ status: ['online'] }),
     unreachable: listOf({ status: ['unreachable'] }),
     needsAttention: listOf({ status: ['needs-attention'] }),
-    alerts:
-      alerted.length > 0 && alerted.every((id) => login.has(id))
-        ? listOf({ needsLogin: true })
-        : listOf({}),
+    alerts: listOf({ alerts: true }),
   };
 }
 

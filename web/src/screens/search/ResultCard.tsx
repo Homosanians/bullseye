@@ -1,0 +1,76 @@
+import { Server, VideoOff } from 'lucide-react';
+import { Icon } from '../../components/Icon';
+import { EventGlyph } from '../../events/EventGlyph';
+import { isMarkSource, kindLook } from '../../events/eventKinds';
+import { StillImage } from '../../search/StillImage';
+import { formatClock } from '../../time/boxTime';
+import type { ResultProps } from './ResultRow';
+import { accessOf, durationWords, kindWords, shortNoPlay, sourceWords } from './searchWords';
+import styles from './search.module.css';
+
+/**
+ * One result in the detections grid: a 16:9 picture slot with the camera and the time at its top
+ * left, the kind's glyph at the bottom left and the confidence at the bottom right when the
+ * camera sent one. The same facts follow in words, for a screen reader.
+ */
+export function ResultCard({ hit, cameraName, onOpen }: ResultProps) {
+  const { event, details } = hit;
+  const access = accessOf(hit);
+  const look = isMarkSource(event.source) ? kindLook(event.source, event.kind) : null;
+  const start = Date.parse(event.start);
+  const time = formatClock(start, { seconds: true });
+  const name = event.cameraId === null ? 'The box' : cameraName;
+  const note = shortNoPlay(access);
+  const words = [
+    `${name} at ${time}`,
+    `${kindWords(event.source, event.kind)}, ${sourceWords(event.source)}`,
+    durationWords(start, event.end === null ? null : Date.parse(event.end)),
+    ...(details.confidence === null
+      ? []
+      : [`${String(Math.round(details.confidence * 100))}% sure`]),
+    ...(note === null ? [] : [note]),
+  ].join('. ');
+  const picture = (
+    <span className={styles.cardPicture}>
+      {access === 'play' ? (
+        <StillImage cameraName={cameraName} time={time} />
+      ) : (
+        <span className={styles.cardNoPicture} aria-hidden="true">
+          <Icon icon={access === 'no-camera' ? Server : VideoOff} />
+          <span>{name}</span>
+          <span>{time}</span>
+        </span>
+      )}
+      <span className={styles.cardKind} aria-hidden="true">
+        {look && <EventGlyph look={look} />}
+        <span className={styles.cardKindWord}>{kindWords(event.source, event.kind)}</span>
+      </span>
+      {details.confidence !== null && (
+        <span className={styles.cardConfidence} aria-hidden="true">
+          {Math.round(details.confidence * 100)}%
+        </span>
+      )}
+    </span>
+  );
+  return (
+    <li className={styles.card}>
+      {access === 'no-camera' ? (
+        <div className={styles.cardBody}>
+          {picture}
+          <span className="sr-only">{words}</span>
+        </div>
+      ) : (
+        <button
+          type="button"
+          className={styles.cardBody}
+          onClick={() => {
+            onOpen(hit);
+          }}
+        >
+          {picture}
+          <span className="sr-only">{words}</span>
+        </button>
+      )}
+    </li>
+  );
+}
