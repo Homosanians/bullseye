@@ -66,6 +66,8 @@ public static class NoticeTexts
             CameraEventKinds.Tamper => ("tamper", $"{at} The camera says it was covered, moved or blurred."),
             CameraEventKinds.AudioAlarm => ("loud sound", at),
             CameraEventKinds.IoInput => ("input", $"{at} A wired input changed."),
+            CameraEventKinds.Face => ("face", at),
+            CameraEventKinds.Plate => ("licence plate", at),
             CameraEventKinds.LineCross => ("line crossed", at),
             CameraEventKinds.Intrusion => ("someone in a protected area", at),
             _ => (kind, at),

@@ -143,8 +143,8 @@ public static class NotificationRules
     }
 
     /// <summary>
-    /// Whether the trigger has a row in the user's matrix (the ruling on Q3 and Q20): the camera triggers and the recorder not
-    /// answering are listed for everyone, the rest for admins.
+    /// Whether the trigger has a row in the user's matrix (the ruling on Q3 and Q20): the camera triggers (offline, online and
+    /// every camera-event row) and the recorder not answering are listed for everyone, the rest for admins.
     /// </summary>
     public static bool IsListedFor(bool isAdmin, string trigger)
     {
@@ -193,7 +193,7 @@ public sealed class NoticeCoalescer
 {
     public static readonly TimeSpan Window = TimeSpan.FromMinutes(5);
 
-    /// <summary>The most notices one user is sent in an hour, over every trigger and camera.</summary>
+    /// <summary>The most notices one user is sent in an hour. Camera events count in a bucket of their own and every other trigger in another, so a busy scene cannot hold back a camera offline.</summary>
     public const int MaxPerHour = 60;
 
     private static readonly TimeSpan Hour = TimeSpan.FromHours(1);
@@ -219,7 +219,8 @@ public sealed class NoticeCoalescer
                 _slots[key] = slot;
             }
 
-            Queue<DateTimeOffset> sent = SentBy(userId);
+            string bucket = userId + (NotificationTriggers.IsCameraEvent(trigger) ? "\u0001events" : "\u0001box");
+            Queue<DateTimeOffset> sent = SentBy(bucket);
             while (sent.Count > 0 && now - sent.Peek() >= Hour)
             {
                 sent.Dequeue();
@@ -236,10 +237,10 @@ public sealed class NoticeCoalescer
             {
                 // Over the cap: the notice is held, and the first one held in an hour asks for a summary to be sent in its place.
                 slot.Held++;
-                if (!_caps.TryGetValue(userId, out CapState? cap))
+                if (!_caps.TryGetValue(bucket, out CapState? cap))
                 {
                     cap = new CapState();
-                    _caps[userId] = cap;
+                    _caps[bucket] = cap;
                 }
 
                 cap.Held++;
@@ -257,7 +258,7 @@ public sealed class NoticeCoalescer
             slot.LastSent = now;
             sent.Enqueue(now);
             int overCap = 0;
-            if (_caps.TryGetValue(userId, out CapState? state))
+            if (_caps.TryGetValue(bucket, out CapState? state))
             {
                 overCap = state.Held;
                 state.Held = 0;

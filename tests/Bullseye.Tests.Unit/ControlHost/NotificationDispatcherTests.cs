@@ -505,6 +505,29 @@ public sealed class NotificationDispatcherTests
     }
 
     [Fact]
+    public async Task Sixty_camera_events_in_an_hour_do_not_hold_back_a_camera_offline_and_past_their_cap_they_fold_into_one_summary()
+    {
+        var push = new FakeNotificationChannel("push");
+        await using ControlHostFixture host = await HostAsync(push);
+        NotificationDispatcher dispatcher = host.Services.GetRequiredService<NotificationDispatcher>();
+        string admin = AdminId(host);
+
+        for (int camera = 0; camera < 70; camera++)
+        {
+            await HandleAsync(dispatcher, RaiseCameraEvent(host, "onvif_profile_m", "person", $"cam-{camera}"));
+        }
+
+        Assert.Equal(NoticeCoalescer.MaxPerHour + 1, push.Calls.Count);
+        Assert.Equal(NoticeCoalescer.MaxPerHour, push.Calls.Count(call => call.Notice.Trigger == "onvif_profile_m.person"));
+        Assert.Equal("More notifications waiting", push.Calls[^1].Notice.Title);
+
+        // A camera going offline is delivered at once: the events' cap is theirs alone.
+        await HandleAsync(dispatcher, Raise(host, SystemEventKinds.CameraOffline, "gate"));
+        Assert.Equal("camera_offline", push.Calls[^1].Notice.Trigger);
+        Assert.Equal(admin, push.Calls[^1].UserId);
+    }
+
+    [Fact]
     public async Task A_person_event_is_delivered_to_each_user_whose_matrix_has_the_row_on_and_whose_scope_holds_the_camera()
     {
         var push = new FakeNotificationChannel("push");

@@ -232,4 +232,42 @@ public sealed class NotificationRulesTests
         Assert.True(coalescer.Offer("u", "camera_offline", "cam-0", Start.AddHours(1).AddSeconds(1)).Send);
         Assert.True(coalescer.Offer("someone-else", "camera_offline", "cam-0", Start.AddSeconds(30)).Send);
     }
+
+    [Fact]
+    public void Camera_events_have_an_hourly_cap_of_their_own_and_never_hold_back_a_camera_offline()
+    {
+        var coalescer = new NoticeCoalescer();
+        int sent = 0;
+        int summaries = 0;
+        for (int camera = 0; camera < 100; camera++)
+        {
+            CoalesceDecision decision = coalescer.Offer("u", "onvif_profile_m.person", $"cam-{camera}", Start.AddSeconds(camera));
+            sent += decision.Send ? 1 : 0;
+            summaries += decision.Summarise ? 1 : 0;
+        }
+
+        Assert.Equal(NoticeCoalescer.MaxPerHour, sent);
+        Assert.Equal(1, summaries);
+        Assert.True(coalescer.Offer("u", "camera_offline", "cam-0", Start.AddSeconds(200)).Send);
+        Assert.True(coalescer.Offer("u", "recorder_unreachable", null, Start.AddSeconds(201)).Send);
+
+        // The camera events' own cap still holds the next one back, with no second summary in the hour.
+        CoalesceDecision held = coalescer.Offer("u", "onvif_profile_m.person", "cam-200", Start.AddSeconds(300));
+        Assert.False(held.Send);
+        Assert.False(held.Summarise);
+    }
+
+    [Fact]
+    public void The_box_cap_does_not_hold_back_camera_events()
+    {
+        var coalescer = new NoticeCoalescer();
+        for (int camera = 0; camera < 100; camera++)
+        {
+            coalescer.Offer("u", "camera_offline", $"cam-{camera}", Start.AddSeconds(camera));
+        }
+
+        Assert.True(coalescer.Offer("u", "onvif_profile_m.person", "cam-0", Start.AddSeconds(200)).Send);
+        Assert.True(coalescer.Offer("u", "camera_offline", "cam-0", Start.AddHours(1).AddSeconds(1)).Send);
+        Assert.True(coalescer.Offer("someone-else", "camera_offline", "cam-0", Start.AddSeconds(30)).Send);
+    }
 }
