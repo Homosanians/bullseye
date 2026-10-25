@@ -136,6 +136,8 @@ public sealed class MediaControlTests : IAsyncDisposable
         Assert.Equal(("gate", Wire.StreamRole.Main, Wire.StreamStatusState.Receiving, "avc1.64001F", 640), (stream.CameraId, stream.Role, stream.State, stream.Codec, stream.Width));
         Assert.Equal(25, stream.FramesPerSecond, precision: 3);
         Assert.Equal(1, stream.GopSeconds, precision: 3);
+        Assert.True(stream.FramesReceived > 0);
+        Assert.True(stream.FramesWritten <= stream.FramesReceived);
         Assert.Equal(At(99 * F).ToUtc().ToUnixTimeMilliseconds(), stream.LastFrameUnixMs);
         Wire.CameraState camera = Assert.Single(status.Cameras);
         Assert.Equal(("gate", 4L, string.Empty), (camera.CameraId, camera.RunsVersion, camera.RefusedReason));

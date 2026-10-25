@@ -9,6 +9,7 @@ import {
   type Device,
   type DeviceStatus,
   type Health,
+  type HealthAlert,
   type RecordingMode,
 } from '../../api/types';
 import type { SortState } from '../../components/Table';
@@ -37,6 +38,11 @@ export interface DeviceFilters {
   resolution: ResolutionClass[];
   /** Only the cameras whose login cannot be opened. */
   needsLogin: boolean;
+  /**
+   * Only the cameras the health report raises an alert about. Kept apart from `status`: an
+   * alert is another source than the connection state.
+   */
+  alerts: boolean;
 }
 
 export const EMPTY_FILTERS: DeviceFilters = {
@@ -46,6 +52,7 @@ export const EMPTY_FILTERS: DeviceFilters = {
   mode: [],
   resolution: [],
   needsLogin: false,
+  alerts: false,
 };
 
 export type DevicesView = 'list' | 'grid';
@@ -94,6 +101,7 @@ export function parseDevicesPath(path: string): DevicesAddress {
       mode: only(RECORDING_MODES, params.getAll('mode')),
       resolution: only(RESOLUTION_CLASSES, params.getAll('resolution')),
       needsLogin: params.get('login') === 'needs',
+      alerts: params.get('alerts') === 'with',
     },
     view: params.get('view') === 'grid' ? 'grid' : 'list',
     sort: sortKey
@@ -120,6 +128,7 @@ export function devicesHref({ filters, view, sort, openId }: DevicesAddress): st
   all('mode', filters.mode);
   all('resolution', filters.resolution);
   if (filters.needsLogin) params.append('login', 'needs');
+  if (filters.alerts) params.append('alerts', 'with');
   if (view === 'grid') params.append('view', 'grid');
   if (sort && !(sort.key === DEFAULT_SORT.key && sort.direction === DEFAULT_SORT.direction)) {
     params.append('sort', sort.key);
@@ -150,13 +159,14 @@ function matchesQuery(device: Device, query: string): boolean {
   );
 }
 
-type Group = 'status' | 'model' | 'mode' | 'resolution' | 'needsLogin';
+type Group = 'status' | 'model' | 'mode' | 'resolution' | 'needsLogin' | 'alerts';
 
 /** Whether the device passes every filter but `skip`'s (a facet's count leaves its own group out). */
 function passes(
   device: Device,
   filters: DeviceFilters,
   needsLogin: ReadonlySet<string>,
+  alerted: ReadonlySet<string>,
   skip?: Group,
 ): boolean {
   const within = <Value>(group: Group, chosen: readonly Value[], value: Value) =>
@@ -167,7 +177,8 @@ function passes(
     within('model', filters.model, device.model) &&
     within('mode', filters.mode, device.recordingMode) &&
     within('resolution', filters.resolution, resolutionClass(device)) &&
-    (skip === 'needsLogin' || !filters.needsLogin || needsLogin.has(device.id))
+    (skip === 'needsLogin' || !filters.needsLogin || needsLogin.has(device.id)) &&
+    (skip === 'alerts' || !filters.alerts || alerted.has(device.id))
   );
 }
 
@@ -179,8 +190,9 @@ export function applyFilters(
   devices: readonly Device[],
   filters: DeviceFilters,
   needsLogin: ReadonlySet<string>,
+  alerted: ReadonlySet<string>,
 ): Device[] {
-  return devices.filter((device) => passes(device, filters, needsLogin));
+  return devices.filter((device) => passes(device, filters, needsLogin, alerted));
 }
 
 export interface FacetOption {
@@ -197,6 +209,8 @@ export interface Facets {
   mode: FacetOption[];
   resolution: FacetOption[];
   needsLogin: { count: number; checked: boolean };
+  /** Cameras the health report has an alert about; a group of its own, apart from the states. */
+  alerts: { count: number; checked: boolean };
 }
 
 /**
@@ -209,6 +223,7 @@ export function facets(
   devices: readonly Device[],
   filters: DeviceFilters,
   needsLogin: ReadonlySet<string>,
+  alerted: ReadonlySet<string>,
 ): Facets {
   function group<Value extends string>(
     name: Group,
@@ -217,7 +232,7 @@ export function facets(
     valueOf: (device: Device) => string,
     label: (value: Value) => string,
   ): FacetOption[] {
-    const kept = devices.filter((device) => passes(device, filters, needsLogin, name));
+    const kept = devices.filter((device) => passes(device, filters, needsLogin, alerted, name));
     return values.map((value) => ({
       value,
       label: label(value),
@@ -234,7 +249,12 @@ export function facets(
   const models = [...new Set([...devices.map((device) => device.model), ...filters.model])].sort(
     (a, b) => text.compare(a, b),
   );
-  const loginKept = devices.filter((device) => passes(device, filters, needsLogin, 'needsLogin'));
+  const loginKept = devices.filter((device) =>
+    passes(device, filters, needsLogin, alerted, 'needsLogin'),
+  );
+  const alertsKept = devices.filter((device) =>
+    passes(device, filters, needsLogin, alerted, 'alerts'),
+  );
   return {
     status: group(
       'status',
@@ -270,6 +290,10 @@ export function facets(
     needsLogin: {
       count: loginKept.filter((device) => needsLogin.has(device.id)).length,
       checked: filters.needsLogin,
+    },
+    alerts: {
+      count: alertsKept.filter((device) => alerted.has(device.id)).length,
+      checked: filters.alerts,
     },
   };
 }
@@ -376,6 +400,22 @@ export function cameraHealth(health: Health | null, cameraId: string): CameraHea
     certificateRefused:
       own.find((alert) => alert.kind === 'camera-certificate-untrusted')?.message ?? null,
   };
+}
+
+/**
+ * The health alerts that name a camera, by the camera's id, in the order the report gives them.
+ * Only warnings and errors: an `info` alert is worth knowing and needs nothing done, so (as in
+ * the top bar) it makes no badge, no filter match and no count.
+ */
+export function alertsByCamera(health: Health | null): Map<string, HealthAlert[]> {
+  const byCamera = new Map<string, HealthAlert[]>();
+  for (const alert of health?.alerts ?? []) {
+    if (alert.cameraId === null || alert.severity === 'info') continue;
+    const own = byCamera.get(alert.cameraId);
+    if (own) own.push(alert);
+    else byCamera.set(alert.cameraId, [alert]);
+  }
+  return byCamera;
 }
 
 /** The ids of the cameras whose login cannot be opened. */

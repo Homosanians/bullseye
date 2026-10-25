@@ -208,7 +208,7 @@ public class PtzApiTests
         await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
         RouteEndpoint[] routes = [.. rig.Host.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>().Where(endpoint => (endpoint.RoutePattern.RawText ?? string.Empty).Contains("/ptz/", StringComparison.Ordinal))];
 
-        Assert.Equal(13, routes.Length);
+        Assert.Equal(14, routes.Length);
         foreach (RouteEndpoint route in routes)
         {
             AccessAction action = route.Metadata.GetMetadata<Access.ActionMetadata>()!.Action;
@@ -260,6 +260,245 @@ public class PtzApiTests
 
         Assert.Contains("stop", stop.GetProperty("note").GetString(), StringComparison.Ordinal);
         Assert.Equal(first, await PositionAsync(rig.Responder));
+    }
+
+    [Fact]
+    public async Task A_move_and_a_stop_say_where_their_time_went_in_the_server_timing_header()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
+
+        using HttpResponseMessage moved = await rig.Client.PostAsJsonAsync(Base + "move", new { pan = 0.5, timeoutMs = 300 });
+        using HttpResponseMessage stopped = await rig.Client.PostAsJsonAsync(Base + "stop", new { });
+
+        foreach (HttpResponseMessage response in new[] { moved, stopped })
+        {
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            string timing = string.Join(", ", response.Headers.GetValues("Server-Timing"));
+            Assert.Matches("^prepare;dur=\\d+\\.\\d, queue;dur=\\d+\\.\\d, send;dur=\\d+\\.\\d$", timing);
+        }
+    }
+
+    [Fact]
+    public async Task Pan_and_tilt_are_swapped_and_inverted_by_the_camera_s_settings_in_one_place()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzSwapped);
+        PtzPosition start = await PositionAsync(rig.Responder);
+
+        // The camera as it is: told to pan right, it tilts.
+        await PostAsync(rig, "move", new { pan = 1, timeoutMs = 600 });
+        await Task.Delay(250);
+        await PostAsync(rig, "stop");
+        PtzPosition crossed = await PositionAsync(rig.Responder);
+        Assert.Equal(start.Pan!.Value, crossed.Pan!.Value, 0.02);
+        Assert.NotEqual(start.Tilt!.Value, crossed.Tilt!.Value, 0.05);
+
+        rig.Responder.ResetPtz();
+        rig.Host.Services.GetRequiredService<SettingsStore>().UpdateCamera("gate", new Dictionary<string, JsonElement>
+        {
+            ["ptz.swap_axes"] = JsonDocument.Parse("true").RootElement,
+            ["ptz.invert_tilt"] = JsonDocument.Parse("true").RootElement,
+        });
+        await PostAsync(rig, "move", new { pan = 1, timeoutMs = 600 });
+        await Task.Delay(250);
+        await PostAsync(rig, "stop");
+        PtzPosition panned = await PositionAsync(rig.Responder);
+
+        Assert.True(panned.Pan!.Value - start.Pan!.Value > 0.05);
+        Assert.Equal(start.Tilt!.Value, panned.Tilt!.Value, 0.02);
+    }
+
+    [Fact]
+    public async Task Reading_the_capabilities_opens_the_session_once_per_idle_period_and_backs_off_for_a_minute_after_a_failed_opening()
+    {
+        var responder = new OnvifResponder(SimulatedCamera.PtzFull, TimeProvider.System);
+        int opened = 0;
+        bool refuse = false;
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(services =>
+        {
+            services.RemoveAll<OnvifConnector>();
+            services.AddSingleton<OnvifConnector>(_ => _ =>
+            {
+                Interlocked.Increment(ref opened);
+                return refuse ? throw new HttpRequestException("no answer") : new SimulatedCameraHandler(responder);
+            });
+            services.RemoveAll<PtzOptions>();
+            services.AddSingleton(FastOptions);
+        });
+        await host.SignInAsync();
+        host.Services.GetRequiredService<CameraStore>().Add(
+            new CameraRecord("gate", "Gate", "CameraSim", "PTZ", "192.0.2.10", new Uri("http://192.0.2.10:8581/onvif/device_service"), "main", "sub", host.Time.GetUtcNow()),
+            new CameraSecret("viewer", CameraPassword, new Uri("rtsp://192.0.2.10/main"), new Uri("rtsp://192.0.2.10/sub")));
+        PtzSessions sessions = host.Services.GetRequiredService<PtzSessions>();
+        using (HttpResponseMessage tested = await host.Client.PostAsJsonAsync(Base + "self-test", new { consent = true }))
+        {
+            Assert.Equal(HttpStatusCode.OK, tested.StatusCode);
+        }
+
+        async Task ReadAsync()
+        {
+            using HttpResponseMessage response = await host.Client.GetAsync(Base + "capabilities");
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        }
+
+        async Task OpenedAsync(int expected)
+        {
+            for (int i = 0; i < 100 && Volatile.Read(ref opened) < expected; i++)
+            {
+                await Task.Delay(20);
+            }
+
+            await Task.Delay(150);
+            Assert.Equal(expected, Volatile.Read(ref opened));
+        }
+
+        // The self-test's warm-up period is over a few idle periods on.
+        host.Time.Advance(TimeSpan.FromSeconds(10));
+        sessions.Invalidate("gate");
+        int before = Volatile.Read(ref opened);
+        await ReadAsync();
+        await OpenedAsync(before + 1);
+
+        // Another read inside the period (the blocked poll) opens nothing.
+        sessions.Invalidate("gate");
+        await ReadAsync();
+        await OpenedAsync(before + 1);
+
+        // A new idle period: once more, and the camera now refuses.
+        host.Time.Advance(TimeSpan.FromSeconds(6));
+        await ReadAsync();
+        await OpenedAsync(before + 2);
+        sessions.Invalidate("gate");
+        refuse = true;
+        host.Time.Advance(TimeSpan.FromSeconds(6));
+        await ReadAsync();
+        await OpenedAsync(before + 3);
+
+        // After the failure: nothing for a minute, then another try.
+        host.Time.Advance(TimeSpan.FromSeconds(30));
+        await ReadAsync();
+        await OpenedAsync(before + 3);
+        host.Time.Advance(TimeSpan.FromSeconds(31));
+        await ReadAsync();
+        await OpenedAsync(before + 4);
+    }
+
+    [Fact]
+    public async Task The_swapped_camera_is_nudged_and_centred_the_way_it_is_asked_once_swap_and_invert_are_set()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzSwapped);
+        rig.Host.Services.GetRequiredService<SettingsStore>().UpdateCamera("gate", new Dictionary<string, JsonElement>
+        {
+            ["ptz.swap_axes"] = JsonDocument.Parse("true").RootElement,
+            ["ptz.invert_tilt"] = JsonDocument.Parse("true").RootElement,
+        });
+        PtzPosition start = await PositionAsync(rig.Responder);
+
+        // A nudge to the right pans right and does not tilt; a nudge up tilts up and does not pan.
+        await PostAsync(rig, "nudge", new { pan = 1 });
+        PtzPosition right = await PositionAsync(rig.Responder);
+        Assert.True(right.Pan!.Value - start.Pan!.Value > 0.005);
+        Assert.Equal(start.Tilt!.Value, right.Tilt!.Value, 0.001);
+        await PostAsync(rig, "nudge", new { tilt = 1 });
+        PtzPosition up = await PositionAsync(rig.Responder);
+        Assert.True(up.Tilt!.Value - right.Tilt!.Value > 0.005);
+        Assert.Equal(right.Pan!.Value, up.Pan!.Value, 0.001);
+
+        // A click at the right edge, at the middle height, brings that point to the middle: pan right, no tilt.
+        await PostAsync(rig, "center", new { x = 1.0, y = 0.5 });
+        PtzPosition centred = await PositionAsync(rig.Responder);
+        Assert.True(centred.Pan!.Value - up.Pan!.Value > 0.02);
+        Assert.Equal(up.Tilt!.Value, centred.Tilt!.Value, 0.001);
+        // A click at the top, at the middle width: tilt up, no pan.
+        await PostAsync(rig, "center", new { x = 0.5, y = 0.0 });
+        PtzPosition top = await PositionAsync(rig.Responder);
+        Assert.True(top.Tilt!.Value - centred.Tilt!.Value > 0.01);
+        Assert.Equal(centred.Pan!.Value, top.Pan!.Value, 0.001);
+    }
+
+    [Fact]
+    public async Task A_global_axis_setting_applies_to_every_camera_that_does_not_set_its_own()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
+        rig.Host.Services.GetRequiredService<SettingsStore>().UpdateGlobal(new Dictionary<string, JsonElement> { ["ptz.invert_pan"] = JsonDocument.Parse("true").RootElement });
+        PtzPosition start = await PositionAsync(rig.Responder);
+
+        await PostAsync(rig, "move", new { pan = 1, timeoutMs = 600 });
+        await Task.Delay(250);
+        await PostAsync(rig, "stop");
+
+        Assert.True((await PositionAsync(rig.Responder)).Pan < start.Pan - 0.05);
+    }
+
+    [Fact]
+    public async Task A_nudge_is_a_small_relative_step_on_a_camera_that_has_one()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
+        PtzPosition before = await PositionAsync(rig.Responder);
+
+        JsonElement nudged = await PostAsync(rig, "nudge", new { pan = 1 });
+        PtzPosition after = await PositionAsync(rig.Responder);
+
+        Assert.True(nudged.GetProperty("ok").GetBoolean());
+        Assert.Equal("fov", nudged.GetProperty("method").GetString());
+        Assert.InRange(after.Pan!.Value - before.Pan!.Value, 0.005, 0.2);
+        Assert.Equal(before.Tilt!.Value, after.Tilt!.Value, 0.001);
+    }
+
+    [Fact]
+    public async Task A_nudge_on_a_camera_with_no_relative_move_is_a_continuous_move_that_ends_by_itself()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull with { Ptz = new SimulatedPtz { NoRelativeMove = true } });
+        PtzPosition before = await PositionAsync(rig.Responder);
+
+        JsonElement nudged = await PostAsync(rig, "nudge", new { tilt = 1 });
+        await Task.Delay(700);
+        PtzPosition after = await PositionAsync(rig.Responder);
+
+        Assert.Equal("timed", nudged.GetProperty("method").GetString());
+        Assert.InRange(after.Tilt!.Value - before.Tilt!.Value, 0.03, 0.3);
+        Assert.Equal(after, await PositionAsync(rig.Responder));
+    }
+
+    [Fact]
+    public async Task A_nudge_on_the_camera_that_only_takes_steps_works_and_a_move_is_refused()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzRelativeOnly);
+
+        JsonElement caps = await JsonAsync(await rig.Client.GetAsync(Base + "capabilities"));
+        JsonElement nudged = await PostAsync(rig, "nudge", new { tilt = -1 });
+        JsonElement moved = await PostAsync(rig, "move", new { pan = 0.5 }, HttpStatusCode.UnprocessableEntity);
+
+        Assert.False(caps.GetProperty("offer").GetProperty("move").GetBoolean());
+        Assert.True(caps.GetProperty("offer").GetProperty("nudge").GetBoolean());
+        Assert.True(nudged.GetProperty("ok").GetBoolean());
+        Assert.Equal("urn:bullseye:problem:ptz-unsupported", moved.GetProperty("type").GetString());
+    }
+
+    [Theory]
+    [InlineData("""{}""")]
+    [InlineData("""{"pan":0,"tilt":0,"zoom":0}""")]
+    [InlineData("""{"pan":2}""")]
+    [InlineData("""{"tilt":-1.5}""")]
+    public async Task A_nudge_with_no_direction_or_an_impossible_one_is_refused_before_the_camera_is_asked(string json)
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
+        PtzPosition before = await PositionAsync(rig.Responder);
+
+        using HttpResponseMessage response = await rig.Client.PostAsync(Base + "nudge", new StringContent(json, System.Text.Encoding.UTF8, "application/json"));
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal(before, await PositionAsync(rig.Responder));
+    }
+
+    [Fact]
+    public async Task A_viewer_may_not_nudge()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
+        BecomeRole(rig.Host, "Viewer");
+
+        using HttpResponseMessage response = await rig.Client.PostAsJsonAsync(Base + "nudge", new { pan = 1 });
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
     [Theory]

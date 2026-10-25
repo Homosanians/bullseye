@@ -81,7 +81,7 @@ test('with everything served: the clock, storage, the oldest recording, cameras 
     ['1Unreachable', '#/devices?status=unreachable'],
     // Cellar is connecting, which needs nothing of anyone; no camera has an alert.
     ['0Needs attention', '#/devices?status=needs-attention'],
-    ['0With alerts', '#/devices'],
+    ['0With alerts', '#/devices?alerts=with'],
   ]);
   const chips = within(cards).getByRole('list', { name: 'By resolution' });
   expect(
@@ -230,11 +230,11 @@ test('the cameras the health report has an alert about need attention, and lead 
   );
   expect(await within(login).findByRole('link', { name: '2 With alerts' })).toHaveAttribute(
     'href',
-    '#/devices?login=needs',
+    '#/devices?alerts=with',
   );
   cleanup();
 
-  // No single filter matches a login and a refused camera: the whole list.
+  // A login and a refused camera lead to the same filter: the alerts are one source.
   const mixed = await renderCards(
     boxWith({
       health: health([alert('workshop', 'camera-needs-login'), alert('yard', 'camera-refused')]),
@@ -242,8 +242,30 @@ test('the cameras the health report has an alert about need attention, and lead 
   );
   expect(await within(mixed).findByRole('link', { name: '2 With alerts' })).toHaveAttribute(
     'href',
-    '#/devices',
+    '#/devices?alerts=with',
   );
+});
+
+test('an info alert about a camera is not counted as an alert, a warning is', async () => {
+  const health = (severity: string) => () =>
+    json(200, {
+      status: 'ok',
+      alerts: [
+        {
+          kind: 'camera-clock-rate-corrected',
+          severity,
+          message: 'The camera clock was corrected.',
+          cameraId: 'workshop',
+          since: new Date(NOW).toISOString(),
+        },
+      ],
+      storage: null,
+    });
+  const info = await renderCards(boxWith({ health: health('info') }));
+  expect(await within(info).findByRole('link', { name: '0 With alerts' })).toBeInTheDocument();
+  cleanup();
+  const warning = await renderCards(boxWith({ health: health('warning') }));
+  expect(await within(warning).findByRole('link', { name: '1 With alerts' })).toBeInTheDocument();
 });
 
 test('the oldest recording is one footage extent per camera, and no coverage', async () => {
@@ -381,7 +403,9 @@ test('cameras by state, and by the class of their main stream', () => {
     needsAttention: 0,
     alerts: 1,
   });
-  expect(stateHrefs(devices, health).alerts).toBe('#/devices');
+  // The alerts always lead to the list filtered to them, whatever kind the alerts are.
+  expect(stateHrefs().alerts).toBe('#/devices?alerts=with');
+  expect(stateHrefs().online).toBe('#/devices?status=online');
   // Unreachable and needs-attention are counted apart, never as one.
   const mixed = [
     camera('unreachable', 1080),

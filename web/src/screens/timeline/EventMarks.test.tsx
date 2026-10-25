@@ -591,3 +591,83 @@ test('A_socket_event_far_from_the_view_is_pruned_at_once_when_there_are_more_tha
   await zoomOut();
   expect(face()).toHaveLength(0);
 }, 30_000);
+
+// ---------- The gap chip beside the marks ----------
+
+function inGap() {
+  const time = new TimeCell();
+  const at = NOW - 20 * MINUTE;
+  time.set(at);
+  const onJump = vi.fn();
+  return {
+    onJump,
+    props: {
+      playback: { time, at },
+      neighbours: {
+        inGap: true,
+        next: NOW - 10 * MINUTE,
+        previous: null,
+        previousEnd: null,
+      },
+      onJump,
+    } satisfies Partial<TimeScrollerProps>,
+  };
+}
+
+test('The_gap_chip_is_compact_keeps_clear_of_the_marks_column_and_names_the_gap', async () => {
+  const { props } = inGap();
+  scroller({ props });
+  await marks();
+
+  const chip = screen.getByTestId('gap-chip');
+  expect(chip).toHaveTextContent(/^next \d{1,2}:\d{2} [AP]M$/);
+  expect(chip).toHaveAttribute('aria-label', expect.stringMatching(/^No footage [^a-z0-9]+ next /));
+  // The marks' column is the scale's edge: the chip says so, and the stylesheet keeps it clear.
+  expect(chip).toHaveAttribute('data-marks');
+});
+
+test('A_press_on_the_gap_chip_is_not_a_gesture_of_the_scale_that_holds_the_marks', async () => {
+  const { props, onJump } = inGap();
+  const { onPlayAt } = scroller({ props });
+  await marks();
+  rects();
+
+  const chip = screen.getByTestId('gap-chip');
+  // The host owns the pointer here: without the chip stopping it, a press and release would be
+  // a tap on the scale, which picks a moment.
+  fireEvent.pointerDown(chip, { pointerId: 1, pointerType: 'mouse', button: 0, clientY: y(15) });
+  fireEvent.pointerUp(chip, { pointerId: 1, pointerType: 'mouse', button: 0, clientY: y(15) });
+  expect(onPlayAt).not.toHaveBeenCalled();
+
+  await userEvent.click(chip);
+  expect(onJump).toHaveBeenCalledExactlyOnceWith(NOW - 10 * MINUTE);
+});
+
+test('A_mark_in_the_chips_band_still_opens_and_does_not_jump', async () => {
+  const { props, onJump } = inGap();
+  const { sockets } = scroller({ props });
+  await marks();
+  say(
+    sockets,
+    event('offline', { kind: 'tamper', start: new Date(NOW - 18 * MINUTE).toISOString() }),
+  );
+
+  const mark = screen
+    .getAllByTestId('event-mark')
+    .find((one) => one.getAttribute('data-kind') === 'tamper');
+  await userEvent.click(mark as HTMLElement);
+  expect(screen.getByRole('dialog')).toBeInTheDocument();
+  expect(onJump).not.toHaveBeenCalled();
+});
+
+test('A_wheel_over_the_gap_chip_still_scrolls_the_scale', async () => {
+  const { props } = inGap();
+  scroller({ props });
+  await marks();
+  rects();
+  const before = topOf();
+
+  fireEvent.wheel(screen.getByTestId('gap-chip'), { deltaY: 200 });
+
+  expect(topOf()).toBeLessThan(before);
+});

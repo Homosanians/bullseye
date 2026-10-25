@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi, type MockInstance } from 'vitest';
 import type { RecordedSegment } from '../api/types';
+import { FIRST_FRAME_SLOW_MS } from './firstFrame';
 import { PREVIEW_SLOW_MS } from './previewSeeker';
 import { FakeVideo, fakeSourceClass, pieceSpan, recordedFile } from './fakes';
 import {
@@ -1105,6 +1106,9 @@ test('a preview outside the buffer fetches the file, holds the last frame until 
   expect(hold.mock.calls).toEqual([[true]]);
   await box.settle();
   await landed;
+  // The new source is in and placed, but has shown nothing: the old frame is still held.
+  expect(hold.mock.calls).toEqual([[true]]);
+  box.video.present(1200);
 
   expect(hold.mock.calls).toEqual([[true], [false]]);
   expect(box.fetched.at(-1)?.start).toBe(T0 + 20 * 60 * SECOND);
@@ -1148,8 +1152,80 @@ test('a player that replaces one whose frame is held lets the frame go with its 
   expect(hold).not.toHaveBeenCalled();
   await box.settle();
 
+  // The first picture of its own, not the source being placed, lets the frame go.
+  expect(hold).not.toHaveBeenCalled();
+  box.video.present(1200);
+
   expect(hold.mock.calls).toEqual([[false]]);
   expect(box.video.paused).toBe(true);
+});
+
+test('a new stream that shows no frame keeps the old one held and says it is loading, until a frame shows', async () => {
+  const hold = vi.fn();
+  const box = setup(HOUR_OF_FOOTAGE, { holdPicture: hold, holdingPicture: true });
+
+  void box.player.seek(T0 + 20 * 60 * SECOND);
+  await box.settle();
+  expect(box.states.at(-1)).toBe('playing');
+
+  await vi.advanceTimersByTimeAsync(FIRST_FRAME_SLOW_MS + 10);
+  // Slow: the frame is not let go to the background; the picture says it is catching up.
+  expect(box.states.at(-1)).toBe('loading');
+  await vi.advanceTimersByTimeAsync(FIRST_FRAME_SLOW_MS * 10);
+  expect(hold).not.toHaveBeenCalled();
+
+  box.video.present(1200);
+  expect(hold.mock.calls).toEqual([[false]]);
+  expect(box.states.at(-1)).toBe('playing');
+});
+
+test('a seek to a time that is not buffered holds the frame on screen until the new source shows one', async () => {
+  const hold = vi.fn();
+  const box = setup(HOUR_OF_FOOTAGE, { holdPicture: hold });
+  void box.player.seek(T0 + 70_020);
+  await box.settle();
+  // The first start held nothing: there was no picture to hold.
+  expect(hold).not.toHaveBeenCalled();
+
+  void box.player.seek(T0 + 20 * 60 * SECOND);
+  // Told before the source goes.
+  expect(hold.mock.calls).toEqual([[true]]);
+  await box.settle();
+  expect(hold.mock.calls).toEqual([[true]]);
+  box.video.present(1200);
+
+  expect(hold.mock.calls).toEqual([[true], [false]]);
+  expect(box.video.paused).toBe(false);
+});
+
+test('a seek that replaces one still waiting for its frame leaves one wait, not two', async () => {
+  const hold = vi.fn();
+  const box = setup(HOUR_OF_FOOTAGE, { holdPicture: hold, holdingPicture: true });
+  void box.player.seek(T0 + 20 * 60 * SECOND);
+  await box.settle();
+  expect(box.video.frameCallbacksWaiting).toBe(1);
+
+  void box.player.seek(T0 + 40 * 60 * SECOND);
+  await box.settle();
+
+  expect(box.video.frameCallbacksWaiting).toBe(1);
+  expect(hold).not.toHaveBeenCalled();
+  box.video.present(2400);
+  expect(hold.mock.calls).toEqual([[false]]);
+});
+
+test('stopping while the old frame waits for the new one lets it go once, and nothing later calls back', async () => {
+  const hold = vi.fn();
+  const box = setup(HOUR_OF_FOOTAGE, { holdPicture: hold, holdingPicture: true });
+  void box.player.seek(T0 + 20 * 60 * SECOND);
+  await box.settle();
+
+  box.player.stop();
+  box.video.present(1200);
+  await vi.advanceTimersByTimeAsync(FIRST_FRAME_SLOW_MS * 2);
+
+  expect(hold.mock.calls).toEqual([[false]]);
+  expect(box.video.frameCallbacksWaiting).toBe(0);
 });
 
 test('stopping during a preview that holds the frame lets the frame go', async () => {

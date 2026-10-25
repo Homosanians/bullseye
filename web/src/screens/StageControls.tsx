@@ -6,6 +6,7 @@ import { SegmentedControl } from '../components/SegmentedControl';
 import type { ZoomStore } from '../video/zoomStore';
 import styles from './screens.module.css';
 import { ShortcutsHelp } from './ShortcutsHelp';
+import { StatsButton } from './StatsOverlay';
 import { useStageKeys } from './stageKeys';
 import { CENTRE_HINT } from './ptz/ptzText';
 import { useFullscreen } from './useFullscreen';
@@ -59,11 +60,13 @@ export interface StageControlsProps {
  * Holds the picture on screen: a copy of the frame in front, drawn over both videos. The
  * stream goes on underneath, so the hand-over between the two videos (livePlayer.ts) is not
  * disturbed, and taking the copy away is live again at once. False where no frame can be
- * copied, and then nothing is paused.
+ * copied, and then nothing is paused. With `toDisplaySize` the copy is no bigger than the canvas is
+ * shown (its box in device pixels): a 4K frame held for a moment on a small tile is not 33 MB.
  */
 export function holdFrame(
   video: HTMLVideoElement | null,
   canvas: HTMLCanvasElement | null,
+  toDisplaySize = false,
 ): boolean {
   // HAVE_CURRENT_DATA: a decoded frame is there to copy.
   if (!video || !canvas || video.readyState < 2) return false;
@@ -75,8 +78,17 @@ export function holdFrame(
     return false;
   }
   if (!context) return false;
-  canvas.width = video.videoWidth;
-  canvas.height = video.videoHeight;
+  let scale = 1;
+  if (toDisplaySize && canvas.clientWidth > 0 && canvas.clientHeight > 0) {
+    const ratio = window.devicePixelRatio || 1;
+    scale = Math.min(
+      1,
+      (canvas.clientWidth * ratio) / video.videoWidth,
+      (canvas.clientHeight * ratio) / video.videoHeight,
+    );
+  }
+  canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+  canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
   try {
     context.drawImage(video, 0, 0, canvas.width, canvas.height);
   } catch {
@@ -160,6 +172,7 @@ export function StageControls({
           </button>
         )}
         <span className={styles.stageBarEnd}>
+          <StatsButton mode="live" />
           <ShortcutsHelp mode="live" />
           {ptz && (
             <button

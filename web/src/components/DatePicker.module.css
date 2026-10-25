@@ -147,7 +147,7 @@
 .dateDay[data-selected],
 .dateMonthCell[aria-pressed='true'] {
   border-color: var(--color-accent);
-  background: var(--color-accent);
+  background: var(--color-accent-fill);
   color: var(--color-text-on-accent);
   font-weight: var(--font-weight-bold);
 }
