@@ -693,6 +693,8 @@ test('PTZ on a phone: a 96 px pad (the stage is short), the presets in a sheet, 
   // The presets are a sheet behind their button, not docked over the picture.
   await expect(page.getByTestId('ptz-panel')).toHaveCount(0);
   await page.getByRole('button', { name: 'Presets', exact: true }).tap();
+  // A tap is a tap: the sheet opens and no hover menu does.
+  await expect(page.getByRole('menu', { name: 'Presets' })).toHaveCount(0);
   const sheet = page.getByRole('dialog', { name: 'Presets' });
   await expect(sheet.getByRole('list', { name: 'Presets' })).toBeVisible();
   await expectNoSidewaysScroll(page, 'PTZ presets sheet');

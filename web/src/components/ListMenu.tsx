@@ -27,6 +27,8 @@ export interface ListMenuProps {
   /** Opened by the pointer resting on its control: it holds no focus and the keys of the view still work. */
   hover?: boolean;
   className?: string;
+  /** A list of commands: plain menu items, none of them checked (the first is the one the keys start on). */
+  plain?: boolean;
 }
 
 /**
@@ -46,20 +48,34 @@ export function ListMenu({
   takeFocus = false,
   hover = false,
   className,
+  plain = false,
 }: ListMenuProps) {
   const id = useId();
-  const checked = Math.max(
-    options.findIndex((option) => option.value === value),
-    0,
-  );
-  const [active, setActive] = useState(checked);
+  const checked = plain
+    ? -1
+    : Math.max(
+        options.findIndex((option) => option.value === value),
+        0,
+      );
+  const [active, setActive] = useState(Math.max(checked, 0));
   const items = useRef<(HTMLLIElement | null)[]>([]);
 
   useEffect(() => {
-    if (takeFocus) items.current[checked]?.focus();
+    if (takeFocus) items.current[Math.max(checked, 0)]?.focus();
     // Only when the menu opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // A list that is read while the menu is open (the presets) replaces the rows: the keys' focus is put back.
+  useEffect(() => {
+    if (!takeFocus) return;
+    const at = Math.min(active, options.length - 1);
+    if (!items.current.some((item) => item !== null && item === document.activeElement)) {
+      items.current[Math.max(at, 0)]?.focus();
+    }
+    // Only when the rows change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [options]);
 
   const move = (to: number) => {
     const at = Math.min(options.length - 1, Math.max(0, to));
@@ -123,15 +139,15 @@ export function ListMenu({
       }}
     >
       {options.map((option, index) => (
-        // eslint-disable-next-line jsx-a11y/click-events-have-key-events -- the menu's keys pick
+        // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- the menu's keys pick
         <li
           key={option.value}
           id={`${id}-${String(index)}`}
           ref={(element) => {
             items.current[index] = element;
           }}
-          role="menuitemradio"
-          aria-checked={index === checked}
+          role={plain ? 'menuitem' : 'menuitemradio'}
+          aria-checked={plain ? undefined : index === checked}
           tabIndex={index === active ? 0 : -1}
           data-active={index === active ? '' : undefined}
           className={styles.option}

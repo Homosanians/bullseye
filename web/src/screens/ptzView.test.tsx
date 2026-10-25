@@ -812,14 +812,58 @@ test('a preset that something uses lists the uses, and force is sent only after 
   });
 });
 
-test('a slot camera that cannot remove presets offers no Delete', async () => {
-  await renderPtz('orchard', async (client) => {
-    await client.testPtz('orchard', true);
+test('a slot camera that cannot remove presets shows Delete off, with the reason, and it asks nothing', async () => {
+  const { client } = await renderPtz('orchard', async (c) => {
+    await c.testPtz('orchard', true);
   });
+  const user = await showPtz();
+  const remove = vi.spyOn(client, 'deletePtzPreset');
+  const panel = await screen.findByTestId('ptz-panel');
+  const trash = await within(panel).findByRole('button', { name: 'Delete preset Preset001' });
+  expect(trash).toHaveAttribute('aria-disabled', 'true');
+  const reason = document.getElementById(trash.getAttribute('aria-describedby') ?? '');
+  expect(reason?.textContent).toContain('This camera does not allow deleting its presets.');
+  expect(reason?.textContent).toContain("This camera doesn't allow removing presets.");
+  await user.click(trash);
+  expect(screen.queryByRole('dialog', { name: 'Delete preset' })).toBeNull();
+  expect(remove).not.toHaveBeenCalled();
+});
+
+test('a camera that has not passed the test says to run it, instead of hiding Delete', async () => {
+  await renderPtz('orchard');
   await showPtz();
   const panel = await screen.findByTestId('ptz-panel');
-  await within(panel).findByRole('button', { name: 'Rename Preset001' });
-  expect(within(panel).queryByRole('button', { name: /^Delete preset/ })).toBeNull();
+  const trash = await within(panel).findByRole('button', { name: 'Delete preset Preset001' });
+  expect(trash).toHaveAttribute('aria-disabled', 'true');
+  expect(panel.textContent).toContain('until it has passed the PTZ test');
+});
+
+test('a preset the camera no longer has can be deleted even where the camera cannot remove presets', async () => {
+  const { client } = await renderPtz('orchard', async (c) => {
+    await c.testPtz('orchard', true);
+  });
+  const user = await showPtz();
+  const real = await client.listPtzPresets('orchard');
+  vi.spyOn(client, 'listPtzPresets').mockResolvedValue({
+    ...real,
+    presets: real.presets.map((preset, at) => (at === 0 ? { ...preset, missing: true } : preset)),
+  });
+  const remove = vi.spyOn(client, 'deletePtzPreset');
+  // Read again: close and open the window.
+  await user.click(screen.getByRole('button', { name: /^Presets$/ }));
+  await user.click(screen.getByRole('button', { name: /^Presets$/ }));
+  const panel = await screen.findByTestId('ptz-panel');
+  const trash = await within(panel).findByRole('button', { name: 'Delete preset Preset001' });
+  expect(trash).not.toHaveAttribute('aria-disabled');
+  await user.click(trash);
+  await user.click(
+    within(await screen.findByRole('dialog', { name: 'Delete preset' })).getByRole('button', {
+      name: 'Delete',
+    }),
+  );
+  await waitFor(() => {
+    expect(remove).toHaveBeenCalledWith('orchard', 'slot:1', false);
+  });
 });
 
 test('Home goes home and says so; Set as home asks, and a home that is used lists its uses before force', async () => {
@@ -1216,4 +1260,204 @@ test('the keys of a pad forgotten when the tab is hidden: the next key moves aga
     expect(move.mock.calls.length).toBeGreaterThanOrEqual(2);
   });
   await user.keyboard('{/ArrowLeft}');
+});
+
+// ---------- the Presets button's menu, and where the window stands ----------
+
+const presetsButton = () => screen.getByRole('button', { name: 'Presets' });
+
+/** The yard with `count` presets in all, the test passed. */
+async function manyPresets(client: ApiClient, count: number) {
+  await client.testPtz('yard', true);
+  const have = (await client.listPtzPresets('yard')).presets.length;
+  for (let at = have + 1; at <= count; at += 1) {
+    await client.savePtzPreset('yard', `Spot ${String(at)}`);
+  }
+}
+
+test('resting the pointer on Presets opens a menu above it that lists the presets in the window’s order', async () => {
+  await renderPtz('yard', async (c) => {
+    await c.testPtz('yard', true);
+  });
+  const user = await showPtz();
+  const panel = await screen.findByTestId('ptz-panel');
+  const list = await within(panel).findByRole('list', { name: 'Presets' });
+  const inWindow = within(list)
+    .getAllByRole('button', { name: /^(Door|Gate)/ })
+    .map((button) => button.querySelector('span')?.textContent);
+  await user.hover(presetsButton());
+  const menu = await screen.findByRole('menu', { name: 'Presets' }, LATE);
+  expect(menu).toHaveAttribute('data-side', 'above');
+  await waitFor(() => {
+    expect(
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((item) => item.textContent),
+    ).toEqual(inWindow);
+  });
+  expect(within(menu).queryByRole('menuitem', { name: 'All presets…' })).toBeNull();
+});
+
+test('a pick from the menu goes to that preset with the same call, and closes the menu', async () => {
+  const { client } = await renderPtz('yard', async (c) => {
+    await c.testPtz('yard', true);
+  });
+  const user = await showPtz();
+  const go = vi.spyOn(client, 'goToPtzPreset');
+  await user.hover(presetsButton());
+  const menu = await screen.findByRole('menu', { name: 'Presets' }, LATE);
+  await user.click(await within(menu).findByRole('menuitem', { name: 'Gate' }));
+  await waitFor(() => {
+    expect(go).toHaveBeenCalledWith('yard', 'slot:2');
+  });
+  expect(screen.queryByRole('menu', { name: 'Presets' })).toBeNull();
+  // The pick did not toggle the window.
+  expect(screen.getByTestId('ptz-panel')).toBeInTheDocument();
+});
+
+test('the menu holds twenty presets at most, and the last item opens the window', async () => {
+  localStorage.setItem('bullseye.ptzPresetsOpen', '0');
+  await renderPtz('yard', (c) => manyPresets(c, 25));
+  const user = await showPtz();
+  expect(screen.queryByTestId('ptz-panel')).toBeNull();
+  await user.hover(presetsButton());
+  const menu = await screen.findByRole('menu', { name: 'Presets' }, LATE);
+  await waitFor(() => {
+    expect(within(menu).getAllByRole('menuitem')).toHaveLength(21);
+  });
+  const items = within(menu).getAllByRole('menuitem');
+  expect(items[20]).toHaveTextContent('All presets…');
+  expect(items.slice(0, 20).some((item) => item.textContent === 'All presets…')).toBe(false);
+  await user.click(items[20] as HTMLElement);
+  expect(await screen.findByTestId('ptz-panel')).toBeInTheDocument();
+});
+
+test('with exactly twenty presets there is no All presets item', async () => {
+  await renderPtz('yard', (c) => manyPresets(c, 20));
+  const user = await showPtz();
+  await user.hover(presetsButton());
+  const menu = await screen.findByRole('menu', { name: 'Presets' }, LATE);
+  await waitFor(() => {
+    expect(within(menu).getAllByRole('menuitem')).toHaveLength(20);
+  });
+  expect(within(menu).queryByRole('menuitem', { name: 'All presets…' })).toBeNull();
+});
+
+test('keys: Enter or Up open the menu, arrows move, Enter goes, Escape closes and keeps the window', async () => {
+  const { client } = await renderPtz('yard', async (c) => {
+    await c.testPtz('yard', true);
+  });
+  const user = await showPtz();
+  const go = vi.spyOn(client, 'goToPtzPreset');
+  presetsButton().focus();
+  await user.keyboard('{Enter}');
+  const menu = await screen.findByRole('menu', { name: 'Presets' });
+  // Enter opened the menu; it did not hide the window.
+  expect(screen.getByTestId('ptz-panel')).toBeInTheDocument();
+  await waitFor(() => {
+    expect(within(menu).getAllByRole('menuitem')[0]).toHaveFocus();
+  });
+  await user.keyboard('{ArrowDown}');
+  expect(within(menu).getAllByRole('menuitem')[1]).toHaveFocus();
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('menu', { name: 'Presets' })).toBeNull();
+  expect(presetsButton()).toHaveFocus();
+  expect(screen.getByRole('application', { name: 'PTZ pad' })).toBeInTheDocument();
+
+  await user.keyboard('{ArrowUp}');
+  const again = await screen.findByRole('menu', { name: 'Presets' });
+  await waitFor(() => {
+    expect(within(again).getAllByRole('menuitem')[0]).toHaveFocus();
+  });
+  await user.keyboard('{ArrowDown}{Enter}');
+  await waitFor(() => {
+    expect(go).toHaveBeenCalledWith('yard', 'slot:2');
+  });
+});
+
+test('a click on Presets still shows and hides the window, and Space does too', async () => {
+  await renderPtz('yard');
+  const user = await showPtz();
+  await screen.findByTestId('ptz-panel');
+  await user.click(presetsButton());
+  expect(screen.queryByTestId('ptz-panel')).toBeNull();
+  expect(screen.queryByRole('menu', { name: 'Presets' })).toBeNull();
+  presetsButton().focus();
+  await user.keyboard(' ');
+  expect(await screen.findByTestId('ptz-panel')).toBeInTheDocument();
+});
+
+test('on a touch screen a tap opens the sheet and a finger held opens no menu', async () => {
+  phone();
+  await renderPtz('yard');
+  const user = await showPtz();
+  const button = presetsButton();
+  const touch = { bubbles: true, pointerType: 'touch', isPrimary: true };
+  act(() => {
+    button.dispatchEvent(new PointerEvent('pointerenter', touch));
+    button.dispatchEvent(new PointerEvent('pointerdown', touch));
+  });
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 700));
+  });
+  expect(screen.queryByRole('menu', { name: 'Presets' })).toBeNull();
+  act(() => {
+    button.dispatchEvent(new PointerEvent('pointerup', touch));
+  });
+  await user.click(button);
+  expect(await screen.findByRole('dialog', { name: 'Presets' })).toBeInTheDocument();
+  expect(screen.queryByRole('menu', { name: 'Presets' })).toBeNull();
+});
+
+test('the window is docked on the left edge, clear of the pad, and not a cover over the middle', () => {
+  const css = readFileSync(join(process.cwd(), 'src/screens/ptz/ptz.module.css'), 'utf8');
+  const panel = /\.ptzPanel\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+  expect(panel).toMatch(/left:\s*var\(--space-3\)/);
+  expect(panel).not.toMatch(/right:/);
+  // Above the pad and its buttons, and no wider than a share of the picture.
+  expect(panel).toMatch(/bottom:\s*calc\(var\(--stage-bar, 48px\) \+ 12\.5rem/);
+  expect(panel).toMatch(/width:\s*clamp\(14rem, 28%, 20rem\)/);
+});
+
+test('whether the window is open is remembered in this browser', async () => {
+  await renderPtz('yard');
+  const user = await showPtz();
+  await screen.findByTestId('ptz-panel');
+  await user.click(presetsButton());
+  expect(screen.queryByTestId('ptz-panel')).toBeNull();
+  expect(localStorage.getItem('bullseye.ptzPresetsOpen')).toBe('0');
+  cleanup();
+  window.location.hash = '';
+  await renderPtz('yard');
+  await showPtz();
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(screen.queryByTestId('ptz-panel')).toBeNull();
+  await user.click(presetsButton());
+  expect(await screen.findByTestId('ptz-panel')).toBeInTheDocument();
+  expect(localStorage.getItem('bullseye.ptzPresetsOpen')).toBe('1');
+});
+
+test('a storage that throws leaves the window open, as it is by default', async () => {
+  vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+    throw new Error('blocked');
+  });
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new Error('blocked');
+  });
+  await renderPtz('yard');
+  const user = await showPtz();
+  expect(await screen.findByTestId('ptz-panel')).toBeInTheDocument();
+  await user.click(presetsButton());
+  expect(screen.queryByTestId('ptz-panel')).toBeNull();
+});
+
+test('on a phone the remembered state is ignored: the sheet stays behind the button', async () => {
+  localStorage.setItem('bullseye.ptzPresetsOpen', '1');
+  phone();
+  await renderPtz('yard');
+  await showPtz();
+  expect(screen.queryByTestId('ptz-panel')).toBeNull();
+  expect(screen.queryByRole('dialog', { name: 'Presets' })).toBeNull();
 });

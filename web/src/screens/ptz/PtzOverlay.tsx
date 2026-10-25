@@ -1,10 +1,11 @@
 /* eslint-disable jsx-a11y/no-noninteractive-element-interactions -- the pad is an application region: pointer and keys are its job */
-import { House, ListChecks, Minus, Plus, TriangleAlert } from 'lucide-react';
+import { House, Minus, Plus, TriangleAlert } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { Icon } from '../../components/Icon';
 import { Status } from '../../components/Status';
 import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
 import { ButtonPad } from './PtzButtonPad';
+import { PtzPresetsMenu } from './PtzPresetsMenu';
 import { keyVelocity, knobOffset, padVelocity, zoomKeyVelocity, ZOOM_SPEED } from './ptzMath';
 import styles from './ptz.module.css';
 import { CENTRE_HINT, PHONE_CENTRE_HINT, UNREACHABLE_LABEL } from './ptzText';
@@ -313,6 +314,8 @@ export interface PtzOverlayProps {
   /** The presets panel is open (desktop: docked beside the picture; phone: a sheet). */
   panelOpen: boolean;
   onTogglePanel: () => void;
+  /** Shows the presets window if it is not shown (the menu's "All presets…"). */
+  onOpenPanel: () => void;
 }
 
 /**
@@ -320,7 +323,7 @@ export interface PtzOverlayProps {
  * one line that says why they are off, or what a command came to. On a phone it fades after a few seconds without
  * use; the small PTZ button that is left brings it back.
  */
-export function PtzOverlay({ control, panelOpen, onTogglePanel }: PtzOverlayProps) {
+export function PtzOverlay({ control, panelOpen, onTogglePanel, onOpenPanel }: PtzOverlayProps) {
   const { offer, blocked, notice, unreachable } = control;
   const phone = useMediaQuery(PHONE_QUERY);
   const [awake, setAwake] = useState(true);
@@ -441,15 +444,12 @@ export function PtzOverlay({ control, panelOpen, onTogglePanel }: PtzOverlayProp
           <HomeButton control={control} disabled={blocked} />
         )}
         {offer.presets && (
-          <button
-            type="button"
-            className={styles.ptzPresetsButton}
-            aria-pressed={panelOpen}
-            onClick={onTogglePanel}
-          >
-            <Icon icon={ListChecks} />
-            <span>Presets</span>
-          </button>
+          <PtzPresetsMenu
+            control={control}
+            panelOpen={panelOpen}
+            onTogglePanel={onTogglePanel}
+            onOpenPanel={onOpenPanel}
+          />
         )}
       </div>
     </div>

@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { expectBoxKept, fontsReady, settledBox, type Box } from './boxes';
 
 /*
  * PTZ in the one-camera view, in a real browser on the mocked box. The box answers in memory, so what the page sent
@@ -80,7 +81,7 @@ test('a double-click on the picture centres the camera instead of zooming it', a
   await showPtz(page);
   await page
     .getByRole('group', { name: /^Picture of Yard/ })
-    .dblclick({ position: { x: 300, y: 120 } });
+    .dblclick({ position: { x: 700, y: 120 } });
   await expect
     .poll(async () => (await sent(page)).find((line) => line.startsWith('POST center')))
     .toMatch(/"x":0\.\d+,"y":0\.\d+/);
@@ -182,4 +183,128 @@ test('the self-test from Settings, then save, rename and delete a preset, with t
 test('a camera that was not tested has no Home button', async ({ page }) => {
   await showPtz(page);
   await expect(page.getByRole('button', { name: 'Go to the home position' })).toHaveCount(0);
+});
+
+// ---------- the Presets menu, the docked window, and delete ----------
+
+/** The camera's self-test from its Settings: afterwards it saves and removes presets. */
+async function passSelfTest(page: Page) {
+  await page.goto('./#/settings/cameras');
+  await page.getByRole('table', { name: 'Cameras' }).getByRole('button', { name: 'Yard' }).click();
+  const camera = page.getByRole('complementary', { name: 'Yard' });
+  await camera.getByRole('tab', { name: 'Settings' }).click();
+  await camera.getByRole('button', { name: 'Run PTZ self-test…' }).click();
+  await page
+    .getByRole('dialog', { name: 'Run PTZ self-test' })
+    .getByRole('button', { name: 'Run the test' })
+    .click();
+  await page
+    .getByRole('dialog', { name: 'PTZ self-test result' })
+    .getByRole('button', { name: 'Done' })
+    .click();
+}
+
+test('resting the pointer on Presets opens a menu above it, and a click on an item goes to the preset', async ({
+  page,
+}) => {
+  await showPtz(page);
+  const button = page.getByRole('button', { name: 'Presets', exact: true });
+  const before = await settledBox(button);
+  await button.hover();
+  const menu = page.getByRole('menu', { name: 'Presets' });
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole('menuitem')).toHaveCount(2);
+  const at = await settledBox(menu);
+  // Above the button, on its left edge, and wholly on the screen.
+  expect(at.y + at.height).toBeLessThanOrEqual(before.y + 1);
+  expect(Math.abs(at.x - before.x)).toBeLessThanOrEqual(2);
+  expect(at.y).toBeGreaterThanOrEqual(0);
+  // Nothing covers it: the point in the middle of the menu is the menu's own.
+  const hit = await page.evaluate(
+    ({ x, y }) => document.elementFromPoint(x, y)?.closest('[role="menu"]') !== null,
+    { x: at.x + at.width / 2, y: at.y + at.height / 2 },
+  );
+  expect(hit).toBe(true);
+  await menu.getByRole('menuitem', { name: 'Gate' }).click();
+  await expect
+    .poll(async () => (await sent(page)).filter((line) => /^POST presets\/.*2.*\/go$/.test(line)))
+    .toHaveLength(1);
+  await expect(menu).toHaveCount(0);
+  // The button itself did not move.
+  await expectBoxKept(button, before, 'the Presets button');
+});
+
+test('the presets window is docked on the left and leaves the middle of the picture and the pad free', async ({
+  page,
+}) => {
+  await showPtz(page);
+  await fontsReady(page);
+  const panel = page.getByTestId('ptz-panel');
+  const picture = await settledBox(page.getByRole('group', { name: /^Picture of Yard/ }));
+  const at = await settledBox(panel);
+  const pad = await settledBox(page.getByRole('application', { name: 'PTZ pad' }));
+  const button = await settledBox(page.getByRole('button', { name: 'Presets', exact: true }));
+  // Along the left edge of the picture, and short of its middle.
+  expect(at.x - picture.x).toBeLessThan(24);
+  expect(at.x + at.width).toBeLessThan(picture.x + picture.width / 2 - 100);
+  // It does not touch the pad or the Presets button.
+  const apart = (a: Box, b: Box) =>
+    a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
+  expect(apart(at, pad)).toBe(true);
+  expect(apart(at, button)).toBe(true);
+  // The point in the middle of the picture is the picture's: neither the window nor the controls.
+  const middle = await page.evaluate(
+    ({ x, y }) => {
+      const found = document.elementFromPoint(x, y);
+      return found?.closest('[data-testid="ptz-panel"], [data-testid="ptz-overlay"]') ?? null;
+    },
+    { x: picture.x + picture.width / 2, y: picture.y + picture.height / 2 },
+  );
+  expect(middle).toBeNull();
+  // The pad can be reached: the point in its middle is the pad's.
+  const onPad = await page.evaluate(
+    ({ x, y }) => document.elementFromPoint(x, y)?.closest('[role="application"]') !== null,
+    { x: pad.x + pad.width / 2, y: pad.y + pad.height / 2 },
+  );
+  expect(onPad).toBe(true);
+
+  // Shut, and it stays shut when the page is read again.
+  await page.getByRole('button', { name: 'Close presets' }).click();
+  await expect(panel).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('application', { name: 'PTZ pad' })).toBeVisible();
+  await expect(panel).toHaveCount(0);
+});
+
+test('a camera that has not passed the test shows Delete off, with the reason', async ({
+  page,
+}) => {
+  await showPtz(page);
+  const panel = page.getByTestId('ptz-panel');
+  const trash = panel.getByRole('button', { name: 'Delete preset Door' });
+  await expect(trash).toHaveAttribute('aria-disabled', 'true');
+  await expect(panel).toContainText('until it has passed the PTZ test');
+  await trash.click({ force: true });
+  await expect(page.getByRole('dialog', { name: 'Delete preset' })).toHaveCount(0);
+});
+
+test('delete asks first and removes the preset from the window and the menu', async ({ page }) => {
+  await passSelfTest(page);
+  await showPtz(page);
+  const panel = page.getByTestId('ptz-panel');
+  await panel.getByRole('button', { name: 'Delete preset Door' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Delete preset' });
+  await expect(dialog).toContainText('Delete “Door”?');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(panel.getByRole('button', { name: /^Door/ })).toBeVisible();
+  await panel.getByRole('button', { name: 'Delete preset Door' }).click();
+  await page
+    .getByRole('dialog', { name: 'Delete preset' })
+    .getByRole('button', { name: 'Delete', exact: true })
+    .click();
+  await expect(panel.getByRole('button', { name: /^Door/ })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Presets', exact: true }).hover();
+  const menu = page.getByRole('menu', { name: 'Presets' });
+  await expect(menu.getByRole('menuitem', { name: 'Gate' })).toBeVisible();
+  await expect(menu.getByRole('menuitem', { name: 'Door' })).toHaveCount(0);
 });

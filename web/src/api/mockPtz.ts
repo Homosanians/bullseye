@@ -586,7 +586,7 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
               422,
               PROBLEM_PTZ_UNSUPPORTED,
               "This camera doesn't allow removing presets",
-              "The preset stays on the camera. It can be taken out of Bullseye's list, and a new one saved over it where the camera allows that.",
+              'The preset stays on the camera: it is listed there, so it would come back. Bullseye takes out only a preset the camera no longer has.',
             );
           }
           state.presets = state.presets.filter((candidate) => candidate.key !== key);
