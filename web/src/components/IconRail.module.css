@@ -41,7 +41,7 @@
   height: var(--size-badge-sm);
   padding: 0 var(--space-1);
   border-radius: var(--radius-round);
-  background: var(--color-accent);
+  background: var(--color-accent-fill);
   color: var(--color-text-on-accent);
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-bold);
