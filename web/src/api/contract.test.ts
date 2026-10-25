@@ -38,9 +38,6 @@ const API_ONLY: readonly string[] = [
  * for each group).
  */
 const NOT_YET_SERVED: readonly string[] = [
-  // Task 10: the event log (Task 35 adds the kinds, Task 36 the camera event path).
-  'GET events/kinds',
-  'GET devices/{id}/events',
   // Task 16: the mail server (Task 15 serves the rules and the test; Task 17 served push).
   'GET notifications/mail',
   'PUT notifications/mail',

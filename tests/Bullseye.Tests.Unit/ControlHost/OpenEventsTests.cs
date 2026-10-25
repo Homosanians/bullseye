@@ -38,6 +38,44 @@ public sealed class OpenEventsTests
     }
 
     [Fact]
+    public void Ensure_keeps_the_data_it_is_given_beside_the_key_and_the_key_cannot_be_replaced()
+    {
+        using var harness = new LogsHarness();
+
+        BoxEvent started = harness.Open.Ensure(
+            "onvif_profile_m",
+            "person",
+            "gate",
+            "k1",
+            EventSeverity.Info,
+            "Gate: person",
+            data: new Dictionary<string, string> { ["objectClass"] = "person", ["confidence"] = "0.9", ["key"] = "not this" });
+
+        Assert.Equal(["0.9", "k1", "person"], started.Data.Values.Order(StringComparer.Ordinal));
+        Assert.Equal("k1", Assert.Single(harness.Events.OpenEvents()).Data["key"]);
+        Assert.Equal("person", harness.Events.OpenEvents()[0].Data["objectClass"]);
+    }
+
+    [Fact]
+    public void Close_ends_the_event_at_the_time_it_is_given_but_never_before_its_start_or_after_now()
+    {
+        using var harness = new LogsHarness();
+        DateTimeOffset start = harness.Time.GetUtcNow();
+        harness.Open.Ensure(Source, Offline, "gate", "a", EventSeverity.Info, "m", start);
+        harness.Open.Ensure(Source, Offline, "gate", "b", EventSeverity.Info, "m", start);
+        harness.Open.Ensure(Source, Offline, "gate", "c", EventSeverity.Info, "m", start);
+        harness.Time.Advance(TimeSpan.FromMinutes(1));
+
+        BoxEvent inside = harness.Open.Close(Source, Offline, "gate", "a", start + TimeSpan.FromSeconds(20))!;
+        BoxEvent before = harness.Open.Close(Source, Offline, "gate", "b", start - TimeSpan.FromSeconds(20))!;
+        BoxEvent after = harness.Open.Close(Source, Offline, "gate", "c", start + TimeSpan.FromHours(1))!;
+
+        Assert.Equal(start + TimeSpan.FromSeconds(20), inside.EndUtc);
+        Assert.Equal(start, before.EndUtc);
+        Assert.Equal(start + TimeSpan.FromMinutes(1), after.EndUtc);
+    }
+
+    [Fact]
     public async Task Ensure_on_an_open_event_updates_its_message_and_severity_and_keeps_its_start()
     {
         using var harness = new LogsHarness();

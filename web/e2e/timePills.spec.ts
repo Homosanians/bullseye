@@ -39,9 +39,10 @@ async function expectPillsFit(page: Page) {
     .getByTestId('gap-chip')
     .waitFor({ timeout: 1500 })
     .catch(() => undefined);
-  const covered = [await page.getByTestId('gap-chip').boundingBox(), head].filter(
-    (box) => box !== null,
-  );
+  // The chip is there only when the moment is in a gap; boundingBox() would wait for it otherwise.
+  const chip = page.getByTestId('gap-chip');
+  const chipBox = (await chip.count()) > 0 ? await chip.first().boundingBox() : null;
+  const covered = [chipBox, head].filter((box) => box !== null);
   const spots = [1 / 3, 1 / 2, 1 / 4, 2 / 3, 3 / 4, 1 / 8, 7 / 8].flatMap((along) =>
     [1 / 3, 1 / 2, 1 / 4, 3 / 4].map((across) => ({
       x: track.x + track.width * (along === 1 / 3 ? across : along),
