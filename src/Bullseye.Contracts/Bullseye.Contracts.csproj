@@ -7,5 +7,6 @@
   </ItemGroup>
   <ItemGroup>
     <Protobuf Include="media_core.proto" GrpcServices="Both" />
+    <Protobuf Include="ai_host.proto" GrpcServices="Both" />
   </ItemGroup>
 </Project>

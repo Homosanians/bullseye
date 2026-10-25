@@ -3,6 +3,7 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Grpc.Net.Client" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" />
@@ -11,6 +12,13 @@
     <Using Include="Xunit" />
   </ItemGroup>
   <ItemGroup>
+    <!-- The AI host's link rig is shared with the unit tests, which run its Unix-socket tests with a stand-in for the kernel. -->
+    <Compile Include="..\Bullseye.Tests.Unit\AiHost\AiLinkRig.cs" Link="AiHost\AiLinkRig.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Bullseye.Ai.Host\Bullseye.Ai.Host.csproj" />
+    <ProjectReference Include="..\..\src\Bullseye.Security\Bullseye.Security.csproj" />
+    <ProjectReference Include="..\..\src\Bullseye.Contracts\Bullseye.Contracts.csproj" />
     <ProjectReference Include="..\..\src\Bullseye.Media.Domain\Bullseye.Media.Domain.csproj" />
     <ProjectReference Include="..\..\src\Bullseye.Media.Ingest.Rtsp\Bullseye.Media.Ingest.Rtsp.csproj" />
     <ProjectReference Include="..\..\src\Bullseye.Diagnostics\Bullseye.Diagnostics.csproj" />

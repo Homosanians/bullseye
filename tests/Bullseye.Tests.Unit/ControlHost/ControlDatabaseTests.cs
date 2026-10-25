@@ -446,7 +446,7 @@ public sealed class ControlDatabaseTests : IDisposable
     }
 
     [Fact]
-    public void A_version_4_database_is_migrated_to_5_and_keeps_its_users_cameras_and_settings()
+    public void A_version_4_database_is_migrated_to_the_latest_and_keeps_its_users_cameras_and_settings()
     {
         using (ControlDatabase old = ControlDatabase.Open(DatabasePath, [.. ControlDatabase.Migrations.Take(4)]))
         {
@@ -457,7 +457,7 @@ public sealed class ControlDatabaseTests : IDisposable
 
         using ControlDatabase database = ControlDatabase.Open(DatabasePath);
 
-        Assert.Equal(ControlDatabase.Migrations.Count.ToString(System.Globalization.CultureInfo.InvariantCulture), Scalar(database, "SELECT value FROM meta WHERE key = 'schema_version';"));
+        Assert.Equal(ControlDatabase.SchemaVersion.ToString(System.Globalization.CultureInfo.InvariantCulture), Scalar(database, "SELECT value FROM meta WHERE key = 'schema_version';"));
         Assert.Equal("|active|{\"kind\":\"allExcept\",\"cameras\":[]}|{\"kind\":\"noneExcept\",\"cameras\":[]}|0", Scalar(database, "SELECT permissions || '|' || status || '|' || view_scope || '|' || edit_scope || '|' || must_change_password FROM users WHERE id = 'u1';"));
         Assert.Equal("Ann|Admin|7", Scalar(database, "SELECT name || '|' || role || '|' || created_ms FROM users WHERE id = 'u1';"));
         Assert.Equal("Door|192.0.2.1|9", Scalar(database, "SELECT name || '|' || host || '|' || created_ms FROM cameras WHERE id = 'c1';"));
