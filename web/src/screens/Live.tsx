@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useEffectEvent,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -85,6 +86,15 @@ function scrollerOf(element: Element | null): Element | null {
     if (overflowY === 'auto' || overflowY === 'scroll') return at;
   }
   return document.scrollingElement;
+}
+
+/**
+ * What scrolls the wall: where the grid has a box of its own (a desktop), that box; elsewhere the
+ * screen area, as `scrollerOf` finds it.
+ */
+function wallBoxOf(page: Element | null): Element | null {
+  const own = page?.querySelector(':scope > [data-live-main]') ?? null;
+  return own !== null && getComputedStyle(own).overflowY === 'auto' ? own : scrollerOf(page);
 }
 
 type Load =
@@ -694,21 +704,61 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   const pressedIdle = useRef(false);
   const wallSize = useBoxSize(page, wallOn && !stagedMode);
   const wasWall = useRef(false);
+  /** The grid's scroll as the wall is asked for: the wall's own layout may move it before we look. */
+  const rememberScroll = () => {
+    wallScroll.current = wallBoxOf(page.current)?.scrollTop ?? null;
+  };
+  /** Ends the watch that puts the scroll back after full screen (its observer and its timer). */
+  const stopSettling = useRef<(() => void) | null>(null);
+  useEffect(
+    () => () => {
+      stopSettling.current?.();
+    },
+    [],
+  );
+  /** The browser refused full screen: the position taken for it is not waiting for an exit. */
+  const forgetScroll = () => {
+    wallScroll.current = null;
+  };
   useLayoutEffect(() => {
     const was = wasWall.current;
     wasWall.current = wallOn;
     if (wallOn && !was) {
-      wallScroll.current = scrollerOf(page.current)?.scrollTop ?? null;
+      // Already taken as the wall was asked for: by now the wall's layout may have moved it.
+      wallScroll.current ??= wallBoxOf(page.current)?.scrollTop ?? null;
     } else if (!wallOn && was) {
       // Back on the page as it was: the scroll position, and the focus on the button.
-      const scroller = scrollerOf(page.current);
-      if (scroller && wallScroll.current !== null) scroller.scrollTop = wallScroll.current;
+      const scroller = wallBoxOf(page.current);
+      const target = wallScroll.current;
+      if (scroller && target !== null) {
+        scroller.scrollTop = target;
+        // The screen may not be its old size yet, and a box too short for the position holds it
+        // back: try again as the box grows, for a moment.
+        if (Math.abs(scroller.scrollTop - target) > 1 && typeof ResizeObserver !== 'undefined') {
+          const watch = new ResizeObserver(() => {
+            scroller.scrollTop = target;
+            if (Math.abs(scroller.scrollTop - target) <= 1) stopSettling.current?.();
+          });
+          watch.observe(scroller);
+          const timer = window.setTimeout(() => {
+            stopSettling.current?.();
+          }, 1000);
+          stopSettling.current = () => {
+            watch.disconnect();
+            window.clearTimeout(timer);
+            stopSettling.current = null;
+          };
+        }
+      }
       wallScroll.current = null;
       if (focusIsFree(page.current)) enterButton.current?.focus({ preventScroll: true });
     }
   }, [wallOn]);
   // F: full screen, on the grid, unless the keys are going into a text field or a dialog.
-  const wallToggle = wall.toggle;
+  const wallToggle = useEffectEvent(() => {
+    if (!wallOn) rememberScroll();
+    wall.toggle(forgetScroll);
+  });
   const wallSupported = wall.supported;
   useEffect(() => {
     if (!wallSupported || stagedMode || devices.length === 0) return;
@@ -729,7 +779,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     return () => {
       document.removeEventListener('keydown', onKey);
     };
-  }, [wallSupported, stagedMode, devices.length, wallToggle]);
+  }, [wallSupported, stagedMode, devices.length]);
   const wallColumnCount = wallColumns(
     devices.length,
     wallSize,
@@ -811,7 +861,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
           />
         </div>
       )}
-      <div className={styles.liveMain}>
+      <div className={styles.liveMain} data-live-main="">
         {/* Always mounted, so that its text is a change a screen reader announces. */}
         <Status className={load.status === 'loading' ? styles.message : 'sr-only'}>
           {load.status === 'loading' ? 'Loading cameras…' : announcement}
@@ -849,7 +899,10 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                 className={styles.wallButton}
                 aria-label="Full screen"
                 title="Full screen (F)"
-                onClick={wall.enter}
+                onClick={() => {
+                  rememberScroll();
+                  wall.enter(forgetScroll);
+                }}
               >
                 <Icon icon={Maximize} size="sm" />
               </button>

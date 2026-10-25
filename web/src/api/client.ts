@@ -106,6 +106,7 @@ import type {
   PtzCenterRequest,
   PtzDeleted,
   PtzMoveRequest,
+  PtzNudgeRequest,
   PtzPresets,
   PtzSelfTest,
   PtzZoomRequest,
@@ -251,6 +252,8 @@ export interface ApiClient {
   /** Brings the point clicked, `x` and `y` in 0..1 from the top left, to the middle of the picture. */
   centerPtz(deviceId: string, request: PtzCenterRequest): Promise<PtzAction>;
   zoomPtz(deviceId: string, request: PtzZoomRequest): Promise<PtzAction>;
+  /** A tap of a pad button: a small step. Which kind of move it was is the answer's `method`. */
+  nudgePtz(deviceId: string, request: PtzNudgeRequest): Promise<PtzAction>;
   /** Reads the camera's presets now: ask when the panel opens. */
   listPtzPresets(deviceId: string): Promise<PtzPresets>;
   /** Saves a preset where the camera's capabilities say (`offer.saveStorage`). */
@@ -415,6 +418,7 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'POST devices/{id}/ptz/stop': isPtzAction,
   'POST devices/{id}/ptz/center': isPtzAction,
   'POST devices/{id}/ptz/zoom': isPtzAction,
+  'POST devices/{id}/ptz/nudge': isPtzAction,
   'GET devices/{id}/ptz/presets': isPtzPresets,
   'POST devices/{id}/ptz/presets': isPtzAction,
   'PATCH devices/{id}/ptz/presets/{key}': isPtzPresets,
@@ -744,6 +748,9 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     zoomPtz(deviceId, request) {
       return call('POST devices/{id}/ptz/zoom', deviceId, request);
+    },
+    nudgePtz(deviceId, request) {
+      return call('POST devices/{id}/ptz/nudge', deviceId, request);
     },
     listPtzPresets(deviceId) {
       return call('GET devices/{id}/ptz/presets', deviceId, undefined);

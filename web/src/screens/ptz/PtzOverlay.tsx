@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEve
 import { Icon } from '../../components/Icon';
 import { Status } from '../../components/Status';
 import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
+import { ButtonPad } from './PtzButtonPad';
 import { keyVelocity, knobOffset, padVelocity, zoomKeyVelocity, ZOOM_SPEED } from './ptzMath';
 import styles from './ptz.module.css';
 import { CENTRE_HINT, PHONE_CENTRE_HINT, UNREACHABLE_LABEL } from './ptzText';
@@ -413,7 +414,11 @@ export function PtzOverlay({ control, panelOpen, onTogglePanel }: PtzOverlayProp
       {/* H goes home from anywhere in the controls (the pad, the lens buttons, Home itself). */}
       {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions -- a key handler on the group of controls that each take keys themselves */}
       <div className={styles.ptzControls} onKeyDown={onHomeKey}>
-        <Pad control={control} disabled={blocked} phone={phone} />
+        {control.pad === 'buttons' ? (
+          <ButtonPad control={control} disabled={blocked} phone={phone} />
+        ) : (
+          <Pad control={control} disabled={blocked} phone={phone} />
+        )}
         {unreachable && (
           // Said by the icon alone: no line of text on the picture, nothing that shakes or flashes.
           <span
@@ -425,7 +430,7 @@ export function PtzOverlay({ control, panelOpen, onTogglePanel }: PtzOverlayProp
             <Icon icon={TriangleAlert} />
           </span>
         )}
-        {offer.zoom && (
+        {offer.zoom && control.pad !== 'buttons' && (
           <div className={styles.ptzLensPair} role="group" aria-label="Optical zoom">
             <ZoomButton control={control} direction={1} disabled={blocked} />
             <span className={styles.ptzLensLabel}>Optical zoom</span>

@@ -142,6 +142,22 @@ public sealed record SettingsLayer
     public PictureFit? LiveFit { get; init; }
     /// <summary><c>ptz.return_home_after</c>: idle time after which a PTZ camera goes home; zero means never.</summary>
     public TimeSpan? PtzReturnHomeAfter { get; init; }
+
+    /// <summary><c>ptz.swap_axes</c>: pan and tilt trade places.</summary>
+    public bool? PtzSwapAxes { get; init; }
+
+    /// <summary><c>ptz.invert_pan</c>: left and right trade places.</summary>
+    public bool? PtzInvertPan { get; init; }
+
+    /// <summary><c>ptz.invert_tilt</c>: up and down trade places.</summary>
+    public bool? PtzInvertTilt { get; init; }
+
+    /// <summary><c>ptz.pad</c>: the control the PTZ panel shows.</summary>
+    public PtzPad? PtzPad { get; init; }
+
+    /// <summary><c>ptz.button_speed</c>: the speed of a held PTZ button, 0.1 to 1.</summary>
+    public double? PtzButtonSpeed { get; init; }
+
     /// <summary><c>cameras.timestamps</c>: whose timestamps the footage gets.</summary>
     public CameraTimestamps? Timestamps { get; init; }
 
@@ -270,6 +286,11 @@ public sealed record EffectiveSettings
 
     public required PictureFit LiveFit { get; init; }
     public required TimeSpan PtzReturnHomeAfter { get; init; }
+    public required bool PtzSwapAxes { get; init; }
+    public required bool PtzInvertPan { get; init; }
+    public required bool PtzInvertTilt { get; init; }
+    public required PtzPad PtzPad { get; init; }
+    public required double PtzButtonSpeed { get; init; }
     public required CameraTimestamps Timestamps { get; init; }
 
     public required TimeSpan OfflineAfter { get; init; }
@@ -355,6 +376,11 @@ public sealed record EffectiveSettings
         ThumbnailsFollowPlayback = ThumbnailsFollowPlayback,
         LiveFit = LiveFit,
         PtzReturnHomeAfter = PtzReturnHomeAfter,
+        PtzSwapAxes = PtzSwapAxes,
+        PtzInvertPan = PtzInvertPan,
+        PtzInvertTilt = PtzInvertTilt,
+        PtzPad = PtzPad,
+        PtzButtonSpeed = PtzButtonSpeed,
         Timestamps = Timestamps,
         OfflineAfter = OfflineAfter,
         PublicUrl = PublicUrl is null ? null : SettingsCodec.PublicUrlText(PublicUrl),
@@ -428,6 +454,12 @@ public static class BuiltInDefaults
         ThumbnailsFollowPlayback = true,
         LiveFit = PictureFit.Stretch,
         PtzReturnHomeAfter = TimeSpan.Zero,
+        // Task 89: a PTZ camera goes the way it says, with the joystick; a held button moves at half speed.
+        PtzSwapAxes = false,
+        PtzInvertPan = false,
+        PtzInvertTilt = false,
+        PtzPad = Bullseye.Control.Domain.Settings.PtzPad.Joystick,
+        PtzButtonSpeed = 0.5,
         // Task 69: the camera's own timestamps, corrected only when its clock is found plainly off.
         Timestamps = CameraTimestamps.Auto,
         // Task 11 of Phase 1b: a camera is offline after a minute of silence; no public address and no NTP server until given.
