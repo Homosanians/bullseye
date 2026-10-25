@@ -31,6 +31,7 @@ import {
   isDiscoveredCamera,
   isEncoderApplied,
   isStreamEncoder,
+  isStreamStats,
   isScan,
   isScanNetworks,
   isFootageExtent,
@@ -123,6 +124,7 @@ import type {
   Settings,
   StartAdoptionRequest,
   StreamEncoder,
+  StreamStats,
   StreamRole,
   StreamTest,
   TimeRange,
@@ -244,6 +246,8 @@ export interface ApiClient {
     role: StreamRole,
     change: EncoderValues,
   ): Promise<EncoderApplied>;
+  /** Measurements of one stream for the stats overlay: the box's side of a freeze. */
+  getStreamStats(deviceId: string, role: StreamRole): Promise<StreamStats>;
   /** What the PTZ panel may offer for a camera; `hasPtz` false is "No PTZ". */
   getPtzCapabilities(deviceId: string): Promise<PtzCapabilities>;
   /** A continuous move (resend while the control is held); all zeros is a stop. */
@@ -385,6 +389,7 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'DELETE devices/{id}': null,
   'PATCH devices/{id}': isDevice,
   'PUT devices/{id}/login': null,
+  'GET devices/{id}/streams/{role}/stats': isStreamStats,
   'GET devices/{id}/streams/{role}/encoder': isStreamEncoder,
   'PUT devices/{id}/streams/{role}/encoder': isEncoderApplied,
   'GET adoptions/{id}/streams/{role}/encoder': isStreamEncoder,
@@ -733,6 +738,9 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
             undefined,
             role,
           );
+    },
+    getStreamStats(deviceId, role) {
+      return call('GET devices/{id}/streams/{role}/stats', deviceId, undefined, undefined, role);
     },
     getPtzCapabilities(deviceId) {
       return call('GET devices/{id}/ptz/capabilities', deviceId, undefined);

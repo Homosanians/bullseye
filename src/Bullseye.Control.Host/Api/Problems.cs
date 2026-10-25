@@ -149,6 +149,12 @@ public static class Problems
     /// <summary>422: the address of a push subscription is not a known push service (Task 17).</summary>
     public const string PushEndpointRefused = "urn:bullseye:problem:push-endpoint-refused";
 
+    /// <summary>422: a case clip is shorter than a second or longer than six hours.</summary>
+    public const string ClipTooLong = "urn:bullseye:problem:clip-too-long";
+
+    /// <summary>422: the case holds as many clips as it may, or the box holds as many clips (or cases) as it may.</summary>
+    public const string CaseFull = "urn:bullseye:problem:case-full";
+
     /// <summary>
     /// 409 (Task 34): a sync of a camera's clock was asked while its <c>clock.sync</c> is Off. In that mode the box only reads the camera's clock and
     /// writes nothing to it; the clock setting is changed first.

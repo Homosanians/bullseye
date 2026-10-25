@@ -14,8 +14,6 @@ public partial class ProblemTypesTests
     /// </summary>
     private static readonly string[] NotYetServed =
     [
-        "urn:bullseye:problem:case-full", // Task 18
-        "urn:bullseye:problem:clip-too-long", // Task 18
         "urn:bullseye:problem:mail-not-configured", // Task 16
         "urn:bullseye:problem:share-not-valid", // Task 19
         "urn:bullseye:problem:share-viewers-full", // Task 19

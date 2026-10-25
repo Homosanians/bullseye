@@ -514,7 +514,11 @@ public static class VideoApi
                 {
                     // A socket lives no longer than the session that opened it: sign-out, a password change and expiry end it.
                     using var session = new SessionWatch(context.RequestServices.GetRequiredService<AccountStore>(), SessionMiddleware.SessionToken(context), time);
-                    outcome = await VideoRelay.PumpAsync(browser, upstream, time, relay.Described, context.RequestAborted, ending, session.Ended).ConfigureAwait(false);
+
+                    // Live sockets are counted for the stats overlay; a preview socket belongs to no camera.
+                    RelaySocketStats? stats = null;
+                    using IDisposable? registration = relay.Camera is { } camera && relay.Kind == "live" ? context.RequestServices.GetRequiredService<RelayRegistry>().Open(camera, relay.Stream, out stats) : null;
+                    outcome = await VideoRelay.PumpAsync(browser, upstream, time, relay.Described, context.RequestAborted, ending, session.Ended, stats).ConfigureAwait(false);
                 }
                 finally
                 {

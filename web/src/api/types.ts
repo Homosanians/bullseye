@@ -999,6 +999,7 @@ export const ALERT_KINDS = [
   'camera-certificate-changed',
   'camera-certificate-untrusted',
   'ptz-stop-failing',
+  'case-locks-unsupported',
   'camera-clock-drift',
   'camera-clock-refused',
   'disk-too-slow',
@@ -1532,6 +1533,75 @@ interface Route<Request, Response> {
  * (`DELETE session` included), and a state-changing request that claims another origin gets 403
  * with `PROBLEM_CROSS_ORIGIN`. Where a route lists its errors, 401, 403 and 5xx are not repeated.
  */
+// ---------- Stream stats (Task 88) ----------
+
+/** A stall the recorder marked as a gap of the stream's coverage. */
+export interface StreamStall {
+  start: string;
+  durationMs: number;
+}
+
+/** What the box receives of one stream from its camera. A fact that is not known yet is null. */
+export interface StreamIngestStats {
+  codec: string | null;
+  width: number | null;
+  height: number | null;
+  /** Over the last 10 s of the stream. */
+  framesPerSecond: number | null;
+  bitrateKbps: number | null;
+  gopSeconds: number | null;
+  framesReceived: number;
+  framesWritten: number;
+  framesDropped: number;
+  /** The box's clock now minus the newest frame's time. */
+  lastFrameAgeMs: number | null;
+  /** Positive: the newest frame's time is ahead of the box's clock. */
+  clockDriftMs: number | null;
+  reconnects: number;
+  lastStall: StreamStall | null;
+}
+
+/** One live socket to a browser. */
+export interface StreamSocketStats {
+  bytesSent: number;
+  /** How long the send in progress has lasted; 0 while idle. */
+  sendingForMs: number;
+  /** Sends that took a quarter of a second or more. */
+  slowSends: number;
+  longestSendMs: number;
+  openMs: number;
+}
+
+/** The live viewers of the stream, this box to browsers. */
+export interface StreamRelayStats {
+  viewers: number;
+  /** The send queue of the slowest viewer, in the media core. */
+  waitingBytes: number;
+  /** Viewers cut off for not taking their frames, since the stream started. */
+  viewersTooSlow: number;
+  sockets: number;
+  items: StreamSocketStats[];
+}
+
+/** The box. CPU is a share of the whole machine, 0 to 100. */
+export interface StreamBoxStats {
+  mediaCpuPercent: number | null;
+  controlCpuPercent: number | null;
+  systemCpuPercent: number | null;
+  mediaWorkingSetBytes: number;
+  controlWorkingSetBytes: number;
+}
+
+/** A snapshot of one stream for the stats overlay. Holds no address and no login. */
+export interface StreamStats {
+  role: StreamRole;
+  state: StreamState;
+  at: string;
+  ingest: StreamIngestStats;
+  relay: StreamRelayStats;
+  box: StreamBoxStats;
+}
+
 export interface ApiRoutes {
   /** Tells whether to show the first-run screen, the sign-in screen or the app. Needs no session. */
   'GET session': Route<undefined, Session>;
@@ -1552,6 +1622,8 @@ export interface ApiRoutes {
   /** Gives the camera its login again (204); the recorder uses it from its next push. 404; 422. */
   'PUT devices/{id}/login': Route<ReplaceLoginRequest, undefined>;
   /** What a camera stream's encoder holds and offers (admin). 404; 422 when the camera cannot be asked. */
+  /** Measurements of one stream for the stats overlay (`ViewLive`). 404 when the stream does not run; 503 when the media core is away. */
+  'GET devices/{id}/streams/{role}/stats': Route<undefined, StreamStats>;
   'GET devices/{id}/streams/{role}/encoder': Route<undefined, StreamEncoder>;
   /** Sets the encoder, then reads it back (see `EncoderApplied`). */
   'PUT devices/{id}/streams/{role}/encoder': Route<EncoderValues, EncoderApplied>;
@@ -1834,6 +1906,7 @@ const PHASE_1_ROUTES = [
   'DELETE devices/{id}',
   'PATCH devices/{id}',
   'PUT devices/{id}/login',
+  'GET devices/{id}/streams/{role}/stats',
   'GET devices/{id}/streams/{role}/encoder',
   'PUT devices/{id}/streams/{role}/encoder',
   'GET adoptions/{id}/streams/{role}/encoder',

@@ -150,6 +150,8 @@ export interface PlaybackView {
   setSpeed: (speed: PlaybackSpeed) => void;
   /** Plays the stream, from where the picture is. */
   changeRole: (role: StreamRole) => void;
+  /** The segment whose file was fetched last and how long it took to answer (the stats overlay); null before the first. */
+  lastFetch?: () => { startMs: number; fetchMs: number } | null;
 }
 
 export interface UsePlaybackOptions {
@@ -225,6 +227,7 @@ export function usePlayback({
   const fillNext = useRef(false);
   const [filling, setFilling] = useState(false);
   const speedRef = useRef<PlaybackSpeed>(1);
+  const lastFetched = useRef<{ startMs: number; fetchMs: number } | null>(null);
   const latest = useRef({ wanted, coverage, clock, onAddress, roles });
   useEffect(() => {
     latest.current = { wanted, coverage, clock, onAddress, roles };
@@ -319,6 +322,9 @@ export function usePlayback({
           nextFootage: nextFootageOf(api, deviceId, forRole, () => latest.current.coverage()),
           url: (segment) => api.segmentUrl(deviceId, forRole, segment.start),
           fetchBytes,
+          onFetched: (startMs, fetchMs) => {
+            lastFetched.current = { startMs, fetchMs };
+          },
           onState: (state, detail) => {
             if (player.current?.player !== created) return;
             // A preview fetches files as it goes: that is not "Loading" for the viewer.
@@ -705,6 +711,7 @@ export function usePlayback({
       setSpeedState(next);
       player.current?.player.setRate(next);
     },
+    lastFetch: () => lastFetched.current,
     changeRole: (next) => {
       // A pick by the viewer sticks: it is the wanted quality now.
       fellBack.current = null;
