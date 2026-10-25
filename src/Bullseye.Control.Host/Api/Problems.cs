@@ -146,6 +146,9 @@ public static class Problems
     /// </summary>
     public const string TooManyRecordings = "urn:bullseye:problem:too-many-recordings";
 
+    /// <summary>422: the address of a push subscription is not a known push service (Task 17).</summary>
+    public const string PushEndpointRefused = "urn:bullseye:problem:push-endpoint-refused";
+
     /// <summary>422: a case clip is shorter than a second or longer than six hours.</summary>
     public const string ClipTooLong = "urn:bullseye:problem:clip-too-long";
 

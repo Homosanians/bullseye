@@ -41,11 +41,7 @@ const NOT_YET_SERVED: readonly string[] = [
   // Task 10: the event log (Task 35 adds the kinds, Task 36 the camera event path).
   'GET events/kinds',
   'GET devices/{id}/events',
-  // Tasks 16 and 17: the mail server and push (Task 15 serves the rules and the test).
-  'GET notifications/push/key',
-  'GET notifications/push/subscriptions',
-  'POST notifications/push/subscriptions',
-  'DELETE notifications/push/subscriptions/{subscriptionId}',
+  // Task 16: the mail server (Task 15 serves the rules and the test; Task 17 served push).
   'GET notifications/mail',
   'PUT notifications/mail',
   'DELETE notifications/mail',
@@ -62,6 +58,21 @@ const NOT_YET_SERVED: readonly string[] = [
   'GET devices/{id}/footage/days',
   // Phase 1c, Task 5: the still is a media route.
   'GET devices/{id}/footage/still',
+  // Phase 1d, Tasks 12a, 12b, 13 and 15: zones, the review feed, intelligence, the best frame
+  // and the snapshot (the last two are media routes).
+  'GET devices/{id}/zones',
+  'PUT devices/{id}/zones',
+  'GET review',
+  'GET review/{id}',
+  'PUT review/{id}/reviewed',
+  'DELETE review/{id}/reviewed',
+  'POST review/reviewed',
+  'PUT review/{id}/wrong',
+  'DELETE review/{id}/wrong',
+  'DELETE intelligence/wrong-detections',
+  'GET intelligence',
+  'GET objects/{id}/best-frame',
+  'GET devices/{id}/snapshot',
 ];
 
 const known: readonly string[] = [...ROUTES, ...MEDIA_ROUTES];
