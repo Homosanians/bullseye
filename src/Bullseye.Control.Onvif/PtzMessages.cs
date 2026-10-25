@@ -18,6 +18,19 @@ public static class PtzMessages
 
     public const string ZoomFovSpace = "http://www.onvif.org/ver10/tptz/ZoomSpaces/TranslationSpaceFov";
 
+    /// <summary>The generic spaces of ONVIF (a share of the camera's range or speed), named in a request when the node names no other.</summary>
+    public const string PanTiltVelocityGeneric = "http://www.onvif.org/ver10/tptz/PanTiltSpaces/VelocityGenericSpace";
+
+    public const string ZoomVelocityGeneric = "http://www.onvif.org/ver10/tptz/ZoomSpaces/VelocityGenericSpace";
+
+    public const string PanTiltTranslationGeneric = "http://www.onvif.org/ver10/tptz/PanTiltSpaces/TranslationGenericSpace";
+
+    public const string ZoomTranslationGeneric = "http://www.onvif.org/ver10/tptz/ZoomSpaces/TranslationGenericSpace";
+
+    public const string PanTiltPositionGeneric = "http://www.onvif.org/ver10/tptz/PanTiltSpaces/PositionGenericSpace";
+
+    public const string ZoomPositionGeneric = "http://www.onvif.org/ver10/tptz/ZoomSpaces/PositionGenericSpace";
+
     public static string GetPtzCapabilities =>
         "<GetCapabilities xmlns=\"http://www.onvif.org/ver10/device/wsdl\"><Category>PTZ</Category></GetCapabilities>";
 
@@ -26,13 +39,15 @@ public static class PtzMessages
     public static string GetConfigurations => $"<GetConfigurations xmlns=\"{PtzWsdl}\"/>";
 
     /// <summary>
-    /// A continuous move. The velocities are in the space the node lists (<paramref name="panTiltSpace"/>, <paramref name="zoomSpace"/>), named in the
-    /// request so that a camera does not read them in whatever space its configuration happens to default to; with none named the camera's default is used.
+    /// A continuous move. Every element names its space (the node's, else the generic one), an axis at rest too: a camera whose default space is another one
+    /// (a vendor's, or one with its axes the other way round) would otherwise read the numbers in that one. An element the node has no space for is left out
+    /// (<paramref name="includePanTilt"/>, <paramref name="includeZoom"/>).
     /// </summary>
-    public static string ContinuousMove(string profile, double pan, double tilt, double zoom, TimeSpan timeout, string? panTiltSpace = null, string? zoomSpace = null) =>
+    public static string ContinuousMove(string profile, double pan, double tilt, double zoom, TimeSpan timeout, string? panTiltSpace = null, string? zoomSpace = null, bool includePanTilt = true, bool includeZoom = true) =>
         $"<ContinuousMove xmlns=\"{PtzWsdl}\">{Profile(profile)}<Velocity>"
-        + $"<PanTilt xmlns=\"{Schema}\" x=\"{N(pan)}\" y=\"{N(tilt)}\"{SpaceAttribute(panTiltSpace)}/><Zoom xmlns=\"{Schema}\" x=\"{N(zoom)}\"{SpaceAttribute(zoomSpace)}/></Velocity>"
-        + $"<Timeout>{Duration(timeout)}</Timeout></ContinuousMove>";
+        + (includePanTilt ? $"<PanTilt xmlns=\"{Schema}\" x=\"{N(pan)}\" y=\"{N(tilt)}\"{SpaceAttribute(panTiltSpace ?? PanTiltVelocityGeneric)}/>" : string.Empty)
+        + (includeZoom ? $"<Zoom xmlns=\"{Schema}\" x=\"{N(zoom)}\"{SpaceAttribute(zoomSpace ?? ZoomVelocityGeneric)}/>" : string.Empty)
+        + $"</Velocity><Timeout>{Duration(timeout)}</Timeout></ContinuousMove>";
 
     private static string SpaceAttribute(string? space) => string.IsNullOrWhiteSpace(space) ? string.Empty : $" space=\"{Escape(space)}\"";
 
@@ -40,29 +55,58 @@ public static class PtzMessages
     /// The velocity space of a node to use: the generic one (-1..1, a share of the camera's speed) when the node lists it, otherwise the first listed.
     /// A node that lists several (a vendor's own in degrees per second next to the generic one) is read in the generic one, never the first by chance.
     /// </summary>
-    private static XElement? VelocitySpace(IEnumerable<XElement> spaces)
+    private static XElement? VelocitySpace(IEnumerable<XElement> spaces) => Generic(spaces, "VelocityGenericSpace");
+
+    /// <summary>The space whose URI names <paramref name="generic"/> when the node lists it, otherwise the first listed.</summary>
+    private static XElement? Generic(IEnumerable<XElement> spaces, string generic)
     {
         XElement[] all = [.. spaces];
-        return all.FirstOrDefault(space => Child(space, "URI")?.Contains("VelocityGenericSpace", StringComparison.OrdinalIgnoreCase) == true) ?? all.FirstOrDefault();
+        return all.FirstOrDefault(space => Child(space, "URI")?.Contains(generic, StringComparison.OrdinalIgnoreCase) == true) ?? all.FirstOrDefault();
+    }
+
+    /// <summary>The continuous move a node takes: its velocity spaces named, and only the elements it has a space for (a zoom asked of a camera without one is still sent, for the camera to refuse).</summary>
+    public static string ContinuousMoveFor(string profile, PtzNode node, double pan, double tilt, double zoom, TimeSpan timeout)
+    {
+        ArgumentNullException.ThrowIfNull(node);
+        return ContinuousMove(profile, pan, tilt, zoom, timeout, node.ContinuousPanTiltSpace, node.ContinuousZoomSpace, includePanTilt: node.ContinuousPan is not null || pan != 0 || tilt != 0, includeZoom: node.ContinuousZoom is not null || zoom != 0);
+    }
+
+    /// <summary>The relative move a node takes, in its translation spaces.</summary>
+    public static string RelativeMoveFor(string profile, PtzNode node, PtzRelativeMove move)
+    {
+        ArgumentNullException.ThrowIfNull(node);
+        return RelativeMove(profile, move, node.RelativePanTiltSpace, node.RelativeZoomSpace);
+    }
+
+    /// <summary>The absolute move a node takes, in its position spaces.</summary>
+    public static string AbsoluteMoveFor(string profile, PtzNode node, PtzPosition position)
+    {
+        ArgumentNullException.ThrowIfNull(node);
+        return AbsoluteMove(profile, position, node.AbsolutePanTiltSpace, node.AbsoluteZoomSpace);
     }
 
     public static string Stop(string profile, bool panTilt, bool zoom) =>
         $"<Stop xmlns=\"{PtzWsdl}\">{Profile(profile)}<PanTilt>{Bool(panTilt)}</PanTilt><Zoom>{Bool(zoom)}</Zoom></Stop>";
 
-    public static string RelativeMove(string profile, PtzRelativeMove move)
+    /// <summary>
+    /// A relative move: in the field-of-view space with <see cref="PtzRelativeMove.Fov"/>, otherwise in the node's translation space (<paramref name="panTiltSpace"/>,
+    /// <paramref name="zoomSpace"/>, else the generic one). The space is always named, for the reason a continuous move names it.
+    /// </summary>
+    public static string RelativeMove(string profile, PtzRelativeMove move, string? panTiltSpace = null, string? zoomSpace = null)
     {
         ArgumentNullException.ThrowIfNull(move);
-        string space = move.Fov ? $" space=\"{PanTiltFovSpace}\"" : string.Empty;
-        string zoomSpace = move.Fov ? $" space=\"{ZoomFovSpace}\"" : string.Empty;
-        string zoom = move.Zoom is { } z ? $"<Zoom xmlns=\"{Schema}\" x=\"{N(z)}\"{zoomSpace}/>" : string.Empty;
+        string space = SpaceAttribute(move.Fov ? PanTiltFovSpace : panTiltSpace ?? PanTiltTranslationGeneric);
+        string zoomNamed = SpaceAttribute(move.Fov ? ZoomFovSpace : zoomSpace ?? ZoomTranslationGeneric);
+        string zoom = move.Zoom is { } z ? $"<Zoom xmlns=\"{Schema}\" x=\"{N(z)}\"{zoomNamed}/>" : string.Empty;
         return $"<RelativeMove xmlns=\"{PtzWsdl}\">{Profile(profile)}<Translation>"
             + $"<PanTilt xmlns=\"{Schema}\" x=\"{N(move.Pan)}\" y=\"{N(move.Tilt)}\"{space}/>{zoom}</Translation></RelativeMove>";
     }
 
-    public static string AbsoluteMove(string profile, PtzPosition position)
+    /// <summary>An absolute move in the node's position spaces (else the generic ones), named.</summary>
+    public static string AbsoluteMove(string profile, PtzPosition position, string? panTiltSpace = null, string? zoomSpace = null)
     {
-        string panTilt = position is { Pan: { } pan, Tilt: { } tilt } ? $"<PanTilt xmlns=\"{Schema}\" x=\"{N(pan)}\" y=\"{N(tilt)}\"/>" : string.Empty;
-        string zoom = position.Zoom is { } z ? $"<Zoom xmlns=\"{Schema}\" x=\"{N(z)}\"/>" : string.Empty;
+        string panTilt = position is { Pan: { } pan, Tilt: { } tilt } ? $"<PanTilt xmlns=\"{Schema}\" x=\"{N(pan)}\" y=\"{N(tilt)}\"{SpaceAttribute(panTiltSpace ?? PanTiltPositionGeneric)}/>" : string.Empty;
+        string zoom = position.Zoom is { } z ? $"<Zoom xmlns=\"{Schema}\" x=\"{N(z)}\"{SpaceAttribute(zoomSpace ?? ZoomPositionGeneric)}/>" : string.Empty;
         return $"<AbsoluteMove xmlns=\"{PtzWsdl}\">{Profile(profile)}<Position>{panTilt}{zoom}</Position></AbsoluteMove>";
     }
 
@@ -127,12 +171,13 @@ public static class PtzMessages
         IEnumerable<XElement> Spaces(string name) => spaces?.Elements().Where(element => element.Name.LocalName == name) ?? [];
         static bool IsFov(XElement space) => Child(space, "URI")?.Contains("TranslationSpaceFov", StringComparison.OrdinalIgnoreCase) == true;
 
-        XElement? absolutePanTilt = Spaces("AbsolutePanTiltPositionSpace").FirstOrDefault();
+        XElement? absolutePanTilt = Generic(Spaces("AbsolutePanTiltPositionSpace"), "PositionGenericSpace");
+        XElement? absoluteZoom = Generic(Spaces("AbsoluteZoomPositionSpace"), "PositionGenericSpace");
         XElement? continuousPanTilt = VelocitySpace(Spaces("ContinuousPanTiltVelocitySpace"));
         XElement? continuousZoom = VelocitySpace(Spaces("ContinuousZoomVelocitySpace"));
-        XElement? relativePanTilt = Spaces("RelativePanTiltTranslationSpace").FirstOrDefault(space => !IsFov(space));
+        XElement? relativePanTilt = Generic(Spaces("RelativePanTiltTranslationSpace").Where(space => !IsFov(space)), "TranslationGenericSpace");
         XElement? fovPanTilt = Spaces("RelativePanTiltTranslationSpace").FirstOrDefault(IsFov);
-        XElement? relativeZoom = Spaces("RelativeZoomTranslationSpace").FirstOrDefault(space => !IsFov(space));
+        XElement? relativeZoom = Generic(Spaces("RelativeZoomTranslationSpace").Where(space => !IsFov(space)), "TranslationGenericSpace");
         XElement? fovZoom = Spaces("RelativeZoomTranslationSpace").FirstOrDefault(IsFov);
 
         return new PtzNode(node.Attribute("token")?.Value ?? token ?? string.Empty)
@@ -142,7 +187,11 @@ public static class PtzMessages
             FixedHomePosition = string.Equals(node.Attribute("FixedHomePosition")?.Value.Trim(), "true", StringComparison.OrdinalIgnoreCase),
             AbsolutePan = Range(absolutePanTilt, "XRange"),
             AbsoluteTilt = Range(absolutePanTilt, "YRange"),
-            AbsoluteZoom = Range(Spaces("AbsoluteZoomPositionSpace").FirstOrDefault(), "XRange"),
+            AbsoluteZoom = Range(absoluteZoom, "XRange"),
+            AbsolutePanTiltSpace = Child(absolutePanTilt, "URI")?.Trim(),
+            AbsoluteZoomSpace = Child(absoluteZoom, "URI")?.Trim(),
+            RelativePanTiltSpace = Child(relativePanTilt, "URI")?.Trim(),
+            RelativeZoomSpace = Child(relativeZoom, "URI")?.Trim(),
             ContinuousPan = Range(continuousPanTilt, "XRange"),
             ContinuousTilt = Range(continuousPanTilt, "YRange"),
             ContinuousZoom = Range(continuousZoom, "XRange"),

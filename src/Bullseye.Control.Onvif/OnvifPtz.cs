@@ -21,16 +21,16 @@ public sealed class OnvifPtz : IPtz
     public string ProfileToken => _profile;
 
     public Task ContinuousMoveAsync(double pan, double tilt, double zoom, TimeSpan timeout, CancellationToken cancellationToken) =>
-        _client.CallAsync(_service, PtzMessages.ContinuousMove(_profile, pan, tilt, zoom, timeout, pan != 0 || tilt != 0 ? Node.ContinuousPanTiltSpace : null, zoom != 0 ? Node.ContinuousZoomSpace : null), cancellationToken);
+        _client.CallAsync(_service, PtzMessages.ContinuousMoveFor(_profile, Node, pan, tilt, zoom, timeout), cancellationToken);
 
     public Task StopAsync(bool panTilt, bool zoom, CancellationToken cancellationToken) =>
         _client.CallAsync(_service, PtzMessages.Stop(_profile, panTilt, zoom), cancellationToken);
 
     public Task RelativeMoveAsync(PtzRelativeMove move, CancellationToken cancellationToken) =>
-        _client.CallAsync(_service, PtzMessages.RelativeMove(_profile, move), cancellationToken);
+        _client.CallAsync(_service, PtzMessages.RelativeMoveFor(_profile, Node, move), cancellationToken);
 
     public Task AbsoluteMoveAsync(PtzPosition position, CancellationToken cancellationToken) =>
-        _client.CallAsync(_service, PtzMessages.AbsoluteMove(_profile, position), cancellationToken);
+        _client.CallAsync(_service, PtzMessages.AbsoluteMoveFor(_profile, Node, position), cancellationToken);
 
     public async Task<PtzStatus> GetStatusAsync(CancellationToken cancellationToken) =>
         PtzMessages.ParseStatus(await _client.CallAsync(_service, PtzMessages.GetStatus(_profile), cancellationToken).ConfigureAwait(false));

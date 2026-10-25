@@ -58,8 +58,10 @@ export interface ProblemDetails {
   changed?: boolean;
   /** Extension member of `PROBLEM_CAMERA_NO_STREAM` and `PROBLEM_CAMERA_LOGIN_IN_ADDRESS`: each profile left out, and why. */
   profiles?: ProblemProfile[];
-  /** Extension member of `PROBLEM_PTZ_BUSY`: who holds the camera's PTZ, `person`, `rule` or `system`. */
+  /** Extension member of `PROBLEM_PTZ_BUSY`: who holds the camera's PTZ, `person`, `rule`, `test` (a PTZ test), `action` (another action of the box) or `system`. */
   heldBy?: string;
+  /** Extension member of `PROBLEM_PTZ_BUSY`: true when the holder is the same user (in another tab, or their own test). */
+  sameUser?: boolean;
   /** Extension member of `PROBLEM_PTZ_BUSY`: the longest to wait, in seconds. */
   retryAfterSeconds?: number;
   /** Extension member of `PROBLEM_PTZ_PRESET_IN_USE`: what uses the preset. */
@@ -188,7 +190,7 @@ export const PROBLEM_TOO_MANY_CHANGES = 'urn:bullseye:problem:too-many-changes';
 export const PROBLEM_STREAM_BUSY = 'urn:bullseye:problem:stream-busy';
 /**
  * 409: someone else, or a rule of higher priority, has this camera's PTZ now (the PTZ lock), or another PTZ
- * action runs on it. `heldBy` is `person`, `rule` or `system`; `retryAfterSeconds` is the longest to wait.
+ * action runs on it. `heldBy` is `person`, `rule`, `test`, `action` or `system`; `retryAfterSeconds` is the longest to wait.
  */
 export const PROBLEM_PTZ_BUSY = 'urn:bullseye:problem:ptz-busy';
 /** 422: the camera has no PTZ, or does not do what was asked (remove a preset, go home, take a position). The words say which. */

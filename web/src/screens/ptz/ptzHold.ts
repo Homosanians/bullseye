@@ -18,6 +18,11 @@ export const MOVE_TIMEOUT_MS = 1000;
  * move (Task 89; it was 250 ms, which made a change of direction wait a quarter of a second).
  */
 export const MIN_GAP_MS = 120;
+/**
+ * The shortest move a press makes (PTZ round 2: short presses did not register). A press let go of sooner still moves the camera this long
+ * from its first move, then stops it; one held longer moves until it is let go. The box keeps the same minimum (`PtzOptions.MinMove`).
+ */
+export const MIN_MOVE_MS = 400;
 
 export interface PtzVector {
   pan: number;
@@ -61,6 +66,10 @@ export class PtzHold {
   /** True when the time to send came while a move was in flight: the latest vector goes the moment that move answers. */
   private waiting = false;
   private onOk: () => void = () => undefined;
+  /** When the first move of the hold went out; null until it has. */
+  private firstSentAt: number | null = null;
+  /** A Stop held back until the shortest move is over. */
+  private stopTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     private readonly sender: PtzSender,
@@ -92,21 +101,68 @@ export class PtzHold {
       this.release();
       return;
     }
+    if (this.stopTimer !== null) {
+      // Pressed again within the shortest move: the camera was not stopped, and the hold goes on from where it is.
+      clearTimeout(this.stopTimer);
+      this.stopTimer = null;
+    } else if (!this.moving) {
+      this.firstSentAt = null;
+    }
     if (!this.moving) this.generation += 1;
     this.moving = true;
     // The change goes out as soon as the rate allows; the timer then goes on resending it.
     this.arm(Math.max(0, MIN_GAP_MS - (Date.now() - this.lastMoveAt)));
   }
 
-  /** Stops at once: every part is zeroed, and the Stop is sent now if a move was held. */
-  release(): void {
+  /**
+   * Lets go: every part is zeroed and the camera is stopped. A press shorter than `MIN_MOVE_MS` still moves that long (its move goes out now
+   * if it had not), then stops; `now` stops at once whatever the length (the tab hidden, the window left, the controls turned off).
+   */
+  release(options: { now?: boolean } = {}): void {
     this.clear();
     this.waiting = false;
+    const held = this.vector;
     this.vector = { pan: 0, tilt: 0, zoom: 0 };
+    if (this.stopTimer !== null) {
+      clearTimeout(this.stopTimer);
+      this.stopTimer = null;
+      // A Stop that was held back: an exit goes now, a second let-go changes nothing.
+      if (options.now === true) this.sendStop();
+      else this.armStop(this.firstSentAt ?? Date.now());
+      return;
+    }
     if (!this.moving) return;
     this.moving = false;
     this.generation += 1;
-    this.sendStop();
+    if (options.now === true) {
+      this.sendStop();
+      return;
+    }
+    if (this.firstSentAt === null && !isZero(held)) {
+      // A tap shorter than the rate: its move had not gone out. It goes now, and the Stop after the shortest move.
+      this.firstSentAt = Date.now();
+      this.lastMoveAt = this.firstSentAt;
+      this.sender.move({ ...held, timeoutMs: MOVE_TIMEOUT_MS }, AbortSignal.timeout(MOVE_TIMEOUT_MS)).then(
+        () => {
+          this.onOk();
+        },
+        () => undefined,
+      );
+    }
+    this.armStop(this.firstSentAt ?? Date.now());
+  }
+
+  /** Sends the Stop when the shortest move from `since` is over (at once if it is). */
+  private armStop(since: number): void {
+    const wait = since + MIN_MOVE_MS - Date.now();
+    if (wait <= 0) {
+      this.sendStop();
+      return;
+    }
+    this.stopTimer = setTimeout(() => {
+      this.stopTimer = null;
+      this.sendStop();
+    }, wait);
   }
 
   private sendStop(quiet = false): void {
@@ -139,6 +195,7 @@ export class PtzHold {
     const generation = this.generation;
     const signal = AbortSignal.timeout(MOVE_TIMEOUT_MS);
     this.lastMoveAt = Date.now();
+    this.firstSentAt ??= this.lastMoveAt;
     this.pending = true;
     this.waiting = false;
     const settled = () => {

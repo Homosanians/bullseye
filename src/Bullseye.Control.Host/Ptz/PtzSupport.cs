@@ -52,6 +52,12 @@ public sealed class PtzOptions
     /// <summary>How long a session to a camera is kept after its last use. Long, because opening one is five requests (the camera's own time each; a slow camera takes seconds) that a person pressing a PTZ control after a pause would otherwise wait for (Task 89).</summary>
     public TimeSpan SessionIdle { get; init; } = TimeSpan.FromMinutes(10);
 
+    /// <summary>
+    /// The shortest move a person's tap makes (PTZ round 2): a press let go of sooner still moves the camera this long from the first send, then stops it. A press
+    /// held longer moves until it is let go. A timed nudge lasts this long too.
+    /// </summary>
+    public TimeSpan MinMove { get; init; } = TimeSpan.FromMilliseconds(PtzNudge.TimedMilliseconds);
+
     /// <summary>How long one call to a camera may take.</summary>
     public TimeSpan CallLimit { get; init; } = TimeSpan.FromSeconds(15);
 

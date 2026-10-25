@@ -35,6 +35,9 @@ public class PtzApiTests
     private static readonly PtzOptions FastOptions = new()
     {
         MinInterval = TimeSpan.Zero,
+
+        // The host keeps a clock the tests move: a stop that waited out the shortest move on it would wait for ever.
+        MinMove = TimeSpan.Zero,
         VerifyPoll = TimeSpan.FromMilliseconds(15),
         Nudge = TimeSpan.FromMilliseconds(200),
         VerifyAttempts = 40,

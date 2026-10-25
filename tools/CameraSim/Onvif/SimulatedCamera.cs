@@ -414,6 +414,18 @@ public sealed record SimulatedCamera(
     /// <summary>A cheap camera whose controls go the wrong way: its pan and tilt are crossed, and what it is told for up it does downwards.</summary>
     public static SimulatedCamera PtzSwapped { get; } = Cam1 with { Name = "Sim ptz swapped", Model = "H264 PTZ Swapped", Ptz = new SimulatedPtz { SwapsAxes = true, InvertsTilt = true } };
 
+    /// <summary>
+    /// A camera whose default space has pan and tilt the other way round (PTZ round 2, the Dahua whose first move went up): a request that names no space goes
+    /// the wrong way, one that names it goes the right way. No field-of-view space, so a step is a generic relative move. In-process only: no port.
+    /// </summary>
+    public static SimulatedCamera PtzDefaultCrossed { get; } = Cam1 with { Name = "Sim ptz default crossed", Model = "H264 PTZ DefaultCrossed", Ptz = new SimulatedPtz { DefaultSpaceSwapsAxes = true, FovTranslation = false } };
+
+    /// <summary>A camera that takes a move at once and answers it two seconds later (PTZ round 2, the latency spikes). In-process only: no port.</summary>
+    public static SimulatedCamera PtzSlowMoves { get; } = Cam1 with { Name = "Sim ptz slow moves", Model = "H264 PTZ SlowMoves", Ptz = new SimulatedPtz { MoveReplyDelay = TimeSpan.FromSeconds(2) } };
+
+    /// <summary>A camera whose field-of-view space is ±1, not ±100. In-process only: no port.</summary>
+    public static SimulatedCamera PtzSmallFov { get; } = Cam1 with { Name = "Sim ptz small fov", Model = "H264 PTZ SmallFov", Ptz = new SimulatedPtz { FovRange = 1 } };
+
     /// <summary>The port of <see cref="Wide"/>. It does not follow the first port.</summary>
     public const int WidePort = 8447;
 

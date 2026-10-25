@@ -26,7 +26,13 @@ import { Live, liveHref } from './Live';
 import { HOME_LABEL, PHONE_HIDE_MS } from './ptz/PtzOverlay';
 import { defaultPresetName } from './ptz/PtzPanel';
 import { UNREACHABLE_LABEL } from './ptz/ptzText';
-import { BLOCKED_POLL_MS, BUSY_NOTICE, UNAVAILABLE_NOTICE, usePtz } from './ptz/usePtz';
+import {
+  BLOCKED_POLL_MS,
+  BUSY_NOTICE,
+  UNAVAILABLE_NOTICE,
+  busyNotice,
+  usePtz,
+} from './ptz/usePtz';
 
 /*
  * PTZ in the one-camera view (Task 66): what the capabilities gate, the pad and its Stops, the lens buttons,
@@ -655,7 +661,7 @@ test('Add while someone else holds the camera closes the form and blocks the pad
   );
   const { user, panel, form } = await openAdd();
   await user.click(within(form).getByRole('button', { name: 'Save' }));
-  await screen.findByText(BUSY_NOTICE);
+  await screen.findByText(busyNotice('rule'));
   expect(within(panel).queryByRole('form', { name: 'Add preset' })).toBeNull();
   expect(pad()).toHaveAttribute('aria-disabled', 'true');
 });
@@ -973,7 +979,7 @@ test('H goes home from anywhere in the controls, once however long it is held, a
     problem(PROBLEM_PTZ_BUSY, 409, { heldBy: 'rule', retryAfterSeconds: 30 }),
   );
   fireEvent.keyDown(pad(), { key: 'h' });
-  await screen.findByText(BUSY_NOTICE);
+  await screen.findByText(busyNotice('rule'));
   expect(pad()).toHaveAttribute('aria-disabled', 'true');
   goHome.mockClear();
   fireEvent.keyDown(pad(), { key: 'h' });
@@ -990,7 +996,7 @@ test('the Home button goes home, and a refusal because someone else has the came
 
   await user.click(screen.getByRole('button', { name: HOME_LABEL }));
 
-  await screen.findByText(BUSY_NOTICE);
+  await screen.findByText(busyNotice('rule'));
   expect(goHome).toHaveBeenCalledTimes(1);
   expect(pad()).toHaveAttribute('aria-disabled', 'true');
   expect(screen.getByRole('button', { name: HOME_LABEL })).toBeDisabled();
@@ -1056,7 +1062,7 @@ test('a 409 on a preset move shows the notice and turns the pad off', async () =
   );
   const panel = await screen.findByTestId('ptz-panel');
   await user.click(await within(panel).findByRole('button', { name: /^Door/ }));
-  await screen.findByText(BUSY_NOTICE);
+  await screen.findByText(busyNotice('rule'));
   expect(pad()).toHaveAttribute('aria-disabled', 'true');
 });
 

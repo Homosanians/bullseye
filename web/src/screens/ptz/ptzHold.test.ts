@@ -1,6 +1,13 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { PtzMoveRequest } from '../../api/types';
-import { MIN_GAP_MS, MOVE_TIMEOUT_MS, PtzHold, RESEND_MS, type PtzSender } from './ptzHold';
+import {
+  MIN_GAP_MS,
+  MIN_MOVE_MS,
+  MOVE_TIMEOUT_MS,
+  PtzHold,
+  RESEND_MS,
+  type PtzSender,
+} from './ptzHold';
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -47,15 +54,77 @@ test('a held pad sends a move at once and resends it every 300 ms with a one-sec
   expect(api.stop).not.toHaveBeenCalled();
 });
 
-test('letting go sends a Stop at once and ends the resending', async () => {
+test('letting go of a long press sends a Stop at once and ends the resending', async () => {
+  const { api, calls } = sender();
+  const hold = new PtzHold(api);
+  hold.update({ pan: 1 });
+  await vi.advanceTimersByTimeAsync(MIN_MOVE_MS);
+  hold.update({ pan: 0, tilt: 0 });
+  expect(calls.at(-1)).toBe('stop');
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(api.move).toHaveBeenCalledTimes(2);
+  expect(api.stop).toHaveBeenCalledTimes(1);
+});
+
+test('a tap moves the camera for the shortest move, then stops it', async () => {
+  const { api, calls } = sender();
+  const hold = new PtzHold(api);
+  hold.update({ pan: -0.4 });
+  await vi.advanceTimersByTimeAsync(0);
+  hold.release();
+  expect(calls).toEqual(['move -0.4 0 0']);
+  await vi.advanceTimersByTimeAsync(MIN_MOVE_MS - 1);
+  expect(calls).toEqual(['move -0.4 0 0']);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(calls).toEqual(['move -0.4 0 0', 'stop']);
+});
+
+test('a tap let go of before its move went out still sends the move, then the Stop', async () => {
   const { api, calls } = sender();
   const hold = new PtzHold(api);
   hold.update({ pan: 1 });
   await vi.advanceTimersByTimeAsync(0);
-  hold.update({ pan: 0, tilt: 0 });
+  hold.release();
+  await vi.advanceTimersByTimeAsync(MIN_MOVE_MS);
+  // Within the rate of the last move: its move had not gone out when it was let go.
+  hold.update({ tilt: 0.4 });
+  hold.release();
+  expect(calls.at(-1)).toBe('move 0 0.4 0');
+  await vi.advanceTimersByTimeAsync(MIN_MOVE_MS);
+  expect(calls.at(-1)).toBe('stop');
+});
+
+test('a press held longer than the shortest move moves until it is let go', async () => {
+  const { api, calls } = sender();
+  const hold = new PtzHold(api);
+  hold.update({ tilt: 0.4 });
+  await vi.advanceTimersByTimeAsync(1500);
+  expect(calls).not.toContain('stop');
+  hold.release();
+  expect(calls.at(-1)).toBe('stop');
+});
+
+test('pressing again within the shortest move goes on without a Stop between', async () => {
+  const { api, calls } = sender();
+  const hold = new PtzHold(api);
+  hold.update({ pan: 1 });
+  await vi.advanceTimersByTimeAsync(0);
+  hold.release();
+  await vi.advanceTimersByTimeAsync(100);
+  hold.update({ pan: -1 });
+  await vi.advanceTimersByTimeAsync(MIN_MOVE_MS);
+  expect(calls).not.toContain('stop');
+  expect(calls.at(-1)).toBe('move -1 0 0');
+});
+
+test('an exit stops at once, however short the press', async () => {
+  const { api, calls } = sender();
+  const hold = new PtzHold(api);
+  hold.update({ pan: 1 });
+  await vi.advanceTimersByTimeAsync(0);
+  hold.release({ now: true });
   expect(calls).toEqual(['move 1 0 0', 'stop']);
-  await vi.advanceTimersByTimeAsync(5000);
-  expect(api.move).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(MIN_MOVE_MS * 2);
   expect(api.stop).toHaveBeenCalledTimes(1);
 });
 
@@ -67,6 +136,7 @@ test('a Stop does not wait for a move that has not answered', async () => {
   hold.update({ pan: 1 });
   await vi.advanceTimersByTimeAsync(0);
   hold.release();
+  await vi.advanceTimersByTimeAsync(MIN_MOVE_MS);
   expect(stopped).toHaveBeenCalledTimes(1);
 });
 
@@ -178,6 +248,7 @@ test('the pad and the zoom each set their own part, and the camera stops when bo
   await vi.advanceTimersByTimeAsync(MIN_GAP_MS);
   expect(calls.at(-1)).toBe('move 0 0 0.5');
   hold.update({ zoom: 0 });
+  await vi.advanceTimersByTimeAsync(MIN_MOVE_MS);
   expect(calls.at(-1)).toBe('stop');
 });
 
@@ -222,7 +293,8 @@ test('a refusal that arrives after a newer hold began does not end it', async ()
   refuse(new Error('late'));
   await vi.advanceTimersByTimeAsync(MIN_GAP_MS);
   expect(hold.active).toBe(true);
-  expect(api.stop).toHaveBeenCalledTimes(1);
+  // Pressed again within the shortest move: no Stop between the two.
+  expect(api.stop).toHaveBeenCalledTimes(0);
 });
 
 test('a slow server gets one move at a time, and a Stop goes out at once behind it', async () => {

@@ -61,17 +61,49 @@ function subscribeShown(onChange: () => void): () => void {
 }
 
 /** Who has the camera, when a request answered `ptz-busy`; null for any other failure. */
-export function busyOf(error: unknown): { heldBy: string | null; seconds: number } | null {
+export function busyOf(
+  error: unknown,
+): { heldBy: string | null; seconds: number; sameUser: boolean } | null {
   if (!(error instanceof ApiError) || error.problem.type !== PROBLEM_PTZ_BUSY) return null;
   const seconds = error.problem.retryAfterSeconds;
   return {
     heldBy: error.problem.heldBy ?? null,
     seconds: typeof seconds === 'number' && seconds > 0 ? seconds : BLOCKED_DEFAULT_S,
+    sameUser: error.problem.sameUser === true,
   };
 }
 
 export const UNAVAILABLE_NOTICE = 'PTZ unavailable: the box did not answer';
+/** Another person holds the camera. */
 export const BUSY_NOTICE = 'Another user is controlling this camera';
+
+/**
+ * What a 409 `ptz-busy` says, by who holds the camera (PTZ round 2): "another user" only for another person, never for the box's own work,
+ * a rule, the person's own PTZ test or their own other tab.
+ */
+export function busyNotice(heldBy: string | null, sameUser = false): string {
+  switch (heldBy) {
+    case 'person':
+      return sameUser ? 'You are controlling this camera in another tab' : BUSY_NOTICE;
+    case 'rule':
+      return 'A rule is controlling this camera';
+    case 'test':
+      return 'The PTZ test is running on this camera';
+    case 'action':
+      return 'Another PTZ action is still running on this camera';
+    case 'system':
+      return 'The box is moving this camera';
+    default:
+      return 'This camera is busy';
+  }
+}
+
+const BUSY_NOTICES = new Set(
+  [null, 'person', 'rule', 'test', 'action', 'system'].flatMap((by) => [
+    busyNotice(by),
+    busyNotice(by, true),
+  ]),
+);
 
 /** The control the person chose for the camera (`ptz.pad`), and the speed of a held button (`ptz.button_speed`). */
 export interface PtzPrefs {
@@ -197,7 +229,7 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
     const busy = busyOf(error);
     if (busy !== null) {
       setBlockedUntil(Date.now() + busy.seconds * 1000);
-      setNotice(BUSY_NOTICE);
+      setNotice(busyNotice(busy.heldBy, busy.sameUser));
       return;
     }
     if (error instanceof ApiError && error.problem.type === PROBLEM_CAMERA_UNREACHABLE) {
@@ -236,10 +268,10 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
   useEffect(() => {
     if (!enabled) return;
     const stop = () => {
-      hold.release();
+      hold.release({ now: true });
     };
     const onVisibility = () => {
-      if (document.visibilityState === 'hidden') hold.release();
+      if (document.visibilityState === 'hidden') hold.release({ now: true });
     };
     window.addEventListener('blur', stop);
     window.addEventListener('pagehide', stop);
@@ -248,7 +280,7 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
       window.removeEventListener('blur', stop);
       window.removeEventListener('pagehide', stop);
       document.removeEventListener('visibilitychange', onVisibility);
-      hold.release();
+      hold.release({ now: true });
     };
   }, [hold, enabled]);
 
@@ -263,7 +295,7 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
     const free = setTimeout(
       () => {
         setBlockedUntil(null);
-        setNotice((was) => (was === BUSY_NOTICE ? null : was));
+        setNotice((was) => (was !== null && BUSY_NOTICES.has(was) ? null : was));
       },
       Math.max(0, blockedUntil - Date.now()),
     );
@@ -276,7 +308,7 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
   // Blocked, shown off or no PTZ: whatever is held stops.
   const active = enabled && usable && shown && !blocked;
   useEffect(() => {
-    if (!active) hold.release();
+    if (!active) hold.release({ now: true });
   }, [active, hold]);
 
   const setShown = useCallback((next: boolean) => {

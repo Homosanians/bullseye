@@ -26,7 +26,7 @@ public sealed partial class PtzService
     public async Task<PtzSelfTestReport> SelfTestAsync(string cameraId, string userId, CancellationToken cancellationToken)
     {
         CameraRecord camera = Camera(cameraId);
-        PtzHolder holder = PtzHolder.Session(userId + ":ptz-test");
+        PtzHolder holder = PtzHolder.Test(userId);
         await LeaseAsync(cameraId, holder, SelfTestPriority, cancellationToken, TimeSpan.FromSeconds(60)).ConfigureAwait(false);
         try
         {

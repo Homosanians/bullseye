@@ -88,6 +88,7 @@ public sealed record PtzNodeModel(bool ContinuousPanTilt, bool ContinuousZoom, b
 /// A camera's PTZ. <paramref name="HasPtz"/> false is "No PTZ". <paramref name="Tested"/> false: nobody has run the self-test, and only moves
 /// and the camera's own presets are offered. <paramref name="Reasons"/> says why each thing that did not pass did not (keys such as <c>canSavePreset</c>).
 /// <paramref name="LeftoverTestPreset"/> is the token of a test preset the camera would not remove.
+/// <paramref name="MoveModes"/> are the move modes the camera supports (PTZ round 2): <c>generic</c>, <c>fov</c>, <c>absolute</c>; <c>auto</c> is always there.
 /// </summary>
 public sealed record PtzCapabilitiesModel(
     bool HasPtz,
@@ -103,7 +104,8 @@ public sealed record PtzCapabilitiesModel(
     string? LeftoverTestPreset,
     PtzOfferModel Offer,
     PtzNodeModel? Node,
-    PtzHomeModel Home);
+    PtzHomeModel Home,
+    IReadOnlyList<string> MoveModes);
 
 /// <summary>The result of the self-test: the camera's capabilities now, and notes for the person (a test preset left behind, a camera that could not be put back).</summary>
 public sealed record PtzSelfTestModel(PtzCapabilitiesModel Capabilities, IReadOnlyList<string> Notes);
@@ -187,7 +189,19 @@ public static class PtzApi
         .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
         .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
-    private static PtzHolder Holder(HttpContext context) => PtzHolder.Session(context.SignedInUser()!.Id);
+    /// <summary>The header that names the browser tab a PTZ command comes from: up to 64 letters, digits and dashes, made up by the page once per tab.</summary>
+    public const string ClientHeader = "X-Bullseye-Ptz-Client";
+
+    /// <summary>
+    /// The person and the tab (PTZ round 2): every control of one tab is one holder. A command without the header (another client, an older page) is the person's
+    /// own holder without a tab. The header is no secret and grants nothing: the session decides who may move the camera.
+    /// </summary>
+    private static PtzHolder Holder(HttpContext context)
+    {
+        string? client = context.Request.Headers[ClientHeader].ToString();
+        bool valid = client is { Length: > 0 and <= 64 } && client.All(c => char.IsAsciiLetterOrDigit(c) || c == '-');
+        return PtzHolder.Session(context.SignedInUser()!.Id, valid ? client : null);
+    }
 
     private static string UserName(HttpContext context) => context.SignedInUser()?.Name ?? "-";
 
@@ -200,6 +214,16 @@ public static class PtzApi
         catch (PtzProblemException failure)
         {
             return Problems.Of(failure.Status, failure.Type, failure.Title, failure.Detail, errors: failure.Errors, extensions: failure.Extensions);
+        }
+        catch (OperationCanceledException)
+        {
+            // A step, a centring or a preset travel that a stop or a move of the same person took over (PTZ round 2: this was a 500 with a trace id). Nothing
+            // failed: the command was superseded. A client that went away does not read this answer.
+            return Results.Ok(new PtzActionModel(false, false, "A stop or a newer command took the place of this one.", null, null, true, null));
+        }
+        catch (PtzActorDeadException)
+        {
+            return Problems.Of(StatusCodes.Status503ServiceUnavailable, Problems.MediaUnavailable, "PTZ is restarting for this camera", "Try again in a moment.");
         }
     }
 
@@ -513,6 +537,7 @@ public static class PtzApi
             caps.LeftoverTestPreset,
             new PtzOfferModel(offer.Move, offer.Zoom, offer.Center, offer.Presets, offer.SavePreset, offer.SaveStorage, offer.RemovePreset, offer.GoHome, offer.SetHome, offer.HomeKind, offer.SelfTest, offer.Nudge),
             node is null ? null : new PtzNodeModel(node.ContinuousPanTilt, node.ContinuousZoom, node.RelativePanTilt, node.RelativeFov, node.RelativeZoom, node.Absolute, node.MaxPresets, node.HomeClaimed),
-            new PtzHomeModel(offer.GoHome, offer.SetHome));
+            new PtzHomeModel(offer.GoHome, offer.SetHome),
+            node is null ? [] : new PtzStepSpaces(node.RelativeFov, node.RelativePanTilt, node.ContinuousPanTilt, node.Absolute && (caps.CanReportPosition || !view.Tested)).Modes);
     }
 }

@@ -498,6 +498,7 @@ export function toProblem(value: unknown, status: number): ProblemDetails {
   if (typeof body.changed === 'boolean') problem.changed = body.changed;
   if (isString(body.heldBy)) problem.heldBy = body.heldBy;
   if (isNumber(body.retryAfterSeconds)) problem.retryAfterSeconds = body.retryAfterSeconds;
+  if (typeof body.sameUser === 'boolean') problem.sameUser = body.sameUser;
   if (
     Array.isArray(body.uses) &&
     body.uses.every((use) => isRecord(use) && isString(use.kind) && isString(use.description))

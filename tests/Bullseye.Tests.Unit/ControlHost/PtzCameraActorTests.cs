@@ -347,15 +347,113 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
         await _camera.MoveStarted.Task;
         _camera.MoveHangs = null;
 
-        // The loop is in the first move's send; these queue together.
+        // The loop is in the first move's send; these queue together, and the stop pre-empts that send.
         Task<bool> dropped = Actor.MoveAsync(new PtzVelocity(0.9, 0, 0), Half, 1, CancellationToken.None);
         Actor.PostStop();
-        await HungAsync();
-        await StepAsync(_options.SendTimeout);
 
-        Assert.False(await dropped);
-        await Assert.ThrowsAnyAsync<Exception>(() => first);
+        Assert.False(await dropped.WaitAsync(TimeSpan.FromSeconds(30)));
+        Assert.False(await first.WaitAsync(TimeSpan.FromSeconds(30)));
+        await IdleAsync();
         Assert.Equal([new PtzVelocity(0.1, 0, 0)], _camera.Moves);
+    }
+
+    [Fact]
+    public async Task A_stop_pre_empts_a_send_that_a_slow_camera_has_not_answered_and_a_second_stop_follows_for_the_move_that_can_still_arrive()
+    {
+        // The camera takes the move and does not answer (PTZ round 2: a stop waited up to the send's limit behind it).
+        _camera.MoveIgnores = new TaskCompletionSource();
+        Task<bool> move = Actor.MoveAsync(new PtzVelocity(1, 0, 0), Half, 1, CancellationToken.None);
+        await HungAsync();
+
+        // The clock is not moved: the stop goes out at once.
+        await Actor.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.False(await move.WaitAsync(TimeSpan.FromSeconds(30)));
+        Assert.Equal(1, _camera.Stops);
+
+        await StepAsync(_options.TickInterval);
+        Assert.Equal(2, _camera.Stops);
+        Assert.False(Actor.MayBeMoving);
+    }
+
+    [Fact]
+    public async Task Moves_that_queue_behind_a_slow_send_come_to_the_newest_alone()
+    {
+        _camera.MoveIgnores = new TaskCompletionSource();
+        Task<bool> first = Actor.MoveAsync(new PtzVelocity(1, 0, 0), Half, 1, CancellationToken.None);
+        await HungAsync();
+
+        Task<bool> second = Actor.MoveAsync(new PtzVelocity(0, 1, 0), Half, 1, CancellationToken.None);
+        Task<bool> third = Actor.MoveAsync(new PtzVelocity(-1, 0, 0), Half, 1, CancellationToken.None);
+        _camera.MoveIgnores.SetResult();
+
+        Assert.True(await first.WaitAsync(TimeSpan.FromSeconds(30)));
+        Assert.False(await second.WaitAsync(TimeSpan.FromSeconds(30)));
+        Assert.True(await third.WaitAsync(TimeSpan.FromSeconds(30)));
+        Assert.Equal([new PtzVelocity(1, 0, 0), new PtzVelocity(-1, 0, 0)], _camera.Moves.ToArray());
+    }
+
+    [Fact]
+    public async Task A_tap_whose_move_and_stop_come_together_still_moves_for_the_minimum_and_then_stops()
+    {
+        _camera.Opening = new TaskCompletionSource();
+
+        // The session is not ready: the tap's move and its stop queue together.
+        Task<bool> move = Actor.MoveAsync(new PtzVelocity(-0.4, 0, 0), Half, 1, CancellationToken.None);
+        Task stop = Actor.StopAsync(TimeSpan.FromMilliseconds(400), CancellationToken.None);
+        _camera.Opening.SetResult();
+
+        Assert.True(await move.WaitAsync(TimeSpan.FromSeconds(30)));
+        Assert.Equal([new PtzVelocity(-0.4, 0, 0)], _camera.Moves.ToArray());
+        await _time.UntilAsync(time => time.ActiveTimers >= 2);
+        Assert.False(stop.IsCompleted);
+        Assert.Equal(0, _camera.Stops);
+
+        _time.Advance(TimeSpan.FromMilliseconds(400));
+        await stop.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal(1, _camera.Stops);
+    }
+
+    [Fact]
+    public async Task A_person_s_stop_after_the_minimum_goes_out_at_once()
+    {
+        await Actor.MoveAsync(new PtzVelocity(1, 0, 0), Half, 1, CancellationToken.None);
+        _time.Advance(TimeSpan.FromMilliseconds(450));
+
+        await Actor.StopAsync(TimeSpan.FromMilliseconds(400), CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Equal(1, _camera.Stops);
+    }
+
+    [Fact]
+    public async Task A_move_that_waits_behind_a_slow_camera_is_let_go_of_and_never_answered_as_busy()
+    {
+        _options = new PtzOptions { MinInterval = TimeSpan.Zero, DirectionGap = TimeSpan.Zero, ScriptWait = TimeSpan.FromMilliseconds(200) };
+        _camera.MoveIgnores = new TaskCompletionSource();
+        Task<bool> first = Actor.MoveAsync(new PtzVelocity(1, 0, 0), Half, 1, CancellationToken.None);
+        await HungAsync();
+
+        // The loop is inside the slow send for longer than the script wait (wall clock, as the wait is).
+        Assert.False(await Actor.MoveAsync(new PtzVelocity(-1, 0, 0), Half, 1, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30)));
+        _camera.MoveIgnores.SetResult();
+        Assert.True(await first.WaitAsync(TimeSpan.FromSeconds(30)));
+    }
+
+    [Fact]
+    public async Task A_person_s_move_takes_over_from_a_step_or_a_preset_travel_but_not_from_a_script_that_does_not_yield()
+    {
+        using (PtzScriptHandle step = await Actor.BeginScriptAsync(CancellationToken.None, yieldsToMoves: true))
+        {
+            Task<bool> move = Actor.MoveAsync(new PtzVelocity(1, 0, 0), Half, 1, CancellationToken.None);
+            Assert.True(step.Token.IsCancellationRequested);
+            step.Dispose();
+            Assert.True(await move.WaitAsync(TimeSpan.FromSeconds(30)));
+        }
+
+        using PtzScriptHandle save = await Actor.BeginScriptAsync(CancellationToken.None);
+        Task<bool> held = Actor.MoveAsync(new PtzVelocity(-1, 0, 0), Half, 1, CancellationToken.None);
+        Assert.False(save.Token.IsCancellationRequested);
+        save.Dispose();
+        Assert.True(await held.WaitAsync(TimeSpan.FromSeconds(30)));
     }
 
     // ---- sends that do not come back
@@ -397,20 +495,19 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task A_stop_behind_a_send_that_hangs_goes_out_when_the_send_is_given_up_on_and_the_loop_goes_on()
+    public async Task A_stop_does_not_wait_behind_a_send_that_hangs_and_the_loop_goes_on()
     {
         _camera.MoveIgnores = new TaskCompletionSource();
         Task<bool> move = Actor.MoveAsync(new PtzVelocity(1, 0, 0), Half, 1, CancellationToken.None);
         await HungAsync();
-        Task stop = Actor.StopAsync(CancellationToken.None);
-        await Task.Yield();
-        Assert.False(stop.IsCompleted);
 
-        await StepAsync(_options.SendTimeout);
+        await Actor.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
 
-        await stop.WaitAsync(TimeSpan.FromSeconds(30));
-        await Assert.ThrowsAsync<TimeoutException>(() => move);
+        Assert.False(await move.WaitAsync(TimeSpan.FromSeconds(30)));
         Assert.True(_camera.Stops >= 1);
+        _camera.MoveIgnores.SetResult();
+        Assert.True(await Actor.MoveAsync(new PtzVelocity(-1, 0, 0), Half, 1, CancellationToken.None));
+        Assert.False(Actor.IsDead);
     }
 
     [Fact]

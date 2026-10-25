@@ -236,15 +236,68 @@ public class PtzMessagesTests
     }
 
     [Fact]
-    public void A_relative_move_in_the_field_of_view_space_names_the_space_and_one_in_the_generic_space_does_not()
+    public void A_relative_move_in_the_field_of_view_space_is_the_fov_request_with_both_spaces_named()
     {
-        string fov = PtzMessages.RelativeMove("main", new PtzRelativeMove(10, -5, null, Fov: true));
-        string generic = PtzMessages.RelativeMove("main", new PtzRelativeMove(0.1, 0.05, 0.2, Fov: false));
+        string fov = PtzMessages.RelativeMove("main", new PtzRelativeMove(-10, 25, 5, Fov: true));
 
-        Assert.Contains(PtzMessages.PanTiltFovSpace, fov, StringComparison.Ordinal);
-        Assert.DoesNotContain("<Zoom", fov, StringComparison.Ordinal);
-        Assert.DoesNotContain("TranslationSpaceFov", generic, StringComparison.Ordinal);
-        Assert.Contains("<Zoom xmlns=\"http://www.onvif.org/ver10/schema\" x=\"0.2\"", generic, StringComparison.Ordinal);
+        Assert.Equal(
+            "<RelativeMove xmlns=\"http://www.onvif.org/ver20/ptz/wsdl\"><ProfileToken>main</ProfileToken><Translation>"
+            + "<PanTilt xmlns=\"http://www.onvif.org/ver10/schema\" x=\"-10\" y=\"25\" space=\"http://www.onvif.org/ver10/tptz/PanTiltSpaces/TranslationSpaceFov\"/>"
+            + "<Zoom xmlns=\"http://www.onvif.org/ver10/schema\" x=\"5\" space=\"http://www.onvif.org/ver10/tptz/ZoomSpaces/TranslationSpaceFov\"/>"
+            + "</Translation></RelativeMove>",
+            fov);
+        Assert.DoesNotContain("<Zoom", PtzMessages.RelativeMove("main", new PtzRelativeMove(10, -5, null, Fov: true)), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_relative_move_in_the_generic_space_names_the_space_so_no_camera_reads_it_in_its_default()
+    {
+        string generic = PtzMessages.RelativeMove("main", new PtzRelativeMove(0.1, 0.05, 0.2, Fov: false));
+        string named = PtzMessages.RelativeMove("main", new PtzRelativeMove(0.1, 0.05, null, Fov: false), "http://example.invalid/own/Translation");
+
+        Assert.Contains("x=\"0.1\" y=\"0.05\" space=\"http://www.onvif.org/ver10/tptz/PanTiltSpaces/TranslationGenericSpace\"", generic, StringComparison.Ordinal);
+        Assert.Contains("<Zoom xmlns=\"http://www.onvif.org/ver10/schema\" x=\"0.2\" space=\"http://www.onvif.org/ver10/tptz/ZoomSpaces/TranslationGenericSpace\"/>", generic, StringComparison.Ordinal);
+        Assert.Contains("space=\"http://example.invalid/own/Translation\"", named, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Every_element_of_a_continuous_move_names_its_space_even_an_axis_at_rest()
+    {
+        string pan = PtzMessages.ContinuousMove("main", -0.4, 0, 0, TimeSpan.FromSeconds(1));
+        string zoom = PtzMessages.ContinuousMove("main", 0, 0, 0.4, TimeSpan.FromSeconds(1));
+
+        Assert.Contains("x=\"-0.4\" y=\"0\" space=\"http://www.onvif.org/ver10/tptz/PanTiltSpaces/VelocityGenericSpace\"", pan, StringComparison.Ordinal);
+        Assert.Contains("<Zoom xmlns=\"http://www.onvif.org/ver10/schema\" x=\"0\" space=\"http://www.onvif.org/ver10/tptz/ZoomSpaces/VelocityGenericSpace\"/>", pan, StringComparison.Ordinal);
+        Assert.Contains("x=\"0\" y=\"0\" space=\"http://www.onvif.org/ver10/tptz/PanTiltSpaces/VelocityGenericSpace\"", zoom, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_continuous_move_leaves_out_an_element_the_node_has_no_space_for()
+    {
+        string panOnly = PtzMessages.ContinuousMove("main", 0.4, 0, 0, TimeSpan.FromSeconds(1), includePanTilt: true, includeZoom: false);
+        string zoomOnly = PtzMessages.ContinuousMove("main", 0, 0, 0.4, TimeSpan.FromSeconds(1), includePanTilt: false, includeZoom: true);
+
+        Assert.DoesNotContain("<Zoom", panOnly, StringComparison.Ordinal);
+        Assert.DoesNotContain("<PanTilt", zoomOnly, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_node_keeps_the_uri_of_each_space_it_lists_and_prefers_the_generic_translation_space()
+    {
+        PtzNode node = PtzMessages.ParseNode(NodesReply, "PTZNodeToken")!;
+
+        Assert.Equal("http://www.onvif.org/ver10/tptz/PanTiltSpaces/TranslationGenericSpace", node.RelativePanTiltSpace);
+        Assert.Equal("http://www.onvif.org/ver10/tptz/PanTiltSpaces/PositionGenericSpace", node.AbsolutePanTiltSpace);
+        Assert.Equal("http://www.onvif.org/ver10/tptz/ZoomSpaces/PositionGenericSpace", node.AbsoluteZoomSpace);
+    }
+
+    [Fact]
+    public void An_absolute_move_names_its_spaces()
+    {
+        string absolute = PtzMessages.AbsoluteMove("main", new PtzPosition(0.5, -0.5, 0.25));
+
+        Assert.Contains("x=\"0.5\" y=\"-0.5\" space=\"http://www.onvif.org/ver10/tptz/PanTiltSpaces/PositionGenericSpace\"", absolute, StringComparison.Ordinal);
+        Assert.Contains("x=\"0.25\" space=\"http://www.onvif.org/ver10/tptz/ZoomSpaces/PositionGenericSpace\"", absolute, StringComparison.Ordinal);
     }
 
     [Fact]

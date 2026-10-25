@@ -46,8 +46,8 @@ public static class PtzNudge
     /// <summary>The share of the picture a nudge moves by (a tenth of its width or height).</summary>
     public const double Step = 0.1;
 
-    /// <summary>How long a continuous nudge moves.</summary>
-    public const int TimedMilliseconds = 250;
+    /// <summary>How long a continuous nudge moves, and the shortest move a tap makes (PTZ round 2: a quarter second was lost on cameras that take that long to start).</summary>
+    public const int TimedMilliseconds = 400;
 
     /// <summary>The share of the camera's speed a continuous nudge moves at: a short, gentle nudge, never a quarter second at full speed.</summary>
     public const double TimedSpeed = 0.4;

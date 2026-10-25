@@ -78,6 +78,9 @@ public class PtzSafetyTests
     private static PtzOptions Fast() => new()
     {
         MinInterval = TimeSpan.Zero,
+
+        // The host keeps a clock the tests move: a stop that waited out the shortest move on it would wait for ever.
+        MinMove = TimeSpan.Zero,
         VerifyPoll = TimeSpan.FromMilliseconds(15),
         Nudge = TimeSpan.FromMilliseconds(200),
         VerifyAttempts = 40,
@@ -206,7 +209,7 @@ public class PtzSafetyTests
     [Fact]
     public async Task A_second_multi_step_action_waits_for_the_first_and_then_goes_on()
     {
-        var options = new PtzOptions { MinInterval = TimeSpan.Zero, VerifyPoll = TimeSpan.FromMilliseconds(15), VerifyAttempts = 80, IdleHomeTimer = false, ReadInterval = TimeSpan.Zero, ScriptWait = TimeSpan.FromSeconds(10), SessionIdle = TimeSpan.FromSeconds(5) };
+        var options = new PtzOptions { MinInterval = TimeSpan.Zero, MinMove = TimeSpan.Zero, VerifyPoll = TimeSpan.FromMilliseconds(15), VerifyAttempts = 80, IdleHomeTimer = false, ReadInterval = TimeSpan.Zero, ScriptWait = TimeSpan.FromSeconds(10), SessionIdle = TimeSpan.FromSeconds(5) };
         await using Rig rig = await RigAsync(SimulatedCamera.PtzFull with { Ptz = new SimulatedPtz { MoveTime = TimeSpan.FromMilliseconds(600) } }, options: options);
         await rig.Client.GetAsync(Base + "presets");
 
@@ -221,7 +224,7 @@ public class PtzSafetyTests
     [Fact]
     public async Task A_second_multi_step_action_is_turned_away_with_409_after_the_wait()
     {
-        var options = new PtzOptions { MinInterval = TimeSpan.Zero, VerifyPoll = TimeSpan.FromMilliseconds(15), VerifyAttempts = 200, IdleHomeTimer = false, ReadInterval = TimeSpan.Zero, ScriptWait = TimeSpan.FromMilliseconds(300), SessionIdle = TimeSpan.FromSeconds(5) };
+        var options = new PtzOptions { MinInterval = TimeSpan.Zero, MinMove = TimeSpan.Zero, VerifyPoll = TimeSpan.FromMilliseconds(15), VerifyAttempts = 200, IdleHomeTimer = false, ReadInterval = TimeSpan.Zero, ScriptWait = TimeSpan.FromMilliseconds(300), SessionIdle = TimeSpan.FromSeconds(5) };
         await using Rig rig = await RigAsync(SimulatedCamera.PtzFull with { Ptz = new SimulatedPtz { MoveTime = TimeSpan.FromSeconds(2) } }, options: options);
         await rig.Client.GetAsync(Base + "presets");
 
@@ -315,7 +318,7 @@ public class PtzSafetyTests
             services.RemoveAll<OnvifConnector>();
             services.AddSingleton<OnvifConnector>(_ => address => new Recorder(tapes[address.Port], new SimulatedCameraHandler(responder)));
             services.RemoveAll<PtzOptions>();
-            services.AddSingleton(new PtzOptions { IdleHomeTimer = false, ReadInterval = TimeSpan.Zero, SessionIdle = TimeSpan.FromSeconds(5), MinInterval = TimeSpan.Zero });
+            services.AddSingleton(new PtzOptions { IdleHomeTimer = false, ReadInterval = TimeSpan.Zero, SessionIdle = TimeSpan.FromSeconds(5), MinInterval = TimeSpan.Zero, MinMove = TimeSpan.Zero });
         });
         await using ControlHostFixture owned = host;
         await host.SignInAsync();
@@ -540,7 +543,7 @@ public class PtzSafetyTests
     [Fact]
     public async Task Two_reads_of_a_cameras_presets_in_a_moment_are_one_read_of_the_camera_and_a_write_makes_the_next_fresh()
     {
-        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull, options: new PtzOptions { MinInterval = TimeSpan.Zero, IdleHomeTimer = false, SessionIdle = TimeSpan.FromSeconds(5) });
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull, options: new PtzOptions { MinInterval = TimeSpan.Zero, MinMove = TimeSpan.Zero, IdleHomeTimer = false, SessionIdle = TimeSpan.FromSeconds(5) });
 
         using HttpResponseMessage first = await rig.Client.GetAsync(Base + "presets");
         using HttpResponseMessage second = await rig.Client.GetAsync(Base + "presets");

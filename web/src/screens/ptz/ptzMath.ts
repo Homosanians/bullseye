@@ -14,12 +14,34 @@ export const ZOOM_SPEED = 0.4;
 /** The speed of an arrow key on the pad: a steady, not a fast, move. */
 export const KEY_SPEED = 0.4;
 
+/**
+ * A direction within this many degrees of an axis is that axis, with an exact zero on the other (PTZ round 2): a camera that acts on the sign of
+ * each axis, as cheap ones do, moved down for a joystick dragged left a few pixels low. Between the snaps a diagonal is kept as dragged.
+ */
+export const SNAP_DEGREES = 20;
+/** The least speed sent on an axis that moves: a camera told less than this does not move at all, or (a sign-only one) moves at full speed. */
+export const MIN_SPEED = 0.05;
+
 export interface Velocity {
   pan: number;
   tilt: number;
 }
 
 const round = (value: number) => Math.round(value * 1000) / 1000 + 0;
+
+/**
+ * The one mapping of a direction to a velocity, for the keys, the joystick and the buttons alike: `x` right and `y` up (any length) at `speed`
+ * (0..1). Snapped to an axis within `SNAP_DEGREES`, never below `MIN_SPEED`, never negative zero.
+ */
+export function steer(x: number, y: number, speed: number): Velocity {
+  const length = Math.hypot(x, y);
+  if (length === 0 || !(speed > 0)) return { pan: 0, tilt: 0 };
+  const size = Math.max(MIN_SPEED, Math.min(1, speed));
+  const degrees = (Math.atan2(Math.abs(y), Math.abs(x)) * 180) / Math.PI;
+  if (degrees <= SNAP_DEGREES) return { pan: round(Math.sign(x) * size), tilt: 0 };
+  if (degrees >= 90 - SNAP_DEGREES) return { pan: 0, tilt: round(Math.sign(y) * size) };
+  return { pan: round((x / length) * size), tilt: round((y / length) * size) };
+}
 
 /**
  * The velocity for a thumb `dx` right and `dy` down (screen pixels) from the centre of a pad of `radius` pixels.
@@ -31,17 +53,14 @@ export function padVelocity(dx: number, dy: number, radius: number): Velocity {
   const share = Math.min(1, distance / radius);
   if (share <= DEAD_ZONE || distance === 0) return { pan: 0, tilt: 0 };
   const speed = MAX_SPEED * ((share - DEAD_ZONE) / (1 - DEAD_ZONE)) ** SPEED_CURVE;
-  return { pan: round((dx / distance) * speed), tilt: round((-dy / distance) * speed) };
+  return steer(dx, -dy, speed);
 }
 
-/** The velocity of the arrow keys held now: left and down are negative on their axes. */
+/** The velocity of the arrow keys held now: left and down are negative on their axes; two keys are a diagonal at the same speed. */
 export function keyVelocity(held: ReadonlySet<string>): Velocity {
   const axis = (plus: string, minus: string) =>
     (held.has(plus) ? 1 : 0) - (held.has(minus) ? 1 : 0);
-  return {
-    pan: axis('ArrowRight', 'ArrowLeft') * KEY_SPEED,
-    tilt: axis('ArrowUp', 'ArrowDown') * KEY_SPEED,
-  };
+  return steer(axis('ArrowRight', 'ArrowLeft'), axis('ArrowUp', 'ArrowDown'), KEY_SPEED);
 }
 
 /** The zoom velocity of the keys: `+` (or `=`) in, `-` out; both cancel. */

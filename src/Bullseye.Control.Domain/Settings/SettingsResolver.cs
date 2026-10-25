@@ -95,6 +95,7 @@ public static class SettingsResolver
             PtzInvertTilt = pass.Value(SettingCatalog.PtzInvertTilt, layer => layer.PtzInvertTilt, defaults.PtzInvertTilt),
             PtzPad = pass.Value(SettingCatalog.PtzPad, layer => layer.PtzPad, defaults.PtzPad),
             PtzButtonSpeed = pass.Value(SettingCatalog.PtzButtonSpeed, layer => layer.PtzButtonSpeed, defaults.PtzButtonSpeed),
+            PtzMoveMode = pass.Value(SettingCatalog.PtzMoveMode, layer => layer.PtzMoveMode, defaults.PtzMoveMode),
             Timestamps = pass.Value(SettingCatalog.Timestamps, layer => layer.Timestamps, defaults.Timestamps),
             OfflineAfter = pass.Value(SettingCatalog.OfflineAfter, layer => layer.OfflineAfter, defaults.OfflineAfter),
             PublicUrl = PublicUrlOf(pass.Reference(SettingCatalog.PublicUrl, layer => layer.PublicUrl, null)) ?? defaults.PublicUrl,

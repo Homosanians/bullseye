@@ -7,6 +7,7 @@
  * own axis, so two buttons held together (up and right) move the camera both ways.
  */
 import type { PtzVector } from './ptzHold';
+import { steer } from './ptzMath';
 
 /** A press shorter than this is a tap. */
 export const TAP_MS = 250;
@@ -113,11 +114,12 @@ export class ButtonPress {
     this.sink.hold(this.scaled(0));
   }
 
-  /** The axes this button owns, at `speed`; the others are left to the other buttons. */
+  /** The axes this button owns, at `speed`, through the one mapping the keys and the joystick use; the others are left to the other buttons. */
   private scaled(speed: number): Partial<PtzVector> {
     const part: Partial<PtzVector> = {};
-    if (this.direction.pan !== 0) part.pan = this.direction.pan * speed;
-    if (this.direction.tilt !== 0) part.tilt = this.direction.tilt * speed;
+    const moved = steer(this.direction.pan, this.direction.tilt, speed);
+    if (this.direction.pan !== 0) part.pan = moved.pan;
+    if (this.direction.tilt !== 0) part.tilt = moved.tilt;
     if (this.direction.zoom !== 0) part.zoom = this.direction.zoom * speed;
     return part;
   }

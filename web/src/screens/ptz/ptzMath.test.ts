@@ -59,10 +59,10 @@ test('no velocity is ever negative zero', () => {
 
 test('the arrow keys give a steady velocity, and opposite keys cancel', () => {
   expect(keyVelocity(new Set(['ArrowRight']))).toEqual({ pan: KEY_SPEED, tilt: 0 });
-  expect(keyVelocity(new Set(['ArrowDown', 'ArrowLeft']))).toEqual({
-    pan: -KEY_SPEED,
-    tilt: -KEY_SPEED,
-  });
+  // Two keys are a diagonal at the keys' speed, not faster.
+  const diagonal = keyVelocity(new Set(['ArrowDown', 'ArrowLeft']));
+  expect(diagonal.pan).toBeCloseTo(-KEY_SPEED / Math.SQRT2, 2);
+  expect(diagonal.tilt).toBeCloseTo(-KEY_SPEED / Math.SQRT2, 2);
   expect(keyVelocity(new Set(['ArrowLeft', 'ArrowRight']))).toEqual({ pan: 0, tilt: 0 });
 });
 
