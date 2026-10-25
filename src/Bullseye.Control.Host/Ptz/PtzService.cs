@@ -65,7 +65,7 @@ public sealed class NoPtzQuirkProfiles : IPtzQuirkProfiles
 /// that was not seen.
 /// <para>
 /// Untested cameras (ruling for Task 65): moving, stopping, zooming, click-to-center and going to a camera's presets are offered, because
-/// every PTZ camera does them and they change nothing stored on it. Saving, removing, home and stored positions are offered only after the
+/// every PTZ camera does them and they change nothing stored on it. Saving, home and stored positions are offered only after the
 /// self-test passed them, or a quirk profile says the model works.
 /// </para>
 /// </summary>
@@ -185,7 +185,7 @@ public sealed partial class PtzService(
             Presets: hasPtz,
             SavePreset: hasPtz && storage is not null,
             SaveStorage: hasPtz ? storage : null,
-            RemovePreset: hasPtz && caps.CanRemovePreset,
+            RemovePreset: hasPtz && (caps.CanRemovePreset || !caps.Tested),
             GoHome: hasPtz && home is not null,
             SetHome: hasPtz && home is not null && !(home == "camera" && node.HomeFixed),
             HomeKind: hasPtz ? home : null,
@@ -474,7 +474,7 @@ public sealed partial class PtzService(
         }
 
         PtzCapabilities caps = Effective(camera, store.Capabilities(cameraId) ?? PtzCapabilities.Untested);
-        if (!caps.CanRemovePreset)
+        if (caps.Tested && !caps.CanRemovePreset)
         {
             throw PtzProblemException.Of(PtzFaults.For(PtzOperation.RemovePreset, PtzFaultKind.Unsupported));
         }

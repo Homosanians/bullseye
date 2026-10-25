@@ -345,6 +345,23 @@ export function PtzOverlay({ control, panelOpen, onTogglePanel, onOpenPanel }: P
     };
   }, [offer]);
 
+  // The presets window stands above the controls: it takes their real height, whatever the pad, the notice and the text size are.
+  useEffect(() => {
+    const element = root.current;
+    const stage = element?.parentElement;
+    if (!element || !stage || typeof ResizeObserver === 'undefined') return;
+    const measure = () => {
+      stage.style.setProperty('--ptz-overlay-height', `${String(element.offsetHeight)}px`);
+    };
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(element);
+    return () => {
+      watch.disconnect();
+      stage.style.removeProperty('--ptz-overlay-height');
+    };
+  }, [offer, phone, awake]);
+
   const wake = () => {
     setAwake(true);
     if (timer.current !== null) clearTimeout(timer.current);

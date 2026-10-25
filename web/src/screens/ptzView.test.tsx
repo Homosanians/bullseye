@@ -822,20 +822,48 @@ test('a slot camera that cannot remove presets shows Delete off, with the reason
   const trash = await within(panel).findByRole('button', { name: 'Delete preset Preset001' });
   expect(trash).toHaveAttribute('aria-disabled', 'true');
   const reason = document.getElementById(trash.getAttribute('aria-describedby') ?? '');
-  expect(reason?.textContent).toContain('This camera does not allow deleting its presets.');
+  expect(reason?.textContent).toContain('does not allow deleting its presets.');
   expect(reason?.textContent).toContain("This camera doesn't allow removing presets.");
   await user.click(trash);
   expect(screen.queryByRole('dialog', { name: 'Delete preset' })).toBeNull();
   expect(remove).not.toHaveBeenCalled();
 });
 
-test('a camera that has not passed the test says to run it, instead of hiding Delete', async () => {
-  await renderPtz('orchard');
-  await showPtz();
+test('a camera that has not been tested is asked to delete: the preset goes when it does', async () => {
+  const { client } = await renderPtz('yard');
+  const user = await showPtz();
+  const remove = vi.spyOn(client, 'deletePtzPreset');
   const panel = await screen.findByTestId('ptz-panel');
-  const trash = await within(panel).findByRole('button', { name: 'Delete preset Preset001' });
-  expect(trash).toHaveAttribute('aria-disabled', 'true');
-  expect(panel.textContent).toContain('until it has passed the PTZ test');
+  const trash = await within(panel).findByRole('button', { name: 'Delete preset Door' });
+  expect(trash).not.toHaveAttribute('aria-disabled');
+  await user.click(trash);
+  await user.click(
+    within(await screen.findByRole('dialog', { name: 'Delete preset' })).getByRole('button', {
+      name: 'Delete',
+    }),
+  );
+  await waitFor(() => {
+    expect(remove).toHaveBeenCalledWith('yard', 'slot:1', false);
+  });
+  await waitFor(() => {
+    expect(within(panel).queryByRole('button', { name: /^Door/ })).toBeNull();
+  });
+});
+
+test('a camera that has not been tested and will not remove the preset says so, and the preset stays', async () => {
+  await renderPtz('orchard');
+  const user = await showPtz();
+  const panel = await screen.findByTestId('ptz-panel');
+  await user.click(await within(panel).findByRole('button', { name: 'Delete preset Preset001' }));
+  await user.click(
+    within(await screen.findByRole('dialog', { name: 'Delete preset' })).getByRole('button', {
+      name: 'Delete',
+    }),
+  );
+  await waitFor(() => {
+    expect(within(panel).getByRole('status')).toHaveTextContent('still in its list');
+  });
+  expect(within(panel).getByRole('button', { name: /^Preset001/ })).toBeInTheDocument();
 });
 
 test('a preset the camera no longer has can be deleted even where the camera cannot remove presets', async () => {
@@ -1415,7 +1443,7 @@ test('the window is docked on the left edge, clear of the pad, and not a cover o
   expect(panel).toMatch(/left:\s*var\(--space-3\)/);
   expect(panel).not.toMatch(/right:/);
   // Above the pad and its buttons, and no wider than a share of the picture.
-  expect(panel).toMatch(/bottom:\s*calc\(var\(--stage-bar, 48px\) \+ 12\.5rem/);
+  expect(panel).toMatch(/--ptz-overlay-height, 12.5rem/);
   expect(panel).toMatch(/width:\s*clamp\(14rem, 28%, 20rem\)/);
 });
 
@@ -1460,4 +1488,20 @@ test('on a phone the remembered state is ignored: the sheet stays behind the but
   await showPtz();
   expect(screen.queryByTestId('ptz-panel')).toBeNull();
   expect(screen.queryByRole('dialog', { name: 'Presets' })).toBeNull();
+});
+
+test('a long preset name is cut in the menu, which is capped at 20 rem, and the item keeps the full name', async () => {
+  const long = 'The north gate of the yard, seen from the old shed roof, at night';
+  await renderPtz('yard', async (c) => {
+    await c.testPtz('yard', true);
+    await c.savePtzPreset('yard', long);
+  });
+  const user = await showPtz();
+  await user.hover(presetsButton());
+  const menu = await screen.findByRole('menu', { name: 'Presets' }, LATE);
+  const item = await within(menu).findByRole('menuitem', { name: long });
+  expect(item).toHaveAttribute('title', long);
+  const css = readFileSync(join(process.cwd(), 'src/components/ListMenu.module.css'), 'utf8');
+  expect(css).toMatch(/max-width:\s*min\(20rem/);
+  expect(css).toMatch(/\.optionText\s*\{[^}]*text-overflow:\s*ellipsis/);
 });

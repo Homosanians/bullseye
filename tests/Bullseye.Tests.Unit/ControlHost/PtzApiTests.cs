@@ -138,7 +138,7 @@ public class PtzApiTests
     }
 
     [Fact]
-    public async Task An_untested_camera_offers_moves_and_its_own_presets_and_writes_nothing()
+    public async Task An_untested_camera_offers_moves_its_own_presets_and_removing_one_but_saves_nothing()
     {
         await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
 
@@ -152,7 +152,7 @@ public class PtzApiTests
         Assert.True(offer.GetProperty("center").GetBoolean());
         Assert.True(offer.GetProperty("presets").GetBoolean());
         Assert.False(offer.GetProperty("savePreset").GetBoolean());
-        Assert.False(offer.GetProperty("removePreset").GetBoolean());
+        Assert.True(offer.GetProperty("removePreset").GetBoolean());
         Assert.False(offer.GetProperty("goHome").GetBoolean());
         Assert.False(offer.GetProperty("setHome").GetBoolean());
         Assert.True(body.GetProperty("node").GetProperty("homeClaimed").GetBoolean());
@@ -1120,10 +1120,16 @@ public class PtzApiTests
     }
 
     [Fact]
-    public async Task A_camera_that_cannot_remove_presets_keeps_the_slot_and_says_why()
+    public async Task A_camera_that_failed_the_removal_in_its_self_test_keeps_the_slot_and_says_why()
     {
-        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull with { Ptz = new SimulatedPtz { IgnoresPresetRemoval = true } });
+        await PostAsync(rig, "self-test", new { consent = true });
         await rig.Client.GetAsync(Base + "presets");
+        int before;
+        using (OnvifPtz first = await DriverAsync(rig.Responder))
+        {
+            before = (await first.GetPresetsAsync(CancellationToken.None)).Count;
+        }
 
         using HttpResponseMessage response = await rig.Client.DeleteAsync(Base + "presets/slot:1");
         JsonElement body = await JsonAsync(response);
@@ -1131,7 +1137,40 @@ public class PtzApiTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal("This camera doesn't allow removing presets", body.GetProperty("title").GetString());
         using OnvifPtz direct = await DriverAsync(rig.Responder);
-        Assert.Equal(2, (await direct.GetPresetsAsync(CancellationToken.None)).Count);
+        Assert.Equal(before, (await direct.GetPresetsAsync(CancellationToken.None)).Count);
+    }
+
+    [Fact]
+    public async Task A_camera_that_was_not_tested_is_offered_removal_and_removes_the_preset_from_the_camera()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
+        await rig.Client.GetAsync(Base + "presets");
+
+        JsonElement caps = await JsonAsync(await rig.Client.GetAsync(Base + "capabilities"));
+        using HttpResponseMessage response = await rig.Client.DeleteAsync(Base + "presets/slot:1");
+        JsonElement body = await JsonAsync(response);
+
+        Assert.True(caps.GetProperty("offer").GetProperty("removePreset").GetBoolean());
+        Assert.False(caps.GetProperty("canRemovePreset").GetBoolean());
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(body.GetProperty("result").GetProperty("verified").GetBoolean());
+        using OnvifPtz direct = await DriverAsync(rig.Responder);
+        Assert.DoesNotContain(await direct.GetPresetsAsync(CancellationToken.None), preset => preset.Token == "1");
+    }
+
+    [Fact]
+    public async Task A_camera_that_was_not_tested_and_will_not_remove_the_preset_says_so_and_the_preset_stays()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull with { Ptz = new SimulatedPtz { IgnoresPresetRemoval = true } });
+        await rig.Client.GetAsync(Base + "presets");
+
+        using HttpResponseMessage response = await rig.Client.DeleteAsync(Base + "presets/slot:1");
+        JsonElement body = await JsonAsync(response);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.False(body.GetProperty("result").GetProperty("ok").GetBoolean());
+        Assert.Contains("still in its list", body.GetProperty("result").GetProperty("note").GetString(), StringComparison.Ordinal);
+        Assert.NotNull(rig.Host.Services.GetRequiredService<PtzStore>().Find("gate", "slot:1"));
     }
 
     // ---- the camera goes, its PTZ records go

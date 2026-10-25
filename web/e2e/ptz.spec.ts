@@ -187,23 +187,6 @@ test('a camera that was not tested has no Home button', async ({ page }) => {
 
 // ---------- the Presets menu, the docked window, and delete ----------
 
-/** The camera's self-test from its Settings: afterwards it saves and removes presets. */
-async function passSelfTest(page: Page) {
-  await page.goto('./#/settings/cameras');
-  await page.getByRole('table', { name: 'Cameras' }).getByRole('button', { name: 'Yard' }).click();
-  const camera = page.getByRole('complementary', { name: 'Yard' });
-  await camera.getByRole('tab', { name: 'Settings' }).click();
-  await camera.getByRole('button', { name: 'Run PTZ self-test…' }).click();
-  await page
-    .getByRole('dialog', { name: 'Run PTZ self-test' })
-    .getByRole('button', { name: 'Run the test' })
-    .click();
-  await page
-    .getByRole('dialog', { name: 'PTZ self-test result' })
-    .getByRole('button', { name: 'Done' })
-    .click();
-}
-
 test('resting the pointer on Presets opens a menu above it, and a click on an item goes to the preset', async ({
   page,
 }) => {
@@ -252,6 +235,10 @@ test('the presets window is docked on the left and leaves the middle of the pict
     a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
   expect(apart(at, pad)).toBe(true);
   expect(apart(at, button)).toBe(true);
+  // It stands on the controls' real height, measured: just above the overlay, not a guess.
+  const overlay = await settledBox(page.getByTestId('ptz-overlay'));
+  expect(at.y + at.height).toBeLessThanOrEqual(overlay.y);
+  expect(overlay.y - (at.y + at.height)).toBeLessThan(24);
   // The point in the middle of the picture is the picture's: neither the window nor the controls.
   const middle = await page.evaluate(
     ({ x, y }) => {
@@ -276,20 +263,9 @@ test('the presets window is docked on the left and leaves the middle of the pict
   await expect(panel).toHaveCount(0);
 });
 
-test('a camera that has not passed the test shows Delete off, with the reason', async ({
+test('delete asks first and removes the preset from the window and the menu, on a camera that was not tested', async ({
   page,
 }) => {
-  await showPtz(page);
-  const panel = page.getByTestId('ptz-panel');
-  const trash = panel.getByRole('button', { name: 'Delete preset Door' });
-  await expect(trash).toHaveAttribute('aria-disabled', 'true');
-  await expect(panel).toContainText('until it has passed the PTZ test');
-  await trash.click({ force: true });
-  await expect(page.getByRole('dialog', { name: 'Delete preset' })).toHaveCount(0);
-});
-
-test('delete asks first and removes the preset from the window and the menu', async ({ page }) => {
-  await passSelfTest(page);
   await showPtz(page);
   const panel = page.getByTestId('ptz-panel');
   await panel.getByRole('button', { name: 'Delete preset Door' }).click();

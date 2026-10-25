@@ -151,6 +151,7 @@ export function ListMenu({
           tabIndex={index === active ? 0 : -1}
           data-active={index === active ? '' : undefined}
           className={styles.option}
+          title={option.label}
           onMouseMove={() => {
             if (index !== active) setActive(index);
           }}
