@@ -18,9 +18,10 @@ export interface FullscreenControl {
   supported: boolean;
   /** `element` is the one on the full screen now. */
   active: boolean;
-  enter: () => void;
+  /** `onRefused` runs when the browser does not go full screen (no gesture, a policy). */
+  enter: (onRefused?: () => void) => void;
   exit: () => void;
-  toggle: () => void;
+  toggle: (onRefused?: () => void) => void;
 }
 
 /**
@@ -45,20 +46,25 @@ export function useWallFullscreen(
       element.current.contains(document.fullscreenElement),
   );
 
-  const enter = () => {
+  const enter = (onRefused?: () => void) => {
     const target = element.current;
-    if (!target || typeof target.requestFullscreen !== 'function') return;
+    if (!target || typeof target.requestFullscreen !== 'function') {
+      onRefused?.();
+      return;
+    }
     // A refusal (no user gesture, a policy) leaves the page as it was.
-    void Promise.resolve(target.requestFullscreen()).catch(() => undefined);
+    void Promise.resolve(target.requestFullscreen()).catch(() => {
+      onRefused?.();
+    });
   };
   const exit = () => {
     if (element.current !== null && element.current.contains(document.fullscreenElement)) {
       void Promise.resolve(document.exitFullscreen()).catch(() => undefined);
     }
   };
-  const toggle = () => {
+  const toggle = (onRefused?: () => void) => {
     if (element.current !== null && element.current.contains(document.fullscreenElement)) exit();
-    else enter();
+    else enter(onRefused);
   };
 
   // Leaving the screen while on full screen takes the full screen with it.

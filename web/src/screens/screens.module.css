@@ -572,9 +572,32 @@
   filter: brightness(0.35);
 }
 
+/*
+ * A live stream that takes over (sub to main or back) fades in over the one it replaces, which
+ * is still behind it and plays until it is let go (RETIRE_MS, longer than the fade). The picture
+ * in front is never absent: it fades in over a frame, not over the tile's background. Not for
+ * anyone who asked for no motion. A picture hidden for a moment (below) stays hidden whatever it
+ * animates, and showing it again does not start the fade over.
+ */
+.tileVideo[data-front][data-fade] {
+  animation: tile-switch-fade-in var(--motion-switch-fade) linear;
+}
+
+@keyframes tile-switch-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tileVideo[data-front][data-fade] {
+    animation: none;
+  }
+}
+
 /* A first picture still being decoded up to the live moment (livePlayer.ts): not to be seen yet. */
 .tile .tileVideo[data-hidden] {
-  opacity: 0;
+  opacity: 0 !important;
 }
 
 /* The thumbnail's overlay label: 4 px inset, radius 4, padding 4, two 12 px lines, the name bold. */
@@ -1658,7 +1681,7 @@ a.cardStorage:hover {
   outline-offset: -2px;
 }
 
-/* The held frame of a pause: over both videos, under the label and the bar. */
+/* The held frame of a pause: over both videos, under the label and the bar. It takes no click. */
 .stageHold {
   position: absolute;
   z-index: 1;
@@ -1668,10 +1691,42 @@ a.cardStorage:hover {
   height: 100%;
   object-fit: contain;
   background: var(--color-surface-inverse);
+  pointer-events: none;
 }
 
 .stageHold[data-held] {
   display: block;
+}
+
+/* A frame held over a picture that is not live is dimmed like the picture (see .tileVideo above). */
+.tile:not([data-state='playing']) .stageHold {
+  filter: brightness(0.35);
+}
+
+/*
+ * The frame held across a change of stream goes by fading out over the picture under it (the
+ * new stream's first frame), so the change is a crossfade and never a blank. Only this one:
+ * the held frame of a pause and the one of back to live go at once.
+ */
+.stageHoldFade {
+  display: block;
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity var(--motion-switch-fade) linear,
+    visibility 0s linear var(--motion-switch-fade);
+}
+
+.stageHoldFade[data-held] {
+  visibility: visible;
+  opacity: 1;
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stageHoldFade {
+    transition: none;
+  }
 }
 
 .stageBar {
@@ -3125,6 +3180,75 @@ a.cardStorage:hover {
 
 .livePage[data-wall-idle] .wallExit {
   opacity: 0;
+}
+
+/*
+ * One scroller (Phase 1b, task L0). On a desktop, and a tablet held sideways, the page is exactly
+ * the screen area's height and nothing around the grid scrolls: the grid's own box does, and
+ * keeps its wheel and its scrollbar to itself. The time scroller and the cards stand beside it
+ * at the full height, so the scroller needs no `100dvh` sum. A phone, and a tablet held upright,
+ * scroll the page as a whole, as before, and so does a phone held sideways (short, with a touch
+ * screen: PHONE_LANDSCAPE_QUERY).
+ *
+ * The query below is the complement of the phone, the tablet held upright and
+ * PHONE_LANDSCAPE_QUERY (`(orientation: landscape) and (max-height: 500px) and (pointer:
+ * coarse)`, src/breakpoints.ts:24), written out by hand: a style sheet cannot import it.
+ * breakpoints.test.ts reads both and fails when they drift. App.module.css repeats it for `.main`.
+ */
+@media (min-width: 1024px),
+  (min-width: 600px) and (orientation: landscape) and (min-height: 501px),
+  (min-width: 600px) and (orientation: landscape) and (pointer: fine) {
+  .liveGridPage {
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  /*
+   * A scroll box clips what is drawn outside it, such as the focus ring of a control at its edge
+   * (the cards' fold button, the full screen and View options buttons). The boxes take a margin
+   * of room for it from the page's own padding: padding inside, the same negative margin outside.
+   */
+  .liveGridPage {
+    --ring-room: var(--space-1);
+  }
+
+  .liveGridPage[data-fullscreen] {
+    --ring-room: 0px;
+  }
+
+  .liveGridPage > .liveMain {
+    padding: var(--ring-room);
+    margin: calc(-1 * var(--ring-room));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+  }
+
+  .liveGridPage > .gridScroller {
+    position: static;
+    align-self: stretch;
+    height: auto;
+  }
+
+  /* Folded, the column is a strip over the grid: it must not clip it. */
+  .liveGridPage > .cardsColumn:not([data-folded]) {
+    width: calc(var(--live-cards) + 2 * var(--ring-room));
+    min-height: 0;
+    padding: var(--ring-room);
+    margin: calc(-1 * var(--ring-room));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  /* Full screen: the wall's own box scrolls, not the page that covers the screen. */
+  .livePage[data-fullscreen].liveGridPage {
+    overflow: hidden;
+  }
+
+  .livePage[data-fullscreen].liveGridPage > .liveMain {
+    justify-content: safe center;
+  }
 }
 
 /* ---------- Phase 1b shell: change password, public pages, not found ---------- */
