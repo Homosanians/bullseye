@@ -526,7 +526,7 @@ test('every control of the bar can be reached with Tab, in the order it reads', 
     });
 
     const stops: string[] = [];
-    for (let step = 0; step < 9; step++) {
+    for (let step = 0; step < 10; step++) {
       await user.tab();
       stops.push(document.activeElement?.getAttribute('aria-label') ?? '');
     }
@@ -536,6 +536,7 @@ test('every control of the bar can be reached with Tab, in the order it reads', 
       'Back 10 seconds (hold or press Up for steps)',
       'Forward 10 seconds (hold or press Up for steps)',
       'Playback speed, 1× (hold or press Up for speeds)',
+      'Clip',
       'Add to case',
       'Stats',
       'Keyboard shortcuts',

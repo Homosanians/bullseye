@@ -17,7 +17,9 @@ export type StageKeyAction =
   | { type: 'speed'; direction: Direction }
   | { type: 'nextRecording' }
   | { type: 'previousRecording' }
-  | { type: 'stats' };
+  | { type: 'stats' }
+  | { type: 'clipStart' }
+  | { type: 'clipEnd' };
 
 /** The part of a keyboard event the map reads. */
 export interface KeyEventLike {
@@ -101,6 +103,12 @@ export function stageKeyAction(
     case 'p':
     case 'P':
       return playback ? { type: 'previousRecording' } : null;
+    case 'i':
+    case 'I':
+      return playback ? { type: 'clipStart' } : null;
+    case 'o':
+    case 'O':
+      return playback ? { type: 'clipEnd' } : null;
     default:
       return null;
   }

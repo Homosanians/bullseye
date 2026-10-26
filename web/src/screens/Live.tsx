@@ -44,6 +44,8 @@ import { isUnreachable } from './deviceLook';
 import styles from './screens.module.css';
 import { SystemCards } from './SystemCards';
 import { DEFAULT_ZOOM } from './timeScale';
+import { mergeSpans, qualitiesOf } from './scrollerTrack';
+import { useRangeSelect } from './timeline/useRangeSelect';
 import { TimeScroller } from './TimeScroller';
 import { KeepRanking } from '../video/keepRanking';
 import { ViewOptions } from './ViewOptions';
@@ -381,6 +383,22 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     deviceId: stagedId,
     roles: stagedRoles,
     active: addressAt !== null,
+  });
+  // The clip range of the one-camera view in Playback: its scale and its control bar share it.
+  const clipFootage = useCallback(() => {
+    const coverage = heldRef.current;
+    if (coverage === null || coverage.deviceId !== stagedId) return [];
+    const q = qualitiesOf(coverage.value, stagedRoles);
+    return mergeSpans([...q.main, ...q.sub]);
+    // `stagedRoles` is read again with `stagedId`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stagedId]);
+  const clipRange = useRangeSelect({
+    playback: stagedId !== null && addressAt !== null ? playback : null,
+    deviceId: stagedId,
+    zoom,
+    setZoom,
+    footage: clipFootage,
   });
   useEffect(() => {
     if (addressAt === null) playbackPushed.current = false;
@@ -1032,6 +1050,11 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                         zoom={zoom}
                         onZoom={setZoom}
                         horizontal={horizontalScroller}
+                        range={
+                          clipRange.range === null
+                            ? null
+                            : { value: clipRange.range, onChange: clipRange.change }
+                        }
                       />
                     )}
                     <LiveTile
@@ -1132,6 +1155,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                                 coverage: held,
                                 neighbours,
                                 onLive: goLive,
+                                range: clipRange,
                                 onQuality: (next) => {
                                   setRecordedQuality((previous) => ({
                                     ...previous,

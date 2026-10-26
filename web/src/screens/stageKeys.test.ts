@@ -45,6 +45,10 @@ test('in Playback every key of the map does what the spec says', () => {
     ['L', {}, { type: 'live' }],
     ['n', {}, { type: 'nextRecording' }],
     ['p', {}, { type: 'previousRecording' }],
+    ['i', {}, { type: 'clipStart' }],
+    ['I', {}, { type: 'clipStart' }],
+    ['o', {}, { type: 'clipEnd' }],
+    ['O', {}, { type: 'clipEnd' }],
   ];
   for (const [key, extra, action] of expected) {
     expect(playback(press(key, extra)), key).toEqual(action);
@@ -54,7 +58,7 @@ test('in Playback every key of the map does what the spec says', () => {
 test('in Live only Space and L act', () => {
   expect(live(press(' '))).toEqual({ type: 'togglePause' });
   expect(live(press('l'))).toEqual({ type: 'live' });
-  for (const key of ['ArrowLeft', 'ArrowRight', ',', '.', '[', ']', 'n', 'p']) {
+  for (const key of ['ArrowLeft', 'ArrowRight', ',', '.', '[', ']', 'n', 'p', 'i', 'o']) {
     expect(live(press(key)), key).toBeNull();
   }
   expect(live(press('ArrowLeft', { shiftKey: true }))).toBeNull();

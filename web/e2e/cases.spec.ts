@@ -29,13 +29,15 @@ test('a clip is added from the one-camera view, opened in its case, shared and t
   const touch = await page.evaluate(() => window.matchMedia('(pointer: coarse)').matches);
   if (touch) expect((await boxOf(button)).height).toBeGreaterThanOrEqual(44);
 
-  // The other buttons of the bar stay where they were while the dialog opens and closes.
+  // The other buttons of the bar stay where they were while the clip is chosen and added.
   const slots = () =>
     bar(page)
       .getByRole('button')
       .evaluateAll((all) =>
         all
-          .filter((each) => each.getAttribute('aria-label') !== 'Add to case')
+          .filter(
+            (each) => !['Add to case', 'Clip'].includes(each.getAttribute('aria-label') ?? ''),
+          )
           .map((each) => {
             const box = each.getBoundingClientRect();
             return [box.x, box.y, box.width, box.height];
@@ -43,7 +45,12 @@ test('a clip is added from the one-camera view, opened in its case, shared and t
       );
   const before = await settledBoxes(slots);
 
+  // "Add to case" selects a clip on the time scale first (a minute around the playhead); the
+  // commit bar's "Add to case" opens the dialog with it.
   await button.click();
+  const clipBar = page.getByRole('group', { name: 'Clip' });
+  await expect(clipBar).toBeVisible();
+  await clipBar.getByRole('button', { name: 'Add to case' }).click();
   const dialog = page.getByRole('dialog', { name: 'Add to case' });
   await expect(dialog).toBeVisible();
   await expectNoSidewaysScroll(page, 'the add-to-case dialog');
