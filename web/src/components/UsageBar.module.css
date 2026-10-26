@@ -28,8 +28,9 @@
   outline-offset: 4px;
 }
 
+/* The widths add up to the whole bar, and the gaps come on top: the segments give way to them. */
 .segment {
-  flex: none;
+  flex: 0 1 auto;
   height: 100%;
   background: var(--segment);
 }
