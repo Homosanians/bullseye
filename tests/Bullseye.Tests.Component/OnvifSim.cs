@@ -63,6 +63,23 @@ internal static class OnvifSim
     public static Uri EventsDeviceService(int camera) =>
         new UriBuilder(First) { Port = int.Parse(Setting("BULLSEYE_CAMERASIM_EVENTS_PORT", "8607"), CultureInfo.InvariantCulture) + camera, Path = "/onvif/device_service" }.Uri;
 
+    /// <summary>Raises one event ("motion-start", "motion-stop", "tamper", "tamper-stop", "person", "vehicle" or "pulse") to every live subscription of an event camera.</summary>
+    public static async Task RaiseEventAsync(int camera, string name)
+    {
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+        using var content = new StringContent($"{{\"event\":\"{name}\"}}", Encoding.UTF8, "application/json");
+        using HttpResponseMessage reply = await http.PostAsync(new Uri(EventsDeviceService(camera), "/camerasim/events/raise"), content);
+        reply.EnsureSuccessStatusCode();
+    }
+
+    /// <summary>Drops every subscription of an event camera, as a camera does that forgot them.</summary>
+    public static async Task ForgetSubscriptionsAsync(int camera)
+    {
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+        using HttpResponseMessage reply = await http.PostAsync(new Uri(EventsDeviceService(camera), "/camerasim/events/reset"), content: null);
+        reply.EnsureSuccessStatusCode();
+    }
+
     /// <summary>
     /// Changes a simulated camera's clock while it runs (<c>POST /camerasim/clock</c> on the camera's own port): how far it is from real time,
     /// and whether it refuses to be set.

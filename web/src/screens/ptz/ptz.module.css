@@ -13,7 +13,7 @@
   align-items: flex-start;
   gap: var(--space-2);
   max-width: calc(100% - var(--space-6));
-  /* Never up over the heading and the Back button, whatever the text size: what does not fit is cut. */
+  /* Never up over the heading, whatever the text size: what does not fit is cut. */
   max-height: calc(
     100% - var(--stage-bar, 48px) - var(--space-3) - var(--size-control) - var(--space-6)
   );
@@ -375,7 +375,7 @@
 .ptzPanel {
   position: absolute;
   z-index: 4;
-  /* Under the Back button, and clear of the corner the zoom minimap takes (9rem) above the bar. */
+  /* Under the heading row, and clear of the corner the zoom minimap takes (9rem) above the bar. */
   top: calc(var(--size-control) + var(--space-4));
   right: var(--space-3);
   bottom: calc(var(--stage-bar, 48px) + 10rem + var(--space-3));

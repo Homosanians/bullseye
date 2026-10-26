@@ -38,9 +38,6 @@ const API_ONLY: readonly string[] = [
  * for each group).
  */
 const NOT_YET_SERVED: readonly string[] = [
-  // Task 10: the event log (Task 35 adds the kinds, Task 36 the camera event path).
-  'GET events/kinds',
-  'GET devices/{id}/events',
   // Task 16: the mail server (Task 15 serves the rules and the test; Task 17 served push).
   'GET notifications/mail',
   'PUT notifications/mail',
@@ -53,9 +50,6 @@ const NOT_YET_SERVED: readonly string[] = [
   'GET shared/clips/{clipId}/recordings/{start}',
   'POST shared/download',
   'GET shared/download',
-  // Phase 1c, Tasks 2 and 4: the event search and the footage days.
-  'GET search/events',
-  'GET devices/{id}/footage/days',
   // Phase 1c, Task 5: the still is a media route.
   'GET devices/{id}/footage/still',
   // Phase 1d, Tasks 12a, 12b, 13 and 15: zones, the review feed, intelligence, the best frame
