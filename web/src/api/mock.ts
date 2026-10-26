@@ -10,6 +10,7 @@ import type { Fetch } from './client';
 import { createMockEncoders } from './mockEncoders';
 import { mockStreamStats } from './mockStats';
 import { createMockPhase1b } from './mockPhase1b';
+import { createMockPhase1j } from './mockPhase1j';
 import { createMockPhase1c } from './mockPhase1c';
 import { createMockPhase1d } from './mockPhase1d';
 import { createMockPtz, type PtzOutcome } from './mockPtz';
@@ -900,8 +901,18 @@ export function createMockControlPlane(
           }),
         );
 
+  /** The Phase 1j routes: live views and the order of All cameras. */
+  const phase1j = createMockPhase1j({
+    now,
+    cameraIds: () => devices.map((device) => device.id),
+    mayWatch: (cameraId) => phase1b.mayWatch(cameraId),
+    me: () => phase1b.me(),
+    userName: (userId) => phase1b.userName(userId),
+  });
+
   const handlers: MockHandlers = {
     ...phase1b.handlers,
+    ...phase1j.handlers,
     ...phase1c.handlers,
     ...phase1d.handlers,
 

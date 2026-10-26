@@ -67,6 +67,13 @@ const NOT_YET_SERVED: readonly string[] = [
   'GET intelligence',
   'GET objects/{id}/best-frame',
   'GET devices/{id}/snapshot',
+  // Phase 1j, Task 3: live views and the order of All cameras.
+  'GET live-views',
+  'POST live-views',
+  'POST live-views/{viewId}/duplicate',
+  'PUT live-views/{viewId}',
+  'DELETE live-views/{viewId}',
+  'PUT live-views/order',
 ];
 
 const known: readonly string[] = [...ROUTES, ...MEDIA_ROUTES];
