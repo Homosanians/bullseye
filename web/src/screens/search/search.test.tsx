@@ -172,7 +172,7 @@ test('the event types are grouped by where they come from and camera status star
 });
 
 test('camera status starts folded when the address names a camera alarm, whenever the kinds arrive', async () => {
-  let answerKinds = () => undefined as void;
+  let answerKinds: () => void = () => undefined;
   const kindsLate = new Promise<void>((resolve) => {
     answerKinds = resolve;
   });
