@@ -160,7 +160,9 @@ public sealed class AnalysisFeedsTests : IDisposable
                 Soon),
             $"the keeping subscriber has {kept.Count} of {published.Count}");
         Assert.Equal(published, kept);
-        Assert.True(longest < TimeSpan.FromMilliseconds(100), $"a publish took {longest.TotalMilliseconds} ms");
+        // A publish that waited on the stalled feed would take seconds, or never return; 250 ms proves it did not, with room
+        // for a loaded runner that deschedules even a top-priority thread for a while (119 ms was seen under a full run).
+        Assert.True(longest < TimeSpan.FromMilliseconds(250), $"a publish took {longest.TotalMilliseconds} ms");
         Assert.Equal(1, gate.FeedsCut);
         Assert.Equal(0, gate.PendingOverflows);
         Assert.Equal(LiveEnd.None, keeper.End);
