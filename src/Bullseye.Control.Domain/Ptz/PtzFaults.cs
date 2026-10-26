@@ -58,7 +58,7 @@ public static class PtzFaults
             case PtzFaultKind.Unreachable:
                 return new(Unreachable, "The camera does not answer", "Check that it is on and on the network, then try again.");
             case PtzFaultKind.Unreadable:
-                return new(CameraRefused, "The camera's answer could not be read", $"The camera answered, but not in a form this box understands, so it is not known whether it {Did(operation)}.");
+                return new(CameraRefused, "The camera's answer could not be read", $"The camera answered, but not in a form this server understands, so it is not known whether it {Did(operation)}.");
         }
 
         return operation switch

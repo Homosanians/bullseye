@@ -1104,7 +1104,7 @@ export const TLS_TRUST_CHOICES = [
 ];
 
 export const TLS_TRUST_INFO =
-  'Cameras reached over HTTPS often have a self-signed certificate. Trust on first use shows its fingerprint when the camera is added; once you trust it, only that certificate is accepted from the camera. Require a trusted certificate accepts only a certificate from an authority this box trusts.';
+  'Cameras reached over HTTPS often have a self-signed certificate. Trust on first use shows its fingerprint when the camera is added; once you trust it, only that certificate is accepted from the camera. Require a trusted certificate accepts only a certificate from an authority this server trusts.';
 
 /** The network a scan covers: typed as text, empty for the box's own network. */
 function ScanRangeSetting({ scope, suggested }: SectionProps & { suggested: string | null }) {
@@ -1116,11 +1116,11 @@ function ScanRangeSetting({ scope, suggested }: SectionProps & { suggested: stri
   return (
     <SettingRow
       label={label}
-      info="A private network such as 192.168.1.0/24, at most a /16; several may be separated by commas. Empty: the box's own network, or the one of its address in BULLSEYE_CERT_ADDRESSES."
+      info="A private network such as 192.168.1.0/24, at most a /16; several may be separated by commas. Empty: the server's own network, or the one of its address in BULLSEYE_CERT_ADDRESSES."
       path={path}
       error={scope.errors[path]}
       {...caption(scope, 'global', path, label, (saved) =>
-        choiceText(saved) === '' ? "the box's network" : choiceText(saved),
+        choiceText(saved) === '' ? "the server's network" : choiceText(saved),
       )}
     >
       {(ids) => (
@@ -1236,13 +1236,13 @@ export const PTZ_BUTTON_SPEED_INFO =
   '0.1 to 1: how fast a held PTZ button moves the camera, 1 being the fastest. The joystick goes faster the further you drag it and does not use this.';
 
 export const PTZ_SWAP_INFO =
-  'For a camera whose up and down move it left and right. Pan and tilt trade places. The box applies this before it sends a move, for every screen.';
+  'For a camera whose up and down move it left and right. Pan and tilt trade places. The server applies this before it sends a move, for every screen.';
 
 export const PTZ_INVERT_PAN_INFO =
-  'For a camera that pans the wrong way: left and right trade places. The box applies this before it sends a move.';
+  'For a camera that pans the wrong way: left and right trade places. The server applies this before it sends a move.';
 
 export const PTZ_INVERT_TILT_INFO =
-  'For a camera that tilts the wrong way: up and down trade places. The box applies this before it sends a move.';
+  'For a camera that tilts the wrong way: up and down trade places. The server applies this before it sends a move.';
 
 /** The rows that make a PTZ camera's controls fit the camera and the person: the pad, the speed of its buttons, and the axes. */
 export function PtzControlRows({ scope, layer }: SectionProps & { layer: Layer }) {

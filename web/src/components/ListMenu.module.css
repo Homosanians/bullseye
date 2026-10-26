@@ -7,7 +7,7 @@
   z-index: 60;
   box-sizing: border-box;
   min-width: 100%;
-  max-width: calc(100vw - 2 * var(--space-2));
+  max-width: min(20rem, calc(100vw - 2 * var(--space-2)));
   margin: 0;
   padding: var(--space-1) 0;
   border: var(--border-width) solid var(--color-border);
@@ -55,8 +55,16 @@
   }
 }
 
+/* A row that is shown but cannot be picked now. */
+.option[data-disabled] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .optionText {
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .option[data-active] {

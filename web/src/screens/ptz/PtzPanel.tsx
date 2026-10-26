@@ -26,7 +26,7 @@ export function actionText(result: PtzAction, where: string): string {
   if (result.ok && result.verified) return `At ${where}`;
   if (result.note !== '') return result.note;
   return result.ok
-    ? `Sent to the camera. This box could not see it arrive at ${where}.`
+    ? `Sent to the camera. This server could not see it arrive at ${where}.`
     : `The camera did not go to ${where}.`;
 }
 
@@ -133,6 +133,18 @@ function whyNoSaving(caps: PtzCapabilities): string {
   return reason
     ? `This camera does not take new presets. ${reason}`
     : 'This camera does not take new presets.';
+}
+
+/** Why a preset of the camera cannot be deleted, in words for the person. */
+export function whyNoDeleting(caps: PtzCapabilities | null): string {
+  // Only a known no gets here: a PTZ test that measured it, or (untested) the model's profile. An unknown is asked.
+  const reason = caps?.reasons.canRemovePreset;
+  if (caps !== null && !caps.tested) {
+    return reason ?? 'This camera model can’t remove presets from the camera.';
+  }
+  return reason
+    ? `The PTZ test found that this camera does not allow deleting its presets. ${reason}`
+    : 'The PTZ test found that this camera does not allow deleting its presets.';
 }
 
 /** The name of a preset to add, in the list itself: the current position is saved under it. */
@@ -284,7 +296,7 @@ export function PtzPresets({ control }: { control: PtzControl }) {
       setMessage(
         result.verified
           ? `Saved “${name}”.${result.note ? ` ${result.note}` : ''}`
-          : result.note || `Sent “${name}” to the camera. This box could not see it saved.`,
+          : result.note || `Sent “${name}” to the camera. This server could not see it saved.`,
       );
       read();
       return null;
@@ -344,7 +356,7 @@ export function PtzPresets({ control }: { control: PtzControl }) {
       setMessage(
         result.ok && result.verified
           ? `Home is set here.${result.note ? ` ${result.note}` : ''}`
-          : result.note || 'Sent to the camera. This box could not see home change.',
+          : result.note || 'Sent to the camera. This server could not see home change.',
       );
       read();
     } catch (error) {
@@ -379,6 +391,10 @@ export function PtzPresets({ control }: { control: PtzControl }) {
   }, [adding, presets]);
 
   const listId = useId();
+  const noDeleteId = `${listId}-no-delete`;
+  /** A preset of the camera's own, which it still lists, goes only if the camera takes the removal. */
+  const cameraKeeps = (preset: PtzPreset) =>
+    preset.kind === 'camera' && !preset.missing && offer?.removePreset !== true;
   const closeDialog = () => {
     setDialog(null);
   };
@@ -485,23 +501,36 @@ export function PtzPresets({ control }: { control: PtzControl }) {
                 >
                   Rename
                 </Button>
-                {(offer?.removePreset || preset.kind === 'position') && (
-                  <Button
-                    variant="linkDanger"
-                    aria-label={`Delete preset ${preset.name}`}
-                    title={`Delete preset ${preset.name}`}
-                    disabled={blocked || pending}
-                    onClick={() => {
-                      setDialog({ kind: 'delete', preset, uses: null });
-                    }}
-                  >
-                    <Icon icon={Trash2} size="sm" />
-                  </Button>
-                )}
+                <Button
+                  variant="linkDanger"
+                  aria-label={`Delete preset ${preset.name}`}
+                  title={
+                    cameraKeeps(preset)
+                      ? whyNoDeleting(control.caps)
+                      : `Delete preset ${preset.name}`
+                  }
+                  // Off, not gone, and still focusable: its reason is the line under the list.
+                  aria-disabled={cameraKeeps(preset) || undefined}
+                  aria-describedby={cameraKeeps(preset) ? noDeleteId : undefined}
+                  className={cameraKeeps(preset) ? styles.ptzDeleteOff : undefined}
+                  disabled={blocked || pending}
+                  onClick={() => {
+                    if (cameraKeeps(preset)) return;
+                    setDialog({ kind: 'delete', preset, uses: null });
+                  }}
+                >
+                  <Icon icon={Trash2} size="sm" />
+                </Button>
               </div>
             </li>
           ))}
         </ul>
+      )}
+
+      {presets?.some(cameraKeeps) === true && (
+        <p id={noDeleteId} className={styles.ptzHint}>
+          {whyNoDeleting(control.caps)}
+        </p>
       )}
 
       <PtzDirections control={control} />

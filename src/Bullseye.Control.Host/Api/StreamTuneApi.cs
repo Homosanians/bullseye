@@ -54,7 +54,7 @@ public sealed record EncoderValuesModel(
 /// it can be adjusted at all (<paramref name="Adjustable"/> false: nothing is offered, and <paramref name="Notes"/> says why),
 /// and facts about what ONVIF carries and does not.
 /// </summary>
-public sealed record StreamEncoderModel(string Role, EncoderValuesModel? Current, IReadOnlyList<CodecOptionsModel> Options, bool Adjustable, IReadOnlyList<string> Notes);
+public sealed record StreamEncoderModel(string Role, EncoderValuesModel? Current, IReadOnlyList<CodecOptionsModel> Options, bool Adjustable, IReadOnlyList<string> Notes, bool Shared = false);
 
 /// <summary>One member the camera did not take as asked, and what it holds instead.</summary>
 public sealed record EncoderDifferenceModel(string Field, string Wanted, string Actual);
@@ -274,7 +274,7 @@ public static class StreamTuneApi
         try
         {
             TuneRead read = await tuning.ReadAsync(target, cancellation).ConfigureAwait(false);
-            return Results.Ok(new StreamEncoderModel(resolved.Role, Values(read.Current), [.. read.Options.Codecs.Select(Codec)], true, Notes(read.Options)));
+            return Results.Ok(new StreamEncoderModel(resolved.Role, Values(read.Current), [.. read.Options.Codecs.Select(Codec)], true, Notes(read.Options), read.Shared));
         }
         catch (StreamTuneException error)
         {

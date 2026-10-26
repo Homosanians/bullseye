@@ -1,3 +1,5 @@
+import { VideoOff } from 'lucide-react';
+import { Icon } from '../components/Icon';
 import {
   useContext,
   useEffect,
@@ -1345,7 +1347,21 @@ export function LiveTile({
           announce={grid?.announce}
         />
       )}
-      {explanation !== undefined && <p className={styles.tileMessage}>{explanation}</p>}
+      {explanation !== undefined && (
+        <p className={styles.tileMessage}>
+          <span className={styles.tileMessageFull}>{explanation}</span>
+          {/* A small tile has no room for the sentence: an icon and two words, the sentence in the tooltip. */}
+          <span
+            className={styles.tileMessageShort}
+            aria-hidden="true"
+            data-sweep=""
+            title={explanation}
+          >
+            <Icon icon={VideoOff} />
+            <span>No picture</span>
+          </span>
+        </p>
+      )}
       {roles && onStreamChange && (
         <SegmentedControl
           label={`Stream of ${name}`}

@@ -101,7 +101,7 @@ export function CustomRange({ zone, now, initial, onApply, onCancel }: CustomRan
             if (start === null || end === null) {
               // The clocks skip an hour when they go forward: that time never shows on that day.
               setRefused(
-                'That is not a time on the clock of the box: a field is empty, or the clocks skip that hour. Choose another time.',
+                'That is not a time on the clock of the server: a field is empty, or the clocks skip that hour. Choose another time.',
               );
             } else if (end <= start) {
               setRefused('The end must be after the start.');

@@ -1,0 +1,360 @@
+using Bullseye.Ai.Domain.Detection;
+
+namespace Bullseye.Ai.Domain.Tracking;
+
+/// <summary>Where a track is in its life. <see cref="Tentative"/> is internal: a track is first reported when confirmed.</summary>
+public enum TrackPhase
+{
+    Tentative,
+    Confirmed,
+    Updated,
+    Lost,
+    Ended,
+}
+
+/// <summary>One change of a track at one step. <see cref="Matched"/> says whether a detection fed it at that step.</summary>
+public sealed record TrackUpdate(
+    long Number,
+    TrackPhase Phase,
+    string Label,
+    string? SubLabel,
+    Box Box,
+    float Score,
+    float MaxScore,
+    DateTimeOffset Start,
+    DateTimeOffset At,
+    bool Matched);
+
+/// <summary>
+/// ByteTrack (Zhang et al., 2022), written from the paper: high-score detections are matched to the tracks first,
+/// then low-score ones rescue the tracks left over; only a high-score detection above the new-track threshold starts a
+/// track. A constant-velocity Kalman filter predicts each box. Everything is by time, never by a count of frames, and a
+/// track only ever matches a detection of its own label. One tracker serves one camera; it is not thread-safe.
+/// </summary>
+public sealed class ByteTracker
+{
+    private const float NoMatch = 2f;
+    private const float MinScoreFloor = 0.3f;
+    private const float MinScoreCeiling = 0.85f;
+
+    private readonly Options _options;
+    private readonly Func<long> _nextTrackNumber;
+    private readonly TimeSpan _lostAfter;
+    private readonly TimeSpan _removeAfter;
+    private readonly List<Track> _tracks = [];
+    private readonly List<Track> _rowTracks = [];
+    private readonly List<int> _highDetections = [];
+    private readonly List<int> _lowDetections = [];
+    private readonly List<(int Row, int Column)> _pairs = [];
+    private readonly List<int> _leftHigh = [];
+    private float[,] _cost = new float[8, 8];
+
+    public ByteTracker(Options options, Func<long> nextTrackNumber)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(nextTrackNumber);
+        Validate(options);
+        _options = options;
+        _nextTrackNumber = nextTrackNumber;
+        _lostAfter = options.LostAfter ?? TimeSpan.FromSeconds(1.5);
+        _removeAfter = options.RemoveAfter ?? TimeSpan.FromSeconds(3);
+    }
+
+    private static void Validate(Options o)
+    {
+        static void Require(bool ok, string name, object? value)
+        {
+            if (!ok)
+            {
+                throw new ArgumentOutOfRangeException(name, value, "The tracker option is out of range.");
+            }
+        }
+
+        TimeSpan lost = o.LostAfter ?? TimeSpan.FromSeconds(1.5);
+        TimeSpan remove = o.RemoveAfter ?? TimeSpan.FromSeconds(3);
+        Require(o.Low > 0f && o.Low <= 1f, nameof(o.Low), o.Low);
+        Require(o.High >= o.Low && o.High <= 1f, nameof(o.High), o.High);
+        Require(o.NewTrack >= 0f && o.NewTrack <= 1f, nameof(o.NewTrack), o.NewTrack);
+        Require(o.MatchIoU > 0f && o.MatchIoU <= 1f, nameof(o.MatchIoU), o.MatchIoU);
+        Require(o.ConfirmHits >= 1, nameof(o.ConfirmHits), o.ConfirmHits);
+        Require(lost > TimeSpan.Zero, nameof(o.LostAfter), o.LostAfter);
+        Require(remove >= lost, nameof(o.RemoveAfter), o.RemoveAfter);
+    }
+
+    /// <summary>One step at <paramref name="at"/>; returns every track changed by it.</summary>
+    public IReadOnlyList<TrackUpdate> Step(DateTimeOffset at, IReadOnlyList<Detection.Detection> detections)
+    {
+        ArgumentNullException.ThrowIfNull(detections);
+        List<TrackUpdate>? changes = null;
+
+        foreach (Track track in _tracks)
+        {
+            track.Kalman.Predict(at);
+            track.MatchedNow = false;
+        }
+
+        _highDetections.Clear();
+        _lowDetections.Clear();
+        for (int i = 0; i < detections.Count; i++)
+        {
+            float score = detections[i].Score;
+            if (score >= _options.High)
+            {
+                _highDetections.Add(i);
+            }
+            else if (score >= _options.Low)
+            {
+                _lowDetections.Add(i);
+            }
+        }
+
+        // First association: every live track (a lost one too) against the high-score detections.
+        _rowTracks.Clear();
+        _rowTracks.AddRange(_tracks);
+        Associate(_rowTracks, _highDetections, detections, at, ref changes);
+
+        // Second association: the confirmed tracks still unmatched (a lost or unconfirmed one is not tried again,
+        // as in the paper) against the low-score ones.
+        _rowTracks.Clear();
+        foreach (Track track in _tracks)
+        {
+            if (!track.MatchedNow && track.IsConfirmed && !track.IsLost)
+            {
+                _rowTracks.Add(track);
+            }
+        }
+
+        Associate(_rowTracks, _lowDetections, detections, at, ref changes);
+
+        // A new track starts only from a high-score detection that is above the new-track threshold.
+        foreach (int index in _leftHigh)
+        {
+            Detection.Detection detection = detections[index];
+            if (detection.Score >= _options.NewTrack)
+            {
+                var track = new Track(detection, at);
+                _tracks.Add(track);
+                track.MatchedNow = true;
+                if (track.Hits >= _options.ConfirmHits)
+                {
+                    Confirm(track, at, ref changes);
+                }
+            }
+        }
+
+        // What nothing fed: tentative tracks go at once, confirmed ones are lost, then ended, by time.
+        int kept = 0;
+        for (int i = 0; i < _tracks.Count; i++)
+        {
+            Track track = _tracks[i];
+            if (!track.MatchedNow)
+            {
+                TimeSpan unseen = at - track.LastSeen;
+                if (!track.IsConfirmed)
+                {
+                    continue;
+                }
+
+                if (unseen >= _removeAfter)
+                {
+                    (changes ??= []).Add(Report(track, TrackPhase.Ended, track.LastBox, at, matched: false));
+                    continue;
+                }
+
+                if (unseen >= _lostAfter && !track.IsLost)
+                {
+                    track.IsLost = true;
+                    (changes ??= []).Add(Report(track, TrackPhase.Lost, track.LastBox, at, matched: false));
+                }
+            }
+
+            _tracks[kept++] = track;
+        }
+
+        _tracks.RemoveRange(kept, _tracks.Count - kept);
+        return changes ?? (IReadOnlyList<TrackUpdate>)Array.Empty<TrackUpdate>();
+    }
+
+    /// <summary>Ends every live track (camera off, feed ended).</summary>
+    public IReadOnlyList<TrackUpdate> EndAll(DateTimeOffset at)
+    {
+        List<TrackUpdate>? changes = null;
+        foreach (Track track in _tracks)
+        {
+            if (track.IsConfirmed)
+            {
+                (changes ??= []).Add(Report(track, TrackPhase.Ended, track.LastBox, at, matched: false));
+            }
+        }
+
+        _tracks.Clear();
+        return changes ?? (IReadOnlyList<TrackUpdate>)Array.Empty<TrackUpdate>();
+    }
+
+    // Matches the rows to the given detections by 1 - IoU, a pair of different labels never; the high pass also
+    // leaves the detections nothing took in _leftHigh.
+    private void Associate(List<Track> rows, List<int> columns, IReadOnlyList<Detection.Detection> detections, DateTimeOffset at, ref List<TrackUpdate>? changes)
+    {
+        bool highPass = ReferenceEquals(columns, _highDetections);
+        if (highPass)
+        {
+            _leftHigh.Clear();
+        }
+
+        if (rows.Count == 0 || columns.Count == 0)
+        {
+            if (highPass)
+            {
+                _leftHigh.AddRange(columns);
+            }
+
+            return;
+        }
+
+        if (_cost.GetLength(0) < rows.Count || _cost.GetLength(1) < columns.Count)
+        {
+            _cost = new float[Math.Max(rows.Count, _cost.GetLength(0)), Math.Max(columns.Count, _cost.GetLength(1))];
+        }
+
+        for (int r = 0; r < rows.Count; r++)
+        {
+            Track track = rows[r];
+            Box predicted = track.Kalman.Box;
+            for (int c = 0; c < columns.Count; c++)
+            {
+                Detection.Detection detection = detections[columns[c]];
+                _cost[r, c] = string.Equals(track.Label, detection.Label, StringComparison.Ordinal)
+                    ? 1f - Box.IoU(predicted, detection.Box)
+                    : NoMatch;
+            }
+        }
+
+        Assignment.Solve(_cost, rows.Count, columns.Count, 1f - _options.MatchIoU, _pairs);
+
+        foreach ((int row, int column) in _pairs)
+        {
+            Track track = rows[row];
+            Detection.Detection detection = detections[columns[column]];
+            track.MatchedNow = true;
+            Feed(track, detection, at, ref changes);
+        }
+
+        if (highPass)
+        {
+            for (int c = 0; c < columns.Count; c++)
+            {
+                bool taken = false;
+                foreach ((_, int column) in _pairs)
+                {
+                    if (column == c)
+                    {
+                        taken = true;
+                        break;
+                    }
+                }
+
+                if (!taken)
+                {
+                    _leftHigh.Add(columns[c]);
+                }
+            }
+        }
+    }
+
+    private void Feed(Track track, Detection.Detection detection, DateTimeOffset at, ref List<TrackUpdate>? changes)
+    {
+        track.Kalman.Update(detection.Box);
+        track.Hits++;
+        track.Score = detection.Score;
+        track.MaxScore = Math.Max(track.MaxScore, detection.Score);
+        track.SubLabel = detection.SubLabel;
+        track.LastSeen = at;
+        track.LastBox = detection.Box;
+        if (!track.IsConfirmed)
+        {
+            if (track.Hits >= _options.ConfirmHits)
+            {
+                Confirm(track, at, ref changes);
+            }
+
+            return;
+        }
+
+        track.IsLost = false;
+        (changes ??= []).Add(Report(track, TrackPhase.Updated, detection.Box, at, matched: true));
+    }
+
+    private void Confirm(Track track, DateTimeOffset at, ref List<TrackUpdate>? changes)
+    {
+        track.IsConfirmed = true;
+        track.Number = _nextTrackNumber();
+        (changes ??= []).Add(Report(track, TrackPhase.Confirmed, track.LastBox, at, matched: true));
+    }
+
+    private static TrackUpdate Report(Track track, TrackPhase phase, Box box, DateTimeOffset at, bool matched) =>
+        new(track.Number, phase, track.Label, track.SubLabel, box, track.Score, track.MaxScore, track.Start, at, matched);
+
+    private sealed class Track
+    {
+        public Track(Detection.Detection detection, DateTimeOffset at)
+        {
+            Kalman = new KalmanBox(detection.Box, at);
+            Label = detection.Label;
+            SubLabel = detection.SubLabel;
+            Score = detection.Score;
+            MaxScore = detection.Score;
+            Start = at;
+            LastSeen = at;
+            LastBox = detection.Box;
+            Hits = 1;
+        }
+
+        public KalmanBox Kalman { get; }
+
+        public string Label { get; }
+
+        public string? SubLabel { get; set; }
+
+        public float Score { get; set; }
+
+        public float MaxScore { get; set; }
+
+        public DateTimeOffset Start { get; }
+
+        public DateTimeOffset LastSeen { get; set; }
+
+        public Box LastBox { get; set; }
+
+        public int Hits { get; set; }
+
+        public long Number { get; set; }
+
+        public bool IsConfirmed { get; set; }
+
+        public bool IsLost { get; set; }
+
+        public bool MatchedNow { get; set; }
+    }
+
+    /// <summary>The tracker's thresholds and timings.</summary>
+    public sealed record Options(
+        float High,
+        float Low = 0.1f,
+        float NewTrack = 0f,
+        float MatchIoU = 0.2f,
+        int ConfirmHits = 3,
+        TimeSpan? LostAfter = null,
+        TimeSpan? RemoveAfter = null)
+    {
+        /// <summary>D13: High = min_score; NewTrack = min(0.95, min_score + 0.1); Low = 0.1. min_score is 0.3 to 0.85.</summary>
+        public static Options FromMinScore(float minScore)
+        {
+            if (float.IsNaN(minScore) || minScore < MinScoreFloor || minScore > MinScoreCeiling)
+            {
+                throw new ArgumentOutOfRangeException(nameof(minScore), minScore, "min_score must be between 0.3 and 0.85.");
+            }
+
+            return new Options(High: minScore, Low: 0.1f, NewTrack: Math.Min(0.95f, minScore + 0.1f));
+        }
+    }
+}

@@ -20,7 +20,7 @@ public sealed class TuneTarget(Uri deviceService, string userName, string passwo
 }
 
 /// <summary>What a stream's encoder is set to, and what it can be set to.</summary>
-public sealed record TuneRead(EncoderSettings Current, EncoderCapabilities Options);
+public sealed record TuneRead(EncoderSettings Current, EncoderCapabilities Options, bool Shared = false);
 
 /// <summary>What setting a stream's encoder came to.</summary>
 /// <param name="Before">What the encoder was set to before.</param>
@@ -97,7 +97,7 @@ public sealed class StreamTuning(OnvifConnector connect, TimeProvider time, ILog
                 throw new StreamTuneException("The camera offers no H.264 or H.265 setting for this stream.") { Failure = TuneFailure.Unreadable };
             }
 
-            return new TuneRead(await config.GetCurrentAsync(target.ProfileToken, linked.Token).ConfigureAwait(false), options);
+            return new TuneRead(await config.GetCurrentAsync(target.ProfileToken, linked.Token).ConfigureAwait(false), options, await SharedAsync(config, target.ProfileToken, linked.Token).ConfigureAwait(false));
         }
         catch (OnvifException error)
         {
@@ -147,6 +147,19 @@ public sealed class StreamTuning(OnvifConnector connect, TimeProvider time, ILog
         }
     }
 
+    /// <summary>Whether another profile uses the stream's encoder configuration. A hint only: a camera that cannot say is not shared.</summary>
+    private static async Task<bool> SharedAsync(IStreamConfig config, string profileToken, CancellationToken cancellation)
+    {
+        try
+        {
+            return await config.IsSharedAsync(profileToken, cancellation).ConfigureAwait(false);
+        }
+        catch (OnvifException) when (!cancellation.IsCancellationRequested)
+        {
+            return false;
+        }
+    }
+
     private async Task<IStreamConfig> OpenAsync(HttpClient http, TuneTarget target, CancellationToken cancellation)
     {
         var client = new OnvifClient(http, target.DeviceService, time, loggers.CreateLogger<OnvifClient>());
@@ -173,7 +186,7 @@ public sealed class StreamTuning(OnvifConnector connect, TimeProvider time, ILog
         OnvifException { Failure: OnvifFailure.Fault or OnvifFailure.HttpStatus } when wanted is not null =>
             new StreamTuneException($"The camera refused {EncoderWords.Describe(wanted)}.", error) { Failure = TuneFailure.Refused },
         OnvifException { Failure: OnvifFailure.Fault or OnvifFailure.HttpStatus or OnvifFailure.UnreadableReply or OnvifFailure.Other } =>
-            new StreamTuneException("The camera did not give its stream settings in a form this box can read.", error) { Failure = TuneFailure.Unreadable },
-        _ => new StreamTuneException("The box could not reach the camera.", error) { Failure = TuneFailure.Unreachable },
+            new StreamTuneException("The camera did not give its stream settings in a form this server can read.", error) { Failure = TuneFailure.Unreadable },
+        _ => new StreamTuneException("The server could not reach the camera.", error) { Failure = TuneFailure.Unreachable },
     };
 }

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ApiClient } from '../../api/client';
-import type { BoxEventModel, EventHit } from '../../api/types';
-import { rangeOf, type EventSearchState } from './searchAddress';
+import type { BoxEventModel, EventClass, EventHit } from '../../api/types';
+import { isCameraStatus } from '../../events/eventWords';
+import { isDefaultTypes, rangeOf, type EventSearchState } from './searchAddress';
 
 /** One page of the search; the server allows 200 at most. */
 export const PAGE_SIZE = 50;
@@ -56,7 +57,11 @@ export function eventMatches(
   state: EventSearchState,
   now: number,
   zone: string,
+  classes: ReadonlyMap<string, EventClass>,
 ): boolean {
+  if (state.none === true) return false;
+  // The default is Camera and Server: a camera's status report only when it was asked for.
+  if (isDefaultTypes(state) && isCameraStatus(classes, event.source, event.kind)) return false;
   if (
     state.cameras.length > 0 &&
     !(event.cameraId !== null && state.cameras.includes(event.cameraId))
@@ -96,6 +101,8 @@ export function useEventSearch(api: ApiClient, state: EventSearchState, zone: st
     const { from, to } = rangeOf(state.range, Date.now(), zone);
     const fromIso = new Date(from).toISOString();
     const toIso = new Date(to).toISOString();
+    // Every event type cleared: nothing to ask for (the answer is made below).
+    if (state.none === true) return;
     api
       .searchEvents({
         from: fromIso,
@@ -187,6 +194,22 @@ export function useEventSearch(api: ApiClient, state: EventSearchState, zone: st
   const reload = useCallback(() => {
     setAttempt((count) => count + 1);
   }, []);
+
+  if (state.none === true) {
+    return {
+      status: 'ready',
+      stale: false,
+      items: [],
+      total: { count: 0, more: false },
+      hasMore: false,
+      capped: false,
+      error: null,
+      loadingMore: false,
+      moreError: null,
+      more,
+      reload,
+    };
+  }
 
   // While a new search loads, the last one's results stay (stale) and are swapped when the new page lands.
   const stale = held !== null && held.key !== key;

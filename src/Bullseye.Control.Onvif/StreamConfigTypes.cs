@@ -87,6 +87,9 @@ public interface IStreamConfig
     /// <summary>What the profile's encoder is set to now.</summary>
     Task<EncoderSettings> GetCurrentAsync(string profileToken, CancellationToken cancellationToken);
 
+    /// <summary>True when the encoder configuration of the profile is used by more than one profile of the camera (UseCount above 1): a change to it changes them all.</summary>
+    Task<bool> IsSharedAsync(string profileToken, CancellationToken cancellationToken);
+
     /// <summary>
     /// Sets the members of <paramref name="wanted"/> that are not null (and persists them), then reads the
     /// encoder back and returns what the camera holds now; a camera may have clamped a value. Null when the

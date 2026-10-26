@@ -1,4 +1,4 @@
-import { kindLabel, sourceLabel } from '../screens/logLabels';
+import { kindLabel, sourceWords } from './eventWords';
 
 /*
  * What a camera event looks like wherever it is drawn as a mark: a shape for its kind, filled or
@@ -28,7 +28,7 @@ export interface KindLook {
   kind: string;
   /** "Person", or the kind in plain words when it is not one this app knows. */
   label: string;
-  /** "Camera analytics". */
+  /** "Camera": the group of the camera's alarms and analytics (`eventWords`). */
   sourceLabel: string;
   shape: MarkShape;
   /** Outlined for the camera's basic alarms, filled for its analytics. */
@@ -74,7 +74,7 @@ export function kindLook(source: string, kind: string): KindLook {
     source,
     kind,
     label: kindLabel(kind),
-    sourceLabel: sourceLabel(source),
+    sourceLabel: sourceWords(source),
     shape: found?.shape ?? 'dot',
     filled: FILLED_SOURCE[source] ?? false,
     tone: found?.tone ?? 'neutral',

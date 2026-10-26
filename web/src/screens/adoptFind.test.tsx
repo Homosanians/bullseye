@@ -149,7 +149,7 @@ test('when multicast finds nothing the step says why and offers a scan of the ne
     expect(range).toHaveValue('10.0.8.0/24');
   });
   await waitFor(() => {
-    expect(find).toHaveTextContent('The box runs in a container and cannot see your network');
+    expect(find).toHaveTextContent('The server runs in a container and cannot see your network');
   });
 
   await user.click(within(find).getByRole('button', { name: 'Scan my network' }));

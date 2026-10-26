@@ -174,7 +174,7 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
             bool samePin = changed.Certificate is { } pin && string.Equals(pin.Sha256, changed.OfferedCertificate!.Sha256, StringComparison.Ordinal);
             if (samePin || (changed.Certificate is null && stored.Resolve(changed.Id).Settings.TlsTrust == CameraTlsTrust.RequireTrusted))
             {
-                alerts.Add((AlertKinds.CameraCertificateUntrusted, false, "The setting requires a certificate from an authority this box trusts, and this camera presents another one, so Bullseye does not connect to its ONVIF service. Recording goes on. Give the camera a trusted certificate, or set its certificate trust to \"Trust on first use\" in the camera's settings.", changed.Id, null));
+                alerts.Add((AlertKinds.CameraCertificateUntrusted, false, "The setting requires a certificate from an authority this server trusts, and this camera presents another one, so Bullseye does not connect to its ONVIF service. Recording goes on. Give the camera a trusted certificate, or set its certificate trust to \"Trust on first use\" in the camera's settings.", changed.Id, null));
                 continue;
             }
 
@@ -200,11 +200,11 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
 
             if (clock is { State: ClockState.Drifting, Offset: { } offset })
             {
-                alerts.Add((AlertKinds.CameraClockDrift, false, $"The clock of {camera.Name} is {TimeApi.Describe(offset)} the box's. Set the camera's clock from its panel.", camera.Id, null));
+                alerts.Add((AlertKinds.CameraClockDrift, false, $"The clock of {camera.Name} is {TimeApi.Describe(offset)} the server's. Set the camera's clock from its panel.", camera.Id, null));
             }
             else if (clock.State == ClockState.Refused)
             {
-                alerts.Add((AlertKinds.CameraClockRefused, false, $"The box could not set the clock of {camera.Name}. {clock.Problem}", camera.Id, null));
+                alerts.Add((AlertKinds.CameraClockRefused, false, $"The server could not set the clock of {camera.Name}. {clock.Problem}", camera.Id, null));
             }
         }
 
@@ -212,7 +212,7 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
         {
             if (ids.Contains(cameraId))
             {
-                alerts.Add((AlertKinds.CameraEventsFailing, false, "This camera's events have stopped coming in and the box cannot subscribe again. Recording is not affected. Bullseye keeps trying.", cameraId, since));
+                alerts.Add((AlertKinds.CameraEventsFailing, false, "This camera's events have stopped coming in and the server cannot subscribe again. Recording is not affected. Bullseye keeps trying.", cameraId, since));
             }
         }
 

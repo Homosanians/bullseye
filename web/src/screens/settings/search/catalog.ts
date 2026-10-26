@@ -147,7 +147,7 @@ export const SEARCH_CARDS: Readonly<Record<CardId, SearchCard>> = {
     title: 'PTZ',
     href: `${settings}/cameras`,
   },
-  'time.box': { id: 'time.box', page: ['Time'], title: 'Box time', href: `${settings}/time` },
+  'time.box': { id: 'time.box', page: ['Time'], title: 'Server time', href: `${settings}/time` },
   'time.cameras': {
     id: 'time.cameras',
     page: ['Time'],
@@ -311,9 +311,9 @@ export const CATALOG: readonly CatalogEntry[] = [
     label: 'Events that count',
     help: 'Counted events keep their footage for the event days and can alert. Plain motion still shows on the timeline when it does not count.',
     options: [
-      'Camera analytics',
+      'Camera: alarms',
+      'Camera: analytics',
       'Server detections',
-      'Camera alarms',
       'Server motion',
       'Every kind',
       'Only these kinds',
@@ -597,14 +597,14 @@ export const CATALOG: readonly CatalogEntry[] = [
     key: 'discovery.network_scan_range',
     card: 'cameras.finding',
     label: 'Network to scan',
-    help: "A private network such as 192.168.1.0/24, at most a /16; several may be separated by commas. Empty: the box's own network, or the one of its address in BULLSEYE_CERT_ADDRESSES.",
+    help: "A private network such as 192.168.1.0/24, at most a /16; several may be separated by commas. Empty: the server's own network, or the one of its address in BULLSEYE_CERT_ADDRESSES.",
     keywords: ['cidr', 'subnet', 'ip range', 'lan', 'network range'],
   },
   {
     key: 'cameras.tls_trust',
     card: 'cameras.certificates',
     label: 'Certificate trust',
-    help: 'Cameras reached over HTTPS often have a self-signed certificate. Trust on first use shows its fingerprint when the camera is added; once you trust it, only that certificate is accepted from the camera. Require a trusted certificate accepts only a certificate from an authority this box trusts.',
+    help: 'Cameras reached over HTTPS often have a self-signed certificate. Trust on first use shows its fingerprint when the camera is added; once you trust it, only that certificate is accepted from the camera. Require a trusted certificate accepts only a certificate from an authority this server trusts.',
     options: ['Trust on first use', 'Require a trusted certificate'],
     keywords: ['https', 'tls', 'ssl', 'self-signed', 'fingerprint', 'pin', 'tofu', 'security'],
   },
@@ -619,7 +619,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     key: 'ptz.swap_axes',
     card: 'cameras.ptz',
     label: 'Swap up/down with left/right',
-    help: 'For a camera whose up and down move it left and right. Pan and tilt trade places. The box applies this before it sends a move, for every screen.',
+    help: 'For a camera whose up and down move it left and right. Pan and tilt trade places. The server applies this before it sends a move, for every screen.',
     keywords: [
       'ptz',
       'axes',
@@ -636,7 +636,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     key: 'ptz.invert_pan',
     card: 'cameras.ptz',
     label: 'Invert left and right',
-    help: 'For a camera that pans the wrong way: left and right trade places. The box applies this before it sends a move.',
+    help: 'For a camera that pans the wrong way: left and right trade places. The server applies this before it sends a move.',
     keywords: [
       'ptz',
       'invert',
@@ -652,7 +652,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     key: 'ptz.invert_tilt',
     card: 'cameras.ptz',
     label: 'Invert up and down',
-    help: 'For a camera that tilts the wrong way: up and down trade places. The box applies this before it sends a move.',
+    help: 'For a camera that tilts the wrong way: up and down trade places. The server applies this before it sends a move.',
     keywords: [
       'ptz',
       'invert',
@@ -704,7 +704,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     key: 'clock.sync',
     card: 'time.cameras',
     label: 'Keep cameras on time',
-    options: ['Sync from the box', 'Use NTP server', 'Off'],
+    options: ['Sync from the server', 'Use NTP server', 'Off'],
     keywords: ['camera time', 'set time', 'drift', 'ntp', 'time sync', 'clock offset'],
   },
   {
@@ -720,7 +720,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     card: 'network.facts',
     label: 'Host name',
     help: HOST_NAME_INFO,
-    keywords: ['hostname', 'machine name', 'computer name', 'this box', 'name'],
+    keywords: ['hostname', 'machine name', 'computer name', 'this server', 'name'],
   },
   {
     key: 'label:Container',

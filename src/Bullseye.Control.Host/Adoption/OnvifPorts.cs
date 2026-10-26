@@ -241,7 +241,7 @@ public static class OnvifPorts
 
         if (tried.All(answer => answer.Kind == PortAnswerKind.NoSuchName))
         {
-            return "The name does not resolve on this box. Check it, or give the camera's IP address.";
+            return "The name does not resolve on this server. Check it, or give the camera's IP address.";
         }
 
         var sentences = new List<string>();
@@ -276,9 +276,9 @@ public static class OnvifPorts
             PortAnswerKind.HttpStatus => $"Port {port} answers, but not as ONVIF (HTTP {answer.HttpStatus?.ToString(CultureInfo.InvariantCulture) ?? "error"}).",
             PortAnswerKind.SoapFault => $"Port {port} answers SOAP, but refused the ONVIF clock request.",
             PortAnswerKind.NotOnvif => $"Port {port} answers, but not as ONVIF.",
-            PortAnswerKind.UntrustedCertificate when answer.Certificate is not null => $"Port {port} answers HTTPS with a certificate this box does not trust yet.",
+            PortAnswerKind.UntrustedCertificate when answer.Certificate is not null => $"Port {port} answers HTTPS with a certificate this server does not trust yet.",
             PortAnswerKind.UntrustedCertificate => $"Port {port} answers, but its HTTPS could not be opened.",
-            PortAnswerKind.NoSuchName => "The name does not resolve on this box.",
+            PortAnswerKind.NoSuchName => "The name does not resolve on this server.",
             _ => $"Port {port} answers, but not as ONVIF.",
         };
     }

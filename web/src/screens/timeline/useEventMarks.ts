@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApi } from '../../api/context';
 import type { BoxEventModel } from '../../api/types';
 import { isMarkSource } from '../../events/eventKinds';
+import { drawsMark, useEventKinds } from '../../events/useKindClasses';
 import { useEventStream } from '../logsData';
 
 interface Asked {
@@ -68,6 +69,8 @@ export function useEventMarks(
   toMs: number,
 ): EventMarks {
   const api = useApi();
+  // A camera's status reports (a restart, its processor load) are kept, but never drawn as marks.
+  const { classes, note } = useEventKinds(enabled);
   const [held, setHeld] = useState<{
     deviceId: string;
     events: ReadonlyMap<string, BoxEventModel>;
@@ -202,10 +205,17 @@ export function useEventMarks(
       !enabled || held.deviceId !== deviceId
         ? []
         : [...held.events.values()].filter(
-            (event) => event.cameraId === deviceId && isMarkSource(event.source),
+            (event) => event.cameraId === deviceId && drawsMark(classes, event),
           ),
-    [enabled, held, deviceId],
+    [enabled, held, deviceId, classes],
   );
+  // A camera kind the server has not classed yet asks for the kinds again (once), so it is drawn
+  // when it is an alarm without waiting for a reload.
+  useEffect(() => {
+    for (const event of held.events.values()) {
+      if (isMarkSource(event.source)) note(event.source, event.kind);
+    }
+  }, [held, note]);
   if (!enabled || held.deviceId !== deviceId) return { events, tooMany: false, failed: false };
   return { events, tooMany: held.tooMany, failed: held.failed };
 }

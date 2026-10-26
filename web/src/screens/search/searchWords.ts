@@ -1,9 +1,20 @@
-import type { EventHit } from '../../api/types';
-import { kindLabel } from '../logLabels';
+import type { EventClass, EventHit } from '../../api/types';
+import {
+  CAMERA_GROUP,
+  CAMERA_SOURCES,
+  CAMERA_STATUS_GROUP,
+  cameraPartWords,
+  classOf,
+  groupOf,
+  groupTag,
+  groupWords,
+  kindLabel,
+  sourceWords,
+} from '../../events/eventWords';
 
 /*
- * The words of the Search screen. The source and the kind are told apart wherever they are shown:
- * a "Person" of the camera's alarms is not the "Person" of its analytics, and no label pools them.
+ * The words of the Search screen. A kind is said in plain words ("Motion", "Restart"); where it
+ * comes from is its group (Camera, Camera status, Server: `eventWords`), never a suffix.
  */
 
 /** A recording starts this long before an event, so that what led to it is seen. */
@@ -12,27 +23,45 @@ export const PREROLL_MS = 5_000;
 /** An event's still is asked this long after its start (or at the middle of a shorter event; Task 7's `stillMomentOf`). */
 export const STILL_AFTER_START_MS = 2_000;
 
-const SOURCE_WORDS: Readonly<Record<string, string>> = {
-  onvif_profile_t: 'Camera alarms',
-  onvif_profile_m: 'Camera analytics',
-  system: 'Box',
-};
-
-export function sourceWords(source: string): string {
-  return SOURCE_WORDS[source] ?? source;
+/** A kind in plain words: "Motion", "Line crossing", "Processor load". */
+export function kindWords(kind: string): string {
+  return kindLabel(kind);
 }
 
-/** A kind in plain words; a camera's own kind (`vendor.RuleEngine/CellMotion`) says where it comes from. */
-export function kindWords(source: string, kind: string): string {
-  const words = kindLabel(kind);
-  return source !== 'system' && kind.startsWith('vendor.') ? `${words} (from the camera)` : words;
+/** The group of a kind in words: "Camera", "Camera status", "Server". */
+export function kindGroupWords(
+  classes: ReadonlyMap<string, EventClass>,
+  source: string,
+  kind: string,
+): string {
+  return groupWords(groupOf(source, classOf(classes, source, kind)));
+}
+
+/** The tag a result carries after its kind: null for the camera's alarms, "Camera status" or "Server" otherwise. */
+export function kindTag(
+  classes: ReadonlyMap<string, EventClass>,
+  source: string,
+  kind: string,
+): string | null {
+  return groupTag(groupOf(source, classOf(classes, source, kind)));
+}
+
+/**
+ * The chip of a whole source an address names: "Server" for the server's own. An older address
+ * may name one of the camera's two wire sources as a whole: "Camera: alarms" (with its status
+ * reports, which share that source) or "Camera: analytics".
+ */
+export function wholeSourceWords(source: string): string {
+  if (!CAMERA_SOURCES.includes(source)) return sourceWords(source);
+  const part = `${groupWords(CAMERA_GROUP)}: ${cameraPartWords(source).toLowerCase()}`;
+  return source === 'onvif_profile_t' ? `${part} and ${groupWords(CAMERA_STATUS_GROUP)}` : part;
 }
 
 /** What can be done with a result's footage. */
 export type ResultAccess = 'play' | 'expired' | 'live-only' | 'no-camera';
 
 /**
- * A result about no camera (a box event) has no picture and no Play, whatever footage state the
+ * A result about no camera (a server event) has no picture and no Play, whatever footage state the
  * server gave it. Otherwise the footage state decides; `unknown` (the recorder did not answer)
  * still offers Play.
  */

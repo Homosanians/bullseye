@@ -597,7 +597,7 @@ public class CameraScanTests
         ScanSnapshot scan = scanner.Current()!;
         Assert.Equal((ScanState.Done, 65535L, 65535L), (scan.State, scan.Done, scan.Total));
         Assert.InRange(most, 1, CameraScanner.PortScanParallel);
-        Assert.Equal("No port is open on that address. Check that the camera is on and that this box can reach it.", scan.Message);
+        Assert.Equal("No port is open on that address. Check that the camera is on and that this server can reach it.", scan.Message);
     }
 
     [Fact]

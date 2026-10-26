@@ -110,16 +110,24 @@ function codecOf(encoder: StreamEncoder, draft: Draft): CodecOptions | undefined
   );
 }
 
-/** Why a draft cannot be applied, per field; the server judges again. */
+/**
+ * Why a draft cannot be applied, per field; the server judges again. A value the camera itself holds
+ * (`held`, with the codec it holds it in) is never a problem: a camera's list of what it offers does not
+ * always include what it is set to, and an error for an untouched field would blame the user for it.
+ */
 export function problemsOf(
   codec: CodecOptions | undefined,
   draft: Draft,
+  held?: Draft,
 ): Partial<Record<Field, string>> {
   const found: Partial<Record<Field, string>> = {};
   if (!codec) return found;
   const name = codecLabel(codec.encoding);
+  const kept = (field: Field) =>
+    held !== undefined && held.encoding === draft.encoding && held[field] === draft[field];
   if (
     draft.size !== '' &&
+    !kept('size') &&
     codec.resolutions.length > 0 &&
     !codec.resolutions.some((size) => sizeKey(size.width, size.height) === draft.size)
   ) {
@@ -132,14 +140,14 @@ export function problemsOf(
   ];
   if (codec.frameRates.length === 0) checks.push(['frameRate', codec.frameRateRange, 'fps']);
   for (const [field, range, unit] of checks) {
-    if (draft[field] === '') continue;
+    if (draft[field] === '' || kept(field)) continue;
     const value = numberOf(draft[field]);
     if (value === null) found[field] = 'Enter a number.';
     else if (range && (value < range.min || value > range.max)) {
       found[field] = `${String(range.min)} to ${String(range.max)}${unit ? ` ${unit}` : ''}.`;
     }
   }
-  if (draft.frameRate !== '' && codec.frameRates.length > 0) {
+  if (draft.frameRate !== '' && !kept('frameRate') && codec.frameRates.length > 0) {
     const value = numberOf(draft.frameRate);
     if (value === null || !codec.frameRates.includes(value)) {
       found.frameRate = `Not offered for ${name}.`;
@@ -346,7 +354,7 @@ export function useStreamEncoder(owner: EncoderOwner, role: StreamRole, enabled 
   const encoder = load.status === 'ready' ? load.encoder : null;
   const codec = encoder ? codecOf(encoder, draft) : undefined;
   const change = useMemo(() => changeOf(base, draft), [base, draft]);
-  const problems = useMemo(() => problemsOf(codec, draft), [codec, draft]);
+  const problems = useMemo(() => problemsOf(codec, draft, toDraft(base)), [codec, draft, base]);
 
   const set = useCallback((field: Field, value: string) => {
     setDraft((was) => ({ ...was, [field]: value }));
@@ -550,6 +558,11 @@ export function StreamTuneCard({ tuner, measured, buttons }: CardProps) {
     <Card title={title}>
       <div className={styles.card}>
         {measuredLine && <p className={styles.measured}>Measured now: {measuredLine}.</p>}
+        {encoder.shared && (
+          <p className={styles.fact}>
+            {`This setting is shared with the ${tuner.role === 'main' ? 'sub' : 'main'} stream on this camera: a change here changes both.`}
+          </p>
+        )}
         <div className={styles.fields}>
           <div className={styles.field}>
             <Select
@@ -583,6 +596,11 @@ export function StreamTuneCard({ tuner, measured, buttons }: CardProps) {
               invalid={Boolean(fieldProblem('size'))}
             />
             {fieldProblem('size') && <p className={styles.error}>{fieldProblem('size')}</p>}
+            {draft.size !== '' && sizes.length <= 1 && (
+              <p className={styles.fact}>
+                {`The camera lists no other sizes for ${codecLabel(draft.encoding || codec?.encoding || 'H264')}.`}
+              </p>
+            )}
             {differs.size && <p className={styles.differs}>{differs.size}</p>}
           </div>
 
@@ -633,7 +651,7 @@ export function StreamTuneCard({ tuner, measured, buttons }: CardProps) {
               {govFact}{' '}
               <InfoTip about="the keyframe interval">
                 The keyframe interval (GOP) is the number of frames between full pictures. Playback
-                can only start at one, and the box can only cut footage at one.
+                can only start at one, and the server can only cut footage at one.
               </InfoTip>
             </p>
             {differs.govLength && <p className={styles.differs}>{differs.govLength}</p>}

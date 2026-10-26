@@ -60,10 +60,6 @@
 
 .chips li > span {
   max-width: 100%;
-  height: auto;
-  min-height: var(--size-chip);
-  white-space: normal;
-  overflow-wrap: anywhere;
 }
 
 /* ---------- Filters ---------- */
@@ -72,6 +68,7 @@
 }
 
 .cameraSearch {
+  min-width: 0;
   margin-bottom: var(--space-2);
 }
 
@@ -94,7 +91,12 @@
   max-width: 100%;
 }
 
-.whatTree {
+/* The field fills the column, whatever width the field has elsewhere. */
+.cameraSearch > * {
+  width: 100%;
+}
+
+.typeTree {
   padding-bottom: var(--space-2);
 }
 
@@ -136,11 +138,39 @@
   transition: opacity 0.15s;
 }
 
-.failed {
+/* An empty, failed or not-yet-served search: a calm block in the middle of the results area. */
+.state {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: center;
   gap: var(--space-2);
+  max-width: 420px;
+  margin: 0 auto;
+  padding: var(--space-6) var(--space-4);
+  text-align: center;
+}
+
+.stateIcon {
+  color: var(--color-text-tertiary);
+}
+
+.stateTitle {
+  margin: 0;
+  font-weight: var(--font-weight-bold);
+  color: var(--color-text-primary);
+}
+
+.stateText {
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+
+.stateError {
+  color: var(--color-text-danger);
+}
+
+.stateError:empty {
+  display: none;
 }
 
 .foot {
@@ -273,6 +303,12 @@ button.rowBody:focus-visible {
 
 .kind {
   color: var(--color-text-primary);
+}
+
+/* The room of a kind's glyph, for a result that has none (a status report, a server event). */
+.glyphRoom {
+  flex: none;
+  width: var(--space-3);
 }
 
 .source,

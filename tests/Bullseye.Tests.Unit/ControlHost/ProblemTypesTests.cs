@@ -14,6 +14,7 @@ public partial class ProblemTypesTests
     /// </summary>
     private static readonly string[] NotYetServed =
     [
+        "urn:bullseye:problem:live-view-changed", // Phase 1j Task 3
         "urn:bullseye:problem:mail-not-configured", // Task 16
         "urn:bullseye:problem:share-not-valid", // Task 19
         "urn:bullseye:problem:share-viewers-full", // Task 19
