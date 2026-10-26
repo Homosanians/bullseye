@@ -163,10 +163,8 @@ export function StageControls({
       >
         <span className={styles.stageTime}>
           <time dateTime={new Date(time).toISOString()}>{clock.clock(time)}</time>
-          {/* The place of the word is held always (CSS), so that pausing does not widen the capsule. */}
-          <span className={styles.stagePaused} data-widest="Paused">
-            {paused ? <span>Paused</span> : null}
-          </span>
+          {/* The Play icon shows the state and the capsule keeps its width (the bar has one row on a phone): the word is for a screen reader. */}
+          {paused && <span className="sr-only">Paused</span>}
         </span>
         {pause && (picture || paused) && (
           <button

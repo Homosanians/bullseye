@@ -31,6 +31,8 @@ export interface TableColumn<Row> {
   kind?: 'text' | 'dot' | 'type';
   /** Layout width in px. Column widths follow the view, so they are not tokens. */
   width?: number;
+  /** The least width, in px, of a column that has no width of its own (a text column wants more). */
+  minWidth?: number;
   sortable?: boolean;
   render: (row: Row) => ReactNode;
   /**
@@ -218,7 +220,10 @@ export function Table<Row>({
   }, []);
   useUnstableColumnsWarning(label, columns);
   // The table never squeezes a column to nothing: below this width it scrolls inside its box.
-  const minWidth = columns.reduce((sum, column) => sum + (column.width ?? AUTO_COLUMN_MIN), 0);
+  const minWidth = columns.reduce(
+    (sum, column) => sum + (column.width ?? column.minWidth ?? AUTO_COLUMN_MIN),
+    0,
+  );
 
   return (
     <div className={styles.scroll}>

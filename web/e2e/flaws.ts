@@ -37,8 +37,9 @@ export const SWEEP_ALLOW: readonly { check: Flaw['check']; match: RegExp; why: s
  *  - outside parent: a box in the flow reaches past the padding box of a parent that does not scroll;
  *  - escape: an absolutely positioned box sits partly outside the box it is positioned against;
  *  - alignment: controls in one row of a toolbar do not share a vertical centre (1 px).
- * `[data-overlay]` (on the element or an ancestor) marks an intended overlay and is skipped by
- * overlap, escape and outside-parent; sr-only, hidden and aria-hidden things are never looked at.
+ * `[data-overlay]` marks an intended overlay: it is exempt from escape and outside-parent as a box,
+ * and its text from overlap against what is outside it (never inside it); sr-only, hidden and
+ * aria-hidden things are never looked at.
  */
 export async function findFlaws(page: Page): Promise<Flaw[]> {
   const found = await page.evaluate((): Flaw[] => {
@@ -51,9 +52,13 @@ export async function findFlaws(page: Page): Promise<Flaw[]> {
     };
     const round = (n: number) => String(Math.round(n * 10) / 10);
 
+    // Hidden from a screen reader is decoration, and not looked at, unless it says data-sweep: text
+    // that shows and that the screen reader has in another form (a tile's short message).
     const skipped = (element: Element) =>
-      element.closest('.sr-only, [hidden], [aria-hidden="true"], svg, script, style') !== null;
-    const overlay = (element: Element) => element.closest('[data-overlay]') !== null;
+      element.closest('.sr-only, [hidden], svg, script, style') !== null ||
+      (element.closest('[aria-hidden="true"]') !== null &&
+        element.closest('[data-sweep]') === null);
+    const overlayOf = (element: Element) => element.closest('[data-overlay]');
 
     /** The rectangle the element is cut to by the boxes around it that hide their overflow. */
     const visibleRect = (element: Element, rect: DOMRect) => {
@@ -94,14 +99,15 @@ export async function findFlaws(page: Page): Promise<Flaw[]> {
     };
 
     // A parent that hides or scrolls its overflow holds what is past its edge on purpose.
-    const holds = (parent: Element): boolean => {
-      const { overflowX } = getComputedStyle(parent);
-      return overflowX !== 'visible';
+    const holds = (parent: Element, axis: 'x' | 'y'): boolean => {
+      const style = getComputedStyle(parent);
+      return (axis === 'x' ? style.overflowX : style.overflowY) !== 'visible';
     };
 
     // --- overlap: the rectangles of the text each element holds itself.
     interface Piece {
       element: Element;
+      overlay: Element | null;
       left: number;
       top: number;
       right: number;
@@ -112,14 +118,14 @@ export async function findFlaws(page: Page): Promise<Flaw[]> {
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const parent = node.parentElement;
       if (!parent || !(node.textContent ?? '').trim()) continue;
-      if (skipped(parent) || overlay(parent) || !showing(parent)) continue;
+      if (skipped(parent) || !showing(parent)) continue;
       if (parent.closest('option, textarea')) continue;
       const range = document.createRange();
       range.selectNodeContents(node);
       const rects = [...range.getClientRects()].filter((r) => r.width > 0.5 && r.height > 0.5);
       for (const rect of rects) {
         const clipped = visibleRect(parent, rect);
-        if (clipped) pieces.push({ element: parent, ...clipped });
+        if (clipped) pieces.push({ element: parent, overlay: overlayOf(parent), ...clipped });
       }
     }
     const reported = new Set<string>();
@@ -129,6 +135,8 @@ export async function findFlaws(page: Page): Promise<Flaw[]> {
         const b = pieces[j];
         if (!a || !b || a.element === b.element) continue;
         if (a.element.contains(b.element) || b.element.contains(a.element)) continue;
+        // An overlay lies over what is under it by design; what is inside one overlay is checked.
+        if (a.overlay !== b.overlay) continue;
         const w = Math.min(a.right, b.right) - Math.max(a.left, b.left);
         const h = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
         // Line boxes of tight text touch by a pixel or two; a real overlap is more.
@@ -154,7 +162,14 @@ export async function findFlaws(page: Page): Promise<Flaw[]> {
       const ownText = [...element.childNodes].some(
         (n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? '').trim() !== '',
       );
-      if (ownText && style.overflowX !== 'visible' && style.textOverflow !== 'ellipsis') {
+      // Text in a child (a sortable header's button) is cut by this box all the same, and an
+      // ellipsis on this box does not reach it.
+      const cutsOverflow = style.overflowX === 'hidden' || style.overflowX === 'clip';
+      const textBelow = !ownText && cutsOverflow && element.textContent.trim() !== '';
+      if (
+        (ownText && style.overflowX !== 'visible' && style.textOverflow !== 'ellipsis') ||
+        (textBelow && element.querySelector('[class*="sortButton"], button, a'))
+      ) {
         if (element.scrollWidth > element.clientWidth + 1 && element.clientWidth > 0) {
           flaws.push({
             check: 'clipped',
@@ -164,7 +179,8 @@ export async function findFlaws(page: Page): Promise<Flaw[]> {
         }
       }
 
-      if (overlay(element)) continue;
+      // An overlay's own box may leave its parent; what is inside it may not.
+      if (element.hasAttribute('data-overlay')) continue;
       const parent = element.parentElement;
       if (!parent || parent === document.body || parent === document.documentElement) continue;
       const parentStyle = getComputedStyle(parent);
@@ -178,8 +194,26 @@ export async function findFlaws(page: Page): Promise<Flaw[]> {
         // The margin box: a hit area drawn past its layout box by a negative margin is intended.
         const ml = parseFloat(style.marginLeft);
         const mr = parseFloat(style.marginRight);
-        const out = Math.max(box.right + mr - (pb.right - br), pb.left + bl - (box.left - ml));
-        if (out > 1 && !holds(parent)) {
+        const mt = parseFloat(style.marginTop);
+        const mb = parseFloat(style.marginBottom);
+        const bt = parseFloat(parentStyle.borderTopWidth);
+        const bb = parseFloat(parentStyle.borderBottomWidth);
+        const sideways = holds(parent, 'x')
+          ? 0
+          : Math.max(box.right + mr - (pb.right - br), pb.left + bl - (box.left - ml));
+        // Down and up too (the word that hung below its capsule), for text that leaves a box that
+        // is drawn (a fill or an edge): a layout box that merely holds taller content is no flaw.
+        const drawn =
+          parentStyle.backgroundColor !== 'rgba(0, 0, 0, 0)' ||
+          parseFloat(parentStyle.borderTopWidth) + parseFloat(parentStyle.borderBottomWidth) > 0;
+        const inline =
+          parentStyle.display.startsWith('inline') && !parentStyle.display.includes('flex');
+        const vertical =
+          inline || !drawn || !element.textContent.trim() || holds(parent, 'y')
+            ? 0
+            : Math.max(box.bottom + mb - (pb.bottom - bb), pb.top + bt - (box.top - mt));
+        const out = Math.max(sideways, vertical);
+        if (out > 1) {
           flaws.push({
             check: 'outside parent',
             where: `${describe(element)} in ${describe(parent)}`,
@@ -211,11 +245,11 @@ export async function findFlaws(page: Page): Promise<Flaw[]> {
     for (const cell of document.querySelectorAll('th, td')) {
       if (skipped(cell) || !showing(cell)) continue;
       if (getComputedStyle(cell).display !== 'table-cell') continue;
-      if (cell.getBoundingClientRect().width < 1 && cell.textContent.trim()) {
+      if (cell.getBoundingClientRect().width < 4 && cell.textContent.trim()) {
         flaws.push({
           check: 'collapsed',
           where: describe(cell),
-          detail: 'a table column with text is 0 px wide',
+          detail: 'a table column with text is under 4 px wide',
         });
       }
     }

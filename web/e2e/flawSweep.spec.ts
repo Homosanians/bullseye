@@ -55,6 +55,9 @@ const EXTRA: readonly Screen[] = [
     ready: (page) => page.getByRole('menu', { name: 'Playback speed' }),
     opens: async (page) => {
       await page.goto(`./#/live/gate?at=${String(THREE_HOURS_AGO)}`);
+      // The menu is placed when it opens: the fonts are in and the bar has its final rows first.
+      await page.waitForLoadState('networkidle');
+      await page.evaluate(() => document.fonts.ready);
       await page.getByRole('button', { name: /^Playback speed/ }).focus();
       await page.keyboard.press('ArrowUp');
     },
@@ -97,7 +100,14 @@ for (const theme of ['light', 'dark'] as const) {
           await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
           // Let the entrance transitions end before the boxes are measured.
           await page.evaluate(() => document.fonts.ready);
-          await page.waitForTimeout(400);
+          await page.evaluate(() =>
+            Promise.all(
+              document
+                .getAnimations()
+                .filter((animation) => animation.effect?.getTiming().iterations !== Infinity)
+                .map((animation) => animation.finished.catch(() => undefined)),
+            ),
+          );
 
           const flaws = (await findFlaws(page)).map(
             (flaw) => `${flaw.check}: ${flaw.where} -- ${flaw.detail}`,
