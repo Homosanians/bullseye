@@ -551,7 +551,7 @@ internal sealed class CameraEventLoop(
                 reason = "The camera did not answer in time.";
                 return "timeout";
             default:
-                reason = "The box could not read the camera's events.";
+                reason = "The server could not read the camera's events.";
                 return failure.GetType().Name;
         }
     }

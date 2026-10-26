@@ -15,20 +15,7 @@ export interface Flaw {
  * in the source (it covers the element and everything inside it); an entry here is for a thing
  * the source cannot mark. `match` is tested against the flaw's `where`.
  */
-export const SWEEP_ALLOW: readonly { check: Flaw['check']; match: RegExp; why: string }[] = [
-  // KNOWN FLAWS of the Search filter column, owned by the search polish task (not fixed here).
-  // Remove both entries when it lands; the sweep then holds the fix.
-  {
-    check: 'outside parent',
-    match: /^div\._input_\S* in div\._cameraSearch/,
-    why: 'The search field is a fixed 248 px (TextInput.module.css .search) in a 211 px column: it needs max-width: 100%.',
-  },
-  {
-    check: 'outside parent',
-    match: /^span "Cell motion[^"]*" in label\._choice/,
-    why: 'A long event label runs past its checkbox row in the Search filter column.',
-  },
-];
+export const SWEEP_ALLOW: readonly { check: Flaw['check']; match: RegExp; why: string }[] = [];
 
 /**
  * Looks for layout flaws on the screen that shows, in the page:

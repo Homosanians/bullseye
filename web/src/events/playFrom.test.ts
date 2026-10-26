@@ -13,6 +13,6 @@ test('A_clock_within_the_drift_limit_or_not_measured_is_not_said', () => {
 });
 
 test('A_clock_further_off_is_said_in_whole_seconds_ahead_or_behind', () => {
-  expect(skewWords(12_400)).toBe("Camera clock is 12 s ahead: the times here are the box's.");
-  expect(skewWords(-90_600)).toBe("Camera clock is 91 s behind: the times here are the box's.");
+  expect(skewWords(12_400)).toBe("Camera clock is 12 s ahead: the times here are the server's.");
+  expect(skewWords(-90_600)).toBe("Camera clock is 91 s behind: the times here are the server's.");
 });

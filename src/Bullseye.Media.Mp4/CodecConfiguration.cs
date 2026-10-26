@@ -58,6 +58,30 @@ public sealed class CodecConfiguration : IEquatable<CodecConfiguration>
     /// <summary>The picture parameter sets, ordered by their numbers.</summary>
     public IReadOnlyList<ReadOnlyMemory<byte>> PictureSets => [.. _pictureSets.Select(set => (ReadOnlyMemory<byte>)set)];
 
+    /// <summary>
+    /// Every parameter set as an Annex-B NAL unit with its four-byte start code: the VPS (H.265), the SPS, then the picture
+    /// sets by their numbers. This is the form a decoder takes as its extradata for both codecs (Phase 1d Task 1, V7), where
+    /// the <see cref="ConfigurationRecord"/> serves H.264 only. A new list of new arrays at each call.
+    /// </summary>
+    public IReadOnlyList<ReadOnlyMemory<byte>> AnnexBParameterSets
+    {
+        get
+        {
+            var sets = new List<ReadOnlyMemory<byte>>(_parameterSets.Count + _pictureSets.Length);
+            foreach (int type in _parameterSets.Keys.Order())
+            {
+                sets.Add(WithStartCode(_parameterSets[type]));
+            }
+
+            foreach (byte[] set in _pictureSets)
+            {
+                sets.Add(WithStartCode(set));
+            }
+
+            return sets;
+        }
+    }
+
     /// <summary>Finds the parameter sets in an Annex B access unit and builds the configuration.</summary>
     /// <exception cref="ArgumentException">A required parameter set is missing.</exception>
     /// <exception cref="InvalidDataException">
@@ -140,6 +164,14 @@ public sealed class CodecConfiguration : IEquatable<CodecConfiguration>
         hash.Add(Codec);
         hash.AddBytes(_record);
         return hash.ToHashCode();
+    }
+
+    private static byte[] WithStartCode(byte[] nal)
+    {
+        byte[] unit = new byte[4 + nal.Length];
+        unit[3] = 1;
+        nal.CopyTo(unit, 4);
+        return unit;
     }
 
     /// <summary>

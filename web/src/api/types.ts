@@ -1020,6 +1020,7 @@ export const ALERT_KINDS = [
   'configuration-not-saved',
   'write-queue-budget-too-small',
   'index-incomplete',
+  'analysis-feed-unavailable',
   'retention-short-history',
   'camera-clock-rate-corrected',
 ] as const;
@@ -1236,9 +1237,17 @@ export interface EventQuery {
   before?: string;
   limit?: number;
 }
+/**
+ * An alarm is something happening in the scene or to the camera's integrity (motion, tamper, a
+ * line crossed, an input); a status report is monitoring telemetry (processor load, a restart, a
+ * clock sync). The server's own events are status. The server decides (`EventClasses`).
+ */
+export const EVENT_CLASSES = ['alarm', 'status'] as const;
+export type EventClass = (typeof EVENT_CLASSES)[number];
 export interface EventKind {
   source: string;
   kind: string;
+  class: EventClass;
 }
 
 export const AUDIT_ACTIONS = [

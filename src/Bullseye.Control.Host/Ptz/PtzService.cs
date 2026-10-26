@@ -1178,7 +1178,7 @@ public sealed partial class PtzService(
         {
             PtzHolderKind.Session => "Someone else is controlling this camera",
             PtzHolderKind.Rule => "A rule is controlling this camera",
-            _ => "The box is moving this camera",
+            _ => "The server is moving this camera",
         };
         throw new PtzProblemException(
             StatusCodes.Status409Conflict,

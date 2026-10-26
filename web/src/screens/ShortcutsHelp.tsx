@@ -14,7 +14,7 @@ export function shortcutsOf(mode: StageMode): readonly Shortcut[] {
     return [
       { keys: ['Space'], does: 'Pause or resume' },
       { keys: ['L'], does: 'Resume live after a pause' },
-      { keys: ['Shift', 'D'], does: 'Stats for nerds' },
+      { keys: ['Shift', 'D'], does: 'Debug' },
       { keys: ['Esc'], does: 'Back to all cameras' },
     ];
   }
@@ -29,7 +29,7 @@ export function shortcutsOf(mode: StageMode): readonly Shortcut[] {
     { keys: ['I', 'O'], does: 'Start or end a clip at the playhead' },
     { keys: ['← →'], does: 'Move the focused clip handle 1 s (Shift: 10 s)' },
     { keys: ['Enter'], does: 'Add the clip to a case' },
-    { keys: ['Shift', 'D'], does: 'Stats for nerds' },
+    { keys: ['Shift', 'D'], does: 'Debug' },
     { keys: ['Esc'], does: 'Cancel the clip, or back to all cameras' },
   ];
 }

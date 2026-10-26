@@ -1,4 +1,5 @@
 import type { AUDIT_ACTIONS, BoxEventModel, EventSeverity } from '../api/types';
+import { kindLabel, plainWords } from '../events/eventWords';
 import { boxFormat, formatClock, formatDateWords, type BoxFormat } from '../time/boxTime';
 
 /*
@@ -33,28 +34,6 @@ export const AUDIT_ACTION_LABEL: Record<(typeof AUDIT_ACTIONS)[number], string> 
   access_refused: 'Access refused',
 };
 
-const EVENT_SOURCE_LABEL: Record<string, string> = {
-  system: 'System',
-  onvif_profile_t: 'Camera alarms',
-  onvif_profile_m: 'Camera analytics',
-};
-
-const EVENT_KIND_LABEL: Record<string, string> = {
-  camera_offline: 'Camera offline',
-  recorder_unreachable: 'Recorder not answering',
-  storage_problem: 'Storage problem',
-  motion: 'Motion',
-  tamper: 'Tamper',
-  audio_alarm: 'Audio alarm',
-  io_input: 'Input signal',
-  person: 'Person',
-  vehicle: 'Vehicle',
-  face: 'Face',
-  plate: 'Number plate',
-  line_cross: 'Line crossed',
-  intrusion: 'Intrusion',
-};
-
 export const SEVERITY_LABEL: Record<EventSeverity, string> = {
   info: 'Information',
   warning: 'Warning',
@@ -64,32 +43,8 @@ export const SEVERITY_LABEL: Record<EventSeverity, string> = {
 /** The level of the four-segment glyph for an event's severity. */
 export const SEVERITY_LEVEL: Record<EventSeverity, 1 | 3 | 4> = { info: 1, warning: 3, error: 4 };
 
-/** "vendor.RuleEngine/CellMotion" as "Cell motion"; "some_name" as "Some name". */
-function humanize(name: string): string {
-  const last =
-    name
-      .replace(/^vendor\./, '')
-      .split(/[/.]/)
-      .filter(Boolean)
-      .pop() ?? name;
-  const words = last
-    .replaceAll('_', ' ')
-    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
-    .trim()
-    .toLowerCase();
-  return words === '' ? name : words.charAt(0).toUpperCase() + words.slice(1);
-}
-
-export function sourceLabel(source: string): string {
-  return EVENT_SOURCE_LABEL[source] ?? humanize(source);
-}
-
-export function kindLabel(kind: string): string {
-  return EVENT_KIND_LABEL[kind] ?? humanize(kind);
-}
-
 export function actionLabel(action: string): string {
-  return (AUDIT_ACTION_LABEL as Record<string, string | undefined>)[action] ?? humanize(action);
+  return (AUDIT_ACTION_LABEL as Record<string, string | undefined>)[action] ?? plainWords(action);
 }
 
 /** The key a kind filter uses: kinds are filtered under their source, never across sources. */

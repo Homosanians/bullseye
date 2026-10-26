@@ -370,7 +370,7 @@ public sealed class CameraCertificateTests : IDisposable
         Assert.Empty(CertificateAlerts(health));
         JsonElement alert = Assert.Single(AlertsOf(health, "camera-certificate-untrusted"));
         Assert.Equal(id, alert.GetProperty("cameraId").GetString());
-        Assert.Contains("setting requires a certificate from an authority this box trusts", alert.GetProperty("message").GetString(), StringComparison.Ordinal);
+        Assert.Contains("setting requires a certificate from an authority this server trusts", alert.GetProperty("message").GetString(), StringComparison.Ordinal);
         Assert.DoesNotContain("another HTTPS certificate", alert.GetProperty("message").GetString(), StringComparison.Ordinal);
         (_, JsonElement devices, _) = await SendAsync(host.Client, HttpMethod.Get, "devices");
         JsonElement device = devices.GetProperty("items")[0];

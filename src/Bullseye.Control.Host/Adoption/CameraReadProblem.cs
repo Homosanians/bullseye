@@ -33,7 +33,7 @@ public sealed record CameraReadProblem(string Type, string Title, string Detail,
                 return new CameraReadProblem(
                     Problems.CameraUnreachable,
                     "The camera refused a request",
-                    $"The camera answered an ONVIF request with a fault ({StreamAddressShape.Code(error.FaultCode)}), and the login was not the reason. The log has the details; the camera's firmware may not support what the box asks.",
+                    $"The camera answered an ONVIF request with a fault ({StreamAddressShape.Code(error.FaultCode)}), and the login was not the reason. The log has the details; the camera's firmware may not support what the server asks.",
                     profiles);
             case OnvifFailure.HttpStatus:
                 return new CameraReadProblem(
@@ -51,7 +51,7 @@ public sealed record CameraReadProblem(string Type, string Title, string Detail,
                 return new CameraReadProblem(
                     Problems.CameraUnreachable,
                     "The camera could not be read",
-                    "It answered ONVIF, but its answer was not what the box expected. The box's log names the check that failed.",
+                    "It answered ONVIF, but its answer was not what the server expected. The server's log names the check that failed.",
                     profiles);
         }
     }
@@ -114,8 +114,8 @@ public sealed record CameraReadProblem(string Type, string Title, string Detail,
                 Problems.CameraNoStream,
                 "The camera has no H.264 or H.265 stream",
                 error.Media2Offered
-                    ? "None of the streams it lists is H.264 or H.265, the only video this box records. The camera also has a newer ONVIF media service (Media2), which may list more, but this version of Bullseye does not read it. Change the video format of a stream in the camera's settings, or add the camera by its stream addresses."
-                    : "None of the streams it lists is H.264 or H.265, the only video this box records. Change the video format of a stream in the camera's settings, or add the camera by its stream addresses.",
+                    ? "None of the streams it lists is H.264 or H.265, the only video this server records. The camera also has a newer ONVIF media service (Media2), which may list more, but this version of Bullseye does not read it. Change the video format of a stream in the camera's settings, or add the camera by its stream addresses."
+                    : "None of the streams it lists is H.264 or H.265, the only video this server records. Change the video format of a stream in the camera's settings, or add the camera by its stream addresses.",
                 profiles);
         }
 

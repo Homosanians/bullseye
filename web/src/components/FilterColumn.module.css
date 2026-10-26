@@ -109,6 +109,15 @@
   font-size: var(--font-size-table);
 }
 
+/* A search over a long group: the column's width, 8 px above the options. */
+.groupTop {
+  margin-bottom: var(--space-2);
+}
+
+.groupTop > * {
+  width: 100%;
+}
+
 .options {
   display: flex;
   flex-direction: column;

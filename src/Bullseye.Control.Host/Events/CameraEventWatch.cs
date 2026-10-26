@@ -140,7 +140,7 @@ public sealed class CameraEventWatch : BackgroundService
                 if (_running.Count >= _options.MaxLoops)
                 {
                     skipped++;
-                    _paths.None(id, "This box takes events from a limited number of cameras, and this one is beyond it.");
+                    _paths.None(id, "This server takes events from a limited number of cameras, and this one is beyond it.");
                     continue;
                 }
 

@@ -9,7 +9,7 @@ export const KEPT_LINE =
 /** Q6: what a share link lets a person do, and what it needs. */
 export function reachSentence(maxViewers: number): string {
   const devices = maxViewers === 1 ? 'device' : 'devices';
-  return `Anyone with this link can watch these clips until it expires, on at most ${maxViewers.toString()} ${devices}, if they can reach this box: on your network, over your VPN or through your own proxy.`;
+  return `Anyone with this link can watch these clips until it expires, on at most ${maxViewers.toString()} ${devices}, if they can reach this server: on your network, over your VPN or through your own proxy.`;
 }
 
 const dateTime = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'medium' });

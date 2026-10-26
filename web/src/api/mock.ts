@@ -283,7 +283,7 @@ const NO_STREAM_PROBLEM: Partial<ProblemDetails> = {
   type: PROBLEM_CAMERA_NO_STREAM,
   title: 'The camera has no H.264 or H.265 stream',
   detail:
-    "None of the streams it lists is H.264 or H.265, the only video this box records. Change the video format of a stream in the camera's settings, or add the camera by its stream addresses.",
+    "None of the streams it lists is H.264 or H.265, the only video this server records. Change the video format of a stream in the camera's settings, or add the camera by its stream addresses.",
   profiles: [
     {
       token: 'snap',
@@ -645,7 +645,7 @@ export function createMockControlPlane(
       ? problem(422, "Check the camera's certificate", {
           type: PROBLEM_CAMERA_CERTIFICATE_UNTRUSTED,
           detail:
-            "The camera answers over HTTPS with a certificate this box does not know yet. Compare its fingerprint with the one the camera's own web page or label shows; once you trust it, Bullseye accepts only this certificate from the camera.",
+            "The camera answers over HTTPS with a certificate this server does not know yet. Compare its fingerprint with the one the camera's own web page or label shows; once you trust it, Bullseye accepts only this certificate from the camera.",
           cameraId: camera.id,
           certificate: camera.presents ?? null,
           canTrust: true,
@@ -654,9 +654,9 @@ export function createMockControlPlane(
       : problem(422, "The camera's certificate is not trusted", {
           type: PROBLEM_CAMERA_CERTIFICATE_UNTRUSTED,
           detail:
-            'The camera answers over HTTPS with a certificate from no authority this box trusts, and Settings require a trusted certificate, so it cannot be added this way.',
+            'The camera answers over HTTPS with a certificate from no authority this server trusts, and Settings require a trusted certificate, so it cannot be added this way.',
           hints: [
-            'Give the camera a certificate from an authority this box trusts.',
+            'Give the camera a certificate from an authority this server trusts.',
             'Or set Certificate trust to "Trust on first use" in Settings › Cameras, then check the camera\'s fingerprint here.',
             "Or give the camera's plain HTTP ONVIF port, if it has one.",
           ],
@@ -1011,12 +1011,12 @@ export function createMockControlPlane(
       const found = findDevice(id);
       if (!found) return deviceMissing();
       if (!trustOnFirstUse(id)) {
-        return problem(422, 'This camera needs a certificate the box trusts', {
+        return problem(422, 'This camera needs a certificate the server trusts', {
           type: PROBLEM_CAMERA_CERTIFICATE_UNTRUSTED,
           detail:
-            'Its certificate trust setting requires a certificate from an authority this box trusts, so a fingerprint cannot be trusted instead.',
+            'Its certificate trust setting requires a certificate from an authority this server trusts, so a fingerprint cannot be trusted instead.',
           hints: [
-            'Give the camera a certificate the box trusts.',
+            'Give the camera a certificate the server trusts.',
             'Or set its certificate trust to "Trust on first use" in the camera\'s settings.',
           ],
           canTrust: false,
@@ -1183,11 +1183,11 @@ export function createMockControlPlane(
         hints:
           port === undefined
             ? [
-                'Check the address, that ONVIF is switched on in the camera, and that this box can reach it.',
+                'Check the address, that ONVIF is switched on in the camera, and that this server can reach it.',
                 "If the camera's ONVIF service is on another port, give that port, or scan this camera's ports.",
               ]
             : [
-                'Check the address and the port, that ONVIF is switched on in the camera, and that this box can reach it.',
+                'Check the address and the port, that ONVIF is switched on in the camera, and that this server can reach it.',
               ],
         tried,
       });
@@ -1220,7 +1220,7 @@ export function createMockControlPlane(
       if (scan?.state === 'running') {
         return problem(409, 'A scan is running already', {
           type: PROBLEM_SCAN_RUNNING,
-          detail: 'The box runs one scan at a time. Wait for it, or cancel it first.',
+          detail: 'The server runs one scan at a time. Wait for it, or cancel it first.',
         });
       }
       if (request.kind === 'ports') {
@@ -1230,7 +1230,7 @@ export function createMockControlPlane(
             {
               path: 'address',
               message:
-                'The box only reaches cameras on your local network: a private address (such as 192.168.x.x or 10.x.x.x) or a name that resolves to one.',
+                'The server only reaches cameras on your local network: a private address (such as 192.168.x.x or 10.x.x.x) or a name that resolves to one.',
             },
           ]);
         }
@@ -1247,7 +1247,7 @@ export function createMockControlPlane(
           found: camera ? [camera] : [],
           result: camera
             ? `Found ONVIF on port ${String(camera.port)}.`
-            : 'No port is open on that address. Check that the camera is on and that this box can reach it.',
+            : 'No port is open on that address. Check that the camera is on and that this server can reach it.',
         };
         return ok(202, scanView());
       }
@@ -1757,7 +1757,7 @@ export function createMockControlPlane(
           kind: 'camera-certificate-untrusted',
           severity: 'warning',
           message:
-            'The setting requires a certificate from an authority this box trusts, and this camera presents another one, so Bullseye does not connect to its ONVIF service. Recording goes on. Give the camera a trusted certificate, or set its certificate trust to "Trust on first use" in the camera\'s settings.',
+            'The setting requires a certificate from an authority this server trusts, and this camera presents another one, so Bullseye does not connect to its ONVIF service. Recording goes on. Give the camera a trusted certificate, or set its certificate trust to "Trust on first use" in the camera\'s settings.',
           cameraId,
           since: new Date(now).toISOString(),
         },

@@ -53,7 +53,34 @@ import {
   type RecordedSegment,
   type ShareLinkModel,
   type UserSummary,
+  type EventClass,
+  type EventKind,
 } from './types';
+
+/** The mock's copy of the server's `EventClasses`: a vendor kind is an alarm only under an alarm topic. */
+const ALARM_TOPICS = [
+  'RuleEngine',
+  'VideoSource/MotionAlarm',
+  'VideoSource/ImageTooBlurry',
+  'VideoSource/ImageTooDark',
+  'VideoSource/ImageTooBright',
+  'VideoSource/GlobalSceneChange',
+  'VideoSource/SignalLoss',
+  'AudioAnalytics',
+  'Device/Trigger/DigitalInput',
+  'Device/Trigger/Relay',
+  'Device/IO',
+  'VideoAnalytics',
+].map((topic) => topic.toLowerCase());
+
+export function mockClassOf(source: string, kind: string): EventClass {
+  if (source === 'system') return 'status';
+  if (!kind.startsWith('vendor.')) return 'alarm';
+  const topic = kind.slice('vendor.'.length).toLowerCase();
+  return ALARM_TOPICS.some((branch) => topic === branch || topic.startsWith(`${branch}/`))
+    ? 'alarm'
+    : 'status';
+}
 
 export type Answer<Body> =
   | { kind: 'ok'; status: 200 | 201 | 202 | 204; body: Body }
@@ -445,6 +472,33 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     -90 * MINUTE_MS,
     6000,
     'Gate: cell motion',
+  );
+  // A camera's status reports, as ONVIF PullPoint brings them: kept, but never alarms (EventClasses).
+  for (const [kind, ago, message] of [
+    ['vendor.Monitoring/ProcessorUsage', 95 * MINUTE_MS, 'Gate: processor load 82 %.'],
+    ['vendor.Monitoring/OperatingTime/LastReboot', 100 * MINUTE_MS, 'Gate restarted.'],
+    [
+      'vendor.Monitoring/OperatingTime/LastClockSynchronization',
+      105 * MINUTE_MS,
+      'Gate synchronised its clock.',
+    ],
+    [
+      'vendor.Device/HardwareFailure/StorageFailure',
+      110 * MINUTE_MS,
+      'Gate reports a problem with its SD card.',
+    ],
+  ] as const) {
+    addEvent('onvif_profile_t', kind, 'gate', 'info', -ago, 1000, message);
+  }
+  // A rule of the camera's own with a long name, so that long words are seen to fit.
+  addEvent(
+    'onvif_profile_t',
+    'vendor.RuleEngine/MyRuleDetector/ObjectLeftBehindNearTheSouthLoadingBayGate',
+    'gate',
+    'info',
+    -91 * MINUTE_MS,
+    5000,
+    'Gate: an object was left behind near the south loading bay gate.',
   );
   addEvent('onvif_profile_t', 'tamper', 'gate', 'warning', -45 * MINUTE_MS, null, 'Gate: tamper');
   addEvent('onvif_profile_m', 'person', 'gate', 'info', -20 * MINUTE_MS, 8000, 'Gate: person');
@@ -919,7 +973,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
         if (errors.length > 0) return invalid('The user cannot be changed like this', errors);
         const losesAdmin = user.level === 'full' && (level !== 'full' || request.disabled === true);
         if (losesAdmin && !adminsLeft(id)) {
-          return problem(409, 'The box needs an admin', { type: PROBLEM_LAST_ADMIN });
+          return problem(409, 'The server needs an admin', { type: PROBLEM_LAST_ADMIN });
         }
         if (request.name !== undefined) user.name = request.name.trim();
         if (request.email !== undefined) user.email = request.email?.trim() || null;
@@ -948,7 +1002,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
           });
         }
         if (user.level === 'full' && !adminsLeft(id)) {
-          return problem(409, 'The box needs an admin', { type: PROBLEM_LAST_ADMIN });
+          return problem(409, 'The server needs an admin', { type: PROBLEM_LAST_ADMIN });
         }
         if (user.inviteToken !== undefined) invites.delete(user.inviteToken);
         users.splice(index, 1);
@@ -1048,9 +1102,13 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     },
 
     'GET events/kinds': () => {
-      const seen = new Map<string, { source: string; kind: string }>();
+      const seen = new Map<string, EventKind>();
       for (const event of visibleEvents()) {
-        seen.set(`${event.source}\n${event.kind}`, { source: event.source, kind: event.kind });
+        seen.set(`${event.source}\n${event.kind}`, {
+          source: event.source,
+          kind: event.kind,
+          class: mockClassOf(event.source, event.kind),
+        });
       }
       return ok(200, {
         items: [...seen.values()].sort(
@@ -1120,7 +1178,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
 
     'POST notifications/push/subscriptions': (request) => {
       if (!request.endpoint.startsWith('https://')) {
-        return problem(422, 'The box will not send to that address', {
+        return problem(422, 'The server will not send to that address', {
           type: PROBLEM_PUSH_ENDPOINT_REFUSED,
         });
       }
@@ -1442,7 +1500,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
       if (!may('editDeviceSettings') || !inScope(current().editScope, id)) return forbidden();
       const before = clockFor(id);
       if (before.mode === 'off') {
-        return problem(409, "This camera's clock is not set by the box", {
+        return problem(409, "This camera's clock is not set by the server", {
           type: PROBLEM_CLOCK_SYNC_OFF,
         });
       }

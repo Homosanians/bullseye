@@ -64,7 +64,7 @@ const CHOICE_WORDS: Record<string, string> = {
   none: 'No preset',
   trust_on_first_use: 'Trust on first use',
   require_trusted: 'Require a trusted certificate',
-  box: 'Sync from the box',
+  box: 'Sync from the server',
   ntp: 'Use NTP server',
   off: 'Off',
   '24h': '24-hour',

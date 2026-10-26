@@ -3484,11 +3484,45 @@ a.cardStorage:hover {
   margin-bottom: var(--space-4);
 }
 
-.logCameras > div:first-child {
-  width: 100%;
+/* The room of a kind's glyph (12 px) and of a source's swatch (10 px), in a row that has none. */
+.logGlyphRoom {
+  flex: none;
+  width: var(--space-3);
 }
 
-.logCameras,
+.logSwatchRoom {
+  flex: none;
+  width: calc(var(--space-2) + var(--space-0-5));
+}
+
+/* The Event type tree, as Search's: the filter column's own text size. */
+.logTypes {
+  font-size: var(--font-size-table);
+}
+
+/* A tree label: the words end in an ellipsis, the count after them always shows. */
+.logOption {
+  display: flex;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.logOption > :first-child {
+  flex: 0 1 auto;
+}
+
+/* Small text takes the darker tertiary, as the filter groups' counts do. */
+.logCount {
+  flex: none;
+  color: var(--color-text-tertiary-small);
+}
+
+/* Nothing chosen is the whole log: said, so that it is not taken for Search's default. */
+.logTypesAll {
+  margin: 0 0 var(--space-2);
+  color: var(--color-text-tertiary-small);
+}
+
 .logTime {
   display: flex;
   flex-direction: column;
@@ -3503,10 +3537,22 @@ a.cardStorage:hover {
 
 .logName {
   display: inline-flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1) var(--space-2);
+  min-width: 0;
   color: var(--color-text-primary);
+}
+
+/* A long kind wraps beside its glyph, not under it, and may break inside a long word. */
+.logKindText {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The source is one short word: it never wraps or shrinks, a long kind beside it gives way. */
+.logSourceName {
+  flex: none;
+  white-space: nowrap;
 }
 
 .logSource {
@@ -3520,6 +3566,16 @@ a.cardStorage:hover {
 }
 
 /* Descriptions wrap: a log row is read, so it is allowed to be taller than one line. */
+/* The table keeps room for every column (the fixed ones and a readable description); where the
+   screen is narrower, it scrolls sideways inside its own box, never the page. */
+.logTableScroll {
+  overflow-x: auto;
+}
+
+.logTable {
+  min-width: 960px;
+}
+
 .logTable td,
 .logTable th {
   height: auto;

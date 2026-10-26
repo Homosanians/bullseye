@@ -213,7 +213,7 @@ public class OnvifPortsTests
             "Nothing answered on 8080 and 2020 (2 ports). Port 80 answers, but not as ONVIF (a web page). Port 8000 answers, but not as ONVIF (HTTP 404). Port 8899 answers ONVIF but refused the login. Port 443 answers, but its HTTPS could not be opened.",
             mixed);
         Assert.Equal("Nothing answered on port 8899.", OnvifPorts.Explain([Answer(On(8899), PortAnswerKind.Nothing)]));
-        Assert.Equal("The name does not resolve on this box. Check it, or give the camera's IP address.", OnvifPorts.Explain([.. Known.Select(service => Answer(service, PortAnswerKind.NoSuchName))]));
+        Assert.Equal("The name does not resolve on this server. Check it, or give the camera's IP address.", OnvifPorts.Explain([.. Known.Select(service => Answer(service, PortAnswerKind.NoSuchName))]));
         Assert.DoesNotContain("192.0.2.70", mixed, StringComparison.Ordinal);
     }
 

@@ -215,11 +215,11 @@ export function copyText({ role, recording, stats, browser, at }: CopyInput): st
     );
   }
   if (stats === null) {
-    lines.push('-- box', 'not available');
+    lines.push('-- server', 'not available');
     return lines.join('\n');
   }
   const { ingest, relay, box } = stats;
-  lines.push('-- box: from the camera');
+  lines.push('-- server: from the camera');
   lines.push(`state: ${stats.state}`);
   lines.push(`codec: ${ingest.codec ?? dash}, ${size(ingest.width, ingest.height)}`);
   lines.push(`received fps: ${fixed(ingest.framesPerSecond, 2)}`);
@@ -236,7 +236,7 @@ export function copyText({ role, recording, stats, browser, at }: CopyInput): st
       ? `last stall: ${ingest.lastStall.start}, ${String(ingest.lastStall.durationMs)} ms`
       : 'last stall: none',
   );
-  lines.push('-- box: to browsers');
+  lines.push('-- server: to browsers');
   lines.push(`viewers: ${String(relay.viewers)}, sockets: ${String(relay.sockets)}`);
   lines.push(`send queue (slowest viewer): ${kilobytes(relay.waitingBytes)}`);
   lines.push(`viewers cut off as too slow: ${String(relay.viewersTooSlow)}`);
@@ -245,7 +245,7 @@ export function copyText({ role, recording, stats, browser, at }: CopyInput): st
       `socket ${String(index + 1)}: ${megabytes(item.bytesSent)} sent, sending for ${String(item.sendingForMs)} ms, slow sends ${String(item.slowSends)}, longest send ${String(item.longestSendMs)} ms`,
     );
   });
-  lines.push('-- box: machine');
+  lines.push('-- server: machine');
   lines.push(
     `cpu recorder / web: ${percent(box.mediaCpuPercent)} / ${percent(box.controlCpuPercent)}`,
   );

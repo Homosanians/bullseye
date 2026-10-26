@@ -65,6 +65,7 @@ import type {
   AuditEntryModel,
   AuditQuery,
   BoxEventModel,
+  EventKind,
   BoxTime,
   CameraClock,
   CameraEventPath,
@@ -353,7 +354,7 @@ export interface ApiClient {
   getCameraClock(cameraId: string): Promise<CameraClock>;
   syncCameraClock(cameraId: string): Promise<CameraClock>;
   getCameraEventPath(cameraId: string): Promise<CameraEventPath>;
-  listEventKinds(): Promise<{ source: string; kind: string }[]>;
+  listEventKinds(): Promise<EventKind[]>;
   /** Phase 1j. A 409 `PROBLEM_LIVE_VIEW_CHANGED` reaches the caller as an `ApiError`; it is not retried. */
   listLiveViews(): Promise<LiveViewsResponse>;
   createLiveView(request: SaveLiveViewRequest): Promise<LiveView>;

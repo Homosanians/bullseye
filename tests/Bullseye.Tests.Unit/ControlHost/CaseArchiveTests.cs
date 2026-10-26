@@ -119,7 +119,7 @@ public sealed class CaseArchiveTests
         Assert.Contains("Footage in a case is kept until you remove it from the case or delete the case.", readme, StringComparison.Ordinal);
         Assert.Contains("Clip 1: Front gate, main stream", readme, StringComparison.Ordinal);
         Assert.Contains("12:00:00 UTC", readme, StringComparison.Ordinal);
-        Assert.Contains("(box time)", readme, StringComparison.Ordinal);
+        Assert.Contains("(server time)", readme, StringComparison.Ordinal);
         Assert.Contains(expected[2], readme, StringComparison.Ordinal);
         Assert.DoesNotContain("No footage was found", readme, StringComparison.Ordinal);
     }

@@ -22,5 +22,5 @@ export function skewWords(offsetMs: number | null): string | null {
   if (offsetMs === null || Math.abs(offsetMs) <= SKEW_SAID_MS) return null;
   const seconds = Math.round(Math.abs(offsetMs) / 1000);
   const way = offsetMs > 0 ? 'ahead' : 'behind';
-  return `Camera clock is ${String(seconds)} s ${way}: the times here are the box's.`;
+  return `Camera clock is ${String(seconds)} s ${way}: the times here are the server's.`;
 }
