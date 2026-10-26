@@ -332,7 +332,7 @@ public static class CasesApi
         }
         catch (CaseLimitException)
         {
-            return Full($"A case holds {CaseRules.MaxClipsPerCase} clips, and the server {CaseRules.MaxClipsPerBox}. Remove a clip you no longer need.");
+            return Full($"A case holds at most {CaseRules.MaxClipsPerCase} clips, and the server {CaseRules.MaxClipsPerBox} in all. Remove a clip you no longer need.");
         }
         catch (KeyNotFoundException)
         {

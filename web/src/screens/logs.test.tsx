@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { act } from 'react';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createApiClient, type ApiClient, type Fetch } from '../api/client';
 import { ApiContext } from '../api/context';
 import { createMockControlPlane } from '../api/mock';
@@ -77,8 +77,19 @@ function renderLogs({
   return { box, sent, sockets, ...view };
 }
 
+// A desktop: the filter column sits beside the table from 1024 px (narrower, it is a sheet).
+beforeEach(() => {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query.includes('min-width: 1024px'),
+    media: query,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
+});
+
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 const eventsTable = () => screen.findByRole('table', { name: 'Events' });
@@ -459,7 +470,7 @@ test('a non-admin cannot open the logs', () => {
   expect(listEventsPage).not.toHaveBeenCalled();
 });
 
-test('The_events_tab_filters_by_the_Event_type_tree_and_the_filters_are_in_the_address', async () => {
+test('the events tab filters by the Event type tree, and the filters are in the address', async () => {
   const user = userEvent.setup();
   const { sent } = renderLogs();
   const table = await eventsTable();
@@ -504,7 +515,7 @@ test('The_events_tab_filters_by_the_Event_type_tree_and_the_filters_are_in_the_a
   });
 });
 
-test('An_older_address_with_a_whole_source_opens_with_the_groups_of_that_source', async () => {
+test('an older address with a whole source opens with the groups of that source', async () => {
   renderLogs({ path: '?source=onvif_profile_t&camera=gate' });
   const tree = await screen.findByRole('group', { name: 'Event type' });
   // The camera's alarms and its status reports share that source: both groups are ticked.
@@ -513,7 +524,7 @@ test('An_older_address_with_a_whole_source_opens_with_the_groups_of_that_source'
   expect(within(tree).getByRole('checkbox', { name: /^Server \(/ })).not.toBeChecked();
 });
 
-test('An_older_address_with_a_source_and_a_kind_is_that_kind', async () => {
+test('an older address with a source and a kind is that kind', async () => {
   renderLogs({ path: '?source=onvif_profile_t&kind=onvif_profile_t.tamper&camera=gate' });
   const rows = bodyRows(await eventsTable());
   expect(rows).toHaveLength(1);
@@ -522,7 +533,7 @@ test('An_older_address_with_a_source_and_a_kind_is_that_kind', async () => {
   expect(screen.getByRole('checkbox', { name: /^Camera \(/ })).toBePartiallyChecked();
 });
 
-test('Source_and_kind_are_two_cells', async () => {
+test('the source and the kind are two cells', async () => {
   renderLogs();
   const table = await eventsTable();
   const headers = within(table)
@@ -538,4 +549,34 @@ test('Source_and_kind_are_two_cells', async () => {
   expect(cells.some((cell) => cell.startsWith('Tamper'))).toBe(true);
   // Never one cell holding both.
   expect(cells.some((cell) => cell.includes('Camera') && cell.includes('Tamper'))).toBe(false);
+});
+
+test('nothing chosen is the whole log, and the filter column says so', async () => {
+  renderLogs();
+  await eventsTable();
+  const tree = await screen.findByRole('group', { name: 'Event type' });
+  expect(screen.getByText('All event types')).toBeInTheDocument();
+  // Camera status reports are in the log until a type is chosen.
+  expect(within(tree).getByRole('checkbox', { name: /^Camera status \(/ })).not.toBeChecked();
+  expect(screen.getAllByText('Camera status').length).toBeGreaterThan(1);
+});
+
+test('on a tablet the table keeps the width and the filters open in a sheet', async () => {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: false,
+    media: query,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
+  const user = userEvent.setup();
+  renderLogs();
+  await eventsTable();
+  expect(screen.queryByRole('region', { name: 'Log filters' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: /^Filters/ }));
+  const sheet = await screen.findByRole('dialog', { name: 'Filters' });
+  // Search's order: Cameras, then Event type, then Severity.
+  const headings = within(sheet)
+    .getAllByRole('heading', { level: 3 })
+    .map((heading) => heading.textContent);
+  expect(headings.slice(0, 3)).toEqual(['Cameras', 'Event type', 'Severity']);
 });

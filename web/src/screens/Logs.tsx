@@ -18,6 +18,7 @@ import { CheckboxTree, type CheckboxTreeItem } from '../components/CheckboxTree'
 import { Collapsible } from '../components/Collapsible';
 import { Callout } from '../components/Callout';
 import { FilterColumn, FilterGroup, type FilterOption } from '../components/FilterColumn';
+import { cx } from '../components/cx';
 import { Icon } from '../components/Icon';
 import { Modal, ModalActions } from '../components/Modal';
 import { SearchField } from '../components/SearchField';
@@ -28,6 +29,7 @@ import { Truncate } from '../components/Truncate';
 import { Table, type TableColumn } from '../components/Table';
 import { TabPanel, Tabs } from '../components/Tabs';
 import { TextInput } from '../components/TextInput';
+import { DESKTOP_QUERY } from '../breakpoints';
 import { PHONE_QUERY, useMediaQuery } from '../components/useMediaQuery';
 import { EventGlyph, SourceGlyph } from '../events/EventGlyph';
 import {
@@ -262,18 +264,29 @@ function actorName(entry: AuditEntryModel): string {
 }
 
 /** The source of an event, in its own cell; a camera source has its fill (outlined or filled) beside it. */
-function SourceCell({ event, group }: { event: BoxEventModel; group: string }) {
+function SourceCell({
+  event,
+  group,
+  column = false,
+}: {
+  event: BoxEventModel;
+  group: string;
+  /** In the table's column, where a row without a swatch keeps its room so the words line up. */
+  column?: boolean;
+}) {
   const { source } = event;
   // The camera's alarms carry how their marks are drawn (outlined alarms, filled analytics); its
   // status reports draw no mark.
   const drawn = group === CAMERA_GROUP && isMarkSource(source);
   return (
-    <span className={styles.logName} title={drawn ? cameraPartDrawn(source) : undefined}>
-      {/* No mark, the same room: the words of every row start in one line. */}
+    <span
+      className={cx(styles.logName, styles.logSourceName)}
+      title={drawn ? cameraPartDrawn(source) : undefined}
+    >
       {drawn ? (
         <SourceGlyph source={source} />
       ) : (
-        <span className={styles.logSwatchRoom} aria-hidden="true" />
+        column && <span className={styles.logSwatchRoom} aria-hidden="true" />
       )}
       <span>{groupWords(group)}</span>
     </span>
@@ -289,7 +302,7 @@ function KindCell({ event, status }: { event: BoxEventModel; status: boolean }) 
       ) : (
         <span className={styles.logGlyphRoom} aria-hidden="true" />
       )}
-      <span>{eventTitle(event)}</span>
+      <span className={styles.logKindText}>{eventTitle(event)}</span>
       {event.end === null && <Badge variant="subtle">Ongoing</Badge>}
     </span>
   );
@@ -320,6 +333,9 @@ export function Logs(props: ScreenProps) {
 function LogsView({ path }: ScreenProps) {
   const api = useApi();
   const phone = useMediaQuery(PHONE_QUERY);
+  // The filter column sits beside the table from 1024 px, as Search's does; narrower, the table
+  // keeps the width and the filters open in a sheet.
+  const desktop = useMediaQuery(DESKTOP_QUERY);
   const tab: Tab = path.split(/[/?]/)[0] === 'audit' ? 'audit' : 'events';
   const idBase = 'logs';
 
@@ -505,23 +521,25 @@ function LogsView({ path }: ScreenProps) {
   const groups = [...new Set([...kindsByGroup.keys(), ...filters.groups])].sort(compareGroups);
   const typeGroups = groups.map((group) => ({ group, pairs: kindsByGroup.get(group) ?? [] }));
   const typeChecked = logsChecked(typeGroups, filters);
-  const counted = (words: string, count: number) => `${words} (${String(count)})`;
+  /** A label that ends in an ellipsis where the room ends, with its count always shown after it. */
+  const counted = (words: string, count: number) => (
+    <span className={styles.logOption}>
+      <Truncate>{words}</Truncate> <span className={styles.logCount}>({String(count)})</span>
+    </span>
+  );
   const typeItems: CheckboxTreeItem[] = typeGroups.map(({ group, pairs }) => {
     const labels = kindLabelsInGroup(pairs);
-    const words = counted(groupWords(group), groupCounts.get(group) ?? 0);
+    const words = groupWords(group);
     return {
       id: groupItemId(group),
-      label: <Truncate>{words}</Truncate>,
+      label: counted(words, groupCounts.get(group) ?? 0),
       title: words,
       fold: groupStartsOpen(group) || typeChecked.has(groupItemId(group)) ? 'open' : 'folded',
       children: pairs.map(({ source, kind }) => {
-        const leaf = counted(
-          labels.get(`${source}.${kind}`) ?? kind,
-          kindCounts.get(kindKey(source, kind)) ?? 0,
-        );
+        const leaf = labels.get(`${source}.${kind}`) ?? kind;
         return {
           id: kindItemId(group, source, kind),
-          label: <Truncate>{leaf}</Truncate>,
+          label: counted(leaf, kindCounts.get(kindKey(source, kind)) ?? 0),
           title: leaf,
         };
       }),
@@ -570,7 +588,7 @@ function LogsView({ path }: ScreenProps) {
       onOpenChange={setOpen}
       sheet={inSheet}
       activeCount={activeCount}
-      top={inSheet || phone ? undefined : searchField}
+      top={inSheet || !desktop ? undefined : searchField}
       footer={
         activeCount > 0 ? (
           <Button variant="link" onClick={clearFilters}>
@@ -579,8 +597,49 @@ function LogsView({ path }: ScreenProps) {
         ) : undefined
       }
     >
+      {/* Search's order: Cameras (with their search), Event type, then what only the log has. */}
+      <FilterGroup
+        title="Cameras"
+        top={
+          <SearchField
+            label="Search cameras"
+            placeholder="Search cameras"
+            value={cameraSearch}
+            onChange={(event) => {
+              setCameraSearch(event.target.value);
+            }}
+          />
+        }
+        options={cameraOptions}
+        empty="No cameras"
+        onToggle={(value) => {
+          setFilters((last) => ({ ...last, cameras: toggled(last.cameras, value) }));
+        }}
+      />
       {tab === 'events' && (
         <>
+          {/* The Event type tree of Search: the groups, each with its kinds (a kind stays a kind
+              of its own wire source); Camera status is folded until it holds a choice. */}
+          <Collapsible title="Event type" defaultOpen className={styles.logTypes}>
+            {/* The log is the whole log until a type is chosen, status reports included;
+                Search starts from Camera and Server instead, so the log says what it holds. */}
+            {filters.groups.length + filters.kinds.length === 0 && (
+              <p className={styles.logTypesAll}>All event types</p>
+            )}
+            <CheckboxTree
+              label="Event type"
+              items={typeItems}
+              checked={typeChecked}
+              tickParents
+              mixedTicksAll
+              onChange={(next) => {
+                setFilters((last) => ({
+                  ...last,
+                  ...logsTreeChange(typeGroups, last, logsChecked(typeGroups, last), next),
+                }));
+              }}
+            />
+          </Collapsible>
           <FilterGroup
             title="Severity"
             options={EVENT_SEVERITIES.map((severity) => ({
@@ -596,23 +655,6 @@ function LogsView({ path }: ScreenProps) {
               }));
             }}
           />
-          {/* The Event type tree of Search: the groups, each with its kinds (a kind stays a kind
-              of its own wire source); Camera status is folded until it holds a choice. */}
-          <Collapsible title="Event type" defaultOpen className={styles.logTypes}>
-            <CheckboxTree
-              label="Event type"
-              items={typeItems}
-              checked={typeChecked}
-              tickParents
-              mixedTicksAll
-              onChange={(next) => {
-                setFilters((last) => ({
-                  ...last,
-                  ...logsTreeChange(typeGroups, last, logsChecked(typeGroups, last), next),
-                }));
-              }}
-            />
-          </Collapsible>
         </>
       )}
       {tab === 'audit' && (
@@ -655,24 +697,6 @@ function LogsView({ path }: ScreenProps) {
           />
         </>
       )}
-      <div className={styles.logCameras}>
-        <SearchField
-          label="Search cameras"
-          placeholder="Search cameras"
-          value={cameraSearch}
-          onChange={(event) => {
-            setCameraSearch(event.target.value);
-          }}
-        />
-        <FilterGroup
-          title="Cameras"
-          options={cameraOptions}
-          empty="No cameras"
-          onToggle={(value) => {
-            setFilters((last) => ({ ...last, cameras: toggled(last.cameras, value) }));
-          }}
-        />
-      </div>
       <div className={styles.logTime}>
         <Select
           label="Time"
@@ -722,7 +746,7 @@ function LogsView({ path }: ScreenProps) {
         key: 'source',
         header: 'Source',
         width: 170,
-        render: (event) => <SourceCell event={event} group={groupOfEvent(event)} />,
+        render: (event) => <SourceCell event={event} group={groupOfEvent(event)} column />,
       },
       {
         key: 'kind',
@@ -873,23 +897,27 @@ function LogsView({ path }: ScreenProps) {
         (phone ? (
           rows.length > 0 && phoneList
         ) : tab === 'events' ? (
-          <Table
-            label={label}
-            columns={eventColumns}
-            rows={rows as BoxEventModel[]}
-            rowKey={(event) => event.id}
-            empty={<span className={styles.message}>{emptyText}</span>}
-            className={styles.logTable}
-          />
+          <div className={styles.logTableScroll}>
+            <Table
+              label={label}
+              columns={eventColumns}
+              rows={rows as BoxEventModel[]}
+              rowKey={(event) => event.id}
+              empty={<span className={styles.message}>{emptyText}</span>}
+              className={styles.logTable}
+            />
+          </div>
         ) : (
-          <Table
-            label={label}
-            columns={auditColumns}
-            rows={rows as AuditEntryModel[]}
-            rowKey={(entry) => entry.id}
-            empty={<span className={styles.message}>{emptyText}</span>}
-            className={styles.logTable}
-          />
+          <div className={styles.logTableScroll}>
+            <Table
+              label={label}
+              columns={auditColumns}
+              rows={rows as AuditEntryModel[]}
+              rowKey={(entry) => entry.id}
+              empty={<span className={styles.message}>{emptyText}</span>}
+              className={styles.logTable}
+            />
+          </div>
         ))}
       {list.state.status === 'ready' && list.state.cursor !== null && (
         <div className={styles.logMore}>
@@ -908,7 +936,7 @@ function LogsView({ path }: ScreenProps) {
 
   return (
     <section aria-label="Logs" className={styles.logScreen}>
-      {!phone && filterColumn(false)}
+      {desktop && filterColumn(false)}
       <div className={styles.logContent}>
         <div className={styles.logToolbar}>
           <Tabs<Tab>
@@ -924,7 +952,7 @@ function LogsView({ path }: ScreenProps) {
             }}
             className={styles.logTabs}
           />
-          {phone && (
+          {!desktop && (
             <div className={styles.logPhoneTools}>
               {searchField}
               <Button
@@ -945,7 +973,7 @@ function LogsView({ path }: ScreenProps) {
           {body}
         </TabPanel>
       </div>
-      {sheet && phone && (
+      {sheet && !desktop && (
         <Modal
           title="Filters"
           onClose={() => {

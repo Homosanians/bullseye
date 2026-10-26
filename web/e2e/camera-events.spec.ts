@@ -122,7 +122,7 @@ test('the Events tab filters by group and kind, in the address', async ({ page }
 
   // Cleared, then one kind of it.
   await status.uncheck();
-  await tree.getByRole('button', { name: 'Unfold Camera status (4)' }).click();
+  await tree.getByRole('button', { name: 'Unfold Camera status' }).click();
   await tree.getByRole('checkbox', { name: /^Restart \(/ }).check();
   await expect(table.locator('tbody tr')).toHaveCount(1);
   await expect(page).toHaveURL(
