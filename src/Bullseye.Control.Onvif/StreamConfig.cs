@@ -1,3 +1,5 @@
+using System.Xml.Linq;
+
 namespace Bullseye.Control.Onvif;
 
 /// <summary>
@@ -43,6 +45,15 @@ public sealed class StreamConfig(OnvifClient client, Uri mediaService, Uri? medi
         return EncoderXml.Read(await client.GetEncoderConfigurationAsync(service, media2, profileToken, cancellationToken).ConfigureAwait(false), media2);
     }
 
+    public async Task<bool> IsSharedAsync(string profileToken, CancellationToken cancellationToken)
+    {
+        (Uri service, bool media2) = await ServiceAsync(profileToken, cancellationToken).ConfigureAwait(false);
+        XElement configuration = await client.GetEncoderConfigurationAsync(service, media2, profileToken, cancellationToken).ConfigureAwait(false);
+        return configuration.Elements().FirstOrDefault(element => element.Name.LocalName == "UseCount")?.Value.Trim() is { } count
+            && int.TryParse(count, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int uses)
+            && uses > 1;
+    }
+
     public async Task<EncoderSettings?> ApplyAsync(string profileToken, EncoderSettings wanted, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(wanted);
@@ -51,6 +62,15 @@ public sealed class StreamConfig(OnvifClient client, Uri mediaService, Uri? medi
         // The whole configuration is read, changed in the members asked for, and set: a set that
         // names only some members would reset the rest on many cameras.
         var configuration = await client.GetEncoderConfigurationAsync(service, media2, profileToken, cancellationToken).ConfigureAwait(false);
+
+        // Whatever the read chose, never write a configuration the profile does not itself hold: this asks the camera
+        // again, so that a later change to the read cannot silently retarget a write at another stream.
+        string? own = await client.GetOwnEncoderTokenAsync(service, media2, profileToken, cancellationToken).ConfigureAwait(false);
+        if (own is null || configuration.Attribute("token")?.Value != own)
+        {
+            throw OnvifClient.NoEncoder();
+        }
+
         await client.SetEncoderConfigurationAsync(service, media2, EncoderXml.Patch(configuration, wanted, media2), cancellationToken).ConfigureAwait(false);
         try
         {

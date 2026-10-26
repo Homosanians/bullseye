@@ -4,6 +4,7 @@ using Bullseye.Tests.Unit.Media;
 using Bullseye.Tests.Unit.Storage;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Bullseye.Tests.Unit.ControlHost;
 
@@ -94,8 +95,140 @@ public sealed class LogDatabaseTests
             }
         }
 
-        Assert.Equal(["audit", "audit_by_action", "audit_by_actor", "audit_by_actor_id", "audit_by_time", "events", "events_by_camera", "events_kinds", "events_open", "meta"], names);
-        Assert.Equal(3, LogDatabase.SchemaVersion);
+        Assert.Equal(
+            [
+                "audit", "audit_by_action", "audit_by_actor", "audit_by_actor_id", "audit_by_time",
+                "events", "events_by_camera", "events_by_camera_type", "events_by_type", "events_kinds", "events_open",
+                "meta",
+                "object_links", "object_links_by_b",
+                "objects", "objects_by_camera", "objects_by_event", "objects_by_label", "objects_by_review_item", "objects_open",
+                "review_items", "review_items_by_camera",
+            ],
+            names);
+        Assert.Equal(4, LogDatabase.SchemaVersion);
+    }
+
+    [Fact]
+    public void Migration_four_adds_the_type_indexes_and_the_object_tables_and_keeps_every_row()
+    {
+        using var directory = new TempDirectory();
+        var time = new ManualTimeProvider(LogsHarness.Start);
+        string path = Path.Combine(directory.Path, LogDatabase.FileName);
+        using (LogDatabase old = LogDatabase.Open(path, time, NullLogger.Instance, [.. LogDatabase.Migrations.Take(3)]))
+        {
+            InsertRows(old, 25);
+        }
+
+        using LogDatabase database = LogDatabase.Open(path, time, NullLogger.Instance);
+
+        Assert.Equal(25L, Scalar(database, "SELECT COUNT(*) FROM events;"));
+        Assert.Equal("4", Scalar(database, "SELECT value FROM meta WHERE key = 'schema_version';"));
+        Assert.Equal(
+            ["events_by_camera_type", "events_by_type"],
+            Names(database, "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'events' AND name IN ('events_by_type', 'events_by_camera_type') ORDER BY name;"));
+        Assert.Equal(
+            ["object_links", "objects", "review_items"],
+            Names(database, "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('objects', 'object_links', 'review_items') ORDER BY name;"));
+    }
+
+    [Fact]
+    public void A_version_three_logs_file_is_migrated_in_place()
+    {
+        using var directory = new TempDirectory();
+        var time = new ManualTimeProvider(LogsHarness.Start);
+        string path = Path.Combine(directory.Path, LogDatabase.FileName);
+        using (LogDatabase old = LogDatabase.Open(path, time, NullLogger.Instance, [.. LogDatabase.Migrations.Take(3)]))
+        {
+            InsertRows(old, 3);
+            Assert.Equal("3", Scalar(old, "SELECT value FROM meta WHERE key = 'schema_version';"));
+        }
+
+        using LogDatabase database = LogDatabase.Open(path, time, NullLogger.Instance);
+
+        Assert.Equal("4", Scalar(database, "SELECT value FROM meta WHERE key = 'schema_version';"));
+        Assert.Equal(3L, Scalar(database, "SELECT COUNT(*) FROM events;"));
+        Assert.False(File.Exists(path + ".unusable-" + LogsHarness.Start.ToUnixTimeMilliseconds()));
+    }
+
+    [Fact]
+    public void A_version_two_logs_file_is_migrated_through_three_to_four()
+    {
+        using var directory = new TempDirectory();
+        var time = new ManualTimeProvider(LogsHarness.Start);
+        string path = Path.Combine(directory.Path, LogDatabase.FileName);
+        using (LogDatabase old = LogDatabase.Open(path, time, NullLogger.Instance, [.. LogDatabase.Migrations.Take(2)]))
+        {
+            InsertRows(old, 5);
+        }
+
+        using LogDatabase database = LogDatabase.Open(path, time, NullLogger.Instance);
+
+        Assert.Equal("4", Scalar(database, "SELECT value FROM meta WHERE key = 'schema_version';"));
+        Assert.Equal(5L, Scalar(database, "SELECT COUNT(*) FROM events;"));
+        Assert.Equal(
+            ["events_by_camera_type", "events_by_type", "events_kinds"],
+            Names(database, "SELECT name FROM sqlite_master WHERE type = 'index' AND name IN ('events_kinds', 'events_by_type', 'events_by_camera_type') ORDER BY name;"));
+    }
+
+    [Fact]
+    public void The_object_tables_are_empty_after_the_migration()
+    {
+        using var harness = new LogsHarness();
+
+        Assert.Equal(0L, Scalar(harness.Database, "SELECT COUNT(*) FROM objects;"));
+        Assert.Equal(0L, Scalar(harness.Database, "SELECT COUNT(*) FROM object_links;"));
+        Assert.Equal(0L, Scalar(harness.Database, "SELECT COUNT(*) FROM review_items;"));
+    }
+
+    [Fact]
+    public void The_object_tables_refuse_a_severity_or_an_end_reason_they_do_not_know()
+    {
+        using var harness = new LogsHarness();
+
+        Assert.Throws<SqliteException>(() => Run(harness.Database, "INSERT INTO review_items (id, camera_id, start_ms, severity, updated_ms) VALUES ('a', 'gate', 1, 'loud', 1);"));
+        Assert.Throws<SqliteException>(() => Run(harness.Database, "INSERT INTO objects (id, camera_id, source, label, start_ms, end_reason, updated_ms) VALUES ('a', 'gate', 'onvif_profile_m', 'person', 1, 'gone', 1);"));
+        Run(harness.Database, "INSERT INTO objects (id, camera_id, source, label, start_ms, end_reason, updated_ms) VALUES ('a', 'gate', 'onvif_profile_m', 'person', 1, 'idle', 1);");
+        Assert.Equal("[]", Scalar(harness.Database, "SELECT zones_entered FROM objects WHERE id = 'a';"));
+    }
+
+    private static void InsertRows(LogDatabase database, int count)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            Run(database, FormattableString.Invariant($"INSERT INTO events (id, source, kind, camera_id, severity, start_ms, end_ms, message, data, updated_ms) VALUES ('{i:x12}0000000000000000', 'system', 'camera_offline', 'gate', 'warning', {i}, {i + 1}, 'm', '{{}}', {i});"));
+        }
+    }
+
+    private static void Run(LogDatabase database, string sql) =>
+        database.Write((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = sql;
+            return command.ExecuteNonQuery();
+        });
+
+    private static object? Scalar(LogDatabase database, string sql)
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = sql;
+        return command.ExecuteScalar();
+    }
+
+    private static List<string> Names(LogDatabase database, string sql)
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = sql;
+        List<string> names = [];
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            names.Add(reader.GetString(0));
+        }
+
+        return names;
     }
 
     [Fact]

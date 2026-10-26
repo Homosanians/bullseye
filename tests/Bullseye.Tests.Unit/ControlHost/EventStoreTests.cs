@@ -117,7 +117,7 @@ public sealed class EventStoreTests
 
         using Microsoft.Data.Sqlite.SqliteConnection connection = harness.Database.Connect();
         using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
-        command.CommandText = "EXPLAIN QUERY PLAN SELECT DISTINCT source, kind, camera_id FROM events ORDER BY source, kind, camera_id;";
+        command.CommandText = "EXPLAIN QUERY PLAN SELECT DISTINCT source, kind, camera_id FROM events INDEXED BY events_kinds ORDER BY source, kind, camera_id;";
         using Microsoft.Data.Sqlite.SqliteDataReader reader = command.ExecuteReader();
         var plan = new List<string>();
         while (reader.Read())

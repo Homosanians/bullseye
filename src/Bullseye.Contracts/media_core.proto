@@ -94,6 +94,10 @@ service MediaCoreControl {
 
   // The oldest start and the newest end of a camera's footage, per stream, from the index.
   rpc GetExtent(ExtentRequest) returns (ExtentReply);
+
+  // The footage of one camera per bucket of time, for search's days (Phase 1c). One pass over the
+  // segments of [boundaries[0], boundaries[last]); no zone is known here: the caller makes the buckets.
+  rpc GetFootageDays(FootageDaysRequest) returns (FootageDaysReply);
 }
 
 // Which of a camera's two streams.
@@ -757,4 +761,40 @@ message RetryCameraRequest {
 message RetryCameraReply {
   // How many streams were connected to again.
   int32 streams_restarted = 1;
+}
+
+// Which camera's footage is asked for, and the buckets of time to share it out among.
+message FootageDaysRequest {
+  // The camera. It need not be configured any more.
+  string camera_id = 1;
+  // 2 to 32 instants, strictly ascending, not negative: bucket i is [boundaries[i], boundaries[i+1]).
+  repeated int64 boundaries_unix_ms = 2;
+}
+
+// One stream in one bucket.
+message FootageDayStream {
+  // Main or sub.
+  StreamRole role = 1;
+  // Footage inside the bucket, dropped stretches not counted.
+  int64 recorded_ms = 2;
+  // Holes longer than the coverage join (1 s) that start inside the bucket, after its first footage.
+  int32 holes = 3;
+  // Dropped stretches inside the bucket.
+  int64 dropped_ms = 4;
+  // The first moment with footage in the bucket; 0 when it has none.
+  int64 first_unix_ms = 5;
+  // The last moment with footage in the bucket (the end of the footage); 0 when it has none.
+  int64 last_unix_ms = 6;
+}
+
+// One bucket of time.
+message FootageDay {
+  // One entry per stream role, also for a role without footage.
+  repeated FootageDayStream streams = 1;
+}
+
+// The footage of a camera per bucket.
+message FootageDaysReply {
+  // One per bucket, in order.
+  repeated FootageDay days = 1;
 }
