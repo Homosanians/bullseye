@@ -29,6 +29,7 @@ public partial class MediaCoreContractShapeTests
           rpc GetNextFootage(NextFootageRequest) returns (FootageReply)
           rpc GetPreviousFootage(PreviousFootageRequest) returns (FootageReply)
           rpc GetExtent(ExtentRequest) returns (ExtentReply)
+          rpc GetFootageDays(FootageDaysRequest) returns (FootageDaysReply)
         enum StreamRole
           0 STREAM_ROLE_UNSPECIFIED
           1 STREAM_ROLE_MAIN
@@ -143,6 +144,14 @@ public partial class MediaCoreContractShapeTests
           12 storage_failures int64
           13 stopped_reason string
           14 last_frame_unix_ms optional int64
+          15 frames_received int64
+          16 frames_written int64
+          17 clock_drift_ms optional double
+          18 last_stall_unix_ms optional int64
+          19 last_stall_ms optional int64
+          20 live_viewers int32
+          21 live_waiting_bytes int64
+          22 live_viewers_too_slow int64
         message Alert
           1 kind string
           2 severity AlertSeverity
@@ -185,6 +194,8 @@ public partial class MediaCoreContractShapeTests
           8 started_unix_ms int64
           9 cameras_with_footage repeated string
           10 cameras_with_footage_known bool
+          11 process_cpu_percent optional double
+          12 system_cpu_percent optional double
         message TimeRange
           1 start_unix_ms int64
           2 end_unix_ms int64
@@ -259,6 +270,20 @@ public partial class MediaCoreContractShapeTests
           1 camera_id string
         message RetryCameraReply
           1 streams_restarted int32
+        message FootageDaysRequest
+          1 camera_id string
+          2 boundaries_unix_ms repeated int64
+        message FootageDayStream
+          1 role StreamRole
+          2 recorded_ms int64
+          3 holes int32
+          4 dropped_ms int64
+          5 first_unix_ms int64
+          6 last_unix_ms int64
+        message FootageDay
+          1 streams repeated FootageDayStream
+        message FootageDaysReply
+          1 days repeated FootageDay
         """;
 
     [Fact]
@@ -304,7 +329,7 @@ public partial class MediaCoreContractShapeTests
         string[] counts =
         [
             "version", "applied_version", "runs_version", "streams_started", "streams_stopped", "streams_restarted", "contract_revision",
-            "reconnects", "frames_dropped", "storage_failures", "segments", "width", "height", "delete_failures", "count",
+            "reconnects", "frames_dropped", "frames_received", "frames_written", "live_viewers", "live_viewers_too_slow", "storage_failures", "segments", "width", "height", "delete_failures", "count", "holes",
         ];
         string[] units = ["_unix_ms", "_ms", "_seconds", "_days", "_bytes", "_percent", "_per_second"];
 

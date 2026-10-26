@@ -1,0 +1,53 @@
+{
+  "model": "yolox-s",
+  "family": "yolox",
+  "input": {
+    "Width": 640,
+    "Height": 640,
+    "resize": "Letterbox",
+    "rgb": false,
+    "scale": 1,
+    "mean": null,
+    "std": null,
+    "pad": 114
+  },
+  "geometry": {
+    "Scale": 1,
+    "PadX": 0,
+    "PadY": 140,
+    "SourceW": 640,
+    "SourceH": 360
+  },
+  "decodeVariant": true,
+  "outputs": [
+    {
+      "name": "output",
+      "dtype": "float32",
+      "shape": [
+        1,
+        8400,
+        85
+      ],
+      "offset": 0,
+      "bytes": 2856000
+    }
+  ],
+  "expected": [
+    {
+      "Class": 0,
+      "Score": 0.9056823,
+      "X1": 362.43845,
+      "Y1": 80.624084,
+      "X2": 415.7892,
+      "Y2": 183.50409
+    },
+    {
+      "Class": 13,
+      "Score": 0.6437667,
+      "X1": 219.85522,
+      "Y1": 65.19627,
+      "X2": 270.9344,
+      "Y2": 89.79201
+    }
+  ]
+}

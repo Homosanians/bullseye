@@ -52,6 +52,17 @@ export function mockLiveScript(url: string): MockLiveScript {
 
 const eventSockets = new Set<WebSocketLike>();
 
+/**
+ * Every live socket the mock made, and whether it is closed now. A browser test reads them as
+ * `window.__mockLiveSockets()` to count the streams a page keeps open (the mock is not in a
+ * production bundle, so neither is this).
+ */
+const liveSockets: { url: string; closed: boolean }[] = [];
+if (typeof window !== 'undefined') {
+  (window as unknown as { __mockLiveSockets?: () => typeof liveSockets }).__mockLiveSockets = () =>
+    liveSockets.map((socket) => ({ ...socket }));
+}
+
 /** An events socket (the log screen's): it opens and stays open, and hears `emitMockBoxEvent`. */
 function createMockEventsSocket(): WebSocketLike & { readonly label: string } {
   const socket: WebSocketLike & { readonly label: string } = {
@@ -90,6 +101,8 @@ export function createMockLiveSocket(
   script ??= mockLiveScript(url);
   const timers = new Set<ReturnType<typeof setTimeout>>();
   let closed = false;
+  const book = { url, closed: false };
+  liveSockets.push(book);
 
   const socket: WebSocketLike & { readonly label: string } = {
     label: MOCK_LIVE_MARK,
@@ -100,6 +113,7 @@ export function createMockLiveSocket(
     onerror: null,
     close() {
       closed = true;
+      book.closed = true;
       for (const timer of timers) clearTimeout(timer);
       timers.clear();
     },
@@ -110,6 +124,7 @@ export function createMockLiveSocket(
   const end = (code: number) =>
     steps.push(() => {
       closed = true;
+      book.closed = true;
       socket.onclose?.({ code });
     });
 

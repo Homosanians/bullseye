@@ -1,0 +1,110 @@
+syntax = "proto3";
+package bullseye.ai.v1;
+option csharp_namespace = "Bullseye.Contracts.Ai";
+
+// The AI host's control link. The control host calls. On one machine it runs over the Unix socket
+// /data/run/ai.sock with the peer check and the identities of D21; a remote AI box uses mutual TLS.
+// Additive changes only; field numbers are never reused.
+service AiHostControl {
+  rpc Apply(AnalysisConfiguration) returns (ApplyAnalysisReply);
+  rpc GetStatus(AiStatusRequest) returns (AiStatusReply);
+  // One long stream of results; a second caller ends the first one's stream.
+  rpc WatchResults(WatchResultsRequest) returns (stream AnalysisResult);
+  // A camera event that wakes tier 1 until `until_unix_ms` (motion_source camera or both; Q5).
+  rpc Trigger(TriggerRequest) returns (TriggerReply);
+  // Task 12c: whether a PTZ camera is at its home preset, and whether it is moving (D26).
+  rpc SetPtzState(PtzStateRequest) returns (PtzStateReply);
+}
+
+message AnalysisConfiguration {
+  int64 version = 1;
+  repeated CameraAnalysis cameras = 2;
+  string hw_decode = 3;              // auto | software | vaapi (D4)
+  string model = 4;                  // detection.model: a registry entry name (D2); a change swaps the model
+  string site_id = 5;                // D30; used in track ids
+}
+message CameraAnalysis {
+  string camera_id = 1;
+  bool detector = 2;
+  string motion_source = 3;          // server | camera | both
+  int32 motion_sensitivity = 4;      // 1-100
+  int32 rate_fps = 5;                // 1-10, the cap of D11
+  repeated string labels = 6;        // person | vehicle | animal
+  double min_score = 7;              // 0.3-0.85; the tracker's thresholds derive from it (D13)
+  repeated Zone zones = 8;
+  double min_box_height = 9;         // percent of frame height (D27)
+  bool ptz = 10;                     // the camera has PTZ; zones then belong to the home view (D26)
+  bool ptz_away_alerts = 11;         // D26
+}
+message Zone {
+  string id = 1;
+  string kind = 2;                   // alert | exclude | motion_mask
+  repeated Point points = 3;         // fractions 0..1 of the sub-stream picture (the home view for PTZ)
+  repeated string labels = 4;        // alert zones only
+  double min_box_height = 5;         // 0 = the camera's value (D27)
+}
+message Point { float x = 1; float y = 2; }
+message ApplyAnalysisReply { int64 applied_version = 1; repeated string refused_cameras = 2; string refused_model = 3; }
+
+message TriggerRequest { string camera_id = 1; int64 until_unix_ms = 2; string source = 3; string kind = 4; }
+message TriggerReply {}
+message PtzStateRequest { string camera_id = 1; bool at_home = 2; bool moving = 3; int64 at_unix_ms = 4; }
+message PtzStateReply {}
+
+message WatchResultsRequest {}
+message AnalysisResult {
+  oneof result {
+    MotionChange motion = 1;
+    TrackChange track = 2;
+    FeedState feed = 3;
+  }
+}
+message MotionChange { string camera_id = 1; bool started = 2; int64 at_unix_ms = 3; }
+message TrackChange {
+  string camera_id = 1;
+  string track_id = 2;               // <site id>:<AI host start id>:<n> (D30)
+  string phase = 3;                  // confirmed | updated | ended
+  string label = 4;
+  string sub_label = 5;
+  double max_score = 6;
+  int64 start_unix_ms = 7;
+  int64 end_unix_ms = 8;             // 0 while open
+  bytes box_path = 9;                // D8; the whole path on confirmed and ended, the tail on updated
+  bytes ground_point_path = 10;
+  repeated ZoneVisit zones = 11;     // D10; empty while a PTZ camera is away (D26)
+  int64 best_frame_at_unix_ms = 12;  // exact, on the unified timeline (D15)
+  bytes best_frame_jpeg = 13;        // set only when the best frame changed (D15); the control host owns the file (VMS-1)
+  repeated string entered_now = 14;  // zone ids entered since the previous change
+  string model = 15;
+  string model_version = 16;
+  bool ptz_away = 17;                // seen while the PTZ camera was away from home (D26)
+}
+message ZoneVisit { string zone_id = 1; int64 in_unix_ms = 2; int64 out_unix_ms = 3; }
+message FeedState { string camera_id = 1; string state = 2; string reason = 3; }  // open | closed | refused | slow
+
+message AiStatusRequest {}
+message AiStatusReply {
+  string device = 1;                 // openvino-gpu | openvino-cpu | cpu | fake
+  string model = 2;
+  string model_version = 3;
+  bool model_loaded = 4;
+  repeated CameraAnalysisStatus cameras = 5;
+  int32 capacity_estimate = 6;       // Task 10b
+  int64 model_load_ms = 7;
+  string start_id = 8;               // D30
+  double gpu_busy = 9;               // 0..1 from DRM fdinfo; -1 when unavailable (displayed only, D11)
+  int64 gpu_memory_bytes = 10;       // -1 when unavailable
+  repeated ModelInfo models = 11;    // the registry (D2)
+}
+message ModelInfo { string name = 1; string version = 2; string family = 3; string licence = 4; string training_data = 5; string refused = 6; }
+message CameraAnalysisStatus {
+  string camera_id = 1;
+  double decode_ms_per_frame = 2;
+  double inference_ms = 3;
+  double decoded_fps = 4;
+  int32 rate_in_force = 5;
+  int64 shed_frames_hour = 6;        // D11
+  string feed = 7;
+  bool motion = 8;
+  bool ptz_away = 9;
+}

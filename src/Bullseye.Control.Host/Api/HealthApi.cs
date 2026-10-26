@@ -76,7 +76,7 @@ public static class HealthApi
 /// camera's id or null. An alert's <c>since</c> is when the media core says it began, or else when
 /// this report first saw it; an alert that goes away and comes back starts again.
 /// </summary>
-public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsStore settings, ControlDatabase database, TimeProvider time, Ptz.PtzStopAlerts? ptzStops = null, Time.CameraClockWatch? clocks = null)
+public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsStore settings, ControlDatabase database, TimeProvider time, Ptz.PtzStopAlerts? ptzStops = null, Time.CameraClockWatch? clocks = null, CaseStore? cases = null, Events.CameraEventPaths? eventPaths = null)
 {
     private readonly Lock _gate = new();
     private Dictionary<(string Kind, string? Camera), DateTimeOffset> _seen = [];
@@ -125,6 +125,11 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
         if (status is not null)
         {
             AddCameraAlerts(alerts, (Wire.StatusReply)status, push, known, ids);
+            if (cases is not null && !Wire.ContractRevision.KeepsLockedFootage(status) && cases.HasClips())
+            {
+                alerts.Add((AlertKinds.CaseLocksUnsupported, false, "The recorder is too old to keep the footage of cases: it ignores the lock, so it may delete that footage as it ages out. Update the recorder.", null, null));
+            }
+
             // Under the automatic (space) retention the box manages the proportion itself, so "not enough space for the days
             // asked" can never be true: it belongs to the fixed-days strategy alone.
             if (stored.ResolveGlobal().Settings.RetentionStrategy == RetentionStrategy.Days
@@ -203,6 +208,14 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
             }
         }
 
+        foreach ((string cameraId, DateTimeOffset since) in eventPaths?.Failing() ?? [])
+        {
+            if (ids.Contains(cameraId))
+            {
+                alerts.Add((AlertKinds.CameraEventsFailing, false, "This camera's events have stopped coming in and the box cannot subscribe again. Recording is not affected. Bullseye keeps trying.", cameraId, since));
+            }
+        }
+
         List<HealthAlertModel> models = Stamp(alerts, now);
         string worst = models.Exists(alert => alert.Severity == "error") ? "error" : models.Exists(alert => alert.Severity != "info") ? "warning" : "ok";
         StorageHealthModel? storage = status?.Storage is { } space
@@ -226,7 +239,7 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
                     estimate.Settled))],
             }
             : null;
-        return new HealthModel(worst, models, storage);
+        return new HealthModel(worst, models, storage, database.SiteId());
     }
 
     /// <summary>Cameras that do not run what they were asked to: refused by the media core, or not there at all.</summary>

@@ -21,7 +21,7 @@ import { FetchBytesContext } from '../video/context';
 import { PreviewSeeker } from '../video/previewSeeker';
 import { RecordedPlayer, type PlaybackNote, type PlaybackState } from '../video/recordedPlayer';
 import { nextFootageOf, type LoadedCoverage } from './nextFootage';
-import { FILLER, inBriefHole, inStall, worthFilling } from './holeFill';
+import { FILLER, inBriefHole, inStall, skipFill, worthFilling } from './holeFill';
 import { hasFootageAt, qualitiesOf } from './scrollerTrack';
 import { footageOf, frameDurationMs, FrameMeter, stepTarget, type PlaybackSpeed } from './stepping';
 import { causesIn, QUALITY_WORDS } from './timelineWords';
@@ -150,6 +150,8 @@ export interface PlaybackView {
   setSpeed: (speed: PlaybackSpeed) => void;
   /** Plays the stream, from where the picture is. */
   changeRole: (role: StreamRole) => void;
+  /** The segment whose file was fetched last and how long it took to answer (the stats overlay); null before the first. */
+  lastFetch?: () => { startMs: number; fetchMs: number } | null;
 }
 
 export interface UsePlaybackOptions {
@@ -224,7 +226,11 @@ export function usePlayback({
   /** The next player is made to fill a hole of the quality wanted (the picture says so), and not for want of footage (a note says that). */
   const fillNext = useRef(false);
   const [filling, setFilling] = useState(false);
+  /** The other quality plays a stretch the player jumped over: the quality wanted waits until here (set for the next player only). */
+  const lowUntilNext = useRef<number | null>(null);
+  const lowUntil = useRef<number | null>(null);
   const speedRef = useRef<PlaybackSpeed>(1);
+  const lastFetched = useRef<{ startMs: number; fetchMs: number } | null>(null);
   const latest = useRef({ wanted, coverage, clock, onAddress, roles });
   useEffect(() => {
     latest.current = { wanted, coverage, clock, onAddress, roles };
@@ -319,6 +325,9 @@ export function usePlayback({
           nextFootage: nextFootageOf(api, deviceId, forRole, () => latest.current.coverage()),
           url: (segment) => api.segmentUrl(deviceId, forRole, segment.start),
           fetchBytes,
+          onFetched: (startMs, fetchMs) => {
+            lastFetched.current = { startMs, fetchMs };
+          },
           onState: (state, detail) => {
             if (player.current?.player !== created) return;
             // A preview fetches files as it goes: that is not "Loading" for the viewer.
@@ -340,6 +349,7 @@ export function usePlayback({
               loaded &&
               timeMs >= loaded.fromMs &&
               timeMs < loaded.toMs &&
+              (lowUntil.current === null || timeMs >= lowUntil.current) &&
               hasFootageAt(qualitiesOf(loaded.value, latest.current.roles), wantedRole, timeMs)
             ) {
               fellBack.current = null;
@@ -369,10 +379,19 @@ export function usePlayback({
               const loaded = latest.current.coverage();
               const other = OTHER[forRole];
               if (loaded && latest.current.roles.includes(other)) {
-                const q = qualitiesOf(loaded.value, latest.current.roles);
-                if (!hasFootageAt(q, forRole, told.fromMs) && hasFootageAt(q, other, told.fromMs)) {
+                const fill = skipFill(
+                  qualitiesOf(loaded.value, latest.current.roles),
+                  forRole,
+                  told.fromMs,
+                  told.toMs,
+                );
+                if (fill !== null) {
+                  // Played from where the player stopped, which may be before the coverage's edge
+                  // of the hole: the quality wanted comes back only where the player jumped to.
                   fellBack.current ??= forRole;
-                  void start.current(told.fromMs, other, ONLY_WORDS[other]);
+                  lowUntilNext.current = fill.untilMs;
+                  fillNext.current = fill.stall;
+                  void start.current(fill.atMs, other, fill.stall ? undefined : ONLY_WORDS[other]);
                   return;
                 }
               }
@@ -399,6 +418,9 @@ export function usePlayback({
             }
             setNote(noteText(told, forRole));
           },
+          onDiagnostic: (line) => {
+            console.debug(line);
+          },
           onSessionLost: () => {
             sessionLost.raise();
           },
@@ -412,6 +434,8 @@ export function usePlayback({
       }
       made.setRate(speedRef.current);
       if (preview) return made.previewSeek(timeMs);
+      lowUntil.current = lowUntilNext.current;
+      lowUntilNext.current = null;
       setFell(fellBack.current);
       setFilling(fillNext.current);
       fillNext.current = false;
@@ -705,6 +729,7 @@ export function usePlayback({
       setSpeedState(next);
       player.current?.player.setRate(next);
     },
+    lastFetch: () => lastFetched.current,
     changeRole: (next) => {
       // A pick by the viewer sticks: it is the wanted quality now.
       fellBack.current = null;

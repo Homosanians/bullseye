@@ -97,3 +97,6 @@ public readonly record struct RecorderCounters(
     long FramesDropped,
     long StorageFailures,
     long BytesWritten);
+
+/// <summary>A stall of a stream as the recorder marked it: when it began (stream time, UTC) and how long it lasted.</summary>
+public sealed record StallMark(DateTimeOffset Start, TimeSpan Length);

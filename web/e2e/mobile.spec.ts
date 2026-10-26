@@ -758,17 +758,77 @@ for (const [name, width, height, text] of [
   ['phone landscape 844 x 390', 844, 390, null],
   ['portrait 390 x 844 with large text', 390, 844, '24px'],
 ] as const) {
-  test(`the PTZ overlay never covers the Back button: ${name}`, async ({ page }) => {
+  test(`the PTZ overlay never covers the camera name: ${name}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await page.goto('./#/live/yard');
     if (text) await page.evaluate((size) => (document.documentElement.style.fontSize = size), text);
     await page.getByRole('button', { name: 'PTZ', exact: true }).tap();
     const overlay = page.getByTestId('ptz-overlay');
     await expect(overlay).toBeVisible();
-    const back = await page.getByRole('button', { name: 'Back to all cameras' }).boundingBox();
+    const heading = await page.getByRole('heading', { level: 2, name: 'Yard' }).boundingBox();
     const box = await overlay.boundingBox();
-    if (!back || !box) throw new Error('no boxes');
-    expect(box.y).toBeGreaterThanOrEqual(back.y + back.height);
+    if (!heading || !box) throw new Error('no boxes');
+    expect(box.y).toBeGreaterThanOrEqual(heading.y + heading.height);
     await expectNoSidewaysScroll(page, `PTZ overlay, ${name}`);
   });
 }
+
+test("Live in the bottom bar returns from one camera to the grid, with the grid's scroll kept", async ({
+  page,
+}) => {
+  await page.goto('./?cameras=32#/live');
+  const tiles = page.getByRole('list', { name: 'Cameras' }).getByRole('figure');
+  await expect(tiles).toHaveCount(32);
+  await tiles.nth(20).scrollIntoViewIfNeeded();
+  const main = page.locator('main');
+  const grid = page.getByRole('list', { name: 'Cameras' }).locator('..');
+  // Whichever box scrolls on a phone, the sum of both is where the grid is.
+  const position = () =>
+    Promise.all([
+      main.evaluate((element) => element.scrollTop),
+      grid.evaluate((element) => element.scrollTop),
+    ]).then(([screen, box]) => screen + box);
+  const before = await position();
+  expect(before).toBeGreaterThan(0);
+
+  const name = (await tiles.nth(20).getAttribute('data-device')) ?? '';
+  await tiles
+    .nth(20)
+    .getByRole('button', { name: /^Show .* large$/ })
+    .click();
+  await expect(page).toHaveURL(new RegExp(`#/live/${name}$`));
+  await expect(page.getByRole('button', { name: 'Back to all cameras' })).toHaveCount(0);
+
+  await bar(page).getByRole('link', { name: 'Live' }).tap();
+  await expect(page).toHaveURL(/#\/live$/);
+  await expect.poll(position).toBe(before);
+});
+
+test('with the option on, a tile scrolled out of view on a phone keeps its sub stream', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    window.localStorage.setItem('bullseye.keepSubOpen', '1');
+  });
+  await page.goto('./?cameras=32#/live');
+  const tiles = page.getByRole('list', { name: 'Cameras' }).getByRole('figure');
+  await expect(tiles).toHaveCount(32);
+  const open = () =>
+    page.evaluate(() => {
+      const read = (
+        window as unknown as { __mockLiveSockets: () => { url: string; closed: boolean }[] }
+      ).__mockLiveSockets;
+      return read().filter((socket) => socket.url.includes('/gate/live/sub') && !socket.closed)
+        .length;
+    });
+  await expect.poll(open).toBe(1);
+
+  await tiles.last().scrollIntoViewIfNeeded();
+  await page.waitForTimeout(3500);
+  expect(await open()).toBe(1);
+
+  await tiles.first().scrollIntoViewIfNeeded();
+  await page.waitForTimeout(500);
+  expect(await open()).toBe(1);
+  await expect(page.locator('figure[data-device="gate"]')).not.toContainText('Catching up');
+});

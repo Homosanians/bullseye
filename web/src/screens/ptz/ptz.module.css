@@ -13,7 +13,7 @@
   align-items: flex-start;
   gap: var(--space-2);
   max-width: calc(100% - var(--space-6));
-  /* Never up over the heading and the Back button, whatever the text size: what does not fit is cut. */
+  /* Never up over the heading, whatever the text size: what does not fit is cut. */
   max-height: calc(
     100% - var(--stage-bar, 48px) - var(--space-3) - var(--size-control) - var(--space-6)
   );
@@ -345,7 +345,7 @@
   position: absolute;
   z-index: 4;
   /*
-   * Docked along the left edge, under the Back button and above the controls, whose real height the overlay
+   * Docked along the left edge, under the heading row and above the controls, whose real height the overlay
    * measures (--ptz-overlay-height; 12.5rem until it has): the middle of the picture stays free and so does the pad.
    * What does not fit scrolls inside (.ptzPresets).
    */

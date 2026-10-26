@@ -16,8 +16,9 @@ import { SegmentedControl } from '../components/SegmentedControl';
 import { StatusDot, type StatusTone } from '../components/StatusDot';
 import { canPlay, codecName, mediaSourceClass } from '../video/codecs';
 import { LiveGridContext, LiveSocketContext } from '../video/context';
-import { Lingering, OFFLINE_RETRY_MS, type ConnectionSlots } from '../video/liveGrid';
+import { Lingering, OFFLINE_RETRY_MS, type ConnectionSlots, type Place } from '../video/liveGrid';
 import { LivePlayer, type SwitchFailure } from '../video/livePlayer';
+import { NetworkTally } from '../video/statsProbe';
 import type { LiveState } from '../video/liveStream';
 import { statusDot } from './deviceLook';
 import { focusIsFree } from './focusFree';
@@ -28,6 +29,10 @@ import type { Neighbours } from './stepping';
 import { useTime, type PlaybackView } from './playback';
 import { useGridTile, type GridTilePlayback } from './gridTile';
 import { holdFrame, StageControls, type StagePause, type StageQuality } from './StageControls';
+import { StatsOverlay } from './StatsOverlay';
+import { useStatsOpen } from './statsLogic';
+import type { KeepRanking, Membership } from '../video/keepRanking';
+import { useKeepSubOpen } from './keepSubOpen';
 import { useZoneClock } from './useZoneClock';
 import { pictureLabel, useStageZoom, useZoomedIn } from './useStageZoom';
 import { FILL_WORDS } from './holeFill';
@@ -156,7 +161,6 @@ export interface StagePlayback {
 }
 
 export interface TileStage {
-  onClose: () => void;
   /**
    * False when the view came from a thumbnail beside it: the focus stays in the thumbnail
    * list, and the heading does not take it.
@@ -350,11 +354,23 @@ export function switchNote(
  * Whether the element is on screen in a tab that is showing: null until that is known, then
  * true after a short wait on screen and false after a longer one off it (see `Lingering`).
  * A suspended tile counts as off screen.
+ *
+ * `keep` (the View option "Keep sub streams of all cameras open") adds `holding`: true at once,
+ * on screen or not, while the tab shows and the tile is not suspended. It says nothing about
+ * what is in view; the tile uses it to stay connected on its sub stream. `viewing` is whether the
+ * tile is in view now, with no delay: a tile coming into view outranks the kept ones at once.
  */
-function useOnScreen(element: RefObject<Element | null>, suspended: boolean): boolean | null {
+function useOnScreen(
+  element: RefObject<Element | null>,
+  suspended: boolean,
+  keep: boolean,
+): { onScreen: boolean | null; holding: boolean; viewing: boolean } {
   const [onScreen, setOnScreen] = useState<boolean | null>(null);
+  const [holding, setHolding] = useState(false);
+  const [viewing, setViewing] = useState(false);
   const update = useRef<() => void>(() => undefined);
   const isSuspended = useRef(suspended);
+  const isKeeping = useRef(keep);
 
   useEffect(() => {
     const node = element.current;
@@ -362,17 +378,23 @@ function useOnScreen(element: RefObject<Element | null>, suspended: boolean): bo
     const lingering = new Lingering(setOnScreen);
     // Where the browser cannot say what is in view, everything counts as in view.
     let inView = typeof IntersectionObserver === 'undefined';
+    // The observer reports once as it starts; until it has, nothing is known of where the tile is.
+    let reported = typeof IntersectionObserver === 'undefined';
     const check = () => {
-      const wanted = inView && document.visibilityState !== 'hidden' && !isSuspended.current;
+      const shows = document.visibilityState !== 'hidden' && !isSuspended.current;
+      const wanted = inView && shows;
+      setHolding(isKeeping.current && shows);
+      setViewing(wanted);
       lingering.set(wanted);
       // A tile that starts out of view is paused at once; there is nothing to linger for.
-      if (!wanted) setOnScreen((known) => known ?? false);
+      if (!wanted && reported) setOnScreen((known) => known ?? false);
     };
     update.current = check;
     const observer =
       typeof IntersectionObserver === 'undefined'
         ? null
         : new IntersectionObserver((entries) => {
+            reported = true;
             inView = entries.at(-1)?.isIntersecting ?? false;
             check();
           });
@@ -389,17 +411,24 @@ function useOnScreen(element: RefObject<Element | null>, suspended: boolean): bo
 
   useEffect(() => {
     isSuspended.current = suspended;
+    isKeeping.current = keep;
     update.current();
-  }, [suspended]);
+  }, [suspended, keep]);
 
-  return onScreen;
+  return { onScreen, holding, viewing };
 }
 
-/** A place among the grid's simultaneous streams: null until asked, then whether the tile has one. */
+/**
+ * A place among the grid's simultaneous streams: null until asked, then whether the tile has one.
+ * With a `ranking` (the grid keeps sub streams open), the place is held in the rank the ranking
+ * gives: a tile out of view (`seen` false) after every tile in view, nearest first.
+ */
 function usePlace(
   wanted: boolean,
   slots: ConnectionSlots | undefined,
   order: number,
+  ranking?: KeepRanking,
+  seen = true,
 ): boolean | null {
   const [granted, setGranted] = useState<boolean | null>(null);
   // The order as it is when the tile asks. A camera added before this one later on does not
@@ -409,14 +438,35 @@ function usePlace(
     asked.current = order;
   }, [order]);
 
+  const held = useRef<Place | null>(null);
   useEffect(() => {
     if (!wanted || !slots) return;
-    const release = slots.request(setGranted, asked.current);
+    const place = slots.request(setGranted, asked.current);
+    held.current = place;
     return () => {
-      release();
+      held.current = null;
+      place();
       setGranted(null);
     };
   }, [wanted, slots]);
+
+  const member = useRef<Membership | null>(null);
+  const isSeen = useRef(seen);
+  useEffect(() => {
+    if (!ranking || !wanted || !slots) return;
+    member.current = ranking.join(asked.current, isSeen.current, (rank) => {
+      held.current?.reorder(rank);
+    });
+    ranking.recompute();
+    return () => {
+      member.current?.leave();
+      member.current = null;
+    };
+  }, [ranking, wanted, slots]);
+  useEffect(() => {
+    isSeen.current = seen;
+    member.current?.seen(seen);
+  }, [seen]);
 
   if (!slots) return wanted;
   return wanted ? granted : null;
@@ -483,8 +533,10 @@ export function LiveTile({
   /** Until when the tile does not announce its state (STAGE_QUIET_MS). */
   const quietUntil = useRef(0);
   const playerRef = useRef<LivePlayer | null>(null);
+  // What the live sockets of this tile receive, for the stats overlay (a count per message).
+  const tally = useMemo(() => new NetworkTally(), []);
+  const [statsOn, setStatsOn] = useStatsOpen();
   const captionId = useId();
-  const address = url ?? api.liveUrl(deviceId, stream);
   const staged = stage !== undefined;
   const playback = stage?.playback;
   /** The one-camera view plays a recording. */
@@ -492,6 +544,16 @@ export function LiveTile({
   /** The grid is in Playback and this tile plays its camera's recording on the shared clock. */
   const gridRecording = gridPlayback?.active === true && !staged;
   const recording = stagedRecording || gridRecording;
+  // "Keep sub streams of all cameras open": a live grid tile out of view stays on its sub stream
+  // and goes back to the stream asked for, by the usual hand-over, when it is in view again.
+  const hasSub = streams?.includes('sub') === true;
+  const [keepSetting] = useKeepSubOpen();
+  const keeping =
+    keepSetting && grid !== null && !staged && !recording && url === undefined && hasSub;
+  const { onScreen, holding, viewing } = useOnScreen(figure, suspended, keeping);
+  // Only a tile known to be out of view: one in view starts as ever (a tile not yet known is in view).
+  const wantedRole = keeping && onScreen === false ? 'sub' : stream;
+  const address = url ?? api.liveUrl(deviceId, wantedRole);
   const cellTime = useTime(stagedRecording ? playback.view.time : null);
   const gridTime = useTime(gridRecording ? gridPlayback.labelTime : null);
   const recordedTime = gridRecording
@@ -643,17 +705,36 @@ export function LiveTile({
     return Source !== null && (codec === null || canPlay(codec, Source) || onOther);
   }, [codec, onOther]);
   const ended = shown !== null && isFinal(shown.state);
-  const onScreen = useOnScreen(figure, suspended);
+  // A tile that keeps its sub stream open stays connected out of view (`holding`).
+  const connected = onScreen === true || (keeping && holding && onScreen === false);
   // In the one-camera view's Playback the live stream is let go, and its place with it: Back to
   // live starts it anew, through the same start as ever (a sub picture first, then main,
   // "Catching up…" until live). A tile of the grid in Playback keeps its place: the recording
   // it plays counts against the same budget as a live stream, and Back to live has it ready.
   const place = usePlace(
-    onScreen === true && playable && !ended && !held && !stagedRecording && !hold,
+    connected && playable && !ended && !held && !stagedRecording && !hold,
     grid?.slots,
     order,
+    keeping ? grid.ranking : undefined,
+    // In view now, not after the delay: a tile coming into view outranks the kept ones at once.
+    viewing || onScreen === true,
   );
-  const plays = onScreen === true && place === true && !recording;
+  // A tile the box refused (or lost) while it was kept out of view has been retrying with its
+  // growing waits; coming into view it asks again at once, with the waits starting over.
+  const [restart, setRestart] = useState(0);
+  const [wasViewing, setWasViewing] = useState(false);
+  if (viewing !== wasViewing) {
+    setWasViewing(viewing);
+    const state = shown?.state;
+    if (
+      viewing &&
+      keeping &&
+      (state === 'waiting' || state === 'reconnecting' || state === 'failed')
+    ) {
+      setRestart((count) => count + 1);
+    }
+  }
+  const plays = connected && place === true && !recording;
   const gridTile = useGridTile(
     gridPlayback,
     gridRecording && onScreen === true && place === true && playable,
@@ -724,13 +805,12 @@ export function LiveTile({
   // and main takes over from it (livePlayer.ts, `leadIn`): a long group of pictures on main
   // then delays main, not the picture. Read only when a player starts, like the rest below.
   const subCodec = codecs?.sub ?? null;
-  const hasSub = streams?.includes('sub') === true;
   const leadIn = useMemo(
     () =>
-      url === undefined && stream === 'main' && hasSub
+      url === undefined && wantedRole === 'main' && hasSub
         ? { url: api.liveUrl(deviceId, 'sub'), codec: subCodec }
         : undefined,
-    [url, stream, hasSub, api, deviceId, subCodec],
+    [url, wantedRole, hasSub, api, deviceId, subCodec],
   );
   // What the device list knows about the stream is read when a player starts. The list learns
   // it after the stream began (a camera just added), and that must not restart a playing tile:
@@ -745,6 +825,7 @@ export function LiveTile({
     if (!plays || !videos[0] || !videos[1]) return;
     const pair = [videos[0], videos[1]] as const;
     const player = new LivePlayer({
+      tally,
       url: known.current.address,
       videos: pair,
       mediaSource: mediaSourceClass(),
@@ -802,7 +883,7 @@ export function LiveTile({
       // What ended for good stays said; anything else starts over with the next player.
       setShown((last) => (last !== null && isFinal(last.state) ? last : null));
     };
-  }, [plays, offline, createSocket, checkSession]);
+  }, [plays, offline, createSocket, checkSession, tally, restart]);
 
   // Another stream: a hand-over in the player that runs, not a new player.
   const codecOf = (role: StreamRole | null) =>
@@ -815,8 +896,8 @@ export function LiveTile({
       return;
     }
     setNote((last) => (last !== null && last.url !== address ? null : last));
-    player.switchTo(address, url === undefined ? codecOf(stream) : null);
-    // `stream` and `url` are what `address` is made of.
+    player.switchTo(address, url === undefined ? codecOf(wantedRole) : null);
+    // `wantedRole` and `url` are what `address` is made of.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [address]);
 
@@ -885,7 +966,7 @@ export function LiveTile({
   if (held) state = 'held';
   else if (!playable) state = 'unsupported';
   else if (shown !== null && ended) state = shown.state;
-  else if (onScreen === false) state = 'paused';
+  else if (onScreen === false && !connected) state = 'paused';
   // Only a grid has a limit; a tile on its own waits only for its short delay on screen.
   else if (place === false && grid !== null) state = 'limit';
   else if (shown !== null) state = shown.state;
@@ -1198,17 +1279,34 @@ export function LiveTile({
             className={styles.tileRetry}
             onClick={() => {
               setNote(null);
-              playerRef.current?.switchTo(address, codecOf(stream));
+              playerRef.current?.switchTo(address, codecOf(wantedRole));
             }}
           >
             Try again
           </Button>
         )}
       </figcaption>
-      {stage && (
-        <Button className={styles.stageBack} onClick={stage.onClose}>
-          Back to all cameras
-        </Button>
+      {staged && statsOn && (
+        <StatsOverlay
+          deviceId={deviceId}
+          role={stagedRecording ? playback.view.role : stream}
+          recording={stagedRecording}
+          video={() =>
+            stagedRecording
+              ? recordedRef.current
+              : ([first.current, second.current].find((video) =>
+                  video?.hasAttribute('data-front'),
+                ) ?? null)
+          }
+          tally={stagedRecording ? undefined : tally}
+          latency={
+            stagedRecording ? undefined : () => playerRef.current?.liveLatencySeconds() ?? null
+          }
+          segment={stagedRecording ? () => playback.view.lastFetch?.() ?? null : undefined}
+          onClose={() => {
+            setStatsOn(false);
+          }}
+        />
       )}
       {stagedRecording && (
         <PlaybackControls

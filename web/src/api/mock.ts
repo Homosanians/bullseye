@@ -8,8 +8,10 @@
  */
 import type { Fetch } from './client';
 import { createMockEncoders } from './mockEncoders';
+import { mockStreamStats } from './mockStats';
 import { createMockPhase1b } from './mockPhase1b';
 import { createMockPhase1c } from './mockPhase1c';
+import { createMockPhase1d } from './mockPhase1d';
 import { createMockPtz, type PtzOutcome } from './mockPtz';
 import { allocateBudgets } from './retentionShare';
 import { createMockSettings, type MockSettingsAnswer } from './mockSettings';
@@ -602,6 +604,19 @@ export function createMockControlPlane(
     mayPlayBack: (cameraId) => phase1b.mayPlayBack(cameraId),
   });
 
+  /** The Phase 1d routes: zones, the review feed and intelligence. Their visibility is the 1b mock's own. */
+  const phase1d = createMockPhase1d({
+    now,
+    // The 1b mock has no camera-only check; its event rule is the one for a camera's events.
+    maySeeCamera: (cameraId) =>
+      phase1b.maySeeEvent({ cameraId, source: 'server_analytics', kind: 'review' }),
+    mayPlayBack: (cameraId) => phase1b.mayPlayBack(cameraId),
+    mayEditDevice: (cameraId) => phase1b.mayEditDevice(cameraId),
+    mayManageSystem: () => phase1b.mayManageSystem(),
+    userId: () => phase1b.userId(),
+    hasCamera: (cameraId) => findDevice(cameraId) !== undefined,
+  });
+
   /** When each device just adopted was added: it stays connecting for CONNECTING_MS. */
   const connectingSince = new Map<string, number>();
   /** Device id to the id of the simulated camera it was adopted from. */
@@ -888,6 +903,7 @@ export function createMockControlPlane(
   const handlers: MockHandlers = {
     ...phase1b.handlers,
     ...phase1c.handlers,
+    ...phase1d.handlers,
 
     'GET session': () => ok(200, session()),
 
@@ -1518,6 +1534,16 @@ export function createMockControlPlane(
         if (Object.keys(axes).length > 0) ptz.setAxes(id, axes);
       }
       return settingsAnswer(result);
+    },
+
+    'GET devices/{id}/streams/{role}/stats': (_request, id, query) => {
+      const device = findDevice(id);
+      if (!device) return deviceMissing();
+      const role = roleOf(query);
+      const stream = device.streams.find((candidate) => candidate.role === role);
+      return stream
+        ? ok(200, mockStreamStats(stream, Date.now()))
+        : notFound('The stream was not found');
     },
 
     'GET devices/{id}/streams/{role}/encoder': (_request, id, query) => {

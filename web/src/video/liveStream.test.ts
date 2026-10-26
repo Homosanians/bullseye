@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { fakeSockets } from './fakes';
+import { NetworkTally } from './statsProbe';
 import {
   LiveStream,
   MEDIA_TIMEOUT_MS,
@@ -814,4 +815,20 @@ test('the few milliseconds between the frames of the first burst are not taken f
 
   // Unknown pace: stalled once, at three seconds. One real interval settles it; no flapping after.
   expect(states.map(([state]) => state)).toEqual(['connecting', 'playing', 'stalled', 'playing']);
+});
+
+test('a tally counts the bytes of the messages and the connections lost', () => {
+  const tally = new NetworkTally();
+  const { live, at, plays } = stream({ tally });
+  live.start();
+  const first = plays(0);
+  first.binary([2, 3, 4]);
+  expect(tally.read().bytes).toBe(5);
+  expect(tally.read().reconnects).toBe(0);
+
+  first.serverCloses(1006);
+  expect(tally.read().reconnects).toBe(1);
+  vi.advanceTimersByTime(600);
+  at(1).open();
+  live.stop();
 });

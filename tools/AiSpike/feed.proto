@@ -1,0 +1,46 @@
+syntax = "proto3";
+
+// The shape of Task 7's OpenAnalysisFeed (plan: "media_core.proto addition"), copied here so that the spike
+// does not edit media_core.proto, which Task 7 owns. Throwaway: not part of the product's contract.
+option csharp_namespace = "Bullseye.Tools.AiSpike.Feed";
+
+package aispike;
+
+service SpikeFeed {
+  rpc OpenAnalysisFeed(stream FeedControl) returns (stream FeedBatch);
+}
+
+message FeedControl {
+  repeated string add_camera_ids = 1;
+  repeated string remove_camera_ids = 2;
+}
+
+message FeedBatch {
+  repeated FeedPacket packets = 1;
+  repeated FeedCodec codecs = 2;
+  repeated FeedEnded ended = 3;
+  int64 sent_unix_us = 4;
+}
+
+message FeedPacket {
+  string camera_id = 1;
+  uint64 sequence = 2;
+  int64 unix_us = 3;
+  uint32 flags = 4;
+  bytes data = 5;
+}
+
+message FeedCodec {
+  string camera_id = 1;
+  string codec = 2;
+  int32 width = 3;
+  int32 height = 4;
+  bytes configuration_record = 5;
+  uint64 from_sequence = 6;
+  repeated bytes annexb_parameter_sets = 7;
+}
+
+message FeedEnded {
+  string camera_id = 1;
+  string reason = 2;
+}
