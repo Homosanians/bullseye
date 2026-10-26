@@ -163,6 +163,27 @@ export function nudgeEdge(
   return moveEdge(range, edge, (edge === 'start' ? range.startMs : range.endMs) + deltaMs, bounds);
 }
 
+/**
+ * How far a handle can go with the other end where it is: the start from six hours before the end
+ * to a second before it; the end from a second after the start to six hours after it, or now.
+ */
+export function edgeBounds(
+  range: ClipRange,
+  edge: RangeEdge,
+  bounds: RangeBounds,
+): { minMs: number; maxMs: number } {
+  if (edge === 'start') {
+    return { minMs: range.endMs - MAX_CLIP_MS, maxMs: range.endMs - MIN_CLIP_MS };
+  }
+  return {
+    minMs: range.startMs + MIN_CLIP_MS,
+    maxMs: Math.max(
+      range.startMs + MIN_CLIP_MS,
+      Math.min(range.startMs + MAX_CLIP_MS, latest(bounds)),
+    ),
+  };
+}
+
 /** An arrow key moves a handle a second; with Shift, ten. */
 export const NUDGE_MS = SECOND;
 export const NUDGE_LARGE_MS = 10 * SECOND;
@@ -193,19 +214,6 @@ export function zoomFor(range: ClipRange, zoom: number): number {
   return fit >= 0 && fit < zoom ? fit : zoom;
 }
 
-/** A clip's length in words: "45 s", "1 min 5 s", "2 h 5 min". */
-export function durationText(ms: number): string {
-  const seconds = Math.max(0, Math.round(ms / SECOND));
-  const hours = Math.floor(seconds / 3600);
-  const minutes = Math.floor((seconds % 3600) / 60);
-  const rest = seconds % 60;
-  if (hours > 0)
-    return minutes > 0 ? `${String(hours)} h ${String(minutes)} min` : `${String(hours)} h`;
-  if (minutes > 0)
-    return rest > 0 ? `${String(minutes)} min ${String(rest)} s` : `${String(minutes)} min`;
-  return `${String(rest)} s`;
-}
-
 /** What the note under a stopped handle says. */
 export function limitWords(limited: RangeLimit): string | null {
   switch (limited) {
@@ -214,7 +222,7 @@ export function limitWords(limited: RangeLimit): string | null {
     case 'min':
       return 'A clip is at least 1 second.';
     case 'now':
-      return 'A clip ends at now at the latest.';
+      return 'A clip can’t end in the future.';
     default:
       return null;
   }

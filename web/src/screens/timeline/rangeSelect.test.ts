@@ -3,7 +3,7 @@ import {
   AROUND_MS,
   MAX_CLIP_MS,
   defaultRange,
-  durationText,
+  edgeBounds,
   endAt,
   gapsIn,
   limitWords,
@@ -13,6 +13,7 @@ import {
   startAt,
   zoomFor,
 } from './rangeSelect';
+import { formatLength } from '../cases/caseText';
 
 const NOW = Date.parse('2026-10-13T12:00:00Z');
 const SECOND = 1000;
@@ -127,11 +128,11 @@ test('the parts of the span with no footage are its gaps, only where the coverag
 });
 
 test('a length is said in hours, minutes and seconds', () => {
-  expect(durationText(45 * SECOND)).toBe('45 s');
-  expect(durationText(MINUTE)).toBe('1 min');
-  expect(durationText(MINUTE + 5 * SECOND)).toBe('1 min 5 s');
-  expect(durationText(2 * HOUR + 5 * MINUTE)).toBe('2 h 5 min');
-  expect(durationText(6 * HOUR)).toBe('6 h');
+  expect(formatLength(45 * SECOND)).toBe('45 s');
+  expect(formatLength(MINUTE)).toBe('1 min');
+  expect(formatLength(MINUTE + 5 * SECOND)).toBe('1 min 5 s');
+  expect(formatLength(2 * HOUR + 5 * MINUTE)).toBe('2 h 5 min');
+  expect(formatLength(6 * HOUR)).toBe('6 h');
 });
 
 test('a range opens zoomed in until its span is at most a third of the scale', () => {
@@ -143,7 +144,20 @@ test('a range opens zoomed in until its span is at most a third of the scale', (
   expect(zoomFor({ startMs: 0, endMs: 5 * HOUR }, 1)).toBe(1);
 });
 
+test('each handle reaches from its earliest to its latest with the other end held', () => {
+  const range = { startMs: at(HOUR), endMs: at(HOUR) + MINUTE };
+  expect(edgeBounds(range, 'start', bounds)).toEqual({
+    minMs: range.endMs - MAX_CLIP_MS,
+    maxMs: range.endMs - SECOND,
+  });
+  // Six hours after the start is later than now: now is the end's latest.
+  expect(edgeBounds(range, 'end', bounds)).toEqual({ minMs: range.startMs + SECOND, maxMs: NOW });
+  const old = { startMs: at(10 * HOUR), endMs: at(10 * HOUR) + MINUTE };
+  expect(edgeBounds(old, 'end', bounds).maxMs).toBe(old.startMs + MAX_CLIP_MS);
+});
+
 test('a stopped handle says which limit it met', () => {
   expect(limitWords('max')).toBe('A clip is at most 6 hours.');
+  expect(limitWords('now')).toBe('A clip can’t end in the future.');
   expect(limitWords(null)).toBeNull();
 });

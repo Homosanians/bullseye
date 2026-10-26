@@ -39,6 +39,12 @@ export interface RangeSession {
   cancel: () => void;
   /** The clip was made: leaves, with the zoom and the pause as they were. */
   done: () => void;
+  /** The Add to case dialog is open for the range (the commit bar's, the toolbar's or Enter). */
+  asking: boolean;
+  /** Opens the dialog for the range; nothing without one. */
+  ask: () => void;
+  /** The dialog closed without a clip: the range stays. */
+  stopAsking: () => void;
 }
 
 interface Before {
@@ -70,6 +76,7 @@ export function useRangeSelect({
 }: UseRangeSelectOptions): RangeSession {
   const [range, setRange] = useState<ClipRange | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
   const before = useRef<Before | null>(null);
   const noteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latest = useRef({ playback, zoom, setZoom, footage, range });
@@ -91,6 +98,7 @@ export function useRangeSelect({
     setShownFor({ deviceId, active });
     if (range !== null) {
       setRange(null);
+      setAsking(false);
       setNote(null);
     }
   }
@@ -173,6 +181,7 @@ export function useRangeSelect({
       before.current = null;
       latest.current.range = null;
       setRange(null);
+      setAsking(false);
       say(null);
       const here = latest.current;
       if (kept === null || here.playback === null) return;
@@ -196,5 +205,24 @@ export function useRangeSelect({
     leave(false);
   }, [leave]);
 
-  return { range, note, enter, change, startHere, endHere, cancel, done };
+  const ask = useCallback(() => {
+    if (latest.current.range !== null) setAsking(true);
+  }, []);
+  const stopAsking = useCallback(() => {
+    setAsking(false);
+  }, []);
+
+  return {
+    range,
+    note,
+    enter,
+    change,
+    startHere,
+    endHere,
+    cancel,
+    done,
+    asking: asking && range !== null,
+    ask,
+    stopAsking,
+  };
 }

@@ -183,4 +183,45 @@ test('at 360 px the clip range scrolls nothing sideways and its buttons are 44 p
       );
     }
   }
+
+  // A handle stopped at a limit says so above the bar: the bar keeps its size, and the note fits.
+  const end = page.getByRole('slider', { name: 'End of the clip' });
+  await end.focus();
+  await page.keyboard.press('End');
+  await page.keyboard.press('ArrowRight');
+  const note = page.getByTestId('clip-note');
+  await expect(note).toHaveText('A clip can’t end in the future.');
+  const after = await boxOf(clipBar);
+  expect(after.height).toBe(box.height);
+  const noted = await boxOf(note);
+  expect(noted.x).toBeGreaterThanOrEqual(0);
+  expect(noted.x + noted.width).toBeLessThanOrEqual(360);
+  expect(noted.y + noted.height).toBeLessThanOrEqual(after.y);
+  await expectNoSidewaysScroll(page, 'the clip range with its note at 360 px');
+});
+
+test('a finger drags a grip along the phone’s scale', async ({ page }) => {
+  test.skip(!(test.info().project.use.hasTouch ?? false), 'a touch screen only');
+  await openPlayback(page);
+  await expect(scale(page)).toHaveAttribute('aria-orientation', 'horizontal');
+  await enterRange(page);
+  const end = page.getByRole('slider', { name: 'End of the clip' });
+  const before = await valueOf(end);
+  const box = await boxOf(end);
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  // Real touches, through the browser's own touch emulation: the pointer events are a finger's.
+  const cdp = await page.context().newCDPSession(page);
+  const touch = async (type: 'touchStart' | 'touchMove' | 'touchEnd', at: number) => {
+    await cdp.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: type === 'touchEnd' ? [] : [{ x: at, y }],
+    });
+  };
+  await touch('touchStart', x);
+  for (let step = 1; step <= 8; step += 1) await touch('touchMove', x - step * 5);
+  await touch('touchEnd', x - 40);
+  // Forty pixels earlier on the scale: the end is earlier, the start where it was.
+  await expect.poll(() => valueOf(end)).toBeLessThan(before);
+  await expect(page.getByRole('group', { name: 'Clip' })).toBeVisible();
 });

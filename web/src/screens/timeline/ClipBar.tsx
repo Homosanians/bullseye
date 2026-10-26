@@ -1,14 +1,50 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import type { StreamRole } from '../../api/types';
 import { Button } from '../../components/Button';
 import { AddToCaseDialog } from '../cases/AddToCaseDialog';
+import { formatLength } from '../cases/caseText';
+import { aMenuIsOpen } from '../stageKeys';
+import { useNow } from '../useNow';
 import type { ZoneClock } from '../zoneClock';
-import { durationText } from './rangeSelect';
+import type { ClipRange } from './rangeSelect';
 import type { RangeSession } from './useRangeSelect';
 import styles from './clipBar.module.css';
 
-/** Keys that a focused field, or a button for Enter, keeps for itself. */
+/** Keys that a focused field keeps for itself. */
 const FIELDS = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
+/** What Enter presses by itself: a button, a link, an option or an item of a menu. */
+const PRESSED_BY_ENTER =
+  'button, a[href], summary, [role="button"], [role="option"], [role="menuitem"], ' +
+  '[role="menuitemradio"], [role="menuitemcheckbox"], [role="tab"], [role="switch"]';
+/** A menu, a list or a panel open over the view: its Escape and Enter are its own. */
+const POPUPS = '[role="menu"], [role="listbox"], [role="dialog"], [data-stage-menu]';
+
+/** True when a menu, a list or a panel is open, or the key was pressed in one. */
+function aPopupIsOpen(target: Element | null): boolean {
+  if (target?.closest(POPUPS)) return true;
+  if (aMenuIsOpen()) return true;
+  return document.querySelector(POPUPS) !== null;
+}
+
+/**
+ * The range's ends in words, on the server's clock: the times alone on today, the date before the
+ * start on another day, and the date at both ends when the clip runs past midnight.
+ */
+export function rangeWords(
+  range: ClipRange,
+  clock: ZoneClock,
+  nowMs: number,
+): { from: string; to: string } {
+  const startDay = clock.dateValue(range.startMs);
+  const crosses = clock.dateValue(range.endMs) !== startDay;
+  const today = startDay === clock.dateValue(nowMs);
+  const dated = (ms: number) => `${clock.date(ms)}, ${clock.clock(ms)}`;
+  if (crosses) return { from: dated(range.startMs), to: dated(range.endMs) };
+  return {
+    from: today ? clock.clock(range.startMs) : dated(range.startMs),
+    to: clock.clock(range.endMs),
+  };
+}
 
 export interface ClipBarProps {
   session: RangeSession;
@@ -23,11 +59,12 @@ export interface ClipBarProps {
 }
 
 /**
- * The commit bar of a clip range: the start, the end and the length of the clip, a note when a
- * handle stopped at a limit, and Add to case (the dialog, with the range filled in) or Cancel.
- * It lies over the picture, above the control bar, so that nothing moves when it appears. While
- * it is shown, I and O set the start and the end at the playhead, Enter adds the clip to a case,
- * and Escape cancels.
+ * The commit bar of a clip range: the start, the end and the length of the clip, and Add to case
+ * (the dialog, with the range filled in) or Cancel. A handle stopped at a limit says so in a note
+ * above it. On the desktop it lies over the picture above the control bar; stacked, in the
+ * control bar's place: nothing moves when it appears. While it is shown, I and O set the start
+ * and the end at the playhead, Enter adds the clip to a case, and Escape cancels; a menu or a
+ * panel that is open keeps its own Escape and Enter.
  *
  * There is no export of a single clip on the server yet, so there is no Download: a clip is
  * downloaded from its case.
@@ -41,11 +78,12 @@ export function ClipBar({
   playheadMs,
   onAdded,
 }: ClipBarProps) {
-  const [asking, setAsking] = useState(false);
   const range = session.range;
-  const latest = useRef({ session, playheadMs, asking });
+  /** Now, by the minute: whether the clip is today is all it is read for. */
+  const now = useNow(60_000);
+  const latest = useRef({ session, playheadMs });
   useEffect(() => {
-    latest.current = { session, playheadMs, asking };
+    latest.current = { session, playheadMs };
   });
 
   // The keys of the range: before the view's own (the capture phase), whose Escape would close it.
@@ -55,20 +93,22 @@ export function ClipBar({
       if (event.defaultPrevented || event.isComposing) return;
       if (event.ctrlKey || event.altKey || event.metaKey) return;
       // The dialog has its own Escape and Enter.
-      if (here.asking || document.querySelector('[aria-modal="true"]')) return;
+      if (here.session.asking || document.querySelector('[aria-modal="true"]')) return;
       const target = event.target instanceof Element ? event.target : null;
       if (target?.closest(FIELDS)) return;
       const key = event.key;
       if (key === 'Escape') {
+        // A menu or a panel open over the view closes first; the next Escape cancels the clip.
+        if (aPopupIsOpen(target)) return;
         event.preventDefault();
         event.stopPropagation();
         here.session.cancel();
         return;
       }
       if (key === 'Enter') {
-        if (target?.closest('button, a[href], [role="button"], [role="option"]')) return;
+        if (target?.closest(PRESSED_BY_ENTER) || aPopupIsOpen(target)) return;
         event.preventDefault();
-        setAsking(true);
+        here.session.ask();
         return;
       }
       if (event.shiftKey) return;
@@ -89,7 +129,8 @@ export function ClipBar({
   }, []);
 
   if (range === null) return null;
-  const length = durationText(range.endMs - range.startMs);
+  const length = formatLength(range.endMs - range.startMs);
+  const words = rangeWords(range, clock, now);
   return (
     <>
       <div
@@ -105,46 +146,46 @@ export function ClipBar({
       >
         <p
           className={styles.times}
+          data-testid="clip-times"
           title={`${clock.full(range.startMs)} to ${clock.full(range.endMs)}`}
         >
-          <time dateTime={new Date(range.startMs).toISOString()}>{clock.clock(range.startMs)}</time>
+          <time dateTime={new Date(range.startMs).toISOString()}>{words.from}</time>
           <span aria-hidden="true"> – </span>
           <span className="sr-only"> to </span>
-          <time dateTime={new Date(range.endMs).toISOString()}>{clock.clock(range.endMs)}</time>
+          <time dateTime={new Date(range.endMs).toISOString()}>{words.to}</time>
+        </p>
+        <span className={styles.row}>
           <span className={styles.length} data-testid="clip-length">
             {length}
           </span>
-        </p>
-        <span className={styles.note} aria-live="polite" data-testid="clip-note">
+          <span className={styles.actions}>
+            <Button className={styles.action} onClick={session.cancel}>
+              Cancel
+            </Button>
+            <Button className={styles.action} variant="primary" onClick={session.ask}>
+              Add to case
+            </Button>
+          </span>
+        </span>
+        {/* Above the bar, so that the bar keeps its size whatever it says. */}
+        <span
+          className={styles.note}
+          aria-live="polite"
+          data-testid="clip-note"
+          data-empty={session.note === null ? '' : undefined}
+        >
           {session.note}
         </span>
-        <span className={styles.actions}>
-          <Button className={styles.action} onClick={session.cancel}>
-            Cancel
-          </Button>
-          <Button
-            className={styles.action}
-            variant="primary"
-            onClick={() => {
-              setAsking(true);
-            }}
-          >
-            Add to case
-          </Button>
-        </span>
       </div>
-      {asking && (
+      {session.asking && (
         <AddToCaseDialog
           cameraId={cameraId}
           cameraName={cameraName}
           playheadMs={range.startMs}
           range={range}
           stream={stream}
-          onClose={() => {
-            setAsking(false);
-          }}
+          onClose={session.stopAsking}
           onAdded={(added) => {
-            setAsking(false);
             onAdded(added);
             session.done();
           }}

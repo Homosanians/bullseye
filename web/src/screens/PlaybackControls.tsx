@@ -325,7 +325,9 @@ export function PlaybackControls({
               onSelect={
                 clips !== null
                   ? () => {
-                      if (at !== null) clips.enter(at);
+                      // With a range on the scale, the range goes to a case; else a range begins.
+                      if (clips.range !== null) clips.ask();
+                      else if (at !== null) clips.enter(at);
                     }
                   : undefined
               }

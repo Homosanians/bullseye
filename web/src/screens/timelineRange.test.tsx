@@ -8,7 +8,10 @@ import { ApiContext } from '../api/context';
 import { createMockControlPlane } from '../api/mock';
 import { FetchBytesContext, LiveSocketContext } from '../video/context';
 import { fakeSockets, fakeSourceClass } from '../video/fakes';
-import { fromLocalInput } from './cases/caseText';
+import { setBoxFormat } from '../time/boxTime';
+import { fromLocalInput, fromZoneInput, toZoneInput } from './cases/caseText';
+import { rangeWords } from './timeline/ClipBar';
+import { ZoneClock } from './zoneClock';
 import { Live } from './Live';
 import { withoutFollow } from './withoutFollow';
 
@@ -283,4 +286,159 @@ test('the grips are 44 px targets along the scale, outside the span', async () =
   // The end's grip reaches up from its line (later), the start's down (earlier).
   expect(endHandle()).toHaveStyle({ bottom: '0px' });
   expect(startHandle()).toHaveStyle({ top: '0px' });
+});
+
+test('with a range on, Escape in a menu of the bar closes the menu only, and Enter on its item acts on the item only', async () => {
+  const user = userEvent.setup();
+  const bar = await openAt();
+  await user.click(within(bar).getByRole('button', { name: 'Clip' }));
+  const speed = within(bar).getByRole('button', { name: /^Playback speed, 1×/ });
+  act(() => {
+    speed.focus();
+  });
+  await user.keyboard('{ArrowUp}');
+  await screen.findByRole('menu', { name: 'Playback speed' });
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('menu')).toBeNull();
+  expect(clipBar()).not.toBeNull();
+
+  act(() => {
+    speed.focus();
+  });
+  await user.keyboard('{ArrowUp}');
+  const menu = await screen.findByRole('menu', { name: 'Playback speed' });
+  const two = within(menu).getByRole('menuitemradio', { name: '2×' });
+  // The menu's own arrows to 2×, then Enter on it.
+  for (let step = 0; step < 10 && document.activeElement !== two; step += 1) {
+    await user.keyboard('{ArrowDown}');
+  }
+  for (let step = 0; step < 10 && document.activeElement !== two; step += 1) {
+    await user.keyboard('{ArrowUp}');
+  }
+  expect(two).toHaveFocus();
+  await user.keyboard('{Enter}');
+  expect(within(bar).getByRole('button', { name: /^Playback speed, 2×/ })).toBeInTheDocument();
+  expect(screen.queryByRole('dialog', { name: 'Add to case' })).toBeNull();
+  expect(clipBar()).not.toBeNull();
+});
+
+test('the toolbar’s Add to case, with a range on, opens the dialog with that range', async () => {
+  const user = userEvent.setup();
+  const bar = await openAt();
+  await user.click(within(bar).getByRole('button', { name: 'Clip' }));
+  drag(endHandle(), yOf(AT + 30 * SECOND), -60);
+  const from = valueOf(startHandle());
+  const to = valueOf(endHandle());
+  await user.click(within(bar).getByRole('button', { name: 'Add to case' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Add to case' });
+  const field = (name: string) =>
+    fromLocalInput(within(dialog).getByLabelText<HTMLInputElement>(name).value);
+  expect(field('Start')).toBe(from);
+  expect(field('End')).toBe(to);
+});
+
+test('the dialog holds the range on the server’s clock and names its zone', async () => {
+  setBoxFormat({ zone: 'Asia/Tokyo', clockFormat: '24h', dateFormat: 'ymd' });
+  try {
+    const user = userEvent.setup();
+    const bar = await openAt();
+    await user.click(within(bar).getByRole('button', { name: 'Clip' }));
+    const tokyo = new ZoneClock('Asia/Tokyo', { clockFormat: '24h', dateFormat: 'ymd' });
+    // The grips and the dialog say the same wall times: Tokyo's.
+    expect(within(endHandle()).getByText(tokyo.clock(AT + 30 * SECOND))).toBeInTheDocument();
+    await user.click(within(clipBar() as HTMLElement).getByRole('button', { name: 'Add to case' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add to case' });
+    const field = (name: string) => within(dialog).getByLabelText<HTMLInputElement>(name).value;
+    expect(fromZoneInput(field('Start'), tokyo)).toBe(AT - 30 * SECOND);
+    expect(fromZoneInput(field('End'), tokyo)).toBe(AT + 30 * SECOND);
+    expect(field('Start').slice(11, 16)).toBe(toZoneInput(AT - 30 * SECOND, tokyo).slice(11, 16));
+    expect(within(dialog).getByTestId('clip-zone')).toHaveTextContent('Asia/Tokyo');
+  } finally {
+    setBoxFormat(null);
+  }
+});
+
+test('the commit bar dates a clip that is not today, and both ends of one across midnight', async () => {
+  const user = userEvent.setup();
+  // The day before, at 9 AM (UTC, the tests' zone).
+  const bar = await openAt(NOW - 27 * HOUR);
+  await user.click(within(bar).getByRole('button', { name: 'Clip' }));
+  expect(within(clipBar() as HTMLElement).getByTestId('clip-times')).toHaveTextContent(
+    /^Mon, Oct 12, 8:59:30 AM\s*–\s*(to)?\s*9:00:30 AM$/,
+  );
+
+  // Today, the times alone; a minute around midnight, the date at both ends.
+  const clock = new ZoneClock('UTC');
+  expect(rangeWords({ startMs: AT, endMs: AT + MINUTE }, clock, NOW)).toEqual({
+    from: '9:00:00 AM',
+    to: '9:01:00 AM',
+  });
+  const midnight = Date.parse('2026-10-13T00:00:00Z');
+  expect(
+    rangeWords({ startMs: midnight - 30 * SECOND, endMs: midnight + 30 * SECOND }, clock, NOW),
+  ).toEqual({ from: 'Mon, Oct 12, 11:59:30 PM', to: 'Tue, Oct 13, 12:00:30 AM' });
+});
+
+test('the grips are sliders with their whole reach, and Home and End go to its ends', async () => {
+  const user = userEvent.setup();
+  const bar = await openAt();
+  await user.click(within(bar).getByRole('button', { name: 'Clip' }));
+  const start = startHandle();
+  const end = endHandle();
+  expect(start).toHaveAttribute('aria-valuemin', String(AT + 30 * SECOND - 6 * HOUR));
+  expect(start).toHaveAttribute('aria-valuemax', String(AT + 29 * SECOND));
+  expect(end).toHaveAttribute('aria-valuemin', String(AT - 29 * SECOND));
+  // Six hours after the start is past now: now is the end's latest.
+  expect(end).toHaveAttribute('aria-valuemax', String(NOW));
+  act(() => {
+    end.focus();
+  });
+  await user.keyboard('{Home}');
+  expect(valueOf(endHandle())).toBe(AT - 29 * SECOND);
+  await user.keyboard('{End}');
+  expect(valueOf(endHandle())).toBe(NOW);
+  expect(within(clipBar() as HTMLElement).getByTestId('clip-length')).toHaveTextContent('3 h');
+});
+
+test('the span says its length in its middle', async () => {
+  const user = userEvent.setup();
+  const bar = await openAt();
+  await user.click(within(bar).getByRole('button', { name: 'Clip' }));
+  // A minute on five minutes over 600 px is 120 px: room for the words.
+  expect(screen.getByTestId('clip-span-length')).toHaveTextContent('1 min');
+  expect(screen.getByTestId('clip-span-length')).toHaveStyle({ top: `${String(yOf(AT))}px` });
+});
+
+test('after a clip is added, a playhead moved during the range is still on the scale', async () => {
+  const user = userEvent.setup();
+  const bar = await openAt();
+  await user.click(within(bar).getByRole('button', { name: 'Clip' }));
+  // The scale moved far: out to a day, and the playhead back by the scale's own keys.
+  for (let step = 0; step < 7; step += 1) {
+    const out = screen.getByRole('button', { name: 'Zoom out' });
+    if ((out as HTMLButtonElement).disabled) break;
+    await user.click(out);
+  }
+  act(() => {
+    scale().focus();
+  });
+  await user.keyboard('{PageDown}');
+  const moved = Number(new URLSearchParams(window.location.hash.split('?')[1]).get('at'));
+  expect(moved).toBeLessThan(AT - 3 * HOUR);
+
+  await user.click(within(clipBar() as HTMLElement).getByRole('button', { name: 'Add to case' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Add to case' });
+  await user.click(within(dialog).getByRole('combobox', { name: 'Case' }));
+  await user.click(await screen.findByRole('option', { name: 'New case…' }));
+  await user.type(within(dialog).getByLabelText('Title of the new case'), 'Far');
+  await user.click(within(dialog).getByRole('button', { name: 'Add' }));
+  await waitFor(() => {
+    expect(clipBar()).toBeNull();
+  });
+  // The zoom is back to the hour, and the window shows the playhead where it now is.
+  expect(spanOfScale()).toBe(HOUR);
+  const top = Number(scale().getAttribute('data-top'));
+  expect(moved).toBeLessThanOrEqual(top);
+  expect(moved).toBeGreaterThanOrEqual(top - HOUR);
+  expect(screen.getByTestId('playhead')).toBeInTheDocument();
 });

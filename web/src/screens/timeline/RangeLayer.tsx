@@ -3,11 +3,13 @@ import type { Span } from '../../video/playbackSchedule';
 import { clampWindow, edgeScroll, isTap, scrolledTop, type Bounds } from '../scrollerGestures';
 import { positionOf, spanOf, timeAt, type ScaleView } from '../timeScale';
 import type { ZoneClock } from '../zoneClock';
+import { formatLength } from '../cases/caseText';
 import {
   NUDGE_LARGE_MS,
   NUDGE_MS,
   gapsIn,
   moveEdge,
+  edgeBounds,
   moveSpan,
   nudgeEdge,
   type ClipRange,
@@ -21,6 +23,9 @@ export const RANGE_HANDLE_PX = 44;
 /** The room a grip's time needs outside the span: its pill's height, or on its side its width. */
 const GRIP_PX = 24;
 const GRIP_ALONG_PX = 88;
+/** The span's length is written in it when the span is at least this long on the scale. */
+const LENGTH_PX = 28;
+const LENGTH_ALONG_PX = 84;
 
 /** A drag on the layer: a handle, or the span's body (the whole span moves). */
 interface RangeDrag {
@@ -141,6 +146,11 @@ export function RangeLayer({
   };
   const endPx = at(range.endMs);
   const startPx = at(range.startMs);
+  // The length at the span itself, in its middle, where the span shown is long enough for it.
+  const shownFrom = clampPx(endPx);
+  const shownTo = clampPx(startPx);
+  const middlePx = (shownFrom + shownTo) / 2;
+  const lengthFits = shownTo - shownFrom >= (horizontal ? LENGTH_ALONG_PX : LENGTH_PX);
 
   /** How far along the scale, from its now end, a pointer is. */
   const alongOf = (event: { clientX: number; clientY: number }) => {
@@ -267,11 +277,19 @@ export function RangeLayer({
     const later = horizontal ? ['ArrowRight', 'ArrowUp'] : ['ArrowUp', 'ArrowRight'];
     const earlier = horizontal ? ['ArrowLeft', 'ArrowDown'] : ['ArrowDown', 'ArrowLeft'];
     const sign = later.includes(event.key) ? 1 : earlier.includes(event.key) ? -1 : 0;
-    if (sign === 0) return;
+    const now = { nowMs: wallClock() };
+    let move: RangeMove;
+    if (event.key === 'Home' || event.key === 'End') {
+      // Home: as early as the handle goes; End: as late (six hours from the other end, or now).
+      const reach = edgeBounds(range, edge, now);
+      move = moveEdge(range, edge, event.key === 'Home' ? reach.minMs : reach.maxMs, now);
+    } else if (sign !== 0) {
+      move = nudgeEdge(range, edge, (event.shiftKey ? NUDGE_LARGE_MS : NUDGE_MS) * sign, now);
+    } else {
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
-    const step = (event.shiftKey ? NUDGE_LARGE_MS : NUDGE_MS) * sign;
-    const move = nudgeEdge(range, edge, step, { nowMs: wallClock() });
     onChange(move);
     // A handle nudged out of the window brings the window along.
     const moved = edge === 'start' ? move.range.startMs : move.range.endMs;
@@ -288,6 +306,7 @@ export function RangeLayer({
     // Too near the end of the scale for its grip outside the span: the grip goes inside.
     const room = edge === 'end' ? px : length - px;
     const inside = room < (horizontal ? GRIP_ALONG_PX : GRIP_PX);
+    const reach = edgeBounds(range, edge, bounds);
     return (
       <div
         className={styles.anchor}
@@ -307,8 +326,8 @@ export function RangeLayer({
           data-dragging={dragging === edge ? '' : undefined}
           aria-label={edge === 'start' ? 'Start of the clip' : 'End of the clip'}
           aria-orientation={horizontal ? 'horizontal' : 'vertical'}
-          aria-valuemin={edge === 'start' ? undefined : range.startMs}
-          aria-valuemax={edge === 'start' ? range.endMs : undefined}
+          aria-valuemin={reach.minMs}
+          aria-valuemax={reach.maxMs}
           aria-valuenow={timeMs}
           aria-valuetext={clock.full(timeMs)}
           onKeyDown={onKeyDown(edge)}
@@ -345,6 +364,16 @@ export function RangeLayer({
           aria-hidden="true"
         />
       ))}
+      {lengthFits && (
+        <span
+          className={styles.length}
+          data-testid="clip-span-length"
+          style={horizontal ? { right: middlePx } : { top: middlePx }}
+          aria-hidden="true"
+        >
+          {formatLength(range.endMs - range.startMs)}
+        </span>
+      )}
       <div
         className={styles.body}
         data-testid="clip-body"

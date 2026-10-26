@@ -900,7 +900,13 @@ export function TimeScroller({
     setTop(clampTop(middle + spanOf({ topMs: now, zoom }) / 2, now));
   } else if (range === null && rangeFrom !== null) {
     setRangeFrom(null);
-    setTop(rangeFrom.top);
+    // The window as it was, with the playhead in it: a tap during the range may have moved it
+    // (with the picture paused, nothing follows it there of itself).
+    setTop(
+      rangeFrom.top === null || playbackAt === null
+        ? rangeFrom.top
+        : showMoment({ topMs: clampTop(rangeFrom.top, now), zoom }, playbackAt, now).topMs,
+    );
   }
 
   const view: ScaleView = { topMs: top === null ? now : clampTop(top, now), zoom };

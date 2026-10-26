@@ -12,7 +12,9 @@ import { Toast, ToastRow } from '../../components/Toast';
 import { TextInput } from '../../components/TextInput';
 import { describeError } from '../errors';
 import { ErrorAlert } from '../ErrorAlert';
-import { fromLocalInput, KEPT_LINE, refusalOf, toLocalInput, type FieldName } from './caseText';
+import { fromZoneInput, KEPT_LINE, refusalOf, toZoneInput, type FieldName } from './caseText';
+import { useZoneClock } from '../useZoneClock';
+import { browserZone } from '../zoneClock';
 import { AROUND_MS, type ClipRange } from '../timeline/rangeSelect';
 import styles from './cases.module.css';
 
@@ -53,8 +55,14 @@ export function AddToCaseDialog({
   const [loadFailure, setLoadFailure] = useState<string | null>(null);
   const [caseId, setCaseId] = useState<string>(NEW_CASE);
   const [title, setTitle] = useState('');
-  const [start, setStart] = useState(() => toLocalInput(range?.startMs ?? playheadMs - AROUND_MS));
-  const [end, setEnd] = useState(() => toLocalInput(range?.endMs ?? playheadMs + AROUND_MS));
+  // The times are on the server's clock, as the scale and the commit bar write them. The clock is
+  // kept as the dialog opened: the fields mean what they meant when they were filled.
+  const zoneClock = useZoneClock();
+  const [clock] = useState(() => zoneClock);
+  const [start, setStart] = useState(() =>
+    toZoneInput(range?.startMs ?? playheadMs - AROUND_MS, clock),
+  );
+  const [end, setEnd] = useState(() => toZoneInput(range?.endMs ?? playheadMs + AROUND_MS, clock));
   const [note, setNote] = useState('');
   const [errors, setErrors] = useState<Partial<Record<FieldName, string>>>({});
   const [failure, setFailure] = useState<string | null>(null);
@@ -82,8 +90,8 @@ export function AddToCaseDialog({
   }, [api]);
 
   async function add() {
-    const startMs = fromLocalInput(start);
-    const endMs = fromLocalInput(end);
+    const startMs = fromZoneInput(start, clock);
+    const endMs = fromZoneInput(end, clock);
     const found: Partial<Record<FieldName, string>> = {};
     if (Number.isNaN(startMs)) found.start = 'Enter the start of the clip.';
     if (Number.isNaN(endMs)) found.end = 'Enter the end of the clip.';
@@ -174,6 +182,12 @@ export function AddToCaseDialog({
             }}
           />
         </div>
+        {/* Said only where it is not this browser's own zone, which needs no saying. */}
+        {clock.timeZone !== browserZone() && (
+          <p className={styles.hint} data-testid="clip-zone">
+            {`Times are the server’s: ${clock.timeZone} (${clock.zoneName(range?.startMs ?? playheadMs)}).`}
+          </p>
+        )}
         <div className={styles.field}>
           <Select
             label="Case"

@@ -1,7 +1,9 @@
 /*
- * The commit bar of a clip range (ClipBar.tsx): over the picture, just above the control bar, so
- * that it moves nothing. The times and the length on the left, the note, the actions on the right;
- * on a narrow picture the actions take a row of their own.
+ * The commit bar of a clip range (ClipBar.tsx). On the desktop a compact card over the picture,
+ * centred just above the control bar: the times, the length and the actions in one row. Stacked
+ * (a phone, a tablet held upright) it takes the control bar's place, two rows as that bar has: the
+ * times, then the length beside the actions. Nothing moves either way. A stopped handle's note
+ * floats above the bar, so that the bar keeps its size whatever it says.
  */
 
 .bar {
@@ -11,10 +13,12 @@
   bottom: calc(var(--stage-bar) + var(--space-2));
   left: var(--space-2);
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1) var(--space-3);
-  padding: var(--space-2) var(--space-3);
+  width: fit-content;
+  max-width: calc(100% - 2 * var(--space-2));
+  margin: 0 auto;
+  padding: var(--space-1-5) var(--space-1-5) var(--space-1-5) var(--space-3);
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-card);
   background: var(--color-surface-raised);
@@ -23,10 +27,6 @@
 }
 
 .times {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 var(--space-1);
   margin: 0;
   font-size: var(--font-size-md);
   font-weight: var(--font-weight-bold);
@@ -34,41 +34,71 @@
   white-space: nowrap;
 }
 
-.length {
-  margin-left: var(--space-1);
-  color: var(--color-text-secondary);
-  font-weight: var(--font-weight-regular);
+/* The length, then the actions: one row on the desktop, the second row stacked. */
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
 }
 
-/* Empty most of the time; a stopped handle says its limit here. */
-.note {
-  flex: 1 1 auto;
-  min-width: 0;
+.length {
   color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-md);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .actions {
   display: flex;
   gap: var(--space-2);
-  margin-left: auto;
 }
 
-/*
- * Stacked (a phone, a tablet held upright) the picture is small: the bar takes the control bar's
- * place, two rows high as it is, and leaves the picture to the preview. Nothing moves either way.
- */
+/* Over the bar's top edge, at its start: a small pill, only while there is something to say. */
+.note {
+  position: absolute;
+  bottom: calc(100% + var(--space-1));
+  left: 0;
+  max-width: 100%;
+  padding: var(--space-0-5) var(--space-2);
+  border-radius: var(--radius-control);
+  border: var(--border-width) solid var(--color-border);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-popover);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}
+
+.note[data-empty] {
+  display: none;
+}
+
 @media (max-width: 599px), (max-width: 1023px) and (orientation: portrait) {
   .bar {
     right: 0;
     bottom: 0;
     left: 0;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: center;
+    gap: var(--space-1);
+    width: auto;
+    max-width: none;
     height: var(--stage-bar);
-    align-content: center;
+    margin: 0;
     padding: var(--space-1) var(--space-2);
     border: 0;
     border-radius: 0;
     box-shadow: none;
+  }
+
+  .row {
+    justify-content: space-between;
+  }
+
+  .note {
+    left: var(--space-2);
+    max-width: calc(100% - 2 * var(--space-2));
   }
 }
 
