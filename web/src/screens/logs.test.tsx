@@ -503,7 +503,7 @@ test('the events tab filters by the Event type tree, and the filters are in the 
     expect(window.location.hash).toBe('#/logs?group=camera-status');
   });
   await user.click(within(tree).getByRole('checkbox', { name: /^Camera status \(/ }));
-  await user.click(within(tree).getByRole('checkbox', { name: /^Processor load \(/ }));
+  await user.click(within(tree).getByRole('checkbox', { name: /^CPU usage \(/ }));
   await waitFor(() => {
     expect(bodyRows(screen.getByRole('table', { name: 'Events' }))).toHaveLength(1);
   });

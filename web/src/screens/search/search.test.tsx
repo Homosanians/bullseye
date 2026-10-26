@@ -129,6 +129,7 @@ test('the screen opens on the last twenty four hours of events newest first unde
 
 const KINDS: EventKind[] = [
   { source: 'onvif_profile_t', kind: 'motion', class: 'alarm' },
+  { source: 'onvif_profile_t', kind: 'tamper', class: 'alarm' },
   { source: 'onvif_profile_m', kind: 'person', class: 'alarm' },
   { source: 'onvif_profile_t', kind: 'vendor.Monitoring/ProcessorUsage', class: 'status' },
   {
@@ -137,9 +138,10 @@ const KINDS: EventKind[] = [
     class: 'status',
   },
   { source: 'system', kind: 'storage_problem', class: 'status' },
+  { source: 'server_motion', kind: 'motion', class: 'alarm' },
 ];
 
-test('the event types are grouped by where they come from and camera status starts folded', async () => {
+test('the event types are detections only, one group for each source', async () => {
   const { user } = renderSearch({ kinds: KINDS });
   await loaded();
   const sheet = await openFilters(user);
@@ -149,47 +151,65 @@ test('the event types are grouped by where they come from and camera status star
     .getByRole('group', { name: 'Event type' })
     .querySelectorAll(':scope > ul > li > div input');
   expect([...groups].map((box) => box.closest('label')?.textContent)).toEqual([
-    'Camera',
-    'Camera status',
-    'Server',
+    'Camera alarms',
+    'Camera analytics',
+    'Bullseye motion',
   ]);
   // A kind's label says what it is, not where it comes from: its group does that.
-  expect(within(sheet).getByRole('checkbox', { name: 'Motion, Camera' })).toBeInTheDocument();
-  expect(within(sheet).getByRole('checkbox', { name: 'Person, Camera' })).toBeInTheDocument();
   expect(
-    within(sheet).getByRole('checkbox', { name: 'Storage problem, Server' }),
-  ).toBeInTheDocument();
-  expect(within(sheet).queryByText(/from the camera/)).toBeNull();
-  // Camera status is folded until asked for.
-  expect(within(sheet).queryByRole('checkbox', { name: /^Processor load/ })).toBeNull();
-  await user.click(within(sheet).getByRole('button', { name: 'Unfold Camera status' }));
-  expect(
-    within(sheet).getByRole('checkbox', { name: 'Processor load, Camera status' }),
+    within(sheet).getByRole('checkbox', { name: 'Motion, Camera alarms' }),
   ).toBeInTheDocument();
   expect(
-    within(sheet).getByRole('checkbox', { name: 'Restart, Camera status' }),
+    within(sheet).getByRole('checkbox', { name: 'Person, Camera analytics' }),
   ).toBeInTheDocument();
+  expect(
+    within(sheet).getByRole('checkbox', { name: 'Motion, Bullseye motion' }),
+  ).toBeInTheDocument();
+  // The diagnostics are for Logs: the camera's status reports and the server's own events.
+  expect(within(sheet).queryByRole('checkbox', { name: /CPU usage|Restart|Storage/ })).toBeNull();
+  expect(within(sheet).queryByRole('checkbox', { name: /^(Server|Camera status)$/ })).toBeNull();
 });
 
-test('camera status starts folded when the address names a camera alarm, whenever the kinds arrive', async () => {
+test('an address that names a diagnostic drops it silently and searches what is left', async () => {
+  const { sent } = renderSearch({
+    kinds: KINDS,
+    path: '?type=onvif_profile_t.vendor.Monitoring%2FOperatingTime%2FLastReboot&source=system&type=onvif_profile_t.motion',
+  });
+  await loaded();
+
+  await waitFor(() => {
+    expect(window.location.hash).toBe('#/search?tab=events&range=24h&type=onvif_profile_t.motion');
+  });
+  expect(last(sent).searchParams.getAll('type')).toEqual(['onvif_profile_t.motion']);
+  expect(last(sent).searchParams.getAll('source')).toEqual([]);
+  expect(screen.getByRole('button', { name: 'Remove Motion · Camera alarms' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Remove (Restart|Server)/ })).toBeNull();
+});
+
+test('an address with a status kind keeps it, without a group, until the kinds arrive, then drops it', async () => {
   let answerKinds: () => void = () => undefined;
   const kindsLate = new Promise<void>((resolve) => {
     answerKinds = resolve;
   });
-  const { user } = renderSearch({ kinds: KINDS, path: '?type=onvif_profile_t.motion', kindsLate });
+  renderSearch({
+    kinds: KINDS,
+    kindsLate,
+    path: '?type=onvif_profile_t.vendor.Monitoring%2FProcessorUsage&type=onvif_profile_t.motion',
+  });
   await loaded();
-  const sheet = await openFilters(user);
-  // The tree is there before the kinds are: it holds the group the address names.
-  expect(within(sheet).getByRole('checkbox', { name: 'Motion, Camera' })).toBeChecked();
-  answerKinds();
+  // Not classed yet: the chip says the kind and claims no group.
+  expect(screen.getByRole('button', { name: 'Remove CPU usage' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Remove CPU usage · / })).toBeNull();
 
-  expect(
-    await within(sheet).findByRole('button', { name: 'Unfold Camera status' }),
-  ).toBeInTheDocument();
-  expect(within(sheet).queryByRole('checkbox', { name: /^Processor load/ })).toBeNull();
+  answerKinds();
+  await waitFor(() => {
+    expect(window.location.hash).toBe('#/search?tab=events&range=24h&type=onvif_profile_t.motion');
+  });
+  expect(screen.queryByRole('button', { name: /^Remove CPU usage/ })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Remove Motion · Camera alarms' })).toBeInTheDocument();
 });
 
-test('the same words from the camera alarms and its analytics are two checkboxes told apart', async () => {
+test('the same words from the camera alarms and its analytics are in two groups', async () => {
   const { user } = renderSearch({
     kinds: [
       { source: 'onvif_profile_t', kind: 'person', class: 'alarm' },
@@ -202,63 +222,54 @@ test('the same words from the camera alarms and its analytics are two checkboxes
 
   const people = within(sheet).getAllByRole('checkbox', { name: /^Person/ });
   expect(people.map((box) => box.getAttribute('aria-label'))).toEqual([
-    'Person (alarm), Camera',
-    'Person (analytics), Camera',
+    'Person, Camera alarms',
+    'Person, Camera analytics',
   ]);
 });
 
-test('the default is Camera and Server ticked and camera status not, and it sends no filter', async () => {
+test('the default is every detection ticked, and it sends no filter', async () => {
   const { user, sent } = renderSearch({ kinds: KINDS });
   await loaded();
   const sheet = await openFilters(user);
-  const camera = within(sheet).getByRole('checkbox', { name: 'Camera' });
-  const server = within(sheet).getByRole('checkbox', { name: 'Server' });
+  const alarms = within(sheet).getByRole('checkbox', { name: 'Camera alarms' });
+  const analytics = within(sheet).getByRole('checkbox', { name: 'Camera analytics' });
+  const ours = within(sheet).getByRole('checkbox', { name: 'Bullseye motion' });
 
   // Shown, not implied: the boxes say what the search holds.
-  expect(camera).toBeChecked();
-  expect(server).toBeChecked();
-  expect(within(sheet).getByRole('checkbox', { name: 'Camera status' })).not.toBeChecked();
+  expect(alarms).toBeChecked();
+  expect(analytics).toBeChecked();
+  expect(ours).toBeChecked();
   expect(last(sent).searchParams.getAll('type')).toEqual([]);
   expect(last(sent).searchParams.getAll('source')).toEqual([]);
   expect(screen.queryByRole('list', { name: 'Active filters' })).toBeNull();
 
-  // Camera off: the server's own events are left, as their source.
-  await user.click(camera);
+  // Camera alarms off: the rest is sent, the camera's as kinds and ours as its source.
+  await user.click(alarms);
   await waitFor(() => {
-    expect(last(sent).searchParams.getAll('source')).toEqual(['system']);
+    expect(last(sent).searchParams.getAll('type')).toEqual(['onvif_profile_m.person']);
   });
-  expect(last(sent).searchParams.getAll('type')).toEqual([]);
-  // Camera on again is the default again: a clean address.
-  await user.click(camera);
+  expect(last(sent).searchParams.getAll('source')).toEqual(['server_motion']);
+  // On again is the default again: a clean address.
+  await user.click(alarms);
   await waitFor(() => {
     expect(last(sent).searchParams.getAll('source')).toEqual([]);
   });
   expect(window.location.hash).toBe('#/search?tab=events&range=24h');
 
-  // One kind out: Camera is mixed, and its types are sent; pressing it ticks all of it again.
-  await user.click(within(sheet).getByRole('checkbox', { name: 'Motion, Camera' }));
-  await waitFor(() => {
-    expect(last(sent).searchParams.getAll('type')).toEqual(['onvif_profile_m.person']);
-  });
-  expect(last(sent).searchParams.getAll('source')).toEqual(['system']);
-  expect(camera).toBePartiallyChecked();
-  await user.click(camera);
-  await waitFor(() => {
-    expect(last(sent).searchParams.getAll('type')).toEqual([]);
-  });
-  expect(camera).toBeChecked();
-
-  // A camera status report is searched only when asked for, next to the rest.
-  await user.click(within(sheet).getByRole('button', { name: 'Unfold Camera status' }));
-  await user.click(within(sheet).getByRole('checkbox', { name: 'Restart, Camera status' }));
+  // One kind out: Camera alarms is mixed; pressing it ticks all of it again.
+  await user.click(within(sheet).getByRole('checkbox', { name: 'Tamper, Camera alarms' }));
   await waitFor(() => {
     expect(last(sent).searchParams.getAll('type')).toEqual([
       'onvif_profile_t.motion',
       'onvif_profile_m.person',
-      'onvif_profile_t.vendor.Monitoring/OperatingTime/LastReboot',
     ]);
   });
-  expect(last(sent).searchParams.getAll('source')).toEqual(['system']);
+  expect(alarms).toBePartiallyChecked();
+  await user.click(alarms);
+  await waitFor(() => {
+    expect(last(sent).searchParams.getAll('type')).toEqual([]);
+  });
+  expect(alarms).toBeChecked();
 });
 
 test('clearing every event type finds nothing and says so, and Clear filters goes back to the default', async () => {
@@ -267,16 +278,17 @@ test('clearing every event type finds nothing and says so, and Clear filters goe
   const sheet = await openFilters(user);
   const asked = sent.length;
 
-  await user.click(within(sheet).getByRole('checkbox', { name: 'Camera' }));
-  await user.click(within(sheet).getByRole('checkbox', { name: 'Server' }));
+  await user.click(within(sheet).getByRole('checkbox', { name: 'Camera alarms' }));
+  await user.click(within(sheet).getByRole('checkbox', { name: 'Camera analytics' }));
+  await user.click(within(sheet).getByRole('checkbox', { name: 'Bullseye motion' }));
   await waitFor(() => {
     expect(window.location.hash).toBe('#/search?tab=events&range=24h&type=none');
   });
-  expect(within(sheet).getByRole('checkbox', { name: 'Camera' })).not.toBeChecked();
+  expect(within(sheet).getByRole('checkbox', { name: 'Camera alarms' })).not.toBeChecked();
   // Nothing chosen is not everything: no search for it.
-  expect(sent.length).toBe(asked + 1);
+  expect(sent.length).toBe(asked + 2);
   await user.click(within(sheet).getByRole('button', { name: 'Close' }));
-  expect(await screen.findByText('No event type chosen')).toBeInTheDocument();
+  expect(await screen.findByText('No event type selected')).toBeInTheDocument();
 
   await user.click(screen.getByRole('button', { name: /^Filters/ }));
   const again = await screen.findByRole('dialog', { name: 'Filters' });
@@ -284,31 +296,27 @@ test('clearing every event type finds nothing and says so, and Clear filters goe
   await waitFor(() => {
     expect(window.location.hash).toBe('#/search?tab=events&range=24h');
   });
-  expect(within(again).getByRole('checkbox', { name: 'Camera' })).toBeChecked();
+  expect(within(again).getByRole('checkbox', { name: 'Camera alarms' })).toBeChecked();
 });
 
-test('an address with a whole camera source ticks both camera groups and splits when one kind goes', async () => {
+test('an address with a whole camera source ticks its group and splits when one kind goes', async () => {
   const { user, sent } = renderSearch({ kinds: KINDS, path: '?source=onvif_profile_t' });
   await loaded();
+  expect(screen.getByRole('button', { name: 'Remove Camera alarms' })).toBeInTheDocument();
   const sheet = await openFilters(user);
-  // Camera status holds a chosen kind, so it starts open.
-  expect(within(sheet).getByRole('button', { name: 'Fold Camera status' })).toBeInTheDocument();
 
-  expect(within(sheet).getByRole('checkbox', { name: 'Motion, Camera' })).toBeChecked();
-  expect(within(sheet).getByRole('checkbox', { name: 'Restart, Camera status' })).toBeChecked();
-  expect(within(sheet).getByRole('checkbox', { name: 'Person, Camera' })).not.toBeChecked();
+  expect(within(sheet).getByRole('checkbox', { name: 'Motion, Camera alarms' })).toBeChecked();
+  expect(within(sheet).getByRole('checkbox', { name: 'Tamper, Camera alarms' })).toBeChecked();
+  expect(
+    within(sheet).getByRole('checkbox', { name: 'Person, Camera analytics' }),
+  ).not.toBeChecked();
 
-  await user.click(within(sheet).getByRole('checkbox', { name: 'Restart, Camera status' }));
+  await user.click(within(sheet).getByRole('checkbox', { name: 'Motion, Camera alarms' }));
   await waitFor(() => {
     expect(last(sent).searchParams.getAll('source')).toEqual([]);
   });
-  expect(last(sent).searchParams.getAll('type').sort()).toEqual([
-    'onvif_profile_t.motion',
-    'onvif_profile_t.vendor.Monitoring/ProcessorUsage',
-  ]);
-  expect(
-    screen.getByRole('button', { name: 'Remove Processor load · Camera status' }),
-  ).toBeInTheDocument();
+  expect(last(sent).searchParams.getAll('type')).toEqual(['onvif_profile_t.tamper']);
+  expect(screen.getByRole('button', { name: 'Remove Tamper · Camera alarms' })).toBeInTheDocument();
 });
 
 test('filters are kept in the address and the address restores them', async () => {
@@ -376,28 +384,22 @@ test('a result with no end is happening now and the others have a length', async
   renderSearch({ path: '?range=30d&camera=gate' });
   await loaded();
   const text = results().map((item) => item.textContent);
-  expect(text.some((row) => row.includes('Happening now'))).toBe(true);
+  expect(text.some((row) => row.includes('Ongoing'))).toBe(true);
   expect(text.some((row) => /\d s(?!\w)/.test(row))).toBe(true);
 });
 
-test('a result says its kind, and a status report or a server event says its group', async () => {
-  renderSearch({
-    path: '?range=30d&source=system&type=onvif_profile_m.person&type=onvif_profile_t.vendor.Monitoring%2FProcessorUsage',
-  });
+test('a result says its kind, and the results are detections only', async () => {
+  renderSearch({ path: '?range=30d' });
   await loaded();
   const rows = results();
-  // The camera's alarms carry no tag: the camera's name is on the result already.
+  // The camera's detections carry no tag: the camera's name is on the result already.
   const person = rows.find((row) => row.textContent.includes('Person'));
   expect(person).not.toHaveTextContent('Camera');
   expect(person?.querySelector('svg[data-shape]') ?? person?.querySelector('svg')).not.toBeNull();
-  const status = rows.find((row) => row.textContent.includes('Processor load'));
-  expect(status).toHaveTextContent('Camera status');
-  const server = rows.find((row) => row.textContent.includes('The server'));
-  expect(server).toBeDefined();
-  expect(server).toHaveTextContent('Server');
-  // A server event is no button and has no picture slot, only its own mark.
-  expect(within(server as HTMLElement).queryByRole('button')).not.toBeInTheDocument();
-  expect((server as HTMLElement).querySelector('[data-still]')).toBeNull();
+  // The camera's status reports and the server's own events are for Logs.
+  for (const row of rows) {
+    expect(row).not.toHaveTextContent(/CPU usage|Restart|SD card|Storage problem|The server/);
+  }
 });
 
 test('an expired result is marked in the list and has no menu or picture', async () => {
@@ -411,8 +413,8 @@ test('an expired result is marked in the list and has no menu or picture', async
     },
   });
   await loaded();
-  const camera = results().find((row) => !row.textContent.includes('The server'));
-  expect(camera).toHaveTextContent('Footage removed');
+  const camera = results()[0];
+  expect(camera).toHaveTextContent('Footage expired');
   expect(within(camera as HTMLElement).queryByRole('button', { name: /^More for / })).toBeNull();
   expect((camera as HTMLElement).querySelector('[data-still]')).toBeNull();
 });
@@ -420,8 +422,8 @@ test('an expired result is marked in the list and has no menu or picture', async
 test('live only results are marked in the list and have no menu or picture', async () => {
   renderSearch({ as: 'live', path: '?range=30d' });
   await loaded();
-  // The recorder's own outage is for everyone and about no camera; every camera event is the gate's.
-  const rows = results().filter((row) => !row.textContent.includes('The server'));
+  // Every result is a detection of the gate, the one camera this user sees.
+  const rows = results();
   expect(rows.length).toBeGreaterThan(0);
   for (const row of rows) {
     expect(row).toHaveTextContent('Gate');
@@ -467,7 +469,7 @@ test('the empty and the error states say what to do', async () => {
   const user = userEvent.setup();
   const alert = await screen.findByRole('alert');
   await waitFor(() => {
-    expect(alert).toHaveTextContent('The search could not be run. The search is down.');
+    expect(alert).toHaveTextContent('Search failed. The search is down.');
   });
   state.failing = false;
   await user.click(screen.getByRole('button', { name: 'Try again' }));
@@ -477,7 +479,7 @@ test('the empty and the error states say what to do', async () => {
 test('a server without the search route yet shows a calm note, not an error', async () => {
   renderFailing(404, 'The API route was not found');
 
-  expect(await screen.findByText('Search arrives with the next server update')).toBeInTheDocument();
+  expect(await screen.findByText('Search is not available')).toBeInTheDocument();
   expect(screen.queryByRole('alert')).toBeNull();
   expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
 });
@@ -487,10 +489,10 @@ test('a 404 for something else is still an error with a way to try again', async
 
   const alert = await screen.findByRole('alert');
   await waitFor(() => {
-    expect(alert).toHaveTextContent('The search could not be run. The camera was not found.');
+    expect(alert).toHaveTextContent('Search failed. The camera was not found.');
   });
   expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
-  expect(screen.queryByText('Search arrives with the next server update')).toBeNull();
+  expect(screen.queryByText('Search is not available')).toBeNull();
 });
 
 function say(socket: FakeSocket | undefined, event: BoxEventModel) {
@@ -539,6 +541,26 @@ test('an event that arrives after the search shows in the banner and show reload
   expect(screen.queryByRole('button', { name: /new results? · Show/ })).toBeNull();
 });
 
+test('the server events and a camera status report never count in the banner, and a new camera alarm does', async () => {
+  const { sockets } = renderSearch({ path: '?camera=gate' });
+  await loaded();
+
+  say(sockets[0], arriving('offline', { source: 'system', kind: 'camera_offline' }));
+  say(
+    sockets[0],
+    arriving('cpu', { source: 'onvif_profile_t', kind: 'vendor.Monitoring/ProcessorUsage' }),
+  );
+  // A status topic the server has not classed yet: a camera's own topic is status until it says otherwise.
+  say(
+    sockets[0],
+    arriving('unclassed', { source: 'onvif_profile_t', kind: 'vendor.Monitoring/Fresh/Topic' }),
+  );
+  say(sockets[0], arriving('motion-now', { source: 'onvif_profile_t', kind: 'motion' }));
+
+  expect(await screen.findByRole('button', { name: '1 new result · Show' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /^[2-9] new results/ })).toBeNull();
+});
+
 test('a new event with no match for the filters does not show in the banner', async () => {
   const { sockets } = renderSearch({ path: '?type=onvif_profile_t.motion' });
   await loaded();
@@ -566,9 +588,7 @@ test('a camera in the address that the box does not list stays in the filters so
 function firstPlayable() {
   const row = results().find(
     (item) =>
-      !item.textContent.includes('The server') &&
-      !item.textContent.includes('Footage removed') &&
-      !item.textContent.includes('Live view only'),
+      !item.textContent.includes('Footage expired') && !item.textContent.includes('Live view only'),
   );
   if (!row) throw new Error('no result with footage');
   return {
@@ -655,12 +675,12 @@ test('an expired result offers no play and says why', async () => {
     },
   });
   await loaded();
-  const row = results().find((item) => item.textContent.includes('Footage removed')) as HTMLElement;
+  const row = results().find((item) => item.textContent.includes('Footage expired')) as HTMLElement;
   await user.click(within(row).getByRole('button'));
 
   const dialog = await screen.findByRole('dialog');
   expect(
-    within(dialog).getByText('Footage of this time was removed by retention.'),
+    within(dialog).getByText('The footage of this event was deleted by the retention policy.'),
   ).toBeInTheDocument();
   expect(within(dialog).getByRole('button', { name: 'Play' })).toBeDisabled();
   expect(within(dialog).queryByRole('link', { name: 'Open in timeline' })).toBeNull();
@@ -675,7 +695,7 @@ test("a live only user sees their camera's events with no play and a go to live 
   await user.click(within(row).getByRole('button'));
 
   const dialog = await screen.findByRole('dialog', { name: 'Gate' });
-  expect(within(dialog).getByText('You can watch this camera live only.')).toBeInTheDocument();
+  expect(within(dialog).getByText('Live view only for this camera.')).toBeInTheDocument();
   expect(within(dialog).getByRole('button', { name: 'Play' })).toBeDisabled();
   expect(within(dialog).getByRole('link', { name: 'Go to live' })).toHaveAttribute(
     'href',

@@ -4,7 +4,8 @@ namespace Bullseye.Control.Domain.Events;
 /// Whether a kind of event is an alarm or a status report (the log keeps what the camera said; the class only decides
 /// where it is shown). An alarm is something happening in the scene or to the camera's integrity: motion, tamper, a line crossed,
 /// an input. A status report is monitoring and health telemetry: processor load, a restart, a clock synchronisation, a recording
-/// job, the state of a card. The timeline draws alarms only, and the search lists status reports in a group of their own.
+/// job, the state of a card. The timeline draws alarms only, the search finds detections only (<see cref="IsSearched"/>), and
+/// Logs shows everything.
 /// </summary>
 public static class EventClasses
 {
@@ -54,9 +55,17 @@ public static class EventClasses
         return AlarmTopics.Any(branch => IsUnder(topic, branch)) ? Alarm : Status;
     }
 
-    /// <summary>True for a camera's own status report: a search leaves these out unless they are asked for.</summary>
+    /// <summary>True for a camera's own status report: a search never finds one, even when an address names it.</summary>
     public static bool IsCameraStatus(string source, string kind) =>
         CameraEventSources.IsKnown(source) && Of(source, kind) == Status;
+
+    /// <summary>
+    /// True for a detection, the only thing a search finds: a camera's alarms and analytics, and the detections of a later source
+    /// (the box's own motion and analytics). The box's own events (a camera offline, a storage problem) and a camera's status
+    /// reports are kept for Logs and the alerts, and never searched.
+    /// </summary>
+    public static bool IsSearched(string source, string kind) =>
+        source != EventSources.System && !IsCameraStatus(source, kind);
 
     private static bool IsUnder(string topic, string branch) =>
         topic.StartsWith(branch, StringComparison.OrdinalIgnoreCase)

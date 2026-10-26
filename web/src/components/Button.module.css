@@ -48,13 +48,21 @@
   background: var(--color-surface-chip);
 }
 
-/* A text-link action: accent text, no box, so it sits in a row like a word. */
+/*
+ * A text-link action: accent text at the button's regular weight, no box and no underline at
+ * rest, so it sits in a row like a word. It underlines only while pointed at or focused from the
+ * keyboard, with room between the text and the line. A caller that needs a finger-sized target
+ * (`min-height`) keeps it: nothing here sets the height.
+ */
 .link,
 .linkDanger {
   height: auto;
   padding: 0;
   color: var(--color-text-accent);
+  font-weight: var(--font-weight-regular);
   text-align: left;
+  text-decoration: none;
+  text-underline-offset: 0.2em;
   white-space: normal;
 }
 
@@ -63,7 +71,9 @@
 }
 
 .link:hover:not(:disabled),
-.linkDanger:hover:not(:disabled) {
+.linkDanger:hover:not(:disabled),
+.link:focus-visible,
+.linkDanger:focus-visible {
   text-decoration: underline;
 }
 

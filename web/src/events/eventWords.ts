@@ -10,8 +10,12 @@ import type { EventClass, EventKind } from '../api/types';
  * say where it comes from:
  *
  * - Camera: what the camera saw or felt (its alarms and its analytics): Motion, Tamper, Person.
- * - Camera status: what the camera reports about itself: Restart, Processor load, SD card problem.
+ * - Camera status: what the camera reports about itself: Restart, CPU usage, SD card failure.
  * - Server: what this server reports: Camera offline, Storage problem.
+ *
+ * Camera status and Server are diagnostics: Logs and the alerts show them, Search and the timeline
+ * never do. Search shows detections only, one group per source (`detectionGroupOf`): Camera
+ * alarms, Camera analytics, and Bullseye's own detections.
  *
  * The camera's two wire sources (its alarms, Profile T, and its analytics, Profile M) are one
  * group here but stay two in the data: a filter's leaf is always one source and one kind, and the
@@ -31,8 +35,8 @@ const GROUP_WORDS: Readonly<Record<string, string>> = {
   [CAMERA_STATUS_GROUP]: 'Camera status',
   [SERVER_GROUP]: 'Server',
   // Later sources, named already so that they read the same when they come.
-  'source:server_motion': 'Server motion',
-  'source:server_analytics': 'Server detections',
+  'source:server_motion': 'Bullseye motion',
+  'source:server_analytics': 'Bullseye detections',
 };
 
 /** The order of the groups; a source this build does not know follows them, as a group of its own. */
@@ -49,9 +53,48 @@ const CAMERA_PART_WORDS: Readonly<Record<string, string>> = {
 
 /** How a mark of each camera source is drawn, for a legend. */
 const CAMERA_PART_DRAWN: Readonly<Record<string, string>> = {
-  onvif_profile_t: "Outlined: the camera's alarms",
-  onvif_profile_m: "Filled: the camera's analytics",
+  onvif_profile_t: 'Outlined: alarms',
+  onvif_profile_m: 'Filled: analytics',
 };
+
+// ---------- Detections (Search) ----------
+
+/**
+ * True for a detection, the only thing Search shows: not the server's own events, and not a
+ * camera's status report as the server classed it (a kind it has not classed stays, so that an
+ * alarm is never hidden by being new; the server drops it if it is status). The server's rule is
+ * `EventClasses.IsSearched`.
+ */
+export function isDetection(
+  classes: ReadonlyMap<string, EventClass>,
+  source: string,
+  kind: string,
+): boolean {
+  if (source === 'system') return false;
+  return !(CAMERA_SOURCES.includes(source) && classes.get(`${source}.${kind}`) === 'status');
+}
+
+/** The Search group of a detection: its source, never pooled with another (`source:<name>` for a later one). */
+export function detectionGroupOf(source: string): string {
+  return CAMERA_SOURCES.includes(source) ? source : `source:${source}`;
+}
+
+/** "Camera alarms", "Camera analytics", "Bullseye detections". */
+export function detectionGroupWords(group: string): string {
+  if (CAMERA_SOURCES.includes(group)) {
+    return `${GROUP_WORDS[CAMERA_GROUP] ?? 'Camera'} ${cameraPartWords(group).toLowerCase()}`;
+  }
+  return groupWords(group);
+}
+
+/** Sorts Search groups: the camera's alarms, its analytics, then later sources by name. */
+export function compareDetectionGroups(a: string, b: string): number {
+  const rank = (group: string) => {
+    const at = CAMERA_SOURCES.indexOf(group);
+    return at < 0 ? CAMERA_SOURCES.length : at;
+  };
+  return rank(a) - rank(b) || a.localeCompare(b);
+}
 
 // ---------- Classes ----------
 
@@ -80,7 +123,7 @@ export function classOf(
   return classes.get(`${source}.${kind}`) ?? fallbackClass(source, kind);
 }
 
-/** True for a camera's own status report: kept, but never an alarm, and never searched unless asked for. */
+/** True for a camera's own status report: kept and shown in Logs, but never an alarm, never searched and never drawn. */
 export function isCameraStatus(
   classes: ReadonlyMap<string, EventClass>,
   source: string,
@@ -128,19 +171,6 @@ export function groupStartsOpen(group: string): boolean {
   return group !== CAMERA_STATUS_GROUP;
 }
 
-/** Groups a search holds when nobody has chosen: everything but the camera's status reports. */
-export function groupInDefault(group: string): boolean {
-  return group !== CAMERA_STATUS_GROUP;
-}
-
-/**
- * The tag a result carries after its kind: nothing for the camera's alarms (the camera's name is
- * already on the result), "Camera status" or "Server" otherwise.
- */
-export function groupTag(group: string): string | null {
-  return group === CAMERA_GROUP ? null : groupWords(group);
-}
-
 /** The words of a wire source as a whole: "Camera" for either of the camera's, "Server" for the server's own. */
 export function sourceWords(source: string): string {
   if (CAMERA_SOURCES.includes(source)) return groupWords(CAMERA_GROUP);
@@ -152,7 +182,7 @@ export function cameraPartWords(source: string): string {
   return CAMERA_PART_WORDS[source] ?? plainWords(source);
 }
 
-/** How the marks of a camera source are drawn: "Outlined: the camera's alarms". */
+/** How the marks of a camera source are drawn: 'Outlined: alarms'. */
 export function cameraPartDrawn(source: string): string {
   return CAMERA_PART_DRAWN[source] ?? plainWords(source);
 }
@@ -176,23 +206,55 @@ const KIND_LABEL: Readonly<Record<string, string>> = {
 };
 
 /*
- * A camera's own topics (`vendor.<topic>`) that cameras commonly send, in short plain words. The
- * group they are shown under (Camera or Camera status) says where they come from, so the words
- * never do. Matched on the topic without its case.
+ * The one table of a camera's own topics (`vendor.<topic>`, namespace prefixes dropped) that the
+ * box knows: the generic topics of the topic map and the alarm branches of `EventClasses` (when a
+ * camera sends one the map did not turn into a kind), and the common status topics. Short product
+ * words; the group they are shown under says where they come from, so the words never do. Matched
+ * on the topic without its case. A topic not here falls back to `plainWords`, the last resort.
  */
 const VENDOR_TOPIC_LABEL: Readonly<Record<string, string>> = {
-  'device/hardwarefailure/storagefailure': 'SD card problem',
-  'device/hardwarefailure/fanfailure': 'Fan problem',
-  'device/hardwarefailure/powersupplyfailure': 'Power supply problem',
+  // Alarms: the generic topics of the topic map, when a camera sends one unmapped. Where a
+  // topic is not the same thing as the kind it maps to, it keeps words of its own.
+  'ruleengine/cellmotiondetector/motion': 'Motion',
+  'videosource/motionalarm': 'Motion',
+  'ruleengine/tamperdetector/tamper': 'Tamper',
+  'videosource/globalscenechange/imagingservice': 'Scene change',
+  'audioanalytics/audio/detectedsound': 'Sound detected',
+  'device/trigger/digitalinput': 'Digital input',
+  'device/io/virtualport': 'Virtual input',
+  'ruleengine/linedetector/crossed': 'Line crossing',
+  'ruleengine/fielddetector/objectsinside': 'Intrusion',
+  // Alarms: the other branches cameras send.
+  'ruleengine/countaggregation/counter': 'Object count',
+  'device/trigger/relay': 'Relay output',
+  'videosource/signalloss': 'Video loss',
+  // Status: the camera's health.
+  'device/hardwarefailure/storagefailure': 'SD card failure',
+  'device/hardwarefailure/fanfailure': 'Fan failure',
+  'device/hardwarefailure/powersupplyfailure': 'Power supply failure',
   'device/hardwarefailure/temperaturecritical': 'Overheating',
-  'monitoring/operatingtime/lastclocksynchronization': 'Clock sync',
+  'device/operationmode/shutdowninitiated': 'Shutting down',
+  'device/operationmode/uploadinitiated': 'Firmware update',
+  'monitoring/processorusage': 'CPU usage',
+  'monitoring/operatingtime/lastclocksynchronization': 'Clock synchronized',
   'monitoring/operatingtime/lastreboot': 'Restart',
   'monitoring/operatingtime/lastreset': 'Factory reset',
-  'monitoring/processorusage': 'Processor load',
   'monitoring/backup/last': 'Backup',
+  'monitoring/asynchronousoperationstatus': 'Operation status',
+  // Status: the camera's own recording and its settings.
   'recordingconfig/jobstate': 'Recording job',
-  'videosource/signalloss': 'Video loss',
-  'videosource/motionalarm': 'Motion',
+  'recordingconfig/recordingconfiguration': 'Recording settings changed',
+  'recordingconfig/trackconfiguration': 'Track settings changed',
+  'recordingconfig/createrecording': 'Recording created',
+  'recordingconfig/deleterecording': 'Recording deleted',
+  'recordingconfig/deletetrackdata': 'Recorded data deleted',
+  'recordinghistory/recording/state': 'Recording state',
+  'recordinghistory/track/state': 'Track state',
+  'media/profilechanged': 'Stream profile changed',
+  'media/configurationchanged': 'Stream settings changed',
+  'configuration/profile': 'Profile settings changed',
+  'configuration/videosourceconfiguration': 'Video settings changed',
+  'configuration/videoencoderconfiguration': 'Encoder settings changed',
 };
 
 /** A picture condition, whichever of the camera's services reports it (`VideoSource/ImageTooDark/ImagingService`). */
@@ -213,7 +275,10 @@ function vendorLabel(kind: string): string | undefined {
     : undefined;
 }
 
-/** "vendor.RuleEngine/CellMotion" as "Cell motion"; "some_name" as "Some name". */
+/**
+ * The last resort for a name no table knows: "vendor.RuleEngine/CellMotion" as "Cell motion",
+ * "some_name" as "Some name".
+ */
 export function plainWords(name: string): string {
   const last =
     name
@@ -271,20 +336,63 @@ const TWIN_WORD: Readonly<Record<string, string>> = {
   onvif_profile_m: 'analytics',
 };
 
+/** "Cell motion detector" for `vendor.RuleEngine/CellMotionDetector/Motion`: the branch a topic sits under. */
+function topicBranchWords(kind: string): string | undefined {
+  const parts = kind
+    .replace(/^vendor\./, '')
+    .split('/')
+    .filter(Boolean);
+  const branch = parts.at(-2);
+  return kind.startsWith('vendor.') && branch !== undefined ? plainWords(branch) : undefined;
+}
+
 /**
- * The labels of several kinds of one group, told apart only where two sources give the same words:
- * "Person (alarm)" and "Person (analytics)". Keyed by `<source>.<kind>`.
+ * The labels of several kinds of one group, every row told apart:
+ * - two sources with the same words say their source: "Person (alarm)", "Person (analytics)";
+ * - two kinds of one source with the same words (a camera's own topic next to the kind it
+ *   usually becomes) keep the plain words for the named kind, and the topic says its branch:
+ *   "Motion" and "Motion (Cell motion detector)"; any that are still the same are numbered.
+ * Keyed by `<source>.<kind>`.
  */
 export function kindLabelsInGroup(
   pairs: readonly { source: string; kind: string }[],
 ): Map<string, string> {
-  const labels = new Map(pairs.map(({ source, kind }) => [`${source}.${kind}`, kindLabel(kind)]));
-  for (const { source, kind } of pairs) {
+  const keyOf = ({ source, kind }: { source: string; kind: string }) => `${source}.${kind}`;
+  // Each kind once (a list of events names a kind many times).
+  const unique = [...new Map(pairs.map((pair) => [keyOf(pair), pair])).values()];
+  const labels = new Map(unique.map((pair) => [keyOf(pair), kindLabel(pair.kind)]));
+  const sourcesOf = new Map<string, Set<string>>();
+  for (const { source, kind } of unique) {
     const label = kindLabel(kind);
-    const twin = pairs.some((other) => other.source !== source && kindLabel(other.kind) === label);
-    if (twin) {
+    sourcesOf.set(label, (sourcesOf.get(label) ?? new Set()).add(source));
+  }
+  for (const { source, kind } of unique) {
+    const label = kindLabel(kind);
+    if ((sourcesOf.get(label)?.size ?? 0) > 1) {
       labels.set(`${source}.${kind}`, `${label} (${TWIN_WORD[source] ?? plainWords(source)})`);
     }
+  }
+  // Within one source: the same words twice. Grouped by source and words.
+  const twinsOf = () => {
+    const groups = new Map<string, { source: string; kind: string }[]>();
+    for (const pair of unique) {
+      const key = `${pair.source}\n${labels.get(keyOf(pair)) ?? ''}`;
+      groups.set(key, [...(groups.get(key) ?? []), pair]);
+    }
+    return [...groups.values()].filter((group) => group.length > 1);
+  };
+  for (const twins of twinsOf()) {
+    for (const pair of twins) {
+      const branch = pair.kind.startsWith('vendor.') ? topicBranchWords(pair.kind) : undefined;
+      if (branch !== undefined) {
+        labels.set(keyOf(pair), `${labels.get(keyOf(pair)) ?? ''} (${branch})`);
+      }
+    }
+  }
+  for (const twins of twinsOf()) {
+    twins.forEach((twin, at) => {
+      if (at > 0) labels.set(keyOf(twin), `${labels.get(keyOf(twin)) ?? ''} ${String(at + 1)}`);
+    });
   }
   return labels;
 }

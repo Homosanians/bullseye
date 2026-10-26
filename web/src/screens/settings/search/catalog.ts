@@ -313,8 +313,8 @@ export const CATALOG: readonly CatalogEntry[] = [
     options: [
       'Camera: alarms',
       'Camera: analytics',
-      'Server detections',
-      'Server motion',
+      'Bullseye detections',
+      'Bullseye motion',
       'Every kind',
       'Only these kinds',
     ],
