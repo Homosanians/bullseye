@@ -7,7 +7,16 @@
  * Everything is in "along" pixels: the distance along the scale from its now end, which is down
  * a vertical scale and left from the right end of a horizontal one. One formula then serves both.
  */
-import { ZOOM_SPANS_MS, clampTop, clampZoom, spanOf, timeAt, type ScaleView } from './timeScale';
+import {
+  ZOOM_SPANS_MS,
+  clampLevel,
+  clampTop,
+  clampZoom,
+  spanAt,
+  spanOf,
+  timeAt,
+  type ScaleView,
+} from './timeScale';
 
 /** A pointer that moves no more than this many pixels is a tap, not a drag (a mouse). */
 export const TAP_SLOP_MOUSE_PX = 4;
@@ -160,24 +169,24 @@ export function zoomAround(
   heightPx: number,
   bounds: Bounds,
 ): ScaleView {
-  const level = clampZoom(zoom);
-  const span = ZOOM_SPANS_MS[level] ?? 0;
+  // The zoom may lie between two levels (the wheel's smooth zoom); it is not rounded here.
+  const level = clampLevel(zoom);
+  const span = spanAt(level);
   const topMs = anchorMs + (anchorAlong / Math.max(1, heightPx)) * span;
   return { zoom: level, topMs: clampWindow(topMs, span, bounds) };
 }
 
-/** A wheel with Ctrl held zooms by this many pixels of delta a level. */
-export const WHEEL_ZOOM_STEP_PX = 50;
+/** A wheel with Ctrl held zooms one level for this many pixels of delta: one notch of a mouse. */
+export const WHEEL_ZOOM_LEVEL_PX = 100;
 
 /**
- * Ctrl+wheel as zoom steps. A trackpad pinch arrives as many small deltas, a wheel notch as one
- * big one: the delta is summed until it makes a step. Up (a negative delta) is closer, which is
- * a step of -1; `rest` is what is left over.
+ * Ctrl+wheel (a trackpad's pinch too) as a change of zoom level, continuous: a trackpad's many
+ * small deltas zoom gently, a mouse notch one level. Up (a negative delta) is closer. One event
+ * never moves more than a level, however big its delta.
  */
-export function wheelZoomSteps(sum: number, deltaY: number): { steps: number; rest: number } {
-  const total = sum + deltaY;
-  const whole = Math.trunc(total / WHEEL_ZOOM_STEP_PX);
-  return { steps: whole, rest: total - whole * WHEEL_ZOOM_STEP_PX };
+export function wheelZoomLevels(deltaPx: number): number {
+  if (!Number.isFinite(deltaPx)) return 0;
+  return Math.max(-1, Math.min(1, deltaPx / WHEEL_ZOOM_LEVEL_PX));
 }
 
 /** Within this many pixels of an end of the track, a held handle scrolls the window. */

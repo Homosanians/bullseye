@@ -43,7 +43,7 @@ import {
   pinchZoom,
   scrolledTop,
   takesHandle,
-  wheelZoomSteps,
+  wheelZoomLevels,
   zoomAround,
   type Bounds,
 } from './scrollerGestures';
@@ -61,6 +61,7 @@ import {
   LABEL_MIN_PX,
   ZOOM_SPANS_MS,
   clampTop,
+  clampLevel,
   clampZoom,
   keyStepMs,
   minorTicks,
@@ -69,7 +70,8 @@ import {
   showMoment,
   spanOf,
   timeAt,
-  zoomBy,
+  easeLevel,
+  zoomEaseMs,
   type ScaleView,
 } from './timeScale';
 import { useNow } from './useNow';
@@ -370,8 +372,48 @@ function useExtent(
 
 /** Pixels per line of a wheel that reports lines (`deltaMode` 1), and per page (2). */
 const WHEEL_LINE_PX = 16;
-/** Ctrl+wheel deltas that come further apart than this are not one pinch. */
-const WHEEL_ZOOM_REST_MS = 300;
+/** After the last Ctrl+wheel event this long, the zoom settles on the nearest of the levels. */
+const WHEEL_SETTLE_MS = 200;
+
+/** True where the viewer asks for less motion, or where nothing can be animated (a test's page). */
+function prefersInstantZoom(): boolean {
+  if (typeof requestAnimationFrame !== 'function' || typeof window.matchMedia !== 'function') {
+    return true;
+  }
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+/**
+ * A change of zoom under way: from the level drawn when it was last asked for to its target,
+ * around a moment kept at its pixel (the pointer's, or the playhead's).
+ */
+class ZoomMotion {
+  from = 0;
+  target = 0;
+  startedAt = 0;
+  anchorMs = 0;
+  anchorAlong = 0;
+  /** The scale followed now when the zoom began: it follows it again if it reaches now. */
+  followsNow = false;
+  /** Cancels the next frame, while one is asked for. */
+  stop: (() => void) | null = null;
+  /** The wheel is still turning: the zoom settles on a level only when it stops. */
+  idle: ReturnType<typeof setTimeout> | null = null;
+
+  /** Changes what the motion is (it outlives the renders: a loop of frames reads it). */
+  set(change: Partial<Omit<ZoomMotion, 'set' | 'cancel'>>): this {
+    Object.assign(this, change);
+    return this;
+  }
+
+  /** No frame and no rest of the wheel waits on this motion any more. */
+  cancel(): void {
+    this.stop?.();
+    if (this.idle !== null) clearTimeout(this.idle);
+    this.stop = null;
+    this.idle = null;
+  }
+}
 
 /** A gesture on the track, from the press to the release. */
 type Gesture =
@@ -810,6 +852,13 @@ export function TimeScroller({
     onZoom?.(next);
   };
   /**
+   * The zoom drawn while it moves (between two levels), or null when it is the settled one. It
+   * is the scroller's own: the screen around it hears of a zoom only once it has settled, so
+   * that the frames of an animation draw the scale and nothing else.
+   */
+  const [shownZoom, setShownZoom] = useState<number | null>(null);
+  const level = shownZoom ?? zoom;
+  /**
    * The top of the scale, or null while it follows now. It is a number whenever a moment is
    * picked, the picture is held or a recording plays, so that moment stays where it is.
    */
@@ -827,8 +876,8 @@ export function TimeScroller({
     stopFlick: null,
     stopEdge: null,
   });
-  /** Ctrl+wheel deltas not yet a step, and when the last one came. */
-  const wheelZoom = useRef({ sum: 0, at: 0 });
+  /** The zoom moving toward its target (the wheel, the buttons, the keys), or null. */
+  const zoomMotion = useRef<ZoomMotion | null>(null);
   /** The pointer resting on the track: where, and the moment there. */
   const [hover, setHover] = useState<{ y: number } | null>(null);
   /** The pointer has rested on one spot long enough (or a touch has been held): the pill says more. */
@@ -881,7 +930,7 @@ export function TimeScroller({
     if (playbackAt !== null) {
       if (drag === null && !panning && !rangeOn && now - wheeledAt >= WHEEL_HOLD_MS) {
         const base = clampTop(top ?? now, now);
-        setTop(showMoment({ topMs: base, zoom }, playbackAt, now).topMs);
+        setTop(showMoment({ topMs: base, zoom: level }, playbackAt, now).topMs);
       } else if (top === null) {
         setTop(now);
       }
@@ -897,7 +946,7 @@ export function TimeScroller({
     setRangeFrom({ top });
     // The span in the middle of the window.
     const middle = (range.value.startMs + range.value.endMs) / 2;
-    setTop(clampTop(middle + spanOf({ topMs: now, zoom }) / 2, now));
+    setTop(clampTop(middle + spanOf({ topMs: now, zoom: level }) / 2, now));
   } else if (range === null && rangeFrom !== null) {
     setRangeFrom(null);
     // The window as it was, with the playhead in it: a tap during the range may have moved it
@@ -905,11 +954,11 @@ export function TimeScroller({
     setTop(
       rangeFrom.top === null || playbackAt === null
         ? rangeFrom.top
-        : showMoment({ topMs: clampTop(rangeFrom.top, now), zoom }, playbackAt, now).topMs,
+        : showMoment({ topMs: clampTop(rangeFrom.top, now), zoom: level }, playbackAt, now).topMs,
     );
   }
 
-  const view: ScaleView = { topMs: top === null ? now : clampTop(top, now), zoom };
+  const view: ScaleView = { topMs: top === null ? now : clampTop(top, now), zoom: level };
   const span = spanOf(view);
   const dragAt = drag === null ? null : drag === 'live' ? now : drag;
   const at = dragAt ?? playbackAt ?? heldAt ?? now;
@@ -936,9 +985,9 @@ export function TimeScroller({
   const oldest = extent?.oldestMs ?? null;
   const bounds: Bounds = { nowMs: now, oldestMs: oldest, horizonMs: COVERAGE_MAX_RANGE_MS };
   /** What the loops of a gesture read: they outlive the render that started them. */
-  const latest = useRef({ view, height, inset, bounds, now, live, playing, zoom, top });
+  const latest = useRef({ view, height, inset, bounds, now, live, playing, zoom, level, top });
   useEffect(() => {
-    latest.current = { view, height, inset, bounds, now, live, playing, zoom, top };
+    latest.current = { view, height, inset, bounds, now, live, playing, zoom, level, top };
   });
   const callbacks = useRef({ onPreview, onPreviewCancel, setZoom });
   useEffect(() => {
@@ -975,7 +1024,7 @@ export function TimeScroller({
     () => (loading ? unloadedSpans(view, loaded, now) : []),
     // `view` is made of `top`, `zoom` and `now`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [loading, loaded, top, zoom, now],
+    [loading, loaded, top, level, now],
   );
   const skeleton = skeletonBars(unloaded, view, height);
 
@@ -1002,15 +1051,21 @@ export function TimeScroller({
     motion.current.stopEdge?.();
     motion.current.stopEdge = null;
   };
-  /** Whatever moves the window by itself yields to the viewer's next touch, key or wheel. */
-  const stopMotion = () => {
+  /** Stops what carries the window along (a flick, an end's scrolling), not a zoom on its way. */
+  const stopMoves = () => {
     stopFlick();
     stopEdge();
+  };
+  /** Whatever moves the window by itself yields to the viewer's next touch, key or wheel. */
+  const stopMotion = () => {
+    stopMoves();
+    finishZoom();
   };
   useEffect(
     () => () => {
       motion.current.stopFlick?.();
       motion.current.stopEdge?.();
+      zoomMotion.current?.cancel();
     },
     [],
   );
@@ -1032,13 +1087,6 @@ export function TimeScroller({
     setTop(clampTop(showMoment(view, timeMs, now).topMs, now));
     onPlayAt?.(Math.round(timeMs));
   };
-  const zoomTo = (direction: -1 | 1) => {
-    stopMotion();
-    const next = zoomBy(view, direction, at, now);
-    setZoom(next.zoom);
-    setTop(live && top === null ? null : clampTop(next.topMs, now));
-  };
-
   /** What the pointer is at: live near the top of a scale that follows now, else a moment. */
   const targetOf = (y: number): number | 'live' => {
     if (y <= LIVE_SNAP_PX && top === null && !playing) return 'live';
@@ -1049,6 +1097,85 @@ export function TimeScroller({
   /** The top to set for a window that is `next`: a live scale that reaches now follows it again. */
   const settleTop = (next: number, followsNow: boolean) => {
     setTop(followsNow && next >= latest.current.now ? null : next);
+  };
+
+  /** Draws the scale at zoom `at` (maybe between two levels), with the motion's anchor kept at its pixel. */
+  const drawZoom = (at: number, moving: ZoomMotion) => {
+    const here = latest.current;
+    const next = zoomAround(at, moving.anchorMs, moving.anchorAlong, here.height, here.bounds);
+    setShownZoom(next.zoom);
+    settleTop(next.topMs, moving.followsNow);
+  };
+  /** The zoom has arrived on a level: the screen around is told, and the scale draws it as its own. */
+  const commitZoom = (moving: ZoomMotion) => {
+    moving.cancel();
+    if (zoomMotion.current === moving) zoomMotion.current = null;
+    const settled = clampZoom(moving.target);
+    drawZoom(settled, moving);
+    setShownZoom(null);
+    if (settled !== latest.current.zoom) callbacks.current.setZoom(settled);
+  };
+  /**
+   * Moves the drawn zoom toward the motion's target: eased over a few frames, or at once for a
+   * viewer who asks for reduced motion. A new target (another wheel event) takes over from where
+   * the zoom is drawn, so the motion never jumps.
+   */
+  const runZoom = (moving: ZoomMotion) => {
+    const duration = zoomEaseMs(prefersInstantZoom());
+    if (duration === 0) {
+      moving.stop?.();
+      moving.set({ stop: null });
+      if (moving.idle === null) commitZoom(moving);
+      else drawZoom(moving.target, moving);
+      return;
+    }
+    if (moving.stop !== null) return;
+    const frame = () => {
+      moving.set({ stop: null });
+      if (zoomMotion.current !== moving) return;
+      const at = easeLevel(moving.from, moving.target, frameClock() - moving.startedAt, duration);
+      if (at === moving.target && moving.idle === null) {
+        commitZoom(moving);
+        return;
+      }
+      drawZoom(at, moving);
+      if (at !== moving.target) moving.set({ stop: nextFrame(frame) });
+    };
+    moving.set({ stop: nextFrame(frame) });
+  };
+  /** Aims the zoom at `target` from the level drawn now, keeping `anchorMs` at `anchorAlong`. */
+  const aimZoom = (target: number, anchorMs: number, anchorAlong: number, followsNow: boolean) => {
+    const moving = (zoomMotion.current ?? new ZoomMotion()).set({
+      from: latest.current.level,
+      target: clampLevel(target),
+      startedAt: frameClock(),
+      anchorMs,
+      anchorAlong,
+      followsNow,
+    });
+    zoomMotion.current = moving;
+    return moving;
+  };
+  /** A zoom on its way stops where it is, on the nearest level: the viewer has taken the scale. */
+  const finishZoom = () => {
+    const moving = zoomMotion.current;
+    if (moving === null) return;
+    commitZoom(moving.set({ target: latest.current.level }));
+  };
+  /** One level finer (-1) or coarser (+1), from the buttons or the keys, keeping the playhead where it is. */
+  const zoomTo = (direction: -1 | 1) => {
+    stopMoves();
+    const moving = zoomMotion.current;
+    const base = moving === null ? zoom : clampZoom(moving.target);
+    const target = clampZoom(base + direction);
+    if (target === base && moving === null) return;
+    // A button's step does not wait for a wheel to rest.
+    if (moving !== null && moving.idle !== null) {
+      clearTimeout(moving.idle);
+      moving.set({ idle: null });
+    }
+    const along = positionOf(at, view, height);
+    runZoom(aimZoom(target, at, along, live && top === null));
   };
 
   /**
@@ -1183,32 +1310,36 @@ export function TimeScroller({
       // Over the scale the wheel is the scale's, whether or not it can move on: never the page's.
       event.preventDefault();
       const here = latest.current;
-      stopMotion();
       const lines = event.deltaMode === 1 ? WHEEL_LINE_PX : event.deltaMode === 2 ? here.height : 1;
       if (event.ctrlKey) {
-        const sum = wheelZoom.current;
-        const at = frameClock();
-        if (at - sum.at > WHEEL_ZOOM_REST_MS) sum.sum = 0;
-        sum.at = at;
-        const { steps, rest } = wheelZoomSteps(sum.sum, event.deltaY * lines);
-        sum.sum = rest;
-        const level = clampZoom(here.zoom + steps);
-        if (steps === 0 || level === clampZoom(here.zoom)) return;
+        // A smooth zoom around the pointer: the delta moves the target, the drawn zoom eases
+        // after it, and once the wheel rests the zoom settles on the nearest level.
+        stopMoves();
+        const change = wheelZoomLevels(event.deltaY * lines);
+        const aimed = zoomMotion.current?.target ?? here.level;
+        const target = clampLevel(aimed + change);
+        if (change === 0 || (target === aimed && zoomMotion.current === null)) return;
         const box = node.getBoundingClientRect();
         const along =
           (horizontal ? box.right - event.clientX : event.clientY - box.top) - here.inset;
-        const next = zoomAround(
-          level,
-          timeAt(along, here.view, here.height),
-          along,
-          here.height,
-          here.bounds,
-        );
-        callbacks.current.setZoom(next.zoom);
-        settleTop(next.topMs, here.live);
+        const moving = aimZoom(target, timeAt(along, here.view, here.height), along, here.live);
+        if (moving.idle !== null) clearTimeout(moving.idle);
+        const idle = setTimeout(() => {
+          if (zoomMotion.current !== moving) return;
+          moving.set({
+            idle: null,
+            from: latest.current.level,
+            target: clampZoom(moving.target),
+            startedAt: frameClock(),
+          });
+          runZoom(moving);
+        }, WHEEL_SETTLE_MS);
+        moving.set({ idle });
+        runZoom(moving);
         setWheeledAt(here.now);
         return;
       }
+      stopMotion();
       // A horizontal scale answers a sideways wheel too: to the right is later.
       const delta =
         horizontal && Math.abs(event.deltaX) > Math.abs(event.deltaY)
@@ -1399,7 +1530,7 @@ export function TimeScroller({
           if (isTap(pressDistance(g, event), g.type)) return;
           g.moved = true;
         }
-        followHandle(g, g.top === null ? view : { topMs: g.top, zoom });
+        followHandle(g, g.top === null ? view : { topMs: g.top, zoom: level });
         if (edgeScroll(g.rawAlong, height + 2 * inset) !== 0) scrollAtEdge();
         return;
       }
@@ -1595,8 +1726,8 @@ export function TimeScroller({
           type="button"
           className={styles.scrollerZoomButton}
           aria-label="Zoom out"
-          title="Zoom out"
-          disabled={zoom >= ZOOM_SPANS_MS.length - 1}
+          title="Zoom out (Ctrl + scroll)"
+          disabled={level >= ZOOM_SPANS_MS.length - 1}
           onClick={() => {
             zoomTo(1);
           }}
@@ -1607,7 +1738,7 @@ export function TimeScroller({
           <span
             className={styles.scrollerZoomFill}
             style={{
-              width: `${(100 * (ZOOM_SPANS_MS.length - 1 - zoom)) / (ZOOM_SPANS_MS.length - 1)}%`,
+              width: `${(100 * (ZOOM_SPANS_MS.length - 1 - level)) / (ZOOM_SPANS_MS.length - 1)}%`,
             }}
           />
         </span>
@@ -1615,8 +1746,8 @@ export function TimeScroller({
           type="button"
           className={styles.scrollerZoomButton}
           aria-label="Zoom in"
-          title="Zoom in"
-          disabled={zoom <= 0}
+          title="Zoom in (Ctrl + scroll)"
+          disabled={level <= 0}
           onClick={() => {
             zoomTo(-1);
           }}

@@ -98,6 +98,9 @@ const bottom = () => Number(slider().getAttribute('aria-valuemin'));
 /** Now as the scale has it: it ticks once a second. */
 const newest = () => Number(slider().getAttribute('aria-valuemax'));
 const HOUR_MS = 60 * MINUTE;
+/** How much time the scale shows, and its top, as drawn. */
+const span = () => Number(slider().getAttribute('data-span'));
+const top = () => Number(slider().getAttribute('data-top'));
 
 /** The playhead at 30 minutes ago, as Playback has it. */
 function inPlayback(props: Partial<TimeScrollerProps> = {}) {
@@ -492,7 +495,14 @@ test('Ctrl+wheel zooms and keeps the page from zooming; the plain wheel only scr
   const kept = fireEvent.wheel(slider(), { deltaY: -100, ctrlKey: true, clientY: y(30) });
   // The page's own zoom is prevented: dispatch reports that.
   expect(kept).toBe(false);
-  expect(onZoom).toHaveBeenLastCalledWith(1);
+  // A notch is a level: an hour to half an hour, drawn at once (a test's page has no motion).
+  expect(span()).toBe(30 * MINUTE);
+  // The screen around hears of it once the wheel has rested.
+  expect(onZoom).not.toHaveBeenCalled();
+  act(() => {
+    vi.advanceTimersByTime(250);
+  });
+  expect(onZoom).toHaveBeenLastCalledWith(2);
 
   onZoom.mockClear();
   const plain = fireEvent.wheel(slider(), { deltaY: 100 });
@@ -509,17 +519,94 @@ test('the wheel over the scroller outside its scale is consumed too', () => {
   );
 });
 
-test('small Ctrl+wheel deltas, as a trackpad pinch sends them, add up to a step', () => {
+test('small Ctrl+wheel deltas, as a trackpad pinch sends them, zoom gently and settle on a level', () => {
   measure();
   const { onZoom } = scroller();
 
-  for (let index = 0; index < 4; index++) {
+  let last = span();
+  for (let index = 0; index < 6; index++) {
     fireEvent.wheel(slider(), { deltaY: -10, ctrlKey: true, clientY: y(30) });
+    // Each small delta is a small step closer, not a jump between levels.
+    expect(span()).toBeLessThan(last);
+    expect(span()).toBeGreaterThan(30 * MINUTE);
+    last = span();
   }
   expect(onZoom).not.toHaveBeenCalled();
-  fireEvent.wheel(slider(), { deltaY: -10, ctrlKey: true, clientY: y(30) });
+  act(() => {
+    vi.advanceTimersByTime(250);
+  });
+  // 0.6 of a level closer: it settles on the nearest level, half an hour.
   expect(onZoom).toHaveBeenCalledTimes(1);
   expect(onZoom).toHaveBeenLastCalledWith(2);
+  expect(span()).toBe(30 * MINUTE);
+});
+
+test('Ctrl+wheel keeps the time under the pointer where it is', () => {
+  measure();
+  scroller();
+  const pointer = y(45);
+  const under = () => top() - ((pointer - 12) / 600) * span();
+  const before = under();
+  fireEvent.wheel(slider(), { deltaY: -40, ctrlKey: true, clientY: pointer });
+  expect(Math.abs(under() - before)).toBeLessThan(1000);
+  act(() => {
+    vi.advanceTimersByTime(250);
+  });
+  expect(Math.abs(under() - before)).toBeLessThan(1000);
+});
+
+test('with motion allowed, the zoom grows over a few frames and settles on the level', () => {
+  measure();
+  const reduce = { matches: false };
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn(() => ({
+      get matches() {
+        return reduce.matches;
+      },
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })),
+  );
+  try {
+    const { onZoom } = scroller();
+    fireEvent.wheel(slider(), { deltaY: -100, ctrlKey: true, clientY: y(30) });
+    // Nothing drawn before the first frame.
+    expect(span()).toBe(HOUR_MS);
+    act(() => {
+      vi.advanceTimersByTime(40);
+    });
+    const during = span();
+    expect(during).toBeLessThan(HOUR_MS);
+    expect(during).toBeGreaterThan(30 * MINUTE);
+    act(() => {
+      vi.advanceTimersByTime(400);
+    });
+    expect(span()).toBe(30 * MINUTE);
+    expect(onZoom).toHaveBeenLastCalledWith(2);
+
+    // The buttons ease the same way.
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom out' }));
+    expect(span()).toBe(30 * MINUTE);
+    act(() => {
+      vi.advanceTimersByTime(40);
+    });
+    expect(span()).toBeGreaterThan(30 * MINUTE);
+    expect(span()).toBeLessThan(HOUR_MS);
+    act(() => {
+      vi.advanceTimersByTime(400);
+    });
+    expect(span()).toBe(HOUR_MS);
+    expect(onZoom).toHaveBeenLastCalledWith(3);
+
+    // Reduced motion: the button's change is there at once.
+    reduce.matches = true;
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
+    expect(span()).toBe(30 * MINUTE);
+    expect(onZoom).toHaveBeenLastCalledWith(2);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 test('every way a gesture can be cancelled seeks nowhere', () => {
