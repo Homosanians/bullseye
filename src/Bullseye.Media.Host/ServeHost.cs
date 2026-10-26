@@ -88,7 +88,9 @@ internal static class FeedCallGate
         string? header = context.Request.Headers.Authorization;
         string? presented = header is not null && header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? header["Bearer ".Length..].Trim() : null;
 
-        // The key is looked at only for a call that presents a token: the control plane's calls never do.
+        // The key is looked at only for a call that presents a bearer token: the control plane's gRPC calls never do, its video
+        // requests do (their media ticket), and the AI host's do. A token that is not the key's reads the file again at most
+        // every AiTokenCheck.RetryEvery, so this costs a request nothing but a comparison.
         bool isAi = presented is not null && ai.IsAiHost(presented);
         if (onFeedSocket)
         {
@@ -135,66 +137,75 @@ internal sealed class FeedHealth
 
 /// <summary>
 /// The AI host's identity as the media core checks it (D21). The key is the AI host's file: the media core never makes it
-/// and never waits on its lock, so nothing about it can stop recording. It is read when a call presents a token, kept once
-/// it could be used, and read again at most every <see cref="RetryEvery"/> while it is missing or unusable. An unusable
-/// one refuses every token, is said once at Error and stands in the status (<see cref="FeedHealth"/>).
+/// and never waits on its lock, so nothing about it can stop recording. It is read at the start, and again when a token
+/// is presented that the key read last does not match, at most every <see cref="RetryEvery"/>: so a key that appears, is
+/// replaced (restored from a backup, made again after it was removed) or goes is taken up within seconds, with no restart.
+/// An unusable one refuses every token, is said once at Error and stands in the status (<see cref="FeedHealth"/>).
 /// </summary>
 internal sealed class AiTokenCheck(string keyDirectory, TimeProvider time, FeedHealth health, ILogger logger)
 {
-    /// <summary>How long a missing or unusable key is believed before the file is looked at again.</summary>
+    /// <summary>How long the key read last is believed, for a token it does not match, before the file is read again.</summary>
     public static readonly TimeSpan RetryEvery = TimeSpan.FromSeconds(5);
 
     private readonly Lock _gate = new();
     private AiIdentity? _identity;
     private long _nextLook;
-    private bool _looked;
+    private bool _armed;
     private string? _said;
 
-    /// <summary>True when <paramref name="token"/> is the AI host's token as its key file holds it now.</summary>
-    public bool IsAiHost(string? token) => Current() is { } identity && identity.IsAiHost(token);
-
-    private AiIdentity? Current()
+    /// <summary>
+    /// True when <paramref name="token"/> is the AI host's token. A token the key read last does not match reads the file
+    /// again, unless it was read less than <see cref="RetryEvery"/> ago.
+    /// </summary>
+    public bool IsAiHost(string? token)
     {
-        if (Volatile.Read(ref _identity) is { } known)
+        if (string.IsNullOrEmpty(token))
         {
-            return known;
+            return false;
         }
 
+        if (Volatile.Read(ref _identity) is { } known && known.IsAiHost(token))
+        {
+            return true;
+        }
+
+        return Look(rateLimited: true) is { } fresh && fresh.IsAiHost(token);
+    }
+
+    /// <summary>Reads the key now, whatever the last read: at the start, so that one that cannot be used is in the status at once.</summary>
+    public void LookNow() => Look(rateLimited: false);
+
+    private AiIdentity? Look(bool rateLimited)
+    {
         lock (_gate)
         {
-            if (_identity is not null)
-            {
-                return _identity;
-            }
-
             long now = time.GetTimestamp();
-            if (_looked && now < _nextLook)
+            if (rateLimited)
             {
-                return null;
+                if (_armed && now < _nextLook)
+                {
+                    return _identity;
+                }
+
+                _armed = true;
+                _nextLook = now + (long)(RetryEvery.TotalSeconds * time.TimestampFrequency);
             }
 
-            if (AiIdentity.TryLoad(keyDirectory, out AiIdentity? identity, out string? problem))
-            {
-                health.KeyProblem = null;
-                Volatile.Write(ref _identity, identity);
-                return identity;
-            }
-
-            // A file that is not there yet is looked for at the next call (the AI host may be making it now); only one that
-            // is there and cannot be used waits a while before it is read again.
-            _looked = problem is not null;
-            _nextLook = now + (long)(RetryEvery.TotalSeconds * time.TimestampFrequency);
+            // What the file holds now is the key: one that went or cannot be used any more admits nobody.
+            bool loaded = AiIdentity.TryLoad(keyDirectory, out AiIdentity? identity, out string? problem);
+            Volatile.Write(ref _identity, loaded ? identity : null);
             health.KeyProblem = problem;
             if (problem is not null && problem != _said)
             {
-                _said = problem;
                 HostLog.FeedKeyUnusable(logger, problem);
             }
 
-            return null;
+            _said = problem;
+            return _identity;
         }
     }
 }
+
 
 /// <summary>The saved configuration as it was read at the start: null when there was none or it could not be used.</summary>
 internal sealed record SavedAtStart(CoreConfiguration? Configuration, bool Unreadable, IReadOnlyList<AppliedCamera> Cameras);
@@ -482,7 +493,7 @@ public static class ServeHost
 
         // The AI host's key is looked at once now, so that one that cannot be used is in the status from the start.
         AiTokenCheck ai = app.Services.GetRequiredService<AiTokenCheck>();
-        _ = ai.IsAiHost(null);
+        ai.LookNow();
         app.Use(async (context, next) =>
         {
             if (FeedCallGate.Refusal(context, ai) is { } refusal)

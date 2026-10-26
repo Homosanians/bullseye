@@ -37,7 +37,7 @@ export const HEALTH_LABELS: Readonly<Record<string, string>> = {
   'configuration-not-saved': 'Recorder could not save its settings',
   'write-queue-budget-too-small': 'Write queue too small for a camera',
   'index-incomplete': 'Recordings cannot all be read',
-  'analysis-feed-unavailable': 'AI host cannot be fed',
+  'analysis-feed-unavailable': "Detection can't receive video",
   'retention-short-history': 'Short recording history',
   'camera-clock-rate-corrected': 'Camera clock corrected',
 };

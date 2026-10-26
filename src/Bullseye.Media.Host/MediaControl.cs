@@ -302,7 +302,7 @@ public sealed class MediaControl
 
         if (FeedProblem?.Invoke() is { } feedProblem)
         {
-            alerts.Add((Alert("analysis-feed-unavailable", Wire.AlertSeverity.Warning, $"The recorder records as before, but cannot feed the AI host: {feedProblem}.", string.Empty), null));
+            alerts.Add((Alert("analysis-feed-unavailable", Wire.AlertSeverity.Warning, $"The recorder records as before, but cannot pass video to detection: {feedProblem}. The installation guide says what to check.", string.Empty), null));
         }
 
         if (Volatile.Read(ref _saveFailing))
