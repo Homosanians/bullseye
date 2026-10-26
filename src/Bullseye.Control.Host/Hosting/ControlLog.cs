@@ -166,6 +166,10 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Debug, Message = "PTZ velocity for device {Id}: pan {Pan} tilt {Tilt} zoom {Zoom} in {Space}")]
     public static partial void PtzVelocitySent(ILogger logger, string id, double pan, double tilt, double zoom, string space);
 
+    // PTZ round 2 review: the same for a relative or an absolute move (a step, a click to move): the translation or position sent and its space.
+    [LoggerMessage(Level = LogLevel.Debug, Message = "PTZ {Kind} move for device {Id}: pan {Pan} tilt {Tilt} zoom {Zoom} in {Space}")]
+    public static partial void PtzStepSent(ILogger logger, string id, string kind, double? pan, double? tilt, double? zoom, string space);
+
     // PTZ round 2: where the time of one move went, from the request to the camera's answer.
     [LoggerMessage(Level = LogLevel.Debug, Message = "PTZ move of device {Id}: prepare {Prepare} ms, queue {Queue} ms, send {Send} ms, sent {Sent}")]
     public static partial void PtzMoveTimed(ILogger logger, string id, long prepare, long queue, long send, bool sent);

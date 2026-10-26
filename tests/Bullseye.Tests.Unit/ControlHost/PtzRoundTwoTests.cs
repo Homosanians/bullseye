@@ -64,7 +64,7 @@ public class PtzRoundTwoTests(Xunit.Abstractions.ITestOutputHelper output)
         SessionIdle = TimeSpan.FromSeconds(5),
     };
 
-    private static async Task<Rig> RigAsync(SimulatedCamera camera)
+    private static async Task<Rig> RigAsync(SimulatedCamera camera, PtzOptions? options = null)
     {
         var responder = new OnvifResponder(camera, TimeProvider.System);
         var bodies = new ConcurrentQueue<string>();
@@ -73,7 +73,7 @@ public class PtzRoundTwoTests(Xunit.Abstractions.ITestOutputHelper output)
             services.RemoveAll<OnvifConnector>();
             services.AddSingleton<OnvifConnector>(_ => _ => new Recorder(bodies, new SimulatedCameraHandler(responder)));
             services.RemoveAll<PtzOptions>();
-            services.AddSingleton(Fast());
+            services.AddSingleton(options ?? Fast());
         });
         await host.SignInAsync();
         host.Services.GetRequiredService<CameraStore>().Add(
@@ -153,14 +153,15 @@ public class PtzRoundTwoTests(Xunit.Abstractions.ITestOutputHelper output)
         var clock = Stopwatch.StartNew();
         await PostAsync(rig, "stop");
         TimeSpan stopTook = clock.Elapsed;
-        JsonElement moved = await moving;
-        PtzPosition first = await PositionAsync(rig.Responder);
-        await Task.Delay(300);
 
+        // Not a time bound (a loaded machine would make one flaky): the stop was answered while the camera had answered only the first move, not the second.
+        int answeredWhenStopped = rig.Responder.LateMovesAnswered;
+        JsonElement moved = await moving;
         output.WriteLine($"stop behind a move the camera answers in 2 s: {stopTook.TotalMilliseconds:F0} ms");
-        Assert.True(stopTook < TimeSpan.FromSeconds(1), $"the stop waited {stopTook.TotalMilliseconds} ms behind the move");
+        Assert.Equal(1, answeredWhenStopped);
+        Assert.Contains("Stop", rig.Calls);
         Assert.True(moved.GetProperty("superseded").GetBoolean());
-        Assert.Equal(first, await PositionAsync(rig.Responder));
+        Assert.False(rig.Responder.PtzMoving, "the camera was left moving");
     }
 
     [Fact]
@@ -192,6 +193,93 @@ public class PtzRoundTwoTests(Xunit.Abstractions.ITestOutputHelper output)
         Assert.True(moved.GetProperty("ok").GetBoolean());
         Assert.True(centred.GetProperty("superseded").GetBoolean());
         await PostAsync(rig, "stop");
+    }
+
+    [Theory]
+    [InlineData("nudge", "{\"pan\":1}", "{\"pan\":-1}")]
+    [InlineData("center", "{\"x\":0.9,\"y\":0.5}", "{\"x\":0.1,\"y\":0.5}")]
+    public async Task Two_quick_steps_or_centrings_on_a_slow_camera_are_latest_wins_and_never_a_busy_answer(string path, string first, string second)
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzSlowMoves);
+
+        Task<JsonElement> earlier = PostAsync(rig, path, JsonDocument.Parse(first).RootElement);
+        await Task.Delay(200);
+        JsonElement later = await PostAsync(rig, path, JsonDocument.Parse(second).RootElement);
+        JsonElement taken = await earlier;
+
+        Assert.True(later.GetProperty("ok").GetBoolean());
+        Assert.False(later.GetProperty("superseded").GetBoolean());
+        Assert.True(taken.GetProperty("superseded").GetBoolean());
+    }
+
+    [Fact]
+    public async Task A_preset_chosen_while_another_still_travels_takes_over_from_it()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull with { Ptz = new SimulatedPtz { MoveTime = TimeSpan.FromSeconds(3) } });
+
+        Task<JsonElement> earlier = PostAsync(rig, "presets/slot:1/go");
+        await Task.Delay(300);
+        JsonElement later = await PostAsync(rig, "presets/slot:2/go");
+        JsonElement taken = await earlier;
+
+        Assert.True(taken.GetProperty("superseded").GetBoolean());
+        Assert.False(later.GetProperty("superseded").GetBoolean());
+    }
+
+    [Fact]
+    public async Task A_preset_travel_that_runs_past_its_own_limit_is_a_timeout_and_not_superseded()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull with { Ptz = new SimulatedPtz { MoveTime = TimeSpan.FromSeconds(5) } }, new PtzOptions { MinInterval = TimeSpan.Zero, MinMove = TimeSpan.Zero, DirectionGap = TimeSpan.Zero, VerifyPoll = TimeSpan.FromMilliseconds(15), VerifyAttempts = 2000, IdleHomeTimer = false, ReadInterval = TimeSpan.Zero, SessionIdle = TimeSpan.FromSeconds(5) });
+
+        Task<JsonElement> going = PostAsync(rig, "presets/slot:1/go", expected: HttpStatusCode.GatewayTimeout);
+        await Task.Delay(300);
+
+        // The script's limit runs on the host's clock, which the test moves.
+        rig.Host.Time.Advance(new PtzOptions().ScriptLimit + TimeSpan.FromSeconds(1));
+        JsonElement timedOut = await going;
+
+        Assert.Equal("The camera took too long to finish", timedOut.GetProperty("title").GetString());
+    }
+
+    [Fact]
+    public async Task A_stop_with_let_go_keeps_a_tap_moving_for_the_minimum_and_a_plain_stop_goes_at_once()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull, new PtzOptions { MinInterval = TimeSpan.Zero, DirectionGap = TimeSpan.Zero, MinMove = TimeSpan.FromMilliseconds(400), IdleHomeTimer = false, ReadInterval = TimeSpan.Zero, SessionIdle = TimeSpan.FromSeconds(5) });
+        await PostAsync(rig, "move", new { pan = 0.5, timeoutMs = 1000 });
+
+        // A plain stop (an exit): at once, the clock not moved.
+        await PostAsync(rig, "stop");
+
+        await PostAsync(rig, "move", new { pan = 0.5, timeoutMs = 1000 });
+        Task<JsonElement> letGo = PostAsync(rig, "stop?letGo=true");
+        await Task.Delay(300);
+        Assert.False(letGo.IsCompleted);
+        rig.Host.Time.Advance(TimeSpan.FromMilliseconds(400));
+        await letGo.WaitAsync(TimeSpan.FromSeconds(30));
+    }
+
+    [Fact]
+    public async Task The_reserved_client_of_the_test_is_not_taken_from_a_header()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
+
+        await PostAsync(rig, "move", new { pan = 0.2, timeoutMs = 300 }, client: PtzHolder.TestClient);
+
+        Assert.Null(rig.Host.Services.GetRequiredService<PtzLeases>().Current("gate")!.Holder.Client);
+        await PostAsync(rig, "stop");
+    }
+
+    [Fact]
+    public async Task A_global_move_mode_the_camera_lacks_falls_back_to_auto_and_a_camera_s_own_is_refused()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzDefaultCrossed);
+        rig.Host.Services.GetRequiredService<SettingsStore>().UpdateGlobal(new Dictionary<string, JsonElement> { ["ptz.move_mode"] = JsonDocument.Parse("\"fov\"").RootElement });
+
+        JsonElement fallback = await PostAsync(rig, "center", new { x = 0.9, y = 0.5 });
+        SetCamera(rig, "ptz.move_mode", "\"fov\"");
+        await PostAsync(rig, "center", new { x = 0.9, y = 0.5 }, HttpStatusCode.UnprocessableEntity);
+
+        Assert.Equal("proportional", fallback.GetProperty("method").GetString());
     }
 
     // ---- 3: the holder is the person and the tab
@@ -261,23 +349,20 @@ public class PtzRoundTwoTests(Xunit.Abstractions.ITestOutputHelper output)
     {
         await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
         SetCamera(rig, "ptz.move_mode", "\"generic\"");
-        PtzPosition start = await PositionAsync(rig.Responder);
-
         JsonElement centred = await PostAsync(rig, "center", new { x = 0.1, y = 0.5 });
+        string pulse = Assert.Single(rig.Bodies, body => body.Contains("<ContinuousMove", StringComparison.Ordinal));
 
-        // The camera's own timeout ends the pulse on its clock; the box's stop follows on the host's, which the test moves.
-        await Task.Delay(1200);
+        // The box's stop follows the pulse's length on the host's clock, which the test moves (no wall-clock wait).
         rig.Host.Time.Advance(TimeSpan.FromSeconds(2));
-        for (int i = 0; i < 300 && !rig.Calls.Contains("Stop"); i++)
+        for (int i = 0; i < 500 && !rig.Calls.Contains("Stop"); i++)
         {
             await Task.Delay(10);
         }
 
-        PtzPosition after = await PositionAsync(rig.Responder);
-
         Assert.Equal("pulse", centred.GetProperty("method").GetString());
-        Assert.True(after.Pan < start.Pan - 0.05);
-        Assert.Equal(start.Tilt!.Value, after.Tilt!.Value, 0.005);
+        // Left, at the pulse speed, no tilt, for about a second (a click 0.4 of the picture from the middle).
+        Assert.Contains($"x=\"-{PtzGeometry.PulseSpeed}\" y=\"0\"", pulse, StringComparison.Ordinal);
+        Assert.Matches("<Timeout>PT(0\\.[4-9]\\d*|1(\\.[0-2]\\d*)?)S</Timeout>", pulse);
         Assert.Contains("Stop", rig.Calls);
         Assert.DoesNotContain("RelativeMove", rig.Calls);
     }

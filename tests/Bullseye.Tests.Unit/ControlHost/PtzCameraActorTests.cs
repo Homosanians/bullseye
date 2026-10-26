@@ -439,6 +439,50 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_newer_step_takes_over_from_the_step_that_runs_and_from_one_that_waits_without_a_busy_answer()
+    {
+        _options = new PtzOptions { MinInterval = TimeSpan.Zero, DirectionGap = TimeSpan.Zero, ScriptWait = TimeSpan.FromMilliseconds(300) };
+        PtzScriptHandle first = await Actor.BeginScriptAsync(CancellationToken.None, yieldsToMoves: true);
+
+        // Two more come while the first runs: the newest takes over from both, at once and not after the script wait.
+        Task<PtzScriptHandle> second = Actor.BeginScriptAsync(CancellationToken.None, yieldsToMoves: true);
+        Task<PtzScriptHandle> third = Actor.BeginScriptAsync(CancellationToken.None, yieldsToMoves: true);
+        Assert.True(first.Token.IsCancellationRequested);
+        Assert.False(first.TimedOut);
+        first.Dispose();
+
+        using PtzScriptHandle newest = await third.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.False(newest.Token.IsCancellationRequested);
+        using PtzScriptHandle skipped = await second.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.True(skipped.Token.IsCancellationRequested);
+    }
+
+    [Fact]
+    public async Task A_step_behind_a_script_that_does_not_yield_is_still_told_it_is_busy()
+    {
+        _options = new PtzOptions { MinInterval = TimeSpan.Zero, DirectionGap = TimeSpan.Zero, ScriptWait = TimeSpan.FromMilliseconds(200) };
+        using PtzScriptHandle save = await Actor.BeginScriptAsync(CancellationToken.None);
+
+        PtzProblemException busy = await Assert.ThrowsAsync<PtzProblemException>(() => Actor.BeginScriptAsync(CancellationToken.None, yieldsToMoves: true));
+
+        Assert.Equal(409, busy.Status);
+        Assert.False(save.Token.IsCancellationRequested);
+    }
+
+    [Fact]
+    public async Task A_script_that_runs_past_its_limit_says_it_timed_out_and_not_that_it_was_taken_over()
+    {
+        using PtzScriptHandle script = await Actor.BeginScriptAsync(CancellationToken.None, TimeSpan.FromSeconds(1), yieldsToMoves: true);
+        await _time.UntilAsync(time => time.ActiveTimers >= 1);
+
+        _time.Advance(TimeSpan.FromSeconds(1));
+        await IdleAsync();
+
+        Assert.True(script.Token.IsCancellationRequested);
+        Assert.True(script.TimedOut);
+    }
+
+    [Fact]
     public async Task A_person_s_move_takes_over_from_a_step_or_a_preset_travel_but_not_from_a_script_that_does_not_yield()
     {
         using (PtzScriptHandle step = await Actor.BeginScriptAsync(CancellationToken.None, yieldsToMoves: true))

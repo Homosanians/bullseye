@@ -222,20 +222,21 @@ public class PtzSafetyTests
     }
 
     [Fact]
-    public async Task A_second_multi_step_action_is_turned_away_with_409_after_the_wait()
+    public async Task A_preset_travel_behind_an_action_that_does_not_yield_is_turned_away_with_409_after_the_wait()
     {
+        // PTZ round 2 review (I1): a person's steps, centrings and preset travels are latest wins among themselves; only an action that must not be cut
+        // short (a save, the test) still turns them away.
         var options = new PtzOptions { MinInterval = TimeSpan.Zero, MinMove = TimeSpan.Zero, VerifyPoll = TimeSpan.FromMilliseconds(15), VerifyAttempts = 200, IdleHomeTimer = false, ReadInterval = TimeSpan.Zero, ScriptWait = TimeSpan.FromMilliseconds(300), SessionIdle = TimeSpan.FromSeconds(5) };
-        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull with { Ptz = new SimulatedPtz { MoveTime = TimeSpan.FromSeconds(2) } }, options: options);
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull, options: options);
         await rig.Client.GetAsync(Base + "presets");
+        using PtzScriptHandle saving = await rig.Host.Services.GetRequiredService<PtzService>().ActorForTests("gate").BeginScriptAsync(CancellationToken.None);
 
-        Task<HttpResponseMessage> first = rig.Client.PostAsJsonAsync(Base + "presets/slot:1/go", new { });
-        await Task.Delay(150);
         using HttpResponseMessage second = await rig.Client.PostAsJsonAsync(Base + "presets/slot:2/go", new { });
         JsonElement body = JsonDocument.Parse(await second.Content.ReadAsStringAsync()).RootElement;
 
         Assert.Equal(HttpStatusCode.Conflict, second.StatusCode);
         Assert.Equal("Another PTZ action is running on this camera", body.GetProperty("title").GetString());
-        Assert.Equal(HttpStatusCode.OK, (await first.WaitAsync(TimeSpan.FromSeconds(20))).StatusCode);
+        Assert.Equal("action", body.GetProperty("heldBy").GetString());
     }
 
     // ---- the camera's actor: a lost client, a sign-out, a delete

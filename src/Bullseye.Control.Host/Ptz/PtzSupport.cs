@@ -151,7 +151,7 @@ public sealed class PtzRoundTrips
 }
 
 /// <summary>A PTZ request that is answered with a problem: the status, the type, and the words, in this box's own.</summary>
-public sealed class PtzProblemException : Exception
+public class PtzProblemException : Exception
 {
     public PtzProblemException(int status, string type, string title, string? detail = null, IReadOnlyDictionary<string, object?>? extensions = null, IReadOnlyList<FieldError>? errors = null)
         : base(title)
@@ -192,6 +192,18 @@ public sealed class PtzProblemException : Exception
 
     /// <summary>The box is shutting down: no camera is driven any more.</summary>
     public static PtzProblemException Closed() => new(StatusCodes.Status503ServiceUnavailable, Problems.MediaUnavailable, "The box is shutting down", "Try again in a moment.");
+}
+
+/// <summary>
+/// A PTZ action that a stop or a newer action of the same person took over before it finished (PTZ round 2). An action route answers it as 200
+/// <c>superseded</c>; any other route as the 409 <c>ptz-stopped</c>.
+/// </summary>
+public sealed class PtzSupersededException : PtzProblemException
+{
+    public PtzSupersededException()
+        : base(StatusCodes.Status409Conflict, Problems.PtzStopped, "A stop or a newer command took the place of this one", "Nothing failed. The camera does what was asked last.")
+    {
+    }
 }
 
 /// <summary>

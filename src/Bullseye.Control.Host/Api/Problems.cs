@@ -46,6 +46,12 @@ public static class Problems
     /// </summary>
     public const string PtzBusy = "urn:bullseye:problem:ptz-busy";
 
+    /// <summary>409: a PTZ action that a stop or a newer action of the same person took over before it finished (PTZ round 2). Nothing failed.</summary>
+    public const string PtzStopped = "urn:bullseye:problem:ptz-stopped";
+
+    /// <summary>503: the camera's PTZ loop has ended and is being made again; try again in a moment (PTZ round 2).</summary>
+    public const string PtzUnavailable = "urn:bullseye:problem:ptz-unavailable";
+
     /// <summary>422: the camera has no PTZ, or does not do what was asked of it (remove a preset, go home, take a position). The words say which.</summary>
     public const string PtzUnsupported = "urn:bullseye:problem:ptz-unsupported";
 

@@ -32,10 +32,19 @@ public sealed partial class OnvifResponder
         if (wait && name is "ContinuousMove" or "RelativeMove" or "AbsoluteMove" && delay > TimeSpan.Zero)
         {
             await Task.Delay(delay, Clock, cancellation).ConfigureAwait(false);
+            Interlocked.Increment(ref _lateMovesAnswered);
         }
 
         return reply;
     }
+
+    private int _lateMovesAnswered;
+
+    /// <summary>How many moves of a camera with a <see cref="SimulatedPtz.MoveReplyDelay"/> it has answered (a caller that gave up is never answered). For a test.</summary>
+    public int LateMovesAnswered => Volatile.Read(ref _lateMovesAnswered);
+
+    /// <summary>True while the simulated head moves. For a test.</summary>
+    public bool PtzMoving => PtzState?.Moving == true;
 
     /// <summary>
     /// The pan and tilt of a PanTilt element. One that names no space is read in the camera's default space, which on a camera with

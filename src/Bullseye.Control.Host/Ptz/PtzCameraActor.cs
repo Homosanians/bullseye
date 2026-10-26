@@ -35,9 +35,12 @@ public sealed class PtzScriptHandle : IDisposable
 {
     private readonly TaskCompletionSource _release;
 
-    internal PtzScriptHandle(CancellationTokenSource cancel, TaskCompletionSource release, CancellationToken caller)
+    private readonly Func<bool> _timedOut;
+
+    internal PtzScriptHandle(CancellationTokenSource cancel, TaskCompletionSource release, CancellationToken caller, Func<bool>? timedOut = null)
     {
         _release = release;
+        _timedOut = timedOut ?? (() => false);
 
         // A script that ended before its caller got the handle (its limit, an end of the actor) has had its source disposed: that is a script that is over.
         CancellationToken source;
@@ -58,6 +61,9 @@ public sealed class PtzScriptHandle : IDisposable
 
     /// <summary>Cancelled by the caller's own token and by a stop posted to the camera (a person's take-over, a sign-out, a lease that ran out), and when the script ran too long or was over before it began.</summary>
     public CancellationToken Token { get; }
+
+    /// <summary>True when the script was cancelled because it ran past its own limit, not because a stop or a newer action took over.</summary>
+    public bool TimedOut => _timedOut();
 
     public void Dispose()
     {
@@ -277,6 +283,20 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
     public async Task<PtzScriptHandle> BeginScriptAsync(CancellationToken cancellationToken, TimeSpan? limit = null, bool yieldsToMoves = false)
     {
         var command = new ScriptCommand(limit ?? _options.ScriptLimit) { YieldsToMoves = yieldsToMoves };
+        if (yieldsToMoves)
+        {
+            // Latest wins among a person's steps, centrings and preset travels (review of round 2, I1): the newer one takes over from the one that runs and the
+            // ones that wait, as a move does, instead of waiting behind them and being turned away as busy.
+            foreach (ScriptCommand waiting in _pendingScripts.Keys.Where(script => script.YieldsToMoves))
+            {
+                waiting.Abandoned = true;
+                waiting.Release.TrySetResult();
+                CancelQuietly(waiting.Cancel);
+            }
+
+            CancelScript(onlyYielding: true);
+        }
+
         _pendingScripts.TryAdd(command, 0);
         try
         {
@@ -307,7 +327,7 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
             throw;
         }
 
-        return new PtzScriptHandle(command.Cancel, command.Release, cancellationToken);
+        return new PtzScriptHandle(command.Cancel, command.Release, cancellationToken, () => command.TimedOut);
     }
 
     /// <summary>For tests: completes when every message posted before it has been handled and the camera reconciled.</summary>
@@ -1019,7 +1039,8 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
         }
         catch (TimeoutException)
         {
-            // It ran too long (or its holder forgot it): it is cancelled and the loop goes on without it.
+            // It ran too long (or its holder forgot it): it is cancelled and the loop goes on without it. Its holder is told it timed out, not that it was taken over.
+            script.TimedOut = !script.Cancel.IsCancellationRequested;
             CancelQuietly(script.Cancel);
             Log("script-limit");
         }
@@ -1292,6 +1313,9 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
         public bool YieldsToMoves { get; init; }
 
         public volatile bool Abandoned;
+
+        /// <summary>Cancelled by its own limit rather than by a stop or a take-over.</summary>
+        public volatile bool TimedOut;
 
         public override void Fail(Exception error) => Started.TrySetException(error);
     }
