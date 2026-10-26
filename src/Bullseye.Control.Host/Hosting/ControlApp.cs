@@ -393,6 +393,7 @@ public static class ControlApp
         // The notification core (Phase 1b, Task 15). The channels (e-mail, push) register themselves as INotificationChannel; the
         // dispatcher is started with the logs' services, after the audit writer and before the system event watch.
         builder.Services.AddSingleton(services => new NotificationStore(services.GetRequiredService<ControlDatabase>()));
+        builder.Services.AddSingleton(services => new LiveViewStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new PushSubscriptionStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new NotificationDispatcher(
             services.GetRequiredService<IEventBus>(),
