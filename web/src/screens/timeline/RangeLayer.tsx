@@ -300,6 +300,8 @@ export function RangeLayer({
           tabIndex={0}
           className={styles.handle}
           data-testid={`clip-${edge}`}
+          // The grip lies outside its zero-sized place on purpose: past the span, on the line.
+          data-overlay=""
           data-edge={edge}
           data-inside={inside ? '' : undefined}
           data-dragging={dragging === edge ? '' : undefined}

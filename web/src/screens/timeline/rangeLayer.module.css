@@ -104,8 +104,12 @@
   -webkit-touch-callout: none;
 }
 
+/*
+ * With marks the grip stops short of the marks' glyphs (the events lane and the track), so that a
+ * mark by the end of the span keeps the part of its target that holds its glyph.
+ */
 .layer[data-marks] .handle {
-  right: 44px;
+  right: calc(var(--space-1) + var(--scroller-events) + var(--space-0-5) + var(--space-1-5));
 }
 
 .handle[data-edge='end'] {
@@ -123,7 +127,8 @@
   right: auto;
   bottom: 0;
   left: auto;
-  width: auto;
+  /* Its place has no width: the grip sizes it, 44 px at the least. */
+  width: max-content;
   min-width: 44px;
   height: auto;
   padding: 0;
