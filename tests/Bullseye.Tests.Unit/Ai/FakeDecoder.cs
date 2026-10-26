@@ -20,6 +20,9 @@ internal sealed class FakeDecoder : IDecoder
 
     public string Path => "fake";
 
+    /// <summary>Empty units, which the fake refuses as a damaged unit is refused.</summary>
+    public long Failures { get; private set; }
+
     /// <summary>What was called, in order: "open h264", "flush", "decode 12" and so on.</summary>
     public List<string> Calls { get; } = [];
 
@@ -76,6 +79,8 @@ internal sealed class FakeDecoder : IDecoder
         _waitingForKeyframe = false;
         if (unit.AnnexB.IsEmpty)
         {
+            Failures++;
+            _waitingForKeyframe = true;
             return null;
         }
 

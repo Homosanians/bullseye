@@ -52,4 +52,7 @@ internal static partial class AiLog
 
     [LoggerMessage(EventId = 16, Level = LogLevel.Warning, Message = "The decoder of camera {Camera} did not open for {Codec}; its frames are not analysed until the next format: {Reason}")]
     public static partial void DecoderOpenFailed(ILogger logger, string camera, string codec, string reason);
+
+    [LoggerMessage(EventId = 17, Level = LogLevel.Error, Message = "The decoding of camera {Camera} stopped on {Error}; the other cameras go on: {Reason}")]
+    public static partial void DecodingFailed(ILogger logger, string camera, string error, string reason);
 }

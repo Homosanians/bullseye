@@ -78,6 +78,105 @@ public sealed class CameraDecodingTests : IDisposable
         Assert.Equal(["open h264", "decode 3"], decoder.Calls);
     }
 
+    [Fact]
+    public void An_exception_in_one_camera_ends_only_that_camera_s_decoding()
+    {
+        var broken = new MemoryFeed("cam1");
+        var working = new MemoryFeed("cam2");
+        var brokenDecoder = new FakeDecoder();
+        int frames = 0;
+        using var second = new ManualResetEventSlim();
+        using var failing = new CameraDecoding(broken, brokenDecoder, 320, new DecoderMetrics(_meter), TimeProvider.System, NullLogger.Instance, _ => throw new InvalidOperationException("a stage behind onFrame failed"));
+        using var going = new CameraDecoding(working, new FakeDecoder(), 320, new DecoderMetrics(_meter), TimeProvider.System, NullLogger.Instance, _ =>
+        {
+            if (Interlocked.Increment(ref frames) == 2)
+            {
+                second.Set();
+            }
+        });
+        failing.Start();
+        going.Start();
+
+        broken.Write(new FeedItem.Format(Format(StreamFormat.H264)));
+        broken.Write(Unit(1, keyframe: true));
+        working.Write(new FeedItem.Format(Format(StreamFormat.H264)));
+        working.Write(Unit(1, keyframe: true));
+        Assert.True(SpinWait.SpinUntil(() => failing.Failed, TimeSpan.FromSeconds(10)), "the failing camera did not stop");
+        working.Write(Unit(2, keyframe: false));
+
+        Assert.True(second.Wait(TimeSpan.FromSeconds(10)), $"{frames} frames on the other camera");
+        Assert.False(going.Failed);
+    }
+
+    [Fact]
+    public void Disposing_from_the_camera_s_own_thread_stops_it_after_the_frame_and_a_second_start_does_nothing()
+    {
+        var feed = new MemoryFeed("cam1");
+        var decoder = new FakeDecoder();
+        CameraDecoding? decoding = null;
+        int frames = 0;
+        using var stopped = new ManualResetEventSlim();
+        decoding = new CameraDecoding(feed, decoder, 320, new DecoderMetrics(_meter), TimeProvider.System, NullLogger.Instance, _ =>
+        {
+            frames++;
+            decoding!.Dispose();
+            stopped.Set();
+        });
+        decoding.Start();
+        decoding.Start();
+
+        feed.Write(new FeedItem.Format(Format(StreamFormat.H264)));
+        feed.Write(Unit(1, keyframe: true));
+        feed.Write(Unit(2, keyframe: false));
+        Assert.True(stopped.Wait(TimeSpan.FromSeconds(10)));
+
+        // The thread ends after the frame that disposed it, and disposes of the decoder itself.
+        Assert.True(SpinWait.SpinUntil(() => decoder.Calls.Count > 0 && Disposed(decoder), TimeSpan.FromSeconds(10)));
+        Assert.Equal(1, frames);
+        Assert.False(decoding.Failed);
+    }
+
+    [Fact]
+    public void A_unit_the_decoder_refuses_is_counted_in_the_metrics()
+    {
+        var feed = new MemoryFeed("cam1");
+        long failures = 0;
+        using var listener = new MeterListener();
+        listener.InstrumentPublished = (instrument, l) =>
+        {
+            if (instrument.Meter == _meter && instrument.Name == "bullseye.ai.decode.failures")
+            {
+                l.EnableMeasurementEvents(instrument);
+            }
+        };
+        listener.SetMeasurementEventCallback<long>((_, value, _, _) => Interlocked.Add(ref failures, value));
+        listener.Start();
+        using var done = new ManualResetEventSlim();
+        using (var decoding = new CameraDecoding(feed, new FakeDecoder(), 320, new DecoderMetrics(_meter), TimeProvider.System, NullLogger.Instance, _ => done.Set()))
+        {
+            decoding.Start();
+            feed.Write(new FeedItem.Format(Format(StreamFormat.H264)));
+            feed.Write(new FeedItem.Unit(new EncodedUnit(1, Start, true, false, ReadOnlyMemory<byte>.Empty)));
+            feed.Write(Unit(2, keyframe: true));
+            Assert.True(done.Wait(TimeSpan.FromSeconds(10)));
+        }
+
+        Assert.Equal(1, Interlocked.Read(ref failures));
+    }
+
+    private static bool Disposed(FakeDecoder decoder)
+    {
+        try
+        {
+            _ = decoder.Decode(new EncodedUnit(99, Start, true, false, new byte[] { 1 }));
+            return false;
+        }
+        catch (InvalidOperationException)
+        {
+            return true;
+        }
+    }
+
     private sealed class MemoryFeed(string cameraId) : IAnalysisFeed
     {
         private readonly Channel<FeedItem> _items = Channel.CreateUnbounded<FeedItem>();

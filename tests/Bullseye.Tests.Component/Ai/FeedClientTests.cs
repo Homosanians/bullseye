@@ -9,6 +9,7 @@ using Bullseye.Media.Host;
 using Bullseye.Security;
 using Bullseye.Tests.Component.Media;
 using Bullseye.Tests.Unit.Ai;
+using Bullseye.Tests.Unit.Media;
 using Grpc.Net.Client;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting.Server;
@@ -29,13 +30,10 @@ public sealed class FeedClientTests(ITestOutputHelper output) : IAsyncDisposable
 {
     private static readonly TimeSpan Soon = TimeSpan.FromSeconds(10);
 
-    private static readonly FeedClientOptions Quick = new()
-    {
-        MinBackoff = TimeSpan.FromMilliseconds(100),
-        MaxBackoff = TimeSpan.FromMilliseconds(400),
-        ControlTick = TimeSpan.FromMilliseconds(20),
-    };
+    // The client's own clock: backoffs and the control side's ticks run on it, so the tests move time by hand.
+    private static readonly FeedClientOptions Defaults = new();
 
+    private readonly ManualTimeProvider _time = new(new DateTimeOffset(2026, 10, 26, 12, 0, 0, TimeSpan.Zero));
     private readonly Meter _meter = new("Bullseye.Ai.Test." + Guid.NewGuid().ToString("N"));
     private readonly List<IAsyncDisposable> _owned = [];
 
@@ -104,23 +102,97 @@ public sealed class FeedClientTests(ITestOutputHelper output) : IAsyncDisposable
         });
 
         // cam1 is cut as slow; cam2 keeps flowing on the same call.
-        long cut = TimeProvider.System.GetTimestamp();
         await call.SendAsync(new Wire.FeedBatch { Ended = { new Wire.FeedEnded { CameraId = "cam1", Reason = "slow" } }, Packets = { ScriptedCall.Packet("cam2", 2) } });
-        Wire.FeedControl again = await call.NextControlAsync();
-        TimeSpan after = TimeProvider.System.GetElapsedTime(cut);
-        await call.SendAsync(new Wire.FeedBatch { Packets = { ScriptedCall.Packet("cam2", 3) } });
-
-        Assert.Equal(["cam1"], again.AddCameraIds);
-        Assert.True(after >= Quick.MinBackoff * 0.8, $"cam1 was added again after {after.TotalMilliseconds:F0} ms, inside its backoff");
         List<FeedItem> cam1 = await TakeAsync(client.Feed("cam1")!, 3);
         Assert.Equal("slow", Assert.IsType<FeedItem.Ended>(cam1[2]).Reason);
+
+        // Not before its backoff of 1 s; then it is asked for again.
+        await ReAddedAfterAsync(client, "cam1", Defaults.MinBackoff);
+        Assert.Equal(["cam1"], (await call.NextControlAsync()).AddCameraIds);
+        await call.SendAsync(new Wire.FeedBatch { Packets = { ScriptedCall.Packet("cam2", 3) } });
         List<FeedItem> cam2 = await TakeAsync(client.Feed("cam2")!, 4);
         Assert.Equal([1ul, 2, 3], cam2.OfType<FeedItem.Unit>().Select(unit => unit.Value.Sequence));
         Assert.Equal("refused", Assert.IsType<FeedItem.Ended>(Assert.Single(await TakeAsync(client.Feed("cam3")!, 1))).Reason);
 
-        // A refused camera is not asked for again, and no second call was opened.
-        await Task.Delay(Quick.MaxBackoff * 2);
-        Assert.False(call.Controls.Reader.TryRead(out Wire.FeedControl? more), $"another control: {more}");
+        // A refused camera is not asked for again, past the longest backoff, and no second call was opened.
+        _time.Advance(Defaults.MaxBackoff + Defaults.ControlTick);
+        Assert.Equal(1, client.AddsOf("cam3"));
+        Assert.Equal(1, client.Calls);
+    }
+
+    [Fact]
+    public async Task A_camera_cut_again_and_again_waits_twice_as_long_each_time_up_to_thirty_seconds()
+    {
+        ScriptedFeedServer server = await ServerAsync();
+        FeedClient client = Client(server);
+        client.SetCameras(["cam1"]);
+        client.Start();
+        ScriptedCall call = await server.NextCallAsync();
+        await call.AddedAsync("cam1");
+        IAnalysisFeed feed = client.Feed("cam1")!;
+
+        foreach (int seconds in (int[])[1, 2, 4, 8, 16, 30, 30])
+        {
+            await call.SendAsync(new Wire.FeedBatch { Ended = { new Wire.FeedEnded { CameraId = "cam1", Reason = "slow" } } });
+            Assert.IsType<FeedItem.Ended>(Assert.Single(await TakeAsync(feed, 1)));
+            await ReAddedAfterAsync(client, "cam1", TimeSpan.FromSeconds(seconds));
+        }
+
+        // A camera that flowed 30 s before it was cut starts again from 1 s.
+        _time.Advance(Defaults.SettledAfter);
+        await call.SendAsync(new Wire.FeedBatch { Ended = { new Wire.FeedEnded { CameraId = "cam1", Reason = "slow" } } });
+        Assert.IsType<FeedItem.Ended>(Assert.Single(await TakeAsync(feed, 1)));
+        await ReAddedAfterAsync(client, "cam1", Defaults.MinBackoff);
+        Assert.Equal(1, client.Calls);
+    }
+
+    [Fact]
+    public async Task A_call_that_ends_without_a_batch_waits_twice_as_long_and_one_that_delivered_starts_again_from_a_second()
+    {
+        ScriptedFeedServer server = await ServerAsync();
+        FeedClient client = Client(server);
+        client.SetCameras(["cam1"]);
+        client.Start();
+
+        ScriptedCall call = await server.NextCallAsync();
+        foreach (int seconds in (int[])[1, 2, 4])
+        {
+            await call.AddedAsync("cam1");
+            call.End();
+            Assert.Equal(TimeSpan.FromSeconds(seconds), await ReopenDelayAsync(client));
+            _time.Advance(TimeSpan.FromSeconds(seconds));
+            call = await server.NextCallAsync();
+        }
+
+        await call.AddedAsync("cam1");
+        await call.SendAsync(new Wire.FeedBatch { Codecs = { ScriptedCall.Codec("cam1") } });
+
+        // The camera's reader was told each time its call ended.
+        List<FeedItem> items = await TakeAsync(client.Feed("cam1")!, 4);
+        Assert.All(items[..3], item => Assert.Equal("disconnected", Assert.IsType<FeedItem.Ended>(item).Reason));
+        Assert.IsType<FeedItem.Format>(items[3]);
+        call.End();
+        Assert.Equal(Defaults.MinBackoff, await ReopenDelayAsync(client));
+        Assert.Equal(4, client.Calls);
+    }
+
+    [Fact]
+    public async Task A_time_out_of_range_neither_throws_nor_ends_the_feed()
+    {
+        ScriptedFeedServer server = await ServerAsync();
+        FeedClient client = Client(server);
+        client.SetCameras(["cam1"]);
+        client.Start();
+        ScriptedCall call = await server.NextCallAsync();
+        await call.AddedAsync("cam1");
+        Wire.FeedPacket wild = ScriptedCall.Packet("cam1", 1);
+        wild.UnixUs = long.MaxValue;
+
+        await call.SendAsync(new Wire.FeedBatch { Codecs = { ScriptedCall.Codec("cam1") }, Packets = { wild, ScriptedCall.Packet("cam1", 2) } });
+
+        List<FeedItem> items = await TakeAsync(client.Feed("cam1")!, 3);
+        Assert.InRange(Assert.IsType<FeedItem.Unit>(items[1]).Value.At.UtcTicks, DateTimeOffset.MaxValue.UtcTicks - 10, DateTimeOffset.MaxValue.UtcTicks);
+        Assert.Equal(2ul, Assert.IsType<FeedItem.Unit>(items[2]).Value.Sequence);
         Assert.Equal(1, client.Calls);
     }
 
@@ -183,8 +255,12 @@ public sealed class FeedClientTests(ITestOutputHelper output) : IAsyncDisposable
         Assert.True(resumed[0].Keyframe && resumed[0].TimelineBroke);
         Assert.False(resumed[1].TimelineBroke);
 
-        // The buffer kept the newest packets all along, from a keyframe.
+        // The buffer kept the newest packets all along, from a keyframe; the reader's restart did not empty it, so a seek into
+        // the group before the restart still finds that group.
         Assert.Equal(626ul, client.Buffer("slow")!.FromNewestKeyframe()[0].Sequence);
+        IReadOnlyList<EncodedUnit> seek = client.Buffer("slow")!.From(DateTimeOffset.UnixEpoch.AddTicks((1_790_000_000_000_000 + (590 * 40_000)) * 10));
+        Assert.Equal(576ul, seek[0].Sequence);
+        Assert.DoesNotContain(seek, unit => unit.TimelineBroke);
     }
 
     [Fact]
@@ -242,11 +318,16 @@ public sealed class FeedClientTests(ITestOutputHelper output) : IAsyncDisposable
         await call.Closed.Task.WaitAsync(TimeSpan.FromSeconds(1));
         output.WriteLine($"the call ended {TimeProvider.System.GetElapsedTime(before).TotalMilliseconds:F0} ms after the dispose");
 
-        // The camera's reader is told and its feed ends; no second call is opened.
+        // The camera's reader is told and its feed ends; no second call is opened, however long one waits.
         List<FeedItem> items = await reading.WaitAsync(Soon);
         Assert.Equal("stopped", Assert.IsType<FeedItem.Ended>(items[^1]).Reason);
-        await Task.Delay(Quick.MaxBackoff);
+        _time.Advance(Defaults.MaxBackoff * 2);
+        Assert.Equal(1, client.Calls);
         Assert.False(server.Calls.TryRead(out _));
+
+        // A configuration that comes after the end is let go of quietly.
+        client.SetCameras(["cam1", "cam2"]);
+        Assert.Null(client.Feed("cam2"));
     }
 
     [Fact]
@@ -263,6 +344,8 @@ public sealed class FeedClientTests(ITestOutputHelper output) : IAsyncDisposable
         // The media core restarts: it says "stopping" and ends the call.
         await first.SendAsync(new Wire.FeedBatch { Ended = { new Wire.FeedEnded { CameraId = "cam1", Reason = "stopping" }, new Wire.FeedEnded { CameraId = "cam2", Reason = "stopping" } } });
         first.End();
+        Assert.Equal(Defaults.MinBackoff, await ReopenDelayAsync(client));
+        _time.Advance(Defaults.MinBackoff);
 
         ScriptedCall second = await server.NextCallAsync();
         Assert.Equal(["cam1", "cam2"], (await second.AddedAsync("cam1", "cam2")).Order(StringComparer.Ordinal));
@@ -283,21 +366,20 @@ public sealed class FeedClientTests(ITestOutputHelper output) : IAsyncDisposable
         Assert.True(await UntilAsync(() => client.Feed("cam1") is null));
     }
 
-    [LinuxSimulatorFact]
+    [LinuxSimulatorFfmpegFact]
     public async Task Two_cameras_from_the_media_core_arrive_on_their_own_feeds_and_decode()
     {
         await using var core = new CoreRig();
         await core.StartAsync();
         string token = AiIdentity.LoadOrCreate(core.Keys).Token;
-        var client = new FeedClient(() => FeedClient.OverUnixSocket(core.SocketPath, out GrpcChannel _), token, TimeProvider.System, NullLogger.Instance, _meter);
-        _owned.Add(client);
+        using GrpcChannel channel = FeedClient.UnixSocketChannel(core.SocketPath);
+        await using var client = new FeedClient(new Wire.MediaCoreControl.MediaCoreControlClient(channel), token, TimeProvider.System, NullLogger.Instance, _meter);
         client.SetCameras(["cam1", "cam2"]);
         client.Start();
 
-        bool ffmpeg = FfmpegLibraries.Load().Available;
         foreach ((string camera, string codec) in ((string, string)[])[("cam1", "h264"), ("cam2", "h265")])
         {
-            using IDecoder decoder = ffmpeg ? new FfmpegDecoder() : new FakeDecoder();
+            using IDecoder decoder = new FfmpegDecoder();
             List<FeedItem> items = await TakeAsync(client.Feed(camera)!, 76, TimeSpan.FromSeconds(60));
             StreamFormat format = Assert.IsType<FeedItem.Format>(items[0]).Value;
             Assert.Equal(codec, format.Codec);
@@ -353,6 +435,25 @@ public sealed class FeedClientTests(ITestOutputHelper output) : IAsyncDisposable
         return true;
     }
 
+    private static async Task<TimeSpan> ReopenDelayAsync(FeedClient client)
+    {
+        Assert.True(await UntilAsync(() => client.ReopenDelay > TimeSpan.Zero), "the client is not waiting to open the call again");
+        return client.ReopenDelay;
+    }
+
+    /// <summary>
+    /// Moves the client's clock to just before <paramref name="backoff"/> is over: <paramref name="camera"/> is not asked for. Then
+    /// past it by one control tick: it is. Every pass of the control side reads the clock, so neither depends on real time.
+    /// </summary>
+    private async Task ReAddedAfterAsync(FeedClient client, string camera, TimeSpan backoff)
+    {
+        int before = client.AddsOf(camera);
+        _time.Advance(backoff - TimeSpan.FromMilliseconds(1));
+        Assert.Equal(before, client.AddsOf(camera));
+        _time.Advance(TimeSpan.FromMilliseconds(1) + Defaults.ControlTick);
+        Assert.True(await UntilAsync(() => client.AddsOf(camera) > before), $"{camera} was not asked for again after {backoff}");
+    }
+
     private async Task<ScriptedFeedServer> ServerAsync()
     {
         ScriptedFeedServer server = await ScriptedFeedServer.StartAsync();
@@ -362,7 +463,7 @@ public sealed class FeedClientTests(ITestOutputHelper output) : IAsyncDisposable
 
     private FeedClient Client(ScriptedFeedServer server, bool own = true)
     {
-        var client = new FeedClient(server.Client, "test-token", TimeProvider.System, NullLogger.Instance, _meter, Quick);
+        var client = new FeedClient(server.Client(), "test-token", _time, NullLogger.Instance, _meter);
         if (own)
         {
             _owned.Add(client);

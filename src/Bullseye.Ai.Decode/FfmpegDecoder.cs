@@ -73,7 +73,10 @@ public sealed unsafe class FfmpegDecoder : IDecoder
         _device = device;
     }
 
+    /// <summary>"vaapi" while VA-API decodes; "software" otherwise, a fallback included.</summary>
     public string Path => _vaapi ? "vaapi" : "software";
+
+    public long Failures { get; private set; }
 
     /// <summary>The size of the frames, once opened.</summary>
     public (int Width, int Height) FrameSize => (_width, _height);
@@ -99,6 +102,11 @@ public sealed unsafe class FfmpegDecoder : IDecoder
         }
 
         _context = ffmpeg.avcodec_alloc_context3(codec);
+        if (_context == null)
+        {
+            throw new InvalidOperationException("The decoder's context could not be allocated.");
+        }
+
         _context->thread_count = 1;
         _context->flags |= ffmpeg.AV_CODEC_FLAG_LOW_DELAY;
         _context->pkt_timebase = new AVRational { num = 1, den = 10_000_000 };
@@ -116,6 +124,11 @@ public sealed unsafe class FfmpegDecoder : IDecoder
         _frame = ffmpeg.av_frame_alloc();
         _cpuFrame = ffmpeg.av_frame_alloc();
         _packet = ffmpeg.av_packet_alloc();
+        if (_frame == null || _cpuFrame == null || _packet == null)
+        {
+            Close();
+            throw new InvalidOperationException("The decoder's frames could not be allocated.");
+        }
 
         // The analysis size keeps the stream's aspect; both sides even, as the converters prefer.
         _width = Even(analysisWidth);
@@ -160,18 +173,17 @@ public sealed unsafe class FfmpegDecoder : IDecoder
             _packet->size = 0;
         }
 
-        if (sent < 0 && sent != ffmpeg.AVERROR(ffmpeg.EAGAIN))
+        if (sent < 0)
         {
-            // A unit that does not decode; a keyframe starts the stream again.
-            if (unit.Keyframe)
-            {
-                _waitingForKeyframe = true;
-            }
-
+            // A unit that does not decode, or one refused as EAGAIN (which one thread and a drain after every send should never
+            // see): it is lost, so its group has a hole. Start again at the next keyframe, and count it.
+            Failures++;
+            Flush();
             return null;
         }
 
         long? pts = null;
+        bool converted = false;
         while (true)
         {
             int received = ffmpeg.avcodec_receive_frame(_context, _frame);
@@ -181,7 +193,7 @@ public sealed unsafe class FfmpegDecoder : IDecoder
             }
 
             AVFrame* picture = _frame;
-            if (_vaapi && _frame->format == (int)AVPixelFormat.AV_PIX_FMT_VAAPI)
+            if (_frame->format == (int)AVPixelFormat.AV_PIX_FMT_VAAPI)
             {
                 ffmpeg.av_frame_unref(_cpuFrame);
                 if (ffmpeg.av_hwframe_transfer_data(_cpuFrame, _frame, 0) < 0)
@@ -192,8 +204,13 @@ public sealed unsafe class FfmpegDecoder : IDecoder
 
                 picture = _cpuFrame;
             }
+            else if (_vaapi)
+            {
+                // The hardware path fell back to software inside libavcodec: say what is decoding.
+                _vaapi = false;
+            }
 
-            Convert(picture);
+            converted = Convert(picture);
             pts = picture->best_effort_timestamp != ffmpeg.AV_NOPTS_VALUE ? picture->best_effort_timestamp : _frame->pts;
             ffmpeg.av_frame_unref(_frame);
             ffmpeg.av_frame_unref(_cpuFrame);
@@ -201,6 +218,13 @@ public sealed unsafe class FfmpegDecoder : IDecoder
 
         if (pts is not { } at)
         {
+            return null;
+        }
+
+        if (!converted)
+        {
+            // No scaler for this picture: the buffers hold an older frame, which must not go out with this time.
+            Failures++;
             return null;
         }
 
@@ -222,7 +246,6 @@ public sealed unsafe class FfmpegDecoder : IDecoder
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static AVPixelFormat PickVaapi(AVCodecContext* context, AVPixelFormat* formats)
     {
-        AVPixelFormat* first = formats;
         for (AVPixelFormat* format = formats; *format != AVPixelFormat.AV_PIX_FMT_NONE; format++)
         {
             if (*format == AVPixelFormat.AV_PIX_FMT_VAAPI)
@@ -231,8 +254,15 @@ public sealed unsafe class FfmpegDecoder : IDecoder
             }
         }
 
-        // No VA-API for this stream: the first software format.
-        return *first;
+        // No VA-API for this stream (or its set-up failed): libavcodec lists the hardware formats first and the software one
+        // last, so the last is the one to take.
+        AVPixelFormat last = AVPixelFormat.AV_PIX_FMT_NONE;
+        for (AVPixelFormat* format = formats; *format != AVPixelFormat.AV_PIX_FMT_NONE; format++)
+        {
+            last = *format;
+        }
+
+        return last;
     }
 
     /// <summary>Whether a VA-API device opens at <paramref name="device"/>: the render node is there and the driver loads.</summary>
@@ -283,6 +313,12 @@ public sealed unsafe class FfmpegDecoder : IDecoder
         }
 
         byte* extradata = (byte*)ffmpeg.av_mallocz((ulong)(length + ffmpeg.AV_INPUT_BUFFER_PADDING_SIZE));
+        if (extradata == null)
+        {
+            Close();
+            throw new InvalidOperationException("The decoder's parameter sets could not be allocated.");
+        }
+
         var target = new Span<byte>(extradata, length);
         foreach (ReadOnlyMemory<byte> set in sets)
         {
@@ -313,14 +349,14 @@ public sealed unsafe class FfmpegDecoder : IDecoder
         return true;
     }
 
-    private void Convert(AVFrame* picture)
+    private bool Convert(AVFrame* picture)
     {
         var format = (AVPixelFormat)picture->format;
         _toBgr = ffmpeg.sws_getCachedContext(_toBgr, picture->width, picture->height, format, _width, _height, AVPixelFormat.AV_PIX_FMT_BGR24, (int)SwsFlags.SWS_BILINEAR, null, null, null);
         _toGrey = ffmpeg.sws_getCachedContext(_toGrey, picture->width, picture->height, format, GreyWidth, _greyHeight, AVPixelFormat.AV_PIX_FMT_GRAY8, (int)SwsFlags.SWS_AREA, null, null, null);
         if (_toBgr == null || _toGrey == null)
         {
-            return;
+            return false;
         }
 
         for (uint i = 0; i < 4; i++)
@@ -334,10 +370,11 @@ public sealed unsafe class FfmpegDecoder : IDecoder
         {
             _dstData[0] = bgr;
             _dstStride[0] = _width * 3;
-            _ = ffmpeg.sws_scale(_toBgr, _srcData, _srcStride, 0, picture->height, _dstData, _dstStride);
+            int bgrRows = ffmpeg.sws_scale(_toBgr, _srcData, _srcStride, 0, picture->height, _dstData, _dstStride);
             _dstData[0] = grey;
             _dstStride[0] = GreyWidth;
-            _ = ffmpeg.sws_scale(_toGrey, _srcData, _srcStride, 0, picture->height, _dstData, _dstStride);
+            int greyRows = ffmpeg.sws_scale(_toGrey, _srcData, _srcStride, 0, picture->height, _dstData, _dstStride);
+            return bgrRows > 0 && greyRows > 0;
         }
     }
 

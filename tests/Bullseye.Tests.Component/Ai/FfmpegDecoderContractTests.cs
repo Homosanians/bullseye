@@ -206,6 +206,15 @@ internal sealed class VaapiFactAttribute : FactAttribute
     }
 }
 
+/// <summary>A test that needs the Linux kernel's peer check, the simulator and FFmpeg's libraries; skipped with the first reason that applies.</summary>
+internal sealed class LinuxSimulatorFfmpegFactAttribute : FactAttribute
+{
+    public LinuxSimulatorFfmpegFactAttribute()
+    {
+        Skip = (!OperatingSystem.IsLinux() ? "SO_PEERCRED exists on Linux only; the media core refuses every peer of the feed's socket where the kernel cannot be asked." : CameraSim.SkipReason) ?? FfmpegSkip.Reason;
+    }
+}
+
 internal static class FfmpegSkip
 {
     private static readonly Lazy<string?> Lazy = new(() =>
@@ -327,6 +336,9 @@ public sealed class SoftwareDecoderContractTests(ITestOutputHelper output)
         {
             Assert.True(libraries.Available, libraries.Problem);
             Assert.Equal(FfmpegLibraries.ExpectedAvcodecMajor.ToString(System.Globalization.CultureInfo.InvariantCulture), libraries.Version?.Split('.')[0]);
+
+            // libav's own log is silenced: it would write to stderr per damaged packet.
+            Assert.Equal(FFmpeg.AutoGen.ffmpeg.AV_LOG_QUIET, FFmpeg.AutoGen.ffmpeg.av_log_get_level());
         }
     }
 }

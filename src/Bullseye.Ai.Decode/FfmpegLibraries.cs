@@ -30,10 +30,10 @@ public static class FfmpegLibraries
     public static int ExpectedAvcodecMajor => ffmpeg.LIBAVCODEC_VERSION_MAJOR;
 
     /// <summary>
-    /// Loads the libraries once per process; later calls return the first answer, since the libraries cannot be loaded again
-    /// from somewhere else.
+    /// Loads the libraries once per process. Later calls return the first answer and do not read <paramref name="environment"/>
+    /// again, since the libraries cannot be loaded again from somewhere else.
     /// </summary>
-    /// <param name="environment">Where the variable is read: the process environment when null.</param>
+    /// <param name="environment">Where the variable is read on the first call: the process environment when null.</param>
     public static FfmpegAvailability Load(Func<string, string?>? environment = null)
     {
         lock (Gate)
@@ -70,6 +70,11 @@ public static class FfmpegLibraries
             // The other two libraries the decoder uses; a failure here is the same as a missing libavcodec.
             _ = ffmpeg.avutil_version();
             _ = ffmpeg.swscale_version();
+
+            // libav's own log goes to stderr, and a damaged unit logs a line per packet ("error while decoding MB ..."). No line
+            // may be written per packet: it is silenced, and the decoder counts the units that fail (IDecoder.Failures, the
+            // bullseye.ai.decode.failures counter) instead.
+            ffmpeg.av_log_set_level(ffmpeg.AV_LOG_QUIET);
             return new FfmpegAvailability(directory, text, null);
         }
         catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException or NotSupportedException or TypeInitializationException)

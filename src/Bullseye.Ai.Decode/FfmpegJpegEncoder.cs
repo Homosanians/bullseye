@@ -95,6 +95,14 @@ public sealed unsafe class FfmpegJpegEncoder : IDisposable
         }
 
         _context = ffmpeg.avcodec_alloc_context3(codec);
+        _picture = ffmpeg.av_frame_alloc();
+        _packet = ffmpeg.av_packet_alloc();
+        if (_context == null || _picture == null || _packet == null)
+        {
+            Close();
+            throw new InvalidOperationException("The JPEG encoder could not be allocated.");
+        }
+
         _context->width = width;
         _context->height = height;
         _context->time_base = new AVRational { num = 1, den = 25 };
@@ -112,7 +120,6 @@ public sealed unsafe class FfmpegJpegEncoder : IDisposable
             throw new InvalidOperationException("The MJPEG encoder did not open.");
         }
 
-        _picture = ffmpeg.av_frame_alloc();
         _picture->width = width;
         _picture->height = height;
         _picture->format = (int)AVPixelFormat.AV_PIX_FMT_YUV420P;
@@ -123,7 +130,6 @@ public sealed unsafe class FfmpegJpegEncoder : IDisposable
             throw new InvalidOperationException("The JPEG encoder's picture could not be made.");
         }
 
-        _packet = ffmpeg.av_packet_alloc();
         _toYuv = ffmpeg.sws_getContext(width, height, AVPixelFormat.AV_PIX_FMT_BGR24, width, height, AVPixelFormat.AV_PIX_FMT_YUV420P, (int)SwsFlags.SWS_BILINEAR, null, null, null);
         if (_toYuv == null)
         {

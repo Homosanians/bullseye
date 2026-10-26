@@ -49,33 +49,36 @@ public sealed record FeedClientOptions
 /// </remarks>
 public sealed class FeedClient : IAsyncDisposable
 {
-    private readonly Func<Wire.MediaCoreControl.MediaCoreControlClient> _connect;
+    private readonly Wire.MediaCoreControl.MediaCoreControlClient _client;
     private readonly string _token;
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private readonly FeedClientOptions _options;
     private readonly ConcurrentDictionary<string, CameraFeed> _cameras = new(StringComparer.Ordinal);
     private readonly HashSet<string> _desired = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, int> _adds = new(StringComparer.Ordinal);
     private readonly object _gate = new();
     private readonly CancellationTokenSource _stop = new();
     private readonly Counter<long> _bytes;
     private readonly Counter<long> _restarts;
     private readonly Counter<long> _dropped;
-    private readonly SemaphoreSlim _changed = new(0);
+    private TaskCompletionSource _kick = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private Task? _loop;
     private int _calls;
+    private long _reopenDelayTicks;
+    private bool _disposed;
 
-    /// <param name="connect">Makes the client of the media core's feed socket; called again for every attempt.</param>
+    /// <param name="client">The client of the media core's feed socket (<see cref="UnixSocketChannel"/>). Every call goes over its one channel, which reconnects by itself; the caller owns the channel and disposes of it after this client.</param>
     /// <param name="token">The AI host's token (<c>ai-host.key</c>), presented as a bearer token.</param>
     /// <param name="meter">The AI host's meter, <c>Bullseye.Ai</c>.</param>
-    public FeedClient(Func<Wire.MediaCoreControl.MediaCoreControlClient> connect, string token, TimeProvider time, ILogger logger, Meter meter, FeedClientOptions? options = null)
+    public FeedClient(Wire.MediaCoreControl.MediaCoreControlClient client, string token, TimeProvider time, ILogger logger, Meter meter, FeedClientOptions? options = null)
     {
-        ArgumentNullException.ThrowIfNull(connect);
+        ArgumentNullException.ThrowIfNull(client);
         ArgumentException.ThrowIfNullOrEmpty(token);
         ArgumentNullException.ThrowIfNull(time);
         ArgumentNullException.ThrowIfNull(logger);
         ArgumentNullException.ThrowIfNull(meter);
-        _connect = connect;
+        _client = client;
         _token = token;
         _time = time;
         _logger = logger;
@@ -88,8 +91,23 @@ public sealed class FeedClient : IAsyncDisposable
     /// <summary>Feed calls opened so far.</summary>
     public int Calls => Volatile.Read(ref _calls);
 
-    /// <summary>A client of the media core's feed socket at <paramref name="socketPath"/>, over HTTP/2 without TLS (the kernel checks the peer).</summary>
-    public static Wire.MediaCoreControl.MediaCoreControlClient OverUnixSocket(string socketPath, out GrpcChannel channel)
+    /// <summary>The wait before the call is opened again, while the client waits; zero otherwise.</summary>
+    internal TimeSpan ReopenDelay => TimeSpan.FromTicks(Volatile.Read(ref _reopenDelayTicks));
+
+    /// <summary>How many times <paramref name="camera"/> was asked for, on any call.</summary>
+    internal int AddsOf(string camera)
+    {
+        lock (_gate)
+        {
+            return _adds.GetValueOrDefault(camera);
+        }
+    }
+
+    /// <summary>
+    /// The one channel to the media core's feed socket at <paramref name="socketPath"/>, over HTTP/2 without TLS (the kernel checks the
+    /// peer). Make it once for the AI host's life; it connects again by itself after the media core restarts.
+    /// </summary>
+    public static GrpcChannel UnixSocketChannel(string socketPath)
     {
         ArgumentException.ThrowIfNullOrEmpty(socketPath);
         var handler = new SocketsHttpHandler
@@ -109,8 +127,7 @@ public sealed class FeedClient : IAsyncDisposable
                 }
             },
         };
-        channel = GrpcChannel.ForAddress("http://localhost", new GrpcChannelOptions { HttpHandler = handler, DisposeHttpClient = true });
-        return new Wire.MediaCoreControl.MediaCoreControlClient(channel);
+        return GrpcChannel.ForAddress("http://localhost", new GrpcChannelOptions { HttpHandler = handler, DisposeHttpClient = true });
     }
 
     /// <summary>Starts the call. Cameras can be set before or after.</summary>
@@ -118,17 +135,22 @@ public sealed class FeedClient : IAsyncDisposable
     {
         lock (_gate)
         {
-            ObjectDisposedException.ThrowIf(_stop.IsCancellationRequested, this);
+            ObjectDisposedException.ThrowIf(_disposed, this);
             _loop ??= Task.Run(() => RunAsync(_stop.Token));
         }
     }
 
-    /// <summary>The cameras to feed from now on, from the analysis configuration. A camera left out is removed.</summary>
+    /// <summary>The cameras to feed from now on, from the analysis configuration. A camera left out is removed. After the client is disposed it does nothing.</summary>
     public void SetCameras(IEnumerable<string> cameras)
     {
         ArgumentNullException.ThrowIfNull(cameras);
         lock (_gate)
         {
+            if (_disposed)
+            {
+                return;
+            }
+
             var wanted = new HashSet<string>(cameras, StringComparer.Ordinal);
             _desired.Clear();
             _desired.UnionWith(wanted);
@@ -148,7 +170,7 @@ public sealed class FeedClient : IAsyncDisposable
             }
         }
 
-        _changed.Release();
+        Kick();
     }
 
     /// <summary>The camera's feed, or null when the camera is not set.</summary>
@@ -162,33 +184,45 @@ public sealed class FeedClient : IAsyncDisposable
         Task? loop;
         lock (_gate)
         {
-            if (_stop.IsCancellationRequested)
+            if (_disposed)
             {
                 return;
             }
 
+            _disposed = true;
             _stop.Cancel();
             loop = _loop;
         }
 
-        if (loop is not null)
+        try
         {
-            await loop.ConfigureAwait(false);
-        }
-
-        lock (_gate)
-        {
-            foreach (CameraFeed feed in _cameras.Values)
+            if (loop is not null)
             {
-                Finish(feed, "stopped");
+                await loop.ConfigureAwait(false);
             }
         }
+        finally
+        {
+            // Every reader is told, whatever the loop did.
+            lock (_gate)
+            {
+                foreach (CameraFeed feed in _cameras.Values)
+                {
+                    Finish(feed, "stopped");
+                }
+            }
 
-        _stop.Dispose();
-        _changed.Dispose();
+            _stop.Dispose();
+        }
     }
 
-    private static DateTimeOffset FromUnixMicroseconds(long microseconds) => DateTimeOffset.UnixEpoch.AddTicks(microseconds * 10);
+    /// <summary>A time on the wire; one outside what a date can hold is pinned to the nearest end rather than thrown.</summary>
+    private static DateTimeOffset FromUnixMicroseconds(long microseconds)
+    {
+        long most = (DateTimeOffset.MaxValue.UtcTicks - DateTimeOffset.UnixEpoch.UtcTicks) / 10;
+        long least = (DateTimeOffset.MinValue.UtcTicks - DateTimeOffset.UnixEpoch.UtcTicks) / 10;
+        return DateTimeOffset.UnixEpoch.AddTicks(Math.Clamp(microseconds, least, most) * 10);
+    }
 
     private static StreamFormat Format(Wire.FeedCodec codec) => new(
         codec.Codec,
@@ -214,8 +248,7 @@ public sealed class FeedClient : IAsyncDisposable
             using var call = CancellationTokenSource.CreateLinkedTokenSource(stop);
             try
             {
-                Wire.MediaCoreControl.MediaCoreControlClient client = _connect();
-                using AsyncDuplexStreamingCall<Wire.FeedControl, Wire.FeedBatch> feed = client.OpenAnalysisFeed(new Metadata { { "authorization", "Bearer " + _token } }, cancellationToken: call.Token);
+                using AsyncDuplexStreamingCall<Wire.FeedControl, Wire.FeedBatch> feed = _client.OpenAnalysisFeed(new Metadata { { "authorization", "Bearer " + _token } }, cancellationToken: call.Token);
                 AiLog.FeedOpened(_logger);
                 Task control = ControlAsync(feed.RequestStream, call.Token);
                 try
@@ -232,12 +265,14 @@ public sealed class FeedClient : IAsyncDisposable
                     await control.ConfigureAwait(false);
                 }
             }
-            catch (Exception error) when (error is RpcException or IOException or HttpRequestException or OperationCanceledException or InvalidOperationException)
+            catch (OperationCanceledException) when (stop.IsCancellationRequested)
             {
-                if (!stop.IsCancellationRequested)
-                {
-                    AiLog.FeedCallFailed(_logger, error is RpcException rpc ? rpc.StatusCode.ToString() : error.GetType().Name);
-                }
+                // Disposed.
+            }
+            catch (Exception error) when (error is not OutOfMemoryException)
+            {
+                // Whatever ended the call, a broken message included, the loop lives on: every camera depends on it.
+                AiLog.FeedCallFailed(_logger, error is RpcException rpc ? rpc.StatusCode.ToString() : error.GetType().Name);
             }
 
             Disconnected();
@@ -251,11 +286,17 @@ public sealed class FeedClient : IAsyncDisposable
             _restarts.Add(1);
             try
             {
-                await Task.Delay(backoff, _time, stop).ConfigureAwait(false);
+                Task wait = Task.Delay(backoff, _time, stop);
+                Volatile.Write(ref _reopenDelayTicks, backoff.Ticks);
+                await wait.ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
                 return;
+            }
+            finally
+            {
+                Volatile.Write(ref _reopenDelayTicks, 0);
             }
 
             backoff = TimeSpan.FromTicks(Math.Min(backoff.Ticks * 2, _options.MaxBackoff.Ticks));
@@ -269,13 +310,18 @@ public sealed class FeedClient : IAsyncDisposable
         {
             while (!call.IsCancellationRequested)
             {
+                // The wake-ups are armed before the pass reads the clock, so a kick or a tick that falls during the pass makes
+                // another pass rather than being missed.
+                Task kicked = Kicked();
+                Task tick = Task.Delay(_options.ControlTick, _time, call);
                 Wire.FeedControl? control = Changes();
                 if (control is not null)
                 {
                     await requests.WriteAsync(control, call).ConfigureAwait(false);
                 }
 
-                await _changed.WaitAsync(_options.ControlTick, call).ConfigureAwait(false);
+                await Task.WhenAny(kicked, tick).ConfigureAwait(false);
+                call.ThrowIfCancellationRequested();
             }
         }
         catch (Exception error) when (error is OperationCanceledException or RpcException or InvalidOperationException or IOException or ObjectDisposedException)
@@ -283,6 +329,22 @@ public sealed class FeedClient : IAsyncDisposable
             // The call ended; the read side opens the next one.
         }
     }
+
+    /// <summary>Completes at the next <see cref="Kick"/>.</summary>
+    private Task Kicked()
+    {
+        TaskCompletionSource current = Volatile.Read(ref _kick);
+        if (current.Task.IsCompleted)
+        {
+            _ = Interlocked.CompareExchange(ref _kick, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously), current);
+            current = Volatile.Read(ref _kick);
+        }
+
+        return current.Task;
+    }
+
+    /// <summary>Wakes the control side: the cameras changed, or one ended.</summary>
+    private void Kick() => Volatile.Read(ref _kick).TrySetResult();
 
     private Wire.FeedControl? Changes()
     {
@@ -304,6 +366,7 @@ public sealed class FeedClient : IAsyncDisposable
                     feed.RetryAt = DateTimeOffset.MinValue;
                     feed.AddedAt = now;
                     control.AddCameraIds.Add(feed.CameraId);
+                    _adds[feed.CameraId] = _adds.GetValueOrDefault(feed.CameraId) + 1;
                 }
                 else if (!wanted && feed.Requested && !feed.Removing)
                 {
@@ -343,16 +406,18 @@ public sealed class FeedClient : IAsyncDisposable
             var unit = new EncodedUnit(packet.Sequence, FromUnixMicroseconds(packet.UnixUs), keyframe, (packet.Flags & 2u) != 0, data);
             bool room = feed.Queued < _options.ChannelCapacity;
             bool deliver = room && (!feed.AwaitingKeyframe || keyframe);
-            if (deliver && feed.Dropping)
-            {
-                // The first packet after a drop: the reader's decoder starts again here.
-                unit = unit with { TimelineBroke = true };
-                feed.Dropping = false;
-            }
 
+            // The buffer indexes the unit with the media core's own flags: a local drop is the reader's gap, not the stream's.
             PacketBuffer.Held held = feed.Buffer.Hold(unit, handOn: deliver);
             if (deliver)
             {
+                if (feed.Dropping)
+                {
+                    // The first packet after a drop: the reader's decoder starts again here.
+                    held = held with { Unit = held.Unit with { TimelineBroke = true } };
+                    feed.Dropping = false;
+                }
+
                 feed.AwaitingKeyframe = false;
                 feed.PostUnit(held);
             }
@@ -386,7 +451,7 @@ public sealed class FeedClient : IAsyncDisposable
                 }
             }
 
-            _changed.Release();
+            Kick();
         }
     }
 
@@ -403,7 +468,6 @@ public sealed class FeedClient : IAsyncDisposable
             return;
         }
 
-        feed.Post(new FeedItem.Ended(reason));
         switch (reason)
         {
             case "refused":
@@ -424,6 +488,9 @@ public sealed class FeedClient : IAsyncDisposable
                 feed.RetryAt = now + feed.Backoff;
                 break;
         }
+
+        // Told only once its wait is set, so that a reader who sees the end sees the camera's backoff too.
+        feed.Post(new FeedItem.Ended(reason));
     }
 
     /// <summary>The call ended: every camera on it is told, and is added again on the next call.</summary>

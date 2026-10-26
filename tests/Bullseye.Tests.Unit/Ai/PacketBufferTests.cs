@@ -164,6 +164,46 @@ public sealed class PacketBufferTests
     }
 
     [Fact]
+    public void A_steady_stream_of_long_groups_allocates_nothing_per_packet()
+    {
+        // 8 s groups at 25 fps of a 1 Mbit/s sub stream: a keyframe of about 100 KB and 199 frames of about 4.5 KB, near 1 MB a
+        // group, with sizes that change from group to group. The reader holds the newest 50 packets, as a channel does.
+        var buffer = new PacketBuffer();
+        var held = new Queue<PacketBuffer.Held>();
+        ulong n = 0;
+        var random = new Random(8);
+        EncodedUnit[] keyframes = [.. Enumerable.Range(0, 7).Select(i => Unit(0, keyframe: true, 100_000 + random.Next(-4_000, 4_000)))];
+        EncodedUnit[] frames = [.. Enumerable.Range(0, 37).Select(i => Unit(0, keyframe: false, 4_500 + random.Next(-1_500, 1_500)))];
+        Assert.True(keyframes[0].AnnexB.Length + (199 * frames[0].AnnexB.Length) > 512 * 1024);
+        void Group(int g)
+        {
+            for (int i = 0; i < 200; i++)
+            {
+                EncodedUnit unit = i == 0 ? keyframes[g % keyframes.Length] : frames[(g + i) % frames.Length];
+                held.Enqueue(buffer.Hold(unit with { Sequence = ++n }, handOn: true));
+                if (held.Count > 50)
+                {
+                    buffer.Release(held.Dequeue());
+                }
+            }
+        }
+
+        for (int g = 0; g < 20; g++)
+        {
+            Group(g);
+        }
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int g = 20; g < 60; g++)
+        {
+            Group(g);
+        }
+
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.True(buffer.Bytes <= PacketBuffer.MaxBytes);
+    }
+
+    [Fact]
     public void A_packet_handed_on_keeps_its_bytes_until_the_reader_releases_it()
     {
         var buffer = new PacketBuffer();

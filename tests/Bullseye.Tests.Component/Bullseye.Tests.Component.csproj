@@ -16,6 +16,7 @@
     <Compile Include="..\Bullseye.Tests.Unit\AiHost\AiLinkRig.cs" Link="AiHost\AiLinkRig.cs" />
     <!-- The fake decoder runs the decoder contract beside FFmpeg's (Task 8). -->
     <Compile Include="..\Bullseye.Tests.Unit\Ai\FakeDecoder.cs" Link="Ai\FakeDecoder.cs" />
+    <Compile Include="..\Bullseye.Tests.Unit\Media\ManualTimeProvider.cs" Link="Ai\ManualTimeProvider.cs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Bullseye.Ai.Host\Bullseye.Ai.Host.csproj" />

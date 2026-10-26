@@ -26,15 +26,20 @@ public sealed class PacketBuffer
 {
     public const long MaxBytes = 4 * 1024 * 1024;
 
-    /// <summary>Under the large-object threshold. A packet larger than this gets a block of its own size.</summary>
+    /// <summary>Under the large-object threshold. A packet larger than this gets a block of its own, rounded up to whole block sizes.</summary>
     internal const int BlockSize = 64 * 1024;
 
-    /// <summary>Free blocks kept for reuse. Past this, a freed block goes to the garbage collector.</summary>
-    private const int SpareBlocks = 8;
+    /// <summary>
+    /// Free blocks are kept for reuse up to the buffer's own cap. A keyframe frees about one group's worth, and the next group
+    /// needs as much again, so a steady stream reuses its blocks whatever its group length. Blocks in use and spare together
+    /// stay near the most the buffer ever held.
+    /// </summary>
+    private const long MaxSpareBytes = MaxBytes;
 
     private readonly object _gate = new();
     private readonly List<Block> _blocks = [];
     private readonly List<Block> _spare = [];
+    private long _spareBytes;
 
     // The index: the packets from the second-newest keyframe on, a suffix of everything stored, in a ring.
     private Entry[] _entries = new Entry[256];
@@ -312,18 +317,30 @@ public sealed class PacketBuffer
 
     private Block Rent(int length, ulong index)
     {
-        Block? block = null;
+        // The smallest spare that fits, so that a large one stays for a large keyframe.
+        int best = -1;
         for (int i = 0; i < _spare.Count; i++)
         {
-            if (_spare[i].Data.Length >= length)
+            if (_spare[i].Data.Length >= length && (best < 0 || _spare[i].Data.Length < _spare[best].Data.Length))
             {
-                block = _spare[i];
-                _spare.RemoveAt(i);
-                break;
+                best = i;
             }
         }
 
-        block ??= new Block(new byte[Math.Max(BlockSize, length)]);
+        Block block;
+        if (best >= 0)
+        {
+            block = _spare[best];
+            _spare.RemoveAt(best);
+            _spareBytes -= block.Data.Length;
+        }
+        else
+        {
+            // Whole multiples of the block size, so that keyframes of slightly different sizes reuse each other's blocks.
+            int size = (int)Math.Min(int.MaxValue, ((Math.Max(BlockSize, (long)length) + BlockSize - 1) / BlockSize) * BlockSize);
+            block = new Block(new byte[size]);
+        }
+
         block.Used = 0;
         block.First = index;
         block.Last = index;
@@ -347,9 +364,10 @@ public sealed class PacketBuffer
 
             _blocks.RemoveAt(i);
             block.Used = 0;
-            if (_spare.Count < SpareBlocks)
+            if (_spareBytes + block.Data.Length <= MaxSpareBytes)
             {
                 _spare.Add(block);
+                _spareBytes += block.Data.Length;
             }
         }
     }
