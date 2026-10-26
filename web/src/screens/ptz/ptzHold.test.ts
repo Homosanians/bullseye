@@ -94,6 +94,17 @@ test('a tap let go of before its move went out still sends the move, then the St
   expect(calls.at(-1)).toBe('stop');
 });
 
+test('a key tapped faster than a timer can look still moves the camera, then stops it', async () => {
+  const { api, calls } = sender();
+  const hold = new PtzHold(api);
+  // The pad sets the keys' vector and zeroes it in the same tick, as a quick keydown and keyup do.
+  hold.update({ pan: -0.4, tilt: 0, zoom: 0 });
+  hold.update({ pan: 0, tilt: 0, zoom: 0 });
+  expect(calls).toEqual(['move -0.4 0 0']);
+  await vi.advanceTimersByTimeAsync(MIN_MOVE_MS);
+  expect(calls).toEqual(['move -0.4 0 0', 'stop']);
+});
+
 test('a press held longer than the shortest move moves until it is let go', async () => {
   const { api, calls } = sender();
   const hold = new PtzHold(api);

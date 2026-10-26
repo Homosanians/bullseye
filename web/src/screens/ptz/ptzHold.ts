@@ -101,11 +101,12 @@ export class PtzHold {
       return;
     }
     if (sameMove(next, this.vector)) return;
-    this.vector = next;
     if (isZero(next)) {
+      // Released with the vector still held: a tap whose move had not gone out sends it (`release` reads what was held).
       this.release(options);
       return;
     }
+    this.vector = next;
     if (this.stopTimer !== null) {
       // Pressed again within the shortest move: the camera was not stopped, and the hold goes on from where it is.
       clearTimeout(this.stopTimer);

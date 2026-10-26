@@ -1238,8 +1238,8 @@ export const PTZ_MOVE_MODE_INFO =
 
 export const PTZ_MOVE_MODE_CHOICES = [
   { value: 'auto', label: 'Auto' },
-  { value: 'generic', label: 'Generic (velocity)' },
-  { value: 'fov', label: 'FOV-relative' },
+  { value: 'generic', label: 'Generic' },
+  { value: 'fov', label: 'FOV' },
   { value: 'absolute', label: 'Absolute' },
 ];
 
@@ -1285,6 +1285,7 @@ export function PtzControlRows({ scope, layer }: SectionProps & { layer: Layer }
         label="Click to move"
         info={PTZ_MOVE_MODE_INFO}
         choices={PTZ_MOVE_MODE_CHOICES}
+        look="radios"
       />
       <OnOffSetting
         scope={scope}

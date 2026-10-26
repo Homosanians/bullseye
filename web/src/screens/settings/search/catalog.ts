@@ -677,7 +677,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     card: 'cameras.ptz',
     label: 'Click to move',
     help: 'How a click on the picture (click to move) and a tap of a button move the camera. Auto takes the best the camera has. Generic is a short move at a speed towards the point; FOV moves by a share of the view, for a camera that has that space; Absolute goes to a position worked out from where the camera points. A mode a camera does not have is refused, never swapped for another.',
-    options: ['Auto', 'Generic (velocity)', 'FOV-relative', 'Absolute'],
+    options: ['Auto', 'Generic', 'FOV', 'Absolute'],
     keywords: [
       'ptz',
       'click to move',

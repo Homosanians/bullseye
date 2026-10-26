@@ -330,6 +330,11 @@ export function PtzOverlay({ control, panelOpen, onTogglePanel }: PtzOverlayProp
   const [awake, setAwake] = useState(true);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const root = useRef<HTMLDivElement>(null);
+  /** Click to move as it is now, for the fade's timer. */
+  const clickToMoveRef = useRef(control.clickToMove);
+  useEffect(() => {
+    clickToMoveRef.current = control.clickToMove;
+  }, [control.clickToMove]);
   /** The picture is short (a phone, a stage that is mostly bar): a smaller pad. */
   const [short, setShort] = useState(false);
   useEffect(() => {
@@ -353,8 +358,9 @@ export function PtzOverlay({ control, panelOpen, onTogglePanel }: PtzOverlayProp
     if (!phone) return;
     timer.current = setTimeout(() => {
       timer.current = null;
-      // Never while a move is held.
-      if (control.hold.active) wake();
+      // Never while a move is held, nor while Click to move is on: a tap on the picture then moves the camera, and the
+      // controls that say so stay in sight.
+      if (control.hold.active || clickToMoveRef.current) wake();
       else setAwake(false);
     }, PHONE_HIDE_MS);
   };
@@ -449,6 +455,7 @@ export function PtzOverlay({ control, panelOpen, onTogglePanel }: PtzOverlayProp
             type="button"
             className={styles.ptzPresetsButton}
             aria-pressed={control.clickToMove}
+            aria-label="Click to move"
             disabled={blocked}
             title={CLICK_TO_MOVE_HINT}
             onClick={() => {
@@ -456,7 +463,8 @@ export function PtzOverlay({ control, panelOpen, onTogglePanel }: PtzOverlayProp
             }}
           >
             <Icon icon={Crosshair} />
-            <span>Click to move</span>
+            {/* A phone has no room for the words beside the pad: the icon, its name and its tooltip say it. */}
+            {!phone && <span>Click to move</span>}
           </button>
         )}
         {offer.presets && (
