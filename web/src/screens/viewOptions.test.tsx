@@ -1,0 +1,117 @@
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { getLivePrefs, setLivePrefs } from './live/livePrefs';
+import type { ChangeResult, LiveSettings } from './liveQuality';
+import { READ_ONLY_NOTE, ViewOptions } from './ViewOptions';
+
+/*
+ * View options' two groups (Task L7): "This browser" holds Columns, which anyone may change and
+ * the browser keeps; "For everyone" holds the box's settings, read-only to a session that may not
+ * change them. The settings themselves are tested on the live page in liveDisplay.test.tsx.
+ */
+
+function fakeSettings(result: ChangeResult = 'saved'): LiveSettings {
+  return {
+    seamless: false,
+    labels: 'always',
+    dim: false,
+    follow: false,
+    fit: 'stretch',
+    qualityOf: () => 'auto',
+    fitOf: () => 'stretch',
+    overrides: { quality: 0, fit: 0 },
+    quality: 'auto',
+    change: vi.fn(() => Promise.resolve(result)),
+    ready: true,
+  };
+}
+
+async function open(props: Partial<Parameters<typeof ViewOptions>[0]> = {}, result?: ChangeResult) {
+  const user = userEvent.setup();
+  const settings = fakeSettings(result);
+  const { unmount } = render(<ViewOptions settings={settings} {...props} />);
+  await user.click(screen.getByRole('button', { name: 'View options' }));
+  const dialog = await screen.findByRole('dialog', { name: 'View options' });
+  return { user, dialog, settings, unmount };
+}
+
+beforeEach(() => {
+  window.localStorage.clear();
+  setLivePrefs({ columns: 'auto', list: false });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+test('a viewer who may not change settings can still change this browsers columns', async () => {
+  const { user, dialog, settings } = await open({}, 'forbidden');
+  const everyone = within(dialog).getByRole('group', { name: 'For everyone' });
+  const browser = within(dialog).getByRole('group', { name: 'This browser' });
+
+  await user.click(within(everyone).getByRole('radio', { name: 'Off' }));
+  expect(await within(everyone).findByText(READ_ONLY_NOTE)).toBeInTheDocument();
+  expect(within(everyone).getByRole('switch', { name: 'Seamless tiles' })).toBeDisabled();
+  // The note is about the box's settings only.
+  expect(within(browser).queryByText(READ_ONLY_NOTE)).not.toBeInTheDocument();
+
+  const columns = within(browser).getByRole('radiogroup', { name: 'Columns' });
+  for (const radio of within(columns).getAllByRole('radio')) expect(radio).toBeEnabled();
+  await user.click(within(columns).getByRole('radio', { name: '4' }));
+  expect(within(columns).getByRole('radio', { name: '4' })).toBeChecked();
+  expect(getLivePrefs().columns).toBe(4);
+  expect(window.localStorage.getItem('bullseye.liveColumns')).toBe('4');
+  // Nothing of it goes to the box.
+  expect(settings.change).toHaveBeenCalledTimes(1);
+  expect(within(browser).getByRole('switch', { name: /Keep sub streams/ })).toBeEnabled();
+});
+
+test('auto shows its current number', async () => {
+  const { dialog } = await open({ autoColumns: 2 });
+  const columns = within(dialog).getByRole('radiogroup', { name: 'Columns' });
+  expect(within(columns).getByRole('radio', { name: 'Auto (2)' })).toBeChecked();
+  expect(
+    within(columns)
+      .getAllByRole('radio')
+      .map((radio) => radio.getAttribute('value')),
+  ).toEqual(['auto', '1', '2', '3', '4', '5', '6']);
+});
+
+test('without the grid s number auto shows the number of the window s width class', async () => {
+  vi.stubGlobal('innerWidth', 1920);
+  const { dialog } = await open();
+  expect(within(dialog).getByRole('radio', { name: 'Auto (4)' })).toBeChecked();
+});
+
+test('on a phone columns is a list in the sheet', async () => {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query.includes('max-width: 599px'),
+    media: query,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
+  vi.stubGlobal('innerWidth', 375);
+  const { user, dialog } = await open();
+  expect(screen.getByTestId('sheet-scrim')).toContainElement(dialog);
+  const columns = within(dialog).getByRole('radiogroup', { name: 'Columns' });
+  expect(within(columns).getByRole('radio', { name: 'Auto (1)' })).toBeChecked();
+  await user.click(within(columns).getByRole('radio', { name: '2 columns' }));
+  expect(getLivePrefs().columns).toBe(2);
+});
+
+test('the make a view link shows only with somewhere to go, and closes the options', async () => {
+  const first = await open();
+  expect(
+    within(first.dialog).queryByRole('button', { name: 'Make a view' }),
+  ).not.toBeInTheDocument();
+  first.unmount();
+
+  const onMakeView = vi.fn();
+  const second = await open({ onMakeView });
+  expect(within(second.dialog).getByText(/Need an exact wall\?/)).toBeInTheDocument();
+  await second.user.click(within(second.dialog).getByRole('button', { name: 'Make a view' }));
+  expect(onMakeView).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});

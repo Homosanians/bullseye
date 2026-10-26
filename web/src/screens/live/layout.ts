@@ -1,4 +1,10 @@
-import { PHONE_MAX_PX } from '../../breakpoints';
+import {
+  DESKTOP_MIN_PX,
+  PHONE_MAX_PX,
+  TABLET_MIN_PX,
+  WIDE_MIN_PX,
+  XWIDE_MIN_PX,
+} from '../../breakpoints';
 import { MIN_TILE_PX, wallColumns } from '../wallFit';
 
 /**
@@ -114,36 +120,95 @@ export function fixedLayout(input: {
   return { columns, reflowed, placed, fitWidth };
 }
 
+/** The browser's Columns choice for All cameras and automatic views (D5 as amended, L7). */
+export type ColumnsChoice = 'auto' | 1 | 2 | 3 | 4 | 5 | 6;
+export const COLUMNS_CHOICES: readonly ColumnsChoice[] = ['auto', 1, 2, 3, 4, 5, 6];
+
 /**
- * Tiles per screen of an automatic view with cycling on (D5): as many as fit without scrolling at
- * the minimum tile, at least 1. `count` is the number of cameras.
+ * Auto's number by the viewport's width class (D5 as amended): 1 on a phone, 2 on a tablet,
+ * 3 on a desktop, 4 from 1920 px and 5 from 2560 px. A phone held sideways gets 2 at any width.
+ */
+export function autoClassColumns(viewportWidth: number, landscapePhone: boolean): number {
+  if (landscapePhone) return 2;
+  if (viewportWidth < TABLET_MIN_PX) return 1;
+  if (viewportWidth < DESKTOP_MIN_PX) return 2;
+  if (viewportWidth < WIDE_MIN_PX) return 3;
+  if (viewportWidth < XWIDE_MIN_PX) return 4;
+  return 5;
+}
+
+/** D4's fit: the most columns of at least `min` px that a box of `width` holds, at least 1. */
+function fitColumns(width: number, min: number, gap: number): number {
+  return Math.max(1, Math.floor((width + gap) / (min + gap)));
+}
+
+/**
+ * D5 as amended: min(choice or Auto's class number, count, fit(gridWidth, minTileWidth(viewportWidth))), at least 1.
  *
- * Deliberately uses `wallColumns`' fixed 200 px minimum, not `minTileWidth`, so on a phone an
- * automatic view keeps today's All cameras sizes (Q6 only lowers the minimum of fixed grids;
- * D5 keeps the automatic grid as it is). Do not "fix" this to 160.
+ * Two widths: the width class that gives Auto its number is the viewport's; the fit is the grid's
+ * own box (with the cards and the scroller open, a 1024 px window has a grid of about 510 px, so
+ * Auto's 3 is capped to 2). Computing the fit from the viewport would draw tiles under the minimum.
+ */
+export function autoColumns(input: {
+  viewportWidth: number;
+  gridWidth: number;
+  count: number;
+  choice: ColumnsChoice;
+  landscapePhone: boolean;
+  gap: number;
+}): number {
+  const { viewportWidth, gridWidth, count, choice, landscapePhone, gap } = input;
+  const wanted = choice === 'auto' ? autoClassColumns(viewportWidth, landscapePhone) : choice;
+  const fit = fitColumns(gridWidth, minTileWidth(viewportWidth), gap);
+  return Math.max(1, Math.min(wanted, count, fit));
+}
+
+/**
+ * Tiles per screen of an automatic view with cycling on (D5 as amended): the columns shown times
+ * the rows that fit without scrolling, at least 1. `count` is the number of cameras, `screen` the
+ * grid's own box, and `viewportWidth` (the screen's width when left out) gives the minimum tile.
+ *
+ * - **Auto** keeps `wallColumns` (Task 81) and its fixed 200 px minimum: the biggest tiles that
+ *   fit every camera on the screen, so cycling on Auto pages as full screen does today.
+ * - **A chosen number** is that many columns, capped by the cameras and by the fit at
+ *   `minTileWidth` of the viewport (160 px on a phone), with the rows that fit.
  */
 export function autoPerPage(
   count: number,
   screen: { width: number; height: number },
   gap: number,
+  columns: ColumnsChoice = 'auto',
+  viewportWidth: number = screen.width,
 ): number {
   if (count <= 0 || screen.width <= 0 || screen.height <= 0) return 1;
-  const columns = wallColumns(count, screen, gap, 1);
-  const tile = (screen.width - (columns - 1) * gap) / columns;
+  const shown =
+    columns === 'auto'
+      ? wallColumns(count, screen, gap, 1)
+      : autoColumns({
+          viewportWidth,
+          gridWidth: screen.width,
+          count,
+          choice: columns,
+          landscapePhone: false,
+          gap,
+        });
+  const tile = (screen.width - (shown - 1) * gap) / shown;
   const rows = Math.floor((screen.height + gap) / ((tile * 9) / 16 + gap));
   // Where not even one row fits, a page is one full row: the wall scrolls.
-  return columns * Math.max(1, rows);
+  return shown * Math.max(1, rows);
 }
 
-/** Pages of a fixed view: its `pages`. Pages of an automatic view with cycling on: how many screens its cameras need at the minimum tile (D5); 1 otherwise. */
+/** Pages of a fixed view: its `pages`. Pages of an automatic view with cycling on: how many screens its cameras need at the columns shown (D5); 1 otherwise. */
 export function pageCount(
   view: Pick<LiveViewShape, 'layout' | 'slots' | 'cycle'>,
   screen: { width: number; height: number },
   gap: number,
+  columns: ColumnsChoice = 'auto',
+  viewportWidth: number = screen.width,
 ): number {
   if (view.layout.kind === 'fixed') return view.layout.pages;
   if (!view.cycle.on) return 1;
-  const perPage = autoPerPage(view.slots.length, screen, gap);
+  const perPage = autoPerPage(view.slots.length, screen, gap, columns, viewportWidth);
   return Math.max(1, Math.ceil(view.slots.length / perPage));
 }
 
