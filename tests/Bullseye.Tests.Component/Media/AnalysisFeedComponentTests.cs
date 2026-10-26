@@ -192,9 +192,15 @@ public sealed class AnalysisFeedComponentTests(ITestOutputHelper results) : IAsy
         await Task.Delay(TimeSpan.FromSeconds(10));
         Assert.All(subs, hub => Assert.Equal(0, hub.Feeds));
         DateTimeOffset to = DateTimeOffset.UtcNow - TimeSpan.FromSeconds(2);
+        StreamStatus[] streams = [.. Core.Status()];
         await _app!.StopAsync();
 
-        GapReport report = GapScanner.Scan(Recordings, TimeSpan.FromMilliseconds(5), from, to);
+        // A frame the recording lost is counted where it was lost: none may be. The scan's tolerance is one frame (40 ms at
+        // 25 fps): the simulator's H.265 clips show seams of 5 to 39 ms on the timeline with no feed open at all (review I2:
+        // 6 runs in 24 without the feed call, 8 in 24 with it, cam2 alone in both), which lose no frame. A stalled recording
+        // shows as seconds, and as dropped frames.
+        Assert.All(streams, stream => Assert.Equal(0, stream.FramesDropped));
+        GapReport report = GapScanner.Scan(Recordings, TimeSpan.FromMilliseconds(40), from, to);
         results.WriteLine($"{batches} batches read; {report.Coverage.Count} streams covered; gaps: {string.Join(", ", report.Gaps.Select(gap => $"{gap.CameraId}/{gap.Stream} {gap.Length.TotalMilliseconds:F0} ms"))}");
         Assert.True(batches > 100, $"only {batches} batches came in ten seconds");
         Assert.Equal(4, report.Coverage.Count);
