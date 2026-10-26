@@ -210,7 +210,6 @@ test('An_open_event_says_happening_now', async () => {
   await userEvent.click(tamper as HTMLElement);
   const popover = screen.getByRole('dialog', { name: 'Camera event' });
   expect(within(popover).getByText('Happening now')).toBeInTheDocument();
-  expect(within(popover).getByText('Camera alarms')).toBeInTheDocument();
   expect(within(popover).getByText('Tamper')).toBeInTheDocument();
   expect(within(popover).getByText('Gate')).toBeInTheDocument();
 });
@@ -239,20 +238,17 @@ test('A_person_from_the_camera_and_a_motion_from_the_camera_are_two_marks_with_t
   expect(motion).toHaveAttribute('data-quiet');
 });
 
-test('Marks_in_a_small_range_fold_into_one_with_a_count_and_the_popover_lists_each_source_and_kind', async () => {
+test('Marks_in_a_small_range_fold_into_one_with_a_count_and_the_popover_lists_each_kind', async () => {
   // A day on the scale: the events of the last two hours are within a few pixels of each other.
   scroller({ props: { zoom: 7 } });
   const fold = (await marks()).find((one) => one.hasAttribute('data-count'));
   expect(fold).toBeDefined();
   expect(fold).toHaveAttribute('data-count', '4');
-  // It names the sources and the kinds they hold.
-  expect(fold?.getAttribute('aria-label')).toBe(
-    '4 events: 3 Camera alarms (Motion, Tamper, Cell motion), 1 Camera analytics (Person)',
-  );
+  // It names the kinds it holds; every mark is the camera's.
+  expect(fold?.getAttribute('aria-label')).toBe('4 events: Motion, Person, Tamper, Cell motion');
   await userEvent.click(fold as HTMLElement);
   const popover = screen.getByRole('dialog', { name: '4 camera events' });
-  expect(within(popover).getAllByText('Camera alarms')).toHaveLength(3);
-  expect(within(popover).getAllByText('Camera analytics')).toHaveLength(1);
+  expect(within(popover).getAllByText('Gate')).toHaveLength(4);
   for (const kind of ['Motion', 'Tamper', 'Person', 'Cell motion']) {
     expect(within(popover).getByText(kind)).toBeInTheDocument();
   }
@@ -267,16 +263,26 @@ test('The_filter_menu_hides_a_source_and_shows_it_again', async () => {
 
   await userEvent.click(screen.getByRole('button', { name: 'Event marks' }));
   const menu = screen.getByRole('dialog', { name: 'Event marks' });
-  await userEvent.click(within(menu).getByRole('checkbox', { name: 'Show Camera analytics' }));
+  // One group, Camera, with how each of its sources is drawn.
+  expect(within(menu).getByText("Outlined: the camera's alarms")).toBeInTheDocument();
+  expect(within(menu).getByText("Filled: the camera's analytics")).toBeInTheDocument();
+  await userEvent.click(within(menu).getByRole('checkbox', { name: 'Person' }));
   expect(person()).toHaveLength(0);
   // The button says in a number that something is hidden.
   expect(screen.getByRole('button', { name: 'Event marks, 1 hidden' })).toHaveTextContent('1');
-  // The other source is still there.
+  // The other kinds are still there, and Camera is mixed.
   expect(screen.getAllByTestId('event-mark').some((one) => one.dataset.kind === 'tamper')).toBe(
     true,
   );
+  const camera = within(menu).getByRole('checkbox', { name: 'Show Camera' });
+  expect(camera).toBePartiallyChecked();
 
-  await userEvent.click(within(menu).getByRole('checkbox', { name: 'Show Camera analytics' }));
+  // The group's box shows everything again, and then hides the camera's marks.
+  await userEvent.click(camera);
+  expect(person()).toHaveLength(1);
+  await userEvent.click(camera);
+  expect(screen.queryAllByTestId('event-mark')).toHaveLength(0);
+  await userEvent.click(camera);
   expect(person()).toHaveLength(1);
 
   // A kind alone can be hidden too.

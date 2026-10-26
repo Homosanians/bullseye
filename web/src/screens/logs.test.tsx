@@ -13,7 +13,8 @@ import { LiveSocketContext } from '../video/context';
 import type { WebSocketLike } from '../video/liveStream';
 import { AREAS, type Area } from './areas';
 import { Logs } from './Logs';
-import { AUDIT_ACTION_LABEL, actionLabel, kindLabel } from './logLabels';
+import { kindLabel } from '../events/eventWords';
+import { AUDIT_ACTION_LABEL, actionLabel } from './logLabels';
 
 const area = AREAS.find((candidate) => candidate.id === 'logs') as Area;
 
@@ -458,42 +459,45 @@ test('a non-admin cannot open the logs', () => {
   expect(listEventsPage).not.toHaveBeenCalled();
 });
 
-test('The_events_tab_filters_by_source_then_kind_and_the_filters_are_in_the_address', async () => {
+test('The_events_tab_filters_by_group_then_kind_and_the_filters_are_in_the_address', async () => {
   const user = userEvent.setup();
   const { sent } = renderLogs();
   const table = await eventsTable();
   const all = bodyRows(table).length;
 
-  // The source first: only the camera's own analytics are left.
-  await user.click(await screen.findByRole('checkbox', { name: /^Camera analytics \(/ }));
+  // The group first, in Search's words: only the camera's status reports are left.
+  await user.click(await screen.findByRole('checkbox', { name: /^Camera status \(/ }));
   await waitFor(() => {
     const rows = bodyRows(screen.getByRole('table', { name: 'Events' }));
     expect(rows.length).toBeGreaterThan(0);
     expect(rows.length).toBeLessThan(all);
-    for (const row of rows) expect(row).toHaveTextContent('Camera analytics');
+    for (const row of rows) expect(row).toHaveTextContent('Camera status');
   });
-  expect(sent.some((url) => url.includes('source=onvif_profile_m'))).toBe(true);
-  expect(window.location.hash).toBe('#/logs?source=onvif_profile_m');
+  // The server is asked for the one wire source the group is in; the class is kept here.
+  expect(sent.some((url) => url.includes('source=onvif_profile_t'))).toBe(true);
+  expect(window.location.hash).toBe('#/logs?group=camera-status');
 
   // Then a kind under it, and a camera.
-  await user.click(await screen.findByRole('checkbox', { name: /^Person \(/ }));
+  await user.click(await screen.findByRole('checkbox', { name: /^Processor load \(/ }));
   await waitFor(() => {
     expect(bodyRows(screen.getByRole('table', { name: 'Events' }))).toHaveLength(1);
   });
   await user.click(await screen.findByRole('checkbox', { name: /^Gate \(/ }));
   await waitFor(() => {
     expect(window.location.hash).toBe(
-      '#/logs?source=onvif_profile_m&kind=onvif_profile_m.person&camera=gate',
+      '#/logs?group=camera-status&kind=onvif_profile_t.vendor.Monitoring%2FProcessorUsage&camera=gate',
     );
   });
 });
 
-test('The_filters_in_the_address_are_the_filters_the_page_opens_with', async () => {
+test('An_older_address_with_a_whole_source_opens_with_the_groups_of_that_source', async () => {
   renderLogs({ path: '?source=onvif_profile_t&kind=onvif_profile_t.tamper&camera=gate' });
   const rows = bodyRows(await eventsTable());
   expect(rows).toHaveLength(1);
   expect(rows[0]).toHaveTextContent('Tamper');
-  expect(await screen.findByRole('checkbox', { name: /^Camera alarms \(/ })).toBeChecked();
+  // The camera's alarms and its status reports share that source: both groups are ticked.
+  expect(await screen.findByRole('checkbox', { name: /^Camera \(/ })).toBeChecked();
+  expect(screen.getByRole('checkbox', { name: /^Camera status \(/ })).toBeChecked();
   expect(screen.getByRole('checkbox', { name: /^Tamper \(/ })).toBeChecked();
 });
 
@@ -509,10 +513,8 @@ test('Source_and_kind_are_two_cells', async () => {
   const cells = within(row as HTMLElement)
     .getAllByRole('cell')
     .map((cell) => cell.textContent.trim());
-  expect(cells).toContain('Camera alarms');
+  expect(cells).toContain('Camera');
   expect(cells.some((cell) => cell.startsWith('Tamper'))).toBe(true);
   // Never one cell holding both.
-  expect(cells.some((cell) => cell.includes('Camera alarms') && cell.includes('Tamper'))).toBe(
-    false,
-  );
+  expect(cells.some((cell) => cell.includes('Camera') && cell.includes('Tamper'))).toBe(false);
 });

@@ -1,15 +1,28 @@
+import { CAMERA_GROUP, CAMERA_STATUS_GROUP, SERVER_GROUP } from '../events/eventWords';
+
 /*
  * The log's filters in the address, so that a view can be sent to another admin:
- * `#/logs?source=onvif_profile_m&kind=onvif_profile_m.person&camera=gate`. A kind is written
+ * `#/logs?group=camera&kind=onvif_profile_m.person&camera=gate`. The Source filter is by group
+ * (Camera, Camera status, Server: `eventWords`); an older address's `source=` is read as the
+ * groups that source is in. A kind is written
  * under its source (`<source>.<kind>`, as a notification trigger is), because a kind is only ever
  * chosen under its own source. The filters are held in the page's state as `source|kind` keys.
  */
 
 export interface AddressFilters {
-  sources: readonly string[];
+  /** Groups (`camera`, `camera-status`, `server`, `source:<name>`). */
+  groups: readonly string[];
   /** `source|kind` keys. */
   kinds: readonly string[];
   cameras: readonly string[];
+}
+
+/** The groups an older address's whole source is in. */
+function groupsOfSource(source: string): string[] {
+  if (source === 'system') return [SERVER_GROUP];
+  if (source === 'onvif_profile_t') return [CAMERA_GROUP, CAMERA_STATUS_GROUP];
+  if (source === 'onvif_profile_m') return [CAMERA_GROUP];
+  return source === '' ? [] : [`source:${source}`];
 }
 
 /** What the path after `logs/` holds: `?source=…&kind=…&camera=…`. */
@@ -25,7 +38,7 @@ export function readAddress(path: string): AddressFilters {
   }
   const unique = (list: string[]) => [...new Set(list.filter((value) => value !== ''))];
   return {
-    sources: unique(query.getAll('source')),
+    groups: unique([...query.getAll('group'), ...query.getAll('source').flatMap(groupsOfSource)]),
     kinds: unique(kinds),
     cameras: unique(query.getAll('camera')),
   };
@@ -35,7 +48,7 @@ export function readAddress(path: string): AddressFilters {
 export function writeAddress(tab: 'events' | 'audit', filters: AddressFilters): string {
   const query = new URLSearchParams();
   if (tab === 'events') {
-    for (const source of filters.sources) query.append('source', source);
+    for (const group of filters.groups) query.append('group', group);
     for (const key of filters.kinds) {
       const bar = key.indexOf('|');
       if (bar > 0) query.append('kind', `${key.slice(0, bar)}.${key.slice(bar + 1)}`);

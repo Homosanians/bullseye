@@ -9,7 +9,6 @@ import {
   type AuditQuery,
   type BoxEventModel,
   type Device,
-  type EventKind,
   type EventQuery,
   type EventSeverity,
 } from '../api/types';
@@ -28,7 +27,20 @@ import { TabPanel, Tabs } from '../components/Tabs';
 import { TextInput } from '../components/TextInput';
 import { PHONE_QUERY, useMediaQuery } from '../components/useMediaQuery';
 import { EventGlyph, SourceGlyph } from '../events/EventGlyph';
-import { CAMERA_STATUS_GROUP, classOf, classesOf, groupWords } from '../events/eventGroups';
+import {
+  CAMERA_GROUP,
+  CAMERA_STATUS_GROUP,
+  SERVER_GROUP,
+  cameraPartDrawn,
+  compareGroups,
+  compareKinds,
+  groupOfKind,
+  groupStartsOpen,
+  groupWords,
+  isCameraStatus,
+  kindLabelsInGroup,
+} from '../events/eventWords';
+import { useEventKinds } from '../events/useKindClasses';
 import { isMarkSource, kindLook } from '../events/eventKinds';
 import { navigate, replaceAddress } from '../navigation';
 import type { ScreenProps } from './areas';
@@ -42,8 +54,6 @@ import {
   eventTitle,
   formatWhen,
   kindKey,
-  kindLabel,
-  sourceLabel,
 } from './logLabels';
 import { PAGE_SIZE, useEventStream, useScannedList } from './logsData';
 import styles from './screens.module.css';
@@ -54,8 +64,8 @@ type Range = 'any' | 'today' | 'day' | 'week' | 'custom';
 interface Filters {
   search: string;
   severities: readonly EventSeverity[];
-  /** The sources chosen (the Source filter); none is every source. */
-  sources: readonly string[];
+  /** The groups chosen in the Source filter (Camera, Camera status, Server); none is every one. */
+  groups: readonly string[];
   /** `source|kind` keys: a kind is always chosen under its own source. */
   kinds: readonly string[];
   actions: readonly string[];
@@ -70,7 +80,7 @@ interface Filters {
 const NO_FILTERS: Filters = {
   search: '',
   severities: [],
-  sources: [],
+  groups: [],
   kinds: [],
   actions: [],
   outcomes: [],
@@ -127,10 +137,18 @@ function bounds(filters: Filters, now: number): { from?: string; to?: string } {
 const only = <Value,>(list: readonly Value[]): Value | undefined =>
   list.length === 1 ? list[0] : undefined;
 
+/** The wire sources a group's events have: the server asks by one source, the rest is kept here. */
+function wireSourcesOf(group: string): string[] {
+  if (group === SERVER_GROUP) return ['system'];
+  if (group === CAMERA_STATUS_GROUP) return ['onvif_profile_t'];
+  if (group === CAMERA_GROUP) return ['onvif_profile_t', 'onvif_profile_m'];
+  return [group.replace(/^source:/, '')];
+}
+
 function eventQuery(filters: Filters, now: number): EventQuery {
   const sources = new Set(
-    filters.sources.length > 0
-      ? filters.sources
+    filters.groups.length > 0
+      ? filters.groups.flatMap(wireSourcesOf)
       : filters.kinds.map((key) => key.split('|')[0] ?? ''),
   );
   const kind = only(filters.kinds)?.split('|')[1];
@@ -176,15 +194,17 @@ function eventKept(
   event: BoxEventModel,
   filters: Filters,
   cameraName: (id: string | null) => string,
+  groupOfEvent: (event: BoxEventModel) => string,
 ): boolean {
+  const group = groupOfEvent(event);
   return (
     (filters.severities.length === 0 || filters.severities.includes(event.severity)) &&
-    (filters.sources.length === 0 || filters.sources.includes(event.source)) &&
+    (filters.groups.length === 0 || filters.groups.includes(group)) &&
     (filters.kinds.length === 0 || filters.kinds.includes(kindKey(event.source, event.kind))) &&
     (filters.cameras.length === 0 ||
       (event.cameraId !== null && filters.cameras.includes(event.cameraId))) &&
     includes(
-      `${eventTitle(event)} ${event.message} ${cameraName(event.cameraId)} ${sourceLabel(event.source)}`,
+      `${eventTitle(event)} ${event.message} ${cameraName(event.cameraId)} ${groupWords(group)}`,
       filters.search,
     )
   );
@@ -218,7 +238,7 @@ function Glyph({ icon, word }: { icon: LucideIcon; word: string }) {
 
 const eventGlyph = (event: BoxEventModel) =>
   event.cameraId === null ? (
-    <Glyph icon={Server} word="System" />
+    <Glyph icon={Server} word="Server" />
   ) : (
     <Glyph icon={Camera} word="Camera" />
   );
@@ -226,35 +246,24 @@ const eventGlyph = (event: BoxEventModel) =>
 function auditGlyph(entry: AuditEntryModel) {
   if (entry.actorKind === 'user') return <Glyph icon={User} word="User" />;
   if (entry.actorKind === 'share') return <Glyph icon={Link2} word="Share link" />;
-  return <Glyph icon={Server} word="System" />;
+  return <Glyph icon={Server} word="Server" />;
 }
 
 function actorName(entry: AuditEntryModel): string {
   if (entry.actorName) return entry.actorName;
-  return entry.actorKind === 'share' ? 'Share link' : 'System';
+  return entry.actorKind === 'share' ? 'Share link' : 'Server';
 }
 
 /** The source of an event, in its own cell; a camera source has its fill (outlined or filled) beside it. */
-function SourceCell({ event, status }: { event: BoxEventModel; status: boolean }) {
+function SourceCell({ event, group }: { event: BoxEventModel; group: string }) {
   const { source } = event;
-  // A camera's status report says so: it is not one of its alarms, and it draws no mark.
-  if (status && isMarkSource(source)) {
-    return (
-      <span className={styles.logName}>
-        <span>{groupWords(CAMERA_STATUS_GROUP)}</span>
-      </span>
-    );
-  }
-  const camera = isMarkSource(source);
+  // The camera's alarms carry how their marks are drawn (outlined alarms, filled analytics); its
+  // status reports draw no mark.
+  const drawn = group === CAMERA_GROUP && isMarkSource(source);
   return (
-    <span
-      className={styles.logName}
-      title={
-        camera ? (kindLook(source, '').filled ? 'Drawn filled' : 'Drawn as outlines') : undefined
-      }
-    >
-      {camera && <SourceGlyph source={source} />}
-      <span>{sourceLabel(source)}</span>
+    <span className={styles.logName} title={drawn ? cameraPartDrawn(source) : undefined}>
+      {drawn && <SourceGlyph source={source} />}
+      <span>{groupWords(group)}</span>
     </span>
   );
 }
@@ -336,11 +345,16 @@ function LogsView({ path }: ScreenProps) {
   }, [searchText]);
 
   const [devices, setDevices] = useState<Device[]>([]);
-  const [kinds, setKinds] = useState<EventKind[]>([]);
-  const classes = useMemo(() => classesOf(kinds), [kinds]);
+  // The kinds and their classes, shared with Search and the timeline; an unclassed kind asks again.
+  const { kinds, classes, note } = useEventKinds();
   const isStatus = useCallback(
     (event: Pick<BoxEventModel, 'source' | 'kind'>) =>
-      classOf(classes, event.source, event.kind) === 'status',
+      isCameraStatus(classes, event.source, event.kind),
+    [classes],
+  );
+  const groupOfEvent = useCallback(
+    (event: Pick<BoxEventModel, 'source' | 'kind'>) =>
+      groupOfKind(classes, event.source, event.kind),
     [classes],
   );
   useEffect(() => {
@@ -348,12 +362,6 @@ function LogsView({ path }: ScreenProps) {
     api.listDevices().then(
       (list) => {
         if (current) setDevices(list);
-      },
-      () => undefined,
-    );
-    api.listEventKinds().then(
-      (list) => {
-        if (current) setKinds(list);
       },
       () => undefined,
     );
@@ -375,7 +383,7 @@ function LogsView({ path }: ScreenProps) {
     `events:${filterKey}`,
     (before) =>
       api.listEventsPage({ ...eventQuery(filters, Date.now()), ...(before ? { before } : {}) }),
-    (event) => eventKept(event, filters, cameraName),
+    (event) => eventKept(event, filters, cameraName, groupOfEvent),
   );
   const audit = useScannedList<AuditEntryModel>(
     tab === 'audit',
@@ -402,7 +410,8 @@ function LogsView({ path }: ScreenProps) {
     tab === 'events',
     api.eventsSocketUrl(),
     (event) => {
-      if (!eventKept(event, filters, cameraName) || !eventInRange(event, filters)) return;
+      if (!eventKept(event, filters, cameraName, groupOfEvent) || !eventInRange(event, filters))
+        return;
       events.put(event);
       setFresh(event.id);
       if (freshTimer.current !== null) clearTimeout(freshTimer.current);
@@ -426,7 +435,14 @@ function LogsView({ path }: ScreenProps) {
 
   // ----- The filter column -----
 
-  const loadedEvents = events.state.status === 'ready' ? events.state.rows : [];
+  const loadedEvents = useMemo(
+    () => (events.state.status === 'ready' ? events.state.rows : []),
+    [events.state],
+  );
+  // A kind the server has not classed yet (a new vendor topic) asks for the kinds again, once.
+  useEffect(() => {
+    for (const event of loadedEvents) note(event.source, event.kind);
+  }, [loadedEvents, note]);
   const loadedAudit = audit.state.status === 'ready' ? audit.state.rows : [];
 
   const cameraCounts = new Map<string, number>();
@@ -454,17 +470,25 @@ function LogsView({ path }: ScreenProps) {
     const key = kindKey(event.source, event.kind);
     kindCounts.set(key, (kindCounts.get(key) ?? 0) + 1);
   }
-  const sourceCounts = new Map<string, number>();
+  // The Source filter is by group (Camera, Camera status, Server), the same words as Search's.
+  const groupCounts = new Map<string, number>();
   for (const event of loadedEvents) {
-    sourceCounts.set(event.source, (sourceCounts.get(event.source) ?? 0) + 1);
+    const group = groupOfEvent(event);
+    groupCounts.set(group, (groupCounts.get(group) ?? 0) + 1);
   }
-  const sources = [
-    ...new Set([
-      ...kinds.map((kind) => kind.source),
-      ...filters.sources,
-      ...filters.kinds.map((key) => key.split('|')[0] ?? ''),
-    ]),
-  ];
+  const kindsByGroup = new Map<string, { source: string; kind: string }[]>();
+  const keyed = new Map<string, { source: string; kind: string }>();
+  for (const { source, kind } of kinds) keyed.set(kindKey(source, kind), { source, kind });
+  for (const key of filters.kinds) {
+    const bar = key.indexOf('|');
+    if (!keyed.has(key)) keyed.set(key, { source: key.slice(0, bar), kind: key.slice(bar + 1) });
+  }
+  for (const pair of keyed.values()) {
+    const group = groupOfEvent(pair);
+    kindsByGroup.set(group, [...(kindsByGroup.get(group) ?? []), pair]);
+  }
+  for (const list of kindsByGroup.values()) list.sort(compareKinds);
+  const groups = [...new Set([...kindsByGroup.keys(), ...filters.groups])].sort(compareGroups);
 
   const actionCounts = new Map<string, number>();
   const outcomeCounts = new Map<string, number>();
@@ -479,7 +503,7 @@ function LogsView({ path }: ScreenProps) {
     (filters.search === '' ? 0 : 1) +
     (tab === 'events'
       ? (filters.severities.length > 0 ? 1 : 0) +
-        (filters.sources.length > 0 ? 1 : 0) +
+        (filters.groups.length > 0 ? 1 : 0) +
         (filters.kinds.length > 0 ? 1 : 0)
       : (filters.actions.length > 0 ? 1 : 0) + (filters.outcomes.length > 0 ? 1 : 0)) +
     (filters.cameras.length > 0 ? 1 : 0) +
@@ -536,54 +560,44 @@ function LogsView({ path }: ScreenProps) {
           />
           <FilterGroup
             title="Source"
-            options={sources.map((source) => ({
-              value: source,
-              label: sourceLabel(source),
-              count: sourceCounts.get(source) ?? 0,
-              checked: filters.sources.includes(source),
+            options={groups.map((group) => ({
+              value: group,
+              label: groupWords(group),
+              count: groupCounts.get(group) ?? 0,
+              checked: filters.groups.includes(group),
             }))}
             onToggle={(value) => {
-              setFilters((last) => ({ ...last, sources: toggled(last.sources, value) }));
+              setFilters((last) => ({ ...last, groups: toggled(last.groups, value) }));
             }}
           />
-          {/* One kind group per source: kinds are never merged across sources. A camera's status
-              reports are a group of their own, folded, after its alarms. */}
-          {sources
-            .filter((source) => filters.sources.length === 0 || filters.sources.includes(source))
-            .flatMap((source) => {
-              const own = kinds.filter((kind) => kind.source === source);
-              const status = isMarkSource(source) ? own.filter(isStatus) : [];
-              const rest = own.filter((kind) => !status.includes(kind));
-              const option = (kind: EventKind) => ({
-                value: kindKey(source, kind.kind),
-                label: kindLabel(kind.kind),
-                count: kindCounts.get(kindKey(source, kind.kind)) ?? 0,
-                checked: filters.kinds.includes(kindKey(source, kind.kind)),
-              });
-              const onToggle = (value: string) => {
-                setFilters((last) => ({ ...last, kinds: toggled(last.kinds, value) }));
-              };
-              return [
+          {/* One kind group per source group; a kind stays a kind of its own wire source, and the
+              same words from two sources are told apart. Camera status is folded until asked for. */}
+          {groups
+            .filter((group) => filters.groups.length === 0 || filters.groups.includes(group))
+            .map((group) => {
+              const pairs = kindsByGroup.get(group) ?? [];
+              const labels = kindLabelsInGroup(pairs);
+              const opens =
+                groupStartsOpen(group) ||
+                filters.groups.includes(group) ||
+                pairs.some((pair) => filters.kinds.includes(kindKey(pair.source, pair.kind)));
+              return (
                 <FilterGroup
-                  key={source}
-                  title={`Kind: ${sourceLabel(source)}`}
-                  options={rest.map(option)}
-                  onToggle={onToggle}
-                />,
-                ...(status.length > 0
-                  ? [
-                      <FilterGroup
-                        key={`${source}:status`}
-                        title={`Kind: ${groupWords(CAMERA_STATUS_GROUP)}`}
-                        defaultOpen={status.some((kind) =>
-                          filters.kinds.includes(kindKey(source, kind.kind)),
-                        )}
-                        options={status.map(option)}
-                        onToggle={onToggle}
-                      />,
-                    ]
-                  : []),
-              ];
+                  // Opens (once) when its group or one of its kinds is chosen.
+                  key={`${group}${opens ? ':open' : ''}`}
+                  title={`Kind: ${groupWords(group)}`}
+                  defaultOpen={opens}
+                  options={pairs.map((pair) => ({
+                    value: kindKey(pair.source, pair.kind),
+                    label: labels.get(`${pair.source}.${pair.kind}`) ?? pair.kind,
+                    count: kindCounts.get(kindKey(pair.source, pair.kind)) ?? 0,
+                    checked: filters.kinds.includes(kindKey(pair.source, pair.kind)),
+                  }))}
+                  onToggle={(value) => {
+                    setFilters((last) => ({ ...last, kinds: toggled(last.kinds, value) }));
+                  }}
+                />
+              );
             })}
         </>
       )}
@@ -694,7 +708,7 @@ function LogsView({ path }: ScreenProps) {
         key: 'source',
         header: 'Source',
         width: 170,
-        render: (event) => <SourceCell event={event} status={isStatus(event)} />,
+        render: (event) => <SourceCell event={event} group={groupOfEvent(event)} />,
       },
       {
         key: 'kind',
@@ -724,7 +738,7 @@ function LogsView({ path }: ScreenProps) {
         ),
       },
     ],
-    [fresh, now, isStatus],
+    [fresh, now, isStatus, groupOfEvent],
   );
 
   const auditColumns = useMemo<TableColumn<AuditEntryModel>[]>(
@@ -789,7 +803,7 @@ function LogsView({ path }: ScreenProps) {
                 {eventGlyph(event)}
                 <KindCell event={event} status={isStatus(event)} />
                 <span className={styles.logSource}>
-                  <SourceCell event={event} status={isStatus(event)} />
+                  <SourceCell event={event} group={groupOfEvent(event)} />
                 </span>
               </span>
               <span className={styles.logCardText}>{event.message}</span>

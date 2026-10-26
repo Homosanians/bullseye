@@ -4,18 +4,24 @@ import { Checkbox } from '../../components/Checkbox';
 import { ChipInput } from '../../components/ChipInput';
 import { RadioGroup } from '../../components/Radio';
 import { SettingRow } from '../../components/SettingRow';
+import { CAMERA_GROUP, cameraPartWords, groupWords, sourceWords } from '../../events/eventWords';
 import { caption, current, type Layer } from './fields';
 import styles from './settings.module.css';
 import type { SettingsScope } from './useSettingsScope';
 
 const PATH = 'events.counted';
 
-/** The four event sources, in the words a person reads (never merged). */
+/**
+ * The four event sources, in the words of `eventWords` (never merged). The camera's
+ * two are parts of its Camera group, told apart here because a setting counts them one by one.
+ */
+const cameraPart = (source: string) =>
+  `${groupWords(CAMERA_GROUP)}: ${cameraPartWords(source).toLowerCase()}`;
 const SOURCES = [
-  { value: 'onvif_profile_m', label: 'Camera analytics' },
-  { value: 'server_analytics', label: 'Server detections' },
-  { value: 'onvif_profile_t', label: 'Camera alarms' },
-  { value: 'server_motion', label: 'Server motion' },
+  { value: 'onvif_profile_t', label: cameraPart('onvif_profile_t') },
+  { value: 'onvif_profile_m', label: cameraPart('onvif_profile_m') },
+  { value: 'server_analytics', label: sourceWords('server_analytics') },
+  { value: 'server_motion', label: sourceWords('server_motion') },
 ] as const;
 
 type Mode = 'every' | 'only';

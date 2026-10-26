@@ -1,10 +1,20 @@
 import type { EventClass, EventHit } from '../../api/types';
-import { classOf, groupOf, groupTag, groupWords } from '../../events/eventGroups';
-import { kindLabel } from '../logLabels';
+import {
+  CAMERA_GROUP,
+  CAMERA_SOURCES,
+  CAMERA_STATUS_GROUP,
+  cameraPartWords,
+  classOf,
+  groupOf,
+  groupTag,
+  groupWords,
+  kindLabel,
+  sourceWords,
+} from '../../events/eventWords';
 
 /*
  * The words of the Search screen. A kind is said in plain words ("Motion", "Restart"); where it
- * comes from is its group (Camera, Camera status, Server: `eventGroups`), never a suffix.
+ * comes from is its group (Camera, Camera status, Server: `eventWords`), never a suffix.
  */
 
 /** A recording starts this long before an event, so that what led to it is seen. */
@@ -36,15 +46,15 @@ export function kindTag(
   return groupTag(groupOf(source, classOf(classes, source, kind)));
 }
 
-/** The words of a whole source an address names: "Server" for the server's own; the camera's two by what they are. */
-const SOURCE_WORDS: Readonly<Record<string, string>> = {
-  onvif_profile_t: 'Camera alarms and status',
-  onvif_profile_m: 'Camera analytics',
-  system: 'Server',
-};
-
-export function sourceWords(source: string): string {
-  return SOURCE_WORDS[source] ?? groupWords(`source:${source}`);
+/**
+ * The chip of a whole source an address names: "Server" for the server's own. An older address
+ * may name one of the camera's two wire sources as a whole: "Camera: alarms" (with its status
+ * reports, which share that source) or "Camera: analytics".
+ */
+export function wholeSourceWords(source: string): string {
+  if (!CAMERA_SOURCES.includes(source)) return sourceWords(source);
+  const part = `${groupWords(CAMERA_GROUP)}: ${cameraPartWords(source).toLowerCase()}`;
+  return source === 'onvif_profile_t' ? `${part} and ${groupWords(CAMERA_STATUS_GROUP)}` : part;
 }
 
 /** What can be done with a result's footage. */

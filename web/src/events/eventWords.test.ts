@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { NOTIFICATION_TRIGGERS } from '../api/types';
-import { kindLabel } from '../screens/logLabels';
+
 import {
   CAMERA_GROUP,
   CAMERA_STATUS_GROUP,
@@ -12,7 +12,8 @@ import {
   groupStartsOpen,
   groupTag,
   groupWords,
-} from './eventGroups';
+  kindLabel,
+} from './eventWords';
 
 test('a kind is grouped by where it comes from: the camera, the camera status or the server', () => {
   expect(groupOf('onvif_profile_t', 'alarm')).toBe(CAMERA_GROUP);

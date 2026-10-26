@@ -9,14 +9,17 @@ import { SearchField } from '../../components/SearchField';
 import { Truncate } from '../../components/Truncate';
 import {
   SERVER_GROUP,
+  cameraPartWords,
   classOf,
   compareGroups,
+  compareKinds,
+  groupInDefault,
   groupOf,
   groupStartsOpen,
   groupWords,
-} from '../../events/eventGroups';
-import { kindLabel } from '../logLabels';
-import type { EventSearchState } from './searchAddress';
+  kindLabel,
+} from '../../events/eventWords';
+import { isDefaultTypes, type EventSearchState } from './searchAddress';
 import styles from './search.module.css';
 
 /** A kind's leaf: one label, under one source. Two kinds of one source with the same words are one leaf. */
@@ -37,29 +40,6 @@ export interface KindGroup {
   /** The one source the group is all of (Server is all of `system`): ticking it sends `source=`. Null for the camera's groups. */
   wholeSource: string | null;
 }
-
-/** The camera's kinds in the order a person looks for them; the rest follow by name. */
-const KIND_ORDER = [
-  'motion',
-  'person',
-  'vehicle',
-  'face',
-  'plate',
-  'line_cross',
-  'intrusion',
-  'tamper',
-  'audio_alarm',
-  'io_input',
-  'camera_offline',
-  'recorder_unreachable',
-  'storage_problem',
-];
-
-/** Said after a label only where two sources of one group give the same words. */
-const SOURCE_QUALIFIER: Readonly<Record<string, string>> = {
-  onvif_profile_t: 'alarm',
-  onvif_profile_m: 'analytics',
-};
 
 const sourceOfType = (type: string) => type.slice(0, type.indexOf('.'));
 const kindOfType = (type: string) => type.slice(type.indexOf('.') + 1);
@@ -87,13 +67,7 @@ export function groupsOf(
     }
     return found;
   };
-  const rank = (kind: string) => {
-    const at = KIND_ORDER.indexOf(kind);
-    return at < 0 ? KIND_ORDER.length : at;
-  };
-  const ordered = [...pairs.values()].sort(
-    (a, b) => rank(a.kind) - rank(b.kind) || kindLabel(a.kind).localeCompare(kindLabel(b.kind)),
-  );
+  const ordered = [...pairs.values()].sort(compareKinds);
   for (const { source, kind } of ordered) {
     const group = groupOf(source, classOf(classes, source, kind));
     const whole = group === SERVER_GROUP || group.startsWith('source:') ? source : null;
@@ -121,7 +95,8 @@ export function groupsOf(
       ),
     );
     for (const leaf of twins) {
-      leaf.label = `${leaf.label} (${SOURCE_QUALIFIER[leaf.source] ?? leaf.source})`;
+      // Said only where two sources of one group give the same words (`kindLabelsInGroup`).
+      leaf.label = `${leaf.label} (${cameraPartWords(leaf.source).toLowerCase()})`;
     }
   }
   return [...groups.values()].sort((a, b) => compareGroups(a.group, b.group));
@@ -130,8 +105,29 @@ export function groupsOf(
 const leafOn = (leaf: KindLeaf, state: EventSearchState) =>
   leaf.types.every((type) => state.sources.includes(leaf.source) || state.types.includes(type));
 
+/**
+ * The default written out: every group but Camera status, the whole-source groups (Server) as
+ * `source=`, the others as their kinds. This is what the checkboxes show when nothing is chosen,
+ * and where a change starts from.
+ */
+export function defaultOf(groups: readonly KindGroup[], state: EventSearchState): EventSearchState {
+  const shown = groups.filter((group) => groupInDefault(group.group));
+  return {
+    ...state,
+    none: false,
+    sources: shown.flatMap((group) => (group.wholeSource === null ? [] : [group.wholeSource])),
+    types: shown.flatMap((group) =>
+      group.wholeSource === null ? group.leaves.flatMap((leaf) => leaf.types) : [],
+    ),
+  };
+}
+
+const sameSet = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((value) => b.includes(value));
+
 /** The ids that are ticked: a leaf when all its kinds are chosen, a group when any of it is. */
-export function checkedOf(groups: readonly KindGroup[], state: EventSearchState): Set<string> {
+export function checkedOf(groups: readonly KindGroup[], chosen: EventSearchState): Set<string> {
+  const state = isDefaultTypes(chosen) ? defaultOf(groups, chosen) : chosen;
   const checked = new Set<string>();
   for (const group of groups) {
     for (const leaf of group.leaves) {
@@ -154,6 +150,24 @@ export function checkedOf(groups: readonly KindGroup[], state: EventSearchState)
  * camera source an older address names is split into its kinds as soon as part of it changes.
  */
 export function treeChange(
+  groups: readonly KindGroup[],
+  chosen: EventSearchState,
+  before: ReadonlySet<string>,
+  after: ReadonlySet<string>,
+): EventSearchState {
+  const fallback = defaultOf(groups, chosen);
+  const state = isDefaultTypes(chosen) ? fallback : chosen;
+  const next = changed(groups, state, before, after);
+  // Back to what the default holds: the default again, with a clean address.
+  if (sameSet(next.sources, fallback.sources) && sameSet(next.types, fallback.types)) {
+    return { ...next, sources: [], types: [], none: false };
+  }
+  // Every box cleared: nothing is searched for, not everything.
+  if (next.sources.length === 0 && next.types.length === 0) return { ...next, none: true };
+  return { ...next, none: false };
+}
+
+function changed(
   groups: readonly KindGroup[],
   state: EventSearchState,
   before: ReadonlySet<string>,

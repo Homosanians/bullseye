@@ -202,50 +202,89 @@ test('the same words from the camera alarms and its analytics are two checkboxes
 
   const people = within(sheet).getAllByRole('checkbox', { name: /^Person/ });
   expect(people.map((box) => box.getAttribute('aria-label'))).toEqual([
-    'Person (alarm), Camera',
+    'Person (alarms), Camera',
     'Person (analytics), Camera',
   ]);
 });
 
-test('ticking Camera sends its kinds and never a camera source, and Server sends its source', async () => {
+test('the default is Camera and Server ticked and camera status not, and it sends no filter', async () => {
   const { user, sent } = renderSearch({ kinds: KINDS });
   await loaded();
   const sheet = await openFilters(user);
   const camera = within(sheet).getByRole('checkbox', { name: 'Camera' });
+  const server = within(sheet).getByRole('checkbox', { name: 'Server' });
 
-  await user.click(camera);
-  await waitFor(() => {
-    expect(last(sent).searchParams.getAll('type')).toEqual([
-      'onvif_profile_t.motion',
-      'onvif_profile_m.person',
-    ]);
-  });
-  // A camera's status reports share its wire source: `source=` would bring them in.
-  expect(last(sent).searchParams.getAll('source')).toEqual([]);
-
-  // One kind out: Camera is mixed, and pressing it ticks all of it again.
-  await user.click(within(sheet).getByRole('checkbox', { name: 'Motion, Camera' }));
-  await waitFor(() => {
-    expect(last(sent).searchParams.getAll('type')).toEqual(['onvif_profile_m.person']);
-  });
-  expect(camera).toBePartiallyChecked();
-  await user.click(camera);
-  await waitFor(() => {
-    expect(last(sent).searchParams.getAll('type')).toHaveLength(2);
-  });
+  // Shown, not implied: the boxes say what the search holds.
   expect(camera).toBeChecked();
-  // Pressed when all of it is on, it clears it.
-  await user.click(camera);
-  await waitFor(() => {
-    expect(last(sent).searchParams.getAll('type')).toEqual([]);
-  });
+  expect(server).toBeChecked();
+  expect(within(sheet).getByRole('checkbox', { name: 'Camera status' })).not.toBeChecked();
+  expect(last(sent).searchParams.getAll('type')).toEqual([]);
+  expect(last(sent).searchParams.getAll('source')).toEqual([]);
+  expect(screen.queryByRole('list', { name: 'Active filters' })).toBeNull();
 
-  await user.click(within(sheet).getByRole('checkbox', { name: 'Server' }));
+  // Camera off: the server's own events are left, as their source.
+  await user.click(camera);
   await waitFor(() => {
     expect(last(sent).searchParams.getAll('source')).toEqual(['system']);
   });
   expect(last(sent).searchParams.getAll('type')).toEqual([]);
-  expect(screen.getByRole('button', { name: 'Remove Server' })).toBeInTheDocument();
+  // Camera on again is the default again: a clean address.
+  await user.click(camera);
+  await waitFor(() => {
+    expect(last(sent).searchParams.getAll('source')).toEqual([]);
+  });
+  expect(window.location.hash).toBe('#/search?tab=events&range=24h');
+
+  // One kind out: Camera is mixed, and its types are sent; pressing it ticks all of it again.
+  await user.click(within(sheet).getByRole('checkbox', { name: 'Motion, Camera' }));
+  await waitFor(() => {
+    expect(last(sent).searchParams.getAll('type')).toEqual(['onvif_profile_m.person']);
+  });
+  expect(last(sent).searchParams.getAll('source')).toEqual(['system']);
+  expect(camera).toBePartiallyChecked();
+  await user.click(camera);
+  await waitFor(() => {
+    expect(last(sent).searchParams.getAll('type')).toEqual([]);
+  });
+  expect(camera).toBeChecked();
+
+  // A camera status report is searched only when asked for, next to the rest.
+  await user.click(within(sheet).getByRole('button', { name: 'Unfold Camera status' }));
+  await user.click(within(sheet).getByRole('checkbox', { name: 'Restart, Camera status' }));
+  await waitFor(() => {
+    expect(last(sent).searchParams.getAll('type')).toEqual([
+      'onvif_profile_t.motion',
+      'onvif_profile_m.person',
+      'onvif_profile_t.vendor.Monitoring/OperatingTime/LastReboot',
+    ]);
+  });
+  expect(last(sent).searchParams.getAll('source')).toEqual(['system']);
+});
+
+test('clearing every event type finds nothing and says so, and Clear filters goes back to the default', async () => {
+  const { user, sent } = renderSearch({ kinds: KINDS });
+  await loaded();
+  const sheet = await openFilters(user);
+  const asked = sent.length;
+
+  await user.click(within(sheet).getByRole('checkbox', { name: 'Camera' }));
+  await user.click(within(sheet).getByRole('checkbox', { name: 'Server' }));
+  await waitFor(() => {
+    expect(window.location.hash).toBe('#/search?tab=events&range=24h&type=none');
+  });
+  expect(within(sheet).getByRole('checkbox', { name: 'Camera' })).not.toBeChecked();
+  // Nothing chosen is not everything: no search for it.
+  expect(sent.length).toBe(asked + 1);
+  await user.click(within(sheet).getByRole('button', { name: 'Close' }));
+  expect(await screen.findByText('No event type chosen')).toBeInTheDocument();
+
+  await user.click(screen.getByRole('button', { name: /^Filters/ }));
+  const again = await screen.findByRole('dialog', { name: 'Filters' });
+  await user.click(within(again).getByRole('button', { name: 'Clear filters' }));
+  await waitFor(() => {
+    expect(window.location.hash).toBe('#/search?tab=events&range=24h');
+  });
+  expect(within(again).getByRole('checkbox', { name: 'Camera' })).toBeChecked();
 });
 
 test('an address with a whole camera source ticks both camera groups and splits when one kind goes', async () => {
@@ -342,7 +381,9 @@ test('a result with no end is happening now and the others have a length', async
 });
 
 test('a result says its kind, and a status report or a server event says its group', async () => {
-  renderSearch({ path: '?range=30d' });
+  renderSearch({
+    path: '?range=30d&source=system&type=onvif_profile_m.person&type=onvif_profile_t.vendor.Monitoring%2FProcessorUsage',
+  });
   await loaded();
   const rows = results();
   // The camera's alarms carry no tag: the camera's name is on the result already.

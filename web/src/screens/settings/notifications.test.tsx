@@ -100,20 +100,19 @@ test('the matrix shows camera rows to everyone, the recorder row to all and stor
   const admin = setup();
   show(<NotificationMatrixCard />, admin);
 
-  expect(await screen.findByRole('button', { name: 'Push for Camera goes offline' })).toBeVisible();
-  expect(screen.getByRole('button', { name: 'Push for Storage needs attention' })).toBeVisible();
-  expect(screen.getByRole('heading', { name: 'System' })).toBeVisible();
-  // Each source is a group of its own.
-  expect(screen.getByRole('heading', { name: 'Camera alarms' })).toBeVisible();
-  expect(screen.getByRole('heading', { name: 'Camera analytics' })).toBeVisible();
+  expect(await screen.findByRole('button', { name: 'Push for Camera offline' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Push for Storage problem' })).toBeVisible();
+  expect(screen.getByRole('heading', { name: 'Server' })).toBeVisible();
+  // The groups of Search: the camera's alarms and analytics under Camera.
+  expect(screen.getByRole('heading', { name: 'Camera' })).toBeVisible();
   document.body.innerHTML = '';
 
   const user = setup({ as: 'live', me: LIVE_ONLY });
   show(<NotificationMatrixCard />, user);
 
-  expect(await screen.findByRole('button', { name: 'Push for Camera goes offline' })).toBeVisible();
-  expect(screen.queryByRole('button', { name: 'Push for Storage needs attention' })).toBeNull();
-  expect(screen.getByRole('heading', { name: 'System' })).toBeVisible();
+  expect(await screen.findByRole('button', { name: 'Push for Camera offline' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Push for Storage problem' })).toBeNull();
+  expect(screen.getByRole('heading', { name: 'Server' })).toBeVisible();
   const recorder = screen.getByRole('button', { name: 'Push for Recorder not answering' });
   expect(recorder).toHaveAttribute('aria-pressed', 'false');
 });
@@ -121,13 +120,13 @@ test('the matrix shows camera rows to everyone, the recorder row to all and stor
 test('an unavailable toggle is greyed and its tip says why', async () => {
   show(<NotificationMatrixCard />, setup());
 
-  const bell = await screen.findByRole('button', { name: 'Push for Camera goes offline' });
-  const envelope = screen.getByRole('button', { name: 'E-mail for Camera goes offline' });
+  const bell = await screen.findByRole('button', { name: 'Push for Camera offline' });
+  const envelope = screen.getByRole('button', { name: 'E-mail for Camera offline' });
 
   expect(bell).toBeDisabled();
   expect(envelope).toBeDisabled();
   expect(
-    screen.getByRole('button', { name: 'More about Camera goes offline' }),
+    screen.getByRole('button', { name: 'More about Camera offline' }),
   ).toHaveAccessibleDescription(/No device is subscribed to push\./);
 });
 
@@ -137,7 +136,7 @@ test('saving the matrix sends every row and the camera filter', async () => {
   const user = userEvent.setup();
   show(<NotificationMatrixCard />, harness);
 
-  const comes = await screen.findByRole('button', { name: 'Push for Camera comes back' });
+  const comes = await screen.findByRole('button', { name: 'Push for Camera back online' });
   await waitFor(() => {
     expect(comes).toBeEnabled();
   });
@@ -162,27 +161,27 @@ test('saving the matrix sends every row and the camera filter', async () => {
   expect(await screen.findByText('Saved.')).toBeInTheDocument();
 });
 
-test('The_camera_event_groups_have_their_headings_and_motion_is_off', async () => {
+test('The_matrix_has_the_groups_of_Search_and_motion_is_off', async () => {
   show(<NotificationMatrixCard />, setup());
 
   const motion = await screen.findByRole('button', { name: 'Push for Motion' });
   const headings = screen
     .getAllByRole('heading', { level: 4 })
     .map((heading) => heading.textContent);
-  // Four groups, in this order; the two camera sources are never one list.
-  expect(headings).toEqual(['Cameras', 'System', 'Camera alarms', 'Camera analytics']);
-  expect(screen.getByText("From the camera's basic alarms")).toBeVisible();
-  expect(screen.getByText("From the camera's own analytics")).toBeVisible();
+  // The groups of Search, in its order: Camera (its alarms and its analytics) and Server.
+  expect(headings).toEqual(['Camera', 'Server']);
 
-  // Plain motion is off, and says why; the alarms group holds it, the analytics group does not.
+  // Plain motion is off, and says why. Camera holds the kinds of both of its sources, one row each.
   expect(motion).toHaveAttribute('aria-pressed', 'false');
   expect(screen.getByText('Off by default: motion is frequent.')).toBeVisible();
-  const alarms = screen.getByRole('region', { name: 'Camera alarms' });
-  expect(within(alarms).getByRole('button', { name: 'Push for Motion' })).toBe(motion);
-  expect(within(alarms).getByRole('button', { name: 'Push for Tampering' })).toBeVisible();
-  const analytics = screen.getByRole('region', { name: 'Camera analytics' });
-  expect(within(analytics).getByRole('button', { name: 'Push for Person' })).toBeVisible();
-  expect(within(analytics).queryByRole('button', { name: 'Push for Motion' })).toBeNull();
+  const camera = screen.getByRole('region', { name: 'Camera' });
+  expect(within(camera).getByRole('button', { name: 'Push for Motion' })).toBe(motion);
+  expect(within(camera).getByRole('button', { name: 'Push for Tamper' })).toBeVisible();
+  expect(within(camera).getByRole('button', { name: 'Push for Person' })).toBeVisible();
+  const server = screen.getByRole('region', { name: 'Server' });
+  expect(within(server).queryByRole('button', { name: 'Push for Motion' })).toBeNull();
+  // No camera status report is offered.
+  expect(screen.queryByText(/Processor load|Restart|SD card/)).toBeNull();
 });
 
 test('Turning_a_row_on_saves_the_trigger_with_its_source_and_kind', async () => {

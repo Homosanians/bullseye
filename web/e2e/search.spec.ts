@@ -41,7 +41,15 @@ test.describe('on a desktop', () => {
     const filters = region.getByRole('region', { name: 'Event filters' });
     await filters.getByRole('checkbox', { name: 'Gate', exact: true }).check();
     await filters.getByRole('checkbox', { name: 'Yard', exact: true }).check();
-    // Person under Camera: the one kind of one source, not the source.
+    // The default is Camera and Server, shown ticked; camera status is not.
+    await expect(filters.getByRole('checkbox', { name: 'Camera', exact: true })).toBeChecked();
+    await expect(filters.getByRole('checkbox', { name: 'Server', exact: true })).toBeChecked();
+    await expect(
+      filters.getByRole('checkbox', { name: 'Camera status', exact: true }),
+    ).not.toBeChecked();
+    // Only Person under Camera: the one kind of one source, not the source.
+    await filters.getByRole('checkbox', { name: 'Camera', exact: true }).uncheck();
+    await filters.getByRole('checkbox', { name: 'Server', exact: true }).uncheck();
     await filters.getByRole('checkbox', { name: /^Person/ }).check();
 
     await expect(page).toHaveURL(

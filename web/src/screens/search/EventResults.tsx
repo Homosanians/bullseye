@@ -93,6 +93,8 @@ export interface EventResultsProps {
   tagOf: (hit: EventHit) => string | null;
   /** Shown above the count: the banner of new results. */
   banner?: ReactNode;
+  /** Every event type was cleared: say so instead of searching. */
+  noTypes?: boolean;
 }
 
 /** The results of a search: the count, the days, the pages and the words for an empty or failed search. */
@@ -105,6 +107,7 @@ export function EventResults({
   onOpen,
   tagOf,
   banner,
+  noTypes = false,
 }: EventResultsProps) {
   const sentinel = useRef<HTMLDivElement>(null);
   const { more, hasMore, loadingMore, moreError } = search;
@@ -124,6 +127,16 @@ export function EventResults({
     };
   }, [hasMore, loadingMore, moreError, more, loaded]);
 
+  if (noTypes) {
+    // Every event type was cleared: nothing is searched for, which is not the same as everything.
+    return (
+      <div className={styles.state} role="status">
+        <Icon icon={SearchIcon} className={styles.stateIcon} />
+        <p className={styles.stateTitle}>No event type chosen</p>
+        <p className={styles.stateText}>Choose at least one under Event type to see results.</p>
+      </div>
+    );
+  }
   if (search.status === 'failed' && isRouteMissing(search.error)) {
     // A server older than the app: nothing failed, the feature is simply not there yet.
     return (

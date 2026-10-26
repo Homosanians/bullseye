@@ -34,8 +34,9 @@ import {
   type FootageSearchState,
   type RangePreset,
 } from './search/searchAddress';
-import { kindGroupWords, kindTag, kindWords, sourceWords } from './search/searchWords';
-import { classesOf } from '../events/eventGroups';
+import { kindGroupWords, kindTag, kindWords, wholeSourceWords } from './search/searchWords';
+import { classesOf } from '../events/eventWords';
+import { useEventKinds } from '../events/useKindClasses';
 import { searchZone } from './search/searchZone';
 import { eventMatches, useEventSearch } from './search/useEventSearch';
 import styles from './search/search.module.css';
@@ -112,7 +113,19 @@ export function Search({ path }: ScreenProps) {
   }, [addressKey]);
 
   const [devices, setDevices] = useState<Device[]>([]);
-  const [kinds, setKinds] = useState<readonly EventKind[]>([]);
+  // The kinds and their classes, shared with Logs and the timeline; a kind met without a class
+  // (a new vendor topic in a result or on the socket) asks the server again, once.
+  const listed = useEventKinds();
+  const { note } = listed;
+  const kinds = useMemo<readonly EventKind[]>(
+    () =>
+      !listed.settled
+        ? []
+        : listed.failed || listed.kinds.length === 0
+          ? KNOWN_KINDS
+          : listed.kinds,
+    [listed.settled, listed.failed, listed.kinds],
+  );
   useEffect(() => {
     let current = true;
     api.listDevices().then(
@@ -120,14 +133,6 @@ export function Search({ path }: ScreenProps) {
         if (current) setDevices(list);
       },
       () => undefined,
-    );
-    api.listEventKinds().then(
-      (list) => {
-        if (current) setKinds(list.length > 0 ? list : KNOWN_KINDS);
-      },
-      () => {
-        if (current) setKinds(KNOWN_KINDS);
-      },
     );
     return () => {
       current = false;
@@ -142,6 +147,9 @@ export function Search({ path }: ScreenProps) {
   const classes = useMemo(() => classesOf(kinds), [kinds]);
 
   const search = useEventSearch(api, state, zone);
+  useEffect(() => {
+    for (const hit of search.items) note(hit.event.source, hit.event.kind);
+  }, [search.items, note]);
 
   // New results: events that match, start inside the range and are not in the list yet. Whether
   // the person may see them is the server's decision; this match only decides what the banner says.
@@ -151,14 +159,18 @@ export function Search({ path }: ScreenProps) {
   });
   const searchKey = JSON.stringify(state);
   const latestState = useRef(state);
+  const latestClasses = useRef(classes);
   useEffect(() => {
     latestState.current = state;
+    latestClasses.current = classes;
   });
   useEventStream(
     true,
     api.eventsSocketUrl(),
     (event: BoxEventModel) => {
-      if (!eventMatches(event, latestState.current, Date.now(), zone)) return;
+      note(event.source, event.kind);
+      if (!eventMatches(event, latestState.current, Date.now(), zone, latestClasses.current))
+        return;
       setArrived((last) => {
         const key = JSON.stringify(latestState.current);
         const ids = new Set(last.key === key ? last.ids : []);
@@ -195,7 +207,7 @@ export function Search({ path }: ScreenProps) {
     })),
     ...state.sources.map((source) => ({
       id: `source:${source}`,
-      label: sourceWords(source),
+      label: wholeSourceWords(source),
       remove: () => {
         setState({ ...state, sources: state.sources.filter((chosen) => chosen !== source) });
       },
@@ -210,9 +222,10 @@ export function Search({ path }: ScreenProps) {
       },
     })),
   ];
-  const activeCount = chips.length;
+  // Every event type cleared counts as a filter too: it is not the default.
+  const activeCount = chips.length + (state.none === true ? 1 : 0);
   const clearFilters = () => {
-    setState({ ...state, cameras: [], sources: [], types: [] });
+    setState({ ...state, cameras: [], sources: [], types: [], none: false });
   };
 
   const filters = (inSheet: boolean) => (
@@ -304,6 +317,7 @@ export function Search({ path }: ScreenProps) {
         )}
         <EventResults
           search={search}
+          noTypes={state.none === true}
           view={showGrid ? 'grid' : 'list'}
           zone={zone}
           now={now}
