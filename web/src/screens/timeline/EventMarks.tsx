@@ -1,5 +1,6 @@
 import { ListFilter } from 'lucide-react';
-import { useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react';
+import { useApi } from '../../api/context';
 import type { BoxEventModel } from '../../api/types';
 import { Button } from '../../components/Button';
 import { Checkbox } from '../../components/Checkbox';
@@ -14,6 +15,7 @@ import {
   groupWords,
   kindLabelsInGroup,
 } from '../../events/eventWords';
+import { playFromMs, skewWords } from '../../events/playFrom';
 import { type ScaleView } from '../timeScale';
 import type { ZoneClock } from '../zoneClock';
 import styles from './eventMarks.module.css';
@@ -42,6 +44,31 @@ function markName(mark: FoldedMark, clock: ZoneClock): string {
   return `${String(mark.events.length)} events: ${foldWords(mark.events)}`;
 }
 
+/**
+ * What the popover says of the camera's clock while it is open: its events are dated by the
+ * camera's stamp less the offset the box measured, so the marks are on the box's time; a clock
+ * far off is said, so that a picture whose own overlay differs is not a surprise.
+ */
+function useClockSkew(cameraId: string | null): string | null {
+  const api = useApi();
+  const [said, setSaid] = useState<{ cameraId: string; words: string | null } | null>(null);
+  useEffect(() => {
+    if (cameraId === null) return;
+    let live = true;
+    api.getCameraClock(cameraId).then(
+      (clock) => {
+        if (live) setSaid({ cameraId, words: skewWords(clock.offsetMs) });
+      },
+      // Not known (not measured, not allowed): nothing is said.
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [api, cameraId]);
+  return said !== null && said.cameraId === cameraId ? said.words : null;
+}
+
 interface EventMarksProps {
   /** The events to draw: the filter has been applied. */
   events: readonly BoxEventModel[];
@@ -55,7 +82,7 @@ interface EventMarksProps {
   cameraName: string;
   /** The popover closes when this changes: the scale moved or zoomed. */
   closeKey: string;
-  /** "Play from here". */
+  /** "Play from here": the moment to play from, the lead-in taken off already. */
   onPlay: (timeMs: number) => void;
   /** The scale: where the focus goes when what it was on is gone. */
   scale: RefObject<HTMLElement | null>;
@@ -96,6 +123,7 @@ export function EventMarks({
     if (open !== null) setOpen(null);
   }
   const shown = open === null ? [] : events.filter((event) => open.ids.includes(event.id));
+  const skew = useClockSkew(shown[0]?.cameraId ?? null);
 
   return (
     <>
@@ -179,6 +207,7 @@ export function EventMarks({
             setOpen(null);
           }}
         >
+          {skew !== null && <p className={styles.skew}>{skew}</p>}
           <ul className={styles.details}>
             {shown.map((event) => {
               const look = kindLook(event.source, event.kind);
@@ -207,7 +236,8 @@ export function EventMarks({
                   <Button
                     onClick={() => {
                       setOpen(null);
-                      onPlay(startMs);
+                      // A few seconds before the event, as search plays it (`playFrom.ts`).
+                      onPlay(playFromMs(startMs));
                       // The popover is gone and the picture moves: the focus stays with the scale.
                       scale.current?.focus();
                     }}

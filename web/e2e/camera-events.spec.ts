@@ -62,6 +62,24 @@ test('the scroller of Gate shows a person and a tamper mark, and the legend hide
   await expect(page.getByRole('button', { name: /^Person, Camera,/ })).toBeVisible();
 });
 
+test('Play from here plays each event from five seconds before it, wherever its popover opens', async ({
+  page,
+}) => {
+  // A press on the popover's button reached the scale behind it through the portal, and played
+  // the time under the button: a quarter of an hour early for a popover below its mark.
+  const atOf = () => Number(new URL(page.url()).hash.split('at=')[1]);
+  for (const name of [/^Motion, Camera,/, /^Person, Camera,/, /^Tamper,/]) {
+    await page.goto('./#/live/gate');
+    const mark = page.getByRole('button', { name });
+    await mark.click();
+    const dialog = page.getByRole('dialog', { name: 'Camera event' });
+    const start = Date.parse((await dialog.locator('time').getAttribute('datetime')) ?? '');
+    await dialog.getByRole('button', { name: 'Play from here' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect.poll(atOf).toBe(start - 5_000);
+  }
+});
+
 test('an event said over the events socket adds a mark without a reload', async ({ page }) => {
   await page.goto('./#/live/gate');
   await expect(page.getByRole('button', { name: /^Person, Camera,/ })).toBeVisible();
