@@ -8,7 +8,7 @@ import type { Device } from '../api/types';
 import { chooseOption } from '../test/chooseOption';
 import { fakeSourceClass } from '../video/fakes';
 import { createMockEncoders } from '../api/mockEncoders';
-import { StreamTunePanel, StreamTuneStep, switchCodec, toDraft } from './StreamTune';
+import { problemsOf, StreamTunePanel, StreamTuneStep, switchCodec, toDraft } from './StreamTune';
 
 /*
  * Stream tuning (Task 58): the cards of a camera's streams, read from the camera over ONVIF, and the
@@ -455,6 +455,106 @@ test('the codec the camera holds is shown even when its offer does not list it',
   expect(await screen.findByRole('combobox', { name: 'Main stream codec' })).toHaveTextContent(
     'H.264',
   );
+});
+
+test('a resolution the camera holds is no error when its offer for that codec lists none, and is said to be the only one', async () => {
+  const client = withEncoderAnswer((_url, init, answer) => {
+    if (init?.method === 'PUT') return answer;
+    const encoder = answer as { options: { encoding: string; resolutions: unknown[] }[] };
+    return {
+      ...encoder,
+      current: { ...(answer as { current: object }).current, encoding: 'H265' },
+      options: encoder.options.map((options) =>
+        options.encoding === 'H265' ? { ...options, resolutions: [] } : options,
+      ),
+    };
+  });
+  const [device] = await client.listDevices();
+  render(
+    <ApiContext value={client}>
+      <StreamTunePanel owner={{ device: device?.id ?? 'x' }} roles={['main']} />
+    </ApiContext>,
+  );
+
+  const size = await screen.findByRole('combobox', { name: 'Main stream resolution' });
+  expect(size).toHaveTextContent('1920×1080');
+  expect(screen.queryByText(/Not offered for/)).not.toBeInTheDocument();
+  expect(screen.getByText('The camera lists no other sizes for H.265.')).toBeVisible();
+});
+
+test('a setting the camera shares with the main stream says so on the sub stream card', async () => {
+  const client = withEncoderAnswer((_url, init, answer) =>
+    init?.method === 'PUT' ? answer : { ...(answer as object), shared: true },
+  );
+  const [device] = await client.listDevices();
+  render(
+    <ApiContext value={client}>
+      <StreamTunePanel owner={{ device: device?.id ?? 'x' }} roles={['sub']} />
+    </ApiContext>,
+  );
+
+  expect(
+    await screen.findByText(
+      'This setting is shared with the main stream on this camera: a change here changes both.',
+    ),
+  ).toBeVisible();
+});
+
+test('no note about sizes is made when the camera holds none', async () => {
+  const client = withEncoderAnswer((_url, init, answer) =>
+    init?.method === 'PUT'
+      ? answer
+      : {
+          ...(answer as object),
+          current: {},
+          options: (answer as { options: object[] }).options.map((o) => ({
+            ...o,
+            resolutions: [],
+          })),
+        },
+  );
+  const [device] = await client.listDevices();
+  render(
+    <ApiContext value={client}>
+      <StreamTunePanel owner={{ device: device?.id ?? 'x' }} roles={['main']} />
+    </ApiContext>,
+  );
+
+  await screen.findByRole('combobox', { name: 'Main stream resolution' });
+  expect(screen.queryByText(/lists no other sizes/)).not.toBeInTheDocument();
+});
+
+test('problemsOf blames a value the camera does not hold, and never one it holds', () => {
+  const codec = {
+    encoding: 'H265',
+    resolutions: [{ width: 640, height: 360 }],
+    frameRates: [10, 15],
+    frameRateRange: null,
+    govLengthRange: { min: 1, max: 30 },
+    bitrateRangeKbps: null,
+    qualityRange: null,
+    profiles: [],
+    rateControls: [],
+  };
+  const held = toDraft({
+    encoding: 'H265',
+    width: 1920,
+    height: 1080,
+    frameRate: 25,
+    govLength: 50,
+  });
+
+  expect(problemsOf(codec, held, held)).toEqual({});
+  expect(problemsOf(codec, held)).toMatchObject({ size: 'Not offered for H.265.' });
+  expect(problemsOf(codec, { ...held, size: '1280x720' }, held)).toEqual({
+    size: 'Not offered for H.265.',
+  });
+  // Another codec than the camera holds: nothing is kept.
+  expect(
+    problemsOf(codec, { ...held, encoding: 'H265' }, { ...held, encoding: 'H264' }),
+  ).toMatchObject({
+    size: 'Not offered for H.265.',
+  });
 });
 
 test('a change that went through and could not be read back says so and keeps what was asked', async () => {
