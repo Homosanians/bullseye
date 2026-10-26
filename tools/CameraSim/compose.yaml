@@ -13,6 +13,10 @@
 #                         come 25 a second.
 #   gop15/main, gop15/sub H.264, 25 fps, a keyframe every 15 s, 1280x720 and 640x360, played by the
 #   deaf15/main, deaf15/sub  ONVIF simulator from clips; gop15 sends a keyframe when asked over ONVIF.
+#   walker/main, walker/sub  H.264, 25 fps, a keyframe every second, 30 s that loop, 1280x720 and 640x360: synthetic
+#                         footage for server motion and the colorblob detector. A magenta 40x110 block (sub pixels)
+#                         walks left to right in 0-12 s, a cyan 160x70 block crosses right to left lower down in
+#                         15-22 s, on a still, grey, blurred testsrc2 background.
 #   secure/main           cam1/sub again, but only for user "viewer", password "sim-password".
 #                         Port 8554 asks for it with digest authentication, port 8555 with basic.
 #
