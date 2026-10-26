@@ -179,31 +179,23 @@ public sealed class AnalysisFeedComponentTests(ITestOutputHelper results) : IAsy
         using AsyncDuplexStreamingCall<Wire.FeedControl, Wire.FeedBatch> feed = SocketClient().OpenAnalysisFeed(Bearer(AiToken));
         await feed.RequestStream.WriteAsync(new Wire.FeedControl { AddCameraIds = { "cam1", "cam2" } });
 
-        // Ten seconds read as the AI host reads, then ten seconds of an AI host that reads nothing at all.
+        // Ten seconds read as the AI host reads, then ten seconds of an AI host that reads nothing at all with its call open:
+        // the call is not cancelled, so the HTTP/2 stream really stalls, and the media core ends it at its write deadline.
         int batches = 0;
-        using (var reading = new CancellationTokenSource(TimeSpan.FromSeconds(10)))
+        long readFrom = TimeProvider.System.GetTimestamp();
+        while (TimeProvider.System.GetElapsedTime(readFrom) < TimeSpan.FromSeconds(10) && await feed.ResponseStream.MoveNext(CancellationToken.None))
         {
-            try
-            {
-                while (await feed.ResponseStream.MoveNext(reading.Token))
-                {
-                    batches++;
-                }
-            }
-            catch (RpcException error) when (error.StatusCode == StatusCode.Cancelled)
-            {
-            }
-            catch (OperationCanceledException)
-            {
-            }
+            batches++;
         }
 
+        LiveHub[] subs = [.. Core.Streams.Where(stream => stream.Role == StreamRole.Sub).Select(stream => stream.Hub)];
         await Task.Delay(TimeSpan.FromSeconds(10));
+        Assert.All(subs, hub => Assert.Equal(0, hub.Feeds));
         DateTimeOffset to = DateTimeOffset.UtcNow - TimeSpan.FromSeconds(2);
         await _app!.StopAsync();
 
         GapReport report = GapScanner.Scan(Recordings, TimeSpan.FromMilliseconds(5), from, to);
-        results.WriteLine($"{batches} batches read; {report.Coverage.Count} streams covered");
+        results.WriteLine($"{batches} batches read; {report.Coverage.Count} streams covered; gaps: {string.Join(", ", report.Gaps.Select(gap => $"{gap.CameraId}/{gap.Stream} {gap.Length.TotalMilliseconds:F0} ms"))}");
         Assert.True(batches > 100, $"only {batches} batches came in ten seconds");
         Assert.Equal(4, report.Coverage.Count);
         Assert.Empty(report.Gaps);

@@ -54,9 +54,9 @@ public sealed class LiveSubscription : IDisposable
     private readonly LiveHub _hub;
 
     // Continuations must not run where the frame is written: that is the stream's receive thread,
-    // inside the hub's lock. A waiting session is woken on the thread pool instead.
-    private readonly Channel<AccessUnit> _channel = Channel.CreateUnbounded<AccessUnit>(
-        new UnboundedChannelOptions { SingleReader = true, SingleWriter = true, AllowSynchronousContinuations = false });
+    // inside the hub's lock. A waiting session is woken on the thread pool instead. A feed's channel has a second reader:
+    // the hub empties it when it cuts the feed (Finish), while the feed's writer may be reading it.
+    private readonly Channel<AccessUnit> _channel;
 
     private IReadOnlyList<AccessUnit> _backlog;
     private long _waitingBytes;
@@ -69,6 +69,8 @@ public sealed class LiveSubscription : IDisposable
     {
         _hub = hub;
         Kind = kind;
+        _channel = Channel.CreateUnbounded<AccessUnit>(
+            new UnboundedChannelOptions { SingleReader = kind != LiveSubscriptionKind.Feed, SingleWriter = true, AllowSynchronousContinuations = false });
         Configuration = configuration;
         _backlog = backlog;
         _budget = budget;
@@ -170,7 +172,6 @@ public sealed class LiveSubscription : IDisposable
         if (WaitingBytes + length > maxBytes)
         {
             Finish(LiveEnd.TooSlow);
-            GiveBackIfFeed();
             return false;
         }
 
@@ -178,7 +179,6 @@ public sealed class LiveSubscription : IDisposable
         {
             overBudget = true;
             Finish(LiveEnd.TooSlow);
-            GiveBackIfFeed();
             return false;
         }
 
@@ -198,6 +198,11 @@ public sealed class LiveSubscription : IDisposable
     {
         Volatile.Write(ref _endedForMemory, 1);
         Finish(LiveEnd.TooSlow);
+        if (Kind == LiveSubscriptionKind.Feed)
+        {
+            // Finish emptied its channel and gave that back; what its writer holds is given back when it is let go of.
+            return;
+        }
 
         // What it held is given back now, so the frame that needed the room fits; its session sends none of it.
         long waiting = Interlocked.Exchange(ref _waitingBytes, 0);
@@ -210,21 +215,34 @@ public sealed class LiveSubscription : IDisposable
     private int _endedForMemory;
 
     /// <summary>
-    /// A feed that is cut sends none of what it had not taken (its writer drops it), and its writer may be stuck on a stream
-    /// nobody reads for as long as the call lasts: what it held goes back to the budget at once, so that a stalled feed
-    /// never makes a viewer give way. A viewer's session still sends what it holds, so it keeps it until it is disposed.
+    /// A feed that is cut sends none of what it had not read (its writer drops it), and its writer may be stuck on a stream
+    /// nobody reads for as long as the call lasts. So the frames still in its channel are taken out at once and given back
+    /// to the budget: they are really let go of, not only counted so. What its writer has already read stays charged until
+    /// it is taken or the subscription is disposed; that is at most what one batch holds.
     /// </summary>
-    private void GiveBackIfFeed()
+    private void EmptyCutFeed()
     {
-        if (Kind != LiveSubscriptionKind.Feed)
+        long emptied = 0;
+        while (_channel.Reader.TryRead(out AccessUnit? unit))
         {
-            return;
+            emptied += unit.Data.Length;
         }
 
-        long waiting = Interlocked.Exchange(ref _waitingBytes, 0);
-        if (waiting > 0)
+        // Never below zero: what is taken or disposed meanwhile was counted once, by whoever got there first.
+        while (emptied > 0)
         {
-            _budget?.Release(waiting);
+            long waiting = Interlocked.Read(ref _waitingBytes);
+            long give = Math.Min(waiting, emptied);
+            if (give == 0)
+            {
+                return;
+            }
+
+            if (Interlocked.CompareExchange(ref _waitingBytes, waiting - give, waiting) == waiting)
+            {
+                _budget?.Release(give);
+                return;
+            }
         }
     }
 
@@ -245,6 +263,10 @@ public sealed class LiveSubscription : IDisposable
         if (Interlocked.CompareExchange(ref _end, (int)end, (int)LiveEnd.None) == (int)LiveEnd.None)
         {
             _channel.Writer.TryComplete();
+            if (end == LiveEnd.TooSlow && Kind == LiveSubscriptionKind.Feed)
+            {
+                EmptyCutFeed();
+            }
         }
     }
 }

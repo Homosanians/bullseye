@@ -79,7 +79,7 @@ internal static class FeedCallGate
     public const string FeedPath = "/bullseye.media.v1.MediaCoreControl/OpenAnalysisFeed";
 
     /// <summary>Why the request is refused, with the HTTP status that says so; null when it may go on.</summary>
-    public static (int Status, string Endpoint, string Reason)? Refusal(HttpContext context, AiIdentity ai)
+    public static (int Status, string Endpoint, string Reason)? Refusal(HttpContext context, AiTokenCheck ai)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(ai);
@@ -87,7 +87,9 @@ internal static class FeedCallGate
         bool feedCall = string.Equals(context.Request.Path.Value, FeedPath, StringComparison.Ordinal);
         string? header = context.Request.Headers.Authorization;
         string? presented = header is not null && header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? header["Bearer ".Length..].Trim() : null;
-        bool isAi = ai.IsAiHost(presented);
+
+        // The key is looked at only for a call that presents a token: the control plane's calls never do.
+        bool isAi = presented is not null && ai.IsAiHost(presented);
         if (onFeedSocket)
         {
             if (!isAi)
@@ -104,6 +106,93 @@ internal static class FeedCallGate
         }
 
         return isAi ? (StatusCodes.Status403Forbidden, "control endpoint", "the AI host's identity may open the analysis feed and nothing else") : null;
+    }
+}
+
+/// <summary>Why the analysis feed cannot be had now, for the status's alert: its socket, or the AI host's key. Safe from any thread.</summary>
+internal sealed class FeedHealth
+{
+    private string? _socket;
+    private string? _key;
+
+    /// <summary>Why the feed's socket is not listened on; null when it is (or none was asked for).</summary>
+    public string? SocketProblem
+    {
+        get => Volatile.Read(ref _socket);
+        set => Volatile.Write(ref _socket, value);
+    }
+
+    /// <summary>Why the AI host's key cannot be used; null when it can, or when there is none yet.</summary>
+    public string? KeyProblem
+    {
+        get => Volatile.Read(ref _key);
+        set => Volatile.Write(ref _key, value);
+    }
+
+    /// <summary>The first of the two; null when the feed can be had.</summary>
+    public string? Problem => SocketProblem ?? KeyProblem;
+}
+
+/// <summary>
+/// The AI host's identity as the media core checks it (D21). The key is the AI host's file: the media core never makes it
+/// and never waits on its lock, so nothing about it can stop recording. It is read when a call presents a token, kept once
+/// it could be used, and read again at most every <see cref="RetryEvery"/> while it is missing or unusable. An unusable
+/// one refuses every token, is said once at Error and stands in the status (<see cref="FeedHealth"/>).
+/// </summary>
+internal sealed class AiTokenCheck(string keyDirectory, TimeProvider time, FeedHealth health, ILogger logger)
+{
+    /// <summary>How long a missing or unusable key is believed before the file is looked at again.</summary>
+    public static readonly TimeSpan RetryEvery = TimeSpan.FromSeconds(5);
+
+    private readonly Lock _gate = new();
+    private AiIdentity? _identity;
+    private long _nextLook;
+    private bool _looked;
+    private string? _said;
+
+    /// <summary>True when <paramref name="token"/> is the AI host's token as its key file holds it now.</summary>
+    public bool IsAiHost(string? token) => Current() is { } identity && identity.IsAiHost(token);
+
+    private AiIdentity? Current()
+    {
+        if (Volatile.Read(ref _identity) is { } known)
+        {
+            return known;
+        }
+
+        lock (_gate)
+        {
+            if (_identity is not null)
+            {
+                return _identity;
+            }
+
+            long now = time.GetTimestamp();
+            if (_looked && now < _nextLook)
+            {
+                return null;
+            }
+
+            if (AiIdentity.TryLoad(keyDirectory, out AiIdentity? identity, out string? problem))
+            {
+                health.KeyProblem = null;
+                Volatile.Write(ref _identity, identity);
+                return identity;
+            }
+
+            // A file that is not there yet is looked for at the next call (the AI host may be making it now); only one that
+            // is there and cannot be used waits a while before it is read again.
+            _looked = problem is not null;
+            _nextLook = now + (long)(RetryEvery.TotalSeconds * time.TimestampFrequency);
+            health.KeyProblem = problem;
+            if (problem is not null && problem != _said)
+            {
+                _said = problem;
+                HostLog.FeedKeyUnusable(logger, problem);
+            }
+
+            return null;
+        }
     }
 }
 
@@ -239,13 +328,13 @@ public static class ServeHost
             });
         }));
 
-        // The AI host's identity (D21), made now if the AI host has not made it yet: it may open the analysis feed and nothing else.
-        AiIdentity ai = AiIdentity.LoadOrCreate(options.Keys);
-        builder.Services.AddSingleton(ai);
-
         // The analysis feed's own endpoint (Phase 1d, D3): a Unix socket in a directory for its owner only, HTTP/2 without TLS,
         // and the kernel's word on the peer before HTTP starts: the box's user, and the AI host's process.
-        // Recording comes first: a socket that cannot be made costs the feed, said at the start, never the media core.
+        // Recording comes first: a socket that cannot be made, or an AI key that cannot be used, costs the feed and is said
+        // (a line at Error, an alert in the status), never the media core. The AI host's key is read, never made, here.
+        var feedHealth = new FeedHealth();
+        builder.Services.AddSingleton(feedHealth);
+        builder.Services.AddSingleton(services => new AiTokenCheck(options.Keys, services.GetRequiredService<TimeProvider>(), feedHealth, services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Media.Host")));
         string? feedProblem = null;
         if (options.FeedSocket is { } feedSocket && (feedProblem = PrepareFeedSocket(feedSocket)) is null)
         {
@@ -360,7 +449,10 @@ public static class ServeHost
                 () => retention.LastReport,
                 services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Media.Host"),
                 services.GetRequiredService<TimeProvider>(),
-                new ServeStart(services.GetRequiredService<SavedAtStart>().Unreadable, services.GetRequiredService<OpenedVolume>().SetAside));
+                new ServeStart(services.GetRequiredService<SavedAtStart>().Unreadable, services.GetRequiredService<OpenedVolume>().SetAside))
+            {
+                FeedProblem = () => feedHealth.Problem,
+            };
         });
         builder.Services.AddSingleton(services =>
         {
@@ -370,7 +462,8 @@ public static class ServeHost
                 services.GetRequiredService<MediaCore>().Meter,
                 services.GetRequiredService<TimeProvider>(),
                 services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Media.Host"),
-                services.GetService<IHostApplicationLifetime>()?.ApplicationStopping ?? CancellationToken.None);
+                services.GetService<IHostApplicationLifetime>()?.ApplicationStopping ?? CancellationToken.None,
+                options.FeedWriteDeadline);
         });
         builder.Services.AddSingleton(services => new MediaControlService(services.GetRequiredService<MediaControl>(), services.GetRequiredService<AnalysisFeeds>()));
         builder.Services.AddHostedService<MediaCoreService>();
@@ -383,9 +476,13 @@ public static class ServeHost
         ILogger gateLogger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Media.Host");
         if (feedProblem is not null)
         {
+            feedHealth.SocketProblem = $"the analysis feed's socket {options.FeedSocket} cannot be listened on: {feedProblem}";
             HostLog.FeedSocketUnavailable(gateLogger, options.FeedSocket!, feedProblem);
         }
 
+        // The AI host's key is looked at once now, so that one that cannot be used is in the status from the start.
+        AiTokenCheck ai = app.Services.GetRequiredService<AiTokenCheck>();
+        _ = ai.IsAiHost(null);
         app.Use(async (context, next) =>
         {
             if (FeedCallGate.Refusal(context, ai) is { } refusal)
@@ -451,11 +548,28 @@ public static class ServeHost
 
             // A socket file outlives its process; listening on its path again needs it gone.
             File.Delete(socketPath);
-            return null;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             return $"its directory cannot be made or the old socket removed ({error.GetType().Name})";
+        }
+
+        // Bound once here and let go, so that a place that takes no socket (a network share, a file system that refuses
+        // socket nodes, a path another process holds) is found now, while it costs the feed alone, and not when Kestrel
+        // binds every endpoint at once and a failure would stop the media core.
+        try
+        {
+            using (var probe = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified))
+            {
+                probe.Bind(new UnixDomainSocketEndPoint(socketPath));
+            }
+
+            File.Delete(socketPath);
+            return null;
+        }
+        catch (Exception error) when (error is SocketException or IOException or UnauthorizedAccessException or PlatformNotSupportedException or NotSupportedException)
+        {
+            return $"a socket cannot be made there ({error.GetType().Name}: {error.Message})";
         }
     }
 

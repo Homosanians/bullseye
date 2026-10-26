@@ -25,7 +25,8 @@ public sealed class MediaControlService(MediaControl control, AnalysisFeeds? fee
             throw new RpcException(new Status(StatusCode.Unimplemented, "This media core has no analysis feed."));
         }
 
-        return feeds.RunAsync(requestStream, responseStream.WriteAsync, context.CancellationToken);
+        // A call whose batch is not taken within the write deadline is broken off at the transport, so the pending write lets go too.
+        return feeds.RunAsync(requestStream, responseStream.WriteAsync, context.CancellationToken, () => context.GetHttpContext().Abort());
     }
 
     public override Task<Wire.ApplyReply> Apply(Wire.DesiredConfiguration request, ServerCallContext context) => Guarded(() => control.ApplyAsync(request));

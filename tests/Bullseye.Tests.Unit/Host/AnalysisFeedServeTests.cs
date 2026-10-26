@@ -131,6 +131,32 @@ public sealed class AnalysisFeedServeTests : IAsyncDisposable
     }
 
     [UnixSocketFact]
+    public async Task An_ai_host_that_stops_reading_with_its_call_open_is_cut_and_let_go_of_at_the_write_deadline()
+    {
+        await StartAsync(writeDeadline: TimeSpan.FromSeconds(2));
+        await ApplyAsync(withSub: true);
+        MediaCore core = _app!.Services.GetRequiredService<MediaCore>();
+        LiveHub sub = core.Streams.Single(stream => stream.Role == StreamRole.Sub).Hub;
+        string ai = AiIdentity.LoadOrCreate(Keys).Token;
+
+        // A real HTTP/2 stream whose reader takes the first batch and then nothing: the flow-control windows fill.
+        using AsyncDuplexStreamingCall<Wire.FeedControl, Wire.FeedBatch> feed = SocketClient().OpenAnalysisFeed(Bearer(ai));
+        await feed.RequestStream.WriteAsync(new Wire.FeedControl { AddCameraIds = { "gate" } });
+        await FirstPacketAsync(feed);
+        StandInSession camera = _cameras.Last("gate/sub");
+        long stalledAt = TimeProvider.System.GetTimestamp();
+        while (TimeProvider.System.GetElapsedTime(stalledAt) < TimeSpan.FromSeconds(6) && sub.Feeds > 0)
+        {
+            camera.Deliver(groups: 50);
+            await Task.Delay(5);
+        }
+
+        // The call is ended by the media core itself, though the client neither cancelled nor went, and holds nothing.
+        Assert.True(await UntilAsync(() => sub.Feeds == 0 && core.LiveBudget.UsedBytes == 0, TimeSpan.FromSeconds(10)), $"{sub.Feeds} feed(s), {core.LiveBudget.UsedBytes} bytes charged");
+        Assert.False(_app.Services.GetRequiredService<AnalysisFeeds>().IsOpen);
+    }
+
+    [UnixSocketFact]
     public async Task A_camera_without_a_sub_stream_is_refused()
     {
         await StartAsync();
@@ -188,7 +214,7 @@ public sealed class AnalysisFeedServeTests : IAsyncDisposable
         return true;
     }
 
-    private async Task StartAsync()
+    private async Task StartAsync(TimeSpan? writeDeadline = null)
     {
         var options = new ServeOptions
         {
@@ -200,6 +226,7 @@ public sealed class AnalysisFeedServeTests : IAsyncDisposable
             ReadPeer = _ => new PeerCredentials(AiPid, BoxUid, BoxUid),
             ExpectedUid = BoxUid,
             AiPid = () => _aiPid,
+            FeedWriteDeadline = writeDeadline,
         };
         _app = ServeHost.Build(
             options,

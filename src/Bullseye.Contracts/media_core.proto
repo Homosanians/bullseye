@@ -435,6 +435,7 @@ message Alert {
   // retention-limit-not-met, retention-locked-exceeds-limit, retention-limit-unreachable,
   // retention-delete-failed, saved-configuration-unreadable, index-row-invalid,
   // configuration-not-saved, write-queue-budget-too-small, index-incomplete,
+  // analysis-feed-unavailable, a warning that the AI host cannot be fed (its socket or its key) while recording goes on,
   // retention-short-history, which is an info alert and is raised under the space strategy only,
   // camera-clock-rate-corrected, an info alert for a camera whose media clock runs at the wrong
   // rate so that its timestamps are corrected, or taken from the arrival of the frames. The set grows: a reader shows a kind it does not know by its
@@ -836,8 +837,9 @@ message FeedBatch {
 message FeedPacket {
   // The camera.
   string camera_id = 1;
-  // Per camera, rising by one from 1 for the whole call, across a restart of the stream too: a gap
-  // means packets were lost.
+  // Per camera, rising by one from 1 for the whole call, across a restart of the stream and a cut
+  // camera added again. Frames the media core drops (a cut, a break) never take a number, so a loss
+  // shows as the timeline-broke flag (2) on the next packet, not as a gap in the numbers.
   uint64 sequence = 2;
   // The frame's time on the media core's unified timeline (the recording's clock).
   int64 unix_us = 3;
@@ -848,7 +850,8 @@ message FeedPacket {
   bytes data = 5;
 }
 
-// What a camera's packets from `from_sequence` on decode with.
+// What a camera's packets from `from_sequence` on decode with. Video only; an audio track, were it ever
+// fed, would be marked here by the same added field as on FeedPacket, absent meaning the video.
 message FeedCodec {
   // The camera.
   string camera_id = 1;

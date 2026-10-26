@@ -179,6 +179,51 @@ public sealed class AnalysisFeedsTests : IDisposable
     }
 
     [Fact]
+    public async Task A_stalled_reader_holds_no_more_than_its_batch_and_is_let_go_of_at_the_write_deadline()
+    {
+        // Four cameras on one budget, a writer that never returns, and frames enough to cut every camera's feed.
+        var budget = new LiveMemoryBudget(64 * 1024);
+        string[] cameras = ["c1", "c2", "c3", "c4"];
+        LiveHub[] hubs = [.. cameras.Select(camera => Hub(camera, maxViewerBytes: 32 * 1024, budget: budget))];
+        foreach ((LiveHub hub, string camera) in hubs.Zip(cameras))
+        {
+            Publish(hub, camera, key: true);
+        }
+
+        AnalysisFeeds feeds = Feeds(writeDeadline: TimeSpan.FromSeconds(1));
+        int aborted = 0;
+        Task run = feeds.RunAsync(new Controls(_controls.Reader), _sink.WriteAsync, _call.Token, () => Interlocked.Increment(ref aborted));
+        Add(cameras);
+        foreach (string camera in cameras)
+        {
+            await _sink.PacketsAsync(camera, 1);
+        }
+
+        _sink.Stall();
+        Publish(hubs[0], "c1");
+        Wire.FeedBatch stuck = await _sink.HeldAsync();
+        long stalledAt = TimeProvider.System.GetTimestamp();
+        for (int i = 0; i < 100; i++)
+        {
+            foreach ((LiveHub hub, string camera) in hubs.Zip(cameras))
+            {
+                Publish(hub, camera, size: 1024);
+            }
+        }
+
+        // Every feed is cut; what is still charged is what the stuck batch holds, and the frames it had not read are gone.
+        Assert.All(hubs, hub => Assert.Equal(1, hub.FeedsCut));
+        Assert.True(budget.UsedBytes <= stuck.Packets.Sum(packet => packet.Data.Length), $"{budget.UsedBytes} bytes are charged");
+
+        // At the deadline the call ends, the transport is broken off, and nothing is held any more.
+        await run.WaitAsync(Soon);
+        Assert.InRange(TimeProvider.System.GetElapsedTime(stalledAt), TimeSpan.FromSeconds(0.5), TimeSpan.FromSeconds(5));
+        Assert.Equal(1, aborted);
+        Assert.Equal(0, budget.UsedBytes);
+        Assert.False(feeds.IsOpen);
+    }
+
+    [Fact]
     public async Task With_no_feed_open_the_media_core_subscribes_to_no_hub()
     {
         LiveHub gate = Hub("gate");
@@ -388,6 +433,47 @@ public sealed class AnalysisFeedsTests : IDisposable
     }
 
     [Fact]
+    public void A_cameras_cut_is_said_once_per_interval_and_the_cuts_not_said_come_as_one_summary()
+    {
+        var time = new ManualTimeProvider(new DateTimeOffset(2026, 10, 26, 8, 0, 0, TimeSpan.Zero));
+        var log = new Bullseye.Tests.Unit.Recording.RecordedLog();
+        var feeds = new AnalysisFeeds((_, _) => new FeedStream(FeedStreamState.NoCamera), _meter, time, log, CancellationToken.None);
+
+        for (int i = 0; i < 50; i++)
+        {
+            feeds.SayCut("gate");
+            feeds.SayCut("yard");
+        }
+
+        Assert.Equal(2, log.At(Microsoft.Extensions.Logging.LogLevel.Warning).Count);
+        time.Advance(AnalysisFeeds.CutLinesEvery);
+        feeds.SayCut("gate");
+
+        IReadOnlyList<Bullseye.Tests.Unit.Recording.LoggedLine> lines = log.At(Microsoft.Extensions.Logging.LogLevel.Warning);
+        Assert.Equal(4, lines.Count);
+        Assert.Equal((2, 98L), ((int)lines[2].Properties["Cameras"]!, (long)lines[2].Properties["Cuts"]!));
+        Assert.Equal("gate", lines[3].Properties["Camera"]);
+    }
+
+    [Fact]
+    public void No_frame_of_the_media_path_comes_from_a_pool_so_wrapping_an_array_without_a_copy_stays_safe()
+    {
+        // The feed wraps any frame whose memory is an array (MemoryMarshal.TryGetArray), trusting that nothing hands the array
+        // back for reuse while the packet points at it. A pooled array passes TryGetArray too: if the media path ever pools,
+        // this fails, and the feed's Wrap must copy what it cannot keep alive.
+        string[] pooling = ["ArrayPool", "MemoryPool", "NativeMemory", "IMemoryOwner"];
+        string[] found =
+        [
+            .. Directory.EnumerateDirectories(Bullseye.Tests.Unit.Contracts.SolutionFiles.File("src"), "Bullseye.Media.*")
+                .SelectMany(project => Directory.EnumerateFiles(project, "*.cs", SearchOption.AllDirectories))
+                .Where(file => !file.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal) && !file.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
+                .SelectMany(file => pooling.Where(word => File.ReadAllText(file).Contains(word, StringComparison.Ordinal)).Select(word => $"{Path.GetFileName(file)}: {word}")),
+        ];
+
+        Assert.Empty(found);
+    }
+
+    [Fact]
     public async Task A_second_call_ends_the_first()
     {
         LiveHub gate = Hub("gate");
@@ -452,7 +538,7 @@ public sealed class AnalysisFeedsTests : IDisposable
         return unit;
     }
 
-    private AnalysisFeeds Feeds() => new(
+    private AnalysisFeeds Feeds(TimeSpan? writeDeadline = null) => new(
         (camera, role) =>
         {
             lock (_asked)
@@ -467,7 +553,8 @@ public sealed class AnalysisFeedsTests : IDisposable
         _meter,
         TimeProvider.System,
         NullLogger.Instance,
-        CancellationToken.None);
+        CancellationToken.None,
+        writeDeadline);
 
     private Task Start(out AnalysisFeeds feeds)
     {

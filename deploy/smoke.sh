@@ -40,6 +40,12 @@ linked || fail "the control plane does not reach the media core"
 owners="$(in_box 'stat -c %u "/proc/$(cat /tmp/bullseye-media.pid)" "/proc/$(cat /tmp/bullseye-control.pid)"' | tr -s '\n' ' ')"
 [ "$owners" = "1654 1654 " ] || fail "the processes run as user(s) '$owners', not 1654"
 
+# The media core listens on the analysis feed's socket by default, in a directory for its owner only, and says
+# nothing of a socket it could not make (Phase 1d Task 7). Whether an AI host runs does not matter here.
+feed_socket_ok() { in_box 'test -S /data/run/media-feed.sock && [ "$(stat -c %a /data/run)" = 700 ]'; }
+feed_socket_ok || fail "the media core does not listen on /data/run/media-feed.sock in a directory of mode 700"
+! compose logs bullseye 2>&1 | grep -q "analysis feed's socket .* cannot be listened on" || fail "the media core could not make the analysis feed's socket"
+
 # The control plane is killed; the supervisor brings it back and the media core never notices.
 media_before="$(in_box 'cat /tmp/bullseye-media.pid')"
 control_before="$(in_box 'cat /tmp/bullseye-control.pid')"
@@ -62,6 +68,8 @@ sleep 12
 for _ in $(seq 1 60); do linked && break; sleep 1; done
 linked || fail "the control plane did not link to the media core again"
 [ "$(in_box 'cat /tmp/bullseye-control.pid')" = "$control_before" ] || fail "the control plane was restarted with the media core"
+# The killed core left its socket file behind; the new one removed it and listens again.
+feed_socket_ok || fail "the media core started again without the analysis feed's socket"
 
 # The supervisor exits 0 only when both processes stopped in order.
 compose stop --timeout 25

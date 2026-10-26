@@ -28,7 +28,7 @@ internal sealed record FeedItem
     public LiveSubscription? LastOfBacklog { get; init; }
 
     /// <summary>The bytes the item adds to a batch: a packet's data, a codec's record and sets.</summary>
-    public int Bytes => Packet?.Data.Length ?? (Codec is { } codec ? codec.ConfigurationRecord.Length + codec.AnnexbParameterSets.Sum(set => set.Length) : 0);
+    public int Bytes => Packet?.Data.Length ?? (Codec is { } codec ? codec.ConfigurationRecord.Length + codec.AnnexbParameterSets.Sum(set => set.Length) : FeedBatcher.EndedBytes);
 }
 
 /// <summary>One camera's place in the batches: what it has next, looked at without taking it, and taken.</summary>
@@ -56,6 +56,9 @@ internal sealed class FeedBatcher(TimeProvider time)
 {
     /// <summary>A batch is full at this many bytes, and is then sent at once.</summary>
     public const int MaxBytes = 256 * 1024;
+
+    /// <summary>What an end counts for in a batch's size, about what it takes on the wire, so a batch of refusals is bounded too.</summary>
+    public const int EndedBytes = 64;
 
     /// <summary>How many items a lane gives at its turn before the next lane's turn.</summary>
     public const int ItemsPerTurn = 4;
@@ -89,6 +92,7 @@ internal sealed class FeedBatcher(TimeProvider time)
         ArgumentNullException.ThrowIfNull(ended);
         Started();
         _batch.Ended.Add(ended);
+        _bytes += EndedBytes;
     }
 
     /// <summary>Takes from the lanes in turn until none has more or the batch is full.</summary>

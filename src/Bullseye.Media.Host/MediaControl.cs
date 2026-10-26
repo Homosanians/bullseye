@@ -102,6 +102,9 @@ public sealed class MediaControl
         core.Meter.CreateObservableGauge("bullseye.serve.previews", () => (long)previews.Count, unit: "{preview}", description: "The wizard's previews that run.");
     }
 
+    /// <summary>Why the analysis feed cannot be had now (its socket, the AI host's key), for the status's alert; null when it can, or for no feed.</summary>
+    internal Func<string?>? FeedProblem { get; init; }
+
     /// <summary>
     /// Where the analysis feed (Phase 1d Task 7) finds a camera's stream: whether the configuration that runs has the camera
     /// and the stream, and the hub of the pipeline that runs it now. A stream that is started again is a new pipeline with
@@ -295,6 +298,11 @@ public sealed class MediaControl
         if (index is { IsComplete: false } && _core.IndexReconcileFailing)
         {
             alerts.Add((Alert("index-incomplete", Wire.AlertSeverity.Warning, "Part of the recordings location could not be listed, so the index of the recordings does not account for everything there; footage there is kept, and old footage is deleted by age only.", string.Empty), null));
+        }
+
+        if (FeedProblem?.Invoke() is { } feedProblem)
+        {
+            alerts.Add((Alert("analysis-feed-unavailable", Wire.AlertSeverity.Warning, $"The recorder records as before, but cannot feed the AI host: {feedProblem}.", string.Empty), null));
         }
 
         if (Volatile.Read(ref _saveFailing))

@@ -53,6 +53,9 @@ public sealed record ServeOptions
     /// <summary>The AI host's process id; read from <see cref="AiPidFile"/> at every connection when null.</summary>
     internal Func<int?>? AiPid { get; init; }
 
+    /// <summary>How long one batch of the feed may take to be written before its call is ended; <see cref="AnalysisFeeds.DefaultWriteDeadline"/> when null. A test shortens it.</summary>
+    internal TimeSpan? FeedWriteDeadline { get; init; }
+
     public string Keys => KeyDirectory ?? Path.Combine(DataDirectory, "keys");
 
     /// <summary>The feed's socket, or null for none.</summary>

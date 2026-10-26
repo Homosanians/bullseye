@@ -1,6 +1,6 @@
-using System.Collections.Concurrent;
 using System.Diagnostics.Metrics;
 using System.Runtime.InteropServices;
+using System.Threading.Channels;
 using Bullseye.Media.Delivery;
 using Bullseye.Media.Domain;
 using Bullseye.Media.Mp4;
@@ -65,6 +65,16 @@ public sealed class AnalysisFeeds
     /// <summary>How long the last batch, which tells every camera "stopping", may take when the host stops.</summary>
     internal static readonly TimeSpan StoppingWrite = TimeSpan.FromMilliseconds(500);
 
+    /// <summary>
+    /// How long one batch may take to be written before the call is ended: an AI host that is connected and reads nothing
+    /// (paused, starved, stuck) is let go of, with everything the call holds, instead of being kept for as long as it lives.
+    /// Hundreds of flush intervals; a live AI host reconnects at once.
+    /// </summary>
+    public static readonly TimeSpan DefaultWriteDeadline = TimeSpan.FromSeconds(5);
+
+    /// <summary>How many of the AI host's control messages may wait for the writer; more wait in the client's stream.</summary>
+    internal const int MaxQueuedControls = 64;
+
     /// <summary>How often a camera whose stream does not run, or has nothing to start from yet, is looked for again.</summary>
     internal static readonly TimeSpan RetrySubscribe = TimeSpan.FromMilliseconds(100);
 
@@ -85,7 +95,8 @@ public sealed class AnalysisFeeds
     /// <param name="time">The clock of the batches.</param>
     /// <param name="logger">Lines per call and per camera, never per packet.</param>
     /// <param name="stopping">Fires when the host stops: every camera is told <c>stopping</c> and the call ends.</param>
-    internal AnalysisFeeds(Func<string, StreamRole, FeedStream> streams, Meter meter, TimeProvider time, ILogger logger, CancellationToken stopping)
+    /// <param name="writeDeadline">How long one batch may take to be written before the call is ended; <see cref="DefaultWriteDeadline"/> when null.</param>
+    internal AnalysisFeeds(Func<string, StreamRole, FeedStream> streams, Meter meter, TimeProvider time, ILogger logger, CancellationToken stopping, TimeSpan? writeDeadline = null)
     {
         ArgumentNullException.ThrowIfNull(streams);
         ArgumentNullException.ThrowIfNull(meter);
@@ -95,6 +106,7 @@ public sealed class AnalysisFeeds
         _time = time;
         _logger = logger;
         _stopping = stopping;
+        WriteDeadline = writeDeadline ?? DefaultWriteDeadline;
         _cameras = meter.CreateUpDownCounter<long>("bullseye.media.feed.cameras", unit: "{camera}", description: "Cameras the analysis feed is feeding now.");
         _bytes = meter.CreateCounter<long>("bullseye.media.feed.bytes", unit: "By", description: "Packet bytes the analysis feed wrote, by camera.");
         _batches = meter.CreateCounter<long>("bullseye.media.feed.batches", unit: "{batch}", description: "Batches the analysis feed wrote.");
@@ -104,6 +116,9 @@ public sealed class AnalysisFeeds
 
     /// <summary>How long a batch waits at most before it is sent.</summary>
     public static TimeSpan FlushInterval => FeedBatcher.FlushInterval;
+
+    /// <summary>How long one batch may take to be written before the call is ended.</summary>
+    internal TimeSpan WriteDeadline { get; }
 
     /// <summary>Whether a call runs now.</summary>
     internal bool IsOpen
@@ -120,9 +135,11 @@ public sealed class AnalysisFeeds
     /// <summary>
     /// Serves one call: reads the AI host's changes to its cameras from <paramref name="controls"/> and writes batches with
     /// <paramref name="write"/> until <paramref name="callEnded"/> fires, a second call comes, or the host stops. Ends a call
-    /// that runs. Returns when the call is over and every subscription of it is disposed.
+    /// that runs. Returns when the call is over and every subscription of it is disposed. A batch that is not written within
+    /// <see cref="WriteDeadline"/> ends the call; <paramref name="abort"/> then breaks off the transport's stream, so that
+    /// what the pending write holds is let go of too.
     /// </summary>
-    public async Task RunAsync(IAsyncStreamReader<Wire.FeedControl> controls, Func<Wire.FeedBatch, CancellationToken, Task> write, CancellationToken callEnded)
+    public async Task RunAsync(IAsyncStreamReader<Wire.FeedControl> controls, Func<Wire.FeedBatch, CancellationToken, Task> write, CancellationToken callEnded, Action? abort = null)
     {
         ArgumentNullException.ThrowIfNull(controls);
         ArgumentNullException.ThrowIfNull(write);
@@ -157,6 +174,13 @@ public sealed class AnalysisFeeds
                 await call.SayStoppingAsync(write).ConfigureAwait(false);
             }
         }
+        catch (TimeoutException)
+        {
+            // The AI host is there and reads nothing: the call ends, and the stream under it is broken off.
+            HostLog.FeedStalled(_logger, (long)WriteDeadline.TotalMilliseconds);
+            call.DisposeAll();
+            abort?.Invoke();
+        }
         catch (Exception error) when (error is IOException or InvalidOperationException or RpcException)
         {
             // The client went while a batch was being written: the call is over.
@@ -180,13 +204,71 @@ public sealed class AnalysisFeeds
         }
     }
 
+    /// <summary>
+    /// A camera's cut is said once per <see cref="CutLinesEvery"/> at most, across calls; the cuts not said are summed and
+    /// said as one line when the interval is over. An AI host that does not keep up and adds its cameras again at once
+    /// would otherwise write a line per camera per cut, for as long as it does so.
+    /// </summary>
+    internal void SayCut(string camera)
+    {
+        long now = _time.GetTimestamp();
+        long interval = (long)(CutLinesEvery.TotalSeconds * _time.TimestampFrequency);
+        bool say;
+        (int Cameras, long Cuts)? summary = null;
+        lock (_cutGate)
+        {
+            if (_unsaidCuts > 0 && now - _unsaidSince >= interval)
+            {
+                summary = (_unsaidCameras.Count, _unsaidCuts);
+                _unsaidCuts = 0;
+                _unsaidCameras.Clear();
+            }
+
+            say = !_cutSaidAt.TryGetValue(camera, out long at) || now - at >= interval;
+            if (say)
+            {
+                _cutSaidAt[camera] = now;
+            }
+            else
+            {
+                if (_unsaidCuts == 0)
+                {
+                    _unsaidSince = now;
+                }
+
+                _unsaidCuts++;
+                _unsaidCameras.Add(camera);
+            }
+        }
+
+        if (summary is { } said)
+        {
+            HostLog.FeedCutsSummary(_logger, (int)CutLinesEvery.TotalMinutes, said.Cameras, said.Cuts);
+        }
+
+        if (say)
+        {
+            HostLog.FeedCameraCut(_logger, camera, "sub");
+        }
+    }
+
+    /// <summary>How often a camera's cut is said at most.</summary>
+    internal static readonly TimeSpan CutLinesEvery = TimeSpan.FromMinutes(5);
+
+    private readonly Lock _cutGate = new();
+    private readonly Dictionary<string, long> _cutSaidAt = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _unsaidCameras = new(StringComparer.Ordinal);
+    private long _unsaidCuts;
+    private long _unsaidSince;
+
     private static async Task ReadAsync(IAsyncStreamReader<Wire.FeedControl> controls, Call call, CancellationToken ending)
     {
         try
         {
             while (await controls.MoveNext(ending).ConfigureAwait(false))
             {
-                call.Controls.Enqueue(controls.Current);
+                // Bounded: while the writer is behind, the client's own messages wait in its stream, not in this process.
+                await call.Controls.Writer.WriteAsync(controls.Current, ending).ConfigureAwait(false);
             }
         }
 #pragma warning disable CA1031 // The client's side of the call: a client that went or cancelled ends its reading, never the feed's writer by an exception here.
@@ -207,9 +289,14 @@ public sealed class AnalysisFeeds
         private readonly Lock _subscriptionsGate = new();
         private readonly HashSet<LiveSubscription> _subscriptions = [];
         private bool _disposedAll;
+        private Wire.FeedControl? _control;
+        private int _removeAt;
+        private int _addAt;
+        private int _refused;
+        private (string Camera, string Reason)? _firstRefused;
         private int _replaced;
 
-        public ConcurrentQueue<Wire.FeedControl> Controls { get; } = new();
+        public Channel<Wire.FeedControl> Controls { get; } = Channel.CreateBounded<Wire.FeedControl>(new BoundedChannelOptions(MaxQueuedControls) { SingleReader = true, SingleWriter = true });
 
         public bool Replaced => Volatile.Read(ref _replaced) == 1;
 
@@ -347,12 +434,15 @@ public sealed class AnalysisFeeds
         public void CountCut(string camera)
         {
             feeds._cut.Add(1, new KeyValuePair<string, object?>("camera", camera));
-            HostLog.FeedCameraCut(feeds._logger, camera, "sub");
+            feeds.SayCut(camera);
         }
 
         public ByteString Wrap(ReadOnlyMemory<byte> data)
         {
-            // An array's lifetime is its references': the packet's own keeps it alive until the write is done.
+            // An array's lifetime is its references': the packet's own keeps it alive until the write is done. That holds
+            // only because no array of the media path is pooled: a pooled array also passes TryGetArray, and would be
+            // given back and written over while the packet still points at it. AnalysisFeedsTests pins that the media
+            // projects use no pool; a change that pools frames must copy here (or wrap only what it can keep alive).
             if (MemoryMarshal.TryGetArray(data, out ArraySegment<byte> _))
             {
                 return UnsafeByteOperations.UnsafeWrap(data);
@@ -364,12 +454,32 @@ public sealed class AnalysisFeeds
 
         public FeedStream Find(string camera) => feeds._streams(camera, StreamRole.Sub);
 
+        /// <summary>
+        /// Applies the AI host's control messages, as far as the batch has room for the ends they cause: a message of very many
+        /// ids is applied over several batches, each bounded, and what is left of it waits here. Refusals are said once per
+        /// message, as a count with the first of them.
+        /// </summary>
         private void Apply()
         {
-            while (Controls.TryDequeue(out Wire.FeedControl? control))
+            while (!_batcher.IsFull)
             {
-                foreach (string camera in control.RemoveCameraIds)
+                if (_control is null)
                 {
+                    if (!Controls.Reader.TryRead(out _control))
+                    {
+                        return;
+                    }
+
+                    _removeAt = 0;
+                    _addAt = 0;
+                    _refused = 0;
+                    _firstRefused = null;
+                }
+
+                Wire.FeedControl control = _control;
+                while (_removeAt < control.RemoveCameraIds.Count && !_batcher.IsFull)
+                {
+                    string camera = control.RemoveCameraIds[_removeAt++];
                     if (_byCamera.Remove(camera, out CameraLane? lane))
                     {
                         lane.Close();
@@ -379,8 +489,9 @@ public sealed class AnalysisFeeds
                     }
                 }
 
-                foreach (string camera in control.AddCameraIds)
+                while (_removeAt == control.RemoveCameraIds.Count && _addAt < control.AddCameraIds.Count && !_batcher.IsFull)
                 {
+                    string camera = control.AddCameraIds[_addAt++];
                     if (_byCamera.ContainsKey(camera))
                     {
                         continue;
@@ -391,9 +502,10 @@ public sealed class AnalysisFeeds
                     FeedStreamState state = valid ? Find(camera).State : FeedStreamState.NoCamera;
                     if (_lanes.Count >= MaxCameras || state is FeedStreamState.NoCamera or FeedStreamState.NoStream)
                     {
-                        if (valid)
+                        _refused++;
+                        if (valid && _firstRefused is null)
                         {
-                            HostLog.FeedCameraRefused(feeds._logger, camera, _lanes.Count >= MaxCameras ? "the call feeds the most cameras it may" : state == FeedStreamState.NoCamera ? "no such camera is configured" : "the camera has no sub stream");
+                            _firstRefused = (camera, _lanes.Count >= MaxCameras ? "the call feeds the most cameras it may" : state == FeedStreamState.NoCamera ? "no such camera is configured" : "the camera has no sub stream");
                         }
 
                         _batcher.Add(new Wire.FeedEnded { CameraId = camera, Reason = "refused" });
@@ -405,8 +517,22 @@ public sealed class AnalysisFeeds
                     _byCamera.Add(camera, added);
                     feeds._cameras.Add(1);
                 }
+
+                if (_removeAt < control.RemoveCameraIds.Count || _addAt < control.AddCameraIds.Count)
+                {
+                    // The batch is full: the rest of this message waits for the next one.
+                    return;
+                }
+
+                if (_refused > 0)
+                {
+                    HostLog.FeedCamerasRefused(feeds._logger, _refused, _firstRefused?.Camera ?? "(not a camera id)", _firstRefused?.Reason ?? "the id is not a camera id");
+                }
+
+                _control = null;
             }
         }
+
 
         private async Task WriteAsync(Func<Wire.FeedBatch, CancellationToken, Task> write, CancellationToken token)
         {
@@ -417,7 +543,7 @@ public sealed class AnalysisFeeds
             }
 
             // A write that stalls is abandoned when the call ends; nothing else waits on it.
-            await write(batch, token).WaitAsync(token).ConfigureAwait(false);
+            await write(batch, token).WaitAsync(feeds.WriteDeadline, feeds._time, token).ConfigureAwait(false);
             feeds._batches.Add(1);
             foreach ((FeedLane _, FeedItem item) in taken)
             {
@@ -470,6 +596,14 @@ public sealed class AnalysisFeeds
         {
             FeedItem item = _head ?? throw new InvalidOperationException("Nothing was looked at.");
             _head = null;
+
+            // Numbered as it is taken, not as it is looked at: a packet looked at and then dropped (the camera removed)
+            // takes no number, so the numbers of what is sent have no gap.
+            if (item.Packet is { } packet)
+            {
+                packet.Sequence = call.NextSequence(camera);
+            }
+
             if (item.Ended is not null)
             {
                 Close();
@@ -597,7 +731,6 @@ public sealed class AnalysisFeeds
             return new Wire.FeedPacket
             {
                 CameraId = camera,
-                Sequence = call.NextSequence(camera),
                 UnixUs = UnixMicroseconds(unit.Time.ToUtc()),
                 Flags = flags,
                 Data = call.Wrap(unit.Data),

@@ -54,6 +54,34 @@ public class LiveMemoryBudgetTests
     }
 
     [Fact]
+    public void A_cut_feed_lets_go_of_the_frames_it_had_not_read_and_keeps_what_its_writer_holds_charged_until_disposed()
+    {
+        int frame = Delta(0).Data.Length;
+        var budget = new LiveMemoryBudget(1024L * frame);
+        var hub = new LiveHub(1024 * 1024, maxViewerBytes: 10L * frame, budget: budget);
+        hub.BeginSession(VideoCodec.H264);
+        hub.Publish(Key(0));
+        LiveSubscription feed = hub.Subscribe(LiveSubscriptionKind.Feed)!;
+
+        // Its writer has read one frame and is stuck writing it; nine more wait in its channel; the eleventh is past its cap.
+        hub.Publish(Delta(F));
+        Assert.True(feed.Frames.TryRead(out AccessUnit? held));
+        for (int i = 2; i <= 11; i++)
+        {
+            hub.Publish(Delta(i * F));
+        }
+
+        Assert.Equal(LiveEnd.TooSlow, feed.End);
+        Assert.Equal(0, feed.Frames.Count);
+        Assert.Equal(frame, budget.UsedBytes);
+
+        feed.Taken(held);
+        Assert.Equal(0, budget.UsedBytes);
+        feed.Dispose();
+        Assert.Equal(0, budget.UsedBytes);
+    }
+
+    [Fact]
     public void A_frame_is_charged_when_offered_and_given_back_when_taken()
     {
         int frame = Delta(0).Data.Length;

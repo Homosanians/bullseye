@@ -286,8 +286,14 @@ internal static partial class HostLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "The analysis feed of {Camera} {Stream} was cut: it fell behind (the AI host did not keep up, or live memory ran short). The other cameras go on")]
     public static partial void FeedCameraCut(ILogger logger, string camera, string stream);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "The AI host asked to be fed {Camera}, which was refused: {Reason}")]
-    public static partial void FeedCameraRefused(ILogger logger, string camera, string reason);
+    [LoggerMessage(Level = LogLevel.Information, Message = "The AI host asked to be fed {Count} camera(s) that were refused; the first, {Camera}: {Reason}")]
+    public static partial void FeedCamerasRefused(ILogger logger, int count, string camera, string reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "In the last {Minutes} minutes the analysis feed cut {Cameras} camera(s) {Cuts} more time(s) than it said: the AI host does not keep up. The counter bullseye.media.feed.cut has each camera")]
+    public static partial void FeedCutsSummary(ILogger logger, int minutes, int cameras, long cuts);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The analysis feed was ended: the AI host took no batch for {Milliseconds} ms while connected. Every camera's subscription is let go of; the AI host connects again")]
+    public static partial void FeedStalled(ILogger logger, long milliseconds);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "The analysis feed ended while a batch was being written: the AI host went")]
     public static partial void FeedWriteFailed(ILogger logger, Exception error);
@@ -297,6 +303,9 @@ internal static partial class HostLog
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The analysis feed's socket {Path} cannot be listened on: {Reason}. The media core records as before; the AI host gets no frames until this is put right")]
     public static partial void FeedSocketUnavailable(ILogger logger, string path, string reason);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The analysis feed refuses the AI host: {Reason}. The media core records as before")]
+    public static partial void FeedKeyUnusable(ILogger logger, string reason);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "A call on the {Endpoint} was refused: {Reason}")]
     public static partial void FeedIdentityRefused(ILogger logger, string endpoint, string reason);
