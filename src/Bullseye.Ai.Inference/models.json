@@ -1,0 +1,78 @@
+// The built-in detector models (D2). A user's own entries go in <data>/models/models.json; one of the same name wins.
+// Each entry is data only: a new model of a known family is a new entry here, never new code.
+//
+// The default (coordinator's ruling, 1d Task 9, 2026-10-26): Task 1's spike named no default, because no candidate reached
+// 8 cameras x 5 fps on its 2-vCPU VM (V1a). YOLO11n ships as the CPU default: the fastest measured (27.8 inferences per
+// second, ONNX Runtime CPU, 2 threads), published COCO AP 39.5. D-FINE N ships as the higher-accuracy alternative
+// (18.3 per second, AP 42.8). Both are selectable with detection.model. The real per-box choice comes from Task 10b's
+// capacity estimate and the owner's later GPU measurement; changing it is a change of "default" below.
+//
+// Licences and training data are recorded and never refuse an entry.
+// Files and hashes: Task 1's exports (the 1d spike notes, "Candidates, exports, licences"); the image brings
+// the files in at build time and checks these hashes (Task 11). Nothing is downloaded at run time.
+// Preprocessing and output conventions: the same document, "Each family's convention".
+{
+  "default": "yolo11n",
+  "models": [
+    {
+      "name": "yolo11n",
+      "version": "2026-10-25-0174f479",
+      "family": "yolo",
+      "file": "yolo11n.onnx",
+      "sha256": "0174f479b56ed842258ab846d705e504a9ba7407aede3d814377bfc0914bd6aa",
+      "inputWidth": 640,
+      "inputHeight": 640,
+      "resize": "letterbox",
+      "channelOrder": "rgb",
+      "scale": 0.003921569,
+      "mean": null,
+      "std": null,
+      "outputNames": [ "output0" ],
+      "classes": [
+        { "index": 0, "source": "person", "label": "person", "subLabel": null },
+        { "index": 1, "source": "bicycle", "label": "vehicle", "subLabel": "bicycle" },
+        { "index": 2, "source": "car", "label": "vehicle", "subLabel": "car" },
+        { "index": 3, "source": "motorcycle", "label": "vehicle", "subLabel": "motorcycle" },
+        { "index": 5, "source": "bus", "label": "vehicle", "subLabel": "bus" },
+        { "index": 7, "source": "truck", "label": "vehicle", "subLabel": "truck" },
+        { "index": 14, "source": "bird", "label": "animal", "subLabel": "bird" },
+        { "index": 15, "source": "cat", "label": "animal", "subLabel": "cat" },
+        { "index": 16, "source": "dog", "label": "animal", "subLabel": "dog" }
+      ],
+      "licence": "AGPL-3.0, or the Ultralytics Enterprise licence",
+      "licenceUrl": "https://github.com/ultralytics/ultralytics/blob/main/LICENSE",
+      "trainingData": "COCO train2017 (80 classes); weights yolo11n.pt by Ultralytics, assets v8.4.0; exported with ultralytics 8.4.188 at opset 17",
+      "runtimes": [ "onnx" ]
+    },
+    {
+      "name": "dfine-n",
+      "version": "2026-10-25-4a2d460e",
+      "family": "detr-post",
+      "file": "dfine-n.onnx",
+      "sha256": "4a2d460edac45ab1d1e2c29214e082dae57bc4832c85d7b19715e00342d6586a",
+      "inputWidth": 640,
+      "inputHeight": 640,
+      "resize": "stretch",
+      "channelOrder": "rgb",
+      "scale": 0.003921569,
+      "mean": null,
+      "std": null,
+      "outputNames": [ "labels", "boxes", "scores" ],
+      "classes": [
+        { "index": 0, "source": "person", "label": "person", "subLabel": null },
+        { "index": 1, "source": "bicycle", "label": "vehicle", "subLabel": "bicycle" },
+        { "index": 2, "source": "car", "label": "vehicle", "subLabel": "car" },
+        { "index": 3, "source": "motorcycle", "label": "vehicle", "subLabel": "motorcycle" },
+        { "index": 5, "source": "bus", "label": "vehicle", "subLabel": "bus" },
+        { "index": 7, "source": "truck", "label": "vehicle", "subLabel": "truck" },
+        { "index": 14, "source": "bird", "label": "animal", "subLabel": "bird" },
+        { "index": 15, "source": "cat", "label": "animal", "subLabel": "cat" },
+        { "index": 16, "source": "dog", "label": "animal", "subLabel": "dog" }
+      ],
+      "licence": "Apache-2.0",
+      "licenceUrl": "https://github.com/Peterande/D-FINE/blob/master/LICENSE",
+      "trainingData": "COCO train2017 (the dfine_n_coco.pth checkpoint, not Objects365); D-FINE at commit 956d1709, exported at opset 17 with its post-processor",
+      "runtimes": [ "onnx" ]
+    }
+  ]
+}

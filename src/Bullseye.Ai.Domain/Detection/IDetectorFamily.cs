@@ -1,0 +1,45 @@
+namespace Bullseye.Ai.Domain.Detection;
+
+/// <summary>Builds a detector for every entry of its families. Registered in the AI host's composition.</summary>
+public interface IDetectorFamily
+{
+    IReadOnlyList<string> Families { get; }
+
+    /// <param name="entry">The registry entry; its family is one of <see cref="Families"/>.</param>
+    /// <param name="modelsDirectory">The directory the entry's file is in (the built-in or the user models directory).</param>
+    /// <param name="cancellation">Stops a load between devices.</param>
+    /// <exception cref="DetectorLoadException">No device could load the entry.</exception>
+    IDetector Create(ModelEntry entry, string modelsDirectory, CancellationToken cancellation);
+}
+
+/// <summary>Loads the model the setting names, through its family (D2).</summary>
+public interface IDetectorFactory
+{
+    /// <summary>Loads the entry named by detection.model through its family, on the first device of D1's order that works.</summary>
+    /// <exception cref="DetectorLoadException">The name is not a usable entry, or no device could load it.</exception>
+    IDetector Load(string modelName, CancellationToken cancellation);
+
+    /// <summary>The devices the last load tried and could not use, each with its reason ("openvino-gpu: …").</summary>
+    IReadOnlyList<string> RefusedDevices { get; }
+
+    /// <summary>Built-in and user entries, for the Intelligence page.</summary>
+    IReadOnlyList<ModelEntry> Known { get; }
+}
+
+/// <summary>A model that could not be loaded. The message says why, and names no path outside the models directory.</summary>
+public sealed class DetectorLoadException : Exception
+{
+    public DetectorLoadException()
+    {
+    }
+
+    public DetectorLoadException(string message)
+        : base(message)
+    {
+    }
+
+    public DetectorLoadException(string message, Exception inner)
+        : base(message, inner)
+    {
+    }
+}
