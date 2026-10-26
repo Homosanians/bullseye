@@ -50,7 +50,7 @@ test('the session carries the admin, who holds all six permissions', async () =>
   expect(me?.permissions).toHaveLength(6);
 });
 
-test('the live switch signs the server in as ben, who is live only and sees one camera', async () => {
+test('the live switch signs the box in as ben, who is live only and sees one camera', async () => {
   const { client } = box({ as: 'live' });
 
   const session = await client.getSession();
@@ -179,6 +179,11 @@ test('the events are the system ones and the front gate ones, newest first', asy
     ['onvif_profile_m', 'person', false],
     ['onvif_profile_t', 'tamper', true],
     ['onvif_profile_t', 'vendor.RuleEngine/CellMotion', false],
+    [
+      'onvif_profile_t',
+      'vendor.RuleEngine/MyRuleDetector/ObjectLeftBehindNearTheSouthLoadingBayGate',
+      false,
+    ],
     ['onvif_profile_t', 'vendor.Monitoring/ProcessorUsage', false],
     ['onvif_profile_t', 'vendor.Monitoring/OperatingTime/LastReboot', false],
     ['onvif_profile_t', 'vendor.Monitoring/OperatingTime/LastClockSynchronization', false],
@@ -242,6 +247,11 @@ test('a live-only user sees only the events of the cameras in their scope', asyn
     },
     { source: 'onvif_profile_t', kind: 'vendor.Monitoring/ProcessorUsage', class: 'status' },
     { source: 'onvif_profile_t', kind: 'vendor.RuleEngine/CellMotion', class: 'alarm' },
+    {
+      source: 'onvif_profile_t',
+      kind: 'vendor.RuleEngine/MyRuleDetector/ObjectLeftBehindNearTheSouthLoadingBayGate',
+      class: 'alarm',
+    },
     { source: 'system', kind: 'recorder_unreachable', class: 'status' },
   ]);
 });
@@ -500,7 +510,7 @@ test('the network has eth0 and lo, no public address, and a check that fails onl
   ]);
 });
 
-test('the server time follows the settings (UTC, 24 hours, day first by default), with NTP answering', async () => {
+test('the box time follows the settings (UTC, 24 hours, day first by default), with NTP answering', async () => {
   const { client } = box();
 
   const time = await client.getBoxTime();
@@ -586,7 +596,7 @@ test('a user who must change their password is refused everywhere else until the
   expect(await client.listDevices()).not.toEqual([]);
 });
 
-test('signing out ends an accepted invite, so the next sign-in is the server user again', async () => {
+test('signing out ends an accepted invite, so the next sign-in is the box user again', async () => {
   const { client, plane } = box();
   const created = await client.createUser({ name: 'Cal', level: 'liveOnly', viewScope: ALL });
   const token = created.invite?.link.split('/#/invite/')[1] ?? '';

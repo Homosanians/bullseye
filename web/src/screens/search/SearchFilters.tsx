@@ -9,7 +9,7 @@ import { SearchField } from '../../components/SearchField';
 import { Truncate } from '../../components/Truncate';
 import {
   SERVER_GROUP,
-  cameraPartWords,
+  kindLabelsInGroup,
   classOf,
   compareGroups,
   compareKinds,
@@ -88,15 +88,13 @@ export function groupsOf(
   for (const source of state.sources) {
     if (source === 'system') ensure(SERVER_GROUP, source);
   }
+  // The same words from two sources of one group are told apart, by the one rule of `eventWords`.
   for (const holder of groups.values()) {
-    const twins = holder.leaves.filter((leaf) =>
-      holder.leaves.some(
-        (other) => other !== leaf && other.label === leaf.label && other.source !== leaf.source,
-      ),
+    const labels = kindLabelsInGroup(
+      holder.leaves.map((leaf) => ({ source: leaf.source, kind: kindOfType(leaf.types[0] ?? '') })),
     );
-    for (const leaf of twins) {
-      // Said only where two sources of one group give the same words (`kindLabelsInGroup`).
-      leaf.label = `${leaf.label} (${cameraPartWords(leaf.source).toLowerCase()})`;
+    for (const leaf of holder.leaves) {
+      leaf.label = labels.get(leaf.types[0] ?? '') ?? leaf.label;
     }
   }
   return [...groups.values()].sort((a, b) => compareGroups(a.group, b.group));

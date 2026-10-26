@@ -38,7 +38,11 @@ export function readAddress(path: string): AddressFilters {
   }
   const unique = (list: string[]) => [...new Set(list.filter((value) => value !== ''))];
   return {
-    groups: unique([...query.getAll('group'), ...query.getAll('source').flatMap(groupsOfSource)]),
+    // An older `source=` only narrowed its kinds when kinds were named: then the kinds say it all.
+    groups: unique([
+      ...query.getAll('group'),
+      ...(kinds.length > 0 ? [] : query.getAll('source').flatMap(groupsOfSource)),
+    ]),
     kinds: unique(kinds),
     cameras: unique(query.getAll('camera')),
   };

@@ -80,7 +80,12 @@ function Facts({
         <time dateTime={event.start}>{formatClock(start, { seconds: true })}</time>
       </span>
       <span className={styles.rowKind}>
-        {look && <EventGlyph look={look} />}
+        {/* A status report or a server event has no mark: the same room keeps the kinds in line. */}
+        {look ? (
+          <EventGlyph look={look} />
+        ) : (
+          <span className={styles.glyphRoom} aria-hidden="true" />
+        )}
         <span className={styles.kind}>{kindWords(event.kind)}</span>{' '}
         {tag !== null && <span className={styles.source}>· {tag}</span>}
       </span>

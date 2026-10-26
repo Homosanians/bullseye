@@ -3418,6 +3418,22 @@ a.cardStorage:hover {
   margin-bottom: var(--space-4);
 }
 
+/* The room of a kind's glyph (12 px) and of a source's swatch (10 px), in a row that has none. */
+.logGlyphRoom {
+  flex: none;
+  width: var(--space-3);
+}
+
+.logSwatchRoom {
+  flex: none;
+  width: calc(var(--space-2) + var(--space-0-5));
+}
+
+/* The Event type tree, as Search's: the filter column's own text size. */
+.logTypes {
+  font-size: var(--font-size-table);
+}
+
 .logCameras > div:first-child {
   width: 100%;
 }
@@ -3437,10 +3453,16 @@ a.cardStorage:hover {
 
 .logName {
   display: inline-flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1) var(--space-2);
+  min-width: 0;
   color: var(--color-text-primary);
+}
+
+/* A long name wraps beside its glyph, not under it. */
+.logName > span:not([class]) {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .logSource {

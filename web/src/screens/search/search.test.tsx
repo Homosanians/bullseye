@@ -202,7 +202,7 @@ test('the same words from the camera alarms and its analytics are two checkboxes
 
   const people = within(sheet).getAllByRole('checkbox', { name: /^Person/ });
   expect(people.map((box) => box.getAttribute('aria-label'))).toEqual([
-    'Person (alarms), Camera',
+    'Person (alarm), Camera',
     'Person (analytics), Camera',
   ]);
 });
@@ -555,7 +555,7 @@ test('the events socket closes when the screen goes away', async () => {
   expect(sockets[0]?.closed).toBe(true);
 });
 
-test('a camera in the address that the server does not list stays in the filters so it can be cleared', async () => {
+test('a camera in the address that the box does not list stays in the filters so it can be cleared', async () => {
   const { user } = renderSearch({ path: '?camera=ghost' });
   await loaded();
   await user.click(screen.getByRole('button', { name: 'Remove ghost' }));

@@ -165,7 +165,10 @@ export function EventResults({
     return (
       <>
         {banner}
-        <Status className={styles.message}>Searching…</Status>
+        {/* In the same place as the empty and failed states, so nothing jumps when one follows. */}
+        <div className={styles.state}>
+          <Status className={styles.stateText}>Searching…</Status>
+        </div>
       </>
     );
   }

@@ -470,14 +470,32 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     'Gate: cell motion',
   );
   // A camera's status reports, as ONVIF PullPoint brings them: kept, but never alarms (EventClasses).
-  for (const [kind, ago] of [
-    ['vendor.Monitoring/ProcessorUsage', 95 * MINUTE_MS],
-    ['vendor.Monitoring/OperatingTime/LastReboot', 100 * MINUTE_MS],
-    ['vendor.Monitoring/OperatingTime/LastClockSynchronization', 105 * MINUTE_MS],
-    ['vendor.Device/HardwareFailure/StorageFailure', 110 * MINUTE_MS],
+  for (const [kind, ago, message] of [
+    ['vendor.Monitoring/ProcessorUsage', 95 * MINUTE_MS, 'Gate: processor load 82 %.'],
+    ['vendor.Monitoring/OperatingTime/LastReboot', 100 * MINUTE_MS, 'Gate restarted.'],
+    [
+      'vendor.Monitoring/OperatingTime/LastClockSynchronization',
+      105 * MINUTE_MS,
+      'Gate synchronised its clock.',
+    ],
+    [
+      'vendor.Device/HardwareFailure/StorageFailure',
+      110 * MINUTE_MS,
+      'Gate reports a problem with its SD card.',
+    ],
   ] as const) {
-    addEvent('onvif_profile_t', kind, 'gate', 'info', -ago, 1000, 'Gate: camera status');
+    addEvent('onvif_profile_t', kind, 'gate', 'info', -ago, 1000, message);
   }
+  // A rule of the camera's own with a long name, so that long words are seen to fit.
+  addEvent(
+    'onvif_profile_t',
+    'vendor.RuleEngine/MyRuleDetector/ObjectLeftBehindNearTheSouthLoadingBayGate',
+    'gate',
+    'info',
+    -91 * MINUTE_MS,
+    5000,
+    'Gate: an object was left behind near the south loading bay gate.',
+  );
   addEvent('onvif_profile_t', 'tamper', 'gate', 'warning', -45 * MINUTE_MS, null, 'Gate: tamper');
   addEvent('onvif_profile_m', 'person', 'gate', 'info', -20 * MINUTE_MS, 8000, 'Gate: person');
   addEvent('onvif_profile_t', 'motion', 'gate', 'info', -10 * MINUTE_MS, 14_000, 'Gate: motion');

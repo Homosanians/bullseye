@@ -459,14 +459,15 @@ test('a non-admin cannot open the logs', () => {
   expect(listEventsPage).not.toHaveBeenCalled();
 });
 
-test('The_events_tab_filters_by_group_then_kind_and_the_filters_are_in_the_address', async () => {
+test('The_events_tab_filters_by_the_Event_type_tree_and_the_filters_are_in_the_address', async () => {
   const user = userEvent.setup();
   const { sent } = renderLogs();
   const table = await eventsTable();
   const all = bodyRows(table).length;
+  const tree = await screen.findByRole('group', { name: 'Event type' });
 
-  // The group first, in Search's words: only the camera's status reports are left.
-  await user.click(await screen.findByRole('checkbox', { name: /^Camera status \(/ }));
+  // The tree of Search: a whole group first, here the camera's status reports.
+  await user.click(within(tree).getByRole('checkbox', { name: /^Camera status \(/ }));
   await waitFor(() => {
     const rows = bodyRows(screen.getByRole('table', { name: 'Events' }));
     expect(rows.length).toBeGreaterThan(0);
@@ -477,28 +478,48 @@ test('The_events_tab_filters_by_group_then_kind_and_the_filters_are_in_the_addre
   expect(sent.some((url) => url.includes('source=onvif_profile_t'))).toBe(true);
   expect(window.location.hash).toBe('#/logs?group=camera-status');
 
-  // Then a kind under it, and a camera.
-  await user.click(await screen.findByRole('checkbox', { name: /^Processor load \(/ }));
+  // A kind taken out of the whole group leaves the others, as kinds.
+  await user.click(within(tree).getByRole('button', { name: /^Unfold Camera status/ }));
+  await user.click(within(tree).getByRole('checkbox', { name: /^Restart \(/ }));
+  await waitFor(() => {
+    expect(window.location.hash).not.toContain('group=');
+  });
+  expect(within(tree).getByRole('checkbox', { name: /^Camera status \(/ })).toBePartiallyChecked();
+
+  // Pressed while mixed it is whole again, pressed once more it is cleared; then one kind and a camera.
+  await user.click(within(tree).getByRole('checkbox', { name: /^Camera status \(/ }));
+  await waitFor(() => {
+    expect(window.location.hash).toBe('#/logs?group=camera-status');
+  });
+  await user.click(within(tree).getByRole('checkbox', { name: /^Camera status \(/ }));
+  await user.click(within(tree).getByRole('checkbox', { name: /^Processor load \(/ }));
   await waitFor(() => {
     expect(bodyRows(screen.getByRole('table', { name: 'Events' }))).toHaveLength(1);
   });
   await user.click(await screen.findByRole('checkbox', { name: /^Gate \(/ }));
   await waitFor(() => {
     expect(window.location.hash).toBe(
-      '#/logs?group=camera-status&kind=onvif_profile_t.vendor.Monitoring%2FProcessorUsage&camera=gate',
+      '#/logs?kind=onvif_profile_t.vendor.Monitoring%2FProcessorUsage&camera=gate',
     );
   });
 });
 
 test('An_older_address_with_a_whole_source_opens_with_the_groups_of_that_source', async () => {
+  renderLogs({ path: '?source=onvif_profile_t&camera=gate' });
+  const tree = await screen.findByRole('group', { name: 'Event type' });
+  // The camera's alarms and its status reports share that source: both groups are ticked.
+  expect(within(tree).getByRole('checkbox', { name: /^Camera \(/ })).toBeChecked();
+  expect(within(tree).getByRole('checkbox', { name: /^Camera status \(/ })).toBeChecked();
+  expect(within(tree).getByRole('checkbox', { name: /^Server \(/ })).not.toBeChecked();
+});
+
+test('An_older_address_with_a_source_and_a_kind_is_that_kind', async () => {
   renderLogs({ path: '?source=onvif_profile_t&kind=onvif_profile_t.tamper&camera=gate' });
   const rows = bodyRows(await eventsTable());
   expect(rows).toHaveLength(1);
   expect(rows[0]).toHaveTextContent('Tamper');
-  // The camera's alarms and its status reports share that source: both groups are ticked.
-  expect(await screen.findByRole('checkbox', { name: /^Camera \(/ })).toBeChecked();
-  expect(screen.getByRole('checkbox', { name: /^Camera status \(/ })).toBeChecked();
-  expect(screen.getByRole('checkbox', { name: /^Tamper \(/ })).toBeChecked();
+  expect(await screen.findByRole('checkbox', { name: /^Tamper \(/ })).toBeChecked();
+  expect(screen.getByRole('checkbox', { name: /^Camera \(/ })).toBePartiallyChecked();
 });
 
 test('Source_and_kind_are_two_cells', async () => {

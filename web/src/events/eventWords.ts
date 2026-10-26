@@ -251,6 +251,7 @@ const KIND_ORDER = [
   'audio_alarm',
   'io_input',
   'camera_offline',
+  'camera_online',
   'recorder_unreachable',
   'storage_problem',
 ];
@@ -264,9 +265,15 @@ export function compareKinds(a: { kind: string }, b: { kind: string }): number {
   return rank(a.kind) - rank(b.kind) || kindLabel(a.kind).localeCompare(kindLabel(b.kind));
 }
 
+/** Said after a kind's words when two sources of one group give the same ones: "Person (alarm)". */
+const TWIN_WORD: Readonly<Record<string, string>> = {
+  onvif_profile_t: 'alarm',
+  onvif_profile_m: 'analytics',
+};
+
 /**
  * The labels of several kinds of one group, told apart only where two sources give the same words:
- * "Person (alarms)" and "Person (analytics)". Keyed by `<source>.<kind>`.
+ * "Person (alarm)" and "Person (analytics)". Keyed by `<source>.<kind>`.
  */
 export function kindLabelsInGroup(
   pairs: readonly { source: string; kind: string }[],
@@ -276,7 +283,7 @@ export function kindLabelsInGroup(
     const label = kindLabel(kind);
     const twin = pairs.some((other) => other.source !== source && kindLabel(other.kind) === label);
     if (twin) {
-      labels.set(`${source}.${kind}`, `${label} (${cameraPartWords(source).toLowerCase()})`);
+      labels.set(`${source}.${kind}`, `${label} (${TWIN_WORD[source] ?? plainWords(source)})`);
     }
   }
   return labels;

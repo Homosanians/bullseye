@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useSyncExternalStore } from 'react';
+import { useCallback, useContext, useEffect, useSyncExternalStore } from 'react';
 import type { ApiClient } from '../api/client';
 import { useApi } from '../api/context';
+import { MeContext } from '../api/permissions';
 import type { EventClass, EventKind } from '../api/types';
 import { classOf, classesOf } from './eventWords';
 import { isMarkSource } from './eventKinds';
@@ -31,6 +32,7 @@ class KindStore {
   private readonly listeners = new Set<() => void>();
   private asking = false;
   private asked = false;
+  private again = false;
   /** Kinds already asked about once: one that stays unknown is not asked about again. */
   private readonly noted = new Set<string>();
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -63,19 +65,30 @@ class KindStore {
   }
 
   private ask() {
-    if (this.asking) return;
+    if (this.asking) {
+      // Asked while an answer is on its way: ask once more when it lands, so nothing noted is lost.
+      this.again = true;
+      return;
+    }
     this.asked = true;
     this.asking = true;
+    const settle = () => {
+      this.asking = false;
+      if (this.again) {
+        this.again = false;
+        this.ask();
+      }
+    };
     this.api.listEventKinds().then(
       (kinds) => {
-        this.asking = false;
         this.set({ kinds, classes: classesOf(kinds), settled: true, failed: false });
+        settle();
       },
       () => {
-        this.asking = false;
         // Asked again by the next screen that needs the kinds.
         this.asked = false;
         this.set({ ...this.state, settled: true, failed: true });
+        settle();
       },
     );
   }
@@ -86,13 +99,25 @@ class KindStore {
   }
 }
 
-const stores = new WeakMap<ApiClient, KindStore>();
+/**
+ * One store per client and signed-in user: `events/kinds` is filtered for the user on the server,
+ * so another user signing in on the same page (sign-out and sign-in reload nothing) starts afresh
+ * and never sees the kinds of the one before.
+ */
+const stores = new WeakMap<ApiClient, Map<string, KindStore>>();
 
-function storeOf(api: ApiClient): KindStore {
-  let store = stores.get(api);
+function storeOf(api: ApiClient, user: string): KindStore {
+  let byUser = stores.get(api);
+  if (byUser === undefined) {
+    byUser = new Map();
+    stores.set(api, byUser);
+  }
+  let store = byUser.get(user);
   if (store === undefined) {
+    // Only the current user's store is kept.
+    byUser.clear();
     store = new KindStore(api);
-    stores.set(api, store);
+    byUser.set(user, store);
   }
   return store;
 }
@@ -104,7 +129,8 @@ export interface EventKinds extends KindsState {
 
 /** The kinds and their classes, asked while `enabled` (a timeline that draws no marks asks nothing). */
 export function useEventKinds(enabled = true): EventKinds {
-  const store = storeOf(useApi());
+  const me = useContext(MeContext);
+  const store = storeOf(useApi(), me?.id ?? '');
   const state = useSyncExternalStore(store.subscribe, store.snapshot);
   useEffect(() => {
     if (enabled) store.ensure();

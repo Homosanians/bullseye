@@ -14,6 +14,8 @@ import {
 } from '../api/types';
 import { Badge } from '../components/Badge';
 import { Button } from '../components/Button';
+import { CheckboxTree, type CheckboxTreeItem } from '../components/CheckboxTree';
+import { Collapsible } from '../components/Collapsible';
 import { Callout } from '../components/Callout';
 import { FilterColumn, FilterGroup, type FilterOption } from '../components/FilterColumn';
 import { Icon } from '../components/Icon';
@@ -22,6 +24,7 @@ import { SearchField } from '../components/SearchField';
 import { Select } from '../components/Select';
 import { Severity } from '../components/Severity';
 import { Status } from '../components/Status';
+import { Truncate } from '../components/Truncate';
 import { Table, type TableColumn } from '../components/Table';
 import { TabPanel, Tabs } from '../components/Tabs';
 import { TextInput } from '../components/TextInput';
@@ -46,6 +49,7 @@ import { navigate, replaceAddress } from '../navigation';
 import type { ScreenProps } from './areas';
 import { describeError } from './errors';
 import { readAddress, writeAddress } from './logsAddress';
+import { groupItemId, kindItemId, logsChecked, logsTreeChange } from './logsEventTypes';
 import {
   AUDIT_ACTION_LABEL,
   SEVERITY_LABEL,
@@ -146,12 +150,13 @@ function wireSourcesOf(group: string): string[] {
 }
 
 function eventQuery(filters: Filters, now: number): EventQuery {
-  const sources = new Set(
-    filters.groups.length > 0
-      ? filters.groups.flatMap(wireSourcesOf)
-      : filters.kinds.map((key) => key.split('|')[0] ?? ''),
-  );
-  const kind = only(filters.kinds)?.split('|')[1];
+  // Whole groups and single kinds are a union: the server is asked by a source only when all of
+  // them are in one, and by a kind only when that kind is all there is.
+  const sources = new Set([
+    ...filters.groups.flatMap(wireSourcesOf),
+    ...filters.kinds.map((key) => key.split('|')[0] ?? ''),
+  ]);
+  const kind = filters.groups.length === 0 ? only(filters.kinds)?.split('|')[1] : undefined;
   const source = only([...sources]);
   const camera = only(filters.cameras);
   return {
@@ -199,8 +204,10 @@ function eventKept(
   const group = groupOfEvent(event);
   return (
     (filters.severities.length === 0 || filters.severities.includes(event.severity)) &&
-    (filters.groups.length === 0 || filters.groups.includes(group)) &&
-    (filters.kinds.length === 0 || filters.kinds.includes(kindKey(event.source, event.kind))) &&
+    // The Event type tree: a whole group or a kind of its own, either one; nothing chosen is all.
+    (filters.groups.length + filters.kinds.length === 0 ||
+      filters.groups.includes(group) ||
+      filters.kinds.includes(kindKey(event.source, event.kind))) &&
     (filters.cameras.length === 0 ||
       (event.cameraId !== null && filters.cameras.includes(event.cameraId))) &&
     includes(
@@ -262,7 +269,12 @@ function SourceCell({ event, group }: { event: BoxEventModel; group: string }) {
   const drawn = group === CAMERA_GROUP && isMarkSource(source);
   return (
     <span className={styles.logName} title={drawn ? cameraPartDrawn(source) : undefined}>
-      {drawn && <SourceGlyph source={source} />}
+      {/* No mark, the same room: the words of every row start in one line. */}
+      {drawn ? (
+        <SourceGlyph source={source} />
+      ) : (
+        <span className={styles.logSwatchRoom} aria-hidden="true" />
+      )}
       <span>{groupWords(group)}</span>
     </span>
   );
@@ -272,8 +284,10 @@ function SourceCell({ event, group }: { event: BoxEventModel; group: string }) {
 function KindCell({ event, status }: { event: BoxEventModel; status: boolean }) {
   return (
     <span className={styles.logName}>
-      {isMarkSource(event.source) && !status && (
+      {isMarkSource(event.source) && !status ? (
         <EventGlyph look={kindLook(event.source, event.kind)} />
+      ) : (
+        <span className={styles.logGlyphRoom} aria-hidden="true" />
       )}
       <span>{eventTitle(event)}</span>
       {event.end === null && <Badge variant="subtle">Ongoing</Badge>}
@@ -489,6 +503,30 @@ function LogsView({ path }: ScreenProps) {
   }
   for (const list of kindsByGroup.values()) list.sort(compareKinds);
   const groups = [...new Set([...kindsByGroup.keys(), ...filters.groups])].sort(compareGroups);
+  const typeGroups = groups.map((group) => ({ group, pairs: kindsByGroup.get(group) ?? [] }));
+  const typeChecked = logsChecked(typeGroups, filters);
+  const counted = (words: string, count: number) => `${words} (${String(count)})`;
+  const typeItems: CheckboxTreeItem[] = typeGroups.map(({ group, pairs }) => {
+    const labels = kindLabelsInGroup(pairs);
+    const words = counted(groupWords(group), groupCounts.get(group) ?? 0);
+    return {
+      id: groupItemId(group),
+      label: <Truncate>{words}</Truncate>,
+      title: words,
+      fold: groupStartsOpen(group) || typeChecked.has(groupItemId(group)) ? 'open' : 'folded',
+      children: pairs.map(({ source, kind }) => {
+        const leaf = counted(
+          labels.get(`${source}.${kind}`) ?? kind,
+          kindCounts.get(kindKey(source, kind)) ?? 0,
+        );
+        return {
+          id: kindItemId(group, source, kind),
+          label: <Truncate>{leaf}</Truncate>,
+          title: leaf,
+        };
+      }),
+    };
+  });
 
   const actionCounts = new Map<string, number>();
   const outcomeCounts = new Map<string, number>();
@@ -558,47 +596,23 @@ function LogsView({ path }: ScreenProps) {
               }));
             }}
           />
-          <FilterGroup
-            title="Source"
-            options={groups.map((group) => ({
-              value: group,
-              label: groupWords(group),
-              count: groupCounts.get(group) ?? 0,
-              checked: filters.groups.includes(group),
-            }))}
-            onToggle={(value) => {
-              setFilters((last) => ({ ...last, groups: toggled(last.groups, value) }));
-            }}
-          />
-          {/* One kind group per source group; a kind stays a kind of its own wire source, and the
-              same words from two sources are told apart. Camera status is folded until asked for. */}
-          {groups
-            .filter((group) => filters.groups.length === 0 || filters.groups.includes(group))
-            .map((group) => {
-              const pairs = kindsByGroup.get(group) ?? [];
-              const labels = kindLabelsInGroup(pairs);
-              const opens =
-                groupStartsOpen(group) ||
-                filters.groups.includes(group) ||
-                pairs.some((pair) => filters.kinds.includes(kindKey(pair.source, pair.kind)));
-              return (
-                <FilterGroup
-                  // Opens (once) when its group or one of its kinds is chosen.
-                  key={`${group}${opens ? ':open' : ''}`}
-                  title={`Kind: ${groupWords(group)}`}
-                  defaultOpen={opens}
-                  options={pairs.map((pair) => ({
-                    value: kindKey(pair.source, pair.kind),
-                    label: labels.get(`${pair.source}.${pair.kind}`) ?? pair.kind,
-                    count: kindCounts.get(kindKey(pair.source, pair.kind)) ?? 0,
-                    checked: filters.kinds.includes(kindKey(pair.source, pair.kind)),
-                  }))}
-                  onToggle={(value) => {
-                    setFilters((last) => ({ ...last, kinds: toggled(last.kinds, value) }));
-                  }}
-                />
-              );
-            })}
+          {/* The Event type tree of Search: the groups, each with its kinds (a kind stays a kind
+              of its own wire source); Camera status is folded until it holds a choice. */}
+          <Collapsible title="Event type" defaultOpen className={styles.logTypes}>
+            <CheckboxTree
+              label="Event type"
+              items={typeItems}
+              checked={typeChecked}
+              tickParents
+              mixedTicksAll
+              onChange={(next) => {
+                setFilters((last) => ({
+                  ...last,
+                  ...logsTreeChange(typeGroups, last, logsChecked(typeGroups, last), next),
+                }));
+              }}
+            />
+          </Collapsible>
         </>
       )}
       {tab === 'audit' && (

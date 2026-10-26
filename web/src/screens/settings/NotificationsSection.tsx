@@ -22,7 +22,13 @@ import {
   turnOnPush,
   type PushState,
 } from '../../push/pushSetup';
-import { CAMERA_GROUP, SERVER_GROUP, groupWords, kindLabel } from '../../events/eventWords';
+import {
+  CAMERA_GROUP,
+  SERVER_GROUP,
+  compareKinds,
+  groupWords,
+  kindLabel,
+} from '../../events/eventWords';
 import { formatDateTime } from '../../time/boxTime';
 import { describeError, type ErrorMessage } from '../errors';
 import { ErrorAlert } from '../ErrorAlert';
@@ -250,6 +256,11 @@ const SERVER_RULE_LABEL: Readonly<Record<string, string>> = {
   storage_problem: kindLabel('storage_problem'),
 };
 
+/** The kind a trigger is about: `onvif_profile_t.motion` is `motion`; a server trigger is its own. */
+const triggerKind = (trigger: NotificationTrigger) => ({
+  kind: trigger.includes('.') ? trigger.slice(trigger.indexOf('.') + 1) : trigger,
+});
+
 function ruleLabel(trigger: NotificationTrigger): string {
   const dot = trigger.indexOf('.');
   return dot < 0
@@ -413,9 +424,10 @@ export function NotificationMatrixCard() {
     >
       {saved === null && error === null && <p className={styles.empty}>Loading…</p>}
       {SECTIONS.map((section) => {
-        const inGroup = section.groups.flatMap((group) =>
-          shown.filter((rule) => rule.group === group),
-        );
+        // In the one kind order of Search, the timeline legend and Logs.
+        const inGroup = section.groups
+          .flatMap((group) => shown.filter((rule) => rule.group === group))
+          .sort((a, b) => compareKinds(triggerKind(a.trigger), triggerKind(b.trigger)));
         if (inGroup.length === 0) return null;
         const titleId = `notify-group-${section.id}`;
         return (

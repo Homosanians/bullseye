@@ -110,6 +110,14 @@ test.describe('on a desktop', () => {
       });
       expect(edges.over, `past the column's right edge at ${String(edges.right)}`).toEqual([]);
       expect(edges.sideways).toBe(false);
+      // The camera's rule with a long name ends in an ellipsis inside the column, whole in its tooltip.
+      const long = column.locator(
+        'span[title="Object left behind near the south loading bay gate"]',
+      );
+      await expect(long).toBeVisible();
+      expect(await long.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(
+        true,
+      );
       // The camera search fills the column and ends at its padding.
       const field = await column
         .getByRole('searchbox', { name: 'Search cameras' })

@@ -97,7 +97,7 @@ const wheelIn = (clientX = 400, clientY = 225, deltaY = -500) => {
   fireEvent.wheel(region(), { deltaY, clientX, clientY });
 };
 
-test('the wheel zooms around the pointer, and the picture is only a transform of the server that holds every picture', async () => {
+test('the wheel zooms around the pointer, and the picture is only a transform of the box that holds every picture', async () => {
   await renderZoom();
   expect(transform()).toBe('');
   expect(levelOf()).toBe('Zoom, 1×');

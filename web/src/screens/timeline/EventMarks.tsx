@@ -3,11 +3,13 @@ import { useMemo, useRef, useState, type CSSProperties, type RefObject } from 'r
 import type { BoxEventModel } from '../../api/types';
 import { Button } from '../../components/Button';
 import { Checkbox } from '../../components/Checkbox';
+import { Truncate } from '../../components/Truncate';
 import { Icon } from '../../components/Icon';
 import { EventGlyph, SourceGlyph } from '../../events/EventGlyph';
 import { MARK_SOURCES, kindLook, knownKinds } from '../../events/eventKinds';
 import {
   CAMERA_GROUP,
+  compareKinds,
   cameraPartDrawn,
   groupWords,
   kindLabelsInGroup,
@@ -236,7 +238,7 @@ function CameraLegend({
   const pairs = MARK_SOURCES.flatMap((source) => {
     const seen = events.filter((event) => event.source === source).map((event) => event.kind);
     return [...new Set([...knownKinds(source), ...seen])].map((kind) => ({ source, kind }));
-  });
+  }).sort(compareKinds);
   const labels = kindLabelsInGroup(pairs);
   const keyOf = ({ source, kind }: { source: string; kind: string }) => `${source}|${kind}`;
   const hiddenKeys = [
@@ -255,7 +257,7 @@ function CameraLegend({
         </p>
       ))}
       <Checkbox
-        label={`Show ${group}`}
+        label="Show all"
         checked={!allHidden}
         indeterminate={!allHidden && hiddenKeys.length > 0}
         onChange={() => {
@@ -266,14 +268,16 @@ function CameraLegend({
       />
       {pairs.map((pair) => {
         const look = kindLook(pair.source, pair.kind);
+        const words = labels.get(`${pair.source}.${pair.kind}`) ?? pair.kind;
         return (
           <Checkbox
             key={keyOf(pair)}
             className={styles.kind}
+            title={words}
             label={
               <span className={styles.kindLabel}>
                 <EventGlyph look={look} />
-                {labels.get(`${pair.source}.${pair.kind}`)}
+                <Truncate>{words}</Truncate>
               </span>
             }
             checked={!sourceHidden(pair.source) && !hidden.has(keyOf(pair))}

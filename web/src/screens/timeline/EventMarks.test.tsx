@@ -243,12 +243,14 @@ test('Marks_in_a_small_range_fold_into_one_with_a_count_and_the_popover_lists_ea
   scroller({ props: { zoom: 7 } });
   const fold = (await marks()).find((one) => one.hasAttribute('data-count'));
   expect(fold).toBeDefined();
-  expect(fold).toHaveAttribute('data-count', '4');
+  expect(fold).toHaveAttribute('data-count', '5');
   // It names the kinds it holds; every mark is the camera's.
-  expect(fold?.getAttribute('aria-label')).toBe('4 events: Motion, Person, Tamper, Cell motion');
+  expect(fold?.getAttribute('aria-label')).toBe(
+    '5 events: Motion, Person, Tamper, Cell motion, Object left behind near the south loading bay gate',
+  );
   await userEvent.click(fold as HTMLElement);
-  const popover = screen.getByRole('dialog', { name: '4 camera events' });
-  expect(within(popover).getAllByText('Gate')).toHaveLength(4);
+  const popover = screen.getByRole('dialog', { name: '5 camera events' });
+  expect(within(popover).getAllByText('Gate')).toHaveLength(5);
   for (const kind of ['Motion', 'Tamper', 'Person', 'Cell motion']) {
     expect(within(popover).getByText(kind)).toBeInTheDocument();
   }
@@ -274,7 +276,7 @@ test('The_filter_menu_hides_a_source_and_shows_it_again', async () => {
   expect(screen.getAllByTestId('event-mark').some((one) => one.dataset.kind === 'tamper')).toBe(
     true,
   );
-  const camera = within(menu).getByRole('checkbox', { name: 'Show Camera' });
+  const camera = within(menu).getByRole('checkbox', { name: 'Show all' });
   expect(camera).toBePartiallyChecked();
 
   // The group's box shows everything again, and then hides the camera's marks.

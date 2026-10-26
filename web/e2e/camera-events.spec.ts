@@ -110,18 +110,23 @@ test('the Events tab filters by group and kind, in the address', async ({ page }
   ]);
   const all = await table.locator('tbody tr').count();
 
-  // The Source filter has Search's groups: the camera's status reports are a group of their own.
-  await page.getByRole('checkbox', { name: /^Camera status \(/ }).check();
+  // The Event type tree of Search: the camera's status reports are a group of their own.
+  const tree = page.getByRole('group', { name: 'Event type' });
+  const status = tree.getByRole('checkbox', { name: /^Camera status \(/ });
+  await status.check();
   await expect(page).toHaveURL(/#\/logs\?group=camera-status$/);
   await expect(table.locator('tbody tr')).toHaveCount(4);
   for (const row of await table.locator('tbody tr').all()) {
     await expect(row.getByRole('cell', { name: 'Camera status', exact: true })).toBeVisible();
   }
 
-  await page.getByRole('checkbox', { name: /^Restart \(/ }).check();
+  // Cleared, then one kind of it.
+  await status.uncheck();
+  await tree.getByRole('button', { name: 'Unfold Camera status (4)' }).click();
+  await tree.getByRole('checkbox', { name: /^Restart \(/ }).check();
   await expect(table.locator('tbody tr')).toHaveCount(1);
   await expect(page).toHaveURL(
-    /#\/logs\?group=camera-status&kind=onvif_profile_t\.vendor\.Monitoring%2FOperatingTime%2FLastReboot$/,
+    /#\/logs\?kind=onvif_profile_t\.vendor\.Monitoring%2FOperatingTime%2FLastReboot$/,
   );
 
   await page.getByRole('button', { name: 'Clear filters' }).click();
@@ -154,7 +159,7 @@ test('plain motion is off in the matrix until it is turned on, under Camera', as
   await expect(page.getByText('Saved.')).toBeVisible();
 });
 
-test('the camera panel says how events reach the server', async ({ page }) => {
+test('the camera panel says how events reach the box', async ({ page }) => {
   await page.goto('./#/devices/gate');
   await expect(
     page.getByRole('region', { name: 'Events' }).getByText('Receiving by PullPoint'),
