@@ -166,6 +166,11 @@ export interface UsePlaybackOptions {
   clock: ZoneClock;
   /** A moment was picked: the address is to say it. */
   onAddress: (timeMs: number) => void;
+  /**
+   * Asked once when the address brings a new moment: true when the picture is to open paused
+   * there (a camera opened from the grid in Playback while its clock was paused).
+   */
+  takePause?: () => boolean;
 }
 
 const OTHER: Record<StreamRole, StreamRole> = { sub: 'main', main: 'sub' };
@@ -189,6 +194,7 @@ export function usePlayback({
   coverage,
   clock,
   onAddress,
+  takePause,
 }: UsePlaybackOptions): {
   view: PlaybackView;
   /** The recording's video element, which the tile draws; kept apart from the view. */
@@ -231,9 +237,9 @@ export function usePlayback({
   const lowUntil = useRef<number | null>(null);
   const speedRef = useRef<PlaybackSpeed>(1);
   const lastFetched = useRef<{ startMs: number; fetchMs: number } | null>(null);
-  const latest = useRef({ wanted, coverage, clock, onAddress, roles });
+  const latest = useRef({ wanted, coverage, clock, onAddress, roles, takePause });
   useEffect(() => {
-    latest.current = { wanted, coverage, clock, onAddress, roles };
+    latest.current = { wanted, coverage, clock, onAddress, roles, takePause };
   });
 
   // The preview while the scroller's handle is dragged.
@@ -585,6 +591,8 @@ export function usePlayback({
       return;
     }
     written.current = [];
+    // Opened paused (the grid's clock was): the first player is paused, as when a camera is picked.
+    if (latest.current.takePause?.() === true) carryPause.current = true;
     const choice = choose(at);
     fellBack.current = choice.fellFrom ?? null;
     fillNext.current = choice.fill === true;

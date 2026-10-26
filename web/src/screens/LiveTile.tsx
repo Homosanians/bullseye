@@ -95,6 +95,8 @@ export interface LiveTileProps {
   href?: string;
   /** The tooltip of that link; "Recordings of …" unless given. */
   linkTitle?: string;
+  /** A plain click on that link, instead of following it (the grid in Playback opens the camera at its clock). */
+  onLinkClick?: () => void;
   /** Another view plays this camera (the side panel): the tile lets go of its stream and its place, and says so. */
   held?: boolean;
   /** False where a title above already names the camera: the name is then read out only. */
@@ -512,6 +514,7 @@ export function LiveTile({
   onStreamChange,
   href,
   linkTitle,
+  onLinkClick,
   held = false,
   showName = true,
   onOpen,
@@ -1105,7 +1108,29 @@ export function LiveTile({
     href === undefined ? (
       name
     ) : (
-      <a href={href} className={styles.tileLink} title={linkTitle ?? `Recordings of ${name}`}>
+      <a
+        href={href}
+        className={styles.tileLink}
+        title={linkTitle ?? `Recordings of ${name}`}
+        onClick={
+          onLinkClick === undefined
+            ? undefined
+            : (event) => {
+                // A new tab or window keeps the address; a plain click is the screen's.
+                if (
+                  event.button !== 0 ||
+                  event.ctrlKey ||
+                  event.metaKey ||
+                  event.shiftKey ||
+                  event.altKey
+                ) {
+                  return;
+                }
+                event.preventDefault();
+                onLinkClick();
+              }
+        }
+      >
         {name}
       </a>
     );
