@@ -1018,6 +1018,7 @@ export const ALERT_KINDS = [
   'configuration-not-saved',
   'write-queue-budget-too-small',
   'index-incomplete',
+  'analysis-feed-unavailable',
   'retention-short-history',
   'camera-clock-rate-corrected',
 ] as const;

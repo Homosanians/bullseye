@@ -435,7 +435,7 @@ message Alert {
   // retention-limit-not-met, retention-locked-exceeds-limit, retention-limit-unreachable,
   // retention-delete-failed, saved-configuration-unreadable, index-row-invalid,
   // configuration-not-saved, write-queue-budget-too-small, index-incomplete,
-  // analysis-feed-unavailable, a warning that the AI host cannot be fed (its socket or its key) while recording goes on,
+  // analysis-feed-unavailable, a warning that nothing can be fed for analysis while recording goes on,
   // retention-short-history, which is an info alert and is raised under the space strategy only,
   // camera-clock-rate-corrected, an info alert for a camera whose media clock runs at the wrong
   // rate so that its timestamps are corrected, or taken from the arrival of the frames. The set grows: a reader shows a kind it does not know by its

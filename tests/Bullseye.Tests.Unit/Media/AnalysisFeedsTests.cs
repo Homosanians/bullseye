@@ -538,6 +538,7 @@ public sealed class AnalysisFeedsTests : IDisposable
         return unit;
     }
 
+    // The stall tests hold their write for as long as they look; only the deadline's own test sets a short one.
     private AnalysisFeeds Feeds(TimeSpan? writeDeadline = null) => new(
         (camera, role) =>
         {
@@ -554,7 +555,7 @@ public sealed class AnalysisFeedsTests : IDisposable
         TimeProvider.System,
         NullLogger.Instance,
         CancellationToken.None,
-        writeDeadline);
+        writeDeadline ?? TimeSpan.FromHours(1));
 
     private Task Start(out AnalysisFeeds feeds)
     {

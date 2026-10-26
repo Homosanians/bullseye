@@ -75,7 +75,7 @@ public sealed class AnalysisFeedRecordingTests : IAsyncDisposable
         int writes = 0;
         var never = new TaskCompletionSource();
         Task Write(Wire.FeedBatch batch, CancellationToken cancellation) => Interlocked.Increment(ref writes) == 1 ? Task.CompletedTask : never.Task;
-        var feeds = new AnalysisFeeds(_control.FeedStreamOf, new System.Diagnostics.Metrics.Meter("Bullseye.Tests.FeedRecording"), TimeProvider.System, NullLogger.Instance, CancellationToken.None);
+        var feeds = new AnalysisFeeds(_control.FeedStreamOf, new System.Diagnostics.Metrics.Meter("Bullseye.Tests.FeedRecording"), TimeProvider.System, NullLogger.Instance, CancellationToken.None, writeDeadline: TimeSpan.FromHours(1));
         using var call = new CancellationTokenSource();
         Task run = feeds.RunAsync(new Controls(controls.Reader), Write, call.Token);
         await controls.Writer.WriteAsync(new Wire.FeedControl { AddCameraIds = { "gate" } });
