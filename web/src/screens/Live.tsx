@@ -893,7 +893,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
         )}
         {unknown && (
           <p className={styles.message}>
-            There is no camera “{opened}” on this box. <a href={liveHref()}>Show all cameras</a>
+            There is no camera “{opened}” on this server. <a href={liveHref()}>Show all cameras</a>
           </p>
         )}
         {load.status === 'ready' && devices.length === 0 && (

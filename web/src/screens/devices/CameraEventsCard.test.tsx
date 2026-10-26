@@ -51,8 +51,8 @@ test('a_camera_that_is_reconnecting_says_so_with_its_reason', async () => {
     path: 'basic',
     state: 'failing',
     lastEventAt: null,
-    reason: 'Needs the box reachable from the camera.',
+    reason: 'Needs the server reachable from the camera.',
   });
   expect(await screen.findByText('Reconnecting…')).toBeInTheDocument();
-  expect(screen.getByText('Needs the box reachable from the camera.')).toBeInTheDocument();
+  expect(screen.getByText('Needs the server reachable from the camera.')).toBeInTheDocument();
 });

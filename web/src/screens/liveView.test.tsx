@@ -360,7 +360,9 @@ test('an address naming no camera says so, over the grid', async () => {
   window.location.hash = '#/live/nowhere';
   renderRoute();
 
-  expect(await screen.findByText(/There is no camera “nowhere” on this box/)).toBeInTheDocument();
+  expect(
+    await screen.findByText(/There is no camera “nowhere” on this server/),
+  ).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Show all cameras' })).toHaveAttribute('href', '#/live');
   expect(screen.getByRole('list', { name: 'Cameras' })).toBeInTheDocument();
 });

@@ -149,7 +149,7 @@ export function MailServerCard() {
   return (
     <SettingGroup
       title="Mail server"
-      description="The box sends e-mail notices and invites through this server."
+      description="Bullseye sends e-mail notices and invites through this mail server."
     >
       {/* The fields are drawn while the box answers, shut, so the card does not jump. */}
       <fieldset className={styles.plainSet} disabled={saved === null}>
@@ -334,7 +334,7 @@ export function MailServerCard() {
             void remove();
           }}
         >
-          The box stops sending e-mail, and e-mail notices and invites go no further until a mail
+          The server stops sending e-mail, and e-mail notices and invites go no further until a mail
           server is set again.
         </ConfirmDialog>
       )}

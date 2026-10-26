@@ -504,7 +504,7 @@ public static class UsersApi
             {
                 if (!PermissionRules.TryParse(name, out Permissions each))
                 {
-                    errors.Add(new FieldError("permissions", "One of the permissions is not one this box knows."));
+                    errors.Add(new FieldError("permissions", "One of the permissions is not one this server knows."));
                     return;
                 }
 

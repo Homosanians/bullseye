@@ -118,6 +118,8 @@ export interface FilterGroupProps {
   /** Said when the group has no option (no cameras yet). */
   empty?: string;
   defaultOpen?: boolean;
+  /** Above the options, under the heading: a search of a long list ("Search cameras"). */
+  top?: ReactNode;
 }
 
 /** One group of a filter column: a collapsible heading over checkboxes named "Online (8)". */
@@ -127,9 +129,11 @@ export function FilterGroup({
   onToggle,
   empty,
   defaultOpen = true,
+  top,
 }: FilterGroupProps) {
   return (
     <Collapsible title={title} defaultOpen={defaultOpen} className={styles.group}>
+      {top && <div className={styles.groupTop}>{top}</div>}
       {options.length === 0 ? (
         empty && <p className={styles.empty}>{empty}</p>
       ) : (

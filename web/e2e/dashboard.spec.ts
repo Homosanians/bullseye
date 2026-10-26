@@ -296,7 +296,7 @@ test('Tab goes as the screen reads: the thumbnails, the time scroller, then the 
     'Picture of Hall. Use plus and minus to zoom, arrows to move',
     // The heading's name leads to the camera's recordings.
     'Hall',
-    'Stats',
+    'Debug',
     'Keyboard shortcuts',
     'Zoom',
     'High quality (main stream)',

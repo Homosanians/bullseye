@@ -493,7 +493,7 @@ function TrustStep({
       <p className={`${styles.intro} ${styles.textSm}`}>
         {changed
           ? 'The camera now presents another certificate than the one shown before. Check this one.'
-          : 'The camera answers over HTTPS with a certificate this box does not know yet.'}{' '}
+          : 'The camera answers over HTTPS with a certificate this server does not know yet.'}{' '}
         Compare its fingerprint with the one the camera’s own web page or label shows. Once you
         trust it, Bullseye accepts only this certificate from the camera.
       </p>
@@ -528,7 +528,7 @@ type ScanView =
 
 /** What the find step says when multicast discovery found nothing. */
 export const NO_MULTICAST =
-  "Automatic discovery needs the box on the cameras' network (host networking on Linux). Scan your network instead.";
+  "Automatic discovery needs the server on the cameras' network (host networking on Linux). Scan your network instead.";
 
 /** What the find step says when multicast discovery is switched off in Settings. */
 export const MULTICAST_OFF =
@@ -536,11 +536,11 @@ export const MULTICAST_OFF =
 
 /** What the find step says when the network scan is on in Settings but there is no network to scan. */
 export const NETWORK_SCAN_NO_RANGE =
-  'The network scan is on in Settings › Cameras › Finding cameras, but there is no network to scan: this box cannot tell which one the cameras are on. Set one there, or add a camera by its address.';
+  'The network scan is on in Settings › Cameras › Finding cameras, but there is no network to scan: this server cannot tell which one the cameras are on. Set one there, or add a camera by its address.';
 
 /** What the scan section says when the box sees no LAN interface (a container on Docker's bridge). */
 export const CONTAINER_HINT =
-  'The box runs in a container and cannot see your network: give the network of the computer it runs on.';
+  'The server runs in a container and cannot see your network: give the network of the computer it runs on.';
 
 /** What the find step says while a picked HTTPS camera's certificate is being checked. */
 export const CHECKING_CERTIFICATE = "Checking the camera's certificate…";
@@ -854,8 +854,8 @@ function FindStep({
               labelAfter={
                 <InfoTip about="the ranges to scan" placement="bottom" align="start">
                   Private networks such as 192.168.1.0/24, at most a /16 each and 65536 addresses
-                  together. The first is this box’s own /24; the others hold cameras already found
-                  or adopted.
+                  together. The first is this server’s own /24; the others hold cameras already
+                  found or adopted.
                 </InfoTip>
               }
               name="scan-ranges"

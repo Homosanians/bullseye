@@ -174,6 +174,37 @@ test('An_event_that_began_before_the_view_and_ended_in_it_keeps_a_mark_at_the_ed
   expect(from).toBeLessThanOrEqual(NOW - 2 * HOUR - 6 * HOUR);
 });
 
+test('A_camera_status_report_draws_no_mark_and_its_alarms_do', async () => {
+  const at = (minutes: number) => new Date(NOW - minutes * MINUTE).toISOString();
+  scroller({
+    answer: () =>
+      json({
+        items: [
+          event('motion', { source: 'onvif_profile_t', kind: 'motion', start: at(5) }),
+          // The server classes this vendor topic as an alarm (`events/kinds`).
+          event('cell', {
+            source: 'onvif_profile_t',
+            kind: 'vendor.RuleEngine/CellMotion',
+            start: at(10),
+          }),
+          // Status reports: one the server classes so, one it has not listed yet.
+          event('load', {
+            source: 'onvif_profile_t',
+            kind: 'vendor.Monitoring/ProcessorUsage',
+            start: at(15),
+          }),
+          event('unheard', { source: 'onvif_profile_t', kind: 'vendor.Some/Thing', start: at(20) }),
+        ],
+      }),
+  });
+  await waitFor(async () => {
+    expect((await marks()).map((mark) => mark.getAttribute('data-kind'))).toEqual([
+      'motion',
+      'vendor.RuleEngine/CellMotion',
+    ]);
+  });
+});
+
 test('An_open_event_says_happening_now', async () => {
   scroller();
   const tamper = (await marks()).find((one) => one.getAttribute('data-kind') === 'tamper');
@@ -181,7 +212,6 @@ test('An_open_event_says_happening_now', async () => {
   await userEvent.click(tamper as HTMLElement);
   const popover = screen.getByRole('dialog', { name: 'Camera event' });
   expect(within(popover).getByText('Happening now')).toBeInTheDocument();
-  expect(within(popover).getByText('Camera alarms')).toBeInTheDocument();
   expect(within(popover).getByText('Tamper')).toBeInTheDocument();
   expect(within(popover).getByText('Gate')).toBeInTheDocument();
 });
@@ -210,20 +240,19 @@ test('A_person_from_the_camera_and_a_motion_from_the_camera_are_two_marks_with_t
   expect(motion).toHaveAttribute('data-quiet');
 });
 
-test('Marks_in_a_small_range_fold_into_one_with_a_count_and_the_popover_lists_each_source_and_kind', async () => {
+test('Marks_in_a_small_range_fold_into_one_with_a_count_and_the_popover_lists_each_kind', async () => {
   // A day on the scale: the events of the last two hours are within a few pixels of each other.
   scroller({ props: { zoom: 7 } });
   const fold = (await marks()).find((one) => one.hasAttribute('data-count'));
   expect(fold).toBeDefined();
-  expect(fold).toHaveAttribute('data-count', '4');
-  // It names the sources and the kinds they hold.
+  expect(fold).toHaveAttribute('data-count', '5');
+  // It names the kinds it holds; every mark is the camera's.
   expect(fold?.getAttribute('aria-label')).toBe(
-    '4 events: 3 Camera alarms (Motion, Tamper, Cell motion), 1 Camera analytics (Person)',
+    '5 events: Motion, Person, Tamper, Cell motion, Object left behind near the south loading bay gate',
   );
   await userEvent.click(fold as HTMLElement);
-  const popover = screen.getByRole('dialog', { name: '4 camera events' });
-  expect(within(popover).getAllByText('Camera alarms')).toHaveLength(3);
-  expect(within(popover).getAllByText('Camera analytics')).toHaveLength(1);
+  const popover = screen.getByRole('dialog', { name: '5 camera events' });
+  expect(within(popover).getAllByText('Gate')).toHaveLength(5);
   for (const kind of ['Motion', 'Tamper', 'Person', 'Cell motion']) {
     expect(within(popover).getByText(kind)).toBeInTheDocument();
   }
@@ -238,16 +267,26 @@ test('The_filter_menu_hides_a_source_and_shows_it_again', async () => {
 
   await userEvent.click(screen.getByRole('button', { name: 'Event marks' }));
   const menu = screen.getByRole('dialog', { name: 'Event marks' });
-  await userEvent.click(within(menu).getByRole('checkbox', { name: 'Show Camera analytics' }));
+  // One group, Camera, with how each of its sources is drawn.
+  expect(within(menu).getByText("Outlined: the camera's alarms")).toBeInTheDocument();
+  expect(within(menu).getByText("Filled: the camera's analytics")).toBeInTheDocument();
+  await userEvent.click(within(menu).getByRole('checkbox', { name: 'Person' }));
   expect(person()).toHaveLength(0);
   // The button says in a number that something is hidden.
   expect(screen.getByRole('button', { name: 'Event marks, 1 hidden' })).toHaveTextContent('1');
-  // The other source is still there.
+  // The other kinds are still there, and Camera is mixed.
   expect(screen.getAllByTestId('event-mark').some((one) => one.dataset.kind === 'tamper')).toBe(
     true,
   );
+  const camera = within(menu).getByRole('checkbox', { name: 'Show all' });
+  expect(camera).toBePartiallyChecked();
 
-  await userEvent.click(within(menu).getByRole('checkbox', { name: 'Show Camera analytics' }));
+  // The group's box shows everything again, and then hides the camera's marks.
+  await userEvent.click(camera);
+  expect(person()).toHaveLength(1);
+  await userEvent.click(camera);
+  expect(screen.queryAllByTestId('event-mark')).toHaveLength(0);
+  await userEvent.click(camera);
   expect(person()).toHaveLength(1);
 
   // A kind alone can be hidden too.
@@ -346,7 +385,7 @@ test('A_range_of_more_than_a_page_is_read_page_by_page_and_too_many_says_so', as
 test('A_failed_ask_says_so_and_is_made_again', async () => {
   let failing = true;
   const { asked } = scroller({
-    answer: () => (failing ? json({ title: 'The box did not answer' }, 503) : null),
+    answer: () => (failing ? json({ title: 'The server did not answer' }, 503) : null),
   });
   await waitFor(() => {
     expect(screen.getByTestId('marks-note')).toHaveTextContent('Event marks could not be loaded.');
@@ -702,7 +741,7 @@ test('The_popover_of_a_camera_whose_clock_is_far_off_says_so', async () => {
   await userEvent.click((await marks())[0] as HTMLElement);
   const dialog = screen.getByRole('dialog', { name: 'Camera event' });
   expect(
-    await within(dialog).findByText("Camera clock is 12 s ahead: the times here are the box's."),
+    await within(dialog).findByText("Camera clock is 12 s ahead: the times here are the server's."),
   ).toBeInTheDocument();
 });
 

@@ -149,7 +149,7 @@ export function SignIn({ firstRun, notice, onSignedIn, onSetupDone }: SignInProp
         </h1>
         {firstRun && (
           <p className={styles.signInHelp}>
-            This box has no account yet. The one you make now can do everything on it.
+            This server has no account yet. The one you make now can do everything on it.
           </p>
         )}
         <Status className={styles.signInNotice}>{notice}</Status>
