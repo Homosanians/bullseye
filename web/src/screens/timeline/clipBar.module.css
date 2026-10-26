@@ -17,7 +17,8 @@
   gap: var(--space-1) var(--space-3);
   width: fit-content;
   max-width: calc(100% - 2 * var(--space-2));
-  margin: 0 auto;
+  /* At the end, under the control bar's end group: the buttons stay put while the times change. */
+  margin: 0 0 0 auto;
   padding: var(--space-1-5) var(--space-1-5) var(--space-1-5) var(--space-3);
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-card);
@@ -70,7 +71,15 @@
 }
 
 .note[data-empty] {
-  display: none;
+  /* Out of sight, but still in the tree, so that what it says next is announced. */
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  box-shadow: none;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 @media (max-width: 599px), (max-width: 1023px) and (orientation: portrait) {

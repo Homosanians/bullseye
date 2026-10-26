@@ -376,7 +376,7 @@ test('the commit bar dates a clip that is not today, and both ends of one across
   const midnight = Date.parse('2026-10-13T00:00:00Z');
   expect(
     rangeWords({ startMs: midnight - 30 * SECOND, endMs: midnight + 30 * SECOND }, clock, NOW),
-  ).toEqual({ from: 'Mon, Oct 12, 11:59:30 PM', to: 'Tue, Oct 13, 12:00:30 AM' });
+  ).toEqual({ from: 'Oct 12, 11:59:30 PM', to: 'Oct 13, 12:00:30 AM' });
 });
 
 test('the grips are sliders with their whole reach, and Home and End go to its ends', async () => {

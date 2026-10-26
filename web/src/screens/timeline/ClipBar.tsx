@@ -17,7 +17,8 @@ const PRESSED_BY_ENTER =
   'button, a[href], summary, [role="button"], [role="option"], [role="menuitem"], ' +
   '[role="menuitemradio"], [role="menuitemcheckbox"], [role="tab"], [role="switch"]';
 /** A menu, a list or a panel open over the view: its Escape and Enter are its own. */
-const POPUPS = '[role="menu"], [role="listbox"], [role="dialog"], [data-stage-menu]';
+const POPUPS =
+  '[role="menu"], [role="listbox"], [role="dialog"], [data-stage-menu]:not([data-hover])';
 
 /** True when a menu, a list or a panel is open, or the key was pressed in one. */
 function aPopupIsOpen(target: Element | null): boolean {
@@ -39,7 +40,9 @@ export function rangeWords(
   const crosses = clock.dateValue(range.endMs) !== startDay;
   const today = startDay === clock.dateValue(nowMs);
   const dated = (ms: number) => `${clock.date(ms)}, ${clock.clock(ms)}`;
-  if (crosses) return { from: dated(range.startMs), to: dated(range.endMs) };
+  // Across midnight both ends are dated; without the weekday, so that it fits a phone's row.
+  const short = (ms: number) => `${clock.date(ms).replace(/^[^,]+, /, '')}, ${clock.clock(ms)}`;
+  if (crosses) return { from: short(range.startMs), to: short(range.endMs) };
   return {
     from: today ? clock.clock(range.startMs) : dated(range.startMs),
     to: clock.clock(range.endMs),

@@ -200,6 +200,38 @@ test('at 360 px the clip range scrolls nothing sideways and its buttons are 44 p
   await expectNoSidewaysScroll(page, 'the clip range with its note at 360 px');
 });
 
+test.describe('a clip across midnight at 360 px', () => {
+  test.use({ timezoneId: 'UTC' });
+
+  test('is dated at both ends, and its times fit the bar without a sideways scroll', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    // Ten seconds before midnight (UTC, the zone here): the minute around it crosses into today.
+    const midnight = new Date();
+    midnight.setUTCHours(0, 0, 0, 0);
+    await page.goto(`./#/live/gate?at=${String(midnight.getTime() - 10_000)}`);
+    await expect(bar(page).getByRole('button', { name: 'Add to case' })).toBeVisible();
+    await fontsReady(page);
+    await enterRange(page);
+    const clipBar = page.getByRole('group', { name: 'Clip' });
+    const times = clipBar.getByTestId('clip-times');
+    const day = (ms: number) =>
+      new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(
+        ms,
+      );
+    await expect(times).toContainText(day(midnight.getTime() - 10_000));
+    await expect(times).toContainText(day(midnight.getTime()));
+    // Not cut: the text is as wide as its box at most, and the bar is inside the screen.
+    const fits = await times.evaluate((element) => element.scrollWidth <= element.clientWidth);
+    expect(fits).toBe(true);
+    const box = await boxOf(clipBar);
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(360);
+    await expectNoSidewaysScroll(page, 'a clip across midnight at 360 px');
+  });
+});
+
 test('a finger drags a grip along the phone’s scale', async ({ page }) => {
   test.skip(!(test.info().project.use.hasTouch ?? false), 'a touch screen only');
   await openPlayback(page);
