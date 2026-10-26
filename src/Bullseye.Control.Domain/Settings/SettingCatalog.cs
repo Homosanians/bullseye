@@ -276,7 +276,7 @@ public static class SettingCatalog
     /// path per source and kind, which the codec, the resolver and the settings list name one by one.
     /// </summary>
     public static SettingInfo EventRecord { get; } = new(
-        EventRecordPaths.Prefix + "<source>.<kind>", GlobalAndCamera, "on/off", "Record the camera's events of this kind. Off makes no event, no timeline mark and no notification; video recording goes on.");
+        EventRecordPaths.Prefix + "<source>.<kind>", GlobalAndCamera, "on/off", "Record the camera's events of this type. Off makes no event, no timeline mark and no notification; video recording goes on.");
 
     public static IReadOnlyList<SettingInfo> All { get; } =
     [
@@ -342,12 +342,17 @@ public static class SettingCatalog
 /// The family of settings that say whether a camera's events of one source and kind are recorded at all:
 /// <c>events.record.&lt;source&gt;.&lt;kind&gt;</c>, on or off, on the global layer and on a camera (after a spider web
 /// set off motion on one camera). One path per source and kind, so that each kind has its own value, its own provenance and its own
-/// reset, and the two camera sources are never one setting. A kind no layer sets is recorded. Off means the box makes no
+/// reset, and the two camera sources are never one setting. A kind no layer sets is recorded. Off means the server makes no
 /// event of it: no row in the log, no mark on the timeline and no notification; the camera and its video recording are left as they are.
 /// <para>
 /// The source never holds a dot, so the path splits at the first dot after the prefix and the rest is the kind, which may hold dots and
-/// slashes (<c>vendor.Monitoring/ProcessorUsage</c>). A kind is what the topic map gives an event: ASCII letters, digits and
+/// slashes (<c>vendor.RuleEngine/FieldDetector</c>). A kind is what the topic map gives an event: ASCII letters, digits and
 /// <c>/ _ - .</c>, of a bounded length.
+/// </para>
+/// <para>
+/// Only a camera's alarms can be switched off. Its status reports
+/// (<see cref="Events.EventClasses.Status"/>: processor load, a clock synchronisation, a restart) are diagnostics: they are always
+/// recorded, so a path that names one is no setting, a layer cannot hold it, and the settings never list it.
 /// </para>
 /// </summary>
 public static class EventRecordPaths
@@ -372,8 +377,22 @@ public static class EventRecordPaths
     /// <summary>True for a path that starts like the family, whether or not it names a source and kind that can be set.</summary>
     public static bool IsFamily(string? path) => path is not null && path.StartsWith(Prefix, StringComparison.Ordinal);
 
-    /// <summary>The source and kind a path names, when it is a path of the family with a camera source and a kind of the topic map's shape.</summary>
-    public static bool TryParse(string? path, out string source, out string kind)
+    /// <summary>
+    /// The source and kind a path names, when it is a path of the family with a camera source and an alarm kind of the topic map's shape.
+    /// </summary>
+    public static bool TryParse(string? path, out string source, out string kind) =>
+        TryShape(path, out source, out kind) && Events.EventClasses.Of(source, kind) == Events.EventClasses.Alarm;
+
+    /// <summary>True for a path of the family that names a source and kind that can be set.</summary>
+    public static bool IsValid(string? path) => TryParse(path, out _, out _);
+
+    /// <summary>Why a path of the family is not a setting: it names a status report, or no camera source and event type.</summary>
+    public static string Refusal(string path) =>
+        TryShape(path, out _, out _)
+            ? $"{path} is a camera status report, which is always recorded: only a camera's alarms can be switched off."
+            : $"{path} is not a setting: after {Prefix} come a camera event source (onvif_profile_t or onvif_profile_m), a dot and an event type.";
+
+    private static bool TryShape(string? path, out string source, out string kind)
     {
         source = string.Empty;
         kind = string.Empty;
@@ -400,9 +419,6 @@ public static class EventRecordPaths
         kind = what;
         return true;
     }
-
-    /// <summary>True for a path of the family that names a source and kind that can be set.</summary>
-    public static bool IsValid(string? path) => TryParse(path, out _, out _);
 
     private static bool IsKind(string kind) =>
         kind.Length is > 0 and <= MaxKindLength

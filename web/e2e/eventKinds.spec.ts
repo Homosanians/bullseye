@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 
 /*
- * Event kinds switched off per camera (`events.record.<source>.<kind>`), on the mocked box: Gate's
+ * Event kinds switched off per camera (`events.record.<source>.<kind>`), on the mocked server: Gate's
  * Motion is turned off in its settings panel, and from then on a motion the camera says makes no
  * event, so no new mark on its time scroller, while its other kinds still do.
  */
@@ -16,7 +16,7 @@ function markedEvents(page: Page) {
     );
 }
 
-/** Moves within the app, as a link does: the mocked box keeps what was saved. */
+/** Moves within the app, as a link does: the mocked server keeps what was saved. */
 async function go(page: Page, hash: string) {
   await page.evaluate((target) => {
     window.location.hash = target;

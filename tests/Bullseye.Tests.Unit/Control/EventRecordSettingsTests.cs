@@ -103,15 +103,15 @@ public class EventRecordSettingsTests
     }
 
     [Fact]
-    public void A_vendor_kind_with_dots_and_slashes_is_a_setting_of_its_own()
+    public void A_vendor_alarm_kind_with_dots_and_slashes_is_a_setting_of_its_own()
     {
-        const string Path = "events.record.onvif_profile_t.vendor.Monitoring/ProcessorUsage";
+        const string Path = "events.record.onvif_profile_t.vendor.RuleEngine/FieldDetector";
         var problems = new List<SettingProblem>();
         SettingsLayer layer = Apply(SettingsLayer.Empty, $"{{ \"{Path}\": false }}", problems);
 
         Assert.Empty(problems);
         Assert.True(EventRecordPaths.TryParse(Path, out string source, out string kind));
-        Assert.Equal(("onvif_profile_t", "vendor.Monitoring/ProcessorUsage"), (source, kind));
+        Assert.Equal(("onvif_profile_t", "vendor.RuleEngine/FieldDetector"), (source, kind));
         Assert.False(SettingsResolver.Resolve(Defaults, layer).Settings.RecordsEvent(source, kind));
     }
 
@@ -154,6 +154,41 @@ public class EventRecordSettingsTests
         Assert.Equal((Motion, ChangeImpact.Live), (change.Path, change.Impact));
         Assert.False(RecorderBoundSettings.IsBound(Motion));
         Assert.Empty(SettingsComparison.Compare(before, namedOn));
+    }
+
+    [Theory]
+    [InlineData("onvif_profile_t", "vendor.Monitoring/ProcessorUsage")]
+    [InlineData("onvif_profile_m", "vendor.Device/HardwareFailure/StorageFailure")]
+    public void A_camera_status_report_is_always_recorded_and_no_layer_can_switch_it_off(string source, string kind)
+    {
+        string path = EventRecordPaths.Of(source, kind);
+        var problems = new List<SettingProblem>();
+        SettingsLayer layer = Apply(SettingsLayer.Empty, JsonSerializer.Serialize(new Dictionary<string, bool> { [path] = false }), problems);
+
+        SettingProblem problem = Assert.Single(problems);
+        Assert.Equal(path, problem.Path);
+        Assert.Contains("status report, which is always recorded", problem.Message, StringComparison.Ordinal);
+        Assert.Same(SettingsLayer.Empty, layer);
+        Assert.False(SettingsCodec.IsSetting(path));
+        Assert.False(EventRecordPaths.TryParse(path, out _, out _));
+
+        // A layer that holds one anyway (written before this rule) is refused by the validator, and the entry is not resolved.
+        SettingsLayer stale = Layer((path, false));
+        Assert.Equal(path, Assert.Single(SettingsValidator.Validate(stale, SettingLayer.Global)).Path);
+        EffectiveSettings settings = SettingsResolver.Resolve(Defaults, stale, stale).Settings;
+        Assert.Empty(settings.EventRecording);
+        Assert.True(settings.RecordsEvent(source, kind));
+    }
+
+    [Fact]
+    public void A_layer_switches_at_most_256_event_types_and_one_more_is_refused()
+    {
+        SettingsLayer Many(int count) => Layer([.. Enumerable.Range(0, count).Select(i => ($"events.record.onvif_profile_t.vendor.RuleEngine/Rule{i}", false))]);
+
+        Assert.Empty(SettingsValidator.Validate(Many(SettingLimits.MaxEventRecordEntries), SettingLayer.Camera));
+        SettingProblem problem = Assert.Single(SettingsValidator.Validate(Many(SettingLimits.MaxEventRecordEntries + 1), SettingLayer.Camera));
+        Assert.Equal("events.record.*", problem.Path);
+        Assert.Equal(256, SettingLimits.MaxEventRecordEntries);
     }
 
     [Fact]

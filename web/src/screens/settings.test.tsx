@@ -1178,7 +1178,9 @@ test('in the camera panel an inherited row says nothing; an override says so and
   const { panel, form } = await openCamera(user, 'Gate');
 
   expect(
-    within(panel).getByText(/Rows follow the global settings unless marked with a dot; none set/),
+    within(panel).getByText(
+      /A dot marks a value set for this camera; the rest follow the global settings. None set/,
+    ),
   ).toBeVisible();
   const days = within(form).getByRole('spinbutton', { name: DAYS });
   expect(days).toHaveAccessibleDescription(
@@ -1401,7 +1403,7 @@ test('the panel summary says none when nothing is set for the camera', async () 
   const { panel } = await openCamera(user, 'Gate');
   expect(
     within(panel).getByText(
-      'Rows follow the global settings unless marked with a dot; none set for this camera.',
+      'A dot marks a value set for this camera; the rest follow the global settings. None set for this camera.',
     ),
   ).toBeInTheDocument();
 });

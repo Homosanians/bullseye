@@ -15,6 +15,7 @@ public sealed class EventRecordSettingsApiTests
     private const string Motion = "events.record.onvif_profile_t.motion";
     private const string Tamper = "events.record.onvif_profile_t.tamper";
     private const string Person = "events.record.onvif_profile_m.person";
+    private const string ProcessorUsage = "vendor.Monitoring/ProcessorUsage";
     private static readonly string[] InheritMotion = [Motion];
 
     private static async Task<ControlHostFixture> HostAsync(bool audit = false)
@@ -29,9 +30,11 @@ public sealed class EventRecordSettingsApiTests
                 new CameraSecret(string.Empty, string.Empty, new Uri($"rtsp://{address}/main"), new Uri($"rtsp://{address}/sub")));
         }
 
-        // The gate has sent motion, the yard a person; the server's own events are not the camera's to switch off.
+        // The gate has sent motion and a status report, the yard a person. A status report is always recorded, and the server's own
+        // events are not the camera's to switch off: neither is listed.
         OpenEvents events = host.Services.GetRequiredService<OpenEvents>();
         events.Ensure(CameraEventSources.ProfileT, CameraEventKinds.Motion, "gate", "a", EventSeverity.Info, "Gate: motion");
+        events.Ensure(CameraEventSources.ProfileT, ProcessorUsage, "gate", "d", EventSeverity.Info, "Gate: processor usage");
         events.Ensure(CameraEventSources.ProfileM, CameraEventKinds.Person, "yard", "b", EventSeverity.Info, "Yard: person");
         events.Ensure(EventSources.System, SystemEventKinds.CameraOffline, "gate", "c", EventSeverity.Warning, "Gate stopped sending video.");
         return host;
@@ -115,6 +118,21 @@ public sealed class EventRecordSettingsApiTests
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, status);
         Assert.Equal("events.record.system.camera_offline", problem.GetProperty("errors")[0].GetProperty("path").GetString());
+    }
+
+    [Fact]
+    public async Task A_camera_status_report_the_camera_sent_is_never_listed_and_switching_it_off_is_a_422()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        string path = "events.record.onvif_profile_t." + ProcessorUsage;
+
+        Assert.DoesNotContain(path, Family(await GetAsync(host.Client, "devices/gate/settings")));
+        (HttpStatusCode status, JsonElement problem) = await PatchAsync(host.Client, "devices/gate/settings", new { values = new Dictionary<string, object> { [path] = false } });
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, status);
+        JsonElement error = problem.GetProperty("errors")[0];
+        Assert.Equal(path, error.GetProperty("path").GetString());
+        Assert.Contains("always recorded", error.GetProperty("message").GetString(), StringComparison.Ordinal);
     }
 
     [Fact]

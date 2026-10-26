@@ -5,6 +5,8 @@
  * (Task 27): each scope lists only the settings that may be set there; a refusal never repeats
  * a submitted value; the order of the checks is stale revision, unreadable layer, validation.
  */
+import { parseEventRecordPath } from './eventRecordPaths';
+import { mockClassOf } from './mockPhase1b';
 import { SETTING_DEFAULTS } from './settingDefaults';
 import type { FieldError, SettingData, Settings, UpdateSettingsRequest } from './types';
 
@@ -662,29 +664,20 @@ const known = (path: string) =>
 
 /** The description every path of the event-recording family shares (`SettingCatalog.EventRecord`). */
 export const EVENT_RECORD_DESCRIPTION =
-  "Record the camera's events of this kind. Off makes no event, no timeline mark and no notification; video recording goes on.";
+  "Record the camera's events of this type. Off makes no event, no timeline mark and no notification; video recording goes on.";
 
-const EVENT_RECORD_SOURCES = ['onvif_profile_t', 'onvif_profile_m'];
-
-/** `events.record.<source>.<kind>`, as the server parses it: a camera source, a dot, and a kind of the topic map's shape. */
-export function isEventRecordSetting(path: string): boolean {
-  const prefix = 'events.record.';
-  if (!path.startsWith(prefix)) return false;
-  const rest = path.slice(prefix.length);
-  const dot = rest.indexOf('.');
-  if (dot <= 0) return false;
-  const kind = rest.slice(dot + 1);
-  return (
-    EVENT_RECORD_SOURCES.includes(rest.slice(0, dot)) &&
-    kind.length > 0 &&
-    kind.length <= 100 &&
-    /^[A-Za-z0-9/_.-]+$/.test(kind)
-  );
+/**
+ * A path the server takes as a setting of the family: a camera source and an alarm type. A camera's
+ * status reports are always recorded, so the server never lists them and refuses to switch one off.
+ */
+function isSwitchablePath(path: string): boolean {
+  const pair = parseEventRecordPath(path);
+  return pair !== null && mockClassOf(pair.source, pair.kind) === 'alarm';
 }
 
 /** A path of the event-recording family as a setting of the catalog: on unless switched off, global and per camera. */
 function eventRecordSetting(path: string): MockSetting | undefined {
-  return isEventRecordSetting(path)
+  return isSwitchablePath(path)
     ? {
         path,
         levels: BOTH,
@@ -756,7 +749,7 @@ export function createMockSettings(
         ...(cameraId ? scope.layer.keys() : []),
       ]),
     ]
-      .filter(isEventRecordSetting)
+      .filter(isSwitchablePath)
       .sort();
     return {
       values: [

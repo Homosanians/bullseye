@@ -1,6 +1,6 @@
 import { areaHref } from '../../areas';
 import { kindLabel } from '../../../events/eventWords';
-import { eventRecordPair } from '../EventKindSettings';
+import { parseEventRecordPath } from '../../../api/eventRecordPaths';
 import { choiceText, describeValue } from '../fields';
 import { DIM_INFO, FIT_INFO, FOLLOW_INFO, LABELS_INFO } from '../../liveOptions';
 import {
@@ -980,7 +980,7 @@ export function buildIndex(scope: SavedSettings, inputs: IndexInputs): IndexedRo
         .filter((path) => entryHolds(entry, path))
         .map((path) => {
           const stored = scope.stored(path);
-          const pair = eventRecordPair(path);
+          const pair = parseEventRecordPath(path);
           return {
             key: path,
             card: entry.card,

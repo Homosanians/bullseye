@@ -81,7 +81,7 @@ internal sealed class CameraEventLoop(
     ILogger logger,
     Counter<long> received,
     Counter<long> dropped,
-    Func<string, string, bool> records,
+    CameraEventRecording recording,
     Counter<long> notRecorded)
 {
     private readonly PulseFolder _folder = new();
@@ -383,6 +383,7 @@ internal sealed class CameraEventLoop(
 
         // An event is never dated after it was heard of, whatever a camera's stamp and offset say.
         DateTimeOffset at = stamped.At > arrival ? arrival : stamped.At;
+        bool recorded = true;
         string key = KeyOf(rule, notification);
         string message = $"{camera.Name}: {CameraEventKinds.PlainWords(rule.Kind)}";
         EventSeverity severity = rule.Kind == CameraEventKinds.Tamper ? EventSeverity.Warning : EventSeverity.Info;
@@ -402,7 +403,8 @@ internal sealed class CameraEventLoop(
 
             if (on && !Recorded(rule))
             {
-                // A kind switched off makes no event; one that was open before it was switched off still ends when the camera says so.
+                // A type switched off makes no event; one that was open before it was switched off still ends when the camera says so.
+                recorded = false;
             }
             else if (on)
             {
@@ -416,7 +418,8 @@ internal sealed class CameraEventLoop(
         }
         else if (!Recorded(rule))
         {
-            // A pulse of a kind switched off is not folded: it makes no event, and one already folded ends by its own timeout.
+            // A pulse of a type switched off is not folded: it makes no event, and one already folded ends by its own timeout.
+            recorded = false;
         }
         else
         {
@@ -446,15 +449,21 @@ internal sealed class CameraEventLoop(
             }
         }
 
+        // The event path is alive either way; a notification of a type switched off is counted as not recorded, never as received.
         paths.EventSeen(camera.Id, arrival);
-        received.Add(1, new KeyValuePair<string, object?>("camera", camera.Id));
+        if (recorded)
+        {
+            received.Add(1, new KeyValuePair<string, object?>("camera", camera.Id));
+        }
+
         return true;
     }
 
-    // Whether the settings record the rule's kind (events.record.<source>.<kind>), counted when they do not. Read at each event, so a change applies at once.
+    // Whether the settings record the rule's type (events.record.<source>.<kind>), counted as not recorded when they do not. The answer is
+    // kept until a settings save, so a change applies to the next event and costs no read per event (CameraEventRecording).
     private bool Recorded(TopicRule rule)
     {
-        if (records(rule.Source, rule.Kind))
+        if (recording.Records(rule.Source, rule.Kind))
         {
             return true;
         }

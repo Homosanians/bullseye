@@ -130,6 +130,7 @@ public sealed class SettingsStore
     private readonly ControlDatabase _database;
     private readonly TimeProvider _time;
     private readonly Counter<long> _saves;
+    private long _generation;
 
     /// <param name="database">The control database.</param>
     /// <param name="time">The clock for the update time of a row.</param>
@@ -367,12 +368,25 @@ public sealed class SettingsStore
             return (new SettingsSaveResult([], version, changes, next, newRevision, Stored: saved), "pushed");
         });
 
+        // After the commit, so that a reader who sees the new generation reads the new rows.
+        if (outcome is "stored" or "pushed")
+        {
+            Interlocked.Increment(ref _generation);
+        }
+
         _saves.Add(
             1,
             new KeyValuePair<string, object?>("outcome", outcome),
             new KeyValuePair<string, object?>("camera", cameraId));
         return result;
     }
+
+    /// <summary>
+    /// Moves on with every save that changed a layer, global or a camera's, once it is committed. A reader that keeps something it
+    /// resolved from the settings keeps the generation it read it at, and reads again when this has moved. Only this store writes
+    /// layers; a deleted camera's row goes with the camera, whose readers go with it.
+    /// </summary>
+    public long Generation => Interlocked.Read(ref _generation);
 
     private static (SettingsSaveResult, string) Refused(SettingsLayer current, long revision, IReadOnlyList<InstallationProblem> problems) =>
         (new SettingsSaveResult(problems, null, [], current, revision), "refused");

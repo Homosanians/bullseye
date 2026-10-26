@@ -266,9 +266,7 @@ public static class SettingsCodec
         {
             problems.Add(new SettingProblem(
                 path,
-                EventRecordPaths.IsFamily(path)
-                    ? $"{path} is not a setting: after {EventRecordPaths.Prefix} come a camera event source (onvif_profile_t or onvif_profile_m), a dot and a kind."
-                    : $"{path} is not a setting."));
+                EventRecordPaths.IsFamily(path) ? EventRecordPaths.Refusal(path) : $"{path} is not a setting."));
             return null;
         }
 

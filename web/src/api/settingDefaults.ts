@@ -1,3 +1,4 @@
+import { isEventRecordPath } from './eventRecordPaths';
 import type { SettingData } from './types';
 
 /**
@@ -67,6 +68,6 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
 /** The default of a setting, or undefined for a setting this copy does not know. */
 export function settingDefault(path: string): SettingData | null | undefined {
   // Every kind of a camera's events is recorded unless a layer switches it off (`events.record.<source>.<kind>`).
-  if (path.startsWith('events.record.')) return true;
+  if (isEventRecordPath(path)) return true;
   return Object.hasOwn(SETTING_DEFAULTS, path) ? SETTING_DEFAULTS[path] : undefined;
 }

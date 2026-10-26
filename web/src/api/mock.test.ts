@@ -620,7 +620,7 @@ test('each scope lists only what may be set there, and a camera inherits until i
   const camera = await client.getCameraSettings('gate');
   const paths = (settings: Settings) => settings.values.map((value) => value.path);
 
-  // The catalog's 54, then a row per camera event kind the box's cameras have sent (`events.record.<source>.<kind>`).
+  // The catalog's 54, then a row per camera event type the server's cameras have sent (`events.record.<source>.<kind>`).
   expect(paths(global).filter((path) => !path.startsWith('events.record.'))).toHaveLength(54);
   // Task 89: the PTZ control, the speed of its buttons and the axis corrections are a box's setting a camera can override.
   for (const path of [
@@ -992,6 +992,11 @@ test('the event kinds the cameras sent are listed on/off, and a camera follows t
   await expect(
     client.updateSettings({ values: { 'events.record.system.camera_offline': false } }),
   ).rejects.toThrow();
+  // A camera's status report the camera sent is always recorded: never listed, and refused.
+  const load = 'events.record.onvif_profile_t.vendor.Monitoring/ProcessorUsage';
+  expect(of(await client.getCameraSettings('gate'), load)).toBeUndefined();
+  expect(of(await client.getSettings(), load)).toBeUndefined();
+  await expect(client.updateSettings({ values: { [load]: false } })).rejects.toThrow();
 });
 
 test('the Phase 1b settings keep the server levels and refuse what the server refuses', async () => {

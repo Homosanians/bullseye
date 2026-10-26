@@ -326,7 +326,7 @@ public sealed record EffectiveSettings
     /// </summary>
     public IReadOnlyDictionary<string, bool> EventRecording { get; init; } = new Dictionary<string, bool>(StringComparer.Ordinal);
 
-    /// <summary>Whether the box makes an event of this source and kind: true unless a layer switched the kind off.</summary>
+    /// <summary>Whether the server makes an event of this source and kind: true unless a layer switched the kind off.</summary>
     public bool RecordsEvent(string source, string kind) =>
         !EventRecording.TryGetValue(EventRecordPaths.Of(source, kind), out bool on) || on;
 
