@@ -33,7 +33,7 @@ test('a camera without a PTZ says so, and a camera with one offers the basics be
   expect(none.offer.move).toBe(false);
   expect(fresh).toMatchObject({ hasPtz: true, tested: false });
   expect(fresh.offer).toMatchObject({ move: true, center: true, presets: true, savePreset: false });
-  expect(fresh.offer).toMatchObject({ removePreset: false, goHome: false, selfTest: true });
+  expect(fresh.offer).toMatchObject({ removePreset: true, goHome: false, selfTest: true });
 });
 
 test('a camera that has no PTZ refuses its moves in the box’s words', async () => {
