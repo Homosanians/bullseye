@@ -131,6 +131,33 @@ public sealed class EventSearch(EventSearchStore store, FootageExtents extents, 
 
             types = expanded;
         }
+        else
+        {
+            // Nothing asked for: every type but the camera's own status reports (a restart, its processor load), which are
+            // kept and searched only when asked for by source or type. Left as "any type" when the log holds none of them.
+            List<EventType> wanted = [];
+            bool left = false;
+            foreach (string source in store.Sources())
+            {
+                cancellation.ThrowIfCancellationRequested();
+                foreach (string kind in store.KindsOf(source))
+                {
+                    if (EventClasses.IsCameraStatus(source, kind))
+                    {
+                        left = true;
+                    }
+                    else
+                    {
+                        wanted.Add(new EventType(source, kind));
+                    }
+                }
+            }
+
+            if (left)
+            {
+                types = wanted;
+            }
+        }
 
         // 3. The recorder lane: the one event about no camera that everyone sees. With cameras asked, no lane about no camera exists for anyone.
         bool recorderLane = !admin && !camerasAsked && (types is null || types.Contains(RecorderUnreachable));

@@ -259,6 +259,23 @@ public sealed class SearchApiTests
     }
 
     [Fact]
+    public async Task A_search_that_asks_for_no_type_leaves_out_the_camera_status_reports_until_they_are_asked_for()
+    {
+        await using ControlHostFixture host = await HostAsync("admin", seed: false);
+        DateTimeOffset at = host.Time.GetUtcNow().AddHours(-1);
+        BoxEvent motion = Raise(host, CameraEventSources.ProfileT, CameraEventKinds.Motion, "gate", at, at.AddSeconds(5));
+        BoxEvent reboot = Raise(host, CameraEventSources.ProfileT, "vendor.Monitoring/OperatingTime/LastReboot", "gate", at.AddMinutes(1), at.AddMinutes(1).AddSeconds(1));
+        BoxEvent person = Raise(host, CameraEventSources.ProfileM, "person", "gate", at.AddMinutes(2), at.AddMinutes(2).AddSeconds(5));
+        BoxEvent storage = Raise(host, EventSources.System, SystemEventKinds.StorageProblem, null, at.AddMinutes(3), null);
+
+        // The default is the camera's alarms and analytics and the server's own events.
+        Assert.Equal([storage.Id, person.Id, motion.Id], await SearchAllAsync(host, string.Empty, 50));
+        // Asked for by its type or its whole source, a status report is found.
+        Assert.Equal([reboot.Id], await SearchAllAsync(host, "type=onvif_profile_t.vendor.Monitoring/OperatingTime/LastReboot", 50));
+        Assert.Equal([reboot.Id, motion.Id], await SearchAllAsync(host, "source=onvif_profile_t", 50));
+    }
+
+    [Fact]
     public async Task The_recorder_event_is_found_by_everyone_and_other_box_events_by_admins_only()
     {
         await using ControlHostFixture viewer = await HostAsync("viewer-gate", seed: false);

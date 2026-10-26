@@ -29,7 +29,7 @@ import {
   type FootageState,
   type StreamRole,
 } from './types';
-import { forbidden, invalid, notFound, ok, problem, type Answer } from './mockPhase1b';
+import { forbidden, invalid, mockClassOf, notFound, ok, problem, type Answer } from './mockPhase1b';
 
 export type Phase1cHandlers = {
   [Key in (typeof PHASE_1C_ROUTES)[number]]: (
@@ -254,7 +254,10 @@ export function createMockPhase1c(env: Phase1cEnv): { handlers: Phase1cHandlers 
           env.maySeeEvent(event) &&
           (cameras.size === 0 || (event.cameraId !== null && cameras.has(event.cameraId))) &&
           // Source and type together are a union: a hit may match either.
-          (sources.size + types.size === 0 ||
+          // Asked for nothing: every type but the camera's status reports, as the server does.
+          ((sources.size + types.size === 0
+            ? mockClassOf(event.source, event.kind) === 'alarm' || event.source === 'system'
+            : false) ||
             sources.has(event.source) ||
             types.has(`${event.source}.${event.kind}`)) &&
           // Overlap: it began before `to` (exclusive) and is open or ended at or after `from`.

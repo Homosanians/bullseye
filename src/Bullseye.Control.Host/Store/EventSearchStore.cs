@@ -220,6 +220,23 @@ public sealed class EventSearchStore(LogDatabase database)
         return Read(command);
     }
 
+    /// <summary>The distinct sources of the log (a loose index scan: one seek per source).</summary>
+    public IReadOnlyList<string> Sources()
+    {
+        s_rowsRead = 0;
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = """
+            WITH RECURSIVE s(source) AS (
+              SELECT (SELECT MIN(source) FROM events)
+              UNION ALL
+              SELECT (SELECT MIN(source) FROM events WHERE source > s.source) FROM s WHERE s.source IS NOT NULL
+            )
+            SELECT source FROM s;
+            """;
+        return ReadStrings(command);
+    }
+
     /// <summary>The distinct kinds of a source (a loose index scan: one seek per kind).</summary>
     public IReadOnlyList<string> KindsOf(string source)
     {

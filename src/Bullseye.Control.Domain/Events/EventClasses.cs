@@ -54,6 +54,10 @@ public static class EventClasses
         return AlarmTopics.Any(branch => IsUnder(topic, branch)) ? Alarm : Status;
     }
 
+    /// <summary>True for a camera's own status report: a search leaves these out unless they are asked for.</summary>
+    public static bool IsCameraStatus(string source, string kind) =>
+        CameraEventSources.IsKnown(source) && Of(source, kind) == Status;
+
     private static bool IsUnder(string topic, string branch) =>
         topic.StartsWith(branch, StringComparison.OrdinalIgnoreCase)
         && (topic.Length == branch.Length || topic[branch.Length] == '/');
