@@ -128,6 +128,40 @@ test('pressing again within the shortest move goes on without a Stop between', a
   expect(calls.at(-1)).toBe('move -1 0 0');
 });
 
+test('a let-go Stop says so (the box keeps a tap moving), and an exit Stop does not', async () => {
+  const stop = vi.fn<PtzSender['stop']>(() => Promise.resolve());
+  const hold = new PtzHold({ move: vi.fn(() => Promise.resolve()), stop });
+  hold.update({ pan: 1 });
+  await vi.advanceTimersByTimeAsync(0);
+  hold.release();
+  await vi.advanceTimersByTimeAsync(MIN_MOVE_MS);
+  expect(stop).toHaveBeenLastCalledWith(true);
+
+  hold.update({ pan: 1 });
+  await vi.advanceTimersByTimeAsync(MIN_GAP_MS);
+  hold.release({ now: true });
+  expect(stop).toHaveBeenLastCalledWith(false);
+});
+
+test('a quick tap’s Stop waits for its move to answer, so that it cannot overtake it', async () => {
+  let answer: () => void = () => undefined;
+  const move = vi.fn<PtzSender['move']>(
+    () =>
+      new Promise<void>((resolve) => {
+        answer = resolve;
+      }),
+  );
+  const stop = vi.fn<PtzSender['stop']>(() => Promise.resolve());
+  const hold = new PtzHold({ move, stop });
+  hold.update({ pan: 1 });
+  hold.update({ pan: 0 });
+  await vi.advanceTimersByTimeAsync(MIN_MOVE_MS * 2);
+  expect(stop).not.toHaveBeenCalled();
+  answer();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(stop).toHaveBeenCalledTimes(1);
+});
+
 test('an exit stops at once, however short the press', async () => {
   const { api, calls } = sender();
   const hold = new PtzHold(api);

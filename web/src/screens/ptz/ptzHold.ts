@@ -33,7 +33,8 @@ export interface PtzVector {
 /** What the hold needs of the API; a Stop is its own call, the last move is not awaited. */
 export interface PtzSender {
   move: (request: PtzMoveRequest, signal: AbortSignal) => Promise<unknown>;
-  stop: () => Promise<unknown>;
+  /** A Stop; `letGo` when a person let go of a control (not an exit). */
+  stop: (letGo?: boolean) => Promise<unknown>;
 }
 
 const isZero = (vector: PtzVector) => vector.pan === 0 && vector.tilt === 0 && vector.zoom === 0;
@@ -148,7 +149,8 @@ export class PtzHold {
       // A tap shorter than the rate: its move had not gone out. It goes now, and the Stop after the shortest move.
       this.firstSentAt = Date.now();
       this.lastMoveAt = this.firstSentAt;
-      this.sender
+      // Its Stop waits for its answer too (a first move that opens the camera's session can take longer than the shortest move), so that it cannot overtake it.
+      this.tapMove = this.sender
         .move({ ...held, timeoutMs: MOVE_TIMEOUT_MS }, AbortSignal.timeout(MOVE_TIMEOUT_MS))
         .then(
           () => {
@@ -160,21 +162,36 @@ export class PtzHold {
     this.armStop(this.firstSentAt ?? Date.now());
   }
 
-  /** Sends the Stop when the shortest move from `since` is over (at once if it is). */
+  /** The move of a tap sent on its release, until it answered. */
+  private tapMove: Promise<void> | null = null;
+
+  /** Sends the let-go Stop when the shortest move from `since` is over (at once if it is), and not before a tap's own move answered. */
   private armStop(since: number): void {
+    const send = () => {
+      const tap = this.tapMove;
+      this.tapMove = null;
+      if (tap === null) {
+        this.sendStop(false, true);
+        return;
+      }
+      void tap.then(() => {
+        this.sendStop(false, true);
+      });
+    };
     const wait = since + MIN_MOVE_MS - Date.now();
     if (wait <= 0) {
-      this.sendStop();
+      send();
       return;
     }
     this.stopTimer = setTimeout(() => {
       this.stopTimer = null;
-      this.sendStop();
+      send();
     }, wait);
   }
 
-  private sendStop(quiet = false): void {
-    this.sender.stop().catch((error: unknown) => {
+  /** `letGo`: the person let go of a control (the box then keeps a tap's shortest move too); otherwise an exit, which stops at once. */
+  private sendStop(quiet = false, letGo = false): void {
+    this.sender.stop(letGo).catch((error: unknown) => {
       if (!quiet) this.onError(error, 'stop');
     });
   }

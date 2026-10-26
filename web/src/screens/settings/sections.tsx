@@ -53,6 +53,7 @@ import {
   type Layer,
 } from './fields';
 import { SectionForm, type SettingPlace } from './SectionForm';
+import { moveModeChoices } from './ptzMoveModes';
 import { TIME_PATHS } from './TimeSection';
 import styles from './settings.module.css';
 import type { SettingsScope } from './useSettingsScope';
@@ -1234,14 +1235,7 @@ export const PTZ_PAD_CHOICES = [
 ];
 
 export const PTZ_MOVE_MODE_INFO =
-  'How a click on the picture (click to move) and a tap of a button move the camera. Auto takes the best the camera has. Generic is a short move at a speed towards the point; FOV moves by a share of the view, for a camera that has that space; Absolute goes to a position worked out from where the camera points. A mode a camera does not have is refused, never swapped for another.';
-
-export const PTZ_MOVE_MODE_CHOICES = [
-  { value: 'auto', label: 'Auto' },
-  { value: 'generic', label: 'Generic' },
-  { value: 'fov', label: 'FOV' },
-  { value: 'absolute', label: 'Absolute' },
-];
+  'How a click on the picture (click to move) and a tap of a button move the camera. Auto takes the best the camera has. Generic is a short move at a speed towards the point; FOV moves by a share of the view, for a camera that has that space; Absolute goes to a position worked out from where the camera points. A mode a camera lacks is refused when chosen for that camera, and is Auto there when chosen for the whole box.';
 
 export const PTZ_BUTTON_SPEED_INFO =
   '0.1 to 1: how fast a held PTZ button moves the camera, 1 being the fastest. The joystick goes faster the further you drag it and does not use this.';
@@ -1256,7 +1250,21 @@ export const PTZ_INVERT_TILT_INFO =
   'For a camera that tilts the wrong way: up and down trade places. The box applies this before it sends a move.';
 
 /** The rows that make a PTZ camera's controls fit the camera and the person: the pad, the speed of its buttons, and the axes. */
-export function PtzControlRows({ scope, layer }: SectionProps & { layer: Layer }) {
+export function PtzControlRows({
+  scope,
+  layer,
+  moveModes,
+}: SectionProps & {
+  layer: Layer;
+  /** The move modes this camera supports (its capabilities' `moveModes`); undefined in the box-wide settings. */
+  moveModes?: readonly string[];
+}) {
+  const stored = scope.stored('ptz.move_mode');
+  const modes = moveModeChoices(
+    layer === 'camera' ? moveModes : undefined,
+    choiceText(current(scope, 'ptz.move_mode')),
+    scope.draft['ptz.move_mode'] !== undefined || stored?.source === 'camera',
+  );
   return (
     <>
       <ChoiceSetting
@@ -1282,9 +1290,10 @@ export function PtzControlRows({ scope, layer }: SectionProps & { layer: Layer }
         scope={scope}
         layer={layer}
         path="ptz.move_mode"
-        label="Click to move"
+        label="Move mode"
         info={PTZ_MOVE_MODE_INFO}
-        choices={PTZ_MOVE_MODE_CHOICES}
+        choices={modes.choices}
+        shownAs={modes.shownAs}
         look="radios"
       />
       <OnOffSetting
@@ -1478,7 +1487,7 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   'ptz.invert_tilt': { label: 'Invert up and down', ...CAMERAS_WHERE },
   'ptz.pad': { label: 'PTZ control', ...CAMERAS_WHERE },
   'ptz.button_speed': { label: 'Button speed', ...CAMERAS_WHERE },
-  'ptz.move_mode': { label: 'Click to move', ...CAMERAS_WHERE },
+  'ptz.move_mode': { label: 'Move mode', ...CAMERAS_WHERE },
   'events.offline_after': {
     label: 'Camera counts as offline after',
     where: 'Notifications',

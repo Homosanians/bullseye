@@ -257,7 +257,7 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
     () =>
       new PtzHold({
         move: (request: PtzMoveRequest, signal) => api.movePtz(deviceId, request, signal),
-        stop: () => api.stopPtz(deviceId),
+        stop: (letGo) => api.stopPtz(deviceId, letGo),
       }),
     [api, deviceId],
   );
@@ -352,7 +352,8 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
       api.centerPtz(deviceId, point).then(
         (result) => {
           setUnreachable(false);
-          setNotice(result.ok && result.verified ? null : result.note || null);
+          // A click moves the camera: what kind of move it was is no news after every click. Only a move that did not happen is said (a newer one taking its place is not news either).
+          setNotice(result.ok || result.superseded ? null : result.note || null);
         },
         (error: unknown) => {
           failRef.current(error);

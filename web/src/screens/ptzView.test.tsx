@@ -468,8 +468,16 @@ test('with Click to move on, one click centres the camera on the point, shows a 
   // Left of the middle by a quarter of the picture, below it by a quarter: the offset the box turns into a move.
   expect(center.mock.calls[0]?.[1]).toEqual({ x: 0.25, y: 0.75 });
   expect(screen.getByTestId('ptz-target')).toBeInTheDocument();
-  fireEvent.doubleClick(region, { clientX: 200, clientY: 337.5 });
-  expect(center).toHaveBeenCalledTimes(1);
+  // A double-click is two clicks and a dblclick: the camera moves once, not twice from the same stale point.
+  fireEvent.click(region, { clientX: 600, clientY: 112.5 });
+  fireEvent.click(region, { clientX: 601, clientY: 113 });
+  fireEvent.doubleClick(region, { clientX: 601, clientY: 113 });
+  await waitFor(() => {
+    expect(center).toHaveBeenCalledTimes(2);
+  });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(center).toHaveBeenCalledTimes(2);
+  expect(center.mock.calls[1]?.[1]).toEqual({ x: 0.75, y: 0.25 });
   // The picture was not zoomed by it either.
   expect(screen.getByRole('button', { name: 'Zoom' }).getAttribute('title')).toBe(
     'Digital zoom, 1×',
@@ -477,7 +485,7 @@ test('with Click to move on, one click centres the camera on the point, shows a 
 
   fireEvent.click(toggle);
   fireEvent.click(region, { clientX: 600, clientY: 225 });
-  expect(center).toHaveBeenCalledTimes(1);
+  expect(center).toHaveBeenCalledTimes(2);
 });
 
 test('with PTZ hidden, a double-click zooms the picture as before', async () => {

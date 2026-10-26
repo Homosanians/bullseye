@@ -575,7 +575,8 @@ export function LiveTile({
   const singleClick = useRef(false);
   const ptz = usePtz(deviceId, staged && !recording);
   useEffect(() => {
-    centering.current = ptz.shown && ptz.offer?.center ? ptz.centerAt : null;
+    // Not while someone else has the camera: a click would only be refused again.
+    centering.current = ptz.shown && ptz.offer?.center && !ptz.blocked ? ptz.centerAt : null;
     singleClick.current = ptz.clickToMove;
   });
   /** The grid tile's recorded video, known once its player is made (below). */

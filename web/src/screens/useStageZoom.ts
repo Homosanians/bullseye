@@ -119,6 +119,8 @@ export function useStageZoom(
     const pointers = new Map<number, Point>();
     let gesture: Gesture = { kind: 'none' };
     let lastTap: { at: number; point: Point } | null = null;
+    /** The last click to move (PTZ), so that a double-click moves the camera once. */
+    let lastMove: { at: number; point: Point } | null = null;
     let toggledAt = 0;
     let dragged = false;
 
@@ -260,7 +262,16 @@ export function useStageZoom(
       if (placeOf.current === 'stage' && singleClick?.current === true && center) {
         event.stopPropagation();
         event.preventDefault();
-        const spot = store.pictureAt(point(event));
+        const at = point(event);
+        const now = Date.now();
+        // The second click of a double-click is not a second move: from the same, now stale, point it would send the camera twice as far.
+        const second =
+          lastMove !== null &&
+          now - lastMove.at <= DOUBLE_TAP_MS &&
+          Math.hypot(at.x - lastMove.point.x, at.y - lastMove.point.y) <= DOUBLE_TAP_PX;
+        lastMove = second ? null : { at: now, point: at };
+        if (second) return;
+        const spot = store.pictureAt(at);
         if (spot) center(spot, { x: event.clientX, y: event.clientY });
       }
     };
