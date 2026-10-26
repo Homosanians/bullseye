@@ -594,11 +594,21 @@ button.cardBody:focus-visible {
   display: none;
 }
 
+/* Reads as the link variant of Button: no underline at rest, one while pointed at or focused. */
 .playerLink {
   display: inline-flex;
   align-items: center;
   min-height: var(--size-control);
   color: var(--color-text-accent);
+  font-size: var(--font-size-button);
+  font-weight: var(--font-weight-regular);
+  text-decoration: none;
+  text-underline-offset: 0.2em;
+}
+
+.playerLink:hover,
+.playerLink:focus-visible {
+  text-decoration: underline;
 }
 
 @media (max-width: 599px) {
