@@ -112,7 +112,8 @@ test('a tap nudges once and a press held moves the camera until it is let go, th
   expect(first).toContain('"pan":0.5');
   expect(first).toContain('"timeoutMs":1000');
   await page.mouse.up();
-  await expect.poll(async () => (await sent(page)).at(-1)).toBe('POST stop');
+  // A let-go Stop says so (the box then keeps a tap's shortest move).
+  await expect.poll(async () => (await sent(page)).at(-1)).toMatch(/^POST stop([?]letGo=true)?$/);
 });
 
 test('the arrow keys tap and hold the buttons while the pad has the focus', async ({
@@ -135,7 +136,8 @@ test('the arrow keys tap and hold the buttons while the pad has the focus', asyn
     })
     .toBeGreaterThanOrEqual(1);
   await page.keyboard.up('ArrowLeft');
-  await expect.poll(async () => (await sent(page)).at(-1)).toBe('POST stop');
+  // A let-go Stop says so (the box then keeps a tap's shortest move).
+  await expect.poll(async () => (await sent(page)).at(-1)).toMatch(/^POST stop([?]letGo=true)?$/);
 });
 
 test('"Controls go the wrong way?" has the three switches and a live test that nudges', async ({

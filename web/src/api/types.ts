@@ -193,6 +193,10 @@ export const PROBLEM_STREAM_BUSY = 'urn:bullseye:problem:stream-busy';
  * action runs on it. `heldBy` is `person`, `rule`, `test`, `action` or `system`; `retryAfterSeconds` is the longest to wait.
  */
 export const PROBLEM_PTZ_BUSY = 'urn:bullseye:problem:ptz-busy';
+/** 409: a PTZ action that a stop or a newer action of the same person took over before it finished (an action route answers it as 200 `superseded`). */
+export const PROBLEM_PTZ_STOPPED = 'urn:bullseye:problem:ptz-stopped';
+/** 503: the camera's PTZ loop is being made again; try again in a moment. */
+export const PROBLEM_PTZ_UNAVAILABLE = 'urn:bullseye:problem:ptz-unavailable';
 /** 422: the camera has no PTZ, or does not do what was asked (remove a preset, go home, take a position). The words say which. */
 export const PROBLEM_PTZ_UNSUPPORTED = 'urn:bullseye:problem:ptz-unsupported';
 /** 422: the camera cannot be asked to save a preset: its PTZ test has not passed that, or it refused. The words say which. */
