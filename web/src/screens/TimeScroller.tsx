@@ -68,6 +68,7 @@ import {
   positionOf,
   scaleLabels,
   showMoment,
+  spanAt,
   spanOf,
   timeAt,
   easeLevel,
@@ -1102,9 +1103,16 @@ export function TimeScroller({
   /** Draws the scale at zoom `at` (maybe between two levels), with the motion's anchor kept at its pixel. */
   const drawZoom = (at: number, moving: ZoomMotion) => {
     const here = latest.current;
-    const next = zoomAround(at, moving.anchorMs, moving.anchorAlong, here.height, here.bounds);
-    setShownZoom(next.zoom);
-    settleTop(next.topMs, moving.followsNow);
+    // From the window as it is drawn now, so that a pan or a pick made while the zoom eases
+    // keeps its place: only the span changes, around the anchor's pixel. With the window as it
+    // was left by the zoom, this is the anchor's time kept at its pixel.
+    const level = clampLevel(at);
+    const span = spanAt(level);
+    const wanted =
+      here.view.topMs +
+      (moving.anchorAlong / Math.max(1, here.height)) * (span - spanOf(here.view));
+    setShownZoom(level);
+    settleTop(clampWindow(wanted, span, here.bounds), moving.followsNow);
   };
   /** The zoom has arrived on a level: the screen around is told, and the scale draws it as its own. */
   const commitZoom = (moving: ZoomMotion) => {
@@ -1156,11 +1164,18 @@ export function TimeScroller({
     zoomMotion.current = moving;
     return moving;
   };
-  /** A zoom on its way stops where it is, on the nearest level: the viewer has taken the scale. */
+  /**
+   * The viewer has taken the scale while a zoom was on its way: it goes no further than the
+   * nearest level to where it is drawn, and eases there (no snap) without waiting for the wheel.
+   */
   const finishZoom = () => {
     const moving = zoomMotion.current;
     if (moving === null) return;
-    commitZoom(moving.set({ target: latest.current.level }));
+    if (moving.idle !== null) clearTimeout(moving.idle);
+    const drawn = latest.current.level;
+    runZoom(
+      moving.set({ idle: null, from: drawn, target: clampZoom(drawn), startedAt: frameClock() }),
+    );
   };
   /** One level finer (-1) or coarser (+1), from the buttons or the keys, keeping the playhead where it is. */
   const zoomTo = (direction: -1 | 1) => {

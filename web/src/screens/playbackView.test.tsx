@@ -705,12 +705,29 @@ test('a camera opened from the grid in Playback goes back to the grid at the mom
   });
   const gridBar = await screen.findByRole('toolbar', { name: 'Controls of all cameras' });
   await within(gridBar).findByText('Paused', { exact: true });
-  // Back from the grid comes to the camera, at that moment.
-  act(() => {
-    window.history.back();
-  });
-  await screen.findByRole('toolbar', { name: 'Controls of Gate' });
-  expect(window.location.hash).toBe(`#/live/gate?at=${reached}`);
+});
+
+test('opening a camera from the grid in Playback and leaving it, three times, leaves the history as long as it was', async () => {
+  const user = userEvent.setup();
+  window.location.hash = `#/live?at=${NOW - 3 * HOUR}`;
+  renderRoute(() => new Promise<ArrayBuffer>(() => undefined));
+  await screen.findByRole('toolbar', { name: 'Controls of all cameras' });
+  const length = window.history.length;
+  for (let round = 0; round < 3; round++) {
+    await user.click(screen.getByRole('button', { name: 'Show Gate large' }));
+    const bar = await screen.findByRole('toolbar', { name: 'Controls of Gate' });
+    await user.click(
+      within(bar).getByRole('button', { name: 'Forward 10 seconds (hold or press Up for steps)' }),
+    );
+    const reached = atIn(window.location.hash);
+    await user.keyboard('{Escape}');
+    await screen.findByRole('toolbar', { name: 'Controls of all cameras' });
+    await waitFor(() => {
+      expect(window.location.hash).toBe(`#/live?at=${reached}`);
+    });
+  }
+  // One entry for the camera, gone back from each time: the browser's Back is not a maze.
+  expect(window.history.length).toBe(length + 1);
 });
 
 test('the pause goes to the next camera only, not to a player made later', async () => {

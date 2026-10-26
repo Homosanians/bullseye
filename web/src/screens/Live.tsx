@@ -613,7 +613,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     setPickedId(null);
     // On the grid in Playback the camera opens in Playback at the clock's moment, on main (the
     // one-camera view's own choice of stream), paused if the grid was.
-    if (gridMode) openPaused.current = gridClock.paused;
+    openPaused.current = gridMode && gridClock.paused;
     fromGridPlayback.current = gridMode;
     go(gridMode ? liveHref(device.id, gridClock.position()) : liveHref(device.id));
   };
@@ -646,11 +646,21 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   const close = () => {
     setPickedId(null);
     const moment = leavingMoment();
-    if (moment !== null && stagedId !== null && fromGridPlayback.current) {
+    const fromGrid = fromGridPlayback.current;
+    fromGridPlayback.current = false;
+    if (moment !== null && stagedId !== null && fromGrid) {
       // In Playback the grid opens at the moment the view had reached, paused or playing as the
-      // picture was. Not the browser's Back: the entry behind is the grid at the moment it was
-      // left, which the view has played on (or sought away) from since. The camera's own entry
-      // keeps its moment, so that Back from the grid comes to it there.
+      // picture was. The entry behind is the grid at the moment it was left: the browser's Back
+      // goes to it (one entry per opening, the history does not grow), and arriving there puts
+      // the grid at the moment reached (see `leftAt` where the view closes).
+      leftAt.current = { id: stagedId, at: moment, paused: playback.paused };
+      if (openedHere.current && !playbackTouched.current) {
+        openedHere.current = false;
+        window.history.back();
+        return;
+      }
+      // A camera picked from the thumbnails since added entries: going back by a count could
+      // land anywhere. The grid is a new step, and the camera's entry keeps its moment.
       openedHere.current = false;
       leftAt.current = null;
       // The step back from the grid is now the camera, not live: Back to live is a new address.
@@ -716,6 +726,9 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   useEffect(() => {
     const was = before.current;
     before.current = stagedId;
+    // A camera reached by a link or the address (not opened from the grid here): leaving it is
+    // not a way back to the grid in Playback.
+    if (stagedId !== null && stagedId !== lastChosen.current) fromGridPlayback.current = false;
     if (stagedId !== null && pickedHere.current === stagedId) {
       // A thumbnail was picked: the focus stays in the list, on the camera now shown large.
       // Only while the focus is still where the pick left it: on the thumbnail that was
@@ -731,6 +744,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     if (was === stagedId || stagedId !== null || was === null) return;
     // The browser's Back took us here: what opened the view is no longer a step back.
     openedHere.current = false;
+    fromGridPlayback.current = false;
     // Back from the view in Playback to the grid in Playback: the grid goes on from where the
     // view was (its entry says the moment it was left at, before the view played on).
     const left = leftAt.current;
