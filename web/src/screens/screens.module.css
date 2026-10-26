@@ -540,6 +540,8 @@
  */
 .tile {
   position: relative;
+  /* A container of its own for the small-tile rules; no descendant of a tile is position: fixed. */
+  container-type: inline-size;
   aspect-ratio: 16 / 9;
   margin: 0;
   overflow: hidden;
@@ -667,6 +669,48 @@
   line-height: var(--line-height-sm);
   text-align: center;
   pointer-events: none;
+}
+
+.tileMessageShort {
+  display: none;
+}
+
+/*
+ * A small tile (a tablet's grid) has no room for the sentence between the label and the stream
+ * switch: it shows an icon and two words on one line under the label, and the sentence stays in
+ * the tooltip and, visually hidden, for a screen reader.
+ */
+@container (width <= 240px) {
+  .tileMessage {
+    align-items: flex-start;
+    justify-content: flex-start;
+    padding: calc(var(--size-control) + var(--space-6)) var(--space-2) 0;
+    text-align: left;
+  }
+
+  .tileMessageFull {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .tileMessageShort {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    max-width: 100%;
+    white-space: nowrap;
+    /* Only the words take the pointer (the tooltip), not the whole tile. */
+    pointer-events: auto;
+  }
+
+  .tileMessageShort > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 }
 
 /*
@@ -1778,6 +1822,7 @@ a.cardStorage:hover {
 }
 
 .stageClock > *,
+.stagePaused[data-widest] > *,
 .stageClock::before,
 .stagePaused[data-widest]::before {
   grid-area: 1 / 1;
@@ -1988,6 +2033,15 @@ a.cardStorage:hover {
   position: relative;
   display: inline-flex;
   align-items: center;
+}
+
+/*
+ * The menu opens above the bar, inside the picture: where the picture is short (a phone) it is
+ * no taller than the room over the bar and scrolls, so that it does not push the picture away.
+ */
+.menuGroup [role='menu'] {
+  max-height: calc(var(--stage-height, 100vh) - var(--stage-bar) - var(--space-4));
+  overflow-y: auto;
 }
 
 /*
@@ -2612,6 +2666,18 @@ a.cardStorage:hover {
   @media (max-width: 599px) {
     .liveStagedPage[data-mode='playback'] .stageBar,
     .liveStagedPage[data-mode='playback'] .stageBarEnd {
+      column-gap: var(--space-1);
+    }
+
+    /* The live bar has the same buttons and does not fit one row at 360 px: it takes two rows too. */
+    .liveStagedPage:not([data-mode='playback']) {
+      --stage-bar: 96px;
+    }
+
+    .liveStagedPage:not([data-mode='playback']) .stageBar {
+      flex-wrap: wrap;
+      align-content: center;
+      row-gap: var(--space-1);
       column-gap: var(--space-1);
     }
   }
@@ -3536,6 +3602,7 @@ a.cardStorage:hover {
   flex: 1 1 100%;
   gap: var(--space-2);
   align-items: center;
+  min-width: 0;
 }
 
 .logPhoneTools > :first-child {

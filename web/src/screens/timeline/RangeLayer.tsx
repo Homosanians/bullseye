@@ -326,6 +326,7 @@ export function RangeLayer({
       data-horizontal={horizontal ? '' : undefined}
       data-marks={marks ? '' : undefined}
       data-testid="clip-range"
+      data-overlay=""
     >
       <div
         className={styles.span}

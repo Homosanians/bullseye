@@ -1,6 +1,9 @@
 /* The filter column: 244 px at the left of a list, 16 px page padding, thin rules between groups. */
+/* As tall as its list, and as the row when the list is shorter: the edge runs the whole length. */
 .column {
   flex: none;
+  align-self: flex-start;
+  min-height: 100%;
   width: var(--size-filter-sidebar);
   padding: var(--space-4);
   border-right: var(--border-width) solid var(--color-border);

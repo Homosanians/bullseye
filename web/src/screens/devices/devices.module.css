@@ -73,10 +73,10 @@
   color: var(--color-status-danger);
 }
 
-/* The table scrolls sideways inside its own box when the columns do not fit. Each layout keeps
-   the name column at least 140 px: the sum of the fixed columns plus that. */
+/* The table scrolls sideways inside its own box (Table.module.css) when the columns do not fit.
+   Each layout keeps the name column at least 140 px: the sum of the fixed columns plus that. */
 .tableWrap {
-  overflow-x: auto;
+  min-width: 0;
 }
 
 .table-full {

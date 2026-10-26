@@ -97,6 +97,7 @@ export function ClipBar({
         role="group"
         aria-label="Clip"
         data-testid="clip-bar"
+        data-overlay=""
         // A press on the bar is not a tap on the picture behind it.
         onPointerDown={(event) => {
           event.stopPropagation();

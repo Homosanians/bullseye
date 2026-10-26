@@ -668,6 +668,7 @@ function LogsView({ path }: ScreenProps) {
       {
         key: 'description',
         header: 'Description',
+        minWidth: 240,
         render: (event) => <span>{event.message}</span>,
       },
       {
@@ -715,6 +716,7 @@ function LogsView({ path }: ScreenProps) {
       {
         key: 'description',
         header: 'Description',
+        minWidth: 240,
         render: (entry) => (
           <span>
             {entry.description}
