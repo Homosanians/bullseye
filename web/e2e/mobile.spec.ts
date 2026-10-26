@@ -436,8 +436,10 @@ test.describe('on the smallest phone, 360 x 740', () => {
     await page.goto(`./#/live/gate?at=${Date.now() - 3 * 3_600_000}`);
     const bar = page.getByRole('toolbar', { name: 'Controls of Gate' });
     await expect(bar).toBeVisible();
-    const picture = await page.locator('figure[data-device="gate"]').boundingBox();
-    if (!picture) throw new Error('no picture');
+    // Measured once the picture and the bar have stopped moving: a first read can be mid-load.
+    await fontsReady(page);
+    const picture = await settledBox(page.locator('figure[data-device="gate"]'));
+    await settledBox(bar);
     for (const button of await bar.getByRole('button').all()) {
       const box = await button.boundingBox();
       if (!box) continue;
