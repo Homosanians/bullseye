@@ -288,3 +288,50 @@ export function kindLabelsInGroup(
   }
   return labels;
 }
+
+/** One kind of a group, with its words told apart from its group's other kinds (`kindLabelsInGroup`). */
+export interface GroupedKind {
+  source: string;
+  kind: string;
+  label: string;
+}
+
+/** A group (Camera, Camera status…) with its kinds, as every list of kinds shows them. */
+export interface KindsGroup {
+  group: string;
+  label: string;
+  kinds: GroupedKind[];
+}
+
+/**
+ * Pairs of source and kind in their groups: the groups in their order (`compareGroups`), the kinds
+ * in theirs (`compareKinds`), each kind once per source and labelled by the one rule of this file.
+ * A source is never pooled with another: two sources of one group stay two entries.
+ */
+export function groupedKinds(
+  pairs: readonly { source: string; kind: string }[],
+  classes: ReadonlyMap<string, EventClass>,
+): KindsGroup[] {
+  const unique = new Map(pairs.map((pair) => [`${pair.source}.${pair.kind}`, pair]));
+  const groups = new Map<string, { source: string; kind: string }[]>();
+  for (const pair of [...unique.values()].sort(compareKinds)) {
+    const group = groupOfKind(classes, pair.source, pair.kind);
+    const members = groups.get(group) ?? [];
+    members.push(pair);
+    groups.set(group, members);
+  }
+  return [...groups.entries()]
+    .sort(([a], [b]) => compareGroups(a, b))
+    .map(([group, members]) => {
+      const labels = kindLabelsInGroup(members);
+      return {
+        group,
+        label: groupWords(group),
+        kinds: members.map(({ source, kind }) => ({
+          source,
+          kind,
+          label: labels.get(`${source}.${kind}`) ?? kindLabel(kind),
+        })),
+      };
+    });
+}

@@ -657,7 +657,44 @@ export function isScanRange(text: string): boolean {
   return total <= SCAN_MAX_ADDRESSES;
 }
 
-const known = (path: string) => MOCK_SETTINGS.find((setting) => setting.path === path);
+const known = (path: string) =>
+  MOCK_SETTINGS.find((setting) => setting.path === path) ?? eventRecordSetting(path);
+
+/** The description every path of the event-recording family shares (`SettingCatalog.EventRecord`). */
+export const EVENT_RECORD_DESCRIPTION =
+  "Record the camera's events of this kind. Off makes no event, no timeline mark and no notification; video recording goes on.";
+
+const EVENT_RECORD_SOURCES = ['onvif_profile_t', 'onvif_profile_m'];
+
+/** `events.record.<source>.<kind>`, as the server parses it: a camera source, a dot, and a kind of the topic map's shape. */
+export function isEventRecordSetting(path: string): boolean {
+  const prefix = 'events.record.';
+  if (!path.startsWith(prefix)) return false;
+  const rest = path.slice(prefix.length);
+  const dot = rest.indexOf('.');
+  if (dot <= 0) return false;
+  const kind = rest.slice(dot + 1);
+  return (
+    EVENT_RECORD_SOURCES.includes(rest.slice(0, dot)) &&
+    kind.length > 0 &&
+    kind.length <= 100 &&
+    /^[A-Za-z0-9/_.-]+$/.test(kind)
+  );
+}
+
+/** A path of the event-recording family as a setting of the catalog: on unless switched off, global and per camera. */
+function eventRecordSetting(path: string): MockSetting | undefined {
+  return isEventRecordSetting(path)
+    ? {
+        path,
+        levels: BOTH,
+        fallback: true,
+        unit: 'on/off',
+        description: EVENT_RECORD_DESCRIPTION,
+        check: onOff,
+      }
+    : undefined;
+}
 
 type Layer = Map<string, SettingData | null>;
 
@@ -679,6 +716,8 @@ export function createMockSettings(
   hasCamera: (id: string) => boolean,
   /** Built-in defaults that differ from the server's, for a test that starts from another state. */
   defaults: Readonly<Record<string, SettingData | null>> = {},
+  /** The kinds the event log holds of one camera, or of every camera when none is named (`EventStore.Kinds`). */
+  kindsOf: (cameraId?: string) => readonly { source: string; kind: string }[] = () => [],
 ) {
   const global: Scope = { layer: new Map(), revision: 1, unreadable: false };
   const cameras = new Map<string, Scope>();
@@ -709,15 +748,26 @@ export function createMockSettings(
 
   function answer(level: Level, cameraId?: string): Settings {
     const scope = cameraId ? cameraScope(cameraId) : global;
+    // The event-recording family: each kind the camera (any camera, globally) has sent, and each kind a layer here switches.
+    const recorded = [
+      ...new Set([
+        ...kindsOf(cameraId).map(({ source, kind }) => `events.record.${source}.${kind}`),
+        ...global.layer.keys(),
+        ...(cameraId ? scope.layer.keys() : []),
+      ]),
+    ]
+      .filter(isEventRecordSetting)
+      .sort();
     return {
-      values: MOCK_SETTINGS.filter((setting) => setting.levels.includes(level)).map(
-        ({ path, unit, description }) => ({
-          path,
-          ...resolve(path, global.layer, cameraId ? scope.layer : undefined),
-          unit,
-          description,
-        }),
-      ),
+      values: [
+        ...MOCK_SETTINGS.filter((setting) => setting.levels.includes(level)),
+        ...recorded.flatMap((path) => eventRecordSetting(path) ?? []),
+      ].map(({ path, unit, description }) => ({
+        path,
+        ...resolve(path, global.layer, cameraId ? scope.layer : undefined),
+        unit,
+        description,
+      })),
       revision: scope.revision,
       unreadable: scope.unreadable,
     };

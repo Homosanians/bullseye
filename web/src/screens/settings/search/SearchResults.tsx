@@ -22,6 +22,7 @@ import {
   LogsCard,
   RecordingAdvancedCard,
   RecordingEventsCard,
+  RecordingKindsCard,
   RecordingMainCard,
   RetentionCard,
   SpaceCard,
@@ -71,18 +72,22 @@ export function useSettingsSearch(text: string, scope: SettingsScope): SettingsS
   const { choice } = useTheme();
   const loaded = scope.settings !== null;
   const { stored } = scope;
+  const paths = useMemo(
+    () => (scope.settings?.values ?? []).map((value) => value.path),
+    [scope.settings],
+  );
   const { isAdmin } = usePermissions();
   // A section for administrators is not in the page of anyone else, so its cards are not found either.
   const index = useMemo(
     () =>
       loaded
-        ? buildIndex({ stored }, { themeLabel: THEME_WORDS[choice] }).filter(
+        ? buildIndex({ stored }, { themeLabel: THEME_WORDS[choice], paths }).filter(
             (row) =>
               isAdmin ||
               (!isAdminOnlyHref(SEARCH_CARDS[row.card].href) && !SEARCH_CARDS[row.card].adminOnly),
           )
         : [],
-    [loaded, stored, choice, isAdmin],
+    [loaded, stored, choice, isAdmin, paths],
   );
   return useMemo(() => {
     const query = parseQuery(text);
@@ -129,6 +134,8 @@ export function CardView({
       return <GeneralPrivacyCard scope={scope} />;
     case 'recording.main':
       return <RecordingMainCard scope={scope} />;
+    case 'recording.kinds':
+      return <RecordingKindsCard scope={scope} />;
     case 'recording.events':
       return <RecordingEventsCard scope={scope} />;
     case 'recording.advanced':

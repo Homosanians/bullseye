@@ -1,4 +1,6 @@
 import { areaHref } from '../../areas';
+import { kindLabel } from '../../../events/eventWords';
+import { eventRecordPair } from '../EventKindSettings';
 import { choiceText, describeValue } from '../fields';
 import { DIM_INFO, FIT_INFO, FOLLOW_INFO, LABELS_INFO } from '../../liveOptions';
 import {
@@ -41,6 +43,7 @@ export const CARD_IDS = [
   'general.privacy',
   'recording.main',
   'recording.events',
+  'recording.kinds',
   'recording.advanced',
   'storage.space',
   'storage.advanced',
@@ -103,6 +106,12 @@ export const SEARCH_CARDS: Readonly<Record<CardId, SearchCard>> = {
     id: 'recording.events',
     page: ['Recording'],
     title: 'Events',
+    href: `${settings}/recording`,
+  },
+  'recording.kinds': {
+    id: 'recording.kinds',
+    page: ['Recording'],
+    title: 'Event types',
     href: `${settings}/recording`,
   },
   'recording.advanced': {
@@ -212,7 +221,16 @@ export interface CatalogEntry {
   parent?: string;
   /** Shown only when this setting is listed by the server (a row that needs it to draw). */
   needs?: string;
+  /**
+   * The key is a family's prefix and `*` (`events.record.*`): the page draws a row for each path of
+   * it the server lists, labelled by its kind, and the index files each of them under this entry.
+   */
+  family?: true;
 }
+
+/** True when the entry is the one a drawn row of `key` belongs to: by its key, or as a path of its family. */
+export const entryHolds = (entry: CatalogEntry, key: string) =>
+  entry.family ? key.startsWith(entry.key.slice(0, -1)) || key === entry.key : entry.key === key;
 
 export const CATALOG: readonly CatalogEntry[] = [
   // ---------- General ----------
@@ -304,6 +322,27 @@ export const CATALOG: readonly CatalogEntry[] = [
     label: 'Segment length',
     help: 'Footage is written in files of this length. Shorter files lose less in a power cut; longer ones are fewer files.',
     keywords: ['file length', 'chunk', 'fragment', 'file size', 'power loss'],
+  },
+  {
+    // One row per kind the server lists (`events.record.<source>.<kind>`), each labelled by its kind.
+    key: 'events.record.*',
+    card: 'recording.kinds',
+    label: 'Event types',
+    family: true,
+    options: ['Record'],
+    keywords: [
+      'event types',
+      'record events',
+      'turn off motion',
+      'false alarms',
+      'spider web',
+      'cobweb',
+      'rain',
+      'leaves',
+      'ignore events',
+      'disable events',
+      'mute events',
+    ],
   },
   {
     key: 'events.counted',
@@ -898,6 +937,8 @@ export const rowKey = (path: string | undefined, label: string) => path ?? `labe
 export interface IndexInputs {
   /** The theme the browser keeps: the Theme row's value. */
   themeLabel: string;
+  /** Every path the server lists, for the families (`events.record.*`) whose rows are its paths. */
+  paths?: readonly string[];
 }
 
 /** The words of some texts; a hyphenated word is also there joined up: "pre-roll" → "preroll". */
@@ -931,7 +972,30 @@ function valueText(entry: CatalogEntry, scope: SavedSettings, inputs: IndexInput
  * words of its label, options, current value, card and page, help and keywords.
  */
 export function buildIndex(scope: SavedSettings, inputs: IndexInputs): IndexedRow<CardId>[] {
-  return CATALOG.flatMap((entry) => {
+  return CATALOG.flatMap((entry): IndexedRow<CardId>[] => {
+    if (entry.family) {
+      // A row per listed path of the family, found by its kind's words and the family's own.
+      const card = SEARCH_CARDS[entry.card];
+      return (inputs.paths ?? [])
+        .filter((path) => entryHolds(entry, path))
+        .map((path) => {
+          const stored = scope.stored(path);
+          const pair = eventRecordPair(path);
+          return {
+            key: path,
+            card: entry.card,
+            fields: {
+              label: join([pair ? kindLabel(pair.kind) : null]),
+              option: join(entry.options ?? []),
+              value: join([stored ? describeValue(stored.value, stored.unit) : null]),
+              title: join([card.title]),
+              place: join(card.page),
+              help: join([entry.help, stored?.description]),
+              keyword: join([entry.label, ...entry.keywords]),
+            },
+          };
+        });
+    }
     const path = entry.key.startsWith('label:') ? null : entry.key;
     if (path !== null && !scope.stored(path)) return [];
     if (entry.needs && !scope.stored(entry.needs)) return [];

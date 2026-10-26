@@ -10,6 +10,8 @@ import { formatClock } from '../../time/boxTime';
 import { CameraSettingsContext } from '../devices/CameraClockCard';
 import { FIT_CHOICES, FIT_INFO } from '../liveOptions';
 import { StreamTunePanel } from '../StreamTune';
+import { settingDefault } from '../../api/settingDefaults';
+import { EventKindsCard, eventRecordPaths } from './EventKindSettings';
 import { PtzSettings } from './PtzSettings';
 import { ChoiceSetting, OnOffSetting } from './fields';
 import { SaveBar, ScopeLoading, SectionForm } from './SectionForm';
@@ -93,7 +95,8 @@ export function CameraPanel({
     ownPaths: CAMERA_PANEL_PATHS,
     inheritedValue: (path) => {
       const value = global.stored(path);
-      return value === undefined ? undefined : value.value;
+      // A kind the global layer does not list yet is recorded there: the built-in default.
+      return value === undefined ? settingDefault(path) : value.value;
     },
     onSaved: () => {
       setSavedText(`Saved for this camera at ${formatClock(new Date(), { seconds: true })}.`);
@@ -123,9 +126,9 @@ export function CameraPanel({
       : ['retention.high_quality_share', 'retention.quality_split', 'retention.max_days'];
   const isOwn = (path: string) => scope.stored(path)?.source === 'camera';
   const hidden = hiddenPaths.filter(isOwn);
-  const overrides = CAMERA_PANEL_PATHS.filter(
-    (path) => isOwn(path) && !hiddenPaths.includes(path),
-  ).length;
+  const overrides =
+    CAMERA_PANEL_PATHS.filter((path) => isOwn(path) && !hiddenPaths.includes(path)).length +
+    eventRecordPaths(scope).filter(isOwn).length;
 
   return (
     <SidePanel
@@ -195,6 +198,7 @@ export function CameraPanel({
                 <SettingGroup title="Recording" className={styles.panelSection}>
                   <RecordingRows scope={scope} layer="camera" />
                 </SettingGroup>
+                <EventKindsCard scope={scope} layer="camera" className={styles.panelSection} />
                 <SettingGroup title="Live view" className={styles.panelSection}>
                   <ChoiceSetting
                     scope={scope}
