@@ -9,6 +9,7 @@ import {
   type PointerEvent,
   type ReactNode,
   type RefObject,
+  type SyntheticEvent,
 } from 'react';
 import { useApi } from '../api/context';
 import { ApiError, type ApiClient } from '../api/client';
@@ -575,6 +576,32 @@ function BackToNow({
     </button>
   );
 }
+
+/** True when the event came from the element's own part of the page, not through a portal of it. */
+function fromPage(event: SyntheticEvent<HTMLElement>): boolean {
+  return !(event.target instanceof Node) || event.currentTarget.contains(event.target);
+}
+
+/**
+ * The scale's pointer handlers, deaf to what a mark's popover (or sheet) is pressed with. The
+ * popover is a portal, out of the scale in the page, but React bubbles its events through the
+ * component tree all the same: a press on "Play from here" was a tap on the scale at the height
+ * of the button, and played from that time instead of the event's.
+ */
+function onPageOnly<T extends HTMLAttributes<HTMLDivElement>>(handlers: T): T {
+  const kept: Record<string, unknown> = {};
+  for (const [name, handler] of Object.entries(handlers)) {
+    kept[name] =
+      typeof handler === 'function'
+        ? (event: SyntheticEvent<HTMLDivElement>) => {
+            if (fromPage(event))
+              (handler as (event: SyntheticEvent<HTMLDivElement>) => void)(event);
+          }
+        : handler;
+  }
+  return kept as T;
+}
+
 /**
  * The scale has a host of its own, so that what lies over it (the gap chip, the back-to-now
  * button, and with event marks the marks) are the scale's siblings: a slider's children are
@@ -605,12 +632,12 @@ function ScaleHost({
     <div
       ref={hostRef}
       className={styles.scrollerScaleHost}
-      {...(on ? handlers : {})}
+      {...(on ? onPageOnly(handlers) : {})}
       onClickCapture={
         on
           ? (event) => {
               // Only the click of a pointer: a key (Enter on a mark) has no position and is never swallowed.
-              if (!suppressClickRef.current || event.detail === 0) return;
+              if (!suppressClickRef.current || event.detail === 0 || !fromPage(event)) return;
               suppressClickRef.current = false;
               event.stopPropagation();
               event.preventDefault();
