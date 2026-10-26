@@ -113,7 +113,8 @@ public sealed class EventStore(LogDatabase database, TimeProvider time)
     {
         using SqliteConnection connection = database.Connect();
         using SqliteCommand command = connection.CreateCommand();
-        command.CommandText = "SELECT DISTINCT source, kind, camera_id FROM events ORDER BY source, kind, camera_id;";
+        // Named, because migration 4's events_by_camera_type holds the same three columns and would draw the planner into a sort.
+        command.CommandText = "SELECT DISTINCT source, kind, camera_id FROM events INDEXED BY events_kinds ORDER BY source, kind, camera_id;";
         var kinds = new List<(string, string, string?)>();
         using SqliteDataReader reader = command.ExecuteReader();
         while (reader.Read())

@@ -1,6 +1,7 @@
 import { createContext } from 'react';
 import type { ConnectionSlots, PreparedOne } from './liveGrid';
 import type { WebSocketLike } from './liveStream';
+import type { KeepRanking } from './keepRanking';
 import type { FetchBytes } from './recordedPlayer';
 
 /**
@@ -34,6 +35,8 @@ export interface LiveGridShared {
   announce: (text: string) => void;
   /** The one tile of the grid whose main stream is opened out of sight. */
   prepared?: PreparedOne;
+  /** Who keeps a place first when tiles out of view keep their sub streams open (View options). */
+  ranking?: KeepRanking;
 }
 
 export const LiveGridContext = createContext<LiveGridShared | null>(null);

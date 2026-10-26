@@ -518,4 +518,8 @@ internal static partial class ControlLog
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Camera {Camera}: looking at the clock failed ({ErrorType})")]
     public static partial void CameraClockPassFailed(ILogger logger, string camera, string errorType);
+
+    // Phase 1c Task 4 (block 4420-4429): footage days. Counts and timings only, never the dates asked for.
+    [LoggerMessage(Level = LogLevel.Debug, Message = "The footage days of {Camera} were answered: {Days} days in {Milliseconds} ms")]
+    public static partial void FootageDaysServed(ILogger logger, string camera, int days, long milliseconds);
 }
