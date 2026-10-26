@@ -72,6 +72,7 @@ function setup(
     limits?: { bufferBytes?: number; inHandBytes?: number };
     holdPicture?: (on: boolean) => void;
     holdingPicture?: boolean;
+    onNote?: (note: PlaybackNote) => void;
   } = {},
 ) {
   const video = new FakeVideo();
@@ -79,6 +80,7 @@ function setup(
   const states: PlaybackState[] = [];
   const details: (string | undefined)[] = [];
   const notes: PlaybackNote[] = [];
+  const diagnostics: string[] = [];
   const times: number[] = [];
   const fetched: { start: number; from: number | undefined; signal: AbortSignal }[] = [];
   const listed: [number, number][] = [];
@@ -116,7 +118,11 @@ function setup(
       details.push(detail);
     },
     onTime: (time) => times.push(time),
-    onNote: (note) => notes.push(note),
+    onNote: (note) => {
+      notes.push(note);
+      options.onNote?.(note);
+    },
+    onDiagnostic: (line) => diagnostics.push(line),
     onSessionLost: sessionLost,
     limits: options.limits,
     holdPicture: options.holdPicture,
@@ -169,6 +175,7 @@ function setup(
     states,
     details,
     notes,
+    diagnostics,
     times,
     fetched,
     listed,
@@ -255,6 +262,123 @@ test('a hole in the footage during playback is skipped to the next footage, and 
   expect(box.wall()).toBeGreaterThanOrEqual(480 * SECOND);
   expect(box.video.seeks).toEqual([40, 420]);
   expect(box.states.at(-1)).toBe('playing');
+});
+
+/**
+ * Playback as Chrome does it: a playing video stops where the last buffered frame of its range
+ * begins. `lastFrame` is how long that frame is for the range ending at `edge` (seconds).
+ */
+async function playLikeChrome(
+  box: ReturnType<typeof setup>,
+  seconds: number,
+  lastFrame: (edge: number) => number,
+) {
+  for (let done = 0; done < seconds; done += TICK_MS / SECOND) {
+    const at = box.video.currentTime;
+    const range = box.ranges().find(([start, end]) => start <= at + 1e-6 && at < end);
+    if (range) box.video.advance(TICK_MS / SECOND, range[1], lastFrame(range[1]));
+    await vi.advanceTimersByTimeAsync(TICK_MS);
+    await box.settle();
+  }
+}
+
+test('the picture stopped on a last frame that lasts to the end of its file, before a hole, is moved on over the hole and the hole is told from the end of the file', async () => {
+  // The camera went quiet 2.4 s before the file ended: its last frame is that long, so a video
+  // stops 2.4 s short of the buffered end, which is more than the tick's reach for the end.
+  const box = setup([segment(0, 55), segment(78.3, 61.6)]);
+  void box.player.seek(T0 + 30 * SECOND);
+  await box.settle();
+  await playLikeChrome(box, 40, (edge) => (edge === 55 ? 2.4 : 0.04));
+
+  expect(box.notes).toEqual([
+    { kind: 'skipped', fromMs: T0 + 55 * SECOND, toMs: T0 + 78.3 * SECOND },
+  ]);
+  expect(box.wall()).toBeGreaterThanOrEqual(78.3 * SECOND);
+  expect(box.states.at(-1)).toBe('playing');
+});
+
+test('a player that is stopped from inside the note of a jump writes nothing more to the video', async () => {
+  // The screen answers a skip by playing the hole in the other quality on the same video.
+  const box: ReturnType<typeof setup> = setup([segment(0, 55), segment(78.3, 61.6)], {
+    onNote: () => {
+      box.player.stop();
+    },
+  });
+  void box.player.seek(T0 + 30 * SECOND);
+  await box.settle();
+  const before = box.video.seeks.length;
+  await playLikeChrome(box, 40, (edge) => (edge === 55 ? 2.4 : 0.04));
+
+  expect(box.notes).toHaveLength(1);
+  expect(box.video.seeks.length).toBe(before);
+});
+
+test('a video that has data to play (readyState 4) but has not moved is not moved on', async () => {
+  const box = setup([segment(0, 55), segment(78.3, 61.6)]);
+  void box.player.seek(T0 + 30 * SECOND);
+  await box.settle();
+  await playLikeChrome(box, 22, (edge) => (edge === 55 ? 2.4 : 0.04));
+  box.video.readyState = 4;
+  const before = box.video.seeks.length;
+  await playLikeChrome(box, 10, (edge) => (edge === 55 ? 2.4 : 0.04));
+
+  expect(box.notes).toEqual([]);
+  expect(box.video.seeks.length).toBe(before);
+});
+
+test('a decoder stall of 1.5 s 20 s before the end of the range, with a later range buffered, is not moved over', async () => {
+  const box = setup([segment(0, 55), segment(78.3, 61.6)]);
+  void box.player.seek(T0 + 30 * SECOND);
+  await box.settle();
+  await playLikeChrome(box, 8, (edge) => (edge === 55 ? 2.4 : 0.04));
+  expect(box.ranges()).toHaveLength(2);
+  // The picture stands still for 1.5 s while the video is playing.
+  for (let step = 0; step < 6; step += 1) {
+    await vi.advanceTimersByTimeAsync(TICK_MS);
+    await box.settle();
+  }
+  expect(box.notes).toEqual([]);
+  await playLikeChrome(box, 3, (edge) => (edge === 55 ? 2.4 : 0.04));
+  expect(box.notes).toEqual([]);
+  expect(box.video.currentTime).toBeLessThan(55);
+  expect(box.diagnostics).toEqual([]);
+});
+
+test('a long hold does not count as time stood still: the first tick after it moves nothing', async () => {
+  const box = setup([segment(0, 55), segment(78.3, 61.6)]);
+  void box.player.seek(T0 + 30 * SECOND);
+  await box.settle();
+  await playLikeChrome(box, 8, (edge) => (edge === 55 ? 2.4 : 0.04));
+  // The next file is buffered by now, 17 s ahead of the playhead; it is playing, not stuck.
+  expect(box.ranges()).toHaveLength(2);
+  expect(box.notes).toEqual([]);
+  box.player.hold();
+  await vi.advanceTimersByTimeAsync(10_000);
+  box.player.resume();
+  await playLikeChrome(box, 0.25, (edge) => (edge === 55 ? 2.4 : 0.04));
+
+  expect(box.notes).toEqual([]);
+
+  await playLikeChrome(box, 30, (edge) => (edge === 55 ? 2.4 : 0.04));
+  expect(box.notes).toEqual([
+    { kind: 'skipped', fromMs: T0 + 55 * SECOND, toMs: T0 + 78.3 * SECOND },
+  ]);
+  expect(box.diagnostics).toHaveLength(1);
+  expect(box.diagnostics[0]).toContain('stretch ends 55.000 s, next starts 78.300 s');
+});
+
+test('a video that has not moved for a second in the middle of a file, with nothing later buffered, is not moved', async () => {
+  const box = setup([segment(0, 55), segment(78.3, 61.6)], {
+    answer: (start) => (start === T0 ? file(55) : new Promise<ArrayBuffer>(() => undefined)),
+  });
+  void box.player.seek(T0 + 30 * SECOND);
+  await box.settle();
+  await playLikeChrome(box, 5, () => 0.04);
+  const before = box.video.seeks.length;
+  await playLikeChrome(box, 30, () => 0.04);
+
+  expect(box.notes).toEqual([]);
+  expect(box.video.seeks.length).toBe(before);
 });
 
 test('a hole longer than one listing is crossed by asking where the footage goes on', async () => {

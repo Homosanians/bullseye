@@ -49,6 +49,12 @@ public sealed class ProbeSeams
     public required Func<DiscoveredDevice, ProbeLogin, ILoggerFactory, ICameraSession> OpenCamera { get; init; }
 
     public required Func<ILoggerFactory, IStreamWatcher> WatchStreams { get; init; }
+
+    /// <summary>Opens a camera for <c>cameraprobe events</c>. Not needed for the stream probe; without it, the events command says it cannot run.</summary>
+    public Func<DiscoveredDevice, ProbeLogin, ILoggerFactory, IEventsSession>? OpenEvents { get; init; }
+
+    /// <summary>How long <c>cameraprobe events</c> listens to each camera. About half a minute, so that a person can walk past it.</summary>
+    public TimeSpan EventsListenFor { get; init; } = TimeSpan.FromSeconds(30);
 }
 
 /// <summary>
@@ -194,6 +200,11 @@ public sealed class ProbeRun
 
             ListCameras(roster);
             SetDebugCameras(roster);
+
+            if (options.Events)
+            {
+                return await ProbeEventsAsync(roster, login, cancellation).ConfigureAwait(false);
+            }
 
             IStreamWatcher watcher = seams.WatchStreams(loggers);
             bool failed = false;
@@ -352,6 +363,85 @@ public sealed class ProbeRun
                 return false;
             }
         }
+
+
+        /// <summary>
+        /// <c>cameraprobe events</c>: for each camera, the manufacturer string, the topics it says it can send and the topics that came in
+        /// while the probe listened, as Markdown tables of topic paths and item names. No value of an item, no host, no login.
+        /// </summary>
+        private async Task<int> ProbeEventsAsync(CameraRoster roster, ProbeLogin login, CancellationToken cancellation)
+        {
+            if (seams.OpenEvents is not { } open)
+            {
+                error.WriteLine("This build of the probe cannot read events.");
+                return 1;
+            }
+
+            var cameras = new List<string>();
+            var advertised = new List<string>();
+            var seen = new List<string>();
+            bool failed = false;
+            foreach (RosterCamera camera in roster.Cameras)
+            {
+                using IDisposable? scope = _log.BeginScope(new Dictionary<string, object?>(StringComparer.Ordinal) { ["Camera"] = camera.ScopeValue });
+                try
+                {
+                    using IEventsSession session = open(camera.Device, login, loggers);
+                    error.WriteLine($"[{camera.Name}] logging in...");
+                    DeviceInformation info = await session.LogInAsync(cancellation).ConfigureAwait(false);
+                    error.WriteLine(string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"[{camera.Name}] listening for {seams.EventsListenFor.TotalSeconds:0} s: if you can, make the camera see motion now (walk past it, cover the lens)"));
+                    EventsReading reading = await session.ReadEventsAsync(seams.EventsListenFor, cancellation).ConfigureAwait(false);
+                    string pull = !reading.HasEventsService ? "no events service" : reading.PullPointAccepted ? "PullPoint accepted" : "PullPoint refused";
+                    cameras.Add($"| {camera.Name} | {Words(info.Manufacturer)} | {Field(info.Model)} | {pull} |");
+                    foreach (AdvertisedTopic topic in reading.Advertised)
+                    {
+                        advertised.Add($"| {camera.Name} | {Words(topic.Path)} | {(topic.IsProperty ? "property" : "pulse")} | {Names(topic.SourceNames)} | {Names(topic.DataNames)} |");
+                    }
+
+                    HashSet<string> distinct = new(StringComparer.Ordinal);
+                    foreach (CameraNotification note in reading.Seen)
+                    {
+                        string row = $"| {camera.Name} | {Words(note.Topic)} | {note.Operation} | {Names(note.Source.Select(item => item.Key))} | {Names(note.Data.Select(item => item.Key))} |";
+                        if (distinct.Add(row))
+                        {
+                            seen.Add(row);
+                        }
+                    }
+                }
+                catch (OnvifException refused)
+                {
+                    failed = true;
+                    ProbeLog.CameraFailed(_log, camera.Name, InWords(refused));
+                    cameras.Add($"| {camera.Name} | | | failed; the reason is in the log line above |");
+                }
+                catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
+                {
+                    failed = true;
+                    cameras.Add($"| {camera.Name} | | | the camera did not answer in time |");
+                }
+            }
+
+            output.WriteLine("| Camera | Manufacturer | Model | Events |");
+            output.WriteLine("| --- | --- | --- | --- |");
+            cameras.ForEach(output.WriteLine);
+            output.WriteLine();
+            output.WriteLine("Topics the camera says it can send (names only):");
+            output.WriteLine();
+            output.WriteLine("| Camera | Topic | Kind | Source items | Data items |");
+            output.WriteLine("| --- | --- | --- | --- | --- |");
+            advertised.ForEach(output.WriteLine);
+            output.WriteLine();
+            output.WriteLine("Topics that came in while listening (names only, no values):");
+            output.WriteLine();
+            output.WriteLine("| Camera | Topic | Operation | Source items | Data items |");
+            output.WriteLine("| --- | --- | --- | --- | --- |");
+            seen.ForEach(output.WriteLine);
+            return failed ? 1 : 0;
+        }
+
+        private string Names(IEnumerable<string> names) => string.Join(", ", names.Select(Field));
 
         /// <summary>Reads one camera and adds its rows. False when anything about it failed.</summary>
         private async Task<bool> ProbeCameraAsync(RosterCamera camera, ProbeLogin login, IStreamWatcher watcher, CancellationToken cancellation)

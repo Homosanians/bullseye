@@ -15,15 +15,21 @@ public sealed record ProbeOptions(
     IReadOnlyList<string> Addresses,
     string? Problem)
 {
-    public const string Usage = "usage: cameraprobe [--verbose] [--show-hosts] [--debug-camera <index|host>] [encoders] [address ...]";
+    public const string Usage = "usage: cameraprobe [events|encoders] [--verbose] [--show-hosts] [--debug-camera <index|host>] [address ...]";
 
     /// <summary>An IP address, a name with a dot, or a URL. A bare word is a mistyped mode, not a host.</summary>
     private static bool LooksLikeAddress(string argument) => argument.AsSpan().IndexOfAny('.', ':', '/') >= 0;
 
+    /// <summary>
+    /// True for <c>cameraprobe events</c>: instead of watching streams, list the topics each camera says it sends, listen for about
+    /// half a minute for what it does send, and print topic paths and item names only. For filling in the topic map.
+    /// </summary>
+    public bool Events { get; init; }
+
     public static ProbeOptions Parse(IReadOnlyList<string> arguments)
     {
         ArgumentNullException.ThrowIfNull(arguments);
-        bool verbose = false, showHosts = false, help = false, encoders = false;
+        bool verbose = false, showHosts = false, help = false, encoders = false, events = false;
         var debugCameras = new List<string>();
         var addresses = new List<string>();
         string? problem = null;
@@ -33,13 +39,16 @@ public sealed record ProbeOptions(
             string argument = arguments[i];
             switch (argument)
             {
+                case "events" when i == 0:
+                    events = true;
+                    break;
                 case "--verbose":
                     verbose = true;
                     break;
                 case "--show-hosts":
                     showHosts = true;
                     break;
-                case "encoders":
+                case "encoders" when i == 0:
                     encoders = true;
                     break;
                 case "--help" or "-h":
@@ -54,7 +63,7 @@ public sealed record ProbeOptions(
                 default:
                     if (!argument.StartsWith('-') && !LooksLikeAddress(argument))
                     {
-                        problem ??= $"Argument {i + 1} is neither a mode this tool knows (encoders) nor a camera's address.";
+                        problem ??= $"Argument {i + 1} is neither a mode this tool knows (events, encoders; the mode comes first) nor a camera's address.";
                     }
                     else if (argument.StartsWith('-'))
                     {
@@ -70,6 +79,6 @@ public sealed record ProbeOptions(
             }
         }
 
-        return new ProbeOptions(verbose, showHosts, help, encoders, debugCameras, addresses, problem);
+        return new ProbeOptions(verbose, showHosts, help, encoders, debugCameras, addresses, problem) { Events = events };
     }
 }

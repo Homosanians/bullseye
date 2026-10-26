@@ -20,6 +20,13 @@ public sealed class EventStore(LogDatabase database, TimeProvider time)
 {
     private static readonly JsonSerializerOptions DataOptions = new() { WriteIndented = false };
 
+    /// <summary>How long <see cref="Kinds"/> keeps its answer: a new kind shows in the filter lists within this.</summary>
+    public static readonly TimeSpan KindsMemo = TimeSpan.FromSeconds(30);
+
+    private readonly Lock _kindsGate = new();
+    private IReadOnlyList<(string Source, string Kind, string? CameraId)>? _kinds;
+    private DateTimeOffset _kindsAt;
+
     private const string Columns = "id, source, kind, camera_id, severity, start_ms, end_ms, message, data";
 
     public void Insert(BoxEvent e)
@@ -75,6 +82,47 @@ public sealed class EventStore(LogDatabase database, TimeProvider time)
         using SqliteCommand command = connection.CreateCommand();
         command.CommandText = $"SELECT {Columns} FROM events WHERE end_ms IS NULL ORDER BY id;";
         return Read(command);
+    }
+
+    /// <summary>
+    /// Every combination of source, kind and camera the log holds an event of (read from an index, and kept for <see cref="KindsMemo"/>), sorted by source, kind and camera. The caller judges
+    /// which of them a user may see (for the filter lists), so a camera is named here and an event about the whole box has none.
+    /// </summary>
+    public IReadOnlyList<(string Source, string Kind, string? CameraId)> Kinds()
+    {
+        DateTimeOffset now = time.GetUtcNow();
+        lock (_kindsGate)
+        {
+            if (_kinds is not null && now - _kindsAt < KindsMemo)
+            {
+                return _kinds;
+            }
+        }
+
+        IReadOnlyList<(string, string, string?)> read = ReadKinds();
+        lock (_kindsGate)
+        {
+            _kinds = read;
+            _kindsAt = now;
+        }
+
+        return read;
+    }
+
+    private List<(string Source, string Kind, string? CameraId)> ReadKinds()
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        // Named, because migration 4's events_by_camera_type holds the same three columns and would draw the planner into a sort.
+        command.CommandText = "SELECT DISTINCT source, kind, camera_id FROM events INDEXED BY events_kinds ORDER BY source, kind, camera_id;";
+        var kinds = new List<(string, string, string?)>();
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            kinds.Add((reader.GetString(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2)));
+        }
+
+        return kinds;
     }
 
     /// <summary>Events newest first, by id.</summary>

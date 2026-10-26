@@ -3,6 +3,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json.Serialization;
+using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Ptz;
 using Bullseye.Control.Host.Adoption;
 using Bullseye.Control.Host.Api;
@@ -13,6 +14,7 @@ using Bullseye.Control.Host.Media;
 using Bullseye.Control.Host.Network;
 using Bullseye.Control.Host.Notifications;
 using Bullseye.Control.Host.Ptz;
+using Bullseye.Control.Host.Search;
 using Bullseye.Control.Host.Store;
 using Bullseye.Control.Host.Time;
 using Bullseye.Control.Onvif;
@@ -162,7 +164,8 @@ public static class ControlApp
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<PtzStopAlerts>(),
             services.GetRequiredService<CameraClockWatch>(),
-            services.GetRequiredService<CaseStore>()));
+            services.GetRequiredService<CaseStore>(),
+            services.GetRequiredService<CameraEventPaths>()));
 
         // Cases (Phase 1b, Task 18): the cases and clips, and the reader that copies their segments into the archive.
         builder.Services.AddSingleton(services => new CaseStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
@@ -328,6 +331,16 @@ public static class ControlApp
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
         builder.Services.AddSingleton(services => new EventStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new AuditStore(services.GetRequiredService<LogDatabase>()));
+
+        // Search (Phase 1c, Task 2): it only reads. The footage state of a result is asked of the media core once per camera in 30 s.
+        builder.Services.AddSingleton(services => new EventSearchStore(services.GetRequiredService<LogDatabase>()));
+        builder.Services.AddSingleton(services => new FootageExtents(services.GetRequiredService<IMediaCore>(), services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(services => new SearchMeasurements(services.GetRequiredService<Meter>()));
+        builder.Services.AddSingleton(services => new EventSearch(
+            services.GetRequiredService<EventSearchStore>(),
+            services.GetRequiredService<FootageExtents>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<SearchMeasurements>()));
         builder.Services.AddSingleton(services => new EventBus(services.GetRequiredService<ILoggerFactory>(), services.GetRequiredService<Meter>()));
         builder.Services.AddSingleton<IEventBus>(services => services.GetRequiredService<EventBus>());
         builder.Services.AddSingleton(services => new OpenEvents(
@@ -342,6 +355,28 @@ public static class ControlApp
             services.GetRequiredService<OpenEvents>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>()));
+        // Camera events by PullPoint (Task 35). Events are dated by the offsets the camera clock watch (Task 34) measures; a camera whose offset is
+        // not known yet has its events dated by their arrival, and their data says so.
+        builder.Services.AddSingleton(TopicMaps.Builtin());
+        builder.Services.AddSingleton(new CameraEventOptions());
+        builder.Services.AddSingleton(services => new CameraEventPaths(services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton<ICameraClockOffsets>(services => new CameraClockOffsets(services.GetRequiredService<CameraClockWatch>()));
+        builder.Services.AddSingleton(services => new OnvifCameraEvents(
+            services.GetRequiredService<OnvifConnector>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>()));
+        builder.Services.AddSingleton<CameraEventsConnect>(services => services.GetRequiredService<OnvifCameraEvents>().OpenAsync);
+        builder.Services.AddSingleton(services => new CameraEventWatch(
+            services.GetRequiredService<CameraStore>(),
+            services.GetRequiredService<OpenEvents>(),
+            services.GetRequiredService<CameraEventsConnect>(),
+            services.GetRequiredService<TopicMap>(),
+            services.GetRequiredService<ICameraClockOffsets>(),
+            services.GetRequiredService<CameraEventPaths>(),
+            services.GetRequiredService<CameraEventOptions>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>(),
+            services.GetRequiredService<Meter>()));
         builder.Services.AddSingleton(services => new EventLogPurge(
             services.GetRequiredService<EventStore>(),
             services.GetRequiredService<SettingsStore>(),
@@ -547,12 +582,15 @@ public static class ControlApp
         PtzApi.Map(api);
         SettingsApi.Map(api);
         VideoApi.Map(api);
+        FootageSearchApi.Map(api);
         StreamStatsApi.Map(api);
         EventsApi.Map(api);
+        CameraEventsApi.Map(api);
         LogsApi.Map(api);
         NotificationsApi.Map(api);
         PushApi.Map(api);
         NetworkApi.Map(api);
+        SearchApi.Map(api);
         CasesApi.Map(api);
         TimeApi.Map(api);
 

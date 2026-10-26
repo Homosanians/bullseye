@@ -1,3 +1,4 @@
+using System.Diagnostics.Metrics;
 using System.Net;
 using System.Net.Http.Json;
 using System.Net.Security;
@@ -429,9 +430,26 @@ public sealed class VideoRelayKestrelTests : IAsyncLifetime, IDisposable
     [MemberData(nameof(Versions))]
     public async Task Relaying_a_recording_stops_reading_from_the_media_core_within_a_bounded_number_of_bytes_of_the_browser_going_away(string version)
     {
+        // What is counted is what the relay itself handed to the browser's connection, which it reports when its response ends. It is
+        // not what the media core wrote: that goes on, into a connection the relay has already let go of, for as long as the media
+        // core takes to hear of it, and on a loaded machine, with a loopback that never fills, that is a hundred megabytes and more.
         const long Length = 1L << 30;
-        long sent = 0;
         var gone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var answered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Meter meter = _app.Services.GetRequiredService<Meter>();
+        using var relayed = new MeterReadings(meter);
+        using var listener = new MeterListener();
+        listener.InstrumentPublished = (instrument, listening) =>
+        {
+            if (ReferenceEquals(instrument.Meter, meter) && instrument.Name == "bullseye.video.relay.recording_responses")
+            {
+                listening.EnableMeasurementEvents(instrument);
+            }
+        };
+
+        // Counted after the bytes of the recording, in the same request.
+        listener.SetMeasurementEventCallback<long>((_, _, _, _) => answered.TrySetResult());
+        listener.Start();
         _core.Calls.Recordings = async (context, _, _, _) =>
         {
             using CancellationTokenRegistration dropped = context.RequestAborted.Register(() => gone.TrySetResult());
@@ -440,19 +458,13 @@ public sealed class VideoRelayKestrelTests : IAsyncLifetime, IDisposable
             byte[] chunk = new byte[64 * 1024];
             try
             {
-                // Counted as the media core hands it to its connection: what the relay does not read stops here
-                // once the buffers between them are full.
                 for (long written = 0; written < Length && !context.RequestAborted.IsCancellationRequested; written += chunk.Length)
                 {
-                    // Once the relay has dropped the connection a write finishes at once and RequestAborted follows a
-                    // moment later, so the pipe's own word that its reader went is what stops the count.
                     System.IO.Pipelines.FlushResult flushed = await context.Response.BodyWriter.WriteAsync(chunk, context.RequestAborted);
                     if (flushed.IsCompleted || flushed.IsCanceled)
                     {
                         break;
                     }
-
-                    Interlocked.Add(ref sent, chunk.Length);
                 }
 
                 await Task.Delay(Timeout.InfiniteTimeSpan, context.RequestAborted);
@@ -470,9 +482,14 @@ public sealed class VideoRelayKestrelTests : IAsyncLifetime, IDisposable
         response.Dispose();
 
         Assert.True(await Task.WhenAny(gone.Task, Task.Delay(TimeSpan.FromSeconds(30))) == gone.Task, "the media core's connection was not dropped");
-        // The browser took 64 KiB. What the relay read before it noticed is a few buffers and what the sockets between hold
-        // (the browser client keeps receiving up to its window, 16 MiB, until it resets the stream; measured up to 32 MiB), never the file.
-        long read = Interlocked.Read(ref sent);
-        Assert.True(read <= 64L * 1024 * 1024, $"{read} bytes left the media core for a browser that took 64 KiB (HTTP/{version})");
+        Assert.True(await Task.WhenAny(answered.Task, Task.Delay(TimeSpan.FromSeconds(30))) == answered.Task, "the relay did not end");
+
+        // The browser took 64 KiB. What the relay handed on before it noticed is what the browser's connection takes without the
+        // browser reading: its HTTP/2 stream window (a client grows it to 16 MiB at most) or the sockets' buffers over HTTP/1.1,
+        // and a few buffers of the relay's own. Never the file, and never a number that depends on how fast the machine is.
+        const long ClientStreamWindowCeiling = 16L * 1024 * 1024;
+        const long SocketsAndBuffersAllowance = 8L * 1024 * 1024;
+        long handedOn = relayed.Sum("bullseye.video.relay.bytes", "kind", "recording");
+        Assert.True(handedOn <= ClientStreamWindowCeiling + SocketsAndBuffersAllowance, $"{handedOn} bytes were relayed to a browser that took 64 KiB (HTTP/{version})");
     }
 }

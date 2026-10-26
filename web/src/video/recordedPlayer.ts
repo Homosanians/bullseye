@@ -154,6 +154,8 @@ export interface RecordedPlayerOptions {
   onFetched?: (startMs: number, fetchMs: number) => void;
   /** The server answered 401: the session ended. */
   onSessionLost?: () => void;
+  /** One line of what the player did on its own that a report may need (a stuck video moved on). */
+  onDiagnostic?: (line: string) => void;
   /**
    * A preview that has to fetch another file tears the media source down, and the picture with
    * it: this is told to hold the last frame (`true`, before it goes) until the new source has
@@ -184,6 +186,10 @@ export const KEEP_BEHIND_SECONDS = 30;
 export const TRIM_SLACK_SECONDS = 10;
 export const SKIP_WITHIN_SECONDS = 0.15;
 export const NOTE_GAP_SECONDS = 1;
+/** A playing video that has not moved for this long, at a picture, on the last frame of a stretch with more after it, is stuck there. */
+export const STUCK_MS = 1000;
+/** The last frame of a stretch is taken to last as long as this at most (the box's was 2.4 s): a stall further from the end is a decoder stall, not a frozen last frame. */
+const LAST_FRAME_MAX_SECONDS = 5;
 export const TICK_MS = 250;
 export const FETCH_ATTEMPTS = 3;
 /** The wait before the second attempt; it doubles for each one after. */
@@ -355,6 +361,9 @@ interface Run {
   drained: (() => void)[];
   /** A preview stopped reading after the first pictures: this run holds no more than those. */
   capped: boolean;
+  /** Where the playhead was at the last tick, and when it last moved (Date.now()): a stuck video is found by them. */
+  lastAt: number;
+  movedAt: number;
 }
 
 const bytesOf = (items: readonly { bytes: number }[]) =>
@@ -704,6 +713,8 @@ export class RecordedPlayer {
         inBuffer: [],
         drained: [],
         capped: false,
+        lastAt: Number.NaN,
+        movedAt: Date.now(),
       };
       this.run = run;
       this.mse = new MsePlayer(this.options.video, Source, {
@@ -1090,9 +1101,23 @@ export class RecordedPlayer {
     }
     this.fill(run);
     this.pump(run);
+    const video = this.options.video;
+    // Where the playhead is and since when it has stood still, for the stuck check below. Kept
+    // up to date also while held or not started, so that the first tick after a long hold does
+    // not find a playhead that "has not moved for minutes".
+    const now = Date.now();
+    if (
+      !(Math.abs(video.currentTime - run.lastAt) <= 0.001) ||
+      video.paused ||
+      video.seeking ||
+      this.held ||
+      run.targetS !== null
+    ) {
+      run.lastAt = video.currentTime;
+      run.movedAt = now;
+    }
     // Held where there is no footage, or not started: nothing to report or move yet.
     if (this.held || run.targetS !== null) return;
-    const video = this.options.video;
     const ranges = mse.buffered;
     let at = video.currentTime;
     this.options.onTime(run.originMs + at * 1000);
@@ -1102,6 +1127,23 @@ export class RecordedPlayer {
     // say so when the hole is more than a moment and not a file already told as removed.
     let index = 0;
     while (index < ranges.length && ranges.end(index) <= at + SKIP_WITHIN_SECONDS) index += 1;
+    // A playing video stops where the last buffered frame of its range begins. That frame lasts
+    // as long as the camera was quiet after it (a stall that ends the file), seconds it may be:
+    // far from the end of the range for the reach above. Stopped there for a moment, with a
+    // picture and footage buffered later, the range is as good as ended.
+    if (
+      index < ranges.length &&
+      ranges.start(index) <= at + 0.05 &&
+      index + 1 < ranges.length &&
+      ranges.end(index) - at <= LAST_FRAME_MAX_SECONDS &&
+      now - run.movedAt >= STUCK_MS &&
+      video.readyState < 3
+    ) {
+      this.options.onDiagnostic?.(
+        `playback stuck on the last frame of a stretch; moving on: time ${at.toFixed(3)} s, readyState ${String(video.readyState)}, stretch ends ${ranges.end(index).toFixed(3)} s, next starts ${ranges.start(index + 1).toFixed(3)} s`,
+      );
+      index += 1;
+    }
     if (index < ranges.length && ranges.start(index) > at + 0.05) {
       const to = ranges.start(index);
       if (index > 0 && to - ranges.end(index - 1) > NOTE_GAP_SECONDS) {
@@ -1115,6 +1157,9 @@ export class RecordedPlayer {
         );
         if (untold > NOTE_GAP_SECONDS * 1000) {
           this.options.onNote?.({ kind: 'skipped', fromMs: hole.startMs, toMs: hole.endMs });
+          // The note may have replaced this player (low quality plays over the hole): the video
+          // is the new player's now, and this one writes nothing more to it.
+          if (this.run !== run) return;
         }
       }
       video.currentTime = to;

@@ -94,8 +94,25 @@ public class EncoderProbeTests
     [Fact]
     public void A_bare_word_that_is_not_a_mode_is_an_error_and_an_address_is_not()
     {
-        Assert.NotNull(ProbeOptions.Parse(["events", "192.0.2.5"]).Problem);
+        Assert.NotNull(ProbeOptions.Parse(["evnts", "192.0.2.5"]).Problem);
+        Assert.NotNull(ProbeOptions.Parse(["192.0.2.5", "events"]).Problem);
         Assert.Null(ProbeOptions.Parse(["encoders", "192.0.2.5", "cam.example.test", "http://192.0.2.6/onvif/device_service", "[2001:db8::1]"]).Problem);
+        Assert.Contains("events|encoders", ProbeOptions.Usage, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Each_mode_is_chosen_by_its_first_word_and_the_plain_listing_by_none()
+    {
+        ProbeOptions events = ProbeOptions.Parse(["events", "--verbose", "192.0.2.5"]);
+        ProbeOptions encoders = ProbeOptions.Parse(["encoders", "192.0.2.5"]);
+        ProbeOptions plain = ProbeOptions.Parse(["192.0.2.5"]);
+
+        Assert.Equal((true, false), (events.Events, events.Encoders));
+        Assert.Equal((false, true), (encoders.Events, encoders.Encoders));
+        Assert.Equal((false, false), (plain.Events, plain.Encoders));
+        Assert.Equal(["192.0.2.5"], events.Addresses);
+        Assert.True(events.Verbose);
+        Assert.Null(events.Problem);
     }
 
     [Fact]
