@@ -1,0 +1,125 @@
+using Bullseye.Ai.Domain.Decode;
+using Bullseye.Ai.Domain.Detection;
+using Bullseye.Ai.Inference;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace Bullseye.Tests.Component.Ai;
+
+/// <summary>
+/// Each shipped entry on ONNX Runtime, with its real model file (<c>BULLSEYE_TEST_MODELS</c>). The tests that look at what the
+/// model finds use a frame of the owner's person-only clip and are skipped, with the reason, without the clips; the frame is
+/// never written anywhere.
+/// </summary>
+public sealed class OnnxDetectorTests : IDisposable
+{
+    private const string PersonClip = "person_walks_by_and_walks_away.mp4";
+
+    private readonly string _scratch = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "bullseye-onnx-" + Guid.NewGuid().ToString("N"))).FullName;
+
+    public static TheoryData<string> ShippedModels => DetectorRig.ShippedModels;
+
+    public void Dispose() => Directory.Delete(_scratch, recursive: true);
+
+    [ModelsTheory(needsClips: true)]
+    [MemberData(nameof(ShippedModels))]
+    public void The_cpu_ep_loads_the_model_and_detects_on_a_frame(string model)
+    {
+        using IDetector detector = DetectorRig.Load(model, [InferenceRuntimes.Cpu]);
+
+        Assert.Equal("cpu", detector.Device);
+        Assert.Equal(model, detector.Model);
+        Assert.Equal(DetectorRig.Entry(model).Family, detector.Family);
+        Assert.Empty(((IDeviceReport)detector).RefusedDevices);
+        IReadOnlyList<Detection> found = detector.Detect(ClipFrame(), 0.1f);
+        Detection person = Assert.Single(found, d => d.Label == "person" && d.Score >= 0.5f);
+        Assert.All(found, d => Assert.True(d.Box.X1 >= 0 && d.Box.Y1 >= 0 && d.Box.X2 <= 1 && d.Box.Y2 <= 1 && d.Box.X2 > d.Box.X1 && d.Box.Y2 > d.Box.Y1));
+        Assert.InRange(person.Box.Height, 0.05f, 0.9f);
+    }
+
+    [ModelsTheory]
+    [MemberData(nameof(ShippedModels))]
+    public void Without_the_openvino_plugin_the_detector_runs_on_the_cpu_and_says_so(string model)
+    {
+        var log = new ListLogger();
+        var family = new OnnxDetectorFamily(new DetectorOptions { OpenVinoLibrary = null }, log);
+
+        // D1's whole order, in an image with no OpenVINO (the default CPU-only image, or arm64).
+        using (IDetector detector = DetectorRig.Load(model, family))
+        {
+            Assert.Equal("cpu", detector.Device);
+            IReadOnlyList<string> refused = ((IDeviceReport)detector).RefusedDevices;
+            Assert.Equal(2, refused.Count);
+            Assert.StartsWith("openvino-gpu: ", refused[0], StringComparison.Ordinal);
+            Assert.StartsWith("openvino-cpu: ", refused[1], StringComparison.Ordinal);
+            Assert.All(refused, reason => Assert.Contains("OpenVINO plugin library", reason, StringComparison.Ordinal));
+        }
+
+        Assert.Equal(3, log.Lines.Count(line => line.Level == LogLevel.Warning));
+        Assert.Contains(log.Lines, line => line.Level == LogLevel.Warning && line.Message.Contains("runs on cpu", StringComparison.Ordinal));
+
+        // Loaded again after an idle unload (D11): the same fallback is said once per process, then only at Debug.
+        using (IDetector again = DetectorRig.Load(model, family))
+        {
+            Assert.Equal(2, ((IDeviceReport)again).RefusedDevices.Count);
+        }
+
+        Assert.Equal(3, log.Lines.Count(line => line.Level == LogLevel.Warning));
+    }
+
+    [ModelsTheory(needsClips: true)]
+    [MemberData(nameof(ShippedModels))]
+    public void Two_runs_on_one_frame_give_the_same_boxes(string model)
+    {
+        using IDetector detector = DetectorRig.Load(model, [InferenceRuntimes.Cpu]);
+        DecodedFrame frame = ClipFrame();
+
+        IReadOnlyList<Detection> first = [.. detector.Detect(frame, 0.1f)];
+        IReadOnlyList<Detection> second = [.. detector.Detect(frame, 0.1f)];
+
+        Assert.NotEmpty(first);
+        Assert.Equal(first, second);
+    }
+
+    [ModelsTheory(needsOpenVino: true, needsClips: true)]
+    [MemberData(nameof(ShippedModels))]
+    public void Ort_cpu_and_openvino_cpu_give_the_same_detections_through_one_decoder(string model)
+    {
+        // The  seam: two runtimes, the same tensors, one decoder.
+        DecodedFrame frame = ClipFrame();
+        using IDetector cpu = DetectorRig.Load(model, [InferenceRuntimes.Cpu]);
+        using IDetector openVino = DetectorRig.Load(model, [InferenceRuntimes.OpenVinoCpu], openVino: DetectorRig.OpenVinoLibrary);
+
+        Assert.Equal("openvino-cpu", openVino.Device);
+        IReadOnlyList<Detection> expected = [.. cpu.Detect(frame, 0.3f).OrderByDescending(d => d.Score)];
+        IReadOnlyList<Detection> actual = [.. openVino.Detect(frame, 0.3f).OrderByDescending(d => d.Score)];
+        Assert.NotEmpty(expected);
+        Assert.Equal(expected.Count, actual.Count);
+        for (int i = 0; i < expected.Count; i++)
+        {
+            Assert.Equal(expected[i].Label, actual[i].Label);
+            Assert.Equal(expected[i].Score, actual[i].Score, 0.02f);
+            Assert.True(Box.IoU(expected[i].Box, actual[i].Box) > 0.95f);
+        }
+    }
+
+    [ModelsTheory(needsOpenVino: true)]
+    [MemberData(nameof(ShippedModels))]
+    public void An_openvino_cache_that_cannot_be_made_refuses_openvino_and_runs_on_the_cpu(string model)
+    {
+        // A file where the cache folder should be: the folder cannot be made.
+        string blocked = Path.Combine(_scratch, "ov-cache");
+        File.WriteAllText(blocked, "not a folder");
+        var family = new OnnxDetectorFamily(
+            new DetectorOptions { DeviceOrder = [InferenceRuntimes.OpenVinoCpu, InferenceRuntimes.Cpu], OpenVinoLibrary = DetectorRig.OpenVinoLibrary, CacheDirectory = blocked },
+            NullLogger.Instance);
+
+        using IDetector detector = DetectorRig.Load(model, family);
+
+        Assert.Equal("cpu", detector.Device);
+        Assert.Contains("cache", Assert.Single(((IDeviceReport)detector).RefusedDevices), StringComparison.Ordinal);
+    }
+
+    /// <summary>The frame at 4 s of the owner's person-only clip: one person, crossing the garden.</summary>
+    private static DecodedFrame ClipFrame() => DetectorRig.Frames(Path.Combine(DetectorRig.ClipsDirectory, PersonClip), 5).Skip(20).First();
+}
