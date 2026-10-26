@@ -18,6 +18,70 @@ public class LiveMemoryBudgetTests
     }
 
     [Fact]
+    public void A_feed_gives_way_before_a_viewer_that_holds_more_and_a_frame_for_a_feed_never_ends_a_viewer()
+    {
+        int frame = Delta(0).Data.Length;
+        var budget = new LiveMemoryBudget(6L * frame);
+        LiveHub gate = Started(budget);
+        LiveHub yard = Started(budget);
+        using LiveSubscription viewer = gate.Subscribe()!;
+        for (int i = 1; i <= 4; i++)
+        {
+            gate.Publish(Delta(i * F));
+        }
+
+        // The yard's feed holds two frames, the gate's viewer four: the budget is spent.
+        using LiveSubscription feed = yard.Subscribe(LiveSubscriptionKind.Feed)!;
+        yard.Publish(Delta(F));
+        yard.Publish(Delta(2 * F));
+        Assert.Equal(6L * frame, budget.UsedBytes);
+
+        // A frame for the viewer ends the feed, which holds less; what the feed held is given back at once.
+        gate.Publish(Delta(5 * F));
+        Assert.Equal(LiveEnd.TooSlow, feed.End);
+        Assert.Equal(LiveEnd.None, viewer.End);
+        Assert.Equal(5L * frame, budget.UsedBytes);
+
+        // A second feed, past what is left, ends itself and not the viewer, though the viewer holds the most.
+        using LiveSubscription second = yard.Subscribe(LiveSubscriptionKind.Feed)!;
+        yard.Publish(Delta(3 * F));
+        yard.Publish(Delta(4 * F));
+        Assert.Equal(LiveEnd.TooSlow, second.End);
+        Assert.Equal(LiveEnd.None, viewer.End);
+        Assert.Equal(2, yard.FeedsCut);
+        Assert.Equal(2, yard.FeedsCutForMemory);
+        Assert.Equal(0, gate.SlowViewersEnded);
+    }
+
+    [Fact]
+    public void A_cut_feed_lets_go_of_the_frames_it_had_not_read_and_keeps_what_its_writer_holds_charged_until_disposed()
+    {
+        int frame = Delta(0).Data.Length;
+        var budget = new LiveMemoryBudget(1024L * frame);
+        var hub = new LiveHub(1024 * 1024, maxViewerBytes: 10L * frame, budget: budget);
+        hub.BeginSession(VideoCodec.H264);
+        hub.Publish(Key(0));
+        LiveSubscription feed = hub.Subscribe(LiveSubscriptionKind.Feed)!;
+
+        // Its writer has read one frame and is stuck writing it; nine more wait in its channel; the eleventh is past its cap.
+        hub.Publish(Delta(F));
+        Assert.True(feed.Frames.TryRead(out AccessUnit? held));
+        for (int i = 2; i <= 11; i++)
+        {
+            hub.Publish(Delta(i * F));
+        }
+
+        Assert.Equal(LiveEnd.TooSlow, feed.End);
+        Assert.Equal(0, feed.Frames.Count);
+        Assert.Equal(frame, budget.UsedBytes);
+
+        feed.Taken(held);
+        Assert.Equal(0, budget.UsedBytes);
+        feed.Dispose();
+        Assert.Equal(0, budget.UsedBytes);
+    }
+
+    [Fact]
     public void A_frame_is_charged_when_offered_and_given_back_when_taken()
     {
         int frame = Delta(0).Data.Length;

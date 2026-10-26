@@ -30,6 +30,7 @@ public partial class MediaCoreContractShapeTests
           rpc GetPreviousFootage(PreviousFootageRequest) returns (FootageReply)
           rpc GetExtent(ExtentRequest) returns (ExtentReply)
           rpc GetFootageDays(FootageDaysRequest) returns (FootageDaysReply)
+          rpc OpenAnalysisFeed(stream FeedControl) returns (stream FeedBatch)
         enum StreamRole
           0 STREAM_ROLE_UNSPECIFIED
           1 STREAM_ROLE_MAIN
@@ -284,6 +285,31 @@ public partial class MediaCoreContractShapeTests
           1 streams repeated FootageDayStream
         message FootageDaysReply
           1 days repeated FootageDay
+        message FeedControl
+          1 add_camera_ids repeated string
+          2 remove_camera_ids repeated string
+        message FeedBatch
+          1 packets repeated FeedPacket
+          2 codecs repeated FeedCodec
+          3 ended repeated FeedEnded
+          4 sent_unix_us int64
+        message FeedPacket
+          1 camera_id string
+          2 sequence uint64
+          3 unix_us int64
+          4 flags uint32
+          5 data bytes
+        message FeedCodec
+          1 camera_id string
+          2 codec string
+          3 width int32
+          4 height int32
+          5 configuration_record bytes
+          6 from_sequence uint64
+          7 annexb_parameter_sets repeated bytes
+        message FeedEnded
+          1 camera_id string
+          2 reason string
         """;
 
     [Fact]
@@ -331,7 +357,8 @@ public partial class MediaCoreContractShapeTests
             "version", "applied_version", "runs_version", "streams_started", "streams_stopped", "streams_restarted", "contract_revision",
             "reconnects", "frames_dropped", "frames_received", "frames_written", "live_viewers", "live_viewers_too_slow", "storage_failures", "segments", "width", "height", "delete_failures", "count", "holes",
         ];
-        string[] units = ["_unix_ms", "_ms", "_seconds", "_days", "_bytes", "_percent", "_per_second"];
+        // The analysis feed's packet times are microseconds (the file's UNITS rule): "unix_us" and "*_unix_us".
+        string[] units = ["_unix_ms", "_ms", "_seconds", "_days", "_bytes", "_percent", "_per_second", "unix_us"];
 
         string[] unclear =
         [
