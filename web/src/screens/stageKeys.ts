@@ -67,7 +67,10 @@ export function stageKeyAction(
   // Behind a modal dialog the view is inert.
   if (document.querySelector('[aria-modal="true"]')) return null;
   const element = elementOf(event.target);
-  if (element?.closest(OWN_KEYS)) return null;
+  const own = element?.closest(OWN_KEYS) ?? null;
+  // A slider (the time scale, after a tap on it) has no letter keys: I and O still begin a clip.
+  const clipKey = ['i', 'I', 'o', 'O'].includes(event.key);
+  if (own !== null && !(clipKey && own.matches('[role="slider"]'))) return null;
 
   const { key, shiftKey } = event;
   const playback = mode === 'playback';

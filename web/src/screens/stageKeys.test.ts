@@ -95,6 +95,16 @@ test('a text field keeps its keys', () => {
   }
 });
 
+test('I and O begin a clip from the scroller’s slider, which has no letter keys; a field keeps them', () => {
+  const slider = element('<div role="slider" tabindex="0">time</div>');
+  expect(playback(press('i', {}, slider))).toEqual({ type: 'clipStart' });
+  expect(playback(press('o', {}, slider))).toEqual({ type: 'clipEnd' });
+  expect(playback(press('i', {}, element('<input type="text">')))).toBeNull();
+  expect(
+    playback(press('o', {}, element('<section role="dialog"><button>ok</button></section>'))),
+  ).toBeNull();
+});
+
 test('the scroller’s slider keeps its arrows, and so do menus, radio groups, lists and dialogs', () => {
   for (const html of [
     '<div role="slider" tabindex="0">time</div>',
