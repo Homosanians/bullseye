@@ -118,6 +118,39 @@ public sealed class OpenEvents
         }
     }
 
+    /// <summary>
+    /// Keeps one fact with an open event, written to the log so that the next run reads it, and published to no one: bookkeeping such as
+    /// when a camera was last heard, which changes nothing a listener shows. The key cannot be replaced. False when none was open.
+    /// </summary>
+    public bool Note(string source, string kind, string? cameraId, string key, string name, string value)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        ArgumentNullException.ThrowIfNull(value);
+        if (name == KeyName)
+        {
+            throw new ArgumentException("An event's key cannot be replaced.", nameof(name));
+        }
+
+        lock (_gate)
+        {
+            var identity = (source, kind, cameraId, key);
+            if (!_open.TryGetValue(identity, out BoxEvent? existing))
+            {
+                return false;
+            }
+
+            if (existing.Data.TryGetValue(name, out string? held) && held == value)
+            {
+                return true;
+            }
+
+            BoxEvent noted = existing with { Data = new Dictionary<string, string>(existing.Data) { [name] = value } };
+            _open[identity] = noted;
+            Write(noted, insert: false);
+            return true;
+        }
+    }
+
     /// <summary>The events that have not ended, oldest first.</summary>
     public IReadOnlyList<BoxEvent> Open()
     {

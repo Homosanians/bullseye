@@ -432,6 +432,71 @@ public partial class OnvifEventsResponderTests
     }
 
     [Fact]
+    public async Task The_held_pulls_camera_holds_an_empty_pull_for_its_own_time_whatever_it_was_asked()
+    {
+        OnvifResponder responder = Responder(SimulatedCamera.EventsHeldPulls);
+        string path = await PullPointAsync(responder);
+        await SendAsync(responder, Pull("PT0S"), path);
+
+        Task<OnvifReply> pending = SendAsync(responder, Pull("PT1S"), path);
+        Assert.Equal(TimeSpan.FromSeconds(25), await _time.NextDelayAsync());
+        _time.Advance(TimeSpan.FromSeconds(24));
+        Assert.False(pending.IsCompleted);
+        _time.Advance(TimeSpan.FromSeconds(1));
+        OnvifReply reply = await pending;
+
+        Assert.Equal(200, reply.Status);
+        Assert.DoesNotContain("NotificationMessage", reply.Body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_pull_held_past_the_termination_time_answers_that_the_subscription_is_gone()
+    {
+        OnvifResponder responder = Responder(SimulatedCamera.EventsHeldPulls);
+        string path = await PullPointAsync(responder, "PT20S");
+        await SendAsync(responder, Pull("PT0S"), path);
+
+        Task<OnvifReply> pending = SendAsync(responder, Pull("PT20S"), path);
+        await _time.NextDelayAsync();
+        _time.Advance(TimeSpan.FromSeconds(25));
+        OnvifReply reply = await pending;
+
+        Assert.Equal(400, reply.Status);
+        Assert.Contains("ResourceUnknownFault", reply.Body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_held_pulls_camera_says_motion_on_the_motion_alarm_first_and_on_the_rule_engine_topic_after()
+    {
+        OnvifResponder responder = Responder(SimulatedCamera.EventsHeldPulls);
+        string path = await PullPointAsync(responder);
+        await SendAsync(responder, Pull("PT0S"), path);
+
+        await responder.CameraEvents.RaiseAsync(SimEvent.Motion(true));
+        string body = (await SendAsync(responder, Pull("PT0S"), path)).Body;
+
+        Assert.Equal(2, Regex.Count(body, "<wsnt:NotificationMessage>"));
+        int alarm = body.IndexOf(">tns1:VideoSource/MotionAlarm<", StringComparison.Ordinal);
+        int rule = body.IndexOf(">tns1:RuleEngine/CellMotionDetector/Motion<", StringComparison.Ordinal);
+        Assert.InRange(alarm, 1, rule - 1);
+        Assert.Contains("Name=\"State\" Value=\"true\"", body, StringComparison.Ordinal);
+        Assert.Equal(2, Regex.Count(body, "PropertyOperation=\"Changed\""));
+    }
+
+    [Fact]
+    public async Task The_held_pulls_camera_sends_its_status_properties_in_the_burst_of_a_new_subscription()
+    {
+        OnvifResponder responder = Responder(SimulatedCamera.EventsHeldPulls);
+        string path = await PullPointAsync(responder);
+
+        string body = (await SendAsync(responder, Pull("PT0S"), path)).Body;
+
+        Assert.Contains(">tns1:Monitoring/ProcessorUsage<", body, StringComparison.Ordinal);
+        Assert.Contains(">tns1:Monitoring/OperatingTime/LastReset<", body, StringComparison.Ordinal);
+        Assert.Equal(2, Regex.Count(body, "PropertyOperation=\"Initialized\""));
+    }
+
+    [Fact]
     public async Task A_basic_notification_does_not_follow_a_redirect_from_the_consumer()
     {
         using var listener = new System.Net.HttpListener();

@@ -74,6 +74,20 @@ public sealed record SimEvent(string Topic, SimEventState State, IReadOnlyList<K
     /// <summary>A camera that only pulses: one message and no end.</summary>
     public static SimEvent Pulse() => new(PulseTopic, SimEventState.Pulse, [new("State", "true")]);
 
+    /// <summary>Profile T processor usage topic, a status property.</summary>
+    public const string ProcessorUsageTopic = "tns1:Monitoring/ProcessorUsage";
+
+    /// <summary>Profile T last reset topic, a status property.</summary>
+    public const string LastResetTopic = "tns1:Monitoring/OperatingTime/LastReset";
+
+    /// <summary>The video source's motion alarm as a property (start or stop), as Hikvision sends it beside the rule-engine motion; its source item is named otherwise.</summary>
+    public static SimEvent MotionAlarm(bool active) =>
+        new(PulseTopic, SimEventState.Changed, [new("State", active ? "true" : "false")]) { Source = [new("Source", "VideoSource_1")] };
+
+    /// <summary>A status property of the camera (processor usage, last reset) with its value: health telemetry, not an event of the scene.</summary>
+    public static SimEvent Status(string topic, string value, SimEventState state = SimEventState.Changed) =>
+        new(topic, state, [new("Value", value)]) { Source = [] };
+
     private static SimEvent Object(string topic, int objectId, SimBox? box) =>
         new(topic, SimEventState.Pulse, [new("ObjectId", objectId.ToString(CultureInfo.InvariantCulture))])
         {
@@ -170,7 +184,8 @@ internal sealed class SimulatedSubscription(string id, bool pull, Uri? consumer,
         cancellation.ThrowIfCancellationRequested();
         lock (_gate)
         {
-            return _closed ? null : Take(limit);
+            // A subscription that ended while the pull was held answers as one that is gone, not with an empty reply.
+            return _closed || _expires <= time.GetUtcNow() ? null : Take(limit);
         }
     }
 
@@ -196,14 +211,21 @@ internal sealed class SimulatedSubscription(string id, bool pull, Uri? consumer,
 /// simulator's control path calls <see cref="RaiseAsync"/>; the ONVIF calls of <see cref="OnvifResponder"/> make
 /// and end the subscriptions.
 /// </summary>
-public sealed class SimulatedEvents(TimeProvider time, Func<DateTimeOffset> cameraNow, Func<Uri, string, CancellationToken, Task>? sender)
+/// <param name="motionAlarmToo">Motion is said twice: a motion raised is preceded by the same state on the video source's motion alarm.</param>
+/// <param name="standing">Properties the camera has from its start (status properties), replayed to new subscriptions with the others.</param>
+public sealed class SimulatedEvents(
+    TimeProvider time,
+    Func<DateTimeOffset> cameraNow,
+    Func<Uri, string, CancellationToken, Task>? sender,
+    bool motionAlarmToo = false,
+    IReadOnlyList<SimEvent>? standing = null)
 {
     /// <summary>At most this many subscriptions at a time; a camera has a few.</summary>
     internal const int MaxSubscriptions = 16;
 
     private readonly Lock _gate = new();
     private readonly Dictionary<string, SimulatedSubscription> _subscriptions = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, SimEvent> _properties = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, SimEvent> _properties = (standing ?? []).ToDictionary(property => property.PropertyKey, StringComparer.Ordinal);
 
     /// <summary>How many subscriptions are alive now.</summary>
     public int LiveSubscriptions
@@ -222,6 +244,17 @@ public sealed class SimulatedEvents(TimeProvider time, Func<DateTimeOffset> came
     public async Task RaiseAsync(SimEvent e, CancellationToken cancellation = default)
     {
         ArgumentNullException.ThrowIfNull(e);
+        if (motionAlarmToo && e.Topic == SimEvent.MotionTopic && e.State == SimEventState.Changed)
+        {
+            bool active = e.Data.Any(item => item.Key == "IsMotion" && item.Value == "true");
+            await RaiseOneAsync(SimEvent.MotionAlarm(active) with { UtcTime = e.UtcTime }, cancellation).ConfigureAwait(false);
+        }
+
+        await RaiseOneAsync(e, cancellation).ConfigureAwait(false);
+    }
+
+    private async Task RaiseOneAsync(SimEvent e, CancellationToken cancellation)
+    {
         SimEvent stamped = e.UtcTime is null ? e with { UtcTime = cameraNow() } : e;
         List<SimulatedSubscription> targets;
         lock (_gate)
