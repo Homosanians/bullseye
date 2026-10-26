@@ -40,6 +40,12 @@ internal sealed class SyntheticPlanes
     /// <summary>Added to every pixel (clamped): a light switched on, or IR switching.</summary>
     public int Light { get; set; }
 
+    /// <summary>Multiplies the scene before the light is added: an exposure or gain change, bright surfaces changing most.</summary>
+    public double Gain { get; set; } = 1;
+
+    /// <summary>Added to the columns left of <c>Width</c> only: a lamp, or exposure settling, over part of the picture.</summary>
+    public (int Width, int Delta)? Patch { get; set; }
+
     /// <summary>
     /// Renders the next frame. <paramref name="block"/> is a solid rectangle (left, top, width, height, grey level);
     /// <paramref name="softBlock"/> is a pyramid (centre x, centre y, radius, peak contrast above the scene);
@@ -53,7 +59,12 @@ internal sealed class SyntheticPlanes
     {
         for (int i = 0; i < _pixels.Length; i++)
         {
-            int value = _scene[i] + Light + _random.Next(-Noise, Noise + 1);
+            int value = (int)Math.Round(_scene[i] * Gain) + Light + _random.Next(-Noise, Noise + 1);
+            if (Patch is { } patch && i % Width < patch.Width)
+            {
+                value += patch.Delta;
+            }
+
             if (SpikeShare > 0 && _random.NextDouble() < SpikeShare)
             {
                 value += _random.Next(2) == 0 ? SpikeSize : -SpikeSize;

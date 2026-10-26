@@ -38,7 +38,7 @@ public sealed class MotionDetectorTests
         MotionChange started = Assert.Single(changes);
         Assert.True(started.Started);
         Assert.True(detector.Active);
-        Assert.InRange(started.At, Frame(25), Frame(25) + (MotionDetector.SampleEvery * 2));
+        Assert.Equal(Frame(25), started.At); // stamped at the first of the two hits: the first sample that saw the block
     }
 
     [Fact]
@@ -59,7 +59,7 @@ public sealed class MotionDetectorTests
                 changes.Add(change);
             }
 
-            if (detector.SamplesExamined > before && detector.LastChangedShare >= MotionDetector.MinChangedShare)
+            if (detector.SamplesExamined > before && detector.LastSampleHit)
             {
                 lastHit = Frame(n);
             }
@@ -133,6 +133,207 @@ public sealed class MotionDetectorTests
     }
 
     [Fact]
+    public void A_light_switch_followed_by_a_second_of_settling_starts_no_motion_and_a_walker_after_it_does()
+    {
+        var planes = new SyntheticPlanes();
+        MotionDetector detector = NewDetector();
+        var settlingShares = new List<float>();
+        var changes = new List<MotionChange>();
+
+        for (int n = 0; n < 250; n++)
+        {
+            // The light comes on at 2 s; over the next 0.4 s the exposure settles unevenly, first on the left two
+            // fifths of the picture, then on the next third, each change too partial to be a whole-frame change.
+            planes.Light = n < 50 ? 0 : 90;
+            planes.Patch = n switch
+            {
+                < 55 => null,
+                < 60 => (64, -60),
+                _ => (110, -60),
+            };
+            GreyPlane plane = n < 125 ? planes.Next() : planes.Next(block: Walker(n, fromFrame: 125));
+            long before = detector.SamplesExamined;
+            if (detector.Offer(Frame(n), plane) is { } change)
+            {
+                changes.Add(change);
+            }
+
+            if (n is 55 or 60 && detector.SamplesExamined > before)
+            {
+                settlingShares.Add(detector.LastChangedShare);
+                Assert.False(detector.LastSampleHit);
+            }
+        }
+
+        // Both settling samples changed enough to be hits, and two hits would have started motion; the settle
+        // window took them in as background instead. The walker five seconds later starts motion as usual.
+        Assert.Equal(2, settlingShares.Count);
+        Assert.All(settlingShares, share => Assert.True(share >= MotionDetector.MinChangedShare));
+        MotionChange started = Assert.Single(changes);
+        Assert.True(started.Started);
+        Assert.Equal(Frame(125), started.At);
+    }
+
+    [Fact]
+    public void An_uneven_brightness_change_from_a_gain_starts_no_motion()
+    {
+        var planes = new SyntheticPlanes();
+        MotionDetector detector = NewDetector();
+        float largestShare = 0;
+        byte[] before = [];
+        int differing = 0;
+
+        for (int n = 0; n < 250; n++)
+        {
+            // Exposure rises: bright surfaces gain far more grey levels than dark ones, so only part of the picture
+            // crosses the threshold, and not 60 % of it.
+            planes.Gain = n switch
+            {
+                < 50 => 1.0,
+                < 60 => 1.17,
+                _ => 1.25,
+            };
+            GreyPlane plane = planes.Next();
+            if (n == 49)
+            {
+                before = plane.Pixels.ToArray();
+            }
+            else if (n == 50)
+            {
+                ReadOnlySpan<byte> after = plane.Pixels.Span;
+                for (int i = 0; i < before.Length; i++)
+                {
+                    differing += Math.Abs(after[i] - before[i]) > MotionDetector.ThresholdFor(50) ? 1 : 0;
+                }
+            }
+
+            long samples = detector.SamplesExamined;
+            Assert.Null(detector.Offer(Frame(n), plane));
+            if (detector.SamplesExamined > samples)
+            {
+                largestShare = Math.Max(largestShare, detector.LastChangedShare);
+            }
+        }
+
+        // A plain difference would have seen a large part of the picture change; matched for brightness, nothing did.
+        Assert.InRange((float)differing / before.Length, 0.1f, MotionDetector.WholeFrameShare);
+        Assert.False(detector.Active);
+        Assert.True(largestShare < MotionDetector.MinChangedShare, $"share {largestShare}");
+    }
+
+    [Fact]
+    public void A_gap_in_the_frames_ends_motion_at_the_last_hit_plus_five_seconds_and_starts_the_background_again()
+    {
+        var planes = new SyntheticPlanes();
+        MotionDetector detector = NewDetector();
+        var changes = new List<MotionChange>();
+        DateTimeOffset lastHit = default;
+
+        for (int n = 0; n < 100; n++)
+        {
+            GreyPlane plane = n < 25 ? planes.Next() : planes.Next(block: Walker(n));
+            if (detector.Offer(Frame(n), plane) is { } change)
+            {
+                changes.Add(change);
+            }
+
+            lastHit = n % 5 == 0 && detector.LastSampleHit ? Frame(n) : lastHit;
+        }
+
+        Assert.True(detector.Active);
+
+        // A minute without frames (a reconnect). The scene has changed in it: a block now stands still elsewhere.
+        DateTimeOffset resumed = Frame(100) + TimeSpan.FromMinutes(1);
+        for (int k = 0; k < 250; k++)
+        {
+            if (detector.Offer(resumed + (FrameStep * k), planes.Next(block: (120, 20, 12, 30, 230))) is { } change)
+            {
+                changes.Add(change);
+            }
+        }
+
+        Assert.Equal(2, changes.Count);
+        Assert.False(changes[1].Started);
+        Assert.Equal(lastHit + MotionDetector.EndAfter, changes[1].At);
+        Assert.False(detector.Active); // the stale background was dropped: the standing block is no motion
+    }
+
+    [Fact]
+    public void A_short_gap_ends_motion_no_later_than_the_frames_resuming()
+    {
+        var planes = new SyntheticPlanes();
+        MotionDetector detector = NewDetector();
+        for (int n = 0; n < 100; n++)
+        {
+            detector.Offer(Frame(n), n < 25 ? planes.Next() : planes.Next(block: Walker(n)));
+        }
+
+        Assert.True(detector.Active);
+        DateTimeOffset resumed = Frame(99) + TimeSpan.FromSeconds(3);
+        MotionChange? ended = detector.Offer(resumed, planes.Next());
+
+        Assert.Equal(new MotionChange(false, resumed), ended);
+    }
+
+    [Fact]
+    public void Time_going_back_while_motion_is_active_ends_it_in_the_old_timeline()
+    {
+        var planes = new SyntheticPlanes();
+        MotionDetector detector = NewDetector();
+        MotionChange? started = null;
+        DateTimeOffset lastHit = default;
+        for (int n = 0; n < 100; n++)
+        {
+            MotionChange? change = detector.Offer(Frame(n), n < 25 ? planes.Next() : planes.Next(block: Walker(n)));
+            started ??= change;
+            lastHit = n % 5 == 0 && detector.LastSampleHit ? Frame(n) : lastHit;
+        }
+
+        Assert.NotNull(started);
+        Assert.True(detector.Active);
+
+        MotionChange? ended = detector.Offer(Frame(10), planes.Next());
+
+        Assert.NotNull(ended);
+        Assert.False(ended.Started);
+        Assert.Equal(lastHit + MotionDetector.EndAfter, ended.At);
+        Assert.True(ended.At > started.At);
+        Assert.False(detector.Active);
+    }
+
+    [Fact]
+    public void A_camera_masked_down_to_a_strip_still_needs_a_minimum_of_changed_pixels()
+    {
+        bool Starts(int blockSize, out float largestShare)
+        {
+            // Only rows 40 to 49 are watched: 1,600 pixels, of which 0.3 % is under 5.
+            var top = new Polygon([(0f, 0f), (1f, 0f), (1f, 0.44f), (0f, 0.44f)]);
+            var bottom = new Polygon([(0f, 0.56f), (1f, 0.56f), (1f, 1f), (0f, 1f)]);
+            MotionDetector detector = NewDetector(mask: MotionMask.From([top, bottom], SyntheticPlanes.Width, SyntheticPlanes.Height));
+            var planes = new SyntheticPlanes();
+            bool started = false;
+            largestShare = 0;
+            for (int n = 0; n < 250; n++)
+            {
+                (double, double, int, int, byte) block = (10 + (0.6 * n), 45 - (blockSize / 2), blockSize, blockSize, 230);
+                long before = detector.SamplesExamined;
+                started |= detector.Offer(Frame(n), planes.Next(block: block)) is { Started: true };
+                if (detector.SamplesExamined > before)
+                {
+                    largestShare = Math.Max(largestShare, detector.LastChangedShare);
+                }
+            }
+
+            return started;
+        }
+
+        // A 4 px speck (7 x 4 with its trail) is over 0.3 % of the strip, but under the floor of 0.1 % of the whole plane (14 pixels).
+        Assert.False(Starts(4, out float speckShare));
+        Assert.True(speckShare >= MotionDetector.MinChangedShare);
+        Assert.True(Starts(8, out _));
+    }
+
+    [Fact]
     public void Movement_inside_a_motion_mask_starts_no_motion()
     {
         var planes = new SyntheticPlanes();
@@ -159,7 +360,7 @@ public sealed class MotionDetectorTests
     }
 
     [Fact]
-    public void A_higher_sensitivity_starts_on_a_smaller_block()
+    public void A_higher_sensitivity_starts_on_a_fainter_blob()
     {
         bool StartsAt(int sensitivity)
         {
@@ -210,6 +411,31 @@ public sealed class MotionDetectorTests
         }
 
         Assert.Equal(50, fast.SamplesExamined);
+    }
+
+    [Fact]
+    public void Sampling_keeps_five_a_second_at_odd_frame_rates_and_with_jitter()
+    {
+        var planes = new SyntheticPlanes();
+
+        // 12 fps for ten seconds: a schedule anchored to the last frame would sample every 250 ms (40 times).
+        MotionDetector twelve = NewDetector();
+        for (int n = 0; n < 120; n++)
+        {
+            twelve.Offer(Start + TimeSpan.FromTicks(TimeSpan.TicksPerSecond * n / 12), planes.Next());
+        }
+
+        Assert.InRange(twelve.SamplesExamined, 49, 51);
+
+        // 25 fps whose frames arrive up to 15 ms early or late, from a fixed seed.
+        var random = new Random(7);
+        MotionDetector jittery = NewDetector();
+        for (int n = 0; n < 250; n++)
+        {
+            jittery.Offer(Frame(n) + TimeSpan.FromMilliseconds(random.Next(-15, 16)), planes.Next());
+        }
+
+        Assert.InRange(jittery.SamplesExamined, 49, 51);
     }
 
     [Fact]

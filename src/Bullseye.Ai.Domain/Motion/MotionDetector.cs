@@ -4,12 +4,24 @@ using Bullseye.Ai.Domain.Frames;
 namespace Bullseye.Ai.Domain.Motion;
 
 /// <summary>
-/// Server motion, tier 0 of the analysis cascade. Five times a second it compares the grey plane with a
-/// running background (alpha 0.05), marks the pixels that differ by more than the sensitivity's threshold, clears the
-/// motion mask, erodes once with a 3 × 3 square (so a thin strand or a lone noisy pixel counts for nothing) and takes
-/// the share of the unmasked pixels left. Motion starts when 2 of the last 3 samples reach
-/// <see cref="MinChangedShare"/> and ends <see cref="EndAfter"/> after the last one that did. A sample over
-/// <see cref="WholeFrameShare"/> (a light switched, IR switching, a PTZ move) is ignored and becomes the new background.
+/// Server motion, tier 0 of the analysis cascade. Five times a second, on a fixed schedule, it compares
+/// the grey plane with a running background (alpha 0.05). It marks the pixels that differ by more than the
+/// sensitivity's threshold, after the frame's overall brightness is matched to the background's (so a brightness
+/// change that is a gain, brighter surfaces changing more, is not movement). It clears the motion mask, erodes once with
+/// a 3 × 3 square (so a thin strand or a lone noisy pixel counts for nothing) and counts what is left.
+/// <list type="bullet">
+/// <item>A sample is a hit when what is left reaches <see cref="MinChangedShare"/> of the unmasked pixels, and at
+/// least <see cref="MinChangedFrameShare"/> of the whole plane, so a camera masked down to a strip is not
+/// oversensitive.</item>
+/// <item>Motion starts when 2 of the last 3 samples are hits, stamped at the first of them, and ends
+/// <see cref="EndAfter"/> after the last hit.</item>
+/// <item>A sample whose unmatched difference covers over <see cref="WholeFrameShare"/> (a light switched, IR
+/// switching, a PTZ move) is ignored and becomes the new background. For <see cref="SettleFor"/> after it, a sample
+/// that would be a hit is taken as the picture settling: it becomes the background and is not a hit. The first quiet
+/// sample closes the window early.</item>
+/// <item>A step back in time, or a gap over <see cref="MaxGap"/>, ends active motion at the last hit plus
+/// <see cref="EndAfter"/> (at the latest when the frames resume) and starts the background again.</item>
+/// </list>
 /// Integer arithmetic on bytes into arrays allocated when the plane size is first seen: a sample allocates nothing.
 /// Not thread-safe; one per camera.
 /// </summary>
@@ -18,10 +30,19 @@ public sealed class MotionDetector
     public static readonly TimeSpan SampleEvery = TimeSpan.FromMilliseconds(200);
     public static readonly TimeSpan EndAfter = TimeSpan.FromSeconds(5);
 
+    /// <summary>A longer silence between frames (10 samples) is a gap: the background is stale after it.</summary>
+    public static readonly TimeSpan MaxGap = TimeSpan.FromSeconds(2);
+
+    /// <summary>How long after a whole-frame change the picture may still be settling (exposure, IR cut filter).</summary>
+    public static readonly TimeSpan SettleFor = TimeSpan.FromSeconds(2);
+
     /// <summary>The share of unmasked pixels, after erosion, that makes a sample a hit (0.3 %).</summary>
     public const float MinChangedShare = 0.003f;
 
-    /// <summary>The share of unmasked pixels, before erosion, over which a sample is a whole-frame change (60 %).</summary>
+    /// <summary>The floor of a hit as a share of the whole plane, whatever the mask leaves (0.1 %).</summary>
+    public const float MinChangedFrameShare = 0.001f;
+
+    /// <summary>The share of unmasked pixels, before erosion and brightness matching, over which a sample is a whole-frame change (60 %).</summary>
     public const float WholeFrameShare = 0.6f;
 
     public const int MinSensitivity = 1, MaxSensitivity = 100;
@@ -39,8 +60,13 @@ public sealed class MotionDetector
     private byte[] _horizontal = [];
     private bool _seeded;
     private DateTimeOffset _lastSampleAt;
+    private DateTimeOffset _nextSampleAt;
     private DateTimeOffset _lastHitAt;
+    private DateTimeOffset? _settleUntil;
+
+    // The last three samples: bit 0 is the newest; the times go with the bits.
     private uint _history;
+    private DateTimeOffset _sample0, _sample1, _sample2;
 
     public MotionDetector(int sensitivity, MotionMask mask)
     {
@@ -52,11 +78,14 @@ public sealed class MotionDetector
 
     public bool Active { get; private set; }
 
-    /// <summary>The changed share of the last sample: after erosion, or before it for a whole-frame change.</summary>
+    /// <summary>The changed share of the last sample (of the unmasked pixels): after erosion, or before it for a whole-frame change.</summary>
     public float LastChangedShare { get; private set; }
 
-    /// <summary>The samples examined so far; frames between samples are not.</summary>
-    internal long SamplesExamined { get; private set; }
+    /// <summary>Whether the last sample was a hit.</summary>
+    public bool LastSampleHit { get; private set; }
+
+    /// <summary>The samples examined so far (for the meter); frames between samples are not.</summary>
+    public long SamplesExamined { get; private set; }
 
     /// <summary>The pixel threshold of a sensitivity: 40 grey levels at 1, falling evenly to 6 at 100.</summary>
     public static int ThresholdFor(int sensitivity)
@@ -84,59 +113,95 @@ public sealed class MotionDetector
         }
 
         bool backwards = _seeded && at < _lastSampleAt;
-        if (_seeded && !backwards && at - _lastSampleAt < SampleEvery)
+        bool gap = _seeded && !backwards && at - _lastSampleAt > MaxGap;
+        if (_seeded && !backwards && !gap && at < _nextSampleAt)
         {
             return null;
         }
 
+        // A fixed schedule: the next sample is due one period after this one was, unless the frames fell behind it.
+        _nextSampleAt = _seeded && !backwards && !gap && at - _nextSampleAt < SampleEvery
+            ? _nextSampleAt + SampleEvery
+            : at + SampleEvery;
         _lastSampleAt = at;
         SamplesExamined++;
 
-        if (!_seeded || backwards || plane.Width != _width || plane.Height != _height)
+        if (!_seeded || backwards || gap || plane.Width != _width || plane.Height != _height)
         {
-            // The first sample, a new size, or the timeline stepped back: start the background again from this frame.
-            Seed(plane);
-            _history = 0;
-            LastChangedShare = 0;
+            // The first sample, a new size, or a break in the timeline: the background is stale, so start it again
+            // from this frame, and end motion in the timeline it belongs to.
+            MotionChange? ended = null;
             if (Active)
             {
-                _lastHitAt = at;
+                DateTimeOffset end = _lastHitAt + EndAfter;
+                Active = false;
+                ended = new MotionChange(false, gap && at < end ? at : end);
             }
 
-            return null;
+            Seed(plane);
+            _history = 0;
+            _settleUntil = null;
+            LastChangedShare = 0;
+            LastSampleHit = false;
+            return ended;
         }
 
         int unmasked = _sizedMask.UnmaskedCount;
-        int raw = MarkAndLearn(plane.Pixels.Span);
         if (unmasked == 0)
         {
+            LoadBackground(plane.Pixels.Span);
             LastChangedShare = 0;
             return Record(at, hit: false);
         }
 
+        int raw = MarkAndLearn(plane.Pixels.Span);
         if (raw > unmasked * WholeFrameShare)
         {
-            // A light switch, IR switching or a PTZ move: no motion, and the new picture is the background.
+            // A light switch, IR switching or a PTZ move: no motion, the new picture is the background, and the
+            // samples that follow may still be the picture settling.
             LoadBackground(plane.Pixels.Span);
             _history = 0;
+            _settleUntil = at + SettleFor;
             LastChangedShare = (float)raw / unmasked;
+            LastSampleHit = false;
             return EndIfQuiet(at);
         }
 
-        LastChangedShare = (float)Erode() / unmasked;
-        return Record(at, LastChangedShare >= MinChangedShare);
+        int eroded = Erode();
+        LastChangedShare = (float)eroded / unmasked;
+        bool hit = eroded >= Math.Max(MinChangedShare * unmasked, MinChangedFrameShare * _width * _height);
+
+        if (_settleUntil is { } settleUntil)
+        {
+            if (at < settleUntil && hit)
+            {
+                LoadBackground(plane.Pixels.Span);
+                _history = 0;
+                LastSampleHit = false;
+                return EndIfQuiet(at);
+            }
+
+            _settleUntil = null;
+        }
+
+        return Record(at, hit);
     }
 
     private MotionChange? Record(DateTimeOffset at, bool hit)
     {
+        LastSampleHit = hit;
         _history = ((_history << 1) | (hit ? 1u : 0u)) & 0b111;
+        _sample2 = _sample1;
+        _sample1 = _sample0;
+        _sample0 = at;
         if (!Active)
         {
             if (BitOperations.PopCount(_history) >= 2)
             {
                 Active = true;
                 _lastHitAt = at;
-                return new MotionChange(true, at);
+                DateTimeOffset firstHit = (_history & 0b100) != 0 ? _sample2 : _sample1;
+                return new MotionChange(true, firstHit);
             }
 
             return null;
@@ -162,27 +227,46 @@ public sealed class MotionDetector
         return null;
     }
 
-    /// <summary>Marks the changed, unmasked pixels and moves the background towards the frame; returns the count marked.</summary>
+    /// <summary>
+    /// Marks the changed, unmasked pixels (after matching the frame's mean brightness to the background's) and moves the
+    /// background towards the frame. Returns the unmasked pixels that differ before the match, for the whole-frame rule.
+    /// </summary>
     private int MarkAndLearn(ReadOnlySpan<byte> pixels)
     {
         Span<int> background = _background;
         Span<byte> changed = _changed;
         ReadOnlySpan<bool> masked = _sizedMask.Masked;
         int threshold = _threshold;
-        int count = 0;
+
+        long frameSum = 0, backgroundSum = 0;
+        for (int i = 0; i < background.Length; i++)
+        {
+            if (!masked[i])
+            {
+                frameSum += pixels[i];
+                backgroundSum += background[i];
+            }
+        }
+
+        // The gain that brings the frame's mean to the background's, in 8.8 fixed point, held to 0.25..4.
+        int gain = frameSum == 0 ? 1 << FractionBits : (int)Math.Clamp(backgroundSum / frameSum, 64, 1024);
+        const int Half = 1 << (FractionBits - 1);
+
+        int raw = 0;
         for (int i = 0; i < background.Length; i++)
         {
             int pixel = pixels[i];
-            int fixedPixel = pixel << FractionBits;
             int learned = background[i];
-            int difference = Math.Abs(pixel - ((learned + (1 << (FractionBits - 1))) >> FractionBits));
-            byte mark = difference > threshold && !masked[i] ? (byte)1 : (byte)0;
+            int expected = (learned + Half) >> FractionBits;
+            int matched = Math.Min(255, ((pixel * gain) + Half) >> FractionBits);
+            bool counts = !masked[i];
+            byte mark = counts && Math.Abs(matched - expected) > threshold ? (byte)1 : (byte)0;
             changed[i] = mark;
-            count += mark;
-            background[i] = learned + ((fixedPixel - learned) / AlphaDivisor);
+            raw += counts && Math.Abs(pixel - expected) > threshold ? 1 : 0;
+            background[i] = learned + (((pixel << FractionBits) - learned) / AlphaDivisor);
         }
 
-        return count;
+        return raw;
     }
 
     /// <summary>One 3 × 3 erosion (outside the picture counts as unchanged); returns the pixels left.</summary>
@@ -245,5 +329,5 @@ public sealed class MotionDetector
     }
 }
 
-/// <summary>Server motion started (<paramref name="Started"/>) or ended, at the sample that decided it.</summary>
+/// <summary>Server motion started (<paramref name="Started"/>, at the first hit of the deciding samples) or ended (at the sample that decided it, or the last hit plus EndAfter across a break in time).</summary>
 public sealed record MotionChange(bool Started, DateTimeOffset At);
