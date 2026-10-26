@@ -198,6 +198,7 @@ public sealed unsafe class FfmpegDecoder : IDecoder
                 ffmpeg.av_frame_unref(_cpuFrame);
                 if (ffmpeg.av_hwframe_transfer_data(_cpuFrame, _frame, 0) < 0)
                 {
+                    Failures++;
                     ffmpeg.av_frame_unref(_frame);
                     continue;
                 }

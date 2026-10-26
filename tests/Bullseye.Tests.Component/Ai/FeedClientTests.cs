@@ -331,6 +331,26 @@ public sealed class FeedClientTests(ITestOutputHelper output) : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Disposing_the_client_in_order_logs_no_warning()
+    {
+        ScriptedFeedServer server = await ServerAsync();
+        var log = new ListLogger();
+        var client = new FeedClient(server.Client(), "test-token", _time, log, _meter);
+        client.SetCameras(["cam1"]);
+        client.Start();
+        ScriptedCall call = await server.NextCallAsync();
+        await call.AddedAsync("cam1");
+        await call.SendAsync(new Wire.FeedBatch { Codecs = { ScriptedCall.Codec("cam1") }, Packets = { ScriptedCall.Packet("cam1", 1) } });
+        Assert.Equal(2, (await TakeAsync(client.Feed("cam1")!, 2)).Count);
+
+        await client.DisposeAsync();
+        await call.Closed.Task.WaitAsync(Soon);
+
+        Assert.Empty(log.Entries.Where(entry => entry.Level >= Microsoft.Extensions.Logging.LogLevel.Warning).Select(entry => entry.Message));
+        Assert.Contains(log.Entries, entry => entry.Message.Contains("is open", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task A_call_that_ends_is_opened_again_with_its_cameras()
     {
         ScriptedFeedServer server = await ServerAsync();
@@ -470,6 +490,36 @@ public sealed class FeedClientTests(ITestOutputHelper output) : IAsyncDisposable
         }
 
         return client;
+    }
+
+    /// <summary>Keeps every line written, with its level.</summary>
+    private sealed class ListLogger : Microsoft.Extensions.Logging.ILogger
+    {
+        private readonly List<(Microsoft.Extensions.Logging.LogLevel Level, string Message)> _entries = [];
+
+        public IReadOnlyList<(Microsoft.Extensions.Logging.LogLevel Level, string Message)> Entries
+        {
+            get
+            {
+                lock (_entries)
+                {
+                    return [.. _entries];
+                }
+            }
+        }
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+
+        public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            lock (_entries)
+            {
+                _entries.Add((logLevel, formatter(state, exception)));
+            }
+        }
     }
 
     /// <summary>The media host in this process with its feed socket, recording CameraSim's two sub streams; the AI host's pid is this process.</summary>

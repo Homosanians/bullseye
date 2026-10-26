@@ -265,9 +265,9 @@ public sealed class FeedClient : IAsyncDisposable
                     await control.ConfigureAwait(false);
                 }
             }
-            catch (OperationCanceledException) when (stop.IsCancellationRequested)
+            catch (Exception) when (stop.IsCancellationRequested)
             {
-                // Disposed.
+                // Disposed. gRPC ends a cancelled call with its own RpcException (Cancelled), which is no failure to log.
             }
             catch (Exception error) when (error is not OutOfMemoryException)
             {
