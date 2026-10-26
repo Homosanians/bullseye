@@ -11,7 +11,7 @@ import { CameraSettingsContext } from '../devices/CameraClockCard';
 import { FIT_CHOICES, FIT_INFO } from '../liveOptions';
 import { StreamTunePanel } from '../StreamTune';
 import { settingDefault } from '../../api/settingDefaults';
-import { EventKindsCard, eventRecordPaths } from './EventKindSettings';
+import { EventTypeSettings, eventRecordPaths } from './EventKindSettings';
 import { PtzSettings } from './PtzSettings';
 import { ChoiceSetting, OnOffSetting } from './fields';
 import { SaveBar, ScopeLoading, SectionForm } from './SectionForm';
@@ -198,7 +198,9 @@ export function CameraPanel({
                 <SettingGroup title="Recording" className={styles.panelSection}>
                   <RecordingRows scope={scope} layer="camera" />
                 </SettingGroup>
-                <EventKindsCard scope={scope} layer="camera" className={styles.panelSection} />
+                <SettingGroup title="Events" className={styles.panelSection}>
+                  <EventTypeSettings scope={scope} layer="camera" />
+                </SettingGroup>
                 <SettingGroup title="Live view" className={styles.panelSection}>
                   <ChoiceSetting
                     scope={scope}

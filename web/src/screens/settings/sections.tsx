@@ -27,7 +27,7 @@ import { FlaskConical } from 'lucide-react';
 import { applyThemeChoice, useTheme, type ThemeChoice } from '../../theme';
 import { formatLastEvent } from '../format';
 import { CountedEvents } from './CountedEvents';
-import { EventKindsCard } from './EventKindSettings';
+import { EventTypeSettings } from './EventKindSettings';
 import { AutomaticRetentionRows } from './RetentionAutomatic';
 import { StorageOverview } from './StorageOverview';
 import { formatBytes as formatSize } from '../dashboardFacts';
@@ -222,12 +222,9 @@ export function RecordingEventsCard({ scope }: SectionProps) {
   return (
     <SettingGroup title="Events">
       <CountedEvents scope={scope} layer="global" />
+      <EventTypeSettings scope={scope} layer="global" />
     </SettingGroup>
   );
-}
-
-export function RecordingKindsCard({ scope }: SectionProps) {
-  return <EventKindsCard scope={scope} layer="global" />;
 }
 
 export function RecordingSection({ scope }: SectionProps) {
@@ -235,7 +232,6 @@ export function RecordingSection({ scope }: SectionProps) {
     <SectionForm scope={scope} name="Recording">
       <RecordingMainCard scope={scope} />
       <RecordingEventsCard scope={scope} />
-      <RecordingKindsCard scope={scope} />
       <RecordingAdvancedCard scope={scope} />
     </SectionForm>
   );

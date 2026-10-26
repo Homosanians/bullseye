@@ -22,7 +22,6 @@ import {
   LogsCard,
   RecordingAdvancedCard,
   RecordingEventsCard,
-  RecordingKindsCard,
   RecordingMainCard,
   RetentionCard,
   SpaceCard,
@@ -134,8 +133,6 @@ export function CardView({
       return <GeneralPrivacyCard scope={scope} />;
     case 'recording.main':
       return <RecordingMainCard scope={scope} />;
-    case 'recording.kinds':
-      return <RecordingKindsCard scope={scope} />;
     case 'recording.events':
       return <RecordingEventsCard scope={scope} />;
     case 'recording.advanced':

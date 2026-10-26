@@ -48,7 +48,7 @@ const patches = (calls: string[]) => calls.filter((call) => call.startsWith('PAT
 
 async function kindsCard() {
   const form = await screen.findByRole('form', { name: 'Recording' });
-  return within(form).findByRole('region', { name: 'Event types' });
+  return within(form).findByRole('region', { name: 'Events' });
 }
 
 async function openCamera(user: ReturnType<typeof userEvent.setup>, name: string) {
@@ -57,7 +57,7 @@ async function openCamera(user: ReturnType<typeof userEvent.setup>, name: string
   const panel = await screen.findByRole('complementary', { name });
   await user.click(within(panel).getByRole('tab', { name: 'Settings' }));
   const form = await within(panel).findByRole('form', { name: `${name} settings` });
-  const card = await within(form).findByRole('region', { name: 'Event types' });
+  const card = await within(form).findByRole('region', { name: 'Events' });
   return { panel, form, card };
 }
 
@@ -72,11 +72,13 @@ test('the Recording page lists every alarm type the cameras sent, each recorded,
   const headings = within(card)
     .getAllByRole('heading', { level: 3 })
     .map((heading) => heading.textContent);
-  expect(headings).toEqual(['Event types']);
+  expect(headings).toContain('Event types');
+  expect(headings).not.toContain('Camera status');
   // Gate sent its processor load, a restart and a clock sync: diagnostics, which have no switch.
   const names = within(card)
     .getAllByRole('checkbox')
-    .map((box) => box.getAttribute('aria-label'));
+    .map((box) => box.getAttribute('aria-label'))
+    .filter((name) => name?.startsWith('Record '));
   expect(names).toEqual([
     'Record Motion',
     'Record Person',
@@ -161,7 +163,7 @@ test('an alarm type no camera has sent is not listed', async () => {
   expect(within(card).queryByRole('checkbox', { name: 'Record Line crossing' })).toBeNull();
 });
 
-test('the alarm types are named and ordered as Search does, two sources kept apart, and status left out', () => {
+test('the alarm types are labelled and ordered by the shared event words, two sources kept apart, and status left out', () => {
   const classes = new Map([
     ['onvif_profile_t.vendor.Monitoring/ProcessorUsage', 'status' as const],
     ['onvif_profile_t.motion', 'alarm' as const],

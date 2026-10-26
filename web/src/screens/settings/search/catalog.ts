@@ -43,7 +43,6 @@ export const CARD_IDS = [
   'general.privacy',
   'recording.main',
   'recording.events',
-  'recording.kinds',
   'recording.advanced',
   'storage.space',
   'storage.advanced',
@@ -106,12 +105,6 @@ export const SEARCH_CARDS: Readonly<Record<CardId, SearchCard>> = {
     id: 'recording.events',
     page: ['Recording'],
     title: 'Events',
-    href: `${settings}/recording`,
-  },
-  'recording.kinds': {
-    id: 'recording.kinds',
-    page: ['Recording'],
-    title: 'Event types',
     href: `${settings}/recording`,
   },
   'recording.advanced': {
@@ -326,7 +319,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   {
     // One row per kind the server lists (`events.record.<source>.<kind>`), each labelled by its kind.
     key: 'events.record.*',
-    card: 'recording.kinds',
+    card: 'recording.events',
     label: 'Event types',
     family: true,
     options: ['Record'],

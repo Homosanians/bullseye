@@ -58,7 +58,7 @@ test('turning Motion off for Gate stops its new motion marks and leaves its othe
   await page.getByRole('table', { name: 'Cameras' }).getByRole('button', { name: 'Gate' }).click();
   const panel = page.getByRole('complementary', { name: 'Gate' });
   await panel.getByRole('tab', { name: 'Settings' }).click();
-  const kinds = panel.getByRole('region', { name: 'Event types' });
+  const kinds = panel.getByRole('region', { name: 'Events' });
   await expect(kinds.getByText('Uses global (On)').first()).toBeVisible();
   await kinds.getByRole('checkbox', { name: 'Record Motion' }).uncheck();
   await panel.getByRole('button', { name: 'Save' }).click();

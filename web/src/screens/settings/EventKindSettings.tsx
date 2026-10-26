@@ -1,5 +1,5 @@
 import { Checkbox } from '../../components/Checkbox';
-import { SettingGroup, SettingNote, SettingRow } from '../../components/SettingRow';
+import { SettingNote, SettingRow, SettingSubheading } from '../../components/SettingRow';
 import type { EventClass } from '../../api/types';
 import { CAMERA_GROUP, groupedKinds, type GroupedKind } from '../../events/eventWords';
 import { useEventKinds } from '../../events/useKindClasses';
