@@ -184,7 +184,22 @@ public static class PtzApi
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
     }
 
+    /// <summary>The PTZ client header as the API document shows it.</summary>
+    private static readonly OptionalHeaderMetadata ClientHeaderDoc = new(
+        ClientHeader,
+        "The browser tab the command comes from: up to 64 letters, digits and dashes, made once per tab (\"ptz-test\" is reserved). Every control of one tab is one holder of the camera's PTZ lease.");
+
+    /// <summary>What every PTZ write says in the API document (PTZ round 2).</summary>
+    private const string WriteContract =
+        "A PTZ command through the camera's lease. The holder is the signed-in person and the tab named in X-Bullseye-Ptz-Client; a manual lease lasts 15 s without a command. "
+        + "409 ptz-busy: someone of equal or higher priority holds the camera, or an action that must not be cut short runs; heldBy is person, rule, test (a PTZ self-test), action (another action of the box) or system, sameUser is true for the same person, retryAfterSeconds the longest to wait. "
+        + "A command that a stop or a newer command of the same person took over answers 200 with superseded true; one that ran past its own limit is 504 camera-unreachable. "
+        + "503 ptz-unavailable: the camera's PTZ loop is being made again.";
+
     private static RouteHandlerBuilder Write(RouteHandlerBuilder route, string name) => route
+        .WithMetadata(ClientHeaderDoc)
+        .WithDescription(WriteContract)
+        .ProducesProblem(StatusCodes.Status504GatewayTimeout)
         .WithName(name).WithTags("PTZ")
         .RequireAccess(AccessAction.ControlPtz)
         .Produces<PtzActionModel>()

@@ -486,6 +486,20 @@ public static class ControlApp
                         },
                     };
                 }
+
+                // A request header a route reads itself (the PTZ client of round 2), documented as an optional parameter.
+                foreach (OptionalHeaderMetadata header in context.Description.ActionDescriptor.EndpointMetadata.OfType<OptionalHeaderMetadata>())
+                {
+                    operation.Parameters ??= [];
+                    operation.Parameters.Add(new Microsoft.OpenApi.OpenApiParameter
+                    {
+                        Name = header.Name,
+                        In = Microsoft.OpenApi.ParameterLocation.Header,
+                        Required = false,
+                        Description = header.Description,
+                        Schema = new Microsoft.OpenApi.OpenApiSchema { Type = Microsoft.OpenApi.JsonSchemaType.String },
+                    });
+                }
             });
         });
         builder.Services.ConfigureHttpJsonOptions(json =>
