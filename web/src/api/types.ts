@@ -415,6 +415,8 @@ export interface StreamEncoder {
   current: EncoderValues | null;
   options: CodecOptions[];
   adjustable: boolean;
+  /** True when the camera uses this stream's encoder setting for another stream too: a change affects both. */
+  shared?: boolean;
   notes: string[];
 }
 

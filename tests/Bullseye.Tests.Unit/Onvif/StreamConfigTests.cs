@@ -279,6 +279,111 @@ public class StreamConfigTests
     }
 
     [Fact]
+    public async Task A_camera_that_lists_every_encoder_configuration_gives_the_sub_stream_its_own_values()
+    {
+        SimulatedCamera camera = SimulatedCamera.Cam2 with { ListsEveryEncoderConfiguration = true };
+        (StreamConfig config, _) = await ConfigFor(camera);
+
+        EncoderSettings sub = await config.GetCurrentAsync("sub", None);
+        EncoderSettings main = await config.GetCurrentAsync("main", None);
+
+        Assert.Equal((640, 360), (sub.Width, sub.Height));
+        Assert.Equal((1280, 720), (main.Width, main.Height));
+    }
+
+    [Fact]
+    public async Task Setting_the_sub_stream_of_a_camera_that_lists_every_configuration_leaves_the_main_stream_alone()
+    {
+        SimulatedCamera camera = SimulatedCamera.Cam2 with { ListsEveryEncoderConfiguration = true };
+        (StreamConfig config, _) = await ConfigFor(camera);
+        EncoderSettings mainBefore = await config.GetCurrentAsync("main", None);
+
+        EncoderSettings after = (await config.ApplyAsync("sub", new EncoderSettings(FrameRate: 10), None))!;
+
+        Assert.Equal((640, 360, 10), (after.Width, after.Height, after.FrameRate));
+        Assert.Equal(mainBefore, await config.GetCurrentAsync("main", None));
+    }
+
+    [Fact]
+    public async Task A_camera_that_lists_only_its_first_configuration_gives_the_sub_stream_none_and_changes_nothing()
+    {
+        (StreamConfig config, _) = await ConfigFor(SimulatedCamera.Cam2 with { ListsOnlyFirstEncoderConfiguration = true });
+
+        await Assert.ThrowsAsync<OnvifException>(() => config.GetCurrentAsync("sub", None));
+        await Assert.ThrowsAsync<OnvifException>(() => config.ApplyAsync("sub", new EncoderSettings(FrameRate: 10), None));
+        Assert.Equal(1280, (await config.GetCurrentAsync("main", None)).Width);
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task A_profile_that_names_no_encoder_or_whose_profile_list_is_refused_is_not_read(bool namesNone, bool refuses)
+    {
+        (StreamConfig config, _) = await ConfigFor(SimulatedCamera.Cam2 with { Media2ProfilesNameNoEncoder = namesNone, RefusesMedia2Profiles = refuses });
+
+        OnvifException error = await Assert.ThrowsAsync<OnvifException>(() => config.GetCurrentAsync("sub", None));
+
+        Assert.NotNull(error);
+    }
+
+    [Fact]
+    public async Task A_set_is_not_sent_when_the_profile_says_the_configuration_is_not_its_own()
+    {
+        var responder = new OnvifResponder(SimulatedCamera.Cam2, _time);
+        int profileLists = 0;
+        bool set = false;
+        var handler = new HookedHandler(new SimulatedCameraHandler(responder), (body, _) =>
+        {
+            set |= body.Contains("SetVideoEncoderConfiguration", StringComparison.Ordinal);
+
+            // The first list (the read's) is true; the check before the set is told another token.
+            if (body.Contains("<Type>VideoEncoder</Type>", StringComparison.Ordinal) && ++profileLists == 2)
+            {
+                return Task.FromResult<HttpResponseMessage?>(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+                {
+                    Content = new StringContent(
+                        """<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:tr2="http://www.onvif.org/ver20/media/wsdl"><s:Body><tr2:GetProfilesResponse><tr2:Profiles token="sub"><tr2:Configurations><tr2:VideoEncoder token="enc_other"/></tr2:Configurations></tr2:Profiles></tr2:GetProfilesResponse></s:Body></s:Envelope>""",
+                        System.Text.Encoding.UTF8,
+                        "application/soap+xml"),
+                });
+            }
+
+            return Task.FromResult<HttpResponseMessage?>(null);
+        });
+#pragma warning disable CA2000 // The client lives as long as the test.
+        var client = new OnvifClient(new HttpClient(handler), Device, _time, NullLogger<OnvifClient>.Instance);
+#pragma warning restore CA2000
+        await client.SyncClockAsync(None);
+        client.SetCredentials("viewer", "sim-password");
+        var config = new StreamConfig(client, (await client.FindMediaServiceAsync(None))!, await client.GetMedia2ServiceAsync(None));
+        await config.GetOptionsAsync("sub", None);
+
+        await Assert.ThrowsAsync<OnvifException>(() => config.ApplyAsync("sub", new EncoderSettings(FrameRate: 10), None));
+
+        Assert.False(set);
+    }
+
+    [Fact]
+    public async Task An_encoder_configuration_used_by_more_than_one_profile_is_said_to_be_shared()
+    {
+        Assert.True(await (await ConfigFor(SimulatedCamera.Cam2 with { SharedEncoderConfiguration = true })).Config.IsSharedAsync("sub", None));
+        Assert.True(await (await ConfigFor(SimulatedCamera.Open with { SharedEncoderConfiguration = true })).Config.IsSharedAsync("sub", None));
+        Assert.False(await (await ConfigFor(SimulatedCamera.Cam2)).Config.IsSharedAsync("sub", None));
+    }
+
+    [Fact]
+    public async Task A_camera_whose_options_list_no_resolution_offers_none_and_still_reports_the_one_it_holds()
+    {
+        (StreamConfig config, _) = await ConfigFor(SimulatedCamera.Cam2 with { OffersNoResolutions = true });
+
+        EncoderCapabilities offered = await config.GetOptionsAsync("sub", None);
+        EncoderSettings current = await config.GetCurrentAsync("sub", None);
+
+        Assert.All(offered.Codecs, codec => Assert.Empty(codec.Resolutions));
+        Assert.Equal((640, 360), (current.Width, current.Height));
+    }
+
+    [Fact]
     public void A_request_is_worded_from_its_own_values_and_never_from_a_cameras_words()
     {
         Assert.Equal("2560×1440 at 25 fps for H.265", EncoderWords.Describe(new EncoderSettings("H265", 2560, 1440, 25)));

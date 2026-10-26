@@ -11201,6 +11201,10 @@
             "items": {
               "type": "string"
             }
+          },
+          "shared": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
