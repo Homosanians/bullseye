@@ -45,33 +45,62 @@ public sealed class PtzLatencyTests(ITestOutputHelper output)
         return (await ptz.GetStatusAsync(CancellationToken.None)).Position!.Value;
     }
 
-    private sealed record Numbers(TimeSpan Cold, TimeSpan Move, TimeSpan DirectionChange, TimeSpan StopAfterMove, TimeSpan Stop);
+    /// <summary>
+    /// One phase: its wall time, the camera's own answer to the send it ended with (the round trip the box measured), and the box's share, the rest. The camera's
+    /// share is the camera's (on a loaded machine the simulator answers late too); the box's share is what this box adds.
+    /// </summary>
+    private sealed record Phase(TimeSpan Wall, TimeSpan Camera)
+    {
+        public TimeSpan Box => Wall - Camera < TimeSpan.Zero ? TimeSpan.Zero : Wall - Camera;
 
-    /// <summary>The five timings of one camera: a cold first move (opens the session), a warm move, a move that changes direction at once, a stop right after a move, a stop alone.</summary>
+        /// <summary>Where the box says its time went (prepare: the lease and the session; queue: the camera's loop; send: the round trip).</summary>
+        public PtzTiming? Timing { get; init; }
+
+        public override string ToString() =>
+            $"{Wall.TotalMilliseconds:F0} ms (camera {Camera.TotalMilliseconds:F0}, box {Box.TotalMilliseconds:F0}{(Timing is { } timing ? "; " + PtzApi.ServerTiming(timing) : string.Empty)})";
+    }
+
+    private sealed record Numbers(Phase Cold, Phase Move, Phase DirectionChange, Phase StopAfterMove, Phase Stop);
+
+    /// <summary>The five phases of one camera: a cold first move (opens the session), a warm move, a move that changes direction at once, a stop right after a move, a stop alone.</summary>
     private async Task<Numbers> MeasureAsync(string label, Uri deviceService)
     {
         using PtzRig rig = await PtzRig.OpenAsync(deviceService);
         PtzService service = rig.Service;
-        TimeSpan cold = await TimeAsync(() => service.MoveAsync(PtzRig.CameraId, Person, 1, 0, 0, TimeSpan.FromMilliseconds(1000), CancellationToken.None));
+        async Task<Phase> PhaseAsync(Func<Task<PtzActionResult>> work)
+        {
+            PtzActionResult? result = null;
+            TimeSpan wall = await TimeAsync(async () => result = await work());
+            return new Phase(wall, rig.RoundTrips.Last(PtzRig.CameraId)?.Took ?? TimeSpan.Zero) { Timing = result?.Timing };
+        }
+
+        Phase cold = await PhaseAsync(() => service.MoveAsync(PtzRig.CameraId, Person, 1, 0, 0, TimeSpan.FromMilliseconds(1000), CancellationToken.None));
         await service.StopAsync(PtzRig.CameraId, Person, CancellationToken.None);
         await Task.Delay(400);
 
-        TimeSpan move = await TimeAsync(() => service.MoveAsync(PtzRig.CameraId, Person, 1, 0, 0, TimeSpan.FromMilliseconds(1000), CancellationToken.None));
-        TimeSpan change = await TimeAsync(() => service.MoveAsync(PtzRig.CameraId, Person, 0, 1, 0, TimeSpan.FromMilliseconds(1000), CancellationToken.None));
-        TimeSpan stopAfter = await TimeAsync(() => service.StopAsync(PtzRig.CameraId, Person, CancellationToken.None));
+        Phase move = await PhaseAsync(() => service.MoveAsync(PtzRig.CameraId, Person, 1, 0, 0, TimeSpan.FromMilliseconds(1000), CancellationToken.None));
+        Phase change = await PhaseAsync(() => service.MoveAsync(PtzRig.CameraId, Person, 0, 1, 0, TimeSpan.FromMilliseconds(1000), CancellationToken.None));
+        Phase stopAfter = await PhaseAsync(() => service.StopAsync(PtzRig.CameraId, Person, CancellationToken.None));
         await Task.Delay(400);
 
         await service.MoveAsync(PtzRig.CameraId, Person, -1, 0, 0, TimeSpan.FromMilliseconds(1000), CancellationToken.None);
         await Task.Delay(400);
-        PtzActionResult? stopped = null;
-        TimeSpan stop = await TimeAsync(async () => stopped = await service.StopAsync(PtzRig.CameraId, Person, CancellationToken.None));
+        Phase stop = await PhaseAsync(() => service.StopAsync(PtzRig.CameraId, Person, CancellationToken.None));
 
         var numbers = new Numbers(cold, move, change, stopAfter, stop);
         output.WriteLine(
-            $"PTZ latency {label}: cold move {numbers.Cold.TotalMilliseconds:F0} ms, warm move {numbers.Move.TotalMilliseconds:F0} ms, "
-            + $"direction change {numbers.DirectionChange.TotalMilliseconds:F0} ms, stop right after a move {numbers.StopAfterMove.TotalMilliseconds:F0} ms, stop alone {numbers.Stop.TotalMilliseconds:F0} ms "
-            + $"(the box's {PtzApi.ServerTiming(stopped!.Timing!)}; the camera's last answer {rig.RoundTrips.Last(PtzRig.CameraId)?.Took.TotalMilliseconds:F0} ms)");
+            $"PTZ latency {label}: cold move {numbers.Cold}, warm move {numbers.Move}, direction change {numbers.DirectionChange}, "
+            + $"stop right after a move {numbers.StopAfterMove}, stop alone {numbers.Stop}");
         return numbers;
+    }
+
+    /// <summary>What the box may add to each warm phase, over the camera's own answer.</summary>
+    private static void AssertBoxShare(Numbers numbers, TimeSpan share)
+    {
+        foreach ((string name, Phase phase) in new[] { ("warm move", numbers.Move), ("direction change", numbers.DirectionChange), ("stop after a move", numbers.StopAfterMove), ("stop alone", numbers.Stop) })
+        {
+            Assert.True(phase.Box < share, $"{name}: {phase}");
+        }
     }
 
     [OnvifSimulatorFact]
@@ -79,10 +108,9 @@ public sealed class PtzLatencyTests(ITestOutputHelper output)
     {
         Numbers fast = await MeasureAsync("fast", OnvifSim.PtzDeviceService(0));
 
-        Assert.True(fast.Move < TimeSpan.FromMilliseconds(300), $"warm move {fast.Move.TotalMilliseconds:F0} ms");
-        Assert.True(fast.DirectionChange < TimeSpan.FromMilliseconds(300), $"direction change {fast.DirectionChange.TotalMilliseconds:F0} ms");
-        Assert.True(fast.StopAfterMove < TimeSpan.FromMilliseconds(300), $"stop after a move {fast.StopAfterMove.TotalMilliseconds:F0} ms");
-        Assert.True(fast.Stop < TimeSpan.FromMilliseconds(300), $"stop {fast.Stop.TotalMilliseconds:F0} ms");
+        // The box's share of each phase, not the wall time: the simulator behind Docker's port forwarding on a loaded machine answers in hundreds of
+        // milliseconds at times (PTZ round 2 review), which is not this box's to answer for.
+        AssertBoxShare(fast, TimeSpan.FromMilliseconds(300));
     }
 
     [OnvifSimulatorFact]
@@ -90,12 +118,14 @@ public sealed class PtzLatencyTests(ITestOutputHelper output)
     {
         Numbers slow = await MeasureAsync("slow (the camera takes 1500 ms over each request)", OnvifSim.PtzSlowHttpsDeviceService);
 
-        // Half a second over the camera's own time: the box adds tens of milliseconds, and a loaded machine must not make this flaky.
-        TimeSpan allowed = SlowAnswer + TimeSpan.FromMilliseconds(500);
-        Assert.True(slow.Move < allowed, $"warm move {slow.Move.TotalMilliseconds:F0} ms");
-        Assert.True(slow.DirectionChange < allowed, $"direction change {slow.DirectionChange.TotalMilliseconds:F0} ms");
-        Assert.True(slow.StopAfterMove < allowed, $"stop after a move {slow.StopAfterMove.TotalMilliseconds:F0} ms");
-        Assert.True(slow.Stop < allowed, $"stop {slow.Stop.TotalMilliseconds:F0} ms");
+        // The camera's own time is its own (and longer on a loaded machine); the box's share is bounded, with room for a loaded machine.
+        AssertBoxShare(slow, TimeSpan.FromMilliseconds(500));
+        Assert.True(slow.Move.Camera >= SlowAnswer - TimeSpan.FromMilliseconds(50), $"the slow camera answered in {slow.Move.Camera.TotalMilliseconds:F0} ms: not the slow camera?");
+
+        // The first move opens the camera: the clock, then two rounds of requests asked together, then the move (PTZ round 2 review: five requests in a
+        // row came before the move), so four of the camera's round trips, and one more for the second connection the requests asked together need (a TLS
+        // handshake on this HTTPS camera).
+        Assert.True(slow.Cold.Wall < (slow.Move.Camera * 5) + TimeSpan.FromMilliseconds(500), $"cold move: {slow.Cold}, more than five of the camera's round trips");
     }
 
     [OnvifSimulatorFact]

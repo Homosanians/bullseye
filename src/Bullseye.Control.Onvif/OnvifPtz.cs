@@ -20,6 +20,9 @@ public sealed class OnvifPtz : IPtz
     /// <summary>The profile token the PTZ is driven through.</summary>
     public string ProfileToken => _profile;
 
+    /// <summary>The address of the PTZ service it is driven through.</summary>
+    public Uri Service => _service;
+
     public Task ContinuousMoveAsync(double pan, double tilt, double zoom, TimeSpan timeout, CancellationToken cancellationToken) =>
         _client.CallAsync(_service, PtzMessages.ContinuousMoveFor(_profile, Node, pan, tilt, zoom, timeout), cancellationToken);
 

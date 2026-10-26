@@ -140,8 +140,8 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
     private long _batchStopSeq;
     private ITimer? _tick;
 
-    /// <summary>The move being sent now, cancelled by a stop posted meanwhile (written by the loop, cancelled by any thread).</summary>
-    private CancellationTokenSource? _sendingMove;
+    /// <summary>The move being sent now, cancelled by a stop or a turn posted meanwhile (written by the loop, cancelled by any thread).</summary>
+    private SendingMove? _sendingMove;
 
     /// <summary>When the camera was first sent a move after it was last stopped: a person's stop keeps it moving for the minimum from here. Belongs to the loop.</summary>
     private long? _runStartedAt;
@@ -403,8 +403,33 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
         {
             // Stop pre-empts (PTZ round 2): a move still waiting for a slow camera's answer is given up on, so that the stop goes out now and not after it. It may
             // still land, so the loop sends one more stop after this one.
-            CancelQuietly(Volatile.Read(ref _sendingMove));
+            CancelQuietly(Volatile.Read(ref _sendingMove)?.Cancel);
         }
+
+        if (command is MotionCommand motion && Volatile.Read(ref _sendingMove) is { } sending && Turns(sending.Velocity, motion))
+        {
+            // A turn pre-empts too (PTZ round 2 review): a person who turns the joystick is not kept waiting for a slow camera's answer to the old
+            // direction. The new one goes out at once; if the old one lands after it, the page's resend of the held move (every 300 ms) puts it right.
+            sending.ByMove = true;
+            CancelQuietly(sending.Cancel);
+        }
+    }
+
+    /// <summary>True when <paramref name="next"/> goes another way than <paramref name="sent"/> on some axis (a sign that differs, or an axis that starts or stops); a change of speed alone is no turn.</summary>
+    private static bool Turns(PtzVelocity sent, MotionCommand next)
+    {
+        static bool Differ(double a, double b) => Math.Sign(a) != Math.Sign(b);
+        return Differ(sent.Zoom, next.Zoom) || (next.Pan is { } pan && next.Tilt is { } tilt && (Differ(sent.Pan, pan) || Differ(sent.Tilt, tilt)));
+    }
+
+    /// <summary>A move being sent now: its cancellation (by a stop or a turn posted meanwhile), what it asks for, and whether a turn cancelled it.</summary>
+    private sealed class SendingMove(CancellationTokenSource cancel, PtzVelocity velocity)
+    {
+        public CancellationTokenSource Cancel { get; } = cancel;
+
+        public PtzVelocity Velocity { get; } = velocity;
+
+        public volatile bool ByMove;
     }
 
     /// <summary>True while a script that does not yield to moves runs or waits: a move that is not taken in time is then turned away as busy.</summary>
@@ -832,7 +857,8 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
         long sendStarted = _time.GetTimestamp();
         PtzVelocity sending = _velocity;
         using var preempt = new CancellationTokenSource();
-        Volatile.Write(ref _sendingMove, preempt);
+        var current = new SendingMove(preempt, sending);
+        Volatile.Write(ref _sendingMove, current);
         if (Interlocked.Read(ref _stopSeq) != _batchStopSeq)
         {
             // A stop was posted while this was being decided: it is not to wait for this move's answer either.
@@ -860,9 +886,13 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
         }
         catch (Exception error) when (preempt.IsCancellationRequested && error is OperationCanceledException or TimeoutException)
         {
-            // A stop took its place while the camera was slow to answer: the move is superseded, not failed, and the stop that follows is sent twice, since the
-            // move can still arrive after the first.
-            _extraStops = 1;
+            // A stop or a turn took its place while the camera was slow to answer: the move is superseded, not failed. After a stop, the stop is sent
+            // twice, since the move can still arrive after the first; after a turn, the newer move goes out next, and the camera may still be moving.
+            if (!current.ByMove || Interlocked.Read(ref _stopSeq) != _batchStopSeq)
+            {
+                _extraStops = 1;
+            }
+
             newest.Done.TrySetResult(false);
         }
         catch (Exception error)

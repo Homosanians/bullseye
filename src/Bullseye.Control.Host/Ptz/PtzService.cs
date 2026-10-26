@@ -936,13 +936,20 @@ public sealed partial class PtzService(
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(limit.Token, cancellationToken);
         try
         {
-            return await call(linked.Token).ConfigureAwait(false);
+            T answer = await call(linked.Token).ConfigureAwait(false);
+            sessions.Answered(cameraId);
+            return answer;
         }
         catch (OnvifException error)
         {
             if (error.IsLoginRefused || error.Failure == OnvifFailure.Unreachable)
             {
                 sessions.Invalidate(cameraId);
+            }
+            else
+            {
+                // A session opened from a kept plan that the camera turns down at once no longer holds (PTZ round 2).
+                sessions.Failed(cameraId);
             }
 
             throw Map(error, operation);

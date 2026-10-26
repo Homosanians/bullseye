@@ -376,20 +376,38 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task Moves_that_queue_behind_a_slow_send_come_to_the_newest_alone()
+    public async Task Speed_changes_that_queue_behind_a_slow_send_come_to_the_newest_alone()
     {
         _camera.MoveIgnores = new TaskCompletionSource();
         Task<bool> first = Actor.MoveAsync(new PtzVelocity(1, 0, 0), Half, 1, CancellationToken.None);
         await HungAsync();
 
-        Task<bool> second = Actor.MoveAsync(new PtzVelocity(0, 1, 0), Half, 1, CancellationToken.None);
-        Task<bool> third = Actor.MoveAsync(new PtzVelocity(-1, 0, 0), Half, 1, CancellationToken.None);
+        // The same way, faster: no turn, so the slow answer is waited for and only the newest goes out after it.
+        Task<bool> second = Actor.MoveAsync(new PtzVelocity(0.5, 0, 0), Half, 1, CancellationToken.None);
+        Task<bool> third = Actor.MoveAsync(new PtzVelocity(0.8, 0, 0), Half, 1, CancellationToken.None);
         _camera.MoveIgnores.SetResult();
 
         Assert.True(await first.WaitAsync(TimeSpan.FromSeconds(30)));
         Assert.False(await second.WaitAsync(TimeSpan.FromSeconds(30)));
         Assert.True(await third.WaitAsync(TimeSpan.FromSeconds(30)));
+        Assert.Equal([new PtzVelocity(1, 0, 0), new PtzVelocity(0.8, 0, 0)], _camera.Moves.ToArray());
+    }
+
+    [Fact]
+    public async Task A_turn_goes_out_at_once_without_waiting_for_a_slow_camera_to_answer_the_old_direction()
+    {
+        // The camera takes the move and does not answer (the review of round 2: a direction change waited one round trip of a slow camera).
+        _camera.MoveIgnores = new TaskCompletionSource();
+        Task<bool> first = Actor.MoveAsync(new PtzVelocity(1, 0, 0), Half, 1, CancellationToken.None);
+        await HungAsync();
+        _camera.MoveIgnores = null;
+
+        // The clock is not moved: the turn does not wait for the old answer or the send's limit.
+        Assert.True(await Actor.MoveAsync(new PtzVelocity(-1, 0, 0), Half, 1, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30)));
+        Assert.False(await first.WaitAsync(TimeSpan.FromSeconds(30)));
         Assert.Equal([new PtzVelocity(1, 0, 0), new PtzVelocity(-1, 0, 0)], _camera.Moves.ToArray());
+        Assert.Equal(0, _camera.Stops);
+        Assert.True(Actor.MayBeMoving);
     }
 
     [Fact]
@@ -433,7 +451,8 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
         await HungAsync();
 
         // The loop is inside the slow send for longer than the script wait (wall clock, as the wait is).
-        Assert.False(await Actor.MoveAsync(new PtzVelocity(-1, 0, 0), Half, 1, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30)));
+        // The same way at another speed (no turn, which would not wait at all).
+        Assert.False(await Actor.MoveAsync(new PtzVelocity(0.5, 0, 0), Half, 1, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30)));
         _camera.MoveIgnores.SetResult();
         Assert.True(await first.WaitAsync(TimeSpan.FromSeconds(30)));
     }
