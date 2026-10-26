@@ -104,7 +104,9 @@ for (const size of [
         // The other view of the results: rows.
         // The radio is visually hidden inside its segment: the segment is what a person clicks.
         const list = region.getByRole('radio', { name: 'List', exact: true });
-        await region.locator('label', { has: list }).click();
+        await region
+          .locator('label', { has: page.getByRole('radio', { name: 'List', exact: true }) })
+          .click();
         await expect(list).toBeChecked();
         await expectFits(page, region, 'the results as rows');
       }
