@@ -6,8 +6,10 @@ namespace Bullseye.Ai.Domain.Motion;
 /// <summary>
 /// Server motion, tier 0 of the analysis cascade. Five times a second, on a fixed schedule, it compares
 /// the grey plane with a running background (alpha 0.05). It marks the pixels that differ by more than the
-/// sensitivity's threshold, after the frame's overall brightness is matched to the background's (so a brightness
-/// change that is a gain, brighter surfaces changing more, is not movement). It clears the motion mask, erodes once with
+/// sensitivity's threshold. When the change is global (at least <see cref="GlobalChangeShare"/> of the watched pixels
+/// moved one way), the frame's overall brightness is first matched to the background's, so an exposure or gain change,
+/// brighter surfaces changing more, is not movement; a large subject on a dark scene is not global and is never
+/// matched away. It clears the motion mask, erodes once with
 /// a 3 × 3 square (so a thin strand or a lone noisy pixel counts for nothing) and counts what is left.
 /// <list type="bullet">
 /// <item>A sample is a hit when what is left reaches <see cref="MinChangedShare"/> of the unmasked pixels, and at
@@ -33,7 +35,11 @@ public sealed class MotionDetector
     /// <summary>A longer silence between frames (10 samples) is a gap: the background is stale after it.</summary>
     public static readonly TimeSpan MaxGap = TimeSpan.FromSeconds(2);
 
-    /// <summary>How long after a whole-frame change the picture may still be settling (exposure, IR cut filter).</summary>
+    /// <summary>
+    /// How long after a whole-frame change the picture may still be settling (exposure, IR cut filter). Unmeasured (G5):
+    /// a subject who switches on a PIR floodlight is inside this window, so their motion is stamped up to about 2.4 s
+    /// late (the window, then the 2-of-3 samples). They are found after it, never missed.
+    /// </summary>
     public static readonly TimeSpan SettleFor = TimeSpan.FromSeconds(2);
 
     /// <summary>The share of unmasked pixels, after erosion, that makes a sample a hit (0.3 %).</summary>
@@ -44,6 +50,9 @@ public sealed class MotionDetector
 
     /// <summary>The share of unmasked pixels, before erosion and brightness matching, over which a sample is a whole-frame change (60 %).</summary>
     public const float WholeFrameShare = 0.6f;
+
+    /// <summary>The share of watched pixels that must move one way past the noise for a change to count as global (75 %).</summary>
+    public const float GlobalChangeShare = 0.75f;
 
     public const int MinSensitivity = 1, MaxSensitivity = 100;
 
@@ -238,19 +247,31 @@ public sealed class MotionDetector
         ReadOnlySpan<bool> masked = _sizedMask.Masked;
         int threshold = _threshold;
 
+        const int Half = 1 << (FractionBits - 1);
+        int deadBand = Math.Max(2, threshold / 4);
         long frameSum = 0, backgroundSum = 0;
+        int brighter = 0, darker = 0, unmasked = 0;
         for (int i = 0; i < background.Length; i++)
         {
             if (!masked[i])
             {
-                frameSum += pixels[i];
-                backgroundSum += background[i];
+                int pixel = pixels[i];
+                int learned = background[i];
+                int step = pixel - ((learned + Half) >> FractionBits);
+                frameSum += pixel;
+                backgroundSum += learned;
+                brighter += step > deadBand ? 1 : 0;
+                darker += step < -deadBand ? 1 : 0;
+                unmasked++;
             }
         }
 
-        // The gain that brings the frame's mean to the background's, in 8.8 fixed point, held to 0.25..4.
-        int gain = frameSum == 0 ? 1 << FractionBits : (int)Math.Clamp(backgroundSum / frameSum, 64, 1024);
-        const int Half = 1 << (FractionBits - 1);
+        // Brightness is matched only for a global change (exposure, gain, IR): one direction past the noise covers
+        // GlobalChangeShare of the watched pixels. A subject, however large and bright, moves only its own pixels; the
+        // rest keep the noise's random sign, so the gain stays 1 and the subject's difference is kept whole. The gain
+        // brings the frame's mean to the background's, in 8.8 fixed point, held to 0.25..4.
+        bool global = Math.Max(brighter, darker) >= unmasked * GlobalChangeShare;
+        int gain = !global || frameSum == 0 ? 1 << FractionBits : (int)Math.Clamp(backgroundSum / frameSum, 64, 1024);
 
         int raw = 0;
         for (int i = 0; i < background.Length; i++)

@@ -221,6 +221,31 @@ public sealed class MotionDetectorTests
         Assert.True(largestShare < MotionDetector.MinChangedShare, $"share {largestShare}");
     }
 
+    [Theory]
+    [InlineData(72, 80, 90)] // a close subject at the IR lens: 40 % of the picture, lit
+    [InlineData(60, 60, 60)] // a near person or car, moderately lit: 25 % of the picture
+    public void A_large_lit_subject_on_a_dark_night_scene_starts_motion(int width, int height, byte level)
+    {
+        // The scene at grey 20 or so (the textured scene at a fifth of its brightness), as an IR picture at night.
+        var planes = new SyntheticPlanes { Gain = 0.2, Noise = 3 };
+        MotionDetector detector = NewDetector();
+        var changes = new List<MotionChange>();
+
+        for (int n = 0; n < 100; n++)
+        {
+            GreyPlane plane = n < 25 ? planes.Next() : planes.Next(block: (5 + (0.6 * (n - 25)), 5, width, height, level));
+            if (detector.Offer(Frame(n), plane) is { } change)
+            {
+                changes.Add(change);
+            }
+        }
+
+        // Not a light change: one part of the picture brightened, the rest did not, so no brightness matching hides it.
+        MotionChange started = Assert.Single(changes);
+        Assert.True(started.Started);
+        Assert.Equal(Frame(25), started.At);
+    }
+
     [Fact]
     public void A_gap_in_the_frames_ends_motion_at_the_last_hit_plus_five_seconds_and_starts_the_background_again()
     {
