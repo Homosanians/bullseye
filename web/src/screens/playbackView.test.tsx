@@ -660,7 +660,8 @@ test('the pause goes to the next camera only, not to a player made later', async
   window.location.hash = `#/live/gate?at=${NOW - 3 * HOUR}`;
   renderRoute(() => new Promise<ArrayBuffer>(() => undefined));
   const bar = await screen.findByRole('toolbar', { name: 'Controls of Gate' });
-  await user.click(within(bar).getByRole('button', { name: 'Pause' }));
+  // The picture is pausable once the player has it: found, not got (it can come after the bar).
+  await user.click(await within(bar).findByRole('button', { name: 'Pause' }));
   await user.click(screen.getByRole('button', { name: 'Show Yard large' }));
   await screen.findByRole('toolbar', { name: 'Controls of Yard' });
   expect(pause).toHaveBeenCalledTimes(2);
