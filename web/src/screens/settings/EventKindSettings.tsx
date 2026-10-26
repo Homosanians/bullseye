@@ -92,6 +92,8 @@ function KindRow({
         ) : undefined
       }
       {...caption(scope, layer, path, label, (value) => onOff(value).toLowerCase())}
+      // "Uses global" is shown, so the caption's hidden "Follows the global setting" is not read out again.
+      {...(usesGlobal ? { description: undefined } : {})}
     >
       {(ids) => (
         <Checkbox

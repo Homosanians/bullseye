@@ -167,8 +167,8 @@ export function CameraPanel({
         <StackedRows value>
           <div className={styles.stack}>
             <SettingNote>
-              Rows without a note follow the global settings; {overrides === 0 ? 'none' : overrides}{' '}
-              set for this camera.
+              Rows follow the global settings unless marked with a dot;{' '}
+              {overrides === 0 ? 'none' : overrides} set for this camera.
             </SettingNote>
             {hidden.length > 0 && (
               <SettingNote>
