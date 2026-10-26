@@ -63,12 +63,14 @@ public sealed class PtzLatencyTests(ITestOutputHelper output)
 
         await service.MoveAsync(PtzRig.CameraId, Person, -1, 0, 0, TimeSpan.FromMilliseconds(1000), CancellationToken.None);
         await Task.Delay(400);
-        TimeSpan stop = await TimeAsync(() => service.StopAsync(PtzRig.CameraId, Person, CancellationToken.None));
+        PtzActionResult? stopped = null;
+        TimeSpan stop = await TimeAsync(async () => stopped = await service.StopAsync(PtzRig.CameraId, Person, CancellationToken.None));
 
         var numbers = new Numbers(cold, move, change, stopAfter, stop);
         output.WriteLine(
             $"PTZ latency {label}: cold move {numbers.Cold.TotalMilliseconds:F0} ms, warm move {numbers.Move.TotalMilliseconds:F0} ms, "
-            + $"direction change {numbers.DirectionChange.TotalMilliseconds:F0} ms, stop right after a move {numbers.StopAfterMove.TotalMilliseconds:F0} ms, stop alone {numbers.Stop.TotalMilliseconds:F0} ms");
+            + $"direction change {numbers.DirectionChange.TotalMilliseconds:F0} ms, stop right after a move {numbers.StopAfterMove.TotalMilliseconds:F0} ms, stop alone {numbers.Stop.TotalMilliseconds:F0} ms "
+            + $"(the box's {PtzApi.ServerTiming(stopped!.Timing!)}; the camera's last answer {rig.RoundTrips.Last(PtzRig.CameraId)?.Took.TotalMilliseconds:F0} ms)");
         return numbers;
     }
 
