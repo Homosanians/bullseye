@@ -31,13 +31,13 @@ public static class SettingsApi
     {
         ArgumentNullException.ThrowIfNull(api);
 
-        api.MapGet("settings", (SettingsStore settings) => Results.Ok(Model(settings.Snapshot(), null)))
+        api.MapGet("settings", (SettingsStore settings, EventStore events) => Results.Ok(Model(settings.Snapshot(), null, events.Kinds())))
         .WithName("GetSettings").WithTags("Settings")
         .RequireAccess(AccessAction.ChangeSystemSettings)
         .Produces<SettingsModel>();
 
-        api.MapPatch("settings", (HttpContext context, SettingsStore settings, CameraStore cameras, MediaLink link, ILoggerFactory loggers) =>
-            UpdateAsync(context, null, settings, cameras, link, loggers))
+        api.MapPatch("settings", (HttpContext context, SettingsStore settings, CameraStore cameras, EventStore events, MediaLink link, ILoggerFactory loggers) =>
+            UpdateAsync(context, null, settings, cameras, events, link, loggers))
         .WithName("UpdateSettings").WithTags("Settings")
         .RequireAccess(AccessAction.ChangeSystemSettings)
         .TakesJson<UpdateSettingsModel>()
@@ -48,15 +48,15 @@ public static class SettingsApi
         .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
         .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
-        api.MapGet("devices/{id}/settings", (string id, SettingsStore settings, CameraStore cameras) =>
-            cameras.Find(id) is null ? Problems.Missing("The device") : Results.Ok(Model(settings.Snapshot(), id)))
+        api.MapGet("devices/{id}/settings", (string id, SettingsStore settings, CameraStore cameras, EventStore events) =>
+            cameras.Find(id) is null ? Problems.Missing("The device") : Results.Ok(Model(settings.Snapshot(), id, events.Kinds())))
         .WithName("GetDeviceSettings").WithTags("Settings")
         .RequireAccess(AccessAction.EditCamera)
         .Produces<SettingsModel>()
         .ProducesProblem(StatusCodes.Status404NotFound);
 
-        api.MapPatch("devices/{id}/settings", (string id, HttpContext context, SettingsStore settings, CameraStore cameras, MediaLink link, ILoggerFactory loggers) =>
-            UpdateAsync(context, id, settings, cameras, link, loggers))
+        api.MapPatch("devices/{id}/settings", (string id, HttpContext context, SettingsStore settings, CameraStore cameras, EventStore events, MediaLink link, ILoggerFactory loggers) =>
+            UpdateAsync(context, id, settings, cameras, events, link, loggers))
         .WithName("UpdateDeviceSettings").WithTags("Settings")
         .RequireAccess(AccessAction.EditCamera)
         .TakesJson<UpdateSettingsModel>()
@@ -80,21 +80,42 @@ public static class SettingsApi
     private static JsonSerializerOptions StrictOptions(HttpContext context) =>
         Strict.GetValue(JsonBody.AppOptions(context), shared => new JsonSerializerOptions(shared) { AllowDuplicateProperties = false });
 
-    /// <summary>Every setting the layer of <paramref name="cameraId"/> (null: the global layer) can set, as it resolves, from one snapshot.</summary>
-    public static SettingsModel Model(StoredSettings stored, string? cameraId)
+    /// <summary>
+    /// Every setting the layer of <paramref name="cameraId"/> (null: the global layer) can set, as it resolves, from one snapshot. The
+    /// event-recording family (<see cref="EventRecordPaths"/>) is listed for the kinds that matter here: each kind of a camera source the
+    /// event log holds (the camera's own, for a camera; any camera's, globally) and each kind a layer in effect here switches on or off.
+    /// </summary>
+    /// <param name="kinds">The (source, kind, camera) triples of the event log (<see cref="EventStore.Kinds"/>).</param>
+    public static SettingsModel Model(StoredSettings stored, string? cameraId, IEnumerable<(string Source, string Kind, string? CameraId)> kinds)
     {
         ArgumentNullException.ThrowIfNull(stored);
+        ArgumentNullException.ThrowIfNull(kinds);
         ResolvedSettings resolved = cameraId is null ? stored.ResolveGlobal() : stored.Resolve(cameraId);
 
         // Only what this layer can set: a mode's settings in neither, the global-only ones not on a camera.
         SettingLayer level = cameraId is null ? SettingLayer.Global : SettingLayer.Camera;
+        IEnumerable<string> recorded = kinds
+            .Where(item => cameraId is null ? item.CameraId is not null : item.CameraId == cameraId)
+            .Select(item => EventRecordPaths.Of(item.Source, item.Kind))
+            .Concat(resolved.Settings.EventRecording.Keys)
+            .Where(EventRecordPaths.IsValid)
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal);
         return new SettingsModel(
-            [.. SettingCatalog.All.Where(info => info.AllowedAt(level)).Select(info => new SettingValueModel(
-                info.Path,
-                SettingsCodec.ValueOf(resolved.Settings, info.Path),
-                SourceOf(resolved, info.Path),
-                info.Unit,
-                info.Description))],
+            [
+                .. SettingCatalog.All.Where(info => info.AllowedAt(level)).Select(info => new SettingValueModel(
+                    info.Path,
+                    SettingsCodec.ValueOf(resolved.Settings, info.Path),
+                    SourceOf(resolved, info.Path),
+                    info.Unit,
+                    info.Description)),
+                .. recorded.Select(path => new SettingValueModel(
+                    path,
+                    SettingsCodec.ValueOf(resolved.Settings, path),
+                    SourceOf(resolved, path),
+                    SettingCatalog.EventRecord.Unit,
+                    SettingCatalog.EventRecord.Description)),
+            ],
             stored.RevisionOf(cameraId),
             stored.Unreadable.Any(problem => problem.CameraId == cameraId));
     }
@@ -107,7 +128,7 @@ public static class SettingsApi
             _ => "default",
         };
 
-    private static async Task<IResult> UpdateAsync(HttpContext context, string? cameraId, SettingsStore settings, CameraStore cameras, MediaLink link, ILoggerFactory loggers)
+    private static async Task<IResult> UpdateAsync(HttpContext context, string? cameraId, SettingsStore settings, CameraStore cameras, EventStore events, MediaLink link, ILoggerFactory loggers)
     {
         JsonBody.Read<UpdateSettingsModel> body = await JsonBody.ReadAsync<UpdateSettingsModel>(context, MaxBodyBytes, StrictOptions(context)).ConfigureAwait(false);
         if (body.Problem is not null)
@@ -165,7 +186,7 @@ public static class SettingsApi
         LogChange(context, loggers, cameraId, result);
 
         // What this save did, from its own transaction: a later save by someone else is not shown as this one.
-        return Results.Ok(Model(result.Stored ?? settings.Snapshot(), cameraId));
+        return Results.Ok(Model(result.Stored ?? settings.Snapshot(), cameraId, events.Kinds()));
     }
 
     /// <summary>
