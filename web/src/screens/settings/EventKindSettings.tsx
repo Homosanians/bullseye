@@ -35,8 +35,8 @@ export const MOTION_HELP: Readonly<Record<Layer, string>> = {
 };
 
 /**
- * The types this scope offers a switch for: the camera's alarms, as Search names and orders them
- * (two sources kept apart). Status reports are left out, as the server never lists them either.
+ * The types this scope offers a switch for: the camera's alarms, labelled and ordered by the shared
+ * event words (`groupedKinds`), two sources kept apart. Status reports are left out, as the server never lists them either.
  */
 export function alarmKinds(
   pairs: readonly { source: string; kind: string }[],
@@ -144,19 +144,17 @@ export function EventKindRows({ scope, layer }: { scope: SettingsScope; layer: L
 export const EVENT_KINDS_DESCRIPTION =
   "An event type that is not recorded makes no events, so no timeline marks and no notifications. Video recording goes on, and events already recorded stay. A camera's status reports are always recorded.";
 
-/** The card of the camera's alarm types, on the global Recording page and in a camera's panel. */
-export function EventKindsCard({
-  scope,
-  layer,
-  className,
-}: {
-  scope: SettingsScope;
-  layer: Layer;
-  className?: string;
-}) {
+/**
+ * The camera's alarm types, under their own sub-heading inside an Events card: on the global
+ * Recording page after the events that count, and in a camera's panel (which
+ * events are accepted is set in Recording, Events).
+ */
+export function EventTypeSettings({ scope, layer }: { scope: SettingsScope; layer: Layer }) {
   return (
-    <SettingGroup title="Event types" description={EVENT_KINDS_DESCRIPTION} className={className}>
+    <>
+      <SettingSubheading>Event types</SettingSubheading>
+      <SettingNote>{EVENT_KINDS_DESCRIPTION}</SettingNote>
       <EventKindRows scope={scope} layer={layer} />
-    </SettingGroup>
+    </>
   );
 }
