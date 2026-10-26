@@ -4,7 +4,6 @@ import { useApi } from '../api/context';
 import {
   PROFILE_M_KINDS,
   PROFILE_T_KINDS,
-  SYSTEM_EVENT_KINDS,
   type BoxEventModel,
   type Device,
   type EventHit,
@@ -34,7 +33,13 @@ import {
   type FootageSearchState,
   type RangePreset,
 } from './search/searchAddress';
-import { kindGroupWords, kindTag, kindWords, wholeSourceWords } from './search/searchWords';
+import {
+  kindGroupWords,
+  kindTag,
+  kindWords,
+  wholeSourceWords,
+  withoutDiagnostics,
+} from './search/searchWords';
 import { classesOf } from '../events/eventWords';
 import { useEventKinds } from '../events/useKindClasses';
 import { searchZone } from './search/searchZone';
@@ -52,28 +57,27 @@ const RANGE_OPTIONS: readonly { value: RangePreset | 'custom'; label: string }[]
   { value: 'custom', label: 'Custom…' },
 ];
 
-/** The kinds the contract names, for a server that cannot say which it holds (D16). */
+/** The camera kinds the contract names, for a server that cannot say which it holds (D16). */
 const KNOWN_KINDS: readonly EventKind[] = [
-  ...SYSTEM_EVENT_KINDS.map((kind) => ({ source: 'system', kind, class: 'status' as const })),
   ...PROFILE_T_KINDS.map((kind) => ({ source: 'onvif_profile_t', kind, class: 'alarm' as const })),
   ...PROFILE_M_KINDS.map((kind) => ({ source: 'onvif_profile_m', kind, class: 'alarm' as const })),
 ];
 
+/** No classes from the server yet: only the server's own events can be told from a detection. */
+const NO_CLASSES: ReadonlyMap<string, EventClass> = new Map();
+
 /**
- * The chips of the chosen kinds, by their words: "Restart · Camera status". Kinds one checkbox
+ * The chips of the chosen kinds, by their words: "Person · Camera analytics". Kinds one checkbox
  * stands for (two of the camera's services telling one picture problem) are one chip. Two sources
  * with the same words stay two chips.
  */
-function typeChips(
-  types: readonly string[],
-  classes: ReadonlyMap<string, EventClass>,
-): [string, string[]][] {
+function typeChips(types: readonly string[]): [string, string[]][] {
   const chips = new Map<string, { label: string; types: string[] }>();
   for (const type of types) {
     const dot = type.indexOf('.');
     const source = type.slice(0, dot);
     const kind = type.slice(dot + 1);
-    const label = `${kindWords(kind)} · ${kindGroupWords(classes, source, kind)}`;
+    const label = `${kindWords(kind)} · ${kindGroupWords(source)}`;
     const key = `${label}\n${source}`;
     const chip = chips.get(key) ?? { label, types: [] };
     chip.types.push(type);
@@ -93,7 +97,15 @@ export function Search({ path }: ScreenProps) {
 
   // The Footage tab is Task 8's. Until then the screen is the events search whatever `tab` says;
   // the footage state is held so that it survives a round trip through the address.
-  const [state, setState] = useState<EventSearchState>(() => parseSearch(path).events);
+  const [asked, setState] = useState<EventSearchState>(() => parseSearch(path).events);
+  // The kinds and their classes, shared with Logs and the timeline; a kind met without a class
+  // (a new vendor topic in a result or on the socket) asks the server again, once.
+  const listed = useEventKinds();
+  // An older address may name what is not a detection (the server's own events; a camera status
+  // kind, once the server has classed the kinds): it is dropped from the search, the chips and
+  // the address, silently, as the server drops it.
+  const serverClasses = listed.settled && !listed.failed ? listed.classes : NO_CLASSES;
+  const state = useMemo(() => withoutDiagnostics(asked, serverClasses), [asked, serverClasses]);
   const footage = useRef<FootageSearchState>(parseSearch(path).footage);
   const addressKey = searchHref({ tab: 'events', events: state });
   const addressSeen = useRef(searchHref({ tab: 'events', events: parseSearch(path).events }));
@@ -113,9 +125,6 @@ export function Search({ path }: ScreenProps) {
   }, [addressKey]);
 
   const [devices, setDevices] = useState<Device[]>([]);
-  // The kinds and their classes, shared with Logs and the timeline; a kind met without a class
-  // (a new vendor topic in a result or on the socket) asks the server again, once.
-  const listed = useEventKinds();
   const { note } = listed;
   const kinds = useMemo<readonly EventKind[]>(
     () =>
@@ -212,9 +221,9 @@ export function Search({ path }: ScreenProps) {
         setState({ ...state, sources: state.sources.filter((chosen) => chosen !== source) });
       },
     })),
-    // A kind is never shown without its group ("Restart · Camera status"); the kinds one checkbox
+    // A kind is never shown without its group ("Person · Camera"); the kinds one checkbox
     // stands for (two of the camera's services telling one picture problem) are one chip.
-    ...typeChips(state.types, classes).map(([label, types]) => ({
+    ...typeChips(state.types).map(([label, types]) => ({
       id: `type:${types.join(',')}`,
       label,
       remove: () => {
@@ -323,7 +332,7 @@ export function Search({ path }: ScreenProps) {
           now={now}
           cameraName={cameraName}
           onOpen={setOpened}
-          tagOf={(hit) => kindTag(classes, hit.event.source, hit.event.kind)}
+          tagOf={(hit) => kindTag(hit.event.source)}
           banner={
             newCount > 0 ? (
               <div className={styles.banner}>
@@ -361,7 +370,7 @@ export function Search({ path }: ScreenProps) {
         <QuickPlayer
           hit={opened}
           cameraName={cameraName(opened.event.cameraId)}
-          tag={kindTag(classes, opened.event.source, opened.event.kind)}
+          tag={kindTag(opened.event.source)}
           onClose={() => {
             setOpened(null);
           }}

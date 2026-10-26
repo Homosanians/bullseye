@@ -22,9 +22,9 @@ const STEP_MS = 10_000;
 const STATE_WORDS: Partial<Record<PlaybackState, string>> = {
   idle: 'Loading…',
   loading: 'Loading…',
-  nothing: 'There is no footage at this moment.',
-  ended: 'End of the recording.',
-  caughtUp: 'Waiting for more of the recording…',
+  nothing: 'No footage at this time.',
+  ended: 'End of recording.',
+  caughtUp: 'Waiting for footage…',
 };
 
 export interface QuickPlayerProps {
@@ -110,8 +110,8 @@ function PlayerBody({
         if (!live) return;
         setNote(
           told.kind === 'later'
-            ? `There was no footage at that moment: playing from ${formatClock(told.atMs, { seconds: true })}.`
-            : 'A part of the recording was skipped.',
+            ? `No footage at the event time. Playing from ${formatClock(told.atMs, { seconds: true })}.`
+            : 'Skipped a gap in the recording.',
         );
       },
       onSessionLost: () => {
@@ -135,7 +135,7 @@ function PlayerBody({
     state.state === 'unsupported'
       ? (state.detail ?? 'This browser cannot play this recording.')
       : state.state === 'failed'
-        ? (state.detail ?? 'The recording could not be played.')
+        ? (state.detail ?? 'Playback failed.')
         : (STATE_WORDS[state.state] ?? '');
   const jump = (by: number) => {
     void player.current?.seek(timeRef.current + by);

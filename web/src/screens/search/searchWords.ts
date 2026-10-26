@@ -1,20 +1,19 @@
 import type { EventClass, EventHit } from '../../api/types';
+import type { EventSearchState } from './searchAddress';
 import {
-  CAMERA_GROUP,
   CAMERA_SOURCES,
-  CAMERA_STATUS_GROUP,
-  cameraPartWords,
-  classOf,
-  groupOf,
-  groupTag,
-  groupWords,
+  detectionGroupOf,
+  detectionGroupWords,
+  isDetection,
   kindLabel,
-  sourceWords,
 } from '../../events/eventWords';
 
 /*
- * The words of the Search screen. A kind is said in plain words ("Motion", "Restart"); where it
- * comes from is its group (Camera, Camera status, Server: `eventWords`), never a suffix.
+ * The words of the Search screen. Search shows detections only: the camera's alarms, its
+ * analytics, and Bullseye's own detections, one group per source ("Camera alarms", "Camera
+ * analytics": `eventWords`). The server's own events and the camera's status reports are
+ * diagnostics, kept for Logs and the alerts. A kind is said in plain words ("Motion", "Line
+ * crossing"); where it comes from is its group, never a suffix.
  */
 
 /** A recording starts this long before an event, so that what led to it is seen. */
@@ -23,38 +22,46 @@ export const PREROLL_MS = 5_000;
 /** An event's still is asked this long after its start (or at the middle of a shorter event; Task 7's `stillMomentOf`). */
 export const STILL_AFTER_START_MS = 2_000;
 
-/** A kind in plain words: "Motion", "Line crossing", "Processor load". */
+/** A kind in plain words: "Motion", "Line crossing", "Person". */
 export function kindWords(kind: string): string {
   return kindLabel(kind);
 }
 
-/** The group of a kind in words: "Camera", "Camera status", "Server". */
-export function kindGroupWords(
+/**
+ * The search without what an older address names that is not a detection (the server's own
+ * events, a camera's status kind): what is left of it is searched, as the server does. Without
+ * the server's classes, only the server's own events can be told.
+ */
+export function withoutDiagnostics(
+  state: EventSearchState,
   classes: ReadonlyMap<string, EventClass>,
-  source: string,
-  kind: string,
-): string {
-  return groupWords(groupOf(source, classOf(classes, source, kind)));
+): EventSearchState {
+  const sources = state.sources.filter((source) => source !== 'system');
+  const types = state.types.filter((type) => {
+    const dot = type.indexOf('.');
+    return isDetection(classes, type.slice(0, dot), type.slice(dot + 1));
+  });
+  return types.length === state.types.length && sources.length === state.sources.length
+    ? state
+    : { ...state, sources, types };
 }
 
-/** The tag a result carries after its kind: null for the camera's alarms, "Camera status" or "Server" otherwise. */
-export function kindTag(
-  classes: ReadonlyMap<string, EventClass>,
-  source: string,
-  kind: string,
-): string | null {
-  return groupTag(groupOf(source, classOf(classes, source, kind)));
+/** The group of a kind in words: "Camera alarms", "Camera analytics", "Bullseye detections". */
+export function kindGroupWords(source: string): string {
+  return detectionGroupWords(detectionGroupOf(source));
 }
 
 /**
- * The chip of a whole source an address names: "Server" for the server's own. An older address
- * may name one of the camera's two wire sources as a whole: "Camera: alarms" (with its status
- * reports, which share that source) or "Camera: analytics".
+ * The tag a result carries after its kind: null for the camera's (its name is on the result and
+ * the glyph tells alarm from analytics), the group for Bullseye's own: "Bullseye detections".
  */
+export function kindTag(source: string): string | null {
+  return CAMERA_SOURCES.includes(source) ? null : detectionGroupWords(detectionGroupOf(source));
+}
+
+/** The chip of a whole source an address names: "Camera alarms", "Camera analytics", "Bullseye motion". */
 export function wholeSourceWords(source: string): string {
-  if (!CAMERA_SOURCES.includes(source)) return sourceWords(source);
-  const part = `${groupWords(CAMERA_GROUP)}: ${cameraPartWords(source).toLowerCase()}`;
-  return source === 'onvif_profile_t' ? `${part} and ${groupWords(CAMERA_STATUS_GROUP)}` : part;
+  return detectionGroupWords(detectionGroupOf(source));
 }
 
 /** What can be done with a result's footage. */
@@ -74,21 +81,21 @@ export function accessOf(hit: Pick<EventHit, 'event' | 'footage'>): ResultAccess
 
 /** Why a result cannot be played, in full words; null when it can. */
 export function whyNoPlay(access: ResultAccess): string | null {
-  if (access === 'expired') return 'Footage of this time was removed by retention.';
-  if (access === 'live-only') return 'You can watch this camera live only.';
+  if (access === 'expired') return 'The footage of this event was deleted by the retention policy.';
+  if (access === 'live-only') return 'You have live view access only for this camera.';
   return null;
 }
 
 /** The same in a few words, for a row or a card. */
 export function shortNoPlay(access: ResultAccess): string | null {
-  if (access === 'expired') return 'Footage removed';
+  if (access === 'expired') return 'Footage expired';
   if (access === 'live-only') return 'Live view only';
   return null;
 }
 
-/** `45 s`, `2 min 5 s`, `1 h 3 min`; "Happening now" for an event that has not ended. */
+/** `45 s`, `2 min 5 s`, `1 h 3 min`; "Ongoing" (as Logs and the timeline say it) for an event that has not ended. */
 export function durationWords(startMs: number, endMs: number | null): string {
-  if (endMs === null) return 'Happening now';
+  if (endMs === null) return 'Ongoing';
   const seconds = Math.max(0, Math.round((endMs - startMs) / 1000));
   if (seconds < 60) return `${String(seconds)} s`;
   const minutes = Math.floor(seconds / 60);

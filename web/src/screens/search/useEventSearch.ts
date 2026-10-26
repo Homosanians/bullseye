@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ApiClient } from '../../api/client';
 import type { BoxEventModel, EventClass, EventHit } from '../../api/types';
-import { isCameraStatus } from '../../events/eventWords';
-import { isDefaultTypes, rangeOf, type EventSearchState } from './searchAddress';
+import { isDetection } from '../../events/eventWords';
+import { rangeOf, type EventSearchState } from './searchAddress';
 
 /** One page of the search; the server allows 200 at most. */
 export const PAGE_SIZE = 50;
@@ -60,8 +60,8 @@ export function eventMatches(
   classes: ReadonlyMap<string, EventClass>,
 ): boolean {
   if (state.none === true) return false;
-  // The default is Camera and Server: a camera's status report only when it was asked for.
-  if (isDefaultTypes(state) && isCameraStatus(classes, event.source, event.kind)) return false;
+  // Only a detection is a search result, asked for or not (the server's rule).
+  if (!isDetection(classes, event.source, event.kind)) return false;
   if (
     state.cameras.length > 0 &&
     !(event.cameraId !== null && state.cameras.includes(event.cameraId))

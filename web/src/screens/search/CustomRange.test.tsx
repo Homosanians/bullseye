@@ -34,7 +34,9 @@ test('a time in the hour the clocks skip is refused with words', async () => {
   const { onApply, user } = renderRange('2026-03-29T00:30:00Z', '2026-03-29T10:00:00Z');
   fireEvent.change(screen.getByLabelText('Start time'), { target: { value: '02:30' } });
   await user.click(screen.getByRole('button', { name: 'Apply' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent('the clocks skip that hour');
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'the hour skipped by the daylight saving change',
+  );
   expect(onApply).not.toHaveBeenCalled();
 });
 

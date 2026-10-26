@@ -54,7 +54,7 @@ internal static class EventLogSeed
         new("a camera and a source", $"camera=gate&source={ProfileT}", e => e.CameraId == "gate" && e.Source == ProfileT),
         new("a vendor kind with dots", $"type={ProfileT}.{VendorKind}", e => e.Source == ProfileT && e.Kind == VendorKind),
         new("a range", $"from={Iso(DayStart)}&to={Iso(DayStart.AddHours(12))}", e => Overlaps(e, DayStart, DayStart.AddHours(12))),
-        new("a range, a camera and a pair", $"from={Iso(DayStart)}&to={Iso(DayStart.AddHours(30))}&camera=yard&type={EventSources.System}.{SystemEventKinds.CameraOffline}", e => Overlaps(e, DayStart, DayStart.AddHours(30)) && e.CameraId == "yard" && e.Kind == SystemEventKinds.CameraOffline),
+        new("a range, a camera and a pair", $"from={Iso(DayStart)}&to={Iso(DayStart.AddHours(30))}&camera=yard&type={ProfileM}.vehicle", e => Overlaps(e, DayStart, DayStart.AddHours(30)) && e.CameraId == "yard" && e.Source == ProfileM && e.Kind == "vehicle"),
         new("a source nobody has", "source=nosuchsource", _ => false),
     ];
 

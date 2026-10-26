@@ -65,8 +65,6 @@ public sealed class EventSearch(EventSearchStore store, FootageExtents extents, 
     /// <summary>The most cameras one search writes into its SQL.</summary>
     public const int MaxCameraList = 4096;
 
-    private static readonly EventType RecorderUnreachable = new(EventSources.System, SystemEventKinds.RecorderUnreachable);
-
     public async Task<EventSearchResult> RunAsync(Principal viewer, EventFilter filter, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(viewer);
@@ -102,13 +100,18 @@ public sealed class EventSearch(EventSearchStore store, FootageExtents extents, 
             }
         }
 
-        // 2. Types: the asked pairs, and every kind of each asked source. Null for neither.
+        // 2. Types: the asked pairs, and every kind of each asked source. Null for neither. Search finds detections only: the
+        // server's own events and a camera's status reports (a restart, its processor load) are kept in the log for Logs and the
+        // alerts, and never searched (EventClasses.IsSearched). An asked one is dropped as if it had not been asked, so that an
+        // old address that names one searches what is left of it.
         IReadOnlyList<EventType>? types = null;
-        if (filter.Types.Count > 0 || filter.Sources.Count > 0)
+        List<EventType> askedTypes = [.. filter.Types.Where(type => EventClasses.IsSearched(type.Source, type.Kind))];
+        List<string> askedSources = [.. filter.Sources.Where(source => source != EventSources.System).Distinct(StringComparer.Ordinal)];
+        if (askedTypes.Count > 0 || askedSources.Count > 0)
         {
             List<EventType> expanded = [];
             HashSet<EventType> seen = [];
-            foreach (EventType type in filter.Types)
+            foreach (EventType type in askedTypes)
             {
                 if (seen.Add(type))
                 {
@@ -116,13 +119,13 @@ public sealed class EventSearch(EventSearchStore store, FootageExtents extents, 
                 }
             }
 
-            foreach (string source in filter.Sources.Distinct(StringComparer.Ordinal))
+            foreach (string source in askedSources)
             {
                 cancellation.ThrowIfCancellationRequested();
                 foreach (string kind in store.KindsOf(source))
                 {
                     var type = new EventType(source, kind);
-                    if (seen.Add(type))
+                    if (EventClasses.IsSearched(source, kind) && seen.Add(type))
                     {
                         expanded.Add(type);
                     }
@@ -133,8 +136,7 @@ public sealed class EventSearch(EventSearchStore store, FootageExtents extents, 
         }
         else
         {
-            // Nothing asked for: every type but the camera's own status reports (a restart, its processor load), which are
-            // kept and searched only when asked for by source or type. Left as "any type" when the log holds none of them.
+            // Nothing asked for: every detection. Left as "any type" when the log holds nothing else.
             List<EventType> wanted = [];
             bool left = false;
             foreach (string source in store.Sources())
@@ -142,7 +144,7 @@ public sealed class EventSearch(EventSearchStore store, FootageExtents extents, 
                 cancellation.ThrowIfCancellationRequested();
                 foreach (string kind in store.KindsOf(source))
                 {
-                    if (EventClasses.IsCameraStatus(source, kind))
+                    if (!EventClasses.IsSearched(source, kind))
                     {
                         left = true;
                     }
@@ -159,17 +161,16 @@ public sealed class EventSearch(EventSearchStore store, FootageExtents extents, 
             }
         }
 
-        // 3. The recorder lane: the one event about no camera that everyone sees. With cameras asked, no lane about no camera exists for anyone.
-        bool recorderLane = !admin && !camerasAsked && (types is null || types.Contains(RecorderUnreachable));
-
+        // 3. No lane about no camera: the one such event everyone sees (the recorder not answering) is the server's own, which
+        // search never finds.
         // 4. The lanes. Over 256, the camera dimension moves into SQL.
         IReadOnlyList<string>? cameraIn = null;
-        IReadOnlyList<Lane>? lanes = LanePlan.Plan(cameras, types, recorderLane);
+        IReadOnlyList<Lane>? lanes = LanePlan.Plan(cameras, types, recorderLane: false);
         if (lanes is null)
         {
             measurements.Fallback.Add(1);
             cameraIn = cameras;
-            lanes = LanePlan.Plan(null, types, recorderLane) ?? PerType(types!, recorderLane);
+            lanes = LanePlan.Plan(null, types, recorderLane: false) ?? PerType(types!);
         }
 
         // 5. Read.
@@ -264,16 +265,7 @@ public sealed class EventSearch(EventSearchStore store, FootageExtents extents, 
     }
 
     /// <summary>More types than fit the lane limit with every camera: one lane for each, still bounded by the types.</summary>
-    private static List<Lane> PerType(IReadOnlyList<EventType> types, bool recorderLane)
-    {
-        List<Lane> lanes = [.. types.Select(type => new Lane(null, false, type))];
-        if (recorderLane)
-        {
-            lanes.Add(new Lane(null, true, RecorderUnreachable));
-        }
-
-        return lanes;
-    }
+    private static List<Lane> PerType(IReadOnlyList<EventType> types) => [.. types.Select(type => new Lane(null, false, type))];
 
     private static string Footage(BoxEvent row, Dictionary<string, ExtentLookup> lookups)
     {
