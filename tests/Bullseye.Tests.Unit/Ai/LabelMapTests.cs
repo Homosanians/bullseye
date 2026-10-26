@@ -50,6 +50,45 @@ public class LabelMapTests
         Assert.Equal("person", Assert.Single(dropped).Label);
     }
 
+    [Theory]
+    [MemberData(nameof(ShippedModels))]
+    public void A_car_and_a_truck_on_one_object_are_one_vehicle(string model)
+    {
+        var map = new LabelMap(Entry(model).Classes);
+        var found = new List<Detection>();
+
+        // Class-wise NMS keeps both (two classes); both map to vehicle.
+        map.MapInto([new RawDetection(100, 100, 300, 200, 0.65f, 7), new RawDetection(102, 101, 301, 202, 0.7f, 2)], Letterbox.For(640, 640, 640, 640, ModelEntry.StretchResize), found);
+
+        Detection vehicle = Assert.Single(found);
+        Assert.Equal("car", vehicle.SubLabel);
+        Assert.Equal(0.7f, vehicle.Score);
+    }
+
+    [Fact]
+    public void Two_boxes_of_one_class_are_left_as_the_decoder_left_them()
+    {
+        var map = new LabelMap([new ClassMapping(0, "person", "person", null)]);
+        var found = new List<Detection>();
+
+        map.MapInto([new RawDetection(100, 100, 200, 300, 0.9f, 0), new RawDetection(105, 100, 205, 300, 0.8f, 0)], Letterbox.For(640, 640, 640, 640, ModelEntry.StretchResize), found);
+
+        Assert.Equal(2, found.Count);
+    }
+
+    [Fact]
+    public void A_box_wholly_in_the_padding_is_dropped()
+    {
+        var map = new LabelMap([new ClassMapping(0, "person", "person", null)]);
+        var found = new List<Detection>();
+
+        // 640 x 360 letterboxed into 640 x 640: rows 0-139 are padding.
+        map.MapInto([new RawDetection(100, 10, 200, 120, 0.9f, 0), new RawDetection(100, 200, 200, 300, 0.9f, 0)], Letterbox.For(640, 360, 640, 640, ModelEntry.LetterboxResize), found);
+
+        Detection kept = Assert.Single(found);
+        Assert.True(kept.Box.Height > 0f);
+    }
+
     [Fact]
     public void A_class_listed_without_a_label_is_dropped()
     {
@@ -61,5 +100,5 @@ public class LabelMapTests
     private static ModelEntry Entry(string name) => BuiltIn().Single(e => e.Name == name);
 
     /// <summary>The built-in entries as shipped. The model files are not beside the unit tests, so each is refused, with its data kept.</summary>
-    internal static IReadOnlyList<ModelEntry> BuiltIn() => ModelRegistry.Load(Path.Combine(AppContext.BaseDirectory, "models"), null, ["yolox", "yolo", "detr", "detr-post"], NullLogger.Instance).Known;
+    internal static IReadOnlyList<ModelEntry> BuiltIn() => ModelRegistry.Load(Path.Combine(AppContext.BaseDirectory, "models"), null, [new OnnxDetectorFamily(new DetectorOptions(), NullLogger.Instance)], NullLogger.Instance).Known;
 }

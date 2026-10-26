@@ -15,9 +15,10 @@ public interface IDeviceReport
 /// One ONNX model on one device, behind <see cref="IDetector"/>. The inputs and outputs are managed buffers wrapped once in
 /// <see cref="OrtValue"/>s, so a frame costs no allocation in ONNX Runtime. Pre-processing follows the entry (resize mode,
 /// channel order, scale, mean and std); the family's decoder turns the outputs into boxes; the entry's label map and the
-/// letterbox bring them to our labels in fractions of the frame. Generic for every family: an int64 input of shape
-/// <c>[1, 2]</c> (DETR deploy exports' <c>orig_target_sizes</c>) is fed the model's own input size, so their boxes come back in
-/// input pixels like every other family's. Not thread-safe: one call at a time.
+/// letterbox bring them to our labels in fractions of the frame. Generic for every family: the one input the entry names as
+/// <see cref="ModelEntry.SizeInput"/> (int64 <c>[1, 2]</c>, the DETR deploy exports' <c>orig_target_sizes</c>) is fed the model's
+/// own input size as (width, height), so their boxes come back in input pixels like every other family's; any other extra
+/// input refuses the model. Not thread-safe: one call at a time.
 /// </summary>
 public sealed class OnnxDetector : IDetector, IDeviceReport
 {
@@ -150,10 +151,10 @@ public sealed class OnnxDetector : IDetector, IDeviceReport
                 _inputValues.Add(OrtValue.CreateTensorValueFromMemory(_image, [1, 3, _entry.InputHeight, _entry.InputWidth]));
                 image = true;
             }
-            else if (metadata.ElementDataType == TensorElementType.Int64 && dims.Length == 2 && dims[1] == 2)
+            else if (name == _entry.SizeInput && metadata.ElementDataType == TensorElementType.Int64 && dims.Length == 2 && dims[1] == 2)
             {
                 _inputNames.Add(name);
-                _inputValues.Add(OrtValue.CreateTensorValueFromMemory(new long[] { _entry.InputWidth, _entry.InputHeight }, [1, 2]));
+                _inputValues.Add(OrtValue.CreateTensorValueFromMemory(SizeInputValues(_entry), [1, 2]));
             }
             else
             {
@@ -165,7 +166,15 @@ public sealed class OnnxDetector : IDetector, IDeviceReport
         {
             throw new DetectorLoadException($"The model {_entry.Name} has no float image input of rank 4.");
         }
+
+        if (_entry.SizeInput is { } size && !_inputNames.Contains(size))
+        {
+            throw new DetectorLoadException($"The model {_entry.Name} has no int64 [1, 2] input '{size}', which its entry names as the size input.");
+        }
     }
+
+    /// <summary>What the size input is fed: the model's input size as (width, height), the order RT-DETR's and D-FINE's exports take.</summary>
+    internal static long[] SizeInputValues(ModelEntry entry) => [entry.InputWidth, entry.InputHeight];
 
     private (OutputTensor[] Outputs, (long[] Source, float[] Target)[] Integers) BindOutputs()
     {

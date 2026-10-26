@@ -29,6 +29,30 @@ public class DetrPostDecoderTests
     }
 
     [Fact]
+    public void A_non_square_model_is_fed_its_size_as_width_then_height_and_its_boxes_map_back()
+    {
+        // A 640 x 384 export: the size input must say (640, 384), so the boxes come back in those input pixels.
+        ModelEntry entry = DecoderFixture.Load("dfine-n").Entry with { InputWidth = 640, InputHeight = 384, SizeInput = "orig_target_sizes" };
+
+        Assert.Equal([640L, 384L], Bullseye.Ai.Inference.OnnxDetector.SizeInputValues(entry));
+
+        var found = new List<RawDetection>();
+        new DetrPostDecoder().Decode(
+            [new OutputTensor("labels", DecoderFixture.Dims(1, 1), Person), new OutputTensor("boxes", DecoderFixture.Dims(1, 1, 4), NonSquareBox), new OutputTensor("scores", DecoderFixture.Dims(1, 1), High)],
+            entry, 0.1f, found);
+        Box box = Letterbox.For(640, 360, entry.InputWidth, entry.InputHeight, entry.Resize).ToFrame(found[0].X1, found[0].Y1, found[0].X2, found[0].Y2);
+
+        Assert.Equal(0.1f, box.X1, 4);
+        Assert.Equal(0.1f, box.Y1, 4);
+        Assert.Equal(0.5f, box.X2, 4);
+        Assert.Equal(0.5f, box.Y2, 4);
+    }
+
+    private static readonly float[] Person = [0f];
+    private static readonly float[] NonSquareBox = [64f, 38.4f, 320f, 192f];
+    private static readonly float[] High = [0.9f];
+
+    [Fact]
     public void No_nms_is_applied()
     {
         // Two queries of one class on one box: both stay.

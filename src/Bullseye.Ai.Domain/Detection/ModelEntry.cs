@@ -22,6 +22,11 @@ namespace Bullseye.Ai.Domain.Detection;
 /// <param name="LicenceUrl">Where the licence is published.</param>
 /// <param name="TrainingData">What the weights were trained on, recorded.</param>
 /// <param name="Runtimes">The runtimes the file runs on ("onnx").</param>
+/// <param name="SizeInput">
+/// The name of an int64 <c>[1, 2]</c> input that takes the model's own input size as (width, height), in that order:
+/// <c>orig_target_sizes</c> of the DETR deploy exports, so their boxes come back in input pixels. Null for none; any other
+/// extra input refuses the model at load.
+/// </param>
 public sealed record ModelEntry(
     string Name, string Version, string Family,
     string? File, string? Sha256,
@@ -30,7 +35,8 @@ public sealed record ModelEntry(
     IReadOnlyList<string> OutputNames,
     IReadOnlyList<ClassMapping> Classes,
     string Licence, string? LicenceUrl, string TrainingData,
-    IReadOnlyList<string> Runtimes)
+    IReadOnlyList<string> Runtimes,
+    string? SizeInput = null)
 {
     public const string LetterboxResize = "letterbox";
     public const string StretchResize = "stretch";

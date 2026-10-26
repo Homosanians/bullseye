@@ -42,10 +42,6 @@ public sealed class DetectorFactory : IDetectorFactory
         }
     }
 
-    /// <summary>The family names served by the registered families: what the registry accepts.</summary>
-    public static IReadOnlyCollection<string> FamilyNames(IEnumerable<IDetectorFamily> families) =>
-        [.. (families ?? throw new ArgumentNullException(nameof(families))).SelectMany(family => family.Families).Distinct(StringComparer.Ordinal)];
-
     public IReadOnlyList<string> RefusedDevices => _refused;
 
     public IReadOnlyList<ModelEntry> Known => _registry.Known;
@@ -72,6 +68,8 @@ public sealed class DetectorFactory : IDetectorFactory
             throw new DetectorLoadException(reason);
         }
 
+        // A failed load leaves no earlier load's list behind; its reasons are in the exception.
+        _refused = [];
         long started = _time.GetTimestamp();
         IDetector detector;
         try

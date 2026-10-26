@@ -107,8 +107,17 @@ internal sealed class OpenVinoRuntime(string device, OrtHardwareDeviceType hardw
         var properties = new Dictionary<string, object>();
         if (options.CacheDirectory is { } cache && entry.Sha256 is { } hash)
         {
+            // OpenVINO keys and checks its own blobs by device and driver inside the folder; the folder adds the model and ONNX Runtime.
             string folder = Path.Combine(cache, $"{hash}-ort{env.GetVersionString()}");
-            Directory.CreateDirectory(folder);
+            try
+            {
+                Directory.CreateDirectory(folder);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                throw new InferenceRuntimeUnavailableException($"OpenVINO's model cache {folder} cannot be made: {error.Message}", error);
+            }
+
             properties["CACHE_DIR"] = folder;
         }
 

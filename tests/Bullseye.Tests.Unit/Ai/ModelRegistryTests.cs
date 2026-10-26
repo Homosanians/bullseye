@@ -1,13 +1,14 @@
 using System.Security.Cryptography;
 using Bullseye.Ai.Domain.Detection;
 using Bullseye.Ai.Inference;
+using Bullseye.Ai.Testing;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Bullseye.Tests.Unit.Ai;
 
 public sealed class ModelRegistryTests : IDisposable
 {
-    private static readonly string[] Families = ["yolo", "detr-post", "colorblob"];
+    private static readonly IDetectorFamily[] Families = [new OnnxDetectorFamily(new DetectorOptions(), NullLogger.Instance), new ColorBlobFamily()];
 
     private readonly string _root = Path.Combine(Path.GetTempPath(), "bullseye-registry-" + Guid.NewGuid().ToString("N"));
     private readonly string _builtIn;
@@ -138,7 +139,7 @@ public sealed class ModelRegistryTests : IDisposable
     [Fact]
     public void The_shipped_registry_names_its_default_and_the_default_is_an_entry()
     {
-        ModelRegistry registry = ModelRegistry.Load(Path.Combine(AppContext.BaseDirectory, "models"), null, ["yolo", "detr-post"], NullLogger.Instance);
+        ModelRegistry registry = ModelRegistry.Load(Path.Combine(AppContext.BaseDirectory, "models"), null, Families, NullLogger.Instance);
 
         Assert.Equal("yolo11n", registry.Default);
         Assert.Contains(registry.Known, e => e.Name == registry.Default);
@@ -153,6 +154,49 @@ public sealed class ModelRegistryTests : IDisposable
         ModelRegistry registry = ModelRegistry.Load(_builtIn, null, Families, NullLogger.Instance);
 
         Assert.True(registry.TryGet("copyleft", out _));
+    }
+
+    [Fact]
+    public void An_entry_of_a_family_that_runs_a_file_and_names_none_is_refused_at_load()
+    {
+        Registry(_builtIn, Entry("no-file", "yolo", null, null), Entry("fake", "colorblob", null, null));
+
+        ModelRegistry registry = ModelRegistry.Load(_builtIn, null, Families, NullLogger.Instance);
+
+        Assert.Contains("names none", registry.RefusalOf("no-file")!.Reason, StringComparison.Ordinal);
+        Assert.True(registry.TryGet("fake", out _));
+    }
+
+    [Fact]
+    public void A_user_entry_without_its_licence_or_other_optional_fields_loads()
+    {
+        string hash = ModelFile(_user, "mine.onnx", "the user's own");
+        File.WriteAllText(Path.Combine(_builtIn, ModelRegistry.FileName), """{ "models": [] }""");
+        File.WriteAllText(Path.Combine(_user, ModelRegistry.FileName), $$"""
+            { "models": [ {
+              "name": "mine", "version": "1", "family": "yolo", "file": "mine.onnx", "sha256": "{{hash}}",
+              "inputWidth": 320, "inputHeight": 320, "resize": "letterbox", "channelOrder": "rgb", "scale": 0.0039,
+              "outputNames": [ "output0" ], "classes": [ { "index": 0, "source": "person", "label": "person" } ]
+            } ] }
+            """);
+
+        ModelRegistry registry = ModelRegistry.Load(_builtIn, _user, Families, NullLogger.Instance);
+
+        Assert.True(registry.TryGet("mine", out RegisteredModel mine), registry.RefusalOf("mine")?.Reason);
+        Assert.Equal("not recorded", mine.Entry.Licence);
+        Assert.Equal("not recorded", mine.Entry.TrainingData);
+        Assert.Null(mine.Entry.LicenceUrl);
+        Assert.Null(mine.Entry.Mean);
+        Assert.Empty(mine.Entry.Runtimes);
+    }
+
+    [Fact]
+    public void The_shipped_detr_post_entry_names_its_size_input()
+    {
+        ModelEntry dfine = Assert.Single(LabelMapTests.BuiltIn(), e => e.Family == "detr-post");
+
+        Assert.Equal("orig_target_sizes", dfine.SizeInput);
+        Assert.All(LabelMapTests.BuiltIn().Where(e => e.Family != "detr-post"), e => Assert.Null(e.SizeInput));
     }
 
     private static string ModelFile(string directory, string name, string content)

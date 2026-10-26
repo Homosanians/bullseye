@@ -102,6 +102,10 @@ internal sealed record DecoderFixture(
         var raw = new List<RawDetection>();
         decoder.Decode(Outputs, Entry, floor, raw);
         var letterbox = Letterbox.For(SourceWidth, SourceHeight, Entry.InputWidth, Entry.InputHeight, Entry.Resize);
+
+        // The spike's own geometry for that frame: the padding must be the same, or the boxes would only agree by chance.
+        Assert.Equal(PadX, letterbox.PadX);
+        Assert.Equal(PadY, letterbox.PadY);
         return [.. raw.OrderByDescending(d => d.Score).Select(d =>
         {
             Box box = letterbox.ToFrame(d.X1, d.Y1, d.X2, d.Y2);

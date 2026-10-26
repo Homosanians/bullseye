@@ -19,6 +19,10 @@ public sealed class OnnxDetectorFamily : IDetectorFamily
     private readonly DetectorOptions _options;
     private readonly ILogger _logger;
 
+    // What was already said at Warning: a model loaded again after an idle unload (D11) says it again only at Debug.
+    private readonly HashSet<string> _said = new(StringComparer.Ordinal);
+    private readonly Lock _saying = new();
+
     public OnnxDetectorFamily(DetectorOptions options, ILogger logger)
         : this(options, logger, [new YoloxDecoder(), new YoloDecoder(), new DetrDecoder(), new DetrPostDecoder()])
     {
@@ -87,12 +91,19 @@ public sealed class OnnxDetectorFamily : IDetectorFamily
                 WarmUp(detector, entry);
                 if (refused.Count > 0)
                 {
-                    InferenceLog.FellBack(_logger, entry.Name, runtime.Device, _options.DeviceOrder[0]);
+                    if (FirstTime($"fell-back|{entry.Name}|{runtime.Device}"))
+                    {
+                        InferenceLog.FellBack(_logger, entry.Name, runtime.Device, _options.DeviceOrder[0]);
+                    }
+                    else
+                    {
+                        InferenceLog.FellBackAgain(_logger, entry.Name, runtime.Device);
+                    }
                 }
 
                 return detector;
             }
-            catch (Exception error) when (error is InferenceRuntimeUnavailableException or OnnxRuntimeException or DetectorLoadException or DllNotFoundException or EntryPointNotFoundException or InvalidOperationException or ArgumentException)
+            catch (Exception error) when (error is InferenceRuntimeUnavailableException or OnnxRuntimeException or DetectorLoadException or DllNotFoundException or EntryPointNotFoundException or InvalidOperationException or ArgumentException or IOException or UnauthorizedAccessException)
             {
                 detector?.Dispose();
                 Refuse(entry, device, error.Message, refused);
@@ -120,7 +131,23 @@ public sealed class OnnxDetectorFamily : IDetectorFamily
 
     private void Refuse(ModelEntry entry, string device, string reason, List<string> refused)
     {
-        InferenceLog.DeviceRefused(_logger, entry.Name, device, reason);
+        if (FirstTime($"refused|{entry.Name}|{device}|{reason}"))
+        {
+            InferenceLog.DeviceRefused(_logger, entry.Name, device, reason);
+        }
+        else
+        {
+            InferenceLog.DeviceRefusedAgain(_logger, entry.Name, device, reason);
+        }
+
         refused.Add($"{device}: {reason}");
+    }
+
+    private bool FirstTime(string what)
+    {
+        lock (_saying)
+        {
+            return _said.Add(what);
+        }
     }
 }

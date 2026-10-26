@@ -29,8 +29,9 @@ How they are made: each clip decoded at 5 fps and 640 px wide by the `ffmpeg` bi
 on ONNX Runtime's CPU execution provider with one thread, every detection at or above 0.1, and the 1d tracker at the default
 `detection.min_score` of 0.5.
 
-The tolerance (Review Focus 6): the track count per clip exact; each recorded track matched by one of the same label whose
-first frame is within 2 frames; and every box of a matched pair at a frame both have at an IoU of at least 0.5.
+The tolerance (Review Focus 6, made strict in review): the track count per clip exact; each recorded track matched by one
+of the same label whose first and last frames are within 2 frames, with no track left over; and on every frame where both
+are alive, the same frames matched, each pair of boxes at an IoU of at least 0.5.
 
 ## Running and recording
 

@@ -10,8 +10,9 @@ namespace Bullseye.Tests.Component.Ai;
 /// The golden regression test (D19, Review Focus 6): each shipped model, on ONNX Runtime's CPU execution provider with one
 /// thread, over the owner's four clips at 5 fps, tracked by the 1d tracker at the default <c>detection.min_score</c> of 0.5,
 /// against that model's <c>tests/fixtures/detect/&lt;model&gt;.tracks.json</c>. Within tolerance: the track count per clip exact,
-/// each track's label and first frame (±2) matched, and every box of a matched track at a frame both have at an IoU of at
-/// least 0.5. The clips are checked against <c>clips.sha256</c> and never leave this machine; the expected tracks are boxes
+/// each track matched by one of its label whose first and last frames are within 2, no track left over, and on every frame
+/// where both are alive the same frames matched, at an IoU of at least 0.5. The clips are checked against <c>clips.sha256</c>
+/// and never leave this machine; the expected tracks are boxes
 /// and labels only. Set <c>BULLSEYE_GOLDEN_RECORD=1</c> to record the expected tracks again (the owner checks them by eye).
 /// The frames come from the <c>ffmpeg</c> binary until Task 8's <c>FfmpegDecoder</c> exists; the tolerance absorbs the difference.
 /// </summary>
@@ -63,16 +64,28 @@ public class GoldenClipTests
                 .FirstOrDefault();
             Assert.True(match is not null, $"{want.Clip}: no {track.Label} track starts within {FirstFrameTolerance} frames of frame {track.FirstFrame}. Got: {Describe(got)}");
             unmatched.Remove(match);
-            Dictionary<int, float[]> boxes = match.Boxes.ToDictionary(b => (int)b[0], b => b);
-            foreach (float[] box in track.Boxes)
+            string name = $"{want.Clip}: the {track.Label} track of frames {track.FirstFrame}-{track.LastFrame} (got {match.FirstFrame}-{match.LastFrame})";
+            Assert.True(Math.Abs(match.LastFrame - track.LastFrame) <= FirstFrameTolerance, $"{name} ends more than {FirstFrameTolerance} frames away.");
+
+            // Every frame of both tracks where both are alive: matched in one is matched in the other, at an IoU of 0.5 or more.
+            int from = Math.Max(track.FirstFrame, match.FirstFrame);
+            int to = Math.Min(track.LastFrame, match.LastFrame);
+            Dictionary<int, float[]> expectedBoxes = track.Boxes.ToDictionary(b => (int)b[0], b => b);
+            Dictionary<int, float[]> actualBoxes = match.Boxes.ToDictionary(b => (int)b[0], b => b);
+            for (int frame = from; frame <= to; frame++)
             {
-                if (boxes.TryGetValue((int)box[0], out float[]? other))
+                bool wanted = expectedBoxes.TryGetValue(frame, out float[]? box);
+                bool found = actualBoxes.TryGetValue(frame, out float[]? other);
+                Assert.True(wanted == found, $"{name} is {(wanted ? "missing" : "matched without")} a box at frame {frame}.");
+                if (wanted)
                 {
-                    float iou = Box.IoU(new Box(box[1], box[2], box[3], box[4]), new Box(other[1], other[2], other[3], other[4]));
-                    Assert.True(iou >= BoxIoU, $"{want.Clip}: the {track.Label} track from frame {track.FirstFrame} has an IoU of {iou:0.00} at frame {box[0]}.");
+                    float iou = Box.IoU(new Box(box![1], box[2], box[3], box[4]), new Box(other![1], other[2], other[3], other[4]));
+                    Assert.True(iou >= BoxIoU, $"{name} has an IoU of {iou:0.00} at frame {frame}.");
                 }
             }
         }
+
+        Assert.True(unmatched.Count == 0, $"{want.Clip}: tracks no recording has: {string.Join("; ", unmatched.Select(t => $"{t.Label} {t.FirstFrame}-{t.LastFrame}"))}.");
     }
 
     private static float MeanIoU(GoldenTrack a, GoldenTrack b)

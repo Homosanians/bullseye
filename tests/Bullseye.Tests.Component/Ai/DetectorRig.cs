@@ -31,14 +31,18 @@ internal static class DetectorRig
 
     /// <summary>The shipped entries, read from the built-in registry beside the tests (their files are not there, so they are listed as refused).</summary>
     public static IReadOnlyList<ModelEntry> ShippedEntries { get; } =
-        ModelRegistry.Load(Path.Combine(AppContext.BaseDirectory, "models"), null, ["yolox", "yolo", "detr", "detr-post"], NullLogger.Instance).Known;
+        ModelRegistry.Load(Path.Combine(AppContext.BaseDirectory, "models"), null, [new OnnxDetectorFamily(new DetectorOptions(), NullLogger.Instance)], NullLogger.Instance).Known;
 
     public static TheoryData<string> ShippedModels => [.. ShippedEntries.Select(e => e.Name)];
 
     public static ModelEntry Entry(string name) => ShippedEntries.Single(e => e.Name == name);
 
     /// <summary>Loads a shipped entry from <see cref="ModelsDirectory"/> on the given devices, after checking the file is the pinned one.</summary>
-    public static IDetector Load(string name, IReadOnlyList<string> devices, ILogger? logger = null, string? openVino = null)
+    public static IDetector Load(string name, IReadOnlyList<string> devices, ILogger? logger = null, string? openVino = null) =>
+        Load(name, new OnnxDetectorFamily(new DetectorOptions { DeviceOrder = devices, OpenVinoLibrary = openVino }, logger ?? NullLogger.Instance));
+
+    /// <summary>Loads a shipped entry from <see cref="ModelsDirectory"/> through <paramref name="family"/>, after checking the file is the pinned one.</summary>
+    public static IDetector Load(string name, OnnxDetectorFamily family)
     {
         ModelEntry entry = Entry(name);
         string directory = ModelsDirectory ?? throw new InvalidOperationException("BULLSEYE_TEST_MODELS is not set.");
@@ -48,7 +52,6 @@ internal static class DetectorRig
             Assert.Equal(entry.Sha256, Convert.ToHexStringLower(SHA256.HashData(stream)));
         }
 
-        var family = new OnnxDetectorFamily(new DetectorOptions { DeviceOrder = devices, OpenVinoLibrary = openVino }, logger ?? NullLogger.Instance);
         return family.Create(entry, directory, CancellationToken.None);
     }
 

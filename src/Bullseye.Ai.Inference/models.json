@@ -2,10 +2,13 @@
 // Each entry is data only: a new model of a known family is a new entry here, never new code.
 //
 // The default (coordinator's ruling, 1d Task 9, 2026-10-26): Task 1's spike named no default, because no candidate reached
-// 8 cameras x 5 fps on its 2-vCPU VM (V1a). YOLO11n ships as the CPU default: the fastest measured (27.8 inferences per
-// second, ONNX Runtime CPU, 2 threads), published COCO AP 39.5. D-FINE N ships as the higher-accuracy alternative
-// (18.3 per second, AP 42.8). Both are selectable with detection.model. The real per-box choice comes from Task 10b's
-// capacity estimate and the owner's later GPU measurement; changing it is a change of "default" below.
+// 8 cameras x 5 fps on its 2-vCPU VM (V1a). YOLO11n ships as the CPU default: the fastest measured, published COCO AP 39.5.
+// Its throughput through this detector (one call at a time, one intra-op thread, one worker: D22) is about 15.6 inferences per
+// second on that VM; the 27.8 of the spike needed two concurrent calls on a shared session, which IDetector does not make.
+// Task 10b must take the single-call figure. D-FINE N ships as the higher-accuracy alternative
+// (about 10.8 per second single-call, 18.3 with two calls; AP 42.8). Both are selectable with detection.model.
+// The real per-box choice comes from Task 10b's capacity estimate and the owner's later GPU measurement; changing it
+// is a change of "default" below.
 //
 // Licences and training data are recorded and never refuse an entry.
 // Files and hashes: Task 1's exports (the 1d spike notes, "Candidates, exports, licences"); the image brings
@@ -58,6 +61,7 @@
       "mean": null,
       "std": null,
       "outputNames": [ "labels", "boxes", "scores" ],
+      "sizeInput": "orig_target_sizes",
       "classes": [
         { "index": 0, "source": "person", "label": "person", "subLabel": null },
         { "index": 1, "source": "bicycle", "label": "vehicle", "subLabel": "bicycle" },

@@ -128,7 +128,7 @@ public sealed class DetectorFactoryTests : IDisposable
         File.Copy(Path.Combine(AppContext.BaseDirectory, "colorblob.models.json"), Path.Combine(user, ModelRegistry.FileName), overwrite: true);
 
         // The colorblob entry comes in as a user entry, as the e2e image registers it.
-        ModelRegistry registry = ModelRegistry.Load(_directory, user, DetectorFactory.FamilyNames(families), NullLogger.Instance);
+        ModelRegistry registry = ModelRegistry.Load(_directory, user, families, NullLogger.Instance);
         return new DetectorFactory(registry, families, metrics, TimeProvider.System, NullLogger.Instance);
     }
 
@@ -146,6 +146,8 @@ public sealed class DetectorFactoryTests : IDisposable
         public StubDecoder Decoder { get; } = new(family);
 
         public IReadOnlyList<string> Families { get; } = [family];
+
+        public bool UsesModelFile => false;
 
         public IDetector Create(ModelEntry entry, string modelsDirectory, CancellationToken cancellation)
         {

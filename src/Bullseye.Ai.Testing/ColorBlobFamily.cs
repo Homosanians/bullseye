@@ -9,6 +9,8 @@ public sealed class ColorBlobFamily : IDetectorFamily
 
     public IReadOnlyList<string> Families { get; } = [FamilyName];
 
+    public bool UsesModelFile => false;
+
     public IDetector Create(ModelEntry entry, string modelsDirectory, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(entry);

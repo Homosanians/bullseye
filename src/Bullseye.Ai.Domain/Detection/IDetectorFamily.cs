@@ -5,6 +5,9 @@ public interface IDetectorFamily
 {
     IReadOnlyList<string> Families { get; }
 
+    /// <summary>Whether its entries need a model file. The registry refuses an entry of such a family that names none.</summary>
+    bool UsesModelFile => true;
+
     /// <param name="entry">The registry entry; its family is one of <see cref="Families"/>.</param>
     /// <param name="modelsDirectory">The directory the entry's file is in (the built-in or the user models directory).</param>
     /// <param name="cancellation">Stops a load between devices.</param>

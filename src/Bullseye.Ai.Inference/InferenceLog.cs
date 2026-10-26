@@ -17,6 +17,12 @@ internal static partial class InferenceLog
     [LoggerMessage(EventId = 9004, Level = LogLevel.Warning, Message = "The model {Model} runs on {Device}, not on the first device of the order, {Preferred}")]
     public static partial void FellBack(ILogger logger, string model, string device, string preferred);
 
+    [LoggerMessage(EventId = 9006, Level = LogLevel.Debug, Message = "The model {Model} cannot run on {Device} again: {Reason}")]
+    public static partial void DeviceRefusedAgain(ILogger logger, string model, string device, string reason);
+
+    [LoggerMessage(EventId = 9007, Level = LogLevel.Debug, Message = "The model {Model} runs on {Device} again")]
+    public static partial void FellBackAgain(ILogger logger, string model, string device);
+
     [LoggerMessage(EventId = 9005, Level = LogLevel.Error, Message = "The model {Model} cannot be loaded: {Reason}")]
     public static partial void LoadFailed(ILogger logger, string model, string reason);
 }
