@@ -1,0 +1,48 @@
+namespace Bullseye.Ai.Domain.Detection;
+
+/// <summary>
+/// One registry entry (D2). Data only: a new model of a known family is a new entry, never new code. Nothing in it names a
+/// runtime's device: the device order is the AI host's configuration (D1).
+/// </summary>
+/// <param name="Name">The name <c>detection.model</c> takes.</param>
+/// <param name="Version">Recorded with every derived value (the model-and-version rule).</param>
+/// <param name="Family">yolox | yolo | detr | detr-post | colorblob.</param>
+/// <param name="File">The model file, relative to its models directory; null for a family that has none (colorblob).</param>
+/// <param name="Sha256">The file's SHA-256 in hex; the registry refuses a file that differs.</param>
+/// <param name="InputWidth">The model's input width in pixels.</param>
+/// <param name="InputHeight">The model's input height in pixels.</param>
+/// <param name="Resize">letterbox (centred, padded with grey 114) | stretch.</param>
+/// <param name="ChannelOrder">rgb | bgr: the order of the input's three planes.</param>
+/// <param name="Scale">Each 0..255 value is multiplied by it (1/255 or 1).</param>
+/// <param name="Mean">Subtracted per channel after the scale, in the input's channel order; null for none.</param>
+/// <param name="Std">Divided per channel after the mean; null for none.</param>
+/// <param name="OutputNames">The output tensors, in the order the family's decoder takes them.</param>
+/// <param name="Classes">The model's class indices mapped to our label and sub-label; an index not listed, or listed with no label, is dropped.</param>
+/// <param name="Licence">The model's licence, recorded; it never refuses an entry.</param>
+/// <param name="LicenceUrl">Where the licence is published.</param>
+/// <param name="TrainingData">What the weights were trained on, recorded.</param>
+/// <param name="Runtimes">The runtimes the file runs on ("onnx").</param>
+/// <param name="SizeInput">
+/// The name of an int64 <c>[1, 2]</c> input that takes the model's own input size as (width, height), in that order:
+/// <c>orig_target_sizes</c> of the DETR deploy exports, so their boxes come back in input pixels. Null for none; any other
+/// extra input refuses the model at load.
+/// </param>
+public sealed record ModelEntry(
+    string Name, string Version, string Family,
+    string? File, string? Sha256,
+    int InputWidth, int InputHeight, string Resize,
+    string ChannelOrder, float Scale, float[]? Mean, float[]? Std,
+    IReadOnlyList<string> OutputNames,
+    IReadOnlyList<ClassMapping> Classes,
+    string Licence, string? LicenceUrl, string TrainingData,
+    IReadOnlyList<string> Runtimes,
+    string? SizeInput = null)
+{
+    public const string LetterboxResize = "letterbox";
+    public const string StretchResize = "stretch";
+    public const string Rgb = "rgb";
+    public const string Bgr = "bgr";
+}
+
+/// <summary>One class of a model: its index in the model's output, its name there, and our label and sub-label (null label: dropped).</summary>
+public sealed record ClassMapping(int Index, string Source, string? Label, string? SubLabel);

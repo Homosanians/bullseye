@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The colorblob family (D19): the CI fake detector, with no model file. The AI host references this project only in e2e
+    builds (BULLSEYE_E2E=true); a smoke check keeps it out of the release image.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="..\Bullseye.Ai.Domain\Bullseye.Ai.Domain.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The entry the e2e image puts in <data>/models/models.json (a user entry), so detection.model can name it. -->
+    <None Include="colorblob.models.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

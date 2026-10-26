@@ -20,6 +20,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Bullseye.Ai.Host\Bullseye.Ai.Host.csproj" />
+    <ProjectReference Include="..\..\src\Bullseye.Ai.Inference\Bullseye.Ai.Inference.csproj" />
     <ProjectReference Include="..\..\src\Bullseye.Security\Bullseye.Security.csproj" />
     <ProjectReference Include="..\..\src\Bullseye.Contracts\Bullseye.Contracts.csproj" />
     <ProjectReference Include="..\..\src\Bullseye.Media.Domain\Bullseye.Media.Domain.csproj" />
