@@ -68,7 +68,12 @@
 #                      8460 PullPoint and Basic Notification, motion (Profile T) and person/vehicle (Profile M), clock right,
 #                      8461 Basic Notification only (CreatePullPointSubscription is a fault), 8462 no Events service,
 #                      8463 PullPoint only, clock 12 s ahead, a time zone that takes a fixed offset and no rule.
-#                      POST /camerasim/events/raise {"event": "motion-start"} (also motion-stop, tamper, person, vehicle, pulse) raises an
+#     8464  held pulls a Hikvision-shaped event camera (published on 8613, CAMERASIM_ONVIF_EVENTS_HOLD_PUBLISH): PullPoint only,
+#                      holds an empty pull 25 s whatever it was asked, says motion on two topics (VideoSource/MotionAlarm first),
+#                      sends status properties (processor usage, last reset) in the Initialized burst of every new subscription.
+#                      Every event camera ends a subscription that is not renewed by its termination time.
+#                      POST /camerasim/events/raise {"event": "motion-start"} (also motion-stop, tamper, person, vehicle, pulse, and
+#                      status with a "value" on 8464) raises an
 #                      event, POST /camerasim/events/reset drops every subscription, and POST /camerasim/clock
 #                      {"offsetSeconds": 12, "refuseSet": true} changes any camera's clock, all on the camera's own port.
 #     8899  moved      cam1 again, on a port cameras use other than 80 (not in the range above;
@@ -113,6 +118,8 @@ services:
       - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_WIDE_PUBLISH:-8595}:8447"
       # The four event cameras (both profiles, Basic Notification only, no Events service, PullPoint with a wrong clock), 8607-8610 on the host.
       - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_EVENTS_PUBLISH:-8607-8610}:8460-8463"
+      # The Hikvision-shaped event camera (holds empty pulls, two motion topics, status properties), 8613 on the host.
+      - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_EVENTS_HOLD_PUBLISH:-8613}:8464"
       # The two HTTPS PTZ cameras of Task 72 (slow to answer; names its PTZ service on plain HTTP, port 80).
       - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_PTZ_SLOW_PUBLISH:-8605}:8448"
       - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_PTZ_ADDRESS_PUBLISH:-8606}:8449"
