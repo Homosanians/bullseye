@@ -21,7 +21,7 @@ namespace Bullseye.Tests.Unit.ControlHost;
 /// PTZ round 2, from the owner's field report: the first move goes the way the later ones go, a stop is not held behind a slow camera, a command a stop took over
 /// is no failure, a person's own tab or test is never "another user", and the move modes of click to move.
 /// </summary>
-public class PtzRoundTwoTests
+public class PtzRoundTwoTests(Xunit.Abstractions.ITestOutputHelper output)
 {
     private const string Base = "api/v1/devices/gate/ptz/";
 
@@ -157,6 +157,7 @@ public class PtzRoundTwoTests
         PtzPosition first = await PositionAsync(rig.Responder);
         await Task.Delay(300);
 
+        output.WriteLine($"stop behind a move the camera answers in 2 s: {stopTook.TotalMilliseconds:F0} ms");
         Assert.True(stopTook < TimeSpan.FromSeconds(1), $"the stop waited {stopTook.TotalMilliseconds} ms behind the move");
         Assert.True(moved.GetProperty("superseded").GetBoolean());
         Assert.Equal(first, await PositionAsync(rig.Responder));

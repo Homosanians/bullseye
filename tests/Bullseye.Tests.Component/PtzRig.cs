@@ -79,7 +79,8 @@ internal sealed class PtzRig : IDisposable
     public static async Task<PtzRig> OpenAsync(Uri deviceService, PtzOptions? options = null)
     {
         await OnvifSim.ResetPtzAsync(deviceService);
-        return new PtzRig(deviceService, options ?? new PtzOptions { IdleHomeTimer = false });
+        // No shortest move by default: these tests time the box's own part of a stop, and a stop right after a move would otherwise wait out the tap minimum (PTZ round 2).
+        return new PtzRig(deviceService, options ?? new PtzOptions { IdleHomeTimer = false, MinMove = TimeSpan.Zero });
     }
 
     public void Dispose()
