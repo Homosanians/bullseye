@@ -10282,7 +10282,8 @@
           "leftoverTestPreset",
           "offer",
           "node",
-          "home"
+          "home",
+          "moveModes"
         ],
         "type": "object",
         "properties": {
@@ -10344,6 +10345,12 @@
           },
           "home": {
             "$ref": "#/components/schemas/PtzHomeModel"
+          },
+          "moveModes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
