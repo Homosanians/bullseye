@@ -110,47 +110,63 @@ public sealed class AnalysisFeedsTests : IDisposable
         Task run = Start(out _);
         Add("gate");
         await _sink.PacketsAsync("gate", 1);
-
-        // A subscriber that keeps up, as the recording keeps up, takes every frame while the AI host reads nothing.
-        LiveSubscription recorder = gate.Subscribe()!;
-        var kept = new System.Collections.Concurrent.ConcurrentQueue<AccessUnit>();
-        Task keeping = Task.Run(async () =>
-        {
-            await foreach (AccessUnit unit in recorder.Frames.ReadAllAsync())
-            {
-                kept.Enqueue(unit);
-                recorder.Taken(unit);
-            }
-        });
-
         _sink.Stall();
-        var published = new List<AccessUnit> { Publish(gate, "gate") };
+        Publish(gate, "gate");
         await _sink.HeldAsync();
+
+        // A subscriber that keeps up takes every frame while the AI host reads nothing. (The real recording is not a hub
+        // subscriber at all: the pipeline hands it each frame before the hub, through the write queues' own budget.) It takes
+        // its frames on the publishing thread itself, after each publish, so it keeps up by construction whatever the load:
+        // what is proven is the hub's side, never how fast a pool thread happens to be scheduled.
+        LiveSubscription keeper = gate.Subscribe()!;
+        var published = new List<AccessUnit>();
+        var kept = new List<AccessUnit>();
         TimeSpan longest = TimeSpan.Zero;
 
-        // 1 MiB at about 100 frames a second of the test's own pace: four times what the feed may hold, read by nobody.
-        for (int i = 0; i < 1000; i++)
+        // A thread of its own at the highest priority: a busy thread pool cannot stretch the time a publish is measured to take.
+        var publisher = new Thread(() =>
         {
-            long before = TimeProvider.System.GetTimestamp();
-            published.Add(Publish(gate, "gate", size: 1024));
-            TimeSpan took = TimeProvider.System.GetElapsedTime(before);
-            longest = took > longest ? took : longest;
-            if (i % 10 == 9)
+            // 1 MiB: four times what the feed may hold, read by nobody.
+            for (int i = 0; i < 1000; i++)
             {
-                Thread.Sleep(1);
+                long before = TimeProvider.System.GetTimestamp();
+                published.Add(Publish(gate, "gate", size: 1024));
+                TimeSpan took = TimeProvider.System.GetElapsedTime(before);
+                longest = took > longest ? took : longest;
+                while (keeper.Frames.TryRead(out AccessUnit? unit))
+                {
+                    kept.Add(unit);
+                    keeper.Taken(unit);
+                }
             }
-        }
+        })
+        { IsBackground = true, Priority = ThreadPriority.Highest, Name = "publisher" };
+        publisher.Start();
+        Assert.True(publisher.Join(Soon), "the publisher did not finish");
 
-        Assert.True(await UntilAsync(() => kept.Count == published.Count), $"the keeping subscriber has {kept.Count} of {published.Count}");
-        Assert.Equal(published, kept.ToArray());
+        // A frame that met the hub's lock held by another thread is handed on by that thread: take the last of them too.
+        Assert.True(
+            SpinWait.SpinUntil(
+                () =>
+                {
+                    while (keeper.Frames.TryRead(out AccessUnit? unit))
+                    {
+                        kept.Add(unit);
+                        keeper.Taken(unit);
+                    }
+
+                    return kept.Count == published.Count;
+                },
+                Soon),
+            $"the keeping subscriber has {kept.Count} of {published.Count}");
+        Assert.Equal(published, kept);
         Assert.True(longest < TimeSpan.FromMilliseconds(100), $"a publish took {longest.TotalMilliseconds} ms");
         Assert.Equal(1, gate.FeedsCut);
         Assert.Equal(0, gate.PendingOverflows);
-        Assert.Equal(LiveEnd.None, recorder.End);
+        Assert.Equal(LiveEnd.None, keeper.End);
         Assert.Equal(0, gate.SlowViewersEnded);
 
-        recorder.Dispose();
-        await keeping;
+        keeper.Dispose();
         await StopAsync(run);
     }
 
