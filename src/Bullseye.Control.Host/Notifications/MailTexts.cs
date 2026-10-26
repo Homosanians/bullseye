@@ -7,7 +7,7 @@ public static class MailTexts
     {
         MailFailure.Unreachable => "The mail server does not answer.",
         MailFailure.NoEncryption => "The mail server offers no encryption, so Bullseye will not send the password to it.",
-        MailFailure.CertificateNotTrusted => "The mail server's certificate is not trusted by this box.",
+        MailFailure.CertificateNotTrusted => "The mail server's certificate is not trusted by this server.",
         MailFailure.LoginRefused => "The mail server refused the user name or password.",
         MailFailure.RecipientRefused => "The mail server refused the address.",
         MailFailure.Timeout => "The mail server took too long.",

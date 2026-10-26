@@ -210,7 +210,7 @@ public sealed class MailChannelTests
     {
         Assert.Equal("The mail server does not answer.", MailTexts.Describe(MailFailure.Unreachable));
         Assert.Equal("The mail server offers no encryption, so Bullseye will not send the password to it.", MailTexts.Describe(MailFailure.NoEncryption));
-        Assert.Equal("The mail server's certificate is not trusted by this box.", MailTexts.Describe(MailFailure.CertificateNotTrusted));
+        Assert.Equal("The mail server's certificate is not trusted by this server.", MailTexts.Describe(MailFailure.CertificateNotTrusted));
         Assert.Equal("The mail server refused the user name or password.", MailTexts.Describe(MailFailure.LoginRefused));
         Assert.Equal("The mail server refused the address.", MailTexts.Describe(MailFailure.RecipientRefused));
         Assert.Equal("The mail server took too long.", MailTexts.Describe(MailFailure.Timeout));
