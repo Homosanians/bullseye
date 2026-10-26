@@ -3,6 +3,7 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="..\Bullseye.Ai.Decode\Bullseye.Ai.Decode.csproj" />
     <ProjectReference Include="..\Bullseye.Ai.Domain\Bullseye.Ai.Domain.csproj" />
     <ProjectReference Include="..\Bullseye.Contracts\Bullseye.Contracts.csproj" />
     <ProjectReference Include="..\Bullseye.Diagnostics\Bullseye.Diagnostics.csproj" />
