@@ -9,6 +9,8 @@ import { LiveSocketContext } from '../../video/context';
 import { fakeSockets } from '../../video/fakes';
 import { TimeScroller, type TimeScrollerProps } from '../TimeScroller';
 import { TimeCell } from '../playback';
+import { EVENT_LEAD_IN_MS, playFromMs } from '../../events/playFrom';
+import { PREROLL_MS } from '../search/searchWords';
 
 const NOW = Date.parse('2026-10-13T12:00:00Z');
 const MINUTE = 60_000;
@@ -293,7 +295,8 @@ test('Play_from_here_moves_the_player_to_the_start_and_keeps_the_focus', async (
   const tamper = (await marks()).find((one) => one.getAttribute('data-kind') === 'tamper');
   await userEvent.click(tamper as HTMLElement);
   await userEvent.click(screen.getByRole('button', { name: 'Play from here' }));
-  expect(onPlayAt).toHaveBeenCalledWith(NOW - 45 * MINUTE);
+  expect(onPlayAt).toHaveBeenCalledTimes(1);
+  expect(onPlayAt).toHaveBeenCalledWith(playFromMs(NOW - 45 * MINUTE));
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(slider()).toHaveFocus();
 });
@@ -670,4 +673,48 @@ test('A_wheel_over_the_gap_chip_still_scrolls_the_scale', async () => {
   fireEvent.wheel(screen.getByTestId('gap-chip'), { deltaY: 200 });
 
   expect(topOf()).toBeLessThan(before);
+});
+
+test('A_press_on_Play_from_here_below_the_mark_plays_the_event_and_not_the_time_under_the_button', async () => {
+  // The popover is a portal, but React hands its pointer events to the scale's host all the same:
+  // the press was read as a tap on the scale at the button's height, earlier than the event.
+  const { onPlayAt } = scroller();
+  const mark = await motionMark();
+  rects();
+  await userEvent.click(mark);
+  const dialog = screen.getByRole('dialog', { name: 'Camera event' });
+  const startMs = Date.parse(dialog.querySelector('time')?.getAttribute('datetime') ?? '');
+  const play = within(dialog).getByRole('button', { name: 'Play from here' });
+  const mouse = { pointerId: 7, pointerType: 'mouse', button: 0, clientX: 90, clientY: y(25) };
+  fireEvent.pointerDown(play, mouse);
+  fireEvent.pointerUp(play, mouse);
+  fireEvent.click(play, { detail: 1 });
+  expect(onPlayAt).toHaveBeenCalledTimes(1);
+  expect(onPlayAt).toHaveBeenCalledWith(playFromMs(startMs));
+});
+
+test('The_popover_of_a_camera_whose_clock_is_far_off_says_so', async () => {
+  // The mocked box: the yard camera is 12.4 s ahead, the gate camera 0.3 s.
+  scroller({
+    props: { deviceId: 'yard', cameraName: 'Yard' },
+    answer: () => json({ items: [event('y1', { cameraId: 'yard', kind: 'motion' })] }),
+  });
+  await userEvent.click((await marks())[0] as HTMLElement);
+  const dialog = screen.getByRole('dialog', { name: 'Camera event' });
+  expect(
+    await within(dialog).findByText("Camera clock is 12 s ahead: the times here are the box's."),
+  ).toBeInTheDocument();
+});
+
+test('The_popover_of_a_camera_in_sync_says_nothing_of_its_clock', async () => {
+  scroller();
+  await userEvent.click(await motionMark());
+  const dialog = screen.getByRole('dialog', { name: 'Camera event' });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(within(dialog).queryByText(/Camera clock is/)).toBeNull();
+});
+
+test('The_lead_in_is_a_few_seconds_and_the_same_as_search_plays_with', () => {
+  expect(EVENT_LEAD_IN_MS).toBe(PREROLL_MS);
+  expect(EVENT_LEAD_IN_MS).toBeLessThanOrEqual(5_000);
 });
