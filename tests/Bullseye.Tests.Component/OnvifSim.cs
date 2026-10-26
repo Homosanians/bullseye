@@ -63,12 +63,23 @@ internal static class OnvifSim
     public static Uri EventsDeviceService(int camera) =>
         new UriBuilder(First) { Port = int.Parse(Setting("BULLSEYE_CAMERASIM_EVENTS_PORT", "8607"), CultureInfo.InvariantCulture) + camera, Path = "/onvif/device_service" }.Uri;
 
+    /// <summary>
+    /// The device service of the Hikvision-shaped event camera (holds an empty pull 25 s, says motion on two topics, sends status properties
+    /// in its Initialized burst), on the host of <see cref="First"/>, at <c>BULLSEYE_CAMERASIM_EVENTS_HOLD_PORT</c> (default 8613, where
+    /// compose.yaml publishes it).
+    /// </summary>
+    public static Uri EventsHeldPullsDeviceService { get; } =
+        new UriBuilder(First) { Port = int.Parse(Setting("BULLSEYE_CAMERASIM_EVENTS_HOLD_PORT", "8613"), CultureInfo.InvariantCulture), Path = "/onvif/device_service" }.Uri;
+
     /// <summary>Raises one event ("motion-start", "motion-stop", "tamper", "tamper-stop", "person", "vehicle" or "pulse") to every live subscription of an event camera.</summary>
-    public static async Task RaiseEventAsync(int camera, string name)
+    public static Task RaiseEventAsync(int camera, string name) => RaiseEventAsync(EventsDeviceService(camera), name);
+
+    /// <summary>Raises one event to every live subscription of the event camera at <paramref name="deviceService"/>.</summary>
+    public static async Task RaiseEventAsync(Uri deviceService, string name)
     {
         using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
         using var content = new StringContent($"{{\"event\":\"{name}\"}}", Encoding.UTF8, "application/json");
-        using HttpResponseMessage reply = await http.PostAsync(new Uri(EventsDeviceService(camera), "/camerasim/events/raise"), content);
+        using HttpResponseMessage reply = await http.PostAsync(new Uri(deviceService, "/camerasim/events/raise"), content);
         reply.EnsureSuccessStatusCode();
     }
 
@@ -149,6 +160,11 @@ internal static class OnvifSim
     /// <summary>Null when the event camera with the wrong clock answers ONVIF (an older simulator has none); otherwise why the tests that need it are skipped.</summary>
     public static string? EventsSkipReason => CameraSim.Required ? null : SkipReason ?? EventsUnreachable.Value;
 
+    private static Lazy<string?> HeldPullsUnreachable { get; } = new(() => WhyUnreachable(EventsHeldPullsDeviceService, "the event camera that holds its pulls"));
+
+    /// <summary>Null when the Hikvision-shaped event camera answers ONVIF (an older simulator has none); otherwise why the tests that need it are skipped.</summary>
+    public static string? HeldPullsSkipReason => CameraSim.Required ? null : SkipReason ?? HeldPullsUnreachable.Value;
+
     /// <summary>Asks the first camera for its clock: anything else listening on the port is not the simulator.</summary>
     private static string? WhyUnreachable() => WhyUnreachable(DeviceService(0), "the first camera");
 
@@ -190,6 +206,16 @@ internal sealed class OnvifSimulatorTheoryAttribute : TheoryAttribute
     public OnvifSimulatorTheoryAttribute()
     {
         Skip = OnvifSim.SkipReason;
+    }
+}
+
+/// <summary>A test that needs the simulator's event camera that holds its pulls. It is skipped locally when it does not answer, and fails when the simulator is required.</summary>
+[AttributeUsage(AttributeTargets.Method)]
+internal sealed class OnvifHeldPullsSimulatorFactAttribute : FactAttribute
+{
+    public OnvifHeldPullsSimulatorFactAttribute()
+    {
+        Skip = OnvifSim.HeldPullsSkipReason;
     }
 }
 

@@ -437,6 +437,9 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Debug, Message = "Camera {Camera} named more than {Limit} event keys at once; {Count} pulses were not folded and were dropped")]
     public static partial void CameraEventsPulsesRefused(ILogger logger, string camera, int count, int limit);
 
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Camera {Camera} events: pull {Pull} of the subscription asked {AskedSeconds} s and answered in {HeldSeconds} s with {Count} messages")]
+    public static partial void CameraEventsPullHeld(ILogger logger, string camera, int pull, int askedSeconds, int heldSeconds, int count);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} events are coming in again")]
     public static partial void CameraEventsRecovered(ILogger logger, string camera);
 
