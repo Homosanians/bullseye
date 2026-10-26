@@ -7,7 +7,7 @@ public sealed class LanePlanTests
     [Fact]
     public void Any_camera_and_any_type_is_one_lane()
     {
-        IReadOnlyList<Lane>? lanes = LanePlan.Plan(null, null, false);
+        IReadOnlyList<Lane>? lanes = LanePlan.Plan(null, null);
 
         Assert.Equal([new Lane(null, false, null)], lanes);
     }
@@ -15,9 +15,9 @@ public sealed class LanePlanTests
     [Fact]
     public void Two_cameras_and_three_types_are_six_lanes()
     {
-        EventType[] types = [new("onvif_profile_m", "person"), new("onvif_profile_m", "vehicle"), new("system", "camera_offline")];
+        EventType[] types = [new("onvif_profile_m", "person"), new("onvif_profile_m", "vehicle"), new("onvif_profile_t", "motion")];
 
-        IReadOnlyList<Lane>? lanes = LanePlan.Plan(["gate", "yard"], types, false);
+        IReadOnlyList<Lane>? lanes = LanePlan.Plan(["gate", "yard"], types);
 
         Assert.NotNull(lanes);
         Assert.Equal(6, lanes.Count);
@@ -28,19 +28,18 @@ public sealed class LanePlanTests
     }
 
     [Fact]
-    public void The_recorder_lane_is_about_no_camera_and_of_system_recorder_unreachable()
+    public void No_lane_is_ever_about_no_camera()
     {
-        IReadOnlyList<Lane>? lanes = LanePlan.Plan(["gate"], null, true);
+        IReadOnlyList<Lane>? lanes = LanePlan.Plan(["gate"], null);
 
-        Assert.NotNull(lanes);
-        Assert.Equal([new Lane("gate", false, null), new Lane(null, true, new EventType("system", "recorder_unreachable"))], lanes);
+        Assert.Equal([new Lane("gate", false, null)], lanes);
     }
 
     [Fact]
-    public void No_cameras_and_no_recorder_lane_are_no_lanes()
+    public void No_cameras_or_no_types_are_no_lanes()
     {
-        Assert.Empty(LanePlan.Plan([], null, false)!);
-        Assert.Empty(LanePlan.Plan(["gate"], [], false)!);
+        Assert.Empty(LanePlan.Plan([], null)!);
+        Assert.Empty(LanePlan.Plan(["gate"], [])!);
     }
 
     [Fact]
@@ -49,8 +48,7 @@ public sealed class LanePlanTests
         string[] cameras = [.. Enumerable.Range(0, 17).Select(i => $"cam-{i}")];
         EventType[] types = [.. Enumerable.Range(0, 16).Select(i => new EventType("onvif_profile_m", $"kind-{i}"))];
 
-        Assert.Equal(256, LanePlan.Plan(cameras[..16], types, false)!.Count);
-        Assert.Null(LanePlan.Plan(cameras, types, false));
-        Assert.Null(LanePlan.Plan(cameras[..16], types, true));
+        Assert.Equal(256, LanePlan.Plan(cameras[..16], types)!.Count);
+        Assert.Null(LanePlan.Plan(cameras, types));
     }
 }

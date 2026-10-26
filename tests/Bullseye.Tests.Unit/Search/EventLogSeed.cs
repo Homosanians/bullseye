@@ -5,7 +5,7 @@ using Bullseye.Control.Host.Store;
 namespace Bullseye.Tests.Unit.Search;
 
 /// <summary>
-/// A repeatable mix of events for the search tests: 4 cameras, 3 days, three sources (the box's own, Profile M and Profile T),
+/// A repeatable mix of events for the search tests: 4 cameras, 3 days, three sources (the box's own, Profile M and Profile T, with a status report of Profile T),
 /// closed events and a few that are still open, events about no camera, and a kind with dots in it. The same mix every time
 /// for the same seed, so that a test can work out what a search must return from the list this fills in.
 /// </summary>
@@ -20,6 +20,9 @@ internal static class EventLogSeed
     public const string ProfileT = "onvif_profile_t";
     public const string VendorKind = "vendor.RuleEngine/CellMotion";
 
+    /// <summary>A camera's status report: kept in the log, never found by a search.</summary>
+    public const string StatusKind = "vendor.Monitoring/ProcessorUsage";
+
     private static readonly (string Source, string Kind, bool HasCamera)[] Kinds =
     [
         (EventSources.System, SystemEventKinds.CameraOffline, true),
@@ -30,7 +33,18 @@ internal static class EventLogSeed
         (ProfileT, "person", true),
         (ProfileT, "motion", true),
         (ProfileT, VendorKind, true),
+        (ProfileT, StatusKind, true),
     ];
+
+    /// <summary>
+    /// The rows of this mix a search may return: the detections, written out from the mix rather than from the production rule
+    /// (<c>EventClasses.IsSearched</c>), so that a wrong rule fails the tests. Not the server's own events, not the status report.
+    /// </summary>
+    public static bool IsDetection(BoxEvent e)
+    {
+        ArgumentNullException.ThrowIfNull(e);
+        return e.Source != EventSources.System && !(e.Source == ProfileT && e.Kind == StatusKind);
+    }
 
     /// <summary>A search as a query string, and what it must return: the rows of the mix an admin may see that it matches.</summary>
     internal sealed record Shape(string Name, string Query, Func<BoxEvent, bool> Matches);
@@ -50,7 +64,7 @@ internal static class EventLogSeed
         new("a source", $"source={ProfileM}", e => e.Source == ProfileM),
         new("a pair", $"type={ProfileM}.person", e => e.Source == ProfileM && e.Kind == "person"),
         new("two pairs of two sources", $"type={ProfileM}.person&type={ProfileT}.person", e => e.Kind == "person" && e.Source is ProfileM or ProfileT),
-        new("a source and a pair", $"source={EventSources.System}&type={ProfileM}.person", e => e.Source == EventSources.System || (e.Source == ProfileM && e.Kind == "person")),
+        new("a source and a pair", $"source={ProfileT}&type={ProfileM}.person", e => e.Source == ProfileT || (e.Source == ProfileM && e.Kind == "person")),
         new("a camera and a source", $"camera=gate&source={ProfileT}", e => e.CameraId == "gate" && e.Source == ProfileT),
         new("a vendor kind with dots", $"type={ProfileT}.{VendorKind}", e => e.Source == ProfileT && e.Kind == VendorKind),
         new("a range", $"from={Iso(DayStart)}&to={Iso(DayStart.AddHours(12))}", e => Overlaps(e, DayStart, DayStart.AddHours(12))),

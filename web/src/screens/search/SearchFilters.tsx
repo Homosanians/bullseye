@@ -136,10 +136,10 @@ export function checkedOf(groups: readonly KindGroup[], chosen: EventSearchState
 }
 
 /**
- * What a change of the tree means for the search. Ticking a group that is all of one source (a Bullseye source)
- * sends `source=`; ticking the camera's group or single kinds sends `type=`, because the Camera
- * group is two wire sources, and a wire source also holds status reports. A whole camera source an
- * older address names is split into its kinds as soon as part of it changes.
+ * What a change of the tree means for the search. Ticking a Bullseye group sends its `source=`;
+ * ticking a camera group (Camera alarms, Camera analytics) or single kinds sends `type=`, because
+ * the camera's wire source also holds its status reports, which Search leaves out. A whole camera
+ * source an older address names is split into its kinds as soon as part of it changes.
  */
 export function treeChange(
   groups: readonly KindGroup[],

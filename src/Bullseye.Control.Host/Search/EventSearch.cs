@@ -165,12 +165,12 @@ public sealed class EventSearch(EventSearchStore store, FootageExtents extents, 
         // search never finds.
         // 4. The lanes. Over 256, the camera dimension moves into SQL.
         IReadOnlyList<string>? cameraIn = null;
-        IReadOnlyList<Lane>? lanes = LanePlan.Plan(cameras, types, recorderLane: false);
+        IReadOnlyList<Lane>? lanes = LanePlan.Plan(cameras, types);
         if (lanes is null)
         {
             measurements.Fallback.Add(1);
             cameraIn = cameras;
-            lanes = LanePlan.Plan(null, types, recorderLane: false) ?? PerType(types!);
+            lanes = LanePlan.Plan(null, types) ?? PerType(types!);
         }
 
         // 5. Read.

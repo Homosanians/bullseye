@@ -102,7 +102,10 @@ for (const size of [
         await expect(column.getByRole('checkbox', { name: LONG_NAME })).toBeVisible();
         await expectFits(page, column, 'the filter column');
         // The other view of the results: rows.
-        await region.getByRole('radio', { name: 'List', exact: true }).check({ force: true });
+        // The radio is visually hidden inside its segment: the segment is what a person clicks.
+        const list = region.getByRole('radio', { name: 'List', exact: true });
+        await region.locator('label', { has: list }).click();
+        await expect(list).toBeChecked();
         await expectFits(page, region, 'the results as rows');
       }
 

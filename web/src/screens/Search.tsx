@@ -40,10 +40,10 @@ import {
   wholeSourceWords,
   withoutDiagnostics,
 } from './search/searchWords';
-import { classesOf } from '../events/eventWords';
+import { classesOf, isCameraStatus } from '../events/eventWords';
 import { useEventKinds } from '../events/useKindClasses';
 import { searchZone } from './search/searchZone';
-import { eventMatches, useEventSearch } from './search/useEventSearch';
+import { countsAsNew, eventMatches, useEventSearch } from './search/useEventSearch';
 import styles from './search/search.module.css';
 import { useNow } from './useNow';
 
@@ -63,6 +63,12 @@ const KNOWN_KINDS: readonly EventKind[] = [
   ...PROFILE_M_KINDS.map((kind) => ({ source: 'onvif_profile_m', kind, class: 'alarm' as const })),
 ];
 
+/** An event that came on the socket after the search, for the new-results banner. */
+interface Arrival {
+  source: string;
+  kind: string;
+}
+
 /** No classes from the server yet: only the server's own events can be told from a detection. */
 const NO_CLASSES: ReadonlyMap<string, EventClass> = new Map();
 
@@ -71,13 +77,20 @@ const NO_CLASSES: ReadonlyMap<string, EventClass> = new Map();
  * stands for (two of the camera's services telling one picture problem) are one chip. Two sources
  * with the same words stay two chips.
  */
-function typeChips(types: readonly string[]): [string, string[]][] {
+function typeChips(
+  types: readonly string[],
+  classes: ReadonlyMap<string, EventClass>,
+): [string, string[]][] {
   const chips = new Map<string, { label: string; types: string[] }>();
   for (const type of types) {
     const dot = type.indexOf('.');
     const source = type.slice(0, dot);
     const kind = type.slice(dot + 1);
-    const label = `${kindWords(kind)} · ${kindGroupWords(source)}`;
+    // A camera kind not known as an alarm yet (an old address, before the server has classed its
+    // kinds) is said without a group: it may be a status report, which the server will drop.
+    const label = isCameraStatus(classes, source, kind)
+      ? kindWords(kind)
+      : `${kindWords(kind)} · ${kindGroupWords(source)}`;
     const key = `${label}\n${source}`;
     const chip = chips.get(key) ?? { label, types: [] };
     chip.types.push(type);
@@ -162,40 +175,43 @@ export function Search({ path }: ScreenProps) {
 
   // New results: events that match, start inside the range and are not in the list yet. Whether
   // the person may see them is the server's decision; this match only decides what the banner says.
-  const [arrived, setArrived] = useState<{ key: string; ids: ReadonlySet<string> }>({
+  // Each arrival keeps its source and kind, so that whether it is a detection is asked again with
+  // the classes known when the banner is counted (a new vendor topic is classed a moment later).
+  const [arrived, setArrived] = useState<{ key: string; events: ReadonlyMap<string, Arrival> }>({
     key: '',
-    ids: new Set(),
+    events: new Map(),
   });
   const searchKey = JSON.stringify(state);
   const latestState = useRef(state);
-  const latestClasses = useRef(classes);
   useEffect(() => {
     latestState.current = state;
-    latestClasses.current = classes;
   });
   useEventStream(
     true,
     api.eventsSocketUrl(),
     (event: BoxEventModel) => {
       note(event.source, event.kind);
-      if (!eventMatches(event, latestState.current, Date.now(), zone, latestClasses.current))
-        return;
+      if (!eventMatches(event, latestState.current, Date.now(), zone)) return;
       setArrived((last) => {
         const key = JSON.stringify(latestState.current);
-        const ids = new Set(last.key === key ? last.ids : []);
-        ids.add(event.id);
-        return { key, ids };
+        const events = new Map(last.key === key ? last.events : []);
+        events.set(event.id, { source: event.source, kind: event.kind });
+        return { key, events };
       });
     },
     () => undefined,
   );
-  // Counted against the results now on the page: a reload that brought an event in takes it off the banner.
+  // Counted against the results now on the page (a reload that brought an event in takes it off
+  // the banner), and only what the server would return: a detection by the classes known now.
   const newCount =
     arrived.key === searchKey
-      ? [...arrived.ids].filter((id) => !search.items.some((hit) => hit.event.id === id)).length
+      ? [...arrived.events].filter(
+          ([id, event]) =>
+            countsAsNew(classes, event) && !search.items.some((hit) => hit.event.id === id),
+        ).length
       : 0;
   const reloadFromTop = () => {
-    setArrived({ key: '', ids: new Set() });
+    setArrived({ key: '', events: new Map() });
     search.reload();
   };
 
@@ -223,7 +239,7 @@ export function Search({ path }: ScreenProps) {
     })),
     // A kind is never shown without its group ("Person · Camera"); the kinds one checkbox
     // stands for (two of the camera's services telling one picture problem) are one chip.
-    ...typeChips(state.types).map(([label, types]) => ({
+    ...typeChips(state.types, classes).map(([label, types]) => ({
       id: `type:${types.join(',')}`,
       label,
       remove: () => {

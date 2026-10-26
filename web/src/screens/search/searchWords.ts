@@ -82,7 +82,7 @@ export function accessOf(hit: Pick<EventHit, 'event' | 'footage'>): ResultAccess
 /** Why a result cannot be played, in full words; null when it can. */
 export function whyNoPlay(access: ResultAccess): string | null {
   if (access === 'expired') return 'The footage of this event was deleted by the retention policy.';
-  if (access === 'live-only') return 'You have live view access only for this camera.';
+  if (access === 'live-only') return 'Live view only for this camera.';
   return null;
 }
 

@@ -169,7 +169,7 @@ public sealed class SearchApiTests
 
         List<string> found = await SearchAllAsync(host, "source=onvif_profile_t", 200);
 
-        Assert.Equal(all.Where(e => e.Source == "onvif_profile_t").Select(e => e.Id), found);
+        Assert.Equal(all.Where(e => e.Source == "onvif_profile_t" && EventLogSeed.IsDetection(e)).Select(e => e.Id), found);
         Assert.Contains(found, id => all.Single(e => e.Id == id).Kind == EventLogSeed.VendorKind);
     }
 
@@ -205,7 +205,7 @@ public sealed class SearchApiTests
     {
         await using ControlHostFixture host = await HostAsync("viewer-gate");
         IReadOnlyList<BoxEvent> all = await AllEventsAsync(host);
-        int visible = all.Count(e => e.CameraId == "gate" && e.Source != EventSources.System);
+        int visible = all.Count(e => e.CameraId == "gate" && EventLogSeed.IsDetection(e));
 
         JsonElement first = await GetAsync(host, "api/v1/search/events?limit=5");
         JsonElement second = await GetAsync(host, $"api/v1/search/events?limit=5&before={first.GetProperty("next").GetString()}");
@@ -249,7 +249,7 @@ public sealed class SearchApiTests
         await using ControlHostFixture host = await HostAsync("admin", seed: false);
         IReadOnlyList<BoxEvent> seeded = EventLogSeed.Fill(host.Events);
         // Search finds detections only: the server's own events of a shape (a whole `source=system`) are dropped.
-        string[] expected = [.. seeded.Where(e => shape.Matches(e) && EventClasses.IsSearched(e.Source, e.Kind)).Select(e => e.Id)];
+        string[] expected = [.. seeded.Where(e => shape.Matches(e) && EventLogSeed.IsDetection(e)).Select(e => e.Id)];
 
         List<string> pages = await SearchAllAsync(host, shape.Query, 7);
         List<string> full = await SearchAllAsync(host, shape.Query, 200);
@@ -324,7 +324,7 @@ public sealed class SearchApiTests
     }
 
     [Fact]
-    public async Task A_hit_for_a_camera_without_playback_is_not_allowed_and_one_that_ended_before_the_footage_is_expired_and_an_open_one_never_is()
+    public async Task A_hit_that_ended_before_the_footage_is_expired_one_inside_it_is_available_and_an_open_one_never_is_expired()
     {
         await using ControlHostFixture host = await HostAsync("admin", seed: false);
         DateTimeOffset now = host.Time.GetUtcNow();
@@ -509,7 +509,7 @@ public sealed class SearchApiTests
     private static async Task<List<string>> DetectionsListedAsync(ControlHostFixture host, int limit)
     {
         Dictionary<string, BoxEvent> byId = (await AllEventsAsync(host)).ToDictionary(e => e.Id, StringComparer.Ordinal);
-        return [.. (await ListAllAsync(host, limit)).Where(id => EventClasses.IsSearched(byId[id].Source, byId[id].Kind))];
+        return [.. (await ListAllAsync(host, limit)).Where(id => EventLogSeed.IsDetection(byId[id]))];
     }
 
     private static Task<IReadOnlyList<BoxEvent>> AllEventsAsync(ControlHostFixture host) =>

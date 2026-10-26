@@ -35,7 +35,7 @@ test('a time in the hour the clocks skip is refused with words', async () => {
   fireEvent.change(screen.getByLabelText('Start time'), { target: { value: '02:30' } });
   await user.click(screen.getByRole('button', { name: 'Apply' }));
   expect(await screen.findByRole('alert')).toHaveTextContent(
-    'the hour skipped by the daylight saving change',
+    'the hour skipped for daylight saving time',
   );
   expect(onApply).not.toHaveBeenCalled();
 });

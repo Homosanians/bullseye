@@ -30,7 +30,7 @@ const STATE_WORDS: Partial<Record<PlaybackState, string>> = {
 export interface QuickPlayerProps {
   hit: EventHit;
   cameraName: string;
-  /** After the kind: "Camera status" or "Server"; null for the camera's alarms. */
+  /** After the kind: the group of a Bullseye detection ("Bullseye motion"); null for the camera's. */
   tag: string | null;
   onClose: () => void;
 }

@@ -186,6 +186,29 @@ test('an address that names a diagnostic drops it silently and searches what is 
   expect(screen.queryByRole('button', { name: /Remove (Restart|Server)/ })).toBeNull();
 });
 
+test('an address with a status kind keeps it, without a group, until the kinds arrive, then drops it', async () => {
+  let answerKinds: () => void = () => undefined;
+  const kindsLate = new Promise<void>((resolve) => {
+    answerKinds = resolve;
+  });
+  renderSearch({
+    kinds: KINDS,
+    kindsLate,
+    path: '?type=onvif_profile_t.vendor.Monitoring%2FProcessorUsage&type=onvif_profile_t.motion',
+  });
+  await loaded();
+  // Not classed yet: the chip says the kind and claims no group.
+  expect(screen.getByRole('button', { name: 'Remove CPU usage' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Remove CPU usage · / })).toBeNull();
+
+  answerKinds();
+  await waitFor(() => {
+    expect(window.location.hash).toBe('#/search?tab=events&range=24h&type=onvif_profile_t.motion');
+  });
+  expect(screen.queryByRole('button', { name: /^Remove CPU usage/ })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Remove Motion · Camera alarms' })).toBeInTheDocument();
+});
+
 test('the same words from the camera alarms and its analytics are in two groups', async () => {
   const { user } = renderSearch({
     kinds: [
@@ -390,7 +413,7 @@ test('an expired result is marked in the list and has no menu or picture', async
     },
   });
   await loaded();
-  const camera = results().find((row) => !row.textContent.includes('The server'));
+  const camera = results()[0];
   expect(camera).toHaveTextContent('Footage expired');
   expect(within(camera as HTMLElement).queryByRole('button', { name: /^More for / })).toBeNull();
   expect((camera as HTMLElement).querySelector('[data-still]')).toBeNull();
@@ -399,8 +422,8 @@ test('an expired result is marked in the list and has no menu or picture', async
 test('live only results are marked in the list and have no menu or picture', async () => {
   renderSearch({ as: 'live', path: '?range=30d' });
   await loaded();
-  // The recorder's own outage is for everyone and about no camera; every camera event is the gate's.
-  const rows = results().filter((row) => !row.textContent.includes('The server'));
+  // Every result is a detection of the gate, the one camera this user sees.
+  const rows = results();
   expect(rows.length).toBeGreaterThan(0);
   for (const row of rows) {
     expect(row).toHaveTextContent('Gate');
@@ -518,6 +541,26 @@ test('an event that arrives after the search shows in the banner and show reload
   expect(screen.queryByRole('button', { name: /new results? · Show/ })).toBeNull();
 });
 
+test('the server events and a camera status report never count in the banner, and a new camera alarm does', async () => {
+  const { sockets } = renderSearch({ path: '?camera=gate' });
+  await loaded();
+
+  say(sockets[0], arriving('offline', { source: 'system', kind: 'camera_offline' }));
+  say(
+    sockets[0],
+    arriving('cpu', { source: 'onvif_profile_t', kind: 'vendor.Monitoring/ProcessorUsage' }),
+  );
+  // A status topic the server has not classed yet: a camera's own topic is status until it says otherwise.
+  say(
+    sockets[0],
+    arriving('unclassed', { source: 'onvif_profile_t', kind: 'vendor.Monitoring/Fresh/Topic' }),
+  );
+  say(sockets[0], arriving('motion-now', { source: 'onvif_profile_t', kind: 'motion' }));
+
+  expect(await screen.findByRole('button', { name: '1 new result · Show' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /^[2-9] new results/ })).toBeNull();
+});
+
 test('a new event with no match for the filters does not show in the banner', async () => {
   const { sockets } = renderSearch({ path: '?type=onvif_profile_t.motion' });
   await loaded();
@@ -545,9 +588,7 @@ test('a camera in the address that the box does not list stays in the filters so
 function firstPlayable() {
   const row = results().find(
     (item) =>
-      !item.textContent.includes('The server') &&
-      !item.textContent.includes('Footage expired') &&
-      !item.textContent.includes('Live view only'),
+      !item.textContent.includes('Footage expired') && !item.textContent.includes('Live view only'),
   );
   if (!row) throw new Error('no result with footage');
   return {
@@ -654,9 +695,7 @@ test("a live only user sees their camera's events with no play and a go to live 
   await user.click(within(row).getByRole('button'));
 
   const dialog = await screen.findByRole('dialog', { name: 'Gate' });
-  expect(
-    within(dialog).getByText('You have live view access only for this camera.'),
-  ).toBeInTheDocument();
+  expect(within(dialog).getByText('Live view only for this camera.')).toBeInTheDocument();
   expect(within(dialog).getByRole('button', { name: 'Play' })).toBeDisabled();
   expect(within(dialog).getByRole('link', { name: 'Go to live' })).toHaveAttribute(
     'href',

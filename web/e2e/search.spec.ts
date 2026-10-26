@@ -92,7 +92,7 @@ test.describe('on a desktop', () => {
       page,
     }) => {
       await page.setViewportSize({ width, height: 900 });
-      // A long rule name, and every group open.
+      // The default search: a camera rule with a long name under Camera alarms, every group open.
       const region = await open(page);
       await fontsReady(page);
       const column = region.getByRole('region', { name: 'Event filters' });
@@ -239,7 +239,7 @@ test.describe('for a user who may watch live only', () => {
     await expect(rows.first()).toBeVisible();
     await rows.first().getByRole('button').first().click();
     const dialog = page.getByRole('dialog');
-    await expect(dialog.getByText('You have live view access only for this camera.')).toBeVisible();
+    await expect(dialog.getByText('Live view only for this camera.')).toBeVisible();
     await expect(dialog.getByRole('button', { name: 'Play' })).toBeDisabled();
     await expect(dialog.getByRole('link', { name: 'Go to live' })).toHaveAttribute(
       'href',

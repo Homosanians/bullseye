@@ -11,10 +11,10 @@ import {
   detectionGroupOf,
   detectionGroupWords,
   isDetection,
+  kindLabelsInGroup,
   compareGroups,
   groupOf,
   groupStartsOpen,
-  groupTag,
   groupWords,
   kindLabel,
 } from './eventWords';
@@ -40,8 +40,6 @@ test('the groups are named plainly and only camera status starts folded', () => 
   ]);
   expect(groupStartsOpen(CAMERA_STATUS_GROUP)).toBe(false);
   expect(groupStartsOpen(CAMERA_GROUP)).toBe(true);
-  expect(groupTag(CAMERA_GROUP)).toBeNull();
-  expect(groupTag(CAMERA_STATUS_GROUP)).toBe('Camera status');
 });
 
 test('the server class wins, and an unclassed vendor topic counts as status', () => {
@@ -108,6 +106,34 @@ test('search shows detections only: never the server events nor a camera status 
   expect(isDetection(classes, 'system', 'storage_problem')).toBe(false);
   // A kind the server has not classed stays: an alarm is never hidden by being new.
   expect(isDetection(classes, 'onvif_profile_t', 'vendor.RuleEngine/New')).toBe(true);
+});
+
+test('every kind of a list reads apart, across sources and within one', () => {
+  const labels = kindLabelsInGroup([
+    { source: 'onvif_profile_t', kind: 'person' },
+    { source: 'onvif_profile_m', kind: 'person' },
+    { source: 'onvif_profile_t', kind: 'motion' },
+    { source: 'onvif_profile_t', kind: 'vendor.RuleEngine/CellMotionDetector/Motion' },
+    { source: 'onvif_profile_t', kind: 'vendor.VideoSource/MotionAlarm' },
+    { source: 'onvif_profile_t', kind: 'io_input' },
+    { source: 'onvif_profile_t', kind: 'vendor.Device/Trigger/DigitalInput' },
+    { source: 'onvif_profile_t', kind: 'vendor.Device/IO/VirtualPort' },
+    { source: 'onvif_profile_t', kind: 'audio_alarm' },
+    { source: 'onvif_profile_t', kind: 'vendor.AudioAnalytics/Audio/DetectedSound' },
+  ]);
+  expect([...labels.values()]).toEqual([
+    'Person (alarm)',
+    'Person (analytics)',
+    'Motion',
+    'Motion (Cell motion detector)',
+    'Motion (Video source)',
+    'Input signal',
+    'Digital input',
+    'Virtual input',
+    'Audio alarm',
+    'Sound detected',
+  ]);
+  expect(new Set(labels.values()).size).toBe(labels.size);
 });
 
 test('each source of detections is a group of its own in search, never pooled', () => {
