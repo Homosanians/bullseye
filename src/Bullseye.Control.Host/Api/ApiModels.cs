@@ -229,8 +229,11 @@ public sealed record StorageHealthModel(long LimitBytes, long UsedBytes, long? F
 /// </summary>
 public sealed record StreamEstimateModel(string CameraId, string Stream, long BudgetBytes, long UsedBytes, double? BytesPerDay, double? EstimatedDays, DateTimeOffset? Oldest, bool Settled);
 
-/// <summary><paramref name="Status"/> is <c>ok</c>, <c>warning</c> or <c>error</c>: the worst of the alerts. <paramref name="Storage"/> is null while the media core cannot be asked.</summary>
-public sealed record HealthModel(string Status, IReadOnlyList<HealthAlertModel> Alerts, StorageHealthModel? Storage);
+/// <summary>
+/// <paramref name="Status"/> is <c>ok</c>, <c>warning</c> or <c>error</c>: the worst of the alerts. <paramref name="Storage"/> is null while the media core cannot be asked.
+/// <paramref name="SiteId"/> is the box's id, for an admin; anyone else gets null.
+/// </summary>
+public sealed record HealthModel(string Status, IReadOnlyList<HealthAlertModel> Alerts, StorageHealthModel? Storage, string? SiteId = null);
 
 /// <summary>
 /// The answer of <c>GET health/ready</c>, the container's health check. <paramref name="Ready"/> is true whenever the

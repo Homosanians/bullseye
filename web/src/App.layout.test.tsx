@@ -209,3 +209,18 @@ test('on a phone the bottom bar follows the mode the same way', async () => {
     expect(within(nav).getByRole('link', { name: 'Live' })).toHaveAttribute('aria-current', 'page');
   });
 });
+
+test('the top bar keeps its height with filled slots', () => {
+  // A screen that fills nothing leaves both slots empty, so the bar is its three cells as ever;
+  // a filled slot lives inside the bar (Shell.test.tsx), never as a row of the shell's grid.
+  for (const width of [390, 1280]) {
+    viewportWidth(width);
+    const { unmount } = renderApp();
+
+    const bar = screen.getByRole('banner');
+    expect(bar.children).toHaveLength(3);
+    expect(bar.querySelector('[class*="startSlot"]')).toBeEmptyDOMElement();
+    expect(bar.querySelector('[class*="endSlot"]')).toBeEmptyDOMElement();
+    unmount();
+  }
+});

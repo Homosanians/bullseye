@@ -1,0 +1,170 @@
+namespace Bullseye.Control.Host.Events;
+
+/// <summary>
+/// How a camera's events reach the box, as <c>GET devices/{id}/events</c> says it. <paramref name="Path"/> is
+/// <c>pullpoint</c>, <c>basic</c> or <c>none</c>; <paramref name="State"/> is <c>receiving</c> (the subscription is alive),
+/// <c>subscribing</c>, <c>failing</c> or <c>none</c>. <paramref name="Reason"/> is fixed words, such as "This camera sends no events".
+/// </summary>
+public sealed record CameraEventPathModel(string Path, string State, DateTimeOffset? LastEventAt, string? Reason);
+
+/// <summary>
+/// What each camera's event loop is doing: the path, whether it receives, when it last had an event, and for how long it has been
+/// failing. Read by the camera's API route and by the health report. Nothing here holds an address or a login.
+/// </summary>
+public sealed class CameraEventPaths(TimeProvider time)
+{
+    /// <summary>The reason shown for a camera that has no events service.</summary>
+    public const string NoEventsReason = "This camera sends no events";
+
+    /// <summary>How long a camera that had a working subscription must fail before the box says so.</summary>
+    public static readonly TimeSpan FailingAlertAfter = TimeSpan.FromMinutes(5);
+
+    private readonly Lock _gate = new();
+    private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
+
+    /// <summary>The camera's path, or null for a camera the watch has not looked at yet.</summary>
+    public CameraEventPathModel? Find(string cameraId)
+    {
+        lock (_gate)
+        {
+            return _entries.TryGetValue(cameraId, out Entry? entry) ? new CameraEventPathModel(entry.Path, entry.State, entry.LastEventAt, entry.Reason) : null;
+        }
+    }
+
+    /// <summary>The camera has no events to take: none offered, or none this box can take.</summary>
+    public void None(string cameraId, string reason)
+    {
+        lock (_gate)
+        {
+            Entry entry = Of(cameraId);
+            entry.Path = "none";
+            entry.State = "none";
+            entry.Reason = reason;
+            entry.FailingSince = null;
+        }
+    }
+
+    /// <summary>A subscription is being made.</summary>
+    public void Subscribing(string cameraId)
+    {
+        lock (_gate)
+        {
+            Entry entry = Of(cameraId);
+            entry.Path = "pullpoint";
+            if (entry.State != "failing")
+            {
+                entry.State = "subscribing";
+            }
+
+            entry.Reason = null;
+        }
+    }
+
+    /// <summary>A pull was answered: the subscription is alive, and a failure is over.</summary>
+    public void Receiving(string cameraId)
+    {
+        lock (_gate)
+        {
+            Entry entry = Of(cameraId);
+            entry.Path = "pullpoint";
+            entry.State = "receiving";
+            entry.Reason = null;
+            entry.EverWorked = true;
+            entry.FailingSince = null;
+        }
+    }
+
+    /// <summary>The subscription failed or could not be made.</summary>
+    public void Failed(string cameraId, string reason)
+    {
+        lock (_gate)
+        {
+            Entry entry = Of(cameraId);
+            entry.Path = "pullpoint";
+            entry.State = "failing";
+            entry.Reason = reason;
+            entry.FailingSince ??= time.GetUtcNow();
+        }
+    }
+
+    /// <summary>An event came in at <paramref name="at"/> by the box's clock.</summary>
+    public void EventSeen(string cameraId, DateTimeOffset at)
+    {
+        lock (_gate)
+        {
+            Of(cameraId).LastEventAt = at;
+        }
+    }
+
+    /// <summary>True when the camera has had a working subscription since the box started.</summary>
+    public bool EverWorked(string cameraId)
+    {
+        lock (_gate)
+        {
+            return _entries.TryGetValue(cameraId, out Entry? entry) && entry.EverWorked;
+        }
+    }
+
+    /// <summary>The cameras that have a path.</summary>
+    public IReadOnlyList<string> Known()
+    {
+        lock (_gate)
+        {
+            return [.. _entries.Keys];
+        }
+    }
+
+    /// <summary>Forgets a camera that is gone.</summary>
+    public void Forget(string cameraId)
+    {
+        lock (_gate)
+        {
+            _entries.Remove(cameraId);
+        }
+    }
+
+    /// <summary>
+    /// Cameras that had a working subscription and have failed for <see cref="FailingAlertAfter"/> (<c>camera-events-failing</c>), with
+    /// when the failing began. A camera that never worked is not in the list.
+    /// </summary>
+    public IReadOnlyList<(string CameraId, DateTimeOffset Since)> Failing()
+    {
+        DateTimeOffset now = time.GetUtcNow();
+        lock (_gate)
+        {
+            return
+            [
+                .. _entries
+                    .Where(pair => pair.Value is { EverWorked: true, FailingSince: { } since } && now - since >= FailingAlertAfter)
+                    .Select(pair => (pair.Key, pair.Value.FailingSince!.Value))
+                    .OrderBy(item => item.Key, StringComparer.Ordinal),
+            ];
+        }
+    }
+
+    private Entry Of(string cameraId)
+    {
+        if (!_entries.TryGetValue(cameraId, out Entry? entry))
+        {
+            entry = new Entry();
+            _entries[cameraId] = entry;
+        }
+
+        return entry;
+    }
+
+    private sealed class Entry
+    {
+        public string Path { get; set; } = "none";
+
+        public string State { get; set; } = "none";
+
+        public DateTimeOffset? LastEventAt { get; set; }
+
+        public string? Reason { get; set; }
+
+        public bool EverWorked { get; set; }
+
+        public DateTimeOffset? FailingSince { get; set; }
+    }
+}

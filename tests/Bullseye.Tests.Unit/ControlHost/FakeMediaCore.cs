@@ -37,6 +37,8 @@ internal sealed class FakeMediaCore : IMediaCore
 
     public Func<Wire.ExtentRequest, Wire.ExtentReply> Extent { get; set; } = static _ => new Wire.ExtentReply();
 
+    public Func<Wire.FootageDaysRequest, Wire.FootageDaysReply> FootageDays { get; set; } = static _ => new Wire.FootageDaysReply();
+
     public Func<string, string, string, WebSocket> Live { get; set; } = static (_, _, _) => throw new MediaUnavailableException();
 
     public Func<string, string, long, string?, HttpResponseMessage> Segment { get; set; } = static (_, _, _, _) => new HttpResponseMessage(System.Net.HttpStatusCode.NotFound);
@@ -250,6 +252,8 @@ internal sealed class FakeMediaCore : IMediaCore
     public Task<Wire.FootageReply> GetPreviousFootageAsync(Wire.PreviousFootageRequest request, CancellationToken cancellation) => Task.FromResult(Up(() => PreviousFootage(request)));
 
     public Task<Wire.ExtentReply> GetExtentAsync(Wire.ExtentRequest request, CancellationToken cancellation) => Task.FromResult(Up(() => Extent(request)));
+
+    public Task<Wire.FootageDaysReply> GetFootageDaysAsync(Wire.FootageDaysRequest request, CancellationToken cancellation) => Task.FromResult(Up(() => FootageDays(request)));
 
     public async Task<Wire.PreviewReply> StartPreviewAsync(Wire.PreviewRequest request, CancellationToken cancellation)
     {

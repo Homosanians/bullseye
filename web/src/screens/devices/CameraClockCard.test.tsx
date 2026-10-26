@@ -48,7 +48,7 @@ function WithScope({ cameraId, children }: { cameraId: string; children: ReactNo
 
 describe('the clock of a camera', () => {
   test('front_gate says in sync', async () => {
-    renderCard('front-gate');
+    renderCard('gate');
     expect(await screen.findByText('In sync (+0.3 s)')).toBeInTheDocument();
     expect(screen.getByText('Following the box')).toBeInTheDocument();
     expect(screen.queryByText(/off\. Events from it/)).not.toBeInTheDocument();
@@ -119,7 +119,7 @@ describe('the clock of a camera', () => {
     const box = createMockControlPlane(Date.now());
     const fixed: typeof box.fetch = async (input, init) => {
       const answer = await box.fetch(input, init);
-      if (!input.endsWith('devices/front-gate/clock')) return answer;
+      if (!input.endsWith('devices/gate/clock')) return answer;
       const body = (await answer.json()) as Record<string, unknown>;
       return new Response(JSON.stringify({ ...body, zoneTakenAs: 'fixed-offset' }), {
         headers: { 'Content-Type': 'application/json' },
@@ -129,13 +129,13 @@ describe('the clock of a camera', () => {
     const { unmount } = render(
       <ApiContext value={createApiClient({ fetch: fixed })}>
         <AsAdmin>
-          <CameraClockCard cameraId="front-gate" />
+          <CameraClockCard cameraId="gate" />
         </AsAdmin>
       </ApiContext>,
     );
     expect(await screen.findByText(line)).toBeInTheDocument();
     unmount();
-    renderCard('front-gate');
+    renderCard('gate');
     await screen.findByText('In sync (+0.3 s)');
     expect(screen.queryByText(line)).not.toBeInTheDocument();
   });

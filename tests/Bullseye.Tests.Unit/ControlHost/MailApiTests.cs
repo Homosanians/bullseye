@@ -38,7 +38,7 @@ public sealed class MailApiTests
             }
 
             more?.Invoke(services);
-        });
+        }, keepRealChannels: true);
         await UsersApiTests.SignInAdminAsync(host);
         var accounts = host.Services.GetRequiredService<AccountStore>();
         accounts.UpdateUser(accounts.ListUsers().Single(user => user.Role == Role.Admin).Id, new UserChange(Email: AdminAddress));
@@ -347,7 +347,7 @@ public sealed class MailApiTests
         // The link is still made and answered, from the request; it is never put in a mail.
         JsonElement invite = made.GetProperty("invite");
         Assert.False(invite.GetProperty("emailed").GetBoolean());
-        Assert.Equal("Set the box's address in Network to send invites by e-mail.", invite.GetProperty("emailNotice").GetString());
+        Assert.Equal("Set the server's address in Network to send invites by e-mail.", invite.GetProperty("emailNotice").GetString());
         Assert.Contains("/#/invite/", invite.GetProperty("link").GetString(), StringComparison.Ordinal);
         Assert.Empty(mail.Sent);
     }

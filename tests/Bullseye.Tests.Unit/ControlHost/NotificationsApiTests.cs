@@ -211,7 +211,7 @@ public sealed class NotificationsApiTests
                 Assert.False(row.GetProperty("pushAvailable").GetBoolean());
                 Assert.False(row.GetProperty("emailAvailable").GetBoolean());
                 Assert.Contains("Push", row.GetProperty("unavailableReason").GetString(), StringComparison.Ordinal);
-                Assert.Contains("No mail server is set up.", row.GetProperty("unavailableReason").GetString(), StringComparison.Ordinal);
+                Assert.Contains("E-mail", row.GetProperty("unavailableReason").GetString(), StringComparison.Ordinal);
             });
     }
 
@@ -256,10 +256,11 @@ public sealed class NotificationsApiTests
         var push = new FakeNotificationChannel("push") { Outcome = _ => DeliveryOutcome.Failed };
         await using ControlHostFixture host = await HostAsync(push);
 
-        // E-mail has no mail server: its own problem, so the page can say so (Task 16 registers the channel; this host has no server set).
-        (HttpStatusCode noServer, JsonElement none) = await UsersApiTests.ReadAsync(await host.Client.PostAsJsonAsync("api/v1/notifications/test", new { channel = "email" }));
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, noServer);
-        Assert.Equal("urn:bullseye:problem:mail-not-configured", none.GetProperty("type").GetString());
+        // E-mail is not registered at all.
+        (_, JsonElement none) = await UsersApiTests.ReadAsync(await host.Client.PostAsJsonAsync("api/v1/notifications/test", new { channel = "email" }));
+        Assert.Equal(0, none.GetProperty("sent").GetInt32());
+        Assert.Equal(0, none.GetProperty("failed").GetInt32());
+        Assert.Equal("E-mail is not set up on this box.", none.GetProperty("problem").GetString());
 
         // Push is, and fails.
         (_, JsonElement failed) = await UsersApiTests.ReadAsync(await host.Client.PostAsJsonAsync("api/v1/notifications/test", new { channel = "push" }));

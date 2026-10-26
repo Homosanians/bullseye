@@ -27,7 +27,7 @@ public sealed class VideoMeasurements
         _recordings = meter.CreateUpDownCounter<long>("bullseye.video.relay.recordings", "{response}", "Segment files being relayed now.");
         _recordingResponses = meter.CreateCounter<long>("bullseye.video.relay.recording_responses", "{response}", "Segment files answered, by the status the browser got.");
         _refusals = meter.CreateCounter<long>("bullseye.video.relay.refusals", "{request}", "Video requests the relay could not serve, by kind and reason: core_unavailable, ticket_refused, core_status, too_many_recordings.");
-        _bytes = meter.CreateCounter<long>("bullseye.video.relay.bytes", "By", "Bytes of live and preview video relayed to browsers, by kind, counted when a socket ends.");
+        _bytes = meter.CreateCounter<long>("bullseye.video.relay.bytes", "By", "Bytes of live and preview video (when a socket ends) and of recordings (when a response ends) relayed to browsers, by kind.");
         _keyReloads = meter.CreateCounter<long>("bullseye.video.relay.ticket_key_reloads", "{reload}", "Times the media ticket key was read again after the media core refused a ticket.");
         _keyframes = meter.CreateCounter<long>("bullseye.video.keyframe_requests", "{event}", "Keyframe requests to cameras (ONVIF SetSynchronizationPoint) and what came of them, by stream and outcome: asked, limited, answered, refused, login_refused, unreachable, fresh, missed, off.");
     }
@@ -44,6 +44,9 @@ public sealed class VideoMeasurements
     public void RecordingOpened() => _recordings.Add(1);
 
     public void RecordingEnded() => _recordings.Add(-1);
+
+    /// <summary>The bytes of a segment file handed to the browser, counted when its response ends (kind recording).</summary>
+    public void RecordingRelayed(long bytes) => _bytes.Add(bytes, new KeyValuePair<string, object?>("kind", "recording"));
 
     public void RecordingAnswered(int status) => _recordingResponses.Add(1, new KeyValuePair<string, object?>("status", status));
 

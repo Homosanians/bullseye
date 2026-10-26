@@ -55,8 +55,9 @@ namespace Bullseye.Control.Host.Store;
 public sealed class ControlDatabase : IDisposable
 {
     public const string FileName = "control.sqlite";
-    public const int SchemaVersion = 5;
+    public const int SchemaVersion = 6;
 
+    private const string SiteIdKey = "site_id";
     private const string SchemaVersionKey = "schema_version";
     private const string ConfigVersionKey = "config_version";
     private const string ReplacementHoldKey = "replacement_hold";
@@ -68,6 +69,7 @@ public sealed class ControlDatabase : IDisposable
     private readonly string _connectionString;
     private readonly FileStream _held;
     private readonly Lock _writing = new();
+    private string? _siteId;
 
     private ControlDatabase(string path, FileStream held)
     {
@@ -268,6 +270,14 @@ public sealed class ControlDatabase : IDisposable
             PRIMARY KEY (link_id, viewer_hash)
         ) WITHOUT ROWID;
         """,
+
+        // 6: Phase 1d. What the box is, for good: its site id, written once by SiteId() at the first start.
+        """
+        CREATE TABLE system_identity (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        ) WITHOUT ROWID;
+        """,
     ];
 
     /// <exception cref="InvalidDataException">The stored version is not a whole number of zero or more.</exception>
@@ -331,6 +341,13 @@ public sealed class ControlDatabase : IDisposable
                 Migrate(connection, full, found, migrations);
             }
 
+            // Written at the first start, so that the box has its id before anything makes a row with it. A test database
+            // that stops at an earlier schema has no table for it.
+            if (migrations.Count >= SchemaVersion)
+            {
+                _ = database.SiteId();
+            }
+
             return database;
         }
         catch
@@ -388,6 +405,29 @@ public sealed class ControlDatabase : IDisposable
             return result;
         }
     }
+
+    /// <summary>
+    /// The id of this box: 16 random bytes in hex, made the first time it is asked for and never changed after.
+    /// Rows from many boxes can later meet in one place under (site id, id). The first start asks for it at once, so it is
+    /// written then. Two callers at once get the same id: the insert ignores a second one and the value is read back.
+    /// </summary>
+    public string SiteId() => _siteId ??= Write((connection, transaction) =>
+    {
+        using (SqliteCommand insert = connection.CreateCommand())
+        {
+            insert.Transaction = transaction;
+            insert.CommandText = "INSERT OR IGNORE INTO system_identity (key, value) VALUES ($key, $value);";
+            insert.Parameters.AddWithValue("$key", SiteIdKey);
+            insert.Parameters.AddWithValue("$value", Convert.ToHexStringLower(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)));
+            insert.ExecuteNonQuery();
+        }
+
+        using SqliteCommand read = connection.CreateCommand();
+        read.Transaction = transaction;
+        read.CommandText = "SELECT value FROM system_identity WHERE key = $key;";
+        read.Parameters.AddWithValue("$key", SiteIdKey);
+        return (string)read.ExecuteScalar()!;
+    });
 
     /// <summary>Takes the next configuration version inside the caller's transaction.</summary>
     /// <exception cref="InvalidDataException">

@@ -22,7 +22,12 @@
   height: var(--size-control);
   padding: 0 var(--space-2);
   border-radius: var(--radius-control);
-  background: var(--color-surface-control);
+  /* A filled field is found by more than its fill (1.08:1): a 1 px bottom edge at 3:1, drawn as a
+     background so the field keeps its height. */
+  background:
+    linear-gradient(var(--color-border-control), var(--color-border-control)) bottom / 100%
+      var(--border-width) no-repeat,
+    var(--color-surface-control);
   color: var(--color-text-primary);
 }
 

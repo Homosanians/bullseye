@@ -1,0 +1,11 @@
+# The model export, as a one-off container of the bullseye-dev project (build machine only).
+#   docker build -t bullseye-dev/modelexport -f tools/ModelExport/Dockerfile tools/ModelExport
+#   docker compose -p bullseye-dev -f tools/ModelExport/compose.yaml run --rm export yolo11n
+# MODELS_OUT is the git-ignored folder that receives the .onnx files.
+name: bullseye-dev
+services:
+  export:
+    image: bullseye-dev/modelexport
+    volumes:
+      - ${MODELS_OUT:-./models}:/out
+      - ./export.sh:/export.sh:ro

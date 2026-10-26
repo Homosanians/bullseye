@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useEffectEvent,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -44,6 +45,7 @@ import styles from './screens.module.css';
 import { SystemCards } from './SystemCards';
 import { DEFAULT_ZOOM } from './timeScale';
 import { TimeScroller } from './TimeScroller';
+import { KeepRanking } from '../video/keepRanking';
 import { ViewOptions } from './ViewOptions';
 import { useZoneClock } from './useZoneClock';
 
@@ -85,6 +87,15 @@ function scrollerOf(element: Element | null): Element | null {
     if (overflowY === 'auto' || overflowY === 'scroll') return at;
   }
   return document.scrollingElement;
+}
+
+/**
+ * What scrolls the wall: where the grid has a box of its own (a desktop), that box; elsewhere the
+ * screen area, as `scrollerOf` finds it.
+ */
+function wallBoxOf(page: Element | null): Element | null {
+  const own = page?.querySelector(':scope > [data-live-main]') ?? null;
+  return own !== null && getComputedStyle(own).overflowY === 'auto' ? own : scrollerOf(page);
 }
 
 type Load =
@@ -225,6 +236,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
       }),
       announce: setAnnouncement,
       prepared: new PreparedOne(),
+      ranking: new KeepRanking(),
     }),
     [api],
   );
@@ -666,6 +678,16 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
       opener.focus({ preventScroll: true });
       delete opener.dataset.returning;
     }
+    // The Live item of the rail or bottom bar was pressed: the grid is what is shown now, so the
+    // focus goes to it (and "All cameras." is said), not left on the item pressed.
+    const active = document.activeElement;
+    if (
+      !free &&
+      active instanceof HTMLAnchorElement &&
+      active.getAttribute('href') === liveHref()
+    ) {
+      grid.current?.focus({ preventScroll: true });
+    }
     // Another camera was picked in the view than the one opened: the scroll position kept is
     // the first one's, so the tile with the focus is brought into view.
     if (free && tile && back !== openedFrom.current && typeof tile.scrollIntoView === 'function') {
@@ -694,21 +716,61 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   const pressedIdle = useRef(false);
   const wallSize = useBoxSize(page, wallOn && !stagedMode);
   const wasWall = useRef(false);
+  /** The grid's scroll as the wall is asked for: the wall's own layout may move it before we look. */
+  const rememberScroll = () => {
+    wallScroll.current = wallBoxOf(page.current)?.scrollTop ?? null;
+  };
+  /** Ends the watch that puts the scroll back after full screen (its observer and its timer). */
+  const stopSettling = useRef<(() => void) | null>(null);
+  useEffect(
+    () => () => {
+      stopSettling.current?.();
+    },
+    [],
+  );
+  /** The browser refused full screen: the position taken for it is not waiting for an exit. */
+  const forgetScroll = () => {
+    wallScroll.current = null;
+  };
   useLayoutEffect(() => {
     const was = wasWall.current;
     wasWall.current = wallOn;
     if (wallOn && !was) {
-      wallScroll.current = scrollerOf(page.current)?.scrollTop ?? null;
+      // Already taken as the wall was asked for: by now the wall's layout may have moved it.
+      wallScroll.current ??= wallBoxOf(page.current)?.scrollTop ?? null;
     } else if (!wallOn && was) {
       // Back on the page as it was: the scroll position, and the focus on the button.
-      const scroller = scrollerOf(page.current);
-      if (scroller && wallScroll.current !== null) scroller.scrollTop = wallScroll.current;
+      const scroller = wallBoxOf(page.current);
+      const target = wallScroll.current;
+      if (scroller && target !== null) {
+        scroller.scrollTop = target;
+        // The screen may not be its old size yet, and a box too short for the position holds it
+        // back: try again as the box grows, for a moment.
+        if (Math.abs(scroller.scrollTop - target) > 1 && typeof ResizeObserver !== 'undefined') {
+          const watch = new ResizeObserver(() => {
+            scroller.scrollTop = target;
+            if (Math.abs(scroller.scrollTop - target) <= 1) stopSettling.current?.();
+          });
+          watch.observe(scroller);
+          const timer = window.setTimeout(() => {
+            stopSettling.current?.();
+          }, 1000);
+          stopSettling.current = () => {
+            watch.disconnect();
+            window.clearTimeout(timer);
+            stopSettling.current = null;
+          };
+        }
+      }
       wallScroll.current = null;
       if (focusIsFree(page.current)) enterButton.current?.focus({ preventScroll: true });
     }
   }, [wallOn]);
   // F: full screen, on the grid, unless the keys are going into a text field or a dialog.
-  const wallToggle = wall.toggle;
+  const wallToggle = useEffectEvent(() => {
+    if (!wallOn) rememberScroll();
+    wall.toggle(forgetScroll);
+  });
   const wallSupported = wall.supported;
   useEffect(() => {
     if (!wallSupported || stagedMode || devices.length === 0) return;
@@ -729,7 +791,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     return () => {
       document.removeEventListener('keydown', onKey);
     };
-  }, [wallSupported, stagedMode, devices.length, wallToggle]);
+  }, [wallSupported, stagedMode, devices.length]);
   const wallColumnCount = wallColumns(
     devices.length,
     wallSize,
@@ -811,7 +873,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
           />
         </div>
       )}
-      <div className={styles.liveMain}>
+      <div className={styles.liveMain} data-live-main="">
         {/* Always mounted, so that its text is a change a screen reader announces. */}
         <Status className={load.status === 'loading' ? styles.message : 'sr-only'}>
           {load.status === 'loading' ? 'Loading cameras…' : announcement}
@@ -849,7 +911,10 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                 className={styles.wallButton}
                 aria-label="Full screen"
                 title="Full screen (F)"
-                onClick={wall.enter}
+                onClick={() => {
+                  rememberScroll();
+                  wall.enter(forgetScroll);
+                }}
               >
                 <Icon icon={Maximize} size="sm" />
               </button>
@@ -887,6 +952,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
               className={stagedMode ? `${styles.liveGrid} ${styles.thumbList}` : styles.liveGrid}
               data-seamless={!stagedMode && liveSettings.seamless ? '' : undefined}
               aria-label="Cameras"
+              tabIndex={-1}
               style={
                 {
                   '--live-columns':
@@ -941,6 +1007,8 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                       // goes as the screen reads: the thumbnails, the time, the picture.
                       <TimeScroller
                         deviceId={device.id}
+                        eventMarks
+                        cameraName={device.name}
                         streams={roles}
                         clock={clock}
                         heldAt={pausedAt}
@@ -1043,7 +1111,6 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                       stage={
                         staged
                           ? {
-                              onClose: close,
                               focusHeading: pickedId !== device.id,
                               recordedRef,
                               // Zoomed in past 1.5× on auto: the main stream, the point of

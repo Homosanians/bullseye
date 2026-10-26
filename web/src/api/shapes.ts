@@ -7,6 +7,20 @@ import {
   CLOCK_STATES,
   DEVICE_KINDS,
   EVENT_SEVERITIES,
+  LIVE_VIEW_CYCLE_MAX_S,
+  LIVE_VIEW_CYCLE_MIN_S,
+  LIVE_VIEW_MAX_PAGES,
+  LIVE_VIEW_PRESETS,
+  type LiveView,
+  type LiveViewCycle,
+  type LiveViewLayout,
+  type LiveViewPreset,
+  type LiveViewsResponse,
+  DETECTOR_LABELS,
+  EVENT_TIME_SOURCES,
+  FOOTAGE_STATES,
+  REVIEW_SEVERITIES,
+  ZONE_KINDS,
   MAIL_SECURITIES,
   NOTIFICATION_GROUPS,
   NOTIFICATION_TRIGGERS,
@@ -65,6 +79,20 @@ import {
   type EncoderApplied,
   type EncoderRange,
   type EncoderValues,
+  type EventDetails,
+  type EventHit,
+  type EventSearchResponse,
+  type FootageDay,
+  type FootageDayStream,
+  type FootageDays,
+  type IntelligenceStatus,
+  type MarkReviewedResponse,
+  type ObjectModel,
+  type ReviewItemDetail,
+  type ReviewItemModel,
+  type ReviewPage,
+  type Zone,
+  type ZonePoint,
   type FootageExtent,
   type FieldError,
   type Health,
@@ -91,6 +119,12 @@ import {
   type SettingScalar,
   type Settings,
   type StreamEncoder,
+  type StreamBoxStats,
+  type StreamIngestStats,
+  type StreamRelayStats,
+  type StreamSocketStats,
+  type StreamStall,
+  type StreamStats,
   type StreamProfile,
   type StreamTest,
   type StreamTestResult,
@@ -544,6 +578,77 @@ export function isStreamEncoder(value: unknown): value is StreamEncoder {
   );
 }
 
+// ---------- Stream stats ----------
+
+function isStreamStall(value: unknown): value is StreamStall {
+  return isRecord(value) && isIso(value.start) && isNumber(value.durationMs);
+}
+
+function isIngestStats(value: unknown): value is StreamIngestStats {
+  return (
+    isRecord(value) &&
+    isNullable(isString)(value.codec) &&
+    isNullable(isNumber)(value.width) &&
+    isNullable(isNumber)(value.height) &&
+    isNullable(isNumber)(value.framesPerSecond) &&
+    isNullable(isNumber)(value.bitrateKbps) &&
+    isNullable(isNumber)(value.gopSeconds) &&
+    isNumber(value.framesReceived) &&
+    isNumber(value.framesWritten) &&
+    isNumber(value.framesDropped) &&
+    isNullable(isNumber)(value.lastFrameAgeMs) &&
+    isNullable(isNumber)(value.clockDriftMs) &&
+    isNumber(value.reconnects) &&
+    isNullable(isStreamStall)(value.lastStall)
+  );
+}
+
+function isSocketStats(value: unknown): value is StreamSocketStats {
+  return (
+    isRecord(value) &&
+    isNumber(value.bytesSent) &&
+    isNumber(value.sendingForMs) &&
+    isNumber(value.slowSends) &&
+    isNumber(value.longestSendMs) &&
+    isNumber(value.openMs)
+  );
+}
+
+function isRelayStats(value: unknown): value is StreamRelayStats {
+  return (
+    isRecord(value) &&
+    isNumber(value.viewers) &&
+    isNumber(value.waitingBytes) &&
+    isNumber(value.viewersTooSlow) &&
+    isNumber(value.sockets) &&
+    Array.isArray(value.items) &&
+    value.items.every(isSocketStats)
+  );
+}
+
+function isBoxStats(value: unknown): value is StreamBoxStats {
+  return (
+    isRecord(value) &&
+    isNullable(isNumber)(value.mediaCpuPercent) &&
+    isNullable(isNumber)(value.controlCpuPercent) &&
+    isNullable(isNumber)(value.systemCpuPercent) &&
+    isNumber(value.mediaWorkingSetBytes) &&
+    isNumber(value.controlWorkingSetBytes)
+  );
+}
+
+export function isStreamStats(value: unknown): value is StreamStats {
+  return (
+    isRecord(value) &&
+    isOneOf(STREAM_ROLES, value.role) &&
+    isOneOf(STREAM_STATES, value.state) &&
+    isIso(value.at) &&
+    isIngestStats(value.ingest) &&
+    isRelayStats(value.relay) &&
+    isBoxStats(value.box)
+  );
+}
+
 // ---------- PTZ ----------
 
 const isBoolean = (value: unknown): value is boolean => typeof value === 'boolean';
@@ -619,7 +724,8 @@ function isPtzOffer(value: unknown): value is PtzOffer {
     isBoolean(value.goHome) &&
     isBoolean(value.setHome) &&
     (value.homeKind === null || isOneOf(PTZ_HOME_KINDS, value.homeKind)) &&
-    isBoolean(value.selfTest)
+    isBoolean(value.selfTest) &&
+    isBoolean(value.nudge)
   );
 }
 
@@ -1046,3 +1152,305 @@ export function isCameraEventPath(value: unknown): value is CameraEventPath {
     isNullable(isString)(value.reason)
   );
 }
+
+/* Phase 1j: live views. */
+
+const isWholeNumber = (value: unknown): value is number =>
+  isNumber(value) && Number.isInteger(value);
+
+/** The slots of a preset, from its name: `CxR` is C × R, `1+N` is N + 1. Task 4 keeps the layout's own copy. */
+function slotsOfPreset(preset: LiveViewPreset): number {
+  if (preset.includes('+')) return Number(preset.split('+')[1]) + 1;
+  const [columns = 0, rows = 0] = preset.split('x').map(Number);
+  return columns * rows;
+}
+
+function isLiveViewLayout(value: unknown): value is LiveViewLayout {
+  if (!isRecord(value)) return false;
+  if (value.kind === 'auto') return true;
+  return (
+    value.kind === 'fixed' &&
+    isOneOf(LIVE_VIEW_PRESETS, value.preset) &&
+    isWholeNumber(value.pages) &&
+    value.pages >= 1 &&
+    value.pages <= LIVE_VIEW_MAX_PAGES
+  );
+}
+
+function isLiveViewCycle(value: unknown): value is LiveViewCycle {
+  return (
+    isRecord(value) &&
+    typeof value.on === 'boolean' &&
+    isWholeNumber(value.seconds) &&
+    value.seconds >= LIVE_VIEW_CYCLE_MIN_S &&
+    value.seconds <= LIVE_VIEW_CYCLE_MAX_S
+  );
+}
+
+export function isLiveView(value: unknown): value is LiveView {
+  if (!(
+    isRecord(value) &&
+    isString(value.id) &&
+    isString(value.name) &&
+    typeof value.shared === 'boolean' &&
+    typeof value.mine === 'boolean' &&
+    isNullable(isString)(value.ownerName) &&
+    typeof value.mayEdit === 'boolean' &&
+    isLiveViewLayout(value.layout) &&
+    Array.isArray(value.slots) &&
+    value.slots.every(isNullable(isString)) &&
+    isLiveViewCycle(value.cycle) &&
+    isWholeNumber(value.revision) &&
+    isIso(value.updatedAt)
+  ))
+    return false;
+  const layout = value.layout;
+  const slots: unknown[] = value.slots;
+  // A fixed grid holds exactly pages × the preset's slots; an automatic one has no empty slot.
+  if (layout.kind === 'fixed') return slots.length === layout.pages * slotsOfPreset(layout.preset);
+  return slots.every((slot) => slot !== null);
+}
+
+export function isLiveViewsResponse(value: unknown): value is LiveViewsResponse {
+  return (
+    isRecord(value) &&
+    Array.isArray(value.views) &&
+    value.views.every(isLiveView) &&
+    Array.isArray(value.order) &&
+    value.order.every(isString)
+  );
+}
+
+export function isLiveOrder(value: unknown): value is { order: string[] } {
+  return isRecord(value) && Array.isArray(value.order) && value.order.every(isString);
+}
+// ---------- Phase 1c ----------
+
+function isEventDetails(value: unknown): value is EventDetails {
+  return (
+    isRecord(value) &&
+    isNullable(isString)(value.rule) &&
+    isNullable(isString)(value.objectClass) &&
+    isNullable(isNumber)(value.confidence) &&
+    (value.timeSource === null || isOneOf(EVENT_TIME_SOURCES, value.timeSource))
+  );
+}
+
+export function isEventHit(value: unknown): value is EventHit {
+  return (
+    isRecord(value) &&
+    isBoxEvent(value.event) &&
+    isEventDetails(value.details) &&
+    isOneOf(FOOTAGE_STATES, value.footage)
+  );
+}
+
+export function isEventSearchResponse(value: unknown): value is EventSearchResponse {
+  return (
+    isListOf(isEventHit)(value) &&
+    isRecord(value) &&
+    (value.next === undefined || isString(value.next)) &&
+    (value.total === undefined ||
+      (isRecord(value.total) && isNumber(value.total.count) && isBoolean(value.total.more)))
+  );
+}
+
+function isFootageDayStream(value: unknown): value is FootageDayStream {
+  return (
+    isRecord(value) &&
+    isOneOf(STREAM_ROLES, value.role) &&
+    isNumber(value.recordedMs) &&
+    isNumber(value.holes) &&
+    isNumber(value.droppedMs) &&
+    isNullableIso(value.first) &&
+    isNullableIso(value.last)
+  );
+}
+
+function isFootageDay(value: unknown): value is FootageDay {
+  if (
+    !isRecord(value) ||
+    !isString(value.date) ||
+    !isIso(value.start) ||
+    !isIso(value.end) ||
+    !Array.isArray(value.streams) ||
+    !value.streams.every(isFootageDayStream)
+  ) {
+    return false;
+  }
+  // One entry for each stream role.
+  const roles = value.streams.map((stream: FootageDayStream) => stream.role);
+  return roles.length === STREAM_ROLES.length && STREAM_ROLES.every((role) => roles.includes(role));
+}
+
+export function isFootageDays(value: unknown): value is FootageDays {
+  return (
+    isRecord(value) &&
+    isString(value.zone) &&
+    Array.isArray(value.days) &&
+    value.days.every(isFootageDay)
+  );
+}
+
+// ---------- Phase 1d ----------
+
+const isUnit = (value: unknown): value is number => isNumber(value) && value >= 0 && value <= 1;
+const isScheduleDay = (value: unknown): value is string =>
+  isString(value) && /^[01]{24}$/.test(value);
+
+function isZonePoint(value: unknown): value is ZonePoint {
+  return isRecord(value) && isUnit(value.x) && isUnit(value.y);
+}
+
+export function isZone(value: unknown): value is Zone {
+  return (
+    isRecord(value) &&
+    isString(value.id) &&
+    isString(value.name) &&
+    isOneOf(ZONE_KINDS, value.kind) &&
+    Array.isArray(value.points) &&
+    value.points.every(isZonePoint) &&
+    Array.isArray(value.labels) &&
+    value.labels.every((label) => isOneOf(DETECTOR_LABELS, label)) &&
+    (value.schedule === null ||
+      (Array.isArray(value.schedule) &&
+        value.schedule.length === 7 &&
+        value.schedule.every(isScheduleDay))) &&
+    isNullable(isNumber)(value.minBoxHeight) &&
+    isString(value.color)
+  );
+}
+
+export const isZoneList = (value: unknown): value is Zone[] =>
+  Array.isArray(value) && value.every(isZone);
+
+function isReviewItem(value: unknown): value is ReviewItemModel {
+  return (
+    isRecord(value) &&
+    isString(value.id) &&
+    isString(value.camera) &&
+    isIso(value.start) &&
+    isNullableIso(value.end) &&
+    isOneOf(REVIEW_SEVERITIES, value.severity) &&
+    isBoolean(value.reviewed) &&
+    isBoolean(value.wrong) &&
+    Array.isArray(value.labels) &&
+    value.labels.every(
+      (entry: unknown) =>
+        isRecord(entry) && isString(entry.source) && isString(entry.label) && isNumber(entry.count),
+    ) &&
+    (value.bestFrame === null ||
+      (isRecord(value.bestFrame) &&
+        isString(value.bestFrame.objectId) &&
+        isIso(value.bestFrame.at)))
+  );
+}
+
+export function isReviewPage(value: unknown): value is ReviewPage {
+  return (
+    isListOf(isReviewItem)(value) &&
+    isRecord(value) &&
+    (value.next === undefined || isString(value.next))
+  );
+}
+
+function isObjectModel(value: unknown): value is ObjectModel {
+  return (
+    isRecord(value) &&
+    isString(value.id) &&
+    isString(value.camera) &&
+    isString(value.source) &&
+    isString(value.label) &&
+    isNullable(isString)(value.subLabel) &&
+    isIso(value.start) &&
+    isNullableIso(value.end) &&
+    isNullable(isNumber)(value.maxScore) &&
+    Array.isArray(value.zones) &&
+    value.zones.every(
+      (entry: unknown) =>
+        isRecord(entry) && isString(entry.zone) && isIso(entry.in) && isNullableIso(entry.out),
+    ) &&
+    Array.isArray(value.path) &&
+    value.path.every(
+      (point: unknown) =>
+        isRecord(point) &&
+        isNumber(point.t) &&
+        isNumber(point.x1) &&
+        isNumber(point.y1) &&
+        isNumber(point.x2) &&
+        isNumber(point.y2),
+    ) &&
+    isNullableIso(value.bestFrame) &&
+    isNullable(isString)(value.model) &&
+    isNullable(isString)(value.modelVersion) &&
+    isBoolean(value.ptzAway) &&
+    Array.isArray(value.links) &&
+    value.links.every(
+      (link: unknown) =>
+        isRecord(link) &&
+        isString(link.objectId) &&
+        isString(link.reason) &&
+        isNullable(isNumber)(link.score),
+    )
+  );
+}
+
+export function isReviewItemDetail(value: unknown): value is ReviewItemDetail {
+  return (
+    isRecord(value) &&
+    isReviewItem(value.item) &&
+    Array.isArray(value.objects) &&
+    value.objects.every(isObjectModel)
+  );
+}
+
+const INTELLIGENCE_DEVICES = ['openvino-gpu', 'openvino-cpu', 'cpu', 'fake'] as const;
+const MOTION_SOURCES = ['server', 'camera', 'both'] as const;
+
+export function isIntelligenceStatus(value: unknown): value is IntelligenceStatus {
+  return (
+    isRecord(value) &&
+    isBoolean(value.running) &&
+    isString(value.siteId) &&
+    (value.device === null || isOneOf(INTELLIGENCE_DEVICES, value.device)) &&
+    isNullable(isString)(value.model) &&
+    isNullable(isString)(value.modelVersion) &&
+    isBoolean(value.modelLoaded) &&
+    Array.isArray(value.models) &&
+    value.models.every(
+      (entry: unknown) =>
+        isRecord(entry) &&
+        isString(entry.name) &&
+        isString(entry.version) &&
+        isString(entry.family) &&
+        isString(entry.licence) &&
+        isString(entry.trainingData) &&
+        isNullable(isString)(entry.refused),
+    ) &&
+    isNullable(isNumber)(value.gpuBusy) &&
+    isNullable(isNumber)(value.gpuMemoryBytes) &&
+    isNullable(isNumber)(value.capacityEstimate) &&
+    isRecord(value.wrongDetections) &&
+    isNumber(value.wrongDetections.count) &&
+    isNumber(value.wrongDetections.bytes) &&
+    Array.isArray(value.cameras) &&
+    value.cameras.every(
+      (entry: unknown) =>
+        isRecord(entry) &&
+        isString(entry.camera) &&
+        isBoolean(entry.enabled) &&
+        isOneOf(MOTION_SOURCES, entry.motionSource) &&
+        isNullable(isNumber)(entry.decodeMsPerFrame) &&
+        isNullable(isNumber)(entry.inferenceMs) &&
+        isNullable(isNumber)(entry.decodedFps) &&
+        isNullable(isNumber)(entry.rateInForce) &&
+        isNullable(isNumber)(entry.shedFramesHour) &&
+        isNullable(isString)(entry.feed) &&
+        isBoolean(entry.ptzAway) &&
+        isNullable(isString)(entry.note),
+    )
+  );
+}
+
+export const isMarkReviewedResponse = (value: unknown): value is MarkReviewedResponse =>
+  isRecord(value) && isNumber(value.marked);

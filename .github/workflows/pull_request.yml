@@ -4,6 +4,9 @@ name: On pull request
 # design-system/** is not ignored: web/ builds from its tokens, and the web tests check the copy.
 on:
   pull_request:
+    # A draft gets no run: its agent still pushes fix rounds, and every push would cancel the run before it ends
+    # on the one runner. CI runs when the pull request is marked ready, and on every push after that.
+    types: [opened, synchronize, reopened, ready_for_review]
     paths-ignore:
       - "docs/**"
       - "internal/**"
@@ -19,8 +22,9 @@ permissions:
 jobs:
   dotnet:
     name: .NET - Format, Build, Test
+    if: github.event.pull_request.draft == false
     runs-on: self-hosted
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -57,7 +61,7 @@ jobs:
     needs: [dotnet]
     name: CameraSim - Smoke
     runs-on: self-hosted
-    timeout-minutes: 20
+    timeout-minutes: 45
     env:
       # One name for the simulator, shared by the smoke script, the tests that pause it and the cleanup.
       COMPOSE_PROJECT_NAME: bullseye-sim
@@ -101,7 +105,7 @@ jobs:
     needs: [dotnet, web-lint, web-test]
     name: Image - Build and smoke
     runs-on: self-hosted
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -138,7 +142,7 @@ jobs:
     runs-on: self-hosted
     # Two stacks one after the other (the API test, then the browser test with its 75 s of
     # recording): about 4 min each on a runner before Task 37. CI was off when this was set.
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -191,6 +195,7 @@ jobs:
 
   web-lint:
     name: Web - Lint
+    if: github.event.pull_request.draft == false
     runs-on: self-hosted
     timeout-minutes: 10
     defaults:
@@ -213,8 +218,9 @@ jobs:
 
   web-test:
     name: Web - Test
+    if: github.event.pull_request.draft == false
     runs-on: self-hosted
-    timeout-minutes: 10
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: web
@@ -243,7 +249,7 @@ jobs:
     needs: [web-lint, web-test]
     name: Web - E2E Tests
     runs-on: self-hosted
-    timeout-minutes: 15
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: web

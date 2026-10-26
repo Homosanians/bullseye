@@ -136,6 +136,8 @@ public sealed class MediaControlTests : IAsyncDisposable
         Assert.Equal(("gate", Wire.StreamRole.Main, Wire.StreamStatusState.Receiving, "avc1.64001F", 640), (stream.CameraId, stream.Role, stream.State, stream.Codec, stream.Width));
         Assert.Equal(25, stream.FramesPerSecond, precision: 3);
         Assert.Equal(1, stream.GopSeconds, precision: 3);
+        Assert.True(stream.FramesReceived > 0);
+        Assert.True(stream.FramesWritten <= stream.FramesReceived);
         Assert.Equal(At(99 * F).ToUtc().ToUnixTimeMilliseconds(), stream.LastFrameUnixMs);
         Wire.CameraState camera = Assert.Single(status.Cameras);
         Assert.Equal(("gate", 4L, string.Empty), (camera.CameraId, camera.RunsVersion, camera.RefusedReason));
@@ -278,6 +280,47 @@ public sealed class MediaControlTests : IAsyncDisposable
     private static (double Start, double End)[] Seconds(IEnumerable<Wire.TimeRange> ranges) =>
         [.. ranges.Select(range => ((range.StartUnixMs - StartUtc.ToUnixTimeMilliseconds()) / 1000.0, (range.EndUnixMs - StartUtc.ToUnixTimeMilliseconds()) / 1000.0))];
 
+    private static Wire.FootageDaysRequest DaysAsked(params long[] boundariesUnixMs)
+    {
+        var request = new Wire.FootageDaysRequest { CameraId = "yard" };
+        request.BoundariesUnixMs.AddRange(boundariesUnixMs);
+        return request;
+    }
+
+    [Fact]
+    public void Footage_days_of_two_days_have_both_roles_in_each_in_unix_milliseconds()
+    {
+        long day = 86_400_000;
+        long start = StartUtc.ToUnixTimeMilliseconds();
+        Indexed(StreamRole.Main, 0, 60);
+        Indexed(StreamRole.Main, 300, 60);
+
+        Wire.FootageDaysReply reply = _control.FootageDays(DaysAsked(start, start + day, start + (2 * day)));
+
+        Assert.Equal(2, reply.Days.Count);
+        Assert.All(reply.Days, d => Assert.Equal([Wire.StreamRole.Main, Wire.StreamRole.Sub], d.Streams.Select(stream => stream.Role)));
+        Wire.FootageDayStream main = reply.Days[0].Streams[0];
+        Assert.Equal((120_000L, 1, 0L, start, start + 360_000), (main.RecordedMs, main.Holes, main.DroppedMs, main.FirstUnixMs, main.LastUnixMs));
+        Assert.Equal((0L, 0L, 0L), (reply.Days[0].Streams[1].RecordedMs, reply.Days[0].Streams[1].FirstUnixMs, reply.Days[1].Streams[0].RecordedMs));
+    }
+
+    [Fact]
+    public void Footage_days_refuse_boundaries_that_are_few_many_equal_or_negative()
+    {
+        long start = StartUtc.ToUnixTimeMilliseconds();
+        long[] many = [.. Enumerable.Range(0, 33).Select(i => start + (i * 1_000L))];
+        long[] exactly32 = [.. many.Take(32)];
+
+        Assert.Throws<ArgumentException>(() => _control.FootageDays(DaysAsked(start)));
+        Assert.Throws<ArgumentException>(() => _control.FootageDays(DaysAsked()));
+        Assert.Throws<ArgumentException>(() => _control.FootageDays(DaysAsked(many)));
+        Assert.Throws<ArgumentException>(() => _control.FootageDays(DaysAsked(start, start)));
+        Assert.Throws<ArgumentException>(() => _control.FootageDays(DaysAsked(start + 1_000, start)));
+        Assert.Throws<ArgumentException>(() => _control.FootageDays(DaysAsked(-1, start)));
+        Assert.Throws<ArgumentException>(() => _control.FootageDays(new Wire.FootageDaysRequest { CameraId = "../escape", BoundariesUnixMs = { 0, 1 } }));
+        Assert.Equal(31, _control.FootageDays(DaysAsked(exactly32)).Days.Count);
+    }
+
     [Fact]
     public void A_drop_is_a_hole_in_its_streams_coverage_also_inside_one_segment_and_where_neighbours_would_be_joined()
     {
@@ -308,6 +351,29 @@ public sealed class MediaControlTests : IAsyncDisposable
         Assert.Equal([(0, 20), (21.5, 120)], Seconds(coverage.Streams[0].Ranges));
         Assert.Equal([(0, 60)], Seconds(coverage.Streams[1].Ranges));
         Assert.Empty(coverage.Drops);
+    }
+
+    [Fact]
+    public void A_camera_that_went_quiet_for_23_seconds_between_two_files_is_a_hole_of_main_alone_that_sub_covers_and_the_next_footage_starts_after_it()
+    {
+        // The box's nvt, 2026-10-25: a file of main ends 55.001 s in, the camera is quiet, and the next
+        // file begins 78.343 s in (13:40:06.386 and 13:40:29.729 on the clock). Sub is written throughout,
+        // and main stalled for under a second twice more in the second file.
+        Indexed(StreamRole.Main, 0, 55.001);
+        Indexed(StreamRole.Main, 78.343, 61.589);
+        Indexed(StreamRole.Sub, 7, 64.5);
+        Indexed(StreamRole.Sub, 71.5, 64.5);
+        _index.Dropped(new DropRange("yard", StreamRole.Main, StartUtc.AddSeconds(107), StartUtc.AddSeconds(107.9), DropCause.Stall));
+
+        Wire.CoverageReply coverage = CoverageOf(0, 200);
+
+        Assert.Equal([(0, 55.001), (78.343, 107), (107.9, 139.932)], Seconds(coverage.Streams[0].Ranges));
+        Assert.Equal([(7, 136)], Seconds(coverage.Streams[1].Ranges));
+        Assert.Empty(coverage.Drops);
+        // The next footage of main from inside the hole, and from the last second of the file before it.
+        Assert.Equal([(78.343, 107)], Seconds(NextOf(60).Ranges));
+        Assert.Equal([(54.0, 55.001)], Seconds(NextOf(54).Ranges));
+        Assert.Equal([(78.343, 107)], Seconds(NextOf(55.5).Ranges));
     }
 
     [Fact]

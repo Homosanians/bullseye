@@ -60,6 +60,7 @@ public sealed class MediaControl
     private readonly ServeStart _start;
     private readonly DateTimeOffset _startedAt;
     private readonly Lock _saveGate = new();
+    private readonly CpuMeter _cpu;
     private readonly Counter<long> _pushes;
     private readonly Counter<long> _saves;
 
@@ -92,6 +93,7 @@ public sealed class MediaControl
         _time = time;
         _start = start;
         _startedAt = time.GetUtcNow();
+        _cpu = new CpuMeter(time);
         _savedUnreadable = start.SavedConfigurationUnreadable;
 
         // On the core's meter: no tag holds an address, a login or anything a camera said.
@@ -195,6 +197,16 @@ public sealed class MediaControl
             ContractRevision = Wire.ContractRevision.Current,
             StartedUnixMs = _core.StartedAt.ToUnixTimeMilliseconds(),
         };
+        (double? processCpu, double? systemCpu) = _cpu.Read();
+        if (processCpu is { } process)
+        {
+            reply.ProcessCpuPercent = process;
+        }
+
+        if (systemCpu is { } machine)
+        {
+            reply.SystemCpuPercent = machine;
+        }
 
         var alerts = new List<(Wire.Alert Alert, DateTimeOffset? Since)>();
         IReadOnlyList<StreamStatus> streams = _core.Status();
@@ -362,6 +374,66 @@ public sealed class MediaControl
         return reply;
     }
 
+    /// <summary>The most boundaries (so one fewer buckets) <see cref="FootageDays"/> takes.</summary>
+    internal const int MaxDayBoundaries = 32;
+
+    /// <summary>
+    /// The footage of one camera per bucket of time, both streams, from one pass over the index's rows of each stream
+    /// (<see cref="SegmentIndex.Days"/>). The buckets come from the caller: this core knows no time zone.
+    /// </summary>
+    /// <exception cref="ArgumentException">The camera id or the boundaries cannot be used.</exception>
+    /// <exception cref="MediaCoreNotReadyException">This core keeps no index.</exception>
+    public Wire.FootageDaysReply FootageDays(Wire.FootageDaysRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        int count = request.BoundariesUnixMs.Count;
+        if (count is < 2 or > MaxDayBoundaries)
+        {
+            throw new ArgumentException("There must be 2 to 32 boundaries.");
+        }
+
+        long max = DateTimeOffset.MaxValue.ToUnixTimeMilliseconds();
+        for (int i = 0; i < count; i++)
+        {
+            long at = request.BoundariesUnixMs[i];
+            if (at < 0 || at > max || (i > 0 && at <= request.BoundariesUnixMs[i - 1]))
+            {
+                throw new ArgumentException("The boundaries must be times that are not negative and strictly ascending.");
+            }
+        }
+
+        (SegmentIndex index, _, _) = Range(request.CameraId, 0, 0);
+        DateTimeOffset[] boundaries = [.. request.BoundariesUnixMs.Select(DateTimeOffset.FromUnixTimeMilliseconds)];
+        long begun = _time.GetTimestamp();
+        var reply = new Wire.FootageDaysReply();
+        for (int day = 0; day < count - 1; day++)
+        {
+            reply.Days.Add(new Wire.FootageDay());
+        }
+
+        foreach (StreamRole role in (StreamRole[])[StreamRole.Main, StreamRole.Sub])
+        {
+            IReadOnlyList<DayStream> days = index.Days(request.CameraId, role, boundaries, JoinWithin);
+            for (int day = 0; day < days.Count; day++)
+            {
+                DayStream stream = days[day];
+                reply.Days[day].Streams.Add(new Wire.FootageDayStream
+                {
+                    Role = WireMapping.ToWire(role),
+                    RecordedMs = stream.RecordedMs,
+                    Holes = stream.Holes,
+                    DroppedMs = stream.DroppedMs,
+                    FirstUnixMs = stream.First?.ToUnixTimeMilliseconds() ?? 0,
+                    LastUnixMs = stream.Last?.ToUnixTimeMilliseconds() ?? 0,
+                });
+            }
+        }
+
+        long milliseconds = (long)_time.GetElapsedTime(begun).TotalMilliseconds;
+        HostLog.FootageDaysRead(_logger, request.CameraId, count - 1, milliseconds);
+        return reply;
+    }
+
     /// <summary>
     /// The segments of one stream that overlap the range, oldest first, the one being written included. While the index
     /// does not yet account for everything on the volume there is no answer (<see cref="MediaCoreNotReadyException"/>),
@@ -513,7 +585,23 @@ public sealed class MediaControl
             FramesDropped = stream.FramesDropped,
             StorageFailures = stream.StorageFailures,
             StoppedReason = stream.StoppedReason is { } stopped ? SecretRedactor.RedactAddress(stopped) : string.Empty,
+            FramesReceived = stream.FramesReceived,
+            FramesWritten = stream.FramesWritten,
+            LiveViewers = stream.LiveViewers,
+            LiveWaitingBytes = stream.LiveWaitingBytes,
+            LiveViewersTooSlow = stream.LiveViewersTooSlow,
         };
+        if (stream.ClockDriftMilliseconds is { } drift)
+        {
+            status.ClockDriftMs = drift;
+        }
+
+        if (stream.LastStall is { } stall)
+        {
+            status.LastStallUnixMs = stall.Start.ToUnixTimeMilliseconds();
+            status.LastStallMs = (long)stall.Length.TotalMilliseconds;
+        }
+
         StreamMeasurement measured = stream.Measured;
         if (measured.FramesPerSecond is { } frames)
         {

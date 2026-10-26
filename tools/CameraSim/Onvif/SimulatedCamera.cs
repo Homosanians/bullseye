@@ -75,6 +75,24 @@ public sealed record SimulatedCamera(
     /// <summary>Resolutions the encoder options list besides the profile's own and its half.</summary>
     public IReadOnlyList<(int Width, int Height)> ExtraResolutions { get; init; } = [];
 
+    /// <summary>True for a camera that ignores the profile in GetVideoEncoderConfigurations of the second media service and lists the encoder configuration of every profile, the first profile's first.</summary>
+    public bool ListsEveryEncoderConfiguration { get; init; }
+
+    /// <summary>True for a camera that ignores the profile in GetVideoEncoderConfigurations of the second media service and lists only the first profile's encoder configuration.</summary>
+    public bool ListsOnlyFirstEncoderConfiguration { get; init; }
+
+    /// <summary>True for a camera whose second media service lists profiles that name no encoder configuration.</summary>
+    public bool Media2ProfilesNameNoEncoder { get; init; }
+
+    /// <summary>True for a camera whose second media service refuses GetProfiles.</summary>
+    public bool RefusesMedia2Profiles { get; init; }
+
+    /// <summary>True for a camera that reports every encoder configuration as used by two profiles (UseCount 2).</summary>
+    public bool SharedEncoderConfiguration { get; init; }
+
+    /// <summary>True for a camera whose encoder options list no resolution at all.</summary>
+    public bool OffersNoResolutions { get; init; }
+
     /// <summary>When set, setting the encoder to this resolution is refused with a SOAP fault, though the options list it.</summary>
     public (int Width, int Height)? RefusedResolution { get; init; }
 
@@ -401,6 +419,18 @@ public sealed record SimulatedCamera(
         Ptz = new SimulatedPtz(),
         PtzAdvertisedOnPlainHttp = true,
     };
+
+    /// <summary>The port of <see cref="PtzRelativeOnly"/>. It does not follow the PTZ cameras' ports.</summary>
+    public const int PtzRelativeOnlyPort = 8450;
+
+    /// <summary>The port of <see cref="PtzSwapped"/>. It does not follow the PTZ cameras' ports.</summary>
+    public const int PtzSwappedPort = 8451;
+
+    /// <summary>A PTZ camera that only takes steps: no continuous move (the node lists none and ContinuousMove is refused), RelativeMove, AbsoluteMove and presets work.</summary>
+    public static SimulatedCamera PtzRelativeOnly { get; } = Cam1 with { Name = "Sim ptz relative only", Model = "H264 PTZ Steps", Ptz = new SimulatedPtz { RelativeOnly = true } };
+
+    /// <summary>A cheap camera whose controls go the wrong way: its pan and tilt are crossed, and what it is told for up it does downwards.</summary>
+    public static SimulatedCamera PtzSwapped { get; } = Cam1 with { Name = "Sim ptz swapped", Model = "H264 PTZ Swapped", Ptz = new SimulatedPtz { SwapsAxes = true, InvertsTilt = true } };
 
     /// <summary>The port of <see cref="Wide"/>. It does not follow the first port.</summary>
     public const int WidePort = 8447;

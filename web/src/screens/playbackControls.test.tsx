@@ -16,7 +16,7 @@ import { HOVER_OPEN_MS, LONG_PRESS_MS } from './StageMenuButton';
 
 /*
  * The control bar of the one-camera view in Playback (Task 67): the step and speed menus, the
- * frame steps, the keyboard and the "Next recording" and "Previous recording" buttons. The
+ * frame steps, the keyboard and the chip that a gap shows on the scale (N and P are the keys for it). The
  * mocked box's footage: six hours back to two hours ago, a gap of almost ten minutes, then
  * footage up to now.
  */
@@ -491,23 +491,25 @@ test('L goes back to live, as the button does', async () => {
 
 // ---------- Next and previous recording ----------
 
-test('inside footage with a gap after it, "Next recording" shows the time the next footage starts and seeks there', async () => {
+test('inside footage there is no chip, and N still goes to the next recording', async () => {
   const user = userEvent.setup();
   const seek = vi.spyOn(RecordedPlayer.prototype, 'seek');
   await openBar();
   await waitFor(() => {
     expect(seek).toHaveBeenCalledTimes(1);
   });
+  // Time for the coverage and the box’s answer.
+  await new Promise((resolve) => setTimeout(resolve, 300));
+
+  expect(screen.queryByTestId('gap-chip')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /^(Next|Previous) recording/ })).toBeNull();
+  await user.keyboard('n');
 
   // 110 minutes and 20 seconds back from now.
-  const next = await screen.findByRole('button', { name: 'Next recording · 10:09 AM' });
-  expect(screen.queryByRole('button', { name: /^Previous recording/ })).not.toBeInTheDocument();
-  await user.click(next);
-
   expect(seek).toHaveBeenLastCalledWith(NOW - 110 * MINUTE - 20 * SECOND);
 });
 
-test('in a gap both buttons show: the footage before ends at ten, the next starts at nine forty', async () => {
+test('in a gap a chip on the scale says the next footage starts at nine forty, and plays it', async () => {
   const user = userEvent.setup();
   const seek = vi.spyOn(RecordedPlayer.prototype, 'seek');
   await openBar(GAP);
@@ -515,22 +517,23 @@ test('in a gap both buttons show: the footage before ends at ten, the next start
     expect(seek).toHaveBeenCalledTimes(1);
   });
 
-  expect(await screen.findByRole('button', { name: 'Next recording · 10:09 AM' })).toBeVisible();
-  const previous = await screen.findByRole('button', { name: 'Previous recording · 10:00 AM' });
+  const chip = await screen.findByRole('button', { name: 'No footage · next 10:09 AM' });
+  expect(chip).toBeVisible();
+  expect(screen.getByRole('slider', { name: 'Time on the scale' }).contains(chip)).toBe(false);
+  // No bigger buttons in a row for the same jump.
+  expect(screen.queryByRole('button', { name: /^(Next|Previous) recording/ })).toBeNull();
 
-  await user.click(previous);
-  // The last ten seconds of the footage before the gap, so that it plays a while.
-  expect(seek).toHaveBeenLastCalledWith(NOW - 2 * HOUR - 10 * SECOND);
+  await user.click(chip);
+  expect(seek).toHaveBeenLastCalledWith(NOW - 110 * MINUTE - 20 * SECOND);
 });
 
-test('near now nothing is later: only Back to live shows', async () => {
+test('near now nothing is later and the moment is under footage: no chip, and back to live is the round button', async () => {
   await openBar(NOW - 5 * MINUTE);
 
   expect(screen.getByRole('button', { name: 'Back to live' })).toBeInTheDocument();
-  // The coverage is in; give the buttons the moment they would need.
+  // The coverage is in; give the chip the moment it would need.
   await new Promise((resolve) => setTimeout(resolve, 300));
-  expect(screen.queryByRole('button', { name: /^Next recording/ })).not.toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: /^Previous recording/ })).not.toBeInTheDocument();
+  expect(screen.queryByTestId('gap-chip')).not.toBeInTheDocument();
 });
 
 test('N goes to the next recording and P to the previous one in a gap', async () => {
@@ -540,7 +543,7 @@ test('N goes to the next recording and P to the previous one in a gap', async ()
   await waitFor(() => {
     expect(seek).toHaveBeenCalledTimes(1);
   });
-  await screen.findByRole('button', { name: 'Previous recording · 10:00 AM' });
+  await screen.findByTestId('gap-chip');
 
   await user.keyboard('n');
   expect(seek).toHaveBeenLastCalledWith(NOW - 110 * MINUTE - 20 * SECOND);
@@ -550,26 +553,41 @@ test('N goes to the next recording and P to the previous one in a gap', async ()
   });
 });
 
-test('P does nothing inside footage, where there is no previous recording button', async () => {
+test('P in a gap goes to the end of the footage before it', async () => {
+  const user = userEvent.setup();
+  const seek = vi.spyOn(RecordedPlayer.prototype, 'seek');
+  await openBar(GAP);
+  await waitFor(() => {
+    expect(seek).toHaveBeenCalledTimes(1);
+  });
+  await screen.findByTestId('gap-chip');
+
+  await user.keyboard('p');
+
+  // The last ten seconds of the footage before the gap, so that it plays a while.
+  expect(seek).toHaveBeenLastCalledWith(NOW - 2 * HOUR - 10 * SECOND);
+});
+
+test('P does nothing inside footage, where there is no previous recording', async () => {
   const user = userEvent.setup();
   const seek = vi.spyOn(RecordedPlayer.prototype, 'seek');
   await openBar();
   await waitFor(() => {
     expect(seek).toHaveBeenCalledTimes(1);
   });
-  await screen.findByRole('button', { name: /^Next recording/ });
+  await new Promise((resolve) => setTimeout(resolve, 300));
 
   await user.keyboard('p');
 
   expect(seek).toHaveBeenCalledTimes(1);
 });
 
-test('a jump while paused plays on from the other recording', async () => {
+test('a jump from the chip while paused plays on from the other recording', async () => {
   const user = userEvent.setup();
   const resume = vi.spyOn(RecordedPlayer.prototype, 'resume');
-  await openBar();
+  await openBar(GAP);
   await user.keyboard(' ');
-  await user.click(await screen.findByRole('button', { name: /^Next recording/ }));
+  await user.click(await screen.findByTestId('gap-chip'));
 
   expect(resume).toHaveBeenCalledTimes(1);
 });
@@ -580,9 +598,8 @@ test('the ongoing recording is not offered as the next one, wherever the coverag
   // Time for the coverage and the box’s answer.
   await new Promise((resolve) => setTimeout(resolve, 500));
 
-  expect(screen.queryByRole('button', { name: /^Next recording/ })).not.toBeInTheDocument();
+  expect(screen.queryByTestId('gap-chip')).not.toBeInTheDocument();
 });
-
 test('Space after a click on a bar button plays or pauses, it does not press that button again', async () => {
   const user = userEvent.setup();
   const seek = vi.spyOn(RecordedPlayer.prototype, 'seek');

@@ -163,7 +163,7 @@ public static class NotificationsApi
 
         UserRecord user = context.SignedInUser()!;
         string name = body.Value.Channel;
-        if (name == MailChannel.ChannelName && !context.RequestServices.GetRequiredService<IMailSender>().IsConfigured)
+        if (Channels(context).FirstOrDefault(candidate => candidate.Name == name) is MailChannel && !context.RequestServices.GetRequiredService<IMailSender>().IsConfigured)
         {
             return Problems.Of(StatusCodes.Status422UnprocessableEntity, Problems.MailNotConfigured, "No mail server is set.", "Set up the mail server first.");
         }

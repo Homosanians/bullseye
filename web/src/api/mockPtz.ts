@@ -20,6 +20,7 @@ import {
   type PtzCenterRequest,
   type PtzDeleted,
   type PtzMoveRequest,
+  type PtzNudgeRequest,
   type PtzOffer,
   type PtzPoint,
   type PtzPreset,
@@ -69,6 +70,27 @@ interface State {
   held: Held | null;
   /** The seconds after which the camera goes home; the mock only shows it in the "uses" of the home position. */
   returnHomeAfter: number;
+  /** The person's axis corrections for the camera, which the box applies before a move is sent. */
+  axes: MockAxes;
+  /** Every move or nudge the camera was told, after the corrections, for a test to read. */
+  told: { pan: number; tilt: number; zoom: number; kind: 'move' | 'nudge' }[];
+}
+
+export interface MockAxes {
+  swap: boolean;
+  invertPan: boolean;
+  invertTilt: boolean;
+}
+
+/** What the box sends for what was asked (the inversions are the person's own directions, the swap comes last). */
+export function applyAxes(
+  axes: MockAxes,
+  pan: number,
+  tilt: number,
+): { pan: number; tilt: number } {
+  const turnedPan = axes.invertPan ? -pan : pan;
+  const turnedTilt = axes.invertTilt ? -tilt : tilt;
+  return axes.swap ? { pan: turnedTilt, tilt: turnedPan } : { pan: turnedPan, tilt: turnedTilt };
 }
 
 const NODE = {
@@ -93,6 +115,7 @@ const NO_OFFER: PtzOffer = {
   setHome: false,
   homeKind: null,
   selfTest: false,
+  nudge: false,
 };
 
 function point(position: State['position'], reports: boolean): PtzPoint {
@@ -114,6 +137,8 @@ function seed(behaviour: Behaviour): State {
     home: null,
     held: null,
     returnHomeAfter: 0,
+    axes: { swap: false, invertPan: false, invertTilt: false },
+    told: [],
   };
 }
 
@@ -136,11 +161,18 @@ export interface MockPtz {
   hold: (deviceId: string, by: 'person' | 'rule' | 'system', seconds: number) => void;
   /** Sets the seconds the camera goes home after, as the setting would. */
   setReturnHomeAfter: (deviceId: string, seconds: number) => void;
+  /** Sets the axis corrections, as the settings would. */
+  setAxes: (deviceId: string, axes: Partial<MockAxes>) => void;
+  /** What the camera was told since the mock began (after the corrections): for a test. */
+  told: (
+    deviceId: string,
+  ) => readonly { pan: number; tilt: number; zoom: number; kind: 'move' | 'nudge' }[];
   capabilities: (deviceId: string) => PtzCapabilities;
   move: (deviceId: string, request: PtzMoveRequest) => PtzOutcome<PtzAction>;
   stop: (deviceId: string) => PtzOutcome<PtzAction>;
   center: (deviceId: string, request: PtzCenterRequest) => PtzOutcome<PtzAction>;
   zoom: (deviceId: string, request: PtzZoomRequest) => PtzOutcome<PtzAction>;
+  nudge: (deviceId: string, request: PtzNudgeRequest) => PtzOutcome<PtzAction>;
   presets: (deviceId: string) => PtzOutcome<PtzPresets>;
   save: (deviceId: string, name: string) => PtzOutcome<PtzAction>;
   rename: (deviceId: string, key: string, name: string) => PtzOutcome<PtzPresets>;
@@ -217,11 +249,13 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
       presets: true,
       savePreset: tested,
       saveStorage: !tested ? null : savesPositions ? 'position' : 'camera',
-      removePreset: canRemovePreset,
+      // Unknown is "try": only a test that measured a no turns removing off.
+      removePreset: !tested || canRemovePreset,
       goHome: homeWorks || (savesPositions && state.home !== null),
       setHome: homeWorks || savesPositions,
       homeKind: homeWorks ? 'camera' : savesPositions ? 'stored' : null,
       selfTest: true,
+      nudge: true,
     };
     return {
       hasPtz: true,
@@ -304,6 +338,11 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
       const state = cameras.get(deviceId);
       if (state) state.returnHomeAfter = seconds;
     },
+    setAxes: (deviceId, axes) => {
+      const state = cameras.get(deviceId);
+      if (state) state.axes = { ...state.axes, ...axes };
+    },
+    told: (deviceId) => cameras.get(deviceId)?.told ?? [],
     capabilities: (deviceId) => {
       const state = cameras.get(deviceId);
       return state
@@ -345,9 +384,11 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
             });
           }
           if (errors.length > 0) return invalidFields(errors);
+          const sent = applyAxes(state.axes, request.pan ?? 0, request.tilt ?? 0);
+          state.told.push({ ...sent, zoom: request.zoom ?? 0, kind: 'move' });
           state.position = {
-            pan: clamp(state.position.pan + (request.pan ?? 0) * 0.05, -1, 1),
-            tilt: clamp(state.position.tilt + (request.tilt ?? 0) * 0.05, -1, 1),
+            pan: clamp(state.position.pan + sent.pan * 0.05, -1, 1),
+            tilt: clamp(state.position.tilt + sent.tilt * 0.05, -1, 1),
             zoom: clamp(state.position.zoom + (request.zoom ?? 0) * 0.05, 0, 1),
           };
           return done(
@@ -355,6 +396,40 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
               note: 'The camera was told to move. It stops by itself when the commands stop.',
             }),
           );
+        },
+        true,
+      ),
+    nudge: (deviceId, request) =>
+      withCamera(
+        deviceId,
+        (state) => {
+          const errors: FieldError[] = [];
+          for (const name of ['pan', 'tilt', 'zoom'] as const) {
+            const value = request[name] ?? 0;
+            if (!Number.isFinite(value) || value < -1 || value > 1) {
+              errors.push({ path: name, message: 'A velocity is -1 to 1.' });
+            }
+          }
+          if (
+            errors.length === 0 &&
+            (request.pan ?? 0) === 0 &&
+            (request.tilt ?? 0) === 0 &&
+            (request.zoom ?? 0) === 0
+          ) {
+            errors.push({
+              path: 'pan',
+              message: 'A nudge goes somewhere: give a direction for pan, tilt or zoom.',
+            });
+          }
+          if (errors.length > 0) return invalidFields(errors);
+          const sent = applyAxes(state.axes, request.pan ?? 0, request.tilt ?? 0);
+          state.told.push({ ...sent, zoom: request.zoom ?? 0, kind: 'nudge' });
+          state.position = {
+            pan: clamp(state.position.pan + sent.pan * 0.05, -1, 1),
+            tilt: clamp(state.position.tilt + sent.tilt * 0.05, -1, 1),
+            zoom: clamp(state.position.zoom + (request.zoom ?? 0) * 0.05, 0, 1),
+          };
+          return done(action({ note: 'The camera was told to move a small step.', method: 'fov' }));
         },
         true,
       ),
@@ -507,12 +582,25 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
               { uses: using },
             );
           }
-          if (preset.kind === 'camera' && !preset.missing && !caps(state).canRemovePreset) {
+          const listed = preset.kind === 'camera' && !preset.missing;
+          if (listed && !state.tested && state.behaviour === 'slots') {
+            // Not tested, so the camera is asked; this one says yes and keeps the preset.
+            return done({
+              result: action({
+                ok: false,
+                verified: false,
+                note: 'The camera said it removed the preset, but it is still in its list. It was kept in Bullseye. Run the PTZ test to check what this camera supports.',
+              }),
+              uses: using,
+            });
+          }
+          // Only a test that measured a no refuses without asking the camera.
+          if (listed && state.tested && !caps(state).canRemovePreset) {
             return refuse(
               422,
               PROBLEM_PTZ_UNSUPPORTED,
               "This camera doesn't allow removing presets",
-              "The preset stays on the camera. It can be taken out of Bullseye's list, and a new one saved over it where the camera allows that.",
+              'The preset stays on the camera: it is listed there, so it would come back. Bullseye takes out only a preset the camera no longer has.',
             );
           }
           state.presets = state.presets.filter((candidate) => candidate.key !== key);

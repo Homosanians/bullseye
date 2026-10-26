@@ -314,6 +314,18 @@ export class MsePlayer {
   }
 
   /** For a live player started at `startAt`, or marked: true until its picture is at its edge. */
+  /**
+   * How far behind real time the picture is: how late the newest buffered frame is by the delivery lead, plus the
+   * playhead's distance behind that frame. Null for a player without a delivery lead, or with nothing buffered.
+   * Only read, for the stats overlay.
+   */
+  liveLatencySeconds(): number | null {
+    const lead = this.options.deliveryLead;
+    const edge = this.edge();
+    if (lead === undefined || edge === null) return null;
+    return lead.behind(edge, Date.now()) + Math.max(0, edge - this.video.currentTime);
+  }
+
   get catchingUp(): boolean {
     return this.catching && !this.quiet;
   }

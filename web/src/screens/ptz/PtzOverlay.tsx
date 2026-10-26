@@ -1,9 +1,11 @@
 /* eslint-disable jsx-a11y/no-noninteractive-element-interactions -- the pad is an application region: pointer and keys are its job */
-import { House, ListChecks, Minus, Plus, TriangleAlert } from 'lucide-react';
+import { House, Minus, Plus, TriangleAlert } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { Icon } from '../../components/Icon';
 import { Status } from '../../components/Status';
 import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
+import { ButtonPad } from './PtzButtonPad';
+import { PtzPresetsMenu } from './PtzPresetsMenu';
 import { keyVelocity, knobOffset, padVelocity, zoomKeyVelocity, ZOOM_SPEED } from './ptzMath';
 import styles from './ptz.module.css';
 import { CENTRE_HINT, PHONE_CENTRE_HINT, UNREACHABLE_LABEL } from './ptzText';
@@ -312,6 +314,8 @@ export interface PtzOverlayProps {
   /** The presets panel is open (desktop: docked beside the picture; phone: a sheet). */
   panelOpen: boolean;
   onTogglePanel: () => void;
+  /** Shows the presets window if it is not shown (the menu's "All presets…"). */
+  onOpenPanel: () => void;
 }
 
 /**
@@ -319,7 +323,7 @@ export interface PtzOverlayProps {
  * one line that says why they are off, or what a command came to. On a phone it fades after a few seconds without
  * use; the small PTZ button that is left brings it back.
  */
-export function PtzOverlay({ control, panelOpen, onTogglePanel }: PtzOverlayProps) {
+export function PtzOverlay({ control, panelOpen, onTogglePanel, onOpenPanel }: PtzOverlayProps) {
   const { offer, blocked, notice, unreachable } = control;
   const phone = useMediaQuery(PHONE_QUERY);
   const [awake, setAwake] = useState(true);
@@ -340,6 +344,23 @@ export function PtzOverlay({ control, panelOpen, onTogglePanel }: PtzOverlayProp
       watch.disconnect();
     };
   }, [offer]);
+
+  // The presets window stands above the controls: it takes their real height, whatever the pad, the notice and the text size are.
+  useEffect(() => {
+    const element = root.current;
+    const stage = element?.parentElement;
+    if (!element || !stage || typeof ResizeObserver === 'undefined') return;
+    const measure = () => {
+      stage.style.setProperty('--ptz-overlay-height', `${String(element.offsetHeight)}px`);
+    };
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(element);
+    return () => {
+      watch.disconnect();
+      stage.style.removeProperty('--ptz-overlay-height');
+    };
+  }, [offer, phone, awake]);
 
   const wake = () => {
     setAwake(true);
@@ -413,7 +434,11 @@ export function PtzOverlay({ control, panelOpen, onTogglePanel }: PtzOverlayProp
       {/* H goes home from anywhere in the controls (the pad, the lens buttons, Home itself). */}
       {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions -- a key handler on the group of controls that each take keys themselves */}
       <div className={styles.ptzControls} onKeyDown={onHomeKey}>
-        <Pad control={control} disabled={blocked} phone={phone} />
+        {control.pad === 'buttons' ? (
+          <ButtonPad control={control} disabled={blocked} phone={phone} />
+        ) : (
+          <Pad control={control} disabled={blocked} phone={phone} />
+        )}
         {unreachable && (
           // Said by the icon alone: no line of text on the picture, nothing that shakes or flashes.
           <span
@@ -425,7 +450,7 @@ export function PtzOverlay({ control, panelOpen, onTogglePanel }: PtzOverlayProp
             <Icon icon={TriangleAlert} />
           </span>
         )}
-        {offer.zoom && (
+        {offer.zoom && control.pad !== 'buttons' && (
           <div className={styles.ptzLensPair} role="group" aria-label="Optical zoom">
             <ZoomButton control={control} direction={1} disabled={blocked} />
             <span className={styles.ptzLensLabel}>Optical zoom</span>
@@ -436,15 +461,12 @@ export function PtzOverlay({ control, panelOpen, onTogglePanel }: PtzOverlayProp
           <HomeButton control={control} disabled={blocked} />
         )}
         {offer.presets && (
-          <button
-            type="button"
-            className={styles.ptzPresetsButton}
-            aria-pressed={panelOpen}
-            onClick={onTogglePanel}
-          >
-            <Icon icon={ListChecks} />
-            <span>Presets</span>
-          </button>
+          <PtzPresetsMenu
+            control={control}
+            panelOpen={panelOpen}
+            onTogglePanel={onTogglePanel}
+            onOpenPanel={onOpenPanel}
+          />
         )}
       </div>
     </div>

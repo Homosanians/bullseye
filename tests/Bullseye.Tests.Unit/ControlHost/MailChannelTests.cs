@@ -23,7 +23,7 @@ public sealed class MailChannelTests
         {
             services.RemoveAll<IMailSender>();
             services.AddSingleton<IMailSender>(mail);
-        });
+        }, keepRealChannels: true);
         await host.SignInAsync();
         AddCamera(host, "gate", "Gate");
         return (host, mail);

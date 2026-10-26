@@ -9,6 +9,7 @@ import { IconRail, type RailItem } from './components/IconRail';
 import { PHONE_QUERY, useMediaQuery } from './components/useMediaQuery';
 import { ThemeToggle } from './components/ThemeToggle';
 import { TopBar } from './components/TopBar';
+import { TopBarSlotsProvider, useTopBarSlotTargets } from './components/TopBarSlots';
 import { MeContext, meets } from './api/permissions';
 import { PERMISSIONS, type Me, type Session } from './api/types';
 import { AREAS, DEFAULT_AREA_ID, areaHref, type Area } from './screens/areas';
@@ -72,6 +73,28 @@ const FULL_ME: Me = {
   isAdmin: true,
   mustChangePassword: false,
 };
+
+/** The shell's top bar, with the slots the current screen can fill. */
+function ShellTopBar({
+  siteName,
+  phone,
+  userName,
+  onSignOut,
+}: {
+  siteName: string;
+  phone: boolean;
+  userName: string;
+  onSignOut: () => void;
+}) {
+  const slots = useTopBarSlotTargets();
+  return (
+    <TopBar siteName={siteName} className={styles.topbar} {...slots}>
+      <HealthIndicator />
+      {!phone && <ThemeToggle />}
+      {!phone && <UserMenu userName={userName} onSignOut={onSignOut} />}
+    </TopBar>
+  );
+}
 
 /** The app shell: top bar, icon rail and the current area's screen. */
 export function App({
@@ -140,47 +163,50 @@ export function App({
 
   return (
     <MeContext value={me}>
-      <div className={cx(styles.shell, phone && styles.phone)}>
-        {/* The address is the router, so the link must not navigate: it only moves the focus. */}
-        <a
-          href="#main"
-          className={styles.skipLink}
-          onClick={(event) => {
-            event.preventDefault();
-            main.current?.focus();
-          }}
-        >
-          Skip to content
-        </a>
-        {/* On a phone the bar says where you are; the theme and the account are in More. */}
-        <TopBar siteName={phone ? title : 'Home'} className={styles.topbar}>
-          <HealthIndicator />
-          {!phone && <ThemeToggle />}
-          {!phone && <UserMenu userName={session.userName ?? ''} onSignOut={onSignOut} />}
-        </TopBar>
-        {!phone && <IconRail items={mainItems} footerItems={footerItems} activeId={activeId} />}
-        <main ref={main} tabIndex={-1} className={styles.main}>
-          <h1 className="sr-only">{title}</h1>
-          {/* A screen that throws must not take the shell with it; another area starts clean. */}
-          <ErrorBoundary key={area?.id ?? (refused ? 'not-found' : 'gallery')}>
-            {Gallery && showGallery && (
-              <Suspense fallback={null}>
-                <Gallery path={path} />
-              </Suspense>
-            )}
-            {area && Screen && <Screen area={area} path={path} />}
-            {refused && <NotFound />}
-          </ErrorBoundary>
-        </main>
-        {phone && !fullscreen && (
-          <BottomNav
-            items={barItems}
-            moreItems={moreItems}
-            activeId={activeId}
-            more={<MoreAccount userName={session.userName ?? ''} onSignOut={onSignOut} />}
+      <TopBarSlotsProvider>
+        <div className={cx(styles.shell, phone && styles.phone)}>
+          {/* The address is the router, so the link must not navigate: it only moves the focus. */}
+          <a
+            href="#main"
+            className={styles.skipLink}
+            onClick={(event) => {
+              event.preventDefault();
+              main.current?.focus();
+            }}
+          >
+            Skip to content
+          </a>
+          {/* On a phone the bar says where you are; the theme and the account are in More. */}
+          <ShellTopBar
+            siteName={phone ? title : 'Home'}
+            phone={phone}
+            userName={session.userName ?? ''}
+            onSignOut={onSignOut}
           />
-        )}
-      </div>
+          {!phone && <IconRail items={mainItems} footerItems={footerItems} activeId={activeId} />}
+          <main ref={main} tabIndex={-1} className={styles.main}>
+            <h1 className="sr-only">{title}</h1>
+            {/* A screen that throws must not take the shell with it; another area starts clean. */}
+            <ErrorBoundary key={area?.id ?? (refused ? 'not-found' : 'gallery')}>
+              {Gallery && showGallery && (
+                <Suspense fallback={null}>
+                  <Gallery path={path} />
+                </Suspense>
+              )}
+              {area && Screen && <Screen area={area} path={path} />}
+              {refused && <NotFound />}
+            </ErrorBoundary>
+          </main>
+          {phone && !fullscreen && (
+            <BottomNav
+              items={barItems}
+              moreItems={moreItems}
+              activeId={activeId}
+              more={<MoreAccount userName={session.userName ?? ''} onSignOut={onSignOut} />}
+            />
+          )}
+        </div>
+      </TopBarSlotsProvider>
     </MeContext>
   );
 }

@@ -38,24 +38,6 @@ const API_ONLY: readonly string[] = [
  * for each group).
  */
 const NOT_YET_SERVED: readonly string[] = [
-  // Task 10: the event log (Task 35 adds the kinds, Task 36 the camera event path).
-  'GET events/kinds',
-  'GET devices/{id}/events',
-  // Task 17: push (Task 15 serves the rules and the test, Task 16 the mail server).
-  'GET notifications/push/key',
-  'GET notifications/push/subscriptions',
-  'POST notifications/push/subscriptions',
-  'DELETE notifications/push/subscriptions/{subscriptionId}',
-  // Task 18: cases (Task 19 adds the shares).
-  'GET cases',
-  'POST cases',
-  'GET cases/{caseId}',
-  'PATCH cases/{caseId}',
-  'DELETE cases/{caseId}',
-  'POST cases/{caseId}/clips',
-  'PATCH cases/{caseId}/clips/{clipId}',
-  'DELETE cases/{caseId}/clips/{clipId}',
-  'GET cases/{caseId}/download',
   // Task 19: share links and the shared case.
   'POST cases/{caseId}/shares',
   'DELETE cases/{caseId}/shares/{shareId}',
@@ -64,10 +46,30 @@ const NOT_YET_SERVED: readonly string[] = [
   'GET shared/clips/{clipId}/recordings/{start}',
   'POST shared/download',
   'GET shared/download',
-  // Task 34: the box's time and the cameras' clocks.
-  'GET time',
-  'GET devices/{id}/clock',
-  'POST devices/{id}/clock/sync',
+  // Phase 1c, Task 5: the still is a media route.
+  'GET devices/{id}/footage/still',
+  // Phase 1d, Tasks 12a, 12b, 13 and 15: zones, the review feed, intelligence, the best frame
+  // and the snapshot (the last two are media routes).
+  'GET devices/{id}/zones',
+  'PUT devices/{id}/zones',
+  'GET review',
+  'GET review/{id}',
+  'PUT review/{id}/reviewed',
+  'DELETE review/{id}/reviewed',
+  'POST review/reviewed',
+  'PUT review/{id}/wrong',
+  'DELETE review/{id}/wrong',
+  'DELETE intelligence/wrong-detections',
+  'GET intelligence',
+  'GET objects/{id}/best-frame',
+  'GET devices/{id}/snapshot',
+  // Phase 1j, Task 3: live views and the order of All cameras.
+  'GET live-views',
+  'POST live-views',
+  'POST live-views/{viewId}/duplicate',
+  'PUT live-views/{viewId}',
+  'DELETE live-views/{viewId}',
+  'PUT live-views/order',
 ];
 
 const known: readonly string[] = [...ROUTES, ...MEDIA_ROUTES];

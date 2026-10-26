@@ -9,7 +9,8 @@ import { Switch } from '../components/Switch';
 import { useFocusTrap } from '../components/useFocusTrap';
 import { useMediaQuery } from '../components/useMediaQuery';
 import { areaHref } from './areas';
-import { FIT_CHOICES, LABEL_CHOICES } from './liveOptions';
+import { useKeepSubOpen } from './keepSubOpen';
+import { FIT_CHOICES, KEEP_SUB_OPEN_INFO, LABEL_CHOICES } from './liveOptions';
 import type { ChangeResult, GlobalLivePath, LiveSettings } from './liveQuality';
 import styles from './ViewOptions.module.css';
 
@@ -41,6 +42,25 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
     <div className={styles.optionsRow}>
       <span className={styles.optionsRowLabel}>{label}</span>
       {children}
+    </div>
+  );
+}
+
+/** A choice of this browser, not a setting of the box: it is never read-only. */
+function KeepSubOpenRow() {
+  const [keep, setKeep] = useKeepSubOpen();
+  const noteId = useId();
+  return (
+    <div>
+      <Switch
+        label="Keep sub streams of all cameras open"
+        checked={keep}
+        describedBy={noteId}
+        onChange={setKeep}
+      />
+      <p id={noteId} className={styles.optionsNote}>
+        {KEEP_SUB_OPEN_INFO}
+      </p>
     </div>
   );
 }
@@ -119,6 +139,7 @@ function Body({ settings, readOnly, onChange, failed, bodyRef }: BodyProps) {
         />
         <OwnNote count={settings.overrides.quality} />
       </Row>
+      <KeepSubOpenRow />
       {readOnly && (
         <p className={styles.optionsNote} role="status">
           {READ_ONLY_NOTE}

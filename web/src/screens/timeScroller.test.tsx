@@ -79,13 +79,13 @@ test('the marker waits at the moment asked for until the picture has a time of i
   expect(slider()).toHaveAttribute('aria-valuenow', String(at));
 });
 
-test('in Playback the pill says Back to live, and pressing it goes live; in live it says LIVE', async () => {
+test('in Playback a round button on the scale goes back to live, in place of the LIVE pill; in live there is no such button', async () => {
   const time = new TimeCell();
   const { onLive, rerender } = scroller({ playback: { time, at: NOW - 30 * MINUTE } });
 
+  expect(screen.queryByRole('button', { name: 'LIVE' })).toBeNull();
   await userEvent.click(screen.getByRole('button', { name: 'Back to live' }));
   expect(onLive).toHaveBeenCalledTimes(1);
-  expect(screen.queryByRole('button', { name: 'LIVE' })).toBeNull();
 
   rerender(
     <ApiContext value={createApiClient({ fetch: createMockControlPlane(NOW).fetch })}>
@@ -93,7 +93,171 @@ test('in Playback the pill says Back to live, and pressing it goes live; in live
     </ApiContext>,
   );
   expect(screen.getByRole('button', { name: 'LIVE' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.queryByRole('button', { name: 'Back to live' })).toBeNull();
   expect(slider().getAttribute('aria-valuetext')).toMatch(/^Live, /);
+});
+
+test('the back-to-now button lies at the corner of the scale, beside the slider and not in it', () => {
+  const time = new TimeCell();
+  scroller({ playback: { time, at: NOW - 30 * MINUTE } });
+
+  const button = screen.getByRole('button', { name: 'Back to live' });
+  expect(slider().contains(button)).toBe(false);
+  expect(button.parentElement).toBe(slider().parentElement);
+  expect(button).toHaveAttribute('data-testid', 'back-to-now');
+  // The LIVE pill and its row are gone from the vertical scale: it takes the row.
+  expect(document.querySelector('[data-away]')).toBeNull();
+});
+
+test('on a scale on its side the round button takes the slot of the LIVE pill, and covers no part of the scale', () => {
+  const time = new TimeCell();
+  scroller({ horizontal: true, playback: { time, at: NOW - 30 * MINUTE } });
+
+  const button = screen.getByRole('button', { name: 'Back to live' });
+  expect(slider().parentElement?.contains(button)).toBe(false);
+  expect(button).toHaveAttribute('data-slot');
+  // Beside the pill that holds the slot, hidden.
+  const pill = document.querySelector('[data-away]');
+  expect(pill).toHaveTextContent('LIVE');
+  expect(pill?.parentElement).toBe(button.parentElement);
+});
+
+test('the back-to-now button is not shown in live, nor while the handle is dragged', () => {
+  measure();
+  const time = new TimeCell();
+  const at = NOW - 10 * MINUTE;
+  time.set(at);
+  scroller({ playback: { time, at } });
+  expect(screen.getByRole('button', { name: 'Back to live' })).toBeInTheDocument();
+
+  fireEvent.pointerDown(slider(), { pointerId: 1, clientY: 12 + (10 * MINUTE) / 6000 });
+  fireEvent.pointerMove(slider(), { pointerId: 1, clientY: 12 + (25 * MINUTE) / 6000 });
+  expect(screen.queryByRole('button', { name: 'Back to live' })).toBeNull();
+  fireEvent.pointerUp(slider(), { pointerId: 1, clientY: 12 + (25 * MINUTE) / 6000 });
+});
+
+// ---------- Minor ticks ----------
+
+test('the scale draws minor ticks between its labels, the hour view one a minute but the fifths', () => {
+  const time = new TimeCell();
+  scroller({ playback: { time, at: NOW - 30 * MINUTE } });
+
+  const ticks = screen.getAllByTestId('minor-tick');
+  expect(ticks.length).toBeGreaterThan(20);
+  expect(ticks.length).toBeLessThan(120);
+  // Not drawn for the screen reader: the scale is one slider.
+  expect(ticks.every((tick) => tick.getAttribute('aria-hidden') === 'true')).toBe(true);
+});
+
+// ---------- The chip in a gap ----------
+
+const IN_GAP = { inGap: true, previous: null, previousEnd: null, next: null } as const;
+
+function playingAt(minutesAgo: number) {
+  const time = new TimeCell();
+  const at = NOW - minutesAgo * MINUTE;
+  time.set(at);
+  return { time, at };
+}
+
+test('in a gap a chip on the scale says where the next footage starts, and plays it', async () => {
+  const onJump = vi.fn();
+  const next = NOW - 20 * MINUTE;
+  scroller({
+    playback: playingAt(30),
+    neighbours: { ...IN_GAP, next },
+    onJump,
+    clock: new ZoneClock('UTC'),
+  });
+
+  const chip = screen.getByRole('button', { name: 'No footage · next 11:40 AM' });
+  // Compact on the scale; the words about the gap are in its name.
+  expect(chip).toHaveTextContent(/^next 11:40 AM$/);
+  // It is on the scale's box, not in a row of its own, and not in the slider.
+  expect(slider().contains(chip)).toBe(false);
+  expect(chip.parentElement).toBe(slider().parentElement);
+  await userEvent.click(chip);
+  expect(onJump).toHaveBeenCalledExactlyOnceWith(next);
+});
+
+test('with nothing later the chip says previous, and plays the footage before the gap', async () => {
+  const onPlayAt = vi.fn();
+  const previous = NOW - 40 * MINUTE - 10_000;
+  scroller({
+    playback: playingAt(30),
+    neighbours: { ...IN_GAP, previous, previousEnd: NOW - 40 * MINUTE },
+    onPlayAt,
+    clock: new ZoneClock('UTC'),
+  });
+
+  const chip = screen.getByRole('button', { name: 'No footage · previous 11:20 AM' });
+  await userEvent.click(chip);
+  // Without a jump of its own the chip plays through onPlayAt.
+  expect(onPlayAt).toHaveBeenCalledExactlyOnceWith(previous);
+});
+
+test('the next footage wins over the previous when both are known', () => {
+  scroller({
+    playback: playingAt(30),
+    neighbours: {
+      ...IN_GAP,
+      next: NOW - 20 * MINUTE,
+      previous: NOW - 40 * MINUTE,
+      previousEnd: NOW - 40 * MINUTE,
+    },
+    clock: new ZoneClock('UTC'),
+  });
+
+  expect(screen.getAllByTestId('gap-chip')).toHaveLength(1);
+  expect(screen.getByTestId('gap-chip')).toHaveTextContent(/^next /);
+});
+
+test('no chip when the moment is under footage, in live, or when nothing is known', () => {
+  const inside = { inGap: false, next: NOW - 20 * MINUTE, previous: null, previousEnd: null };
+  const { rerender } = scroller({ playback: playingAt(30), neighbours: inside });
+  expect(screen.queryByTestId('gap-chip')).toBeNull();
+
+  rerender(
+    <ApiContext value={createApiClient({ fetch: createMockControlPlane(NOW).fetch })}>
+      <TimeScroller deviceId="gate" playback={null} neighbours={{ ...IN_GAP, next: NOW }} />
+    </ApiContext>,
+  );
+  expect(screen.queryByTestId('gap-chip')).toBeNull();
+
+  rerender(
+    <ApiContext value={createApiClient({ fetch: createMockControlPlane(NOW).fetch })}>
+      <TimeScroller deviceId="gate" playback={playingAt(30)} neighbours={IN_GAP} />
+    </ApiContext>,
+  );
+  expect(screen.queryByTestId('gap-chip')).toBeNull();
+});
+
+test('the old Previous recording and Next recording buttons are gone', () => {
+  scroller({
+    playback: playingAt(30),
+    neighbours: {
+      ...IN_GAP,
+      next: NOW - 20 * MINUTE,
+      previous: NOW - 50 * MINUTE,
+      previousEnd: NOW - 40 * MINUTE,
+    },
+  });
+
+  expect(screen.queryByRole('button', { name: /^Next recording/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: /^Previous recording/ })).toBeNull();
+});
+
+test('a press on the chip is not a gesture of the scale: nothing is picked', () => {
+  measure();
+  const { onPlayAt } = scroller({
+    playback: playingAt(30),
+    neighbours: { ...IN_GAP, next: NOW - 20 * MINUTE },
+  });
+
+  const chip = screen.getByTestId('gap-chip');
+  fireEvent.pointerDown(chip, { pointerId: 1, clientY: 100 });
+  fireEvent.pointerUp(chip, { pointerId: 1, clientY: 100 });
+  expect(onPlayAt).not.toHaveBeenCalled();
 });
 
 test('while the handle is dragged the marker follows the pointer, and on release the picture seeks once', () => {

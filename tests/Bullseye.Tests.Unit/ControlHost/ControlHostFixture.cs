@@ -5,7 +5,9 @@ using Bullseye.Control.Host.Adoption;
 using Bullseye.Control.Host.Events;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Media;
+using Bullseye.Control.Host.Notifications;
 using Bullseye.Control.Host.Store;
+using Bullseye.Control.Host.Time;
 using Bullseye.Control.Onvif;
 using Bullseye.Tests.Unit.CameraSim;
 using Bullseye.Tests.Unit.Media;
@@ -97,15 +99,16 @@ internal sealed class ControlHostFixture : IAsyncDisposable
     /// <summary>One pass of the media link, so that what the API reads is what the media core says now.</summary>
     public Task SyncAsync() => Link.SyncOnceAsync(CancellationToken.None);
 
-    public static Task<ControlHostFixture> StartAsync(Action<IServiceCollection>? services = null, bool withAdmin = true, Func<ControlOptions, ControlOptions>? options = null) =>
-        StartAsync(services, withAdmin, https: false, options: options);
+    public static Task<ControlHostFixture> StartAsync(Action<IServiceCollection>? services = null, bool withAdmin = true, Func<ControlOptions, ControlOptions>? options = null, bool keepRealChannels = false) =>
+        StartAsync(services, withAdmin, https: false, options: options, keepRealChannels: keepRealChannels);
 
     /// <param name="services">Changes to the services after the fixture's own.</param>
     /// <param name="withAdmin">Make the admin from the environment options at start.</param>
     /// <param name="https">Send every request as HTTPS, as a browser on the LAN does.</param>
     /// <param name="routes">Routes to add to the built application before it starts.</param>
     /// <param name="options">Changes to the options the fixture starts with (<see cref="OptionsFor"/>).</param>
-    public static async Task<ControlHostFixture> StartAsync(Action<IServiceCollection>? services, bool withAdmin, bool https, Action<WebApplication>? routes = null, Func<ControlOptions, ControlOptions>? options = null)
+    /// <param name="keepRealChannels">True to keep the notification channels the app registers (push, e-mail) instead of starting with none; for a test of the real wiring.</param>
+    public static async Task<ControlHostFixture> StartAsync(Action<IServiceCollection>? services, bool withAdmin, bool https, Action<WebApplication>? routes = null, Func<ControlOptions, ControlOptions>? options = null, bool keepRealChannels = false)
     {
         var directory = new TempDirectory();
         var time = new ManualTimeProvider(new DateTimeOffset(2026, 10, 13, 8, 0, 0, TimeSpan.Zero));
@@ -116,7 +119,7 @@ internal sealed class ControlHostFixture : IAsyncDisposable
         WebApplication app;
         try
         {
-            app = ControlApp.Build(started, builder => Configure(builder, time, logs, services));
+            app = ControlApp.Build(started, builder => Configure(builder, time, logs, services, keepRealChannels: keepRealChannels));
         }
         catch
         {
@@ -142,6 +145,18 @@ internal sealed class ControlHostFixture : IAsyncDisposable
         return new ControlHostFixture(app, time, directory, logs, baseAddress);
     }
 
+    /// <summary>
+    /// For a test that builds the production root with nothing swapped but the server (and, so that no unit test reaches a network, the NTP
+    /// query, which answers nothing). Every such start uses this.
+    /// </summary>
+    public static void UseTestServerWithoutNetwork(WebApplicationBuilder builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.WebHost.UseTestServer();
+        builder.Services.RemoveAll<NtpQuery>();
+        builder.Services.AddSingleton<NtpQuery>(_ => (_, _) => Task.FromResult<NtpAnswer?>(null));
+    }
+
     /// <summary>The options the fixture starts with, for a test that builds the host itself.</summary>
     public static ControlOptions OptionsFor(string directory, bool withAdmin) => new()
     {
@@ -161,7 +176,7 @@ internal sealed class ControlHostFixture : IAsyncDisposable
 
     /// <summary>What the fixture does to the composition root, for a test that builds the host itself.</summary>
     /// <param name="testServer">False for a test that listens on a real socket (Kestrel).</param>
-    public static void Configure(WebApplicationBuilder builder, ManualTimeProvider time, CapturedLogs logs, Action<IServiceCollection>? services = null, bool testServer = true)
+    public static void Configure(WebApplicationBuilder builder, ManualTimeProvider time, CapturedLogs logs, Action<IServiceCollection>? services = null, bool testServer = true, bool keepRealChannels = false)
     {
         ArgumentNullException.ThrowIfNull(builder);
         if (testServer)
@@ -189,12 +204,25 @@ internal sealed class ControlHostFixture : IAsyncDisposable
             TimeSpan.Zero));
         builder.Services.AddSingleton<IStartupFilter, TestAddressFilter>();
 
+        // The real channels (push, e-mail) would answer for the matrix in tests that mean to use a fake; a test that wants one adds it.
+        if (!keepRealChannels)
+        {
+            builder.Services.RemoveAll<INotificationChannel>();
+        }
+
         // The background parts of the logs (the audit writer, the daily purges, the system event watch) keep timers on the test clock,
         // and tests that read what timers the code under test sets (the media link's) would read these too. Left out unless a test
         // puts them back: services.AddHostedService<LogServices>().
         foreach (ServiceDescriptor logServices in builder.Services.Where(descriptor => descriptor.ServiceType == typeof(IHostedService) && descriptor.ImplementationType == typeof(LogServices)).ToList())
         {
             builder.Services.Remove(logServices);
+        }
+
+        // Likewise the box's NTP status and the watch over the cameras' clocks (Task 34): left out unless a test puts them back with
+        // services.AddHostedService<ClockServices>().
+        foreach (ServiceDescriptor clockServices in builder.Services.Where(descriptor => descriptor.ServiceType == typeof(IHostedService) && descriptor.ImplementationType == typeof(ClockServices)).ToList())
+        {
+            builder.Services.Remove(clockServices);
         }
 
         // The fake media core, before the caller's services, so a test can swap in another.
@@ -210,6 +238,10 @@ internal sealed class ControlHostFixture : IAsyncDisposable
         builder.Services.RemoveAll<OnvifConnector>();
         builder.Services.AddSingleton<OnvifConnector>(_ => _ => new SimulatedCameraHandler(new OnvifResponder(SimulatedCamera.Cam1, TimeProvider.System)) { Unreachable = true });
 
+        // Nor does the box ask an NTP server (Task 34): none answers, unless the test registers its own.
+        builder.Services.RemoveAll<NtpQuery>();
+        builder.Services.AddSingleton<NtpQuery>(_ => (_, _) => Task.FromResult<NtpAnswer?>(null));
+
         // Nor does a scan (Task 47): every port is closed, no unicast probe is answered, and the
         // box's own network is a documentation one.
         builder.Services.RemoveAll<PortOpener>();
@@ -219,15 +251,6 @@ internal sealed class ControlHostFixture : IAsyncDisposable
         builder.Services.RemoveAll<Bullseye.Control.Host.Api.ScanNetworkFacts>();
         builder.Services.AddSingleton(new Bullseye.Control.Host.Api.ScanNetworkFacts(() => [IPAddress.Parse("198.51.100.7")], InContainer: false));
         services?.Invoke(builder.Services);
-
-        // A test that registers channels of its own (fakes) is not given the product's: two channels of one name would both be asked.
-        if (builder.Services.Any(descriptor => descriptor.ServiceType == typeof(Bullseye.Control.Host.Notifications.INotificationChannel) && descriptor.ImplementationInstance is not null))
-        {
-            foreach (ServiceDescriptor product in builder.Services.Where(descriptor => descriptor.ServiceType == typeof(Bullseye.Control.Host.Notifications.INotificationChannel) && descriptor.ImplementationFactory is not null).ToList())
-            {
-                builder.Services.Remove(product);
-            }
-        }
     }
 
     /// <summary>A browser of its own: an empty cookie jar, and the given client address (null: <see cref="DefaultAddress"/>).</summary>

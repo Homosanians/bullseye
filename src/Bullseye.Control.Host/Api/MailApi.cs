@@ -82,7 +82,7 @@ public static class MailApi
         }
         else if (!targets.MayTry(host))
         {
-            errors.Add(new FieldError("host", "This box does not connect to its own address or to a link-local address."));
+            errors.Add(new FieldError("host", "This server does not connect to its own address or to a link-local address."));
         }
 
         if (request.Port is not { } port || port is < 1 or > 65535)

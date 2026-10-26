@@ -276,15 +276,26 @@ const RULE_TIP: Readonly<Record<NotificationTrigger, string>> = {
 /** Each source is a group of its own: camera motion and camera detections are never one list. */
 const GROUP_TITLE: Readonly<Record<(typeof NOTIFICATION_GROUPS)[number], string>> = {
   cameras: 'Cameras',
-  onvif_profile_t: 'Camera motion and alarms (ONVIF Profile T)',
-  onvif_profile_m: 'Camera detections (ONVIF Profile M)',
   system: 'System',
+  onvif_profile_t: 'Camera alarms',
+  onvif_profile_m: 'Camera analytics',
+};
+
+/** The small line under the heading of a camera-event group: where its events come from. */
+const GROUP_NOTE: Readonly<Partial<Record<(typeof NOTIFICATION_GROUPS)[number], string>>> = {
+  onvif_profile_t: "From the camera's basic alarms",
+  onvif_profile_m: "From the camera's own analytics",
+};
+
+/** Said under a row that is off until it is turned on, and why. */
+const RULE_NOTE: Readonly<Partial<Record<NotificationTrigger, string>>> = {
+  'onvif_profile_t.motion': 'Off by default: motion is frequent.',
 };
 
 /** Rows only an admin sees: the other system rows (the recorder) are for everyone. */
 const ADMIN_ONLY_RULES: readonly NotificationTrigger[] = ['storage_problem'];
 
-const GROUP_ORDER = ['cameras', 'onvif_profile_t', 'onvif_profile_m', 'system'] as const;
+const GROUP_ORDER = ['cameras', 'system', 'onvif_profile_t', 'onvif_profile_m'] as const;
 
 interface RuleToggleProps {
   rule: NotificationRule;
@@ -409,9 +420,14 @@ export function NotificationMatrixCard() {
         return (
           <section key={group} aria-labelledby={titleId} className={styles.matrixGroup}>
             <div className={styles.matrixHead}>
-              <h4 id={titleId} className={styles.matrixTitle}>
-                {GROUP_TITLE[group]}
-              </h4>
+              <div className={styles.matrixHeading}>
+                <h4 id={titleId} className={styles.matrixTitle}>
+                  {GROUP_TITLE[group]}
+                </h4>
+                {GROUP_NOTE[group] !== undefined && (
+                  <p className={styles.matrixNote}>{GROUP_NOTE[group]}</p>
+                )}
+              </div>
               <div className={styles.channels} aria-hidden="true">
                 <span>Push</span>
                 <span>E-mail</span>
@@ -423,14 +439,19 @@ export function NotificationMatrixCard() {
                 const unavailable = !rule.pushAvailable || !rule.emailAvailable;
                 return (
                   <li key={rule.trigger} className={styles.rule}>
-                    <span className={styles.ruleLabel}>
-                      {label}
-                      <InfoTip about={label} align="start">
-                        {RULE_TIP[rule.trigger]}
-                        {unavailable && rule.unavailableReason !== null
-                          ? ` ${rule.unavailableReason}`
-                          : ''}
-                      </InfoTip>
+                    <span className={styles.ruleText}>
+                      <span className={styles.ruleLabel}>
+                        {label}
+                        <InfoTip about={label} align="start">
+                          {RULE_TIP[rule.trigger]}
+                          {unavailable && rule.unavailableReason !== null
+                            ? ` ${rule.unavailableReason}`
+                            : ''}
+                        </InfoTip>
+                      </span>
+                      {RULE_NOTE[rule.trigger] !== undefined && (
+                        <span className={styles.ruleNote}>{RULE_NOTE[rule.trigger]}</span>
+                      )}
                     </span>
                     <span className={styles.toggles}>
                       <RuleToggle

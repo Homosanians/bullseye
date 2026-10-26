@@ -227,6 +227,12 @@ export const PROBLEM_SHARE_VIEWERS_FULL = 'urn:bullseye:problem:share-viewers-fu
 export const PROBLEM_MAIL_NOT_CONFIGURED = 'urn:bullseye:problem:mail-not-configured';
 /** 409: the camera's clock setting is `off`, so the box does not set its time. */
 export const PROBLEM_CLOCK_SYNC_OFF = 'urn:bullseye:problem:clock-sync-off';
+/** 422: this moment's picture is too large to show as a still. */
+export const PROBLEM_STILL_TOO_LARGE = 'urn:bullseye:problem:still-too-large';
+/** 409: the segment holding the moment is still being written, so the picture is not ready yet. */
+export const PROBLEM_STILL_NOT_YET = 'urn:bullseye:problem:still-not-yet';
+/** 503: the picture could not be made (the ffmpeg run failed or passed its time limit). */
+export const PROBLEM_STILL_UNAVAILABLE = 'urn:bullseye:problem:still-unavailable';
 
 // ---------- Session ----------
 
@@ -407,6 +413,8 @@ export interface StreamEncoder {
   current: EncoderValues | null;
   options: CodecOptions[];
   adjustable: boolean;
+  /** True when the camera uses this stream's encoder setting for another stream too: a change affects both. */
+  shared?: boolean;
   notes: string[];
 }
 
@@ -463,6 +471,16 @@ export interface PtzMoveRequest {
 export interface PtzZoomRequest {
   velocity: number;
   timeoutMs?: number;
+}
+
+/**
+ * A tap of a pad button (Task 89): a direction for each axis, -1..1 (pan right, tilt up, zoom in are positive), at least one not zero.
+ * The box sends a small relative step where the camera has one, and a continuous move of a quarter of a second otherwise.
+ */
+export interface PtzNudgeRequest {
+  pan?: number;
+  tilt?: number;
+  zoom?: number;
 }
 
 /** Click-to-center: the point of the picture, `x` and `y` in 0..1 from the top left, and an optional zoom step -1..1. */
@@ -553,6 +571,8 @@ export interface PtzOffer {
   setHome: boolean;
   homeKind: (typeof PTZ_HOME_KINDS)[number] | null;
   selfTest: boolean;
+  /** The buttons can tap-nudge the camera: it takes a relative step or a continuous move. A camera that takes steps only has `move` false and `nudge` true. */
+  nudge: boolean;
 }
 
 /**
@@ -964,7 +984,7 @@ export type HealthStatus = (typeof HEALTH_STATUSES)[number];
 
 /**
  * Every alert kind the server knows, in the server's order (`AlertKinds` in the control host; a
- * server test keeps the two lists the same). The first eleven are the control plane's own, the rest
+ * server test keeps the two lists the same). The first fourteen are the control plane's own, the rest
  * the media core's. The media core's set grows: a kind not listed here is shown by its message.
  */
 export const ALERT_KINDS = [
@@ -981,6 +1001,10 @@ export const ALERT_KINDS = [
   'camera-certificate-changed',
   'camera-certificate-untrusted',
   'ptz-stop-failing',
+  'case-locks-unsupported',
+  'camera-clock-drift',
+  'camera-clock-refused',
+  'camera-events-failing',
   'disk-too-slow',
   'storage-failing',
   'stream-stopped',
@@ -1057,6 +1081,8 @@ export interface Health {
   alerts: HealthAlert[];
   /** Null while the media core cannot be asked. */
   storage: StorageHealth | null;
+  /** The box's own id, for an admin; absent or null for anyone else. */
+  siteId?: string | null;
 }
 
 // ---------- Phase 1b: people, events, audit, notifications, cases, network, time ----------
@@ -1079,7 +1105,7 @@ export interface CameraScopeModel {
   kind: 'allExcept' | 'noneExcept';
   cameras: string[];
 }
-export const EVENT_SOURCES = ['system', 'onvif_profile_t', 'onvif_profile_m'] as const; // Phase 6 adds 'server_motion', 'server_analytics'
+export const EVENT_SOURCES = ['system', 'onvif_profile_t', 'onvif_profile_m'] as const; // Phase 1d Task 13 adds 'server_motion', 'server_analytics'
 export const SYSTEM_EVENT_KINDS = [
   'camera_offline',
   'recorder_unreachable',
@@ -1509,12 +1535,156 @@ interface Route<Request, Response> {
   response: Response;
 }
 
+/* Phase 1j: live view layouts (the plan's "The 1j API contract"). */
+
+/** Columns × rows, then the one-large presets (1j D2, D3). */
+export const LIVE_VIEW_PRESETS = [
+  '1x1',
+  '2x1',
+  '2x2',
+  '3x2',
+  '3x3',
+  '4x3',
+  '4x4',
+  '5x5',
+  '1+5',
+  '1+7',
+  '1+12',
+] as const;
+export type LiveViewPreset = (typeof LIVE_VIEW_PRESETS)[number];
+export type LiveViewLayout =
+  { kind: 'auto' } | { kind: 'fixed'; preset: LiveViewPreset; pages: number };
+export interface LiveViewCycle {
+  on: boolean;
+  /** Whole seconds, LIVE_VIEW_CYCLE_MIN_S to LIVE_VIEW_CYCLE_MAX_S. */
+  seconds: number;
+}
+export const LIVE_VIEW_CYCLE_DEFAULT_S = 10;
+export const LIVE_VIEW_CYCLE_MIN_S = 5;
+export const LIVE_VIEW_CYCLE_MAX_S = 300;
+export const LIVE_VIEW_MAX_PAGES = 8;
+export const LIVE_VIEW_MAX_SLOTS = 200;
+export const LIVE_VIEW_NAME_MAX = 60;
+export const LIVE_VIEWS_PRIVATE_MAX = 50;
+export const LIVE_VIEWS_SHARED_MAX = 50;
+/** The address's name for All cameras (`#/live?view=all`); never a stored view's id. */
+export const ALL_CAMERAS_VIEW = 'all';
+export interface LiveView {
+  id: string;
+  name: string;
+  shared: boolean;
+  /** True for the caller's own private view. */
+  mine: boolean;
+  /** The owner's name for a shared view; null when the owner was deleted, and for the caller's own. */
+  ownerName: string | null;
+  /** Whether the caller may change and delete it (1j D6). */
+  mayEdit: boolean;
+  layout: LiveViewLayout;
+  /**
+   * Fixed: exactly pages × slots-of-preset entries, a camera id or null. Null is an empty slot, or
+   * a camera the caller may not see: the two are the same. Auto: the cameras in order, no null.
+   */
+  slots: (string | null)[];
+  cycle: LiveViewCycle;
+  revision: number;
+  updatedAt: string;
+}
+export interface LiveViewsResponse {
+  /** The caller's own private views, then the shared views; each group by name. */
+  views: LiveView[];
+  /** The order of All cameras: ids of cameras the caller may watch now, in the saved order. */
+  order: string[];
+}
+export interface SaveLiveViewRequest {
+  name: string;
+  shared: boolean;
+  layout: LiveViewLayout;
+  slots: (string | null)[];
+  cycle: LiveViewCycle;
+  /** Required on PUT: the revision the change was made from. */
+  revision?: number;
+}
+export interface SaveLiveOrderRequest {
+  order: string[];
+}
+/** 409: the view was saved from another device since this change was based on it. */
+export const PROBLEM_LIVE_VIEW_CHANGED = 'urn:bullseye:problem:live-view-changed';
+
 /**
  * Every JSON endpoint, as "METHOD path" under `api/v1`. Every route but `GET session`,
  * `POST session` and `POST setup` answers 401 with `PROBLEM_SESSION_REQUIRED` without a session
  * (`DELETE session` included), and a state-changing request that claims another origin gets 403
  * with `PROBLEM_CROSS_ORIGIN`. Where a route lists its errors, 401, 403 and 5xx are not repeated.
  */
+// ---------- Stream stats (Task 88) ----------
+
+/** A stall the recorder marked as a gap of the stream's coverage. */
+export interface StreamStall {
+  start: string;
+  durationMs: number;
+}
+
+/** What the box receives of one stream from its camera. A fact that is not known yet is null. */
+export interface StreamIngestStats {
+  codec: string | null;
+  width: number | null;
+  height: number | null;
+  /** Over the last 10 s of the stream. */
+  framesPerSecond: number | null;
+  bitrateKbps: number | null;
+  gopSeconds: number | null;
+  framesReceived: number;
+  framesWritten: number;
+  framesDropped: number;
+  /** The box's clock now minus the newest frame's time. */
+  lastFrameAgeMs: number | null;
+  /** Positive: the newest frame's time is ahead of the box's clock. */
+  clockDriftMs: number | null;
+  reconnects: number;
+  lastStall: StreamStall | null;
+}
+
+/** One live socket to a browser. */
+export interface StreamSocketStats {
+  bytesSent: number;
+  /** How long the send in progress has lasted; 0 while idle. */
+  sendingForMs: number;
+  /** Sends that took a quarter of a second or more. */
+  slowSends: number;
+  longestSendMs: number;
+  openMs: number;
+}
+
+/** The live viewers of the stream, this box to browsers. */
+export interface StreamRelayStats {
+  viewers: number;
+  /** The send queue of the slowest viewer, in the media core. */
+  waitingBytes: number;
+  /** Viewers cut off for not taking their frames, since the stream started. */
+  viewersTooSlow: number;
+  sockets: number;
+  items: StreamSocketStats[];
+}
+
+/** The box. CPU is a share of the whole machine, 0 to 100. */
+export interface StreamBoxStats {
+  mediaCpuPercent: number | null;
+  controlCpuPercent: number | null;
+  systemCpuPercent: number | null;
+  mediaWorkingSetBytes: number;
+  controlWorkingSetBytes: number;
+}
+
+/** A snapshot of one stream for the stats overlay. Holds no address and no login. */
+export interface StreamStats {
+  role: StreamRole;
+  state: StreamState;
+  at: string;
+  ingest: StreamIngestStats;
+  relay: StreamRelayStats;
+  box: StreamBoxStats;
+}
+
 export interface ApiRoutes {
   /** Tells whether to show the first-run screen, the sign-in screen or the app. Needs no session. */
   'GET session': Route<undefined, Session>;
@@ -1535,6 +1705,8 @@ export interface ApiRoutes {
   /** Gives the camera its login again (204); the recorder uses it from its next push. 404; 422. */
   'PUT devices/{id}/login': Route<ReplaceLoginRequest, undefined>;
   /** What a camera stream's encoder holds and offers (admin). 404; 422 when the camera cannot be asked. */
+  /** Measurements of one stream for the stats overlay (`ViewLive`). 404 when the stream does not run; 503 when the media core is away. */
+  'GET devices/{id}/streams/{role}/stats': Route<undefined, StreamStats>;
   'GET devices/{id}/streams/{role}/encoder': Route<undefined, StreamEncoder>;
   /** Sets the encoder, then reads it back (see `EncoderApplied`). */
   'PUT devices/{id}/streams/{role}/encoder': Route<EncoderValues, EncoderApplied>;
@@ -1647,6 +1819,8 @@ export interface ApiRoutes {
   /** Moves the camera so that the point clicked becomes the middle of the picture. */
   'POST devices/{id}/ptz/center': Route<PtzCenterRequest, PtzAction>;
   'POST devices/{id}/ptz/zoom': Route<PtzZoomRequest, PtzAction>;
+  /** A tap of a pad button: a small relative step, or a continuous move of a quarter of a second where the camera has no relative move. The answer's `method` says which. */
+  'POST devices/{id}/ptz/nudge': Route<PtzNudgeRequest, PtzAction>;
   /** Reads the camera's presets now and merges them with Bullseye's names: ask when the panel opens. */
   'GET devices/{id}/ptz/presets': Route<undefined, PtzPresets>;
   /** Saves a preset (as a position in Bullseye or in a slot of the camera, see `PtzOffer.saveStorage`); 422 `PROBLEM_PTZ_CANNOT_SAVE_PRESETS`. */
@@ -1732,6 +1906,230 @@ export interface ApiRoutes {
   'POST devices/{id}/clock/sync': Route<undefined, CameraClock>;
   /** Needs Live on the camera. */
   'GET devices/{id}/events': Route<undefined, CameraEventPath>;
+  /**
+   * Phase 1c. Query: `from`, `to`, repeatable `camera`, `source` and `type` (`<source>.<kind>`),
+   * `before` (an event id) and `limit` (1 to 200, 50 by default). Newest first. 422 `PROBLEM_VALIDATION`.
+   */
+  'GET search/events': Route<undefined, EventSearchResponse>;
+  /** Phase 1c. Query: `from`, `to` as `YYYY-MM-DD` in the box's zone, 31 days at most. 404; 422; 503. */
+  'GET devices/{id}/footage/days': Route<undefined, FootageDays>;
+  /** Phase 1d. Needs `ViewEvents` on the camera. A camera with no zones answers `[]`. 404. */
+  'GET devices/{id}/zones': Route<undefined, Zone[]>;
+  /** Phase 1d. Replaces the whole list (200, the list as kept). Needs `EditDeviceSettings`. 404; 422 `PROBLEM_VALIDATION` (see `ZONES_MAX`). */
+  'PUT devices/{id}/zones': Route<Zone[], Zone[]>;
+  /**
+   * Phase 1d. Query: `filter` (`alerts`, `detections` or `all`, the default), `reviewed`
+   * (`unreviewed` or `all`, the default), repeatable `camera`, `before` (an item id) and `limit`
+   * (1 to 200, 50 by default). Newest first. 422 `PROBLEM_VALIDATION`.
+   */
+  'GET review': Route<undefined, ReviewPage>;
+  /** Phase 1d. Needs `ViewEvents` on the item's camera. 404, also for an item the user may not see. */
+  'GET review/{id}': Route<undefined, ReviewItemDetail>;
+  /** Phase 1d. Marks the item reviewed by this user (204). As `GET review/{id}`. */
+  'PUT review/{id}/reviewed': Route<undefined, undefined>;
+  /** Phase 1d. Clears this user's mark (204). As `GET review/{id}`. */
+  'DELETE review/{id}/reviewed': Route<undefined, undefined>;
+  /** Phase 1d. At most `REVIEW_MARK_MAX` ids; an id the user may not see is ignored. 422 `PROBLEM_VALIDATION`. */
+  'POST review/reviewed': Route<MarkReviewedRequest, MarkReviewedResponse>;
+  /** Phase 1d (D29). Keeps the item in the wrong-detection dataset (204). Needs `ViewRecordings` on the item's camera. 404. */
+  'PUT review/{id}/wrong': Route<undefined, undefined>;
+  /** Phase 1d (D29). Takes this user's mark back (204). As `PUT review/{id}/wrong`. */
+  'DELETE review/{id}/wrong': Route<undefined, undefined>;
+  /** Phase 1d (D29). Clears the whole dataset (204). Needs `ManageSystem`. */
+  'DELETE intelligence/wrong-detections': Route<undefined, undefined>;
+  /** Phase 1d. Needs `ManageSystem`. When the AI host is not running, `running` is false. */
+  'GET intelligence': Route<undefined, IntelligenceStatus>;
+  /** Phase 1j. The caller's private views, every shared view, and the order of All cameras. */
+  'GET live-views': Route<undefined, LiveViewsResponse>;
+  /** 201; 403 for a shared view from a non-admin; 422 `PROBLEM_VALIDATION`. */
+  'POST live-views': Route<SaveLiveViewRequest, LiveView>;
+  /** 201, a private copy; 404 for a view the caller cannot read. */
+  'POST live-views/{viewId}/duplicate': Route<undefined, LiveView>;
+  /** 409 `PROBLEM_LIVE_VIEW_CHANGED` when `revision` is stale. */
+  'PUT live-views/{viewId}': Route<SaveLiveViewRequest, LiveView>;
+  'DELETE live-views/{viewId}': Route<undefined, undefined>;
+  /** A literal path: it never reaches `PUT live-views/{viewId}`. */
+  'PUT live-views/order': Route<SaveLiveOrderRequest, { order: string[] }>;
+}
+
+// ---------- Phase 1d: zones, the review feed and intelligence ----------
+
+export type ZoneKind = 'alert' | 'exclude' | 'motion_mask';
+export type DetectorLabel = 'person' | 'vehicle' | 'animal';
+export const ZONE_KINDS: readonly ZoneKind[] = ['alert', 'exclude', 'motion_mask'];
+export const DETECTOR_LABELS: readonly DetectorLabel[] = ['person', 'vehicle', 'animal'];
+export interface ZonePoint {
+  x: number;
+  y: number;
+} // 0..1
+export interface Zone {
+  id: string;
+  name: string;
+  kind: ZoneKind;
+  points: ZonePoint[];
+  labels: DetectorLabel[]; // alert zones; [] otherwise
+  schedule: WeekSchedule | null; // alert zones; null = always
+  minBoxHeight: number | null; // percent; null = the camera's value (D27)
+  color: string; // a token name from the design system
+}
+/** 7 strings of 24 '0'/'1', Monday first, hours in the box's time zone. */
+export type WeekSchedule = string[];
+export const ZONES_MAX = 16;
+export const ZONE_POINTS_MAX = 32;
+
+export type ReviewSeverity = 'alert' | 'detection';
+export const REVIEW_SEVERITIES: readonly ReviewSeverity[] = ['alert', 'detection'];
+export interface ReviewItemModel {
+  id: string;
+  camera: string;
+  start: string;
+  end: string | null;
+  severity: ReviewSeverity;
+  reviewed: boolean;
+  wrong: boolean; // this user marked it a wrong detection (D29)
+  labels: { source: string; label: string; count: number }[]; // source and label kept apart
+  bestFrame: { objectId: string; at: string } | null;
+}
+export interface ReviewPage {
+  items: ReviewItemModel[];
+  next?: string;
+}
+export interface ObjectModel {
+  id: string;
+  camera: string;
+  source: string;
+  label: string;
+  subLabel: string | null;
+  start: string;
+  end: string | null;
+  maxScore: number | null;
+  zones: { zone: string; in: string; out: string | null }[];
+  path: { t: number; x1: number; y1: number; x2: number; y2: number }[];
+  bestFrame: string | null; // ISO time of the best frame, to the millisecond
+  model: string | null;
+  modelVersion: string | null;
+  ptzAway: boolean;
+  links: { objectId: string; reason: string; score: number | null }[];
+}
+export interface ReviewItemDetail {
+  item: ReviewItemModel;
+  objects: ObjectModel[];
+}
+
+/** `GET review` query. `cameras` go as repeated `camera` parameters. */
+export interface ReviewQuery {
+  filter?: 'alerts' | 'detections' | 'all';
+  reviewed?: 'unreviewed' | 'all';
+  cameras?: string[];
+  before?: string;
+  limit?: number;
+}
+export const REVIEW_MARK_MAX = 500;
+export const REVIEW_MAX_LIMIT = 200;
+export const REVIEW_DEFAULT_LIMIT = 50;
+export interface MarkReviewedRequest {
+  ids: string[];
+}
+export interface MarkReviewedResponse {
+  marked: number;
+}
+
+export interface IntelligenceStatus {
+  running: boolean;
+  siteId: string;
+  device: 'openvino-gpu' | 'openvino-cpu' | 'cpu' | 'fake' | null;
+  model: string | null;
+  modelVersion: string | null;
+  modelLoaded: boolean;
+  /** Every registry entry (D2); licence and training data are shown for the record. */
+  models: {
+    name: string;
+    version: string;
+    family: string;
+    licence: string;
+    trainingData: string;
+    refused: string | null;
+  }[];
+  /** A share from 0 to 1; null when not reported. */
+  gpuBusy: number | null;
+  gpuMemoryBytes: number | null; // displayed only (D11)
+  capacityEstimate: number | null;
+  wrongDetections: { count: number; bytes: number }; // D29
+  cameras: {
+    camera: string;
+    enabled: boolean;
+    motionSource: 'server' | 'camera' | 'both';
+    decodeMsPerFrame: number | null;
+    inferenceMs: number | null;
+    decodedFps: number | null;
+    rateInForce: number | null;
+    shedFramesHour: number | null;
+    feed: string | null;
+    ptzAway: boolean;
+    note: string | null; // e.g. "Detection needs an Analysis-tier box"
+  }[];
+}
+
+// ---------- Phase 1c: search, footage days and the still ----------
+
+export const SEARCH_MAX_CAMERAS = 64;
+export const SEARCH_MAX_TYPES = 64;
+export const SEARCH_MAX_LIMIT = 200;
+export const SEARCH_DEFAULT_LIMIT = 50;
+export const SEARCH_COUNT_CAP = 1000;
+/** `<source>.<kind>`; the first dot splits it (a source never holds one). */
+export type EventType = string;
+export interface EventSearchQuery {
+  from?: string;
+  to?: string;
+  cameras?: string[];
+  sources?: string[];
+  types?: EventType[];
+  before?: string;
+  limit?: number;
+}
+export const FOOTAGE_STATES = ['available', 'expired', 'not-allowed', 'unknown'] as const;
+export type FootageState = (typeof FOOTAGE_STATES)[number];
+export const EVENT_TIME_SOURCES = ['camera', 'arrival'] as const;
+export interface EventDetails {
+  rule: string | null;
+  objectClass: string | null;
+  confidence: number | null;
+  timeSource: 'camera' | 'arrival' | null;
+}
+export interface EventHit {
+  event: BoxEventModel;
+  details: EventDetails;
+  footage: FootageState;
+}
+export interface EventSearchResponse {
+  items: EventHit[];
+  /** The id to pass as `before` for the next page; absent at the end. */
+  next?: string;
+  /** On the first page only (no `before`). */
+  total?: { count: number; more: boolean };
+}
+
+export const FOOTAGE_DAYS_MAX = 31;
+export interface FootageDayStream {
+  role: StreamRole;
+  recordedMs: number;
+  holes: number;
+  droppedMs: number;
+  first: string | null;
+  last: string | null;
+}
+export interface FootageDay {
+  /** `YYYY-MM-DD` in `zone`. */
+  date: string;
+  start: string;
+  end: string;
+  /** One entry per stream role, also for a role with no footage that day. */
+  streams: FootageDayStream[];
+}
+export interface FootageDays {
+  zone: string;
+  days: FootageDay[];
 }
 
 export type RouteKey = keyof ApiRoutes;
@@ -1746,6 +2144,7 @@ const PHASE_1_ROUTES = [
   'DELETE devices/{id}',
   'PATCH devices/{id}',
   'PUT devices/{id}/login',
+  'GET devices/{id}/streams/{role}/stats',
   'GET devices/{id}/streams/{role}/encoder',
   'PUT devices/{id}/streams/{role}/encoder',
   'GET adoptions/{id}/streams/{role}/encoder',
@@ -1779,6 +2178,7 @@ const PHASE_1_ROUTES = [
   'POST devices/{id}/ptz/stop',
   'POST devices/{id}/ptz/center',
   'POST devices/{id}/ptz/zoom',
+  'POST devices/{id}/ptz/nudge',
   'GET devices/{id}/ptz/presets',
   'POST devices/{id}/ptz/presets',
   'PATCH devices/{id}/ptz/presets/{key}',
@@ -1834,9 +2234,43 @@ export const PHASE_1B_ROUTES = [
   'GET devices/{id}/events',
 ] as const satisfies readonly RouteKey[];
 
+/** The routes Phase 1c adds (the still is a media route, below). */
+export const PHASE_1C_ROUTES = [
+  'GET search/events',
+  'GET devices/{id}/footage/days',
+] as const satisfies readonly RouteKey[];
+
+/** The routes Phase 1d adds (the best frame and the snapshot are media routes, below). */
+export const PHASE_1D_ROUTES = [
+  'GET devices/{id}/zones',
+  'PUT devices/{id}/zones',
+  'GET review',
+  'GET review/{id}',
+  'PUT review/{id}/reviewed',
+  'DELETE review/{id}/reviewed',
+  'POST review/reviewed',
+  'PUT review/{id}/wrong',
+  'DELETE review/{id}/wrong',
+  'DELETE intelligence/wrong-detections',
+  'GET intelligence',
+] as const satisfies readonly RouteKey[];
+
+/** The routes Phase 1j adds. */
+export const PHASE_1J_ROUTES = [
+  'GET live-views',
+  'POST live-views',
+  'POST live-views/{viewId}/duplicate',
+  'PUT live-views/{viewId}',
+  'DELETE live-views/{viewId}',
+  'PUT live-views/order',
+] as const satisfies readonly RouteKey[];
+
 export const ROUTES = [
   ...PHASE_1_ROUTES,
   ...PHASE_1B_ROUTES,
+  ...PHASE_1C_ROUTES,
+  ...PHASE_1D_ROUTES,
+  ...PHASE_1J_ROUTES,
 ] as const satisfies readonly RouteKey[];
 
 // Fails to compile when a route is in ApiRoutes and not in ROUTES.
@@ -1868,4 +2302,10 @@ export const MEDIA_ROUTES = [
   'GET cases/{caseId}/download',
   'GET shared/clips/{clipId}/recordings/{start}',
   'GET shared/download',
+  // Phase 1c: a JPEG made from the keyframe at or before `at` (query `at` in ms, `stream`).
+  'GET devices/{id}/footage/still',
+  // Phase 1d: a JPEG of an object's best frame (query `width`: 320, 480 or the stored size; 404 when gone).
+  'GET objects/{id}/best-frame',
+  // Phase 1d: a JPEG of the last keyframe of the newest closed sub-stream segment (query `width`: 320 or 640).
+  'GET devices/{id}/snapshot',
 ] as const;

@@ -17,6 +17,7 @@ import { Modal, ModalActions } from '../../components/Modal';
 import { Status } from '../../components/Status';
 import { TextInput } from '../../components/TextInput';
 import { describeError } from '../errors';
+import { PtzDirections } from './PtzDirections';
 import styles from './ptz.module.css';
 import { busyOf, type PtzControl } from './usePtz';
 
@@ -132,6 +133,18 @@ function whyNoSaving(caps: PtzCapabilities): string {
   return reason
     ? `This camera does not take new presets. ${reason}`
     : 'This camera does not take new presets.';
+}
+
+/** Why a preset of the camera cannot be deleted, in words for the person. */
+export function whyNoDeleting(caps: PtzCapabilities | null): string {
+  // Only a known no gets here: a PTZ test that measured it, or (untested) the model's profile. An unknown is asked.
+  const reason = caps?.reasons.canRemovePreset;
+  if (caps !== null && !caps.tested) {
+    return reason ?? 'This camera model can’t remove presets from the camera.';
+  }
+  return reason
+    ? `The PTZ test found that this camera does not allow deleting its presets. ${reason}`
+    : 'The PTZ test found that this camera does not allow deleting its presets.';
 }
 
 /** The name of a preset to add, in the list itself: the current position is saved under it. */
@@ -378,6 +391,10 @@ export function PtzPresets({ control }: { control: PtzControl }) {
   }, [adding, presets]);
 
   const listId = useId();
+  const noDeleteId = `${listId}-no-delete`;
+  /** A preset of the camera's own, which it still lists, goes only if the camera takes the removal. */
+  const cameraKeeps = (preset: PtzPreset) =>
+    preset.kind === 'camera' && !preset.missing && offer?.removePreset !== true;
   const closeDialog = () => {
     setDialog(null);
   };
@@ -484,24 +501,39 @@ export function PtzPresets({ control }: { control: PtzControl }) {
                 >
                   Rename
                 </Button>
-                {(offer?.removePreset || preset.kind === 'position') && (
-                  <Button
-                    variant="linkDanger"
-                    aria-label={`Delete preset ${preset.name}`}
-                    title={`Delete preset ${preset.name}`}
-                    disabled={blocked || pending}
-                    onClick={() => {
-                      setDialog({ kind: 'delete', preset, uses: null });
-                    }}
-                  >
-                    <Icon icon={Trash2} size="sm" />
-                  </Button>
-                )}
+                <Button
+                  variant="linkDanger"
+                  aria-label={`Delete preset ${preset.name}`}
+                  title={
+                    cameraKeeps(preset)
+                      ? whyNoDeleting(control.caps)
+                      : `Delete preset ${preset.name}`
+                  }
+                  // Off, not gone, and still focusable: its reason is the line under the list.
+                  aria-disabled={cameraKeeps(preset) || undefined}
+                  aria-describedby={cameraKeeps(preset) ? noDeleteId : undefined}
+                  className={cameraKeeps(preset) ? styles.ptzDeleteOff : undefined}
+                  disabled={blocked || pending}
+                  onClick={() => {
+                    if (cameraKeeps(preset)) return;
+                    setDialog({ kind: 'delete', preset, uses: null });
+                  }}
+                >
+                  <Icon icon={Trash2} size="sm" />
+                </Button>
               </div>
             </li>
           ))}
         </ul>
       )}
+
+      {presets?.some(cameraKeeps) === true && (
+        <p id={noDeleteId} className={styles.ptzHint}>
+          {whyNoDeleting(control.caps)}
+        </p>
+      )}
+
+      <PtzDirections control={control} />
 
       {dialog?.kind === 'rename' && (
         <NameDialog

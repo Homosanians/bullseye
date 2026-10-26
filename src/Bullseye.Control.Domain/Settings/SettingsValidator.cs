@@ -66,6 +66,11 @@ public static class SettingLimits
 
     /// <summary>The longest idle time before a PTZ camera goes home: an hour. Zero is never.</summary>
     public static TimeSpan MaxReturnHomeAfter { get; } = TimeSpan.FromSeconds(3600);
+
+    /// <summary>A held PTZ button moves the camera at 0.1 to 1 of its speed.</summary>
+    public const double MinPtzButtonSpeed = 0.1;
+
+    public const double MaxPtzButtonSpeed = 1;
 }
 
 /// <summary>
@@ -192,6 +197,13 @@ public static class SettingsValidator
         check.Defined(SettingPaths.LiveQuality, layer.LiveQuality);
         check.Level(SettingCatalog.PtzReturnHomeAfter, layer.PtzReturnHomeAfter is not null);
         check.Range(SettingPaths.PtzReturnHomeAfter, layer.PtzReturnHomeAfter, TimeSpan.Zero, SettingLimits.MaxReturnHomeAfter);
+        check.Level(SettingCatalog.PtzSwapAxes, layer.PtzSwapAxes is not null);
+        check.Level(SettingCatalog.PtzInvertPan, layer.PtzInvertPan is not null);
+        check.Level(SettingCatalog.PtzInvertTilt, layer.PtzInvertTilt is not null);
+        check.Level(SettingCatalog.PtzPad, layer.PtzPad is not null);
+        check.Defined(SettingPaths.PtzPad, layer.PtzPad);
+        check.Level(SettingCatalog.PtzButtonSpeed, layer.PtzButtonSpeed is not null);
+        check.ButtonSpeed(layer.PtzButtonSpeed);
 
         check.Level(SettingCatalog.LiveLabels, layer.LiveLabels is not null);
         check.Defined(SettingPaths.LiveLabels, layer.LiveLabels);
@@ -484,6 +496,18 @@ public static class SettingsValidator
                 Add(SettingPaths.RetentionMaxDays, string.Create(
                     CultureInfo.InvariantCulture,
                     $"Must be between {RetentionLimits.MinDays} and {RetentionLimits.MaxCapDays} days."));
+            }
+        }
+
+        /// <summary><c>ptz.button_speed</c>: 0.1 to 1.</summary>
+        public void ButtonSpeed(double? value)
+        {
+            // Written so that NaN, which fails every comparison, is a problem too.
+            if (value is double given && !(given >= SettingLimits.MinPtzButtonSpeed && given <= SettingLimits.MaxPtzButtonSpeed))
+            {
+                Add(SettingPaths.PtzButtonSpeed, string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Must be a number between {SettingLimits.MinPtzButtonSpeed} and {SettingLimits.MaxPtzButtonSpeed}."));
             }
         }
 

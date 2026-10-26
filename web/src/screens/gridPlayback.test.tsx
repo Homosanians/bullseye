@@ -112,6 +112,8 @@ test('an address with a moment opens the grid in Playback: every tile says Playb
     ).toBeInTheDocument();
     expect(tile(name)).toHaveAttribute('data-mode', 'playback');
     expect(within(tile(name)).queryByText('Live')).not.toBeInTheDocument();
+    // A grid tile can hold its last frame across a change of stream, like the large picture.
+    expect(within(tile(name)).getByTestId('preview-hold')).not.toHaveAttribute('data-held');
   }
   expect(slider().getAttribute('aria-valuetext')).toMatch(/^Playback, /);
   expect(screen.getByRole('button', { name: 'Back to live' })).toBeInTheDocument();
@@ -244,7 +246,7 @@ test('pause, the speed and the steps act on all the tiles', async () => {
   expect(within(bar()).getByRole('button', { name: 'Play' })).toBeInTheDocument();
 });
 
-test('opening a tile on the grid in Playback keeps the time, in Playback; Back to all cameras returns to the grid', async () => {
+test('opening a tile on the grid in Playback keeps the time, in Playback; Escape returns to the grid', async () => {
   const user = userEvent.setup();
   window.location.hash = `#/live?at=${AT}`;
   renderGrid();
@@ -259,7 +261,7 @@ test('opening a tile on the grid in Playback keeps the time, in Playback; Back t
   expect(tile('Yard')).toHaveAttribute('data-mode', 'playback');
   expect(within(tile('Yard')).getByText('Playback · 9:00:00 AM')).toBeInTheDocument();
 
-  await user.click(screen.getByRole('button', { name: 'Back to all cameras' }));
+  await user.keyboard('{Escape}');
   await waitFor(() => {
     expect(window.location.hash).toBe(`#/live?at=${AT}`);
   });

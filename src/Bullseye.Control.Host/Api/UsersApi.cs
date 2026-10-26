@@ -463,7 +463,7 @@ public static class UsersApi
         // A mailed link is built only from the address the admin set for the box, never from the Host header of this request.
         if (mail.IsConfigured && !string.IsNullOrWhiteSpace(user.Email) && settings.ResolveGlobal().Settings.PublicUrl is null)
         {
-            notice = "Set the box's address in Network to send invites by e-mail.";
+            notice = "Set the server's address in Network to send invites by e-mail.";
         }
         else if (mail.IsConfigured && !string.IsNullOrWhiteSpace(user.Email))
         {
