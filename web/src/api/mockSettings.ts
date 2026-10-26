@@ -509,7 +509,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['network.public_url'] ?? null,
     unit: 'address',
     description:
-      'The address people outside the server open it by; share and invite links are built from it.',
+      'The address people outside your network open Bullseye by; share and invite links are built from it.',
     check: (value) => (isPublicUrl(value) ? null : PUBLIC_URL_RULE),
   },
   {
@@ -543,7 +543,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['clock.ntp_server'] ?? null,
     unit: 'host name or address',
     description:
-      'The NTP server cameras are pointed at, and the one the server checks its own time against. Unset means the server uses a public pool for its check and points no camera at it.',
+      'The NTP server cameras are pointed at, and the one Bullseye checks its own time against. Unset means Bullseye uses a public pool for its check and points no camera at it.',
     check: (value) => (isHostOrAddress(value) ? null : NTP_SERVER_RULE),
   },
   {

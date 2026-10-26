@@ -127,7 +127,7 @@ describe('what draws attention to a tile', () => {
     expect(isEngaged(result.current.engagement)).toBe(false);
   });
 
-  test('a setting the server does not know is the default', () => {
+  test('a setting the box does not know is the default', () => {
     expect(asLabelMode('hover')).toBe('hover');
     expect(asLabelMode('sometimes')).toBe('hover');
     expect(asLabelMode(undefined)).toBe('hover');

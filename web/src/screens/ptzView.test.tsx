@@ -461,7 +461,7 @@ test('the presets are read from the camera each time the panel opens', async () 
   expect(list.mock.calls.length).toBe(first + 1);
 });
 
-test('going to a preset says where the camera is, in the server’s words when it was not seen', async () => {
+test('going to a preset says where the camera is, in the box’s words when it was not seen', async () => {
   const { client } = await renderPtz('yard');
   const user = await showPtz();
   const go = vi.spyOn(client, 'goToPtzPreset');

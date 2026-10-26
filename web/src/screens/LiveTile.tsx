@@ -1141,7 +1141,7 @@ export function LiveTile({
         role={staged ? 'group' : undefined}
         aria-label={staged ? pictureLabel(name) : undefined}
       >
-        {/* Every picture is in this server, so the zoom moves them together and they line up. */}
+        {/* Every picture is in this box, so the zoom moves them together and they line up. */}
         <div ref={layerRef} className={styles.tileZoom}>
           <video ref={first} {...videoProps(0)} muted playsInline disableRemotePlayback />
           <video ref={second} {...videoProps(1)} muted playsInline disableRemotePlayback />

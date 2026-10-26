@@ -35,7 +35,7 @@ test('a moment in footage sees the footage after the gap, and asks nothing', () 
   expect(made.askPrevious).toBeNull();
 });
 
-test('no footage later in a range that stops short of now: the server is asked from the end of this footage', () => {
+test('no footage later in a range that stops short of now: the box is asked from the end of this footage', () => {
   const made = neighbourSnapshot(loaded(), 'gate', T0 + 25 * MIN, LONG_AFTER);
   expect(made.neighbours?.next).toBeNull();
   expect(made.askNext).toBe(T0 + 30 * MIN);
@@ -46,7 +46,7 @@ test('a range that reaches now has said enough', () => {
   expect(neighbourSnapshot(loaded(), 'gate', T0 + 25 * MIN, reaches).askNext).toBeNull();
 });
 
-test('in a gap with nothing earlier in the range, the server is asked for the footage before', () => {
+test('in a gap with nothing earlier in the range, the box is asked for the footage before', () => {
   const made = neighbourSnapshot(loaded(60, [[20, 30]]), 'gate', T0 + 10 * MIN, LONG_AFTER);
   expect(made.neighbours).toMatchObject({ inGap: true, previous: null, next: T0 + 20 * MIN });
   expect(made.askPrevious).toBe(T0 + 10 * MIN);
@@ -59,7 +59,7 @@ test('another camera’s coverage, a moment outside it or no moment tells nothin
   expect(neighbourSnapshot(null, 'gate', T0, LONG_AFTER).neighbours).toBeNull();
 });
 
-test('the server’s answer for the footage after a clipped stretch is its continuation, not another recording', () => {
+test('the box’s answer for the footage after a clipped stretch is its continuation, not another recording', () => {
   const range = (from: number, to: number) => ({ start: at(from), end: at(to) });
   // The moment is in 0 to 30; the coverage was cut at 10, so the box is asked from there and
   // answers with the rest of the same stretch.

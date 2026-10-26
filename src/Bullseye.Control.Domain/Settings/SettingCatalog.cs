@@ -248,7 +248,7 @@ public static class SettingCatalog
         SettingPaths.OfflineAfter, GlobalAndCamera, "seconds", "How long a camera sends nothing before it counts as offline.");
 
     public static SettingInfo PublicUrl { get; } = new(
-        SettingPaths.PublicUrl, GlobalOnly, "address", "The address people outside the server open it by; share and invite links are built from it.");
+        SettingPaths.PublicUrl, GlobalOnly, "address", "The address people outside your network open Bullseye by; share and invite links are built from it.");
 
     public static SettingInfo LogsAuditDays { get; } = new(
         SettingPaths.LogsAuditDays, GlobalOnly, "days", "How long the audit log keeps who did what.");
@@ -260,7 +260,7 @@ public static class SettingCatalog
         SettingPaths.ClockSync, GlobalAndCamera, "choice", "How the server keeps a camera's clock right: set it from the server, point it at an NTP server, or leave it alone.");
 
     public static SettingInfo ClockNtpServer { get; } = new(
-        SettingPaths.ClockNtpServer, GlobalOnly, "host name or address", "The NTP server cameras are pointed at, and the one the server checks its own time against. Unset means the server uses a public pool for its check and points no camera at it.");
+        SettingPaths.ClockNtpServer, GlobalOnly, "host name or address", "The NTP server cameras are pointed at, and the one Bullseye checks its own time against. Unset means Bullseye uses a public pool for its check and points no camera at it.");
 
     public static SettingInfo TimeZone { get; } = new(
         SettingPaths.TimeZone, GlobalOnly, "IANA name", "The time zone the server shows times in and sets cameras to.");

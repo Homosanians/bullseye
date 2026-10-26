@@ -18,7 +18,7 @@ test('a preset stays relative in the address and comes back the same', () => {
   expect(parseSearch(queryOf(href)).events).toEqual(state);
 });
 
-test('yesterday is the server day before today in the given zone', () => {
+test('yesterday is the box day before today in the given zone', () => {
   const now = Date.parse('2026-10-24T09:00:00Z');
   expect(rangeOf('yesterday', now, 'Europe/Berlin')).toEqual({
     from: Date.parse('2026-10-22T22:00:00Z'),
@@ -26,7 +26,7 @@ test('yesterday is the server day before today in the given zone', () => {
   });
 });
 
-test('today is the server day that holds now, and a day with a clock change is as long as it is', () => {
+test('today is the box day that holds now, and a day with a clock change is as long as it is', () => {
   const now = Date.parse('2026-10-25T09:00:00Z');
   expect(rangeOf('today', now, 'Europe/Berlin')).toEqual({
     from: Date.parse('2026-10-24T22:00:00Z'),

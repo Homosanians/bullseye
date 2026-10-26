@@ -298,7 +298,7 @@ test.each(['general', 'recording', 'storage/storage', 'storage/retention', 'came
 
 // ---------- Ported from Task 35: values, saving, refusals ----------
 
-test('the numbers are shown with what the server really has', async () => {
+test('the numbers are shown with what the box really has', async () => {
   window.location.hash = '#/settings/storage';
   renderSettings();
 

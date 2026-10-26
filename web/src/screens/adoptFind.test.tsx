@@ -212,7 +212,7 @@ test('closing the wizard while its scan runs cancels the scan', async () => {
   );
 });
 
-test('a scan the server refuses to start is explained', async () => {
+test('a scan the box refuses to start is explained', async () => {
   const user = userEvent.setup();
   renderFind({
     ...noMulticast,

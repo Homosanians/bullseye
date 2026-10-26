@@ -59,7 +59,7 @@ function box(ranges: TimeRange[]) {
   return { api, asked };
 }
 
-test('a jump over a gap inside the coverage held asks the server nothing', async () => {
+test('a jump over a gap inside the coverage held asks the box nothing', async () => {
   const { api, asked } = box([]);
   const loaded = held(NOW - 6 * HOUR, NOW);
   const next = nextFootageOf(api, 'gate', 'sub', () => loaded);
@@ -80,7 +80,7 @@ test('a jump past the coverage held is exactly one footage/next request', async 
   expect(asked).toEqual(['footage/next']);
 });
 
-test('held footage inside the listing window, or over the moment, is out of date: the server is asked', async () => {
+test('held footage inside the listing window, or over the moment, is out of date: the box is asked', async () => {
   const { api, asked } = box([{ start: iso(RESUMES), end: iso(NOW) }]);
   // Held as it was drawn: footage the player's listing just did not find, so retention removed it.
   const loaded = held(NOW - 6 * HOUR, NOW, [
@@ -96,7 +96,7 @@ test('held footage inside the listing window, or over the moment, is out of date
   expect(asked).toEqual(['footage/next']);
 });
 
-test('a stale held span past the window is answered from the coverage, and the player asking again from it reaches the server', async () => {
+test('a stale held span past the window is answered from the coverage, and the player asking again from it reaches the box', async () => {
   // The box no longer has the run that started two hours ago; footage goes on an hour ago.
   const later = NOW - HOUR;
   const { api, asked } = box([{ start: iso(later), end: iso(NOW) }]);
@@ -111,7 +111,7 @@ test('a stale held span past the window is answered from the coverage, and the p
   expect(asked).toEqual(['footage/next']);
 });
 
-test('none after the moment is null, and another camera is always asked of the server', async () => {
+test('none after the moment is null, and another camera is always asked of the box', async () => {
   const { api, asked } = box([]);
   const next = nextFootageOf(api, 'gate', 'main', () => held(NOW - HOUR, NOW));
   expect(await next(NOW + HOUR)).toBeNull();

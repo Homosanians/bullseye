@@ -26,7 +26,7 @@ async function expectNoSidewaysScroll(page: Page) {
     .toEqual({ page: 0, main: 0 });
 }
 
-test('the system cards show what the server serves, say it is demo data, and leave out the version it does not serve', async ({
+test('the system cards show what the box serves, say it is demo data, and leave out the version it does not serve', async ({
   page,
 }) => {
   await page.goto('./');

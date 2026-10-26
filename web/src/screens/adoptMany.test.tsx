@@ -361,7 +361,7 @@ test('a batch that is stopped adopts nothing more', async () => {
   expect(onAdoptedMany).not.toHaveBeenCalled();
 });
 
-test('an HTTPS camera whose certificate is not trusted waits for the user, who trusts what the server saw', async () => {
+test('an HTTPS camera whose certificate is not trusted waits for the user, who trusts what the box saw', async () => {
   const user = userEvent.setup();
   const { calls } = setup(() => ({
     listDiscoveredCameras: () => Promise.resolve([FIVE[0] as DiscoveredCamera, LOFT]),

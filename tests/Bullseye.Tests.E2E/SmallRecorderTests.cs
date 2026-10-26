@@ -245,7 +245,7 @@ public class SmallRecorderTests(ITestOutputHelper output)
         await UntilAsync(async () => (await box.SendAsync(HttpMethod.Get, "devices")).GetProperty("items").GetArrayLength() == 0, "the device to be gone");
         Assert.True(Directory.EnumerateFiles(Box.Recordings, "*.mp4", SearchOption.AllDirectories).Any(), "the footage went with the camera");
 
-        Step("a camera with one stream, adopted the same way and left recording: the script stops the server while its segment is open");
+        Step("a camera with one stream, adopted the same way and left recording: the script stops the box while its segment is open");
         JsonElement single = await box.SendAsync(HttpMethod.Post, "discovery/probe", new { address = Box.SingleStreamCamera });
         JsonElement second = await box.SendAsync(HttpMethod.Post, "adoptions", new { cameraId = single.GetProperty("id").GetString(), username = "viewer", password = "sim-password" }, HttpStatusCode.Created);
         string secondAdoption = second.GetProperty("id").GetString()!;
@@ -313,7 +313,7 @@ public class SmallRecorderTests(ITestOutputHelper output)
         }
         catch (OperationCanceledException) when (timeout.IsCancellationRequested)
         {
-            Assert.Fail($"The server did not close the live socket within 10 s of {after}.");
+            Assert.Fail($"The box did not close the live socket within 10 s of {after}.");
             throw;
         }
     }

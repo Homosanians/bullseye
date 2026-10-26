@@ -169,7 +169,7 @@ test('a change of frame rate says the stream restarts and recording goes on', as
   expect(await screen.findByText(/The stream restarts\. Recording goes on/)).toBeVisible();
 });
 
-test('a resolution the camera refuses is said in words of the server, and the card keeps its values', async () => {
+test('a resolution the camera refuses is said in words of the box, and the card keeps its values', async () => {
   const user = userEvent.setup();
   await renderPanel();
 

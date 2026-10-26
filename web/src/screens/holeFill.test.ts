@@ -82,7 +82,7 @@ const nvt: Qualities = {
   single: false,
 };
 
-test('a jump over the hole of main at the server fills it from sub, as a stall, until main starts again', () => {
+test('a jump over the hole of main at the box fills it from sub, as a stall, until main starts again', () => {
   expect(skipFill(nvt, 'main', at('13:40:06.386'), at('13:40:29.729'))).toEqual({
     atMs: at('13:40:06.386'),
     untilMs: at('13:40:29.729'),

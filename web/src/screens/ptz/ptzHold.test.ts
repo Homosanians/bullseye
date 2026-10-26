@@ -181,7 +181,7 @@ test('the pad and the zoom each set their own part, and the camera stops when bo
   expect(calls.at(-1)).toBe('stop');
 });
 
-test('a move the server refuses ends the hold, tells who asked, and sends a best-effort Stop', async () => {
+test('a move the box refuses ends the hold, tells who asked, and sends a best-effort Stop', async () => {
   const failures: unknown[] = [];
   const refusal = new Error('busy');
   const api: PtzSender = {

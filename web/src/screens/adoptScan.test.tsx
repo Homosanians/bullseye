@@ -83,14 +83,14 @@ test('the help of the fields is in tips beside their labels, not in paragraphs u
   expect(within(find).getByRole('button', { name: 'Add without ONVIF' })).toBeVisible();
 });
 
-test('the scan range is the server’s own network, and the container sentence is said only when the server cannot see a LAN', async () => {
+test('the scan range is the box’s own network, and the container sentence is said only when the box cannot see a LAN', async () => {
   renderFind({ suggested: '10.0.0.0/16', inContainer: false });
   const find = await findDialog();
   expect(within(find).getByLabelText('Network to scan')).toHaveValue('10.0.0.0/16');
   expect(find).not.toHaveTextContent(CONTAINER_HINT);
 });
 
-test('the container sentence is shown when the server sees no LAN interface', async () => {
+test('the container sentence is shown when the box sees no LAN interface', async () => {
   renderFind({ suggested: '192.168.1.0/24', inContainer: true });
   const find = await findDialog();
   await waitFor(() => {
@@ -148,7 +148,7 @@ test('cancelling the confirm scans nothing', async () => {
   expect(scanCalls(calls)).toHaveLength(0);
 });
 
-test('"Edit ranges" starts from the server’s /24 and the /24s of the cameras found, and scans the list', async () => {
+test('"Edit ranges" starts from the box’s /24 and the /24s of the cameras found, and scans the list', async () => {
   const user = userEvent.setup();
   const { calls } = renderFind({
     suggested: '10.0.0.0/16',

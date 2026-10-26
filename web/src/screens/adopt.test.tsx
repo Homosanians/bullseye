@@ -628,7 +628,7 @@ test.each([
   expect(await within(step).findByText(sentence)).toBeInTheDocument();
 });
 
-test('the estimate is for the days the server keeps footage, 30 when that cannot be read', async () => {
+test('the estimate is for the days the box keeps footage, 30 when that cannot be read', async () => {
   const user = userEvent.setup();
   renderModal({ override: { getHealth: () => Promise.resolve(health(60)) } });
 

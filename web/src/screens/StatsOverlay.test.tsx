@@ -65,7 +65,7 @@ const pressShiftD = () => {
   fireEvent.keyDown(document.body, { key: 'D', shiftKey: true });
 };
 
-test('it asks the server at once and every two seconds while open, and not after it closes', async () => {
+test('it asks the box at once and every two seconds while open, and not after it closes', async () => {
   setStatsOpen(true);
   render(<Harness />);
   await flush();
@@ -127,7 +127,7 @@ test('Shift+D in a text field is left to the field', async () => {
   expect(screen.queryByTestId('stats-overlay')).toBeNull();
 });
 
-test('it shows the server and the browser figures, and what was not answered yet', async () => {
+test('it shows the box and the browser figures, and what was not answered yet', async () => {
   setStatsOpen(true);
   getStreamStats.mockReturnValue(new Promise(() => undefined));
   render(<Harness tally={new NetworkTally()} />);

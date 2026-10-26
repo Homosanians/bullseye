@@ -154,7 +154,7 @@ describe('the clock of a camera', () => {
     });
   });
 
-  test('a sync the server refuses because the mode is off says so, while an unsaved override to off still shows Sync now', async () => {
+  test('a sync the box refuses because the mode is off says so, while an unsaved override to off still shows Sync now', async () => {
     const user = userEvent.setup();
     const box = createMockControlPlane(Date.now());
     const refusing: typeof box.fetch = (input, init) =>

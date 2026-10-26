@@ -248,7 +248,7 @@ test('a camera overrides the share and the age limit, and the days it does not u
   expect(value(slider(form))).toBe('30');
 });
 
-test('a camera follows the server when it is on the fixed days: it shows the days, not the slider', async () => {
+test('a camera follows the box when it is on the fixed days: it shows the days, not the slider', async () => {
   const user = userEvent.setup();
   renderSettings(createMockControlPlane(Date.now(), { retentionStrategy: 'days' }));
   window.location.hash = '#/settings/cameras';
@@ -275,7 +275,7 @@ test('a camera on the automatic retention keeps the fixed days in the same colla
   expect(within(form).getByRole('spinbutton', { name: 'Total days' })).toBeDisabled();
 });
 
-test("the strategy is the server's: the camera panel does not offer it", async () => {
+test("the strategy is the box's: the camera panel does not offer it", async () => {
   const user = userEvent.setup();
   renderSettings();
   const { form } = await openGate(user);
