@@ -1,5 +1,6 @@
 using System.Diagnostics.Metrics;
 using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Events;
 using Bullseye.Control.Host.Media;
 using Bullseye.Control.Host.Store;
@@ -18,6 +19,69 @@ public sealed class CameraEventWatchTests
 {
     private const string MotionTopic = "tns1:RuleEngine/CellMotionDetector/Motion";
     private const string PersonTopic = "tns1:RuleEngine/ObjectDetector/Person";
+    private const string MotionSetting = "events.record.onvif_profile_t.motion";
+
+    private static SettingsLayer RecordMotion(bool on) =>
+        new() { EventRecording = new Dictionary<string, bool>(StringComparer.Ordinal) { [MotionSetting] = on } };
+
+    [Fact]
+    public async Task A_kind_switched_off_globally_makes_no_event_and_the_other_kinds_still_do()
+    {
+        using var rig = new Rig();
+        FakeCamera camera = rig.AddCamera("gate", "Front Gate", manufacturer: "CameraSim");
+        Assert.True(rig.Settings.SaveGlobal(RecordMotion(false)).IsSaved);
+        rig.Watch.Pass();
+        await Rig.UntilAsync(() => camera.Subscribes == 1);
+
+        camera.Send(Motion(true, rig.Now));
+        camera.Send(Person(rig.Now, objectId: "1"));
+        await Rig.UntilAsync(() => rig.Logs.Open.Open().Count == 1);
+
+        BoxEvent only = Assert.Single(rig.Events());
+        Assert.Equal((CameraEventSources.ProfileM, CameraEventKinds.Person), (only.Source, only.Kind));
+    }
+
+    [Fact]
+    public async Task A_camera_that_records_motion_against_a_global_off_makes_its_events_and_the_others_do_not()
+    {
+        using var rig = new Rig();
+        FakeCamera gate = rig.AddCamera("gate", "Front Gate");
+        FakeCamera yard = rig.AddCamera("yard", "Yard");
+        Assert.True(rig.Settings.SaveGlobal(RecordMotion(false)).IsSaved);
+        Assert.True(rig.Settings.SaveCamera("gate", RecordMotion(true)).IsSaved);
+        rig.Watch.Pass();
+        await Rig.UntilAsync(() => gate.Subscribes == 1 && yard.Subscribes == 1);
+
+        yard.Send(Motion(true, rig.Now));
+        gate.Send(Motion(true, rig.Now));
+        await Rig.UntilAsync(() => rig.Logs.Open.Open().Count == 1 && rig.Paths.Find("yard")?.LastEventAt is not null);
+
+        Assert.Equal("gate", Assert.Single(rig.Events()).CameraId);
+    }
+
+    [Fact]
+    public async Task Switching_a_kind_off_applies_to_the_next_event_and_one_already_open_still_ends()
+    {
+        using var rig = new Rig();
+        FakeCamera camera = rig.AddCamera("gate", "Front Gate");
+        rig.Watch.Pass();
+        await Rig.UntilAsync(() => camera.Subscribes == 1);
+        camera.Send(Motion(true, rig.Now));
+        await Rig.UntilAsync(() => rig.Logs.Open.Open().Count == 1);
+
+        Assert.True(rig.Settings.SaveCamera("gate", RecordMotion(false)).IsSaved);
+        rig.Logs.Time.Advance(TimeSpan.FromSeconds(5));
+        camera.Send(Motion(false, rig.Now));
+        await Rig.UntilAsync(() => rig.Logs.Open.Open().Count == 0);
+        rig.Logs.Time.Advance(TimeSpan.FromSeconds(5));
+        DateTimeOffset seen = rig.Now;
+        camera.Send(Motion(true, rig.Now));
+        await Rig.UntilAsync(() => rig.Paths.Find("gate")?.LastEventAt >= seen);
+
+        BoxEvent ended = Assert.Single(rig.Events());
+        Assert.NotNull(ended.EndUtc);
+        Assert.Empty(rig.Logs.Open.Open());
+    }
 
     [Fact]
     public async Task A_motion_start_and_stop_make_one_event_with_a_start_and_an_end()
@@ -897,7 +961,8 @@ public sealed class CameraEventWatchTests
                 options ?? new CameraEventOptions { Jitter = 0, StartSpread = TimeSpan.Zero },
                 Logs.Time,
                 Logs.Loggers,
-                Meter);
+                Meter,
+                Settings);
         }
 
         public LogsHarness Logs { get; }

@@ -252,7 +252,7 @@ public sealed class SettingsStore
         // Problems are never about the value: a value may be anything a user pasted.
         foreach ((string path, JsonElement value) in changes.OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
-            if (value.ValueKind == JsonValueKind.Null && SettingsCodec.Paths.Contains(path, StringComparer.Ordinal) && !SettingsCodec.HasNoValueState(path))
+            if (value.ValueKind == JsonValueKind.Null && SettingsCodec.IsSetting(path) && !SettingsCodec.HasNoValueState(path))
             {
                 problems.Add(new SettingProblem(path, $"{path} always has a value; to inherit it, list it in inherit."));
             }
@@ -287,7 +287,7 @@ public sealed class SettingsStore
                 continue;
             }
 
-            if (SettingsCodec.Paths.Contains(path, StringComparer.Ordinal))
+            if (SettingsCodec.IsSetting(path))
             {
                 layer = SettingsCodec.Inherit(layer, path);
             }

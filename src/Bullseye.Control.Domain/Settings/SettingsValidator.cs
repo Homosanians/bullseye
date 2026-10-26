@@ -241,6 +241,19 @@ public static class SettingsValidator
         check.Level(SettingCatalog.TimeDateFormat, layer.TimeDateFormat is not null);
         check.Defined(SettingPaths.TimeDateFormat, layer.TimeDateFormat);
 
+        // Each kind that is switched on or off is a setting of its own, refused at a mode like any other the mode may not change.
+        foreach (string path in (layer.EventRecording ?? new Dictionary<string, bool>()).Keys.Order(StringComparer.Ordinal))
+        {
+            if (!EventRecordPaths.IsValid(path))
+            {
+                check.Problems.Add(new SettingProblem(path, $"{path} names no camera event source and kind."));
+            }
+            else
+            {
+                check.Level(SettingCatalog.EventRecord with { Path = path }, true);
+            }
+        }
+
         return check.Problems;
     }
 

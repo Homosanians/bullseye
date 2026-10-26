@@ -32,6 +32,8 @@ public sealed class CameraEventWatch : BackgroundService
     private readonly ILogger _logger;
     private readonly Counter<long> _received;
     private readonly Counter<long> _dropped;
+    private readonly Counter<long> _notRecorded;
+    private readonly Func<string, string, string, bool> _records;
     private readonly Lock _gate = new();
     private readonly Dictionary<string, Running> _running = new(StringComparer.Ordinal);
     private readonly List<Task> _retiring = [];
@@ -48,7 +50,8 @@ public sealed class CameraEventWatch : BackgroundService
         CameraEventOptions options,
         TimeProvider time,
         ILoggerFactory loggers,
-        Meter meter)
+        Meter meter,
+        SettingsStore? settings = null)
     {
         ArgumentNullException.ThrowIfNull(cameras);
         ArgumentNullException.ThrowIfNull(events);
@@ -71,6 +74,23 @@ public sealed class CameraEventWatch : BackgroundService
         _logger = loggers.CreateLogger(ControlLog.HostCategory);
         _received = meter.CreateCounter<long>("bullseye.control.camera_events.received", "{event}", "Notifications from cameras that became or changed an event.");
         _dropped = meter.CreateCounter<long>("bullseye.control.camera_events.dropped", "{message}", "Notifications from cameras that could not be read and were dropped.");
+        _notRecorded = meter.CreateCounter<long>("bullseye.control.camera_events.not_recorded", "{event}", "Camera events of a kind switched off in the settings, which made no event.");
+
+        // Read at each event that would start, so a change applies at once; without the settings (a test) every kind is recorded.
+        _records = settings is null ? (_, _, _) => true : (cameraId, source, kind) => Records(settings, cameraId, source, kind);
+    }
+
+    // Settings that cannot be read are no reason to lose an event: the kind is recorded.
+    private static bool Records(SettingsStore settings, string cameraId, string source, string kind)
+    {
+        try
+        {
+            return settings.Resolve(cameraId).Settings.RecordsEvent(source, kind);
+        }
+        catch (Exception error) when (error is Microsoft.Data.Sqlite.SqliteException or IOException or InvalidOperationException)
+        {
+            return true;
+        }
     }
 
     /// <summary>How many loops run now.</summary>
@@ -242,7 +262,9 @@ public sealed class CameraEventWatch : BackgroundService
             _time,
             _logger,
             _received,
-            _dropped);
+            _dropped,
+            (source, kind) => _records(camera.Id, source, kind),
+            _notRecorded);
         Task task = Task.Run(() => RunObservedAsync(loop, stop.Token), CancellationToken.None);
         return new Running(fingerprint, stop, task);
     }

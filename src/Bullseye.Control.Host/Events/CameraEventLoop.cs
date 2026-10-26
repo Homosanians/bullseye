@@ -80,7 +80,9 @@ internal sealed class CameraEventLoop(
     TimeProvider time,
     ILogger logger,
     Counter<long> received,
-    Counter<long> dropped)
+    Counter<long> dropped,
+    Func<string, string, bool> records,
+    Counter<long> notRecorded)
 {
     private readonly PulseFolder _folder = new();
     private readonly HashSet<(string Source, string Kind, string Key)> _touched = [];
@@ -398,7 +400,11 @@ internal sealed class CameraEventLoop(
                 return false;
             }
 
-            if (on)
+            if (on && !Recorded(rule))
+            {
+                // A kind switched off makes no event; one that was open before it was switched off still ends when the camera says so.
+            }
+            else if (on)
             {
                 _touched.Add((rule.Source, rule.Kind, key));
                 events.Ensure(rule.Source, rule.Kind, camera.Id, key, severity, message, at, DataOf(rule, notification, stamped));
@@ -407,6 +413,10 @@ internal sealed class CameraEventLoop(
             {
                 events.Close(rule.Source, rule.Kind, camera.Id, key, at);
             }
+        }
+        else if (!Recorded(rule))
+        {
+            // A pulse of a kind switched off is not folded: it makes no event, and one already folded ends by its own timeout.
         }
         else
         {
@@ -439,6 +449,18 @@ internal sealed class CameraEventLoop(
         paths.EventSeen(camera.Id, arrival);
         received.Add(1, new KeyValuePair<string, object?>("camera", camera.Id));
         return true;
+    }
+
+    // Whether the settings record the rule's kind (events.record.<source>.<kind>), counted when they do not. Read at each event, so a change applies at once.
+    private bool Recorded(TopicRule rule)
+    {
+        if (records(rule.Source, rule.Kind))
+        {
+            return true;
+        }
+
+        notRecorded.Add(1, new KeyValuePair<string, object?>("camera", camera.Id));
+        return false;
     }
 
     // The topic and what the message says it is about, as a short hash: two zones of one camera are two events, and the objects of one
