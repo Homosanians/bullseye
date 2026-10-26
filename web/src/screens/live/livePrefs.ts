@@ -5,7 +5,7 @@
  * One in-memory store holds them, so that View options and the grid see a change at once.
  */
 import { useSyncExternalStore } from 'react';
-import { COLUMNS_CHOICES, type ColumnsChoice } from './layout';
+import { parseColumnsChoice, type ColumnsChoice } from './layout';
 
 const COLUMNS_KEY = 'bullseye.liveColumns';
 const LIST_KEY = 'bullseye.liveListMode';
@@ -25,26 +25,25 @@ const listeners = new Set<() => void>();
  * replaced on a change only, as `useSyncExternalStore` needs. Null until read.
  */
 let held: LivePrefs | null = null;
+/** The browser refused the last write: what it holds is older than the page's answer. */
+let unkept = false;
 
-function parseColumns(raw: string | null): ColumnsChoice {
-  return COLUMNS_CHOICES.find((choice) => String(choice) === raw) ?? 'auto';
-}
-
-function stored(): LivePrefs {
+/** What the browser holds; null where its storage is blocked. */
+function storedOrNull(): LivePrefs | null {
   try {
     const storage = window.localStorage;
     return {
-      columns: parseColumns(storage.getItem(COLUMNS_KEY)),
+      columns: parseColumnsChoice(storage.getItem(COLUMNS_KEY)),
       list: storage.getItem(LIST_KEY) === '1',
     };
   } catch {
-    // Storage is blocked: the choices last as long as the page.
-    return DEFAULTS;
+    return null;
   }
 }
 
 function read(): LivePrefs {
-  held ??= stored();
+  // Storage is blocked: the choices last as long as the page.
+  held ??= storedOrNull() ?? DEFAULTS;
   return held;
 }
 
@@ -68,24 +67,40 @@ export function setLivePrefs(next: Partial<LivePrefs>): void {
   try {
     if (now.columns !== was.columns) window.localStorage.setItem(COLUMNS_KEY, String(now.columns));
     if (now.list !== was.list) window.localStorage.setItem(LIST_KEY, now.list ? '1' : '0');
+    unkept = false;
   } catch {
     // Not kept past this page.
+    unkept = true;
   }
   tell();
+}
+
+/**
+ * Takes what the browser holds now, if it differs. Where the browser refuses to read, or did not
+ * keep the page's last change, the page keeps its own answer.
+ */
+function refresh(): boolean {
+  const was = read();
+  const now = unkept ? null : storedOrNull();
+  if (now === null) return false;
+  if (now.columns === was.columns && now.list === was.list) return false;
+  held = now;
+  return true;
 }
 
 /** Another tab of this browser changed them. */
 function onStorage(event: StorageEvent) {
   if (event.key !== null && event.key !== COLUMNS_KEY && event.key !== LIST_KEY) return;
-  const was = read();
-  const now = stored();
-  if (now.columns === was.columns && now.list === was.list) return;
-  held = now;
-  tell();
+  if (refresh()) tell();
 }
 
 const subscribe = (listener: () => void) => {
-  if (listeners.size === 0) window.addEventListener('storage', onStorage);
+  // Nobody listened while another tab may have changed them: read the browser again. React
+  // compares the snapshot once it has subscribed, so the new value renders.
+  if (listeners.size === 0) {
+    refresh();
+    window.addEventListener('storage', onStorage);
+  }
   listeners.add(listener);
   return () => {
     listeners.delete(listener);

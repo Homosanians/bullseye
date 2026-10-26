@@ -99,15 +99,17 @@
 }
 
 .optionsGroup + .optionsGroup {
-  padding-top: var(--space-3);
+  margin-top: var(--space-1);
+  padding-top: var(--space-4);
   border-top: var(--border-width) solid var(--color-border);
 }
 
+/* A heading over the rows: their labels' colour, in bold, so the two levels read at once. */
 .optionsGroupTitle {
   margin: 0;
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-bold);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
 }
 
 /*
@@ -133,6 +135,11 @@
   height: auto;
   min-height: var(--size-touch);
   color: var(--color-text-primary);
+}
+
+/* A number this screen cannot show: off, in the disabled text colour (Choice.module.css). */
+.choiceList .choiceListItem:has(input:disabled) {
+  color: var(--color-text-placeholder);
 }
 
 .optionsLink {

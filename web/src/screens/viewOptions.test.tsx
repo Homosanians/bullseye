@@ -59,8 +59,8 @@ test('a viewer who may not change settings can still change this browsers column
 
   const columns = within(browser).getByRole('radiogroup', { name: 'Columns' });
   for (const radio of within(columns).getAllByRole('radio')) expect(radio).toBeEnabled();
-  await user.click(within(columns).getByRole('radio', { name: '4' }));
-  expect(within(columns).getByRole('radio', { name: '4' })).toBeChecked();
+  await user.click(within(columns).getByRole('radio', { name: '4 columns' }));
+  expect(within(columns).getByRole('radio', { name: '4 columns' })).toBeChecked();
   expect(getLivePrefs().columns).toBe(4);
   expect(window.localStorage.getItem('bullseye.liveColumns')).toBe('4');
   // Nothing of it goes to the box.
@@ -99,6 +99,58 @@ test('on a phone columns is a list in the sheet', async () => {
   expect(within(columns).getByRole('radio', { name: 'Auto (1)' })).toBeChecked();
   await user.click(within(columns).getByRole('radio', { name: '2 columns' }));
   expect(getLivePrefs().columns).toBe(2);
+});
+
+test('on a phone the numbers it cannot show are off and a note says why', async () => {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query.includes('max-width: 599px'),
+    media: query,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
+  vi.stubGlobal('innerWidth', 375);
+  const { dialog } = await open();
+  const columns = within(dialog).getByRole('radiogroup', { name: 'Columns' });
+  expect(within(columns).getByRole('radio', { name: '2 columns' })).toBeEnabled();
+  for (const n of [3, 4, 5, 6]) {
+    expect(within(columns).getByRole('radio', { name: `${String(n)} columns` })).toBeDisabled();
+  }
+  expect(columns).toHaveAccessibleDescription('A phone shows at most 2 columns.');
+});
+
+test('the page s own most columns decides what is off on a phone', async () => {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query.includes('max-width: 599px'),
+    media: query,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
+  const { dialog } = await open({ autoColumns: 1, mostColumns: 1 });
+  expect(within(dialog).getByRole('radio', { name: '2 columns' })).toBeDisabled();
+  expect(within(dialog).getByText('A phone shows at most 1 column.')).toBeInTheDocument();
+});
+
+test('a desktop popover never turns a number off', async () => {
+  const { dialog } = await open({ mostColumns: 2 });
+  for (const radio of within(dialog).getAllByRole('radio', { name: /column/ })) {
+    expect(radio).toBeEnabled();
+  }
+});
+
+test('a touch screen that gets the popover has finger-high columns choices', async () => {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query === '(pointer: coarse)',
+    media: query,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
+  vi.stubGlobal('innerWidth', 844);
+  const { dialog } = await open();
+  expect(screen.queryByTestId('sheet-scrim')).not.toBeInTheDocument();
+  const columns = within(dialog).getByRole('radiogroup', { name: 'Columns' });
+  // The list form: words on every choice, nothing off away from a phone.
+  expect(within(columns).getByRole('radio', { name: '6 columns' })).toBeEnabled();
+  expect(within(columns).getByText('6 columns')).toBeInTheDocument();
 });
 
 test('the make a view link shows only with somewhere to go, and closes the options', async () => {

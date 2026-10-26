@@ -83,6 +83,25 @@ test('two readers see a change at once', async () => {
   expect(second.result.current[0]).toBe(held);
 });
 
+test('a change made in another tab while nothing listened shows when the options open again', async () => {
+  const { getLivePrefs, useLivePrefs } = await load();
+  expect(getLivePrefs().columns).toBe('auto');
+  // No reader: the storage event of the other tab is not heard.
+  window.localStorage.setItem('bullseye.liveColumns', '5');
+  const { result } = renderHook(() => useLivePrefs());
+  expect(result.current[0].columns).toBe(5);
+});
+
+test('a choice the browser would not keep is not undone by reading the browser again', async () => {
+  const { setLivePrefs, useLivePrefs } = await load();
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new Error('full');
+  });
+  setLivePrefs({ columns: 3 });
+  const { result } = renderHook(() => useLivePrefs());
+  expect(result.current[0].columns).toBe(3);
+});
+
 test('a change in another tab of the browser is picked up', async () => {
   const { useLivePrefs } = await load();
   const { result } = renderHook(() => useLivePrefs());

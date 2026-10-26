@@ -124,6 +124,11 @@ export function fixedLayout(input: {
 export type ColumnsChoice = 'auto' | 1 | 2 | 3 | 4 | 5 | 6;
 export const COLUMNS_CHOICES: readonly ColumnsChoice[] = ['auto', 1, 2, 3, 4, 5, 6];
 
+/** A choice written as text ('auto', '1' to '6'), as storage and radio values hold it; anything else is Auto. */
+export function parseColumnsChoice(raw: string | null): ColumnsChoice {
+  return COLUMNS_CHOICES.find((choice) => String(choice) === raw) ?? 'auto';
+}
+
 /**
  * Auto's number by the viewport's width class (D5 as amended): 1 on a phone, 2 on a tablet,
  * 3 on a desktop, 4 from 1920 px and 5 from 2560 px. A phone held sideways gets 2 at any width.
@@ -164,34 +169,58 @@ export function autoColumns(input: {
 }
 
 /**
- * Tiles per screen of an automatic view with cycling on (D5 as amended): the columns shown times
- * the rows that fit without scrolling, at least 1. `count` is the number of cameras, `screen` the
- * grid's own box, and `viewportWidth` (the screen's width when left out) gives the minimum tile.
- *
- * - **Auto** keeps `wallColumns` (Task 81) and its fixed 200 px minimum: the biggest tiles that
- *   fit every camera on the screen, so cycling on Auto pages as full screen does today.
- * - **A chosen number** is that many columns, capped by the cameras and by the fit at
- *   `minTileWidth` of the viewport (160 px on a phone), with the rows that fit.
+ * How a page of an automatic view is drawn: the browser's Columns choice, the viewport (Auto's
+ * width class and the minimum tile come from it, never from the grid's box), whether the phone is
+ * held sideways, and whether the grid is in full screen.
+ */
+export interface PageFit {
+  columns: ColumnsChoice;
+  viewportWidth: number;
+  landscapePhone: boolean;
+  fullScreen: boolean;
+}
+
+/**
+ * The columns a page of an automatic view shows (D5 as amended). Full screen on Auto keeps
+ * `wallColumns` (Task 81): the biggest tiles that fit every camera on the screen. Everywhere else,
+ * and in full screen with a number chosen, `autoColumns` on the grid's box. Without `fit`, the
+ * full-screen wall fit on Auto (Task 4's form).
+ */
+export function pageColumns(
+  count: number,
+  screen: { width: number; height: number },
+  gap: number,
+  fit?: PageFit,
+): number {
+  if (fit === undefined || (fit.columns === 'auto' && fit.fullScreen)) {
+    return wallColumns(count, screen, gap, 1);
+  }
+  return autoColumns({
+    viewportWidth: fit.viewportWidth,
+    gridWidth: screen.width,
+    count,
+    choice: fit.columns,
+    landscapePhone: fit.landscapePhone,
+    gap,
+  });
+}
+
+/**
+ * Tiles per screen of an automatic view with cycling on (D5 as amended): the columns shown
+ * (`pageColumns`) times the rows that fit without scrolling, at least one full row. `count` is the
+ * number of cameras and `screen` the grid's own box. Pass `fit` whenever the page is drawn with
+ * the Columns choice; so a page on Auto at 1440 px holds 3 columns by the rows that fit, and never
+ * scrolls. The minimum tile is `minTileWidth` of `fit.viewportWidth` (160 px on a phone), except
+ * for the full-screen wall fit on Auto, which keeps `wallColumns`' 200 px.
  */
 export function autoPerPage(
   count: number,
   screen: { width: number; height: number },
   gap: number,
-  columns: ColumnsChoice = 'auto',
-  viewportWidth: number = screen.width,
+  fit?: PageFit,
 ): number {
   if (count <= 0 || screen.width <= 0 || screen.height <= 0) return 1;
-  const shown =
-    columns === 'auto'
-      ? wallColumns(count, screen, gap, 1)
-      : autoColumns({
-          viewportWidth,
-          gridWidth: screen.width,
-          count,
-          choice: columns,
-          landscapePhone: false,
-          gap,
-        });
+  const shown = pageColumns(count, screen, gap, fit);
   const tile = (screen.width - (shown - 1) * gap) / shown;
   const rows = Math.floor((screen.height + gap) / ((tile * 9) / 16 + gap));
   // Where not even one row fits, a page is one full row: the wall scrolls.
@@ -203,12 +232,11 @@ export function pageCount(
   view: Pick<LiveViewShape, 'layout' | 'slots' | 'cycle'>,
   screen: { width: number; height: number },
   gap: number,
-  columns: ColumnsChoice = 'auto',
-  viewportWidth: number = screen.width,
+  fit?: PageFit,
 ): number {
   if (view.layout.kind === 'fixed') return view.layout.pages;
   if (!view.cycle.on) return 1;
-  const perPage = autoPerPage(view.slots.length, screen, gap, columns, viewportWidth);
+  const perPage = autoPerPage(view.slots.length, screen, gap, fit);
   return Math.max(1, Math.ceil(view.slots.length / perPage));
 }
 

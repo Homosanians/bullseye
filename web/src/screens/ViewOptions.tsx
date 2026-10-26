@@ -23,7 +23,12 @@ import { areaHref } from './areas';
 import { useKeepSubOpen } from './keepSubOpen';
 import { FIT_CHOICES, KEEP_SUB_OPEN_INFO, LABEL_CHOICES } from './liveOptions';
 import type { ChangeResult, GlobalLivePath, LiveSettings } from './liveQuality';
-import { autoClassColumns, COLUMNS_CHOICES, type ColumnsChoice } from './live/layout';
+import {
+  autoColumns as columnsShown,
+  COLUMNS_CHOICES,
+  parseColumnsChoice,
+  type ColumnsChoice,
+} from './live/layout';
 import { useLivePrefs } from './live/livePrefs';
 import styles from './ViewOptions.module.css';
 
@@ -78,6 +83,7 @@ function KeepSubOpenRow() {
   );
 }
 
+const COARSE_QUERY = '(pointer: coarse)';
 const viewportWidth = () => window.innerWidth;
 const onResize = (onChange: () => void) => {
   window.addEventListener('resize', onChange);
@@ -86,42 +92,79 @@ const onResize = (onChange: () => void) => {
   };
 };
 
-/** The number Auto gives now: the grid's own, when the page passes it, else the width class's. */
-function useAutoNumber(given: number | undefined): number {
+/** The grid's gap, for the estimate of the columns a phone can show when the page does not say. */
+const ESTIMATE_GAP_PX = 8;
+
+/**
+ * The number Auto gives now, and the most columns this screen can show: the grid's own, when the
+ * page passes them, else estimated from the window (its width as the grid's).
+ */
+function useColumnsNow(
+  givenAuto: number | undefined,
+  givenMost: number | undefined,
+): { auto: number; most: number } {
   const width = useSyncExternalStore(onResize, viewportWidth);
   const landscapePhone = useMediaQuery(PHONE_LANDSCAPE_QUERY);
-  return given ?? autoClassColumns(width, landscapePhone);
+  const estimate = (choice: ColumnsChoice) =>
+    columnsShown({
+      viewportWidth: width,
+      gridWidth: width,
+      count: 6,
+      choice,
+      landscapePhone,
+      gap: ESTIMATE_GAP_PX,
+    });
+  return { auto: givenAuto ?? estimate('auto'), most: givenMost ?? estimate(6) };
 }
 
-const toChoice = (value: string): ColumnsChoice =>
-  COLUMNS_CHOICES.find((choice) => String(choice) === value) ?? 'auto';
+const columnsWords = (columns: number) =>
+  `${String(columns)} ${columns === 1 ? 'column' : 'columns'}`;
 
 /**
  * Columns (Task L7): Auto or 1 to 6, for All cameras and automatic views, kept by this browser.
- * A segmented control in the popover, a list of choices in the sheet. Never read-only.
+ * A segmented control in a popover under a mouse; a list of finger-high rows in the sheet and on
+ * any touch screen. Never read-only. On a phone the numbers it cannot show are off, with a note.
  */
-function ColumnsRow({ list, autoNumber }: { list: boolean; autoNumber: number }) {
+function ColumnsRow({
+  list,
+  phone,
+  auto,
+  most,
+}: {
+  list: boolean;
+  phone: boolean;
+  auto: number;
+  most: number;
+}) {
   const [prefs, setPrefs] = useLivePrefs();
+  const noteId = useId();
   const value = String(prefs.columns);
   const onChange = (next: string) => {
-    setPrefs({ columns: toChoice(next) });
+    setPrefs({ columns: parseColumnsChoice(next) });
   };
-  const autoLabel = `Auto (${String(autoNumber)})`;
+  const autoLabel = `Auto (${String(auto)})`;
+  const capped = phone && most < 6;
+  const off = (choice: ColumnsChoice) => capped && choice !== 'auto' && choice > most;
+  const note = capped ? (
+    <p id={noteId} className={styles.optionsNote}>
+      A phone shows at most {columnsWords(most)}.
+    </p>
+  ) : null;
   if (list) {
     return (
       <Row label="Columns">
         <RadioGroupList
           label="Columns"
+          describedBy={capped ? noteId : undefined}
           options={COLUMNS_CHOICES.map((choice) => ({
             value: String(choice),
-            label:
-              choice === 'auto'
-                ? autoLabel
-                : `${String(choice)} ${choice === 1 ? 'column' : 'columns'}`,
+            label: choice === 'auto' ? autoLabel : columnsWords(choice),
+            disabled: off(choice),
           }))}
           value={value}
           onChange={onChange}
         />
+        {note}
       </Row>
     );
   }
@@ -131,38 +174,50 @@ function ColumnsRow({ list, autoNumber }: { list: boolean; autoNumber: number })
         label="Columns"
         variant="track"
         className={styles.columns}
+        describedBy={capped ? noteId : undefined}
         options={COLUMNS_CHOICES.map((choice) => ({
           value: String(choice),
           label: choice === 'auto' ? autoLabel : String(choice),
+          ariaLabel: choice === 'auto' ? undefined : columnsWords(choice),
+          disabled: off(choice),
         }))}
         value={value}
         onChange={onChange}
       />
+      {note}
     </Row>
   );
 }
 
-/** A choice of a few as a column of rows the height of a finger: the sheet's form of a segmented control. */
+/** A choice of a few as a column of rows the height of a finger: the touch form of a segmented control. */
 function RadioGroupList({
   label,
   options,
   value,
   onChange,
+  describedBy,
 }: {
   label: string;
-  options: readonly { value: string; label: string }[];
+  options: readonly { value: string; label: string; disabled: boolean }[];
   value: string;
   onChange: (value: string) => void;
+  describedBy?: string;
 }) {
   const name = useId();
   return (
-    <div role="radiogroup" aria-label={label} className={styles.choiceList}>
+    <div
+      role="radiogroup"
+      aria-label={label}
+      aria-describedby={describedBy}
+      className={styles.choiceList}
+    >
       {options.map((option) => (
         <Radio
           key={option.value}
           name={name}
           value={option.value}
           label={option.label}
+          disabled={option.disabled}
           className={styles.choiceListItem}
           checked={option.value === value}
           onChange={() => {
@@ -193,9 +248,8 @@ interface BodyProps {
   onChange: (path: GlobalLivePath, value: boolean | string) => void;
   failed: boolean;
   bodyRef: Ref<HTMLDivElement>;
-  /** In the sheet: Columns is a list. */
-  sheet: boolean;
-  autoNumber: number;
+  /** Columns' form and numbers: a list in the sheet and on touch; off above the most on a phone. */
+  columns: { list: boolean; phone: boolean; auto: number; most: number };
   onMakeView?: () => void;
 }
 
@@ -204,20 +258,11 @@ interface BodyProps {
  * change; "For everyone" holds the box's settings, the same as Settings › General › Live view,
  * read and written the same way, and read-only to a session that may not change them.
  */
-function Body({
-  settings,
-  readOnly,
-  onChange,
-  failed,
-  bodyRef,
-  sheet,
-  autoNumber,
-  onMakeView,
-}: BodyProps) {
+function Body({ settings, readOnly, onChange, failed, bodyRef, columns, onMakeView }: BodyProps) {
   return (
     <div ref={bodyRef} className={styles.optionsBody}>
       <Group title="This browser">
-        <ColumnsRow list={sheet} autoNumber={autoNumber} />
+        <ColumnsRow {...columns} />
         <KeepSubOpenRow />
       </Group>
       <Group title="For everyone">
@@ -393,6 +438,11 @@ export interface ViewOptionsProps {
    * "Auto (3)". Without it, the number of the viewport's width class.
    */
   autoColumns?: number;
+  /**
+   * The most columns the grid can show now (`autoColumns` with the choice 6). On a phone, the
+   * numbers above it are off, with a note. Without it, estimated from the window.
+   */
+  mostColumns?: number;
   /** Opens New view: "Need an exact wall? Make a view". The link is hidden without it. */
   onMakeView?: () => void;
 }
@@ -407,7 +457,13 @@ export interface ViewOptionsProps {
  *   grid at once. A session that may not change global settings (the server refuses with 403)
  *   sees them read-only, with a note.
  */
-export function ViewOptions({ settings, className, autoColumns, onMakeView }: ViewOptionsProps) {
+export function ViewOptions({
+  settings,
+  className,
+  autoColumns,
+  mostColumns,
+  onMakeView,
+}: ViewOptionsProps) {
   const [open, setOpen] = useState(false);
   /** Where the button was when it was pressed: the popover opens under it. */
   const [anchor, setAnchor] = useState<DOMRect | null>(null);
@@ -419,6 +475,10 @@ export function ViewOptions({ settings, className, autoColumns, onMakeView }: Vi
   const phone = useMediaQuery(PHONE_QUERY);
   const stacked = useMediaQuery(STACKED_QUERY);
   const sheet = phone || stacked;
+  // A touch screen that gets the popover (a phone held sideways, a tablet lying down) still gets
+  // finger-high Columns choices.
+  const coarse = useMediaQuery(COARSE_QUERY);
+  const now = useColumnsNow(autoColumns, mostColumns);
 
   const onChange = (path: GlobalLivePath, value: boolean | string) => {
     setFailed(false);
@@ -431,7 +491,6 @@ export function ViewOptions({ settings, className, autoColumns, onMakeView }: Vi
     setOpen(false);
   };
   const bodyRef = useRef<HTMLDivElement>(null);
-  const autoNumber = useAutoNumber(autoColumns);
   const body = (
     <Body
       settings={settings}
@@ -439,8 +498,7 @@ export function ViewOptions({ settings, className, autoColumns, onMakeView }: Vi
       onChange={onChange}
       failed={failed}
       bodyRef={bodyRef}
-      sheet={sheet}
-      autoNumber={autoNumber}
+      columns={{ list: sheet || coarse, phone, auto: now.auto, most: now.most }}
       onMakeView={
         onMakeView &&
         (() => {
