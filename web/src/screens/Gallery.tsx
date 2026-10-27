@@ -67,6 +67,9 @@ function BaseGallery() {
             </Button>
             <Button>Cancel</Button>
             <Button variant="text">Cancel</Button>
+            {/* Text links: no underline until pointed at or focused from the keyboard. */}
+            <Button variant="link">Open in timeline</Button>
+            <Button variant="linkDanger">Remove</Button>
             <Button
               onClick={() => {
                 setModalOpen(true);

@@ -54,11 +54,16 @@
   list-style: none;
 }
 
+/* A chip longer than the row (a long camera name) shrinks to it, its label ending in an ellipsis. */
 .chips li {
+  display: flex;
+  min-width: 0;
   max-width: 100%;
 }
 
 .chips li > span {
+  box-sizing: border-box;
+  min-width: 0;
   max-width: 100%;
 }
 
@@ -89,6 +94,11 @@
 .cameraList li > label {
   min-width: 0;
   max-width: 100%;
+}
+
+/* A long camera name ends in an ellipsis inside the column (its `title` holds it whole). */
+.cameraList li > label > span {
+  min-width: 0;
 }
 
 /* The field fills the column, whatever width the field has elsewhere. */
@@ -584,11 +594,21 @@ button.cardBody:focus-visible {
   display: none;
 }
 
+/* Reads as the link variant of Button: no underline at rest, one while pointed at or focused. */
 .playerLink {
   display: inline-flex;
   align-items: center;
   min-height: var(--size-control);
   color: var(--color-text-accent);
+  font-size: var(--font-size-button);
+  font-weight: var(--font-weight-regular);
+  text-decoration: none;
+  text-underline-offset: 0.2em;
+}
+
+.playerLink:hover,
+.playerLink:focus-visible {
+  text-decoration: underline;
 }
 
 @media (max-width: 599px) {

@@ -242,8 +242,17 @@ export function createMockPhase1c(env: Phase1cEnv): { handlers: Phase1cHandlers 
       const errors = searchErrors(query);
       if (errors.length > 0) return invalid('The query cannot be used', errors);
       const cameras = new Set(query.getAll('camera'));
-      const sources = new Set(query.getAll('source'));
-      const types = new Set(query.getAll('type'));
+      // Search finds detections only, as the server does (EventClasses.IsSearched): the server's own
+      // events and a camera's status reports are dropped from the ask, and never found.
+      const searched = (source: string, kind: string) =>
+        source !== 'system' && mockClassOf(source, kind) === 'alarm';
+      const sources = new Set(query.getAll('source').filter((source) => source !== 'system'));
+      const types = new Set(
+        query.getAll('type').filter((type) => {
+          const dot = type.indexOf('.');
+          return searched(type.slice(0, dot), type.slice(dot + 1));
+        }),
+      );
       const from = query.get('from');
       const to = query.get('to');
       const before = query.get('before');
@@ -252,12 +261,10 @@ export function createMockPhase1c(env: Phase1cEnv): { handlers: Phase1cHandlers 
       const matching = events.filter(
         ({ event }) =>
           env.maySeeEvent(event) &&
+          searched(event.source, event.kind) &&
           (cameras.size === 0 || (event.cameraId !== null && cameras.has(event.cameraId))) &&
-          // Source and type together are a union: a hit may match either.
-          // Asked for nothing: every type but the camera's status reports, as the server does.
-          ((sources.size + types.size === 0
-            ? mockClassOf(event.source, event.kind) === 'alarm' || event.source === 'system'
-            : false) ||
+          // Source and type together are a union: a hit may match either. Asked for nothing: every detection.
+          (sources.size + types.size === 0 ||
             sources.has(event.source) ||
             types.has(`${event.source}.${event.kind}`)) &&
           // Overlap: it began before `to` (exclusive) and is open or ended at or after `from`.

@@ -116,13 +116,16 @@ test('on Recording the rows keep a 48 px rhythm, controls sit on their labels, a
   const form = page.getByRole('form', { name: 'Recording' });
   await expect(form.getByRole('spinbutton', { name: 'Pre-roll' })).toBeVisible();
 
-  const rows = await form
-    .locator('[data-setting-path]')
-    .evaluateAll((elements) =>
-      elements
-        .filter((element) => element.getAttribute('data-setting-path') !== 'events.counted')
-        .map((element) => element.getBoundingClientRect().height),
-    );
+  const rows = await form.locator('[data-setting-path]').evaluateAll((elements) =>
+    elements
+      // A row with a visible note under its control (Motion's help) grows by the note.
+      .filter(
+        (element) =>
+          element.getAttribute('data-setting-path') !== 'events.counted' &&
+          element.querySelector('[id$="-note"]:not(.sr-only)') === null,
+      )
+      .map((element) => element.getBoundingClientRect().height),
+  );
   expect(rows.length).toBeGreaterThan(4);
   for (const height of rows) expect(height).toBeLessThanOrEqual(48);
 

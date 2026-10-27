@@ -104,7 +104,9 @@ internal sealed class CameraEventLoop(
     TimeProvider time,
     ILogger logger,
     Counter<long> received,
-    Counter<long> dropped)
+    Counter<long> dropped,
+    CameraEventRecording recording,
+    Counter<long> notRecorded)
 {
     // The most status property values a loop remembers; a camera that names a new property in every message cannot grow it without end.
     private const int MaxValues = 1024;
@@ -115,6 +117,9 @@ internal sealed class CameraEventLoop(
     private readonly PulseFolder _folder = new();
     private readonly HashSet<(string Source, string Kind, string Key)> _touched = [];
     private readonly AlternateOccurrences _alternates = new();
+
+    // Whether the notification in hand is of a type the settings record: set at each, cleared by the gate (Recorded).
+    private bool _recorded = true;
 
     // The value each status property (a topic the map does not name, sent as a property) is known to have, so that only a change is an event.
     private readonly Dictionary<(string Source, string Kind, string Key), string> _values = [];
@@ -491,6 +496,7 @@ internal sealed class CameraEventLoop(
         DateTimeOffset at = stamped.At > arrival ? arrival : stamped.At;
         string key = KeyOf(rule, notification);
         bool read;
+        _recorded = true;
         if (notification.Operation != PropertyOperation.None && !rule.Mapped)
         {
             read = HandleStatus(rule, notification, key, at, stamped);
@@ -504,10 +510,14 @@ internal sealed class CameraEventLoop(
             read = HandlePulse(rule, notification, key, at, stamped);
         }
 
+        // The event path is alive either way; a notification of a type switched off is counted as not recorded, never as received.
         if (read)
         {
             paths.EventSeen(camera.Id, arrival);
-            received.Add(1, new KeyValuePair<string, object?>("camera", camera.Id));
+            if (_recorded)
+            {
+                received.Add(1, new KeyValuePair<string, object?>("camera", camera.Id));
+            }
         }
 
         return read;
@@ -549,9 +559,14 @@ internal sealed class CameraEventLoop(
         _touched.Add((rule.Source, rule.Kind, eventKey));
         if (group is null || _alternates.On(group, key))
         {
-            bool initialized = notification.Operation == PropertyOperation.Initialized;
-            CameraEventTime start = initialized ? new CameraEventTime(arrival, false) : stamped;
-            events.Ensure(rule.Source, rule.Kind, camera.Id, eventKey, SeverityOf(rule), MessageOf(rule), initialized ? arrival : at, DataOf(rule, notification, start));
+            // A type switched off makes no event. The alternates still count this topic as on, so that its off finds its pair, and one
+            // that was open before the type was switched off still ends when the camera says so.
+            if (Recorded(rule))
+            {
+                bool initialized = notification.Operation == PropertyOperation.Initialized;
+                CameraEventTime start = initialized ? new CameraEventTime(arrival, false) : stamped;
+                events.Ensure(rule.Source, rule.Kind, camera.Id, eventKey, SeverityOf(rule), MessageOf(rule), initialized ? arrival : at, DataOf(rule, notification, start));
+            }
         }
 
         return true;
@@ -598,6 +613,13 @@ internal sealed class CameraEventLoop(
             return true;
         }
 
+        // A pulse of a type switched off is not folded: it makes no event, and one already folded ends by its own timeout. A status value is
+        // remembered before this, so switching the type back on never fires on a stale value.
+        if (!Recorded(rule))
+        {
+            return true;
+        }
+
         TimeSpan endAfter = rule.EndAfter ?? TopicMap.UnknownEndAfter;
         _touched.Add((rule.Source, rule.Kind, key));
         IReadOnlyList<PulseAction> actions = _folder.Pulse(rule.Source, rule.Kind, key, at, endAfter);
@@ -623,6 +645,20 @@ internal sealed class CameraEventLoop(
         }
 
         return true;
+    }
+
+    // Whether the settings record the rule's type (events.record.<source>.<kind>), counted as not recorded when they do not. The answer is
+    // kept until a settings save, so a change applies to the next event and costs no read per event (CameraEventRecording).
+    private bool Recorded(TopicRule rule)
+    {
+        if (recording.Records(rule.Source, rule.Kind))
+        {
+            return true;
+        }
+
+        _recorded = false;
+        notRecorded.Add(1, new KeyValuePair<string, object?>("camera", camera.Id));
+        return false;
     }
 
     private void Remember((string Source, string Kind, string Key) id, string value)

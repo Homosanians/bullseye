@@ -41,23 +41,25 @@ test.describe('on a desktop', () => {
     const filters = region.getByRole('region', { name: 'Event filters' });
     await filters.getByRole('checkbox', { name: 'Gate', exact: true }).check();
     await filters.getByRole('checkbox', { name: 'Yard', exact: true }).check();
-    // The default is Camera and Server, shown ticked; camera status is not.
-    await expect(filters.getByRole('checkbox', { name: 'Camera', exact: true })).toBeChecked();
-    await expect(filters.getByRole('checkbox', { name: 'Server', exact: true })).toBeChecked();
-    await expect(
-      filters.getByRole('checkbox', { name: 'Camera status', exact: true }),
-    ).not.toBeChecked();
-    // Only Person under Camera: the one kind of one source, not the source.
-    await filters.getByRole('checkbox', { name: 'Camera', exact: true }).uncheck();
-    await filters.getByRole('checkbox', { name: 'Server', exact: true }).uncheck();
-    await filters.getByRole('checkbox', { name: /^Person/ }).check();
+    // The default is every detection, shown ticked; the diagnostics are not in Search at all.
+    const alarms = filters.getByRole('checkbox', { name: 'Camera alarms', exact: true });
+    const analytics = filters.getByRole('checkbox', { name: 'Camera analytics', exact: true });
+    await expect(alarms).toBeChecked();
+    await expect(analytics).toBeChecked();
+    await expect(filters.getByRole('checkbox', { name: /^(Server|Camera status)$/ })).toHaveCount(
+      0,
+    );
+    // Only Person of the camera's analytics: the one kind of one source, not the source.
+    await alarms.uncheck();
+    await analytics.uncheck();
+    await filters.getByRole('checkbox', { name: 'Person, Camera analytics' }).check();
 
     await expect(page).toHaveURL(
       /#\/search\?tab=events&range=yesterday&camera=gate&camera=yard&type=onvif_profile_m\.person$/,
     );
     await expect(region.getByRole('list', { name: 'Active filters' })).toContainText('Gate');
     await expect(region.getByRole('list', { name: 'Active filters' })).toContainText(
-      'Person · Camera',
+      'Person · Camera analytics',
     );
     await expect.poll(() => results(region).count()).toBeGreaterThan(0);
     for (const text of await results(region).allTextContents()) {
@@ -90,11 +92,8 @@ test.describe('on a desktop', () => {
       page,
     }) => {
       await page.setViewportSize({ width, height: 900 });
-      // A long camera name and every group open, the folded camera status too.
-      const region = await open(
-        page,
-        './#/search?type=onvif_profile_t.vendor.Monitoring%2FProcessorUsage',
-      );
+      // The default search: a camera rule with a long name under Camera alarms, every group open.
+      const region = await open(page);
       await fontsReady(page);
       const column = region.getByRole('region', { name: 'Event filters' });
       const edges = await column.evaluate((element) => {
@@ -240,7 +239,7 @@ test.describe('for a user who may watch live only', () => {
     await expect(rows.first()).toBeVisible();
     await rows.first().getByRole('button').first().click();
     const dialog = page.getByRole('dialog');
-    await expect(dialog.getByText('You can watch this camera live only.')).toBeVisible();
+    await expect(dialog.getByText('Live view only for this camera.')).toBeVisible();
     await expect(dialog.getByRole('button', { name: 'Play' })).toBeDisabled();
     await expect(dialog.getByRole('link', { name: 'Go to live' })).toHaveAttribute(
       'href',

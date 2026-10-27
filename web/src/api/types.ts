@@ -928,7 +928,11 @@ export type SettingData = SettingScalar | SettingItem[];
  *   is what is inherited, which is null for an optional setting that nothing sets.
  */
 export interface SettingValue {
-  /** The setting's path in the catalog, such as `retention.total_days`. */
+  /**
+   * The setting's path in the catalog, such as `retention.total_days`, or a path of the
+   * event-recording family, `events.record.<source>.<kind>`: one per camera event kind the server
+   * lists (the kinds the camera has sent, and any kind a layer switches on or off).
+   */
   path: string;
   value: SettingData | null;
   source: SettingSource;

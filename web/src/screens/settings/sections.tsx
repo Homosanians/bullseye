@@ -27,6 +27,7 @@ import { FlaskConical } from 'lucide-react';
 import { applyThemeChoice, useTheme, type ThemeChoice } from '../../theme';
 import { formatLastEvent } from '../format';
 import { CountedEvents } from './CountedEvents';
+import { EventTypeSettings } from './EventKindSettings';
 import { AutomaticRetentionRows } from './RetentionAutomatic';
 import { StorageOverview } from './StorageOverview';
 import { formatBytes as formatSize } from '../dashboardFacts';
@@ -110,6 +111,8 @@ export const RECORDING_PATHS = [
   'events.post_roll',
   'recording.segment_length',
   'events.counted',
+  // Every kind's own setting, `events.record.<source>.<kind>` (see `ownsPath`).
+  'events.record.*',
   'streams.main.silence_timeout',
   'streams.sub.silence_timeout',
   'cameras.timestamps',
@@ -219,6 +222,7 @@ export function RecordingEventsCard({ scope }: SectionProps) {
   return (
     <SettingGroup title="Events">
       <CountedEvents scope={scope} layer="global" />
+      <EventTypeSettings scope={scope} layer="global" />
     </SettingGroup>
   );
 }
