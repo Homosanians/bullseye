@@ -654,6 +654,82 @@ test('a camera picked while the picture is paused opens paused at the same momen
   expect(pause).toHaveBeenCalledTimes(2);
 });
 
+test('a camera opened from the paused grid in Playback opens paused at the grid’s moment', async () => {
+  const user = userEvent.setup();
+  const at = NOW - 3 * HOUR;
+  window.location.hash = `#/live?at=${at}`;
+  renderRoute(() => new Promise<ArrayBuffer>(() => undefined));
+  const gridBar = await screen.findByRole('toolbar', { name: 'Controls of all cameras' });
+  await user.click(within(gridBar).getByRole('button', { name: 'Pause' }));
+  const pause = vi.spyOn(RecordedPlayer.prototype, 'pause');
+
+  await user.click(screen.getByRole('button', { name: 'Show Gate large' }));
+  await screen.findByRole('toolbar', { name: 'Controls of Gate' });
+
+  expect(window.location.hash).toBe(`#/live/gate?at=${at}`);
+  // Paused as the grid was: the camera's player was paused as it was made.
+  expect(pause).toHaveBeenCalledTimes(1);
+});
+
+test('a camera opened from the playing grid in Playback opens playing', async () => {
+  const user = userEvent.setup();
+  window.location.hash = `#/live?at=${NOW - 3 * HOUR}`;
+  renderRoute(() => new Promise<ArrayBuffer>(() => undefined));
+  await screen.findByRole('toolbar', { name: 'Controls of all cameras' });
+  const pause = vi.spyOn(RecordedPlayer.prototype, 'pause');
+  await user.click(screen.getByRole('button', { name: 'Show Gate large' }));
+  await screen.findByRole('toolbar', { name: 'Controls of Gate' });
+  expect(pause).not.toHaveBeenCalled();
+});
+
+test('a camera opened from the grid in Playback goes back to the grid at the moment it reached, playing or paused as it was', async () => {
+  const user = userEvent.setup();
+  const at = NOW - 3 * HOUR;
+  window.location.hash = `#/live?at=${at}`;
+  renderRoute(() => new Promise<ArrayBuffer>(() => undefined));
+  await screen.findByRole('toolbar', { name: 'Controls of all cameras' });
+  await user.click(screen.getByRole('button', { name: 'Show Gate large' }));
+  const bar = await screen.findByRole('toolbar', { name: 'Controls of Gate' });
+  await user.click(
+    within(bar).getByRole('button', { name: 'Forward 10 seconds (hold or press Up for steps)' }),
+  );
+  await user.click(within(bar).getByRole('button', { name: 'Pause' }));
+  const reached = at + 10_000;
+  expect(window.location.hash).toBe(`#/live/gate?at=${reached}`);
+
+  await user.keyboard('{Escape}');
+
+  // The grid, in Playback, where the camera was: not live, not the moment it was opened at.
+  await waitFor(() => {
+    expect(window.location.hash).toBe(`#/live?at=${reached}`);
+  });
+  const gridBar = await screen.findByRole('toolbar', { name: 'Controls of all cameras' });
+  await within(gridBar).findByText('Paused', { exact: true });
+});
+
+test('opening a camera from the grid in Playback and leaving it, three times, leaves the history as long as it was', async () => {
+  const user = userEvent.setup();
+  window.location.hash = `#/live?at=${NOW - 3 * HOUR}`;
+  renderRoute(() => new Promise<ArrayBuffer>(() => undefined));
+  await screen.findByRole('toolbar', { name: 'Controls of all cameras' });
+  const length = window.history.length;
+  for (let round = 0; round < 3; round++) {
+    await user.click(screen.getByRole('button', { name: 'Show Gate large' }));
+    const bar = await screen.findByRole('toolbar', { name: 'Controls of Gate' });
+    await user.click(
+      within(bar).getByRole('button', { name: 'Forward 10 seconds (hold or press Up for steps)' }),
+    );
+    const reached = atIn(window.location.hash);
+    await user.keyboard('{Escape}');
+    await screen.findByRole('toolbar', { name: 'Controls of all cameras' });
+    await waitFor(() => {
+      expect(window.location.hash).toBe(`#/live?at=${reached}`);
+    });
+  }
+  // One entry for the camera, gone back from each time: the browser's Back is not a maze.
+  expect(window.history.length).toBe(length + 1);
+});
+
 test('the pause goes to the next camera only, not to a player made later', async () => {
   const user = userEvent.setup();
   const pause = vi.spyOn(RecordedPlayer.prototype, 'pause');

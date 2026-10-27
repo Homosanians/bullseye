@@ -19,7 +19,10 @@ import {
   pinchZoom,
   scrolledTop,
   takesHandle,
-  wheelZoomSteps,
+  WHEEL_GLIDE_MS,
+  WHEEL_ZOOM_LEVEL_PX,
+  glideMs,
+  wheelZoomLevels,
   zoomAround,
   type Bounds,
 } from './scrollerGestures';
@@ -147,11 +150,32 @@ test('fingers moving apart show less time, together more, one level at a time as
   expect(pinchZoom(3, 0, 100)).toBe(3);
 });
 
-test('Ctrl+wheel deltas are summed until they make a step, up zooming in', () => {
-  expect(wheelZoomSteps(0, -100)).toEqual({ steps: -2, rest: 0 });
-  expect(wheelZoomSteps(0, 20)).toEqual({ steps: 0, rest: 20 });
-  expect(wheelZoomSteps(20, 40)).toEqual({ steps: 1, rest: 10 });
-  expect(wheelZoomSteps(-20, -40)).toEqual({ steps: -1, rest: -10 });
+test('A Ctrl+wheel notch is one level, up zooming in, and a trackpad delta a small part of one', () => {
+  expect(wheelZoomLevels(-WHEEL_ZOOM_LEVEL_PX)).toBe(-1);
+  expect(wheelZoomLevels(WHEEL_ZOOM_LEVEL_PX)).toBe(1);
+  expect(wheelZoomLevels(4)).toBeCloseTo(0.04);
+  expect(wheelZoomLevels(-2)).toBeCloseTo(-0.02);
+  expect(wheelZoomLevels(Number.NaN)).toBe(0);
+});
+
+test('The wheel’s glide lasts a moment, and none with reduced motion', () => {
+  expect(glideMs(false)).toBe(WHEEL_GLIDE_MS);
+  expect(WHEEL_GLIDE_MS).toBeGreaterThan(0);
+  expect(glideMs(true)).toBe(0);
+});
+
+test('One wheel event never moves the zoom more than a level, however big its delta', () => {
+  expect(wheelZoomLevels(-1000)).toBe(-1);
+  expect(wheelZoomLevels(5000)).toBe(1);
+});
+
+test('A zoom between two levels keeps the anchor time at its pixel', () => {
+  const anchorMs = NOW - 3 * HOUR;
+  for (const zoom of [3.25, 3.5, 4.75]) {
+    const next = zoomAround(zoom, anchorMs, 150, HEIGHT, bounds);
+    expect(next.zoom).toBe(zoom);
+    expect(positionOf(anchorMs, next, HEIGHT)).toBeCloseTo(150, 6);
+  }
 });
 
 test('the edge speed is nothing outside the zone and grows to a limit at the end', () => {
