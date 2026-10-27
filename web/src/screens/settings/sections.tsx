@@ -26,7 +26,6 @@ import { TabPanel } from '../../components/Tabs';
 import { FlaskConical } from 'lucide-react';
 import { applyThemeChoice, useTheme, type ThemeChoice } from '../../theme';
 import { formatLastEvent } from '../format';
-import { CountedEvents } from './CountedEvents';
 import { EventTypeSettings } from './EventKindSettings';
 import { AutomaticRetentionRows } from './RetentionAutomatic';
 import { StorageOverview } from './StorageOverview';
@@ -228,7 +227,6 @@ export function RecordingMainCard({ scope }: SectionProps) {
 export function RecordingEventsCard({ scope }: SectionProps) {
   return (
     <SettingGroup title="Events">
-      <CountedEvents scope={scope} layer="global" />
       <EventTypeSettings scope={scope} layer="global" />
     </SettingGroup>
   );
@@ -1455,7 +1453,7 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   'events.pre_roll': { label: 'Pre-roll', ...RECORDING_WHERE },
   'events.post_roll': { label: 'Post-roll', ...RECORDING_WHERE },
   'recording.segment_length': { label: 'Segment length', ...RECORDING_WHERE },
-  'events.counted': { label: 'Events that count', ...RECORDING_WHERE },
+  'events.counted': { label: 'Event types: Alert', ...RECORDING_WHERE },
   'streams.main.silence_timeout': { label: 'Main stream silence', ...RECORDING_WHERE },
   'streams.sub.silence_timeout': { label: 'Sub stream silence', ...RECORDING_WHERE },
   'cameras.timestamps': { label: 'Camera clock', ...RECORDING_WHERE },

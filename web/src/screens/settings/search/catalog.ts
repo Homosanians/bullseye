@@ -319,12 +319,13 @@ export const CATALOG: readonly CatalogEntry[] = [
     keywords: ['file length', 'chunk', 'fragment', 'file size', 'power loss'],
   },
   {
-    // One row per kind the server lists (`events.record.<source>.<kind>`), each labelled by its kind.
+    // One row per kind of the Event types tree (`events.record.<source>.<kind>`), labelled by its kind:
+    // the tree's own box is Detect.
     key: 'events.record.*',
     card: 'recording.events',
     label: 'Event types',
     family: true,
-    options: ['Record'],
+    options: ['Detect'],
     keywords: [
       'event types',
       'record events',
@@ -340,18 +341,12 @@ export const CATALOG: readonly CatalogEntry[] = [
     ],
   },
   {
+    // The Alert column of the Event types tree; its header is the row a search finds.
     key: 'events.counted',
     card: 'recording.events',
-    label: 'Events that count',
-    help: 'Counted events keep their footage for the event days and can alert. Plain motion still shows on the timeline when it does not count.',
-    options: [
-      'Camera: alarms',
-      'Camera: analytics',
-      'Bullseye detections',
-      'Bullseye motion',
-      'Every kind',
-      'Only these kinds',
-    ],
+    label: 'Alert',
+    help: 'Keep the footage of this type for the event days and let it notify you; Notifications chooses how. It turns Detect on.',
+    options: ['Alert'],
     keywords: [
       'motion',
       'detection',
@@ -363,6 +358,12 @@ export const CATALOG: readonly CatalogEntry[] = [
       'camera alarms',
       'camera analytics',
       'timeline marks',
+      'events that count',
+      'counted events',
+      'notify',
+      'keep footage',
+      'onvif',
+      'plain motion',
       'tamper',
     ],
   },

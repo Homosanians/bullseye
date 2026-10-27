@@ -7,15 +7,16 @@ import { ApiContext } from '../../api/context';
 import { createMockControlPlane, type MockControlPlane } from '../../api/mock';
 import { getResetButton, resetButton, settingRow } from '../../test/settingReset';
 import { Settings } from '../Settings';
-import { alarmKinds, MOTION_HELP } from './EventKindSettings';
+import { MOTION_HELP } from './EventKindSettings';
 
 /*
- * The Record settings of the camera's alarm types (`events.record.<source>.<kind>`): the global
- * card on the Recording page and the same card in a camera's panel, where a type follows the global
+ * The Event types table: Detect (`events.record.<source>.<kind>`) and Alert (the row's place in
+ * `events.counted`), on the Recording page and in a camera's panel, where a row follows the global
  * value until the camera has its own. Status reports are always recorded and never listed.
  */
 
 const MOTION = 'events.record.onvif_profile_t.motion';
+const TAMPER = 'events.record.onvif_profile_t.tamper';
 
 function subscribe(onChange: () => void) {
   window.addEventListener('hashchange', onChange);
@@ -46,9 +47,20 @@ function renderSettings(box: MockControlPlane = createMockControlPlane(Date.now(
 
 const patches = (calls: string[]) => calls.filter((call) => call.startsWith('PATCH'));
 
-async function kindsCard() {
+/** The values of the last PATCH. */
+function lastValues(calls: string[]): Record<string, unknown> {
+  const body =
+    patches(calls)
+      .at(-1)
+      ?.replace(/^PATCH \S+ /, '') ?? '{}';
+  return (JSON.parse(body) as { values?: Record<string, unknown> }).values ?? {};
+}
+
+async function eventsCard() {
   const form = await screen.findByRole('form', { name: 'Recording' });
-  return within(form).findByRole('region', { name: 'Events' });
+  const card = await within(form).findByRole('region', { name: 'Events' });
+  await within(card).findByRole('checkbox', { name: 'Detect Motion' });
+  return card;
 }
 
 async function openCamera(user: ReturnType<typeof userEvent.setup>, name: string) {
@@ -58,131 +70,174 @@ async function openCamera(user: ReturnType<typeof userEvent.setup>, name: string
   await user.click(within(panel).getByRole('tab', { name: 'Settings' }));
   const form = await within(panel).findByRole('form', { name: `${name} settings` });
   const card = await within(form).findByRole('region', { name: 'Events' });
+  await within(card).findByRole('checkbox', { name: 'Detect Motion' });
   return { panel, form, card };
 }
+
+const box = (card: HTMLElement, name: string) => within(card).getByRole('checkbox', { name });
 
 beforeEach(() => {
   window.location.hash = '#/settings/recording';
 });
 
-test('the Recording page lists every alarm type the cameras sent, each recorded, and no status report', async () => {
+test('the Recording page has one table: a group per camera source, the kinds seen and known, Detect and Alert, and no status report', async () => {
   renderSettings();
-  const card = await kindsCard();
+  const card = await eventsCard();
+  const table = within(card).getByRole('group', { name: 'Event types' });
 
-  const headings = within(card)
-    .getAllByRole('heading', { level: 3 })
-    .map((heading) => heading.textContent);
-  expect(headings).toContain('Event types');
-  expect(headings).not.toContain('Camera status');
-  // Gate sent its processor load, a restart and a clock sync: diagnostics, which have no switch.
-  const names = within(card)
-    .getAllByRole('checkbox')
-    .map((box) => box.getAttribute('aria-label'))
-    .filter((name) => name?.startsWith('Record '));
-  expect(names).toEqual([
-    'Record Motion',
-    'Record Person',
-    'Record Vehicle',
-    'Record Tamper',
-    'Record Cell motion',
-    'Record Object left behind near the south loading bay gate',
-  ]);
-  expect(within(card).getByText(/status reports are always recorded/)).toBeInTheDocument();
-  for (const kind of ['Motion', 'Person', 'Vehicle', 'Tamper']) {
-    expect(within(card).getByRole('checkbox', { name: `Record ${kind}` })).toBeChecked();
-  }
-  // Motion carries the note about false alarms, and the card says that off means no notifications.
-  expect(within(settingRow(card, 'Motion')).getByText(MOTION_HELP.global)).toBeInTheDocument();
+  // A group per source, never merged, each folding under its chevron; Bullseye's own groups wait
+  // for its detector.
+  const folds = within(table)
+    .getAllByRole('button', { name: /^Fold / })
+    .map((button) => button.getAttribute('aria-label'));
+  expect(folds).toEqual(['Fold Camera alarms', 'Fold Camera analytics']);
+  // The column headers explain themselves.
+  expect(within(table).getByRole('button', { name: 'More about Detect' })).toBeInTheDocument();
+  expect(within(table).getByRole('button', { name: 'More about Alert' })).toBeInTheDocument();
+
+  // Seen kinds (Cell motion), and the known ones no camera sent yet (Line crossing); no status.
+  expect(box(table, 'Detect Cell motion')).toBeChecked();
+  expect(box(table, 'Detect Line crossing')).toBeChecked();
+  expect(within(table).queryByText('CPU usage')).toBeNull();
+  expect(within(table).queryByText('Restart')).toBeNull();
+
+  // The defaults: detections and tamper alert, plain motion does not.
+  expect(box(table, 'Alert Person')).toBeChecked();
+  expect(box(table, 'Alert Line crossing')).toBeChecked();
+  expect(box(table, 'Alert Tamper')).toBeChecked();
+  expect(box(table, 'Alert Motion')).not.toBeChecked();
+  expect(box(table, 'Alert all Camera analytics')).toBeChecked();
+  expect(box(table, 'Alert all Camera alarms')).toHaveProperty('indeterminate', true);
+  expect(box(table, 'Detect all Camera alarms')).toBeChecked();
+
+  // Motion's long note is in its (i).
+  expect(
+    within(settingRow(card, 'Motion')).getByRole('button', { name: 'More about Motion' }),
+  ).toBeInTheDocument();
   expect(MOTION_HELP.global).toContain('for all cameras');
-  expect(within(card).getByText(/^An event type that is not recorded/)).toBeInTheDocument();
-  expect(within(card).getByText(/no timeline marks and no notifications/)).toBeInTheDocument();
+  expect(within(card).getByText(/status reports .* are always recorded/)).toBeInTheDocument();
 });
 
-test('switching Motion off globally is saved as its own setting and offers the default back', async () => {
+test('unticking one kind of a source that alerts on every kind writes its other kinds and keeps the rest of the list', async () => {
   const user = userEvent.setup();
   const { calls } = renderSettings();
-  const card = await kindsCard();
+  const card = await eventsCard();
 
-  await user.click(within(card).getByRole('checkbox', { name: 'Record Motion' }));
+  await user.click(box(card, 'Alert Person'));
+  expect(box(card, 'Alert all Camera analytics')).toHaveProperty('indeterminate', true);
   await user.click(screen.getByRole('button', { name: 'Save' }));
 
   await waitFor(() => {
-    expect(patches(calls).at(-1)).toContain(`"${MOTION}":false`);
+    expect(patches(calls)).toHaveLength(1);
   });
+  const counted = lastValues(calls)['events.counted'] as { source: string; kind?: string }[];
+  expect(
+    counted.filter((item) => item.source === 'onvif_profile_m').map((item) => item.kind),
+  ).toEqual(expect.arrayContaining(['vehicle', 'face', 'plate', 'line_cross', 'intrusion']));
+  expect(counted).not.toContainEqual({ source: 'onvif_profile_m', kind: 'person' });
+  expect(counted).not.toContainEqual({ source: 'onvif_profile_m' });
+  // The tamper entry and Bullseye's own source, which has no rows yet, stay as they were.
+  expect(counted).toContainEqual({ source: 'onvif_profile_t', kind: 'tamper' });
+  expect(counted).toContainEqual({ source: 'server_analytics' });
+
+  // All again: the whole source, kinds a camera sends later too.
+  await user.click(box(card, 'Alert all Camera analytics'));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => {
-    expect(getResetButton(card, 'Motion', /Reset Motion to default: on/)).toBeInTheDocument();
+    expect(patches(calls)).toHaveLength(2);
   });
-  expect(within(card).getByRole('checkbox', { name: 'Record Motion' })).not.toBeChecked();
-  expect(within(card).getByRole('checkbox', { name: 'Record Tamper' })).toBeChecked();
+  expect(lastValues(calls)['events.counted']).toContainEqual({ source: 'onvif_profile_m' });
 });
 
-test('a camera says it uses the global value until it overrides, and the reset goes back to it', async () => {
+test('Alert ticks Detect, unticking Detect clears Alert, and unticking Detect of a kind that does not alert leaves the list alone', async () => {
   const user = userEvent.setup();
-  const box = createMockControlPlane(Date.now());
-  await createApiClient({ fetch: box.fetch }).updateSettings({ values: { [MOTION]: false } });
+  const { calls } = renderSettings();
+  const card = await eventsCard();
+
+  await user.click(box(card, 'Detect Motion'));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(patches(calls)).toHaveLength(1);
+  });
+  expect(lastValues(calls)).toEqual({ [MOTION]: false });
+
+  await user.click(box(card, 'Alert Motion'));
+  expect(box(card, 'Detect Motion')).toBeChecked();
+  await user.click(box(card, 'Detect Tamper'));
+  expect(box(card, 'Alert Tamper')).not.toBeChecked();
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(patches(calls)).toHaveLength(2);
+  });
+  const values = lastValues(calls);
+  expect(values[MOTION]).toBe(true);
+  expect(values[TAMPER]).toBe(false);
+  expect(values['events.counted']).toContainEqual({ source: 'onvif_profile_t', kind: 'motion' });
+  expect(values['events.counted']).not.toContainEqual({
+    source: 'onvif_profile_t',
+    kind: 'tamper',
+  });
+});
+
+test('ticking a box and back is no change, and a kind no camera sent saves only when switched off', async () => {
+  const user = userEvent.setup();
+  const { calls } = renderSettings();
+  const card = await eventsCard();
+
+  await user.click(box(card, 'Alert Person'));
+  await user.click(box(card, 'Alert Person'));
+  await user.click(box(card, 'Detect Audio alarm'));
+  await user.click(box(card, 'Detect Audio alarm'));
+  expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+
+  await user.click(box(card, 'Detect Audio alarm'));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(patches(calls)).toHaveLength(1);
+  });
+  // It did not alert, so the list is left alone.
+  expect(lastValues(calls)).toEqual({ 'events.record.onvif_profile_t.audio_alarm': false });
+});
+
+test('a camera follows the global values until it overrides, and each reset goes back to them', async () => {
+  const user = userEvent.setup();
+  const box0 = createMockControlPlane(Date.now());
+  await createApiClient({ fetch: box0.fetch }).updateSettings({ values: { [MOTION]: false } });
   window.location.hash = '#/settings/cameras';
-  const { calls } = renderSettings(box);
+  const { calls } = renderSettings(box0);
   const { card, panel } = await openCamera(user, 'Gate');
 
-  const motion = () => settingRow(card, 'Motion');
-  expect(within(motion()).getByText('Uses global (Off)')).toBeInTheDocument();
-  expect(within(settingRow(card, 'Tamper')).getByText('Uses global (On)')).toBeInTheDocument();
+  expect(box(card, 'Detect Motion')).not.toBeChecked();
+  expect(box(card, 'Detect Tamper')).toBeChecked();
   expect(resetButton(card, 'Motion')).toBeNull();
-  // On a camera, Motion's note speaks of this camera.
-  expect(within(motion()).getByText(MOTION_HELP.camera)).toBeInTheDocument();
-  expect(MOTION_HELP.camera).toContain('for this camera');
+  expect(within(card).getByText('Alert follows the global setting.')).toBeInTheDocument();
 
-  // The override: Motion on for this camera only.
-  await user.click(within(card).getByRole('checkbox', { name: 'Record Motion' }));
-  expect(within(motion()).queryByText(/Uses global/)).toBeNull();
+  // Alert Motion here: Detect follows, and both are this camera's own.
+  await user.click(box(card, 'Alert Motion'));
+  expect(box(card, 'Detect Motion')).toBeChecked();
   await user.click(within(panel).getByRole('button', { name: 'Save' }));
   await waitFor(() => {
-    expect(patches(calls).at(-1)).toContain(`devices/gate/settings`);
+    expect(patches(calls).at(-1)).toContain('devices/gate/settings');
   });
-  expect(patches(calls).at(-1)).toContain(`"${MOTION}":true`);
+  const values = lastValues(calls);
+  expect(values[MOTION]).toBe(true);
+  expect(values['events.counted']).toContainEqual({ source: 'onvif_profile_t', kind: 'motion' });
   await waitFor(() => {
     expect(
       getResetButton(card, 'Motion', 'Use the global value for Motion: off'),
     ).toBeInTheDocument();
   });
+  expect(within(card).getByText('Alert is set for this camera.')).toBeInTheDocument();
 
-  // The reset: back to the global value, which says so again.
+  // Back to the global values.
   await user.click(getResetButton(card, 'Motion'));
-  expect(within(motion()).getByText('Uses global (Off)')).toBeInTheDocument();
-  expect(within(card).getByRole('checkbox', { name: 'Record Motion' })).not.toBeChecked();
+  await user.click(within(card).getByRole('button', { name: /^Use the global value for Alert/ }));
+  expect(box(card, 'Detect Motion')).not.toBeChecked();
+  expect(box(card, 'Alert Motion')).not.toBeChecked();
   await user.click(within(panel).getByRole('button', { name: 'Save' }));
   await waitFor(() => {
-    expect(patches(calls).at(-1)).toContain(`"inherit":["${MOTION}"]`);
+    expect(patches(calls).at(-1)).toContain('"inherit":[');
   });
-});
-
-test('an alarm type no camera has sent is not listed', async () => {
-  renderSettings();
-  const card = await kindsCard();
-  await within(card).findByRole('checkbox', { name: 'Record Motion' });
-  expect(within(card).queryByRole('checkbox', { name: 'Record Line crossing' })).toBeNull();
-});
-
-test('the alarm types are labelled and ordered by the shared event words, two sources kept apart, and status left out', () => {
-  const classes = new Map([
-    ['onvif_profile_t.vendor.Monitoring/ProcessorUsage', 'status' as const],
-    ['onvif_profile_t.motion', 'alarm' as const],
-    ['onvif_profile_m.person', 'alarm' as const],
-    ['onvif_profile_t.person', 'alarm' as const],
-  ]);
-  const kinds = alarmKinds(
-    [
-      { source: 'onvif_profile_t', kind: 'vendor.Monitoring/ProcessorUsage' },
-      { source: 'onvif_profile_m', kind: 'person' },
-      { source: 'onvif_profile_t', kind: 'motion' },
-      { source: 'onvif_profile_t', kind: 'person' },
-    ],
-    classes,
-  );
-
-  expect(kinds.map((kind) => kind.label)).toEqual([
-    'Motion',
-    'Person (analytics)',
-    'Person (alarm)',
-  ]);
+  expect(patches(calls).at(-1)).toContain(MOTION);
+  expect(patches(calls).at(-1)).toContain('events.counted');
 });

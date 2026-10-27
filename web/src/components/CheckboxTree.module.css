@@ -78,6 +78,68 @@
   padding-left: calc(var(--size-check) + var(--space-2) + var(--space-1));
 }
 
+/* ---------- Columns: further boxes at the right of every row ---------- */
+
+/* The fold chevron keeps its place on every row, so the columns line up under their headers. */
+.foldSpace {
+  flex: none;
+  width: var(--size-check);
+}
+
+@media (pointer: coarse) {
+  .foldSpace {
+    width: var(--size-list-row);
+  }
+}
+
+.head {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-1);
+  padding-bottom: var(--space-1);
+  color: var(--color-text-tertiary-small);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}
+
+.headMain {
+  flex: 1;
+  min-width: 0;
+}
+
+.headLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  white-space: nowrap;
+}
+
+/* A column's box in a 44 px target: two columns fit a 360 px phone beside a wrapping label. */
+.cell {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  width: var(--size-rail-item);
+}
+
+.cellBox {
+  justify-content: center;
+  gap: 0;
+  width: var(--size-rail-item);
+  min-height: var(--size-rail-item);
+}
+
+.cellBox > span:empty {
+  display: none;
+}
+
+/* With columns, a long label wraps instead of ending in an ellipsis. */
+.gridRow .box {
+  white-space: normal;
+  height: auto;
+  min-height: var(--size-list-row);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .chevron {
     transition: none;

@@ -53,14 +53,17 @@ test('turning Motion off for Gate stops its new motion marks and leaves its othe
   expect(await gateSays(page, 'e2e-motion-1', 'onvif_profile_t', 'motion', 4)).toBe(true);
   await expect.poll(() => markedEvents(page)).toBe(before + 1);
 
-  // Motion off for Gate, in its panel; the row said it followed the global value until then.
+  // Motion's Detect off for Gate, in its panel; it follows the global values until then.
   await go(page, '#/settings/cameras');
   await page.getByRole('table', { name: 'Cameras' }).getByRole('button', { name: 'Gate' }).click();
   const panel = page.getByRole('complementary', { name: 'Gate' });
   await panel.getByRole('tab', { name: 'Settings' }).click();
   const kinds = panel.getByRole('region', { name: 'Events' });
-  await expect(kinds.getByText('Uses global (On)').first()).toBeVisible();
-  await kinds.getByRole('checkbox', { name: 'Record Motion' }).uncheck();
+  await expect(kinds.getByText('Alert follows the global setting.')).toBeVisible();
+  await expect(
+    kinds.getByRole('button', { name: 'Use the global value for Motion: on' }),
+  ).toHaveCount(0);
+  await kinds.getByRole('checkbox', { name: 'Detect Motion' }).uncheck();
   await panel.getByRole('button', { name: 'Save' }).click();
   await expect(
     kinds.getByRole('button', { name: 'Use the global value for Motion: on' }),
