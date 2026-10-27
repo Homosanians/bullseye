@@ -81,42 +81,46 @@ test('the buttons replace the joystick once chosen; each is 44 px or more and no
   );
 });
 
-test('a tap nudges once and a press held moves the camera until it is let go, then a Stop', async ({
+const moves = async (page: Page) =>
+  (await sent(page)).filter((line) => line.startsWith('POST move'));
+const stops = async (page: Page) =>
+  (await sent(page)).filter((line) => line.startsWith('POST stop'));
+
+test('a tap is one move and one Stop, never a step, and a press held moves the camera until it is let go with no Stop before', async ({
   page,
   hasTouch,
 }) => {
   await showButtons(page);
   const right = page.getByRole('button', { name: 'Move right', exact: true });
 
-  // A tap.
+  // A tap: the move as the button goes down, the Stop after it.
   if (hasTouch) await right.tap();
   else await right.click();
-  await expect
-    .poll(async () => (await sent(page)).filter((line) => line.startsWith('POST nudge')))
-    .toEqual(['POST nudge {"pan":1,"tilt":0,"zoom":0}']);
-  expect((await sent(page)).some((line) => line.startsWith('POST move'))).toBe(false);
+  await expect.poll(async () => (await stops(page)).length).toBe(1);
+  expect(await moves(page)).toHaveLength(1);
+  expect((await moves(page))[0]).toContain('"pan":0.5');
+  expect((await sent(page)).some((line) => line.startsWith('POST nudge'))).toBe(false);
 
-  // A hold: the pointer stays down longer than a tap.
+  // A hold: the move goes out while the pointer is still down, and is only resent until it comes up.
   const box = await right.boundingBox();
   if (!box) throw new Error('no box');
   const x = box.x + box.width / 2;
   const y = box.y + box.height / 2;
   await page.mouse.move(x, y);
   await page.mouse.down();
-  await expect
-    .poll(async () => (await sent(page)).filter((line) => line.startsWith('POST move')).length, {
-      timeout: 5000,
-    })
-    .toBeGreaterThanOrEqual(1);
-  const first = (await sent(page)).find((line) => line.startsWith('POST move')) ?? '';
+  await expect.poll(async () => (await moves(page)).length, { timeout: 5000 }).toBeGreaterThan(1);
+  const first = (await moves(page))[1] ?? '';
   expect(first).toContain('"pan":0.5');
   expect(first).toContain('"timeoutMs":1000');
+  await page.waitForTimeout(1500);
+  expect(await stops(page)).toHaveLength(1);
   await page.mouse.up();
   // A let-go Stop says so (the box then keeps a tap's shortest move).
   await expect.poll(async () => (await sent(page)).at(-1)).toMatch(/^POST stop([?]letGo=true)?$/);
+  expect(await stops(page)).toHaveLength(2);
 });
 
-test('the arrow keys tap and hold the buttons while the pad has the focus', async ({
+test('the arrow keys press the buttons while the pad has the focus: a move from the key going down, a Stop when it comes up', async ({
   page,
   hasTouch,
 }) => {
@@ -125,9 +129,9 @@ test('the arrow keys tap and hold the buttons while the pad has the focus', asyn
   await page.getByRole('group', { name: 'PTZ buttons' }).focus();
 
   await page.keyboard.press('ArrowUp');
-  await expect
-    .poll(async () => (await sent(page)).filter((line) => line.startsWith('POST nudge')))
-    .toEqual(['POST nudge {"pan":0,"tilt":1,"zoom":0}']);
+  await expect.poll(async () => (await stops(page)).length).toBe(1);
+  expect((await moves(page))[0]).toContain('"tilt":0.5');
+  expect((await sent(page)).some((line) => line.startsWith('POST nudge'))).toBe(false);
 
   await page.keyboard.down('ArrowLeft');
   await expect

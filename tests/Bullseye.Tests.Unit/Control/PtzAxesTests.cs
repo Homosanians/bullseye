@@ -50,7 +50,10 @@ public class PtzAxesTests
 
     [Theory]
     [InlineData(true, false, false, false, 1, 0, 0, PtzNudgeKind.Relative)]
-    [InlineData(true, true, true, true, 0, 1, 1, PtzNudgeKind.Relative)]
+    [InlineData(true, true, false, false, 0, 1, 1, PtzNudgeKind.Relative)]
+    [InlineData(true, true, true, true, 0, 1, 1, PtzNudgeKind.Timed)]
+    [InlineData(true, true, true, true, 1, 0, 0, PtzNudgeKind.Timed)]
+    [InlineData(true, true, false, true, 1, 0, 1, PtzNudgeKind.Relative)]
     [InlineData(true, false, true, true, 0, 0, 1, PtzNudgeKind.Timed)]
     [InlineData(false, false, true, true, 1, 0, 0, PtzNudgeKind.Timed)]
     [InlineData(false, true, true, false, 1, 0, 0, PtzNudgeKind.Timed)]
@@ -58,7 +61,7 @@ public class PtzAxesTests
     [InlineData(false, false, false, true, 1, 0, 0, PtzNudgeKind.Unsupported)]
     [InlineData(false, false, true, false, 0, 0, 1, PtzNudgeKind.Unsupported)]
     [InlineData(true, true, true, true, 0, 0, 0, PtzNudgeKind.Unsupported)]
-    public void A_tap_is_a_relative_step_where_the_camera_has_one_and_a_timed_move_otherwise(bool relativePanTilt, bool relativeZoom, bool continuousPanTilt, bool continuousZoom, double pan, double tilt, double zoom, PtzNudgeKind expected)
+    public void A_nudge_is_a_timed_continuous_move_where_the_camera_has_one_and_a_relative_step_only_otherwise(bool relativePanTilt, bool relativeZoom, bool continuousPanTilt, bool continuousZoom, double pan, double tilt, double zoom, PtzNudgeKind expected)
     {
         PtzNudgeKind kind = PtzNudge.Choose(relativePanTilt, relativeZoom, continuousPanTilt, continuousZoom, pan, tilt, zoom);
 

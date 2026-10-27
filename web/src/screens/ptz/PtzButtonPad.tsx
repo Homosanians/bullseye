@@ -62,9 +62,10 @@ const BUTTONS = [
 type ButtonId = (typeof BUTTONS)[number]['id'];
 
 /**
- * The button pad (`ptz.pad` = buttons): up, down, left and right in a cross, and the lens pair beside it. A press held for a
- * quarter of a second moves the camera at the button's speed until it is let go, and a Stop follows; a shorter press (a tap)
- * nudges it one small step. The arrow keys and plus and minus do the same while the pad has the focus. Every way a press can
+ * The button pad (`ptz.pad` = buttons): up, down, left and right in a cross, and the lens pair beside it. A press moves the
+ * camera at the button's speed from the moment it goes down until it is let go, and the release sends the Stop and nothing
+ * else (a short press still moves for the shortest move). A camera that takes steps only is nudged instead, from the press and
+ * again while it is held. The arrow keys and plus and minus do the same while the pad has the focus. Every way a press can
  * end ends it: the pointer lifted, lost or leaving, the window or the pad losing the focus, the pad turning off.
  */
 export function ButtonPad({
@@ -185,7 +186,7 @@ export function ButtonPad({
         data-dir={button.id}
         disabled={disabled}
         aria-label={button.label}
-        title={`${button.label}: hold to move, tap for a small step`}
+        title={`${button.label}: hold to move, let go to stop`}
         onPointerDown={(event: PointerEvent<HTMLButtonElement>) => {
           if (event.pointerType === 'mouse' && event.button !== 0) return;
           event.preventDefault();
@@ -285,8 +286,8 @@ export function ButtonPad({
         )}
       </div>
       <p id={helpId} className="sr-only">
-        Hold a button to move the camera, tap it for a small step. The arrow keys do the same while
-        this is focused, and plus and minus zoom the lens.{' '}
+        Press and hold a button to move the camera; it moves until you let go. The arrow keys do the
+        same while this is focused, and plus and minus zoom the lens.{' '}
         {control.caps?.home.supported === true ? 'H goes to the home position. ' : ''}Letting go
         stops it. {phone ? PHONE_CENTRE_HINT : CENTRE_HINT}
       </p>

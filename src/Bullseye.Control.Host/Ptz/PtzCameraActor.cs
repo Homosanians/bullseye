@@ -134,6 +134,18 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
     private PtzVelocity _lastSent;
     private long? _lastSentAt;
     private TimeSpan _lastSentTimeout;
+
+    /// <summary>When the send of the last move the camera took began: the camera's own timeout runs from no earlier than this.</summary>
+    private long _lastSendStartedAt;
+
+    /// <summary>The last move the camera took was a held one (sent with the held timeout).</summary>
+    private bool _lastSentHeld;
+
+    /// <summary>A turn took over from a move the camera was slow to answer, which may still land after the new one: the move after the new one is sent, not held back.</summary>
+    private bool _turned;
+
+    /// <summary>The next same move is sent to the camera whatever its refresh says (the old direction of a turn may have landed after the last send).</summary>
+    private bool _refreshDue;
     private ITimer? _deadline;
     private TaskCompletionSource? _interrupt;
     private long _stopSeq;
@@ -806,10 +818,13 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
 
         // The same move again within the minimum interval (a held control resending) is not sent: the camera has it, and what it came for is a longer time,
         // which the watchdog below keeps. A move that differs is not held back by more than the short gap that keeps a flood of changes from reaching the camera.
+        // A held move the camera already has is not sent again until its refresh is due (counted from the start of its send, which is no later than the camera's
+        // own timeout began): the page's resends only keep the watchdog alive, and the camera moves on its long timeout without a gap.
         if (_lastSentAt is { } lastSentAt && _sentMoving)
         {
             TimeSpan since = _time.GetElapsedTime(lastSentAt, started);
-            if (_velocity == _lastSent && newest.Timeout <= _lastSentTimeout && since < _options.MinInterval)
+            bool heldGoingOn = newest.Held && _lastSentHeld && !_refreshDue && _time.GetElapsedTime(_lastSendStartedAt, started) < _options.HeldRefresh;
+            if (_velocity == _lastSent && (heldGoingOn || (newest.Timeout <= _lastSentTimeout && since < _options.MinInterval)))
             {
                 _until = Math.Max(_until, DeadlineOf(newest));
                 ArmDeadline();
@@ -847,6 +862,9 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
             return;
         }
 
+        // The refresh of a held move the camera already has: if it goes unanswered, the camera still has the move before it.
+        bool refresh = _sentMoving && _lastSentHeld && newest.Held && _velocity == _lastSent;
+
         // It may land whether or not the answer comes.
         if (!_sentMoving)
         {
@@ -856,6 +874,7 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
         MarkMoving(true);
         long sendStarted = _time.GetTimestamp();
         PtzVelocity sending = _velocity;
+        TimeSpan cameraTimeout = newest.Held && newest.Timeout < _options.HeldCameraTimeout ? _options.HeldCameraTimeout : newest.Timeout;
         using var preempt = new CancellationTokenSource();
         var current = new SendingMove(preempt, sending);
         Volatile.Write(ref _sendingMove, current);
@@ -867,7 +886,7 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
 
         try
         {
-            await SendBoundedAsync(token => _sendMove(_cameraId, sending, newest.Timeout, token), _options.SendTimeout, preempt.Token).ConfigureAwait(false);
+            await SendBoundedAsync(token => _sendMove(_cameraId, sending, cameraTimeout, token), _options.SendTimeout, preempt.Token).ConfigureAwait(false);
             TimeSpan send = _time.GetElapsedTime(sendStarted);
             newest.Timing = new PtzSendTiming(_time.GetElapsedTime(newest.Created, sendStarted), send);
             ReportSent("move", send);
@@ -876,6 +895,12 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
             _lastSent = sending;
             _lastSentAt = _time.GetTimestamp();
             _lastSentTimeout = newest.Timeout;
+            _lastSendStartedAt = sendStarted;
+            _lastSentHeld = newest.Held;
+
+            // After a turn, the page's next resend puts the camera right if the old direction landed late (the spec's latest wins): it is sent, not held back.
+            _refreshDue = _turned;
+            _turned = false;
             if (!_wantedStopped)
             {
                 _until = Math.Max(_until, DeadlineOf(newest));
@@ -892,8 +917,25 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
             {
                 _extraStops = 1;
             }
+            else
+            {
+                _turned = true;
+            }
 
             newest.Done.TrySetResult(false);
+        }
+        catch (Exception error) when (refresh && error is OperationCanceledException or TimeoutException)
+        {
+            // A refresh the camera was slow to answer (a Dahua's spikes of several seconds): the hold goes on, since the camera still has the move before it for the
+            // rest of its long timeout, and the next resend of the page tries the refresh again. The stop at the end is sent twice, since this one can still arrive.
+            _extraStops = 1;
+            if (!_wantedStopped)
+            {
+                _until = Math.Max(_until, DeadlineOf(newest));
+                ArmDeadline();
+            }
+
+            newest.Done.TrySetResult(true);
         }
         catch (Exception error)
         {
@@ -1265,6 +1307,12 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
     private sealed class MotionCommand(double? pan, double? tilt, double zoom, TimeSpan timeout, long epoch, TimeSpan? grace, long created) : Command
     {
         public TimeSpan? Grace { get; } = grace;
+
+        /// <summary>
+        /// A move a person holds (no grace of its own; a pulse such as a nudge has one): the page resends it to keep the box's watchdog alive, and the camera is sent it
+        /// with <see cref="PtzOptions.HeldCameraTimeout"/>, refreshed every <see cref="PtzOptions.HeldRefresh"/>, so that it moves without a break until the stop.
+        /// </summary>
+        public bool Held => Grace is null;
 
         /// <summary>The clock's timestamp when the move was posted.</summary>
         public long Created { get; } = created;

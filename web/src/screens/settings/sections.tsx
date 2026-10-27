@@ -1244,7 +1244,7 @@ export const PTZ_PAD_CHOICES = [
 ];
 
 export const PTZ_MOVE_MODE_INFO =
-  'How a click on the picture (click to move) and a tap of a button move the camera. Auto takes the best the camera has. Generic is a short move at a speed towards the point; FOV moves by a share of the view, for a camera that has that space; Absolute goes to a position worked out from where the camera points. A mode a camera lacks is refused when chosen for that camera, and is Auto there when chosen for the whole box.';
+  'How a click on the picture (click to move) moves the camera. The PTZ buttons do not use it: they move the camera from the moment one is pressed until it is let go. Auto takes the best the camera has. Generic is a short move at a speed towards the point; FOV moves by a share of the view, for a camera that has that space; Absolute goes to a position worked out from where the camera points. A mode a camera lacks is refused when chosen for that camera, and is Auto there when chosen for the whole box.';
 
 export const PTZ_BUTTON_SPEED_INFO =
   '0.1 to 1: how fast a held PTZ button moves the camera, 1 being the fastest. The joystick goes faster the further you drag it and does not use this.';

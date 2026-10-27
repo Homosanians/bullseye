@@ -495,7 +495,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['ptz.move_mode'] ?? null,
     unit: 'mode',
     description:
-      'How a click on the picture and a tap of a button move the camera: auto (the best the camera has), generic (a short velocity move), fov (a move by a share of the view) or absolute (to a computed position). The foundation of autotracking.',
+      'How a click on the picture moves the camera: auto (the best the camera has), generic (a short velocity move), fov (a move by a share of the view) or absolute (to a computed position). The buttons do not use it: they move the camera from the press to the release. The foundation of autotracking.',
     check: oneOf(['auto', 'generic', 'fov', 'absolute']),
   },
   {

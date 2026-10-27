@@ -71,8 +71,12 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
 
         public int StopAttempts => Volatile.Read(ref _attempts);
 
+        /// <summary>The timeout each move was sent to the camera with, in the order of <see cref="Moves"/>.</summary>
+        public ConcurrentQueue<TimeSpan> Timeouts { get; } = new();
+
         public async Task Move(string id, PtzVelocity velocity, TimeSpan timeout, CancellationToken cancellationToken)
         {
+            Timeouts.Enqueue(timeout);
             Moves.Enqueue(velocity);
 
             // What this move waits for is read before the test is told it began: the test clears it the moment it hears.
@@ -238,15 +242,108 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task The_same_move_after_the_minimum_interval_is_sent_again()
+    public async Task The_same_pulse_after_the_minimum_interval_is_sent_again()
     {
         _options = new PtzOptions { MinInterval = TimeSpan.FromMilliseconds(100), DirectionGap = TimeSpan.Zero, ScriptWait = TimeSpan.FromSeconds(30) };
-        await Actor.MoveAsync(new PtzVelocity(1, 0, 0), Half, 1, CancellationToken.None);
+        await Actor.MoveAsync(new PtzVelocity(1, 0, 0), Half, 1, CancellationToken.None, TimeSpan.Zero);
         _time.Advance(TimeSpan.FromMilliseconds(120));
 
-        await Actor.MoveAsync(new PtzVelocity(1, 0, 0), Half, 1, CancellationToken.None);
+        await Actor.MoveAsync(new PtzVelocity(1, 0, 0), Half, 1, CancellationToken.None, TimeSpan.Zero);
 
         Assert.Equal(2, _camera.Moves.Count);
+        Assert.All(_camera.Timeouts, timeout => Assert.Equal(Half, timeout));
+    }
+
+    [Fact]
+    public async Task A_held_move_goes_to_the_camera_with_the_held_timeout_and_the_pages_resends_reach_it_only_when_its_refresh_is_due()
+    {
+        _options = new PtzOptions { MinInterval = TimeSpan.FromMilliseconds(100), DirectionGap = TimeSpan.Zero, ScriptWait = TimeSpan.FromSeconds(30) };
+        TimeSpan second = TimeSpan.FromSeconds(1);
+        await Actor.MoveAsync(new PtzVelocity(-0.5, 0, 0), second, 1, CancellationToken.None);
+
+        // The page resends every 300 ms; the camera has the move for five seconds and hears nothing more until two have gone.
+        for (int i = 0; i < 6; i++)
+        {
+            await StepAsync(TimeSpan.FromMilliseconds(300));
+            Assert.True(await Actor.MoveAsync(new PtzVelocity(-0.5, 0, 0), second, 1, CancellationToken.None));
+        }
+
+        Assert.Single(_camera.Moves);
+        await StepAsync(TimeSpan.FromMilliseconds(300));
+        await Actor.MoveAsync(new PtzVelocity(-0.5, 0, 0), second, 1, CancellationToken.None);
+
+        Assert.Equal(2, _camera.Moves.Count);
+        Assert.All(_camera.Timeouts, timeout => Assert.Equal(_options.HeldCameraTimeout, timeout));
+        Assert.Equal(0, _camera.StopAttempts);
+    }
+
+    [Fact]
+    public async Task A_ten_second_hold_is_one_move_the_camera_never_runs_out_of_and_no_stop_reaches_it_before_the_release()
+    {
+        _options = new PtzOptions { DirectionGap = TimeSpan.Zero, ScriptWait = TimeSpan.FromSeconds(30) };
+        TimeSpan second = TimeSpan.FromSeconds(1);
+        var sentAt = new List<TimeSpan>();
+        DateTimeOffset began = _time.GetUtcNow();
+        for (TimeSpan held = TimeSpan.Zero; held < TimeSpan.FromSeconds(10); held += TimeSpan.FromMilliseconds(300))
+        {
+            int before = _camera.Moves.Count;
+            await Actor.MoveAsync(new PtzVelocity(0, 0.5, 0), second, 1, CancellationToken.None);
+            if (_camera.Moves.Count > before)
+            {
+                sentAt.Add(_time.GetUtcNow() - began);
+            }
+
+            await StepAsync(TimeSpan.FromMilliseconds(300));
+        }
+
+        Assert.Equal(0, _camera.StopAttempts);
+        Assert.True(Actor.MayBeMoving);
+        // Every send comes well inside the timeout of the one before it: the camera never stops between two.
+        Assert.All(sentAt.Zip(sentAt.Skip(1)), pair => Assert.True(pair.Second - pair.First < _options.HeldCameraTimeout, $"{pair.First} to {pair.Second}"));
+        Assert.True(TimeSpan.FromSeconds(10) - sentAt[^1] < _options.HeldCameraTimeout);
+        Assert.InRange(sentAt.Count, 2, 6);
+
+        await Actor.StopAsync(TimeSpan.Zero, CancellationToken.None);
+        Assert.Equal(1, _camera.Stops);
+    }
+
+    [Fact]
+    public async Task A_hold_whose_resends_stop_is_stopped_after_the_moves_own_time_and_the_grace_even_with_the_long_camera_timeout()
+    {
+        _options = new PtzOptions { DirectionGap = TimeSpan.Zero, ScriptWait = TimeSpan.FromSeconds(30) };
+        await Actor.MoveAsync(new PtzVelocity(1, 0, 0), TimeSpan.FromSeconds(1), 1, CancellationToken.None);
+
+        await StepAsync(TimeSpan.FromMilliseconds(1000));
+        Assert.Equal(0, _camera.Stops);
+        await StepAsync(TimeSpan.FromMilliseconds(300));
+        await StepAsync(TimeSpan.FromMilliseconds(250));
+
+        Assert.Equal(1, _camera.Stops);
+    }
+
+    [Fact]
+    public async Task A_refresh_the_camera_is_slow_to_answer_keeps_the_hold_going_and_the_stop_at_the_end_is_sent_twice()
+    {
+        // The refresh due before the next resend of the page, which keeps the watchdog alive meanwhile.
+        _options = new PtzOptions { DirectionGap = TimeSpan.Zero, ScriptWait = TimeSpan.FromSeconds(30), HeldRefresh = TimeSpan.FromMilliseconds(200) };
+        TimeSpan second = TimeSpan.FromSeconds(1);
+        await Actor.MoveAsync(new PtzVelocity(1, 0, 0), second, 1, CancellationToken.None);
+        await StepAsync(TimeSpan.FromMilliseconds(300));
+
+        _camera.MoveIgnores = new TaskCompletionSource();
+        Task<bool> refresh = Actor.MoveAsync(new PtzVelocity(1, 0, 0), second, 1, CancellationToken.None);
+        await _time.UntilAsync(time => _camera.Moves.Count == 2);
+        await HungAsync();
+        _time.Advance(_options.SendTimeout);
+
+        Assert.True(await refresh.WaitAsync(TimeSpan.FromSeconds(30)));
+        Assert.Equal(0, _camera.StopAttempts);
+        Assert.True(Actor.MayBeMoving);
+        _camera.MoveIgnores.SetResult();
+
+        await Actor.StopAsync(TimeSpan.Zero, CancellationToken.None);
+        await StepAsync(_options.TickInterval);
+        Assert.Equal(2, _camera.Stops);
     }
 
     [Fact]

@@ -228,7 +228,7 @@ public static class SettingCatalog
         SettingPaths.PtzButtonSpeed, GlobalAndCamera, "speed", "How fast a held PTZ button moves the camera, 0.1 to 1; the joystick does not use it.");
 
     public static SettingInfo PtzMoveMode { get; } = new(
-        SettingPaths.PtzMoveMode, GlobalAndCamera, "mode", "How a click on the picture and a tap of a button move the camera: auto (the best the camera has), generic (a short velocity move), fov (a move by a share of the view) or absolute (to a computed position). The foundation of autotracking.");
+        SettingPaths.PtzMoveMode, GlobalAndCamera, "mode", "How a click on the picture moves the camera: auto (the best the camera has), generic (a short velocity move), fov (a move by a share of the view) or absolute (to a computed position). The buttons do not use it: they move the camera from the press to the release. The foundation of autotracking.");
 
     public static SettingInfo RetentionStrategy { get; } = new(
         SettingPaths.RetentionStrategy, GlobalOnly, "strategy", "How footage ages out: automatically by space (the server shares the disk by each camera's bitrate), or after a fixed number of days.");

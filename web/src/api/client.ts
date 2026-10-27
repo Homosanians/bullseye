@@ -274,7 +274,7 @@ export interface ApiClient {
   /** Brings the point clicked, `x` and `y` in 0..1 from the top left, to the middle of the picture. */
   centerPtz(deviceId: string, request: PtzCenterRequest): Promise<PtzAction>;
   zoomPtz(deviceId: string, request: PtzZoomRequest): Promise<PtzAction>;
-  /** A tap of a pad button: a small step. Which kind of move it was is the answer's `method`. */
+  /** A nudge: a short timed move on a camera that moves continuously, a small step on one that takes steps only (the pad buttons of such a camera, the axis test). Which kind of move it was is the answer's `method`. */
   nudgePtz(deviceId: string, request: PtzNudgeRequest): Promise<PtzAction>;
   /** Reads the camera's presets now: ask when the panel opens. */
   listPtzPresets(deviceId: string): Promise<PtzPresets>;

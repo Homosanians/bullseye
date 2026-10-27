@@ -1,6 +1,9 @@
 /*
  * A held PTZ control, as the server wants it: a continuous move that is resent while the control is held and
- * that the camera drops by itself after `MOVE_TIMEOUT_MS` if the client vanishes. The client never sends faster
+ * that the server stops by itself after `MOVE_TIMEOUT_MS` if the client vanishes. The resends only keep the server's
+ * watchdog alive: the camera hears one move, refreshed by the server, and moves without a break until the Stop. The first
+ * move goes out in the same call that sets it, when the rate allows (a press moves the camera from the moment it goes
+ * down). The client never sends faster
  * than eight a second (a new direction goes out as soon as the gap since the last one allows, and when the move
  * before it has answered), and a Stop goes out at once, never behind a move that is still in flight.
  *
@@ -117,8 +120,15 @@ export class PtzHold {
     }
     if (!this.moving) this.generation += 1;
     this.moving = true;
-    // The change goes out as soon as the rate allows; the timer then goes on resending it.
-    this.arm(Math.max(0, MIN_GAP_MS - (Date.now() - this.lastMoveAt)));
+    // The change goes out as soon as the rate allows (now, when it does: a press moves the camera from the moment it goes down); the timer then goes
+    // on resending it.
+    const wait = MIN_GAP_MS - (Date.now() - this.lastMoveAt);
+    if (wait <= 0) {
+      this.clear();
+      this.tick();
+      return;
+    }
+    this.arm(wait);
   }
 
   /**
@@ -220,6 +230,7 @@ export class PtzHold {
     const generation = this.generation;
     const signal = AbortSignal.timeout(MOVE_TIMEOUT_MS);
     this.lastMoveAt = Date.now();
+    const first = this.firstSentAt === null;
     this.firstSentAt ??= this.lastMoveAt;
     this.pending = true;
     this.waiting = false;
@@ -230,7 +241,25 @@ export class PtzHold {
         this.arm(Math.max(0, MIN_GAP_MS - (Date.now() - this.lastMoveAt)));
       }
     };
-    this.sender.move({ ...vector, timeoutMs: MOVE_TIMEOUT_MS }, signal).then(
+    const sent = this.sender.move({ ...vector, timeoutMs: MOVE_TIMEOUT_MS }, signal);
+    // The let-go Stop of the hold waits for its first move to answer (a quick tap's Stop must not reach the box before its move does, or the
+    // box would stop a camera at rest and then start it), but never past that move's own abort.
+    if (first) {
+      const waiting = Promise.race([
+        sent.then(
+          () => undefined,
+          () => undefined,
+        ),
+        new Promise<void>((resolve) => {
+          setTimeout(resolve, MOVE_TIMEOUT_MS);
+        }),
+      ]);
+      this.tapMove = waiting;
+      void waiting.then(() => {
+        if (this.tapMove === waiting) this.tapMove = null;
+      });
+    }
+    sent.then(
       () => {
         settled();
         this.onOk();
