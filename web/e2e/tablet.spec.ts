@@ -44,9 +44,7 @@ test('held upright the one-camera view stacks, with the scroller on its side', a
   expect(picture?.width).toBeGreaterThan(600);
 });
 
-test('the live grid shows one to three to a row, as its box beside the cards holds tiles of 200 px', async ({
-  page,
-}) => {
+test('the live grid shows two or three to a row', async ({ page }) => {
   await page.goto('./#/live');
   const tiles = page.getByRole('list', { name: 'Cameras' }).locator('figure');
   await expect(tiles.first()).toBeVisible();
@@ -54,7 +52,7 @@ test('the live grid shows one to three to a row, as its box beside the cards hol
     all.slice(0, 6).map((tile) => Math.round(tile.getBoundingClientRect().y)),
   );
   const inFirstRow = boxes.filter((y) => y === boxes[0]).length;
-  expect(inFirstRow).toBeGreaterThanOrEqual(1);
+  expect(inFirstRow).toBeGreaterThanOrEqual(2);
   expect(inFirstRow).toBeLessThanOrEqual(3);
 });
 
