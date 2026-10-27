@@ -60,9 +60,7 @@ test('hovering a timeline mark shows its picture, and expanding shows the strip'
 test.describe('at 360 px', () => {
   test.use({ viewport: { width: 360, height: 780 } });
 
-  test('the strip under the scale on its side fits without a sideways scroll', async ({
-    page,
-  }) => {
+  test('the strip under the scale on its side fits without a sideways scroll', async ({ page }) => {
     await page.goto('./#/live/gate');
     await expect(page.getByRole('slider', { name: 'Time on the scale' })).toHaveAttribute(
       'aria-orientation',
