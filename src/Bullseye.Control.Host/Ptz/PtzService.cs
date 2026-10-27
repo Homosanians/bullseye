@@ -195,7 +195,8 @@ public sealed partial class PtzService(
         var offer = new PtzOffer(
             Move: move && node.ContinuousPanTilt,
             Zoom: move && node.ContinuousZoom,
-            Center: move && node.RelativePanTilt,
+            // Click to move needs a relative move, or a continuous one for its pulse (PTZ round 2).
+            Center: move && (node.RelativePanTilt || node.ContinuousPanTilt),
             Presets: hasPtz,
             SavePreset: hasPtz && storage is not null,
             SaveStorage: hasPtz ? storage : null,
@@ -234,17 +235,25 @@ public sealed partial class PtzService(
         (double sentPan, double sentTilt) = AxesOf(cameraId).Apply(pan, tilt);
         TimeSpan prepare = time.GetElapsedTime(begun);
         (bool sent, PtzSendTiming timing) = await ThroughActorAsync(WithActorAsync(cameraId, actor => actor.MoveTimedAsync(new PtzVelocity(sentPan, sentTilt, zoom), timeout, lease.Epoch, cancellationToken)), PtzOperation.Move).ConfigureAwait(false);
+        ControlLog.PtzMoveTimed(_logger, cameraId, (long)prepare.TotalMilliseconds, (long)timing.Queue.TotalMilliseconds, (long)timing.Send.TotalMilliseconds, sent);
         return new PtzActionResult(true, false, sent ? "The camera was told to move. It stops by itself when the commands stop." : "A newer move took the place of this one.", Superseded: !sent, Timing: new PtzTiming(prepare, timing.Queue, timing.Send));
     }
 
-    public async Task<PtzActionResult> StopAsync(string cameraId, PtzHolder holder, CancellationToken cancellationToken)
+    /// <summary>A stop that goes at once (an exit, a tab closing).</summary>
+    public Task<PtzActionResult> StopAsync(string cameraId, PtzHolder holder, CancellationToken cancellationToken) => StopAsync(cameraId, holder, false, cancellationToken);
+
+    /// <summary>
+    /// A stop. <paramref name="letGo"/>: a person letting go of a control, which moves a tap at least <see cref="PtzOptions.MinMove"/> from its first send;
+    /// any other stop goes at once.
+    /// </summary>
+    public async Task<PtzActionResult> StopAsync(string cameraId, PtzHolder holder, bool letGo, CancellationToken cancellationToken)
     {
         long begun = time.GetTimestamp();
         _ = Camera(cameraId);
         await LeaseAsync(cameraId, holder, PtzLeases.ManualPriority, cancellationToken).ConfigureAwait(false);
         TimeSpan prepare = time.GetElapsedTime(begun);
         long waiting = time.GetTimestamp();
-        await ThroughActorAsync(WithActorVoidAsync(cameraId, actor => actor.StopAsync(cancellationToken)), PtzOperation.Stop).ConfigureAwait(false);
+        await ThroughActorAsync(WithActorVoidAsync(cameraId, actor => actor.StopAsync(letGo ? options.MinMove : TimeSpan.Zero, cancellationToken)), PtzOperation.Stop).ConfigureAwait(false);
         leases.Stop(cameraId, holder);
         return new PtzActionResult(true, false, "The camera was told to stop.", Timing: new PtzTiming(prepare, TimeSpan.Zero, time.GetElapsedTime(waiting)));
     }
@@ -270,9 +279,27 @@ public sealed partial class PtzService(
             pan,
             tilt,
             zoom);
+        // A move mode other than auto (PTZ round 2) decides a step of pan and tilt as it decides a click to move.
+        PtzMoveMode mode = EffectiveMoveMode(cameraId, StepSpaces(node, caps));
+        if (mode != PtzMoveMode.Auto && zoom == 0)
+        {
+            PtzStepKind step = PtzStepChoice.Choose(mode, StepSpaces(node, caps));
+            if (step == PtzStepKind.Absolute)
+            {
+                return await AbsoluteStepAsync(cameraId, camera, 0.5 + (PtzNudge.Step * Math.Clamp(pan, -1, 1)), 0.5 - (PtzNudge.Step * Math.Clamp(tilt, -1, 1)), cancellationToken).ConfigureAwait(false);
+            }
+
+            kind = step switch
+            {
+                PtzStepKind.Pulse => PtzNudgeKind.Timed,
+                PtzStepKind.Fov => PtzNudgeKind.Relative,
+                _ => PtzNudgeKind.Unsupported,
+            };
+        }
+
         if (kind == PtzNudgeKind.Unsupported)
         {
-            throw PtzProblemException.Unsupported("This camera can't be nudged", "It takes neither a relative nor a continuous move for that.");
+            throw PtzProblemException.Unsupported("This camera can't be nudged", mode == PtzMoveMode.Auto ? "It takes neither a relative nor a continuous move for that." : "It does not support the move mode chosen for it. Choose another in its PTZ settings, or auto.");
         }
 
         (double sentPan, double sentTilt) = AxesOf(cameraId).Apply(pan, tilt);
@@ -283,16 +310,17 @@ public sealed partial class PtzService(
             // Ended by the camera's own timeout and, a moment later, by the stop of the camera's loop, which counts from the camera's answer.
             TimeSpan prepared = time.GetElapsedTime(begun);
             (bool timedSent, PtzSendTiming timed) = await ThroughActorAsync(
-                WithActorAsync(cameraId, actor => actor.MoveTimedAsync(new PtzVelocity(sentPan, sentTilt, zoom), TimeSpan.FromMilliseconds(PtzNudge.TimedMilliseconds), lease.Epoch, cancellationToken, TimeSpan.Zero)),
+                WithActorAsync(cameraId, actor => actor.MoveTimedAsync(new PtzVelocity(sentPan * PtzNudge.TimedSpeed, sentTilt * PtzNudge.TimedSpeed, zoom * PtzNudge.TimedSpeed), TimeSpan.FromMilliseconds(PtzNudge.TimedMilliseconds), lease.Epoch, cancellationToken, TimeSpan.Zero)),
                 PtzOperation.Move).ConfigureAwait(false);
-            return new PtzActionResult(true, false, timedSent ? "The camera was told to move for a quarter of a second." : "A newer move took the place of this one.", Superseded: !timedSent, Method: "timed", Timing: new PtzTiming(prepared, timed.Queue, timed.Send));
+            return new PtzActionResult(true, false, timedSent ? "The camera was told to move for a moment." : "A newer move took the place of this one.", Superseded: !timedSent, Method: "timed", Timing: new PtzTiming(prepared, timed.Queue, timed.Send));
         }
 
-        using PtzScriptHandle script = await ScriptAsync(cameraId, cancellationToken).ConfigureAwait(false);
+        using PtzScriptHandle script = await ScriptAsync(cameraId, cancellationToken, yieldsToMoves: true).ConfigureAwait(false);
         PtzCenterPlan plan = PtzGeometry.Nudge(sentPan, sentTilt, zoom, Spaces(node), zoomLevel: null)
             ?? throw PtzProblemException.Unsupported("This camera can't be nudged", "It has no relative move for pan and tilt.");
         TimeSpan prepare = time.GetElapsedTime(begun);
         long sending = time.GetTimestamp();
+        ControlLog.PtzStepSent(_logger, cameraId, "relative", plan.Pan, plan.Tilt, plan.Zoom, plan.Fov ? PtzMessages.PanTiltFovSpace : node.RelativePanTiltSpace ?? PtzMessages.PanTiltTranslationGeneric);
         await CallAsync(cameraId, PtzOperation.Move, token => ptz.RelativeMoveAsync(new PtzRelativeMove(plan.Pan, plan.Tilt, plan.Zoom, plan.Fov), token), script.Token).ConfigureAwait(false);
         TimeSpan send = time.GetElapsedTime(sending);
         Sent(cameraId, "nudge", send);
@@ -323,36 +351,50 @@ public sealed partial class PtzService(
         return new PtzActionResult(true, false, sent ? "The camera was told to zoom." : "A newer move took the place of this one.", Superseded: !sent);
     }
 
-    /// <summary>Click-to-center: <paramref name="x"/> and <paramref name="y"/> are the point of the picture, 0..1 from the top left.</summary>
+    /// <summary>
+    /// Click to move (click-to-center): <paramref name="x"/> and <paramref name="y"/> are the point of the picture, 0..1 from the top left, which is brought to the
+    /// middle. How depends on the camera's move mode (<c>ptz.move_mode</c>, PTZ round 2): a relative move in the field-of-view space, a calibrated relative move, a
+    /// short continuous pulse towards the point, or an absolute move to the worked-out position. The answer's method says which (<c>fov</c>, <c>proportional</c>,
+    /// <c>pulse</c>, <c>absolute</c>).
+    /// </summary>
     public async Task<PtzActionResult> CenterAsync(string cameraId, PtzHolder holder, double x, double y, double? zoomStep, CancellationToken cancellationToken)
     {
         CameraRecord camera = Camera(cameraId);
         PtzCapabilities caps = Effective(camera, store.Capabilities(cameraId) ?? PtzCapabilities.Untested);
         RequireCanMove(caps);
-        await LeaseAsync(cameraId, holder, PtzLeases.ManualPriority, cancellationToken).ConfigureAwait(false);
+        PtzLease lease = await LeaseAsync(cameraId, holder, PtzLeases.ManualPriority, cancellationToken).ConfigureAwait(false);
+        IPtz opened = await OpenAsync(camera, PtzOperation.Center, cancellationToken).ConfigureAwait(false);
+        PtzMoveMode mode = EffectiveMoveMode(cameraId, StepSpaces(opened.Node, caps));
+        PtzStepKind kind = PtzStepChoice.Choose(mode, StepSpaces(opened.Node, caps));
+        switch (kind)
+        {
+            case PtzStepKind.Unsupported:
+                throw PtzProblemException.Unsupported(
+                    "This camera can't move that way",
+                    mode == PtzMoveMode.Auto ? "It has no relative, continuous or absolute move for pan and tilt." : "It does not support the move mode chosen for it. Choose another in its PTZ settings, or auto.");
+            case PtzStepKind.Pulse:
+                return await PulseAsync(cameraId, x, y, lease, cancellationToken).ConfigureAwait(false);
+            case PtzStepKind.Absolute:
+                return await AbsoluteStepAsync(cameraId, camera, x, y, cancellationToken).ConfigureAwait(false);
+            default:
+                break;
+        }
 
         // A script of the camera's loop: whatever was moving it has been stopped when this starts.
-        using PtzScriptHandle script = await ScriptAsync(cameraId, cancellationToken).ConfigureAwait(false);
+        using PtzScriptHandle script = await ScriptAsync(cameraId, cancellationToken, yieldsToMoves: true).ConfigureAwait(false);
         cancellationToken = script.Token;
         IPtz ptz = await OpenAsync(camera, PtzOperation.Center, cancellationToken).ConfigureAwait(false);
         PtzNode node = ptz.Node;
-        double? zoomLevel = null;
-        if (caps.CanReportPosition && node.AbsoluteZoom is { Width: > 0 } zoomRange)
-        {
-            PtzStatus? status = await TryStatusAsync(cameraId, ptz, cancellationToken).ConfigureAwait(false);
-            if (status?.Position?.Zoom is { } zoom)
-            {
-                zoomLevel = (zoom - zoomRange.Min) / zoomRange.Width;
-            }
-        }
-
-        PtzCenterPlan? plan = PtzGeometry.Center(x, y, zoomStep, Spaces(node), zoomLevel);
+        double? zoomLevel = await ZoomLevelAsync(cameraId, ptz, caps, cancellationToken).ConfigureAwait(false);
+        PtzRelativeSpaces spaces = kind == PtzStepKind.Fov ? Spaces(node) : Spaces(node) with { FovPan = null, FovTilt = null, FovZoom = null };
+        PtzCenterPlan? plan = PtzGeometry.Center(x, y, zoomStep, spaces, zoomLevel);
         if (plan is null)
         {
             throw PtzProblemException.Unsupported("This camera can't center on a point", "It has no relative move for pan and tilt.");
         }
 
         (double centerPan, double centerTilt) = AxesOf(cameraId).Apply(plan.Pan, plan.Tilt);
+        ControlLog.PtzStepSent(_logger, cameraId, "relative", centerPan, centerTilt, plan.Zoom, plan.Fov ? PtzMessages.PanTiltFovSpace : node.RelativePanTiltSpace ?? PtzMessages.PanTiltTranslationGeneric);
         await CallAsync(cameraId, PtzOperation.Center, token => ptz.RelativeMoveAsync(new PtzRelativeMove(centerPan, centerTilt, plan.Zoom, plan.Fov), token), cancellationToken).ConfigureAwait(false);
         string how = plan.Fov
             ? "The move used the camera's field-of-view space."
@@ -365,6 +407,88 @@ public sealed partial class PtzService(
         }
 
         return new PtzActionResult(true, false, how, Method: plan.Method);
+    }
+
+    /// <summary>A click to move as a short continuous move towards the point (the generic mode, or a camera with no relative move): through the camera's loop, as a nudge.</summary>
+    private async Task<PtzActionResult> PulseAsync(string cameraId, double x, double y, PtzLease lease, CancellationToken cancellationToken)
+    {
+        if (PtzGeometry.Pulse(x, y) is not { } pulse)
+        {
+            return new PtzActionResult(true, true, "That point is already the middle of the picture.", Method: "pulse");
+        }
+
+        (double pan, double tilt) = AxesOf(cameraId).Apply(pulse.Pan, pulse.Tilt);
+        (bool sent, PtzSendTiming timing) = await ThroughActorAsync(
+            WithActorAsync(cameraId, actor => actor.MoveTimedAsync(new PtzVelocity(pan, tilt, 0), pulse.Length, lease.Epoch, cancellationToken, TimeSpan.Zero)),
+            PtzOperation.Center).ConfigureAwait(false);
+        return new PtzActionResult(
+            true,
+            false,
+            sent ? "The camera was moved towards the point for a moment; how far it goes varies by camera." : "A newer move took the place of this one.",
+            Superseded: !sent,
+            Method: "pulse",
+            Timing: new PtzTiming(TimeSpan.Zero, timing.Queue, timing.Send));
+    }
+
+    /// <summary>A click to move as an absolute move (the absolute mode): where the camera points now, plus the calibrated offset, in its absolute space.</summary>
+    private async Task<PtzActionResult> AbsoluteStepAsync(string cameraId, CameraRecord camera, double x, double y, CancellationToken cancellationToken)
+    {
+        using PtzScriptHandle script = await ScriptAsync(cameraId, cancellationToken, yieldsToMoves: true).ConfigureAwait(false);
+        cancellationToken = script.Token;
+        IPtz ptz = await OpenAsync(camera, PtzOperation.Center, cancellationToken).ConfigureAwait(false);
+        PtzNode node = ptz.Node;
+        PtzStatus? status = await TryStatusAsync(cameraId, ptz, cancellationToken).ConfigureAwait(false);
+        if (status?.Position is not { } position || node.AbsolutePan is not { } panRange || node.AbsoluteTilt is not { } tiltRange)
+        {
+            throw PtzProblemException.Unsupported("This camera can't move to a worked-out position", "It does not say where it points, so the absolute move mode has nothing to start from. Choose another move mode.");
+        }
+
+        double? zoomLevel = position.Zoom is { } zoom && node.AbsoluteZoom is { Width: > 0 } zoomRange ? (zoom - zoomRange.Min) / zoomRange.Width : null;
+        (double right, double up) = AxesOf(cameraId).Apply(x - 0.5, 0.5 - y);
+        PtzPoint target = PtzGeometry.Absolute(0.5 + right, 0.5 - up, Point(position), new PtzSpan(panRange.Min, panRange.Max), new PtzSpan(tiltRange.Min, tiltRange.Max), zoomLevel)
+            ?? throw PtzProblemException.Unsupported("This camera can't move to a worked-out position", "It does not report its pan and tilt.");
+        ControlLog.PtzStepSent(_logger, cameraId, "absolute", target.Pan, target.Tilt, null, node.AbsolutePanTiltSpace ?? PtzMessages.PanTiltPositionGeneric);
+        await CallAsync(cameraId, PtzOperation.Center, call => ptz.AbsoluteMoveAsync(new PtzPosition(target.Pan, target.Tilt, null), call), cancellationToken).ConfigureAwait(false);
+        return new PtzActionResult(true, false, "The camera was sent to the position worked out from where it pointed; how far it goes varies by camera.", Position: target, Method: "absolute");
+    }
+
+    /// <summary>The zoom as a share of its range, for a camera that reports where it points; null when it does not say.</summary>
+    private async Task<double?> ZoomLevelAsync(string cameraId, IPtz ptz, PtzCapabilities caps, CancellationToken cancellationToken)
+    {
+        if (!caps.CanReportPosition || ptz.Node.AbsoluteZoom is not { Width: > 0 } zoomRange)
+        {
+            return null;
+        }
+
+        PtzStatus? status = await TryStatusAsync(cameraId, ptz, cancellationToken).ConfigureAwait(false);
+        return status?.Position?.Zoom is { } zoom ? (zoom - zoomRange.Min) / zoomRange.Width : null;
+    }
+
+    /// <summary>
+    /// What the camera has for moves by an amount, from its node's spaces. Absolute counts only where the camera can say where it points (the test found so, or
+    /// it has not been tested: the move then says what it found).
+    /// </summary>
+    private static PtzStepSpaces StepSpaces(PtzNode node, PtzCapabilities caps) => new(
+        Fov: node.HasFovPanTilt,
+        Relative: node.RelativePan is not null && node.RelativeTilt is not null,
+        Continuous: node.ContinuousPan is not null,
+        Absolute: node.CanAbsolute && (caps.CanReportPosition || !caps.Tested));
+
+    /// <summary>
+    /// The mode a move by an amount uses on this camera (review of round 2, I3): the camera's own choice as it is (a mode it lacks is then refused in plain
+    /// words), but a global default it lacks falls back to auto, so that one box-wide choice never turns every tap of a camera without that space into an error.
+    /// </summary>
+    private PtzMoveMode EffectiveMoveMode(string cameraId, PtzStepSpaces spaces)
+    {
+        if (settings is null)
+        {
+            return PtzMoveMode.Auto;
+        }
+
+        ResolvedSettings resolved = settings.Resolve(cameraId);
+        PtzMoveMode mode = resolved.Settings.PtzMoveMode;
+        bool own = resolved.Sources.TryGetValue(SettingPaths.PtzMoveMode, out SettingSource source) && source.Layer == SettingLayer.Camera;
+        return own || PtzStepChoice.Choose(mode, spaces) != PtzStepKind.Unsupported ? mode : PtzMoveMode.Auto;
     }
 
     // ---- presets
@@ -515,7 +639,7 @@ public sealed partial class PtzService(
         RequireKey(key);
         PtzCapabilities caps = Effective(camera, store.Capabilities(cameraId) ?? PtzCapabilities.Untested);
         await LeaseAsync(cameraId, holder, PtzLeases.ManualPriority, cancellationToken).ConfigureAwait(false);
-        using PtzScriptHandle script = await ScriptAsync(cameraId, cancellationToken).ConfigureAwait(false);
+        using PtzScriptHandle script = await ScriptAsync(cameraId, cancellationToken, yieldsToMoves: true).ConfigureAwait(false);
         cancellationToken = script.Token;
         IPtz ptz = await OpenAsync(camera, PtzOperation.GoToPreset, cancellationToken).ConfigureAwait(false);
 
@@ -547,7 +671,7 @@ public sealed partial class PtzService(
         CameraRecord camera = Camera(cameraId);
         PtzCapabilities caps = Effective(camera, store.Capabilities(cameraId) ?? PtzCapabilities.Untested);
         await LeaseAsync(cameraId, holder, priority, cancellationToken).ConfigureAwait(false);
-        using PtzScriptHandle script = await ScriptAsync(cameraId, cancellationToken).ConfigureAwait(false);
+        using PtzScriptHandle script = await ScriptAsync(cameraId, cancellationToken, yieldsToMoves: true).ConfigureAwait(false);
         cancellationToken = script.Token;
         IPtz ptz = await OpenAsync(camera, PtzOperation.GoHome, cancellationToken).ConfigureAwait(false);
         return await GoHomeCoreAsync(cameraId, ptz, caps, cancellationToken).ConfigureAwait(false);
@@ -812,13 +936,20 @@ public sealed partial class PtzService(
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(limit.Token, cancellationToken);
         try
         {
-            return await call(linked.Token).ConfigureAwait(false);
+            T answer = await call(linked.Token).ConfigureAwait(false);
+            sessions.Answered(cameraId);
+            return answer;
         }
         catch (OnvifException error)
         {
             if (error.IsLoginRefused || error.Failure == OnvifFailure.Unreachable)
             {
                 sessions.Invalidate(cameraId);
+            }
+            else
+            {
+                // A session opened from a kept plan that the camera turns down at once no longer holds (PTZ round 2).
+                sessions.Failed(cameraId);
             }
 
             throw Map(error, operation);
@@ -950,41 +1081,31 @@ public sealed partial class PtzService(
     }
 
     /// <summary>What the actor sends for a move: through the camera's session, scaled to what its node takes.</summary>
+    /// <summary>
+    /// What the actor sends for a move: through the camera's session, scaled to what its node takes. A send that is given up on (too slow, or a stop took its
+    /// place) keeps the session: the HTTP client drops that one connection itself, and reopening the session is five requests at the camera's pace, which was
+    /// where the five to ten second waits came from (PTZ round 2). A refused login and an unreachable camera still drop it (<see cref="CallAsync{T}"/>).
+    /// </summary>
     private async Task SendMotionAsync(string cameraId, PtzVelocity velocity, TimeSpan timeout, CancellationToken cancellationToken)
     {
-        try
-        {
-            IPtz ptz = await OpenAsync(Camera(cameraId), PtzOperation.Move, cancellationToken).ConfigureAwait(false);
-            PtzNode node = ptz.Node;
-            double pan = Scale(velocity.Pan, node.ContinuousPan);
-            double tilt = Scale(velocity.Tilt, node.ContinuousTilt ?? node.ContinuousPan);
-            double zoom = Scale(velocity.Zoom, node.ContinuousZoom);
-            await CallAsync(cameraId, PtzOperation.Move, call => ptz.ContinuousMoveAsync(pan, tilt, zoom, timeout, call), cancellationToken).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            // Given up on: the connection may be stuck, and the next send starts a new one.
-            sessions.Invalidate(cameraId);
-            throw;
-        }
+        IPtz ptz = await OpenAsync(Camera(cameraId), PtzOperation.Move, cancellationToken).ConfigureAwait(false);
+        PtzNode node = ptz.Node;
+        double pan = Scale(velocity.Pan, node.ContinuousPan);
+        double tilt = Scale(velocity.Tilt, node.ContinuousTilt ?? node.ContinuousPan);
+        double zoom = Scale(velocity.Zoom, node.ContinuousZoom);
+        ControlLog.PtzVelocitySent(_logger, cameraId, pan, tilt, zoom, node.ContinuousPanTiltSpace ?? "-");
+        await CallAsync(cameraId, PtzOperation.Move, call => ptz.ContinuousMoveAsync(pan, tilt, zoom, timeout, call), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Has the camera's session ready for the actor's next send, so that opening it (which has its own limit) is no part of a send's time.</summary>
     private async Task PrepareAsync(string cameraId, CancellationToken cancellationToken) =>
         _ = await OpenAsync(Camera(cameraId), PtzOperation.Move, cancellationToken).ConfigureAwait(false);
 
+    /// <summary>A stop, through the camera's session; as with a move, a stop given up on keeps the session.</summary>
     private async Task SendStopToCameraAsync(string cameraId, CancellationToken cancellationToken)
     {
-        try
-        {
-            IPtz ptz = await OpenAsync(Camera(cameraId), PtzOperation.Stop, cancellationToken).ConfigureAwait(false);
-            await CallAsync(cameraId, PtzOperation.Stop, call => ptz.StopAsync(true, true, call), cancellationToken).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            sessions.Invalidate(cameraId);
-            throw;
-        }
+        IPtz ptz = await OpenAsync(Camera(cameraId), PtzOperation.Stop, cancellationToken).ConfigureAwait(false);
+        await CallAsync(cameraId, PtzOperation.Stop, call => ptz.StopAsync(true, true, call), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>What the actor did, in the words of the API: a send that was given up on is a camera that does not answer.</summary>
@@ -1021,8 +1142,8 @@ public sealed partial class PtzService(
     /// </summary>
     public void SessionEnded(string userId)
     {
-        PtzHolder holder = PtzHolder.Session(userId);
-        foreach (string cameraId in leases.HeldBy(holder))
+        // Every tab of the person; not their PTZ test, which finishes and puts the camera back by itself, as it did before tabs were told apart.
+        foreach ((string cameraId, PtzHolder holder) in leases.HeldByOwner(PtzHolderKind.Session, userId).Where(held => held.Holder.Client != PtzHolder.TestClient))
         {
             try
             {
@@ -1168,16 +1289,20 @@ public sealed partial class PtzService(
 
         PtzLease held = result.Held!;
         int seconds = Math.Max(1, (int)Math.Ceiling((held.ExpiresAt - time.GetUtcNow()).TotalSeconds));
-        string by = held.Holder.Kind switch
+        // Who holds it, in words that are true (PTZ round 2): "another user" only for another person; the person's own PTZ test is said as such.
+        bool test = held.Holder is { Kind: PtzHolderKind.Session, Client: PtzHolder.TestClient };
+        string by = test ? "test" : held.Holder.Kind switch
         {
             PtzHolderKind.Session => "person",
             PtzHolderKind.Rule => "rule",
             _ => "system",
         };
-        string title = held.Holder.Kind switch
+        string title = by switch
         {
-            PtzHolderKind.Session => "Someone else is controlling this camera",
-            PtzHolderKind.Rule => "A rule is controlling this camera",
+            "test" => "The PTZ test is running on this camera",
+            "person" when held.Holder.SameOwner(holder) => "You are controlling this camera in another tab",
+            "person" => "Someone else is controlling this camera",
+            "rule" => "A rule is controlling this camera",
             _ => "The server is moving this camera",
         };
         throw new PtzProblemException(
@@ -1185,14 +1310,61 @@ public sealed partial class PtzService(
             Problems.PtzBusy,
             title,
             $"Try again in {seconds} second{(seconds == 1 ? string.Empty : "s")}, or when they let go.",
-            new Dictionary<string, object?> { ["heldBy"] = by, ["retryAfterSeconds"] = seconds });
+            new Dictionary<string, object?> { ["heldBy"] = by, ["retryAfterSeconds"] = seconds, ["sameUser"] = held.Holder.SameOwner(holder) });
     }
 
     /// <summary>
     /// One multi-step action at a time on a camera, run in the camera's loop with the camera stopped. A new one waits a few seconds for the one in progress
     /// (the box's own move home gives way to it). The handle's token is cancelled by a stop posted meanwhile.
     /// </summary>
-    private Task<PtzScriptHandle> ScriptAsync(string cameraId, CancellationToken cancellationToken, TimeSpan? limit = null) => WithActorAsync(cameraId, actor => actor.BeginScriptAsync(cancellationToken, limit));
+    private async Task<PtzScriptHandle> ScriptAsync(string cameraId, CancellationToken cancellationToken, TimeSpan? limit = null, bool yieldsToMoves = false)
+    {
+        PtzScriptHandle script = await WithActorAsync(cameraId, actor => actor.BeginScriptAsync(cancellationToken, limit, yieldsToMoves)).ConfigureAwait(false);
+
+        // The call that asked for it hears why it ends, if it ends cancelled (TranslateScriptsAsync).
+        if (Scripts.Value is { } trace)
+        {
+            trace.Last = script;
+        }
+
+        return script;
+    }
+
+    /// <summary>The scripts of the call in progress, so that a cancelled one is told apart from a client that went away (PTZ round 2 review, I2).</summary>
+    private static readonly AsyncLocal<ScriptTrace?> Scripts = new();
+
+    private sealed class ScriptTrace
+    {
+        public PtzScriptHandle? Last { get; set; }
+    }
+
+    /// <summary>
+    /// Runs one call of the API and says what a cancelled script of it came to: taken over by a stop or a newer action (<see cref="PtzSupersededException"/>), or
+    /// past its own limit (a timeout problem). A cancellation that is neither (the client went away) is left as it is.
+    /// </summary>
+    public static async Task<T> TranslateScriptsAsync<T>(Func<Task<T>> call)
+    {
+        ArgumentNullException.ThrowIfNull(call);
+        var trace = new ScriptTrace();
+        Scripts.Value = trace;
+        try
+        {
+            return await call().ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (trace.Last is { } script && script.Token.IsCancellationRequested)
+        {
+            if (script.TimedOut)
+            {
+                throw new PtzProblemException(
+                    StatusCodes.Status504GatewayTimeout,
+                    Problems.CameraUnreachable,
+                    "The camera took too long to finish",
+                    "It was stopped after the longest a PTZ action may take. Try again.");
+            }
+
+            throw new PtzSupersededException();
+        }
+    }
 
     private static void RequireCanMove(PtzCapabilities caps)
     {

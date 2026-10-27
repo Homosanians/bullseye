@@ -296,8 +296,16 @@ public static class ControlApp
                 try
                 {
                     var client = new OnvifClient(http, target.DeviceService, clock, factory.CreateLogger<OnvifClient>());
+
+                    // The clock is read every time: a login signed with an old offset is refused once either clock was stepped.
                     await client.SyncClockAsync(token).ConfigureAwait(false);
                     client.SetCredentials(target.UserName, target.Password);
+                    if (target.Reuse is { } plan)
+                    {
+                        // Opened before (PTZ round 2): the service, the profile and the node are not asked again; the first command shows whether they hold.
+                        return new OpenedPtz(client.UsePtz(plan.Service, plan.ProfileToken, plan.Node), http) { Plan = plan };
+                    }
+
                     OnvifPtz? opened = await client.OpenPtzAsync(target.ProfileToken, token).ConfigureAwait(false);
                     if (opened is null)
                     {
@@ -305,7 +313,7 @@ public static class ControlApp
                         return null;
                     }
 
-                    return new OpenedPtz(opened, http);
+                    return new OpenedPtz(opened, http) { Plan = new PtzPlan(opened.Service, opened.ProfileToken, opened.Node) };
                 }
                 catch
                 {
@@ -511,6 +519,20 @@ public static class ControlApp
                             ["application/json"] = new() { Schema = await context.GetOrCreateSchemaAsync(body.Type, null, cancellation).ConfigureAwait(false) },
                         },
                     };
+                }
+
+                // A request header a route reads itself (the PTZ client of round 2), documented as an optional parameter.
+                foreach (OptionalHeaderMetadata header in context.Description.ActionDescriptor.EndpointMetadata.OfType<OptionalHeaderMetadata>())
+                {
+                    operation.Parameters ??= [];
+                    operation.Parameters.Add(new Microsoft.OpenApi.OpenApiParameter
+                    {
+                        Name = header.Name,
+                        In = Microsoft.OpenApi.ParameterLocation.Header,
+                        Required = false,
+                        Description = header.Description,
+                        Schema = new Microsoft.OpenApi.OpenApiSchema { Type = Microsoft.OpenApi.JsonSchemaType.String },
+                    });
                 }
             });
         });

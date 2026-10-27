@@ -158,6 +158,9 @@ public sealed record SettingsLayer
     /// <summary><c>ptz.button_speed</c>: the speed of a held PTZ button, 0.1 to 1.</summary>
     public double? PtzButtonSpeed { get; init; }
 
+    /// <summary><c>ptz.move_mode</c>: how a click and a tap move the camera.</summary>
+    public PtzMoveMode? PtzMoveMode { get; init; }
+
     /// <summary><c>cameras.timestamps</c>: whose timestamps the footage gets.</summary>
     public CameraTimestamps? Timestamps { get; init; }
 
@@ -298,6 +301,7 @@ public sealed record EffectiveSettings
     public required bool PtzInvertTilt { get; init; }
     public required PtzPad PtzPad { get; init; }
     public required double PtzButtonSpeed { get; init; }
+    public required PtzMoveMode PtzMoveMode { get; init; }
     public required CameraTimestamps Timestamps { get; init; }
 
     public required TimeSpan OfflineAfter { get; init; }
@@ -405,6 +409,7 @@ public sealed record EffectiveSettings
         PtzInvertTilt = PtzInvertTilt,
         PtzPad = PtzPad,
         PtzButtonSpeed = PtzButtonSpeed,
+        PtzMoveMode = PtzMoveMode,
         Timestamps = Timestamps,
         OfflineAfter = OfflineAfter,
         PublicUrl = PublicUrl is null ? null : SettingsCodec.PublicUrlText(PublicUrl),
@@ -491,6 +496,7 @@ public static class BuiltInDefaults
         PtzInvertTilt = false,
         PtzPad = Bullseye.Control.Domain.Settings.PtzPad.Joystick,
         PtzButtonSpeed = 0.5,
+        PtzMoveMode = Bullseye.Control.Domain.Settings.PtzMoveMode.Auto,
         // Task 69: the camera's own timestamps, corrected only when its clock is found plainly off.
         Timestamps = CameraTimestamps.Auto,
         // Task 11 of Phase 1b: a camera is offline after a minute of silence; no public address and no NTP server until given.

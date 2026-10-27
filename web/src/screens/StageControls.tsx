@@ -8,7 +8,9 @@ import styles from './screens.module.css';
 import { ShortcutsHelp } from './ShortcutsHelp';
 import { StatsButton } from './StatsOverlay';
 import { useStageKeys } from './stageKeys';
+import { PtzBarControls } from './ptz/PtzBarControls';
 import { CENTRE_HINT } from './ptz/ptzText';
+import type { PtzControl } from './ptz/usePtz';
 import { useFullscreen } from './useFullscreen';
 import { useNow } from './useNow';
 import { useZoneClock } from './useZoneClock';
@@ -34,6 +36,8 @@ export interface StagePtz {
   onChange: (shown: boolean) => void;
   /** The camera has a lens to zoom: the magnifier is then called the digital zoom. */
   lens: boolean;
+  /** The PTZ control, for Click to move and Presets, which stand in the bar before the pause button while the controls are shown. */
+  control?: PtzControl;
 }
 
 export interface StageControlsProps {
@@ -166,6 +170,7 @@ export function StageControls({
           {/* The Play icon shows the state and the capsule keeps its width (the bar has one row on a phone): the word is for a screen reader. */}
           {paused && <span className="sr-only">Paused</span>}
         </span>
+        {ptz?.shown === true && ptz.control && <PtzBarControls control={ptz.control} />}
         {pause && (picture || paused) && (
           <button
             type="button"

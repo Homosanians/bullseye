@@ -490,6 +490,15 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
         : 'Must be a number between 0.1 and 1.',
   },
   {
+    path: 'ptz.move_mode',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['ptz.move_mode'] ?? null,
+    unit: 'mode',
+    description:
+      'How a click on the picture and a tap of a button move the camera: auto (the best the camera has), generic (a short velocity move), fov (a move by a share of the view) or absolute (to a computed position). The foundation of autotracking.',
+    check: oneOf(['auto', 'generic', 'fov', 'absolute']),
+  },
+  {
     path: 'cameras.timestamps',
     levels: BOTH,
     fallback: SETTING_DEFAULTS['cameras.timestamps'] ?? null,

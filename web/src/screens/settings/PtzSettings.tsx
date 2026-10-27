@@ -52,7 +52,7 @@ export function PtzSettings({ deviceId, scope }: { deviceId: string; scope: Sett
         )}
       </div>
       <ReturnHomeSetting scope={scope} layer="camera" />
-      <PtzControlRows scope={scope} layer="camera" />
+      <PtzControlRows scope={scope} layer="camera" moveModes={caps.moveModes} />
       {testing && (
         <PtzSelfTestDialog
           deviceId={deviceId}

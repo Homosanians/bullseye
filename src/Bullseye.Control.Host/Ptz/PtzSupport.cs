@@ -18,6 +18,12 @@ public sealed class PtzTarget(Uri deviceService, string userName, string passwor
 
     public string? ProfileToken { get; } = profileToken;
 
+    /// <summary>What an earlier opening of this camera found (PTZ round 2): given, the opening asks the camera only its clock, and the first command shows whether the rest still holds.</summary>
+    public PtzPlan? Reuse { get; init; }
+
+    /// <summary>The same target, to be opened from <paramref name="plan"/>.</summary>
+    public PtzTarget WithReuse(PtzPlan? plan) => new(DeviceService, UserName, Password, ProfileToken) { Reuse = plan };
+
     /// <summary>Tells a target from another with the same address but another login, without keeping the login in the clear.</summary>
     public string Fingerprint() =>
         Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes($"{DeviceService}\n{UserName}\n{Password}\n{ProfileToken}")));
@@ -25,10 +31,19 @@ public sealed class PtzTarget(Uri deviceService, string userName, string passwor
     public override string ToString() => nameof(PtzTarget);
 }
 
+/// <summary>
+/// What opening a camera's PTZ found: its PTZ service, the profile and the node (PTZ round 2). Kept per camera so that a
+/// session opened again after a pause asks the camera only its clock: on a camera that takes a second or more a request, the opening was several seconds.
+/// </summary>
+public sealed record PtzPlan(Uri Service, string ProfileToken, PtzNode Node);
+
 /// <summary>An open PTZ session and what keeps it open (the HTTP client). Disposing it closes both.</summary>
 public sealed class OpenedPtz(IPtz ptz, IDisposable? owner) : IDisposable
 {
     public IPtz Ptz { get; } = ptz;
+
+    /// <summary>What the opening found, to open the camera again asking it only its clock; null when there is nothing to keep (a test's camera).</summary>
+    public PtzPlan? Plan { get; init; }
 
     public void Dispose()
     {
@@ -51,6 +66,19 @@ public sealed class PtzOptions
 
     /// <summary>How long a session to a camera is kept after its last use. Long, because opening one is five requests (the camera's own time each; a slow camera takes seconds) that a person pressing a PTZ control after a pause would otherwise wait for (Task 89).</summary>
     public TimeSpan SessionIdle { get; init; } = TimeSpan.FromMinutes(10);
+
+    /// <summary>
+    /// How long what a full opening found (the PTZ service, the profile, the node) is used to open the camera again asking it only its clock
+    /// (PTZ round 2). Within it a press after a pause costs the clock and the move, not the opening's several requests. A refused login, no answer or a refusal of the first
+    /// command drops it at once.
+    /// </summary>
+    public TimeSpan PlanLife { get; init; } = TimeSpan.FromHours(1);
+
+    /// <summary>
+    /// The shortest move a person's tap makes (PTZ round 2): a press let go of sooner still moves the camera this long from the first send, then stops it. A press
+    /// held longer moves until it is let go. A timed nudge lasts this long too.
+    /// </summary>
+    public TimeSpan MinMove { get; init; } = TimeSpan.FromMilliseconds(PtzNudge.TimedMilliseconds);
 
     /// <summary>How long one call to a camera may take.</summary>
     public TimeSpan CallLimit { get; init; } = TimeSpan.FromSeconds(15);
@@ -145,7 +173,7 @@ public sealed class PtzRoundTrips
 }
 
 /// <summary>A PTZ request that is answered with a problem: the status, the type, and the words, in this box's own.</summary>
-public sealed class PtzProblemException : Exception
+public class PtzProblemException : Exception
 {
     public PtzProblemException(int status, string type, string title, string? detail = null, IReadOnlyDictionary<string, object?>? extensions = null, IReadOnlyList<FieldError>? errors = null)
         : base(title)
@@ -189,6 +217,18 @@ public sealed class PtzProblemException : Exception
 }
 
 /// <summary>
+/// A PTZ action that a stop or a newer action of the same person took over before it finished (PTZ round 2). An action route answers it as 200
+/// <c>superseded</c>; any other route as the 409 <c>ptz-stopped</c>.
+/// </summary>
+public sealed class PtzSupersededException : PtzProblemException
+{
+    public PtzSupersededException()
+        : base(StatusCodes.Status409Conflict, Problems.PtzStopped, "A stop or a newer command took the place of this one", "Nothing failed. The camera does what was asked last.")
+    {
+    }
+}
+
+/// <summary>
 /// Keeps one open session to each camera that is being driven, so that a joystick that resends ten times a second does not log in,
 /// read the clock and find the PTZ service each time. A session is dropped when it has been idle, when the camera's address or login
 /// changed (the fingerprint of the target differs), and on any failure that says the camera is not as it was (refused login, no answer).
@@ -198,7 +238,20 @@ public sealed class PtzSessions(PtzConnect connect, TimeProvider time, PtzOption
     private readonly Lock _gate = new();
     private readonly Dictionary<string, Entry> _sessions = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Opening> _opening = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, KeptPlan> _plans = new(StringComparer.Ordinal);
     private bool _disposed;
+
+    /// <summary>What a full opening of a camera found, for the same login and address, and when: reused for <see cref="PtzOptions.PlanLife"/>.</summary>
+    private sealed record KeptPlan(PtzPlan Plan, string Fingerprint, DateTimeOffset At);
+
+    /// <summary>The plan to open the camera from asking it only its clock: one a full opening found for this login lately; null otherwise.</summary>
+    private PtzPlan? PlanOf(string cameraId, string fingerprint)
+    {
+        lock (_gate)
+        {
+            return _plans.TryGetValue(cameraId, out KeptPlan? kept) && kept.Fingerprint == fingerprint && time.GetUtcNow() - kept.At < options.PlanLife ? kept.Plan : null;
+        }
+    }
 
     private sealed class Entry(OpenedPtz opened, string fingerprint, DateTimeOffset lastUsed)
     {
@@ -207,6 +260,9 @@ public sealed class PtzSessions(PtzConnect connect, TimeProvider time, PtzOption
         public string Fingerprint { get; } = fingerprint;
 
         public DateTimeOffset LastUsed { get; set; } = lastUsed;
+
+        /// <summary>Opened from a kept plan and not yet answered: the first failure says the plan no longer holds.</summary>
+        public bool Unproven { get; set; }
     }
 
     /// <summary>
@@ -264,7 +320,8 @@ public sealed class PtzSessions(PtzConnect connect, TimeProvider time, PtzOption
         try
         {
             using var limit = new CancellationTokenSource(options.CallLimit, time);
-            OpenedPtz? opened = await connect(target, limit.Token).ConfigureAwait(false);
+            PtzPlan? reuse = PlanOf(cameraId, fingerprint);
+            OpenedPtz? opened = await connect(target.WithReuse(reuse), limit.Token).ConfigureAwait(false);
             if (opened is null)
             {
                 result.TrySetResult(null);
@@ -279,7 +336,11 @@ public sealed class PtzSessions(PtzConnect connect, TimeProvider time, PtzOption
                 _sessions.Remove(cameraId, out replaced);
                 if (!gone)
                 {
-                    _sessions[cameraId] = new Entry(opened, fingerprint, time.GetUtcNow());
+                    _sessions[cameraId] = new Entry(opened, fingerprint, time.GetUtcNow()) { Unproven = reuse is not null };
+                    if (opened.Plan is { } plan && reuse is null)
+                    {
+                        _plans[cameraId] = new KeptPlan(plan, fingerprint, time.GetUtcNow());
+                    }
                 }
             }
 
@@ -356,6 +417,36 @@ public sealed class PtzSessions(PtzConnect connect, TimeProvider time, PtzOption
         }
     }
 
+    /// <summary>A call through the camera's session was answered: a session opened from a kept plan is proven.</summary>
+    public void Answered(string cameraId)
+    {
+        lock (_gate)
+        {
+            if (_sessions.TryGetValue(cameraId, out Entry? entry))
+            {
+                entry.Unproven = false;
+            }
+        }
+    }
+
+    /// <summary>
+    /// A call through the camera's session failed (whatever the camera said). A session opened from a kept plan that has not been answered yet is
+    /// dropped with its plan, so that the next use opens the camera from the start instead of holding on to a profile or a service it no longer has.
+    /// </summary>
+    public void Failed(string cameraId)
+    {
+        bool unproven;
+        lock (_gate)
+        {
+            unproven = _sessions.TryGetValue(cameraId, out Entry? entry) && entry.Unproven;
+        }
+
+        if (unproven)
+        {
+            Invalidate(cameraId);
+        }
+    }
+
     /// <summary>Forgets the session of a camera: the next use opens a new one.</summary>
     public void Invalidate(string cameraId)
     {
@@ -363,6 +454,9 @@ public sealed class PtzSessions(PtzConnect connect, TimeProvider time, PtzOption
         lock (_gate)
         {
             _sessions.Remove(cameraId, out gone);
+
+            // The camera is not as it was (refused login, no answer): the next opening asks it everything again.
+            _plans.Remove(cameraId);
         }
 
         gone?.Opened.Dispose();

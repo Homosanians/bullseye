@@ -35,6 +35,58 @@ public sealed record PtzRelativeSpaces
 /// </summary>
 public sealed record PtzCenterPlan(bool Fov, double Pan, double Tilt, double? Zoom, string Method, bool ZoomAssumed, bool ZoomIgnored);
 
+/// <summary>A click-to-move pulse: a continuous move at <paramref name="Pan"/> and <paramref name="Tilt"/> (-1..1) for <paramref name="Length"/>, then a stop.</summary>
+public readonly record struct PtzPulse(double Pan, double Tilt, TimeSpan Length);
+
+/// <summary>How one move by an amount (a click to move, a tap) is sent.</summary>
+public enum PtzStepKind
+{
+    /// <summary>A relative move in the field-of-view space.</summary>
+    Fov,
+
+    /// <summary>A relative move in the generic translation space, by the calibrated share of the range.</summary>
+    Relative,
+
+    /// <summary>A short continuous move in the generic velocity space.</summary>
+    Pulse,
+
+    /// <summary>An absolute move to a worked-out position.</summary>
+    Absolute,
+
+    /// <summary>The camera has nothing for the mode asked.</summary>
+    Unsupported,
+}
+
+/// <summary>What a camera's node offers for moves by an amount, read from its spaces: the move modes it supports.</summary>
+public readonly record struct PtzStepSpaces(bool Fov, bool Relative, bool Continuous, bool Absolute)
+{
+    /// <summary>The modes the camera supports, by their setting names (<c>generic</c>, <c>fov</c>, <c>absolute</c>): what the settings offer.</summary>
+    public IReadOnlyList<string> Modes => [.. new[] { Continuous ? "generic" : null, Fov ? "fov" : null, Absolute ? "absolute" : null }.OfType<string>()];
+}
+
+/// <summary>
+/// The move modes (PTZ round 2, as another recorder has them): generic (a velocity move), FOV-relative and absolute, and auto, the best the camera has. Autotracking
+/// will send its corrections through the same choice.
+/// </summary>
+public static class PtzStepChoice
+{
+    /// <summary>
+    /// How to send a move by an amount in <paramref name="mode"/>. Auto takes the field-of-view space, else the generic relative move, else a pulse, else an
+    /// absolute move. A mode the camera does not have is <see cref="PtzStepKind.Unsupported"/>, never quietly another.
+    /// </summary>
+    public static PtzStepKind Choose(Settings.PtzMoveMode mode, PtzStepSpaces spaces) => mode switch
+    {
+        Settings.PtzMoveMode.Generic => spaces.Continuous ? PtzStepKind.Pulse : PtzStepKind.Unsupported,
+        Settings.PtzMoveMode.Fov => spaces.Fov ? PtzStepKind.Fov : PtzStepKind.Unsupported,
+        Settings.PtzMoveMode.Absolute => spaces.Absolute ? PtzStepKind.Absolute : PtzStepKind.Unsupported,
+        _ => spaces.Fov ? PtzStepKind.Fov
+            : spaces.Relative ? PtzStepKind.Relative
+            : spaces.Continuous ? PtzStepKind.Pulse
+            : spaces.Absolute ? PtzStepKind.Absolute
+            : PtzStepKind.Unsupported,
+    };
+}
+
 /// <summary>
 /// Click-to-center and position checks. A click is a point of the picture, x and y in 0..1 from the top left. The point is to
 /// become the middle of the picture, so the camera moves by the point's offset from the middle.
@@ -81,8 +133,9 @@ public static class PtzGeometry
         bool assumed = false;
         if (fov)
         {
-            pan = spaces.FovPan!.Value.Clamp(right * 100);
-            tilt = spaces.FovTilt!.Value.Clamp(up * 100);
+            // The space's range is the whole picture each way (±100 on most cameras, ±1 on some): the offset is a share of it, whatever its size.
+            pan = spaces.FovPan!.Value.Clamp(right * FovScale(spaces.FovPan.Value));
+            tilt = spaces.FovTilt!.Value.Clamp(up * FovScale(spaces.FovTilt!.Value));
         }
         else if (spaces.Pan is { } panSpace && spaces.Tilt is { } tiltSpace)
         {
@@ -113,6 +166,61 @@ public static class PtzGeometry
         }
 
         return new PtzCenterPlan(fov, pan, tilt, zoom, fov ? "fov" : "proportional", assumed, ignored);
+    }
+
+    /// <summary>What a whole picture is in a field-of-view space: the larger end of its range (100 for ±100).</summary>
+    private static double FovScale(PtzSpan span)
+    {
+        double size = Math.Max(Math.Abs(span.Min), Math.Abs(span.Max));
+        return size > 0 ? size : 100;
+    }
+
+    /// <summary>The speed of a click-to-move pulse at the edge of the picture (a share of the camera's speed).</summary>
+    public const double PulseSpeed = 0.5;
+
+    /// <summary>The longest a click-to-move pulse lasts, for a click at a corner of the picture.</summary>
+    public const int PulseLongestMilliseconds = 1200;
+
+    /// <summary>
+    /// Click to move on a camera without a relative move, or in the generic mode: a short continuous move towards the point, in the generic velocity space. The
+    /// velocity points at the click (pan right and tilt up positive), at <see cref="PulseSpeed"/>; it lasts from <see cref="PtzNudge.TimedMilliseconds"/> for a
+    /// click near the middle to <see cref="PulseLongestMilliseconds"/> at a corner. Null for a click on the middle itself or not on the picture.
+    /// </summary>
+    public static PtzPulse? Pulse(double x, double y)
+    {
+        if (!double.IsFinite(x) || !double.IsFinite(y) || x < 0 || x > 1 || y < 0 || y > 1)
+        {
+            return null;
+        }
+
+        double right = x - 0.5;
+        double up = 0.5 - y;
+        double distance = Math.Min(1, Math.Sqrt((right * right) + (up * up)) / Math.Sqrt(0.5));
+        if (distance < 0.02)
+        {
+            return null;
+        }
+
+        double length = Math.Sqrt((right * right) + (up * up));
+        int milliseconds = (int)Math.Round(PtzNudge.TimedMilliseconds + ((PulseLongestMilliseconds - PtzNudge.TimedMilliseconds) * distance));
+        return new PtzPulse(right / length * PulseSpeed, up / length * PulseSpeed, TimeSpan.FromMilliseconds(milliseconds));
+    }
+
+    /// <summary>
+    /// Click to move in the absolute mode: the position that puts the point in the middle, from where the camera points now (<paramref name="now"/>) and its
+    /// absolute ranges, by the same calibration as the proportional move. Null when the camera does not report pan and tilt.
+    /// </summary>
+    public static PtzPoint? Absolute(double x, double y, PtzPoint now, PtzSpan pan, PtzSpan tilt, double? zoomLevel)
+    {
+        if (now.Pan is not { } atPan || now.Tilt is not { } atTilt || !double.IsFinite(x) || !double.IsFinite(y) || x < 0 || x > 1 || y < 0 || y > 1)
+        {
+            return null;
+        }
+
+        double narrowing = 1 + (ZoomGain * Math.Clamp(zoomLevel ?? 0, 0, 1));
+        double toPan = atPan + ((x - 0.5) * WidePanShare * pan.Width / narrowing);
+        double toTilt = atTilt + ((0.5 - y) * WideTiltShare * tilt.Width / narrowing);
+        return new PtzPoint(pan.Clamp(toPan), tilt.Clamp(toTilt), now.Zoom);
     }
 
     /// <summary>

@@ -14,6 +14,68 @@ public sealed partial class OnvifClient
     /// </summary>
     public async Task<OnvifPtz?> OpenPtzAsync(string? preferredProfile, CancellationToken cancellationToken)
     {
+        // What does not depend on another answer is asked at once (PTZ round 2: on a camera that takes a second and a half a request, the
+        // opening was five in a row): the PTZ service and the media service together, then the profiles and the nodes together.
+        Task<Uri?> findingService = FindPtzServiceAsync(cancellationToken);
+        Task<Uri?> findingMedia = FindMediaServiceAsync(cancellationToken);
+        Uri? service;
+        try
+        {
+            service = await findingService.ConfigureAwait(false);
+        }
+        finally
+        {
+            // Never left unobserved, whatever the PTZ service's question came to.
+            _ = findingMedia.ContinueWith(static task => _ = task.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        }
+
+        if (service is null)
+        {
+            // No PTZ service: what the media service said does not matter.
+            return null;
+        }
+
+        Uri media = await findingMedia.ConfigureAwait(false) ?? _deviceService;
+        service = OnDeviceService(service);
+        Task<string> profilesReply = PostAsync(media, OnvifMessages.GetProfiles, signed: true, cancellationToken);
+        Task<string> nodesReply = PostAsync(service, PtzMessages.GetNodes, signed: true, cancellationToken);
+        IReadOnlyList<PtzProfile> profiles;
+        try
+        {
+            profiles = PtzMessages.ParsePtzProfiles(await profilesReply.ConfigureAwait(false));
+        }
+        finally
+        {
+            _ = nodesReply.ContinueWith(static task => _ = task.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        }
+
+        if (profiles.Count == 0)
+        {
+            // No profile with PTZ: whatever the nodes said, there is none to drive.
+            return null;
+        }
+
+        string nodes = await nodesReply.ConfigureAwait(false);
+
+        PtzProfile? profile = profiles.FirstOrDefault(item => item.ProfileToken == preferredProfile) ?? (profiles.Count > 0 ? profiles[0] : null);
+        if (profile is null)
+        {
+            return null;
+        }
+
+        PtzNode? node = PtzMessages.ParseNode(nodes, profile.NodeToken);
+        return node is null ? null : new OnvifPtz(this, service, profile.ProfileToken, node);
+    }
+
+    /// <summary>
+    /// Drives a PTZ already opened once through this camera's service, profile and node (PTZ round 2: a session opened again after a pause costs no
+    /// request). The first call shows whether the camera is still as it was; a caller that sees it fail opens it from the start.
+    /// </summary>
+    public OnvifPtz UsePtz(Uri service, string profileToken, PtzNode node) => new(this, OnDeviceService(service), profileToken, node);
+
+    /// <summary>The address of the PTZ service (<c>GetServices</c>, then <c>GetCapabilities</c> for an older camera); null when it has none.</summary>
+    private async Task<Uri?> FindPtzServiceAsync(CancellationToken cancellationToken)
+    {
         Uri? service = null;
         try
         {
@@ -38,24 +100,6 @@ public sealed partial class OnvifClient
             }
         }
 
-        if (service is null)
-        {
-            return null;
-        }
-
-        service = OnDeviceService(service);
-        Uri media = await FindMediaServiceAsync(cancellationToken).ConfigureAwait(false) ?? _deviceService;
-        IReadOnlyList<PtzProfile> profiles = PtzMessages.ParsePtzProfiles(
-            await PostAsync(media, OnvifMessages.GetProfiles, signed: true, cancellationToken).ConfigureAwait(false));
-        PtzProfile? profile = profiles.FirstOrDefault(item => item.ProfileToken == preferredProfile) ?? (profiles.Count > 0 ? profiles[0] : null);
-        if (profile is null)
-        {
-            return null;
-        }
-
-        PtzNode? node = PtzMessages.ParseNode(
-            await PostAsync(service, PtzMessages.GetNodes, signed: true, cancellationToken).ConfigureAwait(false),
-            profile.NodeToken);
-        return node is null ? null : new OnvifPtz(this, service, profile.ProfileToken, node);
+        return service;
     }
 }
