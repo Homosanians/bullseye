@@ -252,7 +252,8 @@ public class SmallRecorderTests(ITestOutputHelper output)
         string hevcAdoptionId = hevcAdoption.GetProperty("id").GetString()!;
         JsonElement hevcTest = await box.SendAsync(HttpMethod.Post, $"adoptions/{hevcAdoptionId}/test");
         Assert.True(hevcTest.GetProperty("passed").GetBoolean(), hevcTest.GetRawText());
-        Assert.Contains("hev", hevcTest.GetProperty("streams").EnumerateArray().Single(stream => stream.GetProperty("role").GetString() == "main").GetProperty("codec").GetString(), StringComparison.OrdinalIgnoreCase);
+        string hevcCodec = hevcTest.GetProperty("streams").EnumerateArray().Single(stream => stream.GetProperty("role").GetString() == "main").GetProperty("codec").GetString() ?? "";
+        Assert.True(hevcCodec.StartsWith("hvc1", StringComparison.OrdinalIgnoreCase) || hevcCodec.StartsWith("hev1", StringComparison.OrdinalIgnoreCase), $"The second camera's main stream is H.265 (hvc1 or hev1), not {hevcCodec}.");
         DateTimeOffset hevcAdopted = DateTimeOffset.UtcNow;
         string hevcId = (await box.SendAsync(HttpMethod.Post, $"adoptions/{hevcAdoptionId}/confirm", expected: HttpStatusCode.Created)).GetProperty("id").GetString()!;
         long hevcStartMs = 0;
