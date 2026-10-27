@@ -349,7 +349,7 @@ export function DeviceOverview({
  * and trusting it again would be refused.
  */
 export const CERTIFICATE_REFUSED =
-  'The setting requires a certificate from an authority this box trusts, and this camera presents another one, so Bullseye does not connect to its ONVIF service. Recording goes on. Give the camera a trusted certificate, or set its certificate trust to “Trust on first use” in the camera’s settings.';
+  'The setting requires a certificate from an authority this server trusts, and this camera presents another one, so Bullseye does not connect to its ONVIF service. Recording goes on. Give the camera a trusted certificate, or set its certificate trust to “Trust on first use” in the camera’s settings.';
 
 /** What the panel says while a camera presents another certificate than its trusted one. */
 export const CERTIFICATE_CHANGED =

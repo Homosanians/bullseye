@@ -1,7 +1,9 @@
 import { test as base, expect, type Locator, type Page } from '@playwright/test';
 
-/** How long the close of a test's context is waited for once its steps are done. */
-const CLOSE_WAIT_MS = 15_000;
+/** The time the close of a test's context gets, in a slot of its own apart from the test's. */
+const CLOSE_TIMEOUT_MS = 90_000;
+/** A close that takes longer than this is noted on the test. */
+const SLOW_CLOSE_MS = 15_000;
 
 /**
  * Every test also checks the two offline rules: the built app asks for nothing
@@ -14,36 +16,34 @@ export const test = base.extend<{ offlineRules: undefined; allowedErrors: RegExp
   /*
    * On a loaded machine a Chrome now and then stops answering for half a minute, and the close
    * of the context of a test whose steps had all passed took the whole 30 s slot Playwright
-   * gives a teardown: 'Tearing down "context" exceeded the test timeout'. The steps decide the
-   * test, so the close is waited for a while and then let go: it goes on in the background (a
-   * closed context holds nothing a later test uses) and the browser of the worker ends it with
-   * the worker. A close that was slow is noted on the test, so it stays visible.
+   * gives a teardown: 'Tearing down "context" exceeded the test timeout'. So the close is
+   * waited for to the end, in a slot of its own (the timeout of this fixture), and a slow one is
+   * noted on the test, so it stays visible.
+   *
+   * The close is never let go half done. A context still closing stays on the worker's list of
+   * contexts while its request context is already disposed, and the next test of the worker
+   * starts by opening a trace chunk on every listed context, that request context included: the
+   * next test then fails before its first step with 'apiRequestContext._wrapApiCall: Target
+   * page, context or browser has been closed'.
    */
   context: [
     async ({ context }, use, testInfo) => {
       await use(context);
-      const closing = context.close({ reason: 'Test ended.' }).then(
-        () => true,
-        () => true,
-      );
-      let timer: NodeJS.Timeout | undefined;
-      const waited = new Promise<boolean>((resolve) => {
-        timer = setTimeout(() => {
-          resolve(false);
-        }, CLOSE_WAIT_MS);
-      });
-      const closed = await Promise.race([closing, waited]);
-      clearTimeout(timer);
-      if (!closed) {
-        // Playwright closes the context once more after this; that call must not wait again.
-        context.close = () => Promise.resolve();
+      const started = performance.now();
+      const reason =
+        testInfo.status === 'timedOut'
+          ? `Test timeout of ${String(testInfo.timeout)}ms exceeded.`
+          : 'Test ended.';
+      await context.close({ reason });
+      const took = performance.now() - started;
+      if (took > SLOW_CLOSE_MS) {
         testInfo.annotations.push({
           type: 'slow context close',
-          description: `The browser did not close the context in ${String(CLOSE_WAIT_MS / 1000)} s; let go.`,
+          description: `The browser took ${(took / 1000).toFixed(1)} s to close the context.`,
         });
       }
     },
-    { scope: 'test', box: true },
+    { scope: 'test', box: true, timeout: CLOSE_TIMEOUT_MS },
   ],
   offlineRules: [
     async ({ page, baseURL, allowedErrors }, use) => {

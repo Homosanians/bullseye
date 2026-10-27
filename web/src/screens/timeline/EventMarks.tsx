@@ -1,12 +1,21 @@
 import { ListFilter } from 'lucide-react';
-import { useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react';
+import { useApi } from '../../api/context';
 import type { BoxEventModel } from '../../api/types';
 import { Button } from '../../components/Button';
 import { Checkbox } from '../../components/Checkbox';
+import { Truncate } from '../../components/Truncate';
 import { Icon } from '../../components/Icon';
 import { EventGlyph, SourceGlyph } from '../../events/EventGlyph';
 import { MARK_SOURCES, kindLook, knownKinds } from '../../events/eventKinds';
-import { sourceLabel } from '../logLabels';
+import {
+  CAMERA_GROUP,
+  compareKinds,
+  cameraPartDrawn,
+  groupWords,
+  kindLabelsInGroup,
+} from '../../events/eventWords';
+import { playFromMs, skewWords } from '../../events/playFrom';
 import { type ScaleView } from '../timeScale';
 import type { ZoneClock } from '../zoneClock';
 import styles from './eventMarks.module.css';
@@ -16,17 +25,12 @@ import { ScrollerPopover } from './ScrollerPopover';
 /** The hit area of a mark: the least size of a target. */
 const HIT_PX = 44;
 
-/** "3 Camera alarms (Motion, Tamper), 1 Camera analytics (Person)": the sources and the kinds a fold holds. */
+/** "Motion, Tamper, Person": the kinds a fold holds, each once. Every mark is the camera's. */
 function foldWords(events: readonly BoxEventModel[]): string {
-  const bySource = new Map<string, BoxEventModel[]>();
-  for (const event of events)
-    bySource.set(event.source, [...(bySource.get(event.source) ?? []), event]);
-  return [...bySource.entries()]
-    .map(([source, list]) => {
-      const kinds = [...new Set(list.map((event) => kindLook(source, event.kind).label))];
-      return `${String(list.length)} ${sourceLabel(source)} (${kinds.join(', ')})`;
-    })
-    .join(', ');
+  const labels = kindLabelsInGroup(events);
+  return [...new Set(events.map((event) => labels.get(`${event.source}.${event.kind}`)))].join(
+    ', ',
+  );
 }
 
 function markName(mark: FoldedMark, clock: ZoneClock): string {
@@ -38,6 +42,31 @@ function markName(mark: FoldedMark, clock: ZoneClock): string {
     }`;
   }
   return `${String(mark.events.length)} events: ${foldWords(mark.events)}`;
+}
+
+/**
+ * What the popover says of the camera's clock while it is open: its events are dated by the
+ * camera's stamp less the offset the box measured, so the marks are on the box's time; a clock
+ * far off is said, so that a picture whose own overlay differs is not a surprise.
+ */
+function useClockSkew(cameraId: string | null): string | null {
+  const api = useApi();
+  const [said, setSaid] = useState<{ cameraId: string; words: string | null } | null>(null);
+  useEffect(() => {
+    if (cameraId === null) return;
+    let live = true;
+    api.getCameraClock(cameraId).then(
+      (clock) => {
+        if (live) setSaid({ cameraId, words: skewWords(clock.offsetMs) });
+      },
+      // Not known (not measured, not allowed): nothing is said.
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [api, cameraId]);
+  return said !== null && said.cameraId === cameraId ? said.words : null;
 }
 
 interface EventMarksProps {
@@ -53,7 +82,7 @@ interface EventMarksProps {
   cameraName: string;
   /** The popover closes when this changes: the scale moved or zoomed. */
   closeKey: string;
-  /** "Play from here". */
+  /** "Play from here": the moment to play from, the lead-in taken off already. */
   onPlay: (timeMs: number) => void;
   /** The scale: where the focus goes when what it was on is gone. */
   scale: RefObject<HTMLElement | null>;
@@ -94,6 +123,7 @@ export function EventMarks({
     if (open !== null) setOpen(null);
   }
   const shown = open === null ? [] : events.filter((event) => open.ids.includes(event.id));
+  const skew = useClockSkew(shown[0]?.cameraId ?? null);
 
   return (
     <>
@@ -177,6 +207,7 @@ export function EventMarks({
             setOpen(null);
           }}
         >
+          {skew !== null && <p className={styles.skew}>{skew}</p>}
           <ul className={styles.details}>
             {shown.map((event) => {
               const look = kindLook(event.source, event.kind);
@@ -184,10 +215,8 @@ export function EventMarks({
               return (
                 <li key={event.id} className={styles.event}>
                   <dl className={styles.facts}>
-                    <dt>Source</dt>
-                    <dd>
-                      <SourceGlyph source={event.source} /> {look.sourceLabel}
-                    </dd>
+                    {/* Every mark is the camera's: its kind's glyph (outlined alarm, filled
+                        analytics) says which of its sources, and the camera is named below. */}
                     <dt>Kind</dt>
                     <dd>
                       <EventGlyph look={look} /> {look.label}
@@ -198,7 +227,7 @@ export function EventMarks({
                     <dd>
                       <time dateTime={event.start}>{clock.full(startMs)}</time>
                       {event.end === null ? (
-                        <span className={styles.now}> Happening now</span>
+                        <span className={styles.now}> Ongoing</span>
                       ) : (
                         <> to {clock.clock(Date.parse(event.end))}</>
                       )}
@@ -207,7 +236,8 @@ export function EventMarks({
                   <Button
                     onClick={() => {
                       setOpen(null);
-                      onPlay(startMs);
+                      // A few seconds before the event, as search plays it (`playFrom.ts`).
+                      onPlay(playFromMs(startMs));
                       // The popover is gone and the picture moves: the focus stays with the scale.
                       scale.current?.focus();
                     }}
@@ -221,6 +251,74 @@ export function EventMarks({
         </ScrollerPopover>
       )}
     </>
+  );
+}
+
+/**
+ * The Camera group of the legend: how its two sources are drawn (outlined alarms, filled
+ * analytics), a box for the whole group, and a box for each kind with its glyph. The kinds stay
+ * kinds of their own source (a hidden kind is `source|kind`), and the same words from both are
+ * told apart.
+ */
+function CameraLegend({
+  hidden,
+  onToggle,
+  events,
+}: Pick<EventMarksMenuProps, 'hidden' | 'onToggle' | 'events'>) {
+  const pairs = MARK_SOURCES.flatMap((source) => {
+    const seen = events.filter((event) => event.source === source).map((event) => event.kind);
+    return [...new Set([...knownKinds(source), ...seen])].map((kind) => ({ source, kind }));
+  }).sort(compareKinds);
+  const labels = kindLabelsInGroup(pairs);
+  const keyOf = ({ source, kind }: { source: string; kind: string }) => `${source}|${kind}`;
+  const hiddenKeys = [
+    ...MARK_SOURCES.filter((source) => hidden.has(source)),
+    ...pairs.map(keyOf).filter((key) => hidden.has(key)),
+  ];
+  const sourceHidden = (source: string) => hidden.has(source);
+  const allHidden = MARK_SOURCES.every(sourceHidden);
+  const group = groupWords(CAMERA_GROUP);
+  return (
+    <fieldset className={styles.group}>
+      <legend className={styles.legend}>{group}</legend>
+      {MARK_SOURCES.map((source) => (
+        <p key={source} className={styles.how}>
+          <SourceGlyph source={source} /> {cameraPartDrawn(source)}
+        </p>
+      ))}
+      <Checkbox
+        label="Show all"
+        checked={!allHidden}
+        indeterminate={!allHidden && hiddenKeys.length > 0}
+        onChange={() => {
+          // Anything hidden: show it all. Nothing hidden: hide both of the camera's sources.
+          if (hiddenKeys.length > 0) for (const key of hiddenKeys) onToggle(key);
+          else for (const source of MARK_SOURCES) onToggle(source);
+        }}
+      />
+      {pairs.map((pair) => {
+        const look = kindLook(pair.source, pair.kind);
+        const words = labels.get(`${pair.source}.${pair.kind}`) ?? pair.kind;
+        return (
+          <Checkbox
+            key={keyOf(pair)}
+            className={styles.kind}
+            title={words}
+            label={
+              <span className={styles.kindLabel}>
+                <EventGlyph look={look} />
+                <Truncate>{words}</Truncate>
+              </span>
+            }
+            checked={!sourceHidden(pair.source) && !hidden.has(keyOf(pair))}
+            disabled={sourceHidden(pair.source)}
+            onChange={() => {
+              onToggle(keyOf(pair));
+            }}
+          />
+        );
+      })}
+    </fieldset>
   );
 }
 
@@ -275,52 +373,7 @@ export function EventMarksMenu({ hidden, onToggle, events, scale }: EventMarksMe
           }}
         >
           <div className={styles.menu}>
-            {MARK_SOURCES.map((source) => {
-              const seen = events.filter((event) => event.source === source).map((e) => e.kind);
-              const kinds = [...new Set([...knownKinds(source), ...seen])];
-              const sourceHidden = hidden.has(source);
-              const someKindHidden = kinds.some((kind) => hidden.has(`${source}|${kind}`));
-              const look = kindLook(source, '');
-              return (
-                <fieldset key={source} className={styles.group}>
-                  <legend className={styles.legend}>{look.sourceLabel}</legend>
-                  <p className={styles.how}>
-                    {look.filled ? 'Drawn filled' : 'Drawn as outlines'}
-                    {source === 'onvif_profile_t'
-                      ? ", from the camera's basic alarms"
-                      : ", from the camera's own analytics"}
-                  </p>
-                  <Checkbox
-                    label={`Show ${look.sourceLabel}`}
-                    checked={!sourceHidden}
-                    indeterminate={!sourceHidden && someKindHidden}
-                    onChange={() => {
-                      onToggle(source);
-                    }}
-                  />
-                  {kinds.map((kind) => {
-                    const kindLookup = kindLook(source, kind);
-                    return (
-                      <Checkbox
-                        key={kind}
-                        className={styles.kind}
-                        label={
-                          <span className={styles.kindLabel}>
-                            <EventGlyph look={kindLookup} />
-                            {kindLookup.label}
-                          </span>
-                        }
-                        checked={!sourceHidden && !hidden.has(`${source}|${kind}`)}
-                        disabled={sourceHidden}
-                        onChange={() => {
-                          onToggle(`${source}|${kind}`);
-                        }}
-                      />
-                    );
-                  })}
-                </fieldset>
-              );
-            })}
+            <CameraLegend hidden={hidden} onToggle={onToggle} events={events} />
           </div>
         </ScrollerPopover>
       )}

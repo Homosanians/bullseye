@@ -31,12 +31,17 @@ using Bullseye.Tools.CameraSim.Onvif;
 //                              HTTPS camera, one H.265 main profile, a cam/realmonitor stream address), default 8444.
 //   CAMERASIM_ONVIF_PTZ_PORT   the port of the first of seven PTZ cameras (full, fixed slots, blind, home lies, read only, fixed home, no home),
 //                              default 8452; the others follow it. POST /camerasim/ptz-reset on a camera's own port resets its head and presets.
-//   CAMERASIM_ONVIF_EVENTS_PORT the port of the first of four event cameras, default 8460; the others follow it. (1) PullPoint and
+//   CAMERASIM_ONVIF_EVENTS_PORT the port of the first of five event cameras, default 8460; the others follow it. (1) PullPoint and
 //                              Basic Notification, motion and Profile M objects, clock right. (2) Basic Notification only.
 //                              (3) No Events service. (4) PullPoint only, clock 12 s ahead, a time zone that takes a fixed offset only.
+//                              (5) PullPoint only, Hikvision-shaped: holds an empty pull 25 s whatever it was asked, says motion on
+//                              VideoSource/MotionAlarm and on the rule-engine topic, sends an Initialized burst with status properties
+//                              (processor usage, last reset) to every new subscription. Every camera ends a subscription that is not
+//                              renewed by its termination time.
 //                              On a camera's own port:
 //                                POST /camerasim/events/raise   {"event": "motion-start" | "motion-stop" | "tamper" | "tamper-stop" |
-//                                                                "person" | "vehicle" | "pulse"} raises it to every live subscription
+//                                                                "person" | "vehicle" | "pulse" | "status", "value": "13"} raises it to
+//                                                               every live subscription ("status" on camera 5 only: processor usage)
 //                                POST /camerasim/events/reset   drops every subscription (a camera that forgot them)
 //                                POST /camerasim/clock          {"offsetSeconds": 12, "refuseSet": true} changes the clock while it runs
 //                                                               (any camera; either field may be left out)
@@ -260,12 +265,15 @@ app.MapPost("/camerasim/events/raise", async (HttpContext context, IHostApplicat
             "person" when responder.Camera.HasAnalyticsEvents => SimEvent.Person(),
             "vehicle" when responder.Camera.HasAnalyticsEvents => SimEvent.Vehicle(),
             "pulse" => SimEvent.Pulse(),
+            "status" when responder.Camera.StatusProperties => SimEvent.Status(
+                SimEvent.ProcessorUsageTopic,
+                body.TryGetProperty("value", out JsonElement value) && value.ValueKind == JsonValueKind.String ? value.GetString()! : "12"),
             _ => null,
         }
         : null;
     if (raised is null)
     {
-        return Results.BadRequest("event is one of motion-start, motion-stop, tamper, tamper-stop, person, vehicle (a camera with analytics) or pulse");
+        return Results.BadRequest("event is one of motion-start, motion-stop, tamper, tamper-stop, person, vehicle (a camera with analytics), pulse or status (a camera with status properties)");
     }
 
     await responder.CameraEvents.RaiseAsync(raised, stopping.Token);

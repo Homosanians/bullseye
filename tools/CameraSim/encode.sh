@@ -114,4 +114,35 @@ while [ "$off" -lt 375 ]; do
   gop15 sub 640:360 300k "$off"
   off=$((off + 15))
 done
+# The walker camera (walker): synthetic footage for server motion and the colorblob detector (1d D19), with no person
+# and no third-party picture in it. H.264, 640x360, 25 fps, a keyframe every second, no B-frames, 30 s that loop.
+# The background is the first frame of testsrc2 held still (its counter and moving parts would be motion), with no
+# colour, at low contrast and blurred, so that only the two blocks are magenta or cyan. A magenta block of 40x110
+# walks left to right from 0 to 12 s; a cyan block of 160x70 crosses right to left, lower down, from 15 to 22 s;
+# nothing moves from 22 to 30 s. The main clip is the same pictures scaled to 1280x720, encoded here too so that
+# the simulator only copies (live encoding would take the CPU the cameras need).
+walker() {
+  sub=/media/walkersub264.mkv
+  main=/media/walkermain264.mkv
+  h264="-c:v libx264 -preset veryfast -pix_fmt yuv420p -bf 0 -g 25 -keyint_min 25 -sc_threshold 0"
+  if [ ! -s "$sub" ]; then
+    # shellcheck disable=SC2086 # $h264 is a list of options
+    ffmpeg -hide_banner -loglevel warning -y \
+      -f lavfi -i "testsrc2=size=640x360:rate=25" \
+      -f lavfi -i "color=c=magenta:size=40x110:rate=25" \
+      -f lavfi -i "color=c=cyan:size=160x70:rate=25" \
+      -filter_complex "[0:v]trim=end_frame=1,loop=loop=749:size=1:start=0,setpts=N/25/TB,hue=s=0,eq=contrast=0.3,gblur=sigma=4[bg];[bg][1:v]overlay=x='-40+t*680/12':y=150:enable='between(t,0,12)'[a];[a][2:v]overlay=x='640-(t-15)*800/7':y=260:enable='between(t,15,22)',format=yuv420p[v]" \
+      -map "[v]" -frames:v 750 $h264 -b:v 300k \
+      -force_key_frames "expr:gte(t,n_forced*1)" -x264-params repeat-headers=1 -f matroska "$sub.part"
+    mv "$sub.part" "$sub"
+  fi
+  if [ ! -s "$main" ]; then
+    # shellcheck disable=SC2086 # $h264 is a list of options
+    ffmpeg -hide_banner -loglevel warning -y -i "$sub" -vf "scale=1280:720" $h264 -b:v 2M \
+      -force_key_frames "expr:gte(t,n_forced*1)" -x264-params repeat-headers=1 -f matroska "$main.part"
+    mv "$main.part" "$main"
+  fi
+}
+walker
+
 echo "CameraSim clips ready"

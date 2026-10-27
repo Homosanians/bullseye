@@ -168,10 +168,12 @@ static async Task<int> ServeAsync()
         {
             // The host gave up waiting for the stop; the exit code says it was not clean.
         }
-        catch (IOException error)
+        catch (Exception error) when (error is IOException or System.Net.Sockets.SocketException)
         {
-            // The listener could not be bound: another process has the port.
-            Console.Error.WriteLine($"The media core cannot listen on {options.ListenAddress}: {error.Message}");
+            // A listener could not be bound: another process has the port, or (rarely, since its place was tried before the
+            // start and it is skipped when that failed) the analysis feed's socket was taken between that try and now.
+            string where = options.FeedSocket is { } feed ? $"{options.ListenAddress}, or on the analysis feed's socket {feed}" : options.ListenAddress.ToString();
+            Console.Error.WriteLine($"The media core cannot listen on {where}: {error.Message}");
             return 2;
         }
 

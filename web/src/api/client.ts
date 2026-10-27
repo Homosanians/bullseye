@@ -42,6 +42,9 @@ import {
   isFootageExtent,
   isHealth,
   isListOf,
+  isLiveOrder,
+  isLiveView,
+  isLiveViewsResponse,
   isPtzAction,
   isPtzCapabilities,
   isPtzDeleted,
@@ -62,6 +65,7 @@ import type {
   AuditEntryModel,
   AuditQuery,
   BoxEventModel,
+  EventKind,
   BoxTime,
   CameraClock,
   CameraEventPath,
@@ -80,6 +84,9 @@ import type {
   ReviewQuery,
   Zone,
   Invite,
+  LiveView,
+  LiveViewsResponse,
+  SaveLiveViewRequest,
   MailServer,
   MailServerRequest,
   NetworkFacts,
@@ -339,6 +346,16 @@ export interface ApiClient {
   removeClip(caseId: string, clipId: string): Promise<void>;
   /** The address of a case's zip, relative like every API path. */
   caseDownloadUrl(caseId: string): string;
+  /**
+   * A span of a camera's footage as one MP4 (`GET devices/{id}/clip`, at most 30 minutes): the
+   * file and the name the server gave it. ApiError 403 without the Playback download permission,
+   * 404 when nothing was kept of the span, 422 for a span the server will not make.
+   */
+  downloadClip(
+    deviceId: string,
+    range: { from: string; to: string },
+    signal?: AbortSignal,
+  ): Promise<{ blob: Blob; fileName: string }>;
   /** The link in the answer is shown once. */
   createShare(caseId: string, expiresIn: ShareDuration, maxViewers: number): Promise<ShareCreated>;
   revokeShare(caseId: string, shareId: string): Promise<void>;
@@ -348,7 +365,14 @@ export interface ApiClient {
   getCameraClock(cameraId: string): Promise<CameraClock>;
   syncCameraClock(cameraId: string): Promise<CameraClock>;
   getCameraEventPath(cameraId: string): Promise<CameraEventPath>;
-  listEventKinds(): Promise<{ source: string; kind: string }[]>;
+  listEventKinds(): Promise<EventKind[]>;
+  /** Phase 1j. A 409 `PROBLEM_LIVE_VIEW_CHANGED` reaches the caller as an `ApiError`; it is not retried. */
+  listLiveViews(): Promise<LiveViewsResponse>;
+  createLiveView(request: SaveLiveViewRequest): Promise<LiveView>;
+  duplicateLiveView(viewId: string): Promise<LiveView>;
+  saveLiveView(viewId: string, request: SaveLiveViewRequest): Promise<LiveView>;
+  deleteLiveView(viewId: string): Promise<void>;
+  saveLiveOrder(order: string[]): Promise<{ order: string[] }>;
 
   // ---------- Phase 1c ----------
 
@@ -520,6 +544,12 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'GET devices/{id}/clock': isCameraClock,
   'POST devices/{id}/clock/sync': isCameraClock,
   'GET devices/{id}/events': isCameraEventPath,
+  'GET live-views': isLiveViewsResponse,
+  'POST live-views': isLiveView,
+  'POST live-views/{viewId}/duplicate': isLiveView,
+  'PUT live-views/{viewId}': isLiveView,
+  'DELETE live-views/{viewId}': null,
+  'PUT live-views/order': isLiveOrder,
 };
 
 /** A 403 that says the password must be changed first: the session is as good as lost for the app, which must ask who is signed in again. */
@@ -974,6 +1004,31 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     caseDownloadUrl(caseId) {
       return `${baseUrl}/cases/${encodeURIComponent(caseId)}/download`;
     },
+    async downloadClip(deviceId, range, signal) {
+      const search = new URLSearchParams(range).toString();
+      let response: Response;
+      try {
+        response = await send(`${baseUrl}/devices/${encodeURIComponent(deviceId)}/clip?${search}`, {
+          method: 'GET',
+          headers: { Accept: 'video/mp4, application/problem+json' },
+          signal,
+        });
+      } catch (cause) {
+        throw new NetworkError(cause);
+      }
+      if (!response.ok) {
+        const parsed: unknown = await response.json().catch(() => null);
+        if (response.status === 401) options.onSessionLost?.();
+        throw new ApiError(
+          toProblem(parsed, response.status),
+          retryAfterOf(response.headers.get('Retry-After')),
+        );
+      }
+      const named = /filename="?([^";]+)"?/.exec(
+        response.headers.get('Content-Disposition') ?? '',
+      )?.[1];
+      return { blob: await response.blob(), fileName: named ?? 'clip.mp4' };
+    },
     createShare(caseId, expiresIn, maxViewers) {
       return call('POST cases/{caseId}/shares', caseId, { expiresIn, maxViewers });
     },
@@ -1000,6 +1055,24 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     async listEventKinds() {
       return (await call('GET events/kinds', null, undefined)).items;
+    },
+    listLiveViews() {
+      return call('GET live-views', null, undefined);
+    },
+    createLiveView(request) {
+      return call('POST live-views', null, request);
+    },
+    duplicateLiveView(viewId) {
+      return call('POST live-views/{viewId}/duplicate', viewId, undefined);
+    },
+    saveLiveView(viewId, request) {
+      return call('PUT live-views/{viewId}', viewId, request);
+    },
+    deleteLiveView(viewId) {
+      return call('DELETE live-views/{viewId}', viewId, undefined);
+    },
+    saveLiveOrder(order) {
+      return call('PUT live-views/order', null, { order });
     },
     searchEvents(query) {
       const { cameras, sources, types, ...single } = query;

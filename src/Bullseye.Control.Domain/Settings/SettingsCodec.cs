@@ -101,6 +101,10 @@ public static class SettingsCodec
     /// <summary>Every setting that can be read and written as JSON, in the catalog's order, which is the order the keys are written in.</summary>
     public static IReadOnlyList<string> Paths { get; } = [.. Bindings.Select(binding => binding.Path)];
 
+    /// <summary>True for a path a layer can hold: one of <see cref="Paths"/>, or a path of the event-recording family (<see cref="EventRecordPaths"/>).</summary>
+    public static bool IsSetting(string? path) =>
+        path is not null && (ByPath.ContainsKey(path) || EventRecordPaths.IsValid(path));
+
     /// <summary>
     /// The layer with <paramref name="changes"/> applied, as a PATCH does: a key that is not in
     /// <paramref name="changes"/> is not touched; a value sets the setting; a JSON <c>null</c> says
@@ -140,7 +144,7 @@ public static class SettingsCodec
         path is not null && ByPath.TryGetValue(path, out Binding? binding) && binding.HasNoValueState;
 
     /// <summary>The layer without the setting, so that the setting is inherited again: the third state of an optional setting.</summary>
-    /// <exception cref="ArgumentException">The path is not one of <see cref="Paths"/>.</exception>
+    /// <exception cref="ArgumentException">The path is not a setting (<see cref="IsSetting"/>).</exception>
     public static SettingsLayer Inherit(SettingsLayer layer, string path)
     {
         ArgumentNullException.ThrowIfNull(layer);
@@ -162,6 +166,12 @@ public static class SettingsCodec
             foreach (Binding binding in Bindings)
             {
                 binding.Write(layer, writer);
+            }
+
+            // The event-recording family after the catalog's settings, by path, so the same layer is still the same text.
+            foreach (string path in (layer.EventRecording ?? new Dictionary<string, bool>()).Keys.Where(EventRecordPaths.IsValid).Order(StringComparer.Ordinal))
+            {
+                new EventRecordEntry(path).Write(layer, writer);
             }
 
             writer.WriteEndObject();
@@ -227,7 +237,7 @@ public static class SettingsCodec
     /// long, a double (durations are seconds), a bool, a string, a list of those and of dictionaries,
     /// or null when the setting has no value.
     /// </summary>
-    /// <exception cref="ArgumentException">The path is not one of <see cref="Paths"/>.</exception>
+    /// <exception cref="ArgumentException">The path is not a setting (<see cref="IsSetting"/>).</exception>
     public static object? ValueOf(EffectiveSettings settings, string path)
     {
         ArgumentNullException.ThrowIfNull(settings);
@@ -242,16 +252,22 @@ public static class SettingsCodec
     }
 
     private static Binding Find(string path) =>
-        path is not null && ByPath.TryGetValue(path, out Binding? binding)
-            ? binding
-            : throw new ArgumentException($"{path} is not a setting the codec knows.", nameof(path));
+        TryFind(path) ?? throw new ArgumentException($"{path} is not a setting the codec knows.", nameof(path));
+
+    private static Binding? TryFind(string? path) =>
+        path is null ? null
+        : ByPath.TryGetValue(path, out Binding? binding) ? binding
+        : EventRecordPaths.IsValid(path) ? new EventRecordEntry(path)
+        : null;
 
     /// <summary>The layer with one setting merged in, or null when the key or its value is a problem (already added).</summary>
     private static SettingsLayer? MergeOne(SettingsLayer layer, string path, JsonElement value, ICollection<SettingProblem> problems)
     {
-        if (!ByPath.TryGetValue(path, out Binding? binding))
+        if (TryFind(path) is not { } binding)
         {
-            problems.Add(new SettingProblem(path, $"{path} is not a setting."));
+            problems.Add(new SettingProblem(
+                path,
+                EventRecordPaths.IsFamily(path) ? EventRecordPaths.Refusal(path) : $"{path} is not a setting."));
             return null;
         }
 
@@ -798,6 +814,41 @@ public static class SettingsCodec
         }
 
         public override object? Effective(EffectiveSettings settings) => codec.Show(effective(settings));
+    }
+
+    /// <summary>One path of the event-recording family (<see cref="EventRecordPaths"/>): an entry of <see cref="SettingsLayer.EventRecording"/>.</summary>
+    private sealed class EventRecordEntry(string path) : Binding(path)
+    {
+        public override SettingsLayer? Read(SettingsLayer layer, JsonElement element, ICollection<SettingProblem> problems) =>
+            Kinds.Boolean.Read(element, Path, problems, out bool on)
+                ? layer with { EventRecording = new Dictionary<string, bool>(layer.EventRecording ?? new Dictionary<string, bool>(), StringComparer.Ordinal) { [Path] = on } }
+                : null;
+
+        public override SettingsLayer ReadNull(SettingsLayer layer) => Clear(layer);
+
+        public override SettingsLayer Clear(SettingsLayer layer)
+        {
+            if (layer.EventRecording is null || !layer.EventRecording.ContainsKey(Path))
+            {
+                return layer;
+            }
+
+            Dictionary<string, bool> rest = layer.EventRecording.Where(entry => entry.Key != Path).ToDictionary(StringComparer.Ordinal);
+            return layer with { EventRecording = rest.Count > 0 ? rest : null };
+        }
+
+        // The family is written as a whole, after the catalog's settings (ToJson).
+        public override void Write(SettingsLayer layer, Utf8JsonWriter writer)
+        {
+            if (layer.EventRecording is not null && layer.EventRecording.TryGetValue(Path, out bool on))
+            {
+                writer.WritePropertyName(Path);
+                writer.WriteBooleanValue(on);
+            }
+        }
+
+        public override object? Effective(EffectiveSettings settings) =>
+            !settings.EventRecording.TryGetValue(Path, out bool on) || on;
     }
 
     private sealed class Optional<T>(

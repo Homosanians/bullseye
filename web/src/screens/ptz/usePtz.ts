@@ -75,7 +75,7 @@ export function busyOf(
   };
 }
 
-export const UNAVAILABLE_NOTICE = 'PTZ unavailable: the box did not answer';
+export const UNAVAILABLE_NOTICE = 'PTZ unavailable: the server did not answer';
 /** Another person holds the camera. */
 export const BUSY_NOTICE = 'Another user is controlling this camera';
 
@@ -94,7 +94,7 @@ export function busyNotice(heldBy: string | null, sameUser = false): string {
     case 'action':
       return 'Another PTZ action is still running on this camera';
     case 'system':
-      return 'The box is moving this camera';
+      return 'The server is moving this camera';
     default:
       return 'This camera is busy';
   }

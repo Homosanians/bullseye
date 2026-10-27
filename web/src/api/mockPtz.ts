@@ -60,7 +60,7 @@ export type MockHolder = 'person' | 'rule' | 'system' | 'test' | 'action';
 const HELD_TITLES: Record<MockHolder, string> = {
   person: 'Someone else is controlling this camera',
   rule: 'A rule is controlling this camera',
-  system: 'The box is moving this camera',
+  system: 'The server is moving this camera',
   test: 'The PTZ test is running on this camera',
   action: 'Another PTZ action is running on this camera',
 };

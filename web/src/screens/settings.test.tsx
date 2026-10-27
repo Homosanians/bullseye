@@ -1019,14 +1019,14 @@ test('counted events: a source with only some kinds sends one entry per kind', a
   const { calls } = renderSettings();
   const form = await recording();
   const events = within(form).getByRole('group', { name: 'Events that count' });
-  expect(within(events).getByRole('checkbox', { name: 'Server detections' })).toBeChecked();
-  expect(within(events).getByRole('checkbox', { name: 'Server motion' })).not.toBeChecked();
+  expect(within(events).getByRole('checkbox', { name: 'Bullseye detections' })).toBeChecked();
+  expect(within(events).getByRole('checkbox', { name: 'Bullseye motion' })).not.toBeChecked();
 
-  const kinds = within(events).getByRole('radiogroup', { name: 'Kinds of Server detections' });
+  const kinds = within(events).getByRole('radiogroup', { name: 'Kinds of Bullseye detections' });
   await user.click(within(kinds).getByRole('radio', { name: 'Only these kinds' }));
   expect(saveButton()).toBeDisabled();
   await user.type(
-    within(events).getByRole('textbox', { name: 'Kinds counted for Server detections' }),
+    within(events).getByRole('textbox', { name: 'Kinds counted for Bullseye detections' }),
     'person{Enter}vehicle{Enter}',
   );
   await save(user);
@@ -1178,7 +1178,9 @@ test('in the camera panel an inherited row says nothing; an override says so and
   const { panel, form } = await openCamera(user, 'Gate');
 
   expect(
-    within(panel).getByText(/Rows without a note follow the global settings; none set/),
+    within(panel).getByText(
+      /A dot marks a value set for this camera; the rest follow the global settings. None set/,
+    ),
   ).toBeVisible();
   const days = within(form).getByRole('spinbutton', { name: DAYS });
   expect(days).toHaveAccessibleDescription(
@@ -1401,7 +1403,7 @@ test('the panel summary says none when nothing is set for the camera', async () 
   const { panel } = await openCamera(user, 'Gate');
   expect(
     within(panel).getByText(
-      'Rows without a note follow the global settings; none set for this camera.',
+      'A dot marks a value set for this camera; the rest follow the global settings. None set for this camera.',
     ),
   ).toBeInTheDocument();
 });
@@ -1412,10 +1414,10 @@ test('a refused kind of a counted source is marked at its chip input, which take
   renderSettings();
   const form = await recording();
   const events = within(form).getByRole('group', { name: 'Events that count' });
-  const kinds = within(events).getByRole('radiogroup', { name: 'Kinds of Server detections' });
+  const kinds = within(events).getByRole('radiogroup', { name: 'Kinds of Bullseye detections' });
   await user.click(within(kinds).getByRole('radio', { name: 'Only these kinds' }));
   const input = within(events).getByRole('textbox', {
-    name: 'Kinds counted for Server detections',
+    name: 'Kinds counted for Bullseye detections',
   });
   await user.type(input, 'Person{Enter}');
 
@@ -1427,7 +1429,7 @@ test('a refused kind of a counted source is marked at its chip input, which take
     expect.stringContaining('A kind is written in lower case.'),
   );
   expect(input).toHaveFocus();
-  expect(within(events).getByRole('checkbox', { name: 'Server detections' })).not.toHaveAttribute(
+  expect(within(events).getByRole('checkbox', { name: 'Bullseye detections' })).not.toHaveAttribute(
     'aria-invalid',
   );
   expect(alertRegion()).toBeEmptyDOMElement();
@@ -1442,16 +1444,16 @@ test('a refused source of a counted entry is marked at its checkbox', async () =
       : undefined,
   );
   const events = within(await recording()).getByRole('group', { name: 'Events that count' });
-  await user.click(within(events).getByRole('checkbox', { name: 'Server motion' }));
+  await user.click(within(events).getByRole('checkbox', { name: 'Bullseye motion' }));
 
   await save(user);
 
-  const detections = within(events).getByRole('checkbox', { name: 'Server detections' });
+  const detections = within(events).getByRole('checkbox', { name: 'Bullseye detections' });
   await waitFor(() => {
     expect(detections).toHaveAttribute('aria-invalid', 'true');
   });
   expect(detections).toHaveFocus();
-  expect(within(events).getByRole('checkbox', { name: 'Server motion' })).not.toHaveAttribute(
+  expect(within(events).getByRole('checkbox', { name: 'Bullseye motion' })).not.toHaveAttribute(
     'aria-invalid',
   );
 });

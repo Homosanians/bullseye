@@ -62,7 +62,7 @@ async function openCamera(name: string) {
 test('a camera without PTZ has no PTZ section', async () => {
   const { form } = await openCamera('Gate');
   await within(form)
-    .findByRole('group', { name: 'Live view' })
+    .findByRole('group', { name: 'Live view' }, { timeout: 2_000 })
     .catch(() => undefined);
   await act(async () => {
     await Promise.resolve();

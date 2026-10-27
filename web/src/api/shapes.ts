@@ -6,7 +6,17 @@ import {
   ACCESS_LEVELS,
   CLOCK_STATES,
   DEVICE_KINDS,
+  EVENT_CLASSES,
   EVENT_SEVERITIES,
+  LIVE_VIEW_CYCLE_MAX_S,
+  LIVE_VIEW_CYCLE_MIN_S,
+  LIVE_VIEW_MAX_PAGES,
+  LIVE_VIEW_PRESETS,
+  type LiveView,
+  type LiveViewCycle,
+  type LiveViewLayout,
+  type LiveViewPreset,
+  type LiveViewsResponse,
   DETECTOR_LABELS,
   EVENT_TIME_SOURCES,
   FOOTAGE_STATES,
@@ -873,7 +883,12 @@ export function isBoxEvent(value: unknown): value is BoxEventModel {
 }
 
 export function isEventKind(value: unknown): value is EventKind {
-  return isRecord(value) && isString(value.source) && isString(value.kind);
+  return (
+    isRecord(value) &&
+    isString(value.source) &&
+    isString(value.kind) &&
+    isOneOf(EVENT_CLASSES, value.class)
+  );
 }
 
 export function isAuditEntry(value: unknown): value is AuditEntryModel {
@@ -900,7 +915,8 @@ function isNotificationRule(value: unknown): value is NotificationRule {
     isBoolean(value.email) &&
     isBoolean(value.pushAvailable) &&
     isBoolean(value.emailAvailable) &&
-    isNullable(isString)(value.unavailableReason)
+    isNullable(isString)(value.unavailableReason) &&
+    isBoolean(value.recordedOff)
   );
 }
 
@@ -1147,6 +1163,77 @@ export function isCameraEventPath(value: unknown): value is CameraEventPath {
   );
 }
 
+/* Phase 1j: live views. */
+
+const isWholeNumber = (value: unknown): value is number =>
+  isNumber(value) && Number.isInteger(value);
+
+/** The slots of a preset, from its name: `CxR` is C × R, `1+N` is N + 1. Task 4 keeps the layout's own copy. */
+function slotsOfPreset(preset: LiveViewPreset): number {
+  if (preset.includes('+')) return Number(preset.split('+')[1]) + 1;
+  const [columns = 0, rows = 0] = preset.split('x').map(Number);
+  return columns * rows;
+}
+
+function isLiveViewLayout(value: unknown): value is LiveViewLayout {
+  if (!isRecord(value)) return false;
+  if (value.kind === 'auto') return true;
+  return (
+    value.kind === 'fixed' &&
+    isOneOf(LIVE_VIEW_PRESETS, value.preset) &&
+    isWholeNumber(value.pages) &&
+    value.pages >= 1 &&
+    value.pages <= LIVE_VIEW_MAX_PAGES
+  );
+}
+
+function isLiveViewCycle(value: unknown): value is LiveViewCycle {
+  return (
+    isRecord(value) &&
+    typeof value.on === 'boolean' &&
+    isWholeNumber(value.seconds) &&
+    value.seconds >= LIVE_VIEW_CYCLE_MIN_S &&
+    value.seconds <= LIVE_VIEW_CYCLE_MAX_S
+  );
+}
+
+export function isLiveView(value: unknown): value is LiveView {
+  if (!(
+    isRecord(value) &&
+    isString(value.id) &&
+    isString(value.name) &&
+    typeof value.shared === 'boolean' &&
+    typeof value.mine === 'boolean' &&
+    isNullable(isString)(value.ownerName) &&
+    typeof value.mayEdit === 'boolean' &&
+    isLiveViewLayout(value.layout) &&
+    Array.isArray(value.slots) &&
+    value.slots.every(isNullable(isString)) &&
+    isLiveViewCycle(value.cycle) &&
+    isWholeNumber(value.revision) &&
+    isIso(value.updatedAt)
+  ))
+    return false;
+  const layout = value.layout;
+  const slots: unknown[] = value.slots;
+  // A fixed grid holds exactly pages × the preset's slots; an automatic one has no empty slot.
+  if (layout.kind === 'fixed') return slots.length === layout.pages * slotsOfPreset(layout.preset);
+  return slots.every((slot) => slot !== null);
+}
+
+export function isLiveViewsResponse(value: unknown): value is LiveViewsResponse {
+  return (
+    isRecord(value) &&
+    Array.isArray(value.views) &&
+    value.views.every(isLiveView) &&
+    Array.isArray(value.order) &&
+    value.order.every(isString)
+  );
+}
+
+export function isLiveOrder(value: unknown): value is { order: string[] } {
+  return isRecord(value) && Array.isArray(value.order) && value.order.every(isString);
+}
 // ---------- Phase 1c ----------
 
 function isEventDetails(value: unknown): value is EventDetails {
@@ -1164,7 +1251,9 @@ export function isEventHit(value: unknown): value is EventHit {
     isRecord(value) &&
     isBoxEvent(value.event) &&
     isEventDetails(value.details) &&
-    isOneOf(FOOTAGE_STATES, value.footage)
+    isOneOf(FOOTAGE_STATES, value.footage) &&
+    (value.preRollMs === undefined || isNumber(value.preRollMs)) &&
+    (value.postRollMs === undefined || isNumber(value.postRollMs))
   );
 }
 

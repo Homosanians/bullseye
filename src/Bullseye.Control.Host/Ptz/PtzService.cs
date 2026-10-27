@@ -1303,7 +1303,7 @@ public sealed partial class PtzService(
             "person" when held.Holder.SameOwner(holder) => "You are controlling this camera in another tab",
             "person" => "Someone else is controlling this camera",
             "rule" => "A rule is controlling this camera",
-            _ => "The box is moving this camera",
+            _ => "The server is moving this camera",
         };
         throw new PtzProblemException(
             StatusCodes.Status409Conflict,

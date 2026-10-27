@@ -1,7 +1,10 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/Bullseye.Ai.Decode/Bullseye.Ai.Decode.csproj" />
     <Project Path="src/Bullseye.Ai.Domain/Bullseye.Ai.Domain.csproj" />
     <Project Path="src/Bullseye.Ai.Host/Bullseye.Ai.Host.csproj" />
+    <Project Path="src/Bullseye.Ai.Inference/Bullseye.Ai.Inference.csproj" />
+    <Project Path="src/Bullseye.Ai.Testing/Bullseye.Ai.Testing.csproj" />
     <Project Path="src/Bullseye.Contracts/Bullseye.Contracts.csproj" />
     <Project Path="src/Bullseye.Control.Domain/Bullseye.Control.Domain.csproj" />
     <Project Path="src/Bullseye.Control.Host/Bullseye.Control.Host.csproj" />

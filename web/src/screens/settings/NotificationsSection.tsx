@@ -3,7 +3,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { useApi } from '../../api/context';
 import { usePermissions } from '../../api/permissions';
 import {
-  NOTIFICATION_GROUPS,
   type CameraScopeModel,
   type NotificationRule,
   type NotificationRules,
@@ -23,6 +22,13 @@ import {
   turnOnPush,
   type PushState,
 } from '../../push/pushSetup';
+import {
+  detectionGroupWords,
+  SERVER_GROUP,
+  compareKinds,
+  groupWords,
+  kindLabel,
+} from '../../events/eventWords';
 import { formatDateTime } from '../../time/boxTime';
 import { describeError, type ErrorMessage } from '../errors';
 import { ErrorAlert } from '../ErrorAlert';
@@ -35,7 +41,7 @@ import type { SettingsScope } from './useSettingsScope';
 /** The words a state of push gets on the page (Q2): plain, and what to do about it. */
 export const PUSH_STATE_WORDS: Readonly<Partial<Record<PushState, string>>> = {
   insecure:
-    "This browser does not trust the box's address, so it cannot receive push. Open Bullseye by an address with a trusted certificate (see the docs: Push notifications). A private or incognito window cannot receive push either.",
+    "This browser does not trust the server's address, so it cannot receive push. Open Bullseye by an address with a trusted certificate (see the docs: Push notifications). A private or incognito window cannot receive push either.",
   iosNeedsInstall:
     'On iPhone and iPad, add Bullseye to the Home Screen (Share, then Add to Home Screen) and open it from there.',
   blocked: "Notifications are blocked for this site in the browser's settings.",
@@ -239,22 +245,28 @@ export function PushDevicesCard() {
 
 // ---------- What to notify ----------
 
-const RULE_LABEL: Readonly<Record<NotificationTrigger, string>> = {
-  camera_offline: 'Camera goes offline',
-  camera_online: 'Camera comes back',
-  recorder_unreachable: 'Recorder not answering',
-  storage_problem: 'Storage needs attention',
-  'onvif_profile_t.motion': 'Motion',
-  'onvif_profile_t.tamper': 'Tampering',
-  'onvif_profile_t.audio_alarm': 'Audio alarm',
-  'onvif_profile_t.io_input': 'Input triggered',
-  'onvif_profile_m.person': 'Person',
-  'onvif_profile_m.vehicle': 'Vehicle',
-  'onvif_profile_m.face': 'Face',
-  'onvif_profile_m.plate': 'Licence plate',
-  'onvif_profile_m.line_cross': 'Line crossed',
-  'onvif_profile_m.intrusion': 'Intrusion',
+/**
+ * A row's words: a camera kind as Search and the timeline say it (`eventWords`), and the
+ * server's own events in the words of what happens.
+ */
+const SERVER_RULE_LABEL: Readonly<Record<string, string>> = {
+  camera_offline: 'Camera offline',
+  camera_online: 'Camera back online',
+  recorder_unreachable: kindLabel('recorder_unreachable'),
+  storage_problem: kindLabel('storage_problem'),
 };
+
+/** The kind a trigger is about: `onvif_profile_t.motion` is `motion`; a server trigger is its own. */
+const triggerKind = (trigger: NotificationTrigger) => ({
+  kind: trigger.includes('.') ? trigger.slice(trigger.indexOf('.') + 1) : trigger,
+});
+
+function ruleLabel(trigger: NotificationTrigger): string {
+  const dot = trigger.indexOf('.');
+  return dot < 0
+    ? (SERVER_RULE_LABEL[trigger] ?? kindLabel(trigger))
+    : kindLabel(trigger.slice(dot + 1));
+}
 
 const RULE_TIP: Readonly<Record<NotificationTrigger, string>> = {
   camera_offline: 'A camera has sent nothing for longer than the offline time.',
@@ -273,29 +285,35 @@ const RULE_TIP: Readonly<Record<NotificationTrigger, string>> = {
   'onvif_profile_m.intrusion': 'Something enters an area drawn on the camera.',
 };
 
-/** Each source is a group of its own: camera motion and camera detections are never one list. */
-const GROUP_TITLE: Readonly<Record<(typeof NOTIFICATION_GROUPS)[number], string>> = {
-  cameras: 'Cameras',
-  system: 'System',
-  onvif_profile_t: 'Camera alarms',
-  onvif_profile_m: 'Camera analytics',
-};
-
-/** The small line under the heading of a camera-event group: where its events come from. */
-const GROUP_NOTE: Readonly<Partial<Record<(typeof NOTIFICATION_GROUPS)[number], string>>> = {
-  onvif_profile_t: "From the camera's basic alarms",
-  onvif_profile_m: "From the camera's own analytics",
-};
+/**
+ * The sections of the matrix, the groups of Search: Camera alarms and Camera analytics (one source
+ * each, never merged, every row one alarm type of that source) and Server (cameras going offline,
+ * the recorder, the storage). A camera's status reports are never offered: they are not alarms.
+ */
+const SECTIONS: readonly { id: string; title: string; groups: readonly string[] }[] = [
+  {
+    id: 'onvif_profile_t',
+    title: detectionGroupWords('onvif_profile_t'),
+    groups: ['onvif_profile_t'],
+  },
+  {
+    id: 'onvif_profile_m',
+    title: detectionGroupWords('onvif_profile_m'),
+    groups: ['onvif_profile_m'],
+  },
+  { id: SERVER_GROUP, title: groupWords(SERVER_GROUP), groups: ['cameras', 'system'] },
+];
 
 /** Said under a row that is off until it is turned on, and why. */
 const RULE_NOTE: Readonly<Partial<Record<NotificationTrigger, string>>> = {
   'onvif_profile_t.motion': 'Off by default: motion is frequent.',
 };
 
+/** Said under a camera-event row whose type is not recorded: nothing is made, so nothing can be told. */
+export const RECORD_FIRST_NOTE = 'Turn on recording of this type first';
+
 /** Rows only an admin sees: the other system rows (the recorder) are for everyone. */
 const ADMIN_ONLY_RULES: readonly NotificationTrigger[] = ['storage_problem'];
-
-const GROUP_ORDER = ['cameras', 'system', 'onvif_profile_t', 'onvif_profile_m'] as const;
 
 interface RuleToggleProps {
   rule: NotificationRule;
@@ -304,7 +322,7 @@ interface RuleToggleProps {
 }
 
 function RuleToggle({ rule, channel, onChange }: RuleToggleProps) {
-  const label = RULE_LABEL[rule.trigger];
+  const label = ruleLabel(rule.trigger);
   const on = rule[channel];
   const available = channel === 'push' ? rule.pushAvailable : rule.emailAvailable;
   const name = channel === 'push' ? 'Push' : 'E-mail';
@@ -314,7 +332,7 @@ function RuleToggle({ rule, channel, onChange }: RuleToggleProps) {
       className={styles.toggle}
       aria-pressed={on}
       aria-label={`${name} for ${label}`}
-      disabled={!available}
+      disabled={!available || rule.recordedOff}
       onClick={() => {
         onChange(!on);
       }}
@@ -413,20 +431,20 @@ export function NotificationMatrixCard() {
       description="Choose how each kind of event reaches you: the bell is push, the envelope is e-mail."
     >
       {saved === null && error === null && <p className={styles.empty}>Loading…</p>}
-      {GROUP_ORDER.map((group) => {
-        const inGroup = shown.filter((rule) => rule.group === group);
+      {SECTIONS.map((section) => {
+        // In the one kind order of Search, the timeline legend and Logs.
+        const inGroup = section.groups
+          .flatMap((group) => shown.filter((rule) => rule.group === group))
+          .sort((a, b) => compareKinds(triggerKind(a.trigger), triggerKind(b.trigger)));
         if (inGroup.length === 0) return null;
-        const titleId = `notify-group-${group}`;
+        const titleId = `notify-group-${section.id}`;
         return (
-          <section key={group} aria-labelledby={titleId} className={styles.matrixGroup}>
+          <section key={section.id} aria-labelledby={titleId} className={styles.matrixGroup}>
             <div className={styles.matrixHead}>
               <div className={styles.matrixHeading}>
                 <h4 id={titleId} className={styles.matrixTitle}>
-                  {GROUP_TITLE[group]}
+                  {section.title}
                 </h4>
-                {GROUP_NOTE[group] !== undefined && (
-                  <p className={styles.matrixNote}>{GROUP_NOTE[group]}</p>
-                )}
               </div>
               <div className={styles.channels} aria-hidden="true">
                 <span>Push</span>
@@ -435,7 +453,7 @@ export function NotificationMatrixCard() {
             </div>
             <ul className={styles.rows}>
               {inGroup.map((rule) => {
-                const label = RULE_LABEL[rule.trigger];
+                const label = ruleLabel(rule.trigger);
                 const unavailable = !rule.pushAvailable || !rule.emailAvailable;
                 return (
                   <li key={rule.trigger} className={styles.rule}>
@@ -449,8 +467,12 @@ export function NotificationMatrixCard() {
                             : ''}
                         </InfoTip>
                       </span>
-                      {RULE_NOTE[rule.trigger] !== undefined && (
-                        <span className={styles.ruleNote}>{RULE_NOTE[rule.trigger]}</span>
+                      {rule.recordedOff ? (
+                        <span className={styles.ruleNote}>{RECORD_FIRST_NOTE}</span>
+                      ) : (
+                        RULE_NOTE[rule.trigger] !== undefined && (
+                          <span className={styles.ruleNote}>{RULE_NOTE[rule.trigger]}</span>
+                        )
                       )}
                     </span>
                     <span className={styles.toggles}>

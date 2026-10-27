@@ -263,7 +263,7 @@ export function SystemCards({ devices }: { devices: readonly Device[] }) {
           {DEMO && (
             <p className={styles.cardDemo}>
               <Badge variant="subtle">Demo data</Badge>
-              <span>Made-up figures of the demo box.</span>
+              <span>Made-up figures of the demo server.</span>
             </p>
           )}
           {line !== null && (

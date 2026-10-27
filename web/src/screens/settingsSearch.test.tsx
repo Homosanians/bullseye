@@ -8,6 +8,7 @@ import { createMockControlPlane } from '../api/mock';
 import { MOCK_SETTINGS } from '../api/mockSettings';
 import { settingDefault } from '../api/settingDefaults';
 import type { SettingData, Settings as SettingsAnswer } from '../api/types';
+import { kindLabel } from '../events/eventWords';
 import { applyThemeChoice } from '../theme';
 import { SECTIONS, Settings, STORAGE_TABS } from './Settings';
 import { SECTION_PATHS } from './settings/sections';
@@ -18,6 +19,7 @@ import {
   CATALOG,
   SEARCH_CARDS,
   cardPlace,
+  entryHolds,
   type CardId,
   type CatalogEntry,
 } from './settings/search/catalog';
@@ -535,7 +537,7 @@ describe('the index covers every row', () => {
     MOCK_SETTINGS.find((setting) => setting.path === path)?.description;
   /** The entry a drawn row belongs to: by its key, or a setting it shows another way. */
   const entryOf = (key: string): CatalogEntry | undefined =>
-    CATALOG.find((candidate) => candidate.key === key || candidate.alsoPaths?.includes(key));
+    CATALOG.find((candidate) => entryHolds(candidate, key) || candidate.alsoPaths?.includes(key));
 
   /** Every setting row of every page, with Advanced opened. */
   async function renderedRows(): Promise<HTMLElement[]> {
@@ -581,8 +583,12 @@ describe('the index covers every row', () => {
     seen.add(entry.key);
     const [labelColumn, controlColumn] = Array.from(row.children);
     const label = labelColumn?.querySelector('[id$="-label"]')?.textContent ?? '';
+    // A family's row is labelled by its own kind: the index labels it the same (`buildIndex`).
+    const familyLabel = entry.family ? kindLabel(key.split('.').slice(3).join('.')) : null;
     expect(
-      [entry.label, ...(entry.revealed ?? [])].some((known) => same(known, label)),
+      (familyLabel === null ? [entry.label, ...(entry.revealed ?? [])] : [familyLabel]).some(
+        (known) => same(known, label),
+      ),
       `the row "${label}" (${key}) is indexed as "${entry.label}"`,
     ).toBe(true);
     if (same(label, entry.label)) {
@@ -685,9 +691,9 @@ describe('the index covers every row', () => {
         row.getAttribute('data-setting-row'),
       );
       // The space limit's row is filed under the setting it shows: the share, or the fixed size.
-      expect(lit.some((key) => key === entry.key || entry.alsoPaths?.includes(key ?? ''))).toBe(
-        true,
-      );
+      expect(
+        lit.some((key) => entryHolds(entry, key ?? '') || entry.alsoPaths?.includes(key ?? '')),
+      ).toBe(true);
     },
   );
 });

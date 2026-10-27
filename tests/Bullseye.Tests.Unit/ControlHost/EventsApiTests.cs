@@ -41,7 +41,7 @@ public sealed class EventsApiTests
     /// <summary>Starts an event and lets a second pass, so that events sort in the order they were raised.</summary>
     private static BoxEvent Raise(ControlHostFixture host, string kind, string? camera, string key = "camera", EventSeverity severity = EventSeverity.Warning)
     {
-        BoxEvent raised = host.Services.GetRequiredService<OpenEvents>().Ensure(EventSources.System, kind, camera, key, severity, camera is null ? "The box has a problem." : $"{camera} stopped sending video.");
+        BoxEvent raised = host.Services.GetRequiredService<OpenEvents>().Ensure(EventSources.System, kind, camera, key, severity, camera is null ? "The server has a problem." : $"{camera} stopped sending video.");
         host.Time.Advance(TimeSpan.FromSeconds(1));
         return raised;
     }

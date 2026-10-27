@@ -241,7 +241,13 @@ public class SettingsResolverTests
     [Fact]
     public void Every_layer_property_is_one_catalog_setting_and_the_other_way_round()
     {
-        string[] properties = [.. typeof(SettingsLayer).GetProperties().Where(property => property.GetMethod?.IsStatic == false).Select(property => property.Name)];
+        // The event-recording family has a path per source and kind, not one catalog entry; its own tests are in EventRecordSettingsTests.
+        string[] properties =
+        [
+            .. typeof(SettingsLayer).GetProperties()
+                .Where(property => property.GetMethod?.IsStatic == false && property.Name != nameof(SettingsLayer.EventRecording))
+                .Select(property => property.Name),
+        ];
         var setBy = new Dictionary<string, string>(StringComparer.Ordinal);
 
         foreach (Probe probe in Probes.Values)
@@ -256,7 +262,7 @@ public class SettingsResolverTests
         Assert.Equal(SettingCatalog.All.Count, properties.Length);
         Assert.Equal(
             properties.Length,
-            typeof(EffectiveSettings).GetProperties().Count(property => property.SetMethod is not null && property.GetMethod?.IsStatic == false));
+            typeof(EffectiveSettings).GetProperties().Count(property => property.SetMethod is not null && property.GetMethod?.IsStatic == false && property.Name != nameof(EffectiveSettings.EventRecording)));
     }
 
     [Fact]

@@ -25,3 +25,26 @@ bullseye.env
 
 # The end-to-end test's recordings and scratch (deploy/e2e.sh)
 .e2e/
+
+# Local code graphs (graphify, code-review-graph) and their outputs
+graphify-out/
+src/graphify-out/
+.code-review-graph/
+
+# Machine-local AI tool configs that the graph installers write for other assistants (paths to this PC)
+.mcp.json
+opencode.jsonc
+.codebuddy/
+.cursor/
+.cursorrules
+.gemini/
+.kiro/
+.qoder/
+.windsurfrules
+CODEBUDDY.md
+GEMINI.md
+QODER.md
+.github/instructions/
+
+# Playwright's last-run marker and reports
+test-results/

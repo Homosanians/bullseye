@@ -8,6 +8,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createApiClient, type Fetch } from './api/client';
 import { ApiContext } from './api/context';
+import type { BoxEventModel } from './api/types';
 import { BoxTimeProvider } from './time/boxTime';
 import { browserZone } from './screens/zoneClock';
 import { sessionLost } from './api/sessionLost';
@@ -124,6 +125,15 @@ async function start() {
     // A browser test says an event to the open log screen as the server's events socket would (`window.__emitBoxEvent`).
     (window as unknown as { __emitBoxEvent: (event: unknown) => void }).__emitBoxEvent =
       mockLive.emitMockBoxEvent;
+    // A browser test has a camera say an event as the server's ingest takes it (`window.__cameraSays`): kept and
+    // said on the socket, unless its kind is switched off for the camera in the settings.
+    (window as unknown as { __cameraSays: (event: BoxEventModel) => boolean }).__cameraSays = (
+      event,
+    ) => {
+      if (!box.cameraSays(event)) return false;
+      mockLive.emitMockBoxEvent(event);
+      return true;
+    };
     mockFetchBytes = () =>
       Promise.reject(new RecordingsUnavailable('The demo has no recordings to play.'));
   }

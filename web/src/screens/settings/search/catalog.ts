@@ -1,4 +1,6 @@
 import { areaHref } from '../../areas';
+import { kindLabel } from '../../../events/eventWords';
+import { parseEventRecordPath } from '../../../api/eventRecordPaths';
 import { choiceText, describeValue } from '../fields';
 import { DIM_INFO, FIT_INFO, FOLLOW_INFO, LABELS_INFO } from '../../liveOptions';
 import {
@@ -147,7 +149,7 @@ export const SEARCH_CARDS: Readonly<Record<CardId, SearchCard>> = {
     title: 'PTZ',
     href: `${settings}/cameras`,
   },
-  'time.box': { id: 'time.box', page: ['Time'], title: 'Box time', href: `${settings}/time` },
+  'time.box': { id: 'time.box', page: ['Time'], title: 'Server time', href: `${settings}/time` },
   'time.cameras': {
     id: 'time.cameras',
     page: ['Time'],
@@ -212,7 +214,16 @@ export interface CatalogEntry {
   parent?: string;
   /** Shown only when this setting is listed by the server (a row that needs it to draw). */
   needs?: string;
+  /**
+   * The key is a family's prefix and `*` (`events.record.*`): the page draws a row for each path of
+   * it the server lists, labelled by its kind, and the index files each of them under this entry.
+   */
+  family?: true;
 }
+
+/** True when the entry is the one a drawn row of `key` belongs to: by its key, or as a path of its family. */
+export const entryHolds = (entry: CatalogEntry, key: string) =>
+  entry.family ? key.startsWith(entry.key.slice(0, -1)) || key === entry.key : entry.key === key;
 
 export const CATALOG: readonly CatalogEntry[] = [
   // ---------- General ----------
@@ -306,15 +317,36 @@ export const CATALOG: readonly CatalogEntry[] = [
     keywords: ['file length', 'chunk', 'fragment', 'file size', 'power loss'],
   },
   {
+    // One row per kind the server lists (`events.record.<source>.<kind>`), each labelled by its kind.
+    key: 'events.record.*',
+    card: 'recording.events',
+    label: 'Event types',
+    family: true,
+    options: ['Record'],
+    keywords: [
+      'event types',
+      'record events',
+      'turn off motion',
+      'false alarms',
+      'spider web',
+      'cobweb',
+      'rain',
+      'leaves',
+      'ignore events',
+      'disable events',
+      'mute events',
+    ],
+  },
+  {
     key: 'events.counted',
     card: 'recording.events',
     label: 'Events that count',
     help: 'Counted events keep their footage for the event days and can alert. Plain motion still shows on the timeline when it does not count.',
     options: [
-      'Camera analytics',
-      'Server detections',
-      'Camera alarms',
-      'Server motion',
+      'Camera: alarms',
+      'Camera: analytics',
+      'Bullseye detections',
+      'Bullseye motion',
       'Every kind',
       'Only these kinds',
     ],
@@ -597,14 +629,14 @@ export const CATALOG: readonly CatalogEntry[] = [
     key: 'discovery.network_scan_range',
     card: 'cameras.finding',
     label: 'Network to scan',
-    help: "A private network such as 192.168.1.0/24, at most a /16; several may be separated by commas. Empty: the box's own network, or the one of its address in BULLSEYE_CERT_ADDRESSES.",
+    help: "A private network such as 192.168.1.0/24, at most a /16; several may be separated by commas. Empty: the server's own network, or the one of its address in BULLSEYE_CERT_ADDRESSES.",
     keywords: ['cidr', 'subnet', 'ip range', 'lan', 'network range'],
   },
   {
     key: 'cameras.tls_trust',
     card: 'cameras.certificates',
     label: 'Certificate trust',
-    help: 'Cameras reached over HTTPS often have a self-signed certificate. Trust on first use shows its fingerprint when the camera is added; once you trust it, only that certificate is accepted from the camera. Require a trusted certificate accepts only a certificate from an authority this box trusts.',
+    help: 'Cameras reached over HTTPS often have a self-signed certificate. Trust on first use shows its fingerprint when the camera is added; once you trust it, only that certificate is accepted from the camera. Require a trusted certificate accepts only a certificate from an authority this server trusts.',
     options: ['Trust on first use', 'Require a trusted certificate'],
     keywords: ['https', 'tls', 'ssl', 'self-signed', 'fingerprint', 'pin', 'tofu', 'security'],
   },
@@ -619,7 +651,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     key: 'ptz.swap_axes',
     card: 'cameras.ptz',
     label: 'Swap up/down with left/right',
-    help: 'For a camera whose up and down move it left and right. Pan and tilt trade places. The box applies this before it sends a move, for every screen.',
+    help: 'For a camera whose up and down move it left and right. Pan and tilt trade places. The server applies this before it sends a move, for every screen.',
     keywords: [
       'ptz',
       'axes',
@@ -636,7 +668,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     key: 'ptz.invert_pan',
     card: 'cameras.ptz',
     label: 'Invert left and right',
-    help: 'For a camera that pans the wrong way: left and right trade places. The box applies this before it sends a move.',
+    help: 'For a camera that pans the wrong way: left and right trade places. The server applies this before it sends a move.',
     keywords: [
       'ptz',
       'invert',
@@ -652,7 +684,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     key: 'ptz.invert_tilt',
     card: 'cameras.ptz',
     label: 'Invert up and down',
-    help: 'For a camera that tilts the wrong way: up and down trade places. The box applies this before it sends a move.',
+    help: 'For a camera that tilts the wrong way: up and down trade places. The server applies this before it sends a move.',
     keywords: [
       'ptz',
       'invert',
@@ -722,7 +754,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     key: 'clock.sync',
     card: 'time.cameras',
     label: 'Keep cameras on time',
-    options: ['Sync from the box', 'Use NTP server', 'Off'],
+    options: ['Sync from the server', 'Use NTP server', 'Off'],
     keywords: ['camera time', 'set time', 'drift', 'ntp', 'time sync', 'clock offset'],
   },
   {
@@ -738,7 +770,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     card: 'network.facts',
     label: 'Host name',
     help: HOST_NAME_INFO,
-    keywords: ['hostname', 'machine name', 'computer name', 'this box', 'name'],
+    keywords: ['hostname', 'machine name', 'computer name', 'this server', 'name'],
   },
   {
     key: 'label:Container',
@@ -916,6 +948,8 @@ export const rowKey = (path: string | undefined, label: string) => path ?? `labe
 export interface IndexInputs {
   /** The theme the browser keeps: the Theme row's value. */
   themeLabel: string;
+  /** Every path the server lists, for the families (`events.record.*`) whose rows are its paths. */
+  paths?: readonly string[];
 }
 
 /** The words of some texts; a hyphenated word is also there joined up: "pre-roll" → "preroll". */
@@ -949,7 +983,30 @@ function valueText(entry: CatalogEntry, scope: SavedSettings, inputs: IndexInput
  * words of its label, options, current value, card and page, help and keywords.
  */
 export function buildIndex(scope: SavedSettings, inputs: IndexInputs): IndexedRow<CardId>[] {
-  return CATALOG.flatMap((entry) => {
+  return CATALOG.flatMap((entry): IndexedRow<CardId>[] => {
+    if (entry.family) {
+      // A row per listed path of the family, found by its kind's words and the family's own.
+      const card = SEARCH_CARDS[entry.card];
+      return (inputs.paths ?? [])
+        .filter((path) => entryHolds(entry, path))
+        .map((path) => {
+          const stored = scope.stored(path);
+          const pair = parseEventRecordPath(path);
+          return {
+            key: path,
+            card: entry.card,
+            fields: {
+              label: join([pair ? kindLabel(pair.kind) : null]),
+              option: join(entry.options ?? []),
+              value: join([stored ? describeValue(stored.value, stored.unit) : null]),
+              title: join([card.title]),
+              place: join(card.page),
+              help: join([entry.help, stored?.description]),
+              keyword: join([entry.label, ...entry.keywords]),
+            },
+          };
+        });
+    }
     const path = entry.key.startsWith('label:') ? null : entry.key;
     if (path !== null && !scope.stored(path)) return [];
     if (entry.needs && !scope.stored(entry.needs)) return [];

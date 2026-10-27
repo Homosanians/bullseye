@@ -32,15 +32,15 @@ public sealed record CameraClockStatus(
 /// </summary>
 public static class ClockProblems
 {
-    public const string LoginNotAllowed = "The camera does not let the box's login change its time.";
-    public const string LoginRejected = "The camera did not accept the box's login.";
+    public const string LoginNotAllowed = "The camera does not let the server's login change its time.";
+    public const string LoginRejected = "The camera did not accept the server's login.";
     public const string TimeRefused = "The camera did not accept the new time.";
     public const string ZoneRefused = "The camera did not accept the time zone.";
     public const string NtpRefused = "The camera did not accept the NTP server.";
     public const string NotAnswering = "The camera is not answering. The last reading is shown.";
     public const string NoNtpServer = "No NTP server is set.";
-    public const string NoOnvif = "This camera was added by its stream addresses, so the box cannot reach its clock.";
-    public const string LoginClosed = "The box cannot open this camera's login.";
+    public const string NoOnvif = "This camera was added by its stream addresses, so the server cannot reach its clock.";
+    public const string LoginClosed = "The server cannot open this camera's login.";
 }
 
 /// <summary>

@@ -540,6 +540,8 @@
  */
 .tile {
   position: relative;
+  /* A container of its own for the small-tile rules; no descendant of a tile is position: fixed. */
+  container-type: inline-size;
   aspect-ratio: 16 / 9;
   margin: 0;
   overflow: hidden;
@@ -667,6 +669,48 @@
   line-height: var(--line-height-sm);
   text-align: center;
   pointer-events: none;
+}
+
+.tileMessageShort {
+  display: none;
+}
+
+/*
+ * A small tile (a tablet's grid) has no room for the sentence between the label and the stream
+ * switch: it shows an icon and two words on one line under the label, and the sentence stays in
+ * the tooltip and, visually hidden, for a screen reader.
+ */
+@container (width <= 240px) {
+  .tileMessage {
+    align-items: flex-start;
+    justify-content: flex-start;
+    padding: calc(var(--size-control) + var(--space-6)) var(--space-2) 0;
+    text-align: left;
+  }
+
+  .tileMessageFull {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .tileMessageShort {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    max-width: 100%;
+    white-space: nowrap;
+    /* Only the words take the pointer (the tooltip), not the whole tile. */
+    pointer-events: auto;
+  }
+
+  .tileMessageShort > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 }
 
 /*
@@ -1778,6 +1822,7 @@ a.cardStorage:hover {
 }
 
 .stageClock > *,
+.stagePaused[data-widest] > *,
 .stageClock::before,
 .stagePaused[data-widest]::before {
   grid-area: 1 / 1;
@@ -1991,6 +2036,15 @@ a.cardStorage:hover {
 }
 
 /*
+ * The menu opens above the bar, inside the picture: where the picture is short (a phone) it is
+ * no taller than the room over the bar and scrolls, so that it does not push the picture away.
+ */
+.menuGroup [role='menu'] {
+  max-height: calc(var(--stage-height, 100vh) - var(--stage-bar) - var(--space-4));
+  overflow-y: auto;
+}
+
+/*
  * Buttons that show text (a step, a speed) have a width of their own, sized for the longest
  * label they take ("−10m", "0.25×"), so that nothing beside them moves when the label does.
  */
@@ -2134,21 +2188,33 @@ a.cardStorage:hover {
   background: var(--color-accent);
 }
 
+/*
+ * The LIVE pill, in the same place in both modes: filled with the accent while live; in Playback
+ * a quiet gray outline, which turns to the accent under the pointer or the keyboard's focus, and
+ * goes back to live.
+ */
 .scrollerLive {
   align-self: flex-start;
   height: var(--size-chip);
   padding: 0 var(--space-2);
-  border: var(--border-width) solid var(--color-accent);
+  border: var(--border-width) solid var(--color-border-control);
   border-radius: var(--radius-control);
   background: transparent;
-  color: var(--color-text-accent);
+  color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-bold);
   line-height: var(--line-height-sm);
   cursor: pointer;
 }
 
+.scrollerLive:hover,
+.scrollerLive:focus-visible {
+  border-color: var(--color-accent);
+  color: var(--color-text-accent);
+}
+
 .scrollerLive[aria-pressed='true'] {
+  border-color: var(--color-accent);
   background: var(--color-accent-fill);
   color: var(--color-text-on-accent);
 }
@@ -2291,25 +2357,6 @@ a.cardStorage:hover {
 
 .scrollerGapChip:hover {
   background: var(--color-surface-menu-active);
-}
-
-/* Back to now: a small round button at the bottom corner of the scale, outside the slider. */
-.scrollerNow {
-  position: absolute;
-  z-index: 3;
-  right: var(--space-1);
-  bottom: var(--space-1);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: var(--size-control);
-  height: var(--size-control);
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-round);
-  background: var(--color-accent);
-  color: var(--color-text-on-accent);
-  cursor: pointer;
 }
 
 /* A finger needs 44 px. */
@@ -2612,6 +2659,18 @@ a.cardStorage:hover {
   @media (max-width: 599px) {
     .liveStagedPage[data-mode='playback'] .stageBar,
     .liveStagedPage[data-mode='playback'] .stageBarEnd {
+      column-gap: var(--space-1);
+    }
+
+    /* The live bar has the same buttons and does not fit one row at 360 px: it takes two rows too. */
+    .liveStagedPage:not([data-mode='playback']) {
+      --stage-bar: 96px;
+    }
+
+    .liveStagedPage:not([data-mode='playback']) .stageBar {
+      flex-wrap: wrap;
+      align-content: center;
+      row-gap: var(--space-1);
       column-gap: var(--space-1);
     }
   }
@@ -3023,7 +3082,8 @@ a.cardStorage:hover {
 }
 
 /* liveview.dim_when_catching_up off: a picture that is not live keeps its brightness. */
-.tile[data-dim='off'] .tileVideo {
+.tile[data-dim='off'] .tileVideo,
+.tile[data-dim='off'] .stageHold {
   filter: none;
 }
 
@@ -3418,11 +3478,45 @@ a.cardStorage:hover {
   margin-bottom: var(--space-4);
 }
 
-.logCameras > div:first-child {
-  width: 100%;
+/* The room of a kind's glyph (12 px) and of a source's swatch (10 px), in a row that has none. */
+.logGlyphRoom {
+  flex: none;
+  width: var(--space-3);
 }
 
-.logCameras,
+.logSwatchRoom {
+  flex: none;
+  width: calc(var(--space-2) + var(--space-0-5));
+}
+
+/* The Event type tree, as Search's: the filter column's own text size. */
+.logTypes {
+  font-size: var(--font-size-table);
+}
+
+/* A tree label: the words end in an ellipsis, the count after them always shows. */
+.logOption {
+  display: flex;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.logOption > :first-child {
+  flex: 0 1 auto;
+}
+
+/* Small text takes the darker tertiary, as the filter groups' counts do. */
+.logCount {
+  flex: none;
+  color: var(--color-text-tertiary-small);
+}
+
+/* Nothing chosen is the whole log: said, so that it is not taken for Search's default. */
+.logTypesAll {
+  margin: 0 0 var(--space-2);
+  color: var(--color-text-tertiary-small);
+}
+
 .logTime {
   display: flex;
   flex-direction: column;
@@ -3437,10 +3531,22 @@ a.cardStorage:hover {
 
 .logName {
   display: inline-flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1) var(--space-2);
+  min-width: 0;
   color: var(--color-text-primary);
+}
+
+/* A long kind wraps beside its glyph, not under it, and may break inside a long word. */
+.logKindText {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The source is one short word: it never wraps or shrinks, a long kind beside it gives way. */
+.logSourceName {
+  flex: none;
+  white-space: nowrap;
 }
 
 .logSource {
@@ -3454,6 +3560,16 @@ a.cardStorage:hover {
 }
 
 /* Descriptions wrap: a log row is read, so it is allowed to be taller than one line. */
+/* The table keeps room for every column (the fixed ones and a readable description); where the
+   screen is narrower, it scrolls sideways inside its own box, never the page. */
+.logTableScroll {
+  overflow-x: auto;
+}
+
+.logTable {
+  min-width: 960px;
+}
+
 .logTable td,
 .logTable th {
   height: auto;
@@ -3536,6 +3652,7 @@ a.cardStorage:hover {
   flex: 1 1 100%;
   gap: var(--space-2);
   align-items: center;
+  min-width: 0;
 }
 
 .logPhoneTools > :first-child {
@@ -3582,22 +3699,4 @@ a.cardStorage:hover {
     width: 100%;
     min-height: var(--size-touch);
   }
-}
-
-/* In Playback the pill is not shown (the round button on the scale goes back to live), but keeps its place. */
-.scrollerLive[data-away] {
-  visibility: hidden;
-}
-
-/* On a scale on its side the round button takes the slot of the hidden LIVE pill. */
-.scrollerJumps {
-  position: relative;
-}
-
-.scrollerNow[data-slot] {
-  top: 50%;
-  right: auto;
-  bottom: auto;
-  left: 0;
-  transform: translateY(-50%);
 }

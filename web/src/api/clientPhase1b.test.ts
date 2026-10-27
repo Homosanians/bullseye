@@ -89,6 +89,7 @@ const RULES = {
       pushAvailable: true,
       emailAvailable: false,
       unavailableReason: 'No mail server is set.',
+      recordedOff: false,
     },
   ],
   cameras: SCOPE,
@@ -498,8 +499,8 @@ const ROWS: Row[] = [
     (c) => c.listEventKinds(),
     'GET events/kinds',
     undefined,
-    { items: [{ source: 'system', kind: 'camera_offline' }] },
-    [{ source: 'system', kind: 'camera_offline' }],
+    { items: [{ source: 'system', kind: 'camera_offline', class: 'status' }] },
+    [{ source: 'system', kind: 'camera_offline', class: 'status' }],
   ],
 ];
 
@@ -525,6 +526,10 @@ test('an answer that is not the shape promised is refused for each new route', a
     [(c) => c.getCameraClock('gate'), { ...CLOCK, state: 'fine' }],
     [(c) => c.getCameraEventPath('gate'), { ...EVENT_PATH, path: 'poll' }],
     [(c) => c.listEventKinds(), { items: [{ source: 'system' }] }],
+    [
+      (c) => c.listEventKinds(),
+      { items: [{ source: 'system', kind: 'camera_offline', class: 'telemetry' }] },
+    ],
     [(c) => c.getPushKey(), { publicKey: '' }],
   ];
 

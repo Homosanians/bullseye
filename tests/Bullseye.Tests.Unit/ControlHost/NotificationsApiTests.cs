@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Notifications;
 using Bullseye.Control.Host.Store;
 using Microsoft.Extensions.DependencyInjection;
@@ -11,7 +12,12 @@ namespace Bullseye.Tests.Unit.ControlHost;
 public sealed class NotificationsApiTests
 {
     private static readonly string[] CameraRows = ["camera_offline", "camera_online"];
-    private static readonly string[] AllRows = ["camera_offline", "camera_online", "recorder_unreachable", "storage_problem"];
+    private static readonly string[] EventRows =
+    [
+        "onvif_profile_t.motion", "onvif_profile_t.tamper", "onvif_profile_t.audio_alarm", "onvif_profile_t.io_input",
+        "onvif_profile_m.person", "onvif_profile_m.vehicle", "onvif_profile_m.face", "onvif_profile_m.plate", "onvif_profile_m.line_cross", "onvif_profile_m.intrusion",
+    ];
+    private static readonly string[] AllRows = ["camera_offline", "camera_online", "recorder_unreachable", "storage_problem", .. EventRows];
     private static readonly string[] Gate = ["gate"];
     private static readonly string[] Nowhere = ["nowhere"];
     private static readonly string[] Yard = ["yard"];
@@ -91,17 +97,98 @@ public sealed class NotificationsApiTests
         (_, JsonElement admins) = await UsersApiTests.ReadAsync(await host.Client.GetAsync("api/v1/notifications/rules"));
 
         // The ruling on Q3 and Q20: the recorder not answering is listed for everyone, off by default; storage is for admins.
-        Assert.Equal([.. CameraRows, "recorder_unreachable"], Triggers(hers));
-        Assert.Equal(["cameras", "cameras", "system"], hers.GetProperty("rules").EnumerateArray().Select(row => row.GetProperty("group").GetString()));
+        Assert.Equal([.. CameraRows, "recorder_unreachable", .. EventRows], Triggers(hers));
+        Assert.Equal(["cameras", "cameras", "system", .. EventGroups], hers.GetProperty("rules").EnumerateArray().Select(row => row.GetProperty("group").GetString()));
         Assert.False(Row(hers, "recorder_unreachable").GetProperty("push").GetBoolean());
         Assert.False(Row(hers, "recorder_unreachable").GetProperty("email").GetBoolean());
         Assert.Equal(AllRows, Triggers(admins));
-        Assert.Equal(["cameras", "cameras", "system", "system"], admins.GetProperty("rules").EnumerateArray().Select(row => row.GetProperty("group").GetString()));
+        Assert.Equal(["cameras", "cameras", "system", "system", .. EventGroups], admins.GetProperty("rules").EnumerateArray().Select(row => row.GetProperty("group").GetString()));
 
-        // Her matrix is the default one: push for a camera offline, nothing else.
+        // Her matrix is the default one: push for a camera offline, the camera-event defaults of D26, nothing by e-mail.
         Assert.True(Row(hers, "camera_offline").GetProperty("push").GetBoolean());
         Assert.False(Row(hers, "camera_offline").GetProperty("email").GetBoolean());
         Assert.False(Row(hers, "camera_online").GetProperty("push").GetBoolean());
+    }
+
+    private static readonly string[] EventGroups = [.. EventRows.Select(row => row[..row.IndexOf('.', StringComparison.Ordinal)])];
+
+    [Fact]
+    public async Task The_rules_list_the_camera_event_rows_in_their_two_groups_in_the_documented_order()
+    {
+        await using ControlHostFixture host = await HostAsync();
+
+        (_, JsonElement admins) = await UsersApiTests.ReadAsync(await host.Client.GetAsync("api/v1/notifications/rules"));
+
+        string[] events = [.. Triggers(admins).Where(trigger => trigger.Contains('.', StringComparison.Ordinal))];
+        Assert.Equal(EventRows, events);
+        Assert.Equal(4, EventGroups.Count(group => group == "onvif_profile_t"));
+        Assert.Equal(6, EventGroups.Count(group => group == "onvif_profile_m"));
+        Assert.Equal("onvif_profile_t", Row(admins, "onvif_profile_t.motion").GetProperty("group").GetString());
+        Assert.Equal("onvif_profile_m", Row(admins, "onvif_profile_m.person").GetProperty("group").GetString());
+        Assert.False(Row(admins, "onvif_profile_t.motion").GetProperty("push").GetBoolean());
+        Assert.True(Row(admins, "onvif_profile_t.tamper").GetProperty("push").GetBoolean());
+        Assert.True(Row(admins, "onvif_profile_m.intrusion").GetProperty("push").GetBoolean());
+    }
+
+    [Fact]
+    public async Task A_camera_event_row_says_when_its_type_is_switched_off_for_recording()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        Assert.True(host.Services.GetRequiredService<SettingsStore>().SaveGlobal(new SettingsLayer
+        {
+            EventRecording = new Dictionary<string, bool>(StringComparer.Ordinal) { ["events.record.onvif_profile_t.motion"] = false },
+        }).IsSaved);
+
+        (_, JsonElement admins) = await UsersApiTests.ReadAsync(await host.Client.GetAsync("api/v1/notifications/rules"));
+
+        Assert.True(Row(admins, "onvif_profile_t.motion").GetProperty("recordedOff").GetBoolean());
+        string[] others = [.. Triggers(admins).Where(trigger => trigger != "onvif_profile_t.motion")];
+        Assert.All(others, trigger => Assert.False(Row(admins, trigger).GetProperty("recordedOff").GetBoolean()));
+    }
+
+    [Fact]
+    public async Task A_non_admin_gets_the_camera_and_camera_event_rows_and_not_the_system_rows()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        HttpClient vera = await VeraAsync(host);
+
+        (_, JsonElement hers) = await UsersApiTests.ReadAsync(await vera.GetAsync("api/v1/notifications/rules"));
+
+        Assert.Subset(Triggers(hers).ToHashSet(), EventRows.ToHashSet());
+        Assert.DoesNotContain("storage_problem", Triggers(hers));
+        Assert.True(Row(hers, "onvif_profile_m.person").GetProperty("push").GetBoolean());
+        Assert.False(Row(hers, "onvif_profile_t.motion").GetProperty("push").GetBoolean());
+    }
+
+    [Fact]
+    public async Task A_user_with_rules_saved_before_this_task_gets_the_defaults_for_the_new_rows()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        // Rules saved by Task 15: one changed row, stored as text, and none for any camera event.
+        await PutRulesAsync(host.Client, new[] { new { trigger = "camera_online", push = false, email = false } });
+
+        (_, JsonElement admins) = await UsersApiTests.ReadAsync(await host.Client.GetAsync("api/v1/notifications/rules"));
+
+        Assert.False(Row(admins, "camera_online").GetProperty("push").GetBoolean());
+        Assert.Equal(AllRows, Triggers(admins));
+        Assert.True(Row(admins, "onvif_profile_t.tamper").GetProperty("push").GetBoolean());
+        Assert.False(Row(admins, "onvif_profile_t.audio_alarm").GetProperty("push").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Saving_a_row_that_is_not_a_trigger_is_422()
+    {
+        await using ControlHostFixture host = await HostAsync();
+
+        (HttpStatusCode vendor, _) = await PutRulesAsync(host.Client, new[] { new { trigger = "onvif_profile_t.vendor.RuleEngine/CellMotion", push = true, email = false } });
+        (HttpStatusCode pooled, _) = await PutRulesAsync(host.Client, new[] { new { trigger = "person", push = true, email = false } });
+        (HttpStatusCode wrongSource, _) = await PutRulesAsync(host.Client, new[] { new { trigger = "onvif_profile_t.person", push = true, email = false } });
+        (HttpStatusCode good, _) = await PutRulesAsync(host.Client, new[] { new { trigger = "onvif_profile_t.motion", push = true, email = false } });
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, vendor);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, pooled);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, wrongSource);
+        Assert.Equal(HttpStatusCode.OK, good);
     }
 
     [Fact]
@@ -260,7 +347,7 @@ public sealed class NotificationsApiTests
         (_, JsonElement none) = await UsersApiTests.ReadAsync(await host.Client.PostAsJsonAsync("api/v1/notifications/test", new { channel = "email" }));
         Assert.Equal(0, none.GetProperty("sent").GetInt32());
         Assert.Equal(0, none.GetProperty("failed").GetInt32());
-        Assert.Equal("E-mail is not set up on this box.", none.GetProperty("problem").GetString());
+        Assert.Equal("E-mail is not set up on this server.", none.GetProperty("problem").GetString());
 
         // Push is, and fails.
         (_, JsonElement failed) = await UsersApiTests.ReadAsync(await host.Client.PostAsJsonAsync("api/v1/notifications/test", new { channel = "push" }));

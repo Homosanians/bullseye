@@ -64,7 +64,7 @@ test('Ctrl+wheel zooms the tile under the pointer, a plain wheel does not, and t
   expect(new URL(page.url()).hash).toBe('#/live');
 });
 
-test('a click opens a tile, and a zoomed tile opened large keeps its zoom and comes back with it', async ({
+test('a zoomed tile opened large starts at 1x, and the grid is at 1x on the way back', async ({
   page,
 }) => {
   await page.goto('./#/live');
@@ -79,11 +79,19 @@ test('a click opens a tile, and a zoomed tile opened large keeps its zoom and co
   await expect(page).toHaveURL(/#\/live\/gate$/);
   const large = page.getByRole('group', { name: /^Picture of Gate/ });
   await expect(large).toBeVisible();
+  // Digital zoom is for one view only: the large view starts at 1x.
+  expect(await large.locator('> div').evaluate((element) => element.style.transform)).toBe('');
+
+  // Zoom there, go back to the grid: the tile is not zoomed and no zoom control is left.
+  await large.focus();
+  await page.keyboard.press('+');
+  await page.keyboard.press('+');
   await expect
     .poll(() => large.locator('> div').evaluate((element) => element.style.transform))
-    .toMatch(/scale\(1\.9/);
-
+    .toMatch(/scale\(/);
   await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: 'Show Gate large' })).toBeVisible();
-  expect(await scale(page, 'Gate')).toBeCloseTo(1.25 ** 3, 1);
+  expect(await transform(page, 'Gate')).toBe('');
+  await expect(tile(page, 'Gate').getByTestId('zoom-badge')).toHaveCount(0);
+  await expect(tile(page, 'Gate').getByTestId('zoom-minimap')).toHaveCount(0);
 });

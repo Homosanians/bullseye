@@ -187,6 +187,6 @@ public static class CaseArchiveWriter
     private static string Both(DateTimeOffset moment, TimeZoneInfo zone)
     {
         DateTimeOffset local = TimeZoneInfo.ConvertTime(moment, zone);
-        return string.Create(CultureInfo.InvariantCulture, $"{local:yyyy-MM-dd HH:mm:ss zzz} (box time), {moment.UtcDateTime:yyyy-MM-dd HH:mm:ss} UTC");
+        return string.Create(CultureInfo.InvariantCulture, $"{local:yyyy-MM-dd HH:mm:ss zzz} (server time), {moment.UtcDateTime:yyyy-MM-dd HH:mm:ss} UTC");
     }
 }

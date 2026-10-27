@@ -99,16 +99,15 @@ function wall(zone: string, timeMs: number) {
 }
 
 test.each([
-  ['the day the clocks go back', 'America/New_York', '2026-11-01T09:30:00Z', 90],
-  ['the day the clocks go forward', 'America/New_York', '2026-03-08T09:30:00Z', 90],
-  ['a zone whose clocks change by half an hour', 'Australia/Lord_Howe', '2026-10-03T22:10:00Z', 30],
+  ['the day the clocks go back', 'America/New_York', '2026-11-01T09:30:00Z'],
+  ['the day the clocks go forward', 'America/New_York', '2026-03-08T09:30:00Z'],
+  ['a zone whose clocks change by half an hour', 'Australia/Lord_Howe', '2026-10-03T22:10:00Z'],
   [
     'the day the clocks go back, in a half hour zone',
     'Australia/Lord_Howe',
     '2026-04-04T22:10:00Z',
-    30,
   ],
-])('minor ticks across %s stay on the wall clock, once each', (_name, zone, top, grid) => {
+])('minor ticks across %s stay on the wall clock, once each', (_name, zone, top) => {
   const clock = new ZoneClock(zone);
   const view: ScaleView = { topMs: Date.parse(top), zoom: ZOOM_SPANS_MS.length - 1 };
   const ticks = minorTicks(clock, view, 600);
@@ -119,12 +118,13 @@ test.each([
   for (const timeMs of times) expect(wall(zone, timeMs).minutes % 30).toBe(0);
   // Newest first, the gaps one step or, across a label, two: the change of clocks loses none
   // and doubles none (the same wall time an hour apart is two ticks).
-  for (let index = 1; index < times.length; index++) {
-    const gap = (times[index - 1] ?? 0) - (times[index] ?? 0);
+  const gaps = times.slice(1).map((timeMs, index) => (times[index] ?? 0) - timeMs);
+  for (const gap of gaps) {
     expect(gap % (30 * MINUTE)).toBe(0);
     expect(gap).toBeLessThanOrEqual(2 * 60 * MINUTE);
   }
-  expect(grid).toBeGreaterThan(0);
+  // The step itself is half an hour: most gaps are one step.
+  expect(Math.min(...gaps)).toBe(30 * MINUTE);
 });
 
 test.each([

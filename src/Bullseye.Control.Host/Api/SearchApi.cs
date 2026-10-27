@@ -2,8 +2,10 @@ using System.Globalization;
 using System.Text.Json.Serialization;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Search;
+using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Search;
+using Bullseye.Control.Host.Store;
 
 namespace Bullseye.Control.Host.Api;
 
@@ -35,7 +37,7 @@ public static class SearchApi
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
     }
 
-    private static async Task<IResult> SearchEventsAsync(HttpContext context, EventSearch search, string? from, string? to, string[]? camera, string[]? source, string[]? type, string? before, string? limit)
+    private static async Task<IResult> SearchEventsAsync(HttpContext context, EventSearch search, SettingsStore settings, string? from, string? to, string[]? camera, string[]? source, string[]? type, string? before, string? limit)
     {
         List<FieldError> errors = [];
         DateTimeOffset? start = EventsApi.Time(from, "from", errors);
@@ -111,6 +113,27 @@ public static class SearchApi
         var filter = new EventFilter(start, end, cameras, sources, types, string.IsNullOrEmpty(before) ? null : before, count);
         EventSearchResult result = await search.RunAsync(viewer, filter, context.RequestAborted).ConfigureAwait(false);
         context.Response.Headers["Server-Timing"] = string.Create(CultureInfo.InvariantCulture, $"search;dur={result.Took.TotalMilliseconds:0.#}");
-        return Results.Ok(new EventSearchResponseModel(result.Items, result.Next, result.Total));
+        // The clip window of each result is its camera's pre-roll and post-roll, read once for the page.
+        StoredSettings stored = settings.Snapshot();
+        Dictionary<string, EffectiveSettings> rolls = new(StringComparer.Ordinal);
+        EventHitModel[] items =
+        [
+            .. result.Items.Select(hit =>
+            {
+                if (hit.Event.CameraId is not { } cameraId)
+                {
+                    return hit;
+                }
+
+                if (!rolls.TryGetValue(cameraId, out EffectiveSettings? own))
+                {
+                    own = stored.Resolve(cameraId).Settings;
+                    rolls[cameraId] = own;
+                }
+
+                return hit with { PreRollMs = (long)own.PreRoll.TotalMilliseconds, PostRollMs = (long)own.PostRoll.TotalMilliseconds };
+            }),
+        ];
+        return Results.Ok(new EventSearchResponseModel(items, result.Next, result.Total));
     }
 }

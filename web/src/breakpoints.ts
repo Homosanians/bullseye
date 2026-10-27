@@ -13,6 +13,15 @@ export const TABLET_MIN_PX = 600;
 export const TABLET_MAX_PX = 1023;
 export const DESKTOP_MIN_PX = 1024;
 
+/**
+ * The two wide classes of the Live grid's Auto columns (`autoClassColumns` in
+ * screens/live/layout.ts): a Full HD wall or TV from 1920 px, and 1440p or a 4K TV at 100 % from
+ * 2560 px. They are not layouts of the app, and they are used in TypeScript only: no style sheet
+ * needs a query on them.
+ */
+export const WIDE_MIN_PX = 1920;
+export const XWIDE_MIN_PX = 2560;
+
 export const PHONE_QUERY = `(max-width: ${String(PHONE_MAX_PX)}px)`;
 export const TABLET_QUERY = `(min-width: ${String(TABLET_MIN_PX)}px) and (max-width: ${String(TABLET_MAX_PX)}px)`;
 export const DESKTOP_QUERY = `(min-width: ${String(DESKTOP_MIN_PX)}px)`;

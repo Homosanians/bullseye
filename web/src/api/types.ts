@@ -936,7 +936,11 @@ export type SettingData = SettingScalar | SettingItem[];
  *   is what is inherited, which is null for an optional setting that nothing sets.
  */
 export interface SettingValue {
-  /** The setting's path in the catalog, such as `retention.total_days`. */
+  /**
+   * The setting's path in the catalog, such as `retention.total_days`, or a path of the
+   * event-recording family, `events.record.<source>.<kind>`: one per camera event kind the server
+   * lists (the kinds the camera has sent, and any kind a layer switches on or off).
+   */
   path: string;
   value: SettingData | null;
   source: SettingSource;
@@ -1028,6 +1032,7 @@ export const ALERT_KINDS = [
   'configuration-not-saved',
   'write-queue-budget-too-small',
   'index-incomplete',
+  'analysis-feed-unavailable',
   'retention-short-history',
   'camera-clock-rate-corrected',
 ] as const;
@@ -1244,9 +1249,17 @@ export interface EventQuery {
   before?: string;
   limit?: number;
 }
+/**
+ * An alarm is something happening in the scene or to the camera's integrity (motion, tamper, a
+ * line crossed, an input); a status report is monitoring telemetry (processor load, a restart, a
+ * clock sync). The server's own events are status. The server decides (`EventClasses`).
+ */
+export const EVENT_CLASSES = ['alarm', 'status'] as const;
+export type EventClass = (typeof EVENT_CLASSES)[number];
 export interface EventKind {
   source: string;
   kind: string;
+  class: EventClass;
 }
 
 export const AUDIT_ACTIONS = [
@@ -1257,6 +1270,7 @@ export const AUDIT_ACTIONS = [
   'live_viewed',
   'playback_viewed',
   'case_downloaded',
+  'clip_downloaded',
   'share_created',
   'share_revoked',
   'share_opened',
@@ -1312,6 +1326,8 @@ export interface NotificationRule {
   emailAvailable: boolean;
   /** Says in plain words why a channel is unavailable. */
   unavailableReason: string | null;
+  /** True for a camera-event row whose type the global settings switch off for recording: it makes no event, so it cannot notify. */
+  recordedOff: boolean;
 }
 export interface NotificationRules {
   rules: NotificationRule[];
@@ -1539,6 +1555,81 @@ interface Route<Request, Response> {
   /** JSON body of the 2xx answer; `undefined` for 204 No Content. */
   response: Response;
 }
+
+/* Phase 1j: live view layouts (the plan's "The 1j API contract"). */
+
+/** Columns × rows, then the one-large presets (1j D2, D3). */
+export const LIVE_VIEW_PRESETS = [
+  '1x1',
+  '2x1',
+  '2x2',
+  '3x2',
+  '3x3',
+  '4x3',
+  '4x4',
+  '5x5',
+  '1+5',
+  '1+7',
+  '1+12',
+] as const;
+export type LiveViewPreset = (typeof LIVE_VIEW_PRESETS)[number];
+export type LiveViewLayout =
+  { kind: 'auto' } | { kind: 'fixed'; preset: LiveViewPreset; pages: number };
+export interface LiveViewCycle {
+  on: boolean;
+  /** Whole seconds, LIVE_VIEW_CYCLE_MIN_S to LIVE_VIEW_CYCLE_MAX_S. */
+  seconds: number;
+}
+export const LIVE_VIEW_CYCLE_DEFAULT_S = 10;
+export const LIVE_VIEW_CYCLE_MIN_S = 5;
+export const LIVE_VIEW_CYCLE_MAX_S = 300;
+export const LIVE_VIEW_MAX_PAGES = 8;
+export const LIVE_VIEW_MAX_SLOTS = 200;
+export const LIVE_VIEW_NAME_MAX = 60;
+export const LIVE_VIEWS_PRIVATE_MAX = 50;
+export const LIVE_VIEWS_SHARED_MAX = 50;
+/** The address's name for All cameras (`#/live?view=all`); never a stored view's id. */
+export const ALL_CAMERAS_VIEW = 'all';
+export interface LiveView {
+  id: string;
+  name: string;
+  shared: boolean;
+  /** True for the caller's own private view. */
+  mine: boolean;
+  /** The owner's name for a shared view; null when the owner was deleted, and for the caller's own. */
+  ownerName: string | null;
+  /** Whether the caller may change and delete it (1j D6). */
+  mayEdit: boolean;
+  layout: LiveViewLayout;
+  /**
+   * Fixed: exactly pages × slots-of-preset entries, a camera id or null. Null is an empty slot, or
+   * a camera the caller may not see: the two are the same. Auto: the cameras in order, no null.
+   */
+  slots: (string | null)[];
+  cycle: LiveViewCycle;
+  revision: number;
+  updatedAt: string;
+}
+export interface LiveViewsResponse {
+  /** The caller's own private views, then the shared views; each group by name. */
+  views: LiveView[];
+  /** The order of All cameras: ids of cameras the caller may watch now, in the saved order. */
+  order: string[];
+}
+export interface SaveLiveViewRequest {
+  name: string;
+  shared: boolean;
+  layout: LiveViewLayout;
+  slots: (string | null)[];
+  cycle: LiveViewCycle;
+  /** Required on PUT: the revision the change was made from. */
+  revision?: number;
+}
+export interface SaveLiveOrderRequest {
+  order: string[];
+}
+/** 409: the view was saved from another device since this change was based on it. */
+export const PROBLEM_LIVE_VIEW_CHANGED = 'urn:bullseye:problem:live-view-changed';
 
 /**
  * Every JSON endpoint, as "METHOD path" under `api/v1`. Every route but `GET session`,
@@ -1869,6 +1960,17 @@ export interface ApiRoutes {
   'DELETE intelligence/wrong-detections': Route<undefined, undefined>;
   /** Phase 1d. Needs `ManageSystem`. When the AI host is not running, `running` is false. */
   'GET intelligence': Route<undefined, IntelligenceStatus>;
+  /** Phase 1j. The caller's private views, every shared view, and the order of All cameras. */
+  'GET live-views': Route<undefined, LiveViewsResponse>;
+  /** 201; 403 for a shared view from a non-admin; 422 `PROBLEM_VALIDATION`. */
+  'POST live-views': Route<SaveLiveViewRequest, LiveView>;
+  /** 201, a private copy; 404 for a view the caller cannot read. */
+  'POST live-views/{viewId}/duplicate': Route<undefined, LiveView>;
+  /** 409 `PROBLEM_LIVE_VIEW_CHANGED` when `revision` is stale. */
+  'PUT live-views/{viewId}': Route<SaveLiveViewRequest, LiveView>;
+  'DELETE live-views/{viewId}': Route<undefined, undefined>;
+  /** A literal path: it never reaches `PUT live-views/{viewId}`. */
+  'PUT live-views/order': Route<SaveLiveOrderRequest, { order: string[] }>;
 }
 
 // ---------- Phase 1d: zones, the review feed and intelligence ----------
@@ -2020,6 +2122,9 @@ export interface EventHit {
   event: BoxEventModel;
   details: EventDetails;
   footage: FootageState;
+  /** The camera's effective pre-roll and post-roll in ms: the clip window round the event. Absent for no camera. */
+  preRollMs?: number;
+  postRollMs?: number;
 }
 export interface EventSearchResponse {
   items: EventHit[];
@@ -2174,11 +2279,22 @@ export const PHASE_1D_ROUTES = [
   'GET intelligence',
 ] as const satisfies readonly RouteKey[];
 
+/** The routes Phase 1j adds. */
+export const PHASE_1J_ROUTES = [
+  'GET live-views',
+  'POST live-views',
+  'POST live-views/{viewId}/duplicate',
+  'PUT live-views/{viewId}',
+  'DELETE live-views/{viewId}',
+  'PUT live-views/order',
+] as const satisfies readonly RouteKey[];
+
 export const ROUTES = [
   ...PHASE_1_ROUTES,
   ...PHASE_1B_ROUTES,
   ...PHASE_1C_ROUTES,
   ...PHASE_1D_ROUTES,
+  ...PHASE_1J_ROUTES,
 ] as const satisfies readonly RouteKey[];
 
 // Fails to compile when a route is in ApiRoutes and not in ROUTES.
@@ -2208,6 +2324,8 @@ export const MEDIA_ROUTES = [
   // Phase 1b: the events socket, the case archive, and the shared case's footage and archive.
   'GET events/stream',
   'GET cases/{caseId}/download',
+  // The event player's Download: a span of footage as one MP4 (query `from`, `to`, optional `stream`).
+  'GET devices/{id}/clip',
   'GET shared/clips/{clipId}/recordings/{start}',
   'GET shared/download',
   // Phase 1c: a JPEG made from the keyframe at or before `at` (query `at` in ms, `stream`).

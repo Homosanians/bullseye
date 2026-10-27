@@ -39,6 +39,7 @@ export default defineConfig({
       testMatch: [
         '**/mobile.spec.ts',
         '**/cases.spec.ts',
+        '**/timelineRange.spec.ts',
         '**/scrollerTouch.spec.ts',
         '**/gridZoomTouch.spec.ts',
         '**/logsPhone.spec.ts',

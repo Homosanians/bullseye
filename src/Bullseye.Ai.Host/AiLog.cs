@@ -34,4 +34,25 @@ internal static partial class AiLog
 
     [LoggerMessage(EventId = 10, Level = LogLevel.Debug, Message = "Trigger for a camera until {Until} ignored: tier 1 is not built yet")]
     public static partial void TriggerIgnored(ILogger logger, long until);
+
+    [LoggerMessage(EventId = 11, Level = LogLevel.Information, Message = "The analysis feed call to the media core is open")]
+    public static partial void FeedOpened(ILogger logger);
+
+    [LoggerMessage(EventId = 12, Level = LogLevel.Warning, Message = "The analysis feed call to the media core ended: {Reason}")]
+    public static partial void FeedCallFailed(ILogger logger, string reason);
+
+    [LoggerMessage(EventId = 13, Level = LogLevel.Debug, Message = "The analysis feed call is opened again in {DelayMs} ms")]
+    public static partial void FeedReopening(ILogger logger, long delayMs);
+
+    [LoggerMessage(EventId = 14, Level = LogLevel.Information, Message = "Camera {Camera} fell {Packets} packets behind in the AI host; its packets are dropped until its next keyframe")]
+    public static partial void FeedCameraBehind(ILogger logger, string camera, int packets);
+
+    [LoggerMessage(EventId = 15, Level = LogLevel.Information, Message = "The media core ended the feed of camera {Camera}: {Reason}")]
+    public static partial void FeedCameraEnded(ILogger logger, string camera, string reason);
+
+    [LoggerMessage(EventId = 16, Level = LogLevel.Warning, Message = "The decoder of camera {Camera} did not open for {Codec}; its frames are not analysed until the next format: {Reason}")]
+    public static partial void DecoderOpenFailed(ILogger logger, string camera, string codec, string reason);
+
+    [LoggerMessage(EventId = 17, Level = LogLevel.Error, Message = "The decoding of camera {Camera} stopped on {Error}; the other cameras go on: {Reason}")]
+    public static partial void DecodingFailed(ILogger logger, string camera, string error, string reason);
 }

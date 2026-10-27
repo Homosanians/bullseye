@@ -9,6 +9,8 @@ import { LiveSocketContext } from '../../video/context';
 import { fakeSockets } from '../../video/fakes';
 import { TimeScroller, type TimeScrollerProps } from '../TimeScroller';
 import { TimeCell } from '../playback';
+import { EVENT_LEAD_IN_MS, playFromMs } from '../../events/playFrom';
+import { PREROLL_MS } from '../search/searchWords';
 
 const NOW = Date.parse('2026-10-13T12:00:00Z');
 const MINUTE = 60_000;
@@ -172,14 +174,44 @@ test('An_event_that_began_before_the_view_and_ended_in_it_keeps_a_mark_at_the_ed
   expect(from).toBeLessThanOrEqual(NOW - 2 * HOUR - 6 * HOUR);
 });
 
+test('A_camera_status_report_draws_no_mark_and_its_alarms_do', async () => {
+  const at = (minutes: number) => new Date(NOW - minutes * MINUTE).toISOString();
+  scroller({
+    answer: () =>
+      json({
+        items: [
+          event('motion', { source: 'onvif_profile_t', kind: 'motion', start: at(5) }),
+          // The server classes this vendor topic as an alarm (`events/kinds`).
+          event('cell', {
+            source: 'onvif_profile_t',
+            kind: 'vendor.RuleEngine/CellMotion',
+            start: at(10),
+          }),
+          // Status reports: one the server classes so, one it has not listed yet.
+          event('load', {
+            source: 'onvif_profile_t',
+            kind: 'vendor.Monitoring/ProcessorUsage',
+            start: at(15),
+          }),
+          event('unheard', { source: 'onvif_profile_t', kind: 'vendor.Some/Thing', start: at(20) }),
+        ],
+      }),
+  });
+  await waitFor(async () => {
+    expect((await marks()).map((mark) => mark.getAttribute('data-kind'))).toEqual([
+      'motion',
+      'vendor.RuleEngine/CellMotion',
+    ]);
+  });
+});
+
 test('An_open_event_says_happening_now', async () => {
   scroller();
   const tamper = (await marks()).find((one) => one.getAttribute('data-kind') === 'tamper');
   expect(tamper).toBeDefined();
   await userEvent.click(tamper as HTMLElement);
   const popover = screen.getByRole('dialog', { name: 'Camera event' });
-  expect(within(popover).getByText('Happening now')).toBeInTheDocument();
-  expect(within(popover).getByText('Camera alarms')).toBeInTheDocument();
+  expect(within(popover).getByText('Ongoing')).toBeInTheDocument();
   expect(within(popover).getByText('Tamper')).toBeInTheDocument();
   expect(within(popover).getByText('Gate')).toBeInTheDocument();
 });
@@ -208,20 +240,19 @@ test('A_person_from_the_camera_and_a_motion_from_the_camera_are_two_marks_with_t
   expect(motion).toHaveAttribute('data-quiet');
 });
 
-test('Marks_in_a_small_range_fold_into_one_with_a_count_and_the_popover_lists_each_source_and_kind', async () => {
+test('Marks_in_a_small_range_fold_into_one_with_a_count_and_the_popover_lists_each_kind', async () => {
   // A day on the scale: the events of the last two hours are within a few pixels of each other.
   scroller({ props: { zoom: 7 } });
   const fold = (await marks()).find((one) => one.hasAttribute('data-count'));
   expect(fold).toBeDefined();
-  expect(fold).toHaveAttribute('data-count', '4');
-  // It names the sources and the kinds they hold.
+  expect(fold).toHaveAttribute('data-count', '5');
+  // It names the kinds it holds; every mark is the camera's.
   expect(fold?.getAttribute('aria-label')).toBe(
-    '4 events: 3 Camera alarms (Motion, Tamper, Cell motion), 1 Camera analytics (Person)',
+    '5 events: Motion, Person, Tamper, Cell motion, Object left behind near the south loading bay gate',
   );
   await userEvent.click(fold as HTMLElement);
-  const popover = screen.getByRole('dialog', { name: '4 camera events' });
-  expect(within(popover).getAllByText('Camera alarms')).toHaveLength(3);
-  expect(within(popover).getAllByText('Camera analytics')).toHaveLength(1);
+  const popover = screen.getByRole('dialog', { name: '5 camera events' });
+  expect(within(popover).getAllByText('Gate')).toHaveLength(5);
   for (const kind of ['Motion', 'Tamper', 'Person', 'Cell motion']) {
     expect(within(popover).getByText(kind)).toBeInTheDocument();
   }
@@ -236,16 +267,26 @@ test('The_filter_menu_hides_a_source_and_shows_it_again', async () => {
 
   await userEvent.click(screen.getByRole('button', { name: 'Event marks' }));
   const menu = screen.getByRole('dialog', { name: 'Event marks' });
-  await userEvent.click(within(menu).getByRole('checkbox', { name: 'Show Camera analytics' }));
+  // One group, Camera, with how each of its sources is drawn.
+  expect(within(menu).getByText('Outlined: alarms')).toBeInTheDocument();
+  expect(within(menu).getByText('Filled: analytics')).toBeInTheDocument();
+  await userEvent.click(within(menu).getByRole('checkbox', { name: 'Person' }));
   expect(person()).toHaveLength(0);
   // The button says in a number that something is hidden.
   expect(screen.getByRole('button', { name: 'Event marks, 1 hidden' })).toHaveTextContent('1');
-  // The other source is still there.
+  // The other kinds are still there, and Camera is mixed.
   expect(screen.getAllByTestId('event-mark').some((one) => one.dataset.kind === 'tamper')).toBe(
     true,
   );
+  const camera = within(menu).getByRole('checkbox', { name: 'Show all' });
+  expect(camera).toBePartiallyChecked();
 
-  await userEvent.click(within(menu).getByRole('checkbox', { name: 'Show Camera analytics' }));
+  // The group's box shows everything again, and then hides the camera's marks.
+  await userEvent.click(camera);
+  expect(person()).toHaveLength(1);
+  await userEvent.click(camera);
+  expect(screen.queryAllByTestId('event-mark')).toHaveLength(0);
+  await userEvent.click(camera);
   expect(person()).toHaveLength(1);
 
   // A kind alone can be hidden too.
@@ -293,7 +334,8 @@ test('Play_from_here_moves_the_player_to_the_start_and_keeps_the_focus', async (
   const tamper = (await marks()).find((one) => one.getAttribute('data-kind') === 'tamper');
   await userEvent.click(tamper as HTMLElement);
   await userEvent.click(screen.getByRole('button', { name: 'Play from here' }));
-  expect(onPlayAt).toHaveBeenCalledWith(NOW - 45 * MINUTE);
+  expect(onPlayAt).toHaveBeenCalledTimes(1);
+  expect(onPlayAt).toHaveBeenCalledWith(playFromMs(NOW - 45 * MINUTE));
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(slider()).toHaveFocus();
 });
@@ -343,7 +385,7 @@ test('A_range_of_more_than_a_page_is_read_page_by_page_and_too_many_says_so', as
 test('A_failed_ask_says_so_and_is_made_again', async () => {
   let failing = true;
   const { asked } = scroller({
-    answer: () => (failing ? json({ title: 'The box did not answer' }, 503) : null),
+    answer: () => (failing ? json({ title: 'The server did not answer' }, 503) : null),
   });
   await waitFor(() => {
     expect(screen.getByTestId('marks-note')).toHaveTextContent('Event marks could not be loaded.');
@@ -670,4 +712,48 @@ test('A_wheel_over_the_gap_chip_still_scrolls_the_scale', async () => {
   fireEvent.wheel(screen.getByTestId('gap-chip'), { deltaY: 200 });
 
   expect(topOf()).toBeLessThan(before);
+});
+
+test('A_press_on_Play_from_here_below_the_mark_plays_the_event_and_not_the_time_under_the_button', async () => {
+  // The popover is a portal, but React hands its pointer events to the scale's host all the same:
+  // the press was read as a tap on the scale at the button's height, earlier than the event.
+  const { onPlayAt } = scroller();
+  const mark = await motionMark();
+  rects();
+  await userEvent.click(mark);
+  const dialog = screen.getByRole('dialog', { name: 'Camera event' });
+  const startMs = Date.parse(dialog.querySelector('time')?.getAttribute('datetime') ?? '');
+  const play = within(dialog).getByRole('button', { name: 'Play from here' });
+  const mouse = { pointerId: 7, pointerType: 'mouse', button: 0, clientX: 90, clientY: y(25) };
+  fireEvent.pointerDown(play, mouse);
+  fireEvent.pointerUp(play, mouse);
+  fireEvent.click(play, { detail: 1 });
+  expect(onPlayAt).toHaveBeenCalledTimes(1);
+  expect(onPlayAt).toHaveBeenCalledWith(playFromMs(startMs));
+});
+
+test('The_popover_of_a_camera_whose_clock_is_far_off_says_so', async () => {
+  // The mocked box: the yard camera is 12.4 s ahead, the gate camera 0.3 s.
+  scroller({
+    props: { deviceId: 'yard', cameraName: 'Yard' },
+    answer: () => json({ items: [event('y1', { cameraId: 'yard', kind: 'motion' })] }),
+  });
+  await userEvent.click((await marks())[0] as HTMLElement);
+  const dialog = screen.getByRole('dialog', { name: 'Camera event' });
+  expect(
+    await within(dialog).findByText("Camera clock is 12 s ahead: the times here are the server's."),
+  ).toBeInTheDocument();
+});
+
+test('The_popover_of_a_camera_in_sync_says_nothing_of_its_clock', async () => {
+  scroller();
+  await userEvent.click(await motionMark());
+  const dialog = screen.getByRole('dialog', { name: 'Camera event' });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(within(dialog).queryByText(/Camera clock is/)).toBeNull();
+});
+
+test('The_lead_in_is_a_few_seconds_and_the_same_as_search_plays_with', () => {
+  expect(EVENT_LEAD_IN_MS).toBe(PREROLL_MS);
+  expect(EVENT_LEAD_IN_MS).toBeLessThanOrEqual(5_000);
 });

@@ -122,7 +122,7 @@ export function takeLogin(typed: string): TakenLogin | null {
 export function takenNote(from: TakenLogin['from']): string {
   return from === 'host'
     ? 'The login was taken out of the link and put in the login fields.'
-    : 'The login was taken out of the link and put in the login fields. The link keeps {username} and {password} where it was; the box fills them in only when it connects.';
+    : 'The login was taken out of the link and put in the login fields. The link keeps {username} and {password} where it was; the server fills them in only when it connects.';
 }
 
 /**

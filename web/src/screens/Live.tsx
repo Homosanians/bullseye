@@ -44,6 +44,8 @@ import { isUnreachable } from './deviceLook';
 import styles from './screens.module.css';
 import { SystemCards } from './SystemCards';
 import { DEFAULT_ZOOM } from './timeScale';
+import { mergeSpans, qualitiesOf } from './scrollerTrack';
+import { useRangeSelect } from './timeline/useRangeSelect';
 import { TimeScroller } from './TimeScroller';
 import { KeepRanking } from '../video/keepRanking';
 import { ViewOptions } from './ViewOptions';
@@ -184,8 +186,22 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   const [recordedQuality, setRecordedQuality] = useState<Record<string, StreamRole>>({});
   /** The paused picture of the one-camera view: whose, and since when. Another camera plays. */
   const [paused, setPaused] = useState<{ id: string; at: number } | null>(null);
-  /** The time scroller's zoom, kept while another camera is picked. */
+  /** The time scroller's zoom, kept while another camera is picked, and between the grid and the view. */
   const [zoom, setZoom] = useState(DEFAULT_ZOOM);
+  /** A camera opened from the grid in Playback while its clock was paused: its picture opens paused. */
+  const openPaused = useRef(false);
+  /** The view was opened from the grid in Playback: leaving it goes back to the grid in Playback. */
+  const fromGridPlayback = useRef(false);
+  /**
+   * Where the one-camera view in Playback was when last seen, and whether paused: the browser's
+   * Back to the grid takes the grid there, as Escape does.
+   */
+  const leftAt = useRef<{ id: string; at: number; paused: boolean } | null>(null);
+  const takePause = useCallback(() => {
+    const paused = openPaused.current;
+    openPaused.current = false;
+    return paused;
+  }, []);
 
   useEffect(() => {
     let current = true;
@@ -337,6 +353,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     wanted: wantedRole,
     coverage: heldCoverage,
     clock,
+    takePause,
     onAddress: (atMs) => {
       if (stagedId === null) return;
       const here = atIn(parseRoute(window.location.hash).path);
@@ -374,6 +391,22 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
       }
     });
   }, [playback.time]);
+  // Where the view in Playback is, kept for the way back to the grid (the picture's time is gone
+  // by the time the grid is drawn).
+  useEffect(() => {
+    if (stagedId === null || addressAt === null) {
+      if (stagedId !== null) leftAt.current = null;
+      return;
+    }
+    const time = playback.time;
+    const paused = playback.paused;
+    const keep = () => {
+      const at = pendingTarget(time.value) ?? time.value ?? addressAt;
+      leftAt.current = { id: stagedId, at: Math.round(at), paused };
+    };
+    keep();
+    return time.subscribe(keep);
+  }, [playback.time, stagedId, addressAt, pendingTarget, playback.paused]);
   const neighbours = useNeighbours({
     time: playback.time,
     fallbackAt: addressAt,
@@ -382,12 +415,28 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     roles: stagedRoles,
     active: addressAt !== null,
   });
+  // The clip range of the one-camera view in Playback: its scale and its control bar share it.
+  const clipFootage = useCallback(() => {
+    const coverage = heldRef.current;
+    if (coverage === null || coverage.deviceId !== stagedId) return [];
+    const q = qualitiesOf(coverage.value, stagedRoles);
+    return mergeSpans([...q.main, ...q.sub]);
+    // `stagedRoles` is read again with `stagedId`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stagedId, gridClock]);
+  const clipRange = useRangeSelect({
+    playback: stagedId !== null && addressAt !== null ? playback : null,
+    deviceId: stagedId,
+    zoom,
+    setZoom,
+    footage: clipFootage,
+  });
   useEffect(() => {
     if (addressAt === null) playbackPushed.current = false;
   }, [addressAt]);
   useEffect(() => {
     if (stagedId !== null) rememberCamera(stagedId);
-  }, [stagedId]);
+  }, [stagedId, gridClock]);
 
   // The thumbnails beside the large view in Playback (Task 84): each plays its own camera's
   // recording at the moment of the large picture, on the same shared clock as the grid, which
@@ -547,6 +596,12 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     changeRole: () => undefined,
   };
 
+  /** The moment the one-camera view in Playback is at (a seek on its way counts), or null while live. */
+  const leavingMoment = (): number | null =>
+    stagedId === null || addressAt === null
+      ? null
+      : Math.round(pendingTarget(playback.time.value) ?? playback.time.value ?? addressAt);
+
   const open = (device: Device) => {
     const scroller = scrollerOf(grid.current);
     scrolledTo.current = scroller?.scrollTop ?? null;
@@ -557,7 +612,9 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     playbackTouched.current = false;
     setPickedId(null);
     // On the grid in Playback the camera opens in Playback at the clock's moment, on main (the
-    // one-camera view's own choice of stream).
+    // one-camera view's own choice of stream), paused if the grid was.
+    openPaused.current = gridMode && gridClock.paused;
+    fromGridPlayback.current = gridMode;
     go(gridMode ? liveHref(device.id, gridClock.position()) : liveHref(device.id));
   };
   /** Another camera large, from the thumbnails: the same step back to the grid as before. */
@@ -588,6 +645,32 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   };
   const close = () => {
     setPickedId(null);
+    const moment = leavingMoment();
+    const fromGrid = fromGridPlayback.current;
+    fromGridPlayback.current = false;
+    if (moment !== null && stagedId !== null && fromGrid) {
+      // In Playback the grid opens at the moment the view had reached, paused or playing as the
+      // picture was. The entry behind is the grid at the moment it was left: the browser's Back
+      // goes to it (one entry per opening, the history does not grow), and arriving there puts
+      // the grid at the moment reached (see `leftAt` where the view closes).
+      leftAt.current = { id: stagedId, at: moment, paused: playback.paused };
+      if (openedHere.current && !playbackTouched.current) {
+        openedHere.current = false;
+        window.history.back();
+        return;
+      }
+      // A camera picked from the thumbnails since added entries: going back by a count could
+      // land anywhere. The grid is a new step, and the camera's entry keeps its moment.
+      openedHere.current = false;
+      leftAt.current = null;
+      // The step back from the grid is now the camera, not live: Back to live is a new address.
+      playbackPushed.current = false;
+      if (playback.paused) gridClock.pause();
+      else gridClock.resume();
+      window.history.replaceState(window.history.state, '', liveHref(stagedId, moment));
+      go(liveHref(undefined, moment));
+      return;
+    }
     if (openedHere.current && !playbackTouched.current) {
       openedHere.current = false;
       window.history.back();
@@ -643,6 +726,9 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   useEffect(() => {
     const was = before.current;
     before.current = stagedId;
+    // A camera reached by a link or the address (not opened from the grid here): leaving it is
+    // not a way back to the grid in Playback.
+    if (stagedId !== null && stagedId !== lastChosen.current) fromGridPlayback.current = false;
     if (stagedId !== null && pickedHere.current === stagedId) {
       // A thumbnail was picked: the focus stays in the list, on the camera now shown large.
       // Only while the focus is still where the pick left it: on the thumbnail that was
@@ -658,6 +744,17 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     if (was === stagedId || stagedId !== null || was === null) return;
     // The browser's Back took us here: what opened the view is no longer a step back.
     openedHere.current = false;
+    fromGridPlayback.current = false;
+    // Back from the view in Playback to the grid in Playback: the grid goes on from where the
+    // view was (its entry says the moment it was left at, before the view played on).
+    const left = leftAt.current;
+    leftAt.current = null;
+    const gridHere = atIn(parseRoute(window.location.hash).path);
+    if (left !== null && left.id === was && gridHere !== null && gridHere !== left.at) {
+      if (left.paused) gridClock.pause();
+      else gridClock.resume();
+      window.location.replace(liveHref(undefined, left.at));
+    }
     // A pick that was never drawn is no longer waiting for the focus either.
     pickedHere.current = null;
     const back = lastChosen.current ?? was;
@@ -694,7 +791,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
       tile.scrollIntoView({ block: 'nearest' });
     }
     openedFrom.current = null;
-  }, [stagedId]);
+  }, [stagedId, gridClock]);
 
   const stagedMode = stagedId !== null;
   // The scroller lies on its side where the view is stacked, and under the picture of a phone
@@ -893,7 +990,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
         )}
         {unknown && (
           <p className={styles.message}>
-            There is no camera “{opened}” on this box. <a href={liveHref()}>Show all cameras</a>
+            There is no camera “{opened}” on this server. <a href={liveHref()}>Show all cameras</a>
           </p>
         )}
         {load.status === 'ready' && devices.length === 0 && (
@@ -1032,6 +1129,11 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                         zoom={zoom}
                         onZoom={setZoom}
                         horizontal={horizontalScroller}
+                        range={
+                          clipRange.range === null
+                            ? null
+                            : { value: clipRange.range, onChange: clipRange.change }
+                        }
                       />
                     )}
                     <LiveTile
@@ -1051,12 +1153,23 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                       streams={roles}
                       // A thumbnail is one target, which shows its camera large; its name leads
                       // nowhere else.
+                      // In the grid's Playback the name opens the camera at the grid's moment,
+                      // as the picture does: the Recordings address would open it an hour ago.
                       href={
                         stagedMode && !staged
                           ? undefined
-                          : canPlay
-                            ? `#/timeline/${encodeURIComponent(device.id)}`
-                            : liveHref(device.id)
+                          : gridMode && gridAt !== null
+                            ? liveHref(device.id, gridAt)
+                            : canPlay
+                              ? `#/timeline/${encodeURIComponent(device.id)}`
+                              : liveHref(device.id)
+                      }
+                      onLinkClick={
+                        gridMode
+                          ? () => {
+                              open(device);
+                            }
+                          : undefined
                       }
                       linkTitle={canPlay ? undefined : `Open ${device.name} large`}
                       openTabIndex={stagedMode ? -1 : undefined}
@@ -1132,6 +1245,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                                 coverage: held,
                                 neighbours,
                                 onLive: goLive,
+                                range: clipRange,
                                 onQuality: (next) => {
                                   setRecordedQuality((previous) => ({
                                     ...previous,

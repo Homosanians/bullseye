@@ -16,7 +16,7 @@ test('at 360 px every button of the Playback bar is 44 px and none overlaps anot
   await page.goto(`./#/live/gate?at=${Date.now() - 3 * 3_600_000}`);
   const bar = page.getByRole('toolbar', { name: 'Controls of Gate' });
   await expect(bar.getByRole('button', { name: 'Add to case' })).toBeVisible();
-  await expect(bar.getByRole('button', { name: 'Stats' })).toBeVisible();
+  await expect(bar.getByRole('button', { name: 'Debug' })).toBeVisible();
   await fontsReady(page);
 
   const boxes = await settledBoxes(() =>
@@ -58,7 +58,7 @@ for (const width of [360, 390]) {
     await page.setViewportSize({ width, height: 740 });
     await page.goto(`./#/live/gate?at=${Date.now() - 3 * 3_600_000}`);
     const bar = page.getByRole('toolbar', { name: 'Controls of Gate' });
-    await expect(bar.getByRole('button', { name: 'Stats' })).toBeVisible();
+    await expect(bar.getByRole('button', { name: 'Debug' })).toBeVisible();
     await fontsReady(page);
     const measure = () =>
       settledBoxes(() =>
@@ -74,13 +74,13 @@ for (const width of [360, 390]) {
     // Distinct rows of buttons: the bar is two rows at most.
     expect(new Set(before.map((box) => Math.round(box[1] ?? 0))).size).toBeLessThanOrEqual(2);
 
-    await bar.getByRole('button', { name: 'Stats' }).click();
-    await expect(page.getByRole('dialog', { name: 'Stats' })).toBeVisible();
+    await bar.getByRole('button', { name: 'Debug' }).click();
+    await expect(page.getByRole('dialog', { name: 'Debug' })).toBeVisible();
     await page
-      .getByRole('dialog', { name: 'Stats' })
+      .getByRole('dialog', { name: 'Debug' })
       .getByRole('button', { name: 'Close' })
       .click();
-    await expect(page.getByRole('dialog', { name: 'Stats' })).toBeHidden();
+    await expect(page.getByRole('dialog', { name: 'Debug' })).toBeHidden();
     expect(await measure()).toEqual(before);
     await expectNoSidewaysScroll(page, 'the Playback bar with Stats');
   });
