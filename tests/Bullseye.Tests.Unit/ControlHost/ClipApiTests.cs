@@ -92,14 +92,9 @@ public sealed class ClipApiTests
         Assert.Contains("downloaded a clip of", row.Description, StringComparison.Ordinal);
     }
 
-    [Fact]
+    [MediaToolsFact]
     public async Task Ffprobe_reads_a_downloaded_clip_and_its_duration()
     {
-        if (MediaTools.SkipReason is not null)
-        {
-            return;
-        }
-
         await using ControlHostFixture host = await CasesApiTests.HostAsync();
         Serve(host);
         using HttpResponseMessage response = await host.Client.GetAsync($"api/v1/devices/gate/clip?{Query(Noon.AddSeconds(5.5), Noon.AddSeconds(24.5))}");

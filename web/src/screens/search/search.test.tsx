@@ -970,3 +970,30 @@ test('expired footage has no download and the tooltip says why', async () => {
     'The footage of this event was deleted by the retention policy.',
   );
 });
+
+test('a clip window over thirty minutes has no download and points to a case', async () => {
+  const { dialog } = await openPlayer({
+    answer: (_url, body) => {
+      const page = body as { items: { event: { start: string; end: string | null } }[] };
+      return {
+        ...page,
+        // Forty minutes long and over an hour ago, so that now does not cut the window short.
+        items: page.items.map((hit) => {
+          const start = Date.parse(hit.event.start) - 2 * 3_600_000;
+          return {
+            ...hit,
+            event: {
+              ...hit.event,
+              start: new Date(start).toISOString(),
+              end: new Date(start + 40 * 60_000).toISOString(),
+            },
+          };
+        }),
+      };
+    },
+  });
+
+  const download = within(dialog).getByRole('button', { name: 'Download clip' });
+  expect(download).toBeDisabled();
+  expect(download.parentElement?.getAttribute('title')).toMatch(/at most 30 minutes.*case/);
+});

@@ -35,6 +35,9 @@ import { ScrubBar } from './ScrubBar';
 import { accessOf, kindWords, whyNoPlay } from './searchWords';
 import styles from './search.module.css';
 
+/** The longest clip the server makes (`ClipApi.MaxSpan`). */
+const MAX_CLIP_MS = 30 * 60_000;
+
 const STATE_WORDS: Partial<Record<PlaybackState, string>> = {
   idle: 'Loading…',
   loading: 'Loading…',
@@ -107,6 +110,7 @@ function downloadWords(error: unknown): string {
     if (error.status === 403) return 'You may not download footage of this camera.';
     if (error.status === 404) return 'No footage was kept of this clip.';
     if (error.status === 429) return 'Another download is under way. Try again when it ends.';
+    if (error.status === 422) return 'The server will not make a clip of this span.';
   }
   return 'The clip could not be downloaded. Try again.';
 }
@@ -298,14 +302,18 @@ function PlayerBody({
     if (to !== null) onGo?.(to);
   };
 
-  const mayDownload = playable && cameraId !== null && has('playbackDownload');
+  // The server makes a clip of at most 30 minutes; a longer span (a long event) belongs in a case.
+  const tooLong = clip.toMs - clip.fromMs > MAX_CLIP_MS;
+  const mayDownload = playable && cameraId !== null && has('playbackDownload') && !tooLong;
   const downloadTitle = !playable
     ? (reason ?? 'There is no footage to download.')
     : !has('playbackDownload')
       ? 'You may not download footage of this camera.'
-      : download.kind === 'busy'
-        ? 'Preparing the clip…'
-        : 'Download the clip as MP4';
+      : tooLong
+        ? 'A clip is at most 30 minutes long. Add a longer span to a case and download the case.'
+        : download.kind === 'busy'
+          ? 'Preparing the clip…'
+          : 'Download the clip as MP4';
   const startDownload = () => {
     if (!mayDownload || download.kind === 'busy') return;
     setDownload({ kind: 'busy' });
