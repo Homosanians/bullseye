@@ -1,3 +1,4 @@
+import { WithTopBar } from '../test/withTopBar';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useSyncExternalStore } from 'react';
@@ -55,7 +56,9 @@ async function renderWith(
   render(
     <ApiContext value={client}>
       <LiveSocketContext value={sockets.create}>
-        <LiveRoute />
+        <WithTopBar>
+          <LiveRoute />
+        </WithTopBar>
       </LiveSocketContext>
     </ApiContext>,
   );
@@ -463,7 +466,10 @@ test('on a phone the options open as a sheet', async () => {
   }));
   await renderWith();
 
-  const { dialog } = await openOptions(user);
+  // On a phone View options are in the Live header's "⋯" menu (Task 5a).
+  await user.click(await screen.findByRole('button', { name: 'More Live options' }));
+  await user.click(screen.getByRole('button', { name: 'View options' }));
+  const dialog = await screen.findByRole('dialog', { name: 'View options' });
 
   expect(screen.getByTestId('sheet-scrim')).toContainElement(dialog);
 });

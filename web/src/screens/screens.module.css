@@ -497,23 +497,14 @@
 /* ---------- Live grid ---------- */
 /*
  * The thumbnail grid of the reference: 8 px between tiles. `--live-columns` is the number of
- * columns that makes a wall of the cameras; a narrow screen gets fewer, because a tile is
- * never narrower than 200 px (a layout width, not a token). The half pixel keeps rounding
- * from pushing the last column of a row to the next one.
+ * columns Live works out (Task 5a): the Columns choice or Auto's width class, never more than
+ * the cameras, and never tiles under the minimum (`minTileWidth`) in the grid's box. No width
+ * rule here: the one minimum is Live's.
  */
 .liveGrid {
   --live-tile-gap: var(--space-2);
   display: grid;
-  grid-template-columns: repeat(
-    auto-fill,
-    minmax(
-      max(
-        200px,
-        (100% - (var(--live-columns) - 1) * var(--live-tile-gap)) / var(--live-columns) - 0.5px
-      ),
-      1fr
-    )
-  );
+  grid-template-columns: repeat(var(--live-columns), minmax(0, 1fr));
   gap: var(--live-tile-gap);
   margin: 0;
   padding: 0;
@@ -532,14 +523,6 @@
 
 .liveGrid[data-seamless] .tile {
   border-radius: 0;
-}
-
-/*
- * A number chosen under Columns (View options): exactly that many, at every width. Live has
- * already capped it to what fits the grid (D4), so the width rules below give way to it.
- */
-.liveGrid[data-columns] {
-  grid-template-columns: repeat(var(--live-columns), minmax(0, 1fr));
 }
 
 /*
@@ -1626,15 +1609,13 @@ a.cardStorage:hover {
 
 /*
  * Other cameras on the bottom (View options, this browser): the list is a strip under the time
- * scroller and the picture, with the View options above it, and the strip itself scrolls
- * sideways, as the stacked view has it. Live sets data-thumbs on the wide layout only. The room
- * at the bottom: the page's padding, the strip, the header over it and the gap to the picture.
+ * scroller and the picture, and the strip itself scrolls sideways, as the stacked view has it
+ * (View options are in the top bar). Live sets data-thumbs on the wide layout only. The room at
+ * the bottom: the page's padding, the strip and the gap to the picture.
  */
 .liveStagedPage[data-thumbs='bottom'] {
   --strip-height: var(--size-strip);
-  --strip-room: calc(
-    var(--strip-height) + var(--size-control) + var(--space-2) + 2 * var(--live-gap)
-  );
+  --strip-room: calc(var(--strip-height) + 2 * var(--live-gap));
   flex-direction: column;
   justify-content: flex-end;
 }
@@ -2685,21 +2666,6 @@ a.cardStorage:hover {
   .cardsColumn[data-phone-open] .cards {
     display: flex;
   }
-
-  /* One camera to a row in portrait: a picture the width of the screen. */
-  .liveGrid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-/* A tablet shows two or three to a row, never less than 160 px wide. */
-@media (min-width: 600px) and (max-width: 1023px) {
-  .liveGrid {
-    grid-template-columns: repeat(
-      auto-fill,
-      minmax(max(var(--size-strip-tile), (100% - 2 * var(--live-tile-gap)) / 3 - 0.5px), 1fr)
-    );
-  }
 }
 
 /*
@@ -2800,11 +2766,6 @@ a.cardStorage:hover {
  * of the rail (or the bottom bar), and Escape.
  */
 @media (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {
-  /* The grid of a phone held sideways has room for two to a row, whatever the width. */
-  .liveGrid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   .liveStagedPage {
     --stage-bar: 48px;
     --scroller-height: 112px;
@@ -3181,17 +3142,6 @@ a.cardStorage:hover {
   object-fit: fill;
 }
 
-/* The grid header: the View options button, at the right of the grid (the left of the thumbnails). */
-.liveToolbar {
-  display: flex;
-  justify-content: flex-end;
-  margin-bottom: var(--space-2);
-}
-
-.liveStagedPage .liveToolbar {
-  justify-content: flex-start;
-}
-
 /* ---------- The grid in Playback (Task 68) ---------- */
 /*
  * The grid's own time scroller: a column beside the pictures on a wide screen, and the control
@@ -3220,6 +3170,31 @@ a.cardStorage:hover {
   z-index: 3;
   bottom: 0;
   margin-top: var(--space-2);
+}
+
+/*
+ * The grid in Playback: the bar keeps to the bottom of the Live area whatever the rows, so it does
+ * not move when the cameras, the pages or the columns change. The area is at least the screen's
+ * height, a column with the tiles at the top; what is left over lies between them and the bar.
+ * While the tiles are taller than the area, the bar stays in view (sticky) as before.
+ */
+.liveGridPage[data-grid='playback'] {
+  min-height: 100%;
+}
+
+.liveGridPage[data-grid='playback'] > .liveMain {
+  display: flex;
+  flex-direction: column;
+}
+
+/* The bar's own gap to the tiles is the grid's margin: the bar's margin is the leftover room. */
+.liveGridPage[data-grid='playback'] > .liveMain > .liveGrid {
+  flex: none;
+  margin-bottom: var(--space-2);
+}
+
+.liveGridPage[data-grid='playback'] > .liveMain > .gridBar {
+  margin-top: auto;
 }
 
 .gridBar .stageBar {
@@ -3308,31 +3283,6 @@ a.cardStorage:hover {
  * nothing else: no cards, scroller, header or control bar. The shell's bars are outside the
  * page, so their sizes are nothing here (the large picture is placed by them).
  */
-.wallButton {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: var(--size-control);
-  height: var(--size-control);
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--color-text-secondary);
-  cursor: pointer;
-}
-
-.wallButton:hover {
-  background: var(--color-surface-hover);
-}
-
-@media (max-width: 599px) {
-  .wallButton {
-    min-width: var(--size-touch);
-    height: var(--size-touch);
-  }
-}
-
 .livePage[data-fullscreen] {
   --size-topbar: 0px;
   --size-rail: 0px;
@@ -3344,9 +3294,8 @@ a.cardStorage:hover {
   padding: 0;
 }
 
-/* The cards and the scroller beside the pictures; the header and the control bar within. */
+/* The cards and the scroller beside the pictures; the control bar within. */
 .livePage[data-fullscreen]:not(.liveStagedPage) > :not(.liveMain),
-.livePage[data-fullscreen]:not(.liveStagedPage) .liveToolbar,
 .livePage[data-fullscreen]:not(.liveStagedPage) .gridBar {
   display: none;
 }
