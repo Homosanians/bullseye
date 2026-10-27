@@ -1,8 +1,9 @@
-import { Cctv, Info, Trash2, X } from 'lucide-react';
+import { Cctv, Download, Info, LoaderCircle, Trash2, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { ApiError } from '../../api/client';
 import { useApi } from '../../api/context';
-import type { Case, CaseClip, ShareLinkModel } from '../../api/types';
+import { usePermissions } from '../../api/permissions';
+import type { Case, CaseClip, Device, DeviceStream, ShareLinkModel } from '../../api/types';
 import { ActionLinks, StatusText } from '../../components/ActionLinks';
 import { Badge } from '../../components/Badge';
 import { Button } from '../../components/Button';
@@ -14,21 +15,48 @@ import { Status } from '../../components/Status';
 import { navigate } from '../../navigation';
 import { describeError } from '../errors';
 import { ErrorAlert } from '../ErrorAlert';
-import { liveHref } from '../liveAddress';
+import { MAX_CLIP_MS, useClipDownload } from '../search/clipDownload';
+import { ClipPlayer } from '../search/QuickPlayer';
 import { formatMoment, formatSpan, KEPT_LINE } from './caseText';
 import styles from './cases.module.css';
 import { SavedText } from './SavedText';
 import { SharePanel } from './SharePanel';
 
+const NO_STREAMS: readonly DeviceStream[] = [];
+
+/** Over 30 minutes, a clip is downloaded with the case. */
+function clipTooLong(clip: CaseClip): boolean {
+  return Date.parse(clip.end) - Date.parse(clip.start) > MAX_CLIP_MS;
+}
+
 function ClipRow({
   clip,
+  mayDownload,
+  downloading,
+  onPlay,
+  onDownload,
   onNote,
   onRemove,
 }: {
   clip: CaseClip;
+  /** The user may download footage (the Playback download permission). */
+  mayDownload: boolean;
+  /** This clip's download is being prepared. */
+  downloading: boolean;
+  onPlay: (clip: CaseClip) => void;
+  onDownload: (clip: CaseClip) => void;
   onNote: (clip: CaseClip, note: string) => Promise<void>;
   onRemove: (clip: CaseClip) => void;
 }) {
+  const named = `the clip from ${clip.cameraName} at ${formatMoment(clip.start)}`;
+  const tooLong = clipTooLong(clip);
+  const downloadTitle = !mayDownload
+    ? 'You may not download footage.'
+    : tooLong
+      ? 'A clip over 30 minutes is downloaded with the case: use Download beside the summary.'
+      : downloading
+        ? 'Preparing the clip…'
+        : 'Download this clip as MP4';
   return (
     <li className={styles.clip}>
       <span className={styles.clipDot} aria-hidden="true" />
@@ -43,17 +71,39 @@ function ClipRow({
             {clip.cameraName}
             <Badge variant="subtle">{clip.stream === 'main' ? 'HQ' : 'LQ'}</Badge>
           </span>
-          <a
+          <button
+            type="button"
             className={styles.clipPlay}
-            href={liveHref(clip.cameraId, Date.parse(clip.start))}
-            aria-label={`Play the clip from ${clip.cameraName} at ${formatMoment(clip.start)}`}
+            aria-label={`Play ${named}`}
+            title="Play the clip here"
+            onClick={() => {
+              onPlay(clip);
+            }}
           >
             Play
-          </a>
+          </button>
+          {/* A disabled button gets no hover: the tooltip sits on its wrapper. */}
+          <span className={styles.clipTip} title={downloadTitle}>
+            <button
+              type="button"
+              className={styles.iconButton}
+              aria-label={downloading ? `Preparing ${named}` : `Download ${named}`}
+              aria-busy={downloading || undefined}
+              disabled={!mayDownload || tooLong}
+              onClick={() => {
+                onDownload(clip);
+              }}
+            >
+              <Icon
+                icon={downloading ? LoaderCircle : Download}
+                className={downloading ? styles.spinning : undefined}
+              />
+            </button>
+          </span>
           <button
             type="button"
             className={styles.iconButton}
-            aria-label={`Remove the clip from ${clip.cameraName} at ${formatMoment(clip.start)}`}
+            aria-label={`Remove ${named}`}
             title="Remove from the case"
             onClick={() => {
               onRemove(clip);
@@ -88,6 +138,26 @@ export function CasePage({ caseId }: { caseId: string }) {
   const [infoShown, setInfoShown] = useState(true);
   const [deleting, setDeleting] = useState(false);
   const [removing, setRemoving] = useState<CaseClip | null>(null);
+  /** The clip played in place, by id; null: none. */
+  const [playing, setPlaying] = useState<string | null>(null);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [devices, setDevices] = useState<Device[]>([]);
+  const download = useClipDownload();
+  const { has } = usePermissions();
+
+  // The cameras' streams, for the player's qualities and frame step; without them it plays what there is.
+  useEffect(() => {
+    let alive = true;
+    api.listDevices().then(
+      (found) => {
+        if (alive) setDevices(found);
+      },
+      () => undefined,
+    );
+    return () => {
+      alive = false;
+    };
+  }, [api]);
 
   useEffect(() => {
     let alive = true;
@@ -133,6 +203,8 @@ export function CasePage({ caseId }: { caseId: string }) {
   }
 
   const open = data.status === 'open';
+  const playedAt = data.clips.findIndex((clip) => clip.id === playing);
+  const played = playedAt < 0 ? undefined : data.clips[playedAt];
 
   const change = async (patch: { title?: string; summary?: string }) => {
     const updated = await api.updateCase(caseId, patch);
@@ -228,6 +300,21 @@ export function CasePage({ caseId }: { caseId: string }) {
                 <ClipRow
                   key={clip.id}
                   clip={clip}
+                  mayDownload={has('playbackDownload')}
+                  downloading={download.state.kind === 'busy' && downloadingId === clip.id}
+                  onPlay={(each) => {
+                    setPlaying(each.id);
+                  }}
+                  onDownload={(each) => {
+                    if (download.state.kind === 'busy') return;
+                    setDownloadingId(each.id);
+                    download.start({
+                      cameraId: each.cameraId,
+                      fromMs: Date.parse(each.start),
+                      toMs: Date.parse(each.end),
+                      stream: each.stream,
+                    });
+                  }}
                   onNote={async (each, note) => {
                     const updated = await api.updateClip(caseId, each.id, { note });
                     setData((was) =>
@@ -248,6 +335,9 @@ export function CasePage({ caseId }: { caseId: string }) {
               ))}
             </ol>
           )}
+          <Status className={styles.message}>
+            {download.state.kind === 'failed' ? download.state.words : null}
+          </Status>
         </section>
         <aside className={styles.side} aria-label="About the case">
           <div className={styles.sideLabel}>
@@ -289,6 +379,38 @@ export function CasePage({ caseId }: { caseId: string }) {
           </Collapsible>
         </aside>
       </div>
+      {played !== undefined && (
+        <ClipPlayer
+          playerKey={played.id}
+          title={played.cameraName}
+          facts={<span>{formatSpan(played.start, played.end)}</span>}
+          cameraId={played.cameraId}
+          streams={devices.find((device) => device.id === played.cameraId)?.streams ?? NO_STREAMS}
+          window={{ fromMs: Date.parse(played.start), toMs: Date.parse(played.end), span: null }}
+          access="play"
+          startWords="Go to the clip's start"
+          downloadStream={played.stream}
+          tooLongWords="A clip over 30 minutes is downloaded with the case: use the case's Download."
+          neighbours={{
+            noun: 'clip',
+            onPrevious:
+              playedAt > 0
+                ? () => {
+                    setPlaying(data.clips[playedAt - 1]?.id ?? null);
+                  }
+                : null,
+            onNext:
+              playedAt < data.clips.length - 1
+                ? () => {
+                    setPlaying(data.clips[playedAt + 1]?.id ?? null);
+                  }
+                : null,
+          }}
+          onClose={() => {
+            setPlaying(null);
+          }}
+        />
+      )}
       {removing && (
         <ConfirmDialog
           title="Remove this clip?"

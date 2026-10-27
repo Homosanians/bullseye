@@ -308,12 +308,52 @@
   min-width: 0;
 }
 
+/* Play is a button that reads as the link it was: it opens the clip's player over the case. */
 .clipPlay {
   display: inline-flex;
   align-items: center;
   min-height: var(--size-control);
   margin-left: auto;
   padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.clipPlay:hover {
+  text-decoration: underline;
+}
+
+.clipPlay:focus-visible {
+  outline: 2px solid var(--color-accent);
+}
+
+.clipTip {
+  display: inline-flex;
+}
+
+.iconButton:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.spinning {
+  animation: clip-spin 1s linear infinite;
+}
+
+@keyframes clip-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinning {
+    animation: none;
+  }
 }
 
 .savedText {

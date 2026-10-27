@@ -351,9 +351,13 @@ export interface ApiClient {
    * file and the name the server gave it. ApiError 403 without the Playback download permission,
    * 404 when nothing was kept of the span, 422 for a span the server will not make.
    */
+  /**
+   * One span of a camera as an MP4, at most 30 minutes. Without `stream` the server takes the
+   * main stream, and the sub stream where main kept nothing of the span.
+   */
   downloadClip(
     deviceId: string,
-    range: { from: string; to: string },
+    range: { from: string; to: string; stream?: StreamRole },
     signal?: AbortSignal,
   ): Promise<{ blob: Blob; fileName: string }>;
   /** The link in the answer is shown once. */
@@ -1005,7 +1009,11 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
       return `${baseUrl}/cases/${encodeURIComponent(caseId)}/download`;
     },
     async downloadClip(deviceId, range, signal) {
-      const search = new URLSearchParams(range).toString();
+      const search = new URLSearchParams({
+        from: range.from,
+        to: range.to,
+        ...(range.stream === undefined ? {} : { stream: range.stream }),
+      }).toString();
       let response: Response;
       try {
         response = await send(`${baseUrl}/devices/${encodeURIComponent(deviceId)}/clip?${search}`, {
