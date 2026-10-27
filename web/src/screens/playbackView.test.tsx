@@ -643,7 +643,7 @@ test('a camera picked while the picture is paused opens paused at the same momen
   window.location.hash = `#/live/gate?at=${NOW - 3 * HOUR}`;
   renderRoute(() => new Promise<ArrayBuffer>(() => undefined));
   const bar = await screen.findByRole('toolbar', { name: 'Controls of Gate' });
-  await user.click(within(bar).getByRole('button', { name: 'Pause' }));
+  await user.click(await within(bar).findByRole('button', { name: 'Pause' }));
   expect(pause).toHaveBeenCalledTimes(1);
 
   await user.click(screen.getByRole('button', { name: 'Show Yard large' }));
@@ -661,14 +661,19 @@ test('a camera opened from the paused grid in Playback opens paused at the gridâ
   renderRoute(() => new Promise<ArrayBuffer>(() => undefined));
   const gridBar = await screen.findByRole('toolbar', { name: 'Controls of all cameras' });
   await user.click(within(gridBar).getByRole('button', { name: 'Pause' }));
-  const pause = vi.spyOn(RecordedPlayer.prototype, 'pause');
+  await within(gridBar).findByText('Paused', { exact: true });
+  const seek = vi.spyOn(RecordedPlayer.prototype, 'seek');
 
   await user.click(screen.getByRole('button', { name: 'Show Gate large' }));
   await screen.findByRole('toolbar', { name: 'Controls of Gate' });
+  await waitFor(() => {
+    expect(seek).toHaveBeenCalled();
+  });
 
   expect(window.location.hash).toBe(`#/live/gate?at=${at}`);
-  // Paused as the grid was: the camera's player was paused as it was made.
-  expect(pause).toHaveBeenCalledTimes(1);
+  // Paused as the grid was: the camera's player was paused as it was made, before it was sent to the moment.
+  // (Not a count of pause calls: the grid's own tiles pause themselves as they settle, as late as they like.)
+  expect(seek.mock.contexts.at(-1)).toHaveProperty('paused', true);
 });
 
 test('a camera opened from the playing grid in Playback opens playing', async () => {
