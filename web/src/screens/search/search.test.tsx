@@ -374,6 +374,15 @@ test('the cameras are a tree under All cameras, which ticks them all, shows some
   await waitFor(() => {
     expect(last(sent).searchParams.getAll('camera')).toEqual(['gate']);
   });
+  // A ticked camera that does not match another search stays listed, and its box clears it.
+  const field = within(sheet).getByRole('searchbox', { name: 'Search cameras' });
+  await user.clear(field);
+  await user.type(field, 'yar');
+  expect(boxes().map((box) => box.closest('label')?.textContent)).toEqual(['Gate', 'Yard']);
+  await user.click(within(tree).getByRole('checkbox', { name: 'Gate' }));
+  await waitFor(() => {
+    expect(last(sent).searchParams.getAll('camera')).toEqual([]);
+  });
 });
 
 test('filters are kept in the address and the address restores them', async () => {
