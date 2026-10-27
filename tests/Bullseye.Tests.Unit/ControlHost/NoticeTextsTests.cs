@@ -91,4 +91,34 @@ public sealed class NoticeTextsTests
         Assert.Equal(notice.Title, shown.Title);
         Assert.Equal(notice.Body, shown.Body);
     }
+
+    [Fact]
+    public void The_ten_camera_event_texts_are_pinned()
+    {
+        (string Trigger, string Title, string Body)[] expected =
+        [
+            ("onvif_profile_t.motion", "Front Gate: motion", "At 13:05."),
+            ("onvif_profile_t.tamper", "Front Gate: tamper", "At 13:05. The camera says it was covered, moved or blurred."),
+            ("onvif_profile_t.audio_alarm", "Front Gate: loud sound", "At 13:05."),
+            ("onvif_profile_t.io_input", "Front Gate: input", "At 13:05. A wired input changed."),
+            ("onvif_profile_m.person", "Front Gate: person", "At 13:05."),
+            ("onvif_profile_m.vehicle", "Front Gate: vehicle", "At 13:05."),
+            ("onvif_profile_m.face", "Front Gate: face", "At 13:05."),
+            ("onvif_profile_m.plate", "Front Gate: licence plate", "At 13:05."),
+            ("onvif_profile_m.line_cross", "Front Gate: line crossed", "At 13:05."),
+            ("onvif_profile_m.intrusion", "Front Gate: someone in a protected area", "At 13:05."),
+        ];
+
+        foreach ((string trigger, string title, string body) in expected)
+        {
+            int dot = trigger.IndexOf('.', StringComparison.Ordinal);
+            BoxEvent e = Offline() with { Source = trigger[..dot], Kind = trigger[(dot + 1)..] };
+            Notice notice = NoticeTexts.For(trigger, e, EventPhase.Started, "Front Gate", Utc, ClockFormat.H24, folded: 0);
+            Assert.Equal(title, notice.Title);
+            Assert.Equal(body, notice.Body);
+            Assert.Equal("#/devices/gate", notice.Path);
+        }
+
+        Assert.Equal(10, expected.Length);
+    }
 }

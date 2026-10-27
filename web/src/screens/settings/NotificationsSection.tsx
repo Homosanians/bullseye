@@ -23,7 +23,7 @@ import {
   type PushState,
 } from '../../push/pushSetup';
 import {
-  CAMERA_GROUP,
+  detectionGroupWords,
   SERVER_GROUP,
   compareKinds,
   groupWords,
@@ -286,15 +286,20 @@ const RULE_TIP: Readonly<Record<NotificationTrigger, string>> = {
 };
 
 /**
- * The sections of the matrix, the groups of Search: Camera (its alarms and its analytics, every row
- * one kind of one source) and Server (cameras going offline, the recorder, the storage). The
- * camera's status reports are never offered: they are not alarms.
+ * The sections of the matrix, the groups of Search: Camera alarms and Camera analytics (one source
+ * each, never merged, every row one alarm type of that source) and Server (cameras going offline,
+ * the recorder, the storage). A camera's status reports are never offered: they are not alarms.
  */
 const SECTIONS: readonly { id: string; title: string; groups: readonly string[] }[] = [
   {
-    id: CAMERA_GROUP,
-    title: groupWords(CAMERA_GROUP),
-    groups: ['onvif_profile_t', 'onvif_profile_m'],
+    id: 'onvif_profile_t',
+    title: detectionGroupWords('onvif_profile_t'),
+    groups: ['onvif_profile_t'],
+  },
+  {
+    id: 'onvif_profile_m',
+    title: detectionGroupWords('onvif_profile_m'),
+    groups: ['onvif_profile_m'],
   },
   { id: SERVER_GROUP, title: groupWords(SERVER_GROUP), groups: ['cameras', 'system'] },
 ];
@@ -303,6 +308,9 @@ const SECTIONS: readonly { id: string; title: string; groups: readonly string[] 
 const RULE_NOTE: Readonly<Partial<Record<NotificationTrigger, string>>> = {
   'onvif_profile_t.motion': 'Off by default: motion is frequent.',
 };
+
+/** Said under a camera-event row whose type is not recorded: nothing is made, so nothing can be told. */
+export const RECORD_FIRST_NOTE = 'Turn on recording of this type first';
 
 /** Rows only an admin sees: the other system rows (the recorder) are for everyone. */
 const ADMIN_ONLY_RULES: readonly NotificationTrigger[] = ['storage_problem'];
@@ -324,7 +332,7 @@ function RuleToggle({ rule, channel, onChange }: RuleToggleProps) {
       className={styles.toggle}
       aria-pressed={on}
       aria-label={`${name} for ${label}`}
-      disabled={!available}
+      disabled={!available || rule.recordedOff}
       onClick={() => {
         onChange(!on);
       }}
@@ -459,8 +467,12 @@ export function NotificationMatrixCard() {
                             : ''}
                         </InfoTip>
                       </span>
-                      {RULE_NOTE[rule.trigger] !== undefined && (
-                        <span className={styles.ruleNote}>{RULE_NOTE[rule.trigger]}</span>
+                      {rule.recordedOff ? (
+                        <span className={styles.ruleNote}>{RECORD_FIRST_NOTE}</span>
+                      ) : (
+                        RULE_NOTE[rule.trigger] !== undefined && (
+                          <span className={styles.ruleNote}>{RULE_NOTE[rule.trigger]}</span>
+                        )
                       )}
                     </span>
                     <span className={styles.toggles}>

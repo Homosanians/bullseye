@@ -1318,6 +1318,8 @@ export interface NotificationRule {
   emailAvailable: boolean;
   /** Says in plain words why a channel is unavailable. */
   unavailableReason: string | null;
+  /** True for a camera-event row whose type the global settings switch off for recording: it makes no event, so it cannot notify. */
+  recordedOff: boolean;
 }
 export interface NotificationRules {
   rules: NotificationRule[];

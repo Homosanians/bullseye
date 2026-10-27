@@ -635,6 +635,8 @@ export function createMockControlPlane(
     signInAs: () => {
       signedIn = true;
     },
+    recordsGlobally: (source, kind) =>
+      settingsStore.globalValue(`events.record.${source}.${kind}`) !== false,
     recordsEvent: (cameraId, source, kind) =>
       settingsStore.cameraValue(cameraId, `events.record.${source}.${kind}`) !== false,
     ...(options.as === undefined ? {} : { as: options.as }),

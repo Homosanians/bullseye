@@ -37,7 +37,7 @@ public abstract record StillResult
 /// otherwise fetch the slice, make the picture with the encoder, cache it and serve it. A picture is made only from a closed
 /// segment: the media core answers 409 for the one being written, and then nothing is encoded or cached.
 /// </summary>
-public sealed class StillService
+public sealed class StillService : IStillReadiness
 {
     /// <summary>The most time the body of a slice may take to arrive from the media core.</summary>
     public static readonly TimeSpan SliceTimeout = TimeSpan.FromSeconds(10);
@@ -236,6 +236,29 @@ public sealed class StillService
                 _measurements.Failed("media_core");
                 ControlLog.VideoRefused(_logger, "still", camera, stream, (int)answer.StatusCode);
                 return new StillResult.MediaDown();
+        }
+    }
+
+    /// <summary>
+    /// The media core's place of the keyframe only (no slice, no encoder): ready when it answers 200 with a keyframe, which it
+    /// does only for a closed segment (an open one is 409). Counts in no still measurement: it is not a still being served.
+    /// </summary>
+    public async Task<bool> IsReadyAsync(string cameraId, long atMs, CancellationToken cancellation)
+    {
+        try
+        {
+            using HttpResponseMessage place = await AskAsync(cameraId, "sub", atMs, head: true, cancellation).ConfigureAwait(false);
+            return place.StatusCode == System.Net.HttpStatusCode.OK && KeyframeOf(place) is not null;
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            return false;
+        }
+#pragma warning disable CA1031 // A notice goes without a picture whatever went wrong; nothing of it is kept.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            return false;
         }
     }
 

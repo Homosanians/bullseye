@@ -1,5 +1,7 @@
 using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Notifications;
+using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Notifications;
 using Bullseye.Control.Host.Store;
@@ -7,10 +9,11 @@ using Bullseye.Control.Host.Store;
 namespace Bullseye.Control.Host.Api;
 
 /// <summary>One row of the signed-in user's matrix as the API gives it.</summary>
-/// <param name="Group"><c>cameras</c> or <c>system</c> (Task 37 adds the camera-event groups).</param>
+/// <param name="Group"><c>system</c>, <c>cameras</c>, <c>onvif_profile_t</c> or <c>onvif_profile_m</c>.</param>
 /// <param name="PushAvailable">False when the user has no way to be pushed to; <paramref name="UnavailableReason"/> says why.</param>
 /// <param name="UnavailableReason">Plain words about what is missing; null when both channels can reach the user.</param>
-public sealed record NotificationRuleModel(string Trigger, string Group, bool Push, bool Email, bool PushAvailable, bool EmailAvailable, string? UnavailableReason);
+/// <param name="RecordedOff">True for a camera-event row whose type the global settings switch off for recording (<c>events.record.*</c>): such a type makes no event, so nothing can be notified about it. False for every other row.</param>
+public sealed record NotificationRuleModel(string Trigger, string Group, bool Push, bool Email, bool PushAvailable, bool EmailAvailable, string? UnavailableReason, bool RecordedOff);
 
 /// <summary>The answer of <c>GET</c> and <c>PUT notifications/rules</c>.</summary>
 public sealed record NotificationRulesModel(IReadOnlyList<NotificationRuleModel> Rules, CameraScopeModel Cameras);
@@ -71,7 +74,7 @@ public static class NotificationsApi
     }
 
     /// <summary>The group a trigger is listed under.</summary>
-    public static string GroupOf(string trigger) => NotificationTriggers.IsAboutACamera(trigger) ? CamerasGroup : SystemGroup;
+    public static string GroupOf(string trigger) => NotificationTriggers.GroupOf(trigger);
 
     private static IResult GetRules(HttpContext context, NotificationStore store)
     {
@@ -201,14 +204,30 @@ public static class NotificationsApi
         INotificationChannel[] channels = [.. Channels(context)];
         string? pushReason = ReasonOf(channels, "push", user);
         string? emailReason = ReasonOf(channels, "email", user);
+        IReadOnlyDictionary<string, bool>? recording = context.RequestServices.GetService<SettingsStore>()?.ResolveGlobal().Settings.EventRecording;
         string? reason = pushReason is null && emailReason is null ? null : string.Join(' ', new[] { pushReason, emailReason }.OfType<string>());
         return new NotificationRulesModel(
             [
                 .. store.Rules(user.Id, isAdmin)
                     .Where(rule => NotificationRules.IsListedFor(isAdmin, rule.Trigger))
-                    .Select(rule => new NotificationRuleModel(rule.Trigger, GroupOf(rule.Trigger), rule.Push, rule.Email, pushReason is null, emailReason is null, reason)),
+                    .Select(rule => new NotificationRuleModel(rule.Trigger, GroupOf(rule.Trigger), rule.Push, rule.Email, pushReason is null, emailReason is null, reason, RecordedOff(recording, rule.Trigger))),
             ],
             UserWire.ScopeOf(store.Cameras(user.Id)));
+    }
+
+    /// <summary>True for a camera-event row (an alarm type) that the global settings switch off for recording: it makes no event, so it cannot notify.</summary>
+    private static bool RecordedOff(IReadOnlyDictionary<string, bool>? recording, string trigger)
+    {
+        if (recording is null || !NotificationTriggers.IsCameraEvent(trigger))
+        {
+            return false;
+        }
+
+        int dot = trigger.IndexOf('.', StringComparison.Ordinal);
+        string source = trigger[..dot];
+        string kind = trigger[(dot + 1)..];
+        return EventClasses.Of(source, kind) == EventClasses.Alarm
+            && recording.TryGetValue(EventRecordPaths.Of(source, kind), out bool on) && !on;
     }
 
     private static string? ReasonOf(INotificationChannel[] channels, string name, UserRecord user) =>

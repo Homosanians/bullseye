@@ -161,6 +161,38 @@ test('a camera’s own fit beats the global one', async ({ page }) => {
   await expect(yard).toHaveAttribute('data-fit', 'stretch');
 });
 
+test.describe('a phone held sideways, 844 x 390 with touch', () => {
+  test.use({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
+
+  test('the Columns choices are finger-high, in a panel that does not scroll the page sideways', async ({
+    page,
+  }) => {
+    await page.goto('./#/live');
+    const dialog = await openOptions(page);
+    const columns = dialog.getByRole('radiogroup', { name: 'Columns' });
+    const choices = columns.getByRole('radio');
+    await expect(choices).toHaveCount(7);
+    for (let index = 0; index < 7; index += 1) {
+      // The label around the hidden radio is the target.
+      const target = choices.nth(index).locator('xpath=ancestor::label[1]');
+      await target.scrollIntoViewIfNeeded();
+      const box = await target.boundingBox();
+      expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+      expect(box?.width ?? 0).toBeGreaterThanOrEqual(44);
+    }
+    // Auto reads the sideways phone's 2, and a choice is kept by the browser.
+    await expect(columns.getByRole('radio', { name: 'Auto (2)' })).toBeChecked();
+    await columns.getByText('3 columns').tap();
+    await expect(columns.getByRole('radio', { name: '3 columns' })).toBeChecked();
+    expect(await page.evaluate(() => window.localStorage.getItem('bullseye.liveColumns'))).toBe(
+      '3',
+    );
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true);
+  });
+});
+
 test('the popover traps the focus and Escape gives it back to the button', async ({ page }) => {
   await page.goto('./#/live');
   const button = page.getByRole('button', { name: 'View options' });
