@@ -158,6 +158,34 @@ test('hovering a mark shows its picture, kind, time and length, and a press on i
   expect(screen.queryByTestId('event-preview')).toBeNull();
 });
 
+test('a mark lights its icon under a mouse and with the focus, and not under a touch', async () => {
+  scroller([event('a', 20)]);
+  const [mark] = await screen.findAllByTestId('event-mark');
+  if (!mark) throw new Error('no mark');
+  expect(mark).not.toHaveAttribute('data-lit');
+  expect(within(mark).getByTestId('event-mark-icon')).toBeInTheDocument();
+  fireEvent.pointerEnter(mark, { pointerType: 'mouse' });
+  // At once, before the preview's delay.
+  expect(mark).toHaveAttribute('data-lit');
+  fireEvent.pointerLeave(mark, { pointerType: 'mouse' });
+  expect(mark).not.toHaveAttribute('data-lit');
+  fireEvent.pointerEnter(mark, { pointerType: 'touch' });
+  expect(mark).not.toHaveAttribute('data-lit');
+  act(() => {
+    mark.focus();
+  });
+  expect(mark).toHaveAttribute('data-lit');
+  act(() => {
+    mark.blur();
+  });
+  expect(mark).not.toHaveAttribute('data-lit');
+  // Hovering still shows the preview: the lighting does not take its handler.
+  fireEvent.pointerEnter(mark, { pointerType: 'mouse' });
+  expect(
+    await screen.findByTestId('event-preview', {}, { timeout: PREVIEW_DELAY_MS + 1000 }),
+  ).toBeInTheDocument();
+});
+
 test('the preview goes when the pointer leaves the mark and on Escape after a keyboard focus', async () => {
   scroller([event('a', 20)]);
   const [mark] = await screen.findAllByTestId('event-mark');
@@ -214,6 +242,19 @@ test('the strip opens from its chevron, is remembered, and hides what would over
   const strip = screen.getByRole('group', { name: 'Event pictures' });
   const thumbs = within(strip).getAllByTestId('event-thumb');
   expect(thumbs).toHaveLength(2);
+  // A line from each mark to its picture, with the mark's own icon on it.
+  expect(within(strip).getAllByTestId('event-connector')).toHaveLength(2);
+  const icons = within(strip).getAllByTestId('event-connector-icon');
+  expect(icons).toHaveLength(2);
+  const markShape = screen.getAllByTestId('event-mark').at(-1)?.querySelector('svg')?.dataset.shape;
+  for (const icon of icons) {
+    expect(icon.querySelector('svg')?.dataset.shape).toBe(markShape);
+  }
+  // Ten pixels a minute, 12 px of room: 40 minutes ago is the middle of its line and its picture.
+  expect(icons.map((icon) => icon.style.top)).toContain(`${String(40 * 10 + 12)}px`);
+  // The strip comes after the scale, on screen (right of it) and on Tab.
+  const slider = screen.getByRole('slider', { name: 'Time on the scale' });
+  expect(slider.compareDocumentPosition(strip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   const crowded = within(strip).getByRole('button', { name: /and 2 more events here\. Play$/ });
   expect(crowded).toHaveTextContent('+2');
   expect(screen.getByRole('button', { name: 'Hide event pictures' })).toHaveAttribute(

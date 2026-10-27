@@ -27,6 +27,12 @@ test('pictures far apart each lie at their event start', () => {
   ]);
 });
 
+test('a picture kept whole at an end of the scale still points at its event start', () => {
+  // A minute ago is 10 px from the top: the 54 px picture is kept 27 px down, its mark is not.
+  const [near] = placeThumbs([event('a', 1)], VIEW, 600, 54);
+  expect(near && [near.along, near.markAlong]).toEqual([27, 10]);
+});
+
 test('a picture that would overlap the one before it is hidden and counted in its plus badge', () => {
   // 30, 28 and 26 minutes ago are 20 px apart: the later two hide behind the earliest.
   const placed = placeThumbs(

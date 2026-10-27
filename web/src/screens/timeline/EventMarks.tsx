@@ -123,6 +123,9 @@ export function EventMarks({
   const [open, setOpen] = useState<{ ids: string[]; anchor: RefObject<HTMLElement | null> } | null>(
     null,
   );
+  /** The mark under a mouse, and the mark with the focus: their icons are lit. */
+  const [pointed, setPointed] = useState<string | null>(null);
+  const [focused, setFocused] = useState<string | null>(null);
   const [seenKey, setSeenKey] = useState(closeKey);
   if (seenKey !== closeKey) {
     setSeenKey(closeKey);
@@ -146,6 +149,10 @@ export function EventMarks({
           const at = mark.startY + inset - HIT_PX / 2;
           const style: CSSProperties = horizontal ? { right: at } : { top: at };
           const length = Math.max(0, mark.startY - mark.endY);
+          const expanded = open?.ids.includes(first.id) ?? false;
+          const handlers = preview.handlers(mark.key, mark.events);
+          const lit =
+            pointed === mark.key || focused === mark.key || expanded || preview.shownFor(mark.key);
           return (
             <span key={mark.key}>
               {single && length > 2 && (
@@ -173,12 +180,30 @@ export function EventMarks({
                 data-quiet={single && look.quiet ? '' : undefined}
                 data-clipped={mark.clipped ? '' : undefined}
                 data-horizontal={horizontal ? '' : undefined}
+                data-lit={lit ? '' : undefined}
                 aria-label={markName(mark, clock)}
                 aria-haspopup="dialog"
-                aria-expanded={open?.ids.includes(first.id) ?? false}
+                aria-expanded={expanded}
                 aria-describedby={preview.shownFor(mark.key) ? PREVIEW_ID : undefined}
                 style={style}
-                {...preview.handlers(mark.key, mark.events)}
+                {...handlers}
+                // The icon lights at once under a mouse or the focus; the preview waits its delay.
+                onPointerEnter={(event) => {
+                  handlers.onPointerEnter(event);
+                  if (event.pointerType !== 'touch') setPointed(mark.key);
+                }}
+                onPointerLeave={(event) => {
+                  handlers.onPointerLeave(event);
+                  setPointed((last) => (last === mark.key ? null : last));
+                }}
+                onFocus={(event) => {
+                  handlers.onFocus(event);
+                  setFocused(mark.key);
+                }}
+                onBlur={() => {
+                  handlers.onBlur();
+                  setFocused((last) => (last === mark.key ? null : last));
+                }}
                 onClick={(event) => {
                   if (preview.swallowClick()) {
                     event.preventDefault();
@@ -196,16 +221,20 @@ export function EventMarks({
                   );
                 }}
               >
-                {single ? (
-                  <EventGlyph look={look} small={look.quiet} />
-                ) : (
-                  <span className={styles.fold}>
-                    <span className={styles.foldCount}>{mark.events.length}</span>
-                    {[...new Set(mark.events.map((one) => one.source))].map((source) => (
-                      <SourceGlyph key={source} source={source} small />
-                    ))}
-                  </span>
-                )}
+                {/* Only the icon lights (on hover, focus, or while open): a box across the mark's
+                    44 px target would cut the recorded line under it. */}
+                <span className={styles.markIcon} data-testid="event-mark-icon">
+                  {single ? (
+                    <EventGlyph look={look} small={look.quiet} />
+                  ) : (
+                    <span className={styles.fold}>
+                      <span className={styles.foldCount}>{mark.events.length}</span>
+                      {[...new Set(mark.events.map((one) => one.source))].map((source) => (
+                        <SourceGlyph key={source} source={source} small />
+                      ))}
+                    </span>
+                  )}
+                </span>
               </button>
             </span>
           );

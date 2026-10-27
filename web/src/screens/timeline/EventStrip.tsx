@@ -1,5 +1,6 @@
 import { useMemo, type CSSProperties } from 'react';
 import type { BoxEventModel } from '../../api/types';
+import { EventGlyph } from '../../events/EventGlyph';
 import { kindLook } from '../../events/eventKinds';
 import { playFromMs } from '../../events/playFrom';
 import { StillImage } from '../../search/StillImage';
@@ -12,6 +13,8 @@ import { placeThumbs, type PlacedThumb } from './placeThumbs';
 /** The width of a picture in the strip; its height is 9/16 of it. */
 export const STRIP_THUMB_PX = 96;
 const THUMB_TALL_PX = (STRIP_THUMB_PX * 9) / 16;
+/** The room a connector's box keeps past each end of its line, for the stroke. */
+const LINE_ROOM_PX = 1;
 
 interface EventStripProps {
   events: readonly BoxEventModel[];
@@ -29,10 +32,12 @@ interface EventStripProps {
 }
 
 /**
- * The strip of event pictures the scroller opens: beside a standing scale, under one on its side.
- * One picture per event at its start, as many as fit without overlapping (`placeThumbs`), a "+N"
- * on a picture for the events it hides; a press plays the event from its start less the pre-roll.
- * Only the pictures on screen are asked for, through the app's one still loader.
+ * The strip of event pictures the scroller opens: right of a standing scale, under one on its
+ * side. One picture per event at its start, as many as fit without overlapping (`placeThumbs`), a
+ * "+N" on a picture for the events it hides; a press plays the event from its start less the
+ * pre-roll. A thin line joins each picture to its event's mark on the scale, with the event's
+ * icon (the mark's own glyph) in its middle. Only the pictures on screen are asked for, through
+ * the app's one still loader.
  */
 export function EventStrip({
   events,
@@ -76,6 +81,70 @@ export function EventStrip({
   );
 }
 
+/**
+ * The line from a mark (`markAlong`) to the middle of its picture (`along`), across the gutter
+ * between the scale and the pictures: straight across, or slanted near an end of the scale where
+ * the picture is kept whole. It is drawn in a box spanning the two, from one corner to the other,
+ * with the event's icon on its middle.
+ */
+function Connector({
+  thumb,
+  inset,
+  horizontal,
+}: {
+  thumb: PlacedThumb;
+  inset: number;
+  horizontal: boolean;
+}) {
+  const { markAlong, along, event } = thumb;
+  const look = kindLook(event.source, event.kind);
+  const from = Math.min(markAlong, along) + inset;
+  const span = Math.abs(markAlong - along);
+  const markFirst = markAlong <= along;
+  const middle = (markAlong + along) / 2 + inset;
+  // A standing scale: down from its top (`top`), the mark at the left, on the scale's side. On
+  // its side: in from the right (`right`, now), the mark at the top. The box reaches a pixel past
+  // either end, so that a straight line (a picture level with its mark) has room to be drawn: a
+  // box with no height draws nothing.
+  const box: CSSProperties = horizontal
+    ? { right: from - LINE_ROOM_PX, width: span + 2 * LINE_ROOM_PX }
+    : { top: from - LINE_ROOM_PX, height: span + 2 * LINE_ROOM_PX };
+  const near = String(LINE_ROOM_PX);
+  const far = String(span + LINE_ROOM_PX);
+  // Along the box (px, from its top or its left) where the mark and the picture are.
+  const [markAt, thumbAt] = horizontal
+    ? markFirst
+      ? [far, near]
+      : [near, far]
+    : markFirst
+      ? [near, far]
+      : [far, near];
+  const line = horizontal
+    ? { x1: markAt, y1: '0', x2: thumbAt, y2: '100%' }
+    : { x1: '0', y1: markAt, x2: '100%', y2: thumbAt };
+  return (
+    <>
+      <svg
+        className={styles.pictureConnector}
+        data-testid="event-connector"
+        style={box}
+        aria-hidden="true"
+        focusable="false"
+      >
+        <line {...line} />
+      </svg>
+      <span
+        className={styles.pictureConnectorIcon}
+        data-testid="event-connector-icon"
+        style={horizontal ? { right: middle } : { top: middle }}
+        aria-hidden="true"
+      >
+        <EventGlyph look={look} small={look.quiet} />
+      </span>
+    </>
+  );
+}
+
 function Thumb({
   thumb,
   inset,
@@ -101,27 +170,30 @@ function Thumb({
   const more =
     hidden > 0 ? `, and ${String(hidden)} more ${hidden === 1 ? 'event' : 'events'} here` : '';
   return (
-    <button
-      type="button"
-      className={styles.pictureThumb}
-      style={style}
-      data-testid="event-thumb"
-      data-hidden={hidden > 0 ? hidden : undefined}
-      aria-label={`${look.label} at ${time}${more}. Play`}
-      onClick={onPlay}
-    >
-      <StillImage
-        cameraName={cameraName}
-        time={time}
-        still={still}
-        words={(ms) => clock.clock(ms)}
-        className={styles.pictureThumbStill}
-      />
-      {hidden > 0 && (
-        <span className={styles.pictureMore} aria-hidden="true">
-          +{hidden}
-        </span>
-      )}
-    </button>
+    <>
+      <Connector thumb={thumb} inset={inset} horizontal={horizontal} />
+      <button
+        type="button"
+        className={styles.pictureThumb}
+        style={style}
+        data-testid="event-thumb"
+        data-hidden={hidden > 0 ? hidden : undefined}
+        aria-label={`${look.label} at ${time}${more}. Play`}
+        onClick={onPlay}
+      >
+        <StillImage
+          cameraName={cameraName}
+          time={time}
+          still={still}
+          words={(ms) => clock.clock(ms)}
+          className={styles.pictureThumbStill}
+        />
+        {hidden > 0 && (
+          <span className={styles.pictureMore} aria-hidden="true">
+            +{hidden}
+          </span>
+        )}
+      </button>
+    </>
   );
 }
