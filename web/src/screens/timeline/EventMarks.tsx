@@ -221,18 +221,23 @@ export function EventMarks({
                   );
                 }}
               >
-                {/* Only the icon lights (on hover, focus, or while open): a box across the mark's
-                    44 px target would cut the recorded line under it. */}
-                <span className={styles.markIcon} data-testid="event-mark-icon">
+                {/* Every mark is one pill of one size: a single event's glyph, or a fold's count
+                    and sources. Only the pill reacts (it grows on hover, focus, or while open): a
+                    box across the mark's 44 px target would cut the recorded line under it. */}
+                <span
+                  className={styles.pill}
+                  data-testid="event-mark-icon"
+                  data-fold={single ? undefined : ''}
+                >
                   {single ? (
                     <EventGlyph look={look} small={look.quiet} />
                   ) : (
-                    <span className={styles.fold}>
+                    <>
                       <span className={styles.foldCount}>{mark.events.length}</span>
                       {[...new Set(mark.events.map((one) => one.source))].map((source) => (
                         <SourceGlyph key={source} source={source} small />
                       ))}
-                    </span>
+                    </>
                   )}
                 </span>
               </button>

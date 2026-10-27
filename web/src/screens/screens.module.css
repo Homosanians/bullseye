@@ -1609,7 +1609,8 @@ a.cardStorage:hover {
  */
 .liveStagedPage .scroller {
   position: fixed;
-  z-index: 10;
+  /* Over the picture shown large (10): an event picture grown on hover reaches over it. */
+  z-index: 11;
   top: calc(var(--size-topbar) + var(--live-gap));
   bottom: var(--live-gap);
   left: calc(var(--size-rail) + var(--live-thumbs) + 2 * var(--live-gap));

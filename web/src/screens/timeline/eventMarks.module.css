@@ -36,64 +36,51 @@
   bottom: 0;
   align-items: flex-end;
   justify-content: center;
-  /* The icon sits in the lane under the line (12 px), its lit ring touching the line at most. */
   padding: 0 0 var(--border-width);
 }
 
 /*
- * The 44 px target is invisible: a box across it would cut the recorded line, which runs through
- * it. Under a mouse, with the focus, or while it is open (data-lit) only the icon lights: a thin
- * accent ring with a soft glow, after a short pulse. The ring and the pulse keep to the icon's
- * side of the line (the pulse grows away from it), so the line is never covered. The focus ring
- * is the same ring, in the focus colour and a little stronger.
+ * The 44 px target is invisible: a box across it would cut the recorded line. What shows is the
+ * pill: every mark, a single event or a fold of several, is one pill of one size
+ * (`--size-mark-pill`, `--size-mark-pill-width`). Under a mouse, with the focus, or while it is
+ * open (data-lit) the pill grows (`--scale-hover-grow`) and its border takes the accent; it
+ * shrinks back when the pointer or the focus leaves. It never pulses. The focus adds a ring.
  */
 .mark:focus-visible {
   outline: none;
 }
 
-.markIcon {
+.pill {
+  box-sizing: border-box;
   display: inline-flex;
+  flex: none;
   align-items: center;
   justify-content: center;
+  gap: var(--space-0-5);
+  min-width: var(--size-mark-pill-width);
+  height: var(--size-mark-pill);
+  padding: 0 var(--space-1);
+  border: var(--border-width) solid var(--color-border-control);
   border-radius: var(--radius-round);
-  transform-origin: left center;
-  transition: box-shadow var(--motion-lit) ease;
+  background: var(--color-surface-raised);
+  transition:
+    transform var(--motion-hover-grow) ease,
+    border-color var(--motion-hover-grow) ease;
 }
 
-.mark[data-horizontal] .markIcon {
-  transform-origin: center top;
+.mark[data-lit] .pill {
+  border-color: var(--color-accent);
+  transform: scale(var(--scale-hover-grow));
 }
 
-.mark[data-horizontal][data-lit] .markIcon {
-  box-shadow: 0 0 0 var(--border-width) var(--color-accent);
-}
-
-.mark[data-lit] .markIcon {
-  box-shadow: 0 0 0 var(--ring-lit) var(--color-accent);
-  animation: mark-lit var(--motion-lit) ease-out;
-}
-
-.mark[data-lit] .markIcon > svg {
-  filter: var(--glow-lit);
-}
-
-.mark:focus-visible .markIcon {
+.mark:focus-visible .pill {
   box-shadow: 0 0 0 calc(2 * var(--border-width)) var(--color-focus-ring);
 }
 
-@keyframes mark-lit {
-  50% {
-    transform: scale(1.2);
-  }
-}
-
+/* No motion asked for: the pill is at its size in one step. */
 @media (prefers-reduced-motion: reduce) {
-  .markIcon {
+  .pill {
     transition: none;
-  }
-
-  .mark[data-lit] .markIcon {
-    animation: none;
   }
 }
 
@@ -135,18 +122,7 @@
   height: 2px;
 }
 
-/* Several events in a small range: a count, and one swatch for each source they hold (its pill
-   is the icon that lights, `.markIcon`). */
-.fold {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-0-5);
-  padding: 0 var(--space-1);
-  border: var(--border-width) solid var(--color-border-control);
-  border-radius: var(--radius-round);
-  background: var(--color-surface-raised);
-}
-
+/* Several events in a small range: a count, and one swatch for each source they hold, in the pill. */
 .foldCount {
   color: var(--color-text-primary);
   font-size: var(--font-size-sm);

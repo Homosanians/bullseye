@@ -426,16 +426,17 @@ A dark surface appears only in shot 9 ("add to case" panel over video): header a
 | Token | Value | Evidence |
 |---|---|---|
 | `--motion-switch-fade` | 150 ms | Owner's request (2026-10-25): a switch between HQ and LQ fades from the old picture to the new one, never through the tile's background. Applied as a CSS animation or transition; under `prefers-reduced-motion` the picture is swapped in one step. Not measured from references. |
-| `--motion-lit` | 200 ms | Owner's request (2026-10-27): a timeline event icon lights up on hover or focus with a short ease (the ring fades in, the icon pulses once). Under `prefers-reduced-motion` the icon is lit in one step, with no pulse. Not measured from references. |
 | `--motion-arrive` | 400 ms | Owner's request (2026-10-27): a search result that comes in while the list is open fades in and slides down a step, with no banner to click. Under `prefers-reduced-motion` it does not move. Not measured from references. |
 | `--motion-arrive-glow` | 1600 ms | The accent highlight on that result, fading out, so the change is seen; kept under reduced motion (it does not move). Not measured from references. |
+| `--motion-hover-grow` | 180 ms | Owner's rule (2026-10-27), below: hover and focus feedback grows and shrinks back with a scale transition of this length, with an `ease`. Under `prefers-reduced-motion` the size changes in one step. Not measured from references. |
+| `--scale-hover-grow` | 1.2 | How much a timeline mark's pill grows on hover, focus, or while its dialog is open. |
+| `--scale-picture-grow` | 1.8 | How much a timeline event picture grows on hover or focus, so it can be looked at closely. It grows away from the scale and stays within the strip's length. |
 
-### Lit event icon
+### Owner's rules: timeline marks
 
-| Token | Value | Evidence |
-|---|---|---|
-| `--ring-lit` | 1.5 px | The accent ring of a lit timeline event icon. It is the widest ring that keeps a 12 px glyph in its lane clear of the recorded line beside it. |
-| `--glow-lit` | `drop-shadow(0 0 1px accent)` | A `filter` value: the soft glow on the lit icon's glyph. One pixel, so it does not reach the line. |
+- **Timeline marks share one pill size.** Every event mark on the time scroller is one rounded pill of `--size-mark-pill` (18 px) high and at least `--size-mark-pill-width` (32 px) wide, with `--radius-round`, a `--border-width` border in `--color-border-control` and `--color-surface-raised` behind it. A single event shows its kind's glyph in it, and a fold shows its count and source swatches ("5 ○"). A single event is never a bare glyph.
+- **Hover feedback grows and shrinks (scale), never pulses.** A mark's pill or an event picture under the pointer or the focus grows by a scale transition (`--motion-hover-grow`, to `--scale-hover-grow` or `--scale-picture-grow`) and shrinks back the same way when the pointer or the focus leaves. No keyframe pulses, no glow. This replaces the retired `--motion-lit`, `--ring-lit` and `--glow-lit`.
+- The line from a mark to its picture in the open strip is a plain line, with no icon on it.
 
 ### Type
 

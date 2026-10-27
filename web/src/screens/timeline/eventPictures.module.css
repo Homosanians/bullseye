@@ -1,8 +1,8 @@
 /*
  * The pictures of camera events on the time scroller: the preview a mark shows on hover, focus or
  * a long press, and the strip of pictures the scroller opens beside (or under) its scale. The
- * stills are the box's JPEGs (search/StillImage); nothing here moves, so reduced motion has
- * nothing to take away.
+ * stills are the box's JPEGs (search/StillImage). Only a strip picture moves, growing on hover;
+ * under reduced motion it changes size in one step.
  */
 
 .preview {
@@ -54,16 +54,16 @@
 /*
  * The strip: a column right of a standing scale, a row under a scale on its side. Its pictures
  * lie at the times of their events, along the scale, and never overlap. Between the scale and
- * the pictures is a gutter, crossed by a thin line from each mark to its picture with the event's
- * icon on its middle.
+ * the pictures is a gutter, crossed by a plain thin line from each mark to its picture. Nothing
+ * is clipped: a picture grown on hover reaches out of the strip, over the page beside it.
  */
 .pictureStrip {
   --strip-gutter: calc(var(--space-6) + var(--space-4));
 
   position: relative;
+  z-index: 1;
   flex: none;
   box-sizing: border-box;
-  overflow: hidden;
 }
 
 .pictureStrip:not([data-horizontal]) {
@@ -94,33 +94,15 @@
   height: var(--strip-gutter);
 }
 
-/* The event's icon on the middle of its line: the mark's own glyph, on a small round chip. */
-.pictureConnectorIcon {
-  position: absolute;
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: calc(var(--space-4) + var(--space-0-5));
-  height: calc(var(--space-4) + var(--space-0-5));
-  border: var(--border-width) solid var(--color-border-control);
-  border-radius: var(--radius-round);
-  background: var(--color-surface-raised);
-  pointer-events: none;
-}
-
-.pictureStrip:not([data-horizontal]) .pictureConnectorIcon {
-  left: calc(var(--strip-gutter) / 2);
-  transform: translate(-50%, -50%);
-}
-
-.pictureStrip[data-horizontal] .pictureConnectorIcon {
-  top: calc(var(--strip-gutter) / 2);
-  transform: translate(50%, -50%);
-}
-
+/*
+ * A picture under the pointer, or with the focus, grows (`--scale-picture-grow`) to be looked at
+ * closely, over the others and away from the scale (its `transform-origin`, set where it is
+ * placed, keeps it within the strip's length), and shrinks back when they leave. A tap on a
+ * touch screen does not leave it grown: the hover is only where there is one.
+ */
 .pictureThumb {
   position: absolute;
+  z-index: 0;
   box-sizing: border-box;
   display: block;
   width: var(--strip-thumb-width);
@@ -129,6 +111,30 @@
   border-radius: var(--radius-control);
   background: transparent;
   cursor: pointer;
+  transition:
+    transform var(--motion-hover-grow) ease,
+    box-shadow var(--motion-hover-grow) ease;
+}
+
+@media (hover: hover) {
+  .pictureThumb:hover {
+    z-index: 1;
+    box-shadow: var(--shadow-popover);
+    transform: scale(var(--scale-picture-grow));
+  }
+}
+
+.pictureThumb:focus-visible {
+  z-index: 1;
+  box-shadow: var(--shadow-popover);
+  transform: scale(var(--scale-picture-grow));
+}
+
+/* No motion asked for: the picture is at its size in one step. */
+@media (prefers-reduced-motion: reduce) {
+  .pictureThumb {
+    transition: none;
+  }
 }
 
 .pictureStrip:not([data-horizontal]) .pictureThumb {
@@ -193,4 +199,12 @@
 
 .pictureToggle[aria-expanded='true'] {
   color: var(--color-accent);
+}
+
+/* A touch screen: a 44 px target (`--size-control` there); the chevron keeps its size. */
+@media (pointer: coarse) {
+  .pictureToggle {
+    width: var(--size-control);
+    height: var(--size-control);
+  }
 }

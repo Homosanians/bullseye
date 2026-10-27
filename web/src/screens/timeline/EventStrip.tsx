@@ -1,6 +1,5 @@
 import { useMemo, type CSSProperties } from 'react';
 import type { BoxEventModel } from '../../api/types';
-import { EventGlyph } from '../../events/EventGlyph';
 import { kindLook } from '../../events/eventKinds';
 import { playFromMs } from '../../events/playFrom';
 import { StillImage } from '../../search/StillImage';
@@ -35,8 +34,8 @@ interface EventStripProps {
  * The strip of event pictures the scroller opens: right of a standing scale, under one on its
  * side. One picture per event at its start, as many as fit without overlapping (`placeThumbs`), a
  * "+N" on a picture for the events it hides; a press plays the event from its start less the
- * pre-roll. A thin line joins each picture to its event's mark on the scale, with the event's
- * icon (the mark's own glyph) in its middle. Only the pictures on screen are asked for, through
+ * pre-roll, and hovering or focusing one grows it to look closer. A plain thin line joins each
+ * picture to its event's mark on the scale. Only the pictures on screen are asked for, through
  * the app's one still loader.
  */
 export function EventStrip({
@@ -68,6 +67,7 @@ export function EventStrip({
         <Thumb
           key={thumb.event.id}
           thumb={thumb}
+          length={height}
           inset={inset}
           horizontal={horizontal}
           cameraName={cameraName}
@@ -84,8 +84,8 @@ export function EventStrip({
 /**
  * The line from a mark (`markAlong`) to the middle of its picture (`along`), across the gutter
  * between the scale and the pictures: straight across, or slanted near an end of the scale where
- * the picture is kept whole. It is drawn in a box spanning the two, from one corner to the other,
- * with the event's icon on its middle.
+ * the picture is kept whole. A plain line, drawn in a box spanning the two, from one corner to the
+ * other.
  */
 function Connector({
   thumb,
@@ -96,12 +96,10 @@ function Connector({
   inset: number;
   horizontal: boolean;
 }) {
-  const { markAlong, along, event } = thumb;
-  const look = kindLook(event.source, event.kind);
+  const { markAlong, along } = thumb;
   const from = Math.min(markAlong, along) + inset;
   const span = Math.abs(markAlong - along);
   const markFirst = markAlong <= along;
-  const middle = (markAlong + along) / 2 + inset;
   // A standing scale: down from its top (`top`), the mark at the left, on the scale's side. On
   // its side: in from the right (`right`, now), the mark at the top. The box reaches a pixel past
   // either end, so that a straight line (a picture level with its mark) has room to be drawn: a
@@ -123,30 +121,21 @@ function Connector({
     ? { x1: markAt, y1: '0', x2: thumbAt, y2: '100%' }
     : { x1: '0', y1: markAt, x2: '100%', y2: thumbAt };
   return (
-    <>
-      <svg
-        className={styles.pictureConnector}
-        data-testid="event-connector"
-        style={box}
-        aria-hidden="true"
-        focusable="false"
-      >
-        <line {...line} />
-      </svg>
-      <span
-        className={styles.pictureConnectorIcon}
-        data-testid="event-connector-icon"
-        style={horizontal ? { right: middle } : { top: middle }}
-        aria-hidden="true"
-      >
-        <EventGlyph look={look} small={look.quiet} />
-      </span>
-    </>
+    <svg
+      className={styles.pictureConnector}
+      data-testid="event-connector"
+      style={box}
+      aria-hidden="true"
+      focusable="false"
+    >
+      <line {...line} />
+    </svg>
   );
 }
 
 function Thumb({
   thumb,
+  length,
   inset,
   horizontal,
   cameraName,
@@ -154,6 +143,8 @@ function Thumb({
   onPlay,
 }: {
   thumb: PlacedThumb;
+  /** The scale's length, which the strip shares. */
+  length: number;
   inset: number;
   horizontal: boolean;
   cameraName: string;
@@ -164,14 +155,25 @@ function Thumb({
   const still = useEventStill(event);
   const look = kindLook(event.source, event.kind);
   const time = clock.clock(Date.parse(event.start));
+  // Grown on hover or focus, the picture keeps to the strip: it grows away from the scale, and
+  // along it from the point that keeps it within the strip's length (its top or right end at
+  // that end of the scale, its middle in the middle).
+  const half = (horizontal ? STRIP_THUMB_PX : THUMB_TALL_PX) / 2;
+  const room = length - 2 * half;
+  const toward = room > 0 ? Math.min(1, Math.max(0, (along - half) / room)) : 0.5;
+  const origin = `${String(Math.round(toward * 100))}%`;
   const style: CSSProperties = horizontal
-    ? { right: along + inset - STRIP_THUMB_PX / 2 }
-    : { top: along + inset - THUMB_TALL_PX / 2 };
+    ? {
+        right: along + inset - STRIP_THUMB_PX / 2,
+        transformOrigin: `${String(Math.round((1 - toward) * 100))}% 0`,
+      }
+    : { top: along + inset - THUMB_TALL_PX / 2, transformOrigin: `0 ${origin}` };
   const more =
     hidden > 0 ? `, and ${String(hidden)} more ${hidden === 1 ? 'event' : 'events'} here` : '';
   return (
     <>
       <Connector thumb={thumb} inset={inset} horizontal={horizontal} />
+      {/* After its line, so a grown picture lies over the lines of the others. */}
       <button
         type="button"
         className={styles.pictureThumb}
