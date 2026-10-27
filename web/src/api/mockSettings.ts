@@ -85,7 +85,8 @@ function countedProblems(value: SettingData): FieldError[] {
         },
       ];
     }
-    if (typeof kind === 'string' && kind !== kind.toLowerCase()) {
+    // A camera's own topic (`vendor.RuleEngine/CellMotion`) keeps the case the camera gives it.
+    if (typeof kind === 'string' && !kind.startsWith('vendor.') && kind !== kind.toLowerCase()) {
       return [{ path: at, message: 'A kind is written in lower case.' }];
     }
     return [];

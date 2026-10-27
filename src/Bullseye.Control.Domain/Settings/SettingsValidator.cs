@@ -565,9 +565,12 @@ public static class SettingsValidator
                 {
                     Add(path, "A kind must not be empty or start or end with whitespace; leave it out to count every kind.");
                 }
-                else if (entry.Kind is not null && !string.Equals(entry.Kind, entry.Kind.ToLowerInvariant(), StringComparison.Ordinal))
+                else if (entry.Kind is not null
+                    && !entry.Kind.StartsWith(Events.CameraEventKinds.VendorPrefix, StringComparison.Ordinal)
+                    && !string.Equals(entry.Kind, entry.Kind.ToLowerInvariant(), StringComparison.Ordinal))
                 {
-                    // Kinds compare by ordinal, so "Person" would never match the "person" events carry.
+                    // Kinds compare by ordinal, so "Person" would never match the "person" events carry. A camera's own topic
+                    // (vendor.RuleEngine/CellMotion) is carried as the camera spells it, so it keeps its case.
                     Add(path, "A kind is written in lower case.");
                 }
             }

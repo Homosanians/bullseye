@@ -158,26 +158,39 @@
   gap: var(--space-2) var(--space-3);
 }
 
-/* ---------- Counted events ---------- */
+/* ---------- Event types ---------- */
 
-.sources {
+/* The Detect / Alert table, and the line under it that says where the Alert list comes from. */
+.eventTypes {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  width: 100%;
+  gap: var(--space-row);
+  padding-bottom: var(--space-2);
 }
 
-.source {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
+/* A row or the Alert header a search found: lit as a setting row is. */
+.eventTypes [data-search-hit] {
+  border-radius: var(--radius-control);
+  background: var(--color-accent-subtle);
+  box-shadow: inset 3px 0 0 var(--color-accent);
 }
 
-.sourceDetail {
+.eventTypesError,
+.eventTypesSource {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding-left: calc(var(--size-check) + var(--space-2));
+  align-items: center;
+  gap: var(--space-1);
+  margin: 0;
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}
+
+.eventTypesError {
+  color: var(--color-text-danger);
+}
+
+.eventTypesSource {
+  color: var(--color-text-tertiary-small);
 }
 
 /* ---------- Cameras ---------- */
@@ -512,9 +525,4 @@
   display: inline-flex;
   align-items: center;
   min-height: var(--size-touch);
-}
-
-/* A line of an event kind's note: what it follows, and the help on its kind. */
-.kindNoteLine {
-  display: block;
 }

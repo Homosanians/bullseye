@@ -14,6 +14,8 @@ namespace Bullseye.Control.Host.Notifications;
 /// Turns the event bus into notices (D7, Q3). For each change that is a trigger (<see cref="NotificationRules.TriggerOf"/>) it
 /// finds the users who may be told, whose camera filter holds the camera and whose matrix has a channel on, and sends:
 /// <list type="bullet">
+/// <item><b>Only what counts:</b> a camera event alerts only when it counts for its camera (<c>events.counted</c>, the Alert column
+/// of the event types); the matrix then chooses the channels. The box's own events are not counted.</item>
 /// <item><b>At most once</b> per (event, phase, user, channel): the right to send is taken in the delivery log first
 /// (<see cref="NotificationStore.TryBeginDelivery"/>), so a replay, a second dispatcher or a restart sends nothing again. A send
 /// that was cut off by a restart is not repeated.</item>
@@ -134,7 +136,7 @@ public sealed class NotificationDispatcher : BackgroundService
     public async Task HandleAsync(EventChange change, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(change);
-        if (NotificationRules.TriggerOf(change) is not { } trigger)
+        if (NotificationRules.TriggerOf(change) is not { } trigger || !Counts(change.Event))
         {
             return;
         }
@@ -215,6 +217,7 @@ public sealed class NotificationDispatcher : BackgroundService
                 || !_channels.TryGetValue(due.Channel, out INotificationChannel? channel)
                 || _events.Find(due.EventId) is not { } e
                 || NotificationRules.TriggerOf(new EventChange(e, phase)) is not { } trigger
+                || !Counts(e)
                 || !Wants(user, trigger, e.CameraId, out RuleSetting? rule)
                 || !IsOn(rule!, channel.Name)
                 || channel.UnavailableReason(user) is not null)
@@ -266,6 +269,22 @@ public sealed class NotificationDispatcher : BackgroundService
         {
             return false;
         }
+    }
+
+    /// <summary>
+    /// Whether the event may alert at all: a camera event (a source <c>events.counted</c> can name) only when it counts for its
+    /// camera, the camera's own list or the global one it follows. The matrix then chooses the channels. The box's own events
+    /// (a camera offline, storage) are not counted and always may.
+    /// </summary>
+    private bool Counts(BoxEvent e)
+    {
+        if (!EventSourceNames.TryParse(e.Source, out _))
+        {
+            return true;
+        }
+
+        EffectiveSettings settings = e.CameraId is { } camera ? _settings.Resolve(camera).Settings : _settings.ResolveGlobal().Settings;
+        return settings.Counts(e.Source, e.Kind);
     }
 
     private static bool IsOn(RuleSetting rule, string channel) => channel switch

@@ -1,0 +1,49 @@
+/*
+ * Grouping and spacing (design-system README): what belongs together sits close, what does not
+ * sits apart. A group's controls are --space-row apart; groups are --space-group apart; a named
+ * section starts with a divider and its heading. Screens use these and set no margins of their own.
+ */
+.sections {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-group);
+  min-width: 0;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-group);
+  min-width: 0;
+}
+
+.section + .section {
+  padding-top: var(--space-group);
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+/* The heading leads its section: nearer its first group (8 px) than the groups are to each other. */
+.sectionTitle {
+  margin: 0 0 calc(var(--space-2) - var(--space-group));
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  font-weight: var(--font-weight-bold);
+  color: var(--color-text-secondary);
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-row);
+  min-width: 0;
+}
+
+/* A group's name over its controls, with its (i) 6 px after it. */
+.groupLabel {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  color: var(--color-text-secondary);
+}

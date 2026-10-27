@@ -4,6 +4,7 @@ import {
   autoColumns,
   autoPage,
   autoPerPage,
+  chosenColumns,
   COLUMNS_CHOICES,
   type ColumnsChoice,
   fixedLayout,
@@ -388,5 +389,45 @@ describe('columns of all cameras and automatic views', () => {
     expect(pageColumns(10, screen, 8, fit('auto', 1920, true))).toBe(wallColumns(10, screen, 8, 1));
     // Task 4's form, without a fit, is the same wall fit.
     expect(autoPerPage(10, screen, 8)).toBe(autoPerPage(10, screen, 8, fit('auto', 1920, true)));
+  });
+});
+
+describe('the Columns choice on the All cameras grid', () => {
+  const grid = (
+    choice: ColumnsChoice,
+    viewportWidth: number,
+    box: { width: number; height: number } | null,
+    count = 8,
+  ) =>
+    chosenColumns({
+      choice,
+      count,
+      box,
+      gap: 8,
+      viewportWidth,
+      landscapePhone: false,
+      fullScreen: false,
+    });
+
+  it('leaves Auto to the grid', () => {
+    expect(grid('auto', 1440, { width: 1100, height: 700 })).toBeNull();
+  });
+
+  it('draws the number chosen on a desktop and on a phone', () => {
+    expect(grid(2, 1440, { width: 1100, height: 700 })).toBe(2);
+    expect(grid(5, 1440, { width: 1100, height: 700 })).toBe(5);
+    // A phone of 375 px: a grid of 343 px holds two tiles of 160 px.
+    expect(grid(2, 375, { width: 343, height: 600 })).toBe(2);
+  });
+
+  it('is capped by what fits the grid and by the cameras', () => {
+    expect(grid(6, 375, { width: 343, height: 600 })).toBe(2);
+    expect(grid(6, 1440, { width: 1100, height: 700 })).toBe(5);
+    expect(grid(4, 1440, { width: 1100, height: 700 }, 3)).toBe(3);
+  });
+
+  it('fits the viewport until the grid is measured', () => {
+    expect(grid(3, 1440, null)).toBe(3);
+    expect(grid(3, 375, null)).toBe(2);
   });
 });
