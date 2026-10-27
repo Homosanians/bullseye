@@ -11,7 +11,7 @@ namespace Bullseye.Control.Host.Api;
 /// a camera may be without frames before it counts as unreachable, whether its login cannot be opened,
 /// and since when it has not been receiving (null: it is receiving, or this is not known).
 /// </summary>
-public sealed record CameraStateInput(DateTimeOffset Now, TimeSpan OfflineAfter, bool NeedsLogin, DateTimeOffset? NotReceivingSince)
+public sealed record CameraStateInput(DateTimeOffset Now, TimeSpan OfflineAfter, bool NeedsLogin, DateTimeOffset? NotReceivingSince, bool WasConnected = false)
 {
     /// <summary>What a reader that knows nothing more assumes: just started to not receive, nothing refused.</summary>
     public static CameraStateInput Fresh(DateTimeOffset now) => new(now, CameraStates.DefaultOfflineAfter, false, now);
@@ -25,10 +25,13 @@ public sealed record CameraStateInput(DateTimeOffset Now, TimeSpan OfflineAfter,
 /// </summary>
 public sealed class CameraStates(TimeProvider time)
 {
-    /// <summary><c>events.offline_after</c> until that setting exists (Phase 1b, Task 10): 60 seconds.</summary>
+    /// <summary>The offline delay when a caller names none: 60 seconds, the built-in value of <c>events.offline_after</c>.</summary>
     public static readonly TimeSpan DefaultOfflineAfter = TimeSpan.FromSeconds(60);
 
     private readonly ConcurrentDictionary<string, DateTimeOffset> _notReceivingSince = new(StringComparer.Ordinal);
+
+    // Cameras that received at some point since the host started, or since they were last switched on.
+    private readonly ConcurrentDictionary<string, bool> _everReceived = new(StringComparer.Ordinal);
 
     /// <summary>One device as the API shows it, from what the media link last knew.</summary>
     public DeviceModel Model(CameraRecord camera, MediaLinkSnapshot known, EffectiveSettings settings)
@@ -36,36 +39,46 @@ public sealed class CameraStates(TimeProvider time)
         ArgumentNullException.ThrowIfNull(camera);
         ArgumentNullException.ThrowIfNull(known);
         Wire.StatusReply? status = known.Reachable ? known.Status : null;
-        return DeviceApi.Model(camera, status, settings, InputOf(camera, status, known.NeedsLogin.Contains(camera.Id), settings.Mode == RecordingMode.Never));
+        return DeviceApi.Model(camera, status, settings, InputOf(camera, status, known.NeedsLogin.Contains(camera.Id), settings.Mode == RecordingMode.Never, settings.OfflineAfter));
     }
 
     /// <summary>Forgets a camera that was deleted.</summary>
-    public void Forget(string cameraId) => _notReceivingSince.TryRemove(cameraId, out _);
+    public void Forget(string cameraId)
+    {
+        _notReceivingSince.TryRemove(cameraId, out _);
+        _everReceived.TryRemove(cameraId, out _);
+    }
 
-    // TODO(1b Task 10): read the offline delay from events.offline_after (global, per-camera override) instead of the 60 s default.
-    /// <summary>Notes whether the camera is receiving now and says since when it has not been.</summary>
-    public CameraStateInput InputOf(CameraRecord camera, Wire.StatusReply? status, bool needsLogin, bool disabled = false)
+    /// <summary>
+    /// Notes whether the camera is receiving now and says since when it has not been, and whether it has
+    /// received since the host started. <paramref name="offlineAfter"/> is the camera's <c>events.offline_after</c>.
+    /// </summary>
+    public CameraStateInput InputOf(CameraRecord camera, Wire.StatusReply? status, bool needsLogin, bool disabled = false, TimeSpan? offlineAfter = null)
     {
         ArgumentNullException.ThrowIfNull(camera);
         DateTimeOffset now = time.GetUtcNow();
+        TimeSpan delay = offlineAfter ?? DefaultOfflineAfter;
         if (disabled)
         {
             // Switched off: nothing is expected, so the count starts again when it is switched on.
             _notReceivingSince.TryRemove(camera.Id, out _);
-            return new CameraStateInput(now, DefaultOfflineAfter, needsLogin, null);
+            _everReceived.TryRemove(camera.Id, out _);
+            return new CameraStateInput(now, delay, needsLogin, null);
         }
 
+        bool wasConnected = _everReceived.ContainsKey(camera.Id);
         if (status is null)
         {
             // Not known: neither starts nor resets the count.
-            return new CameraStateInput(now, DefaultOfflineAfter, needsLogin, _notReceivingSince.TryGetValue(camera.Id, out DateTimeOffset kept) ? kept : now);
+            return new CameraStateInput(now, delay, needsLogin, _notReceivingSince.TryGetValue(camera.Id, out DateTimeOffset kept) ? kept : now, wasConnected);
         }
 
         Wire.StreamStatus[] own = [.. status.Streams.Where(stream => stream.CameraId == camera.Id)];
         if (own.Any(stream => stream.State == Wire.StreamStatusState.Receiving))
         {
             _notReceivingSince.TryRemove(camera.Id, out _);
-            return new CameraStateInput(now, DefaultOfflineAfter, needsLogin, null);
+            _everReceived[camera.Id] = true;
+            return new CameraStateInput(now, delay, needsLogin, null, true);
         }
 
         DateTimeOffset since = _notReceivingSince.GetOrAdd(camera.Id, now);
@@ -80,7 +93,7 @@ public sealed class CameraStates(TimeProvider time)
             }
         }
 
-        return new CameraStateInput(now, DefaultOfflineAfter, needsLogin, since);
+        return new CameraStateInput(now, delay, needsLogin, since, wasConnected);
     }
 }
 

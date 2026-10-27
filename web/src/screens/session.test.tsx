@@ -465,6 +465,59 @@ test('a healthy box shows one quiet dot and no words', async () => {
   expect(button.querySelector('[data-tone="success"]')).not.toBeNull();
 });
 
+test('a camera that dropped is named beside the dot, and several are counted', async () => {
+  const dropped = (kind: string, cameraId: string, severity: 'warning' | 'error') => ({
+    kind,
+    severity,
+    message: 'Stopped sending video.',
+    cameraId,
+    since: '2026-10-13T08:00:00.000Z',
+  });
+  const mock = createMockControlPlane();
+  const devices = await createApiClient({ fetch: mock.fetch }).listDevices();
+  const [first, second] = devices;
+  if (first === undefined || second === undefined) throw new Error('The mock lists no cameras.');
+  const withDevices = (health: Health) => ({
+    ...createApiClient({ fetch: mock.fetch }),
+    getHealth: () => Promise.resolve(health),
+    listDevices: () => Promise.resolve([{ ...first, name: 'Dune' }, second]),
+  });
+
+  const one = render(
+    <ApiContext
+      value={withDevices({
+        status: 'warning',
+        alerts: [dropped('camera-reconnecting', first.id, 'warning')],
+        storage: null,
+      })}
+    >
+      <HealthIndicator />
+    </ApiContext>,
+  );
+  expect(
+    await screen.findByRole('button', { name: 'System health: Dune: reconnecting' }),
+  ).toBeInTheDocument();
+  one.unmount();
+
+  render(
+    <ApiContext
+      value={withDevices({
+        status: 'error',
+        alerts: [
+          dropped('camera-offline', first.id, 'error'),
+          dropped('camera-offline', second.id, 'error'),
+        ],
+        storage: null,
+      })}
+    >
+      <HealthIndicator />
+    </ApiContext>,
+  );
+  expect(
+    await screen.findByRole('button', { name: 'System health: 2 cameras offline' }),
+  ).toBeInTheDocument();
+});
+
 test('one problem shows an amber dot and its reason in words', async () => {
   renderHealth({
     status: 'warning',

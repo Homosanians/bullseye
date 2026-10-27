@@ -13,6 +13,8 @@ export const HEALTH_LABELS: Readonly<Record<string, string>> = {
   'ptz-stop-failing': 'A camera may not stop moving',
   'case-locks-unsupported': 'Case footage is not protected',
   'camera-events-failing': "A camera's events stopped",
+  'camera-offline': 'A camera is offline',
+  'camera-reconnecting': 'A camera is reconnecting',
   'camera-clock-drift': "A camera's clock is off",
   'camera-clock-refused': "A camera's clock cannot be set",
   'configuration-refused': 'Changes were refused',
