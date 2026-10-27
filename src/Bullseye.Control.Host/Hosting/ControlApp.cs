@@ -188,7 +188,8 @@ public static class ControlApp
             services.GetRequiredService<PtzStopAlerts>(),
             services.GetRequiredService<CameraClockWatch>(),
             services.GetRequiredService<CaseStore>(),
-            services.GetRequiredService<CameraEventPaths>()));
+            services.GetRequiredService<CameraEventPaths>(),
+            services.GetRequiredService<CameraStates>()));
 
         // Cases (Phase 1b, Task 18): the cases and clips, and the reader that copies their segments into the archive.
         builder.Services.AddSingleton(services => new CaseStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));

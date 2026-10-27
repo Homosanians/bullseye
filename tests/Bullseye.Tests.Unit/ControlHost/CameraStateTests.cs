@@ -1,5 +1,6 @@
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Api;
+using Bullseye.Control.Host.Media;
 using Bullseye.Control.Host.Store;
 using Bullseye.Tests.Unit.Media;
 using Wire = Bullseye.Contracts.Media;
@@ -120,6 +121,38 @@ public class CameraStateTests
         Wire.StatusReply up = Status(Wire.StreamStatusState.Receiving);
         Assert.Equal("online", DeviceApi.Model(Gate, up, BuiltInDefaults.Settings, states.InputOf(Gate, up, false)).Status);
         Assert.Equal("connecting", DeviceApi.Model(Gate, down, BuiltInDefaults.Settings, states.InputOf(Gate, down, false)).Status);
+    }
+
+    [Fact]
+    public void A_camera_that_received_and_stopped_is_dropped_while_one_that_never_received_is_only_starting()
+    {
+        var time = new ManualTimeProvider(Start);
+        var states = new CameraStates(time);
+        Wire.StatusReply down = Status(Wire.StreamStatusState.Reconnecting);
+        Wire.StatusReply up = Status(Wire.StreamStatusState.Receiving);
+
+        Assert.False(DeviceApi.Model(Gate, down, BuiltInDefaults.Settings, states.InputOf(Gate, down, false)).Dropped);
+        _ = states.InputOf(Gate, up, false);
+        DeviceModel dropped = DeviceApi.Model(Gate, down, BuiltInDefaults.Settings, states.InputOf(Gate, down, false));
+        Assert.Equal(("connecting", true), (dropped.Status, dropped.Dropped));
+        time.Advance(TimeSpan.FromSeconds(60));
+        dropped = DeviceApi.Model(Gate, down, BuiltInDefaults.Settings, states.InputOf(Gate, down, false));
+        Assert.Equal(("unreachable", true), (dropped.Status, dropped.Dropped));
+        Assert.False(DeviceApi.Model(Gate, up, BuiltInDefaults.Settings, states.InputOf(Gate, up, false)).Dropped);
+    }
+
+    [Fact]
+    public void The_cameras_own_offline_after_sets_when_it_turns_unreachable()
+    {
+        var time = new ManualTimeProvider(Start);
+        var states = new CameraStates(time);
+        Wire.StatusReply down = Status(Wire.StreamStatusState.Reconnecting);
+        EffectiveSettings quick = BuiltInDefaults.Settings with { OfflineAfter = TimeSpan.FromSeconds(10) };
+
+        _ = states.Model(Gate, new MediaLinkSnapshot(true, down, null, null, System.Collections.Frozen.FrozenSet<string>.Empty, null), quick);
+        time.Advance(TimeSpan.FromSeconds(10));
+
+        Assert.Equal("unreachable", states.Model(Gate, new MediaLinkSnapshot(true, down, null, null, System.Collections.Frozen.FrozenSet<string>.Empty, null), quick).Status);
     }
 
     [Fact]

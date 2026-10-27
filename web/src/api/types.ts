@@ -1017,6 +1017,8 @@ export const ALERT_KINDS = [
   'camera-clock-drift',
   'camera-clock-refused',
   'camera-events-failing',
+  'camera-offline',
+  'camera-reconnecting',
   'disk-too-slow',
   'storage-failing',
   'stream-stopped',

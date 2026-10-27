@@ -1505,6 +1505,14 @@ a.cardStorage:hover {
   line-height: var(--line-height-sm);
 }
 
+/* A line under a list of counts that overlap: says which count is also in the others. */
+.cardNote {
+  margin: var(--space-row) 0 0;
+  color: var(--color-text-tertiary-small);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}
+
 .cardStates {
   display: grid;
   grid-template-columns: repeat(3, 1fr);

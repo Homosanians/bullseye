@@ -25,6 +25,57 @@ public partial class HealthApiTests
     private static IEnumerable<(string? Kind, string? Camera, string? Severity)> Alerts(JsonElement health) =>
         health.GetProperty("alerts").EnumerateArray().Select(alert => (alert.GetProperty("kind").GetString(), alert.GetProperty("cameraId").GetString(), alert.GetProperty("severity").GetString()));
 
+    private static async Task<JsonElement> FirstDeviceAsync(ControlHostFixture host) =>
+        JsonDocument.Parse(await host.Client.GetStringAsync("api/v1/devices")).RootElement.GetProperty("items")[0];
+
+    private static async Task SetGateAsync(ControlHostFixture host, Wire.StreamStatusState state)
+    {
+        host.Media.Status.Streams.Clear();
+        host.Media.Status.Streams.Add(new Wire.StreamStatus { CameraId = "gate", Role = Wire.StreamRole.Main, State = state });
+        await host.SyncAsync();
+    }
+
+    [Fact]
+    public async Task A_camera_that_was_online_and_stopped_is_a_warning_at_once_and_an_error_after_the_offline_delay()
+    {
+        await using ControlHostFixture host = await SignedInAsync();
+        MediaLinkTests.AddCamera(host, "gate");
+        await SetGateAsync(host, Wire.StreamStatusState.Receiving);
+        Assert.Equal("online", (await FirstDeviceAsync(host)).GetProperty("status").GetString());
+        Assert.DoesNotContain(Alerts(await HealthAsync(host)), alert => alert.Camera == "gate");
+
+        await SetGateAsync(host, Wire.StreamStatusState.Reconnecting);
+        JsonElement dropped = await FirstDeviceAsync(host);
+        Assert.Equal(("connecting", true), (dropped.GetProperty("status").GetString(), dropped.GetProperty("dropped").GetBoolean()));
+        Assert.Contains((AlertKinds.CameraReconnecting, "gate", "warning"), Alerts(await HealthAsync(host)));
+
+        host.Time.StepWallClock(TimeSpan.FromSeconds(61));
+        await host.SyncAsync();
+        Assert.Equal("unreachable", (await FirstDeviceAsync(host)).GetProperty("status").GetString());
+        (string? Kind, string? Camera, string? Severity)[] alerts = [.. Alerts(await HealthAsync(host)).Where(alert => alert.Camera == "gate")];
+        Assert.Equal([(AlertKinds.CameraOffline, "gate", "error")], alerts);
+
+        await SetGateAsync(host, Wire.StreamStatusState.Receiving);
+        Assert.DoesNotContain(Alerts(await HealthAsync(host)), alert => alert.Camera == "gate");
+    }
+
+    [Fact]
+    public async Task A_camera_that_never_connected_raises_nothing_before_the_offline_delay_and_is_offline_after_it()
+    {
+        await using ControlHostFixture host = await SignedInAsync();
+        MediaLinkTests.AddCamera(host, "gate");
+        await SetGateAsync(host, Wire.StreamStatusState.Reconnecting);
+
+        JsonElement starting = await FirstDeviceAsync(host);
+        Assert.Equal(("connecting", false), (starting.GetProperty("status").GetString(), starting.GetProperty("dropped").GetBoolean()));
+        Assert.DoesNotContain(Alerts(await HealthAsync(host)), alert => alert.Camera == "gate");
+
+        host.Time.StepWallClock(TimeSpan.FromSeconds(61));
+        await host.SyncAsync();
+        Assert.Equal("unreachable", (await FirstDeviceAsync(host)).GetProperty("status").GetString());
+        Assert.Contains((AlertKinds.CameraOffline, "gate", "error"), Alerts(await HealthAsync(host)));
+    }
+
     [Fact]
     public async Task A_camera_whose_ptz_stop_keeps_failing_has_a_warning_that_goes_when_the_stop_goes_through()
     {
