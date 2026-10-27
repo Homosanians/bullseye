@@ -1,10 +1,4 @@
-import {
-  DESKTOP_MIN_PX,
-  PHONE_MAX_PX,
-  TABLET_MIN_PX,
-  WIDE_MIN_PX,
-  XWIDE_MIN_PX,
-} from '../../breakpoints';
+import { DESKTOP_MIN_PX, TABLET_MIN_PX, WIDE_MIN_PX, XWIDE_MIN_PX } from '../../breakpoints';
 import { MIN_TILE_PX, wallColumns } from '../wallFit';
 
 /**
@@ -57,9 +51,12 @@ export function presetShape(preset: LiveViewPreset): PresetShape {
   return SHAPES[preset];
 }
 
-/** 160 px below 600 px wide, else MIN_TILE_PX (200). Q6. */
+/**
+ * 160 px below 1024 px wide, else MIN_TILE_PX (200). Q6 for a phone; a tablet keeps the 160 px
+ * floor its grid had before Task 5a, so that held upright it shows two beside the cards.
+ */
 export function minTileWidth(viewportWidth: number): number {
-  return viewportWidth < PHONE_MAX_PX + 1 ? 160 : MIN_TILE_PX;
+  return viewportWidth < DESKTOP_MIN_PX ? 160 : MIN_TILE_PX;
 }
 
 export interface PlacedSlot {
