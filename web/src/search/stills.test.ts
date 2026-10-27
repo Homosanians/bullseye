@@ -180,3 +180,51 @@ test('a picture from another second says when it is from', async () => {
   expect(captionOf(result, 12_000, words)).toBe('Picture from t10000');
   expect(captionOf(result, 10_900, words)).toBeNull();
 });
+
+test('two slots that ask for the same still at once share one request and one address', async () => {
+  const fetches = deferredFetches();
+  const loader = new StillLoader({ fetch: fetches.fn });
+  const first = new AbortController();
+  const a = loader.load('/same', first.signal);
+  const b = loader.load('/same', new AbortController().signal);
+  expect(fetches.started()).toBe(1);
+  // One of them letting go does not abort the request the other still waits on.
+  first.abort();
+  await expect(a).resolves.toEqual({ kind: 'none', reason: 'aborted' });
+  expect(fetches.signal(0)?.aborted).toBe(false);
+  fetches.resolve(0, jpegAnswer());
+  await expect(b).resolves.toMatchObject({ kind: 'picture', url: 'blob:still-1' });
+  expect(made).toBe(1);
+  expect(revoked).toEqual([]);
+});
+
+test('the request is aborted once every slot that waits on it has let go', async () => {
+  const fetches = deferredFetches();
+  const loader = new StillLoader({ fetch: fetches.fn });
+  const one = new AbortController();
+  const two = new AbortController();
+  void loader.load('/same', one.signal);
+  void loader.load('/same', two.signal);
+  one.abort();
+  two.abort();
+  await settle();
+  expect(fetches.signal(0)?.aborted).toBe(true);
+  // Asked again later, it is a new request.
+  void loader.load('/same', new AbortController().signal);
+  expect(fetches.started()).toBe(2);
+});
+
+test('a body that stalls past the limit is a failure too', async () => {
+  vi.useFakeTimers();
+  const loader = new StillLoader({
+    fetch: () =>
+      Promise.resolve({
+        status: 200,
+        headers: { get: () => null },
+        blob: () => new Promise<Blob>(() => undefined),
+      }),
+  });
+  const result = loader.load('/slow', new AbortController().signal);
+  await vi.advanceTimersByTimeAsync(STILL_TIMEOUT_MS);
+  await expect(result).resolves.toEqual({ kind: 'none', reason: 'failed' });
+});

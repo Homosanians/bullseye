@@ -32,7 +32,13 @@ interface EventPreviewProps {
  * preview, not a dialog: it takes no focus, and a press on it plays the event. Pressing the mark
  * still opens the dialog with "Play from here" for the keyboard and for a fold of several events.
  */
-export function EventPreview({
+export function EventPreview(props: EventPreviewProps) {
+  const [first] = props.events;
+  return first ? <Preview {...props} first={first} /> : null;
+}
+
+function Preview({
+  first,
   id,
   events,
   cameraName,
@@ -41,11 +47,10 @@ export function EventPreview({
   onPlay,
   onPointerEnter,
   onPointerLeave,
-}: EventPreviewProps) {
+}: EventPreviewProps & { first: BoxEventModel }) {
   const card = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState<{ top: number; left: number } | null>(null);
-  const [first] = events;
-  const still = useEventStill(first ?? { cameraId: null, start: '', end: null });
+  const still = useEventStill(first);
 
   useLayoutEffect(() => {
     const mark = anchor.getBoundingClientRect();
@@ -72,7 +77,6 @@ export function EventPreview({
     }
   }, [anchor]);
 
-  if (!first) return null;
   const look = kindLook(first.source, first.kind);
   const startMs = Date.parse(first.start);
   const endMs = first.end === null ? null : Date.parse(first.end);

@@ -17,15 +17,38 @@ export function useStill(
 ): StillResult | null {
   const loader = useStillLoader();
   const [held, setHeld] = useState<{ url: string; result: StillResult } | null>(null);
-  const result = url === null ? null : held?.url === url ? held.result : loader.peek(url);
-  const done = result?.kind === 'picture';
+  // A picture is shown only while the loader keeps it: one it evicted (and revoked) is asked again.
+  const mine = url !== null && held?.url === url ? held.result : null;
+  const result =
+    url === null
+      ? null
+      : mine !== null && mine.kind !== 'picture'
+        ? mine
+        : loader.has(url)
+          ? loader.peek(url)
+          : null;
 
   useEffect(() => {
-    if (url === null || done) return;
+    if (url === null) return;
     const node = element.current;
     let ask: AbortController | null = null;
     const start = () => {
       if (ask !== null) return;
+      if (loader.has(url)) {
+        // Still kept: shown as it is, without asking.
+        const kept = loader.peek(url);
+        if (kept) {
+          setHeld((last) =>
+            last?.url === url &&
+            last.result.kind === 'picture' &&
+            kept.kind === 'picture' &&
+            last.result.url === kept.url
+              ? last
+              : { url, result: kept },
+          );
+        }
+        return;
+      }
       const mine = new AbortController();
       ask = mine;
       void loader.load(url, mine.signal).then((answer) => {
@@ -54,7 +77,7 @@ export function useStill(
       observer.disconnect();
       stop();
     };
-  }, [url, done, element, loader]);
+  }, [url, element, loader]);
 
   return result;
 }

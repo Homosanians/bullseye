@@ -68,6 +68,19 @@ interface Waiting {
 
 const ABORTED: StillResult = { kind: 'none', reason: 'aborted' };
 
+/** An answer, with the bytes of a 200 already read. */
+interface Got {
+  answer: StillAnswer;
+  blob: Blob | null;
+}
+
+/** The one request for an address, shared by the slots that wait on it. */
+interface Pending {
+  controller: AbortController;
+  users: number;
+  promise: Promise<StillResult>;
+}
+
 const isAborted = (signal: AbortSignal) => signal.aborted;
 
 function waitFor(ms: number, signal: AbortSignal): Promise<void> {
@@ -94,9 +107,15 @@ export class StillLoader {
   private inFlight = 0;
   /** url -> picture, oldest first (a Map keeps its insertion order). */
   private readonly kept = new Map<string, { url: string; keyframeAt: number | null }>();
+  /** url -> the one request for it under way, and how many slots wait on it. */
+  private readonly pending = new Map<string, Pending>();
 
-  constructor(options: { fetch: StillFetch }) {
+  private readonly keep: number;
+
+  /** `keep`: how many pictures are kept; `STILL_URLS_KEPT` but in tests. */
+  constructor(options: { fetch: StillFetch; keep?: number }) {
     this.fetchStill = options.fetch;
+    this.keep = options.keep ?? STILL_URLS_KEPT;
   }
 
   /** The picture already kept for `url`, if any, without asking. */
@@ -108,10 +127,58 @@ export class StillLoader {
     return { kind: 'picture', ...held };
   }
 
+  /** Whether a picture is kept for `url`, without touching the order of the list. */
+  has(url: string): boolean {
+    return this.kept.has(url);
+  }
+
+  /**
+   * The still at `url`. Slots that ask for the same address at once share one request: it is
+   * aborted only when every one of them has let go.
+   */
   load(url: string, signal: AbortSignal): Promise<StillResult> {
     const held = this.peek(url);
     if (held) return Promise.resolve(held);
     if (signal.aborted) return Promise.resolve(ABORTED);
+    let shared = this.pending.get(url);
+    if (!shared) {
+      const controller = new AbortController();
+      const entry: Pending = {
+        controller,
+        users: 0,
+        promise: this.enqueue(url, controller.signal),
+      };
+      void entry.promise.then(() => {
+        if (this.pending.get(url) === entry) this.pending.delete(url);
+      });
+      this.pending.set(url, entry);
+      shared = entry;
+    }
+    const mine = shared;
+    mine.users += 1;
+    return new Promise((resolve) => {
+      let settled = false;
+      const onAbort = () => {
+        if (settled) return;
+        settled = true;
+        mine.users -= 1;
+        if (mine.users === 0) {
+          mine.controller.abort();
+          if (this.pending.get(url) === mine) this.pending.delete(url);
+        }
+        resolve(ABORTED);
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
+      void mine.promise.then((result) => {
+        if (settled) return;
+        settled = true;
+        signal.removeEventListener('abort', onAbort);
+        resolve(result);
+      });
+    });
+  }
+
+  private enqueue(url: string, signal: AbortSignal): Promise<StillResult> {
     return new Promise((resolve) => {
       const waiting: Waiting = { url, signal, resolve };
       // Newest first: the result just scrolled to is asked before those that came before it.
@@ -145,26 +212,26 @@ export class StillLoader {
   }
 
   private async ask({ url, signal }: Waiting): Promise<StillResult> {
-    const answer = await this.fetchOnce(url, signal);
-    if (answer === 'aborted') return ABORTED;
-    if (answer === 'failed') return { kind: 'none', reason: 'failed' };
-    if (answer.status === 429) {
+    const got = await this.fetchOnce(url, signal);
+    if (got === 'aborted') return ABORTED;
+    if (got === 'failed') return { kind: 'none', reason: 'failed' };
+    if (got.answer.status === 429) {
       // Busy: once more after the wait the box asked for, then it is busy.
-      const seconds = Number(answer.headers.get('Retry-After'));
+      const seconds = Number(got.answer.headers.get('Retry-After'));
       await waitFor(Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : 1000, signal);
       if (signal.aborted) return ABORTED;
       const again = await this.fetchOnce(url, signal);
       if (again === 'aborted') return ABORTED;
-      if (again === 'failed' || again.status === 429) return { kind: 'none', reason: 'busy' };
-      return this.read(url, again, signal);
+      if (again === 'failed' || again.answer.status === 429) {
+        return { kind: 'none', reason: 'busy' };
+      }
+      return this.read(url, again);
     }
-    return this.read(url, answer, signal);
+    return this.read(url, got);
   }
 
-  private async fetchOnce(
-    url: string,
-    signal: AbortSignal,
-  ): Promise<StillAnswer | 'aborted' | 'failed'> {
+  /** One ask, the body of a 200 included, within `STILL_TIMEOUT_MS`. */
+  private async fetchOnce(url: string, signal: AbortSignal): Promise<Got | 'aborted' | 'failed'> {
     if (signal.aborted) return 'aborted';
     const own = new AbortController();
     const abort = () => {
@@ -173,7 +240,17 @@ export class StillLoader {
     signal.addEventListener('abort', abort);
     const timer = setTimeout(abort, STILL_TIMEOUT_MS);
     try {
-      return await this.fetchStill(url, own.signal);
+      const answer = await this.fetchStill(url, own.signal);
+      if (answer.status !== 200) return { answer, blob: null };
+      // The body races the same limit: a box that answers and then stalls is a failure too.
+      const body = answer.blob();
+      const stalled = new Promise<never>((_, reject) => {
+        if (own.signal.aborted) reject(new Error('timed out'));
+        own.signal.addEventListener('abort', () => {
+          reject(new Error('timed out'));
+        });
+      });
+      return { answer, blob: await Promise.race([body, stalled]) };
     } catch {
       // Read again: the signal may have fired while the fetch was under way.
       return isAborted(signal) ? 'aborted' : 'failed';
@@ -183,7 +260,7 @@ export class StillLoader {
     }
   }
 
-  private async read(url: string, answer: StillAnswer, signal: AbortSignal): Promise<StillResult> {
+  private read(url: string, { answer, blob }: Got): StillResult {
     switch (answer.status) {
       case 200:
         break;
@@ -195,18 +272,19 @@ export class StillLoader {
         // 422 too large, 503 could not be made, or anything else.
         return { kind: 'none', reason: 'failed' };
     }
-    let blob: Blob;
-    try {
-      blob = await answer.blob();
-    } catch {
-      return signal.aborted ? ABORTED : { kind: 'none', reason: 'failed' };
-    }
+    if (blob === null) return { kind: 'none', reason: 'failed' };
     const at = Number(answer.headers.get(STILL_AT_HEADER));
     const keyframeAt =
       answer.headers.get(STILL_AT_HEADER) !== null && Number.isFinite(at) ? at : null;
     const picture = { url: URL.createObjectURL(blob), keyframeAt };
+    // A picture that replaces one kept for the same address lets the old one go.
+    const replaced = this.kept.get(url);
+    if (replaced) {
+      this.kept.delete(url);
+      URL.revokeObjectURL(replaced.url);
+    }
     this.kept.set(url, picture);
-    while (this.kept.size > STILL_URLS_KEPT) {
+    while (this.kept.size > this.keep) {
       const oldest = this.kept.keys().next();
       if (oldest.done) break;
       const gone = this.kept.get(oldest.value);
