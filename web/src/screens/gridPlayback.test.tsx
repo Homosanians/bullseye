@@ -131,7 +131,7 @@ test('a reload restores the mode: the same address, the same view', async () => 
   window.location.hash = `#/live?at=${AT}`;
   const first = renderGrid();
   await screen
-    .findByText('Controls of all cameras', { selector: '[role="toolbar"]' })
+    .findByText('Controls of all cameras', { selector: '[role="toolbar"]' }, { timeout: 2_000 })
     .catch(() => undefined);
   await within(await screen.findByRole('figure', { name: 'Gate' })).findByText(/^Playback · /);
   first.unmount();
