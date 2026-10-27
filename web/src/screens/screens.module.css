@@ -1623,6 +1623,47 @@ a.cardStorage:hover {
   left: calc(var(--size-rail) + var(--live-thumbs) + 2 * var(--live-gap));
 }
 
+/*
+ * Other cameras on the bottom (View options, this browser): the list is a strip under the time
+ * scroller and the picture, with the View options above it, and the strip itself scrolls
+ * sideways, as the stacked view has it. Live sets data-thumbs on the wide layout only. The room
+ * at the bottom: the page's padding, the strip, the header over it and the gap to the picture.
+ */
+.liveStagedPage[data-thumbs='bottom'] {
+  --strip-height: var(--size-strip);
+  --strip-room: calc(
+    var(--strip-height) + var(--size-control) + var(--space-2) + 2 * var(--live-gap)
+  );
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+.liveStagedPage[data-thumbs='bottom'] .liveMain {
+  width: auto;
+  overflow: visible;
+}
+
+.liveStagedPage[data-thumbs='bottom'] .thumbList {
+  flex-direction: row;
+  height: var(--strip-height);
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.liveStagedPage[data-thumbs='bottom'] .thumbList > li {
+  flex: 0 0 var(--size-strip-tile);
+}
+
+.liveStagedPage[data-thumbs='bottom'] .scroller {
+  bottom: var(--strip-room);
+  left: calc(var(--size-rail) + var(--live-gap));
+}
+
+.liveStagedPage[data-thumbs='bottom'] .tileStaged {
+  bottom: var(--strip-room);
+  left: calc(var(--size-rail) + var(--live-scroller) + 2 * var(--live-gap));
+}
+
 .thumbList {
   display: flex;
   flex-direction: column;

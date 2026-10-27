@@ -985,6 +985,11 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
       }
       data-idle={idle ? '' : undefined}
       data-fullscreen={wallOn ? '' : undefined}
+      // Other cameras on the bottom (View options): the wide layout only. Stacked, they are a
+      // strip under the picture anyway; a phone held sideways leaves them out.
+      data-thumbs={
+        stagedMode && !horizontalScroller && livePrefs.thumbs === 'bottom' ? 'bottom' : undefined
+      }
       data-wall-idle={wallIdle ? '' : undefined}
       data-mode={stagedMode ? (stagedAt === null ? 'live' : 'playback') : undefined}
       data-grid={gridMode ? 'playback' : undefined}

@@ -1,0 +1,39 @@
+/*
+ * A control list (design-system README, "Control list"): the rows of a narrow panel, label over
+ * control. Rows of one group sit --space-list-row apart; a run of switches sits on 32 px lines
+ * with no gap, so the run reads as one list; two groups are split by a divider with
+ * --space-list-group on each side and a bold heading.
+ */
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-list-group);
+  min-width: 0;
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-list-row);
+  min-width: 0;
+}
+
+.group + .group {
+  padding-top: var(--space-list-group);
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+/* The row labels' colour, in bold, so the two levels read at once. */
+.title {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  font-weight: var(--font-weight-bold);
+  color: var(--color-text-secondary);
+}
+
+.run {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}

@@ -410,6 +410,8 @@ A dark surface appears only in shot 9 ("add to case" panel over video): header a
 | `--space-4` | 16 px | Page padding; card padding; card header to content; gap between form rows and radio options |
 | `--space-5` | 20 px | Modal padding; modal fields to buttons |
 | `--space-6` | 24 px | Modal picture to caption |
+| `--space-list-row` | `--space-3` (12 px) | Between the rows of one group of a control list |
+| `--space-list-group` | `--space-4` (16 px) | Each side of the divider between two groups of a control list |
 
 ### Radii, borders, shadows
 
@@ -539,6 +541,17 @@ Buttons in a modal share the width equally with an 8 px gap (shot 6, raw 137 eac
 - **Track (`.segmented-track`)**: Always / Predefined / Custom, shot 8. Track 32 high (raw 30.5), fill `#f4f4f7`, radius 4, 2 px padding. Items 28 high with 16 px side padding, text secondary. The selected item is a white pill, radius 4, text accent.
 - **Icon tabs (`.icon-tabs`)**: shot 5. Same track with five equal icon items.
 
+### Control list (`.control-list`, `.control-group`, `.control-run`)
+
+The rows of a narrow panel: a popover, a phone sheet, a side column (the Live view options). Each row is its label over its control, as a stacked setting row. Not measured from the references: the rule follows the checkbox list's (rows of a list close together) and the setting groups' (a heading splits a list). The vertical rhythm says what belongs together:
+
+- **Rows of one group** sit `--space-list-row` (12 px) apart: a label with its segmented control, then the next.
+- **A run of switches** (or checkboxes) one after another in a group sits on 32 px lines (`--size-control`) with no gap, so it reads as one list: 12 px between the labels of two switches, against 18 px from a switch to the next labelled row. Without a run, a 32 px switch line and the row gap would put 24 px between two related switches, wider than the gap to anything else, and they would read as groups of their own.
+- **Two groups** are split by a 1 px divider with `--space-list-group` (16 px) on each side, and each starts with a bold 12 px heading in the label colour.
+- **Help text** longer than a line goes into an (i) `InfoTip` after the label, as in the settings rows; a visible note under a control is one short line ("2 cameras have their own. Settings").
+
+React: `ControlList`, `ControlGroup({title})` and `ControlRun` in `web/src/components/ControlList.tsx`; `Switch` takes `after` for the (i), as `Checkbox` does.
+
 ### Tile tabs (`.tile`)
 
 - Shot 1, Trigger and Action cards. Six equal tiles in a row, 8 px gap (raw 7.5), height 64 (raw 60), 1 px `#eeeeee` border, radius 4, white.
@@ -663,7 +676,7 @@ New tokens: `--size-settings-menu 248`, `--size-settings-label 300`, `--size-set
 | `SettingRow` | `SettingRow({label, info?, badge?, reset?, labelFor: 'field' \| 'group', note?, description?, error?, marked?, path?, stacked?, children: node \| (ids) => node})`; the ids are `controlId`, `labelId`, `noteId`, `errorId`, `describedBy`, `invalid`; `StackedRows` context | Label column of 300 px with the (i) tip; the control centred in a 32 px line on the label's line; under it the row's error and a visible note only when there is something to say. `description` is read out with the control but not shown. `marked` puts an accent dot before the label (a camera's override). Stacks below 640 px and in a side panel |
 | `SettingGroup`, `SettingSubheading`, `SettingSource` | `SettingGroup({title?, description?, action?, variant: 'card' \| 'plain'})`; `SettingSource({text, onReset?, resetLabel?, resetText?})` | Rounded raised card with a bold heading and text links at its right, or a plain list (General, as in the reference's general page); a bold "Advanced" splits a list; "Default" / "Set here" / "Inherits: 30 days" / "Set for this camera" with a reset link |
 | `InfoTip` | `InfoTip({about, children, placement?})` | The (i): a button named "More about …" whose description is the tip; the tip opens on hover and focus, closes on Escape (which goes no further), and may hold several paragraphs |
-| `Switch` | `Switch({label, hideLabel?, checked, onChange})` | Pill switch, role `switch` |
+| `Switch` | `Switch({label, hideLabel?, after?, checked, onChange})` | Pill switch, role `switch`; `after` holds an (i) outside its name |
 | `NumberField` | `NumberField({label, hideLabel?, externalLabel?, value: string, onChange(text), unit?, min?, max?, step?, error?, describedBy?})` | Number with its unit inside the field and up/down steppers (out of the Tab order; the arrow keys step the spinbutton) |
 | `Select` (extended) | `leadingIcon` | Select with a caption label above and a magnifier inside |
 | `Slider` (extended) | `layout: 'stacked' \| 'inline'` | Slider with the value at the right of the track |

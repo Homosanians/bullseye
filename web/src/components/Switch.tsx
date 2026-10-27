@@ -9,6 +9,11 @@ export interface SwitchProps extends Omit<
   /** The switch's name. Shown at its right unless `hideLabel`; a setting row usually hides it. */
   label: string;
   hideLabel?: boolean;
+  /**
+   * Shown after the label, outside it: an `InfoTip`, as `Checkbox` has it. Kept out of the label
+   * so that its text is not part of the switch's name.
+   */
+  after?: ReactNode;
   checked: boolean;
   onChange: (checked: boolean) => void;
   /** Marks the switch as refused (a setting row's error). */
@@ -24,6 +29,7 @@ export interface SwitchProps extends Omit<
 export function Switch({
   label,
   hideLabel = false,
+  after,
   checked,
   onChange,
   className,
@@ -59,6 +65,7 @@ export function Switch({
       <span id={labelId} className={hideLabel ? 'sr-only' : styles.label}>
         {label}
       </span>
+      {after && <span className={styles.after}>{after}</span>}
     </span>
   );
 }

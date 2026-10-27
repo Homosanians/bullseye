@@ -38,7 +38,7 @@ async function open(props: Partial<Parameters<typeof ViewOptions>[0]> = {}, resu
 
 beforeEach(() => {
   window.localStorage.clear();
-  setLivePrefs({ columns: 'auto', list: false });
+  setLivePrefs({ columns: 'auto', list: false, thumbs: 'left' });
 });
 
 afterEach(() => {
@@ -166,4 +166,25 @@ test('the make a view link shows only with somewhere to go, and closes the optio
   await second.user.click(within(second.dialog).getByRole('button', { name: 'Make a view' }));
   expect(onMakeView).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
+
+test('this browser places the other cameras on the left or the bottom, with help in an (i)', async () => {
+  const { user, dialog, settings } = await open();
+  const browser = within(dialog).getByRole('group', { name: 'This browser' });
+  const place = within(browser).getByRole('radiogroup', { name: 'Other cameras' });
+  expect(within(place).getByRole('radio', { name: 'Left' })).toBeChecked();
+  await user.click(within(place).getByRole('radio', { name: 'Bottom' }));
+  expect(getLivePrefs().thumbs).toBe('bottom');
+  expect(window.localStorage.getItem('bullseye.liveThumbs')).toBe('bottom');
+  expect(settings.change).not.toHaveBeenCalled();
+
+  // The cost of keeping sub streams is behind an (i), not a paragraph in the panel.
+  expect(
+    within(browser).getByRole('button', {
+      name: 'More about Keep sub streams of all cameras open',
+    }),
+  ).toBeInTheDocument();
+  expect(
+    within(browser).getByRole('switch', { name: /Keep sub streams/ }),
+  ).toHaveAccessibleDescription(/Costs one low-quality stream/);
 });

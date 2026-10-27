@@ -161,6 +161,38 @@ test('a camera’s own fit beats the global one', async ({ page }) => {
   await expect(yard).toHaveAttribute('data-fit', 'stretch');
 });
 
+test('related switches sit closer together than the rows around them, and long help is an (i)', async ({
+  page,
+}) => {
+  await page.goto('./#/live');
+  const dialog = await openOptions(page);
+  const line = async (name: string) => {
+    const box = await dialog.getByRole('switch', { name }).locator('..').boundingBox();
+    if (!box) throw new Error(`no box for ${name}`);
+    return box;
+  };
+  const dim = await line('Dim the picture while catching up');
+  const follow = await line('Thumbnails follow the playback time');
+  const labels = await dialog.getByRole('radiogroup', { name: 'Labels' }).boundingBox();
+  if (!labels) throw new Error('no box for Labels');
+  const between = follow.y - (dim.y + dim.height);
+  const above = dim.y - (labels.y + labels.height);
+  expect(between).toBeLessThan(above);
+
+  // The cost of keeping sub streams is in its (i), not a paragraph under the switch.
+  const tip = dialog.getByRole('tooltip').filter({ hasText: 'Costs one low-quality stream' });
+  await expect(tip).toBeHidden();
+  const info = dialog.getByRole('button', {
+    name: 'More about Keep sub streams of all cameras open',
+  });
+  await info.focus();
+  await expect(tip).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(tip).toBeHidden();
+  // Escape closed the tip, not the options.
+  await expect(dialog).toBeVisible();
+});
+
 /** The columns the grid draws: the tracks of its computed template. */
 const drawnColumns = (page: Page) =>
   page
@@ -235,6 +267,65 @@ test.describe('a phone held sideways, 844 x 390 with touch', () => {
   });
 });
 
+test('other cameras on the bottom: a strip under the picture that scrolls sideways, with the arrow keys', async ({
+  page,
+}) => {
+  await page.goto('./#/live/gate');
+  await expect(page.getByRole('heading', { level: 2, name: 'Gate' })).toBeVisible();
+  const list = page.getByRole('list', { name: 'Cameras' });
+  // On the left by default.
+  expect(await list.evaluate((element) => getComputedStyle(element).flexDirection)).toBe('column');
+
+  const dialog = await openOptions(page);
+  await expect(dialog.getByRole('radio', { name: 'Left' })).toBeChecked();
+  await dialog.getByRole('radio', { name: 'Bottom' }).check({ force: true });
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  await expect
+    .poll(() => list.evaluate((element) => getComputedStyle(element).flexDirection))
+    .toBe('row');
+  const strip = await list.boundingBox();
+  const stage = await page.locator('figure[data-device="gate"]').boundingBox();
+  if (!strip || !stage) throw new Error('no boxes');
+  expect(strip.y).toBeGreaterThanOrEqual(stage.y + stage.height);
+  expect(await list.evaluate((element) => getComputedStyle(element).overflowX)).toBe('auto');
+
+  // The list is one stop: Right moves along the strip.
+  const current = list.locator('[data-current]');
+  await current.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(current).not.toBeFocused();
+  expect(await list.evaluate((element) => element.contains(document.activeElement))).toBe(true);
+
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true,
+  );
+  expect(await page.evaluate(() => window.localStorage.getItem('bullseye.liveThumbs'))).toBe(
+    'bottom',
+  );
+});
+
+test.describe('a phone, 360 px wide, with the other cameras on the bottom', () => {
+  test.use({ viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true });
+
+  test('the stacked view keeps its strip and the page does not scroll sideways', async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      window.localStorage.setItem('bullseye.liveThumbs', 'bottom');
+    });
+    await page.goto('./#/live/gate');
+    await expect(page.getByRole('heading', { level: 2, name: 'Gate' })).toBeVisible();
+    const dialog = await openOptions(page);
+    // Stacked, they are a strip anyway: the choice is not offered.
+    await expect(dialog.getByRole('radiogroup', { name: 'Other cameras' })).toHaveCount(0);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true);
+  });
+});
+
 test('the popover traps the focus and Escape gives it back to the button', async ({ page }) => {
   await page.goto('./#/live');
   const button = page.getByRole('button', { name: 'View options' });
@@ -246,6 +337,9 @@ test('the popover traps the focus and Escape gives it back to the button', async
     await page.keyboard.press('Tab');
     expect(await dialog.evaluate((element) => element.contains(document.activeElement))).toBe(true);
   }
+  // An (i) with the focus shows its tip, and Escape closes the tip first (InfoTip): from a switch
+  // the first Escape closes the options.
+  await dialog.getByRole('switch', { name: 'Seamless tiles' }).focus();
   await page.keyboard.press('Escape');
   await expect(button).toBeFocused();
 });

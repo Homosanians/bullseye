@@ -65,13 +65,7 @@
   font-weight: var(--font-weight-bold);
 }
 
-.optionsBody {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  min-width: 0;
-}
-
+/* The rows and groups are a control list (components/ControlList): its gaps, not ours. */
 .optionsRow {
   display: flex;
   flex-direction: column;
@@ -79,7 +73,11 @@
   min-width: 0;
 }
 
+/* The label, and its (i) 6 px after it. */
 .optionsRowLabel {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
   font-size: var(--font-size-sm);
   color: var(--color-text-secondary);
 }
@@ -88,28 +86,6 @@
   margin: 0;
   font-size: var(--font-size-sm);
   color: var(--color-text-tertiary-small);
-}
-
-/* Task L7: "This browser" and "For everyone", each under its own heading. */
-.optionsGroup {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  min-width: 0;
-}
-
-.optionsGroup + .optionsGroup {
-  margin-top: var(--space-1);
-  padding-top: var(--space-4);
-  border-top: var(--border-width) solid var(--color-border);
-}
-
-/* A heading over the rows: their labels' colour, in bold, so the two levels read at once. */
-.optionsGroupTitle {
-  margin: 0;
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-bold);
-  color: var(--color-text-secondary);
 }
 
 /*
