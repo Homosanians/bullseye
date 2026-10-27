@@ -10301,7 +10301,8 @@
           "email",
           "pushAvailable",
           "emailAvailable",
-          "unavailableReason"
+          "unavailableReason",
+          "recordedOff"
         ],
         "type": "object",
         "properties": {
@@ -10321,6 +10322,9 @@
             "type": "boolean"
           },
           "emailAvailable": {
+            "type": "boolean"
+          },
+          "recordedOff": {
             "type": "boolean"
           },
           "unavailableReason": {

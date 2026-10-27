@@ -912,7 +912,8 @@ function isNotificationRule(value: unknown): value is NotificationRule {
     isBoolean(value.email) &&
     isBoolean(value.pushAvailable) &&
     isBoolean(value.emailAvailable) &&
-    isNullable(isString)(value.unavailableReason)
+    isNullable(isString)(value.unavailableReason) &&
+    isBoolean(value.recordedOff)
   );
 }
 

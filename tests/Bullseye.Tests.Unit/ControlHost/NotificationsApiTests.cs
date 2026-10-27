@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Notifications;
 using Bullseye.Control.Host.Store;
 using Microsoft.Extensions.DependencyInjection;
@@ -127,6 +128,22 @@ public sealed class NotificationsApiTests
         Assert.False(Row(admins, "onvif_profile_t.motion").GetProperty("push").GetBoolean());
         Assert.True(Row(admins, "onvif_profile_t.tamper").GetProperty("push").GetBoolean());
         Assert.True(Row(admins, "onvif_profile_m.intrusion").GetProperty("push").GetBoolean());
+    }
+
+    [Fact]
+    public async Task A_camera_event_row_says_when_its_type_is_switched_off_for_recording()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        Assert.True(host.Services.GetRequiredService<SettingsStore>().SaveGlobal(new SettingsLayer
+        {
+            EventRecording = new Dictionary<string, bool>(StringComparer.Ordinal) { ["events.record.onvif_profile_t.motion"] = false },
+        }).IsSaved);
+
+        (_, JsonElement admins) = await UsersApiTests.ReadAsync(await host.Client.GetAsync("api/v1/notifications/rules"));
+
+        Assert.True(Row(admins, "onvif_profile_t.motion").GetProperty("recordedOff").GetBoolean());
+        string[] others = [.. Triggers(admins).Where(trigger => trigger != "onvif_profile_t.motion")];
+        Assert.All(others, trigger => Assert.False(Row(admins, trigger).GetProperty("recordedOff").GetBoolean()));
     }
 
     [Fact]
