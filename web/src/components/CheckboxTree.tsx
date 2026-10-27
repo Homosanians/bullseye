@@ -1,8 +1,9 @@
 import { ChevronDown } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { Checkbox } from './Checkbox';
 import { cx } from './cx';
 import { Icon } from './Icon';
+import { InfoTip } from './InfoTip';
 import styles from './CheckboxTree.module.css';
 
 export interface CheckboxTreeItem {
@@ -24,6 +25,27 @@ export interface CheckboxTreeItem {
    * folded parent still shows, by its own box, whether some or all of them are ticked.
    */
   fold?: 'open' | 'folded';
+  /** Data attributes of the row (`{ 'setting-path': … }` gives `data-setting-path`), so a page can find it. */
+  data?: Readonly<Record<string, string>>;
+}
+
+/**
+ * A further column of boxes at the right of every row (Alert, beside the tree's own Detect). It has
+ * a set of its own: a leaf is ticked by its id; a parent's box is derived, ticked when all its
+ * children are, mixed when some are, and its click ticks or clears them all.
+ */
+export interface CheckboxTreeColumn {
+  key: string;
+  /** The column's header, and the first word of each box's name: "Alert Motion", "Alert all Camera alarms". */
+  label: string;
+  /** A one-line (i) on the header. */
+  tip?: string;
+  checked: ReadonlySet<string>;
+  onChange: (checked: Set<string>) => void;
+  /** Marks every box of the column as refused (a setting's error). */
+  invalid?: boolean;
+  /** Data attributes of the column's header, as an item's `data`. */
+  data?: Readonly<Record<string, string>>;
 }
 
 export interface CheckboxTreeProps {
@@ -43,6 +65,13 @@ export interface CheckboxTreeProps {
    * clears them, which is the safe way for a set of permissions.
    */
   mixedTicksAll?: boolean;
+  /**
+   * Further columns of boxes at the right, each under a header. With columns the tree also shows a
+   * header line, `heading` over its own boxes, and each of its own boxes is named
+   * `<heading.label> <label>` unless the item names it.
+   */
+  columns?: readonly CheckboxTreeColumn[];
+  heading?: { label: string; tip?: string };
 }
 
 function ids(item: CheckboxTreeItem): string[] {
@@ -74,7 +103,10 @@ export function CheckboxTree({
   onChange,
   tickParents = false,
   mixedTicksAll = false,
+  columns = [],
+  heading,
 }: CheckboxTreeProps) {
+  const grid = columns.length > 0;
   // Each parent folds as its `fold` said when it first appeared (items can arrive after the tree
   // does); after that only the person's own clicks change it.
   const [folded, setFolded] = useState<ReadonlyMap<string, boolean>>(() => foldsOf(items));
@@ -93,6 +125,36 @@ export function CheckboxTree({
     onChange(next);
   }
 
+  function columnBox(column: CheckboxTreeColumn, item: CheckboxTreeItem, name: string) {
+    const leaves = leavesOf(item);
+    const ticked = leaves.filter((id) => column.checked.has(id)).length;
+    const all = ticked === leaves.length;
+    return (
+      <span key={column.key} className={styles.cell}>
+        <Checkbox
+          className={styles.cellBox}
+          label={null}
+          aria-label={
+            (item.children ?? []).length > 0
+              ? `${column.label} all ${name}`
+              : `${column.label} ${name}`
+          }
+          checked={all}
+          indeterminate={ticked > 0 && !all}
+          invalid={column.invalid}
+          onChange={() => {
+            const next = new Set(column.checked);
+            for (const id of leaves) {
+              if (all) next.delete(id);
+              else next.add(id);
+            }
+            column.onChange(next);
+          }}
+        />
+      </span>
+    );
+  }
+
   function render(list: readonly CheckboxTreeItem[], parentOn: boolean): ReactNode {
     return (
       <ul className={styles.list}>
@@ -105,14 +167,17 @@ export function CheckboxTree({
           const foldable = item.fold !== undefined && children.length > 0;
           const open = !foldable || !(folded.get(item.id) ?? item.fold === 'folded');
           const name = item.title ?? (typeof item.label === 'string' ? item.label : '');
+          const data = dataOf(item.data);
           return (
             <li key={item.id}>
-              <div className={styles.row}>
+              <div className={cx(styles.row, grid && styles.gridRow)} {...data}>
                 <Checkbox
                   className={styles.box}
                   label={item.label}
                   title={item.title}
-                  aria-label={item.ariaLabel}
+                  aria-label={
+                    item.ariaLabel ?? (grid && heading ? `${heading.label} ${name}` : undefined)
+                  }
                   after={item.after}
                   checked={on}
                   disabled={!parentOn && !tickParents}
@@ -139,6 +204,8 @@ export function CheckboxTree({
                     />
                   </button>
                 )}
+                {grid && !foldable && <span className={styles.foldSpace} aria-hidden="true" />}
+                {columns.map((column) => columnBox(column, item, name))}
               </div>
               {children.length > 0 && open && render(children, parentOn && on)}
             </li>
@@ -149,10 +216,46 @@ export function CheckboxTree({
   }
 
   return (
-    <div role="group" aria-label={label} className={styles.tree}>
+    <div role="group" aria-label={label} className={cx(styles.tree, grid && styles.grid)}>
+      {grid && (
+        <div className={styles.head}>
+          <span className={styles.headMain}>
+            {heading && <HeadLabel label={heading.label} tip={heading.tip} />}
+          </span>
+          <span className={styles.foldSpace} aria-hidden="true" />
+          {columns.map((column) => (
+            <span key={column.key} className={styles.cell} {...dataOf(column.data)}>
+              <HeadLabel label={column.label} tip={column.tip} />
+            </span>
+          ))}
+        </div>
+      )}
       {render(items, true)}
     </div>
   );
+}
+
+const dataOf = (data: Readonly<Record<string, string>> | undefined) =>
+  Object.fromEntries(Object.entries(data ?? {}).map(([key, value]) => [`data-${key}`, value]));
+
+function HeadLabel({ label, tip }: { label: string; tip?: string }) {
+  const id = useId();
+  return (
+    <span className={styles.headLabel}>
+      <span id={`${id}-label`}>{label}</span>
+      {tip !== undefined && (
+        <InfoTip about={label} placement="bottom" fixed>
+          {tip}
+        </InfoTip>
+      )}
+    </span>
+  );
+}
+
+/** The ids of an item's leaves: itself when it has no children. */
+function leavesOf(item: CheckboxTreeItem): string[] {
+  const children = item.children ?? [];
+  return children.length === 0 ? [item.id] : children.flatMap(leavesOf);
 }
 
 /** Whether each item with a `fold` starts folded. */

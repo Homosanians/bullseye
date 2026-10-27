@@ -9,6 +9,8 @@
   flex: 1;
   min-width: 0;
   overflow: auto;
+  /* New results keep what is in view in place by hand (`EventResults`), the same in every browser. */
+  overflow-anchor: none;
   padding: var(--space-4);
 }
 
@@ -70,40 +72,6 @@
 /* ---------- Filters ---------- */
 .filterGroup {
   font-size: var(--font-size-table);
-}
-
-.cameraSearch {
-  min-width: 0;
-  margin-bottom: var(--space-2);
-}
-
-.cameraList {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.cameraList li {
-  display: flex;
-  align-items: center;
-  min-height: var(--size-list-row-dense);
-}
-
-.cameraList li > label {
-  min-width: 0;
-  max-width: 100%;
-}
-
-/* A long camera name ends in an ellipsis inside the column (its `title` holds it whole). */
-.cameraList li > label > span {
-  min-width: 0;
-}
-
-/* The field fills the column, whatever width the field has elsewhere. */
-.cameraSearch > * {
-  width: 100%;
 }
 
 .typeTree {
@@ -189,18 +157,6 @@
   align-items: center;
   gap: var(--space-2);
   padding: var(--space-4) 0;
-}
-
-.banner {
-  position: sticky;
-  top: 0;
-  z-index: 3;
-  display: flex;
-  align-items: center;
-  margin-bottom: var(--space-2);
-  padding: 0 var(--space-3);
-  border-radius: var(--radius-control);
-  background: var(--color-accent-subtle);
 }
 
 /* ---------- Days ---------- */
@@ -399,6 +355,43 @@ button.rowBody:focus-visible {
   min-width: 0;
 }
 
+/*
+ * A result that came in while the list was open: it fades in from a step above, under an accent
+ * highlight that fades out. Only opacity, transform, background and shadow move, never the
+ * layout. Under reduced motion only the highlight shows.
+ */
+.fresh {
+  border-radius: var(--radius-control);
+  animation:
+    result-arrive var(--motion-arrive) ease-out both,
+    result-glow var(--motion-arrive-glow) ease-out both;
+}
+
+@keyframes result-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(calc(-1 * var(--space-2)));
+  }
+}
+
+@keyframes result-glow {
+  from {
+    background: var(--color-accent-subtle);
+    box-shadow: 0 0 0 2px var(--color-accent);
+  }
+
+  to {
+    background: transparent;
+    box-shadow: 0 0 0 2px transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fresh {
+    animation: result-glow var(--motion-arrive-glow) ease-out both;
+  }
+}
+
 .cardBody {
   display: block;
   width: 100%;
@@ -460,6 +453,22 @@ button.cardBody:focus-visible {
   color: var(--color-text-primary);
   font-size: var(--font-size-sm);
   line-height: var(--line-height-sm);
+}
+
+/*
+ * The still's time chip shares the bottom line with the kind: each keeps to its half. With a
+ * confidence in the corner, the time chip goes one line up, above it.
+ */
+.cardPicture:has([data-still-caption]) {
+  --still-caption-max: calc(50% - var(--space-1-5) - var(--space-0-5));
+}
+
+.cardPicture:has([data-still-caption]):not(:has(.cardConfidence)) .cardKind {
+  max-width: calc(50% - var(--space-1-5) - var(--space-0-5));
+}
+
+.cardPicture:has(.cardConfidence) {
+  --still-caption-bottom: calc(var(--space-1-5) + var(--line-height-sm) + var(--space-1));
 }
 
 .cardKindWord {
@@ -528,12 +537,10 @@ button.cardBody:focus-visible {
     align-items: center;
   }
 
-  .cameraList li,
   .sheetBody li {
     min-height: var(--size-touch);
   }
 
-  .cameraList li > label,
   .sheetBody li label {
     width: 100%;
     min-height: var(--size-touch);

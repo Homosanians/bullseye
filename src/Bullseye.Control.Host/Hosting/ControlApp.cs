@@ -161,6 +161,8 @@ public static class ControlApp
             services.GetRequiredService<StillMeasurements>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
+        // A camera event's notice asks whether its still can be made before it carries the picture's address.
+        builder.Services.AddSingleton<IStillReadiness>(services => services.GetRequiredService<StillService>());
         builder.Services.AddHostedService<StillSweeper>();
         // What the open live sockets have done, and the box's own CPU, for the stats overlay (task 88).
         builder.Services.AddSingleton(services => new RelayRegistry(services.GetRequiredService<TimeProvider>()));
@@ -435,7 +437,8 @@ public static class ControlApp
             services.GetServices<INotificationChannel>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>(),
-            services.GetRequiredService<Meter>()));
+            services.GetRequiredService<Meter>(),
+            services.GetRequiredService<IStillReadiness>()));
         builder.Services.AddHostedService<LogServices>();
 
         // Task 22: the network page. One named client for the connectivity check: 15 s to connect, 60 s a request, no redirect, no cookie.

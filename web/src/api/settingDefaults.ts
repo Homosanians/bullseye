@@ -14,7 +14,11 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   'recording.segment_length': 60,
   'events.pre_roll': 5,
   'events.post_roll': 10,
-  'events.counted': [{ source: 'onvif_profile_m' }, { source: 'server_analytics' }],
+  'events.counted': [
+    { source: 'onvif_profile_m' },
+    { source: 'server_analytics' },
+    { source: 'onvif_profile_t', kind: 'tamper' },
+  ],
   'events.hold_window': 600,
   'retention.total_days': 30,
   'retention.tiered': false,

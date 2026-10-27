@@ -159,7 +159,7 @@ test('the pill also keeps inside the scale: it flips at an end, and takes the ro
 });
 
 test('the hover pill is cut with an ellipsis inside the scroller', () => {
-  const from = css.indexOf('A long line is cut');
+  const from = css.indexOf('A long time is cut');
   expect(rule('.scrollerHoverPill', from)).toContain('max-width');
-  expect(rule('.scrollerHoverWords', from)).toContain('text-overflow: ellipsis');
+  expect(rule('.scrollerHoverTime', from)).toContain('text-overflow: ellipsis');
 });

@@ -36,8 +36,7 @@ export function postRollOf(hit: Pick<EventHit, 'postRollMs'>): number {
   return hit.postRollMs ?? POSTROLL_MS;
 }
 
-/** An event's still is asked this long after its start (or at the middle of a shorter event; Task 7's `stillMomentOf`). */
-export const STILL_AFTER_START_MS = 2_000;
+export { STILL_AFTER_START_MS } from '../../search/stills';
 
 /** A kind in plain words: "Motion", "Line crossing", "Person". */
 export function kindWords(kind: string): string {

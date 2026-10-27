@@ -1,0 +1,210 @@
+/*
+ * The pictures of camera events on the time scroller: the preview a mark shows on hover, focus or
+ * a long press, and the strip of pictures the scroller opens beside (or under) its scale. The
+ * stills are the box's JPEGs (search/StillImage). Only a strip picture moves, growing on hover;
+ * under reduced motion it changes size in one step.
+ */
+
+.preview {
+  position: fixed;
+  z-index: 100;
+  box-sizing: border-box;
+  width: 208px;
+  max-width: calc(100vw - 2 * var(--space-2));
+  padding: var(--space-1-5);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-popover);
+  color: var(--color-text-primary);
+}
+
+.previewPlay {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.previewKind {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-bold);
+}
+
+.previewMore {
+  color: var(--color-text-secondary);
+  font-weight: normal;
+}
+
+.previewTime {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+/*
+ * The strip: a column right of a standing scale, a row under a scale on its side. Its pictures
+ * lie at the times of their events, along the scale, and never overlap. Between the scale and
+ * the pictures is a gutter, crossed by a plain thin line from each mark to its picture. Nothing
+ * is clipped: a picture grown on hover reaches out of the strip, over the page beside it.
+ */
+.pictureStrip {
+  --strip-gutter: calc(var(--space-6) + var(--space-4));
+
+  position: relative;
+  z-index: 1;
+  flex: none;
+  box-sizing: border-box;
+}
+
+.pictureStrip:not([data-horizontal]) {
+  width: calc(var(--strip-gutter) + var(--strip-thumb-width));
+}
+
+.pictureStrip[data-horizontal] {
+  --strip-gutter: calc(var(--space-6) + var(--space-2));
+
+  height: calc(var(--strip-gutter) + var(--strip-thumb-width) * 9 / 16);
+}
+
+.pictureConnector {
+  position: absolute;
+  overflow: visible;
+  stroke: var(--color-border-control);
+  stroke-width: var(--border-width);
+  pointer-events: none;
+}
+
+.pictureStrip:not([data-horizontal]) .pictureConnector {
+  left: 0;
+  width: var(--strip-gutter);
+}
+
+.pictureStrip[data-horizontal] .pictureConnector {
+  top: 0;
+  height: var(--strip-gutter);
+}
+
+/*
+ * A picture under the pointer, or with the focus, grows (`--scale-picture-grow`) to be looked at
+ * closely, over the others and away from the scale (its `transform-origin`, set where it is
+ * placed, keeps it within the strip's length), and shrinks back when they leave. A tap on a
+ * touch screen does not leave it grown: the hover is only where there is one.
+ */
+.pictureThumb {
+  position: absolute;
+  z-index: 0;
+  box-sizing: border-box;
+  display: block;
+  width: var(--strip-thumb-width);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  cursor: pointer;
+  transition:
+    transform var(--motion-hover-grow) ease,
+    box-shadow var(--motion-hover-grow) ease;
+}
+
+@media (hover: hover) {
+  .pictureThumb:hover {
+    z-index: 1;
+    box-shadow: var(--shadow-popover);
+    transform: scale(var(--scale-picture-grow));
+  }
+}
+
+.pictureThumb:focus-visible {
+  z-index: 1;
+  box-shadow: var(--shadow-popover);
+  transform: scale(var(--scale-picture-grow));
+}
+
+/* No motion asked for: the picture is at its size in one step. */
+@media (prefers-reduced-motion: reduce) {
+  .pictureThumb {
+    transition: none;
+  }
+}
+
+.pictureStrip:not([data-horizontal]) .pictureThumb {
+  left: var(--strip-gutter);
+}
+
+.pictureStrip[data-horizontal] .pictureThumb {
+  top: var(--strip-gutter);
+}
+
+.pictureThumb:hover {
+  outline: 2px solid var(--color-text-secondary);
+  outline-offset: -2px;
+}
+
+.pictureThumb:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
+.pictureThumbStill {
+  pointer-events: none;
+}
+
+/* "+N": the events hidden behind this picture, where they would have overlapped it. */
+.pictureMore {
+  position: absolute;
+  top: var(--space-0-5);
+  right: var(--space-0-5);
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-round);
+  background: var(--color-surface-inverse-soft);
+  color: var(--color-text-on-inverse);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+  pointer-events: none;
+}
+
+/* The chevron that opens and closes the strip, beside the legend of the marks. */
+.pictureToggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.pictureToggle:hover {
+  background: var(--color-surface-hover);
+}
+
+.pictureToggle:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
+.pictureToggle[aria-expanded='true'] {
+  color: var(--color-accent);
+}
+
+/* A touch screen: a 44 px target (`--size-control` there); the chevron keeps its size. */
+@media (pointer: coarse) {
+  .pictureToggle {
+    width: var(--size-control);
+    height: var(--size-control);
+  }
+}

@@ -1,0 +1,287 @@
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { createApiClient, type Fetch } from '../../api/client';
+import { ApiContext } from '../../api/context';
+import { createMockControlPlane } from '../../api/mock';
+import type { BoxEventModel } from '../../api/types';
+import {
+  STILL_AT_HEADER,
+  StillLoader,
+  StillLoaderContext,
+  type StillFetch,
+} from '../../search/stills';
+import { LiveSocketContext } from '../../video/context';
+import { fakeSockets } from '../../video/fakes';
+import { TimeScroller } from '../TimeScroller';
+import { LONG_PRESS_MS, PREVIEW_DELAY_MS } from './usePreview';
+
+const NOW = Date.parse('2026-10-13T12:00:00Z');
+const MINUTE = 60_000;
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(NOW);
+  window.localStorage.clear();
+  vi.stubGlobal(
+    'URL',
+    Object.assign(URL, { createObjectURL: () => 'blob:still', revokeObjectURL: () => undefined }),
+  );
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private readonly callback: () => void) {}
+      observe() {
+        this.callback();
+      }
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  // An hour on a vertical scale of 624 with 12 px of room either end: ten pixels a minute.
+  Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+    configurable: true,
+    get: () => 624,
+  });
+  Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+    configurable: true,
+    get: () => 624,
+  });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  Reflect.deleteProperty(HTMLElement.prototype, 'clientHeight');
+  Reflect.deleteProperty(HTMLElement.prototype, 'clientWidth');
+});
+
+function event(
+  id: string,
+  minutesAgo: number,
+  overrides: Partial<BoxEventModel> = {},
+): BoxEventModel {
+  return {
+    id,
+    source: 'onvif_profile_m',
+    kind: 'person',
+    cameraId: 'gate',
+    severity: 'info',
+    start: new Date(NOW - minutesAgo * MINUTE).toISOString(),
+    end: new Date(NOW - minutesAgo * MINUTE + 30_000).toISOString(),
+    message: 'Gate: person',
+    ...overrides,
+  };
+}
+
+const json = (body: unknown) =>
+  new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
+
+function scroller(events: BoxEventModel[], preRollSeconds = 8) {
+  const onPlayAt = vi.fn();
+  const sockets = fakeSockets();
+  const box = createMockControlPlane(NOW);
+  const stills: string[] = [];
+  const fetch: Fetch = async (input, init) => {
+    if (/\/events\?/.test(input)) return json({ items: events });
+    const answer = await box.fetch(input, init);
+    if (/devices\/gate\/settings$/.test(input) && answer.ok) {
+      const body = (await answer.json()) as { values: { path: string; value: unknown }[] };
+      for (const one of body.values) if (one.path === 'events.pre_roll') one.value = preRollSeconds;
+      return json(body);
+    }
+    return answer;
+  };
+  const stillFetch: StillFetch = (url) => {
+    stills.push(url);
+    return Promise.resolve({
+      status: 200,
+      headers: {
+        get: (name: string) =>
+          name === STILL_AT_HEADER ? new URL(url, 'http://x/').searchParams.get('at') : null,
+      },
+      blob: () => Promise.resolve(new Blob(['jpeg'])),
+    });
+  };
+  const view = render(
+    <ApiContext value={createApiClient({ fetch })}>
+      <LiveSocketContext value={sockets.create}>
+        <StillLoaderContext value={new StillLoader({ fetch: stillFetch })}>
+          <TimeScroller
+            deviceId="gate"
+            eventMarks
+            cameraName="Gate"
+            onPlayAt={onPlayAt}
+            onLive={vi.fn()}
+          />
+        </StillLoaderContext>
+      </LiveSocketContext>
+    </ApiContext>,
+  );
+  return { ...view, onPlayAt, stills };
+}
+
+async function rest(ms: number) {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, ms));
+  });
+}
+
+test('hovering a mark shows its picture, kind, time and length, and a press on it plays from the pre roll', async () => {
+  const { onPlayAt, stills } = scroller([event('a', 20)]);
+  const [mark] = await screen.findAllByTestId('event-mark');
+  if (!mark) throw new Error('no mark');
+  fireEvent.pointerEnter(mark, { pointerType: 'mouse' });
+  const preview = await screen.findByTestId(
+    'event-preview',
+    {},
+    { timeout: PREVIEW_DELAY_MS + 1000 },
+  );
+  expect(preview).toHaveAttribute('role', 'tooltip');
+  expect(mark).toHaveAttribute('aria-describedby', preview.id);
+  expect(within(preview).getByText('Person')).toBeInTheDocument();
+  expect(within(preview).getByText(/30 s/)).toBeInTheDocument();
+  // The still of the event's best moment: two seconds after its start.
+  const start = NOW - 20 * MINUTE;
+  expect(await within(preview).findByRole('img', { name: /^Gate at / })).toHaveAttribute(
+    'src',
+    'blob:still',
+  );
+  expect(stills).toEqual([
+    `api/v1/devices/gate/footage/still?at=${String(start + 2000)}&stream=sub`,
+  ]);
+  // The camera's pre-roll is 8 s here: it plays from 8 s before the start.
+  await waitFor(async () => {
+    await userEvent.click(within(preview).getByRole('button', { name: /^Play Person at / }));
+    expect(onPlayAt).toHaveBeenCalledWith(start - 8000);
+  });
+  expect(screen.queryByTestId('event-preview')).toBeNull();
+});
+
+test('a mark lights its icon under a mouse and with the focus, and not under a touch', async () => {
+  scroller([event('a', 20)]);
+  const [mark] = await screen.findAllByTestId('event-mark');
+  if (!mark) throw new Error('no mark');
+  expect(mark).not.toHaveAttribute('data-lit');
+  expect(within(mark).getByTestId('event-mark-icon')).toBeInTheDocument();
+  fireEvent.pointerEnter(mark, { pointerType: 'mouse' });
+  // At once, before the preview's delay.
+  expect(mark).toHaveAttribute('data-lit');
+  fireEvent.pointerLeave(mark, { pointerType: 'mouse' });
+  expect(mark).not.toHaveAttribute('data-lit');
+  fireEvent.pointerEnter(mark, { pointerType: 'touch' });
+  expect(mark).not.toHaveAttribute('data-lit');
+  act(() => {
+    mark.focus();
+  });
+  expect(mark).toHaveAttribute('data-lit');
+  act(() => {
+    mark.blur();
+  });
+  expect(mark).not.toHaveAttribute('data-lit');
+  // Hovering still shows the preview: the lighting does not take its handler.
+  fireEvent.pointerEnter(mark, { pointerType: 'mouse' });
+  expect(
+    await screen.findByTestId('event-preview', {}, { timeout: PREVIEW_DELAY_MS + 1000 }),
+  ).toBeInTheDocument();
+});
+
+test('a single event and a fold of several are drawn in the same pill', async () => {
+  // 20 and 20.05 minutes ago fold into one mark; 40 minutes ago is a mark of its own.
+  scroller([event('a', 40), event('b', 20), event('c', 20.05)]);
+  const marks = await screen.findAllByTestId('event-mark');
+  expect(marks).toHaveLength(2);
+  const pills = marks.map((mark) => within(mark).getByTestId('event-mark-icon'));
+  const [one, fold] = [
+    pills.find((pill) => !pill.hasAttribute('data-fold')),
+    pills.find((pill) => pill.hasAttribute('data-fold')),
+  ];
+  expect(one?.querySelector('svg')).not.toBeNull();
+  expect(fold).toHaveTextContent('2');
+  expect(one?.className).toBe(fold?.className);
+});
+
+test('the preview goes when the pointer leaves the mark and on Escape after a keyboard focus', async () => {
+  scroller([event('a', 20)]);
+  const [mark] = await screen.findAllByTestId('event-mark');
+  if (!mark) throw new Error('no mark');
+  fireEvent.pointerEnter(mark, { pointerType: 'mouse' });
+  await screen.findByTestId('event-preview', {}, { timeout: PREVIEW_DELAY_MS + 1000 });
+  fireEvent.pointerLeave(mark, { pointerType: 'mouse' });
+  await waitFor(() => {
+    expect(screen.queryByTestId('event-preview')).toBeNull();
+  });
+  act(() => {
+    fireEvent.keyDown(document, { key: 'Tab' });
+    mark.focus();
+  });
+  expect(await screen.findByTestId('event-preview')).toBeInTheDocument();
+  fireEvent.keyDown(document, { key: 'Escape' });
+  expect(screen.queryByTestId('event-preview')).toBeNull();
+});
+
+test('a long press on a mark shows the preview and the tap that ends it opens no dialog', async () => {
+  scroller([event('a', 20)]);
+  const [mark] = await screen.findAllByTestId('event-mark');
+  if (!mark) throw new Error('no mark');
+  fireEvent.pointerDown(mark, { pointerType: 'touch', pointerId: 3, clientX: 10, clientY: 10 });
+  await rest(LONG_PRESS_MS + 50);
+  expect(screen.getByTestId('event-preview')).toBeInTheDocument();
+  fireEvent.pointerUp(mark, { pointerType: 'touch', pointerId: 3 });
+  fireEvent.click(mark);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.getByTestId('event-preview')).toBeInTheDocument();
+});
+
+test('a touch that moves is a pan and shows no preview', async () => {
+  scroller([event('a', 20)]);
+  const [mark] = await screen.findAllByTestId('event-mark');
+  if (!mark) throw new Error('no mark');
+  fireEvent.pointerDown(mark, { pointerType: 'touch', pointerId: 4, clientX: 10, clientY: 10 });
+  fireEvent.pointerMove(document, { pointerType: 'touch', pointerId: 4, clientX: 10, clientY: 40 });
+  await rest(LONG_PRESS_MS + 50);
+  expect(screen.queryByTestId('event-preview')).toBeNull();
+});
+
+test('the strip opens from its chevron, is remembered, and hides what would overlap behind a plus badge', async () => {
+  // 20, 21 and 22 minutes ago are 10 px apart: one picture with +2. 40 minutes ago has its own.
+  const { onPlayAt, unmount } = scroller([
+    event('a', 22),
+    event('b', 21),
+    event('c', 20),
+    event('d', 40),
+  ]);
+  await screen.findAllByTestId('event-mark');
+  expect(screen.queryByTestId('event-strip')).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: 'Show event pictures' }));
+  const strip = screen.getByRole('group', { name: 'Event pictures' });
+  const thumbs = within(strip).getAllByTestId('event-thumb');
+  expect(thumbs).toHaveLength(2);
+  // A plain line from each mark to its picture: no icon on it.
+  const connectors = within(strip).getAllByTestId('event-connector');
+  expect(connectors).toHaveLength(2);
+  expect(within(strip).queryByTestId('event-connector-icon')).toBeNull();
+  expect(strip.querySelectorAll('[data-shape]')).toHaveLength(0);
+  // Ten pixels a minute, 12 px of room: 40 minutes ago, level with its mark, a pixel of room
+  // either side of the line.
+  expect(connectors.map((one) => one.style.top)).toContain(`${String(40 * 10 + 12 - 1)}px`);
+  // The strip comes after the scale, on screen (right of it) and on Tab.
+  const slider = screen.getByRole('slider', { name: 'Time on the scale' });
+  expect(slider.compareDocumentPosition(strip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  const crowded = within(strip).getByRole('button', { name: /and 2 more events here\. Play$/ });
+  expect(crowded).toHaveTextContent('+2');
+  expect(screen.getByRole('button', { name: 'Hide event pictures' })).toHaveAttribute(
+    'aria-expanded',
+    'true',
+  );
+  // A press plays the earliest of them, from its pre-roll.
+  await waitFor(async () => {
+    await userEvent.click(crowded);
+    expect(onPlayAt).toHaveBeenLastCalledWith(NOW - 22 * MINUTE - 8000);
+  });
+  unmount();
+  scroller([event('a', 22)]);
+  expect(await screen.findByTestId('event-strip')).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Hide event pictures' }));
+  expect(screen.queryByTestId('event-strip')).toBeNull();
+});

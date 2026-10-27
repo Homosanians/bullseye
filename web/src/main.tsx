@@ -17,6 +17,7 @@ import { Root } from './Root';
 import { applyThemeChoice, readThemeChoice } from './theme';
 import { listenForNotificationClicks } from './push/pushSetup';
 import { SessionGate } from './screens/SessionGate';
+import { StillLoader, StillLoaderContext } from './search/stills';
 import { FetchBytesContext, LiveSocketContext } from './video/context';
 import type { WebSocketLike } from './video/liveStream';
 import { RecordingsUnavailable, type FetchBytes } from './video/recordedPlayer';
@@ -33,7 +34,10 @@ async function start() {
   let mockSocket: ((url: string) => WebSocketLike) | undefined;
   // And for recordings: the mocked box lists segments but has no files to play.
   let mockFetchBytes: FetchBytes | undefined;
+  // And for stills: the mocked box draws them in memory, so no request leaves for a box that is not there.
+  let stillLoader: StillLoader | null = null;
   if (import.meta.env.VITE_API_MOCK === '1') {
+    stillLoader = new StillLoader({ fetch: (await import('./search/mockStills')).mockStillFetch });
     // A test of the fixed days starts the demo box on them (?retention=days): the default is the automatic retention.
     const fixedDays = new URLSearchParams(window.location.search).get('retention') === 'days';
     // ?as=live signs the demo box in as a live-only user who sees one camera.
@@ -153,15 +157,17 @@ async function start() {
       >
         <LiveSocketContext value={mockSocket}>
           <FetchBytesContext value={mockFetchBytes}>
-            <Root>
-              <SessionGate>
-                {(session, signOut) => (
-                  <BoxTimeProvider>
-                    <App session={session} onSignOut={signOut} />
-                  </BoxTimeProvider>
-                )}
-              </SessionGate>
-            </Root>
+            <StillLoaderContext value={stillLoader}>
+              <Root>
+                <SessionGate>
+                  {(session, signOut) => (
+                    <BoxTimeProvider>
+                      <App session={session} onSignOut={signOut} />
+                    </BoxTimeProvider>
+                  )}
+                </SessionGate>
+              </Root>
+            </StillLoaderContext>
           </FetchBytesContext>
         </LiveSocketContext>
       </ApiContext>

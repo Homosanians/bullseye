@@ -1,11 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import type { Device, EventClass, EventKind } from '../../api/types';
 import { Button } from '../../components/Button';
-import { Checkbox } from '../../components/Checkbox';
 import { CheckboxTree, type CheckboxTreeItem } from '../../components/CheckboxTree';
 import { Collapsible } from '../../components/Collapsible';
-import { FilterColumn } from '../../components/FilterColumn';
-import { SearchField } from '../../components/SearchField';
+import { CameraFilterGroup, FilterColumn } from '../../components/FilterColumn';
 import { Truncate } from '../../components/Truncate';
 import {
   CAMERA_SOURCES,
@@ -235,7 +233,6 @@ export function SearchFilters({
   activeCount,
   onClear,
 }: SearchFiltersProps) {
-  const [cameraSearch, setCameraSearch] = useState('');
   const groups = useMemo(() => groupsOf(kinds, state, classes), [kinds, state, classes]);
   const checked = useMemo(() => checkedOf(groups, state), [groups, state]);
   const items = useMemo<CheckboxTreeItem[]>(
@@ -259,15 +256,9 @@ export function SearchFilters({
   const known = new Set(cameras.map((camera) => camera.id));
   // A camera the address names that the server does not list (or the user may not see) stays in the list, so it can be cleared.
   const listed = [
-    ...cameras,
+    ...cameras.map(({ id, name }) => ({ id, name })),
     ...state.cameras.filter((id) => !known.has(id)).map((id) => ({ id, name: id })),
-  ]
-    .filter(
-      (camera) =>
-        state.cameras.includes(camera.id) ||
-        camera.name.toLowerCase().includes(cameraSearch.trim().toLowerCase()),
-    )
-    .sort((a, b) => a.name.localeCompare(b.name));
+  ].sort((a, b) => a.name.localeCompare(b.name));
 
   return (
     <FilterColumn
@@ -284,41 +275,13 @@ export function SearchFilters({
         ) : undefined
       }
     >
-      <Collapsible title="Cameras" defaultOpen className={styles.filterGroup}>
-        <div className={styles.cameraSearch}>
-          <SearchField
-            label="Search cameras"
-            placeholder="Search cameras"
-            value={cameraSearch}
-            onChange={(event) => {
-              setCameraSearch(event.target.value);
-            }}
-          />
-        </div>
-        {listed.length === 0 ? (
-          <p className={styles.filterEmpty}>No cameras</p>
-        ) : (
-          <ul className={styles.cameraList} aria-label="Cameras">
-            {listed.map((camera) => (
-              <li key={camera.id}>
-                <Checkbox
-                  label={<Truncate>{camera.name}</Truncate>}
-                  title={camera.name}
-                  checked={state.cameras.includes(camera.id)}
-                  onChange={() => {
-                    onChange({
-                      ...state,
-                      cameras: state.cameras.includes(camera.id)
-                        ? state.cameras.filter((id) => id !== camera.id)
-                        : [...state.cameras, camera.id],
-                    });
-                  }}
-                />
-              </li>
-            ))}
-          </ul>
-        )}
-      </Collapsible>
+      <CameraFilterGroup
+        cameras={listed}
+        chosen={state.cameras}
+        onChange={(chosen) => {
+          onChange({ ...state, cameras: chosen });
+        }}
+      />
       <Collapsible title="Event type" defaultOpen className={styles.filterGroup}>
         {items.length === 0 ? (
           <p className={styles.filterEmpty}>No events recorded yet</p>

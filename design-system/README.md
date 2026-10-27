@@ -410,6 +410,21 @@ A dark surface appears only in shot 9 ("add to case" panel over video): header a
 | `--space-4` | 16 px | Page padding; card padding; card header to content; gap between form rows and radio options |
 | `--space-5` | 20 px | Modal padding; modal fields to buttons |
 | `--space-6` | 24 px | Modal picture to caption |
+| `--space-row` | `--space-1` (4 px) | Between the controls of one group (Grouping and spacing) |
+| `--space-group` | `--space-5` (20 px) | Between two groups; each side of a section's divider |
+
+### Grouping and spacing
+
+Space says what belongs together. Controls that belong to one setting or one topic sit close; separate groups sit clearly further apart, so a reader sees the groups before reading a word.
+
+- **One group, tight: `--space-row` (4 px).** A group is the controls of one setting or topic: a label and its control, a control and its note, a checkbox and the slider it turns on, a switch and its note, a list of related switches. Two switches that belong together sit on their 32 px lines 4 px apart.
+- **Between groups, apart: `--space-group` (20 px).** A setting with its own label ("Labels", "Picture", "Live quality") is a group of its own, and so is a switch that is about something else. The gap between groups is always clearly larger than the gap inside one: never the same gap for both, and never a larger gap inside a group than around it.
+- **A named section: a divider and a heading.** When groups share a name ("This browser", "For everyone"), the section starts with a 1 px divider, `--space-group` above and below it, and a bold 12 px heading in the label colour, 8 px over its first group.
+- **Help** longer than one line goes into an (i) `InfoTip` after the label, as the settings rows have it; a visible note under a control is one short line, inside the control's group.
+- **A multi-select list with an "all" is a tree**. Every camera filter is a `CheckboxTree` with one parent, "All cameras", over the cameras (`CameraFilterGroup`), as the event types are a tree under their groups: never an "All" checkbox as a sibling row, which reads as one more item. A plain line ("All cameras", "All event types") says when nothing ticked means no filter. Rows take the tree's size (`--size-list-row`, 44 px on touch) for the parent and the children alike.
+- **No margins of their own.** Screens build the stack from the classes or components below; they do not set margins or gaps between controls.
+
+Classes in `components.css`: `.sections` > `.section` (with `.section__title`) > `.group` (with `.group__label`). React: `Sections`, `Section({title})` and `Group({label?, info?})` in `web/src/components/Grouping.tsx`; `Switch` takes `after` for the (i), as `Checkbox` does. The settings rows (`SettingRow`, 48 px rhythm) follow the same rule in a two-column form: each row is a group, and a `SettingSubheading` names a section.
 
 ### Radii, borders, shadows
 
@@ -426,6 +441,17 @@ A dark surface appears only in shot 9 ("add to case" panel over video): header a
 | Token | Value | Evidence |
 |---|---|---|
 | `--motion-switch-fade` | 150 ms | Owner's request (2026-10-25): a switch between HQ and LQ fades from the old picture to the new one, never through the tile's background. Applied as a CSS animation or transition; under `prefers-reduced-motion` the picture is swapped in one step. Not measured from references. |
+| `--motion-arrive` | 400 ms | Owner's request (2026-10-27): a search result that comes in while the list is open fades in and slides down a step, with no banner to click. Under `prefers-reduced-motion` it does not move. Not measured from references. |
+| `--motion-arrive-glow` | 1600 ms | The accent highlight on that result, fading out, so the change is seen; kept under reduced motion (it does not move). Not measured from references. |
+| `--motion-hover-grow` | 180 ms | Owner's rule (2026-10-27), below: hover and focus feedback grows and shrinks back with a scale transition of this length, with an `ease`. Under `prefers-reduced-motion` the size changes in one step. Not measured from references. |
+| `--scale-hover-grow` | 1.2 | How much a timeline mark's pill grows on hover, focus, or while its dialog is open. |
+| `--scale-picture-grow` | 1.8 | How much a timeline event picture grows on hover or focus, so it can be looked at closely. It grows away from the scale and stays within the strip's length. |
+
+### Owner's rules: timeline marks
+
+- **Timeline marks share one pill size.** Every event mark on the time scroller is one rounded pill of `--size-mark-pill` (18 px) high and at least `--size-mark-pill-width` (32 px) wide, with `--radius-round`, a `--border-width` border in `--color-border-control` and `--color-surface-raised` behind it. A single event shows its kind's glyph in it, and a fold shows its count and source swatches ("5 ○"). A single event is never a bare glyph.
+- **Hover feedback grows and shrinks (scale), never pulses.** A mark's pill or an event picture under the pointer or the focus grows by a scale transition (`--motion-hover-grow`, to `--scale-hover-grow` or `--scale-picture-grow`) and shrinks back the same way when the pointer or the focus leaves. No keyframe pulses, no glow. This replaces the retired `--motion-lit`, `--ring-lit` and `--glow-lit`.
+- The line from a mark to its picture in the open strip is a plain line, with no icon on it.
 
 ### Type
 
@@ -663,7 +689,7 @@ New tokens: `--size-settings-menu 248`, `--size-settings-label 300`, `--size-set
 | `SettingRow` | `SettingRow({label, info?, badge?, reset?, labelFor: 'field' \| 'group', note?, description?, error?, marked?, path?, stacked?, children: node \| (ids) => node})`; the ids are `controlId`, `labelId`, `noteId`, `errorId`, `describedBy`, `invalid`; `StackedRows` context | Label column of 300 px with the (i) tip; the control centred in a 32 px line on the label's line; under it the row's error and a visible note only when there is something to say. `description` is read out with the control but not shown. `marked` puts an accent dot before the label (a camera's override). Stacks below 640 px and in a side panel |
 | `SettingGroup`, `SettingSubheading`, `SettingSource` | `SettingGroup({title?, description?, action?, variant: 'card' \| 'plain'})`; `SettingSource({text, onReset?, resetLabel?, resetText?})` | Rounded raised card with a bold heading and text links at its right, or a plain list (General, as in the reference's general page); a bold "Advanced" splits a list; "Default" / "Set here" / "Inherits: 30 days" / "Set for this camera" with a reset link |
 | `InfoTip` | `InfoTip({about, children, placement?})` | The (i): a button named "More about …" whose description is the tip; the tip opens on hover and focus, closes on Escape (which goes no further), and may hold several paragraphs |
-| `Switch` | `Switch({label, hideLabel?, checked, onChange})` | Pill switch, role `switch` |
+| `Switch` | `Switch({label, hideLabel?, after?, checked, onChange})` | Pill switch, role `switch`; `after` holds an (i) outside its name |
 | `NumberField` | `NumberField({label, hideLabel?, externalLabel?, value: string, onChange(text), unit?, min?, max?, step?, error?, describedBy?})` | Number with its unit inside the field and up/down steppers (out of the Tab order; the arrow keys step the spinbutton) |
 | `Select` (extended) | `leadingIcon` | Select with a caption label above and a magnifier inside |
 | `Slider` (extended) | `layout: 'stacked' \| 'inline'` | Slider with the value at the right of the track |
@@ -674,6 +700,8 @@ New tokens: `--size-settings-menu 248`, `--size-settings-label 300`, `--size-set
 | `Card` (extended) | `status?`, `href?` | A header with a status mark after the title, and a title that links to the card's page with a chevron ("Recent detections >"), for Task 44 |
 | `Collapsible` | `Collapsible({title, description?, defaultOpen?, variant: 'section' \| 'card'})` | Section or card with a chevron ("Advanced", "How it works") |
 | `CheckboxTree` | `CheckboxTree({label, items, checked: Set, onChange})` | Nested checkboxes: a child only under its checked parent; the parent shows the mixed state |
+| `CheckboxTree` (extended: columns) | `CheckboxTree({…, heading?: {label, tip?}, columns?: {key, label, tip?, checked: Set, onChange, invalid?, data?}[]})`; item `data?` | Further columns of boxes at the right of every row, each under a short header with its (i) (the tree's own boxes get `heading`). A column's leaf box is its own id; a parent's box is derived (ticked when all its children are, mixed when some are) and ticks or clears them all. Boxes take the tree's row size (`--size-list-row`, 28 px), in 44 px targets on touch; the fold chevron keeps its place on every row so the columns line up, and labels wrap, so two columns fit a 360 px phone. Kinds of one group are `--space-row` apart and the groups `--space-group` (Grouping and spacing). Without `columns` the tree is as before. Used by the Event types (Detect / Alert) of Recording and the camera panel |
+| `CameraFilterGroup` (in `FilterColumn.tsx`; logic in `cameraTree.ts`) | `CameraFilterGroup({cameras: {id, name, count?}[], chosen: string[], onChange})` | The Cameras group of a filter column, built on `CheckboxTree` as the event types are: the camera search, the plain line "All cameras" while none is chosen, and one parent row "All cameras" (with the total when the cameras show counts: "All cameras (12)") over the indented cameras, with a fold chevron. The parent is clear with none ticked, mixed with some, ticked with all; its click ticks them all, or clears them all when all are. Nothing ticked is no camera filter. While the search has text the list shows the matching cameras and the ticked ones (so each can be cleared), and the parent reads "All matching cameras" and acts on the matching cameras only, leaving a ticked camera that does not match alone. Used by Search and Logs |
 | `Severity` | `Severity({level: 1–4, label?})` | Four short segments in the level's colour; read out as "Severity: Warning, 3 of 4" |
 | `ActionLinks`, `StatusText` | `ActionLinks({divided?, label?})`; `StatusText({tone})` | "Create new \| Manage" with a short divider; status in words and colour |
 | `ConfirmDialog`, `ConfirmAction` | `ConfirmAction({label, confirmLabel, destructive?, onConfirm, children})` | A text-link action (red when destructive) that asks in a dialog; Cancel has the focus |

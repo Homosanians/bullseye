@@ -15,7 +15,9 @@ import {
   groupWords,
   kindLabelsInGroup,
 } from '../../events/eventWords';
-import { playFromMs, skewWords } from '../../events/playFrom';
+import { EVENT_LEAD_IN_MS, playFromMs, skewWords } from '../../events/playFrom';
+import { EventPreview } from './EventPreview';
+import { PREVIEW_ID, usePreview } from './usePreview';
 import { type ScaleView } from '../timeScale';
 import type { ZoneClock } from '../zoneClock';
 import styles from './eventMarks.module.css';
@@ -84,6 +86,8 @@ interface EventMarksProps {
   closeKey: string;
   /** "Play from here": the moment to play from, the lead-in taken off already. */
   onPlay: (timeMs: number) => void;
+  /** The camera's effective pre-roll (ms): an event plays from its start less this. */
+  leadInMs?: number;
   /** The scale: where the focus goes when what it was on is gone. */
   scale: RefObject<HTMLElement | null>;
 }
@@ -106,8 +110,10 @@ export function EventMarks({
   cameraName,
   closeKey,
   onPlay,
+  leadInMs = EVENT_LEAD_IN_MS,
   scale,
 }: EventMarksProps) {
+  const preview = usePreview(closeKey);
   const marks = useMemo(
     () => foldMarks(events, view, height, now),
     // `view` is made of its top and zoom.
@@ -117,6 +123,9 @@ export function EventMarks({
   const [open, setOpen] = useState<{ ids: string[]; anchor: RefObject<HTMLElement | null> } | null>(
     null,
   );
+  /** The mark under a mouse, and the mark with the focus: their icons are lit. */
+  const [pointed, setPointed] = useState<string | null>(null);
+  const [focused, setFocused] = useState<string | null>(null);
   const [seenKey, setSeenKey] = useState(closeKey);
   if (seenKey !== closeKey) {
     setSeenKey(closeKey);
@@ -140,6 +149,10 @@ export function EventMarks({
           const at = mark.startY + inset - HIT_PX / 2;
           const style: CSSProperties = horizontal ? { right: at } : { top: at };
           const length = Math.max(0, mark.startY - mark.endY);
+          const expanded = open?.ids.includes(first.id) ?? false;
+          const handlers = preview.handlers(mark.key, mark.events);
+          const lit =
+            pointed === mark.key || focused === mark.key || expanded || preview.shownFor(mark.key);
           return (
             <span key={mark.key}>
               {single && length > 2 && (
@@ -167,11 +180,36 @@ export function EventMarks({
                 data-quiet={single && look.quiet ? '' : undefined}
                 data-clipped={mark.clipped ? '' : undefined}
                 data-horizontal={horizontal ? '' : undefined}
+                data-lit={lit ? '' : undefined}
                 aria-label={markName(mark, clock)}
                 aria-haspopup="dialog"
-                aria-expanded={open?.ids.includes(first.id) ?? false}
+                aria-expanded={expanded}
+                aria-describedby={preview.shownFor(mark.key) ? PREVIEW_ID : undefined}
                 style={style}
+                {...handlers}
+                // The icon lights at once under a mouse or the focus; the preview waits its delay.
+                onPointerEnter={(event) => {
+                  handlers.onPointerEnter(event);
+                  if (event.pointerType !== 'touch') setPointed(mark.key);
+                }}
+                onPointerLeave={(event) => {
+                  handlers.onPointerLeave(event);
+                  setPointed((last) => (last === mark.key ? null : last));
+                }}
+                onFocus={(event) => {
+                  handlers.onFocus(event);
+                  setFocused(mark.key);
+                }}
+                onBlur={() => {
+                  handlers.onBlur();
+                  setFocused((last) => (last === mark.key ? null : last));
+                }}
                 onClick={(event) => {
+                  if (preview.swallowClick()) {
+                    event.preventDefault();
+                    return;
+                  }
+                  preview.hide();
                   const same = open?.ids[0] === first.id;
                   setOpen(
                     same
@@ -183,21 +221,46 @@ export function EventMarks({
                   );
                 }}
               >
-                {single ? (
-                  <EventGlyph look={look} small={look.quiet} />
-                ) : (
-                  <span className={styles.fold}>
-                    <span className={styles.foldCount}>{mark.events.length}</span>
-                    {[...new Set(mark.events.map((one) => one.source))].map((source) => (
-                      <SourceGlyph key={source} source={source} small />
-                    ))}
-                  </span>
-                )}
+                {/* Every mark is one pill of one size: a single event's glyph, or a fold's count
+                    and sources. Only the pill reacts (it grows on hover, focus, or while open): a
+                    box across the mark's 44 px target would cut the recorded line under it. */}
+                <span
+                  className={styles.pill}
+                  data-testid="event-mark-icon"
+                  data-fold={single ? undefined : ''}
+                >
+                  {single ? (
+                    <EventGlyph look={look} small={look.quiet} />
+                  ) : (
+                    <>
+                      <span className={styles.foldCount}>{mark.events.length}</span>
+                      {[...new Set(mark.events.map((one) => one.source))].map((source) => (
+                        <SourceGlyph key={source} source={source} small />
+                      ))}
+                    </>
+                  )}
+                </span>
               </button>
             </span>
           );
         })}
       </div>
+      {preview.state !== null && open === null && (
+        <EventPreview
+          id={PREVIEW_ID}
+          events={preview.state.events}
+          cameraName={cameraName}
+          clock={clock}
+          anchor={preview.state.anchor}
+          onPlay={(event) => {
+            preview.hide();
+            onPlay(playFromMs(Date.parse(event.start), leadInMs));
+            scale.current?.focus();
+          }}
+          onPointerEnter={preview.keep}
+          onPointerLeave={preview.leave}
+        />
+      )}
       {open !== null && shown.length > 0 && (
         <ScrollerPopover
           title={shown.length === 1 ? 'Camera event' : `${String(shown.length)} camera events`}
@@ -237,7 +300,7 @@ export function EventMarks({
                     onClick={() => {
                       setOpen(null);
                       // A few seconds before the event, as search plays it (`playFrom.ts`).
-                      onPlay(playFromMs(startMs));
+                      onPlay(playFromMs(startMs, leadInMs));
                       // The popover is gone and the picture moves: the focus stays with the scale.
                       scale.current?.focus();
                     }}

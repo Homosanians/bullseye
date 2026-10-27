@@ -440,7 +440,7 @@ public class SettingsCodecTests
         Assert.Equal(14L, SettingsCodec.ValueOf(defaults, SettingPaths.UnknownFaceDays));
         Assert.Equal("none", SettingsCodec.ValueOf(defaults, SettingPaths.Jurisdiction));
         Assert.Empty(Assert.IsAssignableFrom<System.Collections.IEnumerable>(SettingsCodec.ValueOf(defaults, SettingPaths.LogRules)));
-        Assert.Equal(2, Assert.IsAssignableFrom<System.Collections.ICollection>(SettingsCodec.ValueOf(defaults, SettingPaths.CountedEvents)).Count);
+        Assert.Equal(3, Assert.IsAssignableFrom<System.Collections.ICollection>(SettingsCodec.ValueOf(defaults, SettingPaths.CountedEvents)).Count);
         Assert.Throws<ArgumentException>(() => SettingsCodec.ValueOf(defaults, "no.such.setting"));
     }
 
@@ -457,7 +457,7 @@ public class SettingsCodecTests
         string json = JsonSerializer.Serialize(SettingsCodec.ValueOf(settings, SettingPaths.LogRules));
         Assert.Equal("""[{"level":"warning","category_prefix":"Bullseye.Media"}]""", json);
         Assert.Equal(
-            """[{"source":"onvif_profile_m"},{"source":"server_analytics"}]""",
+            """[{"source":"onvif_profile_m"},{"source":"server_analytics"},{"source":"onvif_profile_t","kind":"tamper"}]""",
             JsonSerializer.Serialize(SettingsCodec.ValueOf(settings, SettingPaths.CountedEvents)));
     }
 

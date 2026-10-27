@@ -36,20 +36,52 @@
   bottom: 0;
   align-items: flex-end;
   justify-content: center;
-  padding: var(--space-1) 0;
+  padding: 0 0 var(--border-width);
 }
 
-.mark:hover {
-  background: var(--color-surface-hover);
-}
-
+/*
+ * The 44 px target is invisible: a box across it would cut the recorded line. What shows is the
+ * pill: every mark, a single event or a fold of several, is one pill of one size
+ * (`--size-mark-pill`, `--size-mark-pill-width`). Under a mouse, with the focus, or while it is
+ * open (data-lit) the pill grows (`--scale-hover-grow`) and its border takes the accent; it
+ * shrinks back when the pointer or the focus leaves. It never pulses. The focus adds a ring.
+ */
 .mark:focus-visible {
-  outline: 2px solid var(--color-focus-ring);
-  outline-offset: -2px;
+  outline: none;
 }
 
-.mark[aria-expanded='true'] {
-  background: var(--color-accent-subtle);
+.pill {
+  box-sizing: border-box;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-0-5);
+  min-width: var(--size-mark-pill-width);
+  height: var(--size-mark-pill);
+  padding: 0 var(--space-1);
+  border: var(--border-width) solid var(--color-border-control);
+  border-radius: var(--radius-round);
+  background: var(--color-surface-raised);
+  transition:
+    transform var(--motion-hover-grow) ease,
+    border-color var(--motion-hover-grow) ease;
+}
+
+.mark[data-lit] .pill {
+  border-color: var(--color-accent);
+  transform: scale(var(--scale-hover-grow));
+}
+
+.mark:focus-visible .pill {
+  box-shadow: 0 0 0 calc(2 * var(--border-width)) var(--color-focus-ring);
+}
+
+/* No motion asked for: the pill is at its size in one step. */
+@media (prefers-reduced-motion: reduce) {
+  .pill {
+    transition: none;
+  }
 }
 
 /* The length of an event with an end: a thin line in the lane, up from its start. */
@@ -90,17 +122,7 @@
   height: 2px;
 }
 
-/* Several events in a small range: a count, and one swatch for each source they hold. */
-.fold {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-0-5);
-  padding: 0 var(--space-1);
-  border: var(--border-width) solid var(--color-border-control);
-  border-radius: var(--radius-round);
-  background: var(--color-surface-raised);
-}
-
+/* Several events in a small range: a count, and one swatch for each source they hold, in the pill. */
 .foldCount {
   color: var(--color-text-primary);
   font-size: var(--font-size-sm);

@@ -345,18 +345,24 @@ test('the low setting keeps the sub stream however far the picture is zoomed', a
   expect(lq).toBeChecked();
 });
 
-test('Live to Playback and back keeps the zoom, and a seek does not reset it', async () => {
+test('Live to Playback and back puts the zoom back to 1×, and a seek in Playback does not reset it', async () => {
   await renderZoom();
   wheelIn(500, 300);
-  const zoomed = transform();
+  expect(transform()).not.toBe('');
 
+  // Live and Playback are two views: the zoom of one does not follow into the other.
   window.location.hash = `#/live/gate?at=${Date.now() - 3 * 3_600_000}`;
   await waitFor(() => {
     expect(screen.getByRole('figure', { name: 'Gate' })).toHaveAttribute('data-mode', 'playback');
   });
-  expect(transform()).toBe(zoomed);
-  expect(levelOf()).toMatch(/^Zoom, 2\.\d×$/);
+  expect(transform()).toBe('');
+  expect(levelOf()).toBe('Zoom, 1×');
 
+  // A seek stays in the same view, so a zoom made in Playback lasts through it.
+  wheelIn(500, 300);
+  const zoomed = transform();
+  expect(zoomed).not.toBe('');
+  expect(levelOf()).toMatch(/^Zoom, 2\.\d×$/);
   window.location.hash = `#/live/gate?at=${Date.now() - 2 * 3_600_000}`;
   await screen.findByRole('toolbar', { name: 'Controls of Gate' }, LATE);
   expect(transform()).toBe(zoomed);
@@ -365,7 +371,7 @@ test('Live to Playback and back keeps the zoom, and a seek does not reset it', a
   await waitFor(() => {
     expect(screen.getByRole('figure', { name: 'Gate' })).toHaveAttribute('data-mode', 'live');
   });
-  expect(transform()).toBe(zoomed);
+  expect(transform()).toBe('');
 });
 
 test('in Playback a drag on the picture pans and never seeks', async () => {
@@ -477,7 +483,7 @@ test('at 1× a wheel down is left to scroll the page; a wheel up zooms, and zoom
   );
 });
 
-test('the switch to main is made once per zoom: going to Playback and back while zoomed keeps a later LQ', async () => {
+test('the switch to main is made once per zoom: a later LQ stays, and Playback and back ends that zoom without switching', async () => {
   const user = userEvent.setup({ delay: null });
   await renderZoom();
   const radio = (name: RegExp) =>
@@ -491,6 +497,9 @@ test('the switch to main is made once per zoom: going to Playback and back while
     expect(radio(/High quality/)).toBeChecked();
   });
   await user.click(radio(/Low quality/));
+  // Zooming further in the same zoom does not switch again.
+  await user.keyboard('+');
+  expect(radio(/Low quality/)).toBeChecked();
 
   window.location.hash = `#/live/gate?at=${Date.now() - 3_600_000}`;
   await waitFor(() => {
@@ -501,14 +510,14 @@ test('the switch to main is made once per zoom: going to Playback and back while
     expect(screen.getByRole('figure', { name: 'Gate' })).toHaveAttribute('data-mode', 'live');
   });
 
-  expect(scaleOf()).toBeGreaterThan(1.5);
+  // Live and Playback are two views: the zoom ended at 1×, and the viewer's LQ is kept.
+  expect(transform()).toBe('');
   expect(radio(/Low quality/)).toBeChecked();
 
-  // Back to 1× ends that zoom; the next one switches again.
+  // The next zoom is a new one, so it switches again.
   act(() => {
     region().focus();
   });
-  await user.keyboard('0');
   await user.keyboard('++');
   await waitFor(() => {
     expect(radio(/High quality/)).toBeChecked();

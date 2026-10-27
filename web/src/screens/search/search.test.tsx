@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createApiClient, type Fetch } from '../../api/client';
 import { ApiContext } from '../../api/context';
 import { createMockControlPlane } from '../../api/mock';
-import type { BoxEventModel, EventKind } from '../../api/types';
+import type { BoxEventModel, EventHit, EventKind } from '../../api/types';
 import { chooseOption } from '../../test/chooseOption';
 import { LiveSocketContext } from '../../video/context';
 import { FakeSocket } from '../../video/fakes';
@@ -323,6 +323,68 @@ test('an address with a whole camera source ticks its group and splits when one 
   expect(screen.getByRole('button', { name: 'Remove Tamper · Camera alarms' })).toBeInTheDocument();
 });
 
+test('the cameras are a tree under All cameras, which ticks them all, shows some and clears them', async () => {
+  const { user, sent } = renderSearch();
+  await loaded();
+  const sheet = await openFilters(user);
+  const tree = within(sheet).getByRole('group', { name: 'Cameras' });
+  const all = within(tree).getByRole('checkbox', { name: 'All cameras' });
+  const boxes = () =>
+    within(tree)
+      .getAllByRole('checkbox')
+      .filter((box) => box !== all);
+  // No camera ticked is no camera filter: every camera's events show, and the column says so.
+  expect(all).not.toBeChecked();
+  expect(all).not.toBePartiallyChecked();
+  expect(within(sheet).getByText('All cameras', { selector: 'p' })).toBeInTheDocument();
+  expect(boxes().length).toBeGreaterThan(1);
+
+  await user.click(all);
+  await waitFor(() => {
+    expect(last(sent).searchParams.getAll('camera')).toHaveLength(boxes().length);
+  });
+  for (const box of boxes()) expect(box).toBeChecked();
+  expect(all).toBeChecked();
+  expect(within(sheet).queryByText('All cameras', { selector: 'p' })).toBeNull();
+
+  await user.click(within(tree).getByRole('checkbox', { name: 'Gate' }));
+  await waitFor(() => {
+    expect(last(sent).searchParams.getAll('camera')).not.toContain('gate');
+  });
+  expect(last(sent).searchParams.getAll('camera')).toHaveLength(boxes().length - 1);
+  expect(all).toBePartiallyChecked();
+
+  // A mixed box ticks all, then clears all.
+  await user.click(all);
+  await waitFor(() => {
+    expect(all).toBeChecked();
+  });
+  await user.click(all);
+  await waitFor(() => {
+    expect(last(sent).searchParams.getAll('camera')).toEqual([]);
+  });
+  expect(window.location.hash).toBe('#/search?tab=events&range=24h');
+  for (const box of boxes()) expect(box).not.toBeChecked();
+
+  // While the list is searched, the parent says so and ticks only the cameras that match.
+  await user.type(within(sheet).getByRole('searchbox', { name: 'Search cameras' }), 'gat');
+  const matching = within(tree).getByRole('checkbox', { name: 'All matching cameras' });
+  expect(boxes().map((box) => box.closest('label')?.textContent)).toEqual(['Gate']);
+  await user.click(matching);
+  await waitFor(() => {
+    expect(last(sent).searchParams.getAll('camera')).toEqual(['gate']);
+  });
+  // A ticked camera that does not match another search stays listed, and its box clears it.
+  const field = within(sheet).getByRole('searchbox', { name: 'Search cameras' });
+  await user.clear(field);
+  await user.type(field, 'yar');
+  expect(boxes().map((box) => box.closest('label')?.textContent)).toEqual(['Gate', 'Yard']);
+  await user.click(within(tree).getByRole('checkbox', { name: 'Gate' }));
+  await waitFor(() => {
+    expect(last(sent).searchParams.getAll('camera')).toEqual([]);
+  });
+});
+
 test('filters are kept in the address and the address restores them', async () => {
   const first = renderSearch();
   await loaded();
@@ -519,35 +581,98 @@ function arriving(id: string, overrides: Partial<BoxEventModel> = {}): BoxEventM
   };
 }
 
-test('an event that arrives after the search shows in the banner and show reloads', async () => {
-  const { user, sent, sockets } = renderSearch({ path: '?camera=gate' });
+/** The count's number, as the line above the results says it. */
+const countOf = () => Number(screen.getByText(COUNT).textContent.replace(/\D/g, ''));
+const resultIds = () => results().map((item) => item.dataset.eventId);
+const settle = () =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
+
+/**
+ * A server that also holds the events of `held` once they are pushed there: the newest page
+ * answers them on top, as hits drawn like the page's first one, and counts them.
+ */
+function holding(held: BoxEventModel[]) {
+  return (url: URL, body: unknown) => {
+    const page = body as { items: EventHit[]; total?: { count: number; more: boolean } };
+    const template = page.items[0];
+    if (url.searchParams.get('before') !== null || held.length === 0 || !template) return body;
+    const items = [...held.map((event) => ({ ...template, event })), ...page.items].sort(
+      (a, b) => Date.parse(b.event.start) - Date.parse(a.event.start),
+    );
+    return {
+      ...page,
+      items: items.slice(0, page.items.length),
+      ...(page.total ? { total: { ...page.total, count: page.total.count + held.length } } : {}),
+    };
+  };
+}
+
+test('an event that arrives after the search comes into the list by itself, at the top, and the count follows', async () => {
+  const server: BoxEventModel[] = [];
+  const { sent, sockets } = renderSearch({ path: '?camera=gate', answer: holding(server) });
   await loaded();
   expect(sockets).toHaveLength(1);
+  const count = countOf();
+  const known = results().length;
+  expect(known).toBeGreaterThan(0);
+  // The first page shows as it is: nothing on it plays an arrival.
+  expect(document.querySelector('[data-fresh]')).toBeNull();
+  const before = sent.length;
 
-  say(sockets[0], arriving('late-1'));
-  say(sockets[0], arriving('late-1'));
-  say(sockets[0], arriving('late-2'));
+  const first = arriving('late-1', { start: new Date(NOW - 20).toISOString() });
+  const second = arriving('late-2', { start: new Date(NOW - 10).toISOString() });
+  server.push(first, second);
+  say(sockets[0], first);
+  say(sockets[0], first);
+  say(sockets[0], second);
   // Another camera, and a start before the range: not for this search.
   say(sockets[0], arriving('other-camera', { cameraId: 'yard' }));
   say(sockets[0], arriving('too-old', { start: new Date(NOW - 3 * 86_400_000).toISOString() }));
-  // An event the list already holds is not new.
-  const known = results().length;
-  expect(known).toBeGreaterThan(0);
 
-  const banner = await screen.findByRole('button', { name: '2 new results · Show' });
+  await waitFor(() => {
+    expect(resultIds().slice(0, 2)).toEqual(['late-2', 'late-1']);
+  });
+  expect(results()).toHaveLength(known + 2);
+  expect(countOf()).toBe(count + 2);
+  expect(
+    [...document.querySelectorAll<HTMLElement>('[data-fresh]')].map((item) => item.dataset.eventId),
+  ).toEqual(['late-2', 'late-1']);
+  // The newest page is asked again (once, and once more for what came while it was on the way),
+  // never a reload: there is no button to press, and the pages already loaded stay.
+  const asked = sent.slice(before);
+  expect(asked.length).toBeGreaterThanOrEqual(1);
+  expect(asked.length).toBeLessThanOrEqual(2);
+  for (const url of asked) {
+    expect(url.searchParams.get('before')).toBeNull();
+    expect(url.searchParams.getAll('camera')).toEqual(['gate']);
+  }
+  expect(screen.queryByRole('button', { name: /new results?/ })).toBeNull();
+});
+
+test('an event the server does not return is never shown, and is asked about once', async () => {
+  const { sent, sockets } = renderSearch({ path: '?camera=gate' });
+  await loaded();
+  const known = results().length;
   const before = sent.length;
-  await user.click(banner);
+
+  // The socket says it, but the server holds it back: what the person may see is its decision.
+  say(sockets[0], arriving('withheld'));
   await waitFor(() => {
     expect(sent.length).toBe(before + 1);
   });
-  expect(last(sent).searchParams.get('before')).toBeNull();
-  await loaded();
-  expect(screen.queryByRole('button', { name: /new results? · Show/ })).toBeNull();
+  await settle();
+  expect(sent.length).toBe(before + 1);
+  expect(results()).toHaveLength(known);
+  expect(resultIds()).not.toContain('withheld');
 });
 
-test('the server events and a camera status report never count in the banner, and a new camera alarm does', async () => {
-  const { sockets } = renderSearch({ path: '?camera=gate' });
+test('the server events and a camera status report never ask for the newest page again, and a new camera alarm does', async () => {
+  const server: BoxEventModel[] = [];
+  const { sent, sockets } = renderSearch({ path: '?camera=gate', answer: holding(server) });
   await loaded();
+  const before = sent.length;
 
   say(sockets[0], arriving('offline', { source: 'system', kind: 'camera_offline' }));
   say(
@@ -559,18 +684,33 @@ test('the server events and a camera status report never count in the banner, an
     sockets[0],
     arriving('unclassed', { source: 'onvif_profile_t', kind: 'vendor.Monitoring/Fresh/Topic' }),
   );
-  say(sockets[0], arriving('motion-now', { source: 'onvif_profile_t', kind: 'motion' }));
+  await settle();
+  expect(sent.length).toBe(before);
 
-  expect(await screen.findByRole('button', { name: '1 new result · Show' })).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: /^[2-9] new results/ })).toBeNull();
+  const motion = arriving('motion-now', {
+    source: 'onvif_profile_t',
+    kind: 'motion',
+    start: new Date(NOW - 10).toISOString(),
+  });
+  server.push(motion);
+  say(sockets[0], motion);
+  await waitFor(() => {
+    expect(resultIds()[0]).toBe('motion-now');
+  });
+  expect(sent.length).toBe(before + 1);
 });
 
-test('a new event with no match for the filters does not show in the banner', async () => {
-  const { sockets } = renderSearch({ path: '?type=onvif_profile_t.motion' });
+test('a new event with no match for the filters does not ask for the newest page again', async () => {
+  const { sent, sockets } = renderSearch({ path: '?type=onvif_profile_t.motion' });
   await loaded();
+  const before = sent.length;
   say(sockets[0], arriving('person-now'));
+  await settle();
+  expect(sent.length).toBe(before);
   say(sockets[0], arriving('motion-now', { source: 'onvif_profile_t', kind: 'motion' }));
-  expect(await screen.findByRole('button', { name: '1 new result · Show' })).toBeInTheDocument();
+  await waitFor(() => {
+    expect(sent.length).toBe(before + 1);
+  });
 });
 
 test('the events socket closes when the screen goes away', async () => {

@@ -5,7 +5,9 @@ import { choiceText, describeValue } from '../fields';
 import { DIM_INFO, FIT_INFO, FOLLOW_INFO, LABELS_INFO } from '../../liveOptions';
 import {
   AGE_LIMIT_INFO,
+  AUDIT_LOG_DAYS_INFO,
   BALANCE_INFO,
+  EVENT_LOG_DAYS_INFO,
   SHARING_INFO,
   SPLIT_INFO,
   STRATEGY_INFO,
@@ -317,12 +319,13 @@ export const CATALOG: readonly CatalogEntry[] = [
     keywords: ['file length', 'chunk', 'fragment', 'file size', 'power loss'],
   },
   {
-    // One row per kind the server lists (`events.record.<source>.<kind>`), each labelled by its kind.
+    // One row per kind of the Event types tree (`events.record.<source>.<kind>`), labelled by its kind:
+    // the tree's own box is Detect.
     key: 'events.record.*',
     card: 'recording.events',
     label: 'Event types',
     family: true,
-    options: ['Record'],
+    options: ['Detect'],
     keywords: [
       'event types',
       'record events',
@@ -338,18 +341,12 @@ export const CATALOG: readonly CatalogEntry[] = [
     ],
   },
   {
+    // The Alert column of the Event types tree; its header is the row a search finds.
     key: 'events.counted',
     card: 'recording.events',
-    label: 'Events that count',
-    help: 'Counted events keep their footage for the event days and can alert. Plain motion still shows on the timeline when it does not count.',
-    options: [
-      'Camera: alarms',
-      'Camera: analytics',
-      'Bullseye detections',
-      'Bullseye motion',
-      'Every kind',
-      'Only these kinds',
-    ],
+    label: 'Alert',
+    help: 'Keep the footage of this type for the event days and let it notify you; Notifications chooses how. It turns Detect on.',
+    options: ['Alert'],
     keywords: [
       'motion',
       'detection',
@@ -361,6 +358,12 @@ export const CATALOG: readonly CatalogEntry[] = [
       'camera alarms',
       'camera analytics',
       'timeline marks',
+      'events that count',
+      'counted events',
+      'notify',
+      'keep footage',
+      'onvif',
+      'plain motion',
       'tamper',
     ],
   },
@@ -863,6 +866,20 @@ export const CATALOG: readonly CatalogEntry[] = [
     help: 'Bullseye reads the log level when it starts, from BULLSEYE_LOG_LEVEL. Changing it here comes in a later version.',
     needs: 'system.log_rules',
     keywords: ['logging', 'debug', 'verbose', 'trace', 'BULLSEYE_LOG_LEVEL'],
+  },
+  {
+    key: 'logs.event_days',
+    card: 'system.logs',
+    label: 'Keep events for',
+    help: EVENT_LOG_DAYS_INFO,
+    keywords: ['event log', 'event retention', 'ttl', 'delete after', 'history', 'purge'],
+  },
+  {
+    key: 'logs.audit_days',
+    card: 'system.logs',
+    label: 'Keep the audit log for',
+    help: AUDIT_LOG_DAYS_INFO,
+    keywords: ['audit retention', 'ttl', 'delete after', 'who did what', 'purge'],
   },
   // ---------- Notifications ----------
   {

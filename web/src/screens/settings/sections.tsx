@@ -26,13 +26,19 @@ import { TabPanel } from '../../components/Tabs';
 import { FlaskConical } from 'lucide-react';
 import { applyThemeChoice, useTheme, type ThemeChoice } from '../../theme';
 import { formatLastEvent } from '../format';
-import { CountedEvents } from './CountedEvents';
 import { EventTypeSettings } from './EventKindSettings';
 import { AutomaticRetentionRows } from './RetentionAutomatic';
 import { StorageOverview } from './StorageOverview';
 import { formatBytes as formatSize } from '../dashboardFacts';
 import { footageOlderThan } from './retentionPreview';
-import { STRATEGY_INFO } from './retentionText';
+import {
+  AUDIT_LOG_DAYS_INFO,
+  AUDIT_LOG_MIN_DAYS,
+  EVENT_LOG_DAYS_INFO,
+  EVENT_LOG_MIN_DAYS,
+  LOG_MAX_DAYS,
+  STRATEGY_INFO,
+} from './retentionText';
 import { settingDefault } from '../../api/settingDefaults';
 import {
   DIM_INFO,
@@ -222,7 +228,6 @@ export function RecordingMainCard({ scope }: SectionProps) {
 export function RecordingEventsCard({ scope }: SectionProps) {
   return (
     <SettingGroup title="Events">
-      <CountedEvents scope={scope} layer="global" />
       <EventTypeSettings scope={scope} layer="global" />
     </SettingGroup>
   );
@@ -1404,22 +1409,50 @@ export function SystemSection({
           />
         </div>
       </SettingGroup>
-      <LogsCard scope={scope} />
+      <SectionForm scope={scope} name="System">
+        <LogsCard scope={scope} />
+      </SectionForm>
     </>
   );
 }
 
+/** The settings the System page edits: how long the logs keep their entries. Global only. */
+export const SYSTEM_PATHS = ['logs.event_days', 'logs.audit_days'] as const;
+
 export function LogsCard({ scope }: SectionProps) {
-  if (!scope.stored('system.log_rules')) return null;
+  const level = scope.stored('system.log_rules') !== undefined;
+  if (!level && SYSTEM_PATHS.every((path) => !scope.stored(path))) return null;
   return (
     <SettingGroup title="Logs">
-      <SettingRow
-        label="Log level"
-        labelFor="group"
-        info="Bullseye reads the log level when it starts, from BULLSEYE_LOG_LEVEL. Changing it here comes in a later version."
-      >
-        <span className={styles.fixedValue}>Set at start (BULLSEYE_LOG_LEVEL)</span>
-      </SettingRow>
+      {level && (
+        <SettingRow
+          label="Log level"
+          labelFor="group"
+          info="Bullseye reads the log level when it starts, from BULLSEYE_LOG_LEVEL. Changing it here comes in a later version."
+        >
+          <span className={styles.fixedValue}>Set at start (BULLSEYE_LOG_LEVEL)</span>
+        </SettingRow>
+      )}
+      <NumberSetting
+        scope={scope}
+        layer="global"
+        path="logs.event_days"
+        label="Keep events for"
+        info={EVENT_LOG_DAYS_INFO}
+        unit="days"
+        min={EVENT_LOG_MIN_DAYS}
+        max={LOG_MAX_DAYS}
+      />
+      <NumberSetting
+        scope={scope}
+        layer="global"
+        path="logs.audit_days"
+        label="Keep the audit log for"
+        info={AUDIT_LOG_DAYS_INFO}
+        unit="days"
+        min={AUDIT_LOG_MIN_DAYS}
+        max={LOG_MAX_DAYS}
+      />
     </SettingGroup>
   );
 }
@@ -1438,6 +1471,7 @@ const GENERAL_WHERE = { where: 'General', href: `${areaHref('settings')}/general
 const CAMERAS_WHERE = { where: 'Cameras', href: `${areaHref('settings')}/cameras` };
 const TIME_WHERE = { where: 'Time', href: `${areaHref('settings')}/time` };
 const NETWORK_WHERE = { where: 'Network', href: `${areaHref('settings')}/network` };
+const SYSTEM_WHERE = { where: 'System', href: `${areaHref('settings')}/system` };
 
 /** Where each global setting's row is: a refusal of one not in the page links to it. */
 export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
@@ -1448,7 +1482,7 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   'events.pre_roll': { label: 'Pre-roll', ...RECORDING_WHERE },
   'events.post_roll': { label: 'Post-roll', ...RECORDING_WHERE },
   'recording.segment_length': { label: 'Segment length', ...RECORDING_WHERE },
-  'events.counted': { label: 'Events that count', ...RECORDING_WHERE },
+  'events.counted': { label: 'Event types: Alert', ...RECORDING_WHERE },
   'streams.main.silence_timeout': { label: 'Main stream silence', ...RECORDING_WHERE },
   'streams.sub.silence_timeout': { label: 'Sub stream silence', ...RECORDING_WHERE },
   'cameras.timestamps': { label: 'Camera clock', ...RECORDING_WHERE },
@@ -1503,6 +1537,8 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   'clock.sync': { label: 'Keep cameras on time', ...TIME_WHERE },
   'clock.ntp_server': { label: 'NTP server', ...TIME_WHERE },
   'network.public_url': { label: 'Public address', ...NETWORK_WHERE },
+  'logs.event_days': { label: 'Keep events for', ...SYSTEM_WHERE },
+  'logs.audit_days': { label: 'Keep the audit log for', ...SYSTEM_WHERE },
 };
 
 /** The one setting of the Notifications page. */
@@ -1518,4 +1554,5 @@ export const SECTION_PATHS: Readonly<Record<string, readonly string[]>> = {
   notifications: NOTIFICATIONS_PATHS,
   time: TIME_PATHS,
   network: ['network.public_url'],
+  system: SYSTEM_PATHS,
 };

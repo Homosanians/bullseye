@@ -6,6 +6,7 @@ import { Icon } from '../../components/Icon';
 import { EventGlyph } from '../../events/EventGlyph';
 import { isMarkSource, kindLook } from '../../events/eventKinds';
 import { StillImage } from '../../search/StillImage';
+import { useEventStill } from '../../search/useStill';
 import { formatClock } from '../../time/boxTime';
 import { liveHref } from '../liveAddress';
 import { useDismiss } from '../useDismiss';
@@ -25,6 +26,8 @@ export interface ResultProps {
   onOpen: (hit: EventHit) => void;
   /** After the kind: "Camera status" or "Server"; null for the camera's alarms (`kindTag`). */
   tag: string | null;
+  /** It came in after the search was shown: it plays a short arrival. */
+  fresh?: boolean;
 }
 
 /** The slot at the left of a row: the picture's, or a plain box where there is no picture to ask for. */
@@ -37,11 +40,13 @@ export function Slot({
   access: ResultAccess;
   cameraName: string;
 }) {
+  const still = useEventStill(hit.event);
   if (access === 'play') {
     return (
       <StillImage
         cameraName={cameraName}
         time={formatClock(hit.event.start, { seconds: true })}
+        still={still}
         className={styles.rowPicture}
       />
     );
@@ -159,13 +164,17 @@ function More({ hit, name }: { hit: EventHit; name: string }) {
 }
 
 /** One result on a phone: a row at least 72 px high. */
-export function ResultRow({ hit, cameraName, onOpen, tag }: ResultProps) {
+export function ResultRow({ hit, cameraName, onOpen, tag, fresh = false }: ResultProps) {
   const access = accessOf(hit);
   const open = () => {
     onOpen(hit);
   };
   return (
-    <li className={styles.row}>
+    <li
+      className={cx(styles.row, fresh && styles.fresh)}
+      data-event-id={hit.event.id}
+      data-fresh={fresh || undefined}
+    >
       {access === 'no-camera' ? (
         <div className={styles.rowBody}>
           <Slot hit={hit} access={access} cameraName={cameraName} />

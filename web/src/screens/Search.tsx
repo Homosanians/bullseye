@@ -64,7 +64,7 @@ const KNOWN_KINDS: readonly EventKind[] = [
   ...PROFILE_M_KINDS.map((kind) => ({ source: 'onvif_profile_m', kind, class: 'alarm' as const })),
 ];
 
-/** An event that came on the socket after the search, for the new-results banner. */
+/** An event that came on the socket after the search, waiting for its kind's class. */
 interface Arrival {
   source: string;
   kind: string;
@@ -174,47 +174,43 @@ export function Search({ path }: ScreenProps) {
     for (const hit of search.items) note(hit.event.source, hit.event.kind);
   }, [search.items, note]);
 
-  // New results: events that match, start inside the range and are not in the list yet. Whether
-  // the person may see them is the server's decision; this match only decides what the banner says.
-  // Each arrival keeps its source and kind, so that whether it is a detection is asked again with
-  // the classes known when the banner is counted (a new vendor topic is classed a moment later).
-  const [arrived, setArrived] = useState<{ key: string; events: ReadonlyMap<string, Arrival> }>({
+  // New results come in by themselves: an event that matches, starts inside the range and is not
+  // in the list yet makes the newest page be asked again, and what the server answers goes in at
+  // its place. Whether the person may see it is the server's decision; this match only decides
+  // when to ask. An arrival that is not a detection by the classes known now waits, and is asked
+  // about again when the classes change (a new vendor topic is classed a moment later).
+  const searchKey = JSON.stringify(state);
+  const waiting = useRef<{ key: string; events: Map<string, Arrival> }>({
     key: '',
     events: new Map(),
   });
-  const searchKey = JSON.stringify(state);
-  const latestState = useRef(state);
-  useEffect(() => {
-    latestState.current = state;
-  });
+  const { refreshTop } = search;
   useEventStream(
     true,
     api.eventsSocketUrl(),
     (event: BoxEventModel) => {
       note(event.source, event.kind);
-      if (!eventMatches(event, latestState.current, Date.now(), zone)) return;
-      setArrived((last) => {
-        const key = JSON.stringify(latestState.current);
-        const events = new Map(last.key === key ? last.events : []);
-        events.set(event.id, { source: event.source, kind: event.kind });
-        return { key, events };
-      });
+      if (!eventMatches(event, state, Date.now(), zone)) return;
+      if (search.items.some((hit) => hit.event.id === event.id)) return;
+      if (countsAsNew(classes, event)) {
+        refreshTop();
+        return;
+      }
+      if (waiting.current.key !== searchKey)
+        waiting.current = { key: searchKey, events: new Map() };
+      waiting.current.events.set(event.id, { source: event.source, kind: event.kind });
     },
-    () => undefined,
+    // Back after a drop: what came meanwhile was not said on the socket.
+    refreshTop,
   );
-  // Counted against the results now on the page (a reload that brought an event in takes it off
-  // the banner), and only what the server would return: a detection by the classes known now.
-  const newCount =
-    arrived.key === searchKey
-      ? [...arrived.events].filter(
-          ([id, event]) =>
-            countsAsNew(classes, event) && !search.items.some((hit) => hit.event.id === id),
-        ).length
-      : 0;
-  const reloadFromTop = () => {
-    setArrived({ key: '', events: new Map() });
-    search.reload();
-  };
+  useEffect(() => {
+    const { key, events } = waiting.current;
+    if (key !== searchKey) return;
+    const due = [...events].filter(([, event]) => countsAsNew(classes, event));
+    if (due.length === 0) return;
+    for (const [id] of due) events.delete(id);
+    refreshTop();
+  }, [classes, searchKey, refreshTop]);
 
   const [view, setView] = useState<ResultsView>('grid');
   const showGrid = wide && view === 'grid';
@@ -350,15 +346,6 @@ export function Search({ path }: ScreenProps) {
           cameraName={cameraName}
           onOpen={setOpened}
           tagOf={(hit) => kindTag(hit.event.source)}
-          banner={
-            newCount > 0 ? (
-              <div className={styles.banner}>
-                <Button variant="link" className={styles.touch} onClick={reloadFromTop}>
-                  {newCount === 1 ? '1 new result' : `${String(newCount)} new results`} · Show
-                </Button>
-              </div>
-            ) : undefined
-          }
         />
       </div>
       {!desktop && sheet && (

@@ -28,7 +28,13 @@ interface Held {
   /** The page is full: more exists that is not kept. */
   capped: boolean;
   failed: unknown;
+  /** The results a refresh of the top brought in after the first page (they show their arrival). */
+  fresh: ReadonlySet<string>;
 }
+
+const NONE_FRESH: ReadonlySet<string> = new Set();
+
+const startOf = (hit: EventHit) => Date.parse(hit.event.start);
 
 export interface EventSearch {
   /** `loading`: nothing to show yet (the first load). `ready` with `stale`: a new search is loading and the results are the last one's. */
@@ -45,14 +51,45 @@ export interface EventSearch {
   more: () => void;
   /** Asks again from the top. */
   reload: () => void;
+  /**
+   * Asks the server for the newest page again and puts what it did not hold yet in its place,
+   * keeping the pages already loaded: new results come in without a reload. Calls while one is
+   * on the way make one more ask after it.
+   */
+  refreshTop: () => void;
+  /** The ids of the results a `refreshTop` brought in, which show their arrival. */
+  fresh: ReadonlySet<string>;
 }
 
 /**
- * Whether a new event counts in the banner as a result the search would return: a detection by
- * the classes known now (the server's own events never; a camera kind by the server's class, or,
- * before the server has classed it, by the fallback: a camera's own vendor topic is status until
- * the server says otherwise). Asked again each time the count is worked out, so that an alarm
- * counts once its class arrives.
+ * The newest page merged into the results held: what is new goes in by its start (newest first),
+ * the count is the server's new one and at most `KEEP_MAX` are kept. A full page that is all new
+ * leaves a gap of unknown results under it, so it starts the list over instead.
+ */
+export function mergeTop(
+  held: Pick<Held, 'items' | 'next' | 'total' | 'capped' | 'fresh'>,
+  page: { items: readonly EventHit[]; next?: string; total?: SearchTotal },
+): Pick<Held, 'items' | 'next' | 'total' | 'capped' | 'fresh'> {
+  const seen = new Set(held.items.map((hit) => hit.event.id));
+  const added = page.items.filter((hit) => !seen.has(hit.event.id));
+  const total = page.total ?? held.total;
+  if (added.length === 0) return { ...held, total };
+  const fresh = new Set([...held.fresh, ...added.map((hit) => hit.event.id)]);
+  if (page.next !== undefined && added.length === page.items.length) {
+    return { items: [...page.items], next: page.next, total, capped: false, fresh };
+  }
+  // A stable sort: results with the same start keep the server's order, the new ones first.
+  const merged = [...added, ...held.items].sort((a, b) => startOf(b) - startOf(a));
+  if (merged.length <= KEEP_MAX) return { ...held, items: merged, total, fresh };
+  return { items: merged.slice(0, KEEP_MAX), next: null, total, capped: true, fresh };
+}
+
+/**
+ * Whether a new event is a result the search would return, so that the newest page is asked
+ * again: a detection by the classes known now (the server's own events never; a camera kind by
+ * the server's class, or, before the server has classed it, by the fallback: a camera's own
+ * vendor topic is status until the server says otherwise). Asked again when the classes change,
+ * so that an alarm counts once its class arrives.
  */
 export function countsAsNew(
   classes: ReadonlyMap<string, EventClass>,
@@ -64,8 +101,9 @@ export function countsAsNew(
 /**
  * Whether an event, as the events socket brings it, matches the search: the camera, then the
  * source or the kind (a union, as the server's), and its start inside the range. The server's own
- * events never do. Whether a camera kind is a detection is `countsAsNew`, asked when the banner is
- * counted. For the banner of new results only: what the person may see is the server's decision.
+ * events never do. Whether a camera kind is a detection is `countsAsNew`. It only decides when to
+ * ask the server for the newest page again: what the person may see is the server's decision, and
+ * only what the server answers is shown.
  */
 export function eventMatches(
   event: BoxEventModel,
@@ -138,6 +176,7 @@ export function useEventSearch(api: ApiClient, state: EventSearchState, zone: st
             to: toIso,
             capped: false,
             failed: null,
+            fresh: NONE_FRESH,
           });
         },
         (error: unknown) => {
@@ -152,6 +191,7 @@ export function useEventSearch(api: ApiClient, state: EventSearchState, zone: st
             to: toIso,
             capped: false,
             failed: error,
+            fresh: NONE_FRESH,
           });
         },
       );
@@ -183,7 +223,8 @@ export function useEventSearch(api: ApiClient, state: EventSearchState, zone: st
       .then(
         (page) => {
           setHeld((last) => {
-            if (last?.key !== base.key) return last;
+            // The same search, and the same end of it (a refresh of the top can start the list over).
+            if (last?.key !== base.key || last.next !== next) return last;
             // A late event can come on a second page too: no result is kept twice.
             const seen = new Set(last.items.map((hit) => hit.event.id));
             const merged = [...last.items, ...page.items.filter((hit) => !seen.has(hit.event.id))];
@@ -208,6 +249,53 @@ export function useEventSearch(api: ApiClient, state: EventSearchState, zone: st
     setAttempt((count) => count + 1);
   }, []);
 
+  // One refresh of the top at a time; asks while it is on the way make one more after it.
+  const topAsk = useRef({ busy: false, again: false });
+  const refreshTop = useCallback(() => {
+    const ask = topAsk.current;
+    function run() {
+      if (ask.busy) {
+        ask.again = true;
+        return;
+      }
+      const { held: now, key: wanted } = latest.current;
+      if (now === null || now.key !== wanted || now.failed !== null) return;
+      const base = now;
+      ask.busy = true;
+      // The start stays where the first page put it; a relative range's end is now again.
+      const toIso = new Date(rangeOf(base.state.range, Date.now(), zone).to).toISOString();
+      const done = () => {
+        ask.busy = false;
+        if (ask.again) {
+          ask.again = false;
+          run();
+        }
+      };
+      api
+        .searchEvents({
+          from: base.from,
+          to: toIso > base.to ? toIso : base.to,
+          cameras: base.state.cameras,
+          sources: base.state.sources,
+          types: base.state.types,
+          limit: PAGE_SIZE,
+        })
+        .then(
+          (page) => {
+            setHeld((last) =>
+              last?.key !== base.key || last.failed !== null
+                ? last
+                : { ...last, ...mergeTop(last, page) },
+            );
+            done();
+          },
+          // A refresh that failed leaves the results as they are; the next new event asks again.
+          done,
+        );
+    }
+    run();
+  }, [api, zone]);
+
   if (state.none === true) {
     return {
       status: 'ready',
@@ -221,6 +309,8 @@ export function useEventSearch(api: ApiClient, state: EventSearchState, zone: st
       moreError: null,
       more,
       reload,
+      refreshTop,
+      fresh: NONE_FRESH,
     };
   }
 
@@ -241,5 +331,7 @@ export function useEventSearch(api: ApiClient, state: EventSearchState, zone: st
     moreError: moreFailed?.key === key ? moreFailed.error : null,
     more,
     reload,
+    refreshTop,
+    fresh: shown?.fresh ?? NONE_FRESH,
   };
 }
