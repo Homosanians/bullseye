@@ -364,6 +364,15 @@ button, input, select { font: inherit; letter-spacing: inherit; color: inherit; 
   height: calc(var(--size-switch-height) - 2 * var(--space-0-5)); border-radius: var(--radius-round); background: var(--color-text-on-accent); box-shadow: var(--shadow-pill); }
 .switch[aria-checked='true'] { background: var(--color-accent); }
 .switch[aria-checked='true']::after { transform: translateX(calc(var(--size-switch-width) - var(--size-switch-height))); }
+.switch-row { display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--size-control); color: var(--color-text-secondary); }
+
+/* ---------- Grouping and spacing (README): close inside a group, apart between groups ---------- */
+.sections { display: flex; flex-direction: column; gap: var(--space-group); min-width: 0; }
+.section { display: flex; flex-direction: column; gap: var(--space-group); min-width: 0; }
+.section + .section { padding-top: var(--space-group); border-top: var(--border-width) solid var(--color-border); }
+.section__title { margin: 0 0 calc(var(--space-2) - var(--space-group)); font-size: var(--font-size-sm); line-height: var(--line-height-sm); font-weight: var(--font-weight-bold); color: var(--color-text-secondary); }
+.group { display: flex; flex-direction: column; gap: var(--space-row); min-width: 0; }
+.group__label { display: flex; align-items: center; gap: var(--space-1-5); font-size: var(--font-size-sm); line-height: var(--line-height-sm); color: var(--color-text-secondary); }
 
 /* ---------- Number field with unit and steppers ---------- */
 .number { display: flex; align-items: center; gap: var(--space-2); width: 160px; height: var(--size-control); padding-left: var(--space-2);
