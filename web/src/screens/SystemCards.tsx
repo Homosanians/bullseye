@@ -332,6 +332,7 @@ export function SystemCards({ devices }: { devices: readonly Device[] }) {
                 </li>
               ))}
             </ul>
+            <p className={styles.cardNote}>With alerts also counts cameras listed above.</p>
             {!noResolutionKnown(devices) && (
               <>
                 <h3 id={`${columnId}-resolution`} className={styles.cardSubtitle}>
