@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Audit;
+using Bullseye.Control.Host.Cases;
 using Bullseye.Control.Host.Store;
 using Bullseye.Media.Domain;
 using Bullseye.Media.Mp4;
@@ -23,29 +24,33 @@ public sealed class ClipApiTests
     /// A segment as the recorder writes it: its own writer, so its tfdt counts from its first frame, and one fragment per second
     /// (a keyframe every 25 frames).
     /// </summary>
-    private static byte[] Segment(long startMs)
+    internal static byte[] Segment(long startMs, int seconds = SegmentSeconds, VideoCodec codec = VideoCodec.H264)
     {
+        bool h264 = codec == VideoCodec.H264;
         long origin = MediaTime.FromUtc(DateTimeOffset.FromUnixTimeMilliseconds(startMs)).Ticks;
-        var writer = new FragmentedMp4Writer(CodecConfiguration.FromAnnexB(VideoCodec.H264, Keyframe264()));
+        var writer = new FragmentedMp4Writer(CodecConfiguration.FromAnnexB(codec, h264 ? Keyframe264() : Keyframe265()));
         using var file = new MemoryStream();
         file.Write(writer.CreateInitSegment().Span);
-        for (int second = 0; second < SegmentSeconds; second++)
+        for (int second = 0; second < seconds; second++)
         {
-            List<AccessUnit> units = [.. Enumerable.Range(0, 25).Select(i => new AccessUnit(new MediaTime(origin + ((((long)second * 25) + i) * Frame)), i == 0, i == 0 ? Keyframe264() : Delta264()))];
+            List<AccessUnit> units = [.. Enumerable.Range(0, 25).Select(i => new AccessUnit(new MediaTime(origin + ((((long)second * 25) + i) * Frame)), i == 0, i == 0 ? (h264 ? Keyframe264() : Keyframe265()) : (h264 ? Delta264() : Delta265())))];
             file.Write(writer.WriteFragment(units, new MediaTime(origin + ((long)(second + 1) * 25 * Frame))).Span);
         }
 
         return file.ToArray();
     }
 
-    /// <summary>A media core with three ten-second segments of the main stream of gate from noon, and none of sub.</summary>
-    private static void Serve(ControlHostFixture host, int segments = 3)
+    /// <summary>
+    /// A media core with ten-second segments of one stream of gate (main unless said) from noon, three unless said, and none of
+    /// the other stream.
+    /// </summary>
+    private static void Serve(ControlHostFixture host, int segments = 3, int[]? startSeconds = null, Wire.StreamRole role = Wire.StreamRole.Main, VideoCodec codec = VideoCodec.H264)
     {
-        long[] starts = [.. Enumerable.Range(0, segments).Select(i => Noon.AddSeconds(i * SegmentSeconds).ToUnixTimeMilliseconds())];
+        long[] starts = [.. (startSeconds ?? [.. Enumerable.Range(0, segments).Select(i => i * SegmentSeconds)]).Select(second => Noon.AddSeconds(second).ToUnixTimeMilliseconds())];
         host.Media.Segments = request =>
         {
             var reply = new Wire.SegmentsReply();
-            if (request.CameraId == "gate" && request.Role == Wire.StreamRole.Main)
+            if (request.CameraId == "gate" && request.Role == role)
             {
                 foreach (long start in starts.Where(start => start < request.ToUnixMs && start + (SegmentSeconds * 1000) > request.FromUnixMs))
                 {
@@ -55,14 +60,14 @@ public sealed class ClipApiTests
 
             return reply;
         };
-        host.Media.Segment = (_, _, start, _) => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Segment(start)) };
+        host.Media.Segment = (_, _, start, _) => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Segment(start, codec: codec)) };
     }
 
     private static string Query(DateTimeOffset from, DateTimeOffset to) =>
         $"from={Uri.EscapeDataString(from.ToString("O", CultureInfo.InvariantCulture))}&to={Uri.EscapeDataString(to.ToString("O", CultureInfo.InvariantCulture))}";
 
     [Fact]
-    public async Task A_clip_joins_the_fragments_of_the_span_from_several_segments_into_one_mp4_on_one_timeline()
+    public async Task A_clip_joins_the_fragments_of_the_span_from_several_segments_into_one_regular_mp4_with_its_moov_at_the_end()
     {
         await using ControlHostFixture host = await CasesApiTests.HostAsync();
         await AuditHooksTests.StartAuditAsync(host);
@@ -74,17 +79,27 @@ public sealed class ClipApiTests
         Assert.Equal("video/mp4", response.Content.Headers.ContentType?.MediaType);
         Assert.Equal("attachment", response.Content.Headers.ContentDisposition?.DispositionType);
         string name = host.Services.GetRequiredService<CameraStore>().Find("gate")!.Name;
-        Assert.Equal(ClipApi.FileName(name, Noon.AddSeconds(5.5), host.Time.LocalTimeZone), response.Content.Headers.ContentDisposition?.FileName?.Trim('"'));
+        Assert.Equal(ClipApi.FileName(name, Noon.AddSeconds(5.5), host.Time.LocalTimeZone, "main"), response.Content.Headers.ContentDisposition?.FileName?.Trim('"'));
         Assert.EndsWith(".mp4", response.Content.Headers.ContentDisposition?.FileName?.Trim('"'), StringComparison.Ordinal);
         byte[] bytes = await response.Content.ReadAsByteArrayAsync();
 
-        // The fragment that holds `from` (5 s) to the last that starts before `to` (24 s): twenty seconds, one timeline from 0.
-        FragmentScan scan = FragmentReader.Read(new MemoryStream(bytes));
-        Assert.False(scan.Truncated);
-        Assert.Equal(90_000u, scan.Timescales[1]);
-        Assert.Equal(20, scan.Fragments.Count);
-        Assert.Equal(Enumerable.Range(0, 20).Select(i => (long)i * 90_000), scan.Fragments.Select(fragment => fragment.BaseDecodeTime));
-        Assert.Equal(20L * 90_000, scan.Fragments.Sum(fragment => fragment.Duration));
+        // The fragment that holds `from` (5 s) to the last that starts before `to` (24 s): twenty seconds, one mdat each, no moof.
+        RegularMp4 clip = RegularMp4.Read(bytes);
+        Assert.Equal(["ftyp", .. Enumerable.Repeat("mdat", 20), "moov"], clip.TopLevel);
+        Assert.Equal("avc1", clip.SampleEntry);
+        Assert.Equal(90_000u, clip.Timescale);
+        Assert.Equal(500, clip.Sizes.Count);
+        Assert.All(clip.Durations, duration => Assert.Equal((uint)Frame, duration));
+        Assert.Equal(Enumerable.Range(0, 20).Select(second => (uint)((second * 25) + 1)), clip.SyncSamples!);
+        Assert.Equal(20, clip.ChunkOffsets.Count);
+        Assert.Equal([(1u, 25u)], clip.Chunks);
+
+        // Each sample's bytes are the frame as recorded, its slice behind a four-byte length: an IDR, then a delta slice.
+        IReadOnlyList<long> offsets = clip.SampleOffsets();
+        Assert.Equal(Slice264(idr: true).Length + 4, (int)clip.Sizes[0]);
+        Assert.Equal(Slice264(idr: false).Length + 4, (int)clip.Sizes[1]);
+        Assert.Equal(0x65, bytes[offsets[0] + 4]);
+        Assert.Equal(0x41, bytes[offsets[1] + 4]);
 
         IReadOnlyList<StoredAudit> rows = await AuditHooksTests.FlushAuditAsync(host);
         StoredAudit row = Assert.Single(rows, found => found.Action == AuditActions.ClipDownloaded);
@@ -92,11 +107,88 @@ public sealed class ClipApiTests
         Assert.Contains("downloaded a clip of", row.Description, StringComparison.Ordinal);
     }
 
-    [MediaToolsFact]
-    public async Task Ffprobe_reads_a_downloaded_clip_and_its_duration()
+    [Fact]
+    public async Task The_moov_durations_are_the_sum_of_the_samples_in_mvhd_tkhd_and_mdhd()
     {
         await using ControlHostFixture host = await CasesApiTests.HostAsync();
         Serve(host);
+
+        using HttpResponseMessage response = await host.Client.GetAsync($"api/v1/devices/gate/clip?{Query(Noon, Noon.AddSeconds(30))}");
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+        RegularMp4 clip = RegularMp4.Read(await response.Content.ReadAsByteArrayAsync());
+
+        ulong samples = clip.Durations.Aggregate(0UL, (sum, duration) => sum + duration);
+        Assert.Equal(30UL * 90_000, samples);
+        Assert.Equal(samples, clip.MediaDuration);
+        Assert.Equal(1000u, clip.MovieTimescale);
+        Assert.Equal(30_000UL, clip.MovieDuration);
+        Assert.Equal(30_000UL, clip.TrackDuration);
+    }
+
+    [Fact]
+    public async Task A_hole_in_the_recording_is_added_to_the_frame_before_it_so_the_clip_keeps_the_time_of_day()
+    {
+        await using ControlHostFixture host = await CasesApiTests.HostAsync();
+        Serve(host, startSeconds: [0, 20]);
+
+        using HttpResponseMessage response = await host.Client.GetAsync($"api/v1/devices/gate/clip?{Query(Noon, Noon.AddSeconds(30))}");
+        RegularMp4 clip = RegularMp4.Read(await response.Content.ReadAsByteArrayAsync());
+
+        Assert.Equal(500, clip.Sizes.Count);
+        Assert.Equal((uint)(Frame + (10 * 90_000)), clip.Durations[249]);
+        Assert.Equal(30UL * 90_000, clip.MediaDuration);
+        Assert.Equal(30_000UL, clip.MovieDuration);
+    }
+
+    [Fact]
+    public async Task A_clip_of_the_sub_stream_says_so_in_its_file_name()
+    {
+        await using ControlHostFixture host = await CasesApiTests.HostAsync();
+        Serve(host, role: Wire.StreamRole.Sub);
+
+        using HttpResponseMessage response = await host.Client.GetAsync($"api/v1/devices/gate/clip?{Query(Noon, Noon.AddSeconds(10))}");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.EndsWith("-sub.mp4", response.Content.Headers.ContentDisposition?.FileName?.Trim('"'), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_thirty_minute_clip_streams_as_it_reads_and_keeps_only_its_sample_tables()
+    {
+        await using ControlHostFixture host = await CasesApiTests.HostAsync();
+        const int Segments = 180;
+        Serve(host, segments: Segments);
+        var sink = new Sink();
+        var outputWhenAsked = new List<long>();
+        Func<string, string, long, string?, HttpResponseMessage> serve = host.Media.Segment;
+        host.Media.Segment = (camera, stream, start, range) =>
+        {
+            outputWhenAsked.Add(sink.Bytes);
+            return serve(camera, stream, start, range);
+        };
+        IReadOnlyList<Wire.Segment> listed = await host.Services.GetRequiredService<SegmentReader>().ListAsync("gate", "main", Noon, Noon.AddMinutes(30), CancellationToken.None);
+
+        ClipMp4Writer.Result result = await ClipMp4Writer.WriteAsync("gate", "main", listed, Noon, Noon.AddMinutes(30), host.Services.GetRequiredService<SegmentReader>(), (_, _) => ValueTask.FromResult<Stream>(sink), CancellationToken.None);
+
+        Assert.Equal((Segments * SegmentSeconds, 30 * 60 * 25), (result.Fragments, result.Samples));
+        Assert.Empty(result.Rest);
+
+        // Each segment's footage has gone out before the next is asked for: nothing is gathered first.
+        Assert.Equal(Segments, outputWhenAsked.Count);
+        Assert.All(Enumerable.Range(1, Segments - 1), index => Assert.True(outputWhenAsked[index] > outputWhenAsked[index - 1], $"nothing was written before segment {index} was read"));
+
+        // The moov, the one thing held to the end, is the sample tables: a few bytes a frame.
+        Assert.True(sink.LastWrite < (result.Samples * 6) + 4096, $"a moov of {sink.LastWrite} bytes for {result.Samples} frames");
+        Assert.True(sink.LargestWrite < 64 * 1024 || sink.LargestWrite == sink.LastWrite, $"a write of {sink.LargestWrite} bytes");
+    }
+
+    [MediaToolsTheory]
+    [InlineData(VideoCodec.H264, "h264")]
+    [InlineData(VideoCodec.H265, "hevc")]
+    public async Task Ffprobe_reads_the_duration_the_frame_count_and_every_keyframe_of_a_downloaded_clip(VideoCodec codec, string name)
+    {
+        await using ControlHostFixture host = await CasesApiTests.HostAsync();
+        Serve(host, codec: codec);
         using HttpResponseMessage response = await host.Client.GetAsync($"api/v1/devices/gate/clip?{Query(Noon.AddSeconds(5.5), Noon.AddSeconds(24.5))}");
         string directory = Directory.CreateTempSubdirectory("bullseye-clip-").FullName;
         try
@@ -104,12 +196,21 @@ public sealed class ClipApiTests
             string file = Path.Combine(directory, "clip.mp4");
             await File.WriteAllBytesAsync(file, await response.Content.ReadAsByteArrayAsync());
 
-            (int exitCode, string output, string errors) = MediaTools.Run("ffprobe", "-v", "error", "-show_entries", "format=duration:stream=codec_name", "-of", "default=nw=1", file);
-
+            // nb_frames is read from the moov's sample tables, which a fragmented file does not have.
+            (int exitCode, string output, string errors) = MediaTools.Run("ffprobe", "-v", "error", "-show_entries", "format=duration,nb_streams:stream=codec_name,codec_tag_string,nb_frames", "-of", "default=nw=1", file);
             Assert.True(exitCode == 0, errors);
-            Assert.Contains("codec_name=h264", output, StringComparison.Ordinal);
-            string duration = output.Split('\n').Select(line => line.Trim()).First(line => line.StartsWith("duration=", StringComparison.Ordinal))["duration=".Length..];
-            Assert.InRange(double.Parse(duration, CultureInfo.InvariantCulture), 19.9, 20.1);
+            Dictionary<string, string> facts = output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(line => line.Split('=', 2)).ToDictionary(pair => pair[0], pair => pair[1]);
+            Assert.Equal(name, facts["codec_name"]);
+            Assert.Equal(codec == VideoCodec.H264 ? "avc1" : "hvc1", facts["codec_tag_string"]);
+            Assert.Equal("1", facts["nb_streams"]);
+            Assert.Equal("500", facts["nb_frames"]);
+            Assert.InRange(double.Parse(facts["duration"], CultureInfo.InvariantCulture), 19.99, 20.01);
+
+            (exitCode, output, errors) = MediaTools.Run("ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=flags", "-of", "csv=p=0", file);
+            Assert.True(exitCode == 0, errors);
+            string[] flags = output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            Assert.Equal(500, flags.Length);
+            Assert.Equal(Enumerable.Range(0, 500).Where(index => index % 25 == 0), Enumerable.Range(0, 500).Where(index => flags[index].StartsWith('K')));
         }
         finally
         {
@@ -173,9 +274,9 @@ public sealed class ClipApiTests
 
         using HttpResponseMessage response = await host.Client.GetAsync($"api/v1/devices/gate/clip?{Query(Noon, Noon.AddSeconds(10))}");
 
-        FragmentScan scan = FragmentReader.Read(new MemoryStream(await response.Content.ReadAsByteArrayAsync()));
-        Assert.False(scan.Truncated);
-        Assert.Equal(9, scan.Fragments.Count);
+        RegularMp4 clip = RegularMp4.Read(await response.Content.ReadAsByteArrayAsync());
+        Assert.Equal(["ftyp", .. Enumerable.Repeat("mdat", 9), "moov"], clip.TopLevel);
+        Assert.Equal(9 * 25, clip.Sizes.Count);
     }
 
     [Fact]
@@ -190,10 +291,55 @@ public sealed class ClipApiTests
     }
 
     [Fact]
-    public async Task A_file_name_is_the_camera_and_the_start_in_the_box_zone()
+    public async Task A_file_name_is_the_camera_and_the_start_in_the_box_zone_and_the_sub_stream_says_so()
     {
         TimeZoneInfo zone = TimeZoneInfo.CreateCustomTimeZone("Plus3", TimeSpan.FromHours(3), "Plus3", "Plus3");
 
-        Assert.Equal("front-gate-2026-10-13-150005.mp4", ClipApi.FileName("Front gate", Noon.AddSeconds(5), zone));
+        Assert.Equal("front-gate-2026-10-13-150005.mp4", ClipApi.FileName("Front gate", Noon.AddSeconds(5), zone, "main"));
+        Assert.Equal("front-gate-2026-10-13-150005-sub.mp4", ClipApi.FileName("Front gate", Noon.AddSeconds(5), zone, "sub"));
+    }
+
+    /// <summary>A response body that counts what it is given and keeps nothing.</summary>
+    private sealed class Sink : Stream
+    {
+        public long Bytes { get; private set; }
+
+        public int LargestWrite { get; private set; }
+
+        public int LastWrite { get; private set; }
+
+        public override bool CanRead => false;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => true;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            Bytes += buffer.Length;
+            LastWrite = buffer.Length;
+            LargestWrite = Math.Max(LargestWrite, buffer.Length);
+            return ValueTask.CompletedTask;
+        }
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException("Write asynchronously.");
+
+        public override void Flush()
+        {
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
     }
 }

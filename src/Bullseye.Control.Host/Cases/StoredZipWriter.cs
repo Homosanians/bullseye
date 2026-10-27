@@ -40,6 +40,7 @@ public sealed class StoredZipWriter : IAsyncDisposable
     private bool _broken;
     private bool _finished;
     private bool _writingEntry;
+    private (EntryStream Body, byte[] Name, ulong Start, ushort DosTime, ushort DosDate)? _current;
 
     /// <param name="output">Where the archive goes. It is only written to, and only with asynchronous writes.</param>
     public StoredZipWriter(Stream output)
@@ -59,8 +60,31 @@ public sealed class StoredZipWriter : IAsyncDisposable
     /// <param name="modified">Stored as a DOS date and time in UTC, from 1980 to 2107.</param>
     public async Task AddAsync(string name, DateTimeOffset modified, Func<Stream, CancellationToken, Task> writeBody, CancellationToken cancellation)
     {
-        ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(writeBody);
+        Stream body = await BeginEntryAsync(name, modified, cancellation).ConfigureAwait(false);
+        try
+        {
+            await writeBody(body, cancellation).ConfigureAwait(false);
+        }
+        catch
+        {
+            _broken = true;
+            _writingEntry = false;
+            throw;
+        }
+
+        await EndEntryAsync(cancellation).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Starts one entry and gives the stream its body is written to, for a body that is not written by one callback: the entry
+    /// ends with <see cref="EndEntryAsync"/>. A body that fails half way leaves the archive to be abandoned (<see cref="Abandon"/>).
+    /// </summary>
+    /// <param name="name">The entry's path, with <c>/</c> as the separator. At most 65,535 bytes of UTF-8.</param>
+    /// <param name="modified">Stored as a DOS date and time in UTC, from 1980 to 2107.</param>
+    public async Task<Stream> BeginEntryAsync(string name, DateTimeOffset modified, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(name);
         if (_finished || _broken)
         {
             throw new InvalidOperationException("The archive is finished or has failed.");
@@ -93,9 +117,29 @@ public sealed class StoredZipWriter : IAsyncDisposable
             BinaryPrimitives.WriteUInt16LittleEndian(header.AsSpan(26), (ushort)encoded.Length);
             encoded.CopyTo(header.AsSpan(30));
             await WriteAsync(header, cancellation).ConfigureAwait(false);
+            _current = (new EntryStream(this), encoded, start, dosTime, dosDate);
+            return _current.Value.Body;
+        }
+        catch
+        {
+            _broken = true;
+            _writingEntry = false;
+            throw;
+        }
+    }
 
-            var body = new EntryStream(this);
-            await writeBody(body, cancellation).ConfigureAwait(false);
+    /// <summary>Ends the entry <see cref="BeginEntryAsync"/> started: its data descriptor, with the size and the CRC of its body.</summary>
+    public async Task EndEntryAsync(CancellationToken cancellation)
+    {
+        if (_current is not { } current)
+        {
+            throw new InvalidOperationException("No entry is being written.");
+        }
+
+        (EntryStream body, byte[] encoded, ulong start, ushort dosTime, ushort dosDate) = current;
+        _current = null;
+        try
+        {
             uint crc = body.Crc;
             ulong size = body.Count;
             bool big = size >= Max32;
