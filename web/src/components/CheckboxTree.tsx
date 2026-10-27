@@ -216,7 +216,7 @@ export function CheckboxTree({
   }
 
   return (
-    <div role="group" aria-label={label} className={styles.tree}>
+    <div role="group" aria-label={label} className={cx(styles.tree, grid && styles.grid)}>
       {grid && (
         <div className={styles.head}>
           <span className={styles.headMain}>

@@ -114,23 +114,38 @@
   white-space: nowrap;
 }
 
-/* A column's box in a 44 px target: two columns fit a 360 px phone beside a wrapping label. */
+/* A column's box on the tree's own row size: dense with a mouse, 44 px on touch (the token grows). */
 .cell {
   display: flex;
   flex: none;
   justify-content: center;
-  width: var(--size-rail-item);
+  width: var(--size-list-row);
 }
 
 .cellBox {
   justify-content: center;
   gap: 0;
-  width: var(--size-rail-item);
-  min-height: var(--size-rail-item);
+  width: var(--size-list-row);
+  min-height: var(--size-list-row);
+}
+
+/* A header wider than its column spills evenly over both sides, centred on the boxes. */
+.head .cell {
+  overflow: visible;
 }
 
 .cellBox > span:empty {
   display: none;
+}
+
+/* Grouping and spacing: kinds of one group 4 px apart, the groups 20 px apart. */
+.grid > .list {
+  gap: var(--space-group);
+}
+
+.grid .list .list {
+  gap: var(--space-row);
+  margin-top: var(--space-row);
 }
 
 /* With columns, a long label wraps instead of ending in an ellipsis. */
