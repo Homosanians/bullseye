@@ -118,14 +118,14 @@
 
   /* ---------- Motion ---------- */
   --motion-switch-fade: 150ms;            /* crossfade between two pictures of one camera (HQ and LQ, live or recorded); none under reduced motion */
-  --motion-lit: 200ms;                    /* an event icon on the time scroller lighting up (ring fade, pulse); none under reduced motion */
   --motion-arrive: 400ms;                 /* a search result that came in after the list was shown: fades and slides in; under reduced motion only its highlight fades */
   --motion-arrive-glow: 1600ms;           /* the highlight behind that result, fading out */
+  --motion-hover-grow: 180ms;             /* hover or focus feedback that grows and shrinks back (a scale transition, never a pulse); no transition under reduced motion */
+  --scale-hover-grow: 1.2;                /* how much a timeline mark's pill grows on hover or focus */
+  --scale-picture-grow: 1.8;              /* how much a timeline event picture grows on hover or focus, to look closer */
 
   /* ---------- Border widths ---------- */
   --border-width: 1px;
-  --ring-lit: 1.5px;                      /* the accent ring of a lit event icon: thin enough to keep clear of the recorded line */
-  --glow-lit: drop-shadow(0 0 1px var(--color-accent)); /* filter: the soft glow of a lit event icon */
 
   /* ---------- Sizes ---------- */
   --size-topbar: 50px;                    /* off the 4 px grid on purpose; see README */
@@ -152,6 +152,8 @@
   --size-dot: 6px;                        /* status dot */
   --size-tile: 64px;                      /* tile tab height */
   --size-chip: 24px;
+  --size-mark-pill: 18px;                 /* every timeline event mark's pill (one event's glyph, or a fold's count): its height */
+  --size-mark-pill-width: 32px;           /* and its width: a single event and "5 ○" are the same pill */
   --size-avatar-sm: 20px;
   --size-badge: 20px;
   --size-badge-sm: 16px;

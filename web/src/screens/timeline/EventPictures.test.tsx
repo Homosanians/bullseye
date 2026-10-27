@@ -186,6 +186,21 @@ test('a mark lights its icon under a mouse and with the focus, and not under a t
   ).toBeInTheDocument();
 });
 
+test('a single event and a fold of several are drawn in the same pill', async () => {
+  // 20 and 20.05 minutes ago fold into one mark; 40 minutes ago is a mark of its own.
+  scroller([event('a', 40), event('b', 20), event('c', 20.05)]);
+  const marks = await screen.findAllByTestId('event-mark');
+  expect(marks).toHaveLength(2);
+  const pills = marks.map((mark) => within(mark).getByTestId('event-mark-icon'));
+  const [one, fold] = [
+    pills.find((pill) => !pill.hasAttribute('data-fold')),
+    pills.find((pill) => pill.hasAttribute('data-fold')),
+  ];
+  expect(one?.querySelector('svg')).not.toBeNull();
+  expect(fold).toHaveTextContent('2');
+  expect(one?.className).toBe(fold?.className);
+});
+
 test('the preview goes when the pointer leaves the mark and on Escape after a keyboard focus', async () => {
   scroller([event('a', 20)]);
   const [mark] = await screen.findAllByTestId('event-mark');
@@ -242,16 +257,14 @@ test('the strip opens from its chevron, is remembered, and hides what would over
   const strip = screen.getByRole('group', { name: 'Event pictures' });
   const thumbs = within(strip).getAllByTestId('event-thumb');
   expect(thumbs).toHaveLength(2);
-  // A line from each mark to its picture, with the mark's own icon on it.
-  expect(within(strip).getAllByTestId('event-connector')).toHaveLength(2);
-  const icons = within(strip).getAllByTestId('event-connector-icon');
-  expect(icons).toHaveLength(2);
-  const markShape = screen.getAllByTestId('event-mark').at(-1)?.querySelector('svg')?.dataset.shape;
-  for (const icon of icons) {
-    expect(icon.querySelector('svg')?.dataset.shape).toBe(markShape);
-  }
-  // Ten pixels a minute, 12 px of room: 40 minutes ago is the middle of its line and its picture.
-  expect(icons.map((icon) => icon.style.top)).toContain(`${String(40 * 10 + 12)}px`);
+  // A plain line from each mark to its picture: no icon on it.
+  const connectors = within(strip).getAllByTestId('event-connector');
+  expect(connectors).toHaveLength(2);
+  expect(within(strip).queryByTestId('event-connector-icon')).toBeNull();
+  expect(strip.querySelectorAll('[data-shape]')).toHaveLength(0);
+  // Ten pixels a minute, 12 px of room: 40 minutes ago, level with its mark, a pixel of room
+  // either side of the line.
+  expect(connectors.map((one) => one.style.top)).toContain(`${String(40 * 10 + 12 - 1)}px`);
   // The strip comes after the scale, on screen (right of it) and on Tab.
   const slider = screen.getByRole('slider', { name: 'Time on the scale' });
   expect(slider.compareDocumentPosition(strip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

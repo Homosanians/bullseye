@@ -64,7 +64,7 @@ const boxOf = async (locator: Locator): Promise<Box> => {
   return box;
 };
 
-test('the open strip lies right of the scale, each picture joined to its mark by a line with its icon', async ({
+test('the open strip lies right of the scale, each picture joined to its mark by a plain line', async ({
   page,
 }) => {
   await page.goto('./#/live/gate');
@@ -75,8 +75,9 @@ test('the open strip lies right of the scale, each picture joined to its mark by
   await expect(thumbs.first()).toBeVisible();
   const count = await thumbs.count();
   await expect(strip.getByTestId('event-connector')).toHaveCount(count);
-  const icons = strip.getByTestId('event-connector-icon');
-  await expect(icons).toHaveCount(count);
+  // No icon on the lines.
+  await expect(strip.getByTestId('event-connector-icon')).toHaveCount(0);
+  await expect(strip.locator('[data-shape]')).toHaveCount(0);
 
   const scale = await boxOf(page.getByRole('slider', { name: 'Time on the scale' }));
   const right = scale.x + scale.width;
@@ -89,12 +90,8 @@ test('the open strip lies right of the scale, each picture joined to its mark by
   const connectors = strip.getByTestId('event-connector');
   for (let i = 0; i < count; i += 1) {
     const thumb = await boxOf(thumbs.nth(i));
-    const icon = await boxOf(icons.nth(i));
-    // The picture is right of the scale; its icon is between the two.
+    // The picture is right of the scale.
     expect(thumb.x).toBeGreaterThanOrEqual(right);
-    expect(icon.x).toBeGreaterThanOrEqual(right);
-    expect(icon.x + icon.width).toBeLessThanOrEqual(thumb.x);
-    await expect(icons.nth(i).locator('svg')).toBeVisible();
     // The line has a box of its own and runs from the scale, at a mark, to the picture's edge.
     const line = await connectors.nth(i).evaluate((svg) => {
       const box = svg.getBoundingClientRect();
@@ -122,86 +119,107 @@ test('the open strip lies right of the scale, each picture joined to its mark by
   }
 });
 
-/** Whether two boxes share any area. */
-const overlaps = (a: Box, b: Box) =>
-  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
-
-/**
- * The lit icon's painted area: its box and its ring (`box-shadow` spread), and the mark's own
- * background and outline, which must stay clear so as not to cut the line.
- */
-async function litLook(mark: Locator) {
+/** A mark's pill: its drawn size, its motion, and the mark's own (invisible) box. */
+async function pillLook(mark: Locator) {
   return mark.evaluate((button) => {
-    const icon = button.querySelector('[data-testid="event-mark-icon"]');
-    if (!(icon instanceof HTMLElement)) throw new Error('no icon');
-    const style = getComputedStyle(icon);
-    // "rgb(…) 0px 0px 0px 1.5px": the last length is the ring's spread.
-    const spread = Number(/(\d+(?:\.\d+)?)px\s*$/.exec(style.boxShadow)?.[1] ?? 0);
-    const rect = icon.getBoundingClientRect();
+    const pill = button.querySelector('[data-testid="event-mark-icon"]');
+    if (!(pill instanceof HTMLElement)) throw new Error('no pill');
+    const style = getComputedStyle(pill);
+    const rect = pill.getBoundingClientRect();
     const own = getComputedStyle(button);
     return {
-      lit: button.hasAttribute('data-lit'),
-      ring: style.boxShadow,
+      width: rect.width,
+      height: rect.height,
+      radius: style.borderTopLeftRadius,
+      border: style.borderTopWidth,
       animation: style.animationName,
-      painted: {
-        x: rect.x - spread,
-        y: rect.y - spread,
-        width: rect.width + 2 * spread,
-        height: rect.height + 2 * spread,
-      },
+      transition: style.transitionDuration,
       background: own.backgroundColor,
       outline: own.outlineStyle,
     };
   });
 }
 
-test('hovering or focusing a mark lights its icon and draws nothing across the recorded line', async ({
+test('every mark is the same pill, which grows on hover or focus and shrinks back, without a pulse', async ({
   page,
 }) => {
   await page.goto('./#/live/gate');
   const person = page.getByRole('button', { name: /^Person, Camera,/ });
   await expect(person).toBeVisible();
-  await expect(page.getByTestId('track').first()).toBeVisible();
+
+  // One pill size for all the marks, single or folded: the least is the same for every one.
+  const sizes = await page.getByTestId('event-mark-icon').evaluateAll((all) =>
+    all.map((pill) => {
+      const rect = pill.getBoundingClientRect();
+      return [Math.round(rect.width), Math.round(rect.height)];
+    }),
+  );
+  expect(sizes.length).toBeGreaterThan(1);
+  for (const [width, height] of sizes) {
+    expect(height).toBe(18);
+    expect(width).toBeGreaterThanOrEqual(32);
+  }
+  const rest = await pillLook(person);
+  expect(Math.round(rest.width)).toBe(32);
 
   await person.hover();
   await expect(person).toHaveAttribute('data-lit', '');
-  // Past the pulse: the lit look at rest.
-  await page.waitForTimeout(300);
-  const hovered = await litLook(person);
-  expect(hovered.ring).not.toBe('none');
+  await expect.poll(async () => (await pillLook(person)).width).toBeGreaterThan(rest.width * 1.15);
+  const hovered = await pillLook(person);
+  expect(hovered.animation).toBe('none');
   expect(hovered.background).toBe('rgba(0, 0, 0, 0)');
-  const bars = await page.getByTestId('track').evaluateAll((all) =>
-    all.map((bar) => {
-      const rect = bar.getBoundingClientRect();
-      return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
-    }),
-  );
-  expect(bars.length).toBeGreaterThan(0);
-  for (const bar of bars) expect(overlaps(hovered.painted, bar)).toBe(false);
 
-  // The keyboard: the ring is on the icon, not a box across the mark.
   await page.mouse.move(0, 0);
-  await expect(person).not.toHaveAttribute('data-lit');
+  await expect.poll(async () => (await pillLook(person)).width).toBeCloseTo(rest.width, 0);
+
+  // The keyboard: the same growth, and a ring on the pill rather than a box across the mark.
   await person.focus();
   await page.keyboard.press('Shift+Tab');
   await page.keyboard.press('Tab');
   await expect(person).toBeFocused();
-  await expect(person).toHaveAttribute('data-lit', '');
-  const focused = await litLook(person);
-  expect(focused.outline).toBe('none');
-  expect(focused.ring).not.toBe('none');
-  for (const bar of bars) expect(overlaps(focused.painted, bar)).toBe(false);
+  await expect.poll(async () => (await pillLook(person)).width).toBeGreaterThan(rest.width * 1.15);
+  expect((await pillLook(person)).outline).toBe('none');
 });
 
-test('with reduced motion the lit icon does not pulse', async ({ page }) => {
+test('with reduced motion a pill and a picture change size in one step', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('./#/live/gate');
   const person = page.getByRole('button', { name: /^Person, Camera,/ });
   await person.hover();
-  await expect(person).toHaveAttribute('data-lit', '');
-  const look = await litLook(person);
-  expect(look.animation).toBe('none');
-  expect(look.ring).not.toBe('none');
+  const look = await pillLook(person);
+  expect(look.transition).toBe('0s');
+  expect(look.width).toBeGreaterThan(32 * 1.15);
+  await page.getByRole('button', { name: 'Show event pictures' }).click();
+  const thumb = page.getByTestId('event-thumb').first();
+  await expect(thumb).toBeVisible();
+  expect(await thumb.evaluate((node) => getComputedStyle(node).transitionDuration)).toBe('0s');
+});
+
+test('hovering a picture in the strip grows it to look closer, away from the scale, and back', async ({
+  page,
+}) => {
+  await page.goto('./#/live/gate');
+  await page.getByRole('button', { name: 'Show event pictures' }).click();
+  const thumb = page.getByTestId('event-thumb').first();
+  await expect(thumb).toBeVisible();
+  const scale = await boxOf(page.getByRole('slider', { name: 'Time on the scale' }));
+  const rest = await boxOf(thumb);
+  await thumb.hover();
+  await expect.poll(async () => (await boxOf(thumb)).width).toBeGreaterThan(rest.width * 1.6);
+  const grown = await boxOf(thumb);
+  // It grows away from the scale and stays on the screen.
+  expect(grown.x).toBeGreaterThanOrEqual(scale.x + scale.width);
+  expect(grown.y).toBeGreaterThanOrEqual(0);
+  const view = page.viewportSize();
+  expect(grown.y + grown.height).toBeLessThanOrEqual(view?.height ?? 0);
+  // Over the page beside it: the picture is what is under its middle.
+  const middle = await page.evaluate(
+    ({ x, y }) => document.elementFromPoint(x, y)?.closest('[data-testid="event-thumb"]') !== null,
+    { x: grown.x + grown.width * 0.8, y: grown.y + grown.height / 2 },
+  );
+  expect(middle).toBe(true);
+  await page.mouse.move(0, 0);
+  await expect.poll(async () => (await boxOf(thumb)).width).toBeCloseTo(rest.width, 0);
 });
 
 test.describe('at 360 px', () => {
@@ -220,19 +238,14 @@ test.describe('at 360 px', () => {
     const box = await strip.boundingBox();
     expect(box && box.x).toBeGreaterThanOrEqual(0);
     expect(box && box.x + box.width).toBeLessThanOrEqual(360);
-    // Under the scale, each picture with its line up to its mark and its icon between.
+    // Under the scale, each picture with its plain line up to its mark.
     const scale = await boxOf(page.getByRole('slider', { name: 'Time on the scale' }));
     const thumbs = strip.getByTestId('event-thumb');
-    const icons = strip.getByTestId('event-connector-icon');
     const count = await thumbs.count();
     await expect(strip.getByTestId('event-connector')).toHaveCount(count);
-    await expect(icons).toHaveCount(count);
     for (let i = 0; i < count; i += 1) {
       const thumb = await boxOf(thumbs.nth(i));
-      const icon = await boxOf(icons.nth(i));
       expect(thumb.y).toBeGreaterThanOrEqual(scale.y + scale.height);
-      expect(icon.y).toBeGreaterThanOrEqual(scale.y + scale.height);
-      expect(icon.y + icon.height).toBeLessThanOrEqual(thumb.y);
       // The line has a box of its own, from the scale's edge down to the picture's.
       const line = await boxOf(strip.getByTestId('event-connector').nth(i));
       expect(line.width).toBeGreaterThan(0);
