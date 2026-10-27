@@ -12,7 +12,7 @@ const SCOPE = 'https://box.example/bullseye/';
 
 interface Shown {
   title: string;
-  options: { body: string; tag?: string; icon: string; data: { path: string } };
+  options: { body: string; tag?: string; icon: string; image?: string; data: { path: string } };
 }
 
 interface Client {
@@ -77,7 +77,7 @@ function load(windows: Client[] = []) {
     },
   };
   const code = readFileSync(resolve(process.cwd(), 'public/sw.js'), 'utf8');
-  runInNewContext(code, { self: fake });
+  runInNewContext(code, { self: fake, URL });
   const waitUntil = (promise: Promise<unknown>) => {
     waits.push(promise);
   };
@@ -140,6 +140,37 @@ test('sw: a push that does not parse still shows a notice', async () => {
     ['Bullseye', 'Open Bullseye to see more.'],
     ['Bullseye', 'Open Bullseye to see more.'],
   ]);
+});
+
+test('sw: a camera event push shows its still, at the app address, and a push without one shows none', async () => {
+  const worker = load();
+  const notice = { v: 1, title: 'Person at Gate', body: '3:05 PM', path: '#/devices/gate' };
+
+  await worker.push(
+    JSON.stringify({
+      ...notice,
+      image: 'api/v1/devices/gate/footage/still?at=1792836002000&stream=sub',
+    }),
+  );
+  await worker.push(JSON.stringify(notice));
+
+  expect(worker.shown[0]?.options.image).toBe(
+    `${SCOPE}api/v1/devices/gate/footage/still?at=1792836002000&stream=sub`,
+  );
+  expect(worker.shown[1]?.options).not.toHaveProperty('image');
+});
+
+test('sw: a still on another origin is never asked for', async () => {
+  const worker = load();
+
+  await worker.push(
+    JSON.stringify({ v: 1, title: 'T', body: 'B', image: 'https://elsewhere.example/x.jpg' }),
+  );
+  await worker.push(
+    JSON.stringify({ v: 1, title: 'T', body: 'B', image: '//elsewhere.example/x.jpg' }),
+  );
+
+  expect(worker.shown.map((one) => one.options.image)).toEqual([undefined, undefined]);
 });
 
 test('sw: a click opens the app at the notice path', async () => {

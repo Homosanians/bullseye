@@ -1,4 +1,5 @@
 using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Notifications;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Notifications;
 
@@ -63,5 +64,31 @@ public sealed class NoticeTextsTests
 
         Assert.Equal("Test notification", notice.Title);
         Assert.Equal("Notifications from Bullseye reach this device.", notice.Body);
+        Assert.Null(notice.Image);
+    }
+
+    [Fact]
+    public void A_camera_event_notice_shows_the_still_of_the_same_moment_the_app_shows()
+    {
+        BoxEvent person = new("0000000000000000000000000002", CameraEventSources.ProfileM, "person", "gate", EventSeverity.Info, Start, Start.AddSeconds(30), "Person.", new Dictionary<string, string>());
+        Notice notice = NoticeTexts.For(NotificationTriggers.CameraOffline, Offline(), EventPhase.Started, "Gate", Utc, ClockFormat.H24, 0);
+
+        Notice shown = NoticeTexts.WithStill(notice, person, stillReady: true);
+
+        long moment = StillMoment.Of(Start, Start.AddSeconds(30));
+        Assert.Equal(Start.AddSeconds(2).ToUnixTimeMilliseconds(), moment);
+        Assert.Equal($"api/v1/devices/gate/footage/still?at={moment}&stream=sub", shown.Image);
+    }
+
+    [Fact]
+    public void A_still_that_is_not_ready_yet_sends_the_notice_without_a_picture()
+    {
+        Notice notice = NoticeTexts.For(NotificationTriggers.CameraOffline, Offline(), EventPhase.Started, "Gate", Utc, ClockFormat.H24, 0);
+
+        Notice shown = NoticeTexts.WithStill(notice, Offline(), stillReady: false);
+
+        Assert.Null(shown.Image);
+        Assert.Equal(notice.Title, shown.Title);
+        Assert.Equal(notice.Body, shown.Body);
     }
 }

@@ -1,4 +1,8 @@
+import { useRef } from 'react';
 import { cx } from '../components/cx';
+import { formatClock } from '../time/boxTime';
+import { captionOf } from './stills';
+import { useStill } from './useStill';
 import styles from './StillImage.module.css';
 
 export interface StillImageProps {
@@ -6,28 +10,75 @@ export interface StillImageProps {
   cameraName: string;
   /** The moment in words (`3:05:12 PM`), shown on the empty slot. */
   time: string;
+  /**
+   * The still to ask for: its address (`footageStillUrl`) and the moment it was asked at
+   * (`stillMomentOf`). Without it the slot keeps its empty state.
+   */
+  still?: { url: string; atMs: number };
+  /** How a keyframe's moment is said in "Picture from …"; the clock with seconds by default. */
+  words?: (ms: number) => string;
   className?: string;
 }
 
 /** The slot of a picture is always 16:9, whatever it holds, so that a list never jumps. */
 export const STILL_ASPECT_RATIO = '16 / 9';
 
+const NO_RECORDING = 'No recording at this time';
+
+const clockWords = (ms: number) => formatClock(ms, { seconds: true });
+
 /**
- * The slot of a result's picture. For now it holds its empty state only: the camera's name and
- * the time, at the picture's size. Task 7 adds the loading and the picture to this component,
- * and keeps the empty state's text and size as they are. The slot is decorative: the row or the
- * card around it says the same in words.
+ * The slot of a result's picture: the box's JPEG of the moment once it is there, and until then,
+ * or whenever there is none, the camera's name and the time at the picture's size, so that a list
+ * never jumps. It shows no glyph and no codec message; only a moment with no recording says so.
+ * The picture names the camera and the time; the waiting slot is decorative (the row or the card
+ * around it says the same in words).
  */
-export function StillImage({ cameraName, time, className }: StillImageProps) {
+export function StillImage({
+  cameraName,
+  time,
+  still,
+  words = clockWords,
+  className,
+}: StillImageProps) {
+  const slot = useRef<HTMLSpanElement>(null);
+  const result = useStill(still?.url ?? null, slot);
+  const style = { aspectRatio: STILL_ASPECT_RATIO };
+
+  if (result?.kind === 'picture' && still) {
+    const caption = captionOf(result, still.atMs, words);
+    return (
+      <span
+        ref={slot}
+        className={cx(styles.slot, styles.stillPicture, className)}
+        style={style}
+        data-still="picture"
+      >
+        <img
+          className={styles.stillImage}
+          src={result.url}
+          alt={`${cameraName} at ${time}`}
+          draggable={false}
+        />
+        {caption !== null && <span className={styles.stillCaption}>{caption}</span>}
+      </span>
+    );
+  }
+
+  const none = result?.kind === 'none' && result.reason === 'no-recording';
   return (
     <span
+      ref={slot}
       className={cx(styles.slot, className)}
-      style={{ aspectRatio: STILL_ASPECT_RATIO }}
-      data-still="empty"
-      aria-hidden="true"
+      style={style}
+      data-still={none ? 'none' : 'empty'}
+      {...(none
+        ? { role: 'img', 'aria-label': `${cameraName} at ${time}. ${NO_RECORDING}` }
+        : { 'aria-hidden': true })}
     >
       <span className={styles.camera}>{cameraName}</span>
       <span className={styles.time}>{time}</span>
+      {none && <span className={styles.stillReason}>{NO_RECORDING}</span>}
     </span>
   );
 }

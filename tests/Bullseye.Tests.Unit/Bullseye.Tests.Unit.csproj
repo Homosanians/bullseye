@@ -15,6 +15,10 @@
     <Using Include="Xunit" />
   </ItemGroup>
   <ItemGroup>
+    <!-- The still moment's table, shared with the web app's own test (one rule, one table). -->
+    <None Include="..\..\web\src\search\stillMoment.vectors.json" Link="Control\stillMoment.vectors.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\..\src\Bullseye.Ai.Domain\Bullseye.Ai.Domain.csproj" />
     <ProjectReference Include="..\..\src\Bullseye.Ai.Host\Bullseye.Ai.Host.csproj" />
     <ProjectReference Include="..\..\src\Bullseye.Ai.Inference\Bullseye.Ai.Inference.csproj" />

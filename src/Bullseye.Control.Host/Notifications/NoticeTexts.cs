@@ -54,6 +54,34 @@ public static class NoticeTexts
         return new Notice(e.Id, NoticeTexts.PhaseName(phase), trigger, e.CameraId, title, body, path, at);
     }
 
+    /// <summary>
+    /// The address of a camera's still at a moment, relative to the app, as the web app asks for it
+    /// (<c>footageStillUrl</c>): the sub stream's JPEG of the keyframe at or before <paramref name="atMs"/>.
+    /// </summary>
+    public static string StillPath(string cameraId, long atMs)
+    {
+        ArgumentNullException.ThrowIfNull(cameraId);
+        return string.Create(CultureInfo.InvariantCulture, $"api/v1/devices/{Uri.EscapeDataString(cameraId)}/footage/still?at={atMs}&stream=sub");
+    }
+
+    /// <summary>
+    /// The notice of a camera event with its picture: the still at <see cref="StillMoment.Of(DateTimeOffset, DateTimeOffset?)"/>,
+    /// the same moment the app's results and timeline show. When the still is not ready yet (<paramref name="stillReady"/>
+    /// false: the segment that holds the moment is still being written) the notice goes without a picture and is never held
+    /// back for one; an event about no camera has none either.
+    /// </summary>
+    public static Notice WithStill(Notice notice, BoxEvent e, bool stillReady)
+    {
+        ArgumentNullException.ThrowIfNull(notice);
+        ArgumentNullException.ThrowIfNull(e);
+        if (!stillReady || e.CameraId is null)
+        {
+            return notice with { Image = null };
+        }
+
+        return notice with { Image = StillPath(e.CameraId, StillMoment.Of(e.StartUtc, e.EndUtc)) };
+    }
+
     /// <summary>The notice with "(and N more)" added to its title when <paramref name="folded"/> is above 0.</summary>
     public static Notice WithFolded(Notice notice, int folded)
     {
