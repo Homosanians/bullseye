@@ -593,6 +593,7 @@ public static class ControlApp
         NetworkApi.Map(api);
         SearchApi.Map(api);
         CasesApi.Map(api);
+        ClipApi.Map(api);
         TimeApi.Map(api);
 
         // Whatever under api/ matches no route is a problem in JSON, never the web app's page;

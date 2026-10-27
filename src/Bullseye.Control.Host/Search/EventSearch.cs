@@ -1,5 +1,6 @@
 using System.Diagnostics.Metrics;
 using System.Globalization;
+using System.Text.Json.Serialization;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Search;
@@ -11,8 +12,17 @@ namespace Bullseye.Control.Host.Search;
 /// <summary>What a result says about the camera's analytics (D17): read from the event's data under these exact keys.</summary>
 public sealed record EventDetailsModel(string? Rule, string? ObjectClass, double? Confidence, string? TimeSource);
 
-/// <summary>One result: the event as the event list gives it, its details, and whether footage of it may exist (<see cref="FootageStates"/>).</summary>
-public sealed record EventHitModel(BoxEventModel Event, EventDetailsModel Details, string Footage);
+/// <summary>
+/// One result: the event as the event list gives it, its details, and whether footage of it may exist (<see cref="FootageStates"/>).
+/// <paramref name="PreRollMs"/> and <paramref name="PostRollMs"/>: the camera's effective pre-roll and post-roll, the clip
+/// window the event player shows round the event; absent for an event of no camera.
+/// </summary>
+public sealed record EventHitModel(
+    BoxEventModel Event,
+    EventDetailsModel Details,
+    string Footage,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? PreRollMs = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? PostRollMs = null);
 
 /// <summary>The number of results, up to <see cref="EventFilter.CountCap"/>; <paramref name="More"/> when there are more than that.</summary>
 public sealed record SearchTotal(int Count, bool More);
