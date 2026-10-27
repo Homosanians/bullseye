@@ -206,6 +206,32 @@ export function pageColumns(
 }
 
 /**
+ * The columns All cameras shows for the browser's Columns choice (design 2.7, L7), on a phone too:
+ * the number chosen, capped by the cameras and by what fits the grid's box (`pageColumns`). Null
+ * on Auto: the grid keeps its own columns (the wall's number and the width classes of its style).
+ * Before the box is measured, the viewport stands for it.
+ */
+export function chosenColumns(input: {
+  choice: ColumnsChoice;
+  count: number;
+  box: { width: number; height: number } | null;
+  gap: number;
+  viewportWidth: number;
+  landscapePhone: boolean;
+  fullScreen: boolean;
+}): number | null {
+  const { choice, count, box, gap, viewportWidth, landscapePhone, fullScreen } = input;
+  if (choice === 'auto' || count <= 0) return null;
+  const screen = box !== null && box.width > 0 ? box : { width: viewportWidth, height: 0 };
+  return pageColumns(count, screen, gap, {
+    columns: choice,
+    viewportWidth,
+    landscapePhone,
+    fullScreen,
+  });
+}
+
+/**
  * Tiles per screen of an automatic view with cycling on (D5 as amended): the columns shown
  * (`pageColumns`) times the rows that fit without scrolling, at least one full row. `count` is the
  * number of cameras and `screen` the grid's own box. Pass `fit` whenever the page is drawn with

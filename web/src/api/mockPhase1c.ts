@@ -180,7 +180,10 @@ const isDate = (date: string) =>
   !Number.isNaN(dateMs(date)) &&
   new Date(dateMs(date)).toISOString().startsWith(date);
 
-export function createMockPhase1c(env: Phase1cEnv): { handlers: Phase1cHandlers } {
+export function createMockPhase1c(env: Phase1cEnv): {
+  handlers: Phase1cHandlers;
+  hold: (event: BoxEventModel) => void;
+} {
   const { now } = env;
   const events = makeEvents(now);
 
@@ -369,5 +372,16 @@ export function createMockPhase1c(env: Phase1cEnv): { handlers: Phase1cHandlers 
     };
   }
 
-  return { handlers };
+  /** An event the ingest took after the start: found by the search from now on, in its place by start. */
+  const hold = (event: BoxEventModel) => {
+    if (events.some((stored) => stored.event.id === event.id)) return;
+    const at = events.findIndex((stored) => stored.event.start < event.start);
+    const stored: Stored = {
+      event,
+      details: { rule: null, objectClass: null, confidence: null, timeSource: 'camera' },
+    };
+    events.splice(at < 0 ? events.length : at, 0, stored);
+  };
+
+  return { handlers, hold };
 }

@@ -7,16 +7,13 @@ import { fontsReady, settledBox } from './boxes';
  * card, and the skeleton drawn while coverage is on its way.
  */
 
-/** How long the pointer rests before the pill says more (HOVER_DWELL_MS in TimeScroller.tsx). */
-const HOVER_DWELL_MS = 700;
-
 const scale = (page: import('@playwright/test').Page) =>
   page.getByRole('slider', { name: 'Time on the scale' });
 
-test('the pointer shows the time on a line, a rest adds what the track holds, and leaving hides it', async ({
+test('the pointer shows the time on a line, a long rest adds nothing, and leaving hides it', async ({
   page,
 }) => {
-  // The rest is a timer in the page: its clock is driven, so a slow machine does not decide it.
+  // The page's clock is driven, so a long rest is a rest however slow the machine.
   await page.clock.install();
   await page.goto('./#/live/gate');
   await expect(page.getByTestId('track').first()).toBeVisible();
@@ -30,9 +27,11 @@ test('the pointer shows the time on a line, a rest adds what the track holds, an
   await expect(pill).toContainText(/\d{1,2}:\d{2}:\d{2} [AP]M/);
   await expect(page.getByRole('tooltip')).toHaveCount(0);
 
-  // Left still past the rest, the pill adds what the track holds there (the order in time is a unit test).
-  await page.clock.runFor(HOVER_DWELL_MS + 100);
-  await expect(pill).toContainText(/Both qualities|Low quality only|Nothing recorded|Lost|Loading/);
+  // Left still for long, the pill says the time alone, with no tooltip: the track's thickness and
+  // shade already say what it holds there.
+  await page.clock.runFor(2000);
+  await expect(pill).toHaveText(/^\d{1,2}:\d{2}:\d{2} [AP]M$/);
+  await expect(pill).not.toHaveAttribute('title');
 
   await page.mouse.move(box.x - 60, box.y + box.height / 3);
   await expect(pill).toHaveCount(0);

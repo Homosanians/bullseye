@@ -36,20 +36,65 @@
   bottom: 0;
   align-items: flex-end;
   justify-content: center;
-  padding: var(--space-1) 0;
+  /* The icon sits in the lane under the line (12 px), its lit ring touching the line at most. */
+  padding: 0 0 var(--border-width);
 }
 
-.mark:hover {
-  background: var(--color-surface-hover);
-}
-
+/*
+ * The 44 px target is invisible: a box across it would cut the recorded line, which runs through
+ * it. Under a mouse, with the focus, or while it is open (data-lit) only the icon lights: a thin
+ * accent ring with a soft glow, after a short pulse. The ring and the pulse keep to the icon's
+ * side of the line (the pulse grows away from it), so the line is never covered. The focus ring
+ * is the same ring, in the focus colour and a little stronger.
+ */
 .mark:focus-visible {
-  outline: 2px solid var(--color-focus-ring);
-  outline-offset: -2px;
+  outline: none;
 }
 
-.mark[aria-expanded='true'] {
-  background: var(--color-accent-subtle);
+.markIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-round);
+  transform-origin: left center;
+  transition: box-shadow var(--motion-lit) ease;
+}
+
+.mark[data-horizontal] .markIcon {
+  transform-origin: center top;
+}
+
+.mark[data-horizontal][data-lit] .markIcon {
+  box-shadow: 0 0 0 var(--border-width) var(--color-accent);
+}
+
+.mark[data-lit] .markIcon {
+  box-shadow: 0 0 0 var(--ring-lit) var(--color-accent);
+  animation: mark-lit var(--motion-lit) ease-out;
+}
+
+.mark[data-lit] .markIcon > svg {
+  filter: var(--glow-lit);
+}
+
+.mark:focus-visible .markIcon {
+  box-shadow: 0 0 0 calc(2 * var(--border-width)) var(--color-focus-ring);
+}
+
+@keyframes mark-lit {
+  50% {
+    transform: scale(1.2);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .markIcon {
+    transition: none;
+  }
+
+  .mark[data-lit] .markIcon {
+    animation: none;
+  }
 }
 
 /* The length of an event with an end: a thin line in the lane, up from its start. */
@@ -90,7 +135,8 @@
   height: 2px;
 }
 
-/* Several events in a small range: a count, and one swatch for each source they hold. */
+/* Several events in a small range: a count, and one swatch for each source they hold (its pill
+   is the icon that lights, `.markIcon`). */
 .fold {
   display: inline-flex;
   align-items: center;

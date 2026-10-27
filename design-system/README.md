@@ -410,6 +410,20 @@ A dark surface appears only in shot 9 ("add to case" panel over video): header a
 | `--space-4` | 16 px | Page padding; card padding; card header to content; gap between form rows and radio options |
 | `--space-5` | 20 px | Modal padding; modal fields to buttons |
 | `--space-6` | 24 px | Modal picture to caption |
+| `--space-row` | `--space-1` (4 px) | Between the controls of one group (Grouping and spacing) |
+| `--space-group` | `--space-5` (20 px) | Between two groups; each side of a section's divider |
+
+### Grouping and spacing
+
+Space says what belongs together. Controls that belong to one setting or one topic sit close; separate groups sit clearly further apart, so a reader sees the groups before reading a word.
+
+- **One group, tight: `--space-row` (4 px).** A group is the controls of one setting or topic: a label and its control, a control and its note, a checkbox and the slider it turns on, a switch and its note, a list of related switches. Two switches that belong together sit on their 32 px lines 4 px apart.
+- **Between groups, apart: `--space-group` (20 px).** A setting with its own label ("Labels", "Picture", "Live quality") is a group of its own, and so is a switch that is about something else. The gap between groups is always clearly larger than the gap inside one: never the same gap for both, and never a larger gap inside a group than around it.
+- **A named section: a divider and a heading.** When groups share a name ("This browser", "For everyone"), the section starts with a 1 px divider, `--space-group` above and below it, and a bold 12 px heading in the label colour, 8 px over its first group.
+- **Help** longer than one line goes into an (i) `InfoTip` after the label, as the settings rows have it; a visible note under a control is one short line, inside the control's group.
+- **No margins of their own.** Screens build the stack from the classes or components below; they do not set margins or gaps between controls.
+
+Classes in `components.css`: `.sections` > `.section` (with `.section__title`) > `.group` (with `.group__label`). React: `Sections`, `Section({title})` and `Group({label?, info?})` in `web/src/components/Grouping.tsx`; `Switch` takes `after` for the (i), as `Checkbox` does. The settings rows (`SettingRow`, 48 px rhythm) follow the same rule in a two-column form: each row is a group, and a `SettingSubheading` names a section.
 
 ### Radii, borders, shadows
 
@@ -426,6 +440,16 @@ A dark surface appears only in shot 9 ("add to case" panel over video): header a
 | Token | Value | Evidence |
 |---|---|---|
 | `--motion-switch-fade` | 150 ms | Owner's request (2026-10-25): a switch between HQ and LQ fades from the old picture to the new one, never through the tile's background. Applied as a CSS animation or transition; under `prefers-reduced-motion` the picture is swapped in one step. Not measured from references. |
+| `--motion-lit` | 200 ms | Owner's request (2026-10-27): a timeline event icon lights up on hover or focus with a short ease (the ring fades in, the icon pulses once). Under `prefers-reduced-motion` the icon is lit in one step, with no pulse. Not measured from references. |
+| `--motion-arrive` | 400 ms | Owner's request (2026-10-27): a search result that comes in while the list is open fades in and slides down a step, with no banner to click. Under `prefers-reduced-motion` it does not move. Not measured from references. |
+| `--motion-arrive-glow` | 1600 ms | The accent highlight on that result, fading out, so the change is seen; kept under reduced motion (it does not move). Not measured from references. |
+
+### Lit event icon
+
+| Token | Value | Evidence |
+|---|---|---|
+| `--ring-lit` | 1.5 px | The accent ring of a lit timeline event icon. It is the widest ring that keeps a 12 px glyph in its lane clear of the recorded line beside it. |
+| `--glow-lit` | `drop-shadow(0 0 1px accent)` | A `filter` value: the soft glow on the lit icon's glyph. One pixel, so it does not reach the line. |
 
 ### Type
 
@@ -663,7 +687,7 @@ New tokens: `--size-settings-menu 248`, `--size-settings-label 300`, `--size-set
 | `SettingRow` | `SettingRow({label, info?, badge?, reset?, labelFor: 'field' \| 'group', note?, description?, error?, marked?, path?, stacked?, children: node \| (ids) => node})`; the ids are `controlId`, `labelId`, `noteId`, `errorId`, `describedBy`, `invalid`; `StackedRows` context | Label column of 300 px with the (i) tip; the control centred in a 32 px line on the label's line; under it the row's error and a visible note only when there is something to say. `description` is read out with the control but not shown. `marked` puts an accent dot before the label (a camera's override). Stacks below 640 px and in a side panel |
 | `SettingGroup`, `SettingSubheading`, `SettingSource` | `SettingGroup({title?, description?, action?, variant: 'card' \| 'plain'})`; `SettingSource({text, onReset?, resetLabel?, resetText?})` | Rounded raised card with a bold heading and text links at its right, or a plain list (General, as in the reference's general page); a bold "Advanced" splits a list; "Default" / "Set here" / "Inherits: 30 days" / "Set for this camera" with a reset link |
 | `InfoTip` | `InfoTip({about, children, placement?})` | The (i): a button named "More about …" whose description is the tip; the tip opens on hover and focus, closes on Escape (which goes no further), and may hold several paragraphs |
-| `Switch` | `Switch({label, hideLabel?, checked, onChange})` | Pill switch, role `switch` |
+| `Switch` | `Switch({label, hideLabel?, after?, checked, onChange})` | Pill switch, role `switch`; `after` holds an (i) outside its name |
 | `NumberField` | `NumberField({label, hideLabel?, externalLabel?, value: string, onChange(text), unit?, min?, max?, step?, error?, describedBy?})` | Number with its unit inside the field and up/down steppers (out of the Tab order; the arrow keys step the spinbutton) |
 | `Select` (extended) | `leadingIcon` | Select with a caption label above and a magnifier inside |
 | `Slider` (extended) | `layout: 'stacked' \| 'inline'` | Slider with the value at the right of the track |

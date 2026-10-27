@@ -323,7 +323,7 @@ test('the track is drawn from both streams, and lost footage is a tick with its 
   ]);
 });
 
-/** The fake clock with timers too, from here on: the dwell of the hover pill is a timer. */
+/** The fake clock with timers too, from here on: the hold of a touch on the track is a timer. */
 function fakeTimers() {
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
   vi.setSystemTime(NOW);
@@ -351,7 +351,7 @@ test('the pointer on the track shows a time pill on a line, and no floating card
   expect(screen.queryByTestId('hover-pill')).toBeNull();
 });
 
-test('a rest of 700 ms on one spot adds what the track says there, and moving away hides it at once', async () => {
+test('a long rest on one spot adds nothing to the pill and gives it no tooltip, as the track already shows it', async () => {
   measure();
   scroller({ zoom: 4 });
   await screen.findAllByTestId('track');
@@ -359,36 +359,18 @@ test('a rest of 700 ms on one spot adds what the track says there, and moving aw
 
   move(100);
   act(() => {
-    vi.advanceTimersByTime(699);
+    vi.advanceTimersByTime(5000);
   });
-  expect(pill()).not.toHaveTextContent('Both qualities');
-  act(() => {
-    vi.advanceTimersByTime(1);
-  });
-  expect(pill()).toHaveTextContent('11:30:00 AM');
-  expect(pill()).toHaveTextContent('Both qualities');
+  expect(pill()).toHaveTextContent(/^11:30:00 AM$/);
+  expect(pill()).not.toHaveAttribute('title');
 
-  // A few pixels is still the same spot; more starts the count again.
-  move(103);
-  expect(pill()).toHaveTextContent('Both qualities');
-  move(110);
-  expect(pill()).not.toHaveTextContent('Both qualities');
-  act(() => {
-    vi.advanceTimersByTime(700);
-  });
-  expect(pill()).toHaveTextContent('Both qualities');
-
-  fireEvent.pointerLeave(slider());
-  expect(screen.queryByTestId('hover-pill')).toBeNull();
-  move(110);
-  expect(pill()).not.toHaveTextContent('Both qualities');
-
-  // Two hours ago, on the tick of the lost forty seconds: the reason.
+  // On the tick of the lost forty seconds, two hours ago, the pill still says the time alone.
   move(400);
   act(() => {
-    vi.advanceTimersByTime(700);
+    vi.advanceTimersByTime(5000);
   });
-  expect(pill()).toHaveTextContent('Lost: the disk was too slow');
+  expect(pill()).not.toHaveTextContent('Lost');
+  expect(pill()).not.toHaveAttribute('title');
 });
 
 test('a press held on the track for 700 ms shows the same pill on touch', async () => {
@@ -402,8 +384,7 @@ test('a press held on the track for 700 ms shows the same pill on touch', async 
   act(() => {
     vi.advanceTimersByTime(700);
   });
-  expect(pill()).toHaveTextContent('11:30:00 AM');
-  expect(pill()).toHaveTextContent('Both qualities');
+  expect(pill()).toHaveTextContent(/^11:30:00 AM$/);
   fireEvent.pointerUp(slider(), { pointerId: 2, pointerType: 'touch' });
   expect(screen.queryByTestId('hover-pill')).toBeNull();
 });
@@ -426,18 +407,14 @@ test('a press held to look does not seek when it is let go; a quick tap does', a
   expect(onPlayAt).toHaveBeenCalledTimes(1);
 });
 
-test('the pill, its words and the lit bar follow the view when the wheel moves it under a resting pointer', async () => {
+test('the pill and the lit bar follow the view when the wheel moves it under a resting pointer', async () => {
   measure();
   scroller({ zoom: 4 });
   await screen.findAllByTestId('track');
   fakeTimers();
 
   move(100);
-  act(() => {
-    vi.advanceTimersByTime(700);
-  });
   expect(pill()).toHaveTextContent('11:30:00 AM');
-  expect(pill()).toHaveTextContent('Both qualities');
 
   // 180 pixels down the scale is 54 minutes into the past: the pointer has not moved.
   fireEvent.wheel(slider(), { deltaY: 180 });
@@ -460,19 +437,6 @@ test('the pill goes to the other side of its line at the ends of the scale', asy
   expect(pill()).toHaveAttribute('data-side', 'before');
   move(300);
   expect(pill()).toHaveAttribute('data-side', 'before');
-});
-
-test('the pill carries its whole text as its title', async () => {
-  measure();
-  scroller({ zoom: 4 });
-  await screen.findAllByTestId('track');
-  fakeTimers();
-
-  move(100);
-  act(() => {
-    vi.advanceTimersByTime(700);
-  });
-  expect(pill()).toHaveAttribute('title', '11:30:00 AM, Both qualities');
 });
 
 test('the segment under the pointer brightens, and the pill goes to the other side of the playhead', async () => {
@@ -555,24 +519,6 @@ test('while coverage loads the track is a skeleton, and the real track replaces 
   slow.release();
   await screen.findAllByTestId('track');
   expect(screen.queryAllByTestId('skeleton')).toHaveLength(0);
-});
-
-test('the pill on a loading span says Loading after a rest', () => {
-  measure();
-  const slow = slowCoverage();
-  render(
-    <ApiContext value={createApiClient({ fetch: slow.fetch })}>
-      <TimeScroller deviceId="gate" zoom={4} />
-    </ApiContext>,
-  );
-  fakeTimers();
-
-  move(100);
-  act(() => {
-    vi.advanceTimersByTime(700);
-  });
-  expect(pill()).toHaveTextContent('11:30:00 AM');
-  expect(pill()).toHaveTextContent('Loading…');
 });
 
 test('coverage is asked for the view and one view above it, never past now', async () => {

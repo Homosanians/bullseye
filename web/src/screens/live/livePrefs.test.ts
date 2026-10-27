@@ -18,7 +18,7 @@ afterEach(() => {
 
 test('a fresh browser has auto columns and the grid', async () => {
   const { getLivePrefs } = await load();
-  expect(getLivePrefs()).toEqual({ columns: 'auto', list: false });
+  expect(getLivePrefs()).toEqual({ columns: 'auto', list: false, thumbs: 'left' });
 });
 
 test('the choice survives a reload', async () => {
@@ -29,18 +29,32 @@ test('the choice survives a reload', async () => {
   expect(window.localStorage.getItem('bullseye.liveListMode')).toBe('1');
 
   const after = await load();
-  expect(after.getLivePrefs()).toEqual({ columns: 4, list: true });
+  expect(after.getLivePrefs()).toEqual({ columns: 4, list: true, thumbs: 'left' });
 
   after.setLivePrefs({ columns: 'auto', list: false });
   const again = await load();
-  expect(again.getLivePrefs()).toEqual({ columns: 'auto', list: false });
+  expect(again.getLivePrefs()).toEqual({ columns: 'auto', list: false, thumbs: 'left' });
+});
+
+test('the other cameras sit on the left until the browser keeps the bottom', async () => {
+  const before = await load();
+  expect(before.getLivePrefs().thumbs).toBe('left');
+  before.setLivePrefs({ thumbs: 'bottom' });
+  expect(window.localStorage.getItem('bullseye.liveThumbs')).toBe('bottom');
+
+  const after = await load();
+  expect(after.getLivePrefs().thumbs).toBe('bottom');
+
+  window.localStorage.setItem('bullseye.liveThumbs', 'top');
+  const odd = await load();
+  expect(odd.getLivePrefs().thumbs).toBe('left');
 });
 
 test('a stored value that is not a choice reads as auto', async () => {
   window.localStorage.setItem('bullseye.liveColumns', '9');
   window.localStorage.setItem('bullseye.liveListMode', 'yes');
   const { getLivePrefs } = await load();
-  expect(getLivePrefs()).toEqual({ columns: 'auto', list: false });
+  expect(getLivePrefs()).toEqual({ columns: 'auto', list: false, thumbs: 'left' });
 });
 
 test('storage that refuses gives auto and grid and breaks nothing', async () => {
@@ -51,10 +65,10 @@ test('storage that refuses gives auto and grid and breaks nothing', async () => 
     throw new Error('blocked');
   });
   const { getLivePrefs, setLivePrefs, useLivePrefs } = await load();
-  expect(getLivePrefs()).toEqual({ columns: 'auto', list: false });
+  expect(getLivePrefs()).toEqual({ columns: 'auto', list: false, thumbs: 'left' });
 
   const { result } = renderHook(() => useLivePrefs());
-  expect(result.current[0]).toEqual({ columns: 'auto', list: false });
+  expect(result.current[0]).toEqual({ columns: 'auto', list: false, thumbs: 'left' });
   // The page still holds the choice for as long as it is open.
   act(() => {
     setLivePrefs({ columns: 2 });

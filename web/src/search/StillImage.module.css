@@ -50,17 +50,25 @@
   object-fit: cover;
 }
 
-/* "Picture from …": the keyframe is from another second than the moment asked. */
+/*
+ * "Picture from …": the keyframe is from another second than the moment asked. Its time sits in a
+ * chip at the bottom right, drawn as the kind's chip of a result card. A parent with its own chip
+ * in that corner lifts it with `--still-caption-bottom`; one with a chip on the same line keeps it
+ * to its half with `--still-caption-max`.
+ */
 .stillCaption {
   position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 0;
+  right: var(--space-1-5);
+  bottom: var(--still-caption-bottom, var(--space-1-5));
+  box-sizing: border-box;
+  max-width: var(--still-caption-max, calc(100% - 2 * var(--space-1-5)));
   overflow: hidden;
-  padding: var(--space-0-5) var(--space-1);
-  background: var(--color-surface-inverse-soft);
-  color: var(--color-text-on-inverse);
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-raised);
+  color: var(--color-text-primary);
   font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
 }

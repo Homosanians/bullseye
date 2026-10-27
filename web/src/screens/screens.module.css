@@ -535,6 +535,14 @@
 }
 
 /*
+ * A number chosen under Columns (View options): exactly that many, at every width. Live has
+ * already capped it to what fits the grid (D4), so the width rules below give way to it.
+ */
+.liveGrid[data-columns] {
+  grid-template-columns: repeat(var(--live-columns), minmax(0, 1fr));
+}
+
+/*
  * The thumbnail card of the reference, 16:9: the shape of most sub streams. A stream of
  * another shape is letterboxed, never cropped.
  */
@@ -1615,6 +1623,47 @@ a.cardStorage:hover {
   left: calc(var(--size-rail) + var(--live-thumbs) + 2 * var(--live-gap));
 }
 
+/*
+ * Other cameras on the bottom (View options, this browser): the list is a strip under the time
+ * scroller and the picture, with the View options above it, and the strip itself scrolls
+ * sideways, as the stacked view has it. Live sets data-thumbs on the wide layout only. The room
+ * at the bottom: the page's padding, the strip, the header over it and the gap to the picture.
+ */
+.liveStagedPage[data-thumbs='bottom'] {
+  --strip-height: var(--size-strip);
+  --strip-room: calc(
+    var(--strip-height) + var(--size-control) + var(--space-2) + 2 * var(--live-gap)
+  );
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+.liveStagedPage[data-thumbs='bottom'] .liveMain {
+  width: auto;
+  overflow: visible;
+}
+
+.liveStagedPage[data-thumbs='bottom'] .thumbList {
+  flex-direction: row;
+  height: var(--strip-height);
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.liveStagedPage[data-thumbs='bottom'] .thumbList > li {
+  flex: 0 0 var(--size-strip-tile);
+}
+
+.liveStagedPage[data-thumbs='bottom'] .scroller {
+  bottom: var(--strip-room);
+  left: calc(var(--size-rail) + var(--live-gap));
+}
+
+.liveStagedPage[data-thumbs='bottom'] .tileStaged {
+  bottom: var(--strip-room);
+  left: calc(var(--size-rail) + var(--live-scroller) + 2 * var(--live-gap));
+}
+
 .thumbList {
   display: flex;
   flex-direction: column;
@@ -2261,15 +2310,15 @@ a.cardStorage:hover {
 }
 
 /*
- * The scale and, when it is open, the strip of event pictures: beside a standing scale (the
+ * The scale and, when it is open, the strip of event pictures: right of a standing scale (the
  * scroller grows by the strip's width and pushes the picture over), under one on its side (it
  * pushes what is below down). The strip has the scale's length, so its pictures sit at the times
- * the scale shows.
+ * the scale shows. No gap: the strip's own gutter starts at the scale, where its marks are, so
+ * that the lines to the pictures start there too.
  */
 .scrollerTrackRow {
   display: flex;
   flex: 1;
-  gap: var(--space-1);
   min-width: 0;
   min-height: 160px;
 }
@@ -2280,16 +2329,18 @@ a.cardStorage:hover {
 
 .scroller[data-horizontal] .scrollerTrackRow {
   grid-area: scale;
-  flex-direction: column-reverse;
+  flex-direction: column;
   min-height: 0;
 }
 
 /*
- * A standing scroller with its strip open is wider by the strip (96 px, `STRIP_THUMB_PX`) and its
- * gap; the staged picture and the folded cards, placed by the same width, keep clear of it.
+ * A standing scroller with its strip open is wider by the strip: its gutter (40 px,
+ * `--strip-gutter` in timeline/eventPictures.module.css) and its pictures (96 px,
+ * `STRIP_THUMB_PX`); the staged picture and the folded cards, placed by the same width, keep
+ * clear of it.
  */
 .livePage:has(.scroller[data-strip]:not([data-horizontal])) {
-  --live-scroller: calc(128px + 96px + var(--space-1));
+  --live-scroller: calc(128px + 40px + 96px);
 }
 
 .scroller[data-horizontal] .scrollerScaleHost {
@@ -2510,8 +2561,8 @@ a.cardStorage:hover {
 /*
  * What the pointer on the track is told, in the scroller itself: a thin line across it at the
  * pointer, with a small pill on the line (an outline, quieter than the playhead's blue one) that
- * says the time and, after a rest, what the track holds there. It keeps to the playhead's other
- * side (data-side) and never covers its pill.
+ * says the time there; what the track holds is its own thickness and shade. It keeps to the
+ * playhead's other side (data-side) and never covers its pill.
  */
 .scrollerHover {
   position: absolute;
@@ -2547,20 +2598,15 @@ a.cardStorage:hover {
   top: var(--space-0-5);
 }
 
-/* A long line is cut with an ellipsis, inside the scroller; the whole of it is the pill's title. */
+/* A long time is cut with an ellipsis, inside the scroller. */
 .scrollerHoverPill {
   box-sizing: border-box;
   max-width: calc(100% - 2 * var(--space-1));
 }
 
-.scrollerHoverTime,
-.scrollerHoverWords {
+.scrollerHoverTime {
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.scrollerHoverWords {
-  color: var(--color-text-secondary);
 }
 
 .scrollerHead {
