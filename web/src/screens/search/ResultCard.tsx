@@ -3,6 +3,7 @@ import { Icon } from '../../components/Icon';
 import { EventGlyph } from '../../events/EventGlyph';
 import { isMarkSource, kindLook } from '../../events/eventKinds';
 import { StillImage } from '../../search/StillImage';
+import { useEventStill } from '../../search/useStill';
 import { formatClock } from '../../time/boxTime';
 import type { ResultProps } from './ResultRow';
 import { accessOf, durationWords, kindWords, shortNoPlay } from './searchWords';
@@ -16,6 +17,7 @@ import styles from './search.module.css';
 export function ResultCard({ hit, cameraName, onOpen, tag }: ResultProps) {
   const { event, details } = hit;
   const access = accessOf(hit);
+  const still = useEventStill(event);
   const look =
     tag === null && isMarkSource(event.source) ? kindLook(event.source, event.kind) : null;
   const start = Date.parse(event.start);
@@ -34,7 +36,7 @@ export function ResultCard({ hit, cameraName, onOpen, tag }: ResultProps) {
   const picture = (
     <span className={styles.cardPicture}>
       {access === 'play' ? (
-        <StillImage cameraName={cameraName} time={time} />
+        <StillImage cameraName={cameraName} time={time} still={still} />
       ) : (
         <span className={styles.cardNoPicture} aria-hidden="true">
           <Icon icon={access === 'no-camera' ? Server : VideoOff} />

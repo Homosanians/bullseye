@@ -1,7 +1,7 @@
 /*
  * The mock's Phase 1c routes: event search and footage days. The still is a JPEG and the mock
- * serves none: `footageStillUrl` gives the address, and the still loader is handed a fetch that
- * refuses, so a result shows its camera and time only. Kept apart from mock.ts as mockPhase1b.ts
+ * serves none here: `footageStillUrl` gives the address, and the still loader is handed a fetch
+ * that draws a picture in memory (`search/mockStills.ts`). Kept apart from mock.ts as mockPhase1b.ts
  * is. All data is made up, from a fixed seed (no `Math.random`).
  *
  * Failure conventions for tests and the gallery:

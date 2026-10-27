@@ -5,6 +5,7 @@ using Bullseye.Control.Domain.Notifications;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Events;
 using Bullseye.Control.Host.Hosting;
+using Bullseye.Control.Host.Stills;
 using Bullseye.Control.Host.Store;
 
 namespace Bullseye.Control.Host.Notifications;
@@ -59,6 +60,15 @@ public sealed class NotificationDispatcher : BackgroundService
     private readonly Counter<long> _failed;
     private IDisposable? _subscription;
 
+    /// <summary>Whether a camera event's still can be made now; null: notices carry no picture.</summary>
+    private readonly IStillReadiness? _stills;
+
+    /// <summary>
+    /// The longest a notice waits to learn whether its still is ready: past it, it goes without a picture. The answer is the
+    /// media core's place of a keyframe, which is quick; the notice is never held back for longer than this.
+    /// </summary>
+    public static readonly TimeSpan StillReadyLimit = TimeSpan.FromSeconds(1);
+
     public NotificationDispatcher(
         IEventBus bus,
         NotificationStore store,
@@ -69,8 +79,10 @@ public sealed class NotificationDispatcher : BackgroundService
         IEnumerable<INotificationChannel> channels,
         TimeProvider time,
         ILoggerFactory loggers,
-        Meter meter)
+        Meter meter,
+        IStillReadiness? stills = null)
     {
+        _stills = stills;
         ArgumentNullException.ThrowIfNull(bus);
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(accounts);
@@ -131,7 +143,7 @@ public sealed class NotificationDispatcher : BackgroundService
         string phase = NoticeTexts.PhaseName(change.Phase);
 
         // Built before any row is taken in the delivery log: a failure here strands nothing in "sending".
-        Notice baseNotice = BuildNotice(trigger, e, change.Phase, folded: 0);
+        Notice baseNotice = await BuildNoticeAsync(trigger, e, change.Phase, cancellation).ConfigureAwait(false);
         foreach (UserRecord user in _accounts.ListUsers())
         {
             cancellation.ThrowIfCancellationRequested();
@@ -214,7 +226,7 @@ public sealed class NotificationDispatcher : BackgroundService
 
             // The words first, then the row is taken again: a restart in the middle of the send never repeats it, and a failure
             // while building the words leaves the row pending.
-            Notice notice = BuildNotice(trigger, e, phase, folded: 0);
+            Notice notice = await BuildNoticeAsync(trigger, e, phase, cancellation).ConfigureAwait(false);
             _store.FinishDelivery(due.EventId, due.Phase, due.UserId, due.Channel, DeliveryStates.Sending, null);
             await DeliverAsync(user, channel, notice, due.Attempts, cancellation).ConfigureAwait(false);
         }
@@ -284,11 +296,28 @@ public sealed class NotificationDispatcher : BackgroundService
         return rule is not null;
     }
 
-    private Notice BuildNotice(string trigger, BoxEvent e, EventPhase phase, int folded)
+    /// <summary>
+    /// The words of the notice and, for a camera event, its picture: the still of <see cref="StillMoment"/> when its segment is
+    /// closed. Not ready, not known within <see cref="StillReadyLimit"/>, or nothing to ask: the notice goes without one.
+    /// </summary>
+    private async Task<Notice> BuildNoticeAsync(string trigger, BoxEvent e, EventPhase phase, CancellationToken cancellation)
     {
         string cameraName = e.CameraId is { } id ? _cameras.Find(id)?.Name ?? "A camera" : string.Empty;
         EffectiveSettings settings = _settings.ResolveGlobal().Settings;
-        return NoticeTexts.For(trigger, e, phase, cameraName, settings.TimeZone, settings.TimeClockFormat, folded);
+        Notice notice = NoticeTexts.For(trigger, e, phase, cameraName, settings.TimeZone, settings.TimeClockFormat, folded: 0);
+        if (!NotificationTriggers.IsCameraEvent(trigger) || e.CameraId is not { } camera || _stills is null)
+        {
+            return notice;
+        }
+
+        using var limit = new CancellationTokenSource(StillReadyLimit, _time);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation, limit.Token);
+        Task<bool> asked = _stills.IsReadyAsync(camera, StillMoment.Of(e.StartUtc, e.EndUtc), linked.Token);
+        // The limit holds even for an answer that does not heed its token.
+        Task first = await Task.WhenAny(asked, Task.Delay(StillReadyLimit, _time, linked.Token)).ConfigureAwait(false);
+        cancellation.ThrowIfCancellationRequested();
+        bool ready = first == asked && asked.IsCompletedSuccessfully && asked.Result;
+        return NoticeTexts.WithStill(notice, e, ready);
     }
 
     /// <summary>One try, no delivery row: a summary is best effort and never retried.</summary>

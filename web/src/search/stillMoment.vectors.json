@@ -1,0 +1,48 @@
+{
+  "about": "The moment an event's still is of (stillMomentOf in web/src/search/stills.ts, StillMoment in Bullseye.Control.Domain). Both sides check this table. Times are Unix milliseconds; end null is an open event.",
+  "vectors": [
+    {
+      "name": "a long event",
+      "start": 1792836000000,
+      "end": 1792836060000,
+      "moment": 1792836002000
+    },
+    { "name": "an open event", "start": 1792836000000, "end": null, "moment": 1792836002000 },
+    {
+      "name": "exactly four seconds",
+      "start": 1792836000000,
+      "end": 1792836004000,
+      "moment": 1792836002000
+    },
+    {
+      "name": "just under four seconds: the middle",
+      "start": 1792836000000,
+      "end": 1792836003999,
+      "moment": 1792836001999
+    },
+    {
+      "name": "three seconds: the middle",
+      "start": 1792836000000,
+      "end": 1792836003000,
+      "moment": 1792836001500
+    },
+    {
+      "name": "an odd millisecond length rounds down",
+      "start": 1792836000000,
+      "end": 1792836000001,
+      "moment": 1792836000000
+    },
+    {
+      "name": "an instant: its own time",
+      "start": 1792836000000,
+      "end": 1792836000000,
+      "moment": 1792836000000
+    },
+    {
+      "name": "an end before the start: its start",
+      "start": 1792836000000,
+      "end": 1792835990000,
+      "moment": 1792836000000
+    }
+  ]
+}

@@ -1,9 +1,35 @@
-import { render } from '@testing-library/react';
-import { expect, test } from 'vitest';
+import { act, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { STILL_ASPECT_RATIO, StillImage } from './StillImage';
+import { STILL_AT_HEADER, StillLoader, StillLoaderContext, type StillFetch } from './stills';
+
+beforeEach(() => {
+  vi.stubGlobal(
+    'URL',
+    Object.assign(URL, { createObjectURL: () => 'blob:still', revokeObjectURL: () => undefined }),
+  );
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+function withLoader(fetch: StillFetch, node: React.ReactNode) {
+  return render(<StillLoaderContext value={new StillLoader({ fetch })}>{node}</StillLoaderContext>);
+}
+
+const answer = (status: number, headers: Record<string, string> = {}) =>
+  Promise.resolve({
+    status,
+    headers: { get: (name: string) => headers[name] ?? null },
+    blob: () => Promise.resolve(new Blob(['jpeg'])),
+  });
 
 test('the slot shows the camera and the time until the picture is ready and keeps its size', () => {
-  const { container } = render(<StillImage cameraName="Gate" time="3:05:12 PM" />);
+  const { container } = withLoader(
+    () => new Promise(() => undefined),
+    <StillImage cameraName="Gate" time="3:05:12 PM" still={{ url: '/s', atMs: 0 }} />,
+  );
   const slot = container.querySelector<HTMLElement>('[data-still]');
   expect(slot).not.toBeNull();
   expect(slot).toHaveAttribute('data-still', 'empty');
@@ -14,4 +40,106 @@ test('the slot shows the camera and the time until the picture is ready and keep
   expect(STILL_ASPECT_RATIO).toBe('16 / 9');
   // Decorative: the row around it says the same in words.
   expect(slot).toHaveAttribute('aria-hidden', 'true');
+});
+
+test('the slot without a picture is read out with the camera, the time and the reason', async () => {
+  withLoader(
+    () => answer(404),
+    <StillImage cameraName="Gate" time="3:05:12 PM" still={{ url: '/s', atMs: 0 }} />,
+  );
+  const slot = await screen.findByRole('img', {
+    name: 'Gate at 3:05:12 PM. No recording at this time',
+  });
+  expect(slot).toHaveTextContent('No recording at this time');
+  expect(slot.style.aspectRatio).toBe('16 / 9');
+});
+
+test('the picture names the camera and the time and keeps the slot size', async () => {
+  const { container } = withLoader(
+    () => answer(200, { [STILL_AT_HEADER]: '5000' }),
+    <StillImage
+      cameraName="Gate"
+      time="3:05:12 PM"
+      still={{ url: '/s', atMs: 5000 }}
+      words={(ms) => String(ms)}
+    />,
+  );
+  const picture = await screen.findByRole('img', { name: 'Gate at 3:05:12 PM' });
+  expect(picture).toHaveAttribute('src', 'blob:still');
+  expect(container.querySelector('[data-still]')).toHaveStyle({ aspectRatio: '16 / 9' });
+  // The keyframe is the moment asked: no caption.
+  expect(screen.queryByText(/Picture from/)).toBeNull();
+});
+
+test('a picture the loader let go while its slot was away is asked again when the slot is back', async () => {
+  const observers: ((near: boolean) => void)[] = [];
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      constructor(private readonly callback: (entries: { isIntersecting: boolean }[]) => void) {
+        observers.push((near) => {
+          this.callback([{ isIntersecting: near }]);
+        });
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  let made = 0;
+  vi.stubGlobal(
+    'URL',
+    Object.assign(URL, {
+      createObjectURL: () => `blob:still-${String(++made)}`,
+      revokeObjectURL: () => undefined,
+    }),
+  );
+  const asked: string[] = [];
+  // One picture kept: asking for another evicts and revokes the slot's.
+  const loader = new StillLoader({
+    fetch: (url) => {
+      asked.push(url);
+      return answer(200);
+    },
+    keep: 1,
+  });
+  render(
+    <StillLoaderContext value={loader}>
+      <StillImage cameraName="Gate" time="3:05:12 PM" still={{ url: '/a', atMs: 0 }} />
+    </StillLoaderContext>,
+  );
+  const near = (on: boolean) => {
+    act(() => {
+      for (const observer of observers) observer(on);
+    });
+  };
+  near(true);
+  expect(await screen.findByRole('img', { name: 'Gate at 3:05:12 PM' })).toHaveAttribute(
+    'src',
+    'blob:still-1',
+  );
+  near(false);
+  await act(async () => {
+    await loader.load('/b', new AbortController().signal);
+  });
+  near(true);
+  await waitFor(() => {
+    expect(screen.getByRole('img', { name: 'Gate at 3:05:12 PM' })).toHaveAttribute(
+      'src',
+      'blob:still-3',
+    );
+  });
+  expect(asked).toEqual(['/a', '/b', '/a']);
+});
+
+test('a picture from another second than the one asked says when it is from', async () => {
+  withLoader(
+    () => answer(200, { [STILL_AT_HEADER]: '3000' }),
+    <StillImage
+      cameraName="Gate"
+      time="3:05:12 PM"
+      still={{ url: '/s', atMs: 5000 }}
+      words={(ms) => `t${String(ms)}`}
+    />,
+  );
+  expect(await screen.findByText('Picture from t3000')).toBeInTheDocument();
 });

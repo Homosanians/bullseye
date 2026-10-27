@@ -15,7 +15,9 @@ import {
   groupWords,
   kindLabelsInGroup,
 } from '../../events/eventWords';
-import { playFromMs, skewWords } from '../../events/playFrom';
+import { EVENT_LEAD_IN_MS, playFromMs, skewWords } from '../../events/playFrom';
+import { EventPreview } from './EventPreview';
+import { PREVIEW_ID, usePreview } from './usePreview';
 import { type ScaleView } from '../timeScale';
 import type { ZoneClock } from '../zoneClock';
 import styles from './eventMarks.module.css';
@@ -84,6 +86,8 @@ interface EventMarksProps {
   closeKey: string;
   /** "Play from here": the moment to play from, the lead-in taken off already. */
   onPlay: (timeMs: number) => void;
+  /** The camera's effective pre-roll (ms): an event plays from its start less this. */
+  leadInMs?: number;
   /** The scale: where the focus goes when what it was on is gone. */
   scale: RefObject<HTMLElement | null>;
 }
@@ -106,8 +110,10 @@ export function EventMarks({
   cameraName,
   closeKey,
   onPlay,
+  leadInMs = EVENT_LEAD_IN_MS,
   scale,
 }: EventMarksProps) {
+  const preview = usePreview(closeKey);
   const marks = useMemo(
     () => foldMarks(events, view, height, now),
     // `view` is made of its top and zoom.
@@ -170,8 +176,15 @@ export function EventMarks({
                 aria-label={markName(mark, clock)}
                 aria-haspopup="dialog"
                 aria-expanded={open?.ids.includes(first.id) ?? false}
+                aria-describedby={preview.shownFor(mark.key) ? PREVIEW_ID : undefined}
                 style={style}
+                {...preview.handlers(mark.key, mark.events)}
                 onClick={(event) => {
+                  if (preview.swallowClick()) {
+                    event.preventDefault();
+                    return;
+                  }
+                  preview.hide();
                   const same = open?.ids[0] === first.id;
                   setOpen(
                     same
@@ -198,6 +211,22 @@ export function EventMarks({
           );
         })}
       </div>
+      {preview.state !== null && open === null && (
+        <EventPreview
+          id={PREVIEW_ID}
+          events={preview.state.events}
+          cameraName={cameraName}
+          clock={clock}
+          anchor={preview.state.anchor}
+          onPlay={(event) => {
+            preview.hide();
+            onPlay(playFromMs(Date.parse(event.start), leadInMs));
+            scale.current?.focus();
+          }}
+          onPointerEnter={preview.keep}
+          onPointerLeave={preview.leave}
+        />
+      )}
       {open !== null && shown.length > 0 && (
         <ScrollerPopover
           title={shown.length === 1 ? 'Camera event' : `${String(shown.length)} camera events`}
@@ -237,7 +266,7 @@ export function EventMarks({
                     onClick={() => {
                       setOpen(null);
                       // A few seconds before the event, as search plays it (`playFrom.ts`).
-                      onPlay(playFromMs(startMs));
+                      onPlay(playFromMs(startMs, leadInMs));
                       // The popover is gone and the picture moves: the focus stays with the scale.
                       scale.current?.focus();
                     }}

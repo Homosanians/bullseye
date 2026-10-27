@@ -1,0 +1,147 @@
+/*
+ * The pictures of camera events on the time scroller: the preview a mark shows on hover, focus or
+ * a long press, and the strip of pictures the scroller opens beside (or under) its scale. The
+ * stills are the box's JPEGs (search/StillImage); nothing here moves, so reduced motion has
+ * nothing to take away.
+ */
+
+.preview {
+  position: fixed;
+  z-index: 100;
+  box-sizing: border-box;
+  width: 208px;
+  max-width: calc(100vw - 2 * var(--space-2));
+  padding: var(--space-1-5);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-popover);
+  color: var(--color-text-primary);
+}
+
+.previewPlay {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.previewKind {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-bold);
+}
+
+.previewMore {
+  color: var(--color-text-secondary);
+  font-weight: normal;
+}
+
+.previewTime {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+/*
+ * The strip: a column beside a standing scale, a row under a scale on its side. Its pictures lie
+ * at the times of their events, along the scale, and never overlap.
+ */
+.pictureStrip {
+  position: relative;
+  flex: none;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.pictureStrip:not([data-horizontal]) {
+  width: var(--strip-thumb-width);
+}
+
+.pictureStrip[data-horizontal] {
+  height: calc(var(--strip-thumb-width) * 9 / 16);
+}
+
+.pictureThumb {
+  position: absolute;
+  box-sizing: border-box;
+  display: block;
+  width: var(--strip-thumb-width);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  cursor: pointer;
+}
+
+.pictureStrip:not([data-horizontal]) .pictureThumb {
+  left: 0;
+}
+
+.pictureStrip[data-horizontal] .pictureThumb {
+  top: 0;
+}
+
+.pictureThumb:hover {
+  outline: 2px solid var(--color-text-secondary);
+  outline-offset: -2px;
+}
+
+.pictureThumb:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
+.pictureThumbStill {
+  pointer-events: none;
+}
+
+/* "+N": the events hidden behind this picture, where they would have overlapped it. */
+.pictureMore {
+  position: absolute;
+  top: var(--space-0-5);
+  right: var(--space-0-5);
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-round);
+  background: var(--color-surface-inverse-soft);
+  color: var(--color-text-on-inverse);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+  pointer-events: none;
+}
+
+/* The chevron that opens and closes the strip, beside the legend of the marks. */
+.pictureToggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.pictureToggle:hover {
+  background: var(--color-surface-hover);
+}
+
+.pictureToggle:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
+.pictureToggle[aria-expanded='true'] {
+  color: var(--color-accent);
+}

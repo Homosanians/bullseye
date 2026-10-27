@@ -5,6 +5,7 @@ using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Notifications;
 using Bullseye.Control.Host.Events;
 using Bullseye.Control.Host.Notifications;
+using Bullseye.Control.Host.Stills;
 using Bullseye.Control.Host.Store;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -50,7 +51,7 @@ public sealed class NotificationDispatcherTests
     private static string AdminId(ControlHostFixture host) =>
         host.Services.GetRequiredService<AccountStore>().ListUsers().Single(user => user.Role == Role.Admin).Id;
 
-    private static NotificationDispatcher NewDispatcher(ControlHostFixture host) => new(
+    private static NotificationDispatcher NewDispatcher(ControlHostFixture host, IStillReadiness? stills = null) => new(
         host.Services.GetRequiredService<IEventBus>(),
         host.Services.GetRequiredService<NotificationStore>(),
         host.Services.GetRequiredService<AccountStore>(),
@@ -60,7 +61,8 @@ public sealed class NotificationDispatcherTests
         host.Services.GetServices<INotificationChannel>(),
         host.Services.GetRequiredService<TimeProvider>(),
         host.Services.GetRequiredService<ILoggerFactory>(),
-        host.Services.GetRequiredService<Meter>());
+        host.Services.GetRequiredService<Meter>(),
+        stills);
 
     /// <summary>An event that started now, in the log (a retry reads it from there).</summary>
     private static BoxEvent Raise(ControlHostFixture host, string kind, string? camera, string message = "Something happened.")
@@ -592,6 +594,55 @@ public sealed class NotificationDispatcherTests
         Assert.Equal("#/devices/gate", notice.Path);
         Assert.Equal("onvif_profile_m.person", notice.Trigger);
         Assert.DoesNotContain(yardOnly.Id, push.Calls.Select(call => call.UserId));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_camera_event_push_carries_the_still_of_its_best_moment_once_its_segment_is_closed(bool closed)
+    {
+        var push = new FakeNotificationChannel("push");
+        await using ControlHostFixture host = await HostAsync(push);
+        var stills = new FakeStillReadiness(closed);
+        NotificationDispatcher dispatcher = NewDispatcher(host, stills);
+        BoxEvent person = RaiseCameraEvent(host, "onvif_profile_m", "person", "gate");
+
+        await HandleAsync(dispatcher, person);
+
+        long moment = StillMoment.Of(person.StartUtc, person.EndUtc);
+        Assert.Equal([("gate", moment)], stills.Asked);
+        Notice notice = push.Calls.Single(call => call.UserId == AdminId(host)).Notice;
+        Assert.Equal(closed ? $"api/v1/devices/gate/footage/still?at={moment}&stream=sub" : null, notice.Image);
+        // Not ready yet: the notice goes all the same, without the picture.
+        Assert.Equal("Gate: person", notice.Title);
+    }
+
+    [Fact]
+    public async Task A_system_notice_never_asks_for_a_still()
+    {
+        var push = new FakeNotificationChannel("push");
+        await using ControlHostFixture host = await HostAsync(push);
+        var stills = new FakeStillReadiness(true);
+
+        await HandleAsync(NewDispatcher(host, stills), Raise(host, SystemEventKinds.CameraOffline, "gate"));
+
+        Assert.Empty(stills.Asked);
+        Assert.All(push.Calls, call => Assert.Null(call.Notice.Image));
+    }
+
+    private sealed class FakeStillReadiness(bool ready) : IStillReadiness
+    {
+        public List<(string Camera, long AtMs)> Asked { get; } = [];
+
+        public Task<bool> IsReadyAsync(string cameraId, long atMs, CancellationToken cancellation)
+        {
+            lock (Asked)
+            {
+                Asked.Add((cameraId, atMs));
+            }
+
+            return Task.FromResult(ready);
+        }
     }
 
     [Fact]

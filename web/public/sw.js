@@ -33,6 +33,22 @@ function text(value) {
   return typeof value === 'string' && value !== '' ? value : null;
 }
 
+/*
+ * The picture of a camera event: the box's still, an address relative to the app. The browser
+ * fetches it with the session's cookie (a same-origin request of this worker), so it is resolved
+ * against the scope and kept only when it stays on this origin: the worker asks nothing of any
+ * other.
+ */
+function stillAddress(relative) {
+  if (!relative) return null;
+  try {
+    const url = new URL(relative, self.registration.scope);
+    return url.origin === new URL(self.registration.scope).origin ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
 self.addEventListener('push', (event) => {
   const payload = readPayload(event);
   const title = (payload && text(payload.title)) || FALLBACK_TITLE;
@@ -44,6 +60,8 @@ self.addEventListener('push', (event) => {
   };
   const tag = payload && text(payload.eventId);
   if (tag) options.tag = tag;
+  const image = stillAddress(payload && text(payload.image));
+  if (image) options.image = image;
   event.waitUntil(self.registration.showNotification(title, options));
 });
 

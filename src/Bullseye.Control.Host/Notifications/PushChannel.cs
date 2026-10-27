@@ -85,8 +85,9 @@ public sealed class PushChannel(PushSubscriptionStore subscriptions, IPushSender
     }
 
     /// <summary>
-    /// The payload the service worker shows: <c>{"v":1,"title","body","path","eventId","at"}</c> as UTF-8 JSON, the body cut
-    /// (and ended with "…") until it fits in <see cref="WebPushCrypto.MaxPlaintextBytes"/>.
+    /// The payload the service worker shows: <c>{"v":1,"title","body","path","eventId","at"}</c> as UTF-8 JSON, with
+    /// <c>"image"</c> (the notice's still, relative to the app) when it has one, fitted in <see cref="WebPushCrypto.MaxPlaintextBytes"/>:
+    /// the picture goes first, then the body is cut (and ended with "…"), then the title.
     /// </summary>
     public static byte[] PayloadFor(Notice notice)
     {
@@ -94,6 +95,13 @@ public sealed class PushChannel(PushSubscriptionStore subscriptions, IPushSender
         if (Serialize(notice, notice.Title, notice.Body) is { } whole)
         {
             return whole;
+        }
+
+        // The words matter more than the picture: a payload that is too long goes without it before any word is cut.
+        notice = notice with { Image = null };
+        if (Serialize(notice, notice.Title, notice.Body) is { } withoutImage)
+        {
+            return withoutImage;
         }
 
         // The longest start of the body that fits: the fit only gets worse with length, so search for it.
@@ -148,17 +156,10 @@ public sealed class PushChannel(PushSubscriptionStore subscriptions, IPushSender
 
     private static byte[]? Serialize(Notice notice, string title, string body)
     {
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(
-            new
-            {
-                v = 1,
-                title,
-                body,
-                path = notice.Path,
-                eventId = notice.EventId,
-                at = notice.AtUtc.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
-            },
-            PayloadJson);
+        string at = notice.AtUtc.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
+        byte[] bytes = notice.Image is { } image
+            ? JsonSerializer.SerializeToUtf8Bytes(new { v = 1, title, body, path = notice.Path, eventId = notice.EventId, at, image }, PayloadJson)
+            : JsonSerializer.SerializeToUtf8Bytes(new { v = 1, title, body, path = notice.Path, eventId = notice.EventId, at }, PayloadJson);
         return bytes.Length <= WebPushCrypto.MaxPlaintextBytes ? bytes : null;
     }
 

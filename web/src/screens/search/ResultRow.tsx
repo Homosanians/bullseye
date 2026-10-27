@@ -6,6 +6,7 @@ import { Icon } from '../../components/Icon';
 import { EventGlyph } from '../../events/EventGlyph';
 import { isMarkSource, kindLook } from '../../events/eventKinds';
 import { StillImage } from '../../search/StillImage';
+import { useEventStill } from '../../search/useStill';
 import { formatClock } from '../../time/boxTime';
 import { liveHref } from '../liveAddress';
 import { useDismiss } from '../useDismiss';
@@ -37,11 +38,13 @@ export function Slot({
   access: ResultAccess;
   cameraName: string;
 }) {
+  const still = useEventStill(hit.event);
   if (access === 'play') {
     return (
       <StillImage
         cameraName={cameraName}
         time={formatClock(hit.event.start, { seconds: true })}
+        still={still}
         className={styles.rowPicture}
       />
     );
