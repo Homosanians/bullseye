@@ -43,7 +43,7 @@ interface Options {
   /** Holds the answer of `events/kinds` until it settles. */
   kindsLate?: Promise<void>;
   /** Answers the clip download instead of the mock: a response, or null for the mock's. */
-  clip?: (url: URL) => Promise<Response> | null;
+  clip?: (url: URL, init?: RequestInit) => Promise<Response> | null;
   /** Holds an answer until the promise settles. */
   hold?: (url: URL) => Promise<void> | null;
 }
@@ -53,7 +53,7 @@ function renderSearch({ path = '', as, answer, kinds, kindsLate, hold, clip }: O
   const sent: URL[] = [];
   const fetch: Fetch = async (input, init) => {
     const url = new URL(input, 'http://box');
-    const clipped = url.pathname.endsWith('/clip') ? clip?.(url) : null;
+    const clipped = url.pathname.endsWith('/clip') ? clip?.(url, init) : null;
     if (clipped) return clipped;
     if (url.pathname.endsWith('/search/events')) {
       sent.push(url);
@@ -996,4 +996,43 @@ test('a clip window over thirty minutes has no download and points to a case', a
   const download = within(dialog).getByRole('button', { name: 'Download clip' });
   expect(download).toBeDisabled();
   expect(download.parentElement?.getAttribute('title')).toMatch(/at most 30 minutes.*case/);
+});
+
+test('a download under way is abandoned when the player closes or moves on, and nothing is saved', async () => {
+  const signals: AbortSignal[] = [];
+  const releases: ((response: Response) => void)[] = [];
+  Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:clip'), revokeObjectURL: vi.fn() });
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+  const { dialog, user } = await openPlayer({
+    clip: (_url, init) => {
+      if (init?.signal) signals.push(init.signal);
+      return new Promise((resolve) => {
+        releases.push(resolve);
+      });
+    },
+  });
+  const file = () =>
+    new Response(new Uint8Array([0, 0, 0, 8]), {
+      status: 200,
+      headers: { 'Content-Disposition': 'attachment; filename="gate.mp4"' },
+    });
+
+  // Moving to the previous event abandons the first download.
+  await user.click(within(dialog).getByRole('button', { name: 'Download clip' }));
+  await user.click(within(dialog).getByRole('button', { name: 'Previous event' }));
+  expect(signals[0]?.aborted).toBe(true);
+  expect(
+    within(screen.getByRole('dialog')).getByRole('button', { name: 'Download clip' }),
+  ).toBeEnabled();
+
+  // Closing the player abandons the second.
+  await user.click(
+    within(screen.getByRole('dialog')).getByRole('button', { name: 'Download clip' }),
+  );
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
+  expect(signals[1]?.aborted).toBe(true);
+
+  for (const release of releases) release(file());
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(click).not.toHaveBeenCalled();
 });

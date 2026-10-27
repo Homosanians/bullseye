@@ -31,6 +31,7 @@ public static class ClipApi
             .WithName("DownloadClip").WithTags("Video")
             .RequireAccess(AccessAction.Export).ServesFootage()
             .Produces(StatusCodes.Status200OK, contentType: "video/mp4")
+            .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status429TooManyRequests)
@@ -106,7 +107,7 @@ public static class ClipApi
         {
             return Problems.Invalid(new FieldError("from", "The recorder cannot answer for this range."));
         }
-        catch (Exception error) when (error is MediaUnavailableException or MediaRefusedException or IOException or HttpRequestException)
+        catch (Exception error) when (error is MediaUnavailableException or MediaRefusedException or IOException or HttpRequestException or OperationCanceledException)
         {
             if (!response.HasStarted)
             {

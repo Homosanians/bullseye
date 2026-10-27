@@ -179,6 +179,17 @@ public sealed class ClipApiTests
     }
 
     [Fact]
+    public async Task A_media_core_that_gives_up_on_its_own_deadline_answers_503_not_500()
+    {
+        await using ControlHostFixture host = await CasesApiTests.HostAsync();
+        host.Media.Segments = _ => throw new OperationCanceledException("The deadline passed.");
+
+        using HttpResponseMessage response = await host.Client.GetAsync($"api/v1/devices/gate/clip?{Query(Noon, Noon.AddSeconds(10))}");
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+    }
+
+    [Fact]
     public async Task A_file_name_is_the_camera_and_the_start_in_the_box_zone()
     {
         TimeZoneInfo zone = TimeZoneInfo.CreateCustomTimeZone("Plus3", TimeSpan.FromHours(3), "Plus3", "Plus3");

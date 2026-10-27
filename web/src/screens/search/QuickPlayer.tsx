@@ -38,6 +38,9 @@ import styles from './search.module.css';
 /** The longest clip the server makes (`ClipApi.MaxSpan`). */
 const MAX_CLIP_MS = 30 * 60_000;
 
+/** How long the words of a failed download stay. */
+const FAILED_WORDS_MS = 6000;
+
 const STATE_WORDS: Partial<Record<PlaybackState, string>> = {
   idle: 'Loading…',
   loading: 'Loading…',
@@ -195,6 +198,25 @@ function PlayerBody({
   const speedRef = useRef(speed);
   const [footage, setFootage] = useState<Span[] | null>(null);
   const [download, setDownload] = useState<DownloadState>({ kind: 'idle' });
+  // The download under way. The body is keyed by the event, so closing the player and going to
+  // another event both unmount it, and the request is abandoned.
+  const downloading = useRef<AbortController | null>(null);
+  useEffect(
+    () => () => {
+      downloading.current?.abort();
+    },
+    [],
+  );
+  // A failed download's words stay a while, then go.
+  useEffect(() => {
+    if (download.kind !== 'failed') return;
+    const timer = setTimeout(() => {
+      setDownload({ kind: 'idle' });
+    }, FAILED_WORDS_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [download]);
 
   useEffect(() => {
     const element = video.current;
@@ -317,17 +339,28 @@ function PlayerBody({
   const startDownload = () => {
     if (!mayDownload || download.kind === 'busy') return;
     setDownload({ kind: 'busy' });
+    const controller = new AbortController();
+    downloading.current = controller;
     api
-      .downloadClip(cameraId, {
-        from: new Date(clip.fromMs).toISOString(),
-        to: new Date(clip.toMs).toISOString(),
-      })
+      .downloadClip(
+        cameraId,
+        {
+          from: new Date(clip.fromMs).toISOString(),
+          to: new Date(clip.toMs).toISOString(),
+        },
+        controller.signal,
+      )
       .then(
         ({ blob, fileName }) => {
+          // Closed, or moved to another event, while the server prepared it: nothing is saved.
+          if (controller.signal.aborted) return;
+          downloading.current = null;
           save(blob, fileName);
           setDownload({ kind: 'idle' });
         },
         (error: unknown) => {
+          if (controller.signal.aborted) return;
+          downloading.current = null;
           setDownload({ kind: 'failed', words: downloadWords(error) });
         },
       );
