@@ -3114,7 +3114,8 @@ a.cardStorage:hover {
 }
 
 /* liveview.dim_when_catching_up off: a picture that is not live keeps its brightness. */
-.tile[data-dim='off'] .tileVideo {
+.tile[data-dim='off'] .tileVideo,
+.tile[data-dim='off'] .stageHold {
   filter: none;
 }
 

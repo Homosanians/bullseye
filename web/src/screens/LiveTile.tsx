@@ -605,6 +605,11 @@ export function LiveTile({
     fit,
     staged ? 'stage' : 'grid',
   );
+  // The zoom lasts for one view only: another place (grid or large), another camera, or Live and
+  // Playback start at 1x. Nothing stores it, so a refresh does too.
+  useEffect(() => {
+    zoomStore.reset();
+  }, [zoomStore, staged, deviceId, stagedRecording, gridRecording]);
   const zoomedIn = useZoomedIn(zoomStore);
   const zoomed = useSyncExternalStore(zoomStore.subscribe, () => isZoomed(zoomStore.get()));
   /** The switch to main for a zoom was made (once per zoom): a later LQ is the viewer's. */
