@@ -580,3 +580,35 @@ test('on a tablet the table keeps the width and the filters open in a sheet', as
     .map((heading) => heading.textContent);
   expect(headings.slice(0, 3)).toEqual(['Cameras', 'Event type', 'Severity']);
 });
+
+test('all cameras ticks every camera of the log with their total, and ticked again clears them', async () => {
+  const user = userEvent.setup();
+  renderLogs();
+  const table = await eventsTable();
+  const every = bodyRows(table).length;
+  const tree = await screen.findByRole('group', { name: 'Cameras' });
+  const all = within(tree).getByRole('checkbox', { name: /^All cameras \(\d+\)$/ });
+  expect(all).not.toBeChecked();
+  expect(screen.getByText('All cameras', { selector: 'p' })).toBeInTheDocument();
+
+  await user.click(all);
+  await waitFor(() => {
+    expect(window.location.hash).toContain('camera=');
+  });
+  for (const box of within(tree).getAllByRole('checkbox')) expect(box).toBeChecked();
+  await user.click(within(tree).getByRole('checkbox', { name: /^Gate \(/ }));
+  await waitFor(() => {
+    expect(all).toBePartiallyChecked();
+  });
+
+  // Mixed, it ticks the rest; ticked, it clears them all, which is no camera filter again.
+  await user.click(all);
+  await waitFor(() => {
+    expect(all).toBeChecked();
+  });
+  await user.click(all);
+  await waitFor(() => {
+    expect(window.location.hash).not.toContain('camera=');
+  });
+  expect(bodyRows(screen.getByRole('table', { name: 'Events' }))).toHaveLength(every);
+});

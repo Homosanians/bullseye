@@ -74,43 +74,6 @@
   font-size: var(--font-size-table);
 }
 
-.cameraSearch {
-  min-width: 0;
-  margin-bottom: var(--space-2);
-}
-
-.cameraList {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.cameraAll,
-.cameraList li {
-  display: flex;
-  align-items: center;
-  min-height: var(--size-list-row-dense);
-}
-
-.cameraAll > label,
-.cameraList li > label {
-  min-width: 0;
-  max-width: 100%;
-}
-
-/* A long camera name ends in an ellipsis inside the column (its `title` holds it whole). */
-.cameraAll > label > span,
-.cameraList li > label > span {
-  min-width: 0;
-}
-
-/* The field fills the column, whatever width the field has elsewhere. */
-.cameraSearch > * {
-  width: 100%;
-}
-
 .typeTree {
   padding-bottom: var(--space-2);
 }
@@ -574,12 +537,10 @@ button.cardBody:focus-visible {
     align-items: center;
   }
 
-  .cameraList li,
   .sheetBody li {
     min-height: var(--size-touch);
   }
 
-  .cameraList li > label,
   .sheetBody li label {
     width: 100%;
     min-height: var(--size-touch);

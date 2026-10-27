@@ -17,7 +17,12 @@ import { Button } from '../components/Button';
 import { CheckboxTree, type CheckboxTreeItem } from '../components/CheckboxTree';
 import { Collapsible } from '../components/Collapsible';
 import { Callout } from '../components/Callout';
-import { FilterColumn, FilterGroup, type FilterOption } from '../components/FilterColumn';
+import {
+  CameraFilterGroup,
+  type CameraFilterCamera,
+  FilterColumn,
+  FilterGroup,
+} from '../components/FilterColumn';
 import { cx } from '../components/cx';
 import { Icon } from '../components/Icon';
 import { Modal, ModalActions } from '../components/Modal';
@@ -352,7 +357,6 @@ function LogsView({ path }: ScreenProps) {
   const [searchText, setSearchText] = useState('');
   const [open, setOpen] = useState(true);
   const [sheet, setSheet] = useState(false);
-  const [cameraSearch, setCameraSearch] = useState('');
   const [now, setNow] = useState(() => Date.now());
   const [fresh, setFresh] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState<string | null>(null);
@@ -483,15 +487,9 @@ function LogsView({ path }: ScreenProps) {
   const cameraIds = [
     ...new Set([...devices.map((device) => device.id), ...cameraCounts.keys(), ...filters.cameras]),
   ];
-  const cameraOptions: FilterOption[] = cameraIds
-    .map((id) => ({
-      value: id,
-      label: cameraName(id),
-      count: cameraCounts.get(id) ?? 0,
-      checked: filters.cameras.includes(id),
-    }))
-    .filter((option) => includes(option.label, cameraSearch) || option.checked)
-    .sort((a, b) => a.label.localeCompare(b.label));
+  const cameraRows: CameraFilterCamera[] = cameraIds
+    .map((id) => ({ id, name: cameraName(id), count: cameraCounts.get(id) ?? 0 }))
+    .sort((a, b) => a.name.localeCompare(b.name));
 
   const severityCounts = new Map<string, number>();
   const kindCounts = new Map<string, number>();
@@ -598,22 +596,11 @@ function LogsView({ path }: ScreenProps) {
       }
     >
       {/* Search's order: Cameras (with their search), Event type, then what only the log has. */}
-      <FilterGroup
-        title="Cameras"
-        top={
-          <SearchField
-            label="Search cameras"
-            placeholder="Search cameras"
-            value={cameraSearch}
-            onChange={(event) => {
-              setCameraSearch(event.target.value);
-            }}
-          />
-        }
-        options={cameraOptions}
-        empty="No cameras"
-        onToggle={(value) => {
-          setFilters((last) => ({ ...last, cameras: toggled(last.cameras, value) }));
+      <CameraFilterGroup
+        cameras={cameraRows}
+        chosen={filters.cameras}
+        onChange={(cameras) => {
+          setFilters((last) => ({ ...last, cameras }));
         }}
       />
       {tab === 'events' && (

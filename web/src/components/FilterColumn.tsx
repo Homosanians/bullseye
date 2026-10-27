@@ -1,9 +1,18 @@
 import { PanelLeftClose, PanelLeftOpen } from 'lucide-react';
-import { useId, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
+import {
+  ALL_CAMERAS,
+  cameraItemId,
+  camerasMatching,
+  cameraTreeChange,
+  cameraTreeChecked,
+} from './cameraTree';
 import { Checkbox } from './Checkbox';
+import { CheckboxTree, type CheckboxTreeItem } from './CheckboxTree';
 import { Collapsible } from './Collapsible';
 import { cx } from './cx';
 import { Icon } from './Icon';
+import { SearchField } from './SearchField';
 import { Truncate } from './Truncate';
 import styles from './FilterColumn.module.css';
 
@@ -157,6 +166,88 @@ export function FilterGroup({
             </li>
           ))}
         </ul>
+      )}
+    </Collapsible>
+  );
+}
+
+export interface CameraFilterCamera {
+  id: string;
+  name: string;
+  /** How many items the camera has; shown after its name, and the total after "All cameras". */
+  count?: number;
+}
+
+export interface CameraFilterGroupProps {
+  /** The cameras of the list, in the order shown. */
+  cameras: readonly CameraFilterCamera[];
+  /** The chosen camera ids; none is no camera filter. */
+  chosen: readonly string[];
+  onChange: (chosen: string[]) => void;
+}
+
+/**
+ * The cameras of a filter column, as the event types are: a camera search, the plain line "All
+ * cameras" while none is chosen (nothing chosen is no camera filter), and a tree with one parent,
+ * "All cameras", that ticks or clears the cameras under it and shows whether all or some are
+ * ticked. While the list is searched the parent says "All matching cameras" and acts on the
+ * cameras shown only.
+ */
+export function CameraFilterGroup({ cameras, chosen, onChange }: CameraFilterGroupProps) {
+  const [search, setSearch] = useState('');
+  const shown = camerasMatching(cameras, search);
+  const ids = shown.map((camera) => camera.id);
+  const checked = cameraTreeChecked(ids, chosen);
+  const counted = shown.length > 0 && shown.every((camera) => camera.count !== undefined);
+  const total = shown.reduce((sum, camera) => sum + (camera.count ?? 0), 0);
+  const words = search.trim() === '' ? 'All cameras' : 'All matching cameras';
+  const label = (name: string, count: number | undefined) =>
+    count === undefined ? (
+      <Truncate>{name}</Truncate>
+    ) : (
+      <span className={styles.optionLabel}>
+        <Truncate>{name}</Truncate> <span className={styles.count}>({count})</span>
+      </span>
+    );
+  const items: CheckboxTreeItem[] = [
+    {
+      id: ALL_CAMERAS,
+      label: label(words, counted ? total : undefined),
+      title: words,
+      fold: 'open',
+      children: shown.map((camera) => ({
+        id: cameraItemId(camera.id),
+        label: label(camera.name, camera.count),
+        title: camera.name,
+      })),
+    },
+  ];
+  return (
+    <Collapsible title="Cameras" defaultOpen className={styles.group}>
+      <div className={styles.groupTop}>
+        <SearchField
+          label="Search cameras"
+          placeholder="Search cameras"
+          value={search}
+          onChange={(event) => {
+            setSearch(event.target.value);
+          }}
+        />
+      </div>
+      {chosen.length === 0 && cameras.length > 0 && <p className={styles.allHint}>All cameras</p>}
+      {shown.length === 0 ? (
+        <p className={styles.empty}>No cameras</p>
+      ) : (
+        <CheckboxTree
+          label="Cameras"
+          items={items}
+          checked={checked}
+          tickParents
+          mixedTicksAll
+          onChange={(next) => {
+            onChange(cameraTreeChange(ids, chosen, checked, next));
+          }}
+        />
       )}
     </Collapsible>
   );
