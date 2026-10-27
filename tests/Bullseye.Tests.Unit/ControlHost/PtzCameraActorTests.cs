@@ -508,6 +508,30 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task After_a_turn_the_pages_next_resend_of_the_new_direction_reaches_the_camera_in_case_the_old_one_landed_late()
+    {
+        _options = new PtzOptions { DirectionGap = TimeSpan.Zero, ScriptWait = TimeSpan.FromSeconds(30) };
+        TimeSpan second = TimeSpan.FromSeconds(1);
+        _camera.MoveIgnores = new TaskCompletionSource();
+        Task<bool> first = Actor.MoveAsync(new PtzVelocity(1, 0, 0), second, 1, CancellationToken.None);
+        await HungAsync();
+        _camera.MoveIgnores = null;
+        Assert.True(await Actor.MoveAsync(new PtzVelocity(-1, 0, 0), second, 1, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30)));
+        Assert.False(await first.WaitAsync(TimeSpan.FromSeconds(30)));
+
+        // The old direction may land after the new one: the resend 300 ms later is sent, though its refresh is not due for two seconds.
+        await StepAsync(TimeSpan.FromMilliseconds(300));
+        await Actor.MoveAsync(new PtzVelocity(-1, 0, 0), second, 1, CancellationToken.None);
+        Assert.Equal([new PtzVelocity(1, 0, 0), new PtzVelocity(-1, 0, 0), new PtzVelocity(-1, 0, 0)], _camera.Moves.ToArray());
+
+        // And then the hold goes on as any other: the next resend waits for its refresh.
+        await StepAsync(TimeSpan.FromMilliseconds(300));
+        await Actor.MoveAsync(new PtzVelocity(-1, 0, 0), second, 1, CancellationToken.None);
+        Assert.Equal(3, _camera.Moves.Count);
+        Assert.Equal(0, _camera.Stops);
+    }
+
+    [Fact]
     public async Task A_tap_whose_move_and_stop_come_together_still_moves_for_the_minimum_and_then_stops()
     {
         _camera.Opening = new TaskCompletionSource();

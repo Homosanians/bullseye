@@ -451,20 +451,24 @@ test('Tab stops once on the pad: the six buttons are not tab stops', async () =>
   }
 });
 
-test('a held button whose pointer could not be captured ends when the pointer leaves it', async () => {
+test('a held button ends when the pointer leaves it, as letting go does', async () => {
   const { client } = await renderYard(withPad({ 'ptz.pad': 'buttons' }));
   await showButtons();
   const move = vi.spyOn(client, 'movePtz');
   const stop = vi.spyOn(client, 'stopPtz');
   const up = dirButton('Move up');
-  // jsdom has no pointer capture: the press is not captured.
   fireEvent.pointerDown(up, { pointerId: 1, button: 0 });
-  await waitFor(() => {
-    expect(move).toHaveBeenCalled();
-  }, LATE);
+  expect(move).toHaveBeenCalledTimes(1);
 
   fireEvent.pointerLeave(up, { pointerId: 1 });
 
+  await waitFor(() => {
+    expect(stop).toHaveBeenCalledTimes(1);
+  }, LATE);
+  expect(stop).toHaveBeenCalledWith('yard', true);
+  // The pointer coming up afterwards, elsewhere, sends nothing more.
+  fireEvent.pointerUp(up, { pointerId: 1 });
+  await new Promise((resolve) => setTimeout(resolve, 500));
   expect(stop).toHaveBeenCalledTimes(1);
 });
 

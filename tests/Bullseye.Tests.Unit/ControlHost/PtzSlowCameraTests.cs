@@ -150,10 +150,8 @@ public sealed partial class PtzSlowCameraTests(Xunit.Abstractions.ITestOutputHel
     {
         await using var rig = new Rig(SimulatedCamera.PtzFull, TimeSpan.Zero);
 
-        // The page's tap: the move as the button goes down, the let-go Stop as it comes up.
-        await (zoom != 0
-            ? rig.Service.ZoomAsync("ptz", Person, zoom, TimeSpan.FromSeconds(1), CancellationToken.None)
-            : rig.Service.MoveAsync("ptz", Person, pan, tilt, 0, TimeSpan.FromSeconds(1), CancellationToken.None));
+        // The page's tap: the move as the button goes down (the lens buttons too go through the held move), the let-go Stop as it comes up.
+        await rig.Service.MoveAsync("ptz", Person, pan, tilt, zoom, TimeSpan.FromSeconds(1), CancellationToken.None);
         await rig.Service.StopAsync("ptz", Person, letGo: true, CancellationToken.None);
 
         Sent[] ptz = [.. rig.Requests.Where(request => request.Name is "ContinuousMove" or "Stop" or "RelativeMove" or "AbsoluteMove")];
@@ -234,7 +232,7 @@ public sealed partial class PtzSlowCameraTests(Xunit.Abstractions.ITestOutputHel
     }
 
     [Fact]
-    public async Task On_a_slow_camera_a_cold_move_costs_four_of_its_round_trips_and_a_change_of_direction_one()
+    public async Task On_a_slow_camera_a_cold_move_opens_in_three_waves_of_requests_and_a_change_of_direction_waits_for_nothing_of_the_boxs_own()
     {
         TimeSpan answer = TimeSpan.FromMilliseconds(400);
         await using var rig = new Rig(SimulatedCamera.PtzFull, answer);
@@ -251,9 +249,26 @@ public sealed partial class PtzSlowCameraTests(Xunit.Abstractions.ITestOutputHel
 
         output.WriteLine($"cold {coldTook.TotalMilliseconds:F0} ms, change {changeTook.TotalMilliseconds:F0} ms ({changed.Timing})");
 
-        // The clock, then the services together, then the profiles and the nodes together, then the move.
-        Assert.True(coldTook < (answer * 5) - TimeSpan.FromMilliseconds(100), $"cold move {coldTook}");
-        Assert.True(changeTook < (answer * 2) - TimeSpan.FromMilliseconds(100), $"direction change {changeTook}");
+        // The shape, not the wall time (a loaded machine stretches that): the clock, then the services together, then the profiles and the nodes together,
+        // then the move. Requests that start within half a round trip of one another were asked together.
+        Sent[] opening = [.. rig.Requests.TakeWhile(request => request.Name != "ContinuousMove")];
+        var waves = new List<List<string>>();
+        TimeSpan? waveStart = null;
+        foreach (Sent request in opening)
+        {
+            if (waveStart is not { } start || request.At - start >= answer / 2)
+            {
+                waves.Add([]);
+                waveStart = request.At;
+            }
+
+            waves[^1].Add(request.Name);
+        }
+
+        Assert.Equal(3, waves.Count);
+        Assert.Equal(["GetSystemDateAndTime"], waves[0]);
+
+        // The change of direction waits for nothing of the box's own: no lease, session or queue behind it.
         Assert.True(changed.Timing!.Queue + changed.Timing.Prepare < TimeSpan.FromMilliseconds(300), $"{changed.Timing}");
     }
 }

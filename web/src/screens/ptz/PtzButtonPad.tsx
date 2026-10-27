@@ -112,8 +112,6 @@ export function ButtonPad({
   );
   /** The pointer that holds each button, so that a second finger does not let go of the first's. */
   const pointers = useRef(new Map<ButtonId, number>());
-  /** The buttons whose pointer is captured: leaving them ends nothing. Without capture, leaving does. */
-  const captured = useRef(new Set<ButtonId>());
   /** The keys that are down now, each with the button it pressed. */
   const keys = useRef(new Map<string, ButtonId>());
 
@@ -192,20 +190,14 @@ export function ButtonPad({
           event.preventDefault();
           if (pointers.current.has(button.id)) return;
           pointers.current.set(button.id, event.pointerId);
-          captured.current.delete(button.id);
-          try {
-            event.currentTarget.setPointerCapture(event.pointerId);
-            captured.current.add(button.id);
-          } catch {
-            // Without capture the pointer leaving the button ends the press (onPointerLeave below).
-          }
+          // The pointer is not captured (the PTZ tap brief): a mouse that leaves the button ends the press, as letting go does. A finger is held
+          // to its button by the browser until it is lifted.
           press.press();
         }}
         onPointerLeave={(event) => {
-          if (captured.current.has(button.id)) return;
           if (pointers.current.get(button.id) !== event.pointerId) return;
           pointers.current.delete(button.id);
-          press.cancel();
+          press.release();
         }}
         onPointerUp={(event) => {
           if (pointers.current.get(button.id) !== event.pointerId) return;
