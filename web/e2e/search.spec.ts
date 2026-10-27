@@ -70,7 +70,7 @@ test.describe('on a desktop', () => {
     await results(region).first().getByRole('button').first().click();
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole('button', { name: 'Back 10 seconds' })).toBeVisible();
+    await expect(dialog.getByRole('slider', { name: 'Position in the clip' })).toBeVisible();
     await dialog.getByRole('link', { name: 'Open in timeline' }).click();
     await expect(page).toHaveURL(/#\/live\/(gate|yard)\?at=\d+$/);
   });
@@ -211,7 +211,7 @@ test.describe('on a phone', () => {
 
     await results(region).first().getByRole('button').first().click();
     const player = page.getByRole('dialog');
-    await expect(player.getByRole('button', { name: 'Back 10 seconds' })).toBeVisible();
+    await expect(player.getByRole('slider', { name: 'Position in the clip' })).toBeVisible();
     await expectNoSidewaysScroll(page, '#/search with the player open');
     await expectTouchTargets(player, 'the player');
     await player.getByRole('link', { name: 'Open in timeline' }).click();
