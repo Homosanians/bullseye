@@ -557,4 +557,11 @@ internal static partial class ControlLog
     // Phase 1c Task 4 (block 4420-4429): footage days. Counts and timings only, never the dates asked for.
     [LoggerMessage(Level = LogLevel.Debug, Message = "The footage days of {Camera} were answered: {Days} days in {Milliseconds} ms")]
     public static partial void FootageDaysServed(ILogger logger, string camera, int days, long milliseconds);
+
+    // The event player's clip download. The camera by its id; never the span asked for.
+    [LoggerMessage(Level = LogLevel.Information, Message = "User {UserId} started the download of a clip of {Camera} ({Stream}): {Segments} segments")]
+    public static partial void ClipDownloadStarted(ILogger logger, string userId, string camera, string stream, int segments);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The download of a clip of {Camera} stopped ({ErrorType}); the file was cut off and is not whole")]
+    public static partial void ClipDownloadBroken(ILogger logger, string camera, string errorType);
 }

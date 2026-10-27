@@ -42,15 +42,19 @@ interface Options {
   kinds?: EventKind[];
   /** Holds the answer of `events/kinds` until it settles. */
   kindsLate?: Promise<void>;
+  /** Answers the clip download instead of the mock: a response, or null for the mock's. */
+  clip?: (url: URL, init?: RequestInit) => Promise<Response> | null;
   /** Holds an answer until the promise settles. */
   hold?: (url: URL) => Promise<void> | null;
 }
 
-function renderSearch({ path = '', as, answer, kinds, kindsLate, hold }: Options = {}) {
+function renderSearch({ path = '', as, answer, kinds, kindsLate, hold, clip }: Options = {}) {
   const box = createMockControlPlane(NOW, as ? { as } : {});
   const sent: URL[] = [];
   const fetch: Fetch = async (input, init) => {
     const url = new URL(input, 'http://box');
+    const clipped = url.pathname.endsWith('/clip') ? clip?.(url, init) : null;
+    if (clipped) return clipped;
     if (url.pathname.endsWith('/search/events')) {
       sent.push(url);
       await hold?.(url);
@@ -615,8 +619,8 @@ test('quick play starts five seconds before the event and open in timeline goes 
     expect(seek).toHaveBeenCalledWith(start - 5000);
   });
   expect(within(dialog).getByRole('button', { name: 'Pause' })).toBeEnabled();
-  expect(within(dialog).getByRole('button', { name: 'Back 10 seconds' })).toBeEnabled();
-  expect(within(dialog).getByRole('button', { name: 'Forward 10 seconds' })).toBeEnabled();
+  expect(within(dialog).getByRole('button', { name: 'Previous frame' })).toBeEnabled();
+  expect(within(dialog).getByRole('slider', { name: 'Position in the clip' })).toBeVisible();
   const link = within(dialog).getByRole('link', { name: 'Open in timeline' });
   const target = `#/live/gate?at=${String(start - 5000)}`;
   expect(link).toHaveAttribute('href', target);
@@ -764,4 +768,271 @@ test('on a wide screen the filters sit beside the cards and each card names its 
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+// ---------- The event player ----------
+
+/** Opens the first result with footage of Gate in the player, with the player's seek and stop stubbed. */
+async function openPlayer(options: Options = {}) {
+  const seek = vi.spyOn(RecordedPlayer.prototype, 'seek').mockResolvedValue(undefined);
+  vi.spyOn(RecordedPlayer.prototype, 'previewSeek').mockResolvedValue(undefined);
+  vi.spyOn(RecordedPlayer.prototype, 'stop').mockImplementation(() => undefined);
+  const rendered = renderSearch({ path: '?camera=gate', ...options });
+  await loaded();
+  const first = firstPlayable();
+  await rendered.user.click(first.open);
+  const dialog = await screen.findByRole('dialog', { name: 'Gate' });
+  await waitFor(() => {
+    expect(seek).toHaveBeenCalledWith(first.start - 5000);
+  });
+  return { ...rendered, ...first, seek, dialog };
+}
+
+test('the scrub bar is a slider over the clip window that the arrows, shift, home and end move', async () => {
+  const { dialog, start, seek, user } = await openPlayer();
+  const slider = within(dialog).getByRole('slider', { name: 'Position in the clip' });
+  const from = start - 5000;
+  expect(slider).toHaveAttribute('aria-valuemin', String(from));
+  expect(slider).toHaveAttribute('aria-valuenow', String(from));
+
+  slider.focus();
+  await user.keyboard('{ArrowRight}');
+  expect(seek).toHaveBeenLastCalledWith(from + 1000);
+  expect(slider).toHaveAttribute('aria-valuenow', String(from + 1000));
+  await user.keyboard('{Shift>}{ArrowRight}{/Shift}');
+  expect(seek).toHaveBeenLastCalledWith(from + 11_000);
+  await user.keyboard('{ArrowLeft}');
+  expect(seek).toHaveBeenLastCalledWith(from + 10_000);
+  await user.keyboard('{End}');
+  expect(seek).toHaveBeenLastCalledWith(Number(slider.getAttribute('aria-valuemax')));
+  await user.keyboard('{Home}');
+  expect(seek).toHaveBeenLastCalledWith(from);
+});
+
+test('the go to start button seeks to the event start, after the pre-roll', async () => {
+  const { dialog, start, seek, user } = await openPlayer();
+
+  await user.click(within(dialog).getByRole('button', { name: "Go to the event's start" }));
+
+  expect(seek).toHaveBeenLastCalledWith(start);
+});
+
+test('a frame step pauses and moves one frame of the sub stream, by the keys too', async () => {
+  const { dialog, start, seek, user, box } = await openPlayer();
+  const pause = vi.spyOn(RecordedPlayer.prototype, 'pause');
+  const devices = await createApiClient({ fetch: box.fetch }).listDevices();
+  const fps = devices
+    .find((device) => device.id === 'gate')
+    ?.streams.find((stream) => stream.role === 'sub')?.frameRate;
+  const frame = fps ? 1000 / fps : 40;
+  const from = start - 5000;
+
+  await user.click(within(dialog).getByRole('button', { name: 'Next frame' }));
+  expect(pause).toHaveBeenCalled();
+  expect(seek).toHaveBeenLastCalledWith(from + frame);
+
+  await user.keyboard(',');
+  expect(seek).toHaveBeenLastCalledWith(from);
+  await user.keyboard('.');
+  expect(seek).toHaveBeenLastCalledWith(from + frame);
+});
+
+test('the speed is remembered by the browser and set on the next player', async () => {
+  window.localStorage.removeItem('bullseye.search.speed');
+  const setRate = vi.spyOn(RecordedPlayer.prototype, 'setRate');
+  const { dialog, user } = await openPlayer();
+
+  await chooseOption('Playback speed', '2×', user);
+
+  expect(setRate).toHaveBeenLastCalledWith(2);
+  expect(window.localStorage.getItem('bullseye.search.speed')).toBe('2');
+  await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+  setRate.mockClear();
+  await user.click(firstPlayable().open);
+  const again = await screen.findByRole('dialog', { name: 'Gate' });
+  expect(within(again).getByRole('combobox', { name: 'Playback speed' })).toHaveTextContent('2×');
+  await waitFor(() => {
+    expect(setRate).toHaveBeenCalledWith(2);
+  });
+  window.localStorage.removeItem('bullseye.search.speed');
+});
+
+test('previous and next go through the result list, older and newer, by the brackets too', async () => {
+  const { dialog, row, user } = await openPlayer();
+  const rows = results();
+  const older = rows[rows.indexOf(row) + 1];
+  if (!older) throw new Error('no older result');
+  const olderAt = `#/live/gate?at=${String(Date.parse(older.querySelector('time')?.getAttribute('datetime') ?? '') - 5000)}`;
+  const link = () =>
+    within(screen.getByRole('dialog')).queryByRole('link', { name: 'Open in timeline' });
+  const first = link()?.getAttribute('href');
+
+  await user.click(within(dialog).getByRole('button', { name: 'Previous event' }));
+  await waitFor(() => {
+    expect(link()?.getAttribute('href')).toBe(olderAt);
+  });
+
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Next event' }));
+  await waitFor(() => {
+    expect(link()?.getAttribute('href')).toBe(first);
+  });
+
+  within(screen.getByRole('dialog')).getByRole('button', { name: 'Previous frame' }).focus();
+  await user.keyboard('[[');
+  await waitFor(() => {
+    expect(link()?.getAttribute('href')).toBe(olderAt);
+  });
+  within(screen.getByRole('dialog')).getByRole('button', { name: 'Previous frame' }).focus();
+  await user.keyboard(']');
+  await waitFor(() => {
+    expect(link()?.getAttribute('href')).toBe(first);
+  });
+});
+
+test('download asks for the clip window as an mp4, is busy meanwhile and saves the file the server named', async () => {
+  let release: (response: Response) => void = () => undefined;
+  const asked: URL[] = [];
+  const created = vi.fn(() => 'blob:clip');
+  Object.assign(URL, { createObjectURL: created, revokeObjectURL: vi.fn() });
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+  const { dialog, start, user } = await openPlayer({
+    clip: (url) => {
+      asked.push(url);
+      return new Promise((resolve) => {
+        release = resolve;
+      });
+    },
+  });
+
+  await user.click(within(dialog).getByRole('button', { name: 'Download clip' }));
+
+  const busy = within(dialog).getByRole('button', { name: 'Preparing the clip' });
+  expect(busy).toHaveAttribute('aria-busy', 'true');
+  const url = asked.at(-1);
+  expect(url?.pathname).toBe('/api/v1/devices/gate/clip');
+  expect(Date.parse(url?.searchParams.get('from') ?? '')).toBe(start - 5000);
+  expect(Date.parse(url?.searchParams.get('to') ?? '')).toBeGreaterThan(start);
+  release(
+    new Response(new Uint8Array([0, 0, 0, 8]), {
+      status: 200,
+      headers: { 'Content-Disposition': 'attachment; filename="gate-2026-10-24-115500.mp4"' },
+    }),
+  );
+  await waitFor(() => {
+    expect(click).toHaveBeenCalled();
+  });
+  const saved = click.mock.contexts.at(-1) as HTMLAnchorElement;
+  expect(saved.download).toBe('gate-2026-10-24-115500.mp4');
+  expect(created).toHaveBeenCalled();
+  expect(within(dialog).getByRole('button', { name: 'Download clip' })).toBeEnabled();
+});
+
+test('a refused download says why', async () => {
+  const { dialog, user } = await openPlayer({
+    clip: () =>
+      Promise.resolve(
+        new Response(JSON.stringify({ title: 'Refused', status: 403 }), {
+          status: 403,
+          headers: { 'Content-Type': 'application/problem+json' },
+        }),
+      ),
+  });
+
+  await user.click(within(dialog).getByRole('button', { name: 'Download clip' }));
+
+  expect(
+    await within(dialog).findByText('You may not download footage of this camera.'),
+  ).toBeInTheDocument();
+});
+
+test('expired footage has no download and the tooltip says why', async () => {
+  vi.spyOn(RecordedPlayer.prototype, 'seek').mockResolvedValue(undefined);
+  const { user } = renderSearch({
+    answer: (_url, body) => {
+      const page = body as { items: { footage: string; event: { cameraId: string | null } }[] };
+      return {
+        ...page,
+        items: page.items.map((hit) =>
+          hit.event.cameraId === null ? hit : { ...hit, footage: 'expired' },
+        ),
+      };
+    },
+  });
+  await loaded();
+  const row = results().find((item) => item.textContent.includes('Footage expired')) as HTMLElement;
+  await user.click(within(row).getByRole('button'));
+
+  const dialog = await screen.findByRole('dialog');
+  const download = within(dialog).getByRole('button', { name: 'Download clip' });
+  expect(download).toBeDisabled();
+  expect(download.parentElement).toHaveAttribute(
+    'title',
+    'The footage of this event was deleted by the retention policy.',
+  );
+});
+
+test('a clip window over thirty minutes has no download and points to a case', async () => {
+  const { dialog } = await openPlayer({
+    answer: (_url, body) => {
+      const page = body as { items: { event: { start: string; end: string | null } }[] };
+      return {
+        ...page,
+        // Forty minutes long and over an hour ago, so that now does not cut the window short.
+        items: page.items.map((hit) => {
+          const start = Date.parse(hit.event.start) - 2 * 3_600_000;
+          return {
+            ...hit,
+            event: {
+              ...hit.event,
+              start: new Date(start).toISOString(),
+              end: new Date(start + 40 * 60_000).toISOString(),
+            },
+          };
+        }),
+      };
+    },
+  });
+
+  const download = within(dialog).getByRole('button', { name: 'Download clip' });
+  expect(download).toBeDisabled();
+  expect(download.parentElement?.getAttribute('title')).toMatch(/at most 30 minutes.*case/);
+});
+
+test('a download under way is abandoned when the player closes or moves on, and nothing is saved', async () => {
+  const signals: AbortSignal[] = [];
+  const releases: ((response: Response) => void)[] = [];
+  Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:clip'), revokeObjectURL: vi.fn() });
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+  const { dialog, user } = await openPlayer({
+    clip: (_url, init) => {
+      if (init?.signal) signals.push(init.signal);
+      return new Promise((resolve) => {
+        releases.push(resolve);
+      });
+    },
+  });
+  const file = () =>
+    new Response(new Uint8Array([0, 0, 0, 8]), {
+      status: 200,
+      headers: { 'Content-Disposition': 'attachment; filename="gate.mp4"' },
+    });
+
+  // Moving to the previous event abandons the first download.
+  await user.click(within(dialog).getByRole('button', { name: 'Download clip' }));
+  await user.click(within(dialog).getByRole('button', { name: 'Previous event' }));
+  expect(signals[0]?.aborted).toBe(true);
+  expect(
+    within(screen.getByRole('dialog')).getByRole('button', { name: 'Download clip' }),
+  ).toBeEnabled();
+
+  // Closing the player abandons the second.
+  await user.click(
+    within(screen.getByRole('dialog')).getByRole('button', { name: 'Download clip' }),
+  );
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
+  expect(signals[1]?.aborted).toBe(true);
+
+  for (const release of releases) release(file());
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(click).not.toHaveBeenCalled();
 });

@@ -1262,6 +1262,7 @@ export const AUDIT_ACTIONS = [
   'live_viewed',
   'playback_viewed',
   'case_downloaded',
+  'clip_downloaded',
   'share_created',
   'share_revoked',
   'share_opened',
@@ -2111,6 +2112,9 @@ export interface EventHit {
   event: BoxEventModel;
   details: EventDetails;
   footage: FootageState;
+  /** The camera's effective pre-roll and post-roll in ms: the clip window round the event. Absent for no camera. */
+  preRollMs?: number;
+  postRollMs?: number;
 }
 export interface EventSearchResponse {
   items: EventHit[];
@@ -2310,6 +2314,8 @@ export const MEDIA_ROUTES = [
   // Phase 1b: the events socket, the case archive, and the shared case's footage and archive.
   'GET events/stream',
   'GET cases/{caseId}/download',
+  // The event player's Download: a span of footage as one MP4 (query `from`, `to`, optional `stream`).
+  'GET devices/{id}/clip',
   'GET shared/clips/{clipId}/recordings/{start}',
   'GET shared/download',
   // Phase 1c: a JPEG made from the keyframe at or before `at` (query `at` in ms, `stream`).

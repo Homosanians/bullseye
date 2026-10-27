@@ -16,6 +16,7 @@ export const AUDIT_ACTION_LABEL: Record<(typeof AUDIT_ACTIONS)[number], string> 
   live_viewed: 'Watched live',
   playback_viewed: 'Watched a recording',
   case_downloaded: 'Downloaded a case',
+  clip_downloaded: 'Downloaded a clip',
   share_created: 'Created a share link',
   share_revoked: 'Revoked a share link',
   share_opened: 'Opened a share link',

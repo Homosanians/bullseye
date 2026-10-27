@@ -280,6 +280,8 @@ export function createMockPhase1c(env: Phase1cEnv): { handlers: Phase1cHandlers 
         event,
         details,
         footage: footageOf(event),
+        // The box's default rolls (`events.pre_roll` 5 s, `events.post_roll` 10 s): the mock keeps no override of them.
+        ...(event.cameraId === null ? {} : { preRollMs: 5_000, postRollMs: 10_000 }),
       }));
       const last = items.at(-1);
       return ok(200, {

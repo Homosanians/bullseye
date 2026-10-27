@@ -4,6 +4,8 @@ using System.Text.Json;
 using Bullseye.Contracts.Media;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Host.Store;
 using Bullseye.Tests.Unit.Search;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -140,6 +142,26 @@ public sealed class SearchApiTests
 
             Assert.Equal(0, readings.Sum("bullseye.search.events.guard_dropped"));
         }
+    }
+
+    [Fact]
+    public async Task Each_result_carries_its_cameras_effective_pre_roll_and_post_roll()
+    {
+        await using ControlHostFixture host = await HostAsync("admin");
+        var settings = host.Services.GetRequiredService<SettingsStore>();
+        Assert.True(settings.SaveGlobal(new SettingsLayer { PreRoll = TimeSpan.FromSeconds(7), PostRoll = TimeSpan.FromSeconds(12) }).IsSaved);
+        MediaLinkTests.AddCamera(host, "gate");
+        Assert.True(settings.SaveCamera("gate", new SettingsLayer { PreRoll = TimeSpan.FromSeconds(2) }).IsSaved);
+
+        JsonElement page = await GetAsync(host, "api/v1/search/events?limit=200");
+
+        JsonElement[] items = [.. page.GetProperty("items").EnumerateArray()];
+        static string? Camera(JsonElement item) => item.GetProperty("event").GetProperty("cameraId").GetString();
+        static (long, long) Rolls(JsonElement item) => (item.GetProperty("preRollMs").GetInt64(), item.GetProperty("postRollMs").GetInt64());
+        Assert.Contains(items, item => Camera(item) == "gate");
+        Assert.Contains(items, item => Camera(item) is not null and not "gate");
+        Assert.All(items.Where(item => Camera(item) == "gate"), item => Assert.Equal((2_000L, 12_000L), Rolls(item)));
+        Assert.All(items.Where(item => Camera(item) is not null and not "gate"), item => Assert.Equal((7_000L, 12_000L), Rolls(item)));
     }
 
     [Fact]

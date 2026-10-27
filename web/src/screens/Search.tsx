@@ -23,6 +23,7 @@ import { formatClock, formatDateWords } from '../time/boxTime';
 import type { ScreenProps } from './areas';
 import { useEventStream } from './logsData';
 import { QuickPlayer } from './search/QuickPlayer';
+import { neighboursOf } from './search/clipWindow';
 import { CustomRange } from './search/CustomRange';
 import { EventResults, type ResultsView } from './search/EventResults';
 import { SearchFilters } from './search/SearchFilters';
@@ -387,6 +388,14 @@ export function Search({ path }: ScreenProps) {
           hit={opened}
           cameraName={cameraName(opened.event.cameraId)}
           tag={kindTag(opened.event.source)}
+          frameRate={
+            devices
+              .find((device) => device.id === opened.event.cameraId)
+              ?.streams.find((stream) => stream.role === 'sub')?.frameRate ?? null
+          }
+          previous={neighboursOf(search.items, opened.event.id).earlier}
+          next={neighboursOf(search.items, opened.event.id).later}
+          onGo={setOpened}
           onClose={() => {
             setOpened(null);
           }}

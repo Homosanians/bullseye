@@ -226,3 +226,13 @@ internal sealed class MediaToolsTheoryAttribute : TheoryAttribute
         Skip = MediaTools.SkipReason;
     }
 }
+
+/// <summary>A fact that needs ffmpeg, ffprobe and their H.264 and H.265 encoders, and is skipped without them.</summary>
+[AttributeUsage(AttributeTargets.Method)]
+internal sealed class MediaToolsFactAttribute : FactAttribute
+{
+    public MediaToolsFactAttribute()
+    {
+        Skip = MediaTools.SkipReason;
+    }
+}

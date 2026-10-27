@@ -1247,7 +1247,9 @@ export function isEventHit(value: unknown): value is EventHit {
     isRecord(value) &&
     isBoxEvent(value.event) &&
     isEventDetails(value.details) &&
-    isOneOf(FOOTAGE_STATES, value.footage)
+    isOneOf(FOOTAGE_STATES, value.footage) &&
+    (value.preRollMs === undefined || isNumber(value.preRollMs)) &&
+    (value.postRollMs === undefined || isNumber(value.postRollMs))
   );
 }
 

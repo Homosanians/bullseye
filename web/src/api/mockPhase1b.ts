@@ -616,6 +616,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     null,
     'Admin downloaded the case Shed break-in.',
   );
+  addAudit(45, 'clip_downloaded', 'user', 'Admin', 'gate', 'Admin downloaded a clip of Gate.');
   addAudit(
     55,
     'share_opened',
