@@ -1,9 +1,20 @@
 import { SlidersHorizontal } from 'lucide-react';
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode, type Ref } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+  type Ref,
+} from 'react';
 import { createPortal } from 'react-dom';
-import { PHONE_QUERY, STACKED_QUERY } from '../breakpoints';
+import { PHONE_LANDSCAPE_QUERY, PHONE_QUERY, STACKED_QUERY } from '../breakpoints';
 import { BottomSheet } from '../components/BottomSheet';
+import { Button } from '../components/Button';
 import { Icon } from '../components/Icon';
+import { Radio } from '../components/Radio';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { Switch } from '../components/Switch';
 import { useFocusTrap } from '../components/useFocusTrap';
@@ -12,6 +23,13 @@ import { areaHref } from './areas';
 import { useKeepSubOpen } from './keepSubOpen';
 import { FIT_CHOICES, KEEP_SUB_OPEN_INFO, LABEL_CHOICES } from './liveOptions';
 import type { ChangeResult, GlobalLivePath, LiveSettings } from './liveQuality';
+import {
+  autoColumns as columnsShown,
+  COLUMNS_CHOICES,
+  parseColumnsChoice,
+  type ColumnsChoice,
+} from './live/layout';
+import { useLivePrefs } from './live/livePrefs';
 import styles from './ViewOptions.module.css';
 
 const QUALITY_CHOICES = [
@@ -65,18 +83,212 @@ function KeepSubOpenRow() {
   );
 }
 
+const COARSE_QUERY = '(pointer: coarse)';
+const viewportWidth = () => window.innerWidth;
+const onResize = (onChange: () => void) => {
+  window.addEventListener('resize', onChange);
+  return () => {
+    window.removeEventListener('resize', onChange);
+  };
+};
+
+/** The grid's gap, for the estimate of the columns a phone can show when the page does not say. */
+const ESTIMATE_GAP_PX = 8;
+
+/**
+ * The number Auto gives now, and the most columns this screen can show: the grid's own, when the
+ * page passes them, else estimated from the window (its width as the grid's).
+ */
+function useColumnsNow(
+  givenAuto: number | undefined,
+  givenMost: number | undefined,
+): { auto: number; most: number } {
+  const width = useSyncExternalStore(onResize, viewportWidth);
+  const landscapePhone = useMediaQuery(PHONE_LANDSCAPE_QUERY);
+  const estimate = (choice: ColumnsChoice) =>
+    columnsShown({
+      viewportWidth: width,
+      gridWidth: width,
+      count: 6,
+      choice,
+      landscapePhone,
+      gap: ESTIMATE_GAP_PX,
+    });
+  return { auto: givenAuto ?? estimate('auto'), most: givenMost ?? estimate(6) };
+}
+
+const columnsWords = (columns: number) =>
+  `${String(columns)} ${columns === 1 ? 'column' : 'columns'}`;
+
+/**
+ * Columns (Task L7): Auto or 1 to 6, for All cameras and automatic views, kept by this browser.
+ * A segmented control in a popover under a mouse; a list of finger-high rows in the sheet and on
+ * any touch screen. Never read-only. On a phone the numbers it cannot show are off, with a note.
+ */
+function ColumnsRow({
+  list,
+  phone,
+  auto,
+  most,
+}: {
+  list: boolean;
+  phone: boolean;
+  auto: number;
+  most: number;
+}) {
+  const [prefs, setPrefs] = useLivePrefs();
+  const noteId = useId();
+  const value = String(prefs.columns);
+  const onChange = (next: string) => {
+    setPrefs({ columns: parseColumnsChoice(next) });
+  };
+  const autoLabel = `Auto (${String(auto)})`;
+  const capped = phone && most < 6;
+  const off = (choice: ColumnsChoice) => capped && choice !== 'auto' && choice > most;
+  const note = capped ? (
+    <p id={noteId} className={styles.optionsNote}>
+      A phone shows at most {columnsWords(most)}.
+    </p>
+  ) : null;
+  if (list) {
+    return (
+      <Row label="Columns">
+        <RadioGroupList
+          label="Columns"
+          describedBy={capped ? noteId : undefined}
+          options={COLUMNS_CHOICES.map((choice) => ({
+            value: String(choice),
+            label: choice === 'auto' ? autoLabel : columnsWords(choice),
+            disabled: off(choice),
+          }))}
+          value={value}
+          onChange={onChange}
+        />
+        {note}
+      </Row>
+    );
+  }
+  return (
+    <Row label="Columns">
+      <SegmentedControl
+        label="Columns"
+        variant="track"
+        className={styles.columns}
+        describedBy={capped ? noteId : undefined}
+        options={COLUMNS_CHOICES.map((choice) => ({
+          value: String(choice),
+          label: choice === 'auto' ? autoLabel : String(choice),
+          ariaLabel: choice === 'auto' ? undefined : columnsWords(choice),
+          disabled: off(choice),
+        }))}
+        value={value}
+        onChange={onChange}
+      />
+      {note}
+    </Row>
+  );
+}
+
+/** A choice of a few as a column of rows the height of a finger: the touch form of a segmented control. */
+function RadioGroupList({
+  label,
+  options,
+  value,
+  onChange,
+  describedBy,
+}: {
+  label: string;
+  options: readonly { value: string; label: string; disabled: boolean }[];
+  value: string;
+  onChange: (value: string) => void;
+  describedBy?: string;
+}) {
+  const name = useId();
+  return (
+    <div
+      role="radiogroup"
+      aria-label={label}
+      aria-describedby={describedBy}
+      className={styles.choiceList}
+    >
+      {options.map((option) => (
+        <Radio
+          key={option.value}
+          name={name}
+          value={option.value}
+          label={option.label}
+          disabled={option.disabled}
+          className={styles.choiceListItem}
+          checked={option.value === value}
+          onChange={() => {
+            onChange(option.value);
+          }}
+        />
+      ))}
+    </div>
+  );
+}
+
+/** A group of the options, under its heading. */
+function Group({ title, children }: { title: string; children: ReactNode }) {
+  const id = useId();
+  return (
+    <section role="group" aria-labelledby={id} className={styles.optionsGroup}>
+      <h3 id={id} className={styles.optionsGroupTitle}>
+        {title}
+      </h3>
+      {children}
+    </section>
+  );
+}
+
 interface BodyProps {
   settings: LiveSettings;
   readOnly: boolean;
   onChange: (path: GlobalLivePath, value: boolean | string) => void;
   failed: boolean;
   bodyRef: Ref<HTMLDivElement>;
+  /** Columns' form and numbers: a list in the sheet and on touch; off above the most on a phone. */
+  columns: { list: boolean; phone: boolean; auto: number; most: number };
+  onMakeView?: () => void;
 }
 
-/** The controls: the same settings as Settings › General › Live view, read and written the same way. */
-function Body({ settings, readOnly, onChange, failed, bodyRef }: BodyProps) {
+/**
+ * Two groups (design 2.7): "This browser" holds this screen's own choices, which anyone may
+ * change; "For everyone" holds the box's settings, the same as Settings › General › Live view,
+ * read and written the same way, and read-only to a session that may not change them.
+ */
+function Body({ settings, readOnly, onChange, failed, bodyRef, columns, onMakeView }: BodyProps) {
   return (
     <div ref={bodyRef} className={styles.optionsBody}>
+      <Group title="This browser">
+        <ColumnsRow {...columns} />
+        <KeepSubOpenRow />
+      </Group>
+      <Group title="For everyone">
+        <ForEveryone settings={settings} readOnly={readOnly} onChange={onChange} failed={failed} />
+      </Group>
+      {onMakeView && (
+        <p className={styles.optionsNote}>
+          Need an exact wall?{' '}
+          <Button variant="link" className={styles.optionsLink} onClick={onMakeView}>
+            Make a view
+          </Button>
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** The box's settings, as Settings › General › Live view has them. */
+function ForEveryone({
+  settings,
+  readOnly,
+  onChange,
+  failed,
+}: Pick<BodyProps, 'settings' | 'readOnly' | 'onChange' | 'failed'>) {
+  return (
+    <>
       <Row label="Labels">
         <SegmentedControl
           label="Labels"
@@ -139,7 +351,6 @@ function Body({ settings, readOnly, onChange, failed, bodyRef }: BodyProps) {
         />
         <OwnNote count={settings.overrides.quality} />
       </Row>
-      <KeepSubOpenRow />
       {readOnly && (
         <p className={styles.optionsNote} role="status">
           {READ_ONLY_NOTE}
@@ -150,7 +361,7 @@ function Body({ settings, readOnly, onChange, failed, bodyRef }: BodyProps) {
           {SAVE_FAILED_NOTE}
         </p>
       )}
-    </div>
+    </>
   );
 }
 
@@ -222,16 +433,37 @@ function Popover({
 export interface ViewOptionsProps {
   settings: LiveSettings;
   className?: string;
+  /**
+   * The columns Auto gives the grid now (`autoColumns` with the choice 'auto'), shown as
+   * "Auto (3)". Without it, the number of the viewport's width class.
+   */
+  autoColumns?: number;
+  /**
+   * The most columns the grid can show now (`autoColumns` with the choice 6). On a phone, the
+   * numbers above it are off, with a note. Without it, estimated from the window.
+   */
+  mostColumns?: number;
+  /** Opens New view: "Need an exact wall? Make a view". The link is hidden without it. */
+  onMakeView?: () => void;
 }
 
 /**
- * The live page's View options (Task 63): a sliders button that opens a popover (a sheet on a
- * phone and a tablet held upright) with how the grid looks: labels, dimming, the picture's fit,
- * seamless tiles and the live quality. These are the global settings, the same as Settings ›
- * General › Live view; a change shows in the grid at once. A session that may not change global
- * settings (the server refuses with 403) sees them read-only, with a note.
+ * The live page's View options (Task 63, grouped by Task L7): a sliders button that opens a
+ * popover (a sheet on a phone and a tablet held upright) with how the grid looks.
+ * - "This browser": Columns and keeping sub streams open, this screen's own choices, kept in the
+ *   browser; anyone may change them.
+ * - "For everyone": labels, dimming, the picture's fit, seamless tiles and the live quality. These
+ *   are the global settings, the same as Settings › General › Live view; a change shows in the
+ *   grid at once. A session that may not change global settings (the server refuses with 403)
+ *   sees them read-only, with a note.
  */
-export function ViewOptions({ settings, className }: ViewOptionsProps) {
+export function ViewOptions({
+  settings,
+  className,
+  autoColumns,
+  mostColumns,
+  onMakeView,
+}: ViewOptionsProps) {
   const [open, setOpen] = useState(false);
   /** Where the button was when it was pressed: the popover opens under it. */
   const [anchor, setAnchor] = useState<DOMRect | null>(null);
@@ -243,6 +475,10 @@ export function ViewOptions({ settings, className }: ViewOptionsProps) {
   const phone = useMediaQuery(PHONE_QUERY);
   const stacked = useMediaQuery(STACKED_QUERY);
   const sheet = phone || stacked;
+  // A touch screen that gets the popover (a phone held sideways, a tablet lying down) still gets
+  // finger-high Columns choices.
+  const coarse = useMediaQuery(COARSE_QUERY);
+  const now = useColumnsNow(autoColumns, mostColumns);
 
   const onChange = (path: GlobalLivePath, value: boolean | string) => {
     setFailed(false);
@@ -262,6 +498,14 @@ export function ViewOptions({ settings, className }: ViewOptionsProps) {
       onChange={onChange}
       failed={failed}
       bodyRef={bodyRef}
+      columns={{ list: sheet || coarse, phone, auto: now.auto, most: now.most }}
+      onMakeView={
+        onMakeView &&
+        (() => {
+          close();
+          onMakeView();
+        })
+      }
     />
   );
   // The control that was pressed is disabled now: the focus goes to the panel, never to the page.

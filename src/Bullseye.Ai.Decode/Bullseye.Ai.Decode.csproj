@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Decoding in the AI host (block 1d, Task 8; D4): FFmpeg's libavcodec, libavutil and libswscale through FFmpeg.AutoGen,
+    loaded from BULLSEYE_FFMPEG_LIB (/app/ffmpeg/lib in the image). No demuxer, and no ffmpeg process.
+  -->
+  <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Bullseye.Ai.Domain\Bullseye.Ai.Domain.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="FFmpeg.AutoGen" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Bullseye.Tests.Unit" />
+    <InternalsVisibleTo Include="Bullseye.Tests.Component" />
+  </ItemGroup>
+</Project>

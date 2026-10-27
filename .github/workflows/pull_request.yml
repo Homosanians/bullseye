@@ -82,6 +82,13 @@ jobs:
       # The recorder tests have ffprobe read the files they recorded; with CameraSim required, a missing ffprobe fails them.
       - name: Install ffprobe
         run: command -v ffmpeg >/dev/null || (sudo -n true 2>/dev/null && sudo apt-get update && sudo apt-get install --yes --no-install-recommends ffmpeg) || { echo "::error::Install ffmpeg on the self-hosted runner (sudo needs a password here)"; exit 1; }
+      # The AI host's decoder tests link FFmpeg's libraries: the image's pinned lgpl-shared build, checked by SHA-256. Without
+      # BULLSEYE_FFMPEG_LIB they skip; never the runner's own ffmpeg, whose libavcodec is another major version.
+      - name: Fetch FFmpeg's libraries
+        run: |
+          command -v xz >/dev/null || (sudo -n true 2>/dev/null && sudo apt-get update && sudo apt-get install --yes --no-install-recommends xz-utils) || { echo "::error::Install xz-utils on the self-hosted runner (sudo needs a password here)"; exit 1; }
+          lib=$(bash tools/ci/fetch-ffmpeg-libs.sh "$RUNNER_TOOL_CACHE/bullseye-ffmpeg")
+          echo "BULLSEYE_FFMPEG_LIB=$lib" >> "$GITHUB_ENV"
       # Builds the media core host with the tests: one test starts that process and kills it.
       - name: Component tests against CameraSim
         run: >-
