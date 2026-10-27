@@ -539,4 +539,133 @@ public sealed class NotificationDispatcherTests
         await HandleAsync(dispatcher, Raise(host, SystemEventKinds.CameraOffline, "yard"));
         Assert.Equal(before + 1, push.Calls.Count(call => call.UserId == vera.Id));
     }
+
+    /// <summary>A camera event that started now, in the log.</summary>
+    private static BoxEvent RaiseCameraEvent(ControlHostFixture host, string source, string kind, string camera)
+    {
+        DateTimeOffset now = host.Time.GetUtcNow();
+        var e = new BoxEvent(EventIds.New(now, Random), source, kind, camera, EventSeverity.Info, now, null, "A camera event.", new Dictionary<string, string>());
+        host.Events.Insert(e);
+        return e;
+    }
+
+    [Fact]
+    public async Task Sixty_camera_events_in_an_hour_do_not_hold_back_a_camera_offline_and_past_their_cap_they_fold_into_one_summary()
+    {
+        var push = new FakeNotificationChannel("push");
+        await using ControlHostFixture host = await HostAsync(push);
+        NotificationDispatcher dispatcher = host.Services.GetRequiredService<NotificationDispatcher>();
+        string admin = AdminId(host);
+
+        for (int camera = 0; camera < 70; camera++)
+        {
+            await HandleAsync(dispatcher, RaiseCameraEvent(host, "onvif_profile_m", "person", $"cam-{camera}"));
+        }
+
+        Assert.Equal(NoticeCoalescer.MaxPerHour + 1, push.Calls.Count);
+        Assert.Equal(NoticeCoalescer.MaxPerHour, push.Calls.Count(call => call.Notice.Trigger == "onvif_profile_m.person"));
+        Assert.Equal("More notifications waiting", push.Calls[^1].Notice.Title);
+
+        // A camera going offline is delivered at once: the events' cap is theirs alone.
+        await HandleAsync(dispatcher, Raise(host, SystemEventKinds.CameraOffline, "gate"));
+        Assert.Equal("camera_offline", push.Calls[^1].Notice.Trigger);
+        Assert.Equal(admin, push.Calls[^1].UserId);
+    }
+
+    [Fact]
+    public async Task A_person_event_is_delivered_to_each_user_whose_matrix_has_the_row_on_and_whose_scope_holds_the_camera()
+    {
+        var push = new FakeNotificationChannel("push");
+        await using ControlHostFixture host = await HostAsync(push);
+        UserRecord vera = AddUser(host, "Vera", Role.Viewer, CameraScope.All);
+        UserRecord yardOnly = AddUser(host, "Yvonne", Role.Viewer, CameraScope.NoneExcept("yard"));
+        UserRecord off = AddUser(host, "Olga", Role.Viewer, CameraScope.All);
+        var store = host.Services.GetRequiredService<NotificationStore>();
+        store.Save(off.Id, [new RuleSetting("onvif_profile_m.person", Push: false, Email: false)], CameraScope.All);
+
+        await HandleAsync(host.Services.GetRequiredService<NotificationDispatcher>(), RaiseCameraEvent(host, "onvif_profile_m", "person", "gate"));
+
+        Assert.Equal(new[] { AdminId(host), vera.Id }.Order(StringComparer.Ordinal), push.Calls.Select(call => call.UserId).Order(StringComparer.Ordinal));
+        Notice notice = push.Calls[0].Notice;
+        Assert.Equal("Gate: person", notice.Title);
+        Assert.StartsWith("At ", notice.Body, StringComparison.Ordinal);
+        Assert.Equal("#/devices/gate", notice.Path);
+        Assert.Equal("onvif_profile_m.person", notice.Trigger);
+        Assert.DoesNotContain(yardOnly.Id, push.Calls.Select(call => call.UserId));
+    }
+
+    [Fact]
+    public async Task A_motion_event_alerts_nobody_with_the_default_matrix()
+    {
+        var push = new FakeNotificationChannel("push");
+        var email = new FakeNotificationChannel("email");
+        await using ControlHostFixture host = await HostAsync(push, email);
+        AddUser(host, "Vera", Role.Viewer, CameraScope.All);
+
+        await HandleAsync(host.Services.GetRequiredService<NotificationDispatcher>(), RaiseCameraEvent(host, "onvif_profile_t", "motion", "gate"));
+
+        Assert.Empty(push.Calls);
+        Assert.Empty(email.Calls);
+    }
+
+    [Fact]
+    public async Task A_user_who_turns_motion_on_gets_one_notice_and_the_rest_counted_in_five_minutes()
+    {
+        var push = new FakeNotificationChannel("push");
+        await using ControlHostFixture host = await HostAsync(push);
+        UserRecord vera = AddUser(host, "Vera", Role.Viewer, CameraScope.All);
+        var store = host.Services.GetRequiredService<NotificationStore>();
+        store.Save(vera.Id, [new RuleSetting("onvif_profile_t.motion", Push: true, Email: false)], CameraScope.All);
+        NotificationDispatcher dispatcher = host.Services.GetRequiredService<NotificationDispatcher>();
+
+        await HandleAsync(dispatcher, RaiseCameraEvent(host, "onvif_profile_t", "motion", "gate"));
+        host.Time.Advance(TimeSpan.FromSeconds(30));
+        await HandleAsync(dispatcher, RaiseCameraEvent(host, "onvif_profile_t", "motion", "gate"));
+        host.Time.Advance(TimeSpan.FromSeconds(30));
+        await HandleAsync(dispatcher, RaiseCameraEvent(host, "onvif_profile_t", "motion", "gate"));
+
+        Assert.Single(push.Calls);
+        Assert.Equal("Gate: motion", push.Calls[0].Notice.Title);
+        Assert.Equal(vera.Id, push.Calls[0].UserId);
+
+        host.Time.Advance(TimeSpan.FromMinutes(5));
+        await HandleAsync(dispatcher, RaiseCameraEvent(host, "onvif_profile_t", "motion", "gate"));
+
+        Assert.Equal(2, push.Calls.Count);
+        Assert.Equal("Gate: motion (and 2 more)", push.Calls[1].Notice.Title);
+    }
+
+    [Fact]
+    public async Task A_camera_event_is_delivered_once_per_user_and_channel_even_after_a_restart()
+    {
+        var push = new FakeNotificationChannel("push");
+        await using ControlHostFixture host = await HostAsync(push);
+        BoxEvent tamper = RaiseCameraEvent(host, "onvif_profile_t", "tamper", "gate");
+        await HandleAsync(host.Services.GetRequiredService<NotificationDispatcher>(), tamper);
+        Assert.Single(push.Calls);
+
+        host.Time.Advance(TimeSpan.FromMinutes(30));
+        NotificationDispatcher restarted = NewDispatcher(host);
+        host.Services.GetRequiredService<NotificationStore>().SettleAtStart(host.Time.GetUtcNow());
+        await HandleAsync(restarted, tamper);
+        await HandleAsync(restarted, tamper with { EndUtc = host.Time.GetUtcNow() }, EventPhase.Ended);
+
+        Assert.Single(push.Calls);
+        Assert.Equal(DeliveryStates.Sent, host.Services.GetRequiredService<NotificationStore>().StateOf(tamper.Id, "started", AdminId(host), "push"));
+    }
+
+    [Fact]
+    public async Task A_user_whose_camera_filter_leaves_the_camera_out_gets_no_camera_event()
+    {
+        var push = new FakeNotificationChannel("push");
+        await using ControlHostFixture host = await HostAsync(push);
+        UserRecord vera = AddUser(host, "Vera", Role.Viewer, CameraScope.All);
+        var store = host.Services.GetRequiredService<NotificationStore>();
+        store.Save(vera.Id, store.Rules(vera.Id, isAdmin: false), CameraScope.NoneExcept("yard"));
+
+        await HandleAsync(host.Services.GetRequiredService<NotificationDispatcher>(), RaiseCameraEvent(host, "onvif_profile_m", "vehicle", "gate"));
+
+        Assert.DoesNotContain(vera.Id, push.Calls.Select(call => call.UserId));
+        Assert.Contains(AdminId(host), push.Calls.Select(call => call.UserId));
+    }
 }

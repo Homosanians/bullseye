@@ -89,6 +89,7 @@ const RULES = {
       pushAvailable: true,
       emailAvailable: false,
       unavailableReason: 'No mail server is set.',
+      recordedOff: false,
     },
   ],
   cameras: SCOPE,

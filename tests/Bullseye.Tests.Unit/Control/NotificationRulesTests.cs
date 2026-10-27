@@ -30,10 +30,109 @@ public sealed class NotificationRulesTests
         Assert.Equal(new RuleSetting("recorder_unreachable", true, true), admin[2]);
         Assert.Equal(new RuleSetting("storage_problem", true, true), admin[3]);
 
-        // Everyone else: a camera offline by push, and nothing more.
+        // Everyone else: a camera offline by push, and the camera-event rows of D26.
         IReadOnlyList<RuleSetting> user = NotificationRules.Defaults(isAdmin: false);
         Assert.Equal(NotificationTriggers.All, user.Select(rule => rule.Trigger));
-        Assert.Equal([new RuleSetting("camera_offline", true, false)], user.Where(rule => rule.Push || rule.Email));
+        Assert.Equal(new RuleSetting("camera_offline", true, false), user[0]);
+        Assert.Equal(
+            CameraEventPushDefaults.Order(StringComparer.Ordinal),
+            user.Skip(1).Where(rule => rule.Push || rule.Email).Select(rule => rule.Trigger).Order(StringComparer.Ordinal));
+    }
+
+    private static BoxEvent CameraEvent(string source, string kind, string? camera = "gate") => Event(kind, camera) with { Source = source, Severity = EventSeverity.Info };
+
+    private static readonly string[] CameraEventPushDefaults =
+    [
+        "onvif_profile_t.tamper",
+        "onvif_profile_m.person",
+        "onvif_profile_m.vehicle",
+        "onvif_profile_m.face",
+        "onvif_profile_m.plate",
+        "onvif_profile_m.line_cross",
+        "onvif_profile_m.intrusion",
+    ];
+
+    [Fact]
+    public void The_camera_event_defaults_are_push_for_tamper_and_every_profile_m_kind_and_off_for_the_rest()
+    {
+        foreach (bool isAdmin in new[] { true, false })
+        {
+            RuleSetting[] events = [.. NotificationRules.Defaults(isAdmin).Where(rule => NotificationTriggers.IsCameraEvent(rule.Trigger))];
+            Assert.Equal(10, events.Length);
+            Assert.Equal(CameraEventPushDefaults.Order(StringComparer.Ordinal), events.Where(rule => rule.Push).Select(rule => rule.Trigger).Order(StringComparer.Ordinal));
+            Assert.All(events, rule => Assert.False(rule.Email));
+        }
+    }
+
+    [Fact]
+    public void The_matrix_lists_the_box_then_profile_t_then_profile_m_in_the_documented_order()
+    {
+        Assert.Equal(
+            [
+                "camera_offline", "camera_online", "recorder_unreachable", "storage_problem",
+                "onvif_profile_t.motion", "onvif_profile_t.tamper", "onvif_profile_t.audio_alarm", "onvif_profile_t.io_input",
+                "onvif_profile_m.person", "onvif_profile_m.vehicle", "onvif_profile_m.face", "onvif_profile_m.plate", "onvif_profile_m.line_cross", "onvif_profile_m.intrusion",
+            ],
+            NotificationTriggers.All);
+        Assert.Equal("onvif_profile_t", NotificationTriggers.GroupOf("onvif_profile_t.motion"));
+        Assert.Equal("onvif_profile_m", NotificationTriggers.GroupOf("onvif_profile_m.person"));
+        Assert.Equal("cameras", NotificationTriggers.GroupOf("camera_offline"));
+        Assert.Equal("system", NotificationTriggers.GroupOf("storage_problem"));
+    }
+
+    [Fact]
+    public void Plain_motion_is_a_row_and_it_is_off_by_default()
+    {
+        foreach (bool isAdmin in new[] { true, false })
+        {
+            RuleSetting motion = NotificationRules.Defaults(isAdmin).Single(rule => rule.Trigger == "onvif_profile_t.motion");
+            Assert.Equal(new RuleSetting("onvif_profile_t.motion", false, false), motion);
+        }
+
+        Assert.Equal("onvif_profile_t.motion", NotificationRules.TriggerOf(new EventChange(CameraEvent("onvif_profile_t", "motion"), EventPhase.Started)));
+    }
+
+    [Fact]
+    public void A_person_from_onvif_profile_m_and_a_person_from_any_other_source_are_never_the_same_trigger()
+    {
+        Assert.Equal("onvif_profile_m.person", NotificationTriggers.ForCameraEvent("onvif_profile_m", "person"));
+        Assert.Null(NotificationTriggers.ForCameraEvent("onvif_profile_t", "person"));
+        Assert.Null(NotificationTriggers.ForCameraEvent("made_up_source", "person"));
+        Assert.Null(NotificationRules.TriggerOf(new EventChange(CameraEvent("made_up_source", "person"), EventPhase.Started)));
+    }
+
+    [Fact]
+    public void A_vendor_kind_has_no_trigger()
+    {
+        Assert.Null(NotificationTriggers.ForCameraEvent("onvif_profile_t", "vendor.RuleEngine/CellMotion"));
+        Assert.Null(NotificationRules.TriggerOf(new EventChange(CameraEvent("onvif_profile_t", "vendor.RuleEngine/CellMotion"), EventPhase.Started)));
+        Assert.DoesNotContain(NotificationTriggers.All, trigger => trigger.Contains("vendor", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_camera_event_trigger_reaches_only_users_who_may_watch_the_camera()
+    {
+        var gateOnly = User.Viewer("a", CameraScope.NoneExcept("gate"));
+        var yardOnly = User.Viewer("b", CameraScope.NoneExcept("yard"));
+        var withoutLive = User.Viewer("c", CameraScope.All) with { Permissions = Permissions.None };
+
+        Assert.True(NotificationTriggers.IsAboutACamera("onvif_profile_m.person"));
+        Assert.True(NotificationRules.MayReceive(gateOnly, "onvif_profile_m.person", "gate"));
+        Assert.False(NotificationRules.MayReceive(yardOnly, "onvif_profile_m.person", "gate"));
+        Assert.False(NotificationRules.MayReceive(withoutLive, "onvif_profile_t.tamper", "gate"));
+        Assert.False(NotificationRules.MayReceive(gateOnly, "onvif_profile_m.person", null));
+        Assert.True(NotificationRules.IsListedFor(isAdmin: false, "onvif_profile_t.motion"));
+    }
+
+    [Fact]
+    public void Only_the_start_of_a_camera_event_is_a_trigger()
+    {
+        BoxEvent person = CameraEvent("onvif_profile_m", "person");
+
+        Assert.Equal("onvif_profile_m.person", NotificationRules.TriggerOf(new EventChange(person, EventPhase.Started)));
+        Assert.Null(NotificationRules.TriggerOf(new EventChange(person, EventPhase.Updated)));
+        Assert.Null(NotificationRules.TriggerOf(new EventChange(person with { EndUtc = Start.AddSeconds(9) }, EventPhase.Ended)));
+        Assert.Null(NotificationRules.TriggerOf(new EventChange(CameraEvent("onvif_profile_m", "person", camera: null), EventPhase.Started)));
     }
 
     [Fact]
@@ -130,6 +229,44 @@ public sealed class NotificationRulesTests
         }
 
         Assert.Equal(NoticeCoalescer.MaxPerHour, sent);
+        Assert.True(coalescer.Offer("u", "camera_offline", "cam-0", Start.AddHours(1).AddSeconds(1)).Send);
+        Assert.True(coalescer.Offer("someone-else", "camera_offline", "cam-0", Start.AddSeconds(30)).Send);
+    }
+
+    [Fact]
+    public void Camera_events_have_an_hourly_cap_of_their_own_and_never_hold_back_a_camera_offline()
+    {
+        var coalescer = new NoticeCoalescer();
+        int sent = 0;
+        int summaries = 0;
+        for (int camera = 0; camera < 100; camera++)
+        {
+            CoalesceDecision decision = coalescer.Offer("u", "onvif_profile_m.person", $"cam-{camera}", Start.AddSeconds(camera));
+            sent += decision.Send ? 1 : 0;
+            summaries += decision.Summarise ? 1 : 0;
+        }
+
+        Assert.Equal(NoticeCoalescer.MaxPerHour, sent);
+        Assert.Equal(1, summaries);
+        Assert.True(coalescer.Offer("u", "camera_offline", "cam-0", Start.AddSeconds(200)).Send);
+        Assert.True(coalescer.Offer("u", "recorder_unreachable", null, Start.AddSeconds(201)).Send);
+
+        // The camera events' own cap still holds the next one back, with no second summary in the hour.
+        CoalesceDecision held = coalescer.Offer("u", "onvif_profile_m.person", "cam-200", Start.AddSeconds(300));
+        Assert.False(held.Send);
+        Assert.False(held.Summarise);
+    }
+
+    [Fact]
+    public void The_box_cap_does_not_hold_back_camera_events()
+    {
+        var coalescer = new NoticeCoalescer();
+        for (int camera = 0; camera < 100; camera++)
+        {
+            coalescer.Offer("u", "camera_offline", $"cam-{camera}", Start.AddSeconds(camera));
+        }
+
+        Assert.True(coalescer.Offer("u", "onvif_profile_m.person", "cam-0", Start.AddSeconds(200)).Send);
         Assert.True(coalescer.Offer("u", "camera_offline", "cam-0", Start.AddHours(1).AddSeconds(1)).Send);
         Assert.True(coalescer.Offer("someone-else", "camera_offline", "cam-0", Start.AddSeconds(30)).Send);
     }
