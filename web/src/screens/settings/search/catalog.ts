@@ -5,7 +5,9 @@ import { choiceText, describeValue } from '../fields';
 import { DIM_INFO, FIT_INFO, FOLLOW_INFO, LABELS_INFO } from '../../liveOptions';
 import {
   AGE_LIMIT_INFO,
+  AUDIT_LOG_DAYS_INFO,
   BALANCE_INFO,
+  EVENT_LOG_DAYS_INFO,
   SHARING_INFO,
   SPLIT_INFO,
   STRATEGY_INFO,
@@ -845,6 +847,20 @@ export const CATALOG: readonly CatalogEntry[] = [
     help: 'Bullseye reads the log level when it starts, from BULLSEYE_LOG_LEVEL. Changing it here comes in a later version.',
     needs: 'system.log_rules',
     keywords: ['logging', 'debug', 'verbose', 'trace', 'BULLSEYE_LOG_LEVEL'],
+  },
+  {
+    key: 'logs.event_days',
+    card: 'system.logs',
+    label: 'Keep events for',
+    help: EVENT_LOG_DAYS_INFO,
+    keywords: ['event log', 'event retention', 'ttl', 'delete after', 'history', 'purge'],
+  },
+  {
+    key: 'logs.audit_days',
+    card: 'system.logs',
+    label: 'Keep the audit log for',
+    help: AUDIT_LOG_DAYS_INFO,
+    keywords: ['audit retention', 'ttl', 'delete after', 'who did what', 'purge'],
   },
   // ---------- Notifications ----------
   {
