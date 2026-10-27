@@ -39,6 +39,16 @@ public class CodecConfigurationTests
     }
 
     [Fact]
+    public void The_parameter_sets_come_as_annex_b_units_vps_and_sps_first_then_the_picture_sets()
+    {
+        IReadOnlyList<ReadOnlyMemory<byte>> h264 = CodecConfiguration.FromAnnexB(VideoCodec.H264, Keyframe264()).AnnexBParameterSets;
+        IReadOnlyList<ReadOnlyMemory<byte>> h265 = CodecConfiguration.FromAnnexB(VideoCodec.H265, Keyframe265()).AnnexBParameterSets;
+
+        Assert.Equal([AnnexB(Sps264), AnnexB(Pps264)], h264.Select(set => set.ToArray()));
+        Assert.Equal([AnnexB(Vps265), AnnexB(Sps265), AnnexB(Pps265)], h265.Select(set => set.ToArray()));
+    }
+
+    [Fact]
     public void Builds_an_h265_configuration_from_a_keyframe()
     {
         CodecConfiguration configuration = CodecConfiguration.FromAnnexB(VideoCodec.H265, Keyframe265());

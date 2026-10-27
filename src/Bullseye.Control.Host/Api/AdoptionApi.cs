@@ -140,7 +140,7 @@ public static class AdoptionApi
         {
             case HostCheck.NotLocal:
                 LogRefused(logger, context);
-                return Unreachable("The camera is not on a local network", "The box only reaches cameras on your local network.");
+                return Unreachable("The camera is not on a local network", "The server only reaches cameras on your local network.");
             case HostCheck.DoesNotResolve:
                 return Unreachable("The camera's name does not resolve", "Check the name, or find the camera by its IP address.");
             case HostCheck.Local:
@@ -175,12 +175,12 @@ public static class AdoptionApi
         catch (OnvifException error) when (CameraNetwork.IsRefusal(error))
         {
             LogRefused(logger, context);
-            return Unreachable("The camera is not on a local network", "The box only reaches cameras on your local network.");
+            return Unreachable("The camera is not on a local network", "The server only reaches cameras on your local network.");
         }
         catch (OnvifException error) when (error.Failure == OnvifFailure.Unreachable)
         {
             ControlLog.CameraNotRead(logger, error.Failure);
-            return Unreachable("The camera stopped answering", "Check that it is still switched on and that this box can reach it.");
+            return Unreachable("The camera stopped answering", "Check that it is still switched on and that this server can reach it.");
         }
         catch (OnvifException error)
         {
@@ -295,7 +295,7 @@ public static class AdoptionApi
                     found.Add(new FieldError(path, NotLocal));
                     break;
                 case HostCheck.DoesNotResolve:
-                    found.Add(new FieldError(path, "This name does not resolve on this box; check it, or give the camera's IP address."));
+                    found.Add(new FieldError(path, "This name does not resolve on this server; check it, or give the camera's IP address."));
                     break;
                 case HostCheck.Local:
                 default:
@@ -456,7 +456,7 @@ public static class AdoptionApi
     private static IResult Unreachable(string title, string detail) =>
         Problems.Of(StatusCodes.Status422UnprocessableEntity, Problems.CameraUnreachable, title, detail);
 
-    private const string NotLocal = "The box only reaches cameras on your local network: a private address (such as 192.168.x.x or 10.x.x.x) or a name that resolves to one.";
+    private const string NotLocal = "The server only reaches cameras on your local network: a private address (such as 192.168.x.x or 10.x.x.x) or a name that resolves to one.";
 
     /// <summary>Adds what is wrong with a login to <paramref name="errors"/>. No message repeats either value.</summary>
     private static void LoginErrors(string? userName, string? password, List<FieldError> errors)

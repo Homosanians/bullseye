@@ -62,6 +62,14 @@ public enum DropCause
     Stall = 6,
 }
 
+/// <summary>
+/// One stream in one bucket of <see cref="SegmentIndex.Days"/>: footage inside it with dropped stretches not counted, the holes
+/// that start inside it, the dropped time, and its first and last moment with footage (null when it has none).
+/// </summary>
+#pragma warning disable CA1711 // A day of one stream (the contract's FootageDayStream), not a System.IO.Stream.
+public readonly record struct DayStream(StreamRole Stream, long RecordedMs, int Holes, long DroppedMs, DateTimeOffset? First, DateTimeOffset? Last);
+#pragma warning restore CA1711
+
 /// <summary>Footage of one stream that reached the recorder and was dropped, and why.</summary>
 public readonly record struct DropRange(string CameraId, StreamRole Stream, DateTimeOffset Start, DateTimeOffset End, DropCause Cause);
 
@@ -689,11 +697,19 @@ public sealed class SegmentIndex : IDisposable
     /// <paramref name="joinWithin"/> of the end of the one before, and cut at the range asked for.
     /// The rows are folded as they are read, so a month of a stream costs no more memory than its ranges.
     /// </summary>
-    public IReadOnlyList<TimeRange> Coverage(string cameraId, StreamRole stream, DateTimeOffset from, DateTimeOffset to, TimeSpan joinWithin)
+    public IReadOnlyList<TimeRange> Coverage(string cameraId, StreamRole stream, DateTimeOffset from, DateTimeOffset to, TimeSpan joinWithin) =>
+        JoinedCoverage(cameraId, stream, from, to, joinWithin, out _);
+
+    /// <summary>The rows the last <see cref="Days"/> read: the segments of the stream that touch the range. For tests.</summary>
+    internal int LastDaysRows { get; private set; }
+
+    private List<TimeRange> JoinedCoverage(string cameraId, StreamRole stream, DateTimeOffset from, DateTimeOffset to, TimeSpan joinWithin, out int rows)
     {
         var ranges = new List<TimeRange>();
+        rows = 0;
         foreach (IndexedSegment segment in InRange(cameraId, stream, from, to))
         {
+            rows++;
             DateTimeOffset start = segment.Id.StartUtc < from ? from : segment.Id.StartUtc;
             DateTimeOffset end = segment.EndUtc > to ? to : segment.EndUtc;
             if (end <= start)
@@ -712,6 +728,204 @@ public sealed class SegmentIndex : IDisposable
         }
 
         return ranges;
+    }
+
+    /// <summary>
+    /// The footage of one stream per bucket of time: bucket i is [boundaries[i], boundaries[i + 1]). One pass over the
+    /// rows of [boundaries[0], boundaries[last]) joins them as <see cref="Coverage"/> does, the drops of the stream are cut
+    /// out as coverage cuts them, and the ranges that are left are shared out among the buckets they cross (a segment that
+    /// crosses a boundary counts in both). No zone is known here: the caller makes the boundaries. A hole is a gap between
+    /// two ranges longer than <paramref name="joinWithin"/>; it counts in the bucket where it starts, and only after that
+    /// bucket's first footage. Dropped time is what the drops of the stream (a stall is not one) took inside the bucket.
+    /// </summary>
+    /// <exception cref="ArgumentException">Fewer than two boundaries, or boundaries not strictly ascending.</exception>
+    public IReadOnlyList<DayStream> Days(string cameraId, StreamRole stream, IReadOnlyList<DateTimeOffset> boundaries, TimeSpan joinWithin)
+    {
+        ArgumentNullException.ThrowIfNull(cameraId);
+        ArgumentNullException.ThrowIfNull(boundaries);
+        if (boundaries.Count < 2)
+        {
+            throw new ArgumentException("There must be at least two boundaries.", nameof(boundaries));
+        }
+
+        for (int i = 1; i < boundaries.Count; i++)
+        {
+            if (boundaries[i] <= boundaries[i - 1])
+            {
+                throw new ArgumentException("The boundaries must be strictly ascending.", nameof(boundaries));
+            }
+        }
+
+        int buckets = boundaries.Count - 1;
+        DateTimeOffset from = boundaries[0];
+        DateTimeOffset to = boundaries[buckets];
+        List<TimeRange> joined = JoinedCoverage(cameraId, stream, from, to, joinWithin, out int rows);
+        LastDaysRows = rows;
+
+        // The drops of this stream inside the range. All of them are cut out of the footage; a stall is a hole and not a drop.
+        var cuts = new List<TimeRange>();
+        var dropped = new List<TimeRange>();
+        foreach (DropRange drop in Drops(cameraId, from, to))
+        {
+            if (drop.Stream != stream)
+            {
+                continue;
+            }
+
+            var clipped = new TimeRange(drop.Start < from ? from : drop.Start, drop.End > to ? to : drop.End);
+            if (clipped.End <= clipped.Start)
+            {
+                continue;
+            }
+
+            cuts.Add(clipped);
+            if (drop.Cause != DropCause.Stall)
+            {
+                dropped.Add(clipped);
+            }
+        }
+
+        List<TimeRange> ranges = CutOut(joined, MergeOverlapping(cuts));
+        List<TimeRange> droppedMerged = MergeOverlapping(dropped);
+
+        var recorded = new long[buckets];
+        var droppedTicks = new long[buckets];
+        var holes = new int[buckets];
+        var first = new DateTimeOffset?[buckets];
+        var last = new DateTimeOffset?[buckets];
+        for (int r = 0; r < ranges.Count; r++)
+        {
+            TimeRange range = ranges[r];
+            for (int b = BucketOf(boundaries, range.Start); b < buckets && boundaries[b] < range.End; b++)
+            {
+                DateTimeOffset start = range.Start > boundaries[b] ? range.Start : boundaries[b];
+                DateTimeOffset end = range.End < boundaries[b + 1] ? range.End : boundaries[b + 1];
+                if (end <= start)
+                {
+                    continue;
+                }
+
+                recorded[b] += (end - start).Ticks;
+                first[b] ??= start;
+                last[b] = end;
+            }
+
+            if (r + 1 < ranges.Count && ranges[r + 1].Start - range.End > joinWithin)
+            {
+                int at = BucketOf(boundaries, range.End);
+                if (at < buckets && first[at] is not null)
+                {
+                    holes[at]++;
+                }
+            }
+        }
+
+        foreach (TimeRange drop in droppedMerged)
+        {
+            for (int b = BucketOf(boundaries, drop.Start); b < buckets && boundaries[b] < drop.End; b++)
+            {
+                DateTimeOffset start = drop.Start > boundaries[b] ? drop.Start : boundaries[b];
+                DateTimeOffset end = drop.End < boundaries[b + 1] ? drop.End : boundaries[b + 1];
+                if (end > start)
+                {
+                    droppedTicks[b] += (end - start).Ticks;
+                }
+            }
+        }
+
+        var days = new DayStream[buckets];
+        for (int b = 0; b < buckets; b++)
+        {
+            days[b] = new DayStream(stream, recorded[b] / TimeSpan.TicksPerMillisecond, holes[b], droppedTicks[b] / TimeSpan.TicksPerMillisecond, first[b], last[b]);
+        }
+
+        return days;
+    }
+
+    /// <summary>The index of the last boundary at or before the moment (0 when it is before the first; the last boundary's index when it is at or past the end).</summary>
+    private static int BucketOf(IReadOnlyList<DateTimeOffset> boundaries, DateTimeOffset moment)
+    {
+        int low = 0;
+        int high = boundaries.Count - 1;
+        while (low < high)
+        {
+            int middle = (low + high + 1) / 2;
+            if (boundaries[middle] <= moment)
+            {
+                low = middle;
+            }
+            else
+            {
+                high = middle - 1;
+            }
+        }
+
+        return low;
+    }
+
+    private static List<TimeRange> MergeOverlapping(List<TimeRange> ranges)
+    {
+        if (ranges.Count < 2)
+        {
+            return ranges;
+        }
+
+        ranges.Sort(static (a, b) => a.Start.CompareTo(b.Start));
+        var merged = new List<TimeRange>(ranges.Count) { ranges[0] };
+        for (int i = 1; i < ranges.Count; i++)
+        {
+            TimeRange range = ranges[i];
+            if (range.Start <= merged[^1].End)
+            {
+                merged[^1] = merged[^1] with { End = range.End > merged[^1].End ? range.End : merged[^1].End };
+            }
+            else
+            {
+                merged.Add(range);
+            }
+        }
+
+        return merged;
+    }
+
+    /// <summary>The ranges with the cuts taken out; both are ascending and the cuts do not overlap. One walk, never ranges times cuts.</summary>
+    private static List<TimeRange> CutOut(List<TimeRange> ranges, List<TimeRange> cuts)
+    {
+        if (cuts.Count == 0)
+        {
+            return ranges;
+        }
+
+        var left = new List<TimeRange>(ranges.Count + cuts.Count);
+        int c = 0;
+        foreach (TimeRange range in ranges)
+        {
+            DateTimeOffset start = range.Start;
+            while (c < cuts.Count && cuts[c].End <= start)
+            {
+                c++;
+            }
+
+            for (int k = c; k < cuts.Count && cuts[k].Start < range.End; k++)
+            {
+                if (cuts[k].Start > start)
+                {
+                    left.Add(new TimeRange(start, cuts[k].Start));
+                }
+
+                if (cuts[k].End > start)
+                {
+                    start = cuts[k].End;
+                }
+            }
+
+            if (start < range.End)
+            {
+                left.Add(new TimeRange(start, range.End));
+            }
+        }
+
+        return left;
     }
 
     /// <summary>

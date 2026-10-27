@@ -1,0 +1,797 @@
+using System.Diagnostics.Metrics;
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Host.Hosting;
+using Bullseye.Control.Host.Store;
+using Bullseye.Control.Onvif;
+
+namespace Bullseye.Control.Host.Events;
+
+/// <summary>The times and sizes of the event loop. The defaults are the plan's; a test sets them short.</summary>
+public sealed class CameraEventOptions
+{
+    /// <summary>
+    /// How long a subscription lasts unless renewed. Long enough that a renewal due just as a pull starts, made after the longest pull a
+    /// camera may hold and answered as slowly as a call may be, still lands before it (<see cref="RenewHeadroom"/>).
+    /// </summary>
+    public TimeSpan Termination { get; init; } = TimeSpan.FromSeconds(120);
+
+    /// <summary>How long after the last renewal (or the start) the next one is made.</summary>
+    public TimeSpan RenewEvery { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>How long the camera is asked to hold a pull.</summary>
+    public TimeSpan PullTimeout { get; init; } = TimeSpan.FromSeconds(20);
+
+    /// <summary>How much longer than the pull's timeout the box waits for the answer before it gives the camera up.</summary>
+    public TimeSpan PullMargin { get; init; } = TimeSpan.FromSeconds(10);
+
+    public int PullLimit { get; init; } = 50;
+
+    /// <summary>The longest one call that is not a pull (connecting, subscribing, renewing) may take.</summary>
+    public TimeSpan CallLimit { get; init; } = TimeSpan.FromSeconds(15);
+
+    /// <summary>The longest a quiet unsubscribe may take.</summary>
+    public TimeSpan UnsubscribeLimit { get; init; } = TimeSpan.FromSeconds(3);
+
+    public TimeSpan FirstBackoff { get; init; } = TimeSpan.FromSeconds(1);
+
+    public TimeSpan MaxBackoff { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>How long a camera with no events service (or no PullPoint) is left before it is looked at again.</summary>
+    public TimeSpan RecheckNone { get; init; } = TimeSpan.FromHours(6);
+
+    /// <summary>With a subscription alive and no notification, events left open by an earlier run are ended after this.</summary>
+    public TimeSpan StaleAfter { get; init; } = TimeSpan.FromSeconds(60);
+
+    /// <summary>A pull that comes back empty sooner than this is followed by a wait for the rest of it, so a camera that ignores the timeout costs nothing.</summary>
+    public TimeSpan MinPullInterval { get; init; } = TimeSpan.FromSeconds(1);
+
+    /// <summary>How often the watch looks at the list of cameras.</summary>
+    public TimeSpan ScanEvery { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>How far each wait between attempts is spread either way (0.2 is 20 %), so that cameras that fail together do not retry together.</summary>
+    public double Jitter { get; init; } = 0.2;
+
+    /// <summary>A new loop starts after a random wait of up to this, so that a box with many cameras does not connect to all of them in one moment.</summary>
+    public TimeSpan StartSpread { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>The most event loops that run at once.</summary>
+    public int MaxLoops { get; init; } = 64;
+
+    /// <summary>How often the time a camera was last heard is written to its open events (<see cref="CameraEventData.LastHeard"/>).</summary>
+    public TimeSpan HeardEvery { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// What is left of a subscription's life in the worst case: a pull starts just before a renewal is due, the camera holds it to the
+    /// answer limit (<see cref="PullTimeout"/> + <see cref="PullMargin"/>), and the renewal then takes the whole <see cref="CallLimit"/>.
+    /// Must be above zero, or a camera that holds its pulls lets the subscription lapse between renewals.
+    /// </summary>
+    public TimeSpan RenewHeadroom => Termination - (RenewEvery + PullTimeout + PullMargin + CallLimit);
+
+    /// <summary>Throws <see cref="ArgumentException"/> for times that leave no room for a renewal (<see cref="RenewHeadroom"/>).</summary>
+    public void Validate()
+    {
+        if (RenewHeadroom <= TimeSpan.Zero)
+        {
+            throw new ArgumentException(string.Create(
+                CultureInfo.InvariantCulture,
+                $"The camera event times leave no room for a renewal: renew every {RenewEvery.TotalSeconds} s + pull {PullTimeout.TotalSeconds} s + margin {PullMargin.TotalSeconds} s + call {CallLimit.TotalSeconds} s is not under the termination of {Termination.TotalSeconds} s."));
+        }
+    }
+}
+
+/// <summary>
+/// The event loop of one camera: finds its events service, keeps one PullPoint subscription open (renewing it, making it again with
+/// a growing wait when it breaks), and puts what it pulls into the event log as events of the source and kind the topic map gives.
+/// <para>
+/// A state topic (<c>IsMotion</c>) is one event from true to false. A pulse topic is folded: pulses of one source, kind and key are one
+/// event until the end timeout passes. An event is dated by the camera's own stamp corrected by its measured clock offset, or by
+/// its arrival when that is not known, and its data says which. A message that cannot be read is counted and dropped; nothing of a
+/// notification, an address or a login reaches a log line or an event's message.
+/// </para>
+/// </summary>
+internal sealed class CameraEventLoop(
+    CameraRecord camera,
+    CameraEventsConnect connect,
+    Func<CameraEventTarget?> target,
+    TopicMap map,
+    ICameraClockOffsets offsets,
+    OpenEvents events,
+    CameraEventPaths paths,
+    CameraEventOptions options,
+    TimeProvider time,
+    ILogger logger,
+    Counter<long> received,
+    Counter<long> dropped)
+{
+    // The most status property values a loop remembers; a camera that names a new property in every message cannot grow it without end.
+    private const int MaxValues = 1024;
+
+    // How many pulls of each subscription have how long the camera held them written down (Debug), so a real camera's hold can be read off.
+    private const int PullsToLog = 3;
+
+    private readonly PulseFolder _folder = new();
+    private readonly HashSet<(string Source, string Kind, string Key)> _touched = [];
+    private readonly AlternateOccurrences _alternates = new();
+
+    // The value each status property (a topic the map does not name, sent as a property) is known to have, so that only a change is an event.
+    private readonly Dictionary<(string Source, string Kind, string Key), string> _values = [];
+    private TimeSpan _backoff = options.FirstBackoff;
+
+    // When a pull of this camera was last answered, in this run; and when that was last written to its open events.
+    private DateTimeOffset? _heardAt;
+    private DateTimeOffset _heardNoted = DateTimeOffset.MinValue;
+    private bool _restartHandled;
+    private bool _failureLogged;
+    private long _refusedSeen;
+
+    /// <summary>Runs until <paramref name="stopping"/> is cancelled. Never throws for a camera's fault.</summary>
+    public async Task RunAsync(CancellationToken stopping)
+    {
+        paths.Subscribing(camera.Id);
+        if (options.StartSpread > TimeSpan.Zero)
+        {
+            try
+            {
+                await Task.Delay(TimeSpan.FromTicks((long)(Random.Shared.NextDouble() * options.StartSpread.Ticks)), time, stopping).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+        }
+
+        while (!stopping.IsCancellationRequested)
+        {
+            DateTimeOffset begun = time.GetUtcNow();
+            try
+            {
+                CameraEventTarget? login = target();
+                if (login is null)
+                {
+                    paths.None(camera.Id, "The camera's login cannot be opened. Give it again in the camera's settings.");
+                    EndLeftovers();
+                    await Task.Delay(options.RecheckNone, time, stopping).ConfigureAwait(false);
+                    continue;
+                }
+
+                ICameraEventSession? session = await LimitedAsync(options.CallLimit, token => connect(login, token), stopping).ConfigureAwait(false);
+                if (session is null)
+                {
+                    paths.None(camera.Id, CameraEventPaths.NoEventsReason);
+                    EndLeftovers();
+                    ControlLog.CameraEventsNone(logger, camera.Id, CameraEventPaths.NoEventsReason, (int)options.RecheckNone.TotalHours);
+                    await Task.Delay(options.RecheckNone, time, stopping).ConfigureAwait(false);
+                    continue;
+                }
+
+                using (session)
+                {
+                    if (await RunSessionAsync(session, stopping).ConfigureAwait(false))
+                    {
+                        continue;
+                    }
+                }
+            }
+            catch (OperationCanceledException) when (stopping.IsCancellationRequested)
+            {
+                return;
+            }
+#pragma warning disable CA1031 // Whatever goes wrong with one camera ends its subscription and is tried again; it never ends the loop.
+            catch (Exception failure)
+#pragma warning restore CA1031
+            {
+                // A subscription that lived a whole lifetime was a good one: the wait starts again from the short one.
+                if (time.GetUtcNow() - begun >= options.Termination)
+                {
+                    _backoff = options.FirstBackoff;
+                }
+
+                string kind = Describe(failure, out string reason);
+                paths.Failed(camera.Id, reason);
+                EndLeftovers();
+                int retrySeconds = (int)Math.Ceiling(_backoff.TotalSeconds);
+                if (_failureLogged)
+                {
+                    // A camera that stays away is told once; the health alert tells the owner when it has been gone for five minutes.
+                    ControlLog.CameraEventsStillFailing(logger, camera.Id, kind, retrySeconds);
+                }
+                else
+                {
+                    _failureLogged = true;
+                    ControlLog.CameraEventsFailed(logger, camera.Id, kind, retrySeconds);
+                }
+
+                TimeSpan wait = Spread(_backoff);
+                _backoff = TimeSpan.FromTicks(Math.Min(options.MaxBackoff.Ticks, _backoff.Ticks * 2));
+                try
+                {
+                    await Task.Delay(wait, time, stopping).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+            }
+        }
+    }
+
+    // A wait with its jitter, never below zero.
+    private TimeSpan Spread(TimeSpan wait) =>
+        options.Jitter <= 0 ? wait : TimeSpan.FromTicks((long)(wait.Ticks * (1 + (((Random.Shared.NextDouble() * 2) - 1) * options.Jitter))));
+
+    // Events an earlier run left open, when this run learns it cannot hear the camera (no events, a failure) before it hears anything: nothing
+    // will confirm them, so they end now (at the time the camera was last heard) and not at some later subscription. Once per run; a later
+    // subscription uses the confirmation.
+    private void EndLeftovers()
+    {
+        if (_restartHandled)
+        {
+            return;
+        }
+
+        _restartHandled = true;
+        EndStale([.. events.Open().Where(e => e.CameraId == camera.Id && CameraEventSources.IsKnown(e.Source))], heardBefore: null);
+    }
+
+    /// <summary>Ends every event of this camera that this loop's sources hold open. For a camera that is gone.</summary>
+    public static void CloseAll(OpenEvents log, string cameraId)
+    {
+        foreach (BoxEvent open in log.Open().Where(e => e.CameraId == cameraId && CameraEventSources.IsKnown(e.Source)))
+        {
+            if (open.Data.TryGetValue(OpenEvents.KeyName, out string? key))
+            {
+                log.Close(open.Source, open.Kind, cameraId, key);
+            }
+        }
+    }
+
+    /// <returns>True when the camera refuses PullPoint and has never had one working: it is looked at again much later.</returns>
+    private async Task<bool> RunSessionAsync(ICameraEventSession session, CancellationToken stopping)
+    {
+        string vendor = map.VendorOf(session.Manufacturer);
+        IEventPullPoint? point = await LimitedAsync(options.CallLimit, token => session.SubscribeAsync(options.Termination, token), stopping).ConfigureAwait(false);
+        if (point is null)
+        {
+            if (paths.EverWorked(camera.Id))
+            {
+                throw new OnvifException("The camera refused a subscription.") { Failure = OnvifFailure.Fault };
+            }
+
+            const string Reason = "This camera does not offer PullPoint events";
+            paths.None(camera.Id, Reason);
+            EndLeftovers();
+            ControlLog.CameraEventsNone(logger, camera.Id, Reason, (int)options.RecheckNone.TotalHours);
+            await Task.Delay(options.RecheckNone, time, stopping).ConfigureAwait(false);
+            return true;
+        }
+
+        DateTimeOffset subscribedAt = time.GetUtcNow();
+        DateTimeOffset renewedAt = subscribedAt;
+
+        // When the camera was last heard before this subscription (null at the first of a run): what this subscription does not confirm
+        // ended no later than that.
+        DateTimeOffset? heardBefore = _heardAt;
+
+        // What is open for this camera now was left by an earlier run or an earlier subscription. The camera is asked to say what is still
+        // true (the synchronization point below); what it confirms goes on as the same event, and what it does not is ended at the first
+        // notification or after StaleAfter, so that no event stays open for good. An event the pulse folder holds ends by its own timeout.
+        _touched.Clear();
+        _alternates.NewSubscription();
+        List<BoxEvent> stale =
+        [
+            .. events.Open().Where(e => e.CameraId == camera.Id
+                && CameraEventSources.IsKnown(e.Source)
+                && !(e.Data.TryGetValue(OpenEvents.KeyName, out string? held) && _folder.IsOpen(e.Source, e.Kind, held))),
+        ];
+        bool staleEnded = stale.Count == 0;
+        bool restartSession = !_restartHandled;
+        bool first = true;
+        int pulls = 0;
+        try
+        {
+            // Some cameras send the state of every property when a subscription starts and some only when asked.
+            try
+            {
+                await LimitedAsync(options.CallLimit, async token =>
+                {
+                    await point.SynchronizeAsync(token).ConfigureAwait(false);
+                    return true;
+                }, stopping).ConfigureAwait(false);
+            }
+            catch (Exception error) when (error is OnvifException || (error is OperationCanceledException && !stopping.IsCancellationRequested))
+            {
+                // A camera that does not know the call, or is slow with it, is still pulled from.
+            }
+
+            while (!stopping.IsCancellationRequested)
+            {
+                DateTimeOffset now = time.GetUtcNow();
+                if (now - renewedAt >= options.RenewEvery)
+                {
+                    await LimitedAsync(options.CallLimit, async token =>
+                    {
+                        await point.RenewAsync(options.Termination, token).ConfigureAwait(false);
+                        return true;
+                    }, stopping).ConfigureAwait(false);
+                    renewedAt = now;
+                }
+
+                DateTimeOffset asked = time.GetUtcNow();
+                TimeSpan timeout = Shortest(options.PullTimeout, renewedAt + options.RenewEvery - asked);
+                if (_folder.NextEnd is { } nextEnd)
+                {
+                    timeout = Shortest(timeout, nextEnd - asked);
+                }
+
+                // The wait for the answer is measured from the full pull timeout, not from this pull's shortened one: a camera (Hikvision) that
+                // holds an empty pull for its own time, whatever timeout it was asked for, is not a camera that failed. An empty reply is success.
+                // The times are such that a renewal made after the longest wait still lands before the subscription ends (RenewHeadroom).
+                TimeSpan answerLimit = (timeout > options.PullTimeout ? timeout : options.PullTimeout) + options.PullMargin;
+                PullMessagesResult result = await LimitedAsync(answerLimit, token => point.PullAsync(timeout, options.PullLimit, token), stopping).ConfigureAwait(false);
+                DateTimeOffset arrival = time.GetUtcNow();
+                if (pulls < PullsToLog && logger.IsEnabled(LogLevel.Debug))
+                {
+                    pulls++;
+                    int askedSeconds = Seconds(timeout);
+                    int heldSeconds = Seconds(arrival - asked);
+                    ControlLog.CameraEventsPullHeld(logger, camera.Id, pulls, askedSeconds, heldSeconds, result.Notifications.Count);
+                }
+
+                if (first)
+                {
+                    first = false;
+                    ControlLog.CameraEventsSubscribed(logger, camera.Id);
+                }
+
+                paths.Receiving(camera.Id);
+                _restartHandled = true;
+                if (_failureLogged)
+                {
+                    _failureLogged = false;
+                    ControlLog.CameraEventsRecovered(logger, camera.Id);
+                }
+
+                bool reconcile = !staleEnded && (result.Notifications.Count > 0 || arrival - subscribedAt >= options.StaleAfter);
+                if (reconcile && restartSession)
+                {
+                    // The first subscription of a run after the box (or this camera's loop) started: what was left open is ended, at the time the
+                    // earlier run last heard the camera, before anything new is applied. What the camera says is still on is a fresh event.
+                    staleEnded = true;
+                    reconcile = false;
+                    EndStale(stale, heardBefore);
+                }
+
+                int unreadable = result.Unreadable;
+                foreach (CameraNotification notification in result.Notifications)
+                {
+                    if (!Handle(notification, vendor, arrival))
+                    {
+                        unreadable++;
+                    }
+                }
+
+                if (reconcile)
+                {
+                    // A later subscription of the same run: what the camera confirms goes on as the same event, and what it does not is ended
+                    // at the time the camera was last heard before this subscription.
+                    staleEnded = true;
+                    _alternates.DropUnconfirmed();
+                    EndStale(stale, heardBefore);
+                }
+
+                if (unreadable > 0)
+                {
+                    dropped.Add(unreadable, new KeyValuePair<string, object?>("camera", camera.Id));
+                    ControlLog.CameraEventsUnreadable(logger, camera.Id, unreadable);
+                }
+
+                EndQuietPulses(arrival);
+                _heardAt = arrival;
+                if (arrival - _heardNoted >= options.HeardEvery)
+                {
+                    NoteHeard(arrival, staleEnded ? null : stale);
+                }
+
+                TimeSpan elapsed = arrival - now;
+                if (result.Notifications.Count == 0 && result.Unreadable == 0 && elapsed < options.MinPullInterval)
+                {
+                    // A camera that answers an empty pull at once, whatever timeout it was given, is not asked again at once.
+                    await Task.Delay(options.MinPullInterval - elapsed, time, stopping).ConfigureAwait(false);
+                }
+            }
+        }
+        finally
+        {
+            // The box is stopping or the subscription broke: the open events keep the last time the camera was heard, for the next run.
+            if (_heardAt is { } heard)
+            {
+                NoteHeard(heard, staleEnded ? null : stale);
+            }
+
+            await UnsubscribeQuietlyAsync(point).ConfigureAwait(false);
+        }
+
+        return false;
+    }
+
+    // Writes when the camera was last heard to each of its open events, except those left by an earlier run or subscription that this one
+    // has not yet confirmed: theirs is the time they were last heard before.
+    private void NoteHeard(DateTimeOffset heard, List<BoxEvent>? unconfirmed)
+    {
+        _heardNoted = heard;
+        string text = heard.ToString("O", CultureInfo.InvariantCulture);
+        foreach (BoxEvent open in events.Open())
+        {
+            if (open.CameraId == camera.Id
+                && CameraEventSources.IsKnown(open.Source)
+                && open.Data.TryGetValue(OpenEvents.KeyName, out string? key)
+                && (unconfirmed is null || !unconfirmed.Any(e => e.Id == open.Id)))
+            {
+                events.Note(open.Source, open.Kind, camera.Id, key, CameraEventData.LastHeard, text);
+            }
+        }
+    }
+
+    // Ends what was left open and not confirmed, at the last time the camera was known to be heard with it open: the later of what the event
+    // keeps (written by this run or an earlier one) and when this run last heard the camera; its start when neither is known.
+    private void EndStale(List<BoxEvent> stale, DateTimeOffset? heardBefore)
+    {
+        int ended = 0;
+        foreach (BoxEvent open in stale)
+        {
+            if (!open.Data.TryGetValue(OpenEvents.KeyName, out string? key) || _touched.Contains((open.Source, open.Kind, key)))
+            {
+                continue;
+            }
+
+            DateTimeOffset end = open.StartUtc;
+            if (open.Data.TryGetValue(CameraEventData.LastHeard, out string? kept)
+                && DateTimeOffset.TryParse(kept, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out DateTimeOffset noted)
+                && noted > end)
+            {
+                end = noted;
+            }
+
+            if (heardBefore is { } heard && heard > end)
+            {
+                end = heard;
+            }
+
+            if (events.Close(open.Source, open.Kind, camera.Id, key, end) is not null)
+            {
+                _alternates.ForgetKey(key);
+                ended++;
+            }
+        }
+
+        if (ended > 0)
+        {
+            ControlLog.CameraEventsStaleEnded(logger, camera.Id, ended);
+        }
+    }
+
+    private void EndQuietPulses(DateTimeOffset now)
+    {
+        foreach (PulseAction action in _folder.Advance(now))
+        {
+            events.Close(action.Source, action.Kind, camera.Id, action.Key, action.At);
+        }
+    }
+
+    /// <returns>False when the notification could not be made sense of.</returns>
+    private bool Handle(CameraNotification notification, string vendor, DateTimeOffset arrival)
+    {
+        TopicRule rule = map.Resolve(vendor, notification.Topic);
+        CameraEventTime stamped = CameraEventTime.Resolve(notification.UtcTime, offsets.OffsetOf(camera.Id), arrival);
+
+        // An event is never dated after it was heard of, whatever a camera's stamp and offset say.
+        DateTimeOffset at = stamped.At > arrival ? arrival : stamped.At;
+        string key = KeyOf(rule, notification);
+        bool read;
+        if (notification.Operation != PropertyOperation.None && !rule.Mapped)
+        {
+            read = HandleStatus(rule, notification, key, at, stamped);
+        }
+        else if (rule.Shape == TopicShape.State && notification.Operation != PropertyOperation.None)
+        {
+            read = HandleState(rule, notification, key, at, arrival, stamped);
+        }
+        else
+        {
+            read = HandlePulse(rule, notification, key, at, stamped);
+        }
+
+        if (read)
+        {
+            paths.EventSeen(camera.Id, arrival);
+            received.Add(1, new KeyValuePair<string, object?>("camera", camera.Id));
+        }
+
+        return read;
+    }
+
+    // A state topic of the map is one event from on to off. On with an event open is the same event (a Changed to the value it had, or what
+    // a new subscription confirms); on with nothing open is a new one, from the camera's time for a Changed and from when the box heard it for
+    // an Initialized (the camera says it is on now, not when it began). Off and Deleted end it. The topics of a group of alternates are one
+    // event between them (AlternateOccurrences).
+    private bool HandleState(TopicRule rule, CameraNotification notification, string key, DateTimeOffset at, DateTimeOffset arrival, CameraEventTime stamped)
+    {
+        string? group = rule.Alternates;
+        string eventKey = group is null ? key : AlternateOccurrences.KeyOf(group);
+        if (notification.Operation == PropertyOperation.Deleted)
+        {
+            if (group is null || _alternates.Off(group, key))
+            {
+                events.Close(rule.Source, rule.Kind, camera.Id, eventKey, at);
+            }
+
+            return true;
+        }
+
+        if (StateOf(rule, notification) is not { } on)
+        {
+            return false;
+        }
+
+        if (!on)
+        {
+            if (group is null || _alternates.Off(group, key))
+            {
+                events.Close(rule.Source, rule.Kind, camera.Id, eventKey, at);
+            }
+
+            return true;
+        }
+
+        _touched.Add((rule.Source, rule.Kind, eventKey));
+        if (group is null || _alternates.On(group, key))
+        {
+            bool initialized = notification.Operation == PropertyOperation.Initialized;
+            CameraEventTime start = initialized ? new CameraEventTime(arrival, false) : stamped;
+            events.Ensure(rule.Source, rule.Kind, camera.Id, eventKey, SeverityOf(rule), MessageOf(rule), initialized ? arrival : at, DataOf(rule, notification, start));
+        }
+
+        return true;
+    }
+
+    // A topic the map does not name, sent as a property (clock sync, processor usage, last reset...): its current value (Initialized) is no
+    // event, nor is a Changed to the value it had; a Changed to another value is a pulse; Deleted ends an open one and never opens one.
+    private bool HandleStatus(TopicRule rule, CameraNotification notification, string key, DateTimeOffset at, CameraEventTime stamped)
+    {
+        var id = (rule.Source, rule.Kind, key);
+        switch (notification.Operation)
+        {
+            case PropertyOperation.Initialized:
+                Remember(id, ValueOf(notification));
+                return true;
+
+            case PropertyOperation.Deleted:
+                _values.Remove(id);
+                if (_folder.End(rule.Source, rule.Kind, key))
+                {
+                    events.Close(rule.Source, rule.Kind, camera.Id, key, at);
+                }
+
+                return true;
+
+            default:
+                string value = ValueOf(notification);
+                if (_values.TryGetValue(id, out string? known) && known == value)
+                {
+                    return true;
+                }
+
+                Remember(id, value);
+                return HandlePulse(rule, notification, key, at, stamped);
+        }
+    }
+
+    // A pulse, or a state topic whose message is no property (it never says false): folded, and ended by the timeout. A mapped topic's
+    // current value (Initialized) on a pulse topic is no event, and a pulse on a topic of a group whose event is open is that event.
+    private bool HandlePulse(TopicRule rule, CameraNotification notification, string key, DateTimeOffset at, CameraEventTime stamped)
+    {
+        if (notification.Operation == PropertyOperation.Initialized || (rule.Alternates is { } group && _alternates.IsOpen(group)))
+        {
+            return true;
+        }
+
+        TimeSpan endAfter = rule.EndAfter ?? TopicMap.UnknownEndAfter;
+        _touched.Add((rule.Source, rule.Kind, key));
+        IReadOnlyList<PulseAction> actions = _folder.Pulse(rule.Source, rule.Kind, key, at, endAfter);
+        if (_folder.Refused > _refusedSeen)
+        {
+            long refused = _folder.Refused - _refusedSeen;
+            _refusedSeen = _folder.Refused;
+            dropped.Add(refused, new KeyValuePair<string, object?>("camera", camera.Id));
+            int count = (int)Math.Min(refused, int.MaxValue);
+            ControlLog.CameraEventsPulsesRefused(logger, camera.Id, count, PulseFolder.MaxOpen);
+        }
+
+        foreach (PulseAction action in actions)
+        {
+            if (action.Change == PulseChange.Started)
+            {
+                events.Ensure(rule.Source, rule.Kind, camera.Id, key, SeverityOf(rule), MessageOf(rule), action.At, DataOf(rule, notification, stamped));
+            }
+            else
+            {
+                events.Close(rule.Source, rule.Kind, camera.Id, key, action.At);
+            }
+        }
+
+        return true;
+    }
+
+    private void Remember((string Source, string Kind, string Key) id, string value)
+    {
+        if (_values.Count < MaxValues || _values.ContainsKey(id))
+        {
+            _values[id] = value;
+        }
+    }
+
+    private string MessageOf(TopicRule rule) => $"{camera.Name}: {CameraEventKinds.PlainWords(rule.Kind)}";
+
+    private static EventSeverity SeverityOf(TopicRule rule) => rule.Kind == CameraEventKinds.Tamper ? EventSeverity.Warning : EventSeverity.Info;
+
+    // What a status property says, as a short hash of its data items: two messages with the same items say the same thing.
+    private static string ValueOf(CameraNotification notification)
+    {
+        var value = new StringBuilder();
+        foreach (KeyValuePair<string, string> item in notification.Data.OrderBy(item => item.Key, StringComparer.Ordinal))
+        {
+            value.Append(item.Key).Append('=').Append(item.Value).Append('|');
+        }
+
+        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value.ToString())))[..16];
+    }
+
+    private static int Seconds(TimeSpan span) => (int)Math.Round(span.TotalSeconds, MidpointRounding.AwayFromZero);
+
+    // The topic and what the message says it is about, as a short hash: two zones of one camera are two events, and the objects of one
+    // scene are one. A hash, so that nothing a camera wrote is kept in the key, and the same one after a restart.
+    internal static string KeyOf(TopicRule rule, CameraNotification notification)
+    {
+        var key = new StringBuilder(rule.Topic.ToLowerInvariant());
+        foreach (KeyValuePair<string, string> item in notification.Source.OrderBy(item => item.Key, StringComparer.Ordinal))
+        {
+            key.Append('|').Append(item.Key).Append('=').Append(item.Value);
+        }
+
+        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(key.ToString())))[..16];
+    }
+
+    private static bool? StateOf(TopicRule rule, CameraNotification notification)
+    {
+        KeyValuePair<string, string> named = notification.Data.FirstOrDefault(item => string.Equals(item.Key, rule.StateProperty, StringComparison.OrdinalIgnoreCase));
+        if (named.Key is not null)
+        {
+            return AsBool(named.Value);
+        }
+
+        // A camera that names its property otherwise is believed when it sends a single truth value.
+        KeyValuePair<string, string>[] truths = [.. notification.Data.Where(item => AsBool(item.Value) is not null)];
+        return truths.Length == 1 ? AsBool(truths[0].Value) : null;
+    }
+
+    private static bool? AsBool(string text) => text.Trim().ToLowerInvariant() switch
+    {
+        "true" or "1" => true,
+        "false" or "0" => false,
+        _ => null,
+    };
+
+    private static Dictionary<string, string> DataOf(TopicRule rule, CameraNotification notification, CameraEventTime time)
+    {
+        var data = new Dictionary<string, string> { [CameraEventData.TimeSource] = time.Source };
+        if (!rule.Kind.StartsWith(CameraEventKinds.VendorPrefix, StringComparison.Ordinal))
+        {
+            // Only a topic of the map is recorded; one a camera made up is not kept.
+            data[CameraEventData.Topic] = rule.Topic;
+        }
+
+        string? name = Find(notification.Source, "Rule", "RuleName");
+        if (name is not null && Plain(name, 80) is { Length: > 0 } ruleName)
+        {
+            data[CameraEventData.Rule] = ruleName;
+        }
+
+        string? objectClass = CameraEventKinds.IsObjectClass(rule.Kind) ? rule.Kind : Find(notification.Data, "Class", "ObjectClass", "ClassCandidate");
+        if (objectClass is not null && Plain(objectClass, 40).ToLowerInvariant() is { Length: > 0 } cleaned)
+        {
+            data[CameraEventData.ObjectClass] = cleaned;
+        }
+
+        string? likelihood = Find(notification.Data, "Likelihood", "Confidence");
+        if (likelihood is not null
+            && double.TryParse(likelihood, NumberStyles.Float, CultureInfo.InvariantCulture, out double confidence)
+            && confidence is >= 0 and <= 1)
+        {
+            data[CameraEventData.Confidence] = confidence.ToString("0.####", CultureInfo.InvariantCulture);
+        }
+
+        return data;
+    }
+
+    private static string? Find(IReadOnlyList<KeyValuePair<string, string>> items, params string[] names)
+    {
+        foreach (string name in names)
+        {
+            KeyValuePair<string, string> found = items.FirstOrDefault(item => string.Equals(item.Key, name, StringComparison.OrdinalIgnoreCase));
+            if (found.Key is not null)
+            {
+                return found.Value;
+            }
+        }
+
+        return null;
+    }
+
+    // Text a camera wrote, kept in an event's data: printable, trimmed, of a bounded length.
+    private static string Plain(string text, int length)
+    {
+        var clean = new StringBuilder(Math.Min(text.Length, length));
+        foreach (char c in text)
+        {
+            if (clean.Length >= length)
+            {
+                break;
+            }
+
+            if (!char.IsControl(c))
+            {
+                clean.Append(c);
+            }
+        }
+
+        return clean.ToString().Trim();
+    }
+
+    private static TimeSpan Shortest(TimeSpan wanted, TimeSpan available) =>
+        TimeSpan.FromTicks(Math.Min(wanted.Ticks, Math.Max(TimeSpan.TicksPerSecond, available.Ticks)));
+
+    private static string Describe(Exception failure, out string reason)
+    {
+        switch (failure)
+        {
+            case OnvifException { IsLoginRefused: true }:
+                reason = "The camera refused the login.";
+                return "login refused";
+            case OnvifException onvif:
+                reason = onvif.Failure == OnvifFailure.Unreachable ? "The camera does not answer." : "The camera refused or garbled a request.";
+                return onvif.Failure.ToString();
+            case OperationCanceledException:
+                reason = "The camera did not answer in time.";
+                return "timeout";
+            default:
+                reason = "The server could not read the camera's events.";
+                return failure.GetType().Name;
+        }
+    }
+
+    private async Task<T> LimitedAsync<T>(TimeSpan limit, Func<CancellationToken, Task<T>> call, CancellationToken stopping)
+    {
+        using var timeout = new CancellationTokenSource(limit, time);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(stopping, timeout.Token);
+        return await call(linked.Token).ConfigureAwait(false);
+    }
+
+    // A subscription the camera keeps a slot for is let go, quietly and quickly; a camera that does not answer lets it lapse in a minute.
+    private async Task UnsubscribeQuietlyAsync(IEventPullPoint point)
+    {
+        try
+        {
+            using var quick = new CancellationTokenSource(options.UnsubscribeLimit, time);
+            await point.UnsubscribeAsync(quick.Token).ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // Nothing about letting a subscription go may fail the loop.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            // Quiet by design.
+        }
+    }
+}

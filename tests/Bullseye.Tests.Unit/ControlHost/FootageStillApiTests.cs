@@ -146,6 +146,8 @@ public sealed class FootageStillApiTests
     {
         await using ControlHostFixture host = await HostAsync();
         FakeStillEncoder encoder = EncoderOf(host);
+        // Each moment is its own keyframe here: asks for one keyframe at once share one run (single-flight), and this counts runs.
+        host.Media.Still = (_, _, at, head) => head ? StillAnswers.Place(at) : StillAnswers.Bytes(at);
         encoder.Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var running = new List<Task<HttpResponseMessage>>();
         for (int i = 0; i < StillRelayLimit.PerSession; i++)
@@ -161,7 +163,7 @@ public sealed class FootageStillApiTests
         // Another session is not held to this one's count.
         using HttpClient other = host.NewBrowser();
         (await other.PostAsync("api/v1/session", JsonContent.Create(new { username = ControlHostFixture.AdminUser, password = ControlHostFixture.AdminPassword }))).EnsureSuccessStatusCode();
-        Task<HttpResponseMessage> others = other.GetAsync(Path);
+        Task<HttpResponseMessage> others = other.GetAsync($"api/v1/devices/gate/footage/still?at={Moment + 10}&stream=sub");
         Assert.True(SpinWait.SpinUntil(() => encoder.Active == StillRelayLimit.PerSession + 1, TimeSpan.FromSeconds(10)), "the other session's run never began");
 
         Assert.Equal((HttpStatusCode.TooManyRequests, Problems.TooManyRecordings, "1"), (fourth.StatusCode, problem.GetProperty("type").GetString(), fourth.Headers.RetryAfter?.ToString()));

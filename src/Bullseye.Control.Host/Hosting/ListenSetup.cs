@@ -147,7 +147,7 @@ public static class ListenSetup
                     StatusCodes.Status403Forbidden,
                     Problems.NotThroughProxy,
                     "Open Bullseye through its proxy",
-                    "This box is set up behind a reverse proxy: open it through the proxy, at its public address.")
+                    "This server is set up behind a reverse proxy: open it through the proxy, at its public address.")
                     .ExecuteAsync(context)
                     .ConfigureAwait(false);
             });
@@ -170,7 +170,7 @@ public static class ListenSetup
             await Problems.Of(
                 StatusCodes.Status400BadRequest,
                 Problems.UnknownHost,
-                "This box is not reached by that name",
+                "This server is not reached by that name",
                 $"Open it by its IP address, localhost or a .local name, or list the name you use in {HostNames.Variable}.")
                 .ExecuteAsync(context)
                 .ConfigureAwait(false);

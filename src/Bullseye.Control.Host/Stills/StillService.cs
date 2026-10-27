@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Media;
@@ -54,6 +55,7 @@ public sealed class StillService
     private readonly StillMeasurements _measurements;
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
+    private readonly ConcurrentDictionary<Flight, Lazy<Task<StillResult>>> _flights = new();
 
     public StillService(IMediaCore media, MediaTickets tickets, IStillEncoder encoder, StillCache cache, StillMeasurements measurements, TimeProvider time, ILogger logger)
     {
@@ -103,8 +105,30 @@ public sealed class StillService
                 ControlLog.StillServed(_logger, camera, stream, "cache", cached.Length, viewer);
                 return new StillResult.Picture(cached, keyframeMs);
             }
+            // 3. The slice and the encoder, made once for all who ask for the same keyframe at the same time (single-flight): the
+            // work has its own bounds (the slice and encoder timeouts), so one asker giving up does not stop the others.
+            var key = new Flight(camera, stream, keyframeMs);
+            Lazy<Task<StillResult>> flight = _flights.GetOrAdd(key, _ => new Lazy<Task<StillResult>>(() => MakeAsync(key, viewer, atMs)));
+            return await flight.Value.WaitAsync(cancellation).ConfigureAwait(false);
+        }
+        catch (MediaUnavailableException)
+        {
+            // No answer from the media core: no picture, cached or not.
+            _measurements.Failed("media_core");
+            return new StillResult.MediaDown();
+        }
+    }
 
-            // 3. The slice, and the encoder.
+    private readonly record struct Flight(string Camera, string Stream, long KeyframeMs);
+
+    /// <summary>The slice and the encoder for one keyframe; the one run that every waiting asker shares.</summary>
+    private async Task<StillResult> MakeAsync(Flight key, string viewer, long atMs)
+    {
+        string camera = key.Camera;
+        string stream = key.Stream;
+        CancellationToken cancellation = CancellationToken.None;
+        try
+        {
             using HttpResponseMessage slice = await AskAsync(camera, stream, atMs, head: false, cancellation).ConfigureAwait(false);
             if (Refusal(slice, camera, stream, atMs) is { } late)
             {
@@ -174,9 +198,12 @@ public sealed class StillService
         }
         catch (MediaUnavailableException)
         {
-            // No answer from the media core: no picture, cached or not.
             _measurements.Failed("media_core");
             return new StillResult.MediaDown();
+        }
+        finally
+        {
+            _flights.TryRemove(key, out _);
         }
     }
 

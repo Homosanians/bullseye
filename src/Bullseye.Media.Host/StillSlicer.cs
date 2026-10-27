@@ -53,16 +53,10 @@ public static class StillSlicer
             throw new InvalidDataException("The slice is empty or larger than a still may be.");
         }
 
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(CopyBufferBytes);
-        try
-        {
-            await CopyRangeAsync(file, 0, place.InitLength, destination, buffer, cancellation).ConfigureAwait(false);
-            await CopyRangeAsync(file, place.FragmentStart, place.FragmentEnd, destination, buffer, cancellation).ConfigureAwait(false);
-        }
-        finally
-        {
-            ArrayPool<byte>.Shared.Return(buffer);
-        }
+        // A buffer of its own, not a pooled one: the media path pools nothing (a test holds it to that).
+        byte[] buffer = new byte[CopyBufferBytes];
+        await CopyRangeAsync(file, 0, place.InitLength, destination, buffer, cancellation).ConfigureAwait(false);
+        await CopyRangeAsync(file, place.FragmentStart, place.FragmentEnd, destination, buffer, cancellation).ConfigureAwait(false);
     }
 
     private static async Task CopyRangeAsync(Stream file, long from, long to, Stream destination, byte[] buffer, CancellationToken cancellation)
@@ -171,7 +165,7 @@ public static class StillSlicer
                 firstDecodeTime = decodeTime;
             }
 
-            DateTimeOffset time = segment.Id.StartUtc.AddTicks(Math.Max(0, decodeTime - firstDecodeTime) * 10_000_000L / timescale);
+            DateTimeOffset time = TimeOfFragment(segment, decodeTime, firstDecodeTime, timescale);
             if (time > at)
             {
                 break;
@@ -182,6 +176,26 @@ public static class StillSlicer
         }
 
         return found;
+    }
+
+    /// <summary>
+    /// The moment a fragment starts: the segment's start plus its decode time past the first fragment's, in the track's timescale.
+    /// A time that cannot be a moment of a segment (a negative one, or more than a day) is a damaged file, never an overflow.
+    /// </summary>
+    private static DateTimeOffset TimeOfFragment(IndexedSegment segment, long decodeTime, long firstDecodeTime, uint timescale)
+    {
+        if (decodeTime < 0 || firstDecodeTime < 0)
+        {
+            throw new InvalidDataException("A fragment's time is damaged.");
+        }
+
+        Int128 ticks = decodeTime <= firstDecodeTime ? 0 : (Int128)(decodeTime - firstDecodeTime) * 10_000_000L / timescale;
+        if (ticks > TimeSpan.TicksPerDay)
+        {
+            throw new InvalidDataException("A fragment's time is outside its segment.");
+        }
+
+        return segment.Id.StartUtc.AddTicks((long)ticks);
     }
 
     /// <summary>The <c>baseMediaDecodeTime</c> of the first <c>traf</c> of a <c>moof</c> whose body starts at <paramref name="start"/>.</summary>

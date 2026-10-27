@@ -208,7 +208,7 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
         ? 'Someone else is controlling this camera'
         : state.held.by === 'rule'
           ? 'A rule is controlling this camera'
-          : 'The box is moving this camera',
+          : 'The server is moving this camera',
       `Try again in ${seconds} second${seconds === 1 ? '' : 's'}, or when they let go.`,
       { heldBy: state.held.by, retryAfterSeconds: seconds },
     );
@@ -249,7 +249,8 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
       presets: true,
       savePreset: tested,
       saveStorage: !tested ? null : savesPositions ? 'position' : 'camera',
-      removePreset: canRemovePreset,
+      // Unknown is "try": only a test that measured a no turns removing off.
+      removePreset: !tested || canRemovePreset,
       goHome: homeWorks || (savesPositions && state.home !== null),
       setHome: homeWorks || savesPositions,
       homeKind: homeWorks ? 'camera' : savesPositions ? 'stored' : null,
@@ -581,12 +582,25 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
               { uses: using },
             );
           }
-          if (preset.kind === 'camera' && !preset.missing && !caps(state).canRemovePreset) {
+          const listed = preset.kind === 'camera' && !preset.missing;
+          if (listed && !state.tested && state.behaviour === 'slots') {
+            // Not tested, so the camera is asked; this one says yes and keeps the preset.
+            return done({
+              result: action({
+                ok: false,
+                verified: false,
+                note: 'The camera said it removed the preset, but it is still in its list. It was kept in Bullseye. Run the PTZ test to check what this camera supports.',
+              }),
+              uses: using,
+            });
+          }
+          // Only a test that measured a no refuses without asking the camera.
+          if (listed && state.tested && !caps(state).canRemovePreset) {
             return refuse(
               422,
               PROBLEM_PTZ_UNSUPPORTED,
               "This camera doesn't allow removing presets",
-              "The preset stays on the camera. It can be taken out of Bullseye's list, and a new one saved over it where the camera allows that.",
+              'The preset stays on the camera: it is listed there, so it would come back. Bullseye takes out only a preset the camera no longer has.',
             );
           }
           state.presets = state.presets.filter((candidate) => candidate.key !== key);

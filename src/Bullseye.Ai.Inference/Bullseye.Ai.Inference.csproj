@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The detector on ONNX Runtime (block 1d, Task 9): the registry, the factory and the ONNX family. Only ONNX Runtime's own
+    package is referenced: the default image is CPU only. A vendor's execution provider (OpenVINO now,
+    others later) is a plugin library named in the configuration and registered at run time, never a package of this build.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="..\Bullseye.Ai.Domain\Bullseye.Ai.Domain.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The built-in entries; the image puts them in /app/models/ with the model files (Task 11). -->
+    <Content Include="models.json" CopyToOutputDirectory="PreserveNewest" Link="models/models.json" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Bullseye.Tests.Unit" />
+    <InternalsVisibleTo Include="Bullseye.Tests.Component" />
+  </ItemGroup>
+</Project>

@@ -18,7 +18,17 @@ export interface EventSearchState {
   sources: string[];
   /** One kind under its source, `<source>.<kind>` (`type=`). */
   types: string[];
+  /**
+   * Every event type was cleared (`type=none`): the search finds nothing until one is chosen. With
+   * no source, no type and not this, the search is the default: Camera and Server, without the
+   * camera's status reports (`isDefaultTypes`).
+   */
+  none?: boolean;
 }
+
+/** No event type was chosen: the default, Camera and Server without the camera's status reports. */
+export const isDefaultTypes = (state: Pick<EventSearchState, 'sources' | 'types' | 'none'>) =>
+  state.none !== true && state.sources.length === 0 && state.types.length === 0;
 
 /** The footage search's state; Task 8 fills the screen that uses it. */
 export interface FootageSearchState {
@@ -77,6 +87,9 @@ export function parseSearch(query: string): SearchAddress {
     sources: unique(params.getAll('source')),
     types: unique(params.getAll('type').filter(isType)),
   };
+  if (params.getAll('type').includes('none') && events.sources.length + events.types.length === 0) {
+    events.none = true;
+  }
   const mode = params.get('mode') === 'days' ? 'days' : 'moment';
   const at = milliseconds(params.get('at'));
   const from = params.get('from');
@@ -112,6 +125,7 @@ export function searchHref(state: {
       for (const camera of events.cameras) query.append('camera', camera);
       for (const source of events.sources) query.append('source', source);
       for (const type of events.types) query.append('type', type);
+      if (events.none === true) query.append('type', 'none');
     }
   } else {
     const footage = state.footage;

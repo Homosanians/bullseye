@@ -5,7 +5,7 @@ namespace Bullseye.Control.Host.Events;
 
 /// <summary>
 /// Runs the background parts of the logs and of what is built on them as one hosted service: the audit writer, the daily purge
-/// of the event log, the notification dispatcher, and the watch that turns the media link into system events. They start
+/// of the event log, the notification dispatcher, the watch that turns the media link into system events, and the watch that takes the cameras' own events. They start
 /// together and stop together, in the reverse order, so that the audit writer is the last to stop and flushes what the others
 /// wrote on the way out, and the dispatcher is listening before the watch can publish anything.
 /// <para>
@@ -13,7 +13,7 @@ namespace Bullseye.Control.Host.Events;
 /// set out of the host and put it back only where it wants the real thing.
 /// </para>
 /// </summary>
-public sealed class LogServices(AuditLog audit, EventLogPurge purge, NotificationDispatcher notifications, SystemEventWatch watch) : IHostedService
+public sealed class LogServices(AuditLog audit, EventLogPurge purge, NotificationDispatcher notifications, SystemEventWatch watch, CameraEventWatch cameraEvents) : IHostedService
 {
     public async Task StartAsync(CancellationToken cancellationToken)
     {
@@ -21,10 +21,12 @@ public sealed class LogServices(AuditLog audit, EventLogPurge purge, Notificatio
         await purge.StartAsync(cancellationToken).ConfigureAwait(false);
         await notifications.StartAsync(cancellationToken).ConfigureAwait(false);
         await watch.StartAsync(cancellationToken).ConfigureAwait(false);
+        await cameraEvents.StartAsync(cancellationToken).ConfigureAwait(false);
     }
 
     public async Task StopAsync(CancellationToken cancellationToken)
     {
+        await cameraEvents.StopAsync(cancellationToken).ConfigureAwait(false);
         await watch.StopAsync(cancellationToken).ConfigureAwait(false);
         await notifications.StopAsync(cancellationToken).ConfigureAwait(false);
         await purge.StopAsync(cancellationToken).ConfigureAwait(false);

@@ -520,6 +520,11 @@
   list-style: none;
 }
 
+/* The grid takes the focus, with no ring around all of it, when the Live item brings the view back. */
+.liveGrid:focus {
+  outline: none;
+}
+
 /* Seamless tiles (liveview.seamless_tiles): the pictures touch, like a video wall. */
 .liveGrid[data-seamless] {
   --live-tile-gap: 0px;
@@ -535,6 +540,8 @@
  */
 .tile {
   position: relative;
+  /* A container of its own for the small-tile rules; no descendant of a tile is position: fixed. */
+  container-type: inline-size;
   aspect-ratio: 16 / 9;
   margin: 0;
   overflow: hidden;
@@ -640,6 +647,12 @@
   display: flex;
   align-items: center;
   gap: var(--space-1);
+  /*
+   * One line of the text's own height, not the 16 px line pitch: under the name it left a gap
+   * that read as a margin above the status. The name and status block is the same height in
+   * every state ("Connecting…", "Live", "Catching up…").
+   */
+  line-height: 1;
 }
 
 .tileMessage {
@@ -656,6 +669,48 @@
   line-height: var(--line-height-sm);
   text-align: center;
   pointer-events: none;
+}
+
+.tileMessageShort {
+  display: none;
+}
+
+/*
+ * A small tile (a tablet's grid) has no room for the sentence between the label and the stream
+ * switch: it shows an icon and two words on one line under the label, and the sentence stays in
+ * the tooltip and, visually hidden, for a screen reader.
+ */
+@container (width <= 240px) {
+  .tileMessage {
+    align-items: flex-start;
+    justify-content: flex-start;
+    padding: calc(var(--size-control) + var(--space-6)) var(--space-2) 0;
+    text-align: left;
+  }
+
+  .tileMessageFull {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .tileMessageShort {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    max-width: 100%;
+    white-space: nowrap;
+    /* Only the words take the pointer (the tooltip), not the whole tile. */
+    pointer-events: auto;
+  }
+
+  .tileMessageShort > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 }
 
 /*
@@ -1202,13 +1257,6 @@
 
 .stageHeading:focus-visible {
   outline: 2px solid var(--color-focus-ring);
-}
-
-.stageBack {
-  position: absolute;
-  z-index: 3;
-  top: var(--space-2);
-  right: var(--space-2);
 }
 
 /* Why the picture is not on the stream asked for: the third line of the label. */
@@ -1774,6 +1822,7 @@ a.cardStorage:hover {
 }
 
 .stageClock > *,
+.stagePaused[data-widest] > *,
 .stageClock::before,
 .stagePaused[data-widest]::before {
   grid-area: 1 / 1;
@@ -1984,6 +2033,15 @@ a.cardStorage:hover {
   position: relative;
   display: inline-flex;
   align-items: center;
+}
+
+/*
+ * The menu opens above the bar, inside the picture: where the picture is short (a phone) it is
+ * no taller than the room over the bar and scrolls, so that it does not push the picture away.
+ */
+.menuGroup [role='menu'] {
+  max-height: calc(var(--stage-height, 100vh) - var(--stage-bar) - var(--space-4));
+  overflow-y: auto;
 }
 
 /*
@@ -2610,6 +2668,18 @@ a.cardStorage:hover {
     .liveStagedPage[data-mode='playback'] .stageBarEnd {
       column-gap: var(--space-1);
     }
+
+    /* The live bar has the same buttons and does not fit one row at 360 px: it takes two rows too. */
+    .liveStagedPage:not([data-mode='playback']) {
+      --stage-bar: 96px;
+    }
+
+    .liveStagedPage:not([data-mode='playback']) .stageBar {
+      flex-wrap: wrap;
+      align-content: center;
+      row-gap: var(--space-1);
+      column-gap: var(--space-1);
+    }
   }
 
   .liveStagedPage .tileStaged {
@@ -2653,8 +2723,8 @@ a.cardStorage:hover {
 /*
  * A phone held sideways: the picture is the screen. It fills the screen area, the control bar
  * and the time scroller lie over it, and both fade after a few seconds without a touch (Live
- * sets data-idle); a touch brings them back. The thumbnails are left out: Back to all cameras
- * is on the picture.
+ * sets data-idle); a touch brings them back. The thumbnails are left out: the way back is the Live item
+ * of the rail (or the bottom bar), and Escape.
  */
 @media (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {
   /* The grid of a phone held sideways has room for two to a row, whatever the width. */
@@ -3414,11 +3484,45 @@ a.cardStorage:hover {
   margin-bottom: var(--space-4);
 }
 
-.logCameras > div:first-child {
-  width: 100%;
+/* The room of a kind's glyph (12 px) and of a source's swatch (10 px), in a row that has none. */
+.logGlyphRoom {
+  flex: none;
+  width: var(--space-3);
 }
 
-.logCameras,
+.logSwatchRoom {
+  flex: none;
+  width: calc(var(--space-2) + var(--space-0-5));
+}
+
+/* The Event type tree, as Search's: the filter column's own text size. */
+.logTypes {
+  font-size: var(--font-size-table);
+}
+
+/* A tree label: the words end in an ellipsis, the count after them always shows. */
+.logOption {
+  display: flex;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.logOption > :first-child {
+  flex: 0 1 auto;
+}
+
+/* Small text takes the darker tertiary, as the filter groups' counts do. */
+.logCount {
+  flex: none;
+  color: var(--color-text-tertiary-small);
+}
+
+/* Nothing chosen is the whole log: said, so that it is not taken for Search's default. */
+.logTypesAll {
+  margin: 0 0 var(--space-2);
+  color: var(--color-text-tertiary-small);
+}
+
 .logTime {
   display: flex;
   flex-direction: column;
@@ -3433,10 +3537,22 @@ a.cardStorage:hover {
 
 .logName {
   display: inline-flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1) var(--space-2);
+  min-width: 0;
   color: var(--color-text-primary);
+}
+
+/* A long kind wraps beside its glyph, not under it, and may break inside a long word. */
+.logKindText {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The source is one short word: it never wraps or shrinks, a long kind beside it gives way. */
+.logSourceName {
+  flex: none;
+  white-space: nowrap;
 }
 
 .logSource {
@@ -3450,6 +3566,16 @@ a.cardStorage:hover {
 }
 
 /* Descriptions wrap: a log row is read, so it is allowed to be taller than one line. */
+/* The table keeps room for every column (the fixed ones and a readable description); where the
+   screen is narrower, it scrolls sideways inside its own box, never the page. */
+.logTableScroll {
+  overflow-x: auto;
+}
+
+.logTable {
+  min-width: 960px;
+}
+
 .logTable td,
 .logTable th {
   height: auto;
@@ -3532,6 +3658,7 @@ a.cardStorage:hover {
   flex: 1 1 100%;
   gap: var(--space-2);
   align-items: center;
+  min-width: 0;
 }
 
 .logPhoneTools > :first-child {

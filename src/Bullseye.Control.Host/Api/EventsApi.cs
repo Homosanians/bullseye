@@ -26,6 +26,12 @@ public sealed record BoxEventModel(string Id, string Source, string Kind, string
 /// </summary>
 public sealed record EventListModel(IReadOnlyList<BoxEventModel> Items, [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Next = null);
 
+/// <summary>One pair of source and kind the log holds events of, with its class: <c>alarm</c> or <c>status</c> (<see cref="EventClasses"/>).</summary>
+public sealed record EventKindModel(string Source, string Kind, string Class);
+
+/// <summary>The answer to <c>GET events/kinds</c>.</summary>
+public sealed record EventKindListModel(IReadOnlyList<EventKindModel> Items);
+
 /// <summary>A text message of the event stream.</summary>
 public sealed record EventStreamMessage(string Type, BoxEventModel Event);
 
@@ -59,6 +65,11 @@ public static class EventsApi
             .RequireAccess(AccessAction.UseApp)
             .Produces<EventListModel>()
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        api.MapGet("events/kinds", ListKinds)
+            .WithName("ListEventKinds").WithTags("Events")
+            .RequireAccess(AccessAction.UseApp)
+            .Produces<EventKindListModel>();
 
         api.MapGet("events/stream", StreamAsync)
             .WithName("WatchEvents").WithTags("Events")
@@ -151,7 +162,31 @@ public static class EventsApi
         return Results.Ok(new EventListModel(kept, more && kept.Count < count ? cursor : null));
     }
 
-    private static DateTimeOffset? Time(string? value, string field, List<FieldError> errors)
+    /// <summary>
+    /// The pairs of source and kind the user's visible events hold, for the filter lists: sorted by source, then kind. Whether a user may
+    /// see a pair is decided by the rule of the list and the stream (<see cref="MaySee"/>), run over an event of that source, kind and camera.
+    /// </summary>
+    private static IResult ListKinds(HttpContext context, EventStore store)
+    {
+        if (context.Principal() is not { } viewer)
+        {
+            return Problems.NoSession();
+        }
+
+        HashSet<(string, string)> pairs = [];
+        foreach ((string source, string kind, string? camera) in store.Kinds())
+        {
+            var probe = new BoxEvent(string.Empty, source, kind, camera, EventSeverity.Info, default, null, string.Empty, new Dictionary<string, string>());
+            if (MaySee(viewer, probe))
+            {
+                pairs.Add((source, kind));
+            }
+        }
+
+        return Results.Ok(new EventKindListModel([.. pairs.OrderBy(pair => pair.Item1, StringComparer.Ordinal).ThenBy(pair => pair.Item2, StringComparer.Ordinal).Select(pair => new EventKindModel(pair.Item1, pair.Item2, EventClasses.Of(pair.Item1, pair.Item2)))]));
+    }
+
+    internal static DateTimeOffset? Time(string? value, string field, List<FieldError> errors)
     {
         if (value is null)
         {

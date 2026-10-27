@@ -79,6 +79,19 @@ cp /x/bin/ffmpeg /out/ffmpeg/bin/ffmpeg
 cp -a /x/lib /out/ffmpeg/lib
 rm -rf /out/ffmpeg/lib/pkgconfig
 cp /x/LICENSE.txt /out/licenses/ffmpeg/LICENSE.txt
+# The notices of the third-party libraries BtbN bundles (BSD, Apache, MPL and other licences): every notice file the
+# tarball carries beside the binary, and the list of libraries the configure line of the build enabled, read from the
+# binary's text (it is not run here: the build stage may be another architecture).
+for notice in /x/*.txt /x/*.md /x/licenses; do
+  [ -e "$notice" ] && [ "$notice" != /x/LICENSE.txt ] && cp -a "$notice" /out/licenses/ffmpeg/ || true
+done
+{
+  echo "Libraries enabled in this build's configure line (their licences are their own; see the files beside this one):"
+  grep -a -o -- '--enable-[a-z0-9_-]*' /x/bin/ffmpeg | sort -u
+  echo
+  echo "Shared libraries shipped in /app/ffmpeg/lib:"
+  ls /out/ffmpeg/lib
+} > /out/licenses/ffmpeg/LIBRARIES.txt
 cat > /out/licenses/ffmpeg/SOURCE.txt <<TXT
 This is FFmpeg, under the GNU Lesser General Public License version 3 (see LICENSE.txt),
 built without --enable-gpl and --enable-nonfree by the scripts of BtbN/FFmpeg-Builds.
@@ -86,7 +99,8 @@ built without --enable-gpl and --enable-nonfree by the scripts of BtbN/FFmpeg-Bu
 Release:  https://github.com/BtbN/FFmpeg-Builds/releases/tag/${FFMPEG_RELEASE}
 File:     ${file}
 FFmpeg:   https://github.com/FFmpeg/FFmpeg/commit/${FFMPEG_COMMIT}  (${FFMPEG_BUILD})
-Scripts:  https://github.com/BtbN/FFmpeg-Builds
+Scripts:  https://github.com/BtbN/FFmpeg-Builds  (the release above was built by them; BtbN applies its own patches)
+Notices:  LIBRARIES.txt lists the libraries the build bundles; any notice files the release carries are beside this file.
 
 Only bin/ffmpeg, the shared libraries and the licence were taken from the file. They are
 used as built; nothing was changed.

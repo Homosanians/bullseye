@@ -423,6 +423,41 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "The download of case {CaseId} stopped ({ErrorType}); the archive was cut off and is not whole")]
     public static partial void CaseDownloadBroken(ILogger logger, string caseId, string errorType);
 
+    // Task 35: camera events by PullPoint. No line here holds an address, a login, a topic or a notification: a camera is named by its id,
+    // and a failure by the name of its kind, never by a camera's own words.
+    [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} events: a PullPoint subscription is open")]
+    public static partial void CameraEventsSubscribed(ILogger logger, string camera);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Camera {Camera} events failed ({Failure}); a new subscription is tried in {RetrySeconds} s")]
+    public static partial void CameraEventsFailed(ILogger logger, string camera, string failure, int retrySeconds);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Camera {Camera} events are still failing ({Failure}); a new subscription is tried in {RetrySeconds} s")]
+    public static partial void CameraEventsStillFailing(ILogger logger, string camera, string failure, int retrySeconds);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Camera {Camera} named more than {Limit} event keys at once; {Count} pulses were not folded and were dropped")]
+    public static partial void CameraEventsPulsesRefused(ILogger logger, string camera, int count, int limit);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Camera {Camera} events: pull {Pull} of the subscription asked {AskedSeconds} s and answered in {HeldSeconds} s with {Count} messages")]
+    public static partial void CameraEventsPullHeld(ILogger logger, string camera, int pull, int askedSeconds, int heldSeconds, int count);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} events are coming in again")]
+    public static partial void CameraEventsRecovered(ILogger logger, string camera);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} sends no events the box can take: {Reason}; it is looked at again in {RecheckHours} h")]
+    public static partial void CameraEventsNone(ILogger logger, string camera, string reason, int recheckHours);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Camera {Camera} sent {Count} messages that could not be read; they were dropped")]
+    public static partial void CameraEventsUnreadable(ILogger logger, string camera, int count);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Camera events are taken from {Limit} cameras at most; {Skipped} cameras are left without")]
+    public static partial void CameraEventLoopsCapped(ILogger logger, int limit, int skipped);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The camera event watch failed on a pass ({ErrorType}); it tries again at the next")]
+    public static partial void CameraEventWatchFailed(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} events: {Count} events left open by an earlier run were ended")]
+    public static partial void CameraEventsStaleEnded(ILogger logger, string camera, int count);
+
     // Task 22: the network page.
     [LoggerMessage(Level = LogLevel.Information, Message = "The connectivity check ran: {Failed} of {Total} targets did not answer")]
     public static partial void NetworkChecked(ILogger logger, int failed, int total);
@@ -515,4 +550,8 @@ internal static partial class ControlLog
 
     [LoggerMessage(Level = LogLevel.Information, Message = "{Count} stills of footage that has expired were deleted")]
     public static partial void StillsSwept(ILogger logger, int count);
+
+    // Phase 1c Task 4 (block 4420-4429): footage days. Counts and timings only, never the dates asked for.
+    [LoggerMessage(Level = LogLevel.Debug, Message = "The footage days of {Camera} were answered: {Days} days in {Milliseconds} ms")]
+    public static partial void FootageDaysServed(ILogger logger, string camera, int days, long milliseconds);
 }

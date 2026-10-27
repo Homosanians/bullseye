@@ -109,6 +109,14 @@ public sealed class StillSlicerTests : IDisposable
     }
 
     [Fact]
+    public void A_fragment_time_far_outside_the_segment_is_a_damaged_file_and_not_an_overflow()
+    {
+        StillFile file = File([0, 2_000_000_000], durationSeconds: 6);
+
+        Assert.Throws<InvalidDataException>(() => StillSlicer.FromFile(new MemoryStream(file.Bytes), Segment(file), T0.AddSeconds(5), 90_000));
+    }
+
+    [Fact]
     public void A_row_without_keyframe_offsets_is_found_by_walking_box_headers_and_reads_no_sample_data()
     {
         const int Mdat = 200_000;

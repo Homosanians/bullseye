@@ -256,7 +256,7 @@ public static class StillEndpoint
         catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
         {
         }
-        catch (Exception error) when (error is SegmentStoreException or IOException or UnauthorizedAccessException or InvalidDataException)
+        catch (Exception error) when (error is SegmentStoreException or IOException or UnauthorizedAccessException or InvalidDataException or ArgumentOutOfRangeException or OverflowException)
         {
             HostLog.StillUnavailable(logger, error, camera, stream);
             if (!context.Response.HasStarted)

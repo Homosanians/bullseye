@@ -14,7 +14,7 @@ import { RecordedPlayer, type PlaybackState } from '../../video/recordedPlayer';
 import { sessionLost } from '../../api/sessionLost';
 import { liveHref } from '../liveAddress';
 import { nextFootageOf } from '../nextFootage';
-import { PREROLL_MS, accessOf, kindWords, sourceWords, whyNoPlay } from './searchWords';
+import { PREROLL_MS, accessOf, kindWords, whyNoPlay } from './searchWords';
 import styles from './search.module.css';
 
 const STEP_MS = 10_000;
@@ -30,6 +30,8 @@ const STATE_WORDS: Partial<Record<PlaybackState, string>> = {
 export interface QuickPlayerProps {
   hit: EventHit;
   cameraName: string;
+  /** After the kind: "Camera status" or "Server"; null for the camera's alarms. */
+  tag: string | null;
   onClose: () => void;
 }
 
@@ -39,10 +41,10 @@ export interface QuickPlayerProps {
  * sheet on a phone. A result that cannot be played (retention removed it, or the user may watch
  * the camera live only) builds no player and says why. Closing stops the player and lets go of it.
  */
-export function QuickPlayer({ hit, cameraName, onClose }: QuickPlayerProps) {
+export function QuickPlayer({ hit, cameraName, tag, onClose }: QuickPlayerProps) {
   const phone = useMediaQuery(PHONE_QUERY);
   const title = cameraName;
-  const body = <PlayerBody hit={hit} cameraName={cameraName} />;
+  const body = <PlayerBody hit={hit} cameraName={cameraName} tag={tag} />;
   return phone ? (
     <BottomSheet title={title} onClose={onClose}>
       {body}
@@ -54,7 +56,15 @@ export function QuickPlayer({ hit, cameraName, onClose }: QuickPlayerProps) {
   );
 }
 
-function PlayerBody({ hit, cameraName }: { hit: EventHit; cameraName: string }) {
+function PlayerBody({
+  hit,
+  cameraName,
+  tag,
+}: {
+  hit: EventHit;
+  cameraName: string;
+  tag: string | null;
+}) {
   const api = useApi();
   const fetchBytes = useContext(FetchBytesContext);
   const { event } = hit;
@@ -134,8 +144,8 @@ function PlayerBody({ hit, cameraName }: { hit: EventHit; cameraName: string }) 
   return (
     <div className={styles.player}>
       <p className={styles.playerFacts}>
-        <span>{kindWords(event.source, event.kind)}</span>{' '}
-        <span className={styles.source}>{sourceWords(event.source)}</span>
+        <span>{kindWords(event.kind)}</span>{' '}
+        {tag !== null && <span className={styles.source}>· {tag}</span>}
       </p>
       {playable ? (
         <video

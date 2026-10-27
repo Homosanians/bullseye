@@ -24,6 +24,7 @@ internal sealed class StandInFfmpeg : IDisposable
           sleep) : > "$dir/started-$$"; sleep 60 ;;
           fail) cat > "$dir/stdin-$$"; echo "boom /secret/path" >&2; exit 3 ;;
           garbage) cat > /dev/null; printf 'not a picture' ;;
+          env) cat > /dev/null; env > "$dir/environment"; jpeg ;;
           big) cat > /dev/null; printf '\377\330'; head -c 1300000 /dev/zero ;;
         esac
         """;
@@ -65,6 +66,7 @@ internal sealed class StandInFfmpeg : IDisposable
           }
           'fail' { Save-Stdin; [Console]::Error.WriteLine('boom /secret/path'); exit 3 }
           'garbage' { Save-Stdin; Write-Bytes ([System.Text.Encoding]::ASCII.GetBytes('not a picture')) }
+          'env' { Save-Stdin; Get-ChildItem Env: | ForEach-Object { "$($_.Name)=$($_.Value)" } | Set-Content -Path (Join-Path $dir 'environment'); Write-Bytes $jpeg }
           'big' { Save-Stdin; $big = New-Object byte[] 1300000; $big[0] = 0xFF; $big[1] = 0xD8; Write-Bytes $big }
         }
         """;
@@ -91,7 +93,7 @@ internal sealed class StandInFfmpeg : IDisposable
     /// <summary>The folder the stand-in lives in: what the encoder is given as its search path.</summary>
     public string Path => _folder.Path;
 
-    /// <summary>How the stand-in behaves: ok, hold (until <see cref="Release"/>), sleep, fail, garbage or big.</summary>
+    /// <summary>How the stand-in behaves: ok, hold (until <see cref="Release"/>), sleep, fail, garbage, env (writes its environment) or big.</summary>
     public string Mode
     {
         get => File.ReadAllText(System.IO.Path.Combine(Path, "mode"));
@@ -100,6 +102,9 @@ internal sealed class StandInFfmpeg : IDisposable
 
     /// <summary>The arguments of the last run, as the stand-in saw them.</summary>
     public string[] Arguments => File.ReadAllText(System.IO.Path.Combine(Path, "args")).Split([' ', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+
+    /// <summary>The environment the last run was started with, one NAME=value per line (mode env).</summary>
+    public string[] Environment => File.ReadAllLines(System.IO.Path.Combine(Path, "environment"));
 
     /// <summary>The runs that have begun (their process ids).</summary>
     public int[] Runs => [.. Directory.GetFiles(Path, "pid-*").Select(file => int.Parse(System.IO.Path.GetFileName(file)[4..], System.Globalization.CultureInfo.InvariantCulture))];

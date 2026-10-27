@@ -215,13 +215,19 @@ public sealed partial class OnvifClient
     [LoggerMessage(Level = LogLevel.Debug, Message = "The camera refused the keyframe request: {Reason}")]
     private partial void LogKeyframeRefused(string reason);
 
-    private async Task<string> PostAsync(Uri service, string body, bool signed, CancellationToken cancellationToken)
+    private async Task<string> PostAsync(Uri service, string body, bool signed, CancellationToken cancellationToken, string? addressingAction = null)
     {
         string? security = null;
         if (signed && _userName is not null && _password is not null)
         {
             byte[] nonce = RandomNumberGenerator.GetBytes(16);
             security = OnvifMessages.UsernameToken(_userName, _password, nonce, _time.GetUtcNow() + _clockOffset);
+        }
+
+        if (addressingAction is not null)
+        {
+            // The header the events service and its subscriptions ask for; the login's header, if any, follows it.
+            security = EventMessages.AddressingHeader(addressingAction, service) + security;
         }
 
         using var content = new StringContent(OnvifMessages.Envelope(body, security), Encoding.UTF8);

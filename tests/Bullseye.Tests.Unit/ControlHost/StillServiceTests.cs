@@ -56,6 +56,47 @@ public sealed class StillServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Two_asks_for_one_keyframe_at_once_share_one_run_of_the_encoder()
+    {
+        _encoder.Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<StillResult> first = AskAsync(at: Moment);
+        Task<StillResult> second = AskAsync(at: Moment + 300);
+        while (_encoder.Active == 0)
+        {
+            await Task.Delay(5);
+        }
+
+        // Give the second ask the time to arrive at the run that is going on.
+        await Task.Delay(100);
+        _encoder.Hold.SetResult();
+
+        Assert.Equal(Keyframe, Assert.IsType<StillResult.Picture>(await first).KeyframeMs);
+        Assert.Equal(Keyframe, Assert.IsType<StillResult.Picture>(await second).KeyframeMs);
+        Assert.Equal(1, _encoder.Calls);
+    }
+
+    [Fact]
+    public async Task One_asker_giving_up_does_not_stop_the_run_the_others_wait_for()
+    {
+        _encoder.Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var gone = new CancellationTokenSource();
+        Task<StillResult> leaving = _service.GetAsync("amy", "gate", "sub", Moment, gone.Token);
+        Task<StillResult> staying = AskAsync(at: Moment + 300);
+        while (_encoder.Active == 0)
+        {
+            await Task.Delay(5);
+        }
+
+        await Task.Delay(100);
+        await gone.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => leaving);
+        _encoder.Hold.SetResult();
+
+        Assert.IsType<StillResult.Picture>(await staying);
+        Assert.Equal(1, _encoder.Calls);
+    }
+
+    [Fact]
     public async Task A_cached_still_is_served_without_a_run()
     {
         await AskAsync();

@@ -55,8 +55,9 @@ namespace Bullseye.Control.Host.Store;
 public sealed class ControlDatabase : IDisposable
 {
     public const string FileName = "control.sqlite";
-    public const int SchemaVersion = 5;
+    public const int SchemaVersion = 7;
 
+    private const string SiteIdKey = "site_id";
     private const string SchemaVersionKey = "schema_version";
     private const string ConfigVersionKey = "config_version";
     private const string ReplacementHoldKey = "replacement_hold";
@@ -68,6 +69,7 @@ public sealed class ControlDatabase : IDisposable
     private readonly string _connectionString;
     private readonly FileStream _held;
     private readonly Lock _writing = new();
+    private string? _siteId;
 
     private ControlDatabase(string path, FileStream held)
     {
@@ -268,6 +270,57 @@ public sealed class ControlDatabase : IDisposable
             PRIMARY KEY (link_id, viewer_hash)
         ) WITHOUT ROWID;
         """,
+
+        // 6: Phase 1d. What the box is, for good: its site id, written once by SiteId() at the first start.
+        """
+        CREATE TABLE system_identity (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        ) WITHOUT ROWID;
+        """,
+
+        // 7: Phase 1j. Live views, their filled slots, and each user's order of All cameras. The first migration with a trigger.
+        """
+        CREATE TABLE live_views (
+            id TEXT PRIMARY KEY,
+            owner_id TEXT,
+            name TEXT NOT NULL,
+            name_key TEXT NOT NULL,
+            shared INTEGER NOT NULL CHECK (shared IN (0, 1)),
+            layout TEXT NOT NULL CHECK (layout IN ('auto', 'fixed')),
+            preset TEXT,
+            pages INTEGER NOT NULL DEFAULT 1 CHECK (pages BETWEEN 1 AND 8),
+            cycle INTEGER NOT NULL DEFAULT 0 CHECK (cycle IN (0, 1)),
+            cycle_seconds INTEGER NOT NULL DEFAULT 10 CHECK (cycle_seconds BETWEEN 5 AND 300),
+            revision INTEGER NOT NULL DEFAULT 1,
+            created_ms INTEGER NOT NULL,
+            updated_ms INTEGER NOT NULL,
+            CHECK ((layout = 'auto' AND preset IS NULL AND pages = 1) OR (layout = 'fixed' AND preset IS NOT NULL)),
+            CHECK (shared = 1 OR owner_id IS NOT NULL)
+        ) WITHOUT ROWID;
+        CREATE UNIQUE INDEX live_views_private_names ON live_views (owner_id, name_key) WHERE shared = 0;
+        CREATE UNIQUE INDEX live_views_shared_names ON live_views (name_key) WHERE shared = 1;
+        CREATE TABLE live_view_slots (
+            view_id TEXT NOT NULL REFERENCES live_views (id) ON DELETE CASCADE,
+            position INTEGER NOT NULL CHECK (position >= 0 AND position < 200),
+            camera_id TEXT NOT NULL REFERENCES cameras (id) ON DELETE CASCADE,
+            PRIMARY KEY (view_id, position),
+            UNIQUE (view_id, camera_id)
+        ) WITHOUT ROWID;
+        CREATE TABLE live_order (
+            user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+            position INTEGER NOT NULL,
+            camera_id TEXT NOT NULL REFERENCES cameras (id) ON DELETE CASCADE,
+            PRIMARY KEY (user_id, position),
+            UNIQUE (user_id, camera_id)
+        ) WITHOUT ROWID;
+        -- A deleted user's private views go; their shared views stay, with no owner (owner question Q8).
+        CREATE TRIGGER live_views_owner_deleted AFTER DELETE ON users
+        BEGIN
+            DELETE FROM live_views WHERE owner_id = OLD.id AND shared = 0;
+            UPDATE live_views SET owner_id = NULL WHERE owner_id = OLD.id;
+        END;
+        """,
     ];
 
     /// <exception cref="InvalidDataException">The stored version is not a whole number of zero or more.</exception>
@@ -331,6 +384,13 @@ public sealed class ControlDatabase : IDisposable
                 Migrate(connection, full, found, migrations);
             }
 
+            // Written at the first start, so that the box has its id before anything makes a row with it. A test database
+            // that stops at an earlier schema has no table for it.
+            if (migrations.Count >= SchemaVersion)
+            {
+                _ = database.SiteId();
+            }
+
             return database;
         }
         catch
@@ -388,6 +448,29 @@ public sealed class ControlDatabase : IDisposable
             return result;
         }
     }
+
+    /// <summary>
+    /// The id of this box: 16 random bytes in hex, made the first time it is asked for and never changed after.
+    /// Rows from many boxes can later meet in one place under (site id, id). The first start asks for it at once, so it is
+    /// written then. Two callers at once get the same id: the insert ignores a second one and the value is read back.
+    /// </summary>
+    public string SiteId() => _siteId ??= Write((connection, transaction) =>
+    {
+        using (SqliteCommand insert = connection.CreateCommand())
+        {
+            insert.Transaction = transaction;
+            insert.CommandText = "INSERT OR IGNORE INTO system_identity (key, value) VALUES ($key, $value);";
+            insert.Parameters.AddWithValue("$key", SiteIdKey);
+            insert.Parameters.AddWithValue("$value", Convert.ToHexStringLower(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)));
+            insert.ExecuteNonQuery();
+        }
+
+        using SqliteCommand read = connection.CreateCommand();
+        read.Transaction = transaction;
+        read.CommandText = "SELECT value FROM system_identity WHERE key = $key;";
+        read.Parameters.AddWithValue("$key", SiteIdKey);
+        return (string)read.ExecuteScalar()!;
+    });
 
     /// <summary>Takes the next configuration version inside the caller's transaction.</summary>
     /// <exception cref="InvalidDataException">

@@ -5,6 +5,8 @@
   <ItemGroup>
     <PackageReference Include="Grpc.AspNetCore" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <!-- The unit tests decode captured tensors and never run a model: ONNX Runtime's native libraries for every platform (about 240 MB) stay out. -->
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" ExcludeAssets="native;build;buildTransitive" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" />
@@ -13,6 +15,10 @@
     <Using Include="Xunit" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\..\src\Bullseye.Ai.Domain\Bullseye.Ai.Domain.csproj" />
+    <ProjectReference Include="..\..\src\Bullseye.Ai.Host\Bullseye.Ai.Host.csproj" />
+    <ProjectReference Include="..\..\src\Bullseye.Ai.Inference\Bullseye.Ai.Inference.csproj" />
+    <ProjectReference Include="..\..\src\Bullseye.Ai.Testing\Bullseye.Ai.Testing.csproj" />
     <ProjectReference Include="..\..\src\Bullseye.Media.Domain\Bullseye.Media.Domain.csproj" />
     <ProjectReference Include="..\..\src\Bullseye.Control.Domain\Bullseye.Control.Domain.csproj" />
     <ProjectReference Include="..\..\src\Bullseye.Media.Mp4\Bullseye.Media.Mp4.csproj" />

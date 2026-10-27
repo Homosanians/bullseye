@@ -65,7 +65,7 @@ public sealed class NoPtzQuirkProfiles : IPtzQuirkProfiles
 /// that was not seen.
 /// <para>
 /// Untested cameras (ruling for Task 65): moving, stopping, zooming, click-to-center and going to a camera's presets are offered, because
-/// every PTZ camera does them and they change nothing stored on it. Saving, removing, home and stored positions are offered only after the
+/// every PTZ camera does them and they change nothing stored on it. Saving, home and stored positions are offered only after the
 /// self-test passed them, or a quirk profile says the model works.
 /// </para>
 /// </summary>
@@ -163,13 +163,27 @@ public sealed partial class PtzService(
 
     private PtzCapabilities Effective(CameraRecord camera, PtzCapabilities caps)
     {
-        if (!caps.Tested && quirks.Lookup(camera.Manufacturer, camera.Model) is { CanSavePreset: true } quirk)
+        if (caps.Tested || quirks.Lookup(camera.Manufacturer, camera.Model) is not { } quirk)
         {
-            return caps with { CanSavePreset = true, CanRemovePreset = quirk.CanRemovePreset };
+            return caps;
         }
 
-        return caps;
+        PtzCapabilities result = quirk.CanSavePreset ? caps with { CanSavePreset = true, CanRemovePreset = quirk.CanRemovePreset } : caps;
+        if (!quirk.CanRemovePreset)
+        {
+            // A profile that says no is as known as a measured no; its words say it is the model, not a test.
+            var reasons = new Dictionary<string, string>(result.Reasons, StringComparer.Ordinal) { ["canRemovePreset"] = QuirkNoRemoval };
+            result = result with { CanRemovePreset = false, Reasons = reasons };
+        }
+
+        return result;
     }
+
+    private const string QuirkNoRemoval = "This camera model can't remove presets from the camera.";
+
+    /// <summary>True when removing a preset from the camera is known not to work: a test measured a no, or the model's profile says so. Untested and unprofiled is unknown, which is "try".</summary>
+    private static bool RemovalIsKnownNo(PtzCapabilities caps) =>
+        caps.Tested ? !caps.CanRemovePreset : caps.Reasons.ContainsKey("canRemovePreset");
 
     private static PtzCapabilitiesView View(CameraRecord camera, bool hasPtz, PtzCapabilities caps)
     {
@@ -185,7 +199,7 @@ public sealed partial class PtzService(
             Presets: hasPtz,
             SavePreset: hasPtz && storage is not null,
             SaveStorage: hasPtz ? storage : null,
-            RemovePreset: hasPtz && caps.CanRemovePreset,
+            RemovePreset: hasPtz && !RemovalIsKnownNo(caps),
             GoHome: hasPtz && home is not null,
             SetHome: hasPtz && home is not null && !(home == "camera" && node.HomeFixed),
             HomeKind: hasPtz ? home : null,
@@ -474,9 +488,11 @@ public sealed partial class PtzService(
         }
 
         PtzCapabilities caps = Effective(camera, store.Capabilities(cameraId) ?? PtzCapabilities.Untested);
-        if (!caps.CanRemovePreset)
+        if (RemovalIsKnownNo(caps))
         {
-            throw PtzProblemException.Of(PtzFaults.For(PtzOperation.RemovePreset, PtzFaultKind.Unsupported));
+            throw !caps.Tested && caps.Reasons.TryGetValue("canRemovePreset", out string? model)
+                ? PtzProblemException.Unsupported("This camera doesn't allow removing presets", model)
+                : PtzProblemException.Of(PtzFaults.For(PtzOperation.RemovePreset, PtzFaultKind.Unsupported));
         }
 
         await LeaseAsync(cameraId, holder, PtzLeases.ManualPriority, cancellationToken).ConfigureAwait(false);
@@ -486,7 +502,7 @@ public sealed partial class PtzService(
         IReadOnlyList<PtzPreset> after = await CallAsync(cameraId, PtzOperation.ReadPresets, ptz.GetPresetsAsync, cancellationToken).ConfigureAwait(false);
         if (after.Any(item => item.Token == token))
         {
-            return new PtzDeleteResult(new PtzActionResult(false, false, "The camera said it removed the preset, but it is still in its list. It was kept in Bullseye."), uses);
+            return new PtzDeleteResult(new PtzActionResult(false, false, "The camera said it removed the preset, but it is still in its list. It was kept in Bullseye." + (caps.Tested ? string.Empty : " Run the PTZ test to check what this camera supports.")), uses);
         }
 
         store.Delete(cameraId, key);
@@ -1162,7 +1178,7 @@ public sealed partial class PtzService(
         {
             PtzHolderKind.Session => "Someone else is controlling this camera",
             PtzHolderKind.Rule => "A rule is controlling this camera",
-            _ => "The box is moving this camera",
+            _ => "The server is moving this camera",
         };
         throw new PtzProblemException(
             StatusCodes.Status409Conflict,

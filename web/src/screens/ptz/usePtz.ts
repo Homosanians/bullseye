@@ -70,7 +70,7 @@ export function busyOf(error: unknown): { heldBy: string | null; seconds: number
   };
 }
 
-export const UNAVAILABLE_NOTICE = 'PTZ unavailable: the box did not answer';
+export const UNAVAILABLE_NOTICE = 'PTZ unavailable: the server did not answer';
 export const BUSY_NOTICE = 'Another user is controlling this camera';
 
 /** The control the person chose for the camera (`ptz.pad`), and the speed of a held button (`ptz.button_speed`). */

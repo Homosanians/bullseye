@@ -48,6 +48,27 @@ public sealed class FfmpegStillEncoderTests : IDisposable
     }
 
     [Fact]
+    public async Task The_child_gets_a_minimal_environment_and_none_of_the_hosts()
+    {
+        const string Name = "BULLSEYE_STILL_TEST_SECRET";
+        System.Environment.SetEnvironmentVariable(Name, "do-not-inherit");
+        try
+        {
+            _ffmpeg.Mode = "env";
+
+            StillEncoding result = await _encoder.EncodeAsync(Slice(), CancellationToken.None).WaitAsync(Soon);
+
+            Assert.IsType<StillEncoding.Jpeg>(result);
+            Assert.DoesNotContain(_ffmpeg.Environment, line => line.Contains(Name, StringComparison.Ordinal) || line.Contains("do-not-inherit", StringComparison.Ordinal));
+            Assert.DoesNotContain(_ffmpeg.Environment, line => line.StartsWith("DOTNET_", StringComparison.Ordinal) || line.StartsWith("BULLSEYE_", StringComparison.Ordinal));
+        }
+        finally
+        {
+            System.Environment.SetEnvironmentVariable(Name, null);
+        }
+    }
+
+    [Fact]
     public async Task The_picture_is_what_ffmpeg_wrote_on_stdout()
     {
         StillEncoding result = await _encoder.EncodeAsync(Slice(), CancellationToken.None).WaitAsync(Soon);

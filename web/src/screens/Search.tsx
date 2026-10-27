@@ -8,6 +8,7 @@ import {
   type BoxEventModel,
   type Device,
   type EventHit,
+  type EventClass,
   type EventKind,
 } from '../api/types';
 import { DESKTOP_QUERY, TABLET_QUERY } from '../breakpoints';
@@ -33,7 +34,9 @@ import {
   type FootageSearchState,
   type RangePreset,
 } from './search/searchAddress';
-import { kindWords, sourceWords } from './search/searchWords';
+import { kindGroupWords, kindTag, kindWords, wholeSourceWords } from './search/searchWords';
+import { classesOf } from '../events/eventWords';
+import { useEventKinds } from '../events/useKindClasses';
 import { searchZone } from './search/searchZone';
 import { eventMatches, useEventSearch } from './search/useEventSearch';
 import styles from './search/search.module.css';
@@ -49,12 +52,35 @@ const RANGE_OPTIONS: readonly { value: RangePreset | 'custom'; label: string }[]
   { value: 'custom', label: 'Custom…' },
 ];
 
-/** The kinds the contract names, for a box that cannot say which it holds (D16). */
+/** The kinds the contract names, for a server that cannot say which it holds (D16). */
 const KNOWN_KINDS: readonly EventKind[] = [
-  ...SYSTEM_EVENT_KINDS.map((kind) => ({ source: 'system', kind })),
-  ...PROFILE_T_KINDS.map((kind) => ({ source: 'onvif_profile_t', kind })),
-  ...PROFILE_M_KINDS.map((kind) => ({ source: 'onvif_profile_m', kind })),
+  ...SYSTEM_EVENT_KINDS.map((kind) => ({ source: 'system', kind, class: 'status' as const })),
+  ...PROFILE_T_KINDS.map((kind) => ({ source: 'onvif_profile_t', kind, class: 'alarm' as const })),
+  ...PROFILE_M_KINDS.map((kind) => ({ source: 'onvif_profile_m', kind, class: 'alarm' as const })),
 ];
+
+/**
+ * The chips of the chosen kinds, by their words: "Restart · Camera status". Kinds one checkbox
+ * stands for (two of the camera's services telling one picture problem) are one chip. Two sources
+ * with the same words stay two chips.
+ */
+function typeChips(
+  types: readonly string[],
+  classes: ReadonlyMap<string, EventClass>,
+): [string, string[]][] {
+  const chips = new Map<string, { label: string; types: string[] }>();
+  for (const type of types) {
+    const dot = type.indexOf('.');
+    const source = type.slice(0, dot);
+    const kind = type.slice(dot + 1);
+    const label = `${kindWords(kind)} · ${kindGroupWords(classes, source, kind)}`;
+    const key = `${label}\n${source}`;
+    const chip = chips.get(key) ?? { label, types: [] };
+    chip.types.push(type);
+    chips.set(key, chip);
+  }
+  return [...chips.values()].map((chip) => [chip.label, chip.types]);
+}
 
 /** The events search: filters by time, camera, source and kind, and results that open footage at their time. */
 export function Search({ path }: ScreenProps) {
@@ -87,7 +113,19 @@ export function Search({ path }: ScreenProps) {
   }, [addressKey]);
 
   const [devices, setDevices] = useState<Device[]>([]);
-  const [kinds, setKinds] = useState<readonly EventKind[]>([]);
+  // The kinds and their classes, shared with Logs and the timeline; a kind met without a class
+  // (a new vendor topic in a result or on the socket) asks the server again, once.
+  const listed = useEventKinds();
+  const { note } = listed;
+  const kinds = useMemo<readonly EventKind[]>(
+    () =>
+      !listed.settled
+        ? []
+        : listed.failed || listed.kinds.length === 0
+          ? KNOWN_KINDS
+          : listed.kinds,
+    [listed.settled, listed.failed, listed.kinds],
+  );
   useEffect(() => {
     let current = true;
     api.listDevices().then(
@@ -95,14 +133,6 @@ export function Search({ path }: ScreenProps) {
         if (current) setDevices(list);
       },
       () => undefined,
-    );
-    api.listEventKinds().then(
-      (list) => {
-        if (current) setKinds(list.length > 0 ? list : KNOWN_KINDS);
-      },
-      () => {
-        if (current) setKinds(KNOWN_KINDS);
-      },
     );
     return () => {
       current = false;
@@ -112,9 +142,14 @@ export function Search({ path }: ScreenProps) {
     () => new Map(devices.map((device) => [device.id, device.name])),
     [devices],
   );
-  const cameraName = (id: string | null) => (id === null ? 'The box' : (cameraNames.get(id) ?? id));
+  const cameraName = (id: string | null) =>
+    id === null ? 'The server' : (cameraNames.get(id) ?? id);
+  const classes = useMemo(() => classesOf(kinds), [kinds]);
 
   const search = useEventSearch(api, state, zone);
+  useEffect(() => {
+    for (const hit of search.items) note(hit.event.source, hit.event.kind);
+  }, [search.items, note]);
 
   // New results: events that match, start inside the range and are not in the list yet. Whether
   // the person may see them is the server's decision; this match only decides what the banner says.
@@ -124,14 +159,18 @@ export function Search({ path }: ScreenProps) {
   });
   const searchKey = JSON.stringify(state);
   const latestState = useRef(state);
+  const latestClasses = useRef(classes);
   useEffect(() => {
     latestState.current = state;
+    latestClasses.current = classes;
   });
   useEventStream(
     true,
     api.eventsSocketUrl(),
     (event: BoxEventModel) => {
-      if (!eventMatches(event, latestState.current, Date.now(), zone)) return;
+      note(event.source, event.kind);
+      if (!eventMatches(event, latestState.current, Date.now(), zone, latestClasses.current))
+        return;
       setArrived((last) => {
         const key = JSON.stringify(latestState.current);
         const ids = new Set(last.key === key ? last.ids : []);
@@ -168,33 +207,32 @@ export function Search({ path }: ScreenProps) {
     })),
     ...state.sources.map((source) => ({
       id: `source:${source}`,
-      label: sourceWords(source),
+      label: wholeSourceWords(source),
       remove: () => {
         setState({ ...state, sources: state.sources.filter((chosen) => chosen !== source) });
       },
     })),
-    ...state.types.map((type) => {
-      const dot = type.indexOf('.');
-      const source = type.slice(0, dot);
-      return {
-        id: `type:${type}`,
-        // A kind is never shown without its source: the same word under two sources is two filters.
-        label: `${kindWords(source, type.slice(dot + 1))} · ${sourceWords(source)}`,
-        remove: () => {
-          setState({ ...state, types: state.types.filter((chosen) => chosen !== type) });
-        },
-      };
-    }),
+    // A kind is never shown without its group ("Restart · Camera status"); the kinds one checkbox
+    // stands for (two of the camera's services telling one picture problem) are one chip.
+    ...typeChips(state.types, classes).map(([label, types]) => ({
+      id: `type:${types.join(',')}`,
+      label,
+      remove: () => {
+        setState({ ...state, types: state.types.filter((chosen) => !types.includes(chosen)) });
+      },
+    })),
   ];
-  const activeCount = chips.length;
+  // Every event type cleared counts as a filter too: it is not the default.
+  const activeCount = chips.length + (state.none === true ? 1 : 0);
   const clearFilters = () => {
-    setState({ ...state, cameras: [], sources: [], types: [] });
+    setState({ ...state, cameras: [], sources: [], types: [], none: false });
   };
 
   const filters = (inSheet: boolean) => (
     <SearchFilters
       cameras={devices}
       kinds={kinds}
+      classes={classes}
       state={state}
       onChange={setState}
       sheet={inSheet}
@@ -279,11 +317,13 @@ export function Search({ path }: ScreenProps) {
         )}
         <EventResults
           search={search}
+          noTypes={state.none === true}
           view={showGrid ? 'grid' : 'list'}
           zone={zone}
           now={now}
           cameraName={cameraName}
           onOpen={setOpened}
+          tagOf={(hit) => kindTag(classes, hit.event.source, hit.event.kind)}
           banner={
             newCount > 0 ? (
               <div className={styles.banner}>
@@ -321,6 +361,7 @@ export function Search({ path }: ScreenProps) {
         <QuickPlayer
           hit={opened}
           cameraName={cameraName(opened.event.cameraId)}
+          tag={kindTag(classes, opened.event.source, opened.event.kind)}
           onClose={() => {
             setOpened(null);
           }}

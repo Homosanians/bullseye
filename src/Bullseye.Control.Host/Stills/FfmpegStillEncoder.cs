@@ -90,7 +90,8 @@ public sealed class FfmpegStillEncoder : IStillEncoder, IDisposable
             return new StillEncoding.Busy();
         }
 
-        var start = new ProcessStartInfo(Resolve())
+        string program = Resolve();
+        var start = new ProcessStartInfo(program)
         {
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
@@ -98,6 +99,24 @@ public sealed class FfmpegStillEncoder : IStillEncoder, IDisposable
             UseShellExecute = false,
             CreateNoWindow = true,
         };
+
+        // Nothing is inherited. ffmpeg's own folder, and the system's, are on its PATH (a program that is a script needs them);
+        // on Windows the three variables the system needs to start a program are kept too.
+        start.Environment.Clear();
+        string[] folders = OperatingSystem.IsWindows()
+            ? [Path.GetDirectoryName(program) ?? string.Empty, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System)), Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0")]
+            : [Path.GetDirectoryName(program) ?? string.Empty, "/usr/bin", "/bin"];
+        start.Environment["PATH"] = string.Join(Path.PathSeparator, folders.Where(folder => folder.Length > 0));
+        if (OperatingSystem.IsWindows())
+        {
+            foreach (string name in new[] { "SystemRoot", "ComSpec", "PATHEXT" })
+            {
+                if (Environment.GetEnvironmentVariable(name) is { } value)
+                {
+                    start.Environment[name] = value;
+                }
+            }
+        }
         foreach (string argument in Arguments)
         {
             start.ArgumentList.Add(argument);

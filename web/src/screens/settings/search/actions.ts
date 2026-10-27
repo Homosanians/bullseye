@@ -78,7 +78,7 @@ export const SEARCH_ACTIONS: readonly SearchAction[] = [
     id: 'users',
     label: 'Users',
     place: 'Users & Access',
-    where: 'Add, change, disable or delete the people who sign in to this box.',
+    where: 'Add, change, disable or delete the people who sign in to this server.',
     keywords: ['people', 'accounts', 'add user', 'new user', 'members', 'who can sign in', 'admin'],
     href: users,
   },

@@ -136,9 +136,9 @@ public static class DeviceApi
                 return Problems.Of(
                     StatusCodes.Status422UnprocessableEntity,
                     Problems.CameraCertificateUntrusted,
-                    "This camera needs a certificate the box trusts",
-                    "Its certificate trust setting requires a certificate from an authority this box trusts, so a fingerprint cannot be trusted instead.",
-                    hints: ["Give the camera a certificate the box trusts.", "Or set its certificate trust to \"Trust on first use\" in the camera's settings."],
+                    "This camera needs a certificate the server trusts",
+                    "Its certificate trust setting requires a certificate from an authority this server trusts, so a fingerprint cannot be trusted instead.",
+                    hints: ["Give the camera a certificate the server trusts.", "Or set its certificate trust to \"Trust on first use\" in the camera's settings."],
                     extensions: new Dictionary<string, object?> { ["canTrust"] = false });
             case CertificateTrustResult.NothingOffered:
             case CertificateTrustResult.NotTheOneShown:

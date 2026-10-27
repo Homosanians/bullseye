@@ -139,6 +139,13 @@ public sealed class GrpcMediaCore : IMediaCore, IDisposable
         return CallAsync(options => _client.GetExtentAsync(request, options), CallTimeout, cancellation);
     }
 
+    public Task<Wire.FootageDaysReply> GetFootageDaysAsync(Wire.FootageDaysRequest request, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        RequireId(request.CameraId, nameof(request));
+        return CallAsync(options => _client.GetFootageDaysAsync(request, options), CallTimeout, cancellation);
+    }
+
     public Task<Wire.PreviewReply> StartPreviewAsync(Wire.PreviewRequest request, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(request);

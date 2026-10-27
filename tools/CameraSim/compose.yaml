@@ -13,6 +13,10 @@
 #                         come 25 a second.
 #   gop15/main, gop15/sub H.264, 25 fps, a keyframe every 15 s, 1280x720 and 640x360, played by the
 #   deaf15/main, deaf15/sub  ONVIF simulator from clips; gop15 sends a keyframe when asked over ONVIF.
+#   walker/main, walker/sub  H.264, 25 fps, a keyframe every second, 30 s that loop, 1280x720 and 640x360: synthetic
+#                         footage for server motion and the colorblob detector. A magenta 40x110 block (sub pixels)
+#                         walks left to right in 0-12 s, a cyan 160x70 block crosses right to left lower down in
+#                         15-22 s, on a still, grey, blurred testsrc2 background.
 #   secure/main           cam1/sub again, but only for user "viewer", password "sim-password".
 #                         Port 8554 asks for it with digest authentication, port 8555 with basic.
 #
@@ -64,7 +68,12 @@
 #                      8460 PullPoint and Basic Notification, motion (Profile T) and person/vehicle (Profile M), clock right,
 #                      8461 Basic Notification only (CreatePullPointSubscription is a fault), 8462 no Events service,
 #                      8463 PullPoint only, clock 12 s ahead, a time zone that takes a fixed offset and no rule.
-#                      POST /camerasim/events/raise {"event": "motion-start"} (also motion-stop, tamper, person, vehicle, pulse) raises an
+#     8464  held pulls a Hikvision-shaped event camera (published on 8613, CAMERASIM_ONVIF_EVENTS_HOLD_PUBLISH): PullPoint only,
+#                      holds an empty pull 25 s whatever it was asked, says motion on two topics (VideoSource/MotionAlarm first),
+#                      sends status properties (processor usage, last reset) in the Initialized burst of every new subscription.
+#                      Every event camera ends a subscription that is not renewed by its termination time.
+#                      POST /camerasim/events/raise {"event": "motion-start"} (also motion-stop, tamper, person, vehicle, pulse, and
+#                      status with a "value" on 8464) raises an
 #                      event, POST /camerasim/events/reset drops every subscription, and POST /camerasim/clock
 #                      {"offsetSeconds": 12, "refuseSet": true} changes any camera's clock, all on the camera's own port.
 #     8899  moved      cam1 again, on a port cameras use other than 80 (not in the range above;
@@ -109,6 +118,8 @@ services:
       - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_WIDE_PUBLISH:-8595}:8447"
       # The four event cameras (both profiles, Basic Notification only, no Events service, PullPoint with a wrong clock), 8607-8610 on the host.
       - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_EVENTS_PUBLISH:-8607-8610}:8460-8463"
+      # The Hikvision-shaped event camera (holds empty pulls, two motion topics, status properties), 8613 on the host.
+      - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_EVENTS_HOLD_PUBLISH:-8613}:8464"
       # The two HTTPS PTZ cameras of Task 72 (slow to answer; names its PTZ service on plain HTTP, port 80).
       - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_PTZ_SLOW_PUBLISH:-8605}:8448"
       - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_PTZ_ADDRESS_PUBLISH:-8606}:8449"

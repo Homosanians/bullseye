@@ -53,7 +53,8 @@ public sealed class OpenEvents
 
     /// <summary>Starts the event if none is open for (source, kind, cameraId, key); updates its message or severity if one is; returns it.</summary>
     /// <param name="startUtc">When it began, if that was before now; now when null. Ignored for an event that is open already.</param>
-    public BoxEvent Ensure(string source, string kind, string? cameraId, string key, EventSeverity severity, string message, DateTimeOffset? startUtc = null)
+    /// <param name="data">Facts to keep with a new event (a camera event's rule, object class, confidence and time source), beside its key, which cannot be replaced. Ignored for an event that is open already.</param>
+    public BoxEvent Ensure(string source, string kind, string? cameraId, string key, EventSeverity severity, string message, DateTimeOffset? startUtc = null, IReadOnlyDictionary<string, string>? data = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(source);
         ArgumentException.ThrowIfNullOrEmpty(kind);
@@ -77,6 +78,7 @@ public sealed class OpenEvents
             }
 
             DateTimeOffset start = startUtc ?? _time.GetUtcNow();
+            var facts = new Dictionary<string, string>(data ?? new Dictionary<string, string>()) { [KeyName] = key };
             var started = new BoxEvent(
                 EventIds.New(start, Random),
                 source,
@@ -86,7 +88,7 @@ public sealed class OpenEvents
                 start,
                 null,
                 message,
-                new Dictionary<string, string> { [KeyName] = key });
+                facts);
             _open[identity] = started;
             Write(started, insert: true);
             _bus.Publish(new EventChange(started, EventPhase.Started));
@@ -95,8 +97,9 @@ public sealed class OpenEvents
     }
 
     /// <summary>Ends the open event for (source, kind, cameraId, key), if any.</summary>
+    /// <param name="endUtc">When it ended, if that was before now (a camera event ends when its camera said, or when its last pulse ran out); now when null. Never before the start.</param>
     /// <returns>The event as it ended; null when none was open.</returns>
-    public BoxEvent? Close(string source, string kind, string? cameraId, string key)
+    public BoxEvent? Close(string source, string kind, string? cameraId, string key, DateTimeOffset? endUtc = null)
     {
         lock (_gate)
         {
@@ -106,10 +109,45 @@ public sealed class OpenEvents
                 return null;
             }
 
-            BoxEvent ended = existing with { EndUtc = Latest(_time.GetUtcNow(), existing.StartUtc) };
+            // Never after now: a stamp a camera ran ahead with does not put the end of an event in the future.
+            DateTimeOffset now = _time.GetUtcNow();
+            BoxEvent ended = existing with { EndUtc = Latest(endUtc is { } at && at < now ? at : now, existing.StartUtc) };
             Write(ended, insert: false);
             _bus.Publish(new EventChange(ended, EventPhase.Ended));
             return ended;
+        }
+    }
+
+    /// <summary>
+    /// Keeps one fact with an open event, written to the log so that the next run reads it, and published to no one: bookkeeping such as
+    /// when a camera was last heard, which changes nothing a listener shows. The key cannot be replaced. False when none was open.
+    /// </summary>
+    public bool Note(string source, string kind, string? cameraId, string key, string name, string value)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        ArgumentNullException.ThrowIfNull(value);
+        if (name == KeyName)
+        {
+            throw new ArgumentException("An event's key cannot be replaced.", nameof(name));
+        }
+
+        lock (_gate)
+        {
+            var identity = (source, kind, cameraId, key);
+            if (!_open.TryGetValue(identity, out BoxEvent? existing))
+            {
+                return false;
+            }
+
+            if (existing.Data.TryGetValue(name, out string? held) && held == value)
+            {
+                return true;
+            }
+
+            BoxEvent noted = existing with { Data = new Dictionary<string, string>(existing.Data) { [name] = value } };
+            _open[identity] = noted;
+            Write(noted, insert: false);
+            return true;
         }
     }
 

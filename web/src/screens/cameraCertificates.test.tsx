@@ -404,7 +404,7 @@ test('a camera that requires a trusted certificate refuses a re-trust and says w
   await user.click(within(dialog).getByRole('button', { name: 'Trust the new certificate' }));
 
   const refusal = await within(dialog).findByRole('alert');
-  expect(refusal).toHaveTextContent('This camera needs a certificate the box trusts');
+  expect(refusal).toHaveTextContent('This camera needs a certificate the server trusts');
   expect(refusal).toHaveTextContent('Trust on first use');
   expect(dialog).toBeInTheDocument();
 });

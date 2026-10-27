@@ -31,7 +31,12 @@ public sealed partial class OnvifResponder
     /// <summary>This camera's subscriptions, and where an event is raised. Its time is the camera's clock, right or wrong.</summary>
     public SimulatedEvents CameraEvents => LazyInitializer.EnsureInitialized(
         ref _eventsState,
-        () => new Lazy<SimulatedEvents>(() => new SimulatedEvents(time, () => CameraClock.Now(time), NotificationSender))).Value;
+        () => new Lazy<SimulatedEvents>(() => new SimulatedEvents(
+            time,
+            () => CameraClock.Now(time),
+            NotificationSender,
+            camera.MotionAlarmToo,
+            camera.StatusProperties ? [SimEvent.Status(SimEvent.ProcessorUsageTopic, "12"), SimEvent.Status(SimEvent.LastResetTopic, "2026-10-01T00:00:00Z")] : null))).Value;
 
     private string EventsCapabilities(string services) =>
         $"<tt:Events><tt:XAddr>{Service(services, "events")}</tt:XAddr>"
@@ -121,9 +126,11 @@ public sealed partial class OnvifResponder
                         return Fault("ter:InvalidArgVal", "The timeout or the message limit is not valid");
                     }
 
+                    // A camera that holds an empty pull for its own time does so whatever it was asked.
+                    TimeSpan held = camera.HoldEmptyPull ?? timeout.Value;
                     IReadOnlyList<string>? messages = await target.PullAsync(
                         limited ? Math.Min(limit, 1024) : 100,
-                        wait ? TimeSpan.FromTicks(Math.Min(timeout.Value.Ticks, LongestPull.Ticks)) : TimeSpan.Zero,
+                        wait ? TimeSpan.FromTicks(Math.Min(held.Ticks, LongestPull.Ticks)) : TimeSpan.Zero,
                         time,
                         cancellation).ConfigureAwait(false);
                     if (messages is null)
@@ -230,8 +237,13 @@ public sealed partial class OnvifResponder
         {
             ("RuleEngine/CellMotionDetector/Motion", true, ["VideoSourceConfigurationToken"], ["IsMotion"]),
             ("RuleEngine/TamperDetector/Tamper", true, ["VideoSourceConfigurationToken"], ["IsTamper"]),
-            ("VideoSource/MotionAlarm", false, ["VideoSourceConfigurationToken"], ["State"]),
+            ("VideoSource/MotionAlarm", camera.MotionAlarmToo, camera.MotionAlarmToo ? ["Source"] : ["VideoSourceConfigurationToken"], ["State"]),
         };
+        if (camera.StatusProperties)
+        {
+            topics.Add(("Monitoring/ProcessorUsage", true, [], ["Value"]));
+            topics.Add(("Monitoring/OperatingTime/LastReset", true, [], ["Value"]));
+        }
         if (camera.HasAnalyticsEvents)
         {
             topics.Add(("RuleEngine/ObjectDetector/Person", false, ["VideoSourceConfigurationToken", "VideoAnalyticsConfigurationToken"], ["ObjectId"]));
@@ -262,7 +274,7 @@ public sealed partial class OnvifResponder
                 new XElement(tt + "Source", source.Select(item => new XElement(tt + "SimpleItemDescription", new XAttribute("Name", item), new XAttribute("Type", "tt:ReferenceToken")))),
                 new XElement(
                     tt + "Data",
-                    data.Select(item => new XElement(tt + "SimpleItemDescription", new XAttribute("Name", item), new XAttribute("Type", item == "ObjectId" ? "tt:ObjectRefType" : "xs:boolean"))))));
+                    data.Select(item => new XElement(tt + "SimpleItemDescription", new XAttribute("Name", item), new XAttribute("Type", item switch { "ObjectId" => "tt:ObjectRefType", "Value" => "xs:string", _ => "xs:boolean" }))))));
         }
 
         return set.ToString(SaveOptions.DisableFormatting);
