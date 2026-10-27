@@ -57,6 +57,122 @@ test('hovering a timeline mark shows its picture, and expanding shows the strip'
   await expect(page.getByRole('group', { name: 'Event pictures' })).toHaveCount(0);
 });
 
+type Box = { x: number; y: number; width: number; height: number };
+const boxOf = async (locator: Locator): Promise<Box> => {
+  const box = await locator.boundingBox();
+  if (!box) throw new Error('not on screen');
+  return box;
+};
+
+test('the open strip lies right of the scale, each picture joined to its mark by a line with its icon', async ({
+  page,
+}) => {
+  await page.goto('./#/live/gate');
+  await expect(page.getByRole('button', { name: /^Person, Camera,/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Show event pictures' }).click();
+  const strip = page.getByRole('group', { name: 'Event pictures' });
+  const thumbs = strip.getByTestId('event-thumb');
+  await expect(thumbs.first()).toBeVisible();
+  const count = await thumbs.count();
+  await expect(strip.getByTestId('event-connector')).toHaveCount(count);
+  const icons = strip.getByTestId('event-connector-icon');
+  await expect(icons).toHaveCount(count);
+
+  const scale = await boxOf(page.getByRole('slider', { name: 'Time on the scale' }));
+  const right = scale.x + scale.width;
+  for (let i = 0; i < count; i += 1) {
+    const thumb = await boxOf(thumbs.nth(i));
+    const icon = await boxOf(icons.nth(i));
+    // The picture is right of the scale; its icon is between the two.
+    expect(thumb.x).toBeGreaterThanOrEqual(right);
+    expect(icon.x).toBeGreaterThanOrEqual(right);
+    expect(icon.x + icon.width).toBeLessThanOrEqual(thumb.x);
+    await expect(icons.nth(i).locator('svg')).toBeVisible();
+  }
+});
+
+/** Whether two boxes share any area. */
+const overlaps = (a: Box, b: Box) =>
+  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+/**
+ * The lit icon's painted area: its box and its ring (`box-shadow` spread), and the mark's own
+ * background and outline, which must stay clear so as not to cut the line.
+ */
+async function litLook(mark: Locator) {
+  return mark.evaluate((button) => {
+    const icon = button.querySelector('[data-testid="event-mark-icon"]');
+    if (!(icon instanceof HTMLElement)) throw new Error('no icon');
+    const style = getComputedStyle(icon);
+    // "rgb(…) 0px 0px 0px 1.5px": the last length is the ring's spread.
+    const spread = Number(/(\d+(?:\.\d+)?)px\s*$/.exec(style.boxShadow)?.[1] ?? 0);
+    const rect = icon.getBoundingClientRect();
+    const own = getComputedStyle(button);
+    return {
+      lit: button.hasAttribute('data-lit'),
+      ring: style.boxShadow,
+      animation: style.animationName,
+      painted: {
+        x: rect.x - spread,
+        y: rect.y - spread,
+        width: rect.width + 2 * spread,
+        height: rect.height + 2 * spread,
+      },
+      background: own.backgroundColor,
+      outline: own.outlineStyle,
+    };
+  });
+}
+
+test('hovering or focusing a mark lights its icon and draws nothing across the recorded line', async ({
+  page,
+}) => {
+  await page.goto('./#/live/gate');
+  const person = page.getByRole('button', { name: /^Person, Camera,/ });
+  await expect(person).toBeVisible();
+  await expect(page.getByTestId('track').first()).toBeVisible();
+
+  await person.hover();
+  await expect(person).toHaveAttribute('data-lit', '');
+  // Past the pulse: the lit look at rest.
+  await page.waitForTimeout(300);
+  const hovered = await litLook(person);
+  expect(hovered.ring).not.toBe('none');
+  expect(hovered.background).toBe('rgba(0, 0, 0, 0)');
+  const bars = await page.getByTestId('track').evaluateAll((all) =>
+    all.map((bar) => {
+      const rect = bar.getBoundingClientRect();
+      return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+    }),
+  );
+  expect(bars.length).toBeGreaterThan(0);
+  for (const bar of bars) expect(overlaps(hovered.painted, bar)).toBe(false);
+
+  // The keyboard: the ring is on the icon, not a box across the mark.
+  await page.mouse.move(0, 0);
+  await expect(person).not.toHaveAttribute('data-lit');
+  await person.focus();
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  await expect(person).toBeFocused();
+  await expect(person).toHaveAttribute('data-lit', '');
+  const focused = await litLook(person);
+  expect(focused.outline).toBe('none');
+  expect(focused.ring).not.toBe('none');
+  for (const bar of bars) expect(overlaps(focused.painted, bar)).toBe(false);
+});
+
+test('with reduced motion the lit icon does not pulse', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('./#/live/gate');
+  const person = page.getByRole('button', { name: /^Person, Camera,/ });
+  await person.hover();
+  await expect(person).toHaveAttribute('data-lit', '');
+  const look = await litLook(person);
+  expect(look.animation).toBe('none');
+  expect(look.ring).not.toBe('none');
+});
+
 test.describe('at 360 px', () => {
   test.use({ viewport: { width: 360, height: 780 } });
 
@@ -73,6 +189,20 @@ test.describe('at 360 px', () => {
     const box = await strip.boundingBox();
     expect(box && box.x).toBeGreaterThanOrEqual(0);
     expect(box && box.x + box.width).toBeLessThanOrEqual(360);
+    // Under the scale, each picture with its line up to its mark and its icon between.
+    const scale = await boxOf(page.getByRole('slider', { name: 'Time on the scale' }));
+    const thumbs = strip.getByTestId('event-thumb');
+    const icons = strip.getByTestId('event-connector-icon');
+    const count = await thumbs.count();
+    await expect(strip.getByTestId('event-connector')).toHaveCount(count);
+    await expect(icons).toHaveCount(count);
+    for (let i = 0; i < count; i += 1) {
+      const thumb = await boxOf(thumbs.nth(i));
+      const icon = await boxOf(icons.nth(i));
+      expect(thumb.y).toBeGreaterThanOrEqual(scale.y + scale.height);
+      expect(icon.y).toBeGreaterThanOrEqual(scale.y + scale.height);
+      expect(icon.y + icon.height).toBeLessThanOrEqual(thumb.y);
+    }
     await expectNoSidewaysScroll(page, 'one camera with the event pictures');
   });
 });
