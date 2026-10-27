@@ -39,6 +39,7 @@ import {
   FOOTAGE_MAX_COUNT,
   STREAM_ROLES,
   type Adoption,
+  type BoxEventModel,
   type ApiRoutes,
   type CameraCertificate,
   type Device,
@@ -531,6 +532,11 @@ export interface MockControlPlane {
    */
   changeDeviceCertificate(cameraId: string): void;
   /**
+   * A camera says an event, as the server's ingest takes it: kept in the log unless its kind is
+   * switched off for the camera. True when it was kept (and so is also said on the events socket).
+   */
+  cameraSays(event: BoxEventModel): boolean;
+  /**
    * Makes the box refuse the certificate a camera has pinned, because the camera's setting requires
    * a trusted one: the device "offers" the very certificate it has, and health warns
    * `camera-certificate-untrusted`, not a change.
@@ -588,16 +594,21 @@ export function createMockControlPlane(
    */
   const quirks = new Map<string, 'refused' | 'slow' | 'nokeyframe'>();
   /** The global layer and one per camera. A path that is absent inherits; a null is "unset here". */
-  const settingsStore = createMockSettings((id) => devices.some((device) => device.id === id), {
-    ...(options.retentionStrategy ? { 'retention.strategy': options.retentionStrategy } : {}),
-    ...(options.timeDefaults
-      ? {
-          'time.zone': options.timeDefaults.zone,
-          'time.clock_format': options.timeDefaults.clockFormat,
-          'time.date_format': options.timeDefaults.dateFormat,
-        }
-      : {}),
-  });
+  const settingsStore = createMockSettings(
+    (id) => devices.some((device) => device.id === id),
+    {
+      ...(options.retentionStrategy ? { 'retention.strategy': options.retentionStrategy } : {}),
+      ...(options.timeDefaults
+        ? {
+            'time.zone': options.timeDefaults.zone,
+            'time.clock_format': options.timeDefaults.clockFormat,
+            'time.date_format': options.timeDefaults.dateFormat,
+          }
+        : {}),
+    },
+    // Read when the settings are answered, after the events below exist.
+    (cameraId) => phase1b.cameraKinds(cameraId),
+  );
   let nextAdoption = 1;
   let signedIn = true;
   /** Alerts about cameras, in the order they were raised. */
@@ -624,6 +635,8 @@ export function createMockControlPlane(
     signInAs: () => {
       signedIn = true;
     },
+    recordsEvent: (cameraId, source, kind) =>
+      settingsStore.cameraValue(cameraId, `events.record.${source}.${kind}`) !== false,
     ...(options.as === undefined ? {} : { as: options.as }),
   });
 
@@ -1814,6 +1827,7 @@ export function createMockControlPlane(
         },
       ];
     },
+    cameraSays: (event) => phase1b.cameraSays(event),
     fetch: (input, init) => {
       const target = /(?:^|\/)api\/v1\/(.*)$/.exec(input)?.[1] ?? '';
       const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;

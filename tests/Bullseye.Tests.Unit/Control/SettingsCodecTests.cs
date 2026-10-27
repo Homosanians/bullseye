@@ -124,7 +124,9 @@ public class SettingsCodecTests
     {
         string[] properties = [.. typeof(SettingsLayer).GetProperties(BindingFlags.Public | BindingFlags.Instance).Select(property => property.Name)];
         var carried = new List<string>();
-        foreach ((string path, string sample) in Samples)
+
+        // The catalog's settings, and the event-recording family, which has a path per source and kind and so no catalog entry.
+        foreach ((string path, string sample) in Samples.Append(new("events.record.onvif_profile_t.motion", "false")))
         {
             (SettingsLayer layer, List<SettingProblem> problems) = Apply($"{{ \"{path}\": {sample} }}");
             Assert.Empty(problems);

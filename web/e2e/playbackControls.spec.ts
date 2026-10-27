@@ -361,25 +361,50 @@ test('inside footage there is no chip, and the scale does not move when the chip
   expect(await boxes()).toEqual(before);
 });
 
-test('near now only the round button back to live shows, at the corner of the scale', async ({
+test('the LIVE pill keeps its place in Playback, outlined, and goes back to live', async ({
   page,
 }) => {
-  await page.goto(`./#/live/gate?at=${Date.now() - 5 * 60_000}`);
+  await page.goto('./#/live/gate');
   const scroller = page.getByRole('region', { name: 'Time' });
-  const now = scroller.getByRole('button', { name: 'Back to live' });
-  await expect(now).toBeVisible();
+  const pill = scroller.getByRole('button', { name: 'LIVE' });
+  await expect(pill).toHaveAttribute('aria-pressed', 'true');
+  const liveBox = await pill.boundingBox();
+
+  await page.goto(`./#/live/gate?at=${Date.now() - 5 * 60_000}`);
+  const back = scroller.getByRole('button', { name: 'Back to live' });
+  await expect(back).toBeVisible();
+  await expect(back).toHaveText('LIVE');
+  await expect(back).toHaveAttribute('aria-pressed', 'false');
   // The track is drawn from the coverage: once it is there, the chip has had its answer.
   await expect(page.getByTestId('track').first()).toBeVisible();
   await expect(scroller.getByTestId('gap-chip')).toHaveCount(0);
-  const scaleBox = await page.getByRole('slider', { name: 'Time on the scale' }).boundingBox();
-  const nowBox = await now.boundingBox();
-  if (!scaleBox || !nowBox) throw new Error('no box');
-  // Round, small, in the bottom right corner of the scale.
-  expect(Math.abs(nowBox.width - nowBox.height)).toBeLessThan(1);
-  expect(nowBox.width).toBeLessThanOrEqual(36);
-  expect(nowBox.x + nowBox.width).toBeGreaterThan(scaleBox.x + scaleBox.width - 12);
-  expect(nowBox.y + nowBox.height).toBeGreaterThan(scaleBox.y + scaleBox.height - 12);
-  await now.click();
+  // The same place as in live, and no arrow.
+  const backBox = await back.boundingBox();
+  if (!liveBox || !backBox) throw new Error('no box');
+  expect(Math.abs(backBox.x - liveBox.x)).toBeLessThan(1);
+  expect(Math.abs(backBox.y - liveBox.y)).toBeLessThan(1);
+  await expect(back.locator('svg')).toHaveCount(0);
+  // Outlined in gray, the accent under the pointer.
+  const fill = () => back.evaluate((element) => getComputedStyle(element).backgroundColor);
+  const edge = () => back.evaluate((element) => getComputedStyle(element).borderTopColor);
+  const quiet = await edge();
+  expect(await fill()).toBe('rgba(0, 0, 0, 0)');
+  await back.hover();
+  await expect.poll(edge).not.toBe(quiet);
+  await back.click();
+  await expect(page).toHaveURL(/#\/live\/gate$/);
+  await expect(scroller.getByRole('button', { name: 'LIVE' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+});
+
+test('L goes back to live from Playback', async ({ page }) => {
+  await page.goto(`./#/live/gate?at=${Date.now() - 5 * 60_000}`);
+  await expect(
+    page.getByRole('region', { name: 'Time' }).getByRole('button', { name: 'Back to live' }),
+  ).toBeVisible();
+  await page.keyboard.press('l');
   await expect(page).toHaveURL(/#\/live\/gate$/);
 });
 

@@ -1,0 +1,129 @@
+/*
+ * The commit bar of a clip range (ClipBar.tsx). On the desktop a compact card over the picture,
+ * centred just above the control bar: the times, the length and the actions in one row. Stacked
+ * (a phone, a tablet held upright) it takes the control bar's place, two rows as that bar has: the
+ * times, then the length beside the actions. Nothing moves either way. A stopped handle's note
+ * floats above the bar, so that the bar keeps its size whatever it says.
+ */
+
+.bar {
+  position: absolute;
+  z-index: 4;
+  right: var(--space-2);
+  bottom: calc(var(--stage-bar) + var(--space-2));
+  left: var(--space-2);
+  display: flex;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  width: fit-content;
+  max-width: calc(100% - 2 * var(--space-2));
+  /* At the end, under the control bar's end group: the buttons stay put while the times change. */
+  margin: 0 0 0 auto;
+  padding: var(--space-1-5) var(--space-1-5) var(--space-1-5) var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-popover);
+  color: var(--color-text-primary);
+}
+
+.times {
+  margin: 0;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-bold);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* The length, then the actions: one row on the desktop, the second row stacked. */
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.length {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-md);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.actions {
+  display: flex;
+  gap: var(--space-2);
+}
+
+/* Over the bar's top edge, at its start: a small pill, only while there is something to say. */
+.note {
+  position: absolute;
+  bottom: calc(100% + var(--space-1));
+  left: 0;
+  max-width: 100%;
+  padding: var(--space-0-5) var(--space-2);
+  border-radius: var(--radius-control);
+  border: var(--border-width) solid var(--color-border);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-popover);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}
+
+.note[data-empty] {
+  /* Out of sight, but still in the tree, so that what it says next is announced. */
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  box-shadow: none;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (max-width: 599px), (max-width: 1023px) and (orientation: portrait) {
+  .bar {
+    right: 0;
+    bottom: 0;
+    left: 0;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: center;
+    gap: var(--space-1);
+    width: auto;
+    max-width: none;
+    height: var(--stage-bar);
+    margin: 0;
+    padding: var(--space-1) var(--space-2);
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .row {
+    justify-content: space-between;
+  }
+
+  .note {
+    left: var(--space-2);
+    max-width: calc(100% - 2 * var(--space-2));
+  }
+}
+
+/*
+ * The Clip button of the control bar. A phone's two rows have no room for it beside "Add to case",
+ * which begins a clip all the same (as do I and O): there it is left out.
+ */
+@media (max-width: 599px) {
+  .entry {
+    display: none;
+  }
+}
+
+/* A finger needs 44 px. */
+@media (pointer: coarse) {
+  .action {
+    min-height: 44px;
+  }
+}

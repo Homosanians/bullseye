@@ -609,6 +609,90 @@ public sealed class SegmentIndex : IDisposable
     }
 
     /// <summary>
+    /// The keyframe to show for a moment: the last at or before it in the segment holding it. Null when no segment holds the
+    /// moment (it falls in a gap, or before the segment's first keyframe). A segment whose row has no keyframe offsets answers
+    /// with <see cref="StillPlace.FromFile"/> set, and only the segment filled in.
+    /// </summary>
+    public StillPlace? KeyframeAt(string cameraId, StreamRole stream, DateTimeOffset at)
+    {
+        ArgumentNullException.ThrowIfNull(cameraId);
+
+        // The segment that starts last at or before the moment and has not ended: the same rows a player would be given.
+        IndexedSegment? holder = null;
+        foreach (IndexedSegment segment in InRange(cameraId, stream, at, at.AddTicks(1)))
+        {
+            if (segment.Id.StartUtc <= at && at < segment.EndUtc && (holder is null || segment.Id.StartUtc >= holder.Id.StartUtc))
+            {
+                holder = segment;
+            }
+        }
+
+        if (holder is null)
+        {
+            // A moment past the last fragment written of the segment being written is not a gap: it is the live edge, and the
+            // picture is not there yet (not "not there"). Nothing is read for it.
+            return OpenSegmentStartedBy(cameraId, stream, at) is { } growing
+                ? new StillPlace(growing, 0, 0, 0, growing.Id.StartUtc, FromFile: false, SegmentOpen: true)
+                : null;
+        }
+
+        if (holder.Open)
+        {
+            // The segment is being written: no picture is made from it, so its keyframes are not copied under the writer's lock.
+            return new StillPlace(holder, 0, 0, 0, holder.Id.StartUtc, FromFile: false, SegmentOpen: true);
+        }
+
+        if (Keyframes(holder.Id) is not { Count: > 0 } keyframes)
+        {
+            return new StillPlace(holder, 0, 0, 0, holder.Id.StartUtc, FromFile: true, holder.Open);
+        }
+
+        int found = -1;
+        for (int i = 0; i < keyframes.Count; i++)
+        {
+            if (TimeOf(holder, keyframes[i]) <= at)
+            {
+                found = i;
+            }
+        }
+
+        if (found < 0)
+        {
+            return null;
+        }
+
+        // The first fragment follows the init segment directly, and each ends where the next starts.
+        long end = found + 1 < keyframes.Count ? keyframes[found + 1].ByteOffset : holder.SizeBytes;
+        return new StillPlace(holder, keyframes[0].ByteOffset, keyframes[found].ByteOffset, end, TimeOf(holder, keyframes[found]), FromFile: false, holder.Open);
+    }
+
+    /// <summary>The segment of a stream being written that started at or before the moment (the newest such); null when none is.</summary>
+    private IndexedSegment? OpenSegmentStartedBy(string cameraId, StreamRole stream, DateTimeOffset at)
+    {
+        IndexedSegment? newest = null;
+        lock (_openGate)
+        {
+            foreach ((SegmentId id, OpenSegment open) in _open)
+            {
+                if (!open.Closed
+                    && id.Stream == stream
+                    && string.Equals(id.CameraId, cameraId, StringComparison.Ordinal)
+                    && id.StartUtc <= at
+                    && (newest is null || id.StartUtc > newest.Id.StartUtc))
+                {
+                    newest = new IndexedSegment(id, open.DurationTicks, open.SizeBytes, Open: true);
+                }
+            }
+        }
+
+        return newest;
+    }
+
+    /// <summary>The time of a keyframe: the segment's start and the offset in the 90 kHz clock.</summary>
+    private static DateTimeOffset TimeOf(IndexedSegment segment, KeyframeEntry keyframe) =>
+        segment.Id.StartUtc.AddTicks(keyframe.TimeOffsetTicks * 1000L / 9);
+
+    /// <summary>
     /// Where footage exists in [from, to): the segments' ranges, joined where one starts within
     /// <paramref name="joinWithin"/> of the end of the one before, and cut at the range asked for.
     /// The rows are folded as they are read, so a month of a stream costs no more memory than its ranges.

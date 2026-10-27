@@ -2188,21 +2188,33 @@ a.cardStorage:hover {
   background: var(--color-accent);
 }
 
+/*
+ * The LIVE pill, in the same place in both modes: filled with the accent while live; in Playback
+ * a quiet gray outline, which turns to the accent under the pointer or the keyboard's focus, and
+ * goes back to live.
+ */
 .scrollerLive {
   align-self: flex-start;
   height: var(--size-chip);
   padding: 0 var(--space-2);
-  border: var(--border-width) solid var(--color-accent);
+  border: var(--border-width) solid var(--color-border-control);
   border-radius: var(--radius-control);
   background: transparent;
-  color: var(--color-text-accent);
+  color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-bold);
   line-height: var(--line-height-sm);
   cursor: pointer;
 }
 
+.scrollerLive:hover,
+.scrollerLive:focus-visible {
+  border-color: var(--color-accent);
+  color: var(--color-text-accent);
+}
+
 .scrollerLive[aria-pressed='true'] {
+  border-color: var(--color-accent);
   background: var(--color-accent-fill);
   color: var(--color-text-on-accent);
 }
@@ -2345,25 +2357,6 @@ a.cardStorage:hover {
 
 .scrollerGapChip:hover {
   background: var(--color-surface-menu-active);
-}
-
-/* Back to now: a small round button at the bottom corner of the scale, outside the slider. */
-.scrollerNow {
-  position: absolute;
-  z-index: 3;
-  right: var(--space-1);
-  bottom: var(--space-1);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: var(--size-control);
-  height: var(--size-control);
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-round);
-  background: var(--color-accent);
-  color: var(--color-text-on-accent);
-  cursor: pointer;
 }
 
 /* A finger needs 44 px. */
@@ -3705,22 +3698,4 @@ a.cardStorage:hover {
     width: 100%;
     min-height: var(--size-touch);
   }
-}
-
-/* In Playback the pill is not shown (the round button on the scale goes back to live), but keeps its place. */
-.scrollerLive[data-away] {
-  visibility: hidden;
-}
-
-/* On a scale on its side the round button takes the slot of the hidden LIVE pill. */
-.scrollerJumps {
-  position: relative;
-}
-
-.scrollerNow[data-slot] {
-  top: 50%;
-  right: auto;
-  bottom: auto;
-  left: 0;
-  transform: translateY(-50%);
 }

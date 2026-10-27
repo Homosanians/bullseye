@@ -53,6 +53,7 @@ public static class MediaEndpoints
         app.MapGet("/live/{camera}/{stream}", context => LiveAsync(context, preview: false));
         app.MapGet("/preview/{camera}/{stream}", context => LiveAsync(context, preview: true));
         app.MapGet("/recordings/{camera}/{stream}/{startMs}", RecordingAsync);
+        StillEndpoint.Map(app);
     }
 
     private static async Task LiveAsync(HttpContext context, bool preview)
@@ -364,7 +365,7 @@ public static class MediaEndpoints
     }
 
     /// <summary>Bound to exactly this camera (or preview), stream and use, unexpired, by the signer's clock.</summary>
-    private static bool Allowed(HttpContext context, MediaTicketSigner tickets, string camera, string stream, string use)
+    internal static bool Allowed(HttpContext context, MediaTicketSigner tickets, string camera, string stream, string use)
     {
         const string Bearer = "Bearer ";
         string header = context.Request.Headers.Authorization.ToString();
@@ -372,7 +373,7 @@ public static class MediaEndpoints
     }
 
     /// <summary>A problem detail (RFC 9457) in plain words that name nothing of the request.</summary>
-    private static async Task ProblemAsync(HttpContext context, int status, string title)
+    internal static async Task ProblemAsync(HttpContext context, int status, string title)
     {
         HttpResponse response = context.Response;
         response.StatusCode = status;
@@ -398,10 +399,12 @@ public sealed class VideoMetrics
 {
     private readonly Counter<long> _live;
     private readonly Counter<long> _files;
+    private readonly Counter<long> _stills;
 
     public VideoMetrics(Meter meter)
     {
         ArgumentNullException.ThrowIfNull(meter);
+        _stills = meter.CreateCounter<long>("bullseye.search.stills.core_responses", unit: "{response}", description: "Answers to requests for the bytes of a still that carried a good ticket, by status.");
         _live = meter.CreateCounter<long>("bullseye.video.live.sessions", unit: "{session}", description: "Live viewers that ended or were turned away, by kind (camera or preview) and close code (4004: turned away).");
         _files = meter.CreateCounter<long>("bullseye.video.recordings.responses", unit: "{response}", description: "Answers to requests for segment files that carried a good ticket, by status.");
     }
@@ -410,4 +413,6 @@ public sealed class VideoMetrics
         _live.Add(1, new KeyValuePair<string, object?>("kind", kind), new KeyValuePair<string, object?>("code", code));
 
     internal void Served(int status) => _files.Add(1, new KeyValuePair<string, object?>("status", status));
+
+    internal void StillAnswered(int status) => _stills.Add(1, new KeyValuePair<string, object?>("status", status));
 }

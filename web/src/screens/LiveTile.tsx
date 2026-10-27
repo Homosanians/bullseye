@@ -42,6 +42,7 @@ import { ZoomBadge, ZoomMinimap } from './ZoomControl';
 import { PtzLayer } from './ptz/PtzLayer';
 import { usePtz } from './ptz/usePtz';
 import { DEFAULT_LABELS, isEngaged, labelView, useEngagement, type LabelMode } from './tileLabels';
+import type { RangeSession } from './timeline/useRangeSelect';
 
 /**
  * A pointer resting on a tile, or the keyboard's focus staying on it, this long starts opening
@@ -94,6 +95,8 @@ export interface LiveTileProps {
   href?: string;
   /** The tooltip of that link; "Recordings of …" unless given. */
   linkTitle?: string;
+  /** A plain click on that link, instead of following it (the grid in Playback opens the camera at its clock). */
+  onLinkClick?: () => void;
   /** Another view plays this camera (the side panel): the tile lets go of its stream and its place, and says so. */
   held?: boolean;
   /** False where a title above already names the camera: the name is then read out only. */
@@ -160,6 +163,8 @@ export interface StagePlayback {
   neighbours: Neighbours | null;
   /** Back to live, for the L key. */
   onLive: () => void;
+  /** The clip range of the time scale, for the Clip button, "Add to case" and the commit bar. */
+  range?: RangeSession;
 }
 
 export interface TileStage {
@@ -509,6 +514,7 @@ export function LiveTile({
   onStreamChange,
   href,
   linkTitle,
+  onLinkClick,
   held = false,
   showName = true,
   onOpen,
@@ -1102,7 +1108,29 @@ export function LiveTile({
     href === undefined ? (
       name
     ) : (
-      <a href={href} className={styles.tileLink} title={linkTitle ?? `Recordings of ${name}`}>
+      <a
+        href={href}
+        className={styles.tileLink}
+        title={linkTitle ?? `Recordings of ${name}`}
+        onClick={
+          onLinkClick === undefined
+            ? undefined
+            : (event) => {
+                // A new tab or window keeps the address; a plain click is the screen's.
+                if (
+                  event.button !== 0 ||
+                  event.ctrlKey ||
+                  event.metaKey ||
+                  event.shiftKey ||
+                  event.altKey
+                ) {
+                  return;
+                }
+                event.preventDefault();
+                onLinkClick();
+              }
+        }
+      >
         {name}
       </a>
     );
@@ -1320,6 +1348,7 @@ export function LiveTile({
           neighbours={playback.neighbours}
           onLive={playback.onLive}
           caseCamera={deviceId}
+          range={playback.range}
           streams={streams ?? []}
           zoom={zoomStore}
           onQuality={playback.onQuality}
