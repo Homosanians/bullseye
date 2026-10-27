@@ -262,13 +262,21 @@ test('a zoom in the large view does not follow to another camera', async () => {
   expect(screen.queryByTestId('zoom-minimap')).toBeNull();
 });
 
+// Every key and value a storage holds, as one string.
+function stored(storage: Storage): string {
+  return Array.from({ length: storage.length }, (_, i) => {
+    const key = storage.key(i) ?? '';
+    return `${key}=${storage.getItem(key) ?? ''}`;
+  }).join('\n');
+}
+
 test('a zoom is not stored: a new page starts at 1x', async () => {
   await renderGrid();
   region('Gate');
   ctrlWheel('Gate', -30);
   expect(transform('Gate')).not.toBe('');
-  expect(JSON.stringify({ ...localStorage })).not.toMatch(/zoom/i);
-  expect(JSON.stringify({ ...sessionStorage })).not.toMatch(/zoom/i);
+  expect(stored(localStorage)).not.toMatch(/zoom/i);
+  expect(stored(sessionStorage)).not.toMatch(/zoom/i);
   cleanup();
   await renderGrid();
   region('Gate');
