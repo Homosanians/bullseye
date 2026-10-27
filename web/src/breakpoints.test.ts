@@ -9,6 +9,8 @@ import {
   STACKED_QUERY,
   TABLET_MAX_PX,
   TABLET_MIN_PX,
+  WIDE_MIN_PX,
+  XWIDE_MIN_PX,
 } from './breakpoints';
 
 function styleSheets(dir: string): string[] {
@@ -46,6 +48,12 @@ test('the three layouts are 0-599, 600-1023 and 1024 and up', () => {
   expect(STACKED_QUERY).toContain('(max-width: 599px)');
 });
 
+test('the wide classes of the live grid start at 1920 and 2560', () => {
+  expect(WIDE_MIN_PX).toBe(1920);
+  expect(XWIDE_MIN_PX).toBe(2560);
+  expect(DESKTOP_MIN_PX).toBeLessThan(WIDE_MIN_PX);
+});
+
 test('every media query on width in the style sheets uses a breakpoint, or one of the two wide-screen exceptions', () => {
   // The Devices screen's own two widths, where its panel docks (Devices.tsx): not layouts.
   const panelWidths = new Set([1229, 1425]);
@@ -54,6 +62,9 @@ test('every media query on width in the style sheets uses a breakpoint, or one o
     TABLET_MIN_PX,
     TABLET_MAX_PX,
     DESKTOP_MIN_PX,
+    // The Live grid's wide classes (Task L7): TypeScript uses them; a sheet may, if a task needs it.
+    WIDE_MIN_PX,
+    XWIDE_MIN_PX,
     ...panelWidths,
   ]);
   const stray: string[] = [];
