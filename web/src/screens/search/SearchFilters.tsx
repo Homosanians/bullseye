@@ -208,6 +208,31 @@ function changed(
   return { ...state, sources: [...new Set(sources)], types: [...new Set(types)] };
 }
 
+/**
+ * The "All cameras" box: ticked when every camera the server lists is ticked, mixed when some
+ * are, clear when none is (no camera filter: every camera's events show).
+ */
+export function allCamerasState(
+  cameras: readonly Pick<Device, 'id'>[],
+  chosen: readonly string[],
+): 'all' | 'some' | 'none' {
+  const ticked = cameras.filter((camera) => chosen.includes(camera.id)).length;
+  if (cameras.length > 0 && ticked === cameras.length) return 'all';
+  return ticked > 0 ? 'some' : 'none';
+}
+
+/**
+ * A click on "All cameras": with every camera ticked it clears them all (back to no filter);
+ * otherwise it ticks every camera the server lists, so that a few can then be unticked.
+ */
+export function allCamerasChange(
+  cameras: readonly Pick<Device, 'id'>[],
+  chosen: readonly string[],
+): string[] {
+  if (allCamerasState(cameras, chosen) === 'all') return [];
+  return [...new Set([...chosen, ...cameras.map((camera) => camera.id)])];
+}
+
 export interface SearchFiltersProps {
   cameras: readonly Pick<Device, 'id' | 'name'>[];
   kinds: readonly EventKind[];
@@ -257,6 +282,7 @@ export function SearchFilters({
   );
 
   const known = new Set(cameras.map((camera) => camera.id));
+  const allCameras = allCamerasState(cameras, state.cameras);
   // A camera the address names that the server does not list (or the user may not see) stays in the list, so it can be cleared.
   const listed = [
     ...cameras,
@@ -295,6 +321,21 @@ export function SearchFilters({
             }}
           />
         </div>
+        {cameras.length > 0 && cameraSearch.trim() === '' && (
+          // Hidden while the list is searched: a search keeps the ticked cameras in the list, so
+          // "all of what shows" would not say what it ticks.
+          <div className={styles.cameraAll}>
+            <Checkbox
+              label={<Truncate>All cameras</Truncate>}
+              title="All cameras"
+              checked={allCameras !== 'none'}
+              indeterminate={allCameras === 'some'}
+              onChange={() => {
+                onChange({ ...state, cameras: allCamerasChange(cameras, state.cameras) });
+              }}
+            />
+          </div>
+        )}
         {listed.length === 0 ? (
           <p className={styles.filterEmpty}>No cameras</p>
         ) : (
