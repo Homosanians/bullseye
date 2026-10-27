@@ -26,8 +26,11 @@ export function shortcutsOf(mode: StageMode): readonly Shortcut[] {
     { keys: ['[', ']'], does: 'Slower or faster' },
     { keys: ['N', 'P'], does: 'Next or previous recording' },
     { keys: ['L'], does: 'Back to live' },
+    { keys: ['I', 'O'], does: 'Start or end a clip at the playhead' },
+    { keys: ['← →'], does: 'Move the focused clip handle 1 s (Shift: 10 s)' },
+    { keys: ['Enter'], does: 'Add the clip to a case' },
     { keys: ['Shift', 'D'], does: 'Debug' },
-    { keys: ['Esc'], does: 'Back to all cameras' },
+    { keys: ['Esc'], does: 'Cancel the clip, or back to all cameras' },
   ];
 }
 

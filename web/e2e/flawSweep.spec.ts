@@ -63,6 +63,18 @@ const EXTRA: readonly Screen[] = [
     },
   },
   {
+    // A clip range on the time scale and its commit bar ("Add to case" begins one at any width).
+    hash: '#/live/gate (Playback, clip range)',
+    ready: (page) => page.getByRole('group', { name: 'Clip' }),
+    opens: async (page) => {
+      await page.goto(`./#/live/gate?at=${String(THREE_HOURS_AGO)}`);
+      await page
+        .getByRole('toolbar', { name: 'Controls of Gate' })
+        .getByRole('button', { name: 'Add to case' })
+        .click();
+    },
+  },
+  {
     hash: '#/live (View options)',
     ready: (page) => page.getByRole('dialog', { name: 'View options' }),
     opens: async (page) => {

@@ -526,7 +526,7 @@ test('every control of the bar can be reached with Tab, in the order it reads', 
     });
 
     const stops: string[] = [];
-    for (let step = 0; step < 9; step++) {
+    for (let step = 0; step < 10; step++) {
       await user.tab();
       stops.push(document.activeElement?.getAttribute('aria-label') ?? '');
     }
@@ -536,6 +536,7 @@ test('every control of the bar can be reached with Tab, in the order it reads', 
       'Back 10 seconds (hold or press Up for steps)',
       'Forward 10 seconds (hold or press Up for steps)',
       'Playback speed, 1× (hold or press Up for speeds)',
+      'Clip',
       'Add to case',
       'Debug',
       'Keyboard shortcuts',
@@ -659,7 +660,8 @@ test('the pause goes to the next camera only, not to a player made later', async
   window.location.hash = `#/live/gate?at=${NOW - 3 * HOUR}`;
   renderRoute(() => new Promise<ArrayBuffer>(() => undefined));
   const bar = await screen.findByRole('toolbar', { name: 'Controls of Gate' });
-  await user.click(within(bar).getByRole('button', { name: 'Pause' }));
+  // The picture is pausable once the player has it: found, not got (it can come after the bar).
+  await user.click(await within(bar).findByRole('button', { name: 'Pause' }));
   await user.click(screen.getByRole('button', { name: 'Show Yard large' }));
   await screen.findByRole('toolbar', { name: 'Controls of Yard' });
   expect(pause).toHaveBeenCalledTimes(2);

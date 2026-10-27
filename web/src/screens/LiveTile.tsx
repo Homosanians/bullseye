@@ -42,6 +42,7 @@ import { ZoomBadge, ZoomMinimap } from './ZoomControl';
 import { PtzLayer } from './ptz/PtzLayer';
 import { usePtz } from './ptz/usePtz';
 import { DEFAULT_LABELS, isEngaged, labelView, useEngagement, type LabelMode } from './tileLabels';
+import type { RangeSession } from './timeline/useRangeSelect';
 
 /**
  * A pointer resting on a tile, or the keyboard's focus staying on it, this long starts opening
@@ -160,6 +161,8 @@ export interface StagePlayback {
   neighbours: Neighbours | null;
   /** Back to live, for the L key. */
   onLive: () => void;
+  /** The clip range of the time scale, for the Clip button, "Add to case" and the commit bar. */
+  range?: RangeSession;
 }
 
 export interface TileStage {
@@ -1320,6 +1323,7 @@ export function LiveTile({
           neighbours={playback.neighbours}
           onLive={playback.onLive}
           caseCamera={deviceId}
+          range={playback.range}
           streams={streams ?? []}
           zoom={zoomStore}
           onQuality={playback.onQuality}

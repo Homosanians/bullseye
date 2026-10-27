@@ -50,6 +50,7 @@ import {
 import {
   describeTrackAt,
   lostTicks,
+  mergeSpans,
   qualitiesOf,
   trackBars,
   type ScrollerEvent,
@@ -74,6 +75,8 @@ import {
 import { useNow } from './useNow';
 import { formatDateWords } from '../time/boxTime';
 import { EventMarks, EventMarksMenu } from './timeline/EventMarks';
+import { RangeLayer } from './timeline/RangeLayer';
+import type { ClipRange, RangeMove } from './timeline/rangeSelect';
 import { useEventMarks, useMarkFilter } from './timeline/useEventMarks';
 import { useZoneClock } from './useZoneClock';
 import type { ZoneClock } from './zoneClock';
@@ -481,8 +484,8 @@ function gapChipWords(
   return null;
 }
 
-/** Half the width of the playhead's pill, and a little: the chip on a scale on its side stays beside it. */
-const PILL_CLEAR_PX = 44;
+/** Half the width of the playhead's pill and a margin: the chip on a scale on its side stays clear of it. */
+const PILL_CLEAR_PX = 52;
 
 /**
  * The moment is in a gap: a small chip on the scale next to the moment that says where the nearest
@@ -711,6 +714,11 @@ export interface TimeScrollerProps {
   onPreview?: (timeMs: number) => void;
   /** The drag of the handle ended without a seek (cancelled): the preview is over. */
   onPreviewCancel?: () => void;
+  /**
+   * A clip range is being selected (timeline/useRangeSelect.ts): its span and handles lie over
+   * the scale, the window holds still unless moved, and leaving puts the window back.
+   */
+  range?: { value: ClipRange; onChange: (move: RangeMove) => void } | null;
 }
 
 /**
@@ -743,6 +751,7 @@ export function TimeScroller({
   horizontal = false,
   onPreview,
   onPreviewCancel,
+  range = null,
 }: TimeScrollerProps) {
   /** Now, ticking: the top of the scale while it is live. */
   const now = useNow();
@@ -863,11 +872,14 @@ export function TimeScroller({
 
   // The scale follows the picture: it moves to keep the marker in view, unless the wheel moved
   // it a moment ago or a pointer is dragging. Back in live, it follows now again.
+  // While a clip range is selected the window holds still: a handle's preview moves the picture,
+  // and the scale must not run after it.
+  const rangeOn = range !== null;
   const [followed, setFollowed] = useState<number | null>(null);
   if (playbackAt !== followed) {
     setFollowed(playbackAt);
     if (playbackAt !== null) {
-      if (drag === null && !panning && now - wheeledAt >= WHEEL_HOLD_MS) {
+      if (drag === null && !panning && !rangeOn && now - wheeledAt >= WHEEL_HOLD_MS) {
         const base = clampTop(top ?? now, now);
         setTop(showMoment({ topMs: base, zoom }, playbackAt, now).topMs);
       } else if (top === null) {
@@ -876,6 +888,25 @@ export function TimeScroller({
     } else if (followed !== null && heldAt === null) {
       setTop(null);
     }
+  }
+
+  // A range begins: the window is kept to be put back, and is held where it is (not following
+  // now), with the whole span in it. The range ends: the window is where it was.
+  const [rangeFrom, setRangeFrom] = useState<{ top: number | null } | null>(null);
+  if (range !== null && rangeFrom === null) {
+    setRangeFrom({ top });
+    // The span in the middle of the window.
+    const middle = (range.value.startMs + range.value.endMs) / 2;
+    setTop(clampTop(middle + spanOf({ topMs: now, zoom }) / 2, now));
+  } else if (range === null && rangeFrom !== null) {
+    setRangeFrom(null);
+    // The window as it was, with the playhead in it: a tap during the range may have moved it
+    // (with the picture paused, nothing follows it there of itself).
+    setTop(
+      rangeFrom.top === null || playbackAt === null
+        ? rangeFrom.top
+        : showMoment({ topMs: clampTop(rangeFrom.top, now), zoom }, playbackAt, now).topMs,
+    );
   }
 
   const view: ScaleView = { topMs: top === null ? now : clampTop(top, now), zoom };
@@ -928,6 +959,15 @@ export function TimeScroller({
     [cameraEvents, markFilter.shows],
   );
   const qualities = useMemo(() => qualitiesOf(loaded?.value ?? null, streams), [loaded, streams]);
+  /** Where there is footage in either quality: what a clip range has, and its hatched holes. */
+  const footageSpans = useMemo(
+    () => mergeSpans([...qualities.main, ...qualities.sub]),
+    [qualities],
+  );
+  const known = useMemo(
+    () => (loaded === null ? null : { fromMs: loaded.fromMs, toMs: loaded.toMs }),
+    [loaded],
+  );
   const bars = loaded === null ? [] : trackBars(qualities, view, height);
   const ticks = loaded === null ? [] : lostTicks(loaded.value.drops, view, height);
   // While another window is on its way, the parts of the view it does not hold are a skeleton.
@@ -1216,11 +1256,13 @@ export function TimeScroller({
 
   const playheadY = positionOf(at, view, height);
   const onScale = playheadY >= 0 && playheadY <= height;
-  // The way back to now is a round button in Playback, not while a drag is on.
-  const showNow = playing && drag === null;
-  // The moment is in a gap of the footage: a chip on the scale says where the nearest is.
+  // The way back to now is a round button in Playback, not while a drag is on, nor while a range
+  // is selected (on a vertical scale it lies where the start's grip goes).
+  const showNow = playing && drag === null && !rangeOn;
+  // The moment is in a gap of the footage: a chip on the scale says where the nearest is. While a
+  // range is selected the span's hatching says it.
   const gap =
-    playing && drag === null && neighbours !== null && neighbours.inGap
+    playing && drag === null && !rangeOn && neighbours !== null && neighbours.inGap
       ? gapChipWords(clock, neighbours)
       : null;
   // The hover pill: the time, and after a rest what the track says there. It keeps clear of the
@@ -1652,6 +1694,29 @@ export function TimeScroller({
             {!horizontal && showNow && (
               <BackToNow horizontal={false} slot={false} onClick={goLive} />
             )}
+            {range !== null && (
+              <RangeLayer
+                range={range.value}
+                onChange={range.onChange}
+                view={view}
+                height={height}
+                inset={inset}
+                horizontal={horizontal}
+                bounds={bounds}
+                clock={clock}
+                footage={footageSpans}
+                known={known}
+                marks={marksOn}
+                onScroll={(next) => {
+                  stopMotion();
+                  setTop(next);
+                  setWheeledAt(now);
+                }}
+                onPreview={onPreview}
+                onPreviewCancel={onPreviewCancel}
+                onPick={pick}
+              />
+            )}
           </>
         }
       >
@@ -1774,7 +1839,8 @@ export function TimeScroller({
               style={place(playheadY)}
               aria-hidden="true"
             >
-              <span className={styles.scrollerPlayheadPill}>{clock.clock(at)}</span>
+              {/* While a range is selected its grips have the times: the playhead is its line. */}
+              {!rangeOn && <span className={styles.scrollerPlayheadPill}>{clock.clock(at)}</span>}
             </span>
           )}
         </div>
