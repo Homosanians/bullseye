@@ -48,6 +48,24 @@ public enum EventSource
     ServerAnalytics,
 }
 
+/// <summary>The names events carry for each <see cref="EventSource"/>, as the settings write them.</summary>
+public static class EventSourceNames
+{
+    /// <summary>The source of a name events carry; false for one the counted list cannot name (<c>system</c>).</summary>
+    public static bool TryParse(string? name, out EventSource source)
+    {
+        (bool known, source) = name switch
+        {
+            "onvif_profile_t" => (true, EventSource.OnvifProfileT),
+            "onvif_profile_m" => (true, EventSource.OnvifProfileM),
+            "server_motion" => (true, EventSource.ServerMotion),
+            "server_analytics" => (true, EventSource.ServerAnalytics),
+            _ => (false, default),
+        };
+        return known;
+    }
+}
+
 /// <summary>
 /// One entry of the counted-events list: a source, and one kind from it or all of them.
 /// The list is a union: an event counts when any entry matches it, so an "any kind"

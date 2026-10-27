@@ -309,6 +309,14 @@ public class SettingsValidatorTests
     }
 
     [Fact]
+    public void A_cameras_own_topic_keeps_its_case_in_the_counted_list()
+    {
+        var layer = new SettingsLayer { CountedEvents = [new CountedEvent(EventSource.OnvifProfileT, "vendor.RuleEngine/CellMotionDetector/Motion")] };
+
+        Assert.Empty(SettingsValidator.Validate(layer, SettingLayer.Camera));
+    }
+
+    [Fact]
     public void Any_kind_next_to_a_specific_kind_of_the_same_source_is_a_union_and_counts_every_kind()
     {
         var layer = new SettingsLayer { CountedEvents = [new CountedEvent(EventSource.ServerAnalytics), new CountedEvent(EventSource.ServerAnalytics, "face")] };

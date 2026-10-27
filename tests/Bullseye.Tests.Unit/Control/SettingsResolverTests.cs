@@ -168,7 +168,7 @@ public class SettingsResolverTests
         Assert.Equal(SlowDiskPriority.ProtectLowQuality, d.SlowDiskPriority);
         Assert.Null(d.WriteQueueBudgetBytes);
         Assert.Equal(20, d.LockedShareWarningPercent);
-        Assert.Equal([new CountedEvent(EventSource.OnvifProfileM), new CountedEvent(EventSource.ServerAnalytics)], d.CountedEvents);
+        Assert.Equal([new CountedEvent(EventSource.OnvifProfileM), new CountedEvent(EventSource.ServerAnalytics), new CountedEvent(EventSource.OnvifProfileT, "tamper")], d.CountedEvents);
     }
 
     [Fact]
@@ -308,7 +308,7 @@ public class SettingsResolverTests
     }
 
     [Fact]
-    public void By_default_detections_count_as_events_and_plain_motion_does_not()
+    public void By_default_detections_and_tamper_count_as_events_and_plain_motion_does_not()
     {
         EffectiveSettings d = BuiltInDefaults.Settings;
 
@@ -316,7 +316,8 @@ public class SettingsResolverTests
         Assert.True(d.Counts(EventSource.ServerAnalytics, "plate"));
         Assert.True(d.Counts(EventSource.ServerAnalytics, null));
         Assert.False(d.Counts(EventSource.OnvifProfileT, "motion"));
-        Assert.False(d.Counts(EventSource.OnvifProfileT, "tamper"));
+        Assert.True(d.Counts(EventSource.OnvifProfileT, "tamper"));
+        Assert.False(d.Counts(EventSource.OnvifProfileT, "audio_alarm"));
         Assert.False(d.Counts(EventSource.ServerMotion, "motion"));
     }
 
