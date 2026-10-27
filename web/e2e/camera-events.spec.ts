@@ -151,9 +151,11 @@ test('the Events tab filters by group and kind, in the address', async ({ page }
   await expect(table.locator('tbody tr')).toHaveCount(all);
 });
 
-test('plain motion is off in the matrix until it is turned on, under Camera', async ({ page }) => {
+test('plain motion is off in the matrix until it is turned on, under Camera alarms', async ({
+  page,
+}) => {
   await page.goto('./#/settings/notifications');
-  await expect(page.getByRole('heading', { name: 'Camera', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Camera alarms', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Server', exact: true })).toBeVisible();
   await expect(page.getByText('Off by default: motion is frequent.')).toBeVisible();
   const motion = page.getByRole('button', { name: 'E-mail for Motion' });
