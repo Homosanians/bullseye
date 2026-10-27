@@ -18,10 +18,30 @@ import {
   type PtzOffer,
   type Settings,
 } from '../../api/types';
+import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
 import { describeError } from '../errors';
 import { PtzHold } from './ptzHold';
 
 const SHOWN_KEY = 'bullseye.ptzShown';
+const OPEN_KEY = 'bullseye.ptzPresetsOpen';
+
+/** Whether this browser left the presets window open: null when it never said (or storage is not there). */
+function readOpen(): boolean | null {
+  try {
+    const stored = window.localStorage.getItem(OPEN_KEY);
+    return stored === null ? null : stored === '1';
+  } catch {
+    return null;
+  }
+}
+
+function writeOpen(open: boolean): void {
+  try {
+    window.localStorage.setItem(OPEN_KEY, open ? '1' : '0');
+  } catch {
+    // Not kept; it is open or shut for this visit.
+  }
+}
 
 /** The capabilities are read again this often while the camera is held by someone else. */
 export const BLOCKED_POLL_MS = 4000;
@@ -134,6 +154,9 @@ export interface PtzControl {
   offer: PtzOffer | null;
   shown: boolean;
   setShown: (shown: boolean) => void;
+  /** The presets window is open (desktop: docked beside the picture; phone: a sheet). The Presets button of the bar toggles it. */
+  panelOpen: boolean;
+  setPanelOpen: (open: boolean) => void;
   /** True while someone else (a person, a rule or the box) holds the camera: the pad is off. */
   blocked: boolean;
   /** The latest thing worth saying about a command that failed or was not verified; null when there is none. */
@@ -322,6 +345,17 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
     writeShown(next);
   }, []);
 
+  // A desktop shows the presets with the controls unless this browser left them shut; a phone keeps them behind their button.
+  const phone = useMediaQuery(PHONE_QUERY);
+  const [panelOpen, setPanelOpenState] = useState(() => !phone && (readOpen() ?? true));
+  const setPanelOpen = useCallback(
+    (open: boolean) => {
+      setPanelOpenState(open);
+      if (!phone) writeOpen(open);
+    },
+    [phone],
+  );
+
   const [clickToMove, setClickToMove] = useState(false);
   const [target, setTarget] = useState<{ x: number; y: number; id: number } | null>(null);
   const targetId = useRef(0);
@@ -400,6 +434,8 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
     offer: enabled && usable ? caps.offer : null,
     shown,
     setShown,
+    panelOpen,
+    setPanelOpen,
     blocked,
     notice,
     unreachable,

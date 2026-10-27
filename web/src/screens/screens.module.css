@@ -1883,7 +1883,8 @@ a.cardStorage:hover {
   display: inline-flex;
 }
 
-.stageButton[data-zoomed] {
+.stageButton[data-zoomed],
+.stageButton[aria-pressed='true'] {
   color: var(--color-accent);
 }
 

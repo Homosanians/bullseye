@@ -1,14 +1,13 @@
 /* eslint-disable jsx-a11y/no-noninteractive-element-interactions -- the pad is an application region: pointer and keys are its job */
-import { Crosshair, House, Minus, Plus, TriangleAlert } from 'lucide-react';
+import { House, Minus, Plus, TriangleAlert } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { Icon } from '../../components/Icon';
 import { Status } from '../../components/Status';
 import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
 import { ButtonPad } from './PtzButtonPad';
-import { PtzPresetsMenu } from './PtzPresetsMenu';
 import { keyVelocity, knobOffset, padVelocity, zoomKeyVelocity, ZOOM_SPEED } from './ptzMath';
 import styles from './ptz.module.css';
-import { CENTRE_HINT, CLICK_TO_MOVE_HINT, PHONE_CENTRE_HINT, UNREACHABLE_LABEL } from './ptzText';
+import { CENTRE_HINT, PHONE_CENTRE_HINT, UNREACHABLE_LABEL } from './ptzText';
 import type { PtzControl } from './usePtz';
 
 /** On a phone the controls fade after this long without use, and come back with a tap. */
@@ -313,21 +312,12 @@ function HomeButton({ control, disabled }: { control: PtzControl; disabled: bool
   );
 }
 
-export interface PtzOverlayProps {
-  control: PtzControl;
-  /** The presets panel is open (desktop: docked beside the picture; phone: a sheet). */
-  panelOpen: boolean;
-  onTogglePanel: () => void;
-  /** Shows the presets window if it is not shown (the menu's "All presets…"). */
-  onOpenPanel: () => void;
-}
-
 /**
- * The PTZ controls over the lower left of the picture: the pad, the optical zoom pair and the presets button, and
+ * The PTZ controls over the lower left of the picture: the pad, the optical zoom pair and Home, and
  * one line that says why they are off, or what a command came to. On a phone it fades after a few seconds without
  * use; the small PTZ button that is left brings it back.
  */
-export function PtzOverlay({ control, panelOpen, onTogglePanel, onOpenPanel }: PtzOverlayProps) {
+export function PtzOverlay({ control }: { control: PtzControl }) {
   const { offer, blocked, notice, unreachable } = control;
   const phone = useMediaQuery(PHONE_QUERY);
   const [awake, setAwake] = useState(true);
@@ -469,31 +459,6 @@ export function PtzOverlay({ control, panelOpen, onTogglePanel, onOpenPanel }: P
         )}
         {control.caps?.home.supported === true && (
           <HomeButton control={control} disabled={blocked} />
-        )}
-        {offer.center && (
-          <button
-            type="button"
-            className={styles.ptzPresetsButton}
-            aria-pressed={control.clickToMove}
-            aria-label="Click to move"
-            disabled={blocked}
-            title={CLICK_TO_MOVE_HINT}
-            onClick={() => {
-              control.setClickToMove(!control.clickToMove);
-            }}
-          >
-            <Icon icon={Crosshair} />
-            {/* A phone has no room for the words beside the pad: the icon, its name and its tooltip say it. */}
-            {!phone && <span>Click to move</span>}
-          </button>
-        )}
-        {offer.presets && (
-          <PtzPresetsMenu
-            control={control}
-            panelOpen={panelOpen}
-            onTogglePanel={onTogglePanel}
-            onOpenPanel={onOpenPanel}
-          />
         )}
       </div>
     </div>

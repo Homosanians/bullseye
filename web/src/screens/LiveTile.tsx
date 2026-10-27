@@ -1386,7 +1386,7 @@ export function LiveTile({
           ptz={
             ptz.offer === null
               ? undefined
-              : { shown: ptz.shown, onChange: ptz.setShown, lens: ptz.offer.zoom }
+              : { shown: ptz.shown, onChange: ptz.setShown, lens: ptz.offer.zoom, control: ptz }
           }
           announce={grid?.announce}
         />

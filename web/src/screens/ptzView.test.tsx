@@ -53,6 +53,7 @@ beforeEach(() => {
     return 0;
   });
   window.localStorage.clear();
+  window.sessionStorage.clear();
 });
 
 afterEach(() => {
@@ -1624,4 +1625,74 @@ test('the speed-style menus carry no tooltip on their rows; the presets menu doe
   expect(row).toHaveAttribute('title', 'Door');
   const source = readFileSync(join(process.cwd(), 'src/components/ListMenu.tsx'), 'utf8');
   expect(source).toContain('title={plain ? option.label : undefined}');
+});
+
+// PTZ round 3: the presets are cached per camera for the tab (stale while revalidate), and Click to move and Presets stand in the bar.
+const cachedPreset = (name: string): PtzPreset => ({
+  key: `slot:${name}`,
+  name,
+  kind: 'camera',
+  token: name,
+  missing: false,
+  cameraName: null,
+  position: null,
+  lastSeen: null,
+  isHome: false,
+});
+const CACHE_KEY = 'bullseye.ptz.presets.yard';
+
+test('a cached preset list shows at once in the menu, with no Reading row', async () => {
+  window.sessionStorage.setItem(CACHE_KEY, JSON.stringify([cachedPreset('Cached door')]));
+  const { client } = await renderPtz('yard');
+  const user = await showPtz();
+  vi.spyOn(client, 'listPtzPresets').mockReturnValue(new Promise(() => undefined));
+  await user.hover(presetsButton());
+  const menu = await screen.findByRole('menu', { name: 'Presets' }, LATE);
+  expect(within(menu).getByRole('menuitem', { name: 'Cached door' })).toBeInTheDocument();
+  expect(within(menu).queryByRole('menuitem', { name: 'Reading presets…' })).toBeNull();
+});
+
+test('opening the menu refreshes the cache once, in the background', async () => {
+  window.sessionStorage.setItem(CACHE_KEY, JSON.stringify([cachedPreset('Cached door')]));
+  const { client } = await renderPtz('yard');
+  const user = await showPtz();
+  const list = vi
+    .spyOn(client, 'listPtzPresets')
+    .mockResolvedValue({ presets: [cachedPreset('Fresh gate')] });
+  await user.hover(presetsButton());
+  const menu = await screen.findByRole('menu', { name: 'Presets' }, LATE);
+  expect(await within(menu).findByRole('menuitem', { name: 'Fresh gate' })).toBeInTheDocument();
+  expect(list).toHaveBeenCalledTimes(1);
+  expect(JSON.parse(window.sessionStorage.getItem(CACHE_KEY) ?? '[]')).toEqual([
+    cachedPreset('Fresh gate'),
+  ]);
+});
+
+test('what the panel reads and changes is kept in the cache', async () => {
+  await renderPtz('yard', async (c) => {
+    await c.testPtz('yard', true);
+  });
+  await showPtz();
+  const panel = await screen.findByTestId('ptz-panel');
+  await within(panel).findByRole('button', { name: /^Preset001/ });
+  const cached = JSON.parse(window.sessionStorage.getItem(CACHE_KEY) ?? '[]') as PtzPreset[];
+  expect(cached.some((preset) => preset.name === 'Preset001')).toBe(true);
+});
+
+test('Click to move and Presets stand in the bar before the pause button, not over the picture', async () => {
+  await renderPtz('yard');
+  await showPtz();
+  const bar = screen.getByRole('toolbar', { name: /^Controls of/ });
+  const names = within(bar)
+    .getAllByRole('button')
+    .map((button) => button.getAttribute('aria-label'));
+  const click = names.indexOf('Click to move');
+  const presets = names.indexOf('Presets');
+  const pause = names.findIndex((name) => name === 'Pause' || name === 'Play');
+  expect(click).toBeGreaterThanOrEqual(0);
+  expect(presets).toBe(click + 1);
+  if (pause >= 0) expect(presets).toBeLessThan(pause);
+  expect(
+    within(screen.getByTestId('ptz-overlay')).queryByRole('button', { name: 'Click to move' }),
+  ).toBeNull();
 });
