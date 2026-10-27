@@ -1,6 +1,5 @@
 import { expect, test } from 'vitest';
 import type { EventHit } from '../../api/types';
-import { allCamerasChange, allCamerasState } from './SearchFilters';
 import { KEEP_MAX, mergeTop } from './useEventSearch';
 
 const T0 = Date.parse('2026-10-24T12:00:00Z');
@@ -67,21 +66,4 @@ test('no more than the kept most stay, and the list says it is capped', () => {
   expect(after.items[0]?.event.id).toBe('new');
   expect(after.capped).toBe(true);
   expect(after.next).toBeNull();
-});
-
-const cameras = [{ id: 'gate' }, { id: 'yard' }, { id: 'door' }];
-
-test('all cameras is clear with none ticked, mixed with some and ticked with every one', () => {
-  expect(allCamerasState(cameras, [])).toBe('none');
-  expect(allCamerasState(cameras, ['yard'])).toBe('some');
-  expect(allCamerasState(cameras, ['door', 'gate', 'yard'])).toBe('all');
-  // A camera the address names that the server does not list does not tick it.
-  expect(allCamerasState(cameras, ['ghost'])).toBe('none');
-  expect(allCamerasState([], [])).toBe('none');
-});
-
-test('a click on all cameras ticks every camera unless all are ticked, which clears them', () => {
-  expect(allCamerasChange(cameras, [])).toEqual(['gate', 'yard', 'door']);
-  expect(allCamerasChange(cameras, ['yard'])).toEqual(['yard', 'gate', 'door']);
-  expect(allCamerasChange(cameras, ['gate', 'yard', 'door'])).toEqual([]);
 });

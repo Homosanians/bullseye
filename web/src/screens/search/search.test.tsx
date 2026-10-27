@@ -323,16 +323,20 @@ test('an address with a whole camera source ticks its group and splits when one 
   expect(screen.getByRole('button', { name: 'Remove Tamper · Camera alarms' })).toBeInTheDocument();
 });
 
-test('all cameras ticks every camera, a few can then be unticked, and all again clears them', async () => {
+test('the cameras are a tree under All cameras, which ticks them all, shows some and clears them', async () => {
   const { user, sent } = renderSearch();
   await loaded();
   const sheet = await openFilters(user);
-  const all = within(sheet).getByRole('checkbox', { name: 'All cameras' });
+  const tree = within(sheet).getByRole('group', { name: 'Cameras' });
+  const all = within(tree).getByRole('checkbox', { name: 'All cameras' });
   const boxes = () =>
-    within(within(sheet).getByRole('list', { name: 'Cameras' })).getAllByRole('checkbox');
-  // No camera ticked is no camera filter: every camera's events show.
+    within(tree)
+      .getAllByRole('checkbox')
+      .filter((box) => box !== all);
+  // No camera ticked is no camera filter: every camera's events show, and the column says so.
   expect(all).not.toBeChecked();
   expect(all).not.toBePartiallyChecked();
+  expect(within(sheet).getByText('All cameras', { selector: 'p' })).toBeInTheDocument();
   expect(boxes().length).toBeGreaterThan(1);
 
   await user.click(all);
@@ -341,8 +345,9 @@ test('all cameras ticks every camera, a few can then be unticked, and all again 
   });
   for (const box of boxes()) expect(box).toBeChecked();
   expect(all).toBeChecked();
+  expect(within(sheet).queryByText('All cameras', { selector: 'p' })).toBeNull();
 
-  await user.click(within(sheet).getByRole('checkbox', { name: 'Gate' }));
+  await user.click(within(tree).getByRole('checkbox', { name: 'Gate' }));
   await waitFor(() => {
     expect(last(sent).searchParams.getAll('camera')).not.toContain('gate');
   });
@@ -361,9 +366,23 @@ test('all cameras ticks every camera, a few can then be unticked, and all again 
   expect(window.location.hash).toBe('#/search?tab=events&range=24h');
   for (const box of boxes()) expect(box).not.toBeChecked();
 
-  // While the list is searched, all would not say what it ticks: it is not there.
-  await user.type(within(sheet).getByRole('searchbox', { name: 'Search cameras' }), 'ga');
-  expect(within(sheet).queryByRole('checkbox', { name: 'All cameras' })).toBeNull();
+  // While the list is searched, the parent says so and ticks only the cameras that match.
+  await user.type(within(sheet).getByRole('searchbox', { name: 'Search cameras' }), 'gat');
+  const matching = within(tree).getByRole('checkbox', { name: 'All matching cameras' });
+  expect(boxes().map((box) => box.closest('label')?.textContent)).toEqual(['Gate']);
+  await user.click(matching);
+  await waitFor(() => {
+    expect(last(sent).searchParams.getAll('camera')).toEqual(['gate']);
+  });
+  // A ticked camera that does not match another search stays listed, and its box clears it.
+  const field = within(sheet).getByRole('searchbox', { name: 'Search cameras' });
+  await user.clear(field);
+  await user.type(field, 'yar');
+  expect(boxes().map((box) => box.closest('label')?.textContent)).toEqual(['Gate', 'Yard']);
+  await user.click(within(tree).getByRole('checkbox', { name: 'Gate' }));
+  await waitFor(() => {
+    expect(last(sent).searchParams.getAll('camera')).toEqual([]);
+  });
 });
 
 test('filters are kept in the address and the address restores them', async () => {

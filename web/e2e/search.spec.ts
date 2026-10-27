@@ -137,14 +137,24 @@ test.describe('on a desktop', () => {
     for (const text of await results(region).allTextContents()) expect(text).toContain('Gantry');
   });
 
-  test('all cameras ticks every camera, one can then be left out, and all again clears them', async ({
+  test('the cameras are a tree under All cameras, which ticks them all and clears them again', async ({
     page,
   }) => {
     const region = await open(page);
     const filters = region.getByRole('region', { name: 'Event filters' });
-    const all = filters.getByRole('checkbox', { name: 'All cameras' });
-    const cameras = filters.getByRole('list', { name: 'Cameras' }).getByRole('checkbox');
+    const tree = filters.getByRole('group', { name: 'Cameras' });
+    const all = tree.getByRole('checkbox', { name: 'All cameras' });
+    const cameras = tree.getByRole('checkbox');
     await expect(all).not.toBeChecked();
+    await expect(filters.locator('p', { hasText: /^All cameras$/ })).toBeVisible();
+    // The parent row is as tall as a camera's, and the cameras sit indented under it.
+    const parent = await all.locator('xpath=ancestor::label').boundingBox();
+    const gate = await tree
+      .getByRole('checkbox', { name: 'Gate', exact: true })
+      .locator('xpath=ancestor::label')
+      .boundingBox();
+    expect(gate?.height).toBe(parent?.height);
+    expect(gate?.x ?? 0).toBeGreaterThan(parent?.x ?? 0);
     await all.check();
     const count = await cameras.count();
     for (let index = 0; index < count; index += 1) await expect(cameras.nth(index)).toBeChecked();
@@ -157,8 +167,19 @@ test.describe('on a desktop', () => {
     await expect(page).toHaveURL(/camera=gate/);
     await all.click();
     await expect(page).toHaveURL(/#\/search\?tab=events&range=24h$/);
-    await filters.getByRole('searchbox', { name: 'Search cameras' }).fill('ga');
-    await expect(all).toHaveCount(0);
+    // Searched, the parent ticks only the cameras that match.
+    await filters.getByRole('searchbox', { name: 'Search cameras' }).fill('gat');
+    await tree.getByRole('checkbox', { name: 'All matching cameras' }).check();
+    await expect(page).toHaveURL(/camera=gate$/);
+    // A ticked camera that does not match another search stays listed, and can be cleared there.
+    await filters.getByRole('searchbox', { name: 'Search cameras' }).fill('yar');
+    const gateBox = tree.getByRole('checkbox', { name: 'Gate', exact: true });
+    await expect(gateBox).toBeChecked();
+    // Cleared, it no longer matches nor is ticked, so it leaves the list (a plain click: `uncheck`
+    // would wait for a box that is gone).
+    await gateBox.click();
+    await expect(page).toHaveURL(/#\/search\?tab=events&range=24h$/);
+    await expect(gateBox).toHaveCount(0);
   });
 
   test('a new event comes into the list by itself and what is in view stays in place', async ({
@@ -303,6 +324,16 @@ test.describe('on a phone', () => {
     await region.getByRole('button', { name: /^Filters/ }).click();
     const sheet = page.getByRole('dialog', { name: 'Filters' });
     await expect(sheet).toBeVisible();
+    // All cameras is a row of the tree, as tall as each camera's row under it.
+    const parent = await sheet
+      .getByRole('checkbox', { name: 'All cameras' })
+      .locator('xpath=ancestor::label')
+      .boundingBox();
+    const gate = await sheet
+      .getByRole('checkbox', { name: 'Gate', exact: true })
+      .locator('xpath=ancestor::label')
+      .boundingBox();
+    expect(gate?.height).toBe(parent?.height);
     await sheet.getByRole('checkbox', { name: 'Gate', exact: true }).check();
     await expectNoSidewaysScroll(page, '#/search with the filter sheet open');
     await expectTouchTargets(sheet, 'the filter sheet');
