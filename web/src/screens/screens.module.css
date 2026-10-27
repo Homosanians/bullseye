@@ -2510,8 +2510,8 @@ a.cardStorage:hover {
 /*
  * What the pointer on the track is told, in the scroller itself: a thin line across it at the
  * pointer, with a small pill on the line (an outline, quieter than the playhead's blue one) that
- * says the time and, after a rest, what the track holds there. It keeps to the playhead's other
- * side (data-side) and never covers its pill.
+ * says the time there; what the track holds is its own thickness and shade. It keeps to the
+ * playhead's other side (data-side) and never covers its pill.
  */
 .scrollerHover {
   position: absolute;
@@ -2547,20 +2547,15 @@ a.cardStorage:hover {
   top: var(--space-0-5);
 }
 
-/* A long line is cut with an ellipsis, inside the scroller; the whole of it is the pill's title. */
+/* A long time is cut with an ellipsis, inside the scroller. */
 .scrollerHoverPill {
   box-sizing: border-box;
   max-width: calc(100% - 2 * var(--space-1));
 }
 
-.scrollerHoverTime,
-.scrollerHoverWords {
+.scrollerHoverTime {
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.scrollerHoverWords {
-  color: var(--color-text-secondary);
 }
 
 .scrollerHead {

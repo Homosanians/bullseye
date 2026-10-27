@@ -102,10 +102,8 @@ const SCALE_INSET_PX = 12;
 const SCALE_INSET_ALONG_PX = 36;
 /** A tick of lost footage is a pixel or two thin: a pointer this close to it is on it. */
 const TICK_REACH_PX = 4;
-/** A pointer resting this long on one spot (a press held, on touch) adds what the track says to the hover pill. */
-export const HOVER_DWELL_MS = 700;
-/** A pointer that moves no more than this many pixels is resting on the same spot. */
-const HOVER_SLOP_PX = 4;
+/** A press held this long on the track, on touch, shows the hover pill (a phone has no hover). */
+export const HOVER_HOLD_MS = 700;
 /** The hover pill's length along a horizontal scale, as far as keeping clear of the playhead's pill goes. */
 const HOVER_PILL_ALONG_PX = 96;
 /** After the wheel moved the scale, a playing picture does not pull it back for this long. */
@@ -879,23 +877,20 @@ export function TimeScroller({
   const glide = useRef<Glide | null>(null);
   /** The pointer resting on the track: where, and the moment there. */
   const [hover, setHover] = useState<{ y: number } | null>(null);
-  /** The pointer has rested on one spot long enough (or a touch has been held): the pill says more. */
-  const [dwelled, setDwelled] = useState(false);
   /** A finger held on the track: the pill shows while it is down. */
   const [held, setHeld] = useState(false);
   const rest = useRef<{ along: number; timer: ReturnType<typeof setTimeout> | null }>({
     along: 0,
     timer: null,
   });
-  /** Starts the count of a rest at `along`; `then` runs when it is over. */
+  /** Starts the count of a touch held at `along`; `then` runs when it is over. */
   const startRest = (along: number, then: () => void) => {
     if (rest.current.timer !== null) clearTimeout(rest.current.timer);
-    rest.current = { along, timer: setTimeout(then, HOVER_DWELL_MS) };
+    rest.current = { along, timer: setTimeout(then, HOVER_HOLD_MS) };
   };
   const endRest = () => {
     if (rest.current.timer !== null) clearTimeout(rest.current.timer);
     rest.current.timer = null;
-    setDwelled(false);
   };
   useEffect(
     () => () => {
@@ -1456,13 +1451,12 @@ export function TimeScroller({
     playing && drag === null && !rangeOn && neighbours !== null && neighbours.inGap
       ? gapChipWords(clock, neighbours)
       : null;
-  // The hover pill: the time, and after a rest what the track says there. It keeps clear of the
-  // playhead's pill by going to the other side of its line.
+  // The hover pill: the time alone (what the track holds there is its thickness and shade). It
+  // keeps clear of the playhead's pill by going to the other side of its line.
   const shown = hover !== null && (drag === null || held);
   // The time under the pointer now: the view may have moved (the wheel, a tick of now) since it did.
   const hoverMs = hover === null ? null : timeAt(hover.y, view, height);
-  const dwellWords = hoverMs !== null && dwelled ? wordsAt(hoverMs) : null;
-  const pillAlong = horizontal ? HOVER_PILL_ALONG_PX : dwellWords === null ? 20 : 40;
+  const pillAlong = horizontal ? HOVER_PILL_ALONG_PX : 20;
   const side =
     hover === null
       ? 'before'
@@ -1558,11 +1552,10 @@ export function TimeScroller({
         startedAt: frameClock(),
       };
       if (type === 'touch') {
-        // A press held on the spot shows the pill, as a rest of the mouse does.
+        // A press held on the spot shows the pill, as the mouse over the track does.
         startRest(along, () => {
           setHover({ y: rest.current.along });
           setHeld(true);
-          setDwelled(true);
         });
       }
     },
@@ -1637,13 +1630,6 @@ export function TimeScroller({
       }
       if (g !== null || event.pointerType === 'touch') return;
       setHover({ y: along });
-      // Resting on one spot (within a few pixels) for a moment says more.
-      if (rest.current.timer === null || Math.abs(along - rest.current.along) > HOVER_SLOP_PX) {
-        setDwelled(false);
-        startRest(along, () => {
-          setDwelled(true);
-        });
-      }
     },
     onPointerUp: (event: PointerEvent<HTMLDivElement>) => {
       pointers.current.delete(event.pointerId);
@@ -2026,17 +2012,8 @@ export function TimeScroller({
                   className={styles.scrollerHoverPill}
                   data-testid="hover-pill"
                   data-side={side}
-                  data-detail={dwellWords === null ? undefined : ''}
-                  title={
-                    dwellWords === null
-                      ? clock.clock(hoverMs)
-                      : `${clock.clock(hoverMs)}, ${dwellWords}`
-                  }
                 >
                   <span className={styles.scrollerHoverTime}>{clock.clock(hoverMs)}</span>
-                  {dwellWords !== null && (
-                    <span className={styles.scrollerHoverWords}>{dwellWords}</span>
-                  )}
                 </span>
               </span>
             )}
