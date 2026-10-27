@@ -1,0 +1,191 @@
+using Bullseye.Ai.Decode;
+using Bullseye.Ai.Domain.Decode;
+using Bullseye.Ai.Domain.Feed;
+using Microsoft.Extensions.Logging;
+
+namespace Bullseye.Ai.Host;
+
+/// <summary>
+/// One camera's decode stage: it reads the camera's <see cref="IAnalysisFeed"/> on a thread of its own and hands each decoded frame
+/// on. A new format flushes the decoder and opens it again. One decoder per camera. Task 10a puts motion and the detector's slot
+/// behind <c>onFrame</c>.
+/// </summary>
+/// <remarks>
+/// <para>
+/// The thread is the camera's own, never the thread pool's, so decoding and what <c>onFrame</c> does cannot starve the feed's
+/// read loop. A camera that is slow here only fills its own channel, and the feed client drops that camera's packets.
+/// </para>
+/// <para>
+/// The thread owns the decoder: it disposes of it when it ends. An exception from the decoder or from <c>onFrame</c> ends this
+/// camera's decoding only, with one log line; the other cameras and the process go on.
+/// </para>
+/// </remarks>
+public sealed class CameraDecoding : IDisposable
+{
+    private readonly IAnalysisFeed _feed;
+    private readonly IDecoder _decoder;
+    private readonly int _analysisWidth;
+    private readonly DecoderMetrics _metrics;
+    private readonly TimeProvider _time;
+    private readonly ILogger _logger;
+    private readonly Action<DecodedFrame> _onFrame;
+    private readonly CancellationTokenSource _stop = new();
+    private readonly object _gate = new();
+    private Thread? _thread;
+    private bool _open;
+    private bool _disposed;
+    private long _failures;
+
+    /// <param name="decoder">The camera's decoder; this stage owns it and disposes of it.</param>
+    /// <param name="onFrame">Called on the camera's thread with each frame, which is valid until the call returns.</param>
+    public CameraDecoding(IAnalysisFeed feed, IDecoder decoder, int analysisWidth, DecoderMetrics metrics, TimeProvider time, ILogger logger, Action<DecodedFrame> onFrame)
+    {
+        ArgumentNullException.ThrowIfNull(feed);
+        ArgumentNullException.ThrowIfNull(decoder);
+        ArgumentNullException.ThrowIfNull(metrics);
+        ArgumentNullException.ThrowIfNull(time);
+        ArgumentNullException.ThrowIfNull(logger);
+        ArgumentNullException.ThrowIfNull(onFrame);
+        _feed = feed;
+        _decoder = decoder;
+        _analysisWidth = analysisWidth;
+        _metrics = metrics;
+        _time = time;
+        _logger = logger;
+        _onFrame = onFrame;
+    }
+
+    /// <summary>Formats opened so far: the first, and one per new format.</summary>
+    public int Opens { get; private set; }
+
+    /// <summary>The camera's decoding ended on an exception (logged); it does not start again by itself.</summary>
+    public bool Failed { get; private set; }
+
+    /// <summary>Starts the camera's thread. A second call does nothing.</summary>
+    public void Start()
+    {
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_thread is not null)
+            {
+                return;
+            }
+
+            _thread = new Thread(Run) { IsBackground = true, Name = "decode " + _feed.CameraId };
+            _thread.Start();
+        }
+    }
+
+    /// <summary>
+    /// Stops the thread and waits for it; the thread disposes of the decoder as it ends. Called from the camera's own thread (from
+    /// <c>onFrame</c>), it only asks the thread to stop, which it does once the current frame's call returns.
+    /// </summary>
+    public void Dispose()
+    {
+        Thread? thread;
+        lock (_gate)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            thread = _thread;
+        }
+
+        _stop.Cancel();
+        if (thread is null)
+        {
+            // Never started: nothing else holds the decoder.
+            _decoder.Dispose();
+            _stop.Dispose();
+        }
+        else if (thread != Thread.CurrentThread)
+        {
+            thread.Join();
+            _stop.Dispose();
+        }
+
+        // From the camera's own thread the token is still in use below this call; it is left to the collector.
+    }
+
+    private void Run()
+    {
+        IAsyncEnumerator<FeedItem> items = _feed.ReadAsync(_stop.Token).GetAsyncEnumerator(_stop.Token);
+        try
+        {
+            // The camera's thread waits for its next item; the wait is the channel's, completed by the feed's read loop.
+            while (items.MoveNextAsync().AsTask().GetAwaiter().GetResult())
+            {
+                Handle(items.Current);
+                if (_stop.IsCancellationRequested)
+                {
+                    break;
+                }
+            }
+        }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested)
+        {
+            // Stopped.
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            Failed = true;
+            AiLog.DecodingFailed(_logger, _feed.CameraId, error.GetType().Name, error.Message);
+        }
+        finally
+        {
+            try
+            {
+                items.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            }
+            finally
+            {
+                _decoder.Dispose();
+            }
+        }
+    }
+
+    private void Handle(FeedItem item)
+    {
+        switch (item)
+        {
+            case FeedItem.Format format:
+                if (_open)
+                {
+                    _decoder.Flush();
+                }
+
+                try
+                {
+                    _decoder.Open(format.Value, _analysisWidth);
+                    _open = true;
+                    Opens++;
+                }
+                catch (Exception error) when (error is NotSupportedException or InvalidOperationException or ArgumentException)
+                {
+                    _open = false;
+                    AiLog.DecoderOpenFailed(_logger, _feed.CameraId, format.Value.Codec, error.Message);
+                }
+
+                break;
+            case FeedItem.Unit unit when _open:
+                long start = _time.GetTimestamp();
+                DecodedFrame? frame = _decoder.Decode(unit.Value);
+                long failures = _decoder.Failures;
+                _metrics.Record(_feed.CameraId, _time.GetElapsedTime(start), frame is not null, failures - _failures);
+                _failures = failures;
+                if (frame is not null)
+                {
+                    _onFrame(frame);
+                }
+
+                break;
+            case FeedItem.Ended when _open:
+                _decoder.Flush();
+                break;
+        }
+    }
+}
