@@ -1,0 +1,249 @@
+import type { Locator, Page } from '@playwright/test';
+import { fontsReady, settledBox } from './boxes';
+import { expect, test } from './fixtures';
+import { expectNoSidewaysScroll } from './layout';
+
+/*
+ * The Search screen over the mocked box: the filters, the results, the player and the way on to
+ * the timeline, on a desktop and on a phone. The mock's data is made relative to the page's
+ * clock, so the clock is fixed first.
+ */
+
+const NOW = new Date('2026-10-24T12:00:00Z');
+
+async function open(page: Page, address = './#/search') {
+  await page.clock.setFixedTime(NOW);
+  await page.goto(address);
+  const region = page.getByRole('region', { name: 'Search' });
+  await expect(region.getByText(/^[\d,]+\+? results?$/)).toBeVisible();
+  return region;
+}
+
+/** The results: one element each, in their day sections. */
+const results = (region: Locator) => region.locator('section[aria-label] > ul > li');
+
+async function chooseTime(page: Page, option: string) {
+  await page.getByRole('combobox', { name: 'Time' }).click();
+  await page.getByRole('option', { name: option }).click();
+}
+
+test.describe('on a desktop', () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test('yesterday, two cameras and a kind show only those, and a result opens in the timeline', async ({
+    page,
+  }) => {
+    const region = await open(page);
+    await expect(page.getByRole('combobox', { name: 'Time' })).toContainText('Last 24 hours');
+
+    await chooseTime(page, 'Yesterday');
+    await expect(page.getByRole('combobox', { name: 'Time' })).toContainText('Yesterday');
+    const filters = region.getByRole('region', { name: 'Event filters' });
+    await filters.getByRole('checkbox', { name: 'Gate', exact: true }).check();
+    await filters.getByRole('checkbox', { name: 'Yard', exact: true }).check();
+    // The default is every detection, shown ticked; the diagnostics are not in Search at all.
+    const alarms = filters.getByRole('checkbox', { name: 'Camera alarms', exact: true });
+    const analytics = filters.getByRole('checkbox', { name: 'Camera analytics', exact: true });
+    await expect(alarms).toBeChecked();
+    await expect(analytics).toBeChecked();
+    await expect(filters.getByRole('checkbox', { name: /^(Server|Camera status)$/ })).toHaveCount(
+      0,
+    );
+    // Only Person of the camera's analytics: the one kind of one source, not the source.
+    await alarms.uncheck();
+    await analytics.uncheck();
+    await filters.getByRole('checkbox', { name: 'Person, Camera analytics' }).check();
+
+    await expect(page).toHaveURL(
+      /#\/search\?tab=events&range=yesterday&camera=gate&camera=yard&type=onvif_profile_m\.person$/,
+    );
+    await expect(region.getByRole('list', { name: 'Active filters' })).toContainText('Gate');
+    await expect(region.getByRole('list', { name: 'Active filters' })).toContainText(
+      'Person · Camera analytics',
+    );
+    await expect.poll(() => results(region).count()).toBeGreaterThan(0);
+    for (const text of await results(region).allTextContents()) {
+      expect(text).toMatch(/Gate|Yard/);
+      expect(text).toContain('Person');
+    }
+
+    await results(region).first().getByRole('button').first().click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('slider', { name: 'Position in the clip' })).toBeVisible();
+    await dialog.getByRole('link', { name: 'Open in timeline' }).click();
+    await expect(page).toHaveURL(/#\/live\/(gate|yard)\?at=\d+$/);
+  });
+
+  test('the results are cards in a grid, and the list switch makes them rows', async ({ page }) => {
+    const region = await open(page);
+    const first = results(region).first();
+    const card = await settledBox(first);
+    expect(card.width).toBeGreaterThanOrEqual(220);
+    await region.getByRole('radio', { name: 'List', exact: true }).check({ force: true });
+    await expect
+      .poll(async () => (await first.boundingBox())?.width ?? 0)
+      .toBeGreaterThan(card.width);
+    await expectNoSidewaysScroll(page, '#/search list');
+  });
+
+  for (const width of [1440, 1024]) {
+    test(`at ${String(width)} px everything in the filter column stays inside it`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      // The default search: a camera rule with a long name under Camera alarms, every group open.
+      const region = await open(page);
+      await fontsReady(page);
+      const column = region.getByRole('region', { name: 'Event filters' });
+      const edges = await column.evaluate((element) => {
+        const right = element.getBoundingClientRect().right;
+        const over = [...element.querySelectorAll('input, label, button, li, h3')]
+          .map((child) => ({ child, box: child.getBoundingClientRect() }))
+          .filter(({ box }) => box.width > 0 && box.right > right + 0.5)
+          .map(
+            ({ child, box }) =>
+              `${child.tagName} "${child.textContent.slice(0, 30)}" ends at ${String(box.right)}`,
+          );
+        return { right, over, sideways: element.scrollWidth > element.clientWidth };
+      });
+      expect(edges.over, `past the column's right edge at ${String(edges.right)}`).toEqual([]);
+      expect(edges.sideways).toBe(false);
+      // The camera's rule with a long name ends in an ellipsis inside the column, whole in its tooltip.
+      const long = column.locator(
+        'span[title="Object left behind near the south loading bay gate"]',
+      );
+      await expect(long).toBeVisible();
+      expect(await long.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(
+        true,
+      );
+      // The camera search fills the column and ends at its padding.
+      const field = await column
+        .getByRole('searchbox', { name: 'Search cameras' })
+        .locator('xpath=..')
+        .boundingBox();
+      expect((field?.x ?? 0) + (field?.width ?? Infinity)).toBeLessThanOrEqual(edges.right);
+      // The results start right of the column, never under it.
+      const content = await region.getByText(/^[\d,]+\+? results?$/).boundingBox();
+      expect(content?.x ?? 0).toBeGreaterThanOrEqual(edges.right);
+      await expectNoSidewaysScroll(page, `#/search at ${String(width)} px`);
+    });
+  }
+
+  test('the address restores a search', async ({ page }) => {
+    const region = await open(page, './#/search?tab=events&range=7d&camera=gantry');
+    await expect(page.getByRole('combobox', { name: 'Time' })).toContainText('Last 7 days');
+    await expect(region.getByRole('button', { name: 'Remove Gantry' })).toBeVisible();
+    for (const text of await results(region).allTextContents()) expect(text).toContain('Gantry');
+  });
+});
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true });
+
+  /** Every button, link, checkbox and field in `scope` is a finger's size. */
+  async function expectTouchTargets(scope: Locator, where: string) {
+    const sizes: string[] = [];
+    const check = async (element: Locator, what: string) => {
+      if (!(await element.isVisible())) return;
+      const box = await element.boundingBox();
+      if (!box || box.width < 43.5 || box.height < 43.5) {
+        sizes.push(`${what} ${box ? `${String(box.width)}x${String(box.height)}` : 'has no box'}`);
+      }
+    };
+    for (const role of ['button', 'link', 'searchbox'] as const) {
+      for (const element of await scope.getByRole(role).all()) {
+        await check(
+          element,
+          `${role} "${(await element.getAttribute('aria-label')) ?? (await element.innerText()).slice(0, 30)}"`,
+        );
+      }
+    }
+    // A select is a button inside its 44 px box.
+    for (const select of await scope.getByRole('combobox').all()) {
+      await check(select.locator('xpath=..'), 'a select');
+    }
+    for (const box of await scope.getByRole('checkbox').all()) {
+      await check(box.locator('xpath=ancestor::label'), 'a checkbox');
+    }
+    expect(sizes, `targets under 44 px in ${where}`).toEqual([]);
+  }
+
+  test('the screen fits 375 px with rows, chips and targets of a finger', async ({ page }) => {
+    const region = await open(page, './#/search?tab=events&range=7d&camera=gate&camera=yard');
+    await expectNoSidewaysScroll(page, '#/search');
+    await expect(region.getByRole('radio', { name: 'List', exact: true })).toHaveCount(0);
+    await expect(region.getByRole('radio', { name: 'Footage' })).toHaveCount(0);
+
+    const row = results(region).first();
+    await fontsReady(page);
+    const before = await settledBox(row);
+    expect(before.height).toBeGreaterThanOrEqual(72);
+    await expectTouchTargets(region, '#/search');
+
+    // More pages do not move the rows already there.
+    // The end of the list coming into view loads the next page by itself (the button is the fallback), so only scroll to it.
+    await region
+      .getByRole('button', { name: 'Load more' })
+      .scrollIntoViewIfNeeded({ timeout: 3000 })
+      .catch(() => undefined);
+    await expect.poll(() => results(region).count()).toBeGreaterThan(50);
+    // Loading scrolls the list, so the row's place on the screen moves; its size and column do not.
+    await expect
+      .poll(async () => {
+        const box = await row.boundingBox();
+        return box ? [box.x, box.width, box.height].map(Math.round) : [];
+      })
+      .toEqual([before.x, before.width, before.height].map(Math.round));
+    await expectNoSidewaysScroll(page, '#/search after load more');
+  });
+
+  test('the filter sheet and the player fit 375 px with targets of a finger', async ({ page }) => {
+    const region = await open(page);
+    await region.getByRole('button', { name: /^Filters/ }).click();
+    const sheet = page.getByRole('dialog', { name: 'Filters' });
+    await expect(sheet).toBeVisible();
+    await sheet.getByRole('checkbox', { name: 'Gate', exact: true }).check();
+    await expectNoSidewaysScroll(page, '#/search with the filter sheet open');
+    await expectTouchTargets(sheet, 'the filter sheet');
+    await sheet.getByRole('button', { name: /^Show/ }).click();
+    await expect(sheet).toBeHidden();
+
+    await results(region).first().getByRole('button').first().click();
+    const player = page.getByRole('dialog');
+    await expect(player.getByRole('slider', { name: 'Position in the clip' })).toBeVisible();
+    await expectNoSidewaysScroll(page, '#/search with the player open');
+    await expectTouchTargets(player, 'the player');
+    await player.getByRole('link', { name: 'Open in timeline' }).click();
+    await expect(page).toHaveURL(/#\/live\/gate\?at=\d+$/);
+  });
+
+  test('the more menu of a row opens it in the timeline', async ({ page }) => {
+    const region = await open(page, './#/search?camera=gate');
+    await results(region)
+      .first()
+      .getByRole('button', { name: /^More for / })
+      .click();
+    await results(region).first().getByRole('menuitem', { name: 'Open in timeline' }).click();
+    await expect(page).toHaveURL(/#\/live\/gate\?at=\d+$/);
+  });
+});
+
+test.describe('for a user who may watch live only', () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test('there is no Footage tab and no Play', async ({ page }) => {
+    const region = await open(page, './?as=live#/search?range=30d');
+    await expect(region.getByRole('radio', { name: 'Footage' })).toHaveCount(0);
+    const rows = results(region).filter({ hasText: 'Live view only' });
+    await expect(rows.first()).toBeVisible();
+    await rows.first().getByRole('button').first().click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByText('Live view only for this camera.')).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Play' })).toBeDisabled();
+    await expect(dialog.getByRole('link', { name: 'Go to live' })).toHaveAttribute(
+      'href',
+      '#/live/gate',
+    );
+  });
+});

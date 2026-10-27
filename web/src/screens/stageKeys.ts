@@ -16,7 +16,10 @@ export type StageKeyAction =
   | { type: 'frame'; direction: Direction }
   | { type: 'speed'; direction: Direction }
   | { type: 'nextRecording' }
-  | { type: 'previousRecording' };
+  | { type: 'previousRecording' }
+  | { type: 'stats' }
+  | { type: 'clipStart' }
+  | { type: 'clipEnd' };
 
 /** The part of a keyboard event the map reads. */
 export interface KeyEventLike {
@@ -64,7 +67,10 @@ export function stageKeyAction(
   // Behind a modal dialog the view is inert.
   if (document.querySelector('[aria-modal="true"]')) return null;
   const element = elementOf(event.target);
-  if (element?.closest(OWN_KEYS)) return null;
+  const own = element?.closest(OWN_KEYS) ?? null;
+  // A slider (the time scale, after a tap on it) has no letter keys: I and O still begin a clip.
+  const clipKey = ['i', 'I', 'o', 'O'].includes(event.key);
+  if (own !== null && !(clipKey && own.matches('[role="slider"]'))) return null;
 
   const { key, shiftKey } = event;
   const playback = mode === 'playback';
@@ -74,8 +80,8 @@ export function stageKeyAction(
     const direction: Direction = key === 'ArrowLeft' ? 'back' : 'forward';
     return shiftKey ? { type: 'stepMinute', direction } : { type: 'step', direction };
   }
-  // Shift belongs to the arrows; with other keys it is a different character.
-  if (shiftKey) return null;
+  // Shift+D is the stats overlay (Task 88). Shift belongs to the arrows; with other keys it is a different character.
+  if (shiftKey) return key === 'D' || key === 'd' ? { type: 'stats' } : null;
 
   if (key === ' ') {
     // A focused button or link takes the Space itself.
@@ -100,6 +106,12 @@ export function stageKeyAction(
     case 'p':
     case 'P':
       return playback ? { type: 'previousRecording' } : null;
+    case 'i':
+    case 'I':
+      return playback ? { type: 'clipStart' } : null;
+    case 'o':
+    case 'O':
+      return playback ? { type: 'clipEnd' } : null;
     default:
       return null;
   }

@@ -1,0 +1,19 @@
+# The 1d spike as a one-off container of the bullseye-dev project (build machine only; never part of a release).
+#   docker compose -p bullseye-dev -f tools/AiSpike/compose.yaml build
+#   docker compose -p bullseye-dev -f tools/AiSpike/compose.yaml run --rm aispike --env --ldd
+# With an Intel GPU (a render node on the host), add the GPU file and your render group id:
+#   RENDER_GID=<gid> docker compose -p bullseye-dev -f tools/AiSpike/compose.yaml -f tools/AiSpike/compose.gpu.yaml run --rm aispike
+# AISPIKE_MODELS is the git-ignored folder with the .onnx files, AISPIKE_FIXTURES the one with the units and frames
+# (mounted at /app/fixtures), AISPIKE_OUT where the run writes its files (mounted at /work).
+name: bullseye-dev
+services:
+  aispike:
+    image: bullseye-dev/aispike:${AISPIKE_TAG:-dev}
+    build:
+      context: ../..
+      dockerfile: tools/AiSpike/Dockerfile
+      additional_contexts:
+        models: ${AISPIKE_MODELS:-../../.superpowers/spike/models}
+    volumes:
+      - ${AISPIKE_FIXTURES:-../../.superpowers/spike/fx}:/app/fixtures:ro
+      - ${AISPIKE_OUT:-../../.superpowers/spike/out}:/work

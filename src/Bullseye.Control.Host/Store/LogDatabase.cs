@@ -87,6 +87,66 @@ public sealed class LogDatabase : IDisposable
         """
         CREATE INDEX events_kinds ON events (source, kind, camera_id);
         """,
+
+        // Search (Phase 1c, Task 2): the two indexes a search lane reads through, and the tables of a project decision (D18, D19).
+        // Task 14 fills objects and review_items; object_links is made empty and first filled in 1d.
+        // Times are unix milliseconds, as in events. Object and review-item ids are made like event ids (EventIds), so they begin with the start time.
+        // box_path and ground_point_path stay empty in 1c; their format is fixed in 1d. zones_entered is a JSON array of zone ids.
+        // object_links keeps object_id_a < object_id_b (ordinal), so a pair has one row. end_reason is 'event' when the event ended,
+        // 'idle' when the idle rule ended the object (D19) and null while it is open. No foreign keys: objects go with their events,
+        // in the events purge's own transaction (Task 14).
+        """
+        CREATE INDEX events_by_type ON events (source, kind, id);
+        CREATE INDEX events_by_camera_type ON events (camera_id, source, kind, id);
+
+        -- The 1c tables of "Data model for search" (D18, D19). Task 14 fills objects and review_items.
+        CREATE TABLE review_items (
+            id TEXT PRIMARY KEY,
+            camera_id TEXT NOT NULL,
+            start_ms INTEGER NOT NULL,
+            end_ms INTEGER,
+            severity TEXT NOT NULL CHECK (severity IN ('alert', 'detection')),
+            updated_ms INTEGER NOT NULL
+        ) WITHOUT ROWID;
+        CREATE INDEX review_items_by_camera ON review_items (camera_id, start_ms);
+        CREATE TABLE objects (
+            id TEXT PRIMARY KEY,
+            camera_id TEXT NOT NULL,
+            source TEXT NOT NULL,
+            label TEXT NOT NULL,
+            sub_label TEXT,
+            start_ms INTEGER NOT NULL,
+            end_ms INTEGER,
+            end_reason TEXT CHECK (end_reason IN ('event', 'idle')),
+            best_frame_at_ms INTEGER,
+            best_frame_ref TEXT,
+            box_path BLOB,
+            ground_point_path BLOB,
+            zones_entered TEXT NOT NULL DEFAULT '[]',
+            max_score REAL,
+            track_id TEXT,
+            stream TEXT,
+            model TEXT,
+            model_version TEXT,
+            event_id TEXT,
+            review_item_id TEXT,
+            updated_ms INTEGER NOT NULL
+        ) WITHOUT ROWID;
+        CREATE INDEX objects_by_camera ON objects (camera_id, id);
+        CREATE INDEX objects_by_label ON objects (source, label, id);
+        CREATE INDEX objects_by_event ON objects (event_id) WHERE event_id IS NOT NULL;
+        CREATE INDEX objects_by_review_item ON objects (review_item_id) WHERE review_item_id IS NOT NULL;
+        CREATE INDEX objects_open ON objects (camera_id, updated_ms) WHERE end_ms IS NULL;
+        CREATE TABLE object_links (
+            object_id_a TEXT NOT NULL,
+            object_id_b TEXT NOT NULL,
+            reason TEXT NOT NULL,
+            score REAL,
+            created_ms INTEGER NOT NULL,
+            PRIMARY KEY (object_id_a, object_id_b)
+        ) WITHOUT ROWID;
+        CREATE INDEX object_links_by_b ON object_links (object_id_b);
+        """,
     ];
 
     public static int SchemaVersion => Migrations.Count;

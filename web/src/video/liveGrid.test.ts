@@ -221,3 +221,30 @@ test('with every place used by tiles, nothing is reserved', () => {
   slots.request(() => undefined);
   expect(slots.reserve()).toBeNull();
 });
+
+test('a place can be asked for again in another rank without giving it up: the later ranks lose first', () => {
+  const slots = new ConnectionSlots(2);
+  const told: Record<string, boolean[]> = { a: [], b: [], c: [] };
+  const hear = (id: string) => (granted: boolean) => told[id]?.push(granted);
+  const a = slots.request(hear('a'), 0);
+  slots.request(hear('b'), 1);
+  slots.request(hear('c'), 2);
+  // a and b hold the places; c waits.
+  expect(told.a).toEqual([true]);
+  expect(told.c).toEqual([false]);
+
+  // a drops behind c (it left the view): c gets the place, a is told it lost it.
+  a.reorder(10);
+  expect(told.a).toEqual([true, false]);
+  expect(told.b).toEqual([true]);
+  expect(told.c).toEqual([false, true]);
+
+  // And back in front: a takes the place from the last rank, with no new request.
+  a.reorder(0);
+  expect(told.a).toEqual([true, false, true]);
+  expect(told.c).toEqual([false, true, false]);
+
+  // A rank that changes nothing tells nobody.
+  a.reorder(0);
+  expect(told.a).toEqual([true, false, true]);
+});

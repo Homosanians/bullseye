@@ -143,7 +143,7 @@ test('creating a share link shows it once with the reach sentence', async () => 
   expect(field).toHaveAttribute('readonly');
   expect(
     screen.getByText(
-      'Anyone with this link can watch these clips until it expires, on at most 3 devices, if they can reach this box: on your network, over your VPN or through your own proxy.',
+      'Anyone with this link can watch these clips until it expires, on at most 3 devices, if they can reach this server: on your network, over your VPN or through your own proxy.',
     ),
   ).toBeInTheDocument();
   const token = field.value.slice(field.value.indexOf('/#/share/') + 9);

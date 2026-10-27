@@ -60,6 +60,7 @@ public sealed class MediaControl
     private readonly ServeStart _start;
     private readonly DateTimeOffset _startedAt;
     private readonly Lock _saveGate = new();
+    private readonly CpuMeter _cpu;
     private readonly Counter<long> _pushes;
     private readonly Counter<long> _saves;
 
@@ -92,12 +93,38 @@ public sealed class MediaControl
         _time = time;
         _start = start;
         _startedAt = time.GetUtcNow();
+        _cpu = new CpuMeter(time);
         _savedUnreadable = start.SavedConfigurationUnreadable;
 
         // On the core's meter: no tag holds an address, a login or anything a camera said.
         _pushes = core.Meter.CreateCounter<long>("bullseye.serve.pushes", unit: "{configuration}", description: "Configurations the control plane sent, by what became of each: applied, superseded, older_version, refused (whole) or not_ready.");
         _saves = core.Meter.CreateCounter<long>("bullseye.serve.saves", unit: "{save}", description: "Saves of the configuration that runs, by outcome: saved or failed.");
         core.Meter.CreateObservableGauge("bullseye.serve.previews", () => (long)previews.Count, unit: "{preview}", description: "The wizard's previews that run.");
+    }
+
+    /// <summary>Why the analysis feed cannot be had now (its socket, the AI host's key), for the status's alert; null when it can, or for no feed.</summary>
+    internal Func<string?>? FeedProblem { get; init; }
+
+    /// <summary>
+    /// Where the analysis feed (Phase 1d Task 7) finds a camera's stream: whether the configuration that runs has the camera
+    /// and the stream, and the hub of the pipeline that runs it now. A stream that is started again is a new pipeline with
+    /// a new hub, so the feed asks again each time its subscription ends. Reads only; subscribes to nothing.
+    /// </summary>
+    internal FeedStream FeedStreamOf(string cameraId, StreamRole role)
+    {
+        CoreCamera? camera = _core.Configuration.Cameras.FirstOrDefault(candidate => string.Equals(candidate.Id, cameraId, StringComparison.Ordinal));
+        if (camera is null)
+        {
+            return new FeedStream(FeedStreamState.NoCamera);
+        }
+
+        if (!camera.Streams.Any(stream => stream.Role == role))
+        {
+            return new FeedStream(FeedStreamState.NoStream);
+        }
+
+        StreamPipeline? pipeline = _core.Streams.FirstOrDefault(candidate => string.Equals(candidate.CameraId, cameraId, StringComparison.Ordinal) && candidate.Role == role);
+        return pipeline is null ? new FeedStream(FeedStreamState.NotRunning) : new FeedStream(FeedStreamState.Running, pipeline.Hub);
     }
 
     /// <summary>
@@ -195,6 +222,16 @@ public sealed class MediaControl
             ContractRevision = Wire.ContractRevision.Current,
             StartedUnixMs = _core.StartedAt.ToUnixTimeMilliseconds(),
         };
+        (double? processCpu, double? systemCpu) = _cpu.Read();
+        if (processCpu is { } process)
+        {
+            reply.ProcessCpuPercent = process;
+        }
+
+        if (systemCpu is { } machine)
+        {
+            reply.SystemCpuPercent = machine;
+        }
 
         var alerts = new List<(Wire.Alert Alert, DateTimeOffset? Since)>();
         IReadOnlyList<StreamStatus> streams = _core.Status();
@@ -261,6 +298,11 @@ public sealed class MediaControl
         if (index is { IsComplete: false } && _core.IndexReconcileFailing)
         {
             alerts.Add((Alert("index-incomplete", Wire.AlertSeverity.Warning, "Part of the recordings location could not be listed, so the index of the recordings does not account for everything there; footage there is kept, and old footage is deleted by age only.", string.Empty), null));
+        }
+
+        if (FeedProblem?.Invoke() is { } feedProblem)
+        {
+            alerts.Add((Alert("analysis-feed-unavailable", Wire.AlertSeverity.Warning, $"The recorder records as before, but cannot pass video to detection: {feedProblem}. The installation guide says what to check.", string.Empty), null));
         }
 
         if (Volatile.Read(ref _saveFailing))
@@ -359,6 +401,66 @@ public sealed class MediaControl
             Role = WireMapping.ToWire(extent.Stream),
             Range = Wired(new TimeRange(extent.Oldest, extent.Newest)),
         }));
+        return reply;
+    }
+
+    /// <summary>The most boundaries (so one fewer buckets) <see cref="FootageDays"/> takes.</summary>
+    internal const int MaxDayBoundaries = 32;
+
+    /// <summary>
+    /// The footage of one camera per bucket of time, both streams, from one pass over the index's rows of each stream
+    /// (<see cref="SegmentIndex.Days"/>). The buckets come from the caller: this core knows no time zone.
+    /// </summary>
+    /// <exception cref="ArgumentException">The camera id or the boundaries cannot be used.</exception>
+    /// <exception cref="MediaCoreNotReadyException">This core keeps no index.</exception>
+    public Wire.FootageDaysReply FootageDays(Wire.FootageDaysRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        int count = request.BoundariesUnixMs.Count;
+        if (count is < 2 or > MaxDayBoundaries)
+        {
+            throw new ArgumentException("There must be 2 to 32 boundaries.");
+        }
+
+        long max = DateTimeOffset.MaxValue.ToUnixTimeMilliseconds();
+        for (int i = 0; i < count; i++)
+        {
+            long at = request.BoundariesUnixMs[i];
+            if (at < 0 || at > max || (i > 0 && at <= request.BoundariesUnixMs[i - 1]))
+            {
+                throw new ArgumentException("The boundaries must be times that are not negative and strictly ascending.");
+            }
+        }
+
+        (SegmentIndex index, _, _) = Range(request.CameraId, 0, 0);
+        DateTimeOffset[] boundaries = [.. request.BoundariesUnixMs.Select(DateTimeOffset.FromUnixTimeMilliseconds)];
+        long begun = _time.GetTimestamp();
+        var reply = new Wire.FootageDaysReply();
+        for (int day = 0; day < count - 1; day++)
+        {
+            reply.Days.Add(new Wire.FootageDay());
+        }
+
+        foreach (StreamRole role in (StreamRole[])[StreamRole.Main, StreamRole.Sub])
+        {
+            IReadOnlyList<DayStream> days = index.Days(request.CameraId, role, boundaries, JoinWithin);
+            for (int day = 0; day < days.Count; day++)
+            {
+                DayStream stream = days[day];
+                reply.Days[day].Streams.Add(new Wire.FootageDayStream
+                {
+                    Role = WireMapping.ToWire(role),
+                    RecordedMs = stream.RecordedMs,
+                    Holes = stream.Holes,
+                    DroppedMs = stream.DroppedMs,
+                    FirstUnixMs = stream.First?.ToUnixTimeMilliseconds() ?? 0,
+                    LastUnixMs = stream.Last?.ToUnixTimeMilliseconds() ?? 0,
+                });
+            }
+        }
+
+        long milliseconds = (long)_time.GetElapsedTime(begun).TotalMilliseconds;
+        HostLog.FootageDaysRead(_logger, request.CameraId, count - 1, milliseconds);
         return reply;
     }
 
@@ -513,7 +615,23 @@ public sealed class MediaControl
             FramesDropped = stream.FramesDropped,
             StorageFailures = stream.StorageFailures,
             StoppedReason = stream.StoppedReason is { } stopped ? SecretRedactor.RedactAddress(stopped) : string.Empty,
+            FramesReceived = stream.FramesReceived,
+            FramesWritten = stream.FramesWritten,
+            LiveViewers = stream.LiveViewers,
+            LiveWaitingBytes = stream.LiveWaitingBytes,
+            LiveViewersTooSlow = stream.LiveViewersTooSlow,
         };
+        if (stream.ClockDriftMilliseconds is { } drift)
+        {
+            status.ClockDriftMs = drift;
+        }
+
+        if (stream.LastStall is { } stall)
+        {
+            status.LastStallUnixMs = stall.Start.ToUnixTimeMilliseconds();
+            status.LastStallMs = (long)stall.Length.TotalMilliseconds;
+        }
+
         StreamMeasurement measured = stream.Measured;
         if (measured.FramesPerSecond is { } frames)
         {

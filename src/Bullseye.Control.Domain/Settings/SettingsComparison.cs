@@ -105,7 +105,16 @@ public static class SettingsComparison
         Live(SettingPaths.TimeClockFormat, before.TimeClockFormat == after.TimeClockFormat);
         Live(SettingPaths.TimeDateFormat, before.TimeDateFormat == after.TimeDateFormat);
 
+        // One change per kind switched on or off; a kind no layer names is recorded, so naming it "on" changes nothing.
+        foreach (string path in before.EventRecording.Keys.Union(after.EventRecording.Keys, StringComparer.Ordinal).Order(StringComparer.Ordinal))
+        {
+            Live(path, Records(before, path) == Records(after, path));
+        }
+
         return changes;
+
+        static bool Records(EffectiveSettings settings, string path) =>
+            !settings.EventRecording.TryGetValue(path, out bool on) || on;
 
         void Live(string path, bool same)
         {

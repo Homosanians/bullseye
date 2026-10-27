@@ -37,9 +37,17 @@ internal sealed class FakeMediaCore : IMediaCore
 
     public Func<Wire.ExtentRequest, Wire.ExtentReply> Extent { get; set; } = static _ => new Wire.ExtentReply();
 
+    public Func<Wire.FootageDaysRequest, Wire.FootageDaysReply> FootageDays { get; set; } = static _ => new Wire.FootageDaysReply();
+
     public Func<string, string, string, WebSocket> Live { get; set; } = static (_, _, _) => throw new MediaUnavailableException();
 
     public Func<string, string, long, string?, HttpResponseMessage> Segment { get; set; } = static (_, _, _, _) => new HttpResponseMessage(System.Net.HttpStatusCode.NotFound);
+
+    /// <summary>The answer to a still request: camera, stream, moment in Unix milliseconds, and whether only the place (HEAD) is asked.</summary>
+    public Func<string, string, long, bool, HttpResponseMessage> Still { get; set; } = static (_, _, _, _) => new HttpResponseMessage(System.Net.HttpStatusCode.NotFound);
+
+    /// <summary>Every still request made, oldest first: the moment and whether it was a HEAD.</summary>
+    public List<(long AtMs, bool Head)> StillRequests { get; } = [];
 
     /// <summary>The ticket of the last live or segment request, for tests that read it.</summary>
     public string? LastTicket { get; private set; }
@@ -251,6 +259,8 @@ internal sealed class FakeMediaCore : IMediaCore
 
     public Task<Wire.ExtentReply> GetExtentAsync(Wire.ExtentRequest request, CancellationToken cancellation) => Task.FromResult(Up(() => Extent(request)));
 
+    public Task<Wire.FootageDaysReply> GetFootageDaysAsync(Wire.FootageDaysRequest request, CancellationToken cancellation) => Task.FromResult(Up(() => FootageDays(request)));
+
     public async Task<Wire.PreviewReply> StartPreviewAsync(Wire.PreviewRequest request, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -360,6 +370,17 @@ internal sealed class FakeMediaCore : IMediaCore
     {
         LastTicket = ticket;
         return Segment(camera, stream, startMs, range);
+    }));
+
+    public Task<HttpResponseMessage> GetStillAsync(string camera, string stream, long atMs, string ticket, bool head, CancellationToken cancellation) => Task.FromResult(Up(() =>
+    {
+        LastTicket = ticket;
+        lock (_gate)
+        {
+            StillRequests.Add((atMs, head));
+        }
+
+        return Still(camera, stream, atMs, head);
     }));
 
     private T Up<T>(Func<T> answer)

@@ -26,8 +26,8 @@ public sealed record BoxEventModel(string Id, string Source, string Kind, string
 /// </summary>
 public sealed record EventListModel(IReadOnlyList<BoxEventModel> Items, [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Next = null);
 
-/// <summary>One pair of source and kind the log holds events of.</summary>
-public sealed record EventKindModel(string Source, string Kind);
+/// <summary>One pair of source and kind the log holds events of, with its class: <c>alarm</c> or <c>status</c> (<see cref="EventClasses"/>).</summary>
+public sealed record EventKindModel(string Source, string Kind, string Class);
 
 /// <summary>The answer to <c>GET events/kinds</c>.</summary>
 public sealed record EventKindListModel(IReadOnlyList<EventKindModel> Items);
@@ -183,10 +183,10 @@ public static class EventsApi
             }
         }
 
-        return Results.Ok(new EventKindListModel([.. pairs.OrderBy(pair => pair.Item1, StringComparer.Ordinal).ThenBy(pair => pair.Item2, StringComparer.Ordinal).Select(pair => new EventKindModel(pair.Item1, pair.Item2))]));
+        return Results.Ok(new EventKindListModel([.. pairs.OrderBy(pair => pair.Item1, StringComparer.Ordinal).ThenBy(pair => pair.Item2, StringComparer.Ordinal).Select(pair => new EventKindModel(pair.Item1, pair.Item2, EventClasses.Of(pair.Item1, pair.Item2)))]));
     }
 
-    private static DateTimeOffset? Time(string? value, string field, List<FieldError> errors)
+    internal static DateTimeOffset? Time(string? value, string field, List<FieldError> errors)
     {
         if (value is null)
         {

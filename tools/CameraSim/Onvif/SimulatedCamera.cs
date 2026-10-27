@@ -75,6 +75,24 @@ public sealed record SimulatedCamera(
     /// <summary>Resolutions the encoder options list besides the profile's own and its half.</summary>
     public IReadOnlyList<(int Width, int Height)> ExtraResolutions { get; init; } = [];
 
+    /// <summary>True for a camera that ignores the profile in GetVideoEncoderConfigurations of the second media service and lists the encoder configuration of every profile, the first profile's first.</summary>
+    public bool ListsEveryEncoderConfiguration { get; init; }
+
+    /// <summary>True for a camera that ignores the profile in GetVideoEncoderConfigurations of the second media service and lists only the first profile's encoder configuration.</summary>
+    public bool ListsOnlyFirstEncoderConfiguration { get; init; }
+
+    /// <summary>True for a camera whose second media service lists profiles that name no encoder configuration.</summary>
+    public bool Media2ProfilesNameNoEncoder { get; init; }
+
+    /// <summary>True for a camera whose second media service refuses GetProfiles.</summary>
+    public bool RefusesMedia2Profiles { get; init; }
+
+    /// <summary>True for a camera that reports every encoder configuration as used by two profiles (UseCount 2).</summary>
+    public bool SharedEncoderConfiguration { get; init; }
+
+    /// <summary>True for a camera whose encoder options list no resolution at all.</summary>
+    public bool OffersNoResolutions { get; init; }
+
     /// <summary>When set, setting the encoder to this resolution is refused with a SOAP fault, though the options list it.</summary>
     public (int Width, int Height)? RefusedResolution { get; init; }
 
@@ -98,6 +116,21 @@ public sealed record SimulatedCamera(
 
     /// <summary>True: a new subscription is sent the properties that are on now as Initialized messages at once (as some cameras do); false: nothing until an event, or a synchronization point.</summary>
     public bool InitializedOnSubscribe { get; init; }
+
+    /// <summary>
+    /// When set, a PullMessages with nothing to send is held this long, whatever timeout it asked for (as Hikvision firmware holds an empty
+    /// pull for its own time); a message that comes in the meantime is still sent at once. Null: the asked timeout, as the standard says.
+    /// </summary>
+    public TimeSpan? HoldEmptyPull { get; init; }
+
+    /// <summary>True: motion is said twice, as Hikvision does, on VideoSource/MotionAlarm (a property, first) and on the rule-engine motion topic.</summary>
+    public bool MotionAlarmToo { get; init; }
+
+    /// <summary>
+    /// True: the camera has status properties (processor usage, last reset) that a new subscription and a synchronization point are sent as
+    /// Initialized messages with the rest, and that the control path can change.
+    /// </summary>
+    public bool StatusProperties { get; init; }
 
     /// <summary>The camera's clock minus real time at start. SetSystemDateAndTime changes it while the camera runs.</summary>
     public TimeSpan ClockOffset { get; init; }
@@ -369,13 +402,32 @@ public sealed record SimulatedCamera(
         ZoneRules = ZoneRuleSupport.FixedOffsetOnly,
     };
 
-    /// <summary>The event cameras, by port: <see cref="EventsFirstPort"/> and the three after it.</summary>
+    /// <summary>
+    /// Cam1 with PullPoint only, shaped like some Hikvision cameras: it holds an empty pull for 25 s whatever it was asked,
+    /// says motion on two topics, sends an Initialized burst (status properties too) with every new subscription, and ends a subscription
+    /// that is not renewed by its termination time, as they all do.
+    /// </summary>
+    public static SimulatedCamera EventsHeldPulls { get; } = Cam1 with
+    {
+        Name = "Sim events held pulls",
+        Model = "H264 Events Hold",
+        HasEventsService = true,
+        HasBasicNotification = false,
+        HasAnalyticsEvents = false,
+        HoldEmptyPull = TimeSpan.FromSeconds(25),
+        MotionAlarmToo = true,
+        StatusProperties = true,
+        InitializedOnSubscribe = true,
+    };
+
+    /// <summary>The event cameras, by port: <see cref="EventsFirstPort"/> and the four after it.</summary>
     public static IReadOnlyDictionary<int, SimulatedCamera> EventsByPort { get; } = new Dictionary<int, SimulatedCamera>
     {
         [EventsFirstPort] = EventsBoth,
         [EventsFirstPort + 1] = EventsBasicOnly,
         [EventsFirstPort + 2] = EventsNone,
         [EventsFirstPort + 3] = EventsDrifting,
+        [EventsFirstPort + 4] = EventsHeldPulls,
     };
 
     /// <summary>The port of <see cref="PtzSlowHttps"/>. It does not follow the PTZ cameras' ports.</summary>

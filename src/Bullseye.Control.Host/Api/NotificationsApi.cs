@@ -111,7 +111,7 @@ public static class NotificationsApi
                 }
                 else if (!NotificationRules.IsListedFor(isAdmin, row.Trigger))
                 {
-                    errors.Add(new FieldError("rules", "Only an admin sets the notifications about the whole box."));
+                    errors.Add(new FieldError("rules", "Only an admin sets the notifications about the whole server."));
                 }
                 else if (!sent.TryAdd(row.Trigger, new RuleSetting(row.Trigger, row.Push.Value, row.Email.Value)))
                 {
@@ -215,8 +215,8 @@ public static class NotificationsApi
         channels.FirstOrDefault(channel => channel.Name == name) is { } found ? found.UnavailableReason(user) : NotSetUp(name);
 
     private static string NotSetUp(string channel) => channel == "push"
-        ? "Push notifications are not set up on this box."
-        : "E-mail is not set up on this box.";
+        ? "Push notifications are not set up on this server."
+        : "E-mail is not set up on this server.";
 
     private static IEnumerable<INotificationChannel> Channels(HttpContext context) => context.RequestServices.GetServices<INotificationChannel>();
 

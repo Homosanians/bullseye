@@ -66,7 +66,7 @@ button, input, select { font: inherit; letter-spacing: inherit; color: inherit; 
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1); height: var(--size-control);
   padding: 0 var(--space-4); border: 0; border-radius: var(--radius-control); background: transparent;
   font-size: var(--font-size-button); line-height: var(--line-height-md); color: var(--color-text-secondary); cursor: pointer; white-space: nowrap; }
-.btn--primary { background: var(--color-accent); color: var(--color-text-on-accent); }
+.btn--primary { background: var(--color-accent-fill); color: var(--color-text-on-accent); }
 .btn--primary:hover { background: var(--color-accent-hover); }
 .btn--primary:active { background: var(--color-accent-pressed); }
 .btn--primary:disabled, .btn--primary.is-disabled { background: var(--color-accent-disabled); color: var(--color-text-on-accent); cursor: default; }
@@ -80,7 +80,7 @@ button, input, select { font: inherit; letter-spacing: inherit; color: inherit; 
 
 /* ---------- Inputs ---------- */
 .input { display: flex; align-items: center; gap: var(--space-2); height: var(--size-control); padding: 0 var(--space-2);
-  border-radius: var(--radius-control); background: var(--color-surface-control); color: var(--color-text-primary); }
+  border-radius: var(--radius-control); background: linear-gradient(var(--color-border-control), var(--color-border-control)) bottom / 100% var(--border-width) no-repeat, var(--color-surface-control); color: var(--color-text-primary); }
 .input input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: transparent; color: inherit; }
 .input input::placeholder { color: var(--color-text-placeholder); }
 .input--outline { background: var(--color-surface-page); border: var(--border-width) solid var(--color-border);
@@ -93,7 +93,7 @@ button, input, select { font: inherit; letter-spacing: inherit; color: inherit; 
 .select { display: flex; align-items: center; justify-content: space-between; height: var(--size-control);
   padding: 0 calc(var(--space-2) - var(--border-width)); border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-control); background: var(--color-surface-page); color: var(--color-text-secondary); }
-.select--filled { border: 0; padding: 0 var(--space-2); background: var(--color-surface-control); color: var(--color-text-primary); }
+.select--filled { border-color: transparent; border-bottom-color: var(--color-border-control); padding: 0 calc(var(--space-2) - var(--border-width)); background: var(--color-surface-control); color: var(--color-text-primary); }
 .select .icon { width: var(--space-4); height: var(--space-4); }
 
 /* ---------- Checkbox and radio ---------- */
@@ -117,7 +117,7 @@ button, input, select { font: inherit; letter-spacing: inherit; color: inherit; 
 
 /* ---------- Badge, chip, status dot ---------- */
 .badge { display: inline-flex; align-items: center; gap: var(--space-1); height: var(--size-badge); padding: 0 var(--space-1);
-  border-radius: var(--radius-control); background: var(--color-accent); color: var(--color-text-on-accent);
+  border-radius: var(--radius-control); background: var(--color-accent-fill); color: var(--color-text-on-accent);
   font-size: var(--font-size-badge); line-height: var(--line-height-sm); font-weight: var(--font-weight-bold); }
 .badge .icon { width: var(--space-3); height: var(--space-3); color: inherit; }
 .badge--subtle { height: var(--size-badge-sm); background: var(--color-accent-subtle); color: var(--color-accent); }
@@ -335,7 +335,9 @@ button, input, select { font: inherit; letter-spacing: inherit; color: inherit; 
 @media (max-width: 1023px) { .setting-row { grid-template-columns: minmax(0, 1fr); row-gap: var(--space-1); } .setting-row__label { min-height: 0; } }
 
 /* ---------- Text links, action links, status words ---------- */
-.link { padding: 0; border: 0; background: none; color: var(--color-text-accent); text-decoration: none; cursor: pointer; }
+/* No underline at rest; one while pointed at or focused from the keyboard, clear of the text. The button's weight. */
+.link { padding: 0; border: 0; background: none; color: var(--color-text-accent); font-weight: var(--font-weight-regular); text-decoration: none; text-underline-offset: 0.2em; cursor: pointer; }
+.link:hover, .link:focus-visible { text-decoration: underline; }
 .link--danger { color: var(--color-text-danger); }
 .action-links { display: flex; flex-wrap: wrap; align-items: center; }
 .action-links > * + *::before { content: ''; display: inline-block; width: var(--border-width); height: var(--space-4); margin: 0 var(--space-3);
@@ -365,7 +367,7 @@ button, input, select { font: inherit; letter-spacing: inherit; color: inherit; 
 
 /* ---------- Number field with unit and steppers ---------- */
 .number { display: flex; align-items: center; gap: var(--space-2); width: 160px; height: var(--size-control); padding-left: var(--space-2);
-  border-radius: var(--radius-control); background: var(--color-surface-control); color: var(--color-text-primary); }
+  border-radius: var(--radius-control); background: linear-gradient(var(--color-border-control), var(--color-border-control)) bottom / 100% var(--border-width) no-repeat, var(--color-surface-control); color: var(--color-text-primary); }
 .number input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: transparent; appearance: textfield; }
 .number__unit { color: var(--color-text-tertiary-small); }
 .number__steppers { display: flex; flex-direction: column; align-self: stretch; border-left: var(--border-width) solid var(--color-border); }

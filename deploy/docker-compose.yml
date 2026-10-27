@@ -11,6 +11,13 @@ services:
     init: true
     # The recorder completes its open segments when asked to stop; give it time.
     stop_grace_period: 30s
+    # Docker keeps the box's output in a file that grows without end unless told otherwise: at most three files of 10 MB.
+    # The LAN and end-to-end files add to this one and keep it.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     environment:
       TZ: ${TZ:-UTC}
       # The first account, made on the first start only. Without these the web page asks, and

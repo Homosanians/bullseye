@@ -1,0 +1,265 @@
+/*
+ * The clip range on the time scale (RangeLayer.tsx): a tinted span with a line at each end, the
+ * parts with no footage hatched, a grip with the time outside each end, and the span's body over
+ * the track, which moves the whole span. The layer lies over the scale and lets the pointer
+ * through, but on its grips and its body.
+ */
+
+.layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* The span: the accent, faint, with a line of it at each end. */
+.span {
+  position: absolute;
+  right: 0;
+  left: 0;
+  box-sizing: border-box;
+  border-top: 2px solid var(--color-accent);
+  border-bottom: 2px solid var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 14%, transparent);
+}
+
+.layer[data-horizontal] .span {
+  top: 0;
+  bottom: 0;
+  left: auto;
+  border-top: 0;
+  border-bottom: 0;
+  border-right: 2px solid var(--color-accent);
+  border-left: 2px solid var(--color-accent);
+}
+
+/* No footage in this part of the span: hatched, so that the clip's holes show before it is made. */
+.gap {
+  position: absolute;
+  right: 0;
+  left: 0;
+  background: repeating-linear-gradient(
+    -45deg,
+    color-mix(in srgb, var(--color-text-secondary) 45%, transparent) 0 1px,
+    transparent 1px 6px
+  );
+}
+
+.layer[data-horizontal] .gap {
+  top: 0;
+  bottom: 0;
+  left: auto;
+}
+
+/* The clip's length in the middle of the span: beside the labels, or on its side in the pill row. */
+.length {
+  position: absolute;
+  z-index: 1;
+  /* Over the track and the events lane, clear of the labels (a day's label among them). */
+  right: var(--space-1);
+  height: var(--size-badge-sm);
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-raised);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-sm);
+  line-height: var(--size-badge-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.layer[data-horizontal] .length {
+  top: calc((var(--size-scroller-pills) - var(--size-badge-sm)) / 2);
+  left: auto;
+  transform: translateX(50%);
+}
+
+/* The body: over the track and the events lane, under the marks (which keep their taps). */
+.body {
+  position: absolute;
+  z-index: 0;
+  right: 0;
+  width: 44px;
+  cursor: grab;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.body[data-dragging] {
+  cursor: grabbing;
+}
+
+.layer[data-horizontal] .body {
+  top: auto;
+  bottom: 0;
+  height: 44px;
+}
+
+/* A handle's place: the line at the end of the span, without size; its grip lies outside the span. */
+.anchor {
+  position: absolute;
+  z-index: 2;
+  right: 0;
+  left: 0;
+  height: 0;
+}
+
+.layer[data-horizontal] .anchor {
+  top: 0;
+  bottom: 0;
+  left: auto;
+  width: 0;
+  height: auto;
+}
+
+/* The grip: a 44 px target outside the span, from the line out; the time on a pill at the line. */
+.handle {
+  position: absolute;
+  right: 0;
+  left: 0;
+  display: flex;
+  height: 44px;
+  padding: 0 var(--space-1);
+  cursor: ns-resize;
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/*
+ * With marks the grip stops short of the marks' glyphs (the events lane and the track), so that a
+ * mark by the end of the span keeps the part of its target that holds its glyph.
+ */
+.layer[data-marks] .handle {
+  right: calc(var(--space-1) + var(--scroller-events) + var(--space-0-5) + var(--space-1-5));
+}
+
+.handle[data-edge='end'] {
+  bottom: 0;
+  align-items: flex-end;
+}
+
+.handle[data-edge='start'] {
+  top: 0;
+  align-items: flex-start;
+}
+
+.layer[data-horizontal] .handle {
+  top: 0;
+  right: auto;
+  bottom: 0;
+  left: auto;
+  /* Its place has no width: the grip sizes it, 44 px at the least. */
+  width: max-content;
+  min-width: 44px;
+  height: auto;
+  padding: 0;
+  cursor: ew-resize;
+}
+
+/* On its side the end's grip goes later (right), the start's earlier (left), from the line. */
+.layer[data-horizontal] .handle[data-edge='end'] {
+  left: 0;
+  align-items: flex-start;
+  justify-content: flex-start;
+}
+
+.layer[data-horizontal] .handle[data-edge='start'] {
+  right: 0;
+  align-items: flex-start;
+  justify-content: flex-end;
+}
+
+/* Near an end of the scale the grip goes inside the span, where there is room for it. */
+.handle[data-edge='end'][data-inside] {
+  top: 0;
+  bottom: auto;
+  align-items: flex-start;
+}
+
+.handle[data-edge='start'][data-inside] {
+  top: auto;
+  bottom: 0;
+  align-items: flex-end;
+}
+
+.layer[data-horizontal] .handle[data-edge='end'][data-inside] {
+  right: 0;
+  bottom: 0;
+  left: auto;
+  align-items: flex-start;
+  justify-content: flex-end;
+}
+
+.layer[data-horizontal] .handle[data-edge='start'][data-inside] {
+  top: 0;
+  right: auto;
+  left: 0;
+  align-items: flex-start;
+  justify-content: flex-start;
+}
+
+.grip {
+  display: inline-flex;
+  align-items: center;
+  height: var(--size-badge);
+  padding: 0 var(--space-1-5);
+  background: var(--color-accent-fill);
+  color: var(--color-text-on-accent);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--size-badge);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* The pill hangs from the line: square on the line's side, round outside. */
+.handle[data-edge='end'] .grip {
+  border-radius: var(--radius-control) var(--radius-control) 0 0;
+}
+
+.handle[data-edge='start'] .grip {
+  border-radius: 0 0 var(--radius-control) var(--radius-control);
+}
+
+.layer[data-horizontal] .handle[data-edge='end'] .grip {
+  border-radius: 0 var(--radius-control) var(--radius-control) 0;
+}
+
+.layer[data-horizontal] .handle[data-edge='start'] .grip {
+  border-radius: var(--radius-control) 0 0 var(--radius-control);
+}
+
+/* Inside, the round corners face into the span. */
+.handle[data-edge='end'][data-inside] .grip {
+  border-radius: 0 0 var(--radius-control) var(--radius-control);
+}
+
+.handle[data-edge='start'][data-inside] .grip {
+  border-radius: var(--radius-control) var(--radius-control) 0 0;
+}
+
+.layer[data-horizontal] .handle[data-edge='end'][data-inside] .grip {
+  border-radius: var(--radius-control) 0 0 var(--radius-control);
+}
+
+.layer[data-horizontal] .handle[data-edge='start'][data-inside] .grip {
+  border-radius: 0 var(--radius-control) var(--radius-control) 0;
+}
+
+.handle:hover .grip,
+.handle[data-dragging] .grip {
+  background: var(--color-accent);
+}
+
+.handle:focus {
+  outline: none;
+}
+
+.handle:focus-visible .grip {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 1px;
+}

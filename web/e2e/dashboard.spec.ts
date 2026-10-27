@@ -296,9 +296,7 @@ test('Tab goes as the screen reads: the thumbnails, the time scroller, then the 
     'Picture of Hall. Use plus and minus to zoom, arrows to move',
     // The heading's name leads to the camera's recordings.
     'Hall',
-    'Back to all cameras',
-    // 1b Task 88 (PR 155) adds "Stats" before "Keyboard shortcuts": whichever merges second carries
-    // both "Event marks" (Task 39) and "Stats", and a step more.
+    'Debug',
     'Keyboard shortcuts',
     'Zoom',
     'High quality (main stream)',

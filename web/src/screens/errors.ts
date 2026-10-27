@@ -22,7 +22,7 @@ export function describeError(error: unknown): ErrorMessage {
   if (error instanceof NetworkError) {
     return {
       title: 'The server could not be reached',
-      detail: 'Check that the box is on and that this device is on its network.',
+      detail: 'Check that the server is on and that this device is on its network.',
     };
   }
   if (error instanceof MalformedResponseError) {

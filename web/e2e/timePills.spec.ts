@@ -32,8 +32,34 @@ async function expectPillsFit(page: Page) {
   expect(head.y + head.height).toBeLessThanOrEqual(track.y + track.height + 1);
   expect(await playheadPill.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 
-  // The pointer rests on the scale away from the playhead.
-  await page.mouse.move(track.x + track.width / 2, track.y + track.height / 3);
+  // The pointer rests on the scale where it is bare: away from the playhead and its pill, and not
+  // on the gap chip. In a gap the chip (a button with its own tooltip) lies beside the playhead,
+  // and a pointer on it is on the chip, not on the track; the hover pill is the track's.
+  await page
+    .getByTestId('gap-chip')
+    .waitFor({ timeout: 1500 })
+    .catch(() => undefined);
+  // The chip is there only when the moment is in a gap; boundingBox() would wait for it otherwise.
+  const chip = page.getByTestId('gap-chip');
+  const chipBox = (await chip.count()) > 0 ? await chip.first().boundingBox() : null;
+  const covered = [chipBox, head].filter((box) => box !== null);
+  const spots = [1 / 3, 1 / 2, 1 / 4, 2 / 3, 3 / 4, 1 / 8, 7 / 8].flatMap((along) =>
+    [1 / 3, 1 / 2, 1 / 4, 3 / 4].map((across) => ({
+      x: track.x + track.width * (along === 1 / 3 ? across : along),
+      y: track.y + track.height * (along === 1 / 3 ? 1 / 3 : across),
+    })),
+  );
+  const clear = (spot: { x: number; y: number }) =>
+    covered.every(
+      (box) =>
+        spot.x < box.x - 8 ||
+        spot.x > box.x + box.width + 8 ||
+        spot.y < box.y - 8 ||
+        spot.y > box.y + box.height + 8,
+    );
+  const bare = spots.find(clear);
+  if (bare === undefined) throw new Error('no bare spot on the scale');
+  await page.mouse.move(bare.x, bare.y);
   const pill = page.getByTestId('hover-pill');
   await expect(pill).toBeVisible();
   const time = pill.locator('span').first();

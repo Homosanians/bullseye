@@ -1,5 +1,9 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/Bullseye.Ai.Domain/Bullseye.Ai.Domain.csproj" />
+    <Project Path="src/Bullseye.Ai.Host/Bullseye.Ai.Host.csproj" />
+    <Project Path="src/Bullseye.Ai.Inference/Bullseye.Ai.Inference.csproj" />
+    <Project Path="src/Bullseye.Ai.Testing/Bullseye.Ai.Testing.csproj" />
     <Project Path="src/Bullseye.Contracts/Bullseye.Contracts.csproj" />
     <Project Path="src/Bullseye.Control.Domain/Bullseye.Control.Domain.csproj" />
     <Project Path="src/Bullseye.Control.Host/Bullseye.Control.Host.csproj" />
@@ -21,6 +25,7 @@
     <Project Path="tests/Bullseye.Tests.Unit/Bullseye.Tests.Unit.csproj" />
   </Folder>
   <Folder Name="/tools/">
+    <Project Path="tools/AiSpike/AiSpike.csproj" />
     <Project Path="tools/CameraProbe/CameraProbe.csproj" />
     <Project Path="tools/CameraSim/Onvif/CameraSim.Onvif.csproj" />
     <Project Path="tools/GapCheck/GapCheck.csproj" />

@@ -139,6 +139,13 @@ public sealed class GrpcMediaCore : IMediaCore, IDisposable
         return CallAsync(options => _client.GetExtentAsync(request, options), CallTimeout, cancellation);
     }
 
+    public Task<Wire.FootageDaysReply> GetFootageDaysAsync(Wire.FootageDaysRequest request, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        RequireId(request.CameraId, nameof(request));
+        return CallAsync(options => _client.GetFootageDaysAsync(request, options), CallTimeout, cancellation);
+    }
+
     public Task<Wire.PreviewReply> StartPreviewAsync(Wire.PreviewRequest request, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -194,6 +201,37 @@ public sealed class GrpcMediaCore : IMediaCore, IDisposable
             HttpResponseMessage response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, linked.Token).ConfigureAwait(false);
 
             // From here the body is read on the caller's token alone: the time limit must not fire into it.
+            timeout.Dispose();
+            return response;
+        }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested && !cancellation.IsCancellationRequested)
+        {
+            throw new MediaUnavailableException("The media core did not answer in time.");
+        }
+        catch (HttpRequestException error)
+        {
+            throw new MediaUnavailableException("The media core did not answer.", error);
+        }
+    }
+
+    /// <summary>
+    /// The media core's answer for the bytes of a still: the place (<paramref name="head"/>) or the init segment and one fragment.
+    /// Like <see cref="GetSegmentAsync"/>, the time limit covers the headers only.
+    /// </summary>
+    public async Task<HttpResponseMessage> GetStillAsync(string camera, string stream, long atMs, string ticket, bool head, CancellationToken cancellation)
+    {
+        RequireId(camera, nameof(camera));
+        RequireStream(stream);
+        ArgumentNullException.ThrowIfNull(ticket);
+        string path = string.Create(CultureInfo.InvariantCulture, $"/stills/{Uri.EscapeDataString(camera)}/{Uri.EscapeDataString(stream)}?at={atMs}");
+        using var request = new HttpRequestMessage(head ? HttpMethod.Head : HttpMethod.Get, path);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ticket);
+
+        using var timeout = new CancellationTokenSource(CallTimeout, _time);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation, timeout.Token);
+        try
+        {
+            HttpResponseMessage response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, linked.Token).ConfigureAwait(false);
             timeout.Dispose();
             return response;
         }

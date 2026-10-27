@@ -1274,3 +1274,25 @@ test('a camera of one frame a second started at the live moment is then stepped,
   expect(mse.catchingUp).toBe(false);
   expect(caught).toHaveLength(1);
 });
+
+test('the live latency is how late the newest frame is plus how far the playhead is behind it, read only', async () => {
+  const { mse, video, frame, edge } = await withLead();
+
+  // Prompt delivery: the newest frame is current, and the playhead sits a little behind it.
+  const prompt = mse.liveLatencySeconds();
+  expect(prompt).not.toBeNull();
+  expect(prompt ?? 99).toBeLessThan(1);
+
+  // Four seconds of nothing, then only three seconds of frames: the newest is about three seconds late.
+  vi.advanceTimersByTime(6000);
+  video.advance(6, edge(), 0.04);
+  for (let index = 0; index < 75; index++) frame();
+  expect(mse.liveLatencySeconds() ?? 0).toBeGreaterThan(2.5);
+
+  vi.useRealTimers();
+});
+
+test('a player without a delivery lead has no live latency to give', () => {
+  const mse = new MsePlayer(new FakeVideo(), fakeSourceClass().Source, { live: true });
+  expect(mse.liveLatencySeconds()).toBeNull();
+});

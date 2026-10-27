@@ -67,6 +67,15 @@ public static class CameraEventData
     public const string Confidence = "confidence";
     public const string TimeSource = "timeSource";
 
+    /// <summary>The ONVIF topic the event was heard on, as the topic map writes it.</summary>
+    public const string Topic = "topic";
+
+    /// <summary>
+    /// While the event is open, the last time the box heard its camera (a pull answered), round-trip ("O") format: an event a restart or a
+    /// dropped subscription leaves open ends at this time, not when the box came back. Kept with the event once it has ended.
+    /// </summary>
+    public const string LastHeard = "lastHeard";
+
     /// <summary>The event's time is the camera's own, corrected by its measured offset.</summary>
     public const string FromCamera = "camera";
 

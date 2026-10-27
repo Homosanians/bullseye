@@ -1,16 +1,21 @@
 import { expect, test } from 'vitest';
 import {
   DEFAULT_ZOOM,
+  ZOOM_EASE_MS,
   ZOOM_SPANS_MS,
+  clampLevel,
   clampTop,
+  easeLevel,
   keyStepMs,
   labelStepMinutes,
   positionOf,
   scaleLabels,
   showMoment,
+  spanAt,
   spanOf,
   timeAt,
   zoomBy,
+  zoomEaseMs,
   type ScaleView,
 } from './timeScale';
 import { ZoneClock } from './zoneClock';
@@ -162,4 +167,42 @@ test('a day that begins at 1 AM, between two label times, still gets its date la
   expect(labels.map((label) => label.timeMs)).toEqual(
     [...labels.map((label) => label.timeMs)].sort((a, b) => b - a),
   );
+});
+
+test('A zoom between two levels shows a span between theirs, in log space', () => {
+  expect(spanAt(3)).toBe(HOUR);
+  expect(spanAt(4)).toBe(3 * HOUR);
+  // Halfway from an hour to three hours by ratio: an hour times the square root of three.
+  expect(spanAt(3.5)).toBeCloseTo(HOUR * Math.sqrt(3), 3);
+  expect(spanAt(3.25)).toBeGreaterThan(HOUR);
+  expect(spanAt(3.25)).toBeLessThan(spanAt(3.5));
+  expect(spanOf({ topMs: NOW, zoom: 3.5 })).toBe(spanAt(3.5));
+});
+
+test('A zoom past either end of the list is held at the end', () => {
+  expect(clampLevel(-0.5)).toBe(0);
+  expect(clampLevel(ZOOM_SPANS_MS.length + 2)).toBe(ZOOM_SPANS_MS.length - 1);
+  expect(clampLevel(2.4)).toBe(2.4);
+  expect(clampLevel(Number.NaN)).toBe(DEFAULT_ZOOM);
+  expect(spanAt(-3)).toBe(ZOOM_SPANS_MS[0]);
+  expect(spanAt(99)).toBe(ZOOM_SPANS_MS[ZOOM_SPANS_MS.length - 1]);
+});
+
+test('The zoom eases out toward its target and is there when the time is up', () => {
+  expect(easeLevel(3, 2, 0, ZOOM_EASE_MS)).toBe(3);
+  const early = easeLevel(3, 2, ZOOM_EASE_MS / 4, ZOOM_EASE_MS);
+  const middle = easeLevel(3, 2, ZOOM_EASE_MS / 2, ZOOM_EASE_MS);
+  // Ease-out: more than half the way in the first half of the time.
+  expect(3 - middle).toBeGreaterThan(0.5);
+  expect(middle).toBeLessThan(early);
+  expect(easeLevel(3, 2, ZOOM_EASE_MS, ZOOM_EASE_MS)).toBe(2);
+  expect(easeLevel(3, 2, ZOOM_EASE_MS * 5, ZOOM_EASE_MS)).toBe(2);
+});
+
+test('Reduced motion changes the zoom at once', () => {
+  expect(zoomEaseMs(false)).toBe(ZOOM_EASE_MS);
+  expect(ZOOM_EASE_MS).toBeGreaterThanOrEqual(150);
+  expect(ZOOM_EASE_MS).toBeLessThanOrEqual(200);
+  expect(zoomEaseMs(true)).toBe(0);
+  expect(easeLevel(3, 1.5, 0, zoomEaseMs(true))).toBe(1.5);
 });

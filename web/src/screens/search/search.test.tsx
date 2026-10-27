@@ -1,0 +1,1038 @@
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { createApiClient, type Fetch } from '../../api/client';
+import { ApiContext } from '../../api/context';
+import { createMockControlPlane } from '../../api/mock';
+import type { BoxEventModel, EventKind } from '../../api/types';
+import { chooseOption } from '../../test/chooseOption';
+import { LiveSocketContext } from '../../video/context';
+import { FakeSocket } from '../../video/fakes';
+import { RecordedPlayer } from '../../video/recordedPlayer';
+import { AREAS, type Area } from '../areas';
+import { Search } from '../Search';
+
+// The days of the box are the zone's: pinned here, whatever zone the test runs in.
+vi.mock('./searchZone', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./searchZone')>()),
+  searchZone: () => 'UTC',
+}));
+
+const area = AREAS.find((candidate) => candidate.id === 'search') as Area;
+const NOW = Date.parse('2026-10-24T12:00:00Z');
+
+beforeEach(() => {
+  // Only the clock is fixed: timers are real, so that waits keep working.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(NOW);
+  window.location.hash = '#/search';
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  window.location.hash = '';
+});
+
+interface Options {
+  path?: string;
+  as?: 'live';
+  /** Changes what the search answers: the path and the parsed body in, the body out. */
+  answer?: (url: URL, body: unknown) => unknown;
+  kinds?: EventKind[];
+  /** Holds the answer of `events/kinds` until it settles. */
+  kindsLate?: Promise<void>;
+  /** Answers the clip download instead of the mock: a response, or null for the mock's. */
+  clip?: (url: URL, init?: RequestInit) => Promise<Response> | null;
+  /** Holds an answer until the promise settles. */
+  hold?: (url: URL) => Promise<void> | null;
+}
+
+function renderSearch({ path = '', as, answer, kinds, kindsLate, hold, clip }: Options = {}) {
+  const box = createMockControlPlane(NOW, as ? { as } : {});
+  const sent: URL[] = [];
+  const fetch: Fetch = async (input, init) => {
+    const url = new URL(input, 'http://box');
+    const clipped = url.pathname.endsWith('/clip') ? clip?.(url, init) : null;
+    if (clipped) return clipped;
+    if (url.pathname.endsWith('/search/events')) {
+      sent.push(url);
+      await hold?.(url);
+    }
+    if (kinds && url.pathname.endsWith('/events/kinds')) {
+      await kindsLate;
+      return new Response(JSON.stringify({ items: kinds }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    const response = await box.fetch(input, init);
+    if (!answer || !response.ok || !url.pathname.endsWith('/search/events')) return response;
+    return new Response(JSON.stringify(answer(url, await response.json())), {
+      status: response.status,
+      headers: response.headers,
+    });
+  };
+  const api = createApiClient({ fetch });
+  const sockets: FakeSocket[] = [];
+  const view = render(
+    <ApiContext value={api}>
+      <LiveSocketContext
+        value={(url) => {
+          const socket = new FakeSocket(url);
+          sockets.push(socket);
+          return socket;
+        }}
+      >
+        <Search area={area} path={path} />
+      </LiveSocketContext>
+    </ApiContext>,
+  );
+  return { box, sent, sockets, user: userEvent.setup(), ...view };
+}
+
+const COUNT = /^[\d,]+\+? results?$/;
+const loaded = () => screen.findByText(COUNT);
+/** The results, one element each, whatever the layout. */
+const results = () =>
+  [...document.querySelectorAll<HTMLElement>('section section[aria-label] > ul > li')].filter(
+    (item) => item.closest('[role="dialog"]') === null,
+  );
+const last = (urls: URL[]) => {
+  const url = urls.at(-1);
+  if (!url) throw new Error('no search was sent');
+  return url;
+};
+
+async function openFilters(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('button', { name: /^Filters/ }));
+  return screen.findByRole('dialog', { name: 'Filters' });
+}
+
+test('the screen opens on the last twenty four hours of events newest first under day headings', async () => {
+  const { sent } = renderSearch();
+  await loaded();
+
+  const first = sent[0];
+  expect(first?.searchParams.get('from')).toBe(new Date(NOW - 86_400_000).toISOString());
+  expect(first?.searchParams.get('to')).toBe(new Date(NOW).toISOString());
+  expect(screen.getByRole('combobox', { name: 'Time' })).toHaveTextContent('Last 24 hours');
+
+  const headings = screen
+    .getAllByRole('heading', { level: 3 })
+    .map((heading) => heading.textContent);
+  expect(headings[0]).toBe('Today');
+  expect(headings).toContain('Yesterday');
+
+  const times = [...document.querySelectorAll('section[aria-label] time')].map((time) =>
+    Date.parse(time.getAttribute('datetime') ?? ''),
+  );
+  expect(times.length).toBeGreaterThan(5);
+  expect(times).toEqual([...times].sort((a, b) => b - a));
+});
+
+const KINDS: EventKind[] = [
+  { source: 'onvif_profile_t', kind: 'motion', class: 'alarm' },
+  { source: 'onvif_profile_t', kind: 'tamper', class: 'alarm' },
+  { source: 'onvif_profile_m', kind: 'person', class: 'alarm' },
+  { source: 'onvif_profile_t', kind: 'vendor.Monitoring/ProcessorUsage', class: 'status' },
+  {
+    source: 'onvif_profile_t',
+    kind: 'vendor.Monitoring/OperatingTime/LastReboot',
+    class: 'status',
+  },
+  { source: 'system', kind: 'storage_problem', class: 'status' },
+  { source: 'server_motion', kind: 'motion', class: 'alarm' },
+];
+
+test('the event types are detections only, one group for each source', async () => {
+  const { user } = renderSearch({ kinds: KINDS });
+  await loaded();
+  const sheet = await openFilters(user);
+
+  expect(within(sheet).getByRole('button', { name: 'Event type' })).toBeInTheDocument();
+  const groups = within(sheet)
+    .getByRole('group', { name: 'Event type' })
+    .querySelectorAll(':scope > ul > li > div input');
+  expect([...groups].map((box) => box.closest('label')?.textContent)).toEqual([
+    'Camera alarms',
+    'Camera analytics',
+    'Bullseye motion',
+  ]);
+  // A kind's label says what it is, not where it comes from: its group does that.
+  expect(
+    within(sheet).getByRole('checkbox', { name: 'Motion, Camera alarms' }),
+  ).toBeInTheDocument();
+  expect(
+    within(sheet).getByRole('checkbox', { name: 'Person, Camera analytics' }),
+  ).toBeInTheDocument();
+  expect(
+    within(sheet).getByRole('checkbox', { name: 'Motion, Bullseye motion' }),
+  ).toBeInTheDocument();
+  // The diagnostics are for Logs: the camera's status reports and the server's own events.
+  expect(within(sheet).queryByRole('checkbox', { name: /CPU usage|Restart|Storage/ })).toBeNull();
+  expect(within(sheet).queryByRole('checkbox', { name: /^(Server|Camera status)$/ })).toBeNull();
+});
+
+test('an address that names a diagnostic drops it silently and searches what is left', async () => {
+  const { sent } = renderSearch({
+    kinds: KINDS,
+    path: '?type=onvif_profile_t.vendor.Monitoring%2FOperatingTime%2FLastReboot&source=system&type=onvif_profile_t.motion',
+  });
+  await loaded();
+
+  await waitFor(() => {
+    expect(window.location.hash).toBe('#/search?tab=events&range=24h&type=onvif_profile_t.motion');
+  });
+  expect(last(sent).searchParams.getAll('type')).toEqual(['onvif_profile_t.motion']);
+  expect(last(sent).searchParams.getAll('source')).toEqual([]);
+  expect(screen.getByRole('button', { name: 'Remove Motion · Camera alarms' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Remove (Restart|Server)/ })).toBeNull();
+});
+
+test('an address with a status kind keeps it, without a group, until the kinds arrive, then drops it', async () => {
+  let answerKinds: () => void = () => undefined;
+  const kindsLate = new Promise<void>((resolve) => {
+    answerKinds = resolve;
+  });
+  renderSearch({
+    kinds: KINDS,
+    kindsLate,
+    path: '?type=onvif_profile_t.vendor.Monitoring%2FProcessorUsage&type=onvif_profile_t.motion',
+  });
+  await loaded();
+  // Not classed yet: the chip says the kind and claims no group.
+  expect(screen.getByRole('button', { name: 'Remove CPU usage' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Remove CPU usage · / })).toBeNull();
+
+  answerKinds();
+  await waitFor(() => {
+    expect(window.location.hash).toBe('#/search?tab=events&range=24h&type=onvif_profile_t.motion');
+  });
+  expect(screen.queryByRole('button', { name: /^Remove CPU usage/ })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Remove Motion · Camera alarms' })).toBeInTheDocument();
+});
+
+test('the same words from the camera alarms and its analytics are in two groups', async () => {
+  const { user } = renderSearch({
+    kinds: [
+      { source: 'onvif_profile_t', kind: 'person', class: 'alarm' },
+      { source: 'onvif_profile_m', kind: 'person', class: 'alarm' },
+      { source: 'onvif_profile_m', kind: 'vehicle', class: 'alarm' },
+    ],
+  });
+  await loaded();
+  const sheet = await openFilters(user);
+
+  const people = within(sheet).getAllByRole('checkbox', { name: /^Person/ });
+  expect(people.map((box) => box.getAttribute('aria-label'))).toEqual([
+    'Person, Camera alarms',
+    'Person, Camera analytics',
+  ]);
+});
+
+test('the default is every detection ticked, and it sends no filter', async () => {
+  const { user, sent } = renderSearch({ kinds: KINDS });
+  await loaded();
+  const sheet = await openFilters(user);
+  const alarms = within(sheet).getByRole('checkbox', { name: 'Camera alarms' });
+  const analytics = within(sheet).getByRole('checkbox', { name: 'Camera analytics' });
+  const ours = within(sheet).getByRole('checkbox', { name: 'Bullseye motion' });
+
+  // Shown, not implied: the boxes say what the search holds.
+  expect(alarms).toBeChecked();
+  expect(analytics).toBeChecked();
+  expect(ours).toBeChecked();
+  expect(last(sent).searchParams.getAll('type')).toEqual([]);
+  expect(last(sent).searchParams.getAll('source')).toEqual([]);
+  expect(screen.queryByRole('list', { name: 'Active filters' })).toBeNull();
+
+  // Camera alarms off: the rest is sent, the camera's as kinds and ours as its source.
+  await user.click(alarms);
+  await waitFor(() => {
+    expect(last(sent).searchParams.getAll('type')).toEqual(['onvif_profile_m.person']);
+  });
+  expect(last(sent).searchParams.getAll('source')).toEqual(['server_motion']);
+  // On again is the default again: a clean address.
+  await user.click(alarms);
+  await waitFor(() => {
+    expect(last(sent).searchParams.getAll('source')).toEqual([]);
+  });
+  expect(window.location.hash).toBe('#/search?tab=events&range=24h');
+
+  // One kind out: Camera alarms is mixed; pressing it ticks all of it again.
+  await user.click(within(sheet).getByRole('checkbox', { name: 'Tamper, Camera alarms' }));
+  await waitFor(() => {
+    expect(last(sent).searchParams.getAll('type')).toEqual([
+      'onvif_profile_t.motion',
+      'onvif_profile_m.person',
+    ]);
+  });
+  expect(alarms).toBePartiallyChecked();
+  await user.click(alarms);
+  await waitFor(() => {
+    expect(last(sent).searchParams.getAll('type')).toEqual([]);
+  });
+  expect(alarms).toBeChecked();
+});
+
+test('clearing every event type finds nothing and says so, and Clear filters goes back to the default', async () => {
+  const { user, sent } = renderSearch({ kinds: KINDS });
+  await loaded();
+  const sheet = await openFilters(user);
+  const asked = sent.length;
+
+  await user.click(within(sheet).getByRole('checkbox', { name: 'Camera alarms' }));
+  await user.click(within(sheet).getByRole('checkbox', { name: 'Camera analytics' }));
+  await user.click(within(sheet).getByRole('checkbox', { name: 'Bullseye motion' }));
+  await waitFor(() => {
+    expect(window.location.hash).toBe('#/search?tab=events&range=24h&type=none');
+  });
+  expect(within(sheet).getByRole('checkbox', { name: 'Camera alarms' })).not.toBeChecked();
+  // Nothing chosen is not everything: no search for it.
+  expect(sent.length).toBe(asked + 2);
+  await user.click(within(sheet).getByRole('button', { name: 'Close' }));
+  expect(await screen.findByText('No event type selected')).toBeInTheDocument();
+
+  await user.click(screen.getByRole('button', { name: /^Filters/ }));
+  const again = await screen.findByRole('dialog', { name: 'Filters' });
+  await user.click(within(again).getByRole('button', { name: 'Clear filters' }));
+  await waitFor(() => {
+    expect(window.location.hash).toBe('#/search?tab=events&range=24h');
+  });
+  expect(within(again).getByRole('checkbox', { name: 'Camera alarms' })).toBeChecked();
+});
+
+test('an address with a whole camera source ticks its group and splits when one kind goes', async () => {
+  const { user, sent } = renderSearch({ kinds: KINDS, path: '?source=onvif_profile_t' });
+  await loaded();
+  expect(screen.getByRole('button', { name: 'Remove Camera alarms' })).toBeInTheDocument();
+  const sheet = await openFilters(user);
+
+  expect(within(sheet).getByRole('checkbox', { name: 'Motion, Camera alarms' })).toBeChecked();
+  expect(within(sheet).getByRole('checkbox', { name: 'Tamper, Camera alarms' })).toBeChecked();
+  expect(
+    within(sheet).getByRole('checkbox', { name: 'Person, Camera analytics' }),
+  ).not.toBeChecked();
+
+  await user.click(within(sheet).getByRole('checkbox', { name: 'Motion, Camera alarms' }));
+  await waitFor(() => {
+    expect(last(sent).searchParams.getAll('source')).toEqual([]);
+  });
+  expect(last(sent).searchParams.getAll('type')).toEqual(['onvif_profile_t.tamper']);
+  expect(screen.getByRole('button', { name: 'Remove Tamper · Camera alarms' })).toBeInTheDocument();
+});
+
+test('filters are kept in the address and the address restores them', async () => {
+  const first = renderSearch();
+  await loaded();
+  await chooseOption('Time', 'Yesterday', first.user);
+  const sheet = await openFilters(first.user);
+  await first.user.click(within(sheet).getByRole('checkbox', { name: 'Gate' }));
+  await waitFor(() => {
+    expect(window.location.hash).toBe('#/search?tab=events&range=yesterday&camera=gate');
+  });
+  first.unmount();
+
+  const again = renderSearch({ path: '?tab=events&range=yesterday&camera=gate' });
+  await loaded();
+  expect(screen.getByRole('combobox', { name: 'Time' })).toHaveTextContent('Yesterday');
+  expect(screen.getByRole('button', { name: 'Remove Gate' })).toBeInTheDocument();
+  expect(last(again.sent).searchParams.getAll('camera')).toEqual(['gate']);
+  const { from, to } = Object.fromEntries(last(again.sent).searchParams);
+  // Yesterday is the day before today in the zone of the box: here UTC.
+  expect([from, to]).toEqual(['2026-10-23T00:00:00.000Z', '2026-10-24T00:00:00.000Z']);
+  // Every result is the gate's.
+  for (const item of results()) expect(item).toHaveTextContent('Gate');
+});
+
+test('load more pages by next and no result appears twice', async () => {
+  let firstOfFirstPage: unknown = null;
+  const { user, sent } = renderSearch({
+    path: '?range=30d',
+    answer: (url, body) => {
+      const page = body as { items: { event: { id: string } }[] };
+      if (url.searchParams.get('before') === null) {
+        firstOfFirstPage = page.items[0];
+        return page;
+      }
+      // A late event can show on a second page too: the first result again at its head.
+      return { ...page, items: [firstOfFirstPage, ...page.items] };
+    },
+  });
+  await loaded();
+  expect(results()).toHaveLength(50);
+
+  await user.click(screen.getByRole('button', { name: 'Load more' }));
+  await waitFor(() => {
+    expect(results()).toHaveLength(100);
+  });
+  const cursor = last(sent).searchParams.get('before');
+  expect(cursor).toMatch(/^hit-\d{4}$/);
+  // The range of the first page is the range of the pages after it.
+  expect(last(sent).searchParams.get('from')).toBe(sent[0]?.searchParams.get('from'));
+  expect(last(sent).searchParams.get('to')).toBe(sent[0]?.searchParams.get('to'));
+  const times = results().map((item) => item.querySelector('time')?.getAttribute('datetime'));
+  expect(times).toHaveLength(100);
+  expect([...times].map((time) => Date.parse(time ?? ''))).toEqual(
+    [...times].map((time) => Date.parse(time ?? '')).sort((a, b) => b - a),
+  );
+});
+
+test('the count says a thousand plus when there are more', async () => {
+  renderSearch({ path: '?range=30d' });
+  expect(await screen.findByText('1,000+ results')).toBeInTheDocument();
+});
+
+test('a result with no end is happening now and the others have a length', async () => {
+  renderSearch({ path: '?range=30d&camera=gate' });
+  await loaded();
+  const text = results().map((item) => item.textContent);
+  expect(text.some((row) => row.includes('Ongoing'))).toBe(true);
+  expect(text.some((row) => /\d s(?!\w)/.test(row))).toBe(true);
+});
+
+test('a result says its kind, and the results are detections only', async () => {
+  renderSearch({ path: '?range=30d' });
+  await loaded();
+  const rows = results();
+  // The camera's detections carry no tag: the camera's name is on the result already.
+  const person = rows.find((row) => row.textContent.includes('Person'));
+  expect(person).not.toHaveTextContent('Camera');
+  expect(person?.querySelector('svg[data-shape]') ?? person?.querySelector('svg')).not.toBeNull();
+  // The camera's status reports and the server's own events are for Logs.
+  for (const row of rows) {
+    expect(row).not.toHaveTextContent(/CPU usage|Restart|SD card|Storage problem|The server/);
+  }
+});
+
+test('an expired result is marked in the list and has no menu or picture', async () => {
+  renderSearch({
+    answer: (_url, body) => {
+      const page = body as { items: { footage: string; event: { cameraId: string | null } }[] };
+      const items = page.items.map((hit) =>
+        hit.event.cameraId === null ? hit : { ...hit, footage: 'expired' },
+      );
+      return { ...page, items };
+    },
+  });
+  await loaded();
+  const camera = results()[0];
+  expect(camera).toHaveTextContent('Footage expired');
+  expect(within(camera as HTMLElement).queryByRole('button', { name: /^More for / })).toBeNull();
+  expect((camera as HTMLElement).querySelector('[data-still]')).toBeNull();
+});
+
+test('live only results are marked in the list and have no menu or picture', async () => {
+  renderSearch({ as: 'live', path: '?range=30d' });
+  await loaded();
+  // Every result is a detection of the gate, the one camera this user sees.
+  const rows = results();
+  expect(rows.length).toBeGreaterThan(0);
+  for (const row of rows) {
+    expect(row).toHaveTextContent('Gate');
+    expect(row).toHaveTextContent('Live view only');
+    expect(within(row).queryByRole('button', { name: /^More for / })).toBeNull();
+    expect(row.querySelector('[data-still]')).toBeNull();
+  }
+});
+
+/** The Search screen over the mock, with the search route answering `status` and `title` until told otherwise. */
+function renderFailing(status: number, title: string) {
+  const state = { failing: true };
+  const box = createMockControlPlane(NOW);
+  const api = createApiClient({
+    fetch: (input, init) =>
+      state.failing && input.includes('/search/events')
+        ? Promise.resolve(
+            new Response(JSON.stringify({ type: 'about:blank', title, status }), {
+              status,
+              headers: { 'Content-Type': 'application/problem+json' },
+            }),
+          )
+        : box.fetch(input, init),
+  });
+  render(
+    <ApiContext value={api}>
+      <LiveSocketContext value={(url) => new FakeSocket(url)}>
+        <Search area={area} path="" />
+      </LiveSocketContext>
+    </ApiContext>,
+  );
+  return state;
+}
+
+test('the empty and the error states say what to do', async () => {
+  const empty = renderSearch({ answer: () => ({ items: [], total: { count: 0, more: false } }) });
+  expect(await screen.findByText('No events match')).toBeInTheDocument();
+  expect(screen.getByText('Try a longer time range or fewer filters.')).toBeInTheDocument();
+  expect(screen.getByText('0 results')).toBeInTheDocument();
+  empty.unmount();
+
+  const state = renderFailing(500, 'The search is down');
+  const user = userEvent.setup();
+  const alert = await screen.findByRole('alert');
+  await waitFor(() => {
+    expect(alert).toHaveTextContent('Search failed. The search is down.');
+  });
+  state.failing = false;
+  await user.click(screen.getByRole('button', { name: 'Try again' }));
+  await loaded();
+});
+
+test('a server without the search route yet shows a calm note, not an error', async () => {
+  renderFailing(404, 'The API route was not found');
+
+  expect(await screen.findByText('Search is not available')).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+});
+
+test('a 404 for something else is still an error with a way to try again', async () => {
+  renderFailing(404, 'The camera was not found');
+
+  const alert = await screen.findByRole('alert');
+  await waitFor(() => {
+    expect(alert).toHaveTextContent('Search failed. The camera was not found.');
+  });
+  expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  expect(screen.queryByText('Search is not available')).toBeNull();
+});
+
+function say(socket: FakeSocket | undefined, event: BoxEventModel) {
+  act(() => {
+    socket?.text({ type: 'event', event });
+  });
+}
+
+function arriving(id: string, overrides: Partial<BoxEventModel> = {}): BoxEventModel {
+  return {
+    id,
+    source: 'onvif_profile_m',
+    kind: 'person',
+    cameraId: 'gate',
+    severity: 'info',
+    start: new Date(NOW - 1000).toISOString(),
+    end: null,
+    message: 'Gate: person',
+    ...overrides,
+  };
+}
+
+test('an event that arrives after the search shows in the banner and show reloads', async () => {
+  const { user, sent, sockets } = renderSearch({ path: '?camera=gate' });
+  await loaded();
+  expect(sockets).toHaveLength(1);
+
+  say(sockets[0], arriving('late-1'));
+  say(sockets[0], arriving('late-1'));
+  say(sockets[0], arriving('late-2'));
+  // Another camera, and a start before the range: not for this search.
+  say(sockets[0], arriving('other-camera', { cameraId: 'yard' }));
+  say(sockets[0], arriving('too-old', { start: new Date(NOW - 3 * 86_400_000).toISOString() }));
+  // An event the list already holds is not new.
+  const known = results().length;
+  expect(known).toBeGreaterThan(0);
+
+  const banner = await screen.findByRole('button', { name: '2 new results · Show' });
+  const before = sent.length;
+  await user.click(banner);
+  await waitFor(() => {
+    expect(sent.length).toBe(before + 1);
+  });
+  expect(last(sent).searchParams.get('before')).toBeNull();
+  await loaded();
+  expect(screen.queryByRole('button', { name: /new results? · Show/ })).toBeNull();
+});
+
+test('the server events and a camera status report never count in the banner, and a new camera alarm does', async () => {
+  const { sockets } = renderSearch({ path: '?camera=gate' });
+  await loaded();
+
+  say(sockets[0], arriving('offline', { source: 'system', kind: 'camera_offline' }));
+  say(
+    sockets[0],
+    arriving('cpu', { source: 'onvif_profile_t', kind: 'vendor.Monitoring/ProcessorUsage' }),
+  );
+  // A status topic the server has not classed yet: a camera's own topic is status until it says otherwise.
+  say(
+    sockets[0],
+    arriving('unclassed', { source: 'onvif_profile_t', kind: 'vendor.Monitoring/Fresh/Topic' }),
+  );
+  say(sockets[0], arriving('motion-now', { source: 'onvif_profile_t', kind: 'motion' }));
+
+  expect(await screen.findByRole('button', { name: '1 new result · Show' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /^[2-9] new results/ })).toBeNull();
+});
+
+test('a new event with no match for the filters does not show in the banner', async () => {
+  const { sockets } = renderSearch({ path: '?type=onvif_profile_t.motion' });
+  await loaded();
+  say(sockets[0], arriving('person-now'));
+  say(sockets[0], arriving('motion-now', { source: 'onvif_profile_t', kind: 'motion' }));
+  expect(await screen.findByRole('button', { name: '1 new result · Show' })).toBeInTheDocument();
+});
+
+test('the events socket closes when the screen goes away', async () => {
+  const { sockets, unmount } = renderSearch();
+  await loaded();
+  expect(sockets[0]?.closed).toBe(false);
+  unmount();
+  expect(sockets[0]?.closed).toBe(true);
+});
+
+test('a camera in the address that the box does not list stays in the filters so it can be cleared', async () => {
+  const { user } = renderSearch({ path: '?camera=ghost' });
+  await loaded();
+  await user.click(screen.getByRole('button', { name: 'Remove ghost' }));
+  expect(screen.queryByRole('button', { name: 'Remove ghost' })).toBeNull();
+});
+
+/** The first result with a camera and footage, as the button that opens it. */
+function firstPlayable() {
+  const row = results().find(
+    (item) =>
+      !item.textContent.includes('Footage expired') && !item.textContent.includes('Live view only'),
+  );
+  if (!row) throw new Error('no result with footage');
+  return {
+    row,
+    open: within(row)
+      .getAllByRole('button')
+      .find(
+        (button) => button.getAttribute('aria-label')?.startsWith('More for') !== true,
+      ) as HTMLElement,
+    start: Date.parse(row.querySelector('time')?.getAttribute('datetime') ?? ''),
+  };
+}
+
+test('quick play starts five seconds before the event and open in timeline goes to the one camera view at that moment', async () => {
+  const seek = vi.spyOn(RecordedPlayer.prototype, 'seek').mockResolvedValue(undefined);
+  const stop = vi.spyOn(RecordedPlayer.prototype, 'stop').mockImplementation(() => undefined);
+  const { user } = renderSearch({ path: '?camera=gate' });
+  await loaded();
+  const { open, start } = firstPlayable();
+
+  await user.click(open);
+  const dialog = await screen.findByRole('dialog', { name: 'Gate' });
+  await waitFor(() => {
+    expect(seek).toHaveBeenCalledWith(start - 5000);
+  });
+  expect(within(dialog).getByRole('button', { name: 'Pause' })).toBeEnabled();
+  expect(within(dialog).getByRole('button', { name: 'Previous frame' })).toBeEnabled();
+  expect(within(dialog).getByRole('slider', { name: 'Position in the clip' })).toBeVisible();
+  const link = within(dialog).getByRole('link', { name: 'Open in timeline' });
+  const target = `#/live/gate?at=${String(start - 5000)}`;
+  expect(link).toHaveAttribute('href', target);
+
+  await user.click(link);
+  expect(window.location.hash).toBe(target);
+  expect(stop).not.toHaveBeenCalled();
+});
+
+test('closing the player stops it and lets it go', async () => {
+  vi.spyOn(RecordedPlayer.prototype, 'seek').mockResolvedValue(undefined);
+  const stop = vi.spyOn(RecordedPlayer.prototype, 'stop').mockImplementation(() => undefined);
+  const { user } = renderSearch({ path: '?camera=gate' });
+  await loaded();
+  await user.click(firstPlayable().open);
+  const dialog = await screen.findByRole('dialog', { name: 'Gate' });
+
+  await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(stop).toHaveBeenCalled();
+});
+
+test('the more menu of a row opens it in the timeline', async () => {
+  const { user } = renderSearch({ path: '?camera=gate' });
+  await loaded();
+  const { row, start } = firstPlayable();
+  // Each button says which result it is for, so a list of them is not fifty identical names.
+  const names = screen
+    .getAllByRole('button', { name: /^More for / })
+    .map((button) => button.getAttribute('aria-label'));
+  expect(names.length).toBeGreaterThan(1);
+  expect(new Set(names).size).toBe(names.length);
+  expect(names[0]).toMatch(/^More for [A-Za-z ()]+, Gate at \d{1,2}:\d{2}:\d{2} [AP]M$/);
+  const more = within(row).getByRole('button', { name: /^More for / });
+  await user.click(more);
+  expect(
+    within(row).getByRole('menu', { name: more.getAttribute('aria-label') ?? '' }),
+  ).toBeVisible();
+  expect(within(row).getByRole('menuitem', { name: 'Open in timeline' })).toHaveAttribute(
+    'href',
+    `#/live/gate?at=${String(start - 5000)}`,
+  );
+});
+
+test('an expired result offers no play and says why', async () => {
+  const seek = vi.spyOn(RecordedPlayer.prototype, 'seek').mockResolvedValue(undefined);
+  const { user } = renderSearch({
+    answer: (_url, body) => {
+      const page = body as { items: { footage: string; event: { cameraId: string | null } }[] };
+      return {
+        ...page,
+        items: page.items.map((hit) =>
+          hit.event.cameraId === null ? hit : { ...hit, footage: 'expired' },
+        ),
+      };
+    },
+  });
+  await loaded();
+  const row = results().find((item) => item.textContent.includes('Footage expired')) as HTMLElement;
+  await user.click(within(row).getByRole('button'));
+
+  const dialog = await screen.findByRole('dialog');
+  expect(
+    within(dialog).getByText('The footage of this event was deleted by the retention policy.'),
+  ).toBeInTheDocument();
+  expect(within(dialog).getByRole('button', { name: 'Play' })).toBeDisabled();
+  expect(within(dialog).queryByRole('link', { name: 'Open in timeline' })).toBeNull();
+  expect(seek).not.toHaveBeenCalled();
+});
+
+test("a live only user sees their camera's events with no play and a go to live link", async () => {
+  const seek = vi.spyOn(RecordedPlayer.prototype, 'seek').mockResolvedValue(undefined);
+  const { user } = renderSearch({ as: 'live' });
+  await loaded();
+  const row = results().find((item) => item.textContent.includes('Live view only')) as HTMLElement;
+  await user.click(within(row).getByRole('button'));
+
+  const dialog = await screen.findByRole('dialog', { name: 'Gate' });
+  expect(within(dialog).getByText('Live view only for this camera.')).toBeInTheDocument();
+  expect(within(dialog).getByRole('button', { name: 'Play' })).toBeDisabled();
+  expect(within(dialog).getByRole('link', { name: 'Go to live' })).toHaveAttribute(
+    'href',
+    '#/live/gate',
+  );
+  expect(seek).not.toHaveBeenCalled();
+});
+
+test('the last results stay, dimmed and busy, while a new search loads, and are swapped when it lands', async () => {
+  let release: () => void = () => undefined;
+  let holding = false;
+  const { user } = renderSearch({
+    hold: () => {
+      if (!holding) return null;
+      return new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    },
+  });
+  await loaded();
+  const before = results().length;
+  const countBefore = (await loaded()).textContent;
+  expect(before).toBeGreaterThan(0);
+  expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+
+  holding = true;
+  await chooseOption('Time', 'Last hour', user);
+  await waitFor(() => {
+    expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
+  });
+  // Nothing is blanked: the old rows are there, and no "Searching…" replaces them.
+  expect(results()).toHaveLength(before);
+  expect(screen.queryByText('Searching…')).toBeNull();
+
+  holding = false;
+  act(() => {
+    release();
+  });
+  await waitFor(() => {
+    expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+  });
+  // The count is the new search's, not the old one's.
+  expect((await loaded()).textContent).not.toBe(countBefore);
+});
+
+test('on a wide screen the filters sit beside the cards and each card names its kind', async () => {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query.includes('min-width: 1024px'),
+    media: query,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
+  try {
+    renderSearch({ path: '?camera=gate' });
+    await loaded();
+    expect(screen.getByRole('region', { name: 'Event filters' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Filters/ })).toBeNull();
+    const card = results().find((item) => item.textContent.includes('Person'));
+    expect(card).toBeDefined();
+    // A visible word beside the glyph, and the same facts in words for a screen reader.
+    const word = (card as HTMLElement).querySelector('.cardKindWord');
+    expect(word).toHaveTextContent('Person');
+    expect((card as HTMLElement).querySelector('.sr-only')).toHaveTextContent(
+      /^Gate at [^.]+\. Person\. \d+ s/,
+    );
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+// ---------- The event player ----------
+
+/** Opens the first result with footage of Gate in the player, with the player's seek and stop stubbed. */
+async function openPlayer(options: Options = {}) {
+  const seek = vi.spyOn(RecordedPlayer.prototype, 'seek').mockResolvedValue(undefined);
+  vi.spyOn(RecordedPlayer.prototype, 'previewSeek').mockResolvedValue(undefined);
+  vi.spyOn(RecordedPlayer.prototype, 'stop').mockImplementation(() => undefined);
+  const rendered = renderSearch({ path: '?camera=gate', ...options });
+  await loaded();
+  const first = firstPlayable();
+  await rendered.user.click(first.open);
+  const dialog = await screen.findByRole('dialog', { name: 'Gate' });
+  await waitFor(() => {
+    expect(seek).toHaveBeenCalledWith(first.start - 5000);
+  });
+  return { ...rendered, ...first, seek, dialog };
+}
+
+test('the scrub bar is a slider over the clip window that the arrows, shift, home and end move', async () => {
+  const { dialog, start, seek, user } = await openPlayer();
+  const slider = within(dialog).getByRole('slider', { name: 'Position in the clip' });
+  const from = start - 5000;
+  expect(slider).toHaveAttribute('aria-valuemin', String(from));
+  expect(slider).toHaveAttribute('aria-valuenow', String(from));
+
+  slider.focus();
+  await user.keyboard('{ArrowRight}');
+  expect(seek).toHaveBeenLastCalledWith(from + 1000);
+  expect(slider).toHaveAttribute('aria-valuenow', String(from + 1000));
+  await user.keyboard('{Shift>}{ArrowRight}{/Shift}');
+  expect(seek).toHaveBeenLastCalledWith(from + 11_000);
+  await user.keyboard('{ArrowLeft}');
+  expect(seek).toHaveBeenLastCalledWith(from + 10_000);
+  await user.keyboard('{End}');
+  expect(seek).toHaveBeenLastCalledWith(Number(slider.getAttribute('aria-valuemax')));
+  await user.keyboard('{Home}');
+  expect(seek).toHaveBeenLastCalledWith(from);
+});
+
+test('the go to start button seeks to the event start, after the pre-roll', async () => {
+  const { dialog, start, seek, user } = await openPlayer();
+
+  await user.click(within(dialog).getByRole('button', { name: "Go to the event's start" }));
+
+  expect(seek).toHaveBeenLastCalledWith(start);
+});
+
+test('a frame step pauses and moves one frame of the sub stream, by the keys too', async () => {
+  const { dialog, start, seek, user, box } = await openPlayer();
+  const pause = vi.spyOn(RecordedPlayer.prototype, 'pause');
+  const devices = await createApiClient({ fetch: box.fetch }).listDevices();
+  const fps = devices
+    .find((device) => device.id === 'gate')
+    ?.streams.find((stream) => stream.role === 'sub')?.frameRate;
+  const frame = fps ? 1000 / fps : 40;
+  const from = start - 5000;
+
+  await user.click(within(dialog).getByRole('button', { name: 'Next frame' }));
+  expect(pause).toHaveBeenCalled();
+  expect(seek).toHaveBeenLastCalledWith(from + frame);
+
+  await user.keyboard(',');
+  expect(seek).toHaveBeenLastCalledWith(from);
+  await user.keyboard('.');
+  expect(seek).toHaveBeenLastCalledWith(from + frame);
+});
+
+test('the speed is remembered by the browser and set on the next player', async () => {
+  window.localStorage.removeItem('bullseye.search.speed');
+  const setRate = vi.spyOn(RecordedPlayer.prototype, 'setRate');
+  const { dialog, user } = await openPlayer();
+
+  await chooseOption('Playback speed', '2×', user);
+
+  expect(setRate).toHaveBeenLastCalledWith(2);
+  expect(window.localStorage.getItem('bullseye.search.speed')).toBe('2');
+  await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+  setRate.mockClear();
+  await user.click(firstPlayable().open);
+  const again = await screen.findByRole('dialog', { name: 'Gate' });
+  expect(within(again).getByRole('combobox', { name: 'Playback speed' })).toHaveTextContent('2×');
+  await waitFor(() => {
+    expect(setRate).toHaveBeenCalledWith(2);
+  });
+  window.localStorage.removeItem('bullseye.search.speed');
+});
+
+test('previous and next go through the result list, older and newer, by the brackets too', async () => {
+  const { dialog, row, user } = await openPlayer();
+  const rows = results();
+  const older = rows[rows.indexOf(row) + 1];
+  if (!older) throw new Error('no older result');
+  const olderAt = `#/live/gate?at=${String(Date.parse(older.querySelector('time')?.getAttribute('datetime') ?? '') - 5000)}`;
+  const link = () =>
+    within(screen.getByRole('dialog')).queryByRole('link', { name: 'Open in timeline' });
+  const first = link()?.getAttribute('href');
+
+  await user.click(within(dialog).getByRole('button', { name: 'Previous event' }));
+  await waitFor(() => {
+    expect(link()?.getAttribute('href')).toBe(olderAt);
+  });
+
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Next event' }));
+  await waitFor(() => {
+    expect(link()?.getAttribute('href')).toBe(first);
+  });
+
+  within(screen.getByRole('dialog')).getByRole('button', { name: 'Previous frame' }).focus();
+  await user.keyboard('[[');
+  await waitFor(() => {
+    expect(link()?.getAttribute('href')).toBe(olderAt);
+  });
+  within(screen.getByRole('dialog')).getByRole('button', { name: 'Previous frame' }).focus();
+  await user.keyboard(']');
+  await waitFor(() => {
+    expect(link()?.getAttribute('href')).toBe(first);
+  });
+});
+
+test('download asks for the clip window as an mp4, is busy meanwhile and saves the file the server named', async () => {
+  let release: (response: Response) => void = () => undefined;
+  const asked: URL[] = [];
+  const created = vi.fn(() => 'blob:clip');
+  Object.assign(URL, { createObjectURL: created, revokeObjectURL: vi.fn() });
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+  const { dialog, start, user } = await openPlayer({
+    clip: (url) => {
+      asked.push(url);
+      return new Promise((resolve) => {
+        release = resolve;
+      });
+    },
+  });
+
+  await user.click(within(dialog).getByRole('button', { name: 'Download clip' }));
+
+  const busy = within(dialog).getByRole('button', { name: 'Preparing the clip' });
+  expect(busy).toHaveAttribute('aria-busy', 'true');
+  const url = asked.at(-1);
+  expect(url?.pathname).toBe('/api/v1/devices/gate/clip');
+  expect(Date.parse(url?.searchParams.get('from') ?? '')).toBe(start - 5000);
+  expect(Date.parse(url?.searchParams.get('to') ?? '')).toBeGreaterThan(start);
+  release(
+    new Response(new Uint8Array([0, 0, 0, 8]), {
+      status: 200,
+      headers: { 'Content-Disposition': 'attachment; filename="gate-2026-10-24-115500.mp4"' },
+    }),
+  );
+  await waitFor(() => {
+    expect(click).toHaveBeenCalled();
+  });
+  const saved = click.mock.contexts.at(-1) as HTMLAnchorElement;
+  expect(saved.download).toBe('gate-2026-10-24-115500.mp4');
+  expect(created).toHaveBeenCalled();
+  expect(within(dialog).getByRole('button', { name: 'Download clip' })).toBeEnabled();
+});
+
+test('a refused download says why', async () => {
+  const { dialog, user } = await openPlayer({
+    clip: () =>
+      Promise.resolve(
+        new Response(JSON.stringify({ title: 'Refused', status: 403 }), {
+          status: 403,
+          headers: { 'Content-Type': 'application/problem+json' },
+        }),
+      ),
+  });
+
+  await user.click(within(dialog).getByRole('button', { name: 'Download clip' }));
+
+  expect(
+    await within(dialog).findByText('You may not download footage of this camera.'),
+  ).toBeInTheDocument();
+});
+
+test('expired footage has no download and the tooltip says why', async () => {
+  vi.spyOn(RecordedPlayer.prototype, 'seek').mockResolvedValue(undefined);
+  const { user } = renderSearch({
+    answer: (_url, body) => {
+      const page = body as { items: { footage: string; event: { cameraId: string | null } }[] };
+      return {
+        ...page,
+        items: page.items.map((hit) =>
+          hit.event.cameraId === null ? hit : { ...hit, footage: 'expired' },
+        ),
+      };
+    },
+  });
+  await loaded();
+  const row = results().find((item) => item.textContent.includes('Footage expired')) as HTMLElement;
+  await user.click(within(row).getByRole('button'));
+
+  const dialog = await screen.findByRole('dialog');
+  const download = within(dialog).getByRole('button', { name: 'Download clip' });
+  expect(download).toBeDisabled();
+  expect(download.parentElement).toHaveAttribute(
+    'title',
+    'The footage of this event was deleted by the retention policy.',
+  );
+});
+
+test('a clip window over thirty minutes has no download and points to a case', async () => {
+  const { dialog } = await openPlayer({
+    answer: (_url, body) => {
+      const page = body as { items: { event: { start: string; end: string | null } }[] };
+      return {
+        ...page,
+        // Forty minutes long and over an hour ago, so that now does not cut the window short.
+        items: page.items.map((hit) => {
+          const start = Date.parse(hit.event.start) - 2 * 3_600_000;
+          return {
+            ...hit,
+            event: {
+              ...hit.event,
+              start: new Date(start).toISOString(),
+              end: new Date(start + 40 * 60_000).toISOString(),
+            },
+          };
+        }),
+      };
+    },
+  });
+
+  const download = within(dialog).getByRole('button', { name: 'Download clip' });
+  expect(download).toBeDisabled();
+  expect(download.parentElement?.getAttribute('title')).toMatch(/at most 30 minutes.*case/);
+});
+
+test('a download under way is abandoned when the player closes or moves on, and nothing is saved', async () => {
+  const signals: AbortSignal[] = [];
+  const releases: ((response: Response) => void)[] = [];
+  Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:clip'), revokeObjectURL: vi.fn() });
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+  const { dialog, user } = await openPlayer({
+    clip: (_url, init) => {
+      if (init?.signal) signals.push(init.signal);
+      return new Promise((resolve) => {
+        releases.push(resolve);
+      });
+    },
+  });
+  const file = () =>
+    new Response(new Uint8Array([0, 0, 0, 8]), {
+      status: 200,
+      headers: { 'Content-Disposition': 'attachment; filename="gate.mp4"' },
+    });
+
+  // Moving to the previous event abandons the first download.
+  await user.click(within(dialog).getByRole('button', { name: 'Download clip' }));
+  await user.click(within(dialog).getByRole('button', { name: 'Previous event' }));
+  expect(signals[0]?.aborted).toBe(true);
+  expect(
+    within(screen.getByRole('dialog')).getByRole('button', { name: 'Download clip' }),
+  ).toBeEnabled();
+
+  // Closing the player abandons the second.
+  await user.click(
+    within(screen.getByRole('dialog')).getByRole('button', { name: 'Download clip' }),
+  );
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
+  expect(signals[1]?.aborted).toBe(true);
+
+  for (const release of releases) release(file());
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(click).not.toHaveBeenCalled();
+});

@@ -311,8 +311,8 @@ test('notifications: a channel toggle is one rail item square, the pair side by 
   const item = await token(page, '--size-rail-item');
   expect(item).toBe(44);
 
-  const bell = await rect(page.getByRole('button', { name: 'Push for Camera goes offline' }));
-  const envelope = await rect(page.getByRole('button', { name: 'E-mail for Camera goes offline' }));
+  const bell = await rect(page.getByRole('button', { name: 'Push for Camera offline' }));
+  const envelope = await rect(page.getByRole('button', { name: 'E-mail for Camera offline' }));
   expect([bell.width, bell.height]).toEqual([item, item]);
   expect([envelope.width, envelope.height]).toEqual([item, item]);
   expect(envelope.x - (bell.x + bell.width)).toBe(await token(page, '--space-1'));

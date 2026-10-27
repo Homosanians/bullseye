@@ -10,6 +10,9 @@
     { "topic": "RuleEngine/LineDetector/Crossed", "source": "onvif_profile_m", "kind": "line_cross", "shape": "pulse", "endAfterSeconds": 10 },
     { "topic": "RuleEngine/FieldDetector/ObjectsInside", "source": "onvif_profile_m", "kind": "intrusion", "shape": "state", "stateProperty": "IsInside" }
   ],
+  "alternates": [
+    { "name": "motion", "topics": ["RuleEngine/CellMotionDetector/Motion", "VideoSource/MotionAlarm"] }
+  ],
   "vendors": [
     { "name": "dahua", "manufacturers": ["dahua"], "rules": [] },
     { "name": "hikvision", "manufacturers": ["hikvision"], "rules": [] },

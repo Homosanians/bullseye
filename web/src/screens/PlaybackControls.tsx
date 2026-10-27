@@ -1,8 +1,12 @@
-import { Maximize, Minimize, Pause, Play } from 'lucide-react';
+import { Maximize, Minimize, Pause, Play, Scissors } from 'lucide-react';
 import { useMemo, useState, type RefObject } from 'react';
+import { usePermissions } from '../api/permissions';
 import type { StreamRole } from '../api/types';
 import { Icon } from '../components/Icon';
-import { AddToCaseButton } from './cases/AddToCaseDialog';
+import { AddedToast, AddToCaseButton } from './cases/AddToCaseDialog';
+import { ClipBar } from './timeline/ClipBar';
+import clipStyles from './timeline/clipBar.module.css';
+import type { RangeSession } from './timeline/useRangeSelect';
 import { SegmentedControl } from '../components/SegmentedControl';
 import type { ZoomStore } from '../video/zoomStore';
 import type { PlaybackState } from '../video/recordedPlayer';
@@ -26,6 +30,7 @@ import {
   type StepDirection,
   type StepId,
 } from './stepping';
+import { StatsButton } from './StatsOverlay';
 import { useFullscreen } from './useFullscreen';
 import { useZoneClock } from './useZoneClock';
 import { ZoomControl } from './ZoomControl';
@@ -79,6 +84,11 @@ export interface PlaybackControlsProps {
   onLive?: () => void;
   /** The camera of the one-camera view: with it, the bar offers "Add to case" (the grid has none). */
   caseCamera?: string;
+  /**
+   * The one-camera view selects clip ranges on its time scale: the Clip button, "Add to case"
+   * and the I and O keys begin one, and its commit bar lies over the picture above this bar.
+   */
+  range?: RangeSession;
 }
 
 /**
@@ -101,8 +111,13 @@ export function PlaybackControls({
   neighbours = null,
   onLive,
   caseCamera,
+  range,
 }: PlaybackControlsProps) {
   const clock = useZoneClock();
+  const { has } = usePermissions();
+  /** Clip ranges here: the one-camera view, for a user who may play back (and so make cases). */
+  const clips = range !== undefined && caseCamera !== undefined && has('playback') ? range : null;
+  const [added, setAdded] = useState<{ caseId: string; title: string } | null>(null);
   const cellAt = useTime(playback.time);
   const at = cellAt ?? fallbackAt;
   const { supported: fullscreen, full, toggle: toggleFull } = useFullscreen(figure);
@@ -169,6 +184,17 @@ export function PlaybackControls({
         if (neighbours?.previous == null) return false;
         playback.jump(neighbours.previous);
         return true;
+      case 'stats':
+        // The Stats button is the one that acts on it.
+        return false;
+      case 'clipStart':
+      case 'clipEnd': {
+        // While a range is selected its commit bar takes I and O (before this map does).
+        if (clips === null || at === null) return false;
+        if (action.type === 'clipStart') clips.startHere(at);
+        else clips.endHere(at);
+        return true;
+      }
     }
   });
 
@@ -201,114 +227,168 @@ export function PlaybackControls({
   };
 
   return (
-    <div className={styles.stageBar} role="toolbar" aria-label={`Controls of ${name}`}>
-      <span className={styles.stageTime}>
-        {/* The widest the time can be is held in hidden text under it (CSS), so it never grows. */}
-        <span className={styles.stageClock} data-widest="00:00:00 MM">
-          {at !== null && <time dateTime={new Date(at).toISOString()}>{clock.clock(at)}</time>}
-        </span>
-        <span className={styles.stagePaused} data-widest="Paused">
-          {paused ? 'Paused' : null}
-        </span>
-      </span>
-      {/* Where there is no picture to pause the place stays, so that the buttons after it never move. */}
-      {picture ? (
-        <button
-          type="button"
-          className={styles.stageButton}
-          aria-label={paused ? 'Play' : 'Pause'}
-          title={paused ? 'Play (Space)' : 'Pause (Space)'}
-          onClick={playback.togglePause}
-        >
-          <Icon icon={paused ? Play : Pause} />
-        </button>
-      ) : (
-        <span className={styles.stageButton} aria-hidden="true" />
+    <>
+      {clips !== null && caseCamera !== undefined && clips.range !== null && (
+        <ClipBar
+          session={clips}
+          clock={clock}
+          cameraId={caseCamera}
+          cameraName={name}
+          stream={playback.role}
+          playheadMs={() => playback.time.value ?? fallbackAt}
+          onAdded={setAdded}
+        />
       )}
-      {stepButton('back')}
-      {stepButton('forward')}
-      <StageMenuButton
-        label={`Playback speed, ${speedText(playback.speed)} (hold or press Up for speeds)`}
-        title={`Playback speed ${speedText(playback.speed)}, click for ${speedText(playback.speed === 1 ? lastSpeed : 1)} ([ slower, ] faster)`}
-        menuLabel="Playback speed"
-        options={SPEEDS.map((each) => ({ value: String(each), label: speedText(each) }))}
-        value={String(playback.speed)}
-        onPress={() => {
-          // A click toggles between normal speed and the last other one.
-          setSpeed(playback.speed === 1 ? lastSpeed : 1);
-        }}
-        onChoose={(picked) => {
-          setSpeed(Number(picked));
-        }}
+      {clips !== null && (
+        <AddedToast
+          added={added}
+          onDismiss={() => {
+            setAdded(null);
+          }}
+        />
+      )}
+      <div
+        className={styles.stageBar}
+        role="toolbar"
+        aria-label={`Controls of ${name}`}
+        data-overlay=""
       >
-        {speedText(playback.speed)}
-      </StageMenuButton>
-      {/* "Download a clip" goes here. */}
-      <span className={styles.stageBarEnd}>
-        {/* The first of the end group, so that the left cluster is as wide as it was and the bar still wraps to two rows at 360 px. */}
-        {caseCamera !== undefined && (
-          <AddToCaseButton
-            cameraId={caseCamera}
-            cameraName={name}
-            playheadMs={at}
-            stream={playback.role}
-            className={styles.stageButton}
-          />
-        )}
-        <ShortcutsHelp mode="playback" />
-        {zoom && <ZoomControl name={name} store={zoom} announce={announce} />}
-        {streams.includes('main') && streams.includes('sub') && (
-          <SegmentedControl
-            label="Picture quality"
-            variant="track"
-            options={[
-              {
-                value: 'sub',
-                label: (
-                  <span
-                    title={lowHere ? undefined : ONLY_HIGH_HERE}
-                    data-only={lowHere ? undefined : ''}
-                  >
-                    LQ
-                  </span>
-                ),
-                ariaLabel: lowHere
-                  ? 'Low quality (sub stream)'
-                  : `Low quality (sub stream), ${ONLY_HIGH_HERE.toLowerCase()}`,
-                disabled: !lowHere,
-              },
-              {
-                value: 'main',
-                label: (
-                  <span
-                    title={highHere ? undefined : ONLY_LOW_HERE}
-                    data-only={highHere ? undefined : ''}
-                  >
-                    HQ
-                  </span>
-                ),
-                ariaLabel: highHere
-                  ? 'High quality (main stream)'
-                  : `High quality (main stream), ${ONLY_LOW_HERE.toLowerCase()}`,
-                disabled: !highHere,
-              },
-            ]}
-            value={playback.role}
-            onChange={onQuality}
-          />
-        )}
-        {fullscreen && (
+        <span className={styles.stageTime}>
+          {/* The widest the time can be is held in hidden text under it (CSS), so it never grows. */}
+          <span className={styles.stageClock} data-widest="00:00:00 MM">
+            {at !== null && <time dateTime={new Date(at).toISOString()}>{clock.clock(at)}</time>}
+          </span>
+          <span className={styles.stagePaused} data-widest="Paused">
+            {paused ? <span>Paused</span> : null}
+          </span>
+        </span>
+        {/* Where there is no picture to pause the place stays, so that the buttons after it never move. */}
+        {picture ? (
           <button
             type="button"
             className={styles.stageButton}
-            aria-label={full ? 'Leave full screen' : 'Full screen'}
-            title={full ? 'Leave full screen' : 'Full screen'}
-            onClick={toggleFull}
+            aria-label={paused ? 'Play' : 'Pause'}
+            title={paused ? 'Play (Space)' : 'Pause (Space)'}
+            onClick={playback.togglePause}
           >
-            <Icon icon={full ? Minimize : Maximize} />
+            <Icon icon={paused ? Play : Pause} />
           </button>
+        ) : (
+          <span className={styles.stageButton} aria-hidden="true" />
         )}
-      </span>
-    </div>
+        {stepButton('back')}
+        {stepButton('forward')}
+        <StageMenuButton
+          label={`Playback speed, ${speedText(playback.speed)} (hold or press Up for speeds)`}
+          title={`Playback speed ${speedText(playback.speed)}, click for ${speedText(playback.speed === 1 ? lastSpeed : 1)} ([ slower, ] faster)`}
+          menuLabel="Playback speed"
+          options={SPEEDS.map((each) => ({ value: String(each), label: speedText(each) }))}
+          value={String(playback.speed)}
+          onPress={() => {
+            // A click toggles between normal speed and the last other one.
+            setSpeed(playback.speed === 1 ? lastSpeed : 1);
+          }}
+          onChoose={(picked) => {
+            setSpeed(Number(picked));
+          }}
+        >
+          {speedText(playback.speed)}
+        </StageMenuButton>
+        <span className={styles.stageBarEnd}>
+          {/*
+           * Clip, then "Add to case": the first of the end group, so that the left cluster is as
+           * wide as it was and the bar still wraps to two rows at 360 px.
+           */}
+          {clips !== null && (
+            <button
+              type="button"
+              className={`${styles.stageButton} ${clipStyles.entry}`}
+              aria-label="Clip"
+              title="Select a clip on the timeline (I, O)"
+              aria-pressed={clips.range !== null}
+              disabled={at === null && clips.range === null}
+              onClick={() => {
+                if (clips.range !== null) clips.cancel();
+                else if (at !== null) clips.enter(at);
+              }}
+            >
+              <Icon icon={Scissors} />
+            </button>
+          )}
+          {caseCamera !== undefined && (
+            <AddToCaseButton
+              cameraId={caseCamera}
+              cameraName={name}
+              playheadMs={at}
+              stream={playback.role}
+              className={styles.stageButton}
+              onSelect={
+                clips !== null
+                  ? () => {
+                      // With a range on the scale, the range goes to a case; else a range begins.
+                      if (clips.range !== null) clips.ask();
+                      else if (at !== null) clips.enter(at);
+                    }
+                  : undefined
+              }
+            />
+          )}
+          {zoom !== undefined && <StatsButton mode="playback" />}
+          <ShortcutsHelp mode="playback" />
+          {zoom && <ZoomControl name={name} store={zoom} announce={announce} />}
+          {streams.includes('main') && streams.includes('sub') && (
+            <SegmentedControl
+              label="Picture quality"
+              variant="track"
+              options={[
+                {
+                  value: 'sub',
+                  label: (
+                    <span
+                      title={lowHere ? undefined : ONLY_HIGH_HERE}
+                      data-only={lowHere ? undefined : ''}
+                    >
+                      LQ
+                    </span>
+                  ),
+                  ariaLabel: lowHere
+                    ? 'Low quality (sub stream)'
+                    : `Low quality (sub stream), ${ONLY_HIGH_HERE.toLowerCase()}`,
+                  disabled: !lowHere,
+                },
+                {
+                  value: 'main',
+                  label: (
+                    <span
+                      title={highHere ? undefined : ONLY_LOW_HERE}
+                      data-only={highHere ? undefined : ''}
+                    >
+                      HQ
+                    </span>
+                  ),
+                  ariaLabel: highHere
+                    ? 'High quality (main stream)'
+                    : `High quality (main stream), ${ONLY_LOW_HERE.toLowerCase()}`,
+                  disabled: !highHere,
+                },
+              ]}
+              value={playback.role}
+              onChange={onQuality}
+            />
+          )}
+          {fullscreen && (
+            <button
+              type="button"
+              className={styles.stageButton}
+              aria-label={full ? 'Leave full screen' : 'Full screen'}
+              title={full ? 'Leave full screen' : 'Full screen'}
+              onClick={toggleFull}
+            >
+              <Icon icon={full ? Minimize : Maximize} />
+            </button>
+          )}
+        </span>
+      </div>
+    </>
   );
 }

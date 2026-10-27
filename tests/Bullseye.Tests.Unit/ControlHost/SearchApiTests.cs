@@ -1,0 +1,539 @@
+using System.Diagnostics.Metrics;
+using System.Net;
+using System.Text.Json;
+using Bullseye.Contracts.Media;
+using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Host.Store;
+using Bullseye.Tests.Unit.Search;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Bullseye.Tests.Unit.ControlHost;
+
+public sealed class SearchApiTests
+{
+    private static readonly string[] ViewerNames = ["admin", "viewer-all", "viewer-gate", "live-gate", "viewer-except-yard"];
+
+    public static IEnumerable<object[]> Viewers => ViewerNames.Select(name => new object[] { name });
+
+    private static ScopedUser? ViewerOf(string name) => name switch
+    {
+        "admin" => null,
+        "viewer-all" => new ScopedUser("val", Role.Viewer, PermissionRules.Preset(AccessLevel.ViewOnly), CameraScope.All, CameraScope.None),
+        "viewer-gate" => ScopedUser.ViewOnly("vig", "gate"),
+        "live-gate" => ScopedUser.LiveOnly("lig", "gate"),
+        "viewer-except-yard" => new ScopedUser("vey", Role.Viewer, PermissionRules.Preset(AccessLevel.ViewOnly), CameraScope.AllExcept("yard"), CameraScope.None),
+        _ => throw new ArgumentOutOfRangeException(nameof(name)),
+    };
+
+    private static async Task<ControlHostFixture> HostAsync(string viewer, bool seed = true, Action<IServiceCollection>? services = null)
+    {
+        ControlHostFixture host = await ControlHostFixture.StartAsync(services);
+        if (ViewerOf(viewer) is { } scoped)
+        {
+            await scoped.SignInAsync(host, host.Client);
+        }
+        else
+        {
+            await host.SignInAsync();
+        }
+
+        if (seed)
+        {
+            EventLogSeed.Fill(host.Events);
+        }
+
+        return host;
+    }
+
+    private static async Task<JsonElement> GetAsync(ControlHostFixture host, string path)
+    {
+        using HttpResponseMessage response = await host.Client.GetAsync(path);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.Clone();
+    }
+
+    private static string[] Ids(JsonElement page, bool hits = true) =>
+        [.. page.GetProperty("items").EnumerateArray().Select(item => (hits ? item.GetProperty("event") : item).GetProperty("id").GetString()!)];
+
+    /// <summary>Every id of a search, following <c>next</c>.</summary>
+    private static async Task<List<string>> SearchAllAsync(ControlHostFixture host, string query, int limit)
+    {
+        List<string> ids = [];
+        string? before = null;
+        for (int guard = 0; guard < 5_000; guard++)
+        {
+            string path = $"api/v1/search/events?limit={limit}" + (query.Length > 0 ? "&" + query : string.Empty) + (before is null ? string.Empty : "&before=" + before);
+            JsonElement page = await GetAsync(host, path);
+            ids.AddRange(Ids(page));
+            if (!page.TryGetProperty("next", out JsonElement next))
+            {
+                return ids;
+            }
+
+            before = next.GetString();
+        }
+
+        throw new InvalidOperationException("A search never ended.");
+    }
+
+    /// <summary>Every id of the event list, as the Logs screen reads it: by <c>next</c>, or by the last id of a full page.</summary>
+    private static async Task<List<string>> ListAllAsync(ControlHostFixture host, int limit)
+    {
+        List<string> ids = [];
+        string? before = null;
+        for (int guard = 0; guard < 5_000; guard++)
+        {
+            JsonElement page = await GetAsync(host, $"api/v1/events?limit={limit}" + (before is null ? string.Empty : "&before=" + before));
+            string[] items = Ids(page, hits: false);
+            ids.AddRange(items);
+            if (page.TryGetProperty("next", out JsonElement next))
+            {
+                before = next.GetString();
+            }
+            else if (items.Length == limit)
+            {
+                before = items[^1];
+            }
+            else
+            {
+                return ids;
+            }
+        }
+
+        throw new InvalidOperationException("A list never ended.");
+    }
+
+    private static BoxEvent Raise(ControlHostFixture host, string source, string kind, string? camera, DateTimeOffset start, DateTimeOffset? end, Dictionary<string, string>? data = null)
+    {
+        var made = new BoxEvent(EventIds.Prefix(start) + Guid.NewGuid().ToString("N")[..16], source, kind, camera, EventSeverity.Info, start, end, "m", data ?? []);
+        host.Events.Insert(made);
+        return made;
+    }
+
+    [Theory]
+    [MemberData(nameof(Viewers))]
+    public async Task For_every_user_of_the_matrix_search_returns_exactly_the_detections_the_event_list_returns(string viewer)
+    {
+        await using ControlHostFixture host = await HostAsync(viewer);
+        using var readings = new MeterReadings(host.Services.GetRequiredService<Meter>());
+
+        List<string> listed = await DetectionsListedAsync(host, 500);
+        List<string> found = await SearchAllAsync(host, string.Empty, 200);
+
+        Assert.NotEmpty(listed);
+        Assert.Equal(listed, found);
+        Assert.Equal(0, readings.Sum("bullseye.search.events.guard_dropped"));
+    }
+
+    [Fact]
+    public async Task The_guard_drops_nothing_for_any_viewer_of_the_matrix()
+    {
+        foreach (object[] viewer in Viewers)
+        {
+            await using ControlHostFixture host = await HostAsync((string)viewer[0]);
+            using var readings = new MeterReadings(host.Services.GetRequiredService<Meter>());
+
+            foreach (string query in new[] { string.Empty, "source=system", "camera=gate", "type=onvif_profile_m.person", "source=onvif_profile_t&source=system" })
+            {
+                await SearchAllAsync(host, query, 50);
+            }
+
+            Assert.Equal(0, readings.Sum("bullseye.search.events.guard_dropped"));
+        }
+    }
+
+    [Fact]
+    public async Task Each_result_carries_its_cameras_effective_pre_roll_and_post_roll()
+    {
+        await using ControlHostFixture host = await HostAsync("admin");
+        var settings = host.Services.GetRequiredService<SettingsStore>();
+        Assert.True(settings.SaveGlobal(new SettingsLayer { PreRoll = TimeSpan.FromSeconds(7), PostRoll = TimeSpan.FromSeconds(12) }).IsSaved);
+        MediaLinkTests.AddCamera(host, "gate");
+        Assert.True(settings.SaveCamera("gate", new SettingsLayer { PreRoll = TimeSpan.FromSeconds(2) }).IsSaved);
+
+        JsonElement page = await GetAsync(host, "api/v1/search/events?limit=200");
+
+        JsonElement[] items = [.. page.GetProperty("items").EnumerateArray()];
+        static string? Camera(JsonElement item) => item.GetProperty("event").GetProperty("cameraId").GetString();
+        static (long, long) Rolls(JsonElement item) => (item.GetProperty("preRollMs").GetInt64(), item.GetProperty("postRollMs").GetInt64());
+        Assert.Contains(items, item => Camera(item) == "gate");
+        Assert.Contains(items, item => Camera(item) is not null and not "gate");
+        Assert.All(items.Where(item => Camera(item) == "gate"), item => Assert.Equal((2_000L, 12_000L), Rolls(item)));
+        Assert.All(items.Where(item => Camera(item) is not null and not "gate"), item => Assert.Equal((7_000L, 12_000L), Rolls(item)));
+    }
+
+    [Fact]
+    public async Task A_type_filter_matches_its_source_only()
+    {
+        await using ControlHostFixture host = await HostAsync("admin");
+
+        JsonElement page = await GetAsync(host, "api/v1/search/events?limit=200&type=onvif_profile_m.person");
+
+        JsonElement[] items = [.. page.GetProperty("items").EnumerateArray()];
+        Assert.NotEmpty(items);
+        Assert.All(items, item =>
+        {
+            Assert.Equal("onvif_profile_m", item.GetProperty("event").GetProperty("source").GetString());
+            Assert.Equal("person", item.GetProperty("event").GetProperty("kind").GetString());
+        });
+
+        // Both sources have `person`: the other one is left out on purpose, and is found by its own pair.
+        Assert.NotEmpty(await SearchAllAsync(host, "type=onvif_profile_t.person", 200));
+    }
+
+    [Fact]
+    public async Task A_source_filter_matches_every_kind_of_that_source_and_no_other()
+    {
+        await using ControlHostFixture host = await HostAsync("admin");
+        IReadOnlyList<BoxEvent> all = await AllEventsAsync(host);
+
+        List<string> found = await SearchAllAsync(host, "source=onvif_profile_t", 200);
+
+        Assert.Equal(all.Where(e => e.Source == "onvif_profile_t" && EventLogSeed.IsDetection(e)).Select(e => e.Id), found);
+        Assert.Contains(found, id => all.Single(e => e.Id == id).Kind == EventLogSeed.VendorKind);
+    }
+
+    [Fact]
+    public async Task Cameras_and_types_combine_as_and_and_types_and_sources_as_or()
+    {
+        await using ControlHostFixture host = await HostAsync("admin");
+        IReadOnlyList<BoxEvent> all = await AllEventsAsync(host);
+
+        List<string> cameraAndType = await SearchAllAsync(host, "camera=gate&type=onvif_profile_m.person&type=onvif_profile_t.motion", 200);
+        List<string> typeOrSource = await SearchAllAsync(host, "source=onvif_profile_m&type=onvif_profile_t.motion", 200);
+
+        Assert.Equal(all.Where(e => e.CameraId == "gate" && ((e.Source == "onvif_profile_m" && e.Kind == "person") || (e.Source == "onvif_profile_t" && e.Kind == "motion"))).Select(e => e.Id), cameraAndType);
+        Assert.Equal(all.Where(e => e.Source == "onvif_profile_m" || (e.Source == "onvif_profile_t" && e.Kind == "motion")).Select(e => e.Id), typeOrSource);
+    }
+
+    [Fact]
+    public async Task A_camera_outside_the_scope_named_in_the_query_answers_like_an_unknown_camera()
+    {
+        await using ControlHostFixture host = await HostAsync("viewer-gate");
+
+        string outside = await host.Client.GetStringAsync("api/v1/search/events?camera=yard");
+        string unknown = await host.Client.GetStringAsync("api/v1/search/events?camera=nosuchcamera");
+        string both = await host.Client.GetStringAsync("api/v1/search/events?camera=yard&camera=nosuchcamera");
+
+        Assert.Equal("{\"items\":[],\"total\":{\"count\":0,\"more\":false}}", outside);
+        Assert.Equal(outside, unknown);
+        Assert.Equal(outside, both);
+    }
+
+    [Fact]
+    public async Task The_count_counts_only_rows_the_user_may_see()
+    {
+        await using ControlHostFixture host = await HostAsync("viewer-gate");
+        IReadOnlyList<BoxEvent> all = await AllEventsAsync(host);
+        int visible = all.Count(e => e.CameraId == "gate" && EventLogSeed.IsDetection(e));
+
+        JsonElement first = await GetAsync(host, "api/v1/search/events?limit=5");
+        JsonElement second = await GetAsync(host, $"api/v1/search/events?limit=5&before={first.GetProperty("next").GetString()}");
+
+        Assert.Equal(visible, first.GetProperty("total").GetProperty("count").GetInt32());
+        Assert.False(first.GetProperty("total").GetProperty("more").GetBoolean());
+        Assert.False(second.TryGetProperty("total", out _));
+    }
+
+    [Fact]
+    public async Task The_count_stops_at_a_thousand_and_says_there_are_more()
+    {
+        await using ControlHostFixture host = await HostAsync("admin");
+
+        JsonElement first = await GetAsync(host, "api/v1/search/events?limit=5");
+
+        Assert.Equal(1000, first.GetProperty("total").GetProperty("count").GetInt32());
+        Assert.True(first.GetProperty("total").GetProperty("more").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Events_of_a_deleted_camera_are_found_exactly_when_the_event_list_shows_them()
+    {
+        await using ControlHostFixture host = await HostAsync("viewer-except-yard", seed: false);
+        EventLogSeed.Fill(host.Events, count: 300);
+        BoxEvent gone = Raise(host, "onvif_profile_m", "person", "deleted-camera", EventLogSeed.Now.AddHours(-1), EventLogSeed.Now.AddHours(-1).AddSeconds(5));
+
+        List<string> listed = await DetectionsListedAsync(host, 500);
+        List<string> found = await SearchAllAsync(host, string.Empty, 50);
+
+        Assert.Contains(gone.Id, listed);
+        Assert.Equal(listed, found);
+        Assert.Contains(gone.Id, await SearchAllAsync(host, "camera=deleted-camera", 50));
+    }
+
+    [Theory]
+    [MemberData(nameof(EventLogSeed.ShapeNames), MemberType = typeof(EventLogSeed))]
+    public async Task Paging_through_every_shape_returns_each_visible_row_once(string shapeName)
+    {
+        EventLogSeed.Shape shape = EventLogSeed.ShapeOf(shapeName);
+        await using ControlHostFixture host = await HostAsync("admin", seed: false);
+        IReadOnlyList<BoxEvent> seeded = EventLogSeed.Fill(host.Events);
+        // Search finds detections only: the server's own events of a shape (a whole `source=system`) are dropped.
+        string[] expected = [.. seeded.Where(e => shape.Matches(e) && EventLogSeed.IsDetection(e)).Select(e => e.Id)];
+
+        List<string> pages = await SearchAllAsync(host, shape.Query, 7);
+        List<string> full = await SearchAllAsync(host, shape.Query, 200);
+
+        Assert.Equal(pages.Count, pages.Distinct().Count());
+        Assert.Equal(expected, pages);
+        Assert.Equal(expected, full);
+    }
+
+    [Fact]
+    public async Task A_search_never_finds_a_camera_status_report_even_when_it_is_asked_for()
+    {
+        await using ControlHostFixture host = await HostAsync("admin", seed: false);
+        DateTimeOffset at = host.Time.GetUtcNow().AddHours(-1);
+        BoxEvent motion = Raise(host, CameraEventSources.ProfileT, CameraEventKinds.Motion, "gate", at, at.AddSeconds(5));
+        Raise(host, CameraEventSources.ProfileT, "vendor.Monitoring/OperatingTime/LastReboot", "gate", at.AddMinutes(1), at.AddMinutes(1).AddSeconds(1));
+        BoxEvent person = Raise(host, CameraEventSources.ProfileM, "person", "gate", at.AddMinutes(2), at.AddMinutes(2).AddSeconds(5));
+
+        // The default is the camera's alarms and analytics.
+        Assert.Equal([person.Id, motion.Id], await SearchAllAsync(host, string.Empty, 50));
+        // An old address that names a status report drops it: alone, it is the default; with others, they are searched.
+        Assert.Equal([person.Id, motion.Id], await SearchAllAsync(host, "type=onvif_profile_t.vendor.Monitoring/OperatingTime/LastReboot", 50));
+        Assert.Equal([motion.Id], await SearchAllAsync(host, "type=onvif_profile_t.vendor.Monitoring/OperatingTime/LastReboot&type=onvif_profile_t.motion", 50));
+        // A whole source is its alarms.
+        Assert.Equal([motion.Id], await SearchAllAsync(host, "source=onvif_profile_t", 50));
+    }
+
+    [Fact]
+    public async Task A_source_that_holds_only_status_reports_finds_nothing()
+    {
+        await using ControlHostFixture host = await HostAsync("admin", seed: false);
+        DateTimeOffset at = host.Time.GetUtcNow().AddHours(-1);
+        Raise(host, CameraEventSources.ProfileT, "vendor.Monitoring/ProcessorUsage", "gate", at, at.AddSeconds(1));
+        Raise(host, CameraEventSources.ProfileT, "vendor.Monitoring/OperatingTime/LastReboot", "gate", at.AddMinutes(1), null);
+        Raise(host, CameraEventSources.ProfileM, "person", "gate", at.AddMinutes(2), at.AddMinutes(2).AddSeconds(5));
+
+        Assert.Empty(await SearchAllAsync(host, "source=onvif_profile_t", 50));
+    }
+
+    [Theory]
+    [InlineData("viewer-gate")]
+    [InlineData("admin")]
+    public async Task The_server_own_events_are_never_found_by_anyone_even_when_an_address_names_them(string who)
+    {
+        await using ControlHostFixture host = await HostAsync(who, seed: false);
+        DateTimeOffset at = host.Time.GetUtcNow().AddHours(-1);
+        Raise(host, EventSources.System, SystemEventKinds.RecorderUnreachable, null, at, null);
+        Raise(host, EventSources.System, SystemEventKinds.StorageProblem, null, at.AddMinutes(1), null);
+        Raise(host, EventSources.System, SystemEventKinds.CameraOffline, "gate", at.AddMinutes(2), null);
+        BoxEvent person = Raise(host, CameraEventSources.ProfileM, "person", "gate", at.AddMinutes(3), at.AddMinutes(3).AddSeconds(5));
+
+        Assert.Equal([person.Id], await SearchAllAsync(host, string.Empty, 50));
+        Assert.Equal([person.Id], await SearchAllAsync(host, "camera=gate", 50));
+        // An old address that names them drops them, whole source or one kind: what is left is searched.
+        Assert.Equal([person.Id], await SearchAllAsync(host, "source=system", 50));
+        Assert.Equal([person.Id], await SearchAllAsync(host, "type=system.recorder_unreachable", 50));
+        Assert.Equal([person.Id], await SearchAllAsync(host, "source=system&type=onvif_profile_m.person", 50));
+        Assert.Empty(await SearchAllAsync(host, "source=system&type=onvif_profile_t.motion", 50));
+    }
+
+    [Fact]
+    public async Task A_log_of_server_events_only_finds_nothing()
+    {
+        await using ControlHostFixture host = await HostAsync("admin", seed: false);
+        DateTimeOffset at = host.Time.GetUtcNow().AddHours(-1);
+        Raise(host, EventSources.System, SystemEventKinds.StorageProblem, null, at, null);
+
+        JsonElement page = await GetAsync(host, "api/v1/search/events");
+
+        Assert.Empty(Ids(page));
+        Assert.Equal(0, page.GetProperty("total").GetProperty("count").GetInt32());
+    }
+
+    [Fact]
+    public async Task A_hit_that_ended_before_the_footage_is_expired_one_inside_it_is_available_and_an_open_one_never_is_expired()
+    {
+        await using ControlHostFixture host = await HostAsync("admin", seed: false);
+        DateTimeOffset now = host.Time.GetUtcNow();
+        long oldest = now.AddHours(-2).ToUnixTimeMilliseconds();
+        host.Media.Extent = _ => new ExtentReply
+        {
+            Streams =
+            {
+                new StreamExtent { Role = StreamRole.Sub, Range = new TimeRange { StartUnixMs = oldest, EndUnixMs = now.ToUnixTimeMilliseconds() } },
+                new StreamExtent { Role = StreamRole.Main, Range = new TimeRange { StartUnixMs = oldest + 3_600_000, EndUnixMs = now.ToUnixTimeMilliseconds() } },
+            },
+        };
+        BoxEvent old = Raise(host, "onvif_profile_m", "person", "gate", now.AddHours(-5), now.AddHours(-3));
+        BoxEvent inside = Raise(host, "onvif_profile_m", "person", "gate", now.AddHours(-1), now.AddMinutes(-59));
+        BoxEvent crossing = Raise(host, "onvif_profile_m", "person", "gate", now.AddHours(-3), now.AddHours(-1));
+        BoxEvent open = Raise(host, "onvif_profile_t", "motion", "gate", now.AddHours(-6), null);
+
+        JsonElement page = await GetAsync(host, "api/v1/search/events");
+
+        Dictionary<string, string> footage = page.GetProperty("items").EnumerateArray().ToDictionary(item => item.GetProperty("event").GetProperty("id").GetString()!, item => item.GetProperty("footage").GetString()!);
+        Assert.Equal("expired", footage[old.Id]);
+        Assert.Equal("available", footage[inside.Id]);
+        Assert.Equal("available", footage[crossing.Id]);
+        Assert.Equal("available", footage[open.Id]);
+
+        // A camera without any footage: what ended is expired, what has not ended is not.
+        host.Time.Advance(TimeSpan.FromMinutes(1));
+        host.Media.Extent = _ => new ExtentReply();
+        JsonElement none = await GetAsync(host, "api/v1/search/events");
+        Dictionary<string, string> without = none.GetProperty("items").EnumerateArray().ToDictionary(item => item.GetProperty("event").GetProperty("id").GetString()!, item => item.GetProperty("footage").GetString()!);
+        Assert.Equal("expired", without[inside.Id]);
+        Assert.Equal("available", without[open.Id]);
+    }
+
+    [Fact]
+    public async Task A_user_without_playback_on_the_camera_gets_not_allowed_for_its_events()
+    {
+        await using ControlHostFixture host = await HostAsync("live-gate", seed: false);
+        DateTimeOffset now = host.Time.GetUtcNow();
+        Raise(host, "onvif_profile_m", "person", "gate", now.AddHours(-1), now.AddMinutes(-59));
+        bool asked = false;
+        host.Media.Extent = _ =>
+        {
+            asked = true;
+            return new ExtentReply();
+        };
+
+        JsonElement page = await GetAsync(host, "api/v1/search/events");
+
+        Assert.Equal("not-allowed", page.GetProperty("items")[0].GetProperty("footage").GetString());
+        Assert.False(asked);
+    }
+
+    [Fact]
+    public async Task Search_answers_while_the_media_core_is_away()
+    {
+        await using ControlHostFixture host = await HostAsync("admin", seed: false);
+        DateTimeOffset now = host.Time.GetUtcNow();
+        BoxEvent one = Raise(host, "onvif_profile_m", "person", "gate", now.AddHours(-1), now.AddMinutes(-59));
+        host.Media.Down = true;
+
+        JsonElement page = await GetAsync(host, "api/v1/search/events");
+
+        Assert.Equal([one.Id], Ids(page));
+        Assert.Equal("unknown", page.GetProperty("items")[0].GetProperty("footage").GetString());
+
+        // Kept for 5 s only: when the core is back, the next search after that knows.
+        host.Media.Down = false;
+        host.Time.Advance(TimeSpan.FromSeconds(6));
+        host.Media.Extent = _ => new ExtentReply();
+        Assert.Equal("expired", (await GetAsync(host, "api/v1/search/events")).GetProperty("items")[0].GetProperty("footage").GetString());
+    }
+
+    [Fact]
+    public async Task Details_come_from_the_documented_data_keys_and_a_confidence_out_of_range_is_left_out()
+    {
+        await using ControlHostFixture host = await HostAsync("admin", seed: false);
+        DateTimeOffset now = host.Time.GetUtcNow();
+        BoxEvent good = Raise(host, "onvif_profile_m", "person", "gate", now.AddHours(-2), now.AddHours(-2).AddSeconds(5), new() { ["rule"] = "Fence", ["objectClass"] = "person", ["confidence"] = "0.75", ["timeSource"] = "camera" });
+        BoxEvent bad = Raise(host, "onvif_profile_m", "person", "gate", now.AddHours(-1), now.AddHours(-1).AddSeconds(5), new() { ["confidence"] = "1.5", ["timeSource"] = "guess" });
+        BoxEvent none = Raise(host, "onvif_profile_t", "motion", "gate", now.AddMinutes(-30), now.AddMinutes(-29), new() { ["confidence"] = "high" });
+
+        JsonElement page = await GetAsync(host, "api/v1/search/events");
+
+        Dictionary<string, JsonElement> details = page.GetProperty("items").EnumerateArray().ToDictionary(item => item.GetProperty("event").GetProperty("id").GetString()!, item => item.GetProperty("details"));
+        Assert.Equal(["rule", "objectClass", "confidence", "timeSource"], details[good.Id].EnumerateObject().Select(p => p.Name));
+        Assert.Equal(("Fence", "person", 0.75, "camera"), (details[good.Id].GetProperty("rule").GetString(), details[good.Id].GetProperty("objectClass").GetString(), details[good.Id].GetProperty("confidence").GetDouble(), details[good.Id].GetProperty("timeSource").GetString()));
+        Assert.All(new[] { bad.Id, none.Id }, id =>
+        {
+            Assert.Equal(JsonValueKind.Null, details[id].GetProperty("confidence").ValueKind);
+            Assert.Equal(JsonValueKind.Null, details[id].GetProperty("timeSource").ValueKind);
+            Assert.Equal(JsonValueKind.Null, details[id].GetProperty("rule").ValueKind);
+        });
+    }
+
+    [Theory]
+    [InlineData("camera=Gate", "camera", "Must be a camera id.")]
+    [InlineData("camera=a%20b", "camera", "Must be a camera id.")]
+    [InlineData("type=person", "type", "Must be a source and a kind, such as onvif_profile_m.person.")]
+    [InlineData("type=.person", "type", "Must be a source and a kind, such as onvif_profile_m.person.")]
+    [InlineData("type=onvif_profile_m.", "type", "Must be a source and a kind, such as onvif_profile_m.person.")]
+    [InlineData("from=yesterday", "from", "from must be a time such as 2026-10-13T08:00:00Z.")]
+    [InlineData("to=soon", "to", "to must be a time such as 2026-10-13T08:00:00Z.")]
+    [InlineData("limit=0", "limit", "Must be a whole number from 1 to 200.")]
+    [InlineData("limit=201", "limit", "Must be a whole number from 1 to 200.")]
+    [InlineData("limit=many", "limit", "Must be a whole number from 1 to 200.")]
+    [InlineData("limit=-1", "limit", "Must be a whole number from 1 to 200.")]
+    [InlineData("from=2026-10-13T08:00:00Z&to=2026-10-13T07:00:00Z", "to", "Must be after from.")]
+    [InlineData("from=2026-10-13T08:00:00Z&to=2026-10-13T08:00:00Z", "to", "Must be after from.")]
+    public async Task Bad_parameters_are_422_with_the_contract_wording(string query, string field, string message)
+    {
+        await using ControlHostFixture host = await HostAsync("admin", seed: false);
+
+        await AssertInvalidAsync(host, query, field, message);
+    }
+
+    [Fact]
+    public async Task More_cameras_or_types_than_the_limit_are_422()
+    {
+        await using ControlHostFixture host = await HostAsync("admin", seed: false);
+
+        await AssertInvalidAsync(host, string.Join('&', Enumerable.Range(0, 65).Select(i => $"camera=cam-{i}")), "camera", "At most 64 cameras.");
+        await AssertInvalidAsync(host, string.Join('&', Enumerable.Range(0, 65).Select(i => $"type=onvif_profile_m.k{i}")), "type", "At most 64 types.");
+        await AssertInvalidAsync(host, string.Join('&', Enumerable.Range(0, 65).Select(i => $"source=s{i}")), "source", "At most 64 sources.");
+        await AssertInvalidAsync(host, "before=" + new string('a', 65), "before", "Must be an event id.");
+        using HttpResponseMessage fine = await host.Client.GetAsync("api/v1/search/events?" + string.Join('&', Enumerable.Range(0, 64).Select(i => $"camera=cam-{i}")));
+        Assert.Equal(HttpStatusCode.OK, fine.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_request_without_a_session_is_refused()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+
+        using HttpResponseMessage response = await host.Client.GetAsync("api/v1/search/events");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task The_answer_carries_server_timing()
+    {
+        await using ControlHostFixture host = await HostAsync("admin", seed: false);
+
+        using HttpResponseMessage response = await host.Client.GetAsync("api/v1/search/events");
+
+        Assert.True(response.Headers.TryGetValues("Server-Timing", out IEnumerable<string>? values));
+        Assert.Matches(@"^search;dur=\d+(\.\d)?$", Assert.Single(values));
+    }
+
+    [Fact]
+    public async Task No_log_line_holds_a_filter_value()
+    {
+        await using ControlHostFixture host = await HostAsync("admin", seed: false);
+        Raise(host, "onvif_profile_m", "person", "front-gate", host.Time.GetUtcNow().AddHours(-1), host.Time.GetUtcNow().AddMinutes(-59));
+
+        await GetAsync(host, "api/v1/search/events?camera=front-gate&type=onvif_profile_m.person");
+        await GetAsync(host, "api/v1/search/events?source=onvif_profile_m&from=2026-10-12T00:00:00Z");
+
+        // What the box writes: the production rules keep Microsoft's own categories at Warning and above, and its "Request starting"
+        // line (which holds the query string) is Information, so it is not written there. The fixture captures every line; this keeps what production would.
+        string text = string.Join('\n', host.Logs.Lines
+            .Where(line => !line.Category.StartsWith("Microsoft", StringComparison.Ordinal) || line.Level >= Microsoft.Extensions.Logging.LogLevel.Warning)
+            .Select(line => line.ToString()));
+        Assert.NotEmpty(host.Logs.Lines);
+        Assert.DoesNotContain("front-gate", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("person", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("onvif_profile_m", text, StringComparison.Ordinal);
+    }
+
+    private static async Task AssertInvalidAsync(ControlHostFixture host, string query, string field, string message)
+    {
+        using HttpResponseMessage response = await host.Client.GetAsync("api/v1/search/events?" + query);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        JsonElement problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
+        Assert.Equal("urn:bullseye:problem:validation", problem.GetProperty("type").GetString());
+        Assert.Contains(problem.GetProperty("errors").EnumerateArray(), error => error.GetProperty("path").GetString() == field && error.GetProperty("message").GetString() == message);
+    }
+
+    /// <summary>Everything in the log, newest first, read as an admin would through the store (the seeded mix plus anything raised).</summary>
+    /// <summary>The ids of the event list (what Logs shows the user) that are detections, the only rows a search finds.</summary>
+    private static async Task<List<string>> DetectionsListedAsync(ControlHostFixture host, int limit)
+    {
+        Dictionary<string, BoxEvent> byId = (await AllEventsAsync(host)).ToDictionary(e => e.Id, StringComparer.Ordinal);
+        return [.. (await ListAllAsync(host, limit)).Where(id => EventLogSeed.IsDetection(byId[id]))];
+    }
+
+    private static Task<IReadOnlyList<BoxEvent>> AllEventsAsync(ControlHostFixture host) =>
+        Task.FromResult(host.Events.List(new Bullseye.Control.Host.Store.EventQuery(null, null, null, null, null, null, 10_000)));
+}

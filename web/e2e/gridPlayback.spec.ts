@@ -53,7 +53,7 @@ test('a past time on the grid’s scroller puts every tile in Playback at the sa
   await expect(page.getByRole('heading', { level: 2, name: 'Gate' })).toBeVisible();
   await expect(page.locator('figure[data-device="gate"]')).toHaveAttribute('data-mode', 'playback');
 
-  await page.getByRole('button', { name: 'Back to all cameras' }).click();
+  await page.keyboard.press('Escape');
   await expect(page).toHaveURL(/#\/live\?at=\d+$/);
   await expect(tiles(page).first()).toHaveAttribute('data-mode', 'playback');
 
@@ -104,6 +104,17 @@ test('pause and speed are one control for the whole grid', async ({ page }) => {
   await expect(bar.getByText('Paused', { exact: true })).toBeVisible();
   // Pausing moves nothing: the Play button, the badge and the rest are where they were.
   await expectBoxesKept(boxes, before);
+  // The word sits in the capsule beside the time, on its line: it was once on a second line of
+  // the capsule, half out of it, over its bottom right corner.
+  const capsule = await bar.locator('> *').first().boundingBox();
+  const time = await bar.locator('time').boundingBox();
+  const word = await bar.getByText('Paused', { exact: true }).boundingBox();
+  if (!capsule || !time || !word) throw new Error('The capsule, the time or the word has no box.');
+  expect(word.y).toBeGreaterThanOrEqual(capsule.y);
+  expect(word.y + word.height).toBeLessThanOrEqual(capsule.y + capsule.height);
+  expect(word.x).toBeGreaterThanOrEqual(time.x + time.width);
+  expect(word.x + word.width).toBeLessThanOrEqual(capsule.x + capsule.width);
+  expect(Math.abs(word.y + word.height / 2 - (time.y + time.height / 2))).toBeLessThanOrEqual(2);
   await bar.getByRole('button', { name: 'Play', exact: true }).click();
   await expect(bar.getByRole('button', { name: 'Pause' })).toBeVisible();
   await expectBoxesKept(boxes, before);
@@ -137,7 +148,7 @@ test('the Recordings item opens the camera last watched, and the grid after none
 }) => {
   await page.goto('./#/live/yard');
   await expect(page.getByRole('heading', { level: 2, name: 'Yard' })).toBeVisible();
-  await page.getByRole('button', { name: 'Back to all cameras' }).click();
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Live' }).click();
 
   await page
     .getByRole('navigation', { name: 'Main' })

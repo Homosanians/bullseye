@@ -42,6 +42,13 @@ async function later(ms: number) {
   });
 }
 
+/** The Live item of the rail or the bottom bar: a link to `#/live`. */
+function goToLive() {
+  act(() => {
+    window.location.hash = '#/live';
+  });
+}
+
 /** The live area as the shell gives it its path. */
 function LiveRoute() {
   const hash = useSyncExternalStore(subscribe, () => window.location.hash);
@@ -99,8 +106,18 @@ function renderRoute(options: { two?: boolean } = {}) {
   return { ...view, sockets, sources, socketOf, gatePlays };
 }
 
+/**
+ * Puts the timeouts on the fake clock that advances 20 ms for each 20 ms tick it gets, not for
+ * each 20 ms that passed: on a machine that is busy, the three seconds after which a switch is
+ * called slow (or a first frame late) do not pass while the test is merely waiting for the machine.
+ */
+function freezeTimeouts() {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+}
+
 test('a tile switched to main keeps its picture: the sub socket stays open while main comes', async () => {
-  const user = userEvent.setup();
+  freezeTimeouts();
+  const user = userEvent.setup({ delay: null });
   const { socketOf, gatePlays } = renderRoute();
   const sub = await gatePlays();
   const gate = screen.getByRole('figure', { name: 'Gate' });
@@ -201,7 +218,7 @@ test('a tile opens large on main, with its name as the heading, and Escape takes
   const heading = await screen.findByRole('heading', { level: 2, name: 'Gate' });
   expect(heading).toHaveFocus();
   expect(screen.getByRole('status')).toHaveTextContent('Gate, shown large on the main stream.');
-  expect(screen.getByRole('button', { name: 'Back to all cameras' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Back to all cameras' })).not.toBeInTheDocument();
   // The main socket is the one the press opened: one more socket in all, and the sub picture stays.
   // The one-camera scroller listens to the events socket for its marks (Task 39): the 12th.
   const main = await socketOf('gate', 'main');
@@ -282,13 +299,15 @@ test('the focus given back on the way out opens no main stream again', async () 
   expect(mains().every((socket) => socket.closed)).toBe(true);
 });
 
-test('the way back is a button, and the browser’s Back', async () => {
+test('the way back is the Live item of the rail, and the browser’s Back', async () => {
   const user = userEvent.setup();
   const { gatePlays } = renderRoute();
   await gatePlays();
 
   await user.click(screen.getByRole('button', { name: 'Show Gate large' }));
-  await user.click(await screen.findByRole('button', { name: 'Back to all cameras' }));
+  await screen.findByRole('heading', { level: 2, name: 'Gate' });
+  // The Live item of the rail or the bottom bar is a link to the grid.
+  goToLive();
   await waitFor(() => {
     expect(window.location.hash).toBe('#/live');
   });
@@ -303,6 +322,28 @@ test('the way back is a button, and the browser’s Back', async () => {
     expect(screen.queryByRole('heading', { level: 2, name: 'Gate' })).not.toBeInTheDocument();
   });
   expect(screen.getByRole('button', { name: 'Show Gate large' })).toHaveFocus();
+});
+
+test('Live pressed in the one-camera view puts the focus on the grid and says All cameras', async () => {
+  const user = userEvent.setup();
+  const { gatePlays } = renderRoute();
+  await gatePlays();
+  await user.click(screen.getByRole('button', { name: 'Show Gate large' }));
+  await screen.findByRole('heading', { level: 2, name: 'Gate' });
+
+  // The rail's Live item, as the shell has it: a link the press has focused.
+  const link = document.createElement('a');
+  link.href = '#/live';
+  link.textContent = 'Live';
+  document.body.append(link);
+  link.focus();
+  goToLive();
+
+  await waitFor(() => {
+    expect(screen.getByRole('list', { name: 'Cameras' })).toHaveFocus();
+  });
+  expect(screen.getByRole('status')).toHaveTextContent('All cameras.');
+  link.remove();
 });
 
 test('the view can be linked to: a reload opens the camera on main, and the thumbnails beside it on sub', async () => {
@@ -329,7 +370,9 @@ test('an address naming no camera says so, over the grid', async () => {
   window.location.hash = '#/live/nowhere';
   renderRoute();
 
-  expect(await screen.findByText(/There is no camera “nowhere” on this box/)).toBeInTheDocument();
+  expect(
+    await screen.findByText(/There is no camera “nowhere” on this server/),
+  ).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Show all cameras' })).toHaveAttribute('href', '#/live');
   expect(screen.getByRole('list', { name: 'Cameras' })).toBeInTheDocument();
 });
@@ -382,7 +425,7 @@ test('a thumbnail picked beside the view shows that camera large on its own tile
   // Gate is a thumbnail again, with its own button.
   expect(screen.getByRole('button', { name: 'Show Gate large' })).toBeInTheDocument();
 
-  await user.click(screen.getByRole('button', { name: 'Back to all cameras' }));
+  goToLive();
   await waitFor(() => {
     expect(window.location.hash).toBe('#/live');
   });
@@ -451,9 +494,10 @@ test('Space pauses and resumes the large view, and L resumes a pause', async () 
 
 test('the control bar works from the keyboard: pause, LQ/HQ and full screen', async () => {
   frameToCopy();
+  freezeTimeouts();
   Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: true });
   try {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { sockets, socketOf, gatePlays } = renderRoute();
     const sub = await gatePlays();
     await user.click(screen.getByRole('button', { name: 'Show Gate large' }));
@@ -462,11 +506,13 @@ test('the control bar works from the keyboard: pause, LQ/HQ and full screen', as
     // No live stream of this version has audio: there is nothing to mute.
     expect(within(bar).queryByRole('button', { name: /mute/i })).not.toBeInTheDocument();
 
+    // The Pause button comes with the picture of the large view, which a slow machine is late with.
+    const pauseButton = await within(bar).findByRole('button', { name: 'Pause' });
     act(() => {
-      within(bar).getByRole('button', { name: 'Pause' }).focus();
+      pauseButton.focus();
     });
     await user.keyboard('{Enter}');
-    expect(within(bar).getByRole('button', { name: 'Play' })).toHaveFocus();
+    expect(await within(bar).findByRole('button', { name: 'Play' })).toHaveFocus();
     expect(within(bar).getByText('Paused')).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('Gate: paused.');
     // The time scroller says the same: held at the moment of the pause, and not live.
@@ -480,15 +526,18 @@ test('the control bar works from the keyboard: pause, LQ/HQ and full screen', as
     // The stream goes on underneath: nothing is closed by a pause.
     expect(sub.closed).toBe(false);
     await user.keyboard('{Enter}');
-    expect(within(bar).getByRole('button', { name: 'Pause' })).toHaveFocus();
+    expect(await within(bar).findByRole('button', { name: 'Pause' })).toHaveFocus();
     expect(screen.getByRole('status')).toHaveTextContent('Gate: live.');
     expect(slider.getAttribute('aria-valuetext')).toMatch(/^Live, /);
 
     // Paused again, LIVE on the scroller plays again.
     await user.keyboard('{Enter}');
+    await within(bar).findByRole('button', { name: 'Play' });
     await user.click(within(scroller).getByRole('button', { name: 'LIVE' }));
-    expect(within(bar).getByRole('button', { name: 'Pause' })).toBeInTheDocument();
-    expect(within(bar).queryByText('Paused')).not.toBeInTheDocument();
+    await within(bar).findByRole('button', { name: 'Pause' });
+    await waitFor(() => {
+      expect(within(bar).queryByText('Paused')).not.toBeInTheDocument();
+    });
 
     // LQ: the view goes back to the sub stream on screen; main, not shown yet, is let go.
     await user.click(within(bar).getByRole('radio', { name: 'Low quality (sub stream)' }));
@@ -580,7 +629,7 @@ test('a view or a pick that is drawn after the user went on to another control d
 });
 
 /** Two cameras are all these tests need; the steps are awaited conditions. */
-const SLOW_TEST_MS = 10_000;
+const SLOW_TEST_MS = 30_000;
 
 /**
  * Gate paused in its large view, for the two tests below. No typing delay: the user-event

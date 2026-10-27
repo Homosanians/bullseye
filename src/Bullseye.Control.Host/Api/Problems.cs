@@ -146,6 +146,24 @@ public static class Problems
     /// </summary>
     public const string TooManyRecordings = "urn:bullseye:problem:too-many-recordings";
 
+    /// <summary>422: the fragment of a moment is larger than a still may be made from (four mebibytes).</summary>
+    public const string StillTooLarge = "urn:bullseye:problem:still-too-large";
+
+    /// <summary>409: the segment holding the moment is still being written, so its picture is not ready yet.</summary>
+    public const string StillNotYet = "urn:bullseye:problem:still-not-yet";
+
+    /// <summary>503: the picture could not be made (the encoder failed or timed out). Recording is not affected.</summary>
+    public const string StillUnavailable = "urn:bullseye:problem:still-unavailable";
+
+    /// <summary>422: the address of a push subscription is not a known push service (Task 17).</summary>
+    public const string PushEndpointRefused = "urn:bullseye:problem:push-endpoint-refused";
+
+    /// <summary>422: a case clip is shorter than a second or longer than six hours.</summary>
+    public const string ClipTooLong = "urn:bullseye:problem:clip-too-long";
+
+    /// <summary>422: the case holds as many clips as it may, or the box holds as many clips (or cases) as it may.</summary>
+    public const string CaseFull = "urn:bullseye:problem:case-full";
+
     /// <summary>
     /// 409 (Task 34): a sync of a camera's clock was asked while its <c>clock.sync</c> is Off. In that mode the box only reads the camera's clock and
     /// writes nothing to it; the clock setting is changed first.

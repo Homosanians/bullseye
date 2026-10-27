@@ -446,7 +446,7 @@ public sealed class ControlDatabaseTests : IDisposable
     }
 
     [Fact]
-    public void A_version_4_database_is_migrated_to_5_and_keeps_its_users_cameras_and_settings()
+    public void A_version_4_database_is_migrated_to_the_latest_and_keeps_its_users_cameras_and_settings()
     {
         using (ControlDatabase old = ControlDatabase.Open(DatabasePath, [.. ControlDatabase.Migrations.Take(4)]))
         {
@@ -457,7 +457,7 @@ public sealed class ControlDatabaseTests : IDisposable
 
         using ControlDatabase database = ControlDatabase.Open(DatabasePath);
 
-        Assert.Equal("5", Scalar(database, "SELECT value FROM meta WHERE key = 'schema_version';"));
+        Assert.Equal(ControlDatabase.SchemaVersion.ToString(System.Globalization.CultureInfo.InvariantCulture), Scalar(database, "SELECT value FROM meta WHERE key = 'schema_version';"));
         Assert.Equal("|active|{\"kind\":\"allExcept\",\"cameras\":[]}|{\"kind\":\"noneExcept\",\"cameras\":[]}|0", Scalar(database, "SELECT permissions || '|' || status || '|' || view_scope || '|' || edit_scope || '|' || must_change_password FROM users WHERE id = 'u1';"));
         Assert.Equal("Ann|Admin|7", Scalar(database, "SELECT name || '|' || role || '|' || created_ms FROM users WHERE id = 'u1';"));
         Assert.Equal("Door|192.0.2.1|9", Scalar(database, "SELECT name || '|' || host || '|' || created_ms FROM cameras WHERE id = 'c1';"));
@@ -530,5 +530,26 @@ public sealed class ControlDatabaseTests : IDisposable
         using SqliteCommand command = held.CreateCommand();
         command.CommandText = "SELECT COUNT(*) FROM cameras;";
         Assert.Equal(0L, command.ExecuteScalar());
+    }
+
+    [Fact]
+    public void A_database_of_the_previous_version_gains_the_live_view_tables_and_keeps_everything_else()
+    {
+        using (ControlDatabase old = ControlDatabase.Open(DatabasePath, [.. ControlDatabase.Migrations.Take(ControlDatabase.Migrations.Count - 1)]))
+        {
+            Run(old, "INSERT INTO users (id, name, name_key, password_hash, role, created_ms) VALUES ('u1', 'Ann', 'ANN', 'x', 'Admin', 7);");
+            Run(old, "INSERT INTO cameras (id, name, manufacturer, model, host, secret, created_ms) VALUES ('c1', 'Door', 'M', 'X', '192.0.2.1', x'00', 9);");
+            Run(old, "INSERT INTO settings (scope, json, updated_ms) VALUES ('global', '{}', 5);");
+            Assert.Equal("0", Scalar(old, "SELECT COUNT(*) FROM sqlite_master WHERE name IN ('live_views', 'live_view_slots', 'live_order');"));
+        }
+
+        using ControlDatabase database = ControlDatabase.Open(DatabasePath);
+
+        Assert.Equal(ControlDatabase.Migrations.Count.ToString(System.Globalization.CultureInfo.InvariantCulture), Scalar(database, "SELECT value FROM meta WHERE key = 'schema_version';"));
+        Assert.Equal("3", Scalar(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('live_views', 'live_view_slots', 'live_order');"));
+        Assert.Equal("1", Scalar(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name = 'live_views_owner_deleted';"));
+        Assert.Equal("Ann|Admin|7", Scalar(database, "SELECT name || '|' || role || '|' || created_ms FROM users WHERE id = 'u1';"));
+        Assert.Equal("Door|192.0.2.1|9", Scalar(database, "SELECT name || '|' || host || '|' || created_ms FROM cameras WHERE id = 'c1';"));
+        Assert.Equal("{}|5", Scalar(database, "SELECT json || '|' || updated_ms FROM settings WHERE scope = 'global';"));
     }
 }

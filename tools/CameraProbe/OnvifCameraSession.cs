@@ -16,6 +16,8 @@ public sealed class OnvifCameraSession : ICameraSession, IEventsSession
     private readonly NetworkCredential _credentials;
     private readonly CredentialCache _cache;
     private readonly string _host;
+    private readonly Uri _deviceService;
+    private ProfilesFound? _found;
 
     public OnvifCameraSession(DiscoveredDevice device, ProbeLogin login, TimeProvider time, ILoggerFactory loggers)
     {
@@ -27,6 +29,7 @@ public sealed class OnvifCameraSession : ICameraSession, IEventsSession
         _credentials = new NetworkCredential(login.UserName, login.Password);
         _cache = new CredentialCache();
         _host = device.DeviceService.Host;
+        _deviceService = device.DeviceService;
         AllowLogin(device.DeviceService);
 
         // Cameras that offer HTTPS use self-signed certificates, so there is no chain to check. This
@@ -61,8 +64,15 @@ public sealed class OnvifCameraSession : ICameraSession, IEventsSession
         return information;
     }
 
-    public Task<IReadOnlyList<MediaProfile>> GetProfilesAsync(CancellationToken cancellation) =>
-        _client.GetProfilesAsync(Media, cancellation);
+    public async Task<IReadOnlyList<MediaProfile>> GetProfilesAsync(CancellationToken cancellation)
+    {
+        _found ??= await ProfileDiscovery.FindAsync(_client, Media, _media2, mediaNamedByCamera: Media != _deviceService, cancellation).ConfigureAwait(false);
+        return _found.Profiles;
+    }
+
+    public bool ProfilesFromSecondService => _found?.FromSecondService ?? false;
+
+    public IReadOnlyList<string> ProfileNotes => _found?.Notes ?? [];
 
     public Task<Uri> GetStreamUriAsync(string profileToken, CancellationToken cancellation) =>
         _client.GetStreamUriAsCameraWroteItAsync(Media, profileToken, cancellation);
@@ -72,6 +82,9 @@ public sealed class OnvifCameraSession : ICameraSession, IEventsSession
 
     public Task<bool> RequestKeyframeAsync(string profileToken, CancellationToken cancellation) =>
         _client.RequestKeyframeAsync(Media, profileToken, cancellation);
+
+    public async Task<IReadOnlyList<ProfileEncoderReport>> ReadEncodersAsync(CancellationToken cancellation) =>
+        await EncoderProbe.ReadAsync(_client, Media, _media2, await GetProfilesAsync(cancellation).ConfigureAwait(false), cancellation).ConfigureAwait(false);
 
     public async Task<EventsReading> ReadEventsAsync(TimeSpan listenFor, CancellationToken cancellation)
     {

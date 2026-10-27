@@ -193,6 +193,12 @@ public class SmallRecorderTests(ITestOutputHelper output)
             Assert.Equal("ftyp", Encoding.ASCII.GetString(await part.Content.ReadAsByteArrayAsync()));
         }
 
+        Step("search stills: the recorded keyframe of the H.264 main and sub streams comes back as a 320 px JPEG, made by the image's own ffmpeg");
+        await AssertStillAsync(box, id, "main", startMs, startMs + 3000);
+        long subStartMs = (await box.SendAsync(HttpMethod.Get, $"devices/{id}/segments?stream=sub&{range}")).GetProperty("items").EnumerateArray()
+            .First(segment => !segment.GetProperty("open").GetBoolean()).GetProperty("start").GetDateTimeOffset().ToUnixTimeMilliseconds();
+        await AssertStillAsync(box, id, "sub", subStartMs, subStartMs + 3000);
+
         Step("the files themselves: every stream covers the whole time, with no gap, no overlap and no stall");
         GapReport report = GapScanner.Scan(
             Box.Recordings,
@@ -240,6 +246,35 @@ public class SmallRecorderTests(ITestOutputHelper output)
         await box.SendAsync(HttpMethod.Get, "devices", expected: HttpStatusCode.Unauthorized);
         await SignInAsync(box);
 
+        Step("search stills of H.265: a second camera records, and the keyframe of its first closed segment comes back as a JPEG");
+        JsonElement hevcFound = await box.SendAsync(HttpMethod.Post, "discovery/probe", new { address = Box.HevcCamera });
+        JsonElement hevcAdoption = await box.SendAsync(HttpMethod.Post, "adoptions", new { cameraId = hevcFound.GetProperty("id").GetString(), username = "viewer", password = "sim-password" }, HttpStatusCode.Created);
+        string hevcAdoptionId = hevcAdoption.GetProperty("id").GetString()!;
+        JsonElement hevcTest = await box.SendAsync(HttpMethod.Post, $"adoptions/{hevcAdoptionId}/test");
+        Assert.True(hevcTest.GetProperty("passed").GetBoolean(), hevcTest.GetRawText());
+        string hevcCodec = hevcTest.GetProperty("streams").EnumerateArray().Single(stream => stream.GetProperty("role").GetString() == "main").GetProperty("codec").GetString() ?? "";
+        Assert.True(hevcCodec.StartsWith("hvc1", StringComparison.OrdinalIgnoreCase) || hevcCodec.StartsWith("hev1", StringComparison.OrdinalIgnoreCase), $"The second camera's main stream is H.265 (hvc1 or hev1), not {hevcCodec}.");
+        DateTimeOffset hevcAdopted = DateTimeOffset.UtcNow;
+        string hevcId = (await box.SendAsync(HttpMethod.Post, $"adoptions/{hevcAdoptionId}/confirm", expected: HttpStatusCode.Created)).GetProperty("id").GetString()!;
+        long hevcStartMs = 0;
+        await UntilAsync(
+            async () =>
+            {
+                JsonElement listed = (await box.SendAsync(HttpMethod.Get, $"devices/{hevcId}/segments?stream=main&{Range(hevcAdopted.AddMinutes(-1), DateTimeOffset.UtcNow.AddMinutes(1))}")).GetProperty("items");
+                JsonElement[] done = [.. listed.EnumerateArray().Where(segment => !segment.GetProperty("open").GetBoolean() && segment.GetProperty("durationMs").GetInt64() >= 4000)];
+                if (done.Length == 0)
+                {
+                    return false;
+                }
+
+                hevcStartMs = done[0].GetProperty("start").GetDateTimeOffset().ToUnixTimeMilliseconds();
+                return true;
+            },
+            "the H.265 camera to have a closed segment",
+            TimeSpan.FromSeconds(90));
+        await AssertStillAsync(box, hevcId, "main", hevcStartMs, hevcStartMs + 3000);
+        await box.SendAsync(HttpMethod.Delete, $"devices/{hevcId}", expected: HttpStatusCode.NoContent);
+
         Step("removing the camera stops its recording; the footage stays");
         await box.SendAsync(HttpMethod.Delete, $"devices/{id}", expected: HttpStatusCode.NoContent);
         await UntilAsync(async () => (await box.SendAsync(HttpMethod.Get, "devices")).GetProperty("items").GetArrayLength() == 0, "the device to be gone");
@@ -263,6 +298,56 @@ public class SmallRecorderTests(ITestOutputHelper output)
             },
             "the second camera to have an open segment");
         Step("done");
+    }
+
+    /// <summary>
+    /// Asks for the still of a moment inside a closed segment and checks what came: a JPEG 320 px wide, made from the keyframe
+    /// the answer names (which lies in the segment, at or before the moment); and that the same ask again gives the same bytes
+    /// (from the cache). The picture is made by the ffmpeg in the image from the fragment our own recorder wrote.
+    /// </summary>
+    private static async Task AssertStillAsync(Box box, string id, string stream, long segmentStartMs, long atMs)
+    {
+        string path = $"devices/{id}/footage/still?stream={stream}&at={atMs}";
+        byte[] first;
+        using (HttpResponseMessage response = await box.Http.GetAsync(path))
+        {
+            string text = response.StatusCode == HttpStatusCode.OK ? string.Empty : await response.Content.ReadAsStringAsync();
+            Assert.True(response.StatusCode == HttpStatusCode.OK, $"the {stream} still at {atMs} answered {(int)response.StatusCode}: {text}");
+            Assert.Equal("image/jpeg", response.Content.Headers.ContentType?.MediaType);
+            long keyframe = long.Parse(response.Headers.GetValues("X-Bullseye-Still-At").Single(), System.Globalization.CultureInfo.InvariantCulture);
+            Assert.InRange(keyframe, segmentStartMs, atMs);
+            first = await response.Content.ReadAsByteArrayAsync();
+        }
+
+        Assert.True(first.Length > 4 && first[0] == 0xFF && first[1] == 0xD8, $"the {stream} still is not a JPEG ({first.Length} bytes)");
+        Assert.Equal(320, JpegWidth(first));
+        using HttpResponseMessage again = await box.Http.GetAsync(path);
+        Assert.Equal(HttpStatusCode.OK, again.StatusCode);
+        Assert.Equal(first, await again.Content.ReadAsByteArrayAsync());
+    }
+
+    /// <summary>The width in the first start-of-frame marker of a JPEG.</summary>
+    private static int JpegWidth(byte[] jpeg)
+    {
+        int at = 2;
+        while (at + 9 < jpeg.Length)
+        {
+            if (jpeg[at] != 0xFF)
+            {
+                at++;
+                continue;
+            }
+
+            byte marker = jpeg[at + 1];
+            if (marker is >= 0xC0 and <= 0xCF and not 0xC4 and not 0xC8 and not 0xCC)
+            {
+                return (jpeg[at + 7] << 8) | jpeg[at + 8];
+            }
+
+            at += 2 + ((jpeg[at + 2] << 8) | jpeg[at + 3]);
+        }
+
+        throw new InvalidOperationException("No start-of-frame marker in the picture.");
     }
 
     private void Step(string step)

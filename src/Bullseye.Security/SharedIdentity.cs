@@ -18,6 +18,9 @@ namespace Bullseye.Security;
 /// </summary>
 public static class SharedIdentity
 {
+    /// <summary>The identity's file name in the key directory.</summary>
+    public const string FileName = "interprocess.pfx";
+
     /// <summary>
     /// The identity in the file at <paramref name="path"/>, made first when there is no such file.
     /// <para>
@@ -56,6 +59,29 @@ public static class SharedIdentity
         byte[] ours = own.GetCertHash(HashAlgorithmName.SHA256);
         byte[] theirs = presented.GetCertHash(HashAlgorithmName.SHA256);
         return CryptographicOperations.FixedTimeEquals(ours, theirs);
+    }
+
+    /// <summary>
+    /// The bearer token that proves a caller holds the shared identity file: a keyed hash of the string
+    /// <c>bullseye.ai.control</c> with the file's bytes as the key, in hex. Whoever can read the file can compute it, which is
+    /// the same proof of belonging as the certificate itself, and it is never sent where the certificate is. The file is
+    /// made first when it is not there, as <see cref="LoadOrCreate"/> does.
+    /// </summary>
+    public static string ControlToken(string path, TimeProvider time)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        ArgumentNullException.ThrowIfNull(time);
+        string full = Path.GetFullPath(path);
+        KeyFile.CreateOnce(full, () => Create(time.GetUtcNow()));
+        byte[] file = File.ReadAllBytes(full);
+        try
+        {
+            return Convert.ToHexStringLower(HMACSHA256.HashData(file, "bullseye.ai.control"u8));
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(file);
+        }
     }
 
     /// <summary>A new identity as the bytes of a PKCS#12 store. They hold the private key; the caller wipes them.</summary>

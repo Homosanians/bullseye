@@ -8,6 +8,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createApiClient, type Fetch } from './api/client';
 import { ApiContext } from './api/context';
+import type { BoxEventModel } from './api/types';
 import { BoxTimeProvider } from './time/boxTime';
 import { browserZone } from './screens/zoneClock';
 import { sessionLost } from './api/sessionLost';
@@ -36,10 +37,16 @@ async function start() {
     // A test of the fixed days starts the demo box on them (?retention=days): the default is the automatic retention.
     const fixedDays = new URLSearchParams(window.location.search).get('retention') === 'days';
     // ?as=live signs the demo box in as a live-only user who sees one camera.
+    const cameraCount = Math.min(
+      60,
+      Number(new URLSearchParams(window.location.search).get('cameras') ?? 0) || 0,
+    );
     const liveOnly = new URLSearchParams(window.location.search).get('as') === 'live';
     const box = (await import('./api/mock')).createMockControlPlane(Date.now(), {
       ...(fixedDays ? { retentionStrategy: 'days' as const } : {}),
       ...(liveOnly ? { as: 'live' as const } : {}),
+      // ?cameras=<n> adds cameras to the demo box, up to n in all, for a grid taller than the screen.
+      ...(cameraCount > 0 ? { cameras: cameraCount } : {}),
       // The demo box starts with times the way this browser shows them (its zone, a 12-hour clock,
       // month first); the Time page changes them, and the settings and the drawn times agree.
       timeDefaults: { zone: browserZone(), clockFormat: '12h', dateFormat: 'mdy' },
@@ -118,6 +125,15 @@ async function start() {
     // A browser test says an event to the open log screen as the server's events socket would (`window.__emitBoxEvent`).
     (window as unknown as { __emitBoxEvent: (event: unknown) => void }).__emitBoxEvent =
       mockLive.emitMockBoxEvent;
+    // A browser test has a camera say an event as the server's ingest takes it (`window.__cameraSays`): kept and
+    // said on the socket, unless its kind is switched off for the camera in the settings.
+    (window as unknown as { __cameraSays: (event: BoxEventModel) => boolean }).__cameraSays = (
+      event,
+    ) => {
+      if (!box.cameraSays(event)) return false;
+      mockLive.emitMockBoxEvent(event);
+      return true;
+    };
     mockFetchBytes = () =>
       Promise.reject(new RecordingsUnavailable('The demo has no recordings to play.'));
   }

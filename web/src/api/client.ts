@@ -4,6 +4,11 @@ import {
   isEventList,
   isEventSearchResponse,
   isFootageDays,
+  isIntelligenceStatus,
+  isMarkReviewedResponse,
+  isReviewItemDetail,
+  isReviewPage,
+  isZoneList,
   isBoxTime,
   isCameraClock,
   isCameraEventPath,
@@ -31,11 +36,15 @@ import {
   isDiscoveredCamera,
   isEncoderApplied,
   isStreamEncoder,
+  isStreamStats,
   isScan,
   isScanNetworks,
   isFootageExtent,
   isHealth,
   isListOf,
+  isLiveOrder,
+  isLiveView,
+  isLiveViewsResponse,
   isPtzAction,
   isPtzCapabilities,
   isPtzDeleted,
@@ -56,6 +65,7 @@ import type {
   AuditEntryModel,
   AuditQuery,
   BoxEventModel,
+  EventKind,
   BoxTime,
   CameraClock,
   CameraEventPath,
@@ -68,7 +78,15 @@ import type {
   EventSearchQuery,
   EventSearchResponse,
   FootageDays,
+  IntelligenceStatus,
+  ReviewItemDetail,
+  ReviewPage,
+  ReviewQuery,
+  Zone,
   Invite,
+  LiveView,
+  LiveViewsResponse,
+  SaveLiveViewRequest,
   MailServer,
   MailServerRequest,
   NetworkFacts,
@@ -123,6 +141,7 @@ import type {
   Settings,
   StartAdoptionRequest,
   StreamEncoder,
+  StreamStats,
   StreamRole,
   StreamTest,
   TimeRange,
@@ -244,6 +263,8 @@ export interface ApiClient {
     role: StreamRole,
     change: EncoderValues,
   ): Promise<EncoderApplied>;
+  /** Measurements of one stream for the stats overlay: the box's side of a freeze. */
+  getStreamStats(deviceId: string, role: StreamRole): Promise<StreamStats>;
   /** What the PTZ panel may offer for a camera; `hasPtz` false is "No PTZ". */
   getPtzCapabilities(deviceId: string): Promise<PtzCapabilities>;
   /** A continuous move (resend while the control is held); all zeros is a stop. */
@@ -324,6 +345,16 @@ export interface ApiClient {
   removeClip(caseId: string, clipId: string): Promise<void>;
   /** The address of a case's zip, relative like every API path. */
   caseDownloadUrl(caseId: string): string;
+  /**
+   * A span of a camera's footage as one MP4 (`GET devices/{id}/clip`, at most 30 minutes): the
+   * file and the name the server gave it. ApiError 403 without the Playback download permission,
+   * 404 when nothing was kept of the span, 422 for a span the server will not make.
+   */
+  downloadClip(
+    deviceId: string,
+    range: { from: string; to: string },
+    signal?: AbortSignal,
+  ): Promise<{ blob: Blob; fileName: string }>;
   /** The link in the answer is shown once. */
   createShare(caseId: string, expiresIn: ShareDuration, maxViewers: number): Promise<ShareCreated>;
   revokeShare(caseId: string, shareId: string): Promise<void>;
@@ -333,7 +364,14 @@ export interface ApiClient {
   getCameraClock(cameraId: string): Promise<CameraClock>;
   syncCameraClock(cameraId: string): Promise<CameraClock>;
   getCameraEventPath(cameraId: string): Promise<CameraEventPath>;
-  listEventKinds(): Promise<{ source: string; kind: string }[]>;
+  listEventKinds(): Promise<EventKind[]>;
+  /** Phase 1j. A 409 `PROBLEM_LIVE_VIEW_CHANGED` reaches the caller as an `ApiError`; it is not retried. */
+  listLiveViews(): Promise<LiveViewsResponse>;
+  createLiveView(request: SaveLiveViewRequest): Promise<LiveView>;
+  duplicateLiveView(viewId: string): Promise<LiveView>;
+  saveLiveView(viewId: string, request: SaveLiveViewRequest): Promise<LiveView>;
+  deleteLiveView(viewId: string): Promise<void>;
+  saveLiveOrder(order: string[]): Promise<{ order: string[] }>;
 
   // ---------- Phase 1c ----------
 
@@ -347,6 +385,29 @@ export interface ApiClient {
   getFootageDays(deviceId: string, range: { from: string; to: string }): Promise<FootageDays>;
   /** The address of a still (a JPEG) made from the keyframe at or before `atMs`; bytes, never fetched through the JSON caller. */
   footageStillUrl(deviceId: string, atMs: number, stream?: StreamRole): string;
+
+  // ---------- Phase 1d ----------
+
+  /** The camera's zones; `[]` for a camera with none. */
+  getZones(deviceId: string): Promise<Zone[]>;
+  /** Replaces the camera's whole zone list and gives back the list as kept. 422 on a refused field. */
+  putZones(deviceId: string, zones: Zone[]): Promise<Zone[]>;
+  /** The address of the camera's snapshot (a JPEG); bytes, never fetched through the JSON caller. */
+  snapshotUrl(deviceId: string, width?: 320 | 640): string;
+  /** The review feed, newest first. `cameras` go as repeated `camera` parameters. */
+  listReview(query: ReviewQuery): Promise<ReviewPage>;
+  getReviewItem(id: string): Promise<ReviewItemDetail>;
+  /** Marks (`true`) or unmarks (`false`) the item as reviewed by the signed-in user. */
+  setReviewed(id: string, reviewed: boolean): Promise<void>;
+  /** Marks many items reviewed; `marked` is the number the user may see. */
+  markReviewed(ids: string[]): Promise<{ marked: number }>;
+  /** The address of an object's best frame (a JPEG); bytes, never fetched through the JSON caller. */
+  bestFrameUrl(objectId: string, width?: 320 | 480): string;
+  /** Marks (`true`) or unmarks (`false`) the item as a wrong detection for the signed-in user (D29). */
+  setWrongDetection(reviewItemId: string, wrong: boolean): Promise<void>;
+  /** Clears the whole wrong-detection dataset (D29). */
+  clearWrongDetections(): Promise<void>;
+  getIntelligence(): Promise<IntelligenceStatus>;
 }
 
 /**
@@ -385,6 +446,7 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'DELETE devices/{id}': null,
   'PATCH devices/{id}': isDevice,
   'PUT devices/{id}/login': null,
+  'GET devices/{id}/streams/{role}/stats': isStreamStats,
   'GET devices/{id}/streams/{role}/encoder': isStreamEncoder,
   'PUT devices/{id}/streams/{role}/encoder': isEncoderApplied,
   'GET adoptions/{id}/streams/{role}/encoder': isStreamEncoder,
@@ -439,6 +501,17 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'GET events': isEventList,
   'GET search/events': isEventSearchResponse,
   'GET devices/{id}/footage/days': isFootageDays,
+  'GET devices/{id}/zones': isZoneList,
+  'PUT devices/{id}/zones': isZoneList,
+  'GET review': isReviewPage,
+  'GET review/{id}': isReviewItemDetail,
+  'PUT review/{id}/reviewed': null,
+  'DELETE review/{id}/reviewed': null,
+  'POST review/reviewed': isMarkReviewedResponse,
+  'PUT review/{id}/wrong': null,
+  'DELETE review/{id}/wrong': null,
+  'DELETE intelligence/wrong-detections': null,
+  'GET intelligence': isIntelligenceStatus,
   'GET events/kinds': isListOf(isEventKind),
   'GET logs/audit': isListOf(isAuditEntry),
   'GET notifications/rules': isNotificationRules,
@@ -470,6 +543,12 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'GET devices/{id}/clock': isCameraClock,
   'POST devices/{id}/clock/sync': isCameraClock,
   'GET devices/{id}/events': isCameraEventPath,
+  'GET live-views': isLiveViewsResponse,
+  'POST live-views': isLiveView,
+  'POST live-views/{viewId}/duplicate': isLiveView,
+  'PUT live-views/{viewId}': isLiveView,
+  'DELETE live-views/{viewId}': null,
+  'PUT live-views/order': isLiveOrder,
 };
 
 /** A 403 that says the password must be changed first: the session is as good as lost for the app, which must ask who is signed in again. */
@@ -734,6 +813,9 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
             role,
           );
     },
+    getStreamStats(deviceId, role) {
+      return call('GET devices/{id}/streams/{role}/stats', deviceId, undefined, undefined, role);
+    },
     getPtzCapabilities(deviceId) {
       return call('GET devices/{id}/ptz/capabilities', deviceId, undefined);
     },
@@ -897,6 +979,31 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     caseDownloadUrl(caseId) {
       return `${baseUrl}/cases/${encodeURIComponent(caseId)}/download`;
     },
+    async downloadClip(deviceId, range, signal) {
+      const search = new URLSearchParams(range).toString();
+      let response: Response;
+      try {
+        response = await send(`${baseUrl}/devices/${encodeURIComponent(deviceId)}/clip?${search}`, {
+          method: 'GET',
+          headers: { Accept: 'video/mp4, application/problem+json' },
+          signal,
+        });
+      } catch (cause) {
+        throw new NetworkError(cause);
+      }
+      if (!response.ok) {
+        const parsed: unknown = await response.json().catch(() => null);
+        if (response.status === 401) options.onSessionLost?.();
+        throw new ApiError(
+          toProblem(parsed, response.status),
+          retryAfterOf(response.headers.get('Retry-After')),
+        );
+      }
+      const named = /filename="?([^";]+)"?/.exec(
+        response.headers.get('Content-Disposition') ?? '',
+      )?.[1];
+      return { blob: await response.blob(), fileName: named ?? 'clip.mp4' };
+    },
     createShare(caseId, expiresIn, maxViewers) {
       return call('POST cases/{caseId}/shares', caseId, { expiresIn, maxViewers });
     },
@@ -924,6 +1031,24 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     async listEventKinds() {
       return (await call('GET events/kinds', null, undefined)).items;
     },
+    listLiveViews() {
+      return call('GET live-views', null, undefined);
+    },
+    createLiveView(request) {
+      return call('POST live-views', null, request);
+    },
+    duplicateLiveView(viewId) {
+      return call('POST live-views/{viewId}/duplicate', viewId, undefined);
+    },
+    saveLiveView(viewId, request) {
+      return call('PUT live-views/{viewId}', viewId, request);
+    },
+    deleteLiveView(viewId) {
+      return call('DELETE live-views/{viewId}', viewId, undefined);
+    },
+    saveLiveOrder(order) {
+      return call('PUT live-views/order', null, { order });
+    },
     searchEvents(query) {
       const { cameras, sources, types, ...single } = query;
       const search = new URLSearchParams(queryOf(single));
@@ -937,6 +1062,52 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     footageStillUrl(deviceId, atMs, stream = 'sub') {
       return `${baseUrl}/devices/${encodeURIComponent(deviceId)}/footage/still?at=${String(Math.trunc(atMs))}&stream=${stream}`;
+    },
+    getZones(deviceId) {
+      return call('GET devices/{id}/zones', deviceId, undefined);
+    },
+    putZones(deviceId, zones) {
+      return call('PUT devices/{id}/zones', deviceId, zones);
+    },
+    snapshotUrl(deviceId, width) {
+      const search = width === undefined ? '' : `?width=${String(width)}`;
+      return `${baseUrl}/devices/${encodeURIComponent(deviceId)}/snapshot${search}`;
+    },
+    listReview(query) {
+      const { cameras, ...single } = query;
+      const search = new URLSearchParams(queryOf(single));
+      for (const camera of cameras ?? []) search.append('camera', camera);
+      return call('GET review', null, undefined, search);
+    },
+    getReviewItem(id) {
+      return call('GET review/{id}', id, undefined);
+    },
+    setReviewed(id, reviewed) {
+      return call(
+        reviewed ? 'PUT review/{id}/reviewed' : 'DELETE review/{id}/reviewed',
+        id,
+        undefined,
+      );
+    },
+    markReviewed(ids) {
+      return call('POST review/reviewed', null, { ids });
+    },
+    bestFrameUrl(objectId, width) {
+      const search = width === undefined ? '' : `?width=${String(width)}`;
+      return `${baseUrl}/objects/${encodeURIComponent(objectId)}/best-frame${search}`;
+    },
+    setWrongDetection(reviewItemId, wrong) {
+      return call(
+        wrong ? 'PUT review/{id}/wrong' : 'DELETE review/{id}/wrong',
+        reviewItemId,
+        undefined,
+      );
+    },
+    clearWrongDetections() {
+      return call('DELETE intelligence/wrong-detections', null, undefined);
+    },
+    getIntelligence() {
+      return call('GET intelligence', null, undefined);
     },
   };
 }

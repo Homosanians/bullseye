@@ -93,5 +93,5 @@ public static class CameraAttention
 
     public static string CertificateMessage(bool hasTrustedCertificate) => hasTrustedCertificate
         ? "The camera presents another HTTPS certificate than the one you trusted, so Bullseye does not connect to its ONVIF service with it. Recording goes on. Compare the fingerprints in the camera's settings."
-        : "The camera presents an HTTPS certificate this box does not trust, so Bullseye does not connect to its ONVIF service. Recording goes on. Check the certificate in the camera's settings.";
+        : "The camera presents an HTTPS certificate this server does not trust, so Bullseye does not connect to its ONVIF service. Recording goes on. Check the certificate in the camera's settings.";
 }

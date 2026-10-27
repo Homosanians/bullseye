@@ -16,6 +16,7 @@ test('at 360 px every button of the Playback bar is 44 px and none overlaps anot
   await page.goto(`./#/live/gate?at=${Date.now() - 3 * 3_600_000}`);
   const bar = page.getByRole('toolbar', { name: 'Controls of Gate' });
   await expect(bar.getByRole('button', { name: 'Add to case' })).toBeVisible();
+  await expect(bar.getByRole('button', { name: 'Debug' })).toBeVisible();
   await fontsReady(page);
 
   const boxes = await settledBoxes(() =>
@@ -26,7 +27,7 @@ test('at 360 px every button of the Playback bar is 44 px and none overlaps anot
       }),
     ),
   );
-  expect(boxes.length).toBeGreaterThanOrEqual(7);
+  expect(boxes.length).toBeGreaterThanOrEqual(8);
   for (const [x = 0, y = 0, width = 0, height = 0] of boxes) {
     expect(width, `width of the button at ${x.toString()},${y.toString()}`).toBeGreaterThanOrEqual(
       44,
@@ -49,3 +50,38 @@ test('at 360 px every button of the Playback bar is 44 px and none overlaps anot
   }
   await expectNoSidewaysScroll(page, 'the Playback bar at 360 px');
 });
+
+for (const width of [360, 390]) {
+  test(`at ${width.toString()} px the bar does not move or wrap when the stats sheet opens`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 740 });
+    await page.goto(`./#/live/gate?at=${Date.now() - 3 * 3_600_000}`);
+    const bar = page.getByRole('toolbar', { name: 'Controls of Gate' });
+    await expect(bar.getByRole('button', { name: 'Debug' })).toBeVisible();
+    await fontsReady(page);
+    const measure = () =>
+      settledBoxes(() =>
+        bar.getByRole('button').evaluateAll((all) =>
+          all.map((each) => {
+            const box = each.getBoundingClientRect();
+            return [box.x, box.y, box.width, box.height];
+          }),
+        ),
+      );
+    const before = await measure();
+    for (const [x = 0, , w = 0] of before) expect(x + w).toBeLessThanOrEqual(width);
+    // Distinct rows of buttons: the bar is two rows at most.
+    expect(new Set(before.map((box) => Math.round(box[1] ?? 0))).size).toBeLessThanOrEqual(2);
+
+    await bar.getByRole('button', { name: 'Debug' }).click();
+    await expect(page.getByRole('dialog', { name: 'Debug' })).toBeVisible();
+    await page
+      .getByRole('dialog', { name: 'Debug' })
+      .getByRole('button', { name: 'Close' })
+      .click();
+    await expect(page.getByRole('dialog', { name: 'Debug' })).toBeHidden();
+    expect(await measure()).toEqual(before);
+    await expectNoSidewaysScroll(page, 'the Playback bar with Stats');
+  });
+}

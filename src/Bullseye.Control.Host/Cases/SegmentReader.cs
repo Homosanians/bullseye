@@ -1,0 +1,129 @@
+using System.Net;
+using Bullseye.Control.Host.Media;
+using Bullseye.Security;
+using Wire = Bullseye.Contracts.Media;
+
+namespace Bullseye.Control.Host.Cases;
+
+/// <summary>
+/// Reads segments from the media core for the case archive (and, in Task 19, for a shared link): the list of the segments that
+/// overlap a span, and one segment file as a stream. Opens a file with a recordings ticket and, when the media core refuses the
+/// ticket, asks once more with the key read again, as the video routes do.
+/// </summary>
+public sealed class SegmentReader(IMediaCore media, MediaTickets tickets)
+{
+    /// <summary>The segments of one stream that overlap <paramref name="from"/> to <paramref name="to"/> (the end is not included), oldest first.</summary>
+    /// <exception cref="MediaUnavailableException">The media core does not answer.</exception>
+    /// <exception cref="MediaRefusedException">The media core cannot use the request.</exception>
+    public async Task<IReadOnlyList<Wire.Segment>> ListAsync(string cameraId, string stream, DateTimeOffset from, DateTimeOffset to, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(cameraId);
+        ArgumentNullException.ThrowIfNull(stream);
+        Wire.SegmentsReply reply = await media.ListSegmentsAsync(
+            new Wire.SegmentsRequest
+            {
+                CameraId = cameraId,
+                Role = RoleOf(stream),
+                FromUnixMs = from.ToUnixTimeMilliseconds(),
+                ToUnixMs = to.ToUnixTimeMilliseconds(),
+            },
+            cancellation).ConfigureAwait(false);
+        return [.. reply.Segments];
+    }
+
+    /// <summary>
+    /// The segment file's body, streamed through a recordings ticket. The caller disposes the stream, which lets go of the media
+    /// core's answer.
+    /// </summary>
+    /// <returns>Null when the media core answers 404: retention removed the file, or it never was there.</returns>
+    /// <exception cref="MediaUnavailableException">The media core does not answer, or answers with something that is not a file.</exception>
+    public async Task<Stream?> OpenAsync(string cameraId, string stream, long startMs, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(cameraId);
+        ArgumentNullException.ThrowIfNull(stream);
+        HttpResponseMessage response = await media.GetSegmentAsync(cameraId, stream, startMs, tickets.Issue(cameraId, stream, MediaTicket.UseRecordings), null, cancellation).ConfigureAwait(false);
+        try
+        {
+            if (response.StatusCode == HttpStatusCode.Unauthorized && tickets.ReloadAfterRefusal().Changed)
+            {
+                response.Dispose();
+                response = await media.GetSegmentAsync(cameraId, stream, startMs, tickets.Issue(cameraId, stream, MediaTicket.UseRecordings), null, cancellation).ConfigureAwait(false);
+            }
+
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                response.Dispose();
+                return null;
+            }
+
+            if (response.StatusCode != HttpStatusCode.OK)
+            {
+                throw new MediaUnavailableException("The media core did not give the segment.");
+            }
+
+            Stream body = await response.Content.ReadAsStreamAsync(cancellation).ConfigureAwait(false);
+            return new Owning(body, response);
+        }
+        catch
+        {
+            response.Dispose();
+            throw;
+        }
+    }
+
+    private static Wire.StreamRole RoleOf(string stream) => stream == "sub" ? Wire.StreamRole.Sub : Wire.StreamRole.Main;
+
+    /// <summary>A read-only stream that disposes the response its body belongs to.</summary>
+    private sealed class Owning(Stream inner, HttpResponseMessage response) : Stream
+    {
+        public override bool CanRead => true;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => false;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => inner.Read(buffer, offset, count);
+
+        public override int Read(Span<byte> buffer) => inner.Read(buffer);
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) => inner.ReadAsync(buffer, cancellationToken);
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) => inner.ReadAsync(buffer, offset, count, cancellationToken);
+
+        public override void Flush()
+        {
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                inner.Dispose();
+                response.Dispose();
+            }
+
+            base.Dispose(disposing);
+        }
+
+        public override async ValueTask DisposeAsync()
+        {
+            await inner.DisposeAsync().ConfigureAwait(false);
+            response.Dispose();
+            await base.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+}

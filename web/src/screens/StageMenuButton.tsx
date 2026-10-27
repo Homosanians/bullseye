@@ -38,6 +38,18 @@ export interface StageMenuButtonProps {
   onChoose: (value: string) => void;
   /** What a click does. It acts and never opens the menu, which opens by hover, long press or Up. */
   onPress: () => void;
+  /** The button's own look (default: the control bar's square button). */
+  className?: string;
+  /** A finger held on the button opens the menu (default). Off: a finger only taps. */
+  longPress?: boolean;
+  /** The button toggles something: its state, as aria-pressed. */
+  toggled?: boolean;
+  /** Enter opens the menu, as Up does, instead of pressing; Space still presses. */
+  enterOpens?: boolean;
+  /** The menu opened, by whatever means: the owner can read what it will list. */
+  onOpen?: () => void;
+  /** A list of plain commands, none of them checked. */
+  plain?: boolean;
 }
 
 /**
@@ -54,6 +66,12 @@ export function StageMenuButton({
   value,
   onChoose,
   onPress,
+  className = styles.stageButton,
+  longPress = true,
+  toggled,
+  enterOpens = false,
+  onOpen,
+  plain = false,
 }: StageMenuButtonProps) {
   const root = useRef<HTMLSpanElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -80,6 +98,13 @@ export function StageMenuButton({
     if (byKeyboard) button.current?.focus();
   }, []);
   useDismiss(open, root, close);
+  const opened = useRef(onOpen);
+  useEffect(() => {
+    opened.current = onOpen;
+  });
+  useEffect(() => {
+    if (open) opened.current?.();
+  }, [open]);
 
   // Above the button if the list fits there; else below; else on the side with more room, and
   // the list scrolls inside what is left. No row is ever off the screen. Placed again when the
@@ -133,7 +158,8 @@ export function StageMenuButton({
       window.visualViewport?.removeEventListener('resize', place);
       window.visualViewport?.removeEventListener('scroll', place);
     };
-  }, [open]);
+    // The list may change length while it is open (it is read on opening): placed again then.
+  }, [open, options.length]);
 
   useEffect(
     () => () => {
@@ -175,6 +201,7 @@ export function StageMenuButton({
   const onPointerDown = (event: PointerEvent) => {
     clear(hover);
     if (event.pointerType === 'touch') {
+      if (!longPress) return;
       touching.current = 'down';
       origin.current = { x: event.clientX, y: event.clientY };
       clear(hold);
@@ -222,6 +249,11 @@ export function StageMenuButton({
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
+    if (enterOpens && event.key === 'Enter' && !open) {
+      event.preventDefault();
+      setOpenedBy('keyboard');
+      return;
+    }
     if ((event.key === 'ArrowUp' || (event.key === 'ArrowDown' && event.altKey)) && !open) {
       event.preventDefault();
       setOpenedBy('keyboard');
@@ -238,12 +270,13 @@ export function StageMenuButton({
       <button
         ref={button}
         type="button"
-        className={styles.stageButton}
+        className={className}
         data-text=""
         aria-label={label}
         title={title}
         aria-haspopup="menu"
         aria-expanded={open}
+        aria-pressed={toggled}
         onClick={onClick}
         onKeyDown={onKeyDown}
         onPointerDown={onPointerDown}
@@ -264,6 +297,7 @@ export function StageMenuButton({
           value={value}
           takeFocus={openedBy === 'keyboard'}
           hover={openedBy === 'hover'}
+          plain={plain}
           onChoose={choose}
           onClose={close}
         />

@@ -11,6 +11,7 @@ export const HEALTH_LABELS: Readonly<Record<string, string>> = {
   'camera-certificate-changed': "A camera's certificate changed",
   'camera-certificate-untrusted': "A camera's certificate is not trusted",
   'ptz-stop-failing': 'A camera may not stop moving',
+  'case-locks-unsupported': 'Case footage is not protected',
   'camera-events-failing': "A camera's events stopped",
   'camera-clock-drift': "A camera's clock is off",
   'camera-clock-refused': "A camera's clock cannot be set",
@@ -36,6 +37,7 @@ export const HEALTH_LABELS: Readonly<Record<string, string>> = {
   'configuration-not-saved': 'Recorder could not save its settings',
   'write-queue-budget-too-small': 'Write queue too small for a camera',
   'index-incomplete': 'Recordings cannot all be read',
+  'analysis-feed-unavailable': "Detection can't receive video",
   'retention-short-history': 'Short recording history',
   'camera-clock-rate-corrected': 'Camera clock corrected',
 };

@@ -64,6 +64,12 @@ public static class AlertKinds
     public const string CameraCertificateUntrusted = "camera-certificate-untrusted";
 
     /// <summary>
+    /// Warning: a case holds clips, and the recorder is older than the contract that can keep locked footage, so it ignores the
+    /// lock and retention may delete the footage of those clips. Update the recorder.
+    /// </summary>
+    public const string CaseLocksUnsupported = "case-locks-unsupported";
+
+    /// <summary>
     /// Warning, for a camera: its clock is more than 5 s from the box's, so the times in its own events are off by that much. It names the
     /// camera and the offset, and ends when the offset is 5 s or less. A health alert only: no notification is sent.
     /// </summary>
@@ -118,6 +124,9 @@ public static class AlertKinds
     /// <summary>Warning: the recorder cannot read the whole recordings location, so its index does not account for everything there.</summary>
     public const string IndexIncomplete = "index-incomplete";
 
+    /// <summary>Warning: the recorder records as before but cannot feed the AI host: the analysis feed's socket cannot be made, or the AI host's key cannot be used (Phase 1d).</summary>
+    public const string AnalysisFeedUnavailable = "analysis-feed-unavailable";
+
     /// <summary>
     /// Info, for a camera: under the automatic (space) retention, the estimated low quality history of the camera is under a day.
     /// Raised below one day, cleared above one and a half.
@@ -136,16 +145,16 @@ public static class AlertKinds
     [
         DiskTooSlow, StorageFailing, StreamStopped, FilesystemUnreadable, IndexRebuilt, RetentionPolicyInvalid,
         RetentionLimitNotMet, RetentionLockedExceedsLimit, RetentionLimitUnreachable, RetentionDeleteFailed,
-        SavedConfigurationUnreadable, IndexRowInvalid, ConfigurationNotSaved, WriteQueueBudgetTooSmall, IndexIncomplete, RetentionShortHistory, CameraClockRateCorrected,
+        SavedConfigurationUnreadable, IndexRowInvalid, ConfigurationNotSaved, WriteQueueBudgetTooSmall, IndexIncomplete, AnalysisFeedUnavailable, RetentionShortHistory, CameraClockRateCorrected,
     ];
 
     /// <summary>Every kind listed above, in the order above.</summary>
     public static IReadOnlyList<string> All { get; } =
     [
         MediaCoreUnreachable, CameraNeedsLogin, CameraRefused, CameraNotRecorded, ConfigurationRefused, ConfigurationReplacementHeld,
-        DatabaseBehindMediaCore, SettingsUnreadable, CameraRecordDamaged, RetentionTargetNotMet, CameraCertificateChanged, CameraCertificateUntrusted, PtzStopFailing, CameraClockDrift, CameraClockRefused, CameraEventsFailing,
+        DatabaseBehindMediaCore, SettingsUnreadable, CameraRecordDamaged, RetentionTargetNotMet, CameraCertificateChanged, CameraCertificateUntrusted, PtzStopFailing, CaseLocksUnsupported, CameraClockDrift, CameraClockRefused, CameraEventsFailing,
         DiskTooSlow, StorageFailing, StreamStopped, FilesystemUnreadable, IndexRebuilt, RetentionPolicyInvalid,
         RetentionLimitNotMet, RetentionLockedExceedsLimit, RetentionLimitUnreachable, RetentionDeleteFailed,
-        SavedConfigurationUnreadable, IndexRowInvalid, ConfigurationNotSaved, WriteQueueBudgetTooSmall, IndexIncomplete, RetentionShortHistory, CameraClockRateCorrected,
+        SavedConfigurationUnreadable, IndexRowInvalid, ConfigurationNotSaved, WriteQueueBudgetTooSmall, IndexIncomplete, AnalysisFeedUnavailable, RetentionShortHistory, CameraClockRateCorrected,
     ];
 }

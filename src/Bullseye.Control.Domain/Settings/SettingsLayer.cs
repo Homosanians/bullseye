@@ -187,6 +187,13 @@ public sealed record SettingsLayer
 
     /// <summary><c>time.date_format</c>: the order of day, month and year. Global only.</summary>
     public DateFormat? TimeDateFormat { get; init; }
+
+    /// <summary>
+    /// <c>events.record.&lt;source&gt;.&lt;kind&gt;</c> (<see cref="EventRecordPaths"/>): the kinds this layer switches on or off, by path.
+    /// Unlike a list setting, the entries layer one by one: a camera that sets motion still inherits every other kind. Null or
+    /// empty says nothing.
+    /// </summary>
+    public IReadOnlyDictionary<string, bool>? EventRecording { get; init; }
 }
 
 /// <summary>
@@ -313,6 +320,16 @@ public sealed record EffectiveSettings
 
     public required DateFormat TimeDateFormat { get; init; }
 
+    /// <summary>
+    /// The kinds some layer switches on or off, by <see cref="EventRecordPaths"/> path, with every layer applied entry by entry. A kind
+    /// that is not here is recorded (<see cref="RecordsEvent"/>).
+    /// </summary>
+    public IReadOnlyDictionary<string, bool> EventRecording { get; init; } = new Dictionary<string, bool>(StringComparer.Ordinal);
+
+    /// <summary>Whether the server makes an event of this source and kind: true unless a layer switched the kind off.</summary>
+    public bool RecordsEvent(string source, string kind) =>
+        !EventRecording.TryGetValue(EventRecordPaths.Of(source, kind), out bool on) || on;
+
     /// <summary>How long event footage is kept: its own number, or the total age when unset.</summary>
     public int EventRetentionDays => RetentionEventDays ?? RetentionTotalDays;
 
@@ -391,6 +408,7 @@ public sealed record EffectiveSettings
         TimeZone = SettingTimeZones.NameOf(TimeZone),
         TimeClockFormat = TimeClockFormat,
         TimeDateFormat = TimeDateFormat,
+        EventRecording = EventRecording.Count > 0 ? EventRecording : null,
     };
 }
 

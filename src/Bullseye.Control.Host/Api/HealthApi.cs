@@ -76,7 +76,7 @@ public static class HealthApi
 /// camera's id or null. An alert's <c>since</c> is when the media core says it began, or else when
 /// this report first saw it; an alert that goes away and comes back starts again.
 /// </summary>
-public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsStore settings, ControlDatabase database, TimeProvider time, Ptz.PtzStopAlerts? ptzStops = null, Time.CameraClockWatch? clocks = null, Events.CameraEventPaths? eventPaths = null)
+public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsStore settings, ControlDatabase database, TimeProvider time, Ptz.PtzStopAlerts? ptzStops = null, Time.CameraClockWatch? clocks = null, CaseStore? cases = null, Events.CameraEventPaths? eventPaths = null)
 {
     private readonly Lock _gate = new();
     private Dictionary<(string Kind, string? Camera), DateTimeOffset> _seen = [];
@@ -125,6 +125,11 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
         if (status is not null)
         {
             AddCameraAlerts(alerts, (Wire.StatusReply)status, push, known, ids);
+            if (cases is not null && !Wire.ContractRevision.KeepsLockedFootage(status) && cases.HasClips())
+            {
+                alerts.Add((AlertKinds.CaseLocksUnsupported, false, "The recorder is too old to keep the footage of cases: it ignores the lock, so it may delete that footage as it ages out. Update the recorder.", null, null));
+            }
+
             // Under the automatic (space) retention the box manages the proportion itself, so "not enough space for the days
             // asked" can never be true: it belongs to the fixed-days strategy alone.
             if (stored.ResolveGlobal().Settings.RetentionStrategy == RetentionStrategy.Days
@@ -169,7 +174,7 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
             bool samePin = changed.Certificate is { } pin && string.Equals(pin.Sha256, changed.OfferedCertificate!.Sha256, StringComparison.Ordinal);
             if (samePin || (changed.Certificate is null && stored.Resolve(changed.Id).Settings.TlsTrust == CameraTlsTrust.RequireTrusted))
             {
-                alerts.Add((AlertKinds.CameraCertificateUntrusted, false, "The setting requires a certificate from an authority this box trusts, and this camera presents another one, so Bullseye does not connect to its ONVIF service. Recording goes on. Give the camera a trusted certificate, or set its certificate trust to \"Trust on first use\" in the camera's settings.", changed.Id, null));
+                alerts.Add((AlertKinds.CameraCertificateUntrusted, false, "The setting requires a certificate from an authority this server trusts, and this camera presents another one, so Bullseye does not connect to its ONVIF service. Recording goes on. Give the camera a trusted certificate, or set its certificate trust to \"Trust on first use\" in the camera's settings.", changed.Id, null));
                 continue;
             }
 
@@ -195,11 +200,11 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
 
             if (clock is { State: ClockState.Drifting, Offset: { } offset })
             {
-                alerts.Add((AlertKinds.CameraClockDrift, false, $"The clock of {camera.Name} is {TimeApi.Describe(offset)} the box's. Set the camera's clock from its panel.", camera.Id, null));
+                alerts.Add((AlertKinds.CameraClockDrift, false, $"The clock of {camera.Name} is {TimeApi.Describe(offset)} the server's. Set the camera's clock from its panel.", camera.Id, null));
             }
             else if (clock.State == ClockState.Refused)
             {
-                alerts.Add((AlertKinds.CameraClockRefused, false, $"The box could not set the clock of {camera.Name}. {clock.Problem}", camera.Id, null));
+                alerts.Add((AlertKinds.CameraClockRefused, false, $"The server could not set the clock of {camera.Name}. {clock.Problem}", camera.Id, null));
             }
         }
 
@@ -207,7 +212,7 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
         {
             if (ids.Contains(cameraId))
             {
-                alerts.Add((AlertKinds.CameraEventsFailing, false, "This camera's events have stopped coming in and the box cannot subscribe again. Recording is not affected. Bullseye keeps trying.", cameraId, since));
+                alerts.Add((AlertKinds.CameraEventsFailing, false, "This camera's events have stopped coming in and the server cannot subscribe again. Recording is not affected. Bullseye keeps trying.", cameraId, since));
             }
         }
 
@@ -234,7 +239,7 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
                     estimate.Settled))],
             }
             : null;
-        return new HealthModel(worst, models, storage);
+        return new HealthModel(worst, models, storage, database.SiteId());
     }
 
     /// <summary>Cameras that do not run what they were asked to: refused by the media core, or not there at all.</summary>

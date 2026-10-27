@@ -330,7 +330,7 @@ public sealed class NotificationsApiTests
         (_, JsonElement none) = await UsersApiTests.ReadAsync(await host.Client.PostAsJsonAsync("api/v1/notifications/test", new { channel = "email" }));
         Assert.Equal(0, none.GetProperty("sent").GetInt32());
         Assert.Equal(0, none.GetProperty("failed").GetInt32());
-        Assert.Equal("E-mail is not set up on this box.", none.GetProperty("problem").GetString());
+        Assert.Equal("E-mail is not set up on this server.", none.GetProperty("problem").GetString());
 
         // Push is, and fails.
         (_, JsonElement failed) = await UsersApiTests.ReadAsync(await host.Client.PostAsJsonAsync("api/v1/notifications/test", new { channel = "push" }));

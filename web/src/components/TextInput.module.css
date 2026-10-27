@@ -22,7 +22,12 @@
   height: var(--size-control);
   padding: 0 var(--space-2);
   border-radius: var(--radius-control);
-  background: var(--color-surface-control);
+  /* A filled field is found by more than its fill (1.08:1): a 1 px bottom edge at 3:1, drawn as a
+     background so the field keeps its height. */
+  background:
+    linear-gradient(var(--color-border-control), var(--color-border-control)) bottom / 100%
+      var(--border-width) no-repeat,
+    var(--color-surface-control);
   color: var(--color-text-primary);
 }
 
@@ -82,9 +87,11 @@
   color: var(--color-text-tertiary);
 }
 
-/* Layout width of the search field in the reference table views (README, "Layout widths"). */
+/* Layout width of the search field in the reference table views (README, "Layout widths"); never
+   wider than what holds it (a 244 px filter column leaves 212 px). */
 .search {
   width: 248px;
+  max-width: 100%;
 }
 
 /* An icon button inside the field, such as the password's show and hide switch. */
