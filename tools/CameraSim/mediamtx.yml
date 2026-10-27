@@ -1,4 +1,4 @@
-# Cameras on port 8554. Anyone may read cam1, cam2, gop15, deaf15, smart, stall, leap, slow and fast; secure/ needs the test user,
+# Cameras on port 8554. Anyone may read cam1, cam2, gop15, deaf15, smart, stall, leap, slow, fast and walker; secure/ needs the test user,
 # asked for with digest authentication. Publishing is for the ffmpeg processes below only.
 rtspAuthMethods: [digest]
 authMethod: internal
@@ -12,7 +12,7 @@ authInternalUsers:
   - user: any
     permissions:
       - action: read
-        path: '~^((cam[0-9]+|wide|gop15|deaf15|smart|stall|leap|slow|fast)/|cam/realmonitor$)'
+        path: '~^((cam[0-9]+|wide|gop15|deaf15|smart|stall|leap|slow|fast|walker)/|cam/realmonitor$)'
   - user: viewer
     pass: sim-password
     permissions:
@@ -150,6 +150,20 @@ paths:
     runOnInit: >-
       ffmpeg -hide_banner -loglevel warning -use_wallclock_as_timestamps 1
       -f h264 -i tcp://127.0.0.1:8603 -c copy -f rtsp -rtsp_transport tcp rtsp://localhost:8554/deaf15/sub
+    runOnInitRestart: yes
+
+  # walker/main and walker/sub: the synthetic walker clip (see encode.sh), a magenta and a cyan block crossing a still,
+  # grey background, for server motion and the colorblob detector (1d). Sub is the 640x360 clip as it is, main the same
+  # pictures at 1280x720. Paced by the clips' own times (-re), without re-encoding.
+  walker/main:
+    runOnInit: >-
+      ffmpeg -hide_banner -loglevel warning -re -stream_loop -1 -i /media/walkermain264.mkv
+      -map 0 -c copy -f rtsp -rtsp_transport tcp rtsp://localhost:8554/walker/main
+    runOnInitRestart: yes
+  walker/sub:
+    runOnInit: >-
+      ffmpeg -hide_banner -loglevel warning -re -stream_loop -1 -i /media/walkersub264.mkv
+      -map 0 -c copy -f rtsp -rtsp_transport tcp rtsp://localhost:8554/walker/sub
     runOnInitRestart: yes
 
   # cam1/sub again, behind a login.

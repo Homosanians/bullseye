@@ -45,17 +45,31 @@ public static class FootageDayBuckets
             starts[i] = MidnightOf(first.AddDays(i), zone);
         }
 
+        // A date the zone skips has no midnight. Windows and Linux answer the local-time probes differently for it
+        // (Linux calls only an hour of Pacific/Apia 2011-12-30 invalid, so MidnightOf lands on a moment of another
+        // date), so a start counts only when the instant, read back in the zone, is on the date it was asked for.
         var days = new List<FootageDayBucket>(count);
-        for (int i = 0; i < count; i++)
+        int open = -1;
+        for (int i = 0; i <= count; i++)
         {
-            if (starts[i + 1] > starts[i])
+            if (i < count && !IsOnDate(starts[i], first.AddDays(i), zone))
             {
-                days.Add(new FootageDayBucket(first.AddDays(i), starts[i], starts[i + 1]));
+                continue;
             }
+
+            if (open >= 0 && starts[i] > starts[open])
+            {
+                days.Add(new FootageDayBucket(first.AddDays(open), starts[open], starts[i]));
+            }
+
+            open = i < count ? i : -1;
         }
 
         return days;
     }
+
+    private static bool IsOnDate(DateTimeOffset instant, DateOnly date, TimeZoneInfo zone)
+        => DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(instant.UtcDateTime, zone)) == date;
 
     /// <summary>
     /// The first instant of a date. Where the clocks skip midnight (some zones change at midnight), the day starts at

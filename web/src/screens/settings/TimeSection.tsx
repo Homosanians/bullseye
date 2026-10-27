@@ -39,15 +39,15 @@ export const DATE_FORMAT_CHOICES = [
 ];
 
 export const CLOCK_SYNC_CHOICES = [
-  { value: 'box', label: 'Sync from the box' },
+  { value: 'box', label: 'Sync from the server' },
   { value: 'ntp', label: 'Use NTP server' },
   { value: 'off', label: 'Off' },
 ];
 
 export const CLOCK_SYNC_LINES: Readonly<Record<string, string>> = {
-  box: "Sync from the box: the box sets each camera's clock and time zone from its own, once an hour.",
+  box: "Sync from the server: the server sets each camera's clock and time zone from its own, once an hour.",
   ntp: 'Use NTP server: each camera is pointed at the NTP server below and keeps its own time.',
-  off: 'Off: the box does not touch the cameras. Events from a camera with a wrong clock may sit in the wrong place.',
+  off: 'Off: the server does not touch the cameras. Events from a camera with a wrong clock may sit in the wrong place.',
 };
 
 /** Every zone the browser knows, with the current one and UTC even where its list lacks them. */
@@ -204,7 +204,7 @@ function NtpStatus() {
           <dd>{ntp?.answeredAt ? formatDateTime(ntp.answeredAt, { seconds: true }) : 'Never'}</dd>
         </div>
       </dl>
-      <SettingNote>The box reads the time but cannot set it; the host does.</SettingNote>
+      <SettingNote>The server reads the time but cannot set it; the host does.</SettingNote>
     </section>
   );
 }
@@ -243,7 +243,7 @@ export function TimeBoxCard({ scope }: { scope: SettingsScope }) {
     },
   });
   return (
-    <SettingGroup title="Box time">
+    <SettingGroup title="Server time">
       <ZoneSetting scope={scope} />
       <ChoiceSetting
         scope={scope}

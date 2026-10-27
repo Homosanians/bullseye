@@ -34,16 +34,63 @@ export const LABEL_MIN_PX = 40;
 /** What the scale shows: from `topMs` (at the top) down `spanMs` into the past. */
 export interface ScaleView {
   topMs: number;
-  /** An index into ZOOM_SPANS_MS. */
+  /**
+   * An index into ZOOM_SPANS_MS. While the zoom moves (the wheel, an animation) it lies between
+   * two of them, and the span is between theirs (`spanAt`).
+   */
   zoom: number;
 }
 
 export function spanOf(view: ScaleView): number {
-  return ZOOM_SPANS_MS[clampZoom(view.zoom)] ?? HOUR;
+  return spanAt(view.zoom);
 }
 
+/** The nearest zoom level of the list (a whole index), within it. */
 export function clampZoom(zoom: number): number {
   return Math.max(0, Math.min(ZOOM_SPANS_MS.length - 1, Math.round(zoom)));
+}
+
+/** A zoom within the list's ends, kept as it is between two levels (not rounded). */
+export function clampLevel(zoom: number): number {
+  if (!Number.isFinite(zoom)) return DEFAULT_ZOOM;
+  return Math.max(0, Math.min(ZOOM_SPANS_MS.length - 1, zoom));
+}
+
+/**
+ * The span the scale shows at `zoom`. At a whole level it is that level's span; between two it
+ * is between their spans by the same ratio at every step (log space), so a steady zoom looks
+ * steady from five minutes to a day.
+ */
+export function spanAt(zoom: number): number {
+  const level = clampLevel(zoom);
+  const below = Math.floor(level);
+  const low = ZOOM_SPANS_MS[below] ?? HOUR;
+  const high = ZOOM_SPANS_MS[Math.min(ZOOM_SPANS_MS.length - 1, below + 1)] ?? low;
+  const fraction = level - below;
+  return fraction === 0 ? low : low * (high / low) ** fraction;
+}
+
+/** How long a change of zoom takes to reach where it was asked for, eased out. */
+export const ZOOM_EASE_MS = 180;
+
+/** The length of a zoom's animation: none for a viewer who asks for reduced motion. */
+export function zoomEaseMs(reducedMotion: boolean): number {
+  return reducedMotion ? 0 : ZOOM_EASE_MS;
+}
+
+/**
+ * The zoom `elapsedMs` into an animation from `from` to `target` that lasts `durationMs`, eased
+ * out (fast at first, settling softly). A duration of 0 is at the target at once.
+ */
+export function easeLevel(
+  from: number,
+  target: number,
+  elapsedMs: number,
+  durationMs: number,
+): number {
+  if (durationMs <= 0 || elapsedMs >= durationMs) return target;
+  const t = Math.max(0, elapsedMs) / durationMs;
+  return from + (target - from) * (1 - (1 - t) ** 3);
 }
 
 /** Pixels from the top of a scale `heightPx` high to the moment `timeMs`. */

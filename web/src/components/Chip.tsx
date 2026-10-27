@@ -17,7 +17,9 @@ export function Chip({ label, avatar = false, onRemove, className }: ChipProps) 
   return (
     <span className={cx(styles.chip, !avatar && styles.noAvatar, className)}>
       {avatar && <span className={styles.avatar} aria-hidden="true" />}
-      <span>{label}</span>
+      <span className={styles.label} title={label}>
+        {label}
+      </span>
       {onRemove && (
         <button
           type="button"

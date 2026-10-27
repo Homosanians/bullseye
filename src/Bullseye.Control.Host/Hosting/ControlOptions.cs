@@ -216,7 +216,7 @@ public sealed record ControlOptions
         string? key = Value("BULLSEYE_TLS_KEY");
         if (key is not null && certificate is null)
         {
-            problems.Add("BULLSEYE_TLS_KEY is set without BULLSEYE_TLS_CERT: set both, or neither for a certificate made by the box.");
+            problems.Add("BULLSEYE_TLS_KEY is set without BULLSEYE_TLS_CERT: set both, or neither for a certificate made by the server.");
         }
 
         IReadOnlyList<IPAddress> certificateAddresses = [];
@@ -239,7 +239,7 @@ public sealed record ControlOptions
             certificateAddresses = [.. parsed.Distinct()];
             if (proxy || certificate is not null)
             {
-                problems.Add("BULLSEYE_CERT_ADDRESSES is for the certificate the box makes itself: it does nothing with BULLSEYE_TLS_CERT or behind a reverse proxy (BULLSEYE_PROXY=1). Remove it.");
+                problems.Add("BULLSEYE_CERT_ADDRESSES is for the certificate the server makes itself: it does nothing with BULLSEYE_TLS_CERT or behind a reverse proxy (BULLSEYE_PROXY=1). Remove it.");
             }
         }
 

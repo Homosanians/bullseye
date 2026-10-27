@@ -180,7 +180,7 @@ public static class SettingCatalog
         SettingPaths.UnknownFaceDays, GlobalAndCamera, "days", "How long faces of unknown people are kept: 0 discards at once, or indefinitely.");
 
     public static SettingInfo TlsTrust { get; } = new(
-        SettingPaths.TlsTrust, GlobalAndCamera, "trust", "How a camera's HTTPS certificate is trusted: on first use, after you check its fingerprint, or only when the box trusts it already.");
+        SettingPaths.TlsTrust, GlobalAndCamera, "trust", "How a camera's HTTPS certificate is trusted: on first use, after you check its fingerprint, or only when the server trusts it already.");
 
     public static SettingInfo Multicast { get; } = new(
         SettingPaths.Multicast, GlobalOnly, "on/off", "Look for cameras with WS-Discovery multicast when Add camera opens.");
@@ -189,7 +189,7 @@ public static class SettingCatalog
         SettingPaths.NetworkScan, GlobalOnly, "on/off", "Also scan the network for cameras when Add camera opens.");
 
     public static SettingInfo NetworkScanRange { get; } = new(
-        SettingPaths.NetworkScanRange, GlobalOnly, "network", "The private network the scan covers, at most a /16, or a list of them; empty means the box's own network.");
+        SettingPaths.NetworkScanRange, GlobalOnly, "network", "The private network the scan covers, at most a /16, or a list of them; empty means the server's own network.");
 
     public static SettingInfo SeamlessTiles { get; } = new(
         SettingPaths.SeamlessTiles, GlobalOnly, "on/off", "Live view tiles touch, with no gaps, rounded corners or padding, like a video wall.");
@@ -212,13 +212,13 @@ public static class SettingCatalog
         SettingPaths.PtzReturnHomeAfter, GlobalAndCamera, "seconds", "Seconds without control after which a PTZ camera goes home, 0 to 3600; 0 means never.");
 
     public static SettingInfo PtzSwapAxes { get; } = new(
-        SettingPaths.PtzSwapAxes, GlobalAndCamera, "on/off", "For a PTZ camera whose up and down move it left and right. Pan and tilt trade places. The box applies it before a move is sent.");
+        SettingPaths.PtzSwapAxes, GlobalAndCamera, "on/off", "For a PTZ camera whose up and down move it left and right. Pan and tilt trade places. The server applies it before a move is sent.");
 
     public static SettingInfo PtzInvertPan { get; } = new(
-        SettingPaths.PtzInvertPan, GlobalAndCamera, "on/off", "For a PTZ camera that pans the wrong way: left and right trade places. The box applies it before a move is sent.");
+        SettingPaths.PtzInvertPan, GlobalAndCamera, "on/off", "For a PTZ camera that pans the wrong way: left and right trade places. The server applies it before a move is sent.");
 
     public static SettingInfo PtzInvertTilt { get; } = new(
-        SettingPaths.PtzInvertTilt, GlobalAndCamera, "on/off", "For a PTZ camera that tilts the wrong way: up and down trade places. The box applies it before a move is sent.");
+        SettingPaths.PtzInvertTilt, GlobalAndCamera, "on/off", "For a PTZ camera that tilts the wrong way: up and down trade places. The server applies it before a move is sent.");
 
     public static SettingInfo PtzPad { get; } = new(
         SettingPaths.PtzPad, GlobalAndCamera, "pad", "The PTZ control: a joystick (drag to move) or buttons (up, down, left, right, zoom and home; hold to move, tap to nudge).");
@@ -227,7 +227,7 @@ public static class SettingCatalog
         SettingPaths.PtzButtonSpeed, GlobalAndCamera, "speed", "How fast a held PTZ button moves the camera, 0.1 to 1; the joystick does not use it.");
 
     public static SettingInfo RetentionStrategy { get; } = new(
-        SettingPaths.RetentionStrategy, GlobalOnly, "strategy", "How footage ages out: automatically by space (the box shares the disk by each camera's bitrate), or after a fixed number of days.");
+        SettingPaths.RetentionStrategy, GlobalOnly, "strategy", "How footage ages out: automatically by space (the server shares the disk by each camera's bitrate), or after a fixed number of days.");
 
     public static SettingInfo RetentionHighQualityShare { get; } = new(
         SettingPaths.RetentionHighQualityShare, GlobalAndCamera, "percent", "Automatic retention: the share of a camera's space kept for the main stream, 10 to 90; the rest keeps the sub stream longer.");
@@ -248,7 +248,7 @@ public static class SettingCatalog
         SettingPaths.OfflineAfter, GlobalAndCamera, "seconds", "How long a camera sends nothing before it counts as offline.");
 
     public static SettingInfo PublicUrl { get; } = new(
-        SettingPaths.PublicUrl, GlobalOnly, "address", "The address people outside the box open it by; share and invite links are built from it.");
+        SettingPaths.PublicUrl, GlobalOnly, "address", "The address people outside your network open Bullseye by; share and invite links are built from it.");
 
     public static SettingInfo LogsAuditDays { get; } = new(
         SettingPaths.LogsAuditDays, GlobalOnly, "days", "How long the audit log keeps who did what.");
@@ -257,19 +257,26 @@ public static class SettingCatalog
         SettingPaths.LogsEventDays, GlobalOnly, "days", "How long the event log keeps events.");
 
     public static SettingInfo ClockSync { get; } = new(
-        SettingPaths.ClockSync, GlobalAndCamera, "choice", "How the box keeps a camera's clock right: set it from the box, point it at an NTP server, or leave it alone.");
+        SettingPaths.ClockSync, GlobalAndCamera, "choice", "How the server keeps a camera's clock right: set it from the server, point it at an NTP server, or leave it alone.");
 
     public static SettingInfo ClockNtpServer { get; } = new(
-        SettingPaths.ClockNtpServer, GlobalOnly, "host name or address", "The NTP server cameras are pointed at, and the one the box checks its own time against. Unset means the box uses a public pool for its check and points no camera at it.");
+        SettingPaths.ClockNtpServer, GlobalOnly, "host name or address", "The NTP server cameras are pointed at, and the one Bullseye checks its own time against. Unset means Bullseye uses a public pool for its check and points no camera at it.");
 
     public static SettingInfo TimeZone { get; } = new(
-        SettingPaths.TimeZone, GlobalOnly, "IANA name", "The time zone the box shows times in and sets cameras to.");
+        SettingPaths.TimeZone, GlobalOnly, "IANA name", "The time zone the server shows times in and sets cameras to.");
 
     public static SettingInfo TimeClockFormat { get; } = new(
         SettingPaths.TimeClockFormat, GlobalOnly, "choice", "Whether times show on a 24-hour or a 12-hour clock.");
 
     public static SettingInfo TimeDateFormat { get; } = new(
         SettingPaths.TimeDateFormat, GlobalOnly, "choice", "The order of day, month and year in dates.");
+
+    /// <summary>
+    /// The levels, unit and description every path of <see cref="EventRecordPaths"/> shares. Not in <see cref="All"/>: the family has a
+    /// path per source and kind, which the codec, the resolver and the settings list name one by one.
+    /// </summary>
+    public static SettingInfo EventRecord { get; } = new(
+        EventRecordPaths.Prefix + "<source>.<kind>", GlobalAndCamera, "on/off", "Record the camera's events of this type. Off makes no event, no timeline mark and no notification; video recording goes on.");
 
     public static IReadOnlyList<SettingInfo> All { get; } =
     [
@@ -329,4 +336,91 @@ public static class SettingCatalog
         TimeClockFormat,
         TimeDateFormat,
     ];
+}
+
+/// <summary>
+/// The family of settings that say whether a camera's events of one source and kind are recorded at all:
+/// <c>events.record.&lt;source&gt;.&lt;kind&gt;</c>, on or off, on the global layer and on a camera (after a spider web
+/// set off motion on one camera). One path per source and kind, so that each kind has its own value, its own provenance and its own
+/// reset, and the two camera sources are never one setting. A kind no layer sets is recorded. Off means the server makes no
+/// event of it: no row in the log, no mark on the timeline and no notification; the camera and its video recording are left as they are.
+/// <para>
+/// The source never holds a dot, so the path splits at the first dot after the prefix and the rest is the kind, which may hold dots and
+/// slashes (<c>vendor.RuleEngine/FieldDetector</c>). A kind is what the topic map gives an event: ASCII letters, digits and
+/// <c>/ _ - .</c>, of a bounded length.
+/// </para>
+/// <para>
+/// Only a camera's alarms can be switched off. Its status reports
+/// (<see cref="Events.EventClasses.Status"/>: processor load, a clock synchronisation, a restart) are diagnostics: they are always
+/// recorded, so a path that names one is no setting, a layer cannot hold it, and the settings never list it.
+/// </para>
+/// </summary>
+public static class EventRecordPaths
+{
+    /// <summary>The start of every path of the family.</summary>
+    public const string Prefix = "events.record.";
+
+    /// <summary>The longest kind a path may name: the topic map's 80 characters and its <c>vendor.</c>, with room to spare.</summary>
+    public const int MaxKindLength = 100;
+
+    /// <summary>The sources whose kinds can be switched off: the camera's own two.</summary>
+    public static IReadOnlyList<string> Sources { get; } = Events.CameraEventSources.All;
+
+    /// <summary>The path of one source and kind.</summary>
+    public static string Of(string source, string kind)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(kind);
+        return Prefix + source + "." + kind;
+    }
+
+    /// <summary>True for a path that starts like the family, whether or not it names a source and kind that can be set.</summary>
+    public static bool IsFamily(string? path) => path is not null && path.StartsWith(Prefix, StringComparison.Ordinal);
+
+    /// <summary>
+    /// The source and kind a path names, when it is a path of the family with a camera source and an alarm kind of the topic map's shape.
+    /// </summary>
+    public static bool TryParse(string? path, out string source, out string kind) =>
+        TryShape(path, out source, out kind) && Events.EventClasses.Of(source, kind) == Events.EventClasses.Alarm;
+
+    /// <summary>True for a path of the family that names a source and kind that can be set.</summary>
+    public static bool IsValid(string? path) => TryParse(path, out _, out _);
+
+    /// <summary>Why a path of the family is not a setting: it names a status report, or no camera source and event type.</summary>
+    public static string Refusal(string path) =>
+        TryShape(path, out _, out _)
+            ? $"{path} is a camera status report, which is always recorded: only a camera's alarms can be switched off."
+            : $"{path} is not a setting: after {Prefix} come a camera event source (onvif_profile_t or onvif_profile_m), a dot and an event type.";
+
+    private static bool TryShape(string? path, out string source, out string kind)
+    {
+        source = string.Empty;
+        kind = string.Empty;
+        if (!IsFamily(path))
+        {
+            return false;
+        }
+
+        string rest = path![Prefix.Length..];
+        int dot = rest.IndexOf('.', StringComparison.Ordinal);
+        if (dot <= 0 || dot == rest.Length - 1)
+        {
+            return false;
+        }
+
+        string named = rest[..dot];
+        string what = rest[(dot + 1)..];
+        if (!Sources.Contains(named, StringComparer.Ordinal) || !IsKind(what))
+        {
+            return false;
+        }
+
+        source = named;
+        kind = what;
+        return true;
+    }
+
+    private static bool IsKind(string kind) =>
+        kind.Length is > 0 and <= MaxKindLength
+        && kind.All(c => char.IsAsciiLetterOrDigit(c) || c is '/' or '_' or '-' or '.');
 }

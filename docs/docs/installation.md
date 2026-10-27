@@ -275,7 +275,7 @@ stopped in order.
 | 3 | The recorder's segment index cannot be used (nothing was recorded). The reason is printed just before; a full disk is the usual one, see [Disk space](#disk-space). |
 
 **Alerts about the recorder's own state.** The health indicator in the top bar lists what is
-wrong. Four of its kinds need a word here:
+wrong. Five of its kinds need a word here:
 
 - `index-incomplete`: the recorder cannot read the whole recordings location (a directory it may
   not enter, say), so its index does not account for everything there. Give user id 1654 access
@@ -283,6 +283,12 @@ wrong. Four of its kinds need a word here:
 - `index-row-invalid`: an entry of the recordings index makes no sense; the footage it concerns is
   not deleted. Stopping the box and deleting `index.sqlite` from the recordings volume makes the
   index again from the files.
+- `analysis-feed-unavailable` ("Detection can't receive video"): recording goes on, but the recorder
+  cannot pass video to detection. Its message says which of two things is wrong. Either the folder
+  `/data/run` in the data volume can be reached by other users (make it the container user's alone,
+  `chmod 700`) or does not take a socket (the data volume is on a network share: move it to a local
+  disk). Or the key file `ai-host.key` in `/data/keys` is damaged: remove it, and detection makes a
+  new one the next time it starts.
 - `retention-short-history`: an information alert, under the automatic (by space) retention. The
   low quality recording history of a camera, at the rate it writes, is under a day; it clears
   above a day and a half. The disk is small for the cameras: add disk space, lower the cameras'

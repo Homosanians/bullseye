@@ -4,10 +4,10 @@ import { useApi } from '../api/context';
 import {
   PROFILE_M_KINDS,
   PROFILE_T_KINDS,
-  SYSTEM_EVENT_KINDS,
   type BoxEventModel,
   type Device,
   type EventHit,
+  type EventClass,
   type EventKind,
 } from '../api/types';
 import { DESKTOP_QUERY, TABLET_QUERY } from '../breakpoints';
@@ -23,6 +23,7 @@ import { formatClock, formatDateWords } from '../time/boxTime';
 import type { ScreenProps } from './areas';
 import { useEventStream } from './logsData';
 import { QuickPlayer } from './search/QuickPlayer';
+import { neighboursOf } from './search/clipWindow';
 import { CustomRange } from './search/CustomRange';
 import { EventResults, type ResultsView } from './search/EventResults';
 import { SearchFilters } from './search/SearchFilters';
@@ -33,9 +34,17 @@ import {
   type FootageSearchState,
   type RangePreset,
 } from './search/searchAddress';
-import { kindWords, sourceWords } from './search/searchWords';
+import {
+  kindGroupWords,
+  kindTag,
+  kindWords,
+  wholeSourceWords,
+  withoutDiagnostics,
+} from './search/searchWords';
+import { classesOf, isCameraStatus } from '../events/eventWords';
+import { useEventKinds } from '../events/useKindClasses';
 import { searchZone } from './search/searchZone';
-import { eventMatches, useEventSearch } from './search/useEventSearch';
+import { countsAsNew, eventMatches, useEventSearch } from './search/useEventSearch';
 import styles from './search/search.module.css';
 import { useNow } from './useNow';
 
@@ -49,12 +58,47 @@ const RANGE_OPTIONS: readonly { value: RangePreset | 'custom'; label: string }[]
   { value: 'custom', label: 'Custom…' },
 ];
 
-/** The kinds the contract names, for a box that cannot say which it holds (D16). */
+/** The camera kinds the contract names, for a server that cannot say which it holds (D16). */
 const KNOWN_KINDS: readonly EventKind[] = [
-  ...SYSTEM_EVENT_KINDS.map((kind) => ({ source: 'system', kind })),
-  ...PROFILE_T_KINDS.map((kind) => ({ source: 'onvif_profile_t', kind })),
-  ...PROFILE_M_KINDS.map((kind) => ({ source: 'onvif_profile_m', kind })),
+  ...PROFILE_T_KINDS.map((kind) => ({ source: 'onvif_profile_t', kind, class: 'alarm' as const })),
+  ...PROFILE_M_KINDS.map((kind) => ({ source: 'onvif_profile_m', kind, class: 'alarm' as const })),
 ];
+
+/** An event that came on the socket after the search, for the new-results banner. */
+interface Arrival {
+  source: string;
+  kind: string;
+}
+
+/** No classes from the server yet: only the server's own events can be told from a detection. */
+const NO_CLASSES: ReadonlyMap<string, EventClass> = new Map();
+
+/**
+ * The chips of the chosen kinds, by their words: "Person · Camera analytics". Kinds one checkbox
+ * stands for (two of the camera's services telling one picture problem) are one chip. Two sources
+ * with the same words stay two chips.
+ */
+function typeChips(
+  types: readonly string[],
+  classes: ReadonlyMap<string, EventClass>,
+): [string, string[]][] {
+  const chips = new Map<string, { label: string; types: string[] }>();
+  for (const type of types) {
+    const dot = type.indexOf('.');
+    const source = type.slice(0, dot);
+    const kind = type.slice(dot + 1);
+    // A camera kind not known as an alarm yet (an old address, before the server has classed its
+    // kinds) is said without a group: it may be a status report, which the server will drop.
+    const label = isCameraStatus(classes, source, kind)
+      ? kindWords(kind)
+      : `${kindWords(kind)} · ${kindGroupWords(source)}`;
+    const key = `${label}\n${source}`;
+    const chip = chips.get(key) ?? { label, types: [] };
+    chip.types.push(type);
+    chips.set(key, chip);
+  }
+  return [...chips.values()].map((chip) => [chip.label, chip.types]);
+}
 
 /** The events search: filters by time, camera, source and kind, and results that open footage at their time. */
 export function Search({ path }: ScreenProps) {
@@ -67,7 +111,15 @@ export function Search({ path }: ScreenProps) {
 
   // The Footage tab is Task 8's. Until then the screen is the events search whatever `tab` says;
   // the footage state is held so that it survives a round trip through the address.
-  const [state, setState] = useState<EventSearchState>(() => parseSearch(path).events);
+  const [asked, setState] = useState<EventSearchState>(() => parseSearch(path).events);
+  // The kinds and their classes, shared with Logs and the timeline; a kind met without a class
+  // (a new vendor topic in a result or on the socket) asks the server again, once.
+  const listed = useEventKinds();
+  // An older address may name what is not a detection (the server's own events; a camera status
+  // kind, once the server has classed the kinds): it is dropped from the search, the chips and
+  // the address, silently, as the server drops it.
+  const serverClasses = listed.settled && !listed.failed ? listed.classes : NO_CLASSES;
+  const state = useMemo(() => withoutDiagnostics(asked, serverClasses), [asked, serverClasses]);
   const footage = useRef<FootageSearchState>(parseSearch(path).footage);
   const addressKey = searchHref({ tab: 'events', events: state });
   const addressSeen = useRef(searchHref({ tab: 'events', events: parseSearch(path).events }));
@@ -87,7 +139,16 @@ export function Search({ path }: ScreenProps) {
   }, [addressKey]);
 
   const [devices, setDevices] = useState<Device[]>([]);
-  const [kinds, setKinds] = useState<readonly EventKind[]>([]);
+  const { note } = listed;
+  const kinds = useMemo<readonly EventKind[]>(
+    () =>
+      !listed.settled
+        ? []
+        : listed.failed || listed.kinds.length === 0
+          ? KNOWN_KINDS
+          : listed.kinds,
+    [listed.settled, listed.failed, listed.kinds],
+  );
   useEffect(() => {
     let current = true;
     api.listDevices().then(
@@ -95,14 +156,6 @@ export function Search({ path }: ScreenProps) {
         if (current) setDevices(list);
       },
       () => undefined,
-    );
-    api.listEventKinds().then(
-      (list) => {
-        if (current) setKinds(list.length > 0 ? list : KNOWN_KINDS);
-      },
-      () => {
-        if (current) setKinds(KNOWN_KINDS);
-      },
     );
     return () => {
       current = false;
@@ -112,15 +165,22 @@ export function Search({ path }: ScreenProps) {
     () => new Map(devices.map((device) => [device.id, device.name])),
     [devices],
   );
-  const cameraName = (id: string | null) => (id === null ? 'The box' : (cameraNames.get(id) ?? id));
+  const cameraName = (id: string | null) =>
+    id === null ? 'The server' : (cameraNames.get(id) ?? id);
+  const classes = useMemo(() => classesOf(kinds), [kinds]);
 
   const search = useEventSearch(api, state, zone);
+  useEffect(() => {
+    for (const hit of search.items) note(hit.event.source, hit.event.kind);
+  }, [search.items, note]);
 
   // New results: events that match, start inside the range and are not in the list yet. Whether
   // the person may see them is the server's decision; this match only decides what the banner says.
-  const [arrived, setArrived] = useState<{ key: string; ids: ReadonlySet<string> }>({
+  // Each arrival keeps its source and kind, so that whether it is a detection is asked again with
+  // the classes known when the banner is counted (a new vendor topic is classed a moment later).
+  const [arrived, setArrived] = useState<{ key: string; events: ReadonlyMap<string, Arrival> }>({
     key: '',
-    ids: new Set(),
+    events: new Map(),
   });
   const searchKey = JSON.stringify(state);
   const latestState = useRef(state);
@@ -131,23 +191,28 @@ export function Search({ path }: ScreenProps) {
     true,
     api.eventsSocketUrl(),
     (event: BoxEventModel) => {
+      note(event.source, event.kind);
       if (!eventMatches(event, latestState.current, Date.now(), zone)) return;
       setArrived((last) => {
         const key = JSON.stringify(latestState.current);
-        const ids = new Set(last.key === key ? last.ids : []);
-        ids.add(event.id);
-        return { key, ids };
+        const events = new Map(last.key === key ? last.events : []);
+        events.set(event.id, { source: event.source, kind: event.kind });
+        return { key, events };
       });
     },
     () => undefined,
   );
-  // Counted against the results now on the page: a reload that brought an event in takes it off the banner.
+  // Counted against the results now on the page (a reload that brought an event in takes it off
+  // the banner), and only what the server would return: a detection by the classes known now.
   const newCount =
     arrived.key === searchKey
-      ? [...arrived.ids].filter((id) => !search.items.some((hit) => hit.event.id === id)).length
+      ? [...arrived.events].filter(
+          ([id, event]) =>
+            countsAsNew(classes, event) && !search.items.some((hit) => hit.event.id === id),
+        ).length
       : 0;
   const reloadFromTop = () => {
-    setArrived({ key: '', ids: new Set() });
+    setArrived({ key: '', events: new Map() });
     search.reload();
   };
 
@@ -168,33 +233,32 @@ export function Search({ path }: ScreenProps) {
     })),
     ...state.sources.map((source) => ({
       id: `source:${source}`,
-      label: sourceWords(source),
+      label: wholeSourceWords(source),
       remove: () => {
         setState({ ...state, sources: state.sources.filter((chosen) => chosen !== source) });
       },
     })),
-    ...state.types.map((type) => {
-      const dot = type.indexOf('.');
-      const source = type.slice(0, dot);
-      return {
-        id: `type:${type}`,
-        // A kind is never shown without its source: the same word under two sources is two filters.
-        label: `${kindWords(source, type.slice(dot + 1))} · ${sourceWords(source)}`,
-        remove: () => {
-          setState({ ...state, types: state.types.filter((chosen) => chosen !== type) });
-        },
-      };
-    }),
+    // A kind is never shown without its group ("Person · Camera"); the kinds one checkbox
+    // stands for (two of the camera's services telling one picture problem) are one chip.
+    ...typeChips(state.types, classes).map(([label, types]) => ({
+      id: `type:${types.join(',')}`,
+      label,
+      remove: () => {
+        setState({ ...state, types: state.types.filter((chosen) => !types.includes(chosen)) });
+      },
+    })),
   ];
-  const activeCount = chips.length;
+  // Every event type cleared counts as a filter too: it is not the default.
+  const activeCount = chips.length + (state.none === true ? 1 : 0);
   const clearFilters = () => {
-    setState({ ...state, cameras: [], sources: [], types: [] });
+    setState({ ...state, cameras: [], sources: [], types: [], none: false });
   };
 
   const filters = (inSheet: boolean) => (
     <SearchFilters
       cameras={devices}
       kinds={kinds}
+      classes={classes}
       state={state}
       onChange={setState}
       sheet={inSheet}
@@ -279,11 +343,13 @@ export function Search({ path }: ScreenProps) {
         )}
         <EventResults
           search={search}
+          noTypes={state.none === true}
           view={showGrid ? 'grid' : 'list'}
           zone={zone}
           now={now}
           cameraName={cameraName}
           onOpen={setOpened}
+          tagOf={(hit) => kindTag(hit.event.source)}
           banner={
             newCount > 0 ? (
               <div className={styles.banner}>
@@ -321,6 +387,15 @@ export function Search({ path }: ScreenProps) {
         <QuickPlayer
           hit={opened}
           cameraName={cameraName(opened.event.cameraId)}
+          tag={kindTag(opened.event.source)}
+          frameRate={
+            devices
+              .find((device) => device.id === opened.event.cameraId)
+              ?.streams.find((stream) => stream.role === 'sub')?.frameRate ?? null
+          }
+          previous={neighboursOf(search.items, opened.event.id).earlier}
+          next={neighboursOf(search.items, opened.event.id).later}
+          onGo={setOpened}
           onClose={() => {
             setOpened(null);
           }}

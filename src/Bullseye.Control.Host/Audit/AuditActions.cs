@@ -13,6 +13,7 @@ public static class AuditActions
     public const string LiveViewed = "live_viewed";
     public const string PlaybackViewed = "playback_viewed";
     public const string CaseDownloaded = "case_downloaded";
+    public const string ClipDownloaded = "clip_downloaded";
     public const string ShareCreated = "share_created";
     public const string ShareRevoked = "share_revoked";
     public const string ShareOpened = "share_opened";
@@ -33,8 +34,8 @@ public static class AuditActions
     /// <summary>Every name above, in the contract's order.</summary>
     public static IReadOnlyList<string> All { get; } =
     [
-        SignIn, SignInRefused, SignOut, PasswordChanged, LiveViewed, PlaybackViewed, CaseDownloaded, ShareCreated, ShareRevoked,
-        ShareOpened, ShareRefused, UserCreated, UserChanged, UserDeleted, InviteAccepted, InviteSent, SettingsChanged, DeviceAdded,
-        DeviceChanged, DeviceDeleted, MediaReplaced, MailSettingsChanged, AccessRefused,
+        SignIn, SignInRefused, SignOut, PasswordChanged, LiveViewed, PlaybackViewed, CaseDownloaded, ClipDownloaded, ShareCreated,
+        ShareRevoked, ShareOpened, ShareRefused, UserCreated, UserChanged, UserDeleted, InviteAccepted, InviteSent, SettingsChanged,
+        DeviceAdded, DeviceChanged, DeviceDeleted, MediaReplaced, MailSettingsChanged, AccessRefused,
     ];
 }

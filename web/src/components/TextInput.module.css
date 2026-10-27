@@ -87,9 +87,11 @@
   color: var(--color-text-tertiary);
 }
 
-/* Layout width of the search field in the reference table views (README, "Layout widths"). */
+/* Layout width of the search field in the reference table views (README, "Layout widths"); never
+   wider than what holds it (a 244 px filter column leaves 212 px). */
 .search {
   width: 248px;
+  max-width: 100%;
 }
 
 /* An icon button inside the field, such as the password's show and hide switch. */

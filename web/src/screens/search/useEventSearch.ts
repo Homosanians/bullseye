@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ApiClient } from '../../api/client';
-import type { BoxEventModel, EventHit } from '../../api/types';
+import type { BoxEventModel, EventClass, EventHit } from '../../api/types';
+import { isCameraStatus } from '../../events/eventWords';
 import { rangeOf, type EventSearchState } from './searchAddress';
 
 /** One page of the search; the server allows 200 at most. */
@@ -47,9 +48,24 @@ export interface EventSearch {
 }
 
 /**
+ * Whether a new event counts in the banner as a result the search would return: a detection by
+ * the classes known now (the server's own events never; a camera kind by the server's class, or,
+ * before the server has classed it, by the fallback: a camera's own vendor topic is status until
+ * the server says otherwise). Asked again each time the count is worked out, so that an alarm
+ * counts once its class arrives.
+ */
+export function countsAsNew(
+  classes: ReadonlyMap<string, EventClass>,
+  event: Pick<BoxEventModel, 'source' | 'kind'>,
+): boolean {
+  return event.source !== 'system' && !isCameraStatus(classes, event.source, event.kind);
+}
+
+/**
  * Whether an event, as the events socket brings it, matches the search: the camera, then the
- * source or the kind (a union, as the server's), and its start inside the range. For the banner
- * of new results only: what the person may see is the server's decision, never this one.
+ * source or the kind (a union, as the server's), and its start inside the range. The server's own
+ * events never do. Whether a camera kind is a detection is `countsAsNew`, asked when the banner is
+ * counted. For the banner of new results only: what the person may see is the server's decision.
  */
 export function eventMatches(
   event: BoxEventModel,
@@ -57,6 +73,8 @@ export function eventMatches(
   now: number,
   zone: string,
 ): boolean {
+  if (state.none === true) return false;
+  if (event.source === 'system') return false;
   if (
     state.cameras.length > 0 &&
     !(event.cameraId !== null && state.cameras.includes(event.cameraId))
@@ -96,6 +114,8 @@ export function useEventSearch(api: ApiClient, state: EventSearchState, zone: st
     const { from, to } = rangeOf(state.range, Date.now(), zone);
     const fromIso = new Date(from).toISOString();
     const toIso = new Date(to).toISOString();
+    // Every event type cleared: nothing to ask for (the answer is made below).
+    if (state.none === true) return;
     api
       .searchEvents({
         from: fromIso,
@@ -187,6 +207,22 @@ export function useEventSearch(api: ApiClient, state: EventSearchState, zone: st
   const reload = useCallback(() => {
     setAttempt((count) => count + 1);
   }, []);
+
+  if (state.none === true) {
+    return {
+      status: 'ready',
+      stale: false,
+      items: [],
+      total: { count: 0, more: false },
+      hasMore: false,
+      capped: false,
+      error: null,
+      loadingMore: false,
+      moreError: null,
+      more,
+      reload,
+    };
+  }
 
   // While a new search loads, the last one's results stay (stale) and are swapped when the new page lands.
   const stale = held !== null && held.key !== key;

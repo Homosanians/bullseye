@@ -30,11 +30,11 @@ export function clockText(clock: CameraClock): string {
     return `In sync (${clock.offsetMs < 0 ? '-' : '+'}${seconds(clock.offsetMs)})`;
   }
   const ahead = clock.offsetMs >= 0;
-  return `${seconds(clock.offsetMs)} ${ahead ? 'ahead of' : 'behind'} the box`;
+  return `${seconds(clock.offsetMs)} ${ahead ? 'ahead of' : 'behind'} the server`;
 }
 
 const MODE_TEXT: Record<CameraClock['mode'], string> = {
-  box: 'Following the box',
+  box: 'Following the server',
   ntp: 'From the NTP server',
   off: 'Not managed',
 };
@@ -149,7 +149,7 @@ export function CameraClockCard({ cameraId }: { cameraId: string }) {
             layer="camera"
             path="clock.sync"
             label="Clock mode"
-            info="How the box keeps this camera's clock right. Follows the global setting unless set here."
+            info="How the server keeps this camera's clock right. Follows the global setting unless set here."
             look="radios"
             choices={CLOCK_SYNC_CHOICES}
           />

@@ -15,6 +15,7 @@ using Bullseye.Control.Host.Network;
 using Bullseye.Control.Host.Notifications;
 using Bullseye.Control.Host.Ptz;
 using Bullseye.Control.Host.Search;
+using Bullseye.Control.Host.Stills;
 using Bullseye.Control.Host.Store;
 using Bullseye.Control.Host.Time;
 using Bullseye.Control.Onvif;
@@ -141,6 +142,26 @@ public static class ControlApp
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
         builder.Services.AddSingleton(services => new VideoMeasurements(services.GetRequiredService<Meter>()));
         builder.Services.AddSingleton(_ => new RecordingRelayLimit());
+        // Stills for search (Phase 1c Task 5): a picture of a recorded keyframe, made by a short ffmpeg run, kept in a capped folder.
+        builder.Services.AddSingleton(_ => new StillRelayLimit());
+        builder.Services.AddSingleton(services => new StillCache(
+            options.DataDirectory,
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
+        builder.Services.AddSingleton(services => new StillMeasurements(services.GetRequiredService<Meter>(), () => services.GetRequiredService<StillCache>().Bytes));
+        builder.Services.AddSingleton(services => new FfmpegStillEncoder(
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
+        builder.Services.AddSingleton<IStillEncoder>(services => services.GetRequiredService<FfmpegStillEncoder>());
+        builder.Services.AddSingleton(services => new StillService(
+            services.GetRequiredService<IMediaCore>(),
+            services.GetRequiredService<MediaTickets>(),
+            services.GetRequiredService<IStillEncoder>(),
+            services.GetRequiredService<StillCache>(),
+            services.GetRequiredService<StillMeasurements>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
+        builder.Services.AddHostedService<StillSweeper>();
         // What the open live sockets have done, and the box's own CPU, for the stats overlay (task 88).
         builder.Services.AddSingleton(services => new RelayRegistry(services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new CpuMeter(services.GetRequiredService<TimeProvider>()));
@@ -376,7 +397,8 @@ public static class ControlApp
             services.GetRequiredService<CameraEventOptions>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>(),
-            services.GetRequiredService<Meter>()));
+            services.GetRequiredService<Meter>(),
+            services.GetRequiredService<SettingsStore>()));
         builder.Services.AddSingleton(services => new EventLogPurge(
             services.GetRequiredService<EventStore>(),
             services.GetRequiredService<SettingsStore>(),
@@ -393,6 +415,7 @@ public static class ControlApp
         // The notification core (Phase 1b, Task 15). The channels (e-mail, push) register themselves as INotificationChannel; the
         // dispatcher is started with the logs' services, after the audit writer and before the system event watch.
         builder.Services.AddSingleton(services => new NotificationStore(services.GetRequiredService<ControlDatabase>()));
+        builder.Services.AddSingleton(services => new LiveViewStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new PushSubscriptionStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new NotificationDispatcher(
             services.GetRequiredService<IEventBus>(),
@@ -592,6 +615,7 @@ public static class ControlApp
         NetworkApi.Map(api);
         SearchApi.Map(api);
         CasesApi.Map(api);
+        ClipApi.Map(api);
         TimeApi.Map(api);
 
         // Whatever under api/ matches no route is a problem in JSON, never the web app's page;
@@ -672,7 +696,7 @@ public static class ControlApp
         X509Certificate2 certificate = serving.Certificate;
         string thumbprint = certificate.Thumbprint;
         DateTime notAfter = certificate.NotAfter.ToUniversalTime();
-        ControlLog.Certificate(logger, thumbprint, serving.Supplied ? "from BULLSEYE_TLS_CERT" : $"made by the box, {TlsSetup.FileName} in the key directory", notAfter);
+        ControlLog.Certificate(logger, thumbprint, serving.Supplied ? "from BULLSEYE_TLS_CERT" : $"made by the server, {TlsSetup.FileName} in the key directory", notAfter);
         if (serving.Supplied && TlsSetup.NeedsRenewal(certificate, app.Services.GetRequiredService<TimeProvider>().GetUtcNow()))
         {
             ControlLog.CertificateEndsSoon(logger, thumbprint, notAfter);

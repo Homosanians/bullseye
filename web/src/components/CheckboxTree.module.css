@@ -1,12 +1,14 @@
 .tree {
   display: flex;
   flex-direction: column;
+  min-width: 0;
 }
 
 /* Rows 28 px apart (the list-row token); a child list indented by a checkbox and its gap. */
 .list {
   display: flex;
   flex-direction: column;
+  min-width: 0;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -15,12 +17,69 @@
 .list li {
   display: flex;
   flex-direction: column;
+  min-width: 0;
 }
 
-.list li > :first-child {
+/* The checkbox takes the row; a fold chevron, when there is one, sits at its right edge. */
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
   min-height: var(--size-list-row);
+}
+
+/* A long label ends in an ellipsis inside the column (its `title` holds it whole), never past it. */
+.box {
+  flex: 1;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.box > span {
+  min-width: 0;
+}
+
+.fold {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-check);
+  height: var(--size-check);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--color-text-tertiary);
+  cursor: pointer;
+}
+
+.fold:hover {
+  color: var(--color-text-primary);
+}
+
+@media (pointer: coarse) {
+  .fold {
+    width: var(--size-list-row);
+    height: var(--size-list-row);
+  }
+}
+
+.chevron {
+  transition: transform 120ms ease;
+}
+
+.chevronOpen {
+  transform: rotate(180deg);
 }
 
 .list .list {
   padding-left: calc(var(--size-check) + var(--space-2) + var(--space-1));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chevron {
+    transition: none;
+  }
 }

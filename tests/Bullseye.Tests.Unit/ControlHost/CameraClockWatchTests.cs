@@ -161,7 +161,7 @@ public sealed class CameraClockWatchTests
         Assert.Equal("gate", alert.GetProperty("cameraId").GetString());
         Assert.Equal("warning", alert.GetProperty("severity").GetString());
         Assert.Contains("Gate", alert.GetProperty("message").GetString(), StringComparison.Ordinal);
-        Assert.Contains("12 seconds ahead of the box's", alert.GetProperty("message").GetString(), StringComparison.Ordinal);
+        Assert.Contains("12 seconds ahead of the server's", alert.GetProperty("message").GetString(), StringComparison.Ordinal);
         Assert.Empty(rig.Writes);
 
         rig.SetCamera("gate", new SettingsLayer { ClockSync = ClockSyncMode.Box });
@@ -189,7 +189,7 @@ public sealed class CameraClockWatchTests
 
         Assert.Equal(ClockState.Drifting, rig.Watch.StatusOf("gate")!.State);
         JsonElement alert = Assert.Single(await rig.AlertsAsync("camera-clock-drift"));
-        Assert.Contains("6 seconds behind the box's", alert.GetProperty("message").GetString(), StringComparison.Ordinal);
+        Assert.Contains("6 seconds behind the server's", alert.GetProperty("message").GetString(), StringComparison.Ordinal);
     }
 
     [Fact]

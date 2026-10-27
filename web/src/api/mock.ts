@@ -39,6 +39,7 @@ import {
   FOOTAGE_MAX_COUNT,
   STREAM_ROLES,
   type Adoption,
+  type BoxEventModel,
   type ApiRoutes,
   type CameraCertificate,
   type Device,
@@ -283,7 +284,7 @@ const NO_STREAM_PROBLEM: Partial<ProblemDetails> = {
   type: PROBLEM_CAMERA_NO_STREAM,
   title: 'The camera has no H.264 or H.265 stream',
   detail:
-    "None of the streams it lists is H.264 or H.265, the only video this box records. Change the video format of a stream in the camera's settings, or add the camera by its stream addresses.",
+    "None of the streams it lists is H.264 or H.265, the only video this server records. Change the video format of a stream in the camera's settings, or add the camera by its stream addresses.",
   profiles: [
     {
       token: 'snap',
@@ -398,6 +399,35 @@ function invalid(title: string, errors: FieldError[]): Answer<never> {
   return problem(422, title, { type: PROBLEM_VALIDATION, errors });
 }
 
+/**
+ * `GET devices/{id}/clip`: the one route that answers bytes. The mock has no footage, so the file
+ * is a few bytes of a box header; the range is checked as the server checks it.
+ */
+function clipResponse(deviceId: string, target: string): Response {
+  const query = new URLSearchParams(target.slice(target.indexOf('?') + 1));
+  const from = Date.parse(query.get('from') ?? '');
+  const to = Date.parse(query.get('to') ?? '');
+  if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from || to - from > 30 * 60_000) {
+    return toResponse(
+      invalid('The query is not valid', [
+        { path: 'to', message: 'A clip is at most 30 minutes long.' },
+      ]),
+    );
+  }
+  const at = new Date(from)
+    .toISOString()
+    .replace(/[:T]/g, '-')
+    .slice(0, 19)
+    .replace(/-(\d\d)-(\d\d)$/, '$1$2');
+  return new Response(new Uint8Array([0, 0, 0, 8, 0x66, 0x72, 0x65, 0x65]), {
+    status: 200,
+    headers: {
+      'Content-Type': 'video/mp4',
+      'Content-Disposition': `attachment; filename="${deviceId}-${at}.mp4"`,
+    },
+  });
+}
+
 function toResponse(answer: Answer<unknown>): Response {
   if (answer.kind === 'problem') {
     return new Response(JSON.stringify(answer.problem), {
@@ -502,6 +532,11 @@ export interface MockControlPlane {
    */
   changeDeviceCertificate(cameraId: string): void;
   /**
+   * A camera says an event, as the server's ingest takes it: kept in the log unless its kind is
+   * switched off for the camera. True when it was kept (and so is also said on the events socket).
+   */
+  cameraSays(event: BoxEventModel): boolean;
+  /**
    * Makes the box refuse the certificate a camera has pinned, because the camera's setting requires
    * a trusted one: the device "offers" the very certificate it has, and health warns
    * `camera-certificate-untrusted`, not a change.
@@ -559,16 +594,21 @@ export function createMockControlPlane(
    */
   const quirks = new Map<string, 'refused' | 'slow' | 'nokeyframe'>();
   /** The global layer and one per camera. A path that is absent inherits; a null is "unset here". */
-  const settingsStore = createMockSettings((id) => devices.some((device) => device.id === id), {
-    ...(options.retentionStrategy ? { 'retention.strategy': options.retentionStrategy } : {}),
-    ...(options.timeDefaults
-      ? {
-          'time.zone': options.timeDefaults.zone,
-          'time.clock_format': options.timeDefaults.clockFormat,
-          'time.date_format': options.timeDefaults.dateFormat,
-        }
-      : {}),
-  });
+  const settingsStore = createMockSettings(
+    (id) => devices.some((device) => device.id === id),
+    {
+      ...(options.retentionStrategy ? { 'retention.strategy': options.retentionStrategy } : {}),
+      ...(options.timeDefaults
+        ? {
+            'time.zone': options.timeDefaults.zone,
+            'time.clock_format': options.timeDefaults.clockFormat,
+            'time.date_format': options.timeDefaults.dateFormat,
+          }
+        : {}),
+    },
+    // Read when the settings are answered, after the events below exist.
+    (cameraId) => phase1b.cameraKinds(cameraId),
+  );
   let nextAdoption = 1;
   let signedIn = true;
   /** Alerts about cameras, in the order they were raised. */
@@ -595,6 +635,8 @@ export function createMockControlPlane(
     signInAs: () => {
       signedIn = true;
     },
+    recordsEvent: (cameraId, source, kind) =>
+      settingsStore.cameraValue(cameraId, `events.record.${source}.${kind}`) !== false,
     ...(options.as === undefined ? {} : { as: options.as }),
   });
 
@@ -645,7 +687,7 @@ export function createMockControlPlane(
       ? problem(422, "Check the camera's certificate", {
           type: PROBLEM_CAMERA_CERTIFICATE_UNTRUSTED,
           detail:
-            "The camera answers over HTTPS with a certificate this box does not know yet. Compare its fingerprint with the one the camera's own web page or label shows; once you trust it, Bullseye accepts only this certificate from the camera.",
+            "The camera answers over HTTPS with a certificate this server does not know yet. Compare its fingerprint with the one the camera's own web page or label shows; once you trust it, Bullseye accepts only this certificate from the camera.",
           cameraId: camera.id,
           certificate: camera.presents ?? null,
           canTrust: true,
@@ -654,9 +696,9 @@ export function createMockControlPlane(
       : problem(422, "The camera's certificate is not trusted", {
           type: PROBLEM_CAMERA_CERTIFICATE_UNTRUSTED,
           detail:
-            'The camera answers over HTTPS with a certificate from no authority this box trusts, and Settings require a trusted certificate, so it cannot be added this way.',
+            'The camera answers over HTTPS with a certificate from no authority this server trusts, and Settings require a trusted certificate, so it cannot be added this way.',
           hints: [
-            'Give the camera a certificate from an authority this box trusts.',
+            'Give the camera a certificate from an authority this server trusts.',
             'Or set Certificate trust to "Trust on first use" in Settings › Cameras, then check the camera\'s fingerprint here.',
             "Or give the camera's plain HTTP ONVIF port, if it has one.",
           ],
@@ -1011,12 +1053,12 @@ export function createMockControlPlane(
       const found = findDevice(id);
       if (!found) return deviceMissing();
       if (!trustOnFirstUse(id)) {
-        return problem(422, 'This camera needs a certificate the box trusts', {
+        return problem(422, 'This camera needs a certificate the server trusts', {
           type: PROBLEM_CAMERA_CERTIFICATE_UNTRUSTED,
           detail:
-            'Its certificate trust setting requires a certificate from an authority this box trusts, so a fingerprint cannot be trusted instead.',
+            'Its certificate trust setting requires a certificate from an authority this server trusts, so a fingerprint cannot be trusted instead.',
           hints: [
-            'Give the camera a certificate the box trusts.',
+            'Give the camera a certificate the server trusts.',
             'Or set its certificate trust to "Trust on first use" in the camera\'s settings.',
           ],
           canTrust: false,
@@ -1183,11 +1225,11 @@ export function createMockControlPlane(
         hints:
           port === undefined
             ? [
-                'Check the address, that ONVIF is switched on in the camera, and that this box can reach it.',
+                'Check the address, that ONVIF is switched on in the camera, and that this server can reach it.',
                 "If the camera's ONVIF service is on another port, give that port, or scan this camera's ports.",
               ]
             : [
-                'Check the address and the port, that ONVIF is switched on in the camera, and that this box can reach it.',
+                'Check the address and the port, that ONVIF is switched on in the camera, and that this server can reach it.',
               ],
         tried,
       });
@@ -1220,7 +1262,7 @@ export function createMockControlPlane(
       if (scan?.state === 'running') {
         return problem(409, 'A scan is running already', {
           type: PROBLEM_SCAN_RUNNING,
-          detail: 'The box runs one scan at a time. Wait for it, or cancel it first.',
+          detail: 'The server runs one scan at a time. Wait for it, or cancel it first.',
         });
       }
       if (request.kind === 'ports') {
@@ -1230,7 +1272,7 @@ export function createMockControlPlane(
             {
               path: 'address',
               message:
-                'The box only reaches cameras on your local network: a private address (such as 192.168.x.x or 10.x.x.x) or a name that resolves to one.',
+                'The server only reaches cameras on your local network: a private address (such as 192.168.x.x or 10.x.x.x) or a name that resolves to one.',
             },
           ]);
         }
@@ -1247,7 +1289,7 @@ export function createMockControlPlane(
           found: camera ? [camera] : [],
           result: camera
             ? `Found ONVIF on port ${String(camera.port)}.`
-            : 'No port is open on that address. Check that the camera is on and that this box can reach it.',
+            : 'No port is open on that address. Check that the camera is on and that this server can reach it.',
         };
         return ok(202, scanView());
       }
@@ -1757,7 +1799,7 @@ export function createMockControlPlane(
           kind: 'camera-certificate-untrusted',
           severity: 'warning',
           message:
-            'The setting requires a certificate from an authority this box trusts, and this camera presents another one, so Bullseye does not connect to its ONVIF service. Recording goes on. Give the camera a trusted certificate, or set its certificate trust to "Trust on first use" in the camera\'s settings.',
+            'The setting requires a certificate from an authority this server trusts, and this camera presents another one, so Bullseye does not connect to its ONVIF service. Recording goes on. Give the camera a trusted certificate, or set its certificate trust to "Trust on first use" in the camera\'s settings.',
           cameraId,
           since: new Date(now).toISOString(),
         },
@@ -1785,11 +1827,14 @@ export function createMockControlPlane(
         },
       ];
     },
+    cameraSays: (event) => phase1b.cameraSays(event),
     fetch: (input, init) => {
       const target = /(?:^|\/)api\/v1\/(.*)$/.exec(input)?.[1] ?? '';
       const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
       // Answer on a later task, as a network would, so loading states are real.
       const sharing = new Headers(init?.headers).get('X-Bullseye-Share');
+      const clip = /^devices\/([^/?]+)\/clip\?/.exec(target);
+      if (clip) return Promise.resolve(clipResponse(decodeURIComponent(clip[1] ?? ''), target));
       return new Promise((resolve) => {
         setTimeout(() => {
           shareToken = sharing;

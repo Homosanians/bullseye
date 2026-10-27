@@ -36,6 +36,9 @@ public static class SettingLimits
     /// <summary>The longest time zone name, host name and public address the settings take.</summary>
     public const int MaxTimeZoneLength = 64;
 
+    /// <summary>The most event types (<c>events.record.&lt;source&gt;.&lt;kind&gt;</c>) one layer may switch on or off.</summary>
+    public const int MaxEventRecordEntries = 256;
+
     public const int MaxHostNameLength = 253;
 
     public const int MaxPublicUrlLength = 2048;
@@ -241,6 +244,28 @@ public static class SettingsValidator
         check.Level(SettingCatalog.TimeDateFormat, layer.TimeDateFormat is not null);
         check.Defined(SettingPaths.TimeDateFormat, layer.TimeDateFormat);
 
+        // Each kind that is switched on or off is a setting of its own, refused at a mode like any other the mode may not change. A layer
+        // holds a bounded number of them: every entry is parsed with every read of the settings.
+        int entries = layer.EventRecording?.Count ?? 0;
+        if (entries > SettingLimits.MaxEventRecordEntries)
+        {
+            check.Problems.Add(new SettingProblem(
+                EventRecordPaths.Prefix + "*",
+                $"A layer switches at most {SettingLimits.MaxEventRecordEntries.ToString(CultureInfo.InvariantCulture)} event types on or off; this one would hold {entries.ToString(CultureInfo.InvariantCulture)}."));
+        }
+
+        foreach (string path in (layer.EventRecording ?? new Dictionary<string, bool>()).Keys.Order(StringComparer.Ordinal))
+        {
+            if (!EventRecordPaths.IsValid(path))
+            {
+                check.Problems.Add(new SettingProblem(path, EventRecordPaths.Refusal(path)));
+            }
+            else
+            {
+                check.Level(SettingCatalog.EventRecord with { Path = path }, true);
+            }
+        }
+
         return check.Problems;
     }
 
@@ -404,7 +429,7 @@ public static class SettingsValidator
     }
 
     /// <summary>What <c>discovery.network_scan_range</c> must be, in words for the person who typed it.</summary>
-    public const string NetworkScanRangeRule = "Give a private IPv4 network such as 192.168.1.0/24 (at most a /16), or several separated by commas, together at most 65536 addresses; or leave it empty for the box's own network.";
+    public const string NetworkScanRangeRule = "Give a private IPv4 network such as 192.168.1.0/24 (at most a /16), or several separated by commas, together at most 65536 addresses; or leave it empty for the server's own network.";
 
     private static SettingSource SourceOf(ResolvedSettings resolved, string path) =>
         resolved.Sources is not null && resolved.Sources.TryGetValue(path, out SettingSource source)

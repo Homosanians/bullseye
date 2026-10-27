@@ -29,9 +29,9 @@ test('the mock search filters by camera source and type and pages by the last id
     true,
   );
 
-  const system = await client.searchEvents({ sources: ['system'], limit: 200 });
-  expect(system.items.length).toBeGreaterThan(0);
-  expect(system.items.every((hit) => hit.event.source === 'system')).toBe(true);
+  const alarms = await client.searchEvents({ sources: ['onvif_profile_t'], limit: 200 });
+  expect(alarms.items.length).toBeGreaterThan(0);
+  expect(alarms.items.every((hit) => hit.event.source === 'onvif_profile_t')).toBe(true);
 
   const people = await client.searchEvents({ types: ['onvif_profile_m.person'], limit: 200 });
   expect(people.items.length).toBeGreaterThan(0);
@@ -63,40 +63,31 @@ test('the mock search gives a live-only user only front gate events and marks th
   const answer = await client.searchEvents({ limit: 200 });
 
   expect(answer.items.length).toBeGreaterThan(0);
-  // Front gate's own events, and the one camera-less event everyone sees.
-  expect(
-    answer.items.every(
-      (hit) =>
-        hit.event.cameraId === 'gate' ||
-        (hit.event.cameraId === null && hit.event.kind === 'recorder_unreachable'),
-    ),
-  ).toBe(true);
+  // Front gate's own detections only.
+  expect(answer.items.every((hit) => hit.event.cameraId === 'gate')).toBe(true);
   expect(answer.items.some((hit) => hit.event.cameraId === 'gate')).toBe(true);
   expect(answer.items.every((hit) => hit.footage === 'not-allowed')).toBe(true);
 });
 
-test('ben sees recorder unreachable but not a storage problem', async () => {
-  const live = box({ as: 'live' });
-  const admin = box();
-
-  const reachable = await live.searchEvents({ types: ['system.recorder_unreachable'], limit: 1 });
-  const storage = await live.searchEvents({ types: ['system.storage_problem'], limit: 1 });
-  const adminStorage = await admin.searchEvents({ types: ['system.storage_problem'], limit: 1 });
-
-  expect(reachable.total?.count).toBeGreaterThan(0);
-  expect(storage.items).toEqual([]);
-  expect(adminStorage.total?.count).toBeGreaterThan(0);
-});
-
-test('a hit without a camera is not allowed footage, not unknown', async () => {
+test('the mock search finds detections only, and drops the diagnostics an address names', async () => {
   const client = box();
+  const isDiagnostic = (hit: EventHit) =>
+    hit.event.source === 'system' || hit.event.kind.startsWith('vendor.Monitoring');
 
-  const { items } = await client.searchEvents({ types: ['system.storage_problem'], limit: 50 });
+  const all = await client.searchEvents({ limit: 200 });
+  const system = await client.searchEvents({ sources: ['system'], limit: 200 });
+  const status = await client.searchEvents({
+    types: ['system.storage_problem', 'onvif_profile_t.vendor.Monitoring/ProcessorUsage'],
+    limit: 200,
+  });
+  const camera = await client.searchEvents({ sources: ['onvif_profile_t'], limit: 200 });
 
-  expect(items.length).toBeGreaterThan(0);
-  expect(items.every((hit) => hit.event.cameraId === null && hit.footage === 'not-allowed')).toBe(
-    true,
-  );
+  expect(all.items.length).toBeGreaterThan(0);
+  expect(all.items.some(isDiagnostic)).toBe(false);
+  // Only diagnostics asked for: dropped, so it is the default.
+  expect(system.total).toEqual(all.total);
+  expect(status.total).toEqual(all.total);
+  expect(camera.items.some(isDiagnostic)).toBe(false);
 });
 
 test('a search finds an event that overlaps the range and not one that ended before it', async () => {
@@ -130,17 +121,17 @@ test('a source and a type together are a union', async () => {
   const client = box();
 
   const { items } = await client.searchEvents({
-    sources: ['system'],
+    sources: ['onvif_profile_t'],
     types: ['onvif_profile_m.person'],
     limit: 200,
   });
 
-  expect(items.some((hit) => hit.event.source === 'system')).toBe(true);
+  expect(items.some((hit) => hit.event.source === 'onvif_profile_t')).toBe(true);
   expect(items.some((hit) => hit.event.kind === 'person')).toBe(true);
   expect(
     items.every(
       (hit) =>
-        hit.event.source === 'system' ||
+        hit.event.source === 'onvif_profile_t' ||
         `${hit.event.source}.${hit.event.kind}` === 'onvif_profile_m.person',
     ),
   ).toBe(true);

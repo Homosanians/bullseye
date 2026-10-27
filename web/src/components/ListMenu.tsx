@@ -131,6 +131,7 @@ export function ListMenu({
   return (
     <ul
       role="menu"
+      data-overlay=""
       aria-label={label}
       data-stage-menu=""
       data-hover={hover ? '' : undefined}

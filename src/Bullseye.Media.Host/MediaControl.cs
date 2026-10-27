@@ -102,6 +102,31 @@ public sealed class MediaControl
         core.Meter.CreateObservableGauge("bullseye.serve.previews", () => (long)previews.Count, unit: "{preview}", description: "The wizard's previews that run.");
     }
 
+    /// <summary>Why the analysis feed cannot be had now (its socket, the AI host's key), for the status's alert; null when it can, or for no feed.</summary>
+    internal Func<string?>? FeedProblem { get; init; }
+
+    /// <summary>
+    /// Where the analysis feed (Phase 1d Task 7) finds a camera's stream: whether the configuration that runs has the camera
+    /// and the stream, and the hub of the pipeline that runs it now. A stream that is started again is a new pipeline with
+    /// a new hub, so the feed asks again each time its subscription ends. Reads only; subscribes to nothing.
+    /// </summary>
+    internal FeedStream FeedStreamOf(string cameraId, StreamRole role)
+    {
+        CoreCamera? camera = _core.Configuration.Cameras.FirstOrDefault(candidate => string.Equals(candidate.Id, cameraId, StringComparison.Ordinal));
+        if (camera is null)
+        {
+            return new FeedStream(FeedStreamState.NoCamera);
+        }
+
+        if (!camera.Streams.Any(stream => stream.Role == role))
+        {
+            return new FeedStream(FeedStreamState.NoStream);
+        }
+
+        StreamPipeline? pipeline = _core.Streams.FirstOrDefault(candidate => string.Equals(candidate.CameraId, cameraId, StringComparison.Ordinal) && candidate.Role == role);
+        return pipeline is null ? new FeedStream(FeedStreamState.NotRunning) : new FeedStream(FeedStreamState.Running, pipeline.Hub);
+    }
+
     /// <summary>
     /// Applies <paramref name="desired"/> and, when it was applied, saves what runs. A configuration whose shared part
     /// cannot be run is refused whole (<see cref="ArgumentException"/>); a camera that cannot be run is refused alone, in
@@ -273,6 +298,11 @@ public sealed class MediaControl
         if (index is { IsComplete: false } && _core.IndexReconcileFailing)
         {
             alerts.Add((Alert("index-incomplete", Wire.AlertSeverity.Warning, "Part of the recordings location could not be listed, so the index of the recordings does not account for everything there; footage there is kept, and old footage is deleted by age only.", string.Empty), null));
+        }
+
+        if (FeedProblem?.Invoke() is { } feedProblem)
+        {
+            alerts.Add((Alert("analysis-feed-unavailable", Wire.AlertSeverity.Warning, $"The recorder records as before, but cannot pass video to detection: {feedProblem}. The installation guide says what to check.", string.Empty), null));
         }
 
         if (Volatile.Read(ref _saveFailing))

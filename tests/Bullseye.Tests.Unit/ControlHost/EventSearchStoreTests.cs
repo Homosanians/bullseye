@@ -184,22 +184,22 @@ public sealed class EventSearchStoreTests : IDisposable
     }
 
     [Fact]
-    public async Task A_camera_offline_for_72_hours_with_its_event_still_open_is_found_by_a_window_inside_those_hours()
+    public async Task An_intrusion_open_for_72_hours_is_found_by_a_window_inside_those_hours()
     {
-        BoxEvent offline = Add(Now.AddHours(-72), null, "system", SystemEventKinds.CameraOffline, "gate");
-        Add(Now.AddHours(-40), Now.AddHours(-39), "system", SystemEventKinds.StorageProblem, null);
+        BoxEvent intrusion = Add(Now.AddHours(-72), null, "onvif_profile_m", "intrusion", "gate");
+        Add(Now.AddHours(-40), Now.AddHours(-39), "onvif_profile_t", "motion", "yard");
 
         List<string> lastSixHours = await SearchIdsAsync(Now.AddHours(-6), Now);
         List<string> twoHoursThirtyHoursAgo = await SearchIdsAsync(Now.AddHours(-32), Now.AddHours(-30));
 
-        Assert.Equal([offline.Id], lastSixHours);
-        Assert.Equal([offline.Id], twoHoursThirtyHoursAgo);
+        Assert.Equal([intrusion.Id], lastSixHours);
+        Assert.Equal([intrusion.Id], twoHoursThirtyHoursAgo);
     }
 
     [Fact]
     public async Task An_open_event_that_started_after_the_range_is_not_found()
     {
-        Add(Now.AddHours(-1), null, "system", SystemEventKinds.CameraOffline, "gate");
+        Add(Now.AddHours(-1), null, "onvif_profile_m", "intrusion", "gate");
 
         Assert.Empty(await SearchIdsAsync(Now.AddHours(-6), Now.AddHours(-2)));
     }
@@ -225,8 +225,8 @@ public sealed class EventSearchStoreTests : IDisposable
             Add(Now.AddMinutes(-200 + (i * 10)), Now.AddMinutes(-199 + (i * 10)), kind: i % 3 == 0 ? "person" : "vehicle");
         }
 
-        Add(Now.AddMinutes(-150), null, "system", SystemEventKinds.CameraOffline, "gate");
-        Add(Now.AddMinutes(-90), null, "system", SystemEventKinds.CameraOffline, "yard");
+        Add(Now.AddMinutes(-150), null, "onvif_profile_m", "intrusion", "gate");
+        Add(Now.AddMinutes(-90), null, "onvif_profile_m", "intrusion", "yard");
         List<string> all = [];
         string? before = null;
         for (int page = 0; page < 20; page++)

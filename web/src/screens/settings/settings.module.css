@@ -182,8 +182,9 @@
 
 /* ---------- Cameras ---------- */
 
+/* The table scrolls inside its own box (Table.module.css); this one only holds it. */
 .tableWrap {
-  overflow-x: auto;
+  min-width: 0;
 }
 
 .panelSection + .panelSection {
@@ -438,8 +439,6 @@
 
 .historyTable {
   padding: var(--space-3) var(--space-5);
-  /* The table scrolls inside its card on a phone, not the page. */
-  overflow-x: auto;
 }
 
 .ownTag {
@@ -513,4 +512,9 @@
   display: inline-flex;
   align-items: center;
   min-height: var(--size-touch);
+}
+
+/* A line of an event kind's note: what it follows, and the help on its kind. */
+.kindNoteLine {
+  display: block;
 }

@@ -115,7 +115,7 @@ export function HealthIndicator({ pollMs = 15_000 }: { pollMs?: number }) {
       </button>
       {open && (
         <section id={panelId} aria-label="System health" className={styles.popup}>
-          {health === null && <p>The health of the box could not be read.</p>}
+          {health === null && <p>The health of the server could not be read.</p>}
           {health !== null && health.alerts.length === 0 && <p>Everything is working.</p>}
           {health !== null && health.alerts.length > 0 && (
             <ul className={styles.healthList}>

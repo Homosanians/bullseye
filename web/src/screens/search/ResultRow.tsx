@@ -10,12 +10,11 @@ import { formatClock } from '../../time/boxTime';
 import { liveHref } from '../liveAddress';
 import { useDismiss } from '../useDismiss';
 import {
-  PREROLL_MS,
+  preRollOf,
   accessOf,
   durationWords,
   kindWords,
   shortNoPlay,
-  sourceWords,
   type ResultAccess,
 } from './searchWords';
 import styles from './search.module.css';
@@ -24,6 +23,8 @@ export interface ResultProps {
   hit: EventHit;
   cameraName: string;
   onOpen: (hit: EventHit) => void;
+  /** After the kind: "Camera status" or "Server"; null for the camera's alarms (`kindTag`). */
+  tag: string | null;
 }
 
 /** The slot at the left of a row: the picture's, or a plain box where there is no picture to ask for. */
@@ -57,25 +58,36 @@ function Facts({
   hit,
   cameraName,
   access,
+  tag,
 }: {
   hit: EventHit;
   cameraName: string;
   access: ResultAccess;
+  tag: string | null;
 }) {
   const { event } = hit;
-  const look = isMarkSource(event.source) ? kindLook(event.source, event.kind) : null;
+  // A glyph is the look of a timeline mark: the camera's alarms have one, its status reports do not.
+  const look =
+    tag === null && isMarkSource(event.source) ? kindLook(event.source, event.kind) : null;
   const start = Date.parse(event.start);
   const note = shortNoPlay(access);
   return (
     <span className={styles.rowText}>
       <span className={styles.rowTitle}>
-        <span className={styles.rowCamera}>{event.cameraId === null ? 'The box' : cameraName}</span>{' '}
+        <span className={styles.rowCamera}>
+          {event.cameraId === null ? 'The server' : cameraName}
+        </span>{' '}
         <time dateTime={event.start}>{formatClock(start, { seconds: true })}</time>
       </span>
       <span className={styles.rowKind}>
-        {look && <EventGlyph look={look} />}
-        <span className={styles.kind}>{kindWords(event.source, event.kind)}</span>{' '}
-        <span className={styles.source}>{sourceWords(event.source)}</span>
+        {/* A status report or a server event has no mark: the same room keeps the kinds in line. */}
+        {look ? (
+          <EventGlyph look={look} />
+        ) : (
+          <span className={styles.glyphRoom} aria-hidden="true" />
+        )}
+        <span className={styles.kind}>{kindWords(event.kind)}</span>{' '}
+        {tag !== null && <span className={styles.source}>· {tag}</span>}
       </span>
       <span className={styles.rowDuration}>
         {durationWords(start, event.end === null ? null : Date.parse(event.end))}
@@ -135,7 +147,7 @@ function More({ hit, name }: { hit: EventHit; name: string }) {
             <a
               role="menuitem"
               className={styles.menuItem}
-              href={liveHref(event.cameraId, Date.parse(event.start) - PREROLL_MS)}
+              href={liveHref(event.cameraId, Date.parse(event.start) - preRollOf(hit))}
             >
               Open in timeline
             </a>
@@ -147,7 +159,7 @@ function More({ hit, name }: { hit: EventHit; name: string }) {
 }
 
 /** One result on a phone: a row at least 72 px high. */
-export function ResultRow({ hit, cameraName, onOpen }: ResultProps) {
+export function ResultRow({ hit, cameraName, onOpen, tag }: ResultProps) {
   const access = accessOf(hit);
   const open = () => {
     onOpen(hit);
@@ -157,18 +169,18 @@ export function ResultRow({ hit, cameraName, onOpen }: ResultProps) {
       {access === 'no-camera' ? (
         <div className={styles.rowBody}>
           <Slot hit={hit} access={access} cameraName={cameraName} />
-          <Facts hit={hit} cameraName={cameraName} access={access} />
+          <Facts hit={hit} cameraName={cameraName} access={access} tag={tag} />
         </div>
       ) : (
         <button type="button" className={styles.rowBody} onClick={open}>
           <Slot hit={hit} access={access} cameraName={cameraName} />
-          <Facts hit={hit} cameraName={cameraName} access={access} />
+          <Facts hit={hit} cameraName={cameraName} access={access} tag={tag} />
         </button>
       )}
       {access === 'play' && (
         <More
           hit={hit}
-          name={`More for ${kindWords(hit.event.source, hit.event.kind)}, ${cameraName} at ${formatClock(hit.event.start, { seconds: true })}`}
+          name={`More for ${kindWords(hit.event.kind)}, ${cameraName} at ${formatClock(hit.event.start, { seconds: true })}`}
         />
       )}
     </li>

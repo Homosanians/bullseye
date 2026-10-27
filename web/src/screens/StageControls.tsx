@@ -155,10 +155,16 @@ export function StageControls({
 
   return (
     <>
-      <div className={styles.stageBar} role="toolbar" aria-label={`Controls of ${name}`}>
+      <div
+        className={styles.stageBar}
+        role="toolbar"
+        aria-label={`Controls of ${name}`}
+        data-overlay=""
+      >
         <span className={styles.stageTime}>
           <time dateTime={new Date(time).toISOString()}>{clock.clock(time)}</time>
-          {paused && <span className={styles.stagePaused}>Paused</span>}
+          {/* The Play icon shows the state and the capsule keeps its width (the bar has one row on a phone): the word is for a screen reader. */}
+          {paused && <span className="sr-only">Paused</span>}
         </span>
         {pause && (picture || paused) && (
           <button

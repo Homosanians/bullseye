@@ -8,6 +8,10 @@
     <ProjectReference Include="..\Bullseye.Diagnostics\Bullseye.Diagnostics.csproj" />
     <ProjectReference Include="..\Bullseye.Security\Bullseye.Security.csproj" />
   </ItemGroup>
+  <ItemGroup Condition="'$(BULLSEYE_E2E)' == 'true'">
+    <!-- The colorblob fake family (D19), in e2e builds only: never in the release image. -->
+    <ProjectReference Include="..\Bullseye.Ai.Testing\Bullseye.Ai.Testing.csproj" />
+  </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Grpc.AspNetCore" />
   </ItemGroup>

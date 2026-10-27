@@ -349,7 +349,7 @@ public sealed class CameraScanner(
         scan.Message = found.Length > 0
             ? $"Found ONVIF on port {string.Join(", ", found.Select(answer => answer.Port))}."
             : ports.Length == 0
-                ? "No port is open on that address. Check that the camera is on and that this box can reach it."
+                ? "No port is open on that address. Check that the camera is on and that this server can reach it."
                 : $"{(ports.Length == 1 ? "Port" : "Ports")} {Shorten(ports)} {(ports.Length == 1 ? "is" : "are")} open, but none answers as ONVIF.{tls} Check that ONVIF is switched on in the camera.";
     }
 
