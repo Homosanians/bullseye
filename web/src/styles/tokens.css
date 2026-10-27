@@ -115,6 +115,8 @@
 
   /* ---------- Motion ---------- */
   --motion-switch-fade: 150ms;            /* crossfade between two pictures of one camera (HQ and LQ, live or recorded); none under reduced motion */
+  --motion-arrive: 400ms;                 /* a search result that came in after the list was shown: fades and slides in; under reduced motion only its highlight fades */
+  --motion-arrive-glow: 1600ms;           /* the highlight behind that result, fading out */
 
   /* ---------- Border widths ---------- */
   --border-width: 1px;

@@ -136,6 +136,86 @@ test.describe('on a desktop', () => {
     await expect(region.getByRole('button', { name: 'Remove Gantry' })).toBeVisible();
     for (const text of await results(region).allTextContents()) expect(text).toContain('Gantry');
   });
+
+  test('all cameras ticks every camera, one can then be left out, and all again clears them', async ({
+    page,
+  }) => {
+    const region = await open(page);
+    const filters = region.getByRole('region', { name: 'Event filters' });
+    const all = filters.getByRole('checkbox', { name: 'All cameras' });
+    const cameras = filters.getByRole('list', { name: 'Cameras' }).getByRole('checkbox');
+    await expect(all).not.toBeChecked();
+    await all.check();
+    const count = await cameras.count();
+    for (let index = 0; index < count; index += 1) await expect(cameras.nth(index)).toBeChecked();
+    await filters.getByRole('checkbox', { name: 'Gate', exact: true }).uncheck();
+    await expect(page).not.toHaveURL(/camera=gate/);
+    await expect(page).toHaveURL(/camera=yard/);
+    expect(await all.evaluate((box) => (box as HTMLInputElement).indeterminate)).toBe(true);
+    // A mixed box ticks all; ticked, it clears all.
+    await all.click();
+    await expect(page).toHaveURL(/camera=gate/);
+    await all.click();
+    await expect(page).toHaveURL(/#\/search\?tab=events&range=24h$/);
+    await filters.getByRole('searchbox', { name: 'Search cameras' }).fill('ga');
+    await expect(all).toHaveCount(0);
+  });
+
+  test('a new event comes into the list by itself and what is in view stays in place', async ({
+    page,
+  }) => {
+    const region = await open(page, './#/search?camera=gate');
+    await fontsReady(page);
+    const say = (id: string, secondsAgo: number) =>
+      page.evaluate(
+        ({ id, start }) =>
+          (window as unknown as { __cameraSays: (event: unknown) => boolean }).__cameraSays({
+            id,
+            source: 'onvif_profile_t',
+            kind: 'motion',
+            cameraId: 'gate',
+            severity: 'info',
+            start,
+            end: null,
+            message: 'Gate: motion',
+          }),
+        { id, start: new Date(NOW.getTime() - secondsAgo * 1000).toISOString() },
+      );
+    const count = async () =>
+      Number(
+        ((await region.getByText(/^[\d,]+\+? results?$/).textContent()) ?? '').replace(/\D/g, ''),
+      );
+
+    // At the top, the new one shows first, with its arrival, and the count follows.
+    const before = await count();
+    expect(await say('live-top', 1)).toBe(true);
+    const top = results(region).first();
+    await expect(top).toHaveAttribute('data-event-id', 'live-top');
+    await expect(top).toHaveAttribute('data-fresh', 'true');
+    await expect.poll(count).toBe(before + 1);
+    await expect(region.getByRole('button', { name: /new results?/ })).toHaveCount(0);
+
+    // Scrolled down: the result in view stays where it was while one goes in above it.
+    const watched = results(region).nth(12);
+    await watched.scrollIntoViewIfNeeded();
+    const id = await watched.getAttribute('data-event-id');
+    const held = region.locator(`[data-event-id="${id ?? ''}"]`);
+    // The list is scrolled: what goes in above would push the watched result down.
+    expect(
+      await held.evaluate((node) => {
+        let box = node.parentElement;
+        while (box && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
+        return box?.scrollTop ?? 0;
+      }),
+    ).toBeGreaterThan(0);
+    const was = await settledBox(held);
+    expect(await say('live-scrolled', 0.5)).toBe(true);
+    await expect(results(region).first()).toHaveAttribute('data-event-id', 'live-scrolled');
+    const now = await settledBox(held);
+    expect(Math.abs(now.y - was.y)).toBeLessThanOrEqual(1);
+    // Nothing took the focus.
+    expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+  });
 });
 
 test.describe('on a phone', () => {

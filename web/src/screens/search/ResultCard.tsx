@@ -1,4 +1,5 @@
 import { Server, VideoOff } from 'lucide-react';
+import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { EventGlyph } from '../../events/EventGlyph';
 import { isMarkSource, kindLook } from '../../events/eventKinds';
@@ -14,7 +15,7 @@ import styles from './search.module.css';
  * left, the kind's glyph at the bottom left and the confidence at the bottom right when the
  * camera sent one. The same facts follow in words, for a screen reader.
  */
-export function ResultCard({ hit, cameraName, onOpen, tag }: ResultProps) {
+export function ResultCard({ hit, cameraName, onOpen, tag, fresh = false }: ResultProps) {
   const { event, details } = hit;
   const access = accessOf(hit);
   const still = useEventStill(event);
@@ -56,7 +57,11 @@ export function ResultCard({ hit, cameraName, onOpen, tag }: ResultProps) {
     </span>
   );
   return (
-    <li className={styles.card}>
+    <li
+      className={cx(styles.card, fresh && styles.fresh)}
+      data-event-id={event.id}
+      data-fresh={fresh || undefined}
+    >
       {access === 'no-camera' ? (
         <div className={styles.cardBody}>
           {picture}

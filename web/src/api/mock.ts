@@ -1829,7 +1829,12 @@ export function createMockControlPlane(
         },
       ];
     },
-    cameraSays: (event) => phase1b.cameraSays(event),
+    cameraSays: (event) => {
+      if (!phase1b.cameraSays(event)) return false;
+      // Kept for the search too, as the server's one store would.
+      phase1c.hold(event);
+      return true;
+    },
     fetch: (input, init) => {
       const target = /(?:^|\/)api\/v1\/(.*)$/.exec(input)?.[1] ?? '';
       const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;

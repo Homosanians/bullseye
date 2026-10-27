@@ -60,7 +60,13 @@ export function StillImage({
           alt={`${cameraName} at ${time}`}
           draggable={false}
         />
-        {caption !== null && <span className={styles.stillCaption}>{caption}</span>}
+        {caption !== null && result.keyframeAt !== null && (
+          // The time alone, in a chip at the bottom right; the whole sentence is said to a screen reader.
+          <span className={styles.stillCaption} title={caption} data-still-caption="">
+            <span className="sr-only">{caption}</span>
+            <span aria-hidden="true">{words(result.keyframeAt)}</span>
+          </span>
+        )}
       </span>
     );
   }

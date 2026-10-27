@@ -1,5 +1,5 @@
 import { Search as SearchIcon } from 'lucide-react';
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { EventHit } from '../../api/types';
 import { Button } from '../../components/Button';
 import { Icon } from '../../components/Icon';
@@ -82,6 +82,36 @@ export function countWords(count: number, more: boolean): string {
   return count === 1 ? '1 result' : `${text} results`;
 }
 
+/** The first result in view, and its top on the screen. */
+interface Anchor {
+  id: string;
+  top: number;
+}
+
+/** The nearest box around the list that scrolls. */
+function scrollerOf(element: HTMLElement): HTMLElement | null {
+  for (let box = element.parentElement; box !== null; box = box.parentElement) {
+    const { overflowY } = getComputedStyle(box);
+    if (overflowY === 'auto' || overflowY === 'scroll') return box;
+  }
+  return null;
+}
+
+const resultsOf = (element: HTMLElement) => [
+  ...element.querySelectorAll<HTMLElement>('[data-event-id]'),
+];
+
+function anchorOf(element: HTMLElement, scroller: HTMLElement): Anchor | null {
+  const edge = scroller.getBoundingClientRect().top;
+  for (const result of resultsOf(element)) {
+    const box = result.getBoundingClientRect();
+    if (box.bottom > edge && result.dataset.eventId !== undefined) {
+      return { id: result.dataset.eventId, top: box.top };
+    }
+  }
+  return null;
+}
+
 export interface EventResultsProps {
   search: EventSearch;
   view: ResultsView;
@@ -91,8 +121,6 @@ export interface EventResultsProps {
   onOpen: (hit: EventHit) => void;
   /** The tag after a result's kind: "Camera status", "Server", or null for the camera's alarms. */
   tagOf: (hit: EventHit) => string | null;
-  /** Shown above the count: the banner of new results. */
-  banner?: ReactNode;
   /** Every event type was cleared: say so instead of searching. */
   noTypes?: boolean;
 }
@@ -106,12 +134,46 @@ export function EventResults({
   cameraName,
   onOpen,
   tagOf,
-  banner,
   noTypes = false,
 }: EventResultsProps) {
   const sentinel = useRef<HTMLDivElement>(null);
-  const { more, hasMore, loadingMore, moreError } = search;
-  const loaded = search.items.length;
+  const { more, hasMore, loadingMore, moreError, items } = search;
+  const loaded = items.length;
+
+  // New results go in above what the person is looking at: once scrolled down, the first result
+  // in view stays where it was (the scroll takes up what came in above it). At the top, the new
+  // ones show there. Done here rather than by the browser's scroll anchoring, which not every
+  // browser has.
+  const list = useRef<HTMLDivElement>(null);
+  const anchor = useRef<Anchor | null>(null);
+  // The list is on the page (not one of the states below).
+  const listed = !noTypes && search.status === 'ready';
+  useLayoutEffect(() => {
+    const element = list.current;
+    const scroller = element === null ? null : scrollerOf(element);
+    if (element === null || scroller === null) return;
+    const was = anchor.current;
+    if (was !== null && scroller.scrollTop > 0) {
+      const now = resultsOf(element).find((result) => result.dataset.eventId === was.id);
+      const moved = now === undefined ? 0 : now.getBoundingClientRect().top - was.top;
+      if (moved !== 0) scroller.scrollTop += moved;
+    }
+    anchor.current = anchorOf(element, scroller);
+  }, [items]);
+  useEffect(() => {
+    const element = list.current;
+    const scroller = element === null ? null : scrollerOf(element);
+    if (element === null || scroller === null) return;
+    const mark = () => {
+      anchor.current = anchorOf(element, scroller);
+    };
+    scroller.addEventListener('scroll', mark, { passive: true });
+    window.addEventListener('resize', mark);
+    return () => {
+      scroller.removeEventListener('scroll', mark);
+      window.removeEventListener('resize', mark);
+    };
+  }, [listed]);
 
   // The next page loads when the end of the list comes into view; the button is the fallback.
   useEffect(() => {
@@ -164,7 +226,6 @@ export function EventResults({
   if (search.status === 'loading') {
     return (
       <>
-        {banner}
         {/* In the same place as the empty and failed states, so nothing jumps when one follows. */}
         <div className={styles.state}>
           <Status className={styles.stateText}>Searching…</Status>
@@ -177,8 +238,7 @@ export function EventResults({
   const total = search.total;
   return (
     <>
-      {banner}
-      <div className={search.stale ? styles.stale : undefined} aria-busy={search.stale}>
+      <div ref={list} className={search.stale ? styles.stale : undefined} aria-busy={search.stale}>
         <p className={styles.count}>
           {total === null ? countWords(loaded, hasMore) : countWords(total.count, total.more)}
         </p>
@@ -202,6 +262,7 @@ export function EventResults({
                         cameraName={cameraName(hit.event.cameraId)}
                         onOpen={onOpen}
                         tag={tagOf(hit)}
+                        fresh={search.fresh.has(hit.event.id)}
                       />
                     ) : (
                       <ResultRow
@@ -210,6 +271,7 @@ export function EventResults({
                         cameraName={cameraName(hit.event.cameraId)}
                         onOpen={onOpen}
                         tag={tagOf(hit)}
+                        fresh={search.fresh.has(hit.event.id)}
                       />
                     ),
                   )}
