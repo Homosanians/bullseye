@@ -39,6 +39,7 @@ import {
   FOOTAGE_MAX_COUNT,
   STREAM_ROLES,
   type Adoption,
+  type BoxEventModel,
   type ApiRoutes,
   type CameraCertificate,
   type Device,
@@ -398,6 +399,35 @@ function invalid(title: string, errors: FieldError[]): Answer<never> {
   return problem(422, title, { type: PROBLEM_VALIDATION, errors });
 }
 
+/**
+ * `GET devices/{id}/clip`: the one route that answers bytes. The mock has no footage, so the file
+ * is a few bytes of a box header; the range is checked as the server checks it.
+ */
+function clipResponse(deviceId: string, target: string): Response {
+  const query = new URLSearchParams(target.slice(target.indexOf('?') + 1));
+  const from = Date.parse(query.get('from') ?? '');
+  const to = Date.parse(query.get('to') ?? '');
+  if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from || to - from > 30 * 60_000) {
+    return toResponse(
+      invalid('The query is not valid', [
+        { path: 'to', message: 'A clip is at most 30 minutes long.' },
+      ]),
+    );
+  }
+  const at = new Date(from)
+    .toISOString()
+    .replace(/[:T]/g, '-')
+    .slice(0, 19)
+    .replace(/-(\d\d)-(\d\d)$/, '$1$2');
+  return new Response(new Uint8Array([0, 0, 0, 8, 0x66, 0x72, 0x65, 0x65]), {
+    status: 200,
+    headers: {
+      'Content-Type': 'video/mp4',
+      'Content-Disposition': `attachment; filename="${deviceId}-${at}.mp4"`,
+    },
+  });
+}
+
 function toResponse(answer: Answer<unknown>): Response {
   if (answer.kind === 'problem') {
     return new Response(JSON.stringify(answer.problem), {
@@ -502,6 +532,11 @@ export interface MockControlPlane {
    */
   changeDeviceCertificate(cameraId: string): void;
   /**
+   * A camera says an event, as the server's ingest takes it: kept in the log unless its kind is
+   * switched off for the camera. True when it was kept (and so is also said on the events socket).
+   */
+  cameraSays(event: BoxEventModel): boolean;
+  /**
    * Makes the box refuse the certificate a camera has pinned, because the camera's setting requires
    * a trusted one: the device "offers" the very certificate it has, and health warns
    * `camera-certificate-untrusted`, not a change.
@@ -559,16 +594,21 @@ export function createMockControlPlane(
    */
   const quirks = new Map<string, 'refused' | 'slow' | 'nokeyframe'>();
   /** The global layer and one per camera. A path that is absent inherits; a null is "unset here". */
-  const settingsStore = createMockSettings((id) => devices.some((device) => device.id === id), {
-    ...(options.retentionStrategy ? { 'retention.strategy': options.retentionStrategy } : {}),
-    ...(options.timeDefaults
-      ? {
-          'time.zone': options.timeDefaults.zone,
-          'time.clock_format': options.timeDefaults.clockFormat,
-          'time.date_format': options.timeDefaults.dateFormat,
-        }
-      : {}),
-  });
+  const settingsStore = createMockSettings(
+    (id) => devices.some((device) => device.id === id),
+    {
+      ...(options.retentionStrategy ? { 'retention.strategy': options.retentionStrategy } : {}),
+      ...(options.timeDefaults
+        ? {
+            'time.zone': options.timeDefaults.zone,
+            'time.clock_format': options.timeDefaults.clockFormat,
+            'time.date_format': options.timeDefaults.dateFormat,
+          }
+        : {}),
+    },
+    // Read when the settings are answered, after the events below exist.
+    (cameraId) => phase1b.cameraKinds(cameraId),
+  );
   let nextAdoption = 1;
   let signedIn = true;
   /** Alerts about cameras, in the order they were raised. */
@@ -595,6 +635,8 @@ export function createMockControlPlane(
     signInAs: () => {
       signedIn = true;
     },
+    recordsEvent: (cameraId, source, kind) =>
+      settingsStore.cameraValue(cameraId, `events.record.${source}.${kind}`) !== false,
     ...(options.as === undefined ? {} : { as: options.as }),
   });
 
@@ -1785,11 +1827,14 @@ export function createMockControlPlane(
         },
       ];
     },
+    cameraSays: (event) => phase1b.cameraSays(event),
     fetch: (input, init) => {
       const target = /(?:^|\/)api\/v1\/(.*)$/.exec(input)?.[1] ?? '';
       const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
       // Answer on a later task, as a network would, so loading states are real.
       const sharing = new Headers(init?.headers).get('X-Bullseye-Share');
+      const clip = /^devices\/([^/?]+)\/clip\?/.exec(target);
+      if (clip) return Promise.resolve(clipResponse(decodeURIComponent(clip[1] ?? ''), target));
       return new Promise((resolve) => {
         setTimeout(() => {
           shareToken = sharing;

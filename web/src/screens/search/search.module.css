@@ -54,11 +54,16 @@
   list-style: none;
 }
 
+/* A chip longer than the row (a long camera name) shrinks to it, its label ending in an ellipsis. */
 .chips li {
+  display: flex;
+  min-width: 0;
   max-width: 100%;
 }
 
 .chips li > span {
+  box-sizing: border-box;
+  min-width: 0;
   max-width: 100%;
 }
 
@@ -89,6 +94,11 @@
 .cameraList li > label {
   min-width: 0;
   max-width: 100%;
+}
+
+/* A long camera name ends in an ellipsis inside the column (its `title` holds it whole). */
+.cameraList li > label > span {
+  min-width: 0;
 }
 
 /* The field fills the column, whatever width the field has elsewhere. */
@@ -564,14 +574,153 @@ button.cardBody:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
-.playerControls {
+/* The scrub bar: a thin track in a tall box, so a finger has 44 px to land on. */
+.scrub {
+  position: relative;
+  height: var(--size-touch);
+  touch-action: none;
+  cursor: pointer;
+  border-radius: var(--radius-control);
+  outline: none;
+  user-select: none;
+}
+
+.scrub:focus-visible {
+  box-shadow: 0 0 0 2px var(--color-focus-ring);
+}
+
+.scrub[aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.scrubTrack {
+  position: absolute;
+  inset: calc(50% - 4px) 0 auto;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--color-border);
+}
+
+.scrubTrack > span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+
+/* No footage: hatched as the timeline marks a part with none of this quality. */
+.scrubHole {
+  background: repeating-linear-gradient(
+    135deg,
+    var(--color-text-tertiary) 0 2px,
+    transparent 2px 5px
+  );
+}
+
+.scrubEvent {
+  min-width: 2px;
+  background: var(--color-accent);
+}
+
+.scrubPlayed {
+  left: 0;
+  background: var(--color-text-secondary);
+  opacity: 0.35;
+}
+
+.scrubHandle {
+  position: absolute;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--color-surface-raised);
+  border-radius: 50%;
+  background: var(--color-accent);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.scrubTip {
+  position: absolute;
+  bottom: calc(100% - var(--space-1));
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-inverse);
+  color: var(--color-text-on-inverse);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+/* The toolbar: the playing controls, then the results either side, Download and the timeline. */
+.playerBar {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
   gap: var(--space-2);
 }
 
-.playerButton {
-  flex: 1;
+.playerGroup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-1);
+  min-width: 0;
+}
+
+.playerIcon {
+  width: var(--size-control);
+  padding: 0;
+}
+
+.playerTip {
+  display: inline-flex;
+}
+
+.playerSpeed {
+  width: 5.5rem;
+}
+
+/* "Open in timeline" is a link that looks like the other icon buttons, never underlined text. */
+.playerIconLink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-control);
+  height: var(--size-control);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-control);
+  color: var(--color-text-primary);
+  text-decoration: none;
+}
+
+.playerIconLink:hover {
+  background: var(--color-surface-hover);
+}
+
+.playerIconLink:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.spinning {
+  animation: player-spin 1s linear infinite;
+}
+
+@keyframes player-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinning {
+    animation: none;
+  }
 }
 
 .playerLinks {
@@ -584,11 +733,21 @@ button.cardBody:focus-visible {
   display: none;
 }
 
+/* Reads as the link variant of Button: no underline at rest, one while pointed at or focused. */
 .playerLink {
   display: inline-flex;
   align-items: center;
   min-height: var(--size-control);
   color: var(--color-text-accent);
+  font-size: var(--font-size-button);
+  font-weight: var(--font-weight-regular);
+  text-decoration: none;
+  text-underline-offset: 0.2em;
+}
+
+.playerLink:hover,
+.playerLink:focus-visible {
+  text-decoration: underline;
 }
 
 @media (max-width: 599px) {
@@ -597,7 +756,17 @@ button.cardBody:focus-visible {
     min-height: 60dvh;
   }
 
-  .playerButton,
+  .playerIcon,
+  .playerIconLink {
+    width: var(--size-touch);
+    height: var(--size-touch);
+  }
+
+  /* The select's box, not its button, so that the value stays in the middle. */
+  .playerSpeed div:has(> [role='combobox']) {
+    height: var(--size-touch);
+  }
+
   .playerLink {
     min-height: var(--size-touch);
   }

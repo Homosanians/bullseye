@@ -69,9 +69,9 @@ test('the wheel scrolls the window and Ctrl+wheel zooms it', async ({ page }) =>
   await page.keyboard.down('Control');
   await page.mouse.wheel(0, -100);
   await page.keyboard.up('Control');
-  // Two levels finer: an hour to fifteen minutes.
+  // A notch is one level finer: an hour to half an hour, once the zoom has settled.
   await expect.poll(async () => (await view(page)).span).toBeLessThan(scrolled.span);
-  expect((await view(page)).span).toBe(15 * 60_000);
+  await expect.poll(async () => (await view(page)).span).toBe(30 * 60_000);
   // The page itself did not zoom.
   expect(await page.evaluate(() => window.visualViewport?.scale ?? 1)).toBe(1);
 });

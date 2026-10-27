@@ -527,10 +527,11 @@ test('in a gap a chip on the scale says the next footage starts at nine forty, a
   expect(seek).toHaveBeenLastCalledWith(NOW - 110 * MINUTE - 20 * SECOND);
 });
 
-test('near now nothing is later and the moment is under footage: no chip, and back to live is the round button', async () => {
+test('near now nothing is later and the moment is under footage: no chip, and back to live is the LIVE pill', async () => {
   await openBar(NOW - 5 * MINUTE);
 
-  expect(screen.getByRole('button', { name: 'Back to live' })).toBeInTheDocument();
+  const scroller = screen.getByRole('region', { name: 'Time' });
+  expect(within(scroller).getByRole('button', { name: 'Back to live' })).toHaveTextContent('LIVE');
   // The coverage is in; give the chip the moment it would need.
   await new Promise((resolve) => setTimeout(resolve, 300));
   expect(screen.queryByTestId('gap-chip')).not.toBeInTheDocument();

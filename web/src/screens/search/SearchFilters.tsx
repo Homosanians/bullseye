@@ -8,15 +8,12 @@ import { FilterColumn } from '../../components/FilterColumn';
 import { SearchField } from '../../components/SearchField';
 import { Truncate } from '../../components/Truncate';
 import {
-  SERVER_GROUP,
-  kindLabelsInGroup,
-  classOf,
-  compareGroups,
+  CAMERA_SOURCES,
+  compareDetectionGroups,
   compareKinds,
-  groupInDefault,
-  groupOf,
-  groupStartsOpen,
-  groupWords,
+  detectionGroupOf,
+  detectionGroupWords,
+  isDetection,
   kindLabel,
 } from '../../events/eventWords';
 import { isDefaultTypes, type EventSearchState } from './searchAddress';
@@ -31,13 +28,13 @@ export interface KindLeaf {
   types: string[];
 }
 
-/** A group of the tree (Camera, Camera status, Server…), with its kinds. */
+/** A group of the tree (Camera alarms, Camera analytics, Bullseye detections…), with its kinds. */
 export interface KindGroup {
   id: string;
   group: string;
   label: string;
   leaves: KindLeaf[];
-  /** The one source the group is all of (Server is all of `system`): ticking it sends `source=`. Null for the camera's groups. */
+  /** The one source the group is all of (a Bullseye source): ticking it sends `source=`. Null for a camera group. */
   wholeSource: string | null;
 }
 
@@ -58,19 +55,26 @@ export function groupsOf(
   for (const type of state.types) {
     if (!pairs.has(type)) pairs.set(type, { source: sourceOfType(type), kind: kindOfType(type) });
   }
+  // Search shows detections only: the server's own events and the camera's status reports are
+  // diagnostics for Logs, and have no group here.
+  for (const [key, { source, kind }] of pairs) {
+    if (!isDetection(classes, source, kind)) pairs.delete(key);
+  }
   const groups = new Map<string, KindGroup>();
   const ensure = (group: string, wholeSource: string | null) => {
     let found = groups.get(group);
     if (found === undefined) {
-      found = { id: `group:${group}`, group, label: groupWords(group), leaves: [], wholeSource };
+      const label = detectionGroupWords(group);
+      found = { id: `group:${group}`, group, label, leaves: [], wholeSource };
       groups.set(group, found);
     }
     return found;
   };
   const ordered = [...pairs.values()].sort(compareKinds);
   for (const { source, kind } of ordered) {
-    const group = groupOf(source, classOf(classes, source, kind));
-    const whole = group === SERVER_GROUP || group.startsWith('source:') ? source : null;
+    const group = detectionGroupOf(source);
+    // A camera group sends its kinds (`type=`): its wire source also holds the status reports.
+    const whole = CAMERA_SOURCES.includes(source) ? null : source;
     const holder = ensure(group, whole);
     const label = kindLabel(kind);
     const same = holder.leaves.find((leaf) => leaf.source === source && leaf.label === label);
@@ -84,37 +88,27 @@ export function groupsOf(
       });
     }
   }
-  // A whole source the address names that has no kind listed yet still has its group, so it can be cleared.
+  // A later whole source the address names that has no kind listed yet still has its group, so it can be cleared.
   for (const source of state.sources) {
-    if (source === 'system') ensure(SERVER_GROUP, source);
+    if (!CAMERA_SOURCES.includes(source)) ensure(detectionGroupOf(source), source);
   }
-  // The same words from two sources of one group are told apart, by the one rule of `eventWords`.
-  for (const holder of groups.values()) {
-    const labels = kindLabelsInGroup(
-      holder.leaves.map((leaf) => ({ source: leaf.source, kind: kindOfType(leaf.types[0] ?? '') })),
-    );
-    for (const leaf of holder.leaves) {
-      leaf.label = labels.get(leaf.types[0] ?? '') ?? leaf.label;
-    }
-  }
-  return [...groups.values()].sort((a, b) => compareGroups(a.group, b.group));
+  return [...groups.values()].sort((a, b) => compareDetectionGroups(a.group, b.group));
 }
 
 const leafOn = (leaf: KindLeaf, state: EventSearchState) =>
   leaf.types.every((type) => state.sources.includes(leaf.source) || state.types.includes(type));
 
 /**
- * The default written out: every group but Camera status, the whole-source groups (Server) as
+ * The default written out: every group, the whole-source groups (Bullseye) as
  * `source=`, the others as their kinds. This is what the checkboxes show when nothing is chosen,
  * and where a change starts from.
  */
 export function defaultOf(groups: readonly KindGroup[], state: EventSearchState): EventSearchState {
-  const shown = groups.filter((group) => groupInDefault(group.group));
   return {
     ...state,
     none: false,
-    sources: shown.flatMap((group) => (group.wholeSource === null ? [] : [group.wholeSource])),
-    types: shown.flatMap((group) =>
+    sources: groups.flatMap((group) => (group.wholeSource === null ? [] : [group.wholeSource])),
+    types: groups.flatMap((group) =>
       group.wholeSource === null ? group.leaves.flatMap((leaf) => leaf.types) : [],
     ),
   };
@@ -142,10 +136,10 @@ export function checkedOf(groups: readonly KindGroup[], chosen: EventSearchState
 }
 
 /**
- * What a change of the tree means for the search. Ticking a group that is all of one source (Server)
- * sends `source=`; ticking the camera's groups or single kinds sends `type=`, because a camera's
- * alarms and its status reports share a wire source and `source=` would bring in both. A whole
- * camera source an older address names is split into its kinds as soon as part of it changes.
+ * What a change of the tree means for the search. Ticking a Bullseye group sends its `source=`;
+ * ticking a camera group (Camera alarms, Camera analytics) or single kinds sends `type=`, because
+ * the camera's wire source also holds its status reports, which Search leaves out. A whole camera
+ * source an older address names is split into its kinds as soon as part of it changes.
  */
 export function treeChange(
   groups: readonly KindGroup[],
@@ -228,7 +222,7 @@ export interface SearchFiltersProps {
   onClear: () => void;
 }
 
-/** The filter column of the Search screen: the cameras, and the event types by group (Camera, Camera status, Server). */
+/** The filter column of the Search screen: the cameras, and the event types by group (Camera alarms, Camera analytics, Bullseye detections). */
 export function SearchFilters({
   cameras,
   kinds,
@@ -250,17 +244,16 @@ export function SearchFilters({
         id: group.id,
         label: <Truncate>{group.label}</Truncate>,
         title: group.label,
-        // Folded at first unless it holds a chosen kind (an address that names one).
-        fold: groupStartsOpen(group.group) || checked.has(group.id) ? 'open' : 'folded',
+        fold: 'open',
         children: group.leaves.map((leaf) => ({
           id: leaf.id,
           label: <Truncate>{leaf.label}</Truncate>,
           title: leaf.label,
-          // Read out with its group: "Restart, Camera status".
+          // Read out with its group: "Person, Camera analytics".
           ariaLabel: `${leaf.label}, ${group.label}`,
         })),
       })),
-    [groups, checked],
+    [groups],
   );
 
   const known = new Set(cameras.map((camera) => camera.id));

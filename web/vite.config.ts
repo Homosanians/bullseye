@@ -16,8 +16,8 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: ['src/test/setup.ts'],
     include: ['src/**/*.test.{ts,tsx}'],
-    // Room for the 5 s the tests wait for the screen at most (src/test/setup.ts), several times over.
-    testTimeout: 15_000,
+    // Room for the 15 s the tests wait for the screen at most (src/test/setup.ts), twice over.
+    testTimeout: 30_000,
     // Process CSS modules, so `styles.primary` is a real class name the tests can assert on.
     css: { include: /\.module\.css$/, modules: { classNameStrategy: 'non-scoped' } },
   },

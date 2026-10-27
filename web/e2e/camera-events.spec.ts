@@ -43,7 +43,7 @@ test('the scroller of Gate shows a person and a tamper mark, and the legend hide
   // A mark says what it is; an event with no end is happening now.
   await tamper.click();
   const dialog = page.getByRole('dialog', { name: 'Camera event' });
-  await expect(dialog.getByText('Happening now')).toBeVisible();
+  await expect(dialog.getByText('Ongoing')).toBeVisible();
   await expect(dialog.getByText('Tamper')).toBeVisible();
   await dialog.getByRole('button', { name: 'Play from here' }).click();
   await expect(dialog).toHaveCount(0);
@@ -52,7 +52,7 @@ test('the scroller of Gate shows a person and a tamper mark, and the legend hide
   // mark goes, the alarms stay.
   await page.getByRole('button', { name: 'Event marks' }).click();
   const legend = page.getByRole('dialog', { name: 'Event marks' });
-  await expect(legend.getByText("Filled: the camera's analytics")).toBeVisible();
+  await expect(legend.getByText('Filled: analytics')).toBeVisible();
   await legend.getByRole('checkbox', { name: 'Person', exact: true }).uncheck();
   await expect(page.getByRole('button', { name: /^Person, Camera,/ })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^Tamper, Camera,/ })).toBeVisible();

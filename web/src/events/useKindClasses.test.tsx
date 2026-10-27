@@ -5,7 +5,7 @@ import type { ApiClient } from '../api/client';
 import { ApiContext } from '../api/context';
 import { MeContext } from '../api/permissions';
 import type { EventKind, Me } from '../api/types';
-import { KINDS_REFETCH_MS, useEventKinds } from './useKindClasses';
+import { KINDS_REFETCH_MS, drawsMark, useEventKinds } from './useKindClasses';
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -147,4 +147,19 @@ test('a screen that draws no marks asks for nothing', () => {
   );
   renderHook(() => useEventKinds(false), { wrapper });
   expect(listEventKinds).not.toHaveBeenCalled();
+});
+
+test('the timeline draws the camera alarms only: never a server event or a status report', () => {
+  const classes = new Map([
+    ['onvif_profile_t.motion', 'alarm' as const],
+    ['onvif_profile_t.vendor.Monitoring/ProcessorUsage', 'status' as const],
+    ['system.camera_offline', 'status' as const],
+  ]);
+  expect(drawsMark(classes, { source: 'onvif_profile_t', kind: 'motion' })).toBe(true);
+  expect(
+    drawsMark(classes, { source: 'onvif_profile_t', kind: 'vendor.Monitoring/ProcessorUsage' }),
+  ).toBe(false);
+  for (const kind of ['camera_offline', 'storage_problem', 'recorder_unreachable']) {
+    expect(drawsMark(classes, { source: 'system', kind })).toBe(false);
+  }
 });

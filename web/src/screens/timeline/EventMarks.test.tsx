@@ -211,7 +211,7 @@ test('An_open_event_says_happening_now', async () => {
   expect(tamper).toBeDefined();
   await userEvent.click(tamper as HTMLElement);
   const popover = screen.getByRole('dialog', { name: 'Camera event' });
-  expect(within(popover).getByText('Happening now')).toBeInTheDocument();
+  expect(within(popover).getByText('Ongoing')).toBeInTheDocument();
   expect(within(popover).getByText('Tamper')).toBeInTheDocument();
   expect(within(popover).getByText('Gate')).toBeInTheDocument();
 });
@@ -268,8 +268,8 @@ test('The_filter_menu_hides_a_source_and_shows_it_again', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Event marks' }));
   const menu = screen.getByRole('dialog', { name: 'Event marks' });
   // One group, Camera, with how each of its sources is drawn.
-  expect(within(menu).getByText("Outlined: the camera's alarms")).toBeInTheDocument();
-  expect(within(menu).getByText("Filled: the camera's analytics")).toBeInTheDocument();
+  expect(within(menu).getByText('Outlined: alarms')).toBeInTheDocument();
+  expect(within(menu).getByText('Filled: analytics')).toBeInTheDocument();
   await userEvent.click(within(menu).getByRole('checkbox', { name: 'Person' }));
   expect(person()).toHaveLength(0);
   // The button says in a number that something is hidden.

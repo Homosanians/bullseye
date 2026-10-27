@@ -27,7 +27,7 @@ import {
 import styles from './settings/settings.module.css';
 import { groupsFor, SECTIONS } from './settings/sectionList';
 import { NetworkSection } from './settings/NetworkSection';
-import { useSettingsScope } from './settings/useSettingsScope';
+import { ownsPath, useSettingsScope } from './settings/useSettingsScope';
 import { UsersSection } from './settings/UsersSection';
 import { jumpCandidates, SEARCH_CARDS, type SearchCard } from './settings/search/catalog';
 import { drawnRow, focusCardHeading } from './settings/search/jump';
@@ -455,7 +455,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
               scope={global}
               names={names}
               places={SETTING_PLACES}
-              isHere={(path) => shownPaths.includes(path)}
+              isHere={(path) => ownsPath(shownPaths, path)}
             />
           )}
         </div>

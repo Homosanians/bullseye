@@ -43,6 +43,12 @@ internal sealed class FakeMediaCore : IMediaCore
 
     public Func<string, string, long, string?, HttpResponseMessage> Segment { get; set; } = static (_, _, _, _) => new HttpResponseMessage(System.Net.HttpStatusCode.NotFound);
 
+    /// <summary>The answer to a still request: camera, stream, moment in Unix milliseconds, and whether only the place (HEAD) is asked.</summary>
+    public Func<string, string, long, bool, HttpResponseMessage> Still { get; set; } = static (_, _, _, _) => new HttpResponseMessage(System.Net.HttpStatusCode.NotFound);
+
+    /// <summary>Every still request made, oldest first: the moment and whether it was a HEAD.</summary>
+    public List<(long AtMs, bool Head)> StillRequests { get; } = [];
+
     /// <summary>The ticket of the last live or segment request, for tests that read it.</summary>
     public string? LastTicket { get; private set; }
 
@@ -364,6 +370,17 @@ internal sealed class FakeMediaCore : IMediaCore
     {
         LastTicket = ticket;
         return Segment(camera, stream, startMs, range);
+    }));
+
+    public Task<HttpResponseMessage> GetStillAsync(string camera, string stream, long atMs, string ticket, bool head, CancellationToken cancellation) => Task.FromResult(Up(() =>
+    {
+        LastTicket = ticket;
+        lock (_gate)
+        {
+            StillRequests.Add((atMs, head));
+        }
+
+        return Still(camera, stream, atMs, head);
     }));
 
     private T Up<T>(Func<T> answer)

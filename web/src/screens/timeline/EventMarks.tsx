@@ -227,7 +227,7 @@ export function EventMarks({
                     <dd>
                       <time dateTime={event.start}>{clock.full(startMs)}</time>
                       {event.end === null ? (
-                        <span className={styles.now}> Happening now</span>
+                        <span className={styles.now}> Ongoing</span>
                       ) : (
                         <> to {clock.clock(Date.parse(event.end))}</>
                       )}
