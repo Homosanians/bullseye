@@ -225,6 +225,13 @@ internal sealed class ControlHostFixture : IAsyncDisposable
             builder.Services.Remove(clockServices);
         }
 
+        // Likewise the sweep of the stills cache (every ten minutes): left out unless a test puts it back with
+        // services.AddHostedService<StillSweeper>().
+        foreach (ServiceDescriptor sweeper in builder.Services.Where(descriptor => descriptor.ServiceType == typeof(IHostedService) && descriptor.ImplementationType == typeof(Bullseye.Control.Host.Stills.StillSweeper)).ToList())
+        {
+            builder.Services.Remove(sweeper);
+        }
+
         // The fake media core, before the caller's services, so a test can swap in another.
         builder.Services.RemoveAll<IMediaCore>();
         builder.Services.AddSingleton<IMediaCore>(new FakeMediaCore());

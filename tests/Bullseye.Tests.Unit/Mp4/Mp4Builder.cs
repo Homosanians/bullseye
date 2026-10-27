@@ -82,4 +82,29 @@ internal static class Mp4Builder
     /// <summary>A whole segment file at 90 kHz and 25 fps: a moov, then one fragment per entry.</summary>
     public static byte[] Segment(params (ulong BaseTime, uint Samples)[] fragments) =>
         Concat([Moov(1, 90_000), .. fragments.Select(fragment => Fragment(fragment.BaseTime, fragment.Samples))]);
+
+    /// <summary>
+    /// A whole segment file as the recorder writes one: an ftyp and a moov (the init segment), then a fragment at each of these
+    /// seconds, each a moof and an mdat of <paramref name="mdatBytes"/>. Returns the file, the length of the init segment and the
+    /// start of every fragment followed by the end of the file (one more entry than there are fragments).
+    /// </summary>
+    public static (byte[] File, long Init, long[] Fragments) Segment(int[] fragmentsSeconds, int durationSeconds, int mdatBytes = 16)
+    {
+        ArgumentNullException.ThrowIfNull(fragmentsSeconds);
+        byte[] init = Concat(Box("ftyp", Encoding.ASCII.GetBytes("isom"), U32(0), Encoding.ASCII.GetBytes("isom")), Moov(1, 90_000));
+        List<byte[]> parts = [init];
+        List<long> starts = [];
+        long offset = init.Length;
+        for (int i = 0; i < fragmentsSeconds.Length; i++)
+        {
+            int next = i + 1 < fragmentsSeconds.Length ? fragmentsSeconds[i + 1] : durationSeconds;
+            byte[] fragment = Concat(Moof(Traf(1, (ulong)fragmentsSeconds[i] * 90_000, (uint)((next - fragmentsSeconds[i]) * 25), 3_600)), Mdat(mdatBytes));
+            starts.Add(offset);
+            offset += fragment.Length;
+            parts.Add(fragment);
+        }
+
+        starts.Add(offset);
+        return (Concat([.. parts]), init.Length, [.. starts]);
+    }
 }

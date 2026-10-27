@@ -522,6 +522,38 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "Camera {Camera}: looking at the clock failed ({ErrorType})")]
     public static partial void CameraClockPassFailed(ILogger logger, string camera, string errorType);
 
+    // Search stills (Phase 1c, Task 5; the plan's block 4430 to 4449). This file sets no event ids on any line. A line names the
+    // camera and stream, a size or a count; ffmpeg's own text is never logged, because it can hold a path.
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Still of {Camera}/{Stream} served from {Source} ({Bytes} bytes) for {User}")]
+    public static partial void StillServed(ILogger logger, string camera, string stream, string source, int bytes, string user);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Still of {Camera}/{Stream} was not made: the media core's answer could not be used")]
+    public static partial void StillMediaAnswerOdd(ILogger logger, string camera, string stream);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Stills: {Limit} stills of one session are in the making at once; another was turned away")]
+    public static partial void StillsBusy(ILogger logger, int limit);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The still encoder runs {Runs} at a time and {Waiting} more wait; another was turned away")]
+    public static partial void StillEncoderBusy(ILogger logger, int runs, int waiting);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "ffmpeg could not be started for a still ({ErrorType})")]
+    public static partial void StillEncoderNotStarted(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "ffmpeg took more than {Seconds} s to make a still and was stopped")]
+    public static partial void StillEncoderTimedOut(ILogger logger, int seconds);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "ffmpeg made no still: exit code {ExitCode}, {ErrorBytes} bytes on its error output")]
+    public static partial void StillEncoderFailed(ILogger logger, int exitCode, int errorBytes);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "ffmpeg made no still: {PictureBytes} bytes on its output that are not a picture, {ErrorBytes} bytes on its error output")]
+    public static partial void StillEncoderNoFrame(ILogger logger, int pictureBytes, int errorBytes);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A still could not be kept in the cache ({ErrorType})")]
+    public static partial void StillNotCached(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Count} stills of footage that has expired were deleted")]
+    public static partial void StillsSwept(ILogger logger, int count);
+
     // Phase 1c Task 4 (block 4420-4429): footage days. Counts and timings only, never the dates asked for.
     [LoggerMessage(Level = LogLevel.Debug, Message = "The footage days of {Camera} were answered: {Days} days in {Milliseconds} ms")]
     public static partial void FootageDaysServed(ILogger logger, string camera, int days, long milliseconds);
