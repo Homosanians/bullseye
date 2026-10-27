@@ -555,6 +555,69 @@ test('Ctrl+wheel keeps the time under the pointer where it is', () => {
   expect(Math.abs(under() - before)).toBeLessThan(1000);
 });
 
+test('with motion allowed, the wheel’s scroll glides and slows down; a new turn goes on from where it is, and a press stops it', () => {
+  measure();
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })),
+  );
+  try {
+    scroller({ playback: { time: new TimeCell(), at: NOW - 30 * MINUTE } });
+    const start = top();
+    // 100 pixels of an hour in 600: ten minutes into the past, eased.
+    fireEvent.wheel(slider(), { deltaY: 100 });
+    expect(top()).toBe(start);
+    act(() => {
+      vi.advanceTimersByTime(48);
+    });
+    const early = start - top();
+    expect(early).toBeGreaterThan(0);
+    expect(early).toBeLessThan(10 * MINUTE);
+    act(() => {
+      vi.advanceTimersByTime(48);
+    });
+    // Slowing down: the second stretch is shorter than the first.
+    expect(start - top() - early).toBeLessThan(early);
+    // Another turn moves the target on from the one before, not from where the top is drawn.
+    fireEvent.wheel(slider(), { deltaY: 100 });
+    act(() => {
+      vi.advanceTimersByTime(600);
+    });
+    expect(top()).toBe(start - 20 * MINUTE);
+
+    // A press during a glide stops it where it is.
+    fireEvent.wheel(slider(), { deltaY: 100 });
+    act(() => {
+      vi.advanceTimersByTime(48);
+    });
+    fireEvent.pointerDown(slider(), { pointerId: 1, pointerType: 'mouse', clientY: y(10) });
+    const held = top();
+    act(() => {
+      vi.advanceTimersByTime(600);
+    });
+    expect(top()).toBe(held);
+    fireEvent.pointerUp(slider(), { pointerId: 1, pointerType: 'mouse', clientY: y(10) });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test('with reduced motion the wheel’s scroll is there at once', () => {
+  measure();
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })),
+  );
+  try {
+    scroller({ playback: { time: new TimeCell(), at: NOW - 30 * MINUTE } });
+    const start = top();
+    fireEvent.wheel(slider(), { deltaY: 100 });
+    expect(top()).toBe(start - 10 * MINUTE);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 test('with motion allowed, the zoom grows over a few frames and settles on the level', () => {
   measure();
   const reduce = { matches: false };

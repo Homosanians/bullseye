@@ -176,6 +176,14 @@ export function zoomAround(
   return { zoom: level, topMs: clampWindow(topMs, span, bounds) };
 }
 
+/** How long the window glides after a turn of the wheel, slowing down to where it was sent. */
+export const WHEEL_GLIDE_MS = 240;
+
+/** The length of the wheel's glide: none for a viewer who asks for reduced motion. */
+export function glideMs(reducedMotion: boolean): number {
+  return reducedMotion ? 0 : WHEEL_GLIDE_MS;
+}
+
 /** A wheel with Ctrl held zooms one level for this many pixels of delta: one notch of a mouse. */
 export const WHEEL_ZOOM_LEVEL_PX = 100;
 

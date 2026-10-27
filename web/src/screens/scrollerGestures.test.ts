@@ -19,7 +19,9 @@ import {
   pinchZoom,
   scrolledTop,
   takesHandle,
+  WHEEL_GLIDE_MS,
   WHEEL_ZOOM_LEVEL_PX,
+  glideMs,
   wheelZoomLevels,
   zoomAround,
   type Bounds,
@@ -154,6 +156,12 @@ test('A Ctrl+wheel notch is one level, up zooming in, and a trackpad delta a sma
   expect(wheelZoomLevels(4)).toBeCloseTo(0.04);
   expect(wheelZoomLevels(-2)).toBeCloseTo(-0.02);
   expect(wheelZoomLevels(Number.NaN)).toBe(0);
+});
+
+test('The wheel’s glide lasts a moment, and none with reduced motion', () => {
+  expect(glideMs(false)).toBe(WHEEL_GLIDE_MS);
+  expect(WHEEL_GLIDE_MS).toBeGreaterThan(0);
+  expect(glideMs(true)).toBe(0);
 });
 
 test('One wheel event never moves the zoom more than a level, however big its delta', () => {

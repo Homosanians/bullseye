@@ -1,4 +1,4 @@
-import { ArrowRight, ArrowUp, CalendarDays, Minus, Plus } from 'lucide-react';
+import { CalendarDays, Minus, Plus } from 'lucide-react';
 import {
   useEffect,
   useMemo,
@@ -35,6 +35,7 @@ import {
   clampWindow,
   edgeScroll,
   flickMoves,
+  glideMs,
   handleTime,
   isTap,
   momentumDistance,
@@ -416,6 +417,30 @@ class ZoomMotion {
   }
 }
 
+/**
+ * The window gliding after the wheel (a mouse's notches, a trackpad's scroll): the top eases out
+ * from where it is drawn to where the wheel has sent it, and each new delta moves the target on.
+ */
+class Glide {
+  from = 0;
+  target = 0;
+  startedAt = 0;
+  /** The scale followed now when the glide began: it follows it again if it reaches now. */
+  followsNow = false;
+  /** Cancels the next frame, while one is asked for. */
+  stop: (() => void) | null = null;
+
+  set(change: Partial<Omit<Glide, 'set' | 'cancel'>>): this {
+    Object.assign(this, change);
+    return this;
+  }
+
+  cancel(): void {
+    this.stop?.();
+    this.stop = null;
+  }
+}
+
 /** A gesture on the track, from the press to the release. */
 type Gesture =
   /** A press on the track that has not moved past the slop: a tap, or the start of a pan. */
@@ -585,40 +610,6 @@ function GapChip({
       onClick={onClick}
     >
       {words}
-    </button>
-  );
-}
-
-/**
- * A small round button that goes back to now: at the past corner of a vertical scale, and in the
- * slot of the LIVE pill (`slot`) on a scale on its side, where it covers nothing.
- */
-function BackToNow({
-  horizontal,
-  slot,
-  onClick,
-}: {
-  horizontal: boolean;
-  slot: boolean;
-  onClick: () => void;
-}) {
-  const stop = (event: { stopPropagation: () => void }) => {
-    event.stopPropagation();
-  };
-  return (
-    <button
-      type="button"
-      className={styles.scrollerNow}
-      data-testid="back-to-now"
-      data-slot={slot ? '' : undefined}
-      aria-label="Back to live"
-      title="Back to live"
-      onPointerDown={stop}
-      onPointerMove={stop}
-      onPointerUp={stop}
-      onClick={onClick}
-    >
-      <Icon icon={horizontal ? ArrowRight : ArrowUp} size="sm" />
     </button>
   );
 }
@@ -879,6 +870,8 @@ export function TimeScroller({
   });
   /** The zoom moving toward its target (the wheel, the buttons, the keys), or null. */
   const zoomMotion = useRef<ZoomMotion | null>(null);
+  /** The window gliding after the wheel, or null. */
+  const glide = useRef<Glide | null>(null);
   /** The pointer resting on the track: where, and the moment there. */
   const [hover, setHover] = useState<{ y: number } | null>(null);
   /** The pointer has rested on one spot long enough (or a touch has been held): the pill says more. */
@@ -1056,6 +1049,7 @@ export function TimeScroller({
   const stopMoves = () => {
     stopFlick();
     stopEdge();
+    stopGlide();
   };
   /** Whatever moves the window by itself yields to the viewer's next touch, key or wheel. */
   const stopMotion = () => {
@@ -1067,6 +1061,7 @@ export function TimeScroller({
       motion.current.stopFlick?.();
       motion.current.stopEdge?.();
       zoomMotion.current?.cancel();
+      glide.current?.cancel();
     },
     [],
   );
@@ -1098,6 +1093,44 @@ export function TimeScroller({
   /** The top to set for a window that is `next`: a live scale that reaches now follows it again. */
   const settleTop = (next: number, followsNow: boolean) => {
     setTop(followsNow && next >= latest.current.now ? null : next);
+  };
+
+  /** The window's glide stops where it is drawn: a press, a drag, a pick or a zoom takes over. */
+  const stopGlide = () => {
+    glide.current?.cancel();
+    glide.current = null;
+  };
+  /**
+   * The window glides to `target` from where it is drawn: eased out, so it slows down after the
+   * wheel stops, or there at once for a viewer who asks for reduced motion.
+   */
+  const glideTo = (target: number, followsNow: boolean) => {
+    const duration = glideMs(prefersInstantZoom());
+    if (duration === 0) {
+      stopGlide();
+      settleTop(target, followsNow);
+      return;
+    }
+    const moving = (glide.current ?? new Glide()).set({
+      from: latest.current.view.topMs,
+      target,
+      startedAt: frameClock(),
+      followsNow,
+    });
+    glide.current = moving;
+    if (moving.stop !== null) return;
+    const frame = () => {
+      moving.set({ stop: null });
+      if (glide.current !== moving) return;
+      const top = easeLevel(moving.from, moving.target, frameClock() - moving.startedAt, duration);
+      settleTop(top, moving.followsNow);
+      if (top === moving.target) {
+        glide.current = null;
+        return;
+      }
+      moving.set({ stop: nextFrame(frame) });
+    };
+    moving.set({ stop: nextFrame(frame) });
   };
 
   /** Draws the scale at zoom `at` (maybe between two levels), with the motion's anchor kept at its pixel. */
@@ -1354,20 +1387,25 @@ export function TimeScroller({
         setWheeledAt(here.now);
         return;
       }
-      stopMotion();
+      // The glide of the wheel before goes on from where it is drawn, toward the new target.
+      stopFlick();
+      stopEdge();
+      finishZoom();
       // A horizontal scale answers a sideways wheel too: to the right is later.
       const delta =
         horizontal && Math.abs(event.deltaX) > Math.abs(event.deltaY)
           ? -event.deltaX
           : event.deltaY;
       const pixels = delta * lines;
+      const span = spanOf(here.view);
+      const gliding = glide.current;
       // Down the scale is into the past, as on a page. Only live may follow now again.
-      const next = clampWindow(
-        here.view.topMs - (pixels / here.height) * spanOf(here.view),
-        spanOf(here.view),
+      const target = clampWindow(
+        (gliding?.target ?? here.view.topMs) - (pixels / here.height) * span,
+        span,
         here.bounds,
       );
-      settleTop(next, here.live);
+      glideTo(target, gliding?.followsNow ?? here.live);
       setWheeledAt(here.now);
     };
     node.addEventListener('wheel', onWheel, { passive: false });
@@ -1402,9 +1440,6 @@ export function TimeScroller({
 
   const playheadY = positionOf(at, view, height);
   const onScale = playheadY >= 0 && playheadY <= height;
-  // The way back to now is a round button in Playback, not while a drag is on, nor while a range
-  // is selected (on a vertical scale it lies where the start's grip goes).
-  const showNow = playing && drag === null && !rangeOn;
   // The moment is in a gap of the footage: a chip on the scale says where the nearest is. While a
   // range is selected the span's hatching says it.
   const gap =
@@ -1770,37 +1805,31 @@ export function TimeScroller({
           <Icon icon={Plus} size="sm" />
         </button>
       </div>
-      {(horizontal || !playing || marksOn) && (
-        <div className={styles.scrollerJumps} data-marks={marksOn ? '' : undefined}>
-          {/*
-           * In Playback the way back is the round button: on a scale on its side it takes the
-           * pill's slot (the pill keeps its place, hidden, so that nothing moves); on a vertical
-           * scale the pill is gone, and the scale takes its row.
-           */}
-          {(horizontal || !playing) && (
-            <button
-              type="button"
-              className={styles.scrollerLive}
-              aria-pressed={live}
-              aria-hidden={playing ? true : undefined}
-              tabIndex={playing ? -1 : undefined}
-              data-away={playing ? '' : undefined}
-              onClick={goLive}
-            >
-              LIVE
-            </button>
-          )}
-          {horizontal && showNow && <BackToNow horizontal slot onClick={goLive} />}
-          {marksOn && (
-            <EventMarksMenu
-              hidden={markFilter.hidden}
-              onToggle={markFilter.toggle}
-              events={cameraEvents}
-              scale={scale}
-            />
-          )}
-        </div>
-      )}{' '}
+      <div className={styles.scrollerJumps} data-marks={marksOn ? '' : undefined}>
+        {/*
+         * The LIVE pill, in the same place in both modes: pressed while live, and in Playback
+         * the way back to live (L does the same).
+         */}
+        <button
+          type="button"
+          className={styles.scrollerLive}
+          aria-pressed={live}
+          aria-label={playing ? 'Back to live' : undefined}
+          title={playing ? 'Back to live (L)' : undefined}
+          data-away={playing ? '' : undefined}
+          onClick={goLive}
+        >
+          LIVE
+        </button>
+        {marksOn && (
+          <EventMarksMenu
+            hidden={markFilter.hidden}
+            onToggle={markFilter.toggle}
+            events={cameraEvents}
+            scale={scale}
+          />
+        )}
+      </div>{' '}
       <ScaleHost
         on={marksOn}
         hostRef={host}
@@ -1836,9 +1865,6 @@ export function TimeScroller({
                   (onJump ?? onPlayAt)?.(gap.to);
                 }}
               />
-            )}
-            {!horizontal && showNow && (
-              <BackToNow horizontal={false} slot={false} onClick={goLive} />
             )}
             {range !== null && (
               <RangeLayer
