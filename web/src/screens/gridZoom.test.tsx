@@ -223,25 +223,57 @@ test('the map of a zoomed tile is for hover and focus only', async () => {
   expect(map).toHaveAttribute('data-compact');
 });
 
-test('a zoomed tile opened large keeps its zoom, and keeps it on the way back', async () => {
+test('a zoomed tile opened large starts at 1x, and so does the grid on the way back', async () => {
   const user = userEvent.setup();
   await renderGrid();
   region('Gate');
   ctrlWheel('Gate', -30);
-  const zoomed = transform('Gate');
-  expect(zoomed).not.toBe('');
+  expect(transform('Gate')).not.toBe('');
 
   await user.click(openButton('Gate'));
   const large = await screen.findByRole('group', { name: /^Picture of Gate/ });
   large.getBoundingClientRect = () => new DOMRect(0, 0, BOX.width, BOX.height);
-  expect((large.firstElementChild as HTMLElement).style.transform).toBe(zoomed);
+  expect((large.firstElementChild as HTMLElement).style.transform).toBe('');
+  expect(screen.queryByTestId('zoom-minimap')).toBeNull();
 
+  // Zoomed in the large view, then back to the grid: 1x, and no badge or chip left behind.
+  fireEvent.wheel(large, { deltaY: -30, ctrlKey: true, clientX: 400, clientY: 225 });
+  expect((large.firstElementChild as HTMLElement).style.transform).not.toBe('');
   await user.keyboard('{Escape}');
   await screen.findByRole('button', { name: 'Show Gate large' }, LATE);
-  expect(transform('Gate')).toBe(zoomed);
-  expect(
-    within(screen.getByRole('figure', { name: 'Gate' })).getByTestId('zoom-badge'),
-  ).toBeVisible();
+  expect(transform('Gate')).toBe('');
+  expect(screen.queryByTestId('zoom-badge')).toBeNull();
+  expect(screen.queryByTestId('zoom-minimap')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Reset zoom of Gate' })).toBeNull();
+});
+
+test('a zoom in the large view does not follow to another camera', async () => {
+  const user = userEvent.setup();
+  await renderGrid();
+  await user.click(openButton('Gate'));
+  const large = await screen.findByRole('group', { name: /^Picture of Gate/ });
+  large.getBoundingClientRect = () => new DOMRect(0, 0, BOX.width, BOX.height);
+  fireEvent.wheel(large, { deltaY: -30, ctrlKey: true, clientX: 400, clientY: 225 });
+  expect((large.firstElementChild as HTMLElement).style.transform).not.toBe('');
+
+  window.location.hash = '#/live/yard';
+  const other = await screen.findByRole('group', { name: /^Picture of Yard/ }, LATE);
+  expect((other.firstElementChild as HTMLElement).style.transform).toBe('');
+  expect(screen.queryByTestId('zoom-minimap')).toBeNull();
+});
+
+test('a zoom is not stored: a new page starts at 1x', async () => {
+  await renderGrid();
+  region('Gate');
+  ctrlWheel('Gate', -30);
+  expect(transform('Gate')).not.toBe('');
+  expect(JSON.stringify({ ...localStorage })).not.toMatch(/zoom/i);
+  expect(JSON.stringify({ ...sessionStorage })).not.toMatch(/zoom/i);
+  cleanup();
+  await renderGrid();
+  region('Gate');
+  expect(transform('Gate')).toBe('');
+  expect(screen.queryByTestId('zoom-badge')).toBeNull();
 });
 
 // ---------- Quality within the budget of places ----------
@@ -504,6 +536,21 @@ test('a tile of the grid in Playback zooms too, and the time stays', async () =>
   expect(within(gate).queryByText('LQ')).not.toBeInTheDocument();
   expect(within(gate).getByText(/^Playback · /).textContent).toBe(label);
   expect(window.location.hash).toBe(`#/live?at=${at}`);
+});
+
+test('going from Live to Playback puts a zoomed tile back to 1x', async () => {
+  await renderGrid();
+  region('Gate');
+  ctrlWheel('Gate', -60);
+  expect(scaleOf('Gate')).toBeGreaterThan(1.5);
+
+  const at = Date.parse('2026-10-13T12:00:00Z') - 3 * 3_600_000;
+  window.location.hash = `#/live?at=${at}`;
+  await waitFor(() => {
+    expect(screen.getByRole('figure', { name: 'Gate' })).toHaveAttribute('data-mode', 'playback');
+  });
+  expect(transform('Gate')).toBe('');
+  expect(screen.queryByTestId('zoom-badge')).toBeNull();
 });
 
 test('a tile removed on main gives its place back and is on sub when it returns', async () => {
