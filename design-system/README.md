@@ -426,6 +426,14 @@ A dark surface appears only in shot 9 ("add to case" panel over video): header a
 | Token | Value | Evidence |
 |---|---|---|
 | `--motion-switch-fade` | 150 ms | Owner's request (2026-10-25): a switch between HQ and LQ fades from the old picture to the new one, never through the tile's background. Applied as a CSS animation or transition; under `prefers-reduced-motion` the picture is swapped in one step. Not measured from references. |
+| `--motion-lit` | 200 ms | Owner's request (2026-10-27): a timeline event icon lights up on hover or focus with a short ease (the ring fades in, the icon pulses once). Under `prefers-reduced-motion` the icon is lit in one step, with no pulse. Not measured from references. |
+
+### Lit event icon
+
+| Token | Value | Evidence |
+|---|---|---|
+| `--ring-lit` | 1.5 px | The accent ring of a lit timeline event icon. It is the widest ring that keeps a 12 px glyph in its lane clear of the recorded line beside it. |
+| `--glow-lit` | `drop-shadow(0 0 1px accent)` | A `filter` value: the soft glow on the lit icon's glyph. One pixel, so it does not reach the line. |
 
 ### Type
 

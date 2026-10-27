@@ -80,6 +80,13 @@ test('the open strip lies right of the scale, each picture joined to its mark by
 
   const scale = await boxOf(page.getByRole('slider', { name: 'Time on the scale' }));
   const right = scale.x + scale.width;
+  const markMiddles = await page.getByTestId('event-mark').evaluateAll((all) =>
+    all.map((mark) => {
+      const rect = mark.getBoundingClientRect();
+      return rect.y + rect.height / 2;
+    }),
+  );
+  const connectors = strip.getByTestId('event-connector');
   for (let i = 0; i < count; i += 1) {
     const thumb = await boxOf(thumbs.nth(i));
     const icon = await boxOf(icons.nth(i));
@@ -88,6 +95,30 @@ test('the open strip lies right of the scale, each picture joined to its mark by
     expect(icon.x).toBeGreaterThanOrEqual(right);
     expect(icon.x + icon.width).toBeLessThanOrEqual(thumb.x);
     await expect(icons.nth(i).locator('svg')).toBeVisible();
+    // The line has a box of its own and runs from the scale, at a mark, to the picture's edge.
+    const line = await connectors.nth(i).evaluate((svg) => {
+      const box = svg.getBoundingClientRect();
+      const one = svg.querySelector('line');
+      if (!one) throw new Error('no line');
+      const at = (value: string, size: number) =>
+        value.endsWith('%') ? (Number.parseFloat(value) / 100) * size : Number.parseFloat(value);
+      return {
+        box: { x: box.x, y: box.y, width: box.width, height: box.height },
+        startX: box.x + at(one.getAttribute('x1') ?? '0', box.width),
+        startY: box.y + at(one.getAttribute('y1') ?? '0', box.height),
+        endX: box.x + at(one.getAttribute('x2') ?? '0', box.width),
+        endY: box.y + at(one.getAttribute('y2') ?? '0', box.height),
+        stroke: getComputedStyle(svg).stroke,
+      };
+    });
+    expect(line.box.width).toBeGreaterThan(0);
+    expect(line.box.height).toBeGreaterThan(0);
+    expect(line.stroke).not.toBe('none');
+    expect(Math.abs(line.startX - right)).toBeLessThanOrEqual(1);
+    expect(Math.abs(line.endX - thumb.x)).toBeLessThanOrEqual(1);
+    expect(markMiddles.some((middle) => Math.abs(middle - line.startY) <= 2)).toBe(true);
+    expect(line.endY).toBeGreaterThanOrEqual(thumb.y);
+    expect(line.endY).toBeLessThanOrEqual(thumb.y + thumb.height);
   }
 });
 
@@ -202,6 +233,12 @@ test.describe('at 360 px', () => {
       expect(thumb.y).toBeGreaterThanOrEqual(scale.y + scale.height);
       expect(icon.y).toBeGreaterThanOrEqual(scale.y + scale.height);
       expect(icon.y + icon.height).toBeLessThanOrEqual(thumb.y);
+      // The line has a box of its own, from the scale's edge down to the picture's.
+      const line = await boxOf(strip.getByTestId('event-connector').nth(i));
+      expect(line.width).toBeGreaterThan(0);
+      expect(line.height).toBeGreaterThan(0);
+      expect(Math.abs(line.y - (scale.y + scale.height))).toBeLessThanOrEqual(1);
+      expect(Math.abs(line.y + line.height - thumb.y)).toBeLessThanOrEqual(1);
     }
     await expectNoSidewaysScroll(page, 'one camera with the event pictures');
   });

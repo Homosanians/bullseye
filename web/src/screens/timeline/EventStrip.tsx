@@ -13,6 +13,8 @@ import { placeThumbs, type PlacedThumb } from './placeThumbs';
 /** The width of a picture in the strip; its height is 9/16 of it. */
 export const STRIP_THUMB_PX = 96;
 const THUMB_TALL_PX = (STRIP_THUMB_PX * 9) / 16;
+/** The room a connector's box keeps past each end of its line, for the stroke. */
+const LINE_ROOM_PX = 1;
 
 interface EventStripProps {
   events: readonly BoxEventModel[];
@@ -101,13 +103,25 @@ function Connector({
   const markFirst = markAlong <= along;
   const middle = (markAlong + along) / 2 + inset;
   // A standing scale: down from its top (`top`), the mark at the left, on the scale's side. On
-  // its side: in from the right (`right`, now), the mark at the top.
+  // its side: in from the right (`right`, now), the mark at the top. The box reaches a pixel past
+  // either end, so that a straight line (a picture level with its mark) has room to be drawn: a
+  // box with no height draws nothing.
   const box: CSSProperties = horizontal
-    ? { right: from, width: span }
-    : { top: from, height: span };
+    ? { right: from - LINE_ROOM_PX, width: span + 2 * LINE_ROOM_PX }
+    : { top: from - LINE_ROOM_PX, height: span + 2 * LINE_ROOM_PX };
+  const near = String(LINE_ROOM_PX);
+  const far = String(span + LINE_ROOM_PX);
+  // Along the box (px, from its top or its left) where the mark and the picture are.
+  const [markAt, thumbAt] = horizontal
+    ? markFirst
+      ? [far, near]
+      : [near, far]
+    : markFirst
+      ? [near, far]
+      : [far, near];
   const line = horizontal
-    ? { x1: markFirst ? '100%' : '0', y1: '0', x2: markFirst ? '0' : '100%', y2: '100%' }
-    : { x1: '0', y1: markFirst ? '0' : '100%', x2: '100%', y2: markFirst ? '100%' : '0' };
+    ? { x1: markAt, y1: '0', x2: thumbAt, y2: '100%' }
+    : { x1: '0', y1: markAt, x2: '100%', y2: thumbAt };
   return (
     <>
       <svg
