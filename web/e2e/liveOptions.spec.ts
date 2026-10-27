@@ -177,7 +177,9 @@ test('related switches sit closer together than the rows around them, and long h
   if (!labels) throw new Error('no box for Labels');
   const between = follow.y - (dim.y + dim.height);
   const above = dim.y - (labels.y + labels.height);
-  expect(between).toBeLessThan(above);
+  // One group: tight (--space-row); the next group: clearly apart (--space-group).
+  expect(between).toBeLessThanOrEqual(4.5);
+  expect(above).toBeGreaterThanOrEqual(19.5);
 
   // The cost of keeping sub streams is in its (i), not a paragraph under the switch.
   const tip = dialog.getByRole('tooltip').filter({ hasText: 'Costs one low-quality stream' });

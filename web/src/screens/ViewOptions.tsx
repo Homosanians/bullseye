@@ -13,7 +13,7 @@ import { createPortal } from 'react-dom';
 import { PHONE_LANDSCAPE_QUERY, PHONE_QUERY, STACKED_QUERY } from '../breakpoints';
 import { BottomSheet } from '../components/BottomSheet';
 import { Button } from '../components/Button';
-import { ControlGroup, ControlList, ControlRun } from '../components/ControlList';
+import { Group, Section, Sections } from '../components/Grouping';
 import { Icon } from '../components/Icon';
 import { InfoTip } from '../components/InfoTip';
 import { Radio } from '../components/Radio';
@@ -73,15 +73,12 @@ function Info({ about, text }: { about: string; text: string }) {
   );
 }
 
+/** A named group: its label, its control and the control's note, close together. */
 function Row({ label, info, children }: { label: string; info?: string; children: ReactNode }) {
   return (
-    <div className={styles.optionsRow}>
-      <span className={styles.optionsRowLabel}>
-        {label}
-        {info !== undefined && <Info about={label} text={info} />}
-      </span>
+    <Group label={label} info={info !== undefined && <Info about={label} text={info} />}>
       {children}
-    </div>
+    </Group>
   );
 }
 
@@ -311,15 +308,15 @@ function Body({
   onMakeView,
 }: BodyProps) {
   return (
-    <ControlList ref={bodyRef}>
-      <ControlGroup title="This browser">
+    <Sections ref={bodyRef}>
+      <Section title="This browser">
         <ColumnsRow {...columns} />
         {thumbs && <ThumbsRow />}
         <KeepSubOpenRow />
-      </ControlGroup>
-      <ControlGroup title="For everyone">
+      </Section>
+      <Section title="For everyone">
         <ForEveryone settings={settings} readOnly={readOnly} onChange={onChange} failed={failed} />
-      </ControlGroup>
+      </Section>
       {onMakeView && (
         <p className={styles.optionsNote}>
           Need an exact wall?{' '}
@@ -328,7 +325,7 @@ function Body({
           </Button>
         </p>
       )}
-    </ControlList>
+    </Sections>
   );
 }
 
@@ -353,7 +350,7 @@ function ForEveryone({
           }}
         />
       </Row>
-      <ControlRun>
+      <Group>
         <Switch
           label="Dim the picture while catching up"
           checked={settings.dim}
@@ -372,7 +369,7 @@ function ForEveryone({
           }}
           after={<Info about="Thumbnails follow the playback time" text={FOLLOW_INFO} />}
         />
-      </ControlRun>
+      </Group>
       <Row label="Picture" info={FIT_INFO}>
         <SegmentedControl
           label="Picture"

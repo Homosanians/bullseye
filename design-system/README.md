@@ -410,8 +410,20 @@ A dark surface appears only in shot 9 ("add to case" panel over video): header a
 | `--space-4` | 16 px | Page padding; card padding; card header to content; gap between form rows and radio options |
 | `--space-5` | 20 px | Modal padding; modal fields to buttons |
 | `--space-6` | 24 px | Modal picture to caption |
-| `--space-list-row` | `--space-3` (12 px) | Between the rows of one group of a control list |
-| `--space-list-group` | `--space-4` (16 px) | Each side of the divider between two groups of a control list |
+| `--space-row` | `--space-1` (4 px) | Between the controls of one group (Grouping and spacing) |
+| `--space-group` | `--space-5` (20 px) | Between two groups; each side of a section's divider |
+
+### Grouping and spacing
+
+Space says what belongs together. Controls that belong to one setting or one topic sit close; separate groups sit clearly further apart, so a reader sees the groups before reading a word.
+
+- **One group, tight: `--space-row` (4 px).** A group is the controls of one setting or topic: a label and its control, a control and its note, a checkbox and the slider it turns on, a switch and its note, a list of related switches. Two switches that belong together sit on their 32 px lines 4 px apart.
+- **Between groups, apart: `--space-group` (20 px).** A setting with its own label ("Labels", "Picture", "Live quality") is a group of its own, and so is a switch that is about something else. The gap between groups is always clearly larger than the gap inside one: never the same gap for both, and never a larger gap inside a group than around it.
+- **A named section: a divider and a heading.** When groups share a name ("This browser", "For everyone"), the section starts with a 1 px divider, `--space-group` above and below it, and a bold 12 px heading in the label colour, 8 px over its first group.
+- **Help** longer than one line goes into an (i) `InfoTip` after the label, as the settings rows have it; a visible note under a control is one short line, inside the control's group.
+- **No margins of their own.** Screens build the stack from the classes or components below; they do not set margins or gaps between controls.
+
+Classes in `components.css`: `.sections` > `.section` (with `.section__title`) > `.group` (with `.group__label`). React: `Sections`, `Section({title})` and `Group({label?, info?})` in `web/src/components/Grouping.tsx`; `Switch` takes `after` for the (i), as `Checkbox` does. The settings rows (`SettingRow`, 48 px rhythm) follow the same rule in a two-column form: each row is a group, and a `SettingSubheading` names a section.
 
 ### Radii, borders, shadows
 
@@ -540,17 +552,6 @@ Buttons in a modal share the width equally with an 8 px gap (shot 6, raw 137 eac
 - **Outline (`.segmented`)**: 1D / 1W / 1M and Temperature / Humidity / Light, shot 3. Height 32 (raw 30), 1 px `#eeeeee` border, radius 4, white. Items have 8 px side padding and are separated by a 1 px divider 16 px high; the container has 4 px side padding. Idle text tertiary, selected text accent, no fill on the selected item. A 16 px icon can be an item (calendar). In the filter sidebar the items share the width (shot 5).
 - **Track (`.segmented-track`)**: Always / Predefined / Custom, shot 8. Track 32 high (raw 30.5), fill `#f4f4f7`, radius 4, 2 px padding. Items 28 high with 16 px side padding, text secondary. The selected item is a white pill, radius 4, text accent.
 - **Icon tabs (`.icon-tabs`)**: shot 5. Same track with five equal icon items.
-
-### Control list (`.control-list`, `.control-group`, `.control-run`)
-
-The rows of a narrow panel: a popover, a phone sheet, a side column (the Live view options). Each row is its label over its control, as a stacked setting row. Not measured from the references: the rule follows the checkbox list's (rows of a list close together) and the setting groups' (a heading splits a list). The vertical rhythm says what belongs together:
-
-- **Rows of one group** sit `--space-list-row` (12 px) apart: a label with its segmented control, then the next.
-- **A run of switches** (or checkboxes) one after another in a group sits on 32 px lines (`--size-control`) with no gap, so it reads as one list: 12 px between the labels of two switches, against 18 px from a switch to the next labelled row. Without a run, a 32 px switch line and the row gap would put 24 px between two related switches, wider than the gap to anything else, and they would read as groups of their own.
-- **Two groups** are split by a 1 px divider with `--space-list-group` (16 px) on each side, and each starts with a bold 12 px heading in the label colour.
-- **Help text** longer than a line goes into an (i) `InfoTip` after the label, as in the settings rows; a visible note under a control is one short line ("2 cameras have their own. Settings").
-
-React: `ControlList`, `ControlGroup({title})` and `ControlRun` in `web/src/components/ControlList.tsx`; `Switch` takes `after` for the (i), as `Checkbox` does.
 
 ### Tile tabs (`.tile`)
 
