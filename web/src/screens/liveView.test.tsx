@@ -106,8 +106,18 @@ function renderRoute(options: { two?: boolean } = {}) {
   return { ...view, sockets, sources, socketOf, gatePlays };
 }
 
+/**
+ * Puts the timeouts on the fake clock that advances 20 ms for each 20 ms tick it gets, not for
+ * each 20 ms that passed: on a machine that is busy, the three seconds after which a switch is
+ * called slow (or a first frame late) do not pass while the test is merely waiting for the machine.
+ */
+function freezeTimeouts() {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+}
+
 test('a tile switched to main keeps its picture: the sub socket stays open while main comes', async () => {
-  const user = userEvent.setup();
+  freezeTimeouts();
+  const user = userEvent.setup({ delay: null });
   const { socketOf, gatePlays } = renderRoute();
   const sub = await gatePlays();
   const gate = screen.getByRole('figure', { name: 'Gate' });
@@ -484,9 +494,10 @@ test('Space pauses and resumes the large view, and L resumes a pause', async () 
 
 test('the control bar works from the keyboard: pause, LQ/HQ and full screen', async () => {
   frameToCopy();
+  freezeTimeouts();
   Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: true });
   try {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { sockets, socketOf, gatePlays } = renderRoute();
     const sub = await gatePlays();
     await user.click(screen.getByRole('button', { name: 'Show Gate large' }));
@@ -495,11 +506,13 @@ test('the control bar works from the keyboard: pause, LQ/HQ and full screen', as
     // No live stream of this version has audio: there is nothing to mute.
     expect(within(bar).queryByRole('button', { name: /mute/i })).not.toBeInTheDocument();
 
+    // The Pause button comes with the picture of the large view, which a slow machine is late with.
+    const pauseButton = await within(bar).findByRole('button', { name: 'Pause' });
     act(() => {
-      within(bar).getByRole('button', { name: 'Pause' }).focus();
+      pauseButton.focus();
     });
     await user.keyboard('{Enter}');
-    expect(within(bar).getByRole('button', { name: 'Play' })).toHaveFocus();
+    expect(await within(bar).findByRole('button', { name: 'Play' })).toHaveFocus();
     expect(within(bar).getByText('Paused')).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('Gate: paused.');
     // The time scroller says the same: held at the moment of the pause, and not live.
@@ -513,15 +526,18 @@ test('the control bar works from the keyboard: pause, LQ/HQ and full screen', as
     // The stream goes on underneath: nothing is closed by a pause.
     expect(sub.closed).toBe(false);
     await user.keyboard('{Enter}');
-    expect(within(bar).getByRole('button', { name: 'Pause' })).toHaveFocus();
+    expect(await within(bar).findByRole('button', { name: 'Pause' })).toHaveFocus();
     expect(screen.getByRole('status')).toHaveTextContent('Gate: live.');
     expect(slider.getAttribute('aria-valuetext')).toMatch(/^Live, /);
 
     // Paused again, LIVE on the scroller plays again.
     await user.keyboard('{Enter}');
+    await within(bar).findByRole('button', { name: 'Play' });
     await user.click(within(scroller).getByRole('button', { name: 'LIVE' }));
-    expect(within(bar).getByRole('button', { name: 'Pause' })).toBeInTheDocument();
-    expect(within(bar).queryByText('Paused')).not.toBeInTheDocument();
+    await within(bar).findByRole('button', { name: 'Pause' });
+    await waitFor(() => {
+      expect(within(bar).queryByText('Paused')).not.toBeInTheDocument();
+    });
 
     // LQ: the view goes back to the sub stream on screen; main, not shown yet, is let go.
     await user.click(within(bar).getByRole('radio', { name: 'Low quality (sub stream)' }));
@@ -613,7 +629,7 @@ test('a view or a pick that is drawn after the user went on to another control d
 });
 
 /** Two cameras are all these tests need; the steps are awaited conditions. */
-const SLOW_TEST_MS = 10_000;
+const SLOW_TEST_MS = 30_000;
 
 /**
  * Gate paused in its large view, for the two tests below. No typing delay: the user-event

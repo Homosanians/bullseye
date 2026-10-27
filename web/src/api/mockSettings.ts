@@ -5,6 +5,8 @@
  * (Task 27): each scope lists only the settings that may be set there; a refusal never repeats
  * a submitted value; the order of the checks is stale revision, unreadable layer, validation.
  */
+import { parseEventRecordPath } from './eventRecordPaths';
+import { mockClassOf } from './mockPhase1b';
 import { SETTING_DEFAULTS } from './settingDefaults';
 import type { FieldError, SettingData, Settings, UpdateSettingsRequest } from './types';
 
@@ -657,7 +659,35 @@ export function isScanRange(text: string): boolean {
   return total <= SCAN_MAX_ADDRESSES;
 }
 
-const known = (path: string) => MOCK_SETTINGS.find((setting) => setting.path === path);
+const known = (path: string) =>
+  MOCK_SETTINGS.find((setting) => setting.path === path) ?? eventRecordSetting(path);
+
+/** The description every path of the event-recording family shares (`SettingCatalog.EventRecord`). */
+export const EVENT_RECORD_DESCRIPTION =
+  "Record the camera's events of this type. Off makes no event, no timeline mark and no notification; video recording goes on.";
+
+/**
+ * A path the server takes as a setting of the family: a camera source and an alarm type. A camera's
+ * status reports are always recorded, so the server never lists them and refuses to switch one off.
+ */
+function isSwitchablePath(path: string): boolean {
+  const pair = parseEventRecordPath(path);
+  return pair !== null && mockClassOf(pair.source, pair.kind) === 'alarm';
+}
+
+/** A path of the event-recording family as a setting of the catalog: on unless switched off, global and per camera. */
+function eventRecordSetting(path: string): MockSetting | undefined {
+  return isSwitchablePath(path)
+    ? {
+        path,
+        levels: BOTH,
+        fallback: true,
+        unit: 'on/off',
+        description: EVENT_RECORD_DESCRIPTION,
+        check: onOff,
+      }
+    : undefined;
+}
 
 type Layer = Map<string, SettingData | null>;
 
@@ -679,6 +709,8 @@ export function createMockSettings(
   hasCamera: (id: string) => boolean,
   /** Built-in defaults that differ from the server's, for a test that starts from another state. */
   defaults: Readonly<Record<string, SettingData | null>> = {},
+  /** The kinds the event log holds of one camera, or of every camera when none is named (`EventStore.Kinds`). */
+  kindsOf: (cameraId?: string) => readonly { source: string; kind: string }[] = () => [],
 ) {
   const global: Scope = { layer: new Map(), revision: 1, unreadable: false };
   const cameras = new Map<string, Scope>();
@@ -709,15 +741,26 @@ export function createMockSettings(
 
   function answer(level: Level, cameraId?: string): Settings {
     const scope = cameraId ? cameraScope(cameraId) : global;
+    // The event-recording family: each kind the camera (any camera, globally) has sent, and each kind a layer here switches.
+    const recorded = [
+      ...new Set([
+        ...kindsOf(cameraId).map(({ source, kind }) => `events.record.${source}.${kind}`),
+        ...global.layer.keys(),
+        ...(cameraId ? scope.layer.keys() : []),
+      ]),
+    ]
+      .filter(isSwitchablePath)
+      .sort();
     return {
-      values: MOCK_SETTINGS.filter((setting) => setting.levels.includes(level)).map(
-        ({ path, unit, description }) => ({
-          path,
-          ...resolve(path, global.layer, cameraId ? scope.layer : undefined),
-          unit,
-          description,
-        }),
-      ),
+      values: [
+        ...MOCK_SETTINGS.filter((setting) => setting.levels.includes(level)),
+        ...recorded.flatMap((path) => eventRecordSetting(path) ?? []),
+      ].map(({ path, unit, description }) => ({
+        path,
+        ...resolve(path, global.layer, cameraId ? scope.layer : undefined),
+        unit,
+        description,
+      })),
       revision: scope.revision,
       unreadable: scope.unreadable,
     };

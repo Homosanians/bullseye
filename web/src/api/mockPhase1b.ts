@@ -125,6 +125,8 @@ export interface Phase1bEnv {
   timeSettings?(): Pick<BoxTime, 'zone' | 'clockFormat' | 'dateFormat'>;
   /** `live` makes the mock's signed-in user the live-only `ben`. */
   as?: 'live';
+  /** Whether the settings record a camera's events of this source and kind; every kind when absent. */
+  recordsEvent?(cameraId: string, source: string, kind: string): boolean;
 }
 
 export interface Phase1b {
@@ -149,6 +151,13 @@ export interface Phase1b {
   mayManageSystem(): boolean;
   /** Whether the signed-in user may edit this camera's settings. */
   mayEditDevice(cameraId: string): boolean;
+  /** The kinds the log holds events of, for one camera or every camera (`EventStore.Kinds`). */
+  cameraKinds(cameraId?: string): { source: string; kind: string }[];
+  /**
+   * A camera says an event, as the server's ingest takes it: kept in the log unless its kind is
+   * switched off for the camera (`events.record.<source>.<kind>`). True when it was kept.
+   */
+  cameraSays(event: BoxEventModel): boolean;
 }
 
 const BASE = 'https://bullseye.example.com';
@@ -607,6 +616,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     null,
     'Admin downloaded the case Shed break-in.',
   );
+  addAudit(45, 'clip_downloaded', 'user', 'Admin', 'gate', 'Admin downloaded a clip of Gate.');
   addAudit(
     55,
     'share_opened',
@@ -1566,5 +1576,25 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     mayManageSystem: isAdmin,
     mayEditDevice: (cameraId) =>
       may('editDeviceSettings') && inScope(current().editScope, cameraId),
+    cameraKinds: (cameraId) => {
+      const seen = new Map<string, { source: string; kind: string }>();
+      for (const event of events) {
+        if (event.cameraId === null || (cameraId !== undefined && event.cameraId !== cameraId)) {
+          continue;
+        }
+        seen.set(`${event.source}.${event.kind}`, { source: event.source, kind: event.kind });
+      }
+      return [...seen.values()];
+    },
+    cameraSays: (event) => {
+      if (
+        event.cameraId !== null &&
+        env.recordsEvent?.(event.cameraId, event.source, event.kind) === false
+      ) {
+        return false;
+      }
+      events.push(event);
+      return true;
+    },
   };
 }

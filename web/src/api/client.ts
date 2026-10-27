@@ -345,6 +345,16 @@ export interface ApiClient {
   removeClip(caseId: string, clipId: string): Promise<void>;
   /** The address of a case's zip, relative like every API path. */
   caseDownloadUrl(caseId: string): string;
+  /**
+   * A span of a camera's footage as one MP4 (`GET devices/{id}/clip`, at most 30 minutes): the
+   * file and the name the server gave it. ApiError 403 without the Playback download permission,
+   * 404 when nothing was kept of the span, 422 for a span the server will not make.
+   */
+  downloadClip(
+    deviceId: string,
+    range: { from: string; to: string },
+    signal?: AbortSignal,
+  ): Promise<{ blob: Blob; fileName: string }>;
   /** The link in the answer is shown once. */
   createShare(caseId: string, expiresIn: ShareDuration, maxViewers: number): Promise<ShareCreated>;
   revokeShare(caseId: string, shareId: string): Promise<void>;
@@ -968,6 +978,31 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     caseDownloadUrl(caseId) {
       return `${baseUrl}/cases/${encodeURIComponent(caseId)}/download`;
+    },
+    async downloadClip(deviceId, range, signal) {
+      const search = new URLSearchParams(range).toString();
+      let response: Response;
+      try {
+        response = await send(`${baseUrl}/devices/${encodeURIComponent(deviceId)}/clip?${search}`, {
+          method: 'GET',
+          headers: { Accept: 'video/mp4, application/problem+json' },
+          signal,
+        });
+      } catch (cause) {
+        throw new NetworkError(cause);
+      }
+      if (!response.ok) {
+        const parsed: unknown = await response.json().catch(() => null);
+        if (response.status === 401) options.onSessionLost?.();
+        throw new ApiError(
+          toProblem(parsed, response.status),
+          retryAfterOf(response.headers.get('Retry-After')),
+        );
+      }
+      const named = /filename="?([^";]+)"?/.exec(
+        response.headers.get('Content-Disposition') ?? '',
+      )?.[1];
+      return { blob: await response.blob(), fileName: named ?? 'clip.mp4' };
     },
     createShare(caseId, expiresIn, maxViewers) {
       return call('POST cases/{caseId}/shares', caseId, { expiresIn, maxViewers });

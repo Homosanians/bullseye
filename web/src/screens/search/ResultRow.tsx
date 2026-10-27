@@ -10,7 +10,7 @@ import { formatClock } from '../../time/boxTime';
 import { liveHref } from '../liveAddress';
 import { useDismiss } from '../useDismiss';
 import {
-  PREROLL_MS,
+  preRollOf,
   accessOf,
   durationWords,
   kindWords,
@@ -147,7 +147,7 @@ function More({ hit, name }: { hit: EventHit; name: string }) {
             <a
               role="menuitem"
               className={styles.menuItem}
-              href={liveHref(event.cameraId, Date.parse(event.start) - PREROLL_MS)}
+              href={liveHref(event.cameraId, Date.parse(event.start) - preRollOf(hit))}
             >
               Open in timeline
             </a>

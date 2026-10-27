@@ -50,8 +50,6 @@ const NOT_YET_SERVED: readonly string[] = [
   'GET shared/clips/{clipId}/recordings/{start}',
   'POST shared/download',
   'GET shared/download',
-  // Phase 1c, Task 5: the still is a media route.
-  'GET devices/{id}/footage/still',
   // Phase 1d, Tasks 12a, 12b, 13 and 15: zones, the review feed, intelligence, the best frame
   // and the snapshot (the last two are media routes).
   'GET devices/{id}/zones',

@@ -53,6 +53,33 @@ public class TopicMapTests
         TopicRule rule = Built.Resolve(TopicMap.Generic, "tns1:RuleEngine/tnsx:CellMotion");
 
         Assert.Equal((CameraEventSources.ProfileT, "vendor.RuleEngine/CellMotion", TopicShape.Pulse, TimeSpan.FromSeconds(10)), (rule.Source, rule.Kind, rule.Shape, rule.EndAfter));
+        Assert.False(rule.Mapped);
+        Assert.Null(rule.Alternates);
+    }
+
+    [Fact]
+    public void The_two_motion_topics_are_named_alternates_and_no_other_topics_that_share_a_kind_are()
+    {
+        TopicRule cell = Built.Resolve(TopicMap.Generic, "tns1:RuleEngine/CellMotionDetector/Motion");
+        TopicRule alarm = Built.Resolve("hikvision", "tns1:VideoSource/MotionAlarm");
+
+        Assert.True(cell.Mapped);
+        Assert.Equal("motion", cell.Alternates);
+        Assert.Equal("motion", alarm.Alternates);
+        Assert.All(
+            ["Device/Trigger/DigitalInput", "Device/IO/VirtualPort", "RuleEngine/TamperDetector/Tamper", "VideoSource/GlobalSceneChange/ImagingService"],
+            topic => Assert.Null(Built.Resolve(TopicMap.Generic, topic).Alternates));
+    }
+
+    [Theory]
+    [InlineData("""{ "generic": [ { "topic": "A", "source": "onvif_profile_t", "kind": "x", "shape": "state", "stateProperty": "On" } ], "alternates": [ { "name": "x", "topics": ["A", "B"] } ] }""")]
+    [InlineData("""{ "generic": [ { "topic": "A", "source": "onvif_profile_t", "kind": "x", "shape": "state", "stateProperty": "On" }, { "topic": "B", "source": "onvif_profile_t", "kind": "y", "shape": "state", "stateProperty": "On" } ], "alternates": [ { "name": "x", "topics": ["A", "B"] } ] }""")]
+    [InlineData("""{ "generic": [ { "topic": "A", "source": "onvif_profile_t", "kind": "x", "shape": "state", "stateProperty": "On" }, { "topic": "B", "source": "onvif_profile_t", "kind": "x", "shape": "pulse" } ], "alternates": [ { "name": "x", "topics": ["A", "B"] } ] }""")]
+    [InlineData("""{ "generic": [ { "topic": "A", "source": "onvif_profile_t", "kind": "x", "shape": "state", "stateProperty": "On" } ], "alternates": [ { "name": "x", "topics": ["A"] } ] }""")]
+    [InlineData("""{ "generic": [ { "topic": "A", "source": "onvif_profile_t", "kind": "x", "shape": "state", "stateProperty": "On" }, { "topic": "B", "source": "onvif_profile_t", "kind": "x", "shape": "state", "stateProperty": "On" }, { "topic": "C", "source": "onvif_profile_t", "kind": "x", "shape": "state", "stateProperty": "On" } ], "alternates": [ { "name": "x", "topics": ["A", "B"] }, { "name": "y", "topics": ["B", "C"] } ] }""")]
+    public void Alternates_that_are_not_state_topics_of_one_source_and_kind_are_refused(string json)
+    {
+        Assert.Throws<InvalidDataException>(() => Load(json));
     }
 
     [Fact]

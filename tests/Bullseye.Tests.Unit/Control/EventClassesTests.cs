@@ -64,4 +64,22 @@ public class EventClassesTests
     {
         Assert.Equal(EventClasses.Status, EventClasses.Of(CameraEventSources.ProfileT, "vendor.RuleEngineState/Ready"));
     }
+
+    [Theory]
+    [InlineData(EventSources.System, SystemEventKinds.CameraOffline, false)]
+    [InlineData(EventSources.System, SystemEventKinds.RecorderUnreachable, false)]
+    [InlineData(EventSources.System, SystemEventKinds.StorageProblem, false)]
+    [InlineData(CameraEventSources.ProfileT, "vendor.Monitoring/ProcessorUsage", false)]
+    [InlineData(CameraEventSources.ProfileT, "vendor.Monitoring/OperatingTime/LastReboot", false)]
+    [InlineData(CameraEventSources.ProfileM, "vendor.RecordingConfig/JobState", false)]
+    [InlineData(CameraEventSources.ProfileT, "vendor.RuleEngine/CellMotion", true)]
+    [InlineData(CameraEventSources.ProfileT, "vendor.Device/Trigger/DigitalInput", true)]
+    [InlineData(CameraEventSources.ProfileT, CameraEventKinds.Motion, true)]
+    [InlineData(CameraEventSources.ProfileM, "person", true)]
+    [InlineData("server_motion", "motion", true)]
+    [InlineData("server_analytics", "person", true)]
+    public void Search_finds_detections_only_never_the_servers_own_events_nor_a_camera_status_report(string source, string kind, bool searched)
+    {
+        Assert.Equal(searched, EventClasses.IsSearched(source, kind));
+    }
 }

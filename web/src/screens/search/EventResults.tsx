@@ -132,8 +132,8 @@ export function EventResults({
     return (
       <div className={styles.state} role="status">
         <Icon icon={SearchIcon} className={styles.stateIcon} />
-        <p className={styles.stateTitle}>No event type chosen</p>
-        <p className={styles.stateText}>Choose at least one under Event type to see results.</p>
+        <p className={styles.stateTitle}>No event type selected</p>
+        <p className={styles.stateText}>Select at least one event type to see results.</p>
       </div>
     );
   }
@@ -142,9 +142,9 @@ export function EventResults({
     return (
       <div className={styles.state} role="status">
         <Icon icon={SearchIcon} className={styles.stateIcon} />
-        <p className={styles.stateTitle}>Search arrives with the next server update</p>
+        <p className={styles.stateTitle}>Search is not available</p>
         <p className={styles.stateText}>
-          This server cannot search events yet. Live view and recordings work as before.
+          Update the server to search events. Live view and recordings are not affected.
         </p>
       </div>
     );
@@ -153,7 +153,7 @@ export function EventResults({
     return (
       <div className={styles.state}>
         <ErrorAlert className={styles.stateError}>
-          {`The search could not be run. ${describeError(search.error).title}.`}
+          {`Search failed. ${describeError(search.error).title}.`}
         </ErrorAlert>
         <Button className={styles.touch} onClick={search.reload}>
           Try again
@@ -222,7 +222,7 @@ export function EventResults({
       <div ref={sentinel} className={styles.foot}>
         {moreError !== null && (
           <p role="alert" className={`${styles.message} ${styles.messageError}`}>
-            More could not be loaded. {describeError(moreError).title}.
+            Could not load more results. {describeError(moreError).title}.
           </p>
         )}
         {hasMore && (
@@ -232,7 +232,8 @@ export function EventResults({
         )}
         {search.capped && (
           <p className={styles.message}>
-            {String(KEEP_MAX)} shown. Narrow the time or the filters to see the rest.
+            Showing the first {String(KEEP_MAX)} results. Narrow the time range or filters to see
+            more.
           </p>
         )}
       </div>
