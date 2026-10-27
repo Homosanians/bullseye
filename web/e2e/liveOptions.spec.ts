@@ -161,6 +161,48 @@ test('a camera’s own fit beats the global one', async ({ page }) => {
   await expect(yard).toHaveAttribute('data-fit', 'stretch');
 });
 
+/** The columns the grid draws: the tracks of its computed template. */
+const drawnColumns = (page: Page) =>
+  page
+    .getByRole('list', { name: 'Cameras' })
+    .evaluate((grid) => getComputedStyle(grid).gridTemplateColumns.split(' ').length);
+
+/** Picks a number under Columns and closes the options. */
+async function chooseColumns(page: Page, name: string) {
+  const dialog = await openOptions(page);
+  await dialog.getByRole('radio', { name }).check({ force: true });
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+}
+
+test('a choice of 2 columns draws the grid in 2 columns on a desktop', async ({ page }) => {
+  await page.goto('./#/live');
+  await expect(page.getByRole('list', { name: 'Cameras' }).getByRole('figure')).not.toHaveCount(0);
+  await chooseColumns(page, '2 columns');
+  await expect.poll(() => drawnColumns(page)).toBe(2);
+  await page.reload();
+  await expect.poll(() => drawnColumns(page)).toBe(2);
+});
+
+test.describe('a phone, 375 px wide', () => {
+  test.use({ viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true });
+
+  test('a choice of 2 columns draws the grid in 2 columns, without a sideways scroll', async ({
+    page,
+  }) => {
+    await page.goto('./#/live');
+    await expect(page.getByRole('list', { name: 'Cameras' }).getByRole('figure')).not.toHaveCount(
+      0,
+    );
+    expect(await drawnColumns(page)).toBe(1);
+    await chooseColumns(page, '2 columns');
+    await expect.poll(() => drawnColumns(page)).toBe(2);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true);
+  });
+});
+
 test.describe('a phone held sideways, 844 x 390 with touch', () => {
   test.use({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
 

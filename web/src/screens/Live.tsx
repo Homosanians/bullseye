@@ -40,6 +40,8 @@ import { useNeighbours } from './useNeighbours';
 import { useIdle } from './useIdle';
 import { useBoxSize, useWallFullscreen } from './useWallFullscreen';
 import { wallColumns } from './wallFit';
+import { autoColumns, chosenColumns } from './live/layout';
+import { useLivePrefs } from './live/livePrefs';
 import { isUnreachable } from './deviceLook';
 import styles from './screens.module.css';
 import { SystemCards } from './SystemCards';
@@ -66,6 +68,15 @@ const WALL_GAP_PX = 8;
 export function columnsFor(count: number): number {
   return Math.max(1, Math.min(6, Math.ceil(Math.sqrt(count))));
 }
+
+/** The window's width, for the Columns choice's width class and least tile. */
+const windowWidth = () => window.innerWidth;
+const onWindowResize = (onChange: () => void) => {
+  window.addEventListener('resize', onChange);
+  return () => {
+    window.removeEventListener('resize', onChange);
+  };
+};
 
 /** A seek that has not landed after this long is not waited for when another camera is picked. */
 const PENDING_SEEK_MS = 5000;
@@ -799,6 +810,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   const landscape = useMediaQuery(PHONE_LANDSCAPE_QUERY);
   const horizontalScroller = useMediaQuery(STACKED_QUERY) || landscape;
   const page = useRef<HTMLDivElement>(null);
+  const main = useRef<HTMLDivElement>(null);
   const idle = useIdle(page, stagedMode && landscape);
 
   // Full screen (Task 81): the page itself, so that the cameras are all there is. Escape is
@@ -895,6 +907,34 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     liveSettings.seamless ? 0 : WALL_GAP_PX,
     columnsFor(devices.length),
   );
+  // The browser's Columns choice (View options, design 2.7): a number is drawn as that many
+  // columns, on a phone too, capped only by what fits; Auto keeps the columns above.
+  const [livePrefs] = useLivePrefs();
+  const gridGap = liveSettings.seamless ? 0 : WALL_GAP_PX;
+  const viewportWidth = useSyncExternalStore(onWindowResize, windowWidth);
+  const mainSize = useBoxSize(main, !stagedMode && devices.length > 0);
+  const chosenCount = stagedMode
+    ? null
+    : chosenColumns({
+        choice: livePrefs.columns,
+        count: devices.length,
+        box: wallOn ? wallSize : mainSize,
+        gap: gridGap,
+        viewportWidth,
+        landscapePhone: landscape,
+        fullScreen: wallOn,
+      });
+  const mostColumns =
+    mainSize === null
+      ? undefined
+      : autoColumns({
+          viewportWidth,
+          gridWidth: mainSize.width,
+          count: 6,
+          choice: 6,
+          landscapePhone: landscape,
+          gap: gridGap,
+        });
   const pausedAt = paused !== null && paused.id === stagedId ? paused.at : null;
 
   /** The thumbnails are one stop for the keyboard: the arrow keys, Home and End move in it. */
@@ -970,7 +1010,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
           />
         </div>
       )}
-      <div className={styles.liveMain} data-live-main="">
+      <div ref={main} className={styles.liveMain} data-live-main="">
         {/* Always mounted, so that its text is a change a screen reader announces. */}
         <Status className={load.status === 'loading' ? styles.message : 'sr-only'}>
           {load.status === 'loading' ? 'Loading cameras…' : announcement}
@@ -1016,7 +1056,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                 <Icon icon={Maximize} size="sm" />
               </button>
             )}
-            <ViewOptions settings={liveSettings} />
+            <ViewOptions settings={liveSettings} mostColumns={mostColumns} />
           </div>
         )}
         {wallOn && (
@@ -1048,12 +1088,14 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
               ref={grid}
               className={stagedMode ? `${styles.liveGrid} ${styles.thumbList}` : styles.liveGrid}
               data-seamless={!stagedMode && liveSettings.seamless ? '' : undefined}
+              data-columns={chosenCount === null ? undefined : chosenCount}
               aria-label="Cameras"
               tabIndex={-1}
               style={
                 {
                   '--live-columns':
-                    wallOn && !stagedMode ? wallColumnCount : columnsFor(devices.length),
+                    chosenCount ??
+                    (wallOn && !stagedMode ? wallColumnCount : columnsFor(devices.length)),
                 } as CSSProperties
               }
             >

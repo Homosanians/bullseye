@@ -1,4 +1,4 @@
-import { useId, type ButtonHTMLAttributes } from 'react';
+import { useId, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { cx } from './cx';
 import styles from './Switch.module.css';
 

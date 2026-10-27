@@ -535,6 +535,14 @@
 }
 
 /*
+ * A number chosen under Columns (View options): exactly that many, at every width. Live has
+ * already capped it to what fits the grid (D4), so the width rules below give way to it.
+ */
+.liveGrid[data-columns] {
+  grid-template-columns: repeat(var(--live-columns), minmax(0, 1fr));
+}
+
+/*
  * The thumbnail card of the reference, 16:9: the shape of most sub streams. A stream of
  * another shape is letterboxed, never cropped.
  */
