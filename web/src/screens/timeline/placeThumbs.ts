@@ -9,6 +9,12 @@ export interface PlacedThumb {
   event: BoxEventModel;
   /** Pixels from the top (the now end) of the scale to the middle of the picture, kept on the scale. */
   along: number;
+  /**
+   * Pixels from the top of the scale to the event's start, where its mark is: the connector runs
+   * from here to the picture. It differs from `along` only near the ends, where the picture is
+   * kept whole on the scale.
+   */
+  markAlong: number;
   /** The later events that would have overlapped this picture and are hidden behind its "+N". */
   hidden: number;
 }
@@ -35,13 +41,14 @@ export function placeThumbs(
     .sort((a, b) => a.startMs - b.startMs || a.event.id.localeCompare(b.event.id));
   const placed: PlacedThumb[] = [];
   for (const { event, startMs } of items) {
-    const along = Math.min(lengthPx - half, Math.max(half, positionOf(startMs, view, lengthPx)));
+    const markAlong = Math.min(lengthPx, Math.max(0, positionOf(startMs, view, lengthPx)));
+    const along = Math.min(lengthPx - half, Math.max(half, markAlong));
     const last = placed[placed.length - 1];
     if (last && Math.abs(last.along - along) < thumbAlongPx + gapPx) {
       last.hidden += 1;
       continue;
     }
-    placed.push({ event, along, hidden: 0 });
+    placed.push({ event, along, markAlong, hidden: 0 });
   }
   return placed;
 }

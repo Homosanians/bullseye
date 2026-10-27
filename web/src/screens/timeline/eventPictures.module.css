@@ -52,10 +52,14 @@
 }
 
 /*
- * The strip: a column beside a standing scale, a row under a scale on its side. Its pictures lie
- * at the times of their events, along the scale, and never overlap.
+ * The strip: a column right of a standing scale, a row under a scale on its side. Its pictures
+ * lie at the times of their events, along the scale, and never overlap. Between the scale and
+ * the pictures is a gutter, crossed by a thin line from each mark to its picture with the event's
+ * icon on its middle.
  */
 .pictureStrip {
+  --strip-gutter: calc(var(--space-6) + var(--space-4));
+
   position: relative;
   flex: none;
   box-sizing: border-box;
@@ -63,11 +67,56 @@
 }
 
 .pictureStrip:not([data-horizontal]) {
-  width: var(--strip-thumb-width);
+  width: calc(var(--strip-gutter) + var(--strip-thumb-width));
 }
 
 .pictureStrip[data-horizontal] {
-  height: calc(var(--strip-thumb-width) * 9 / 16);
+  --strip-gutter: calc(var(--space-6) + var(--space-2));
+
+  height: calc(var(--strip-gutter) + var(--strip-thumb-width) * 9 / 16);
+}
+
+.pictureConnector {
+  position: absolute;
+  overflow: visible;
+  stroke: var(--color-border-control);
+  stroke-width: var(--border-width);
+  pointer-events: none;
+}
+
+.pictureStrip:not([data-horizontal]) .pictureConnector {
+  left: 0;
+  width: var(--strip-gutter);
+}
+
+.pictureStrip[data-horizontal] .pictureConnector {
+  top: 0;
+  height: var(--strip-gutter);
+}
+
+/* The event's icon on the middle of its line: the mark's own glyph, on a small round chip. */
+.pictureConnectorIcon {
+  position: absolute;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(var(--space-4) + var(--space-0-5));
+  height: calc(var(--space-4) + var(--space-0-5));
+  border: var(--border-width) solid var(--color-border-control);
+  border-radius: var(--radius-round);
+  background: var(--color-surface-raised);
+  pointer-events: none;
+}
+
+.pictureStrip:not([data-horizontal]) .pictureConnectorIcon {
+  left: calc(var(--strip-gutter) / 2);
+  transform: translate(-50%, -50%);
+}
+
+.pictureStrip[data-horizontal] .pictureConnectorIcon {
+  top: calc(var(--strip-gutter) / 2);
+  transform: translate(50%, -50%);
 }
 
 .pictureThumb {
@@ -83,11 +132,11 @@
 }
 
 .pictureStrip:not([data-horizontal]) .pictureThumb {
-  left: 0;
+  left: var(--strip-gutter);
 }
 
 .pictureStrip[data-horizontal] .pictureThumb {
-  top: 0;
+  top: var(--strip-gutter);
 }
 
 .pictureThumb:hover {

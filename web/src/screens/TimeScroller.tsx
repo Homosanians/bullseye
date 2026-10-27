@@ -1,4 +1,12 @@
-import { CalendarDays, ChevronDown, ChevronLeft, Minus, Plus } from 'lucide-react';
+import {
+  CalendarDays,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  Minus,
+  Plus,
+} from 'lucide-react';
 import {
   useEffect,
   useMemo,
@@ -1839,24 +1847,23 @@ export function TimeScroller({
               setStripChosen(!stripChosen);
             }}
           >
-            <Icon icon={horizontal || stripOpen ? ChevronDown : ChevronLeft} size="sm" />
+            {/* Where the pictures open to (right of a standing scale, under one on its side), and back. */}
+            <Icon
+              icon={
+                horizontal
+                  ? stripOpen
+                    ? ChevronUp
+                    : ChevronDown
+                  : stripOpen
+                    ? ChevronLeft
+                    : ChevronRight
+              }
+              size="sm"
+            />
           </button>
         )}
       </div>{' '}
       <div className={styles.scrollerTrackRow} data-strip={stripOpen ? '' : undefined}>
-        {stripOpen && (
-          <EventStrip
-            events={shownEvents}
-            view={view}
-            height={height}
-            inset={inset}
-            horizontal={horizontal}
-            cameraName={cameraName ?? deviceId}
-            clock={clock}
-            leadInMs={leadInMs}
-            onPlay={pick}
-          />
-        )}
         <ScaleHost
           on={marksOn}
           hostRef={host}
@@ -2040,6 +2047,20 @@ export function TimeScroller({
             )}
           </div>
         </ScaleHost>
+        {/* After the scale, so the pictures come after it on Tab as they do on screen. */}
+        {stripOpen && (
+          <EventStrip
+            events={shownEvents}
+            view={view}
+            height={height}
+            inset={inset}
+            horizontal={horizontal}
+            cameraName={cameraName ?? deviceId}
+            clock={clock}
+            leadInMs={leadInMs}
+            onPlay={pick}
+          />
+        )}
       </div>
       {marksOn && marksFailed && (
         <p className={styles.scrollerNote} role="status" data-testid="marks-note">
