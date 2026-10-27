@@ -47,6 +47,28 @@ export interface SettingReset {
   disabled?: boolean;
 }
 
+/** The rotate-ccw reset of a setting, as a row shows it after its label; a table of settings uses it too. */
+export function SettingResetButton({ reset }: { reset: SettingReset }) {
+  return (
+    <button
+      type="button"
+      className={styles.reset}
+      aria-label={reset.name ?? reset.text}
+      title={reset.text}
+      disabled={reset.disabled}
+      data-setting-reset=""
+      onClick={reset.onReset}
+    >
+      <Icon icon={RotateCcw} size="xs" />
+    </button>
+  );
+}
+
+/** The accent dot before a label: the value is set in this layer (a camera's override). */
+export function SettingMark() {
+  return <span className={styles.mark} aria-hidden="true" />;
+}
+
 export interface SettingRowProps {
   label: string;
   /** The text of the (i) tip after the label. */
@@ -128,7 +150,7 @@ export function SettingRow({
       data-search-hit={lit ? '' : undefined}
     >
       <div className={styles.label}>
-        {marked && <span className={styles.mark} aria-hidden="true" />}
+        {marked && <SettingMark />}
         {labelFor === 'field' ? (
           <label id={ids.labelId} htmlFor={ids.controlId}>
             {labelText}
@@ -145,19 +167,7 @@ export function SettingRow({
             {info}
           </InfoTip>
         )}
-        {reset && (
-          <button
-            type="button"
-            className={styles.reset}
-            aria-label={reset.name ?? reset.text}
-            title={reset.text}
-            disabled={reset.disabled}
-            data-setting-reset=""
-            onClick={reset.onReset}
-          >
-            <Icon icon={RotateCcw} size="xs" />
-          </button>
-        )}
+        {reset && <SettingResetButton reset={reset} />}
         {badge}
       </div>
       <div className={styles.control}>

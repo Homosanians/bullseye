@@ -344,6 +344,13 @@ public sealed record EffectiveSettings
     public bool Counts(EventSource source, string? kind) =>
         CountedEvents.Any(counted => counted is not null && counted.Matches(source, kind));
 
+    /// <summary>
+    /// The same, for a source as events carry it (<c>onvif_profile_m</c>). A source the list cannot name (<c>system</c>, a later one)
+    /// never counts.
+    /// </summary>
+    public bool Counts(string source, string? kind) =>
+        EventSourceNames.TryParse(source, out EventSource parsed) && Counts(parsed, kind);
+
     /// <summary>True unless the active mode lists the rule as off. An id nobody listed is active.</summary>
     public bool AlertRuleEnabled(string ruleId) =>
         !(DisabledAlertRules ?? []).Contains(ruleId, StringComparer.Ordinal);
@@ -435,8 +442,14 @@ public static class BuiltInDefaults
         PreRoll = TimeSpan.FromSeconds(5),
         PostRoll = TimeSpan.FromSeconds(10),
 
-        // Detections count; plain motion (Profile T, server motion) does not.
-        CountedEvents = [new CountedEvent(EventSource.OnvifProfileM), new CountedEvent(EventSource.ServerAnalytics)],
+        // Detections and the camera's tamper alarm count (they protect footage and can alert, as the matrix pushed them before
+        // counting decided alerting); plain motion (Profile T, server motion) does not.
+        CountedEvents =
+        [
+            new CountedEvent(EventSource.OnvifProfileM),
+            new CountedEvent(EventSource.ServerAnalytics),
+            new CountedEvent(EventSource.OnvifProfileT, Events.CameraEventKinds.Tamper),
+        ],
         HoldWindow = TimeSpan.FromMinutes(10),
         RetentionTotalDays = 30,
         RetentionTiered = false,

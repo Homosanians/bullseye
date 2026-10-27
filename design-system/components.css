@@ -425,6 +425,14 @@ button, input, select { font: inherit; letter-spacing: inherit; color: inherit; 
 /* ---------- Nested checkboxes ---------- */
 .check-tree, .check-tree ul { display: flex; flex-direction: column; gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
 .check-tree ul { margin-top: var(--space-3); padding-left: calc(var(--size-check) + var(--space-2) + var(--space-1)); }
+/* Columns of a tree (`.check-tree.check-tree-columns`): a header line and a box cell per column at the right of every row, on the list-row size (44 px on touch). */
+.check-tree-row { display: flex; align-items: center; gap: var(--space-1); }
+.check-tree-row > .check { flex: 1; min-width: 0; white-space: normal; }
+.check-tree-head { display: flex; align-items: flex-end; gap: var(--space-1); color: var(--color-text-tertiary-small); font-size: var(--font-size-sm); line-height: var(--line-height-sm); }
+.check-tree-head > :first-child { flex: 1; }
+.check-tree-cell { display: flex; flex: none; justify-content: center; width: var(--size-list-row); min-height: var(--size-list-row); align-items: center; }
+.check-tree-columns > ul { gap: var(--space-group); }
+.check-tree-columns ul ul { gap: var(--space-row); margin-top: var(--space-row); }
 
 /* ---------- Side panel and key-value list ---------- */
 .side-panel { display: flex; flex-direction: column; width: var(--size-side-panel); border-left: var(--border-width) solid var(--color-border);
