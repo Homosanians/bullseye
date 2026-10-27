@@ -3,6 +3,7 @@ import {
   ALL_CAMERAS,
   cameraItemId,
   camerasMatching,
+  camerasShown,
   cameraTreeChange,
   cameraTreeChecked,
 } from './cameraTree';
@@ -20,38 +21,51 @@ test('the parent is ticked while any shown camera is, and clear while none is', 
 
 test('a clear parent ticks every shown camera', () => {
   const before = cameraTreeChecked(shown, []);
-  expect(cameraTreeChange(shown, [], before, set(ALL_CAMERAS))).toEqual(shown);
+  expect(cameraTreeChange(shown, shown, [], before, set(ALL_CAMERAS))).toEqual(shown);
 });
 
 test('a mixed parent ticks the rest and a ticked parent clears them all', () => {
   const some = cameraTreeChecked(shown, ['yard']);
   const mixedClick = set(ALL_CAMERAS, ...rows(...shown));
-  expect(cameraTreeChange(shown, ['yard'], some, mixedClick)).toEqual(['yard', 'door', 'gate']);
+  expect(cameraTreeChange(shown, shown, ['yard'], some, mixedClick)).toEqual([
+    'yard',
+    'door',
+    'gate',
+  ]);
   const all = cameraTreeChecked(shown, shown);
-  expect(cameraTreeChange(shown, shown, all, set())).toEqual([]);
+  expect(cameraTreeChange(shown, shown, shown, all, set())).toEqual([]);
 });
 
 test('one camera ticks or clears only itself', () => {
   const before = cameraTreeChecked(shown, ['yard']);
   expect(
-    cameraTreeChange(shown, ['yard'], before, set(ALL_CAMERAS, ...rows('yard', 'gate'))),
+    cameraTreeChange(shown, shown, ['yard'], before, set(ALL_CAMERAS, ...rows('yard', 'gate'))),
   ).toEqual(['yard', 'gate']);
-  expect(cameraTreeChange(shown, ['yard'], before, set(ALL_CAMERAS))).toEqual([]);
+  expect(cameraTreeChange(shown, shown, ['yard'], before, set(ALL_CAMERAS))).toEqual([]);
 });
 
-test('while the list is searched the parent acts on the matching cameras only', () => {
+test('while the list is searched the chosen cameras stay listed and the parent acts on the matching ones only', () => {
   const cameras = [
     { id: 'door', name: 'Door' },
     { id: 'gate', name: 'Gate' },
+    { id: 'hall', name: 'Hall' },
     { id: 'gantry', name: 'Gantry' },
   ];
   const matching = camerasMatching(cameras, ' GA ').map((camera) => camera.id);
   expect(matching).toEqual(['gate', 'gantry']);
-  // Door stays chosen when the matching cameras are ticked, then cleared.
-  const before = cameraTreeChecked(matching, ['door']);
-  expect(before).toEqual(set());
-  const ticked = cameraTreeChange(matching, ['door'], before, set(ALL_CAMERAS));
+  // Door is chosen and does not match: it stays in the list, in its place, so it can be cleared.
+  const listed = camerasShown(cameras, ' GA ', ['door']).map((camera) => camera.id);
+  expect(listed).toEqual(['door', 'gate', 'gantry']);
+
+  // Door alone ticked shows the parent mixed; its click ticks the matching cameras.
+  const before = cameraTreeChecked(listed, ['door']);
+  expect(before).toEqual(set(ALL_CAMERAS, ...rows('door')));
+  const mixedClick = set(ALL_CAMERAS, ...rows(...listed));
+  const ticked = cameraTreeChange(listed, matching, ['door'], before, mixedClick);
   expect(ticked).toEqual(['door', 'gate', 'gantry']);
-  const all = cameraTreeChecked(matching, ticked);
-  expect(cameraTreeChange(matching, ticked, all, set())).toEqual(['door']);
+  // Cleared, the parent clears the matching cameras and leaves Door alone.
+  const all = cameraTreeChecked(listed, ticked);
+  expect(cameraTreeChange(listed, matching, ticked, all, set())).toEqual(['door']);
+  // Door's own box clears it.
+  expect(cameraTreeChange(listed, matching, ['door'], before, set(ALL_CAMERAS))).toEqual([]);
 });

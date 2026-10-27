@@ -171,6 +171,10 @@ test.describe('on a desktop', () => {
     await filters.getByRole('searchbox', { name: 'Search cameras' }).fill('gat');
     await tree.getByRole('checkbox', { name: 'All matching cameras' }).check();
     await expect(page).toHaveURL(/camera=gate$/);
+    // A ticked camera that does not match another search stays listed, and can be cleared there.
+    await filters.getByRole('searchbox', { name: 'Search cameras' }).fill('yar');
+    await tree.getByRole('checkbox', { name: 'Gate', exact: true }).uncheck();
+    await expect(page).toHaveURL(/#\/search\?tab=events&range=24h$/);
   });
 
   test('a new event comes into the list by itself and what is in view stays in place', async ({

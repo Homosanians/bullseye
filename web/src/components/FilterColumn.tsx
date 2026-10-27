@@ -4,6 +4,7 @@ import {
   ALL_CAMERAS,
   cameraItemId,
   camerasMatching,
+  camerasShown,
   cameraTreeChange,
   cameraTreeChecked,
 } from './cameraTree';
@@ -190,16 +191,18 @@ export interface CameraFilterGroupProps {
  * The cameras of a filter column, as the event types are: a camera search, the plain line "All
  * cameras" while none is chosen (nothing chosen is no camera filter), and a tree with one parent,
  * "All cameras", that ticks or clears the cameras under it and shows whether all or some are
- * ticked. While the list is searched the parent says "All matching cameras" and acts on the
- * cameras shown only.
+ * ticked. While the list is searched it shows the matching cameras and the chosen ones (so each
+ * can be cleared), and the parent says "All matching cameras" and acts on the matching ones only.
  */
 export function CameraFilterGroup({ cameras, chosen, onChange }: CameraFilterGroupProps) {
   const [search, setSearch] = useState('');
-  const shown = camerasMatching(cameras, search);
+  const matching = camerasMatching(cameras, search);
+  const shown = camerasShown(cameras, search, chosen);
   const ids = shown.map((camera) => camera.id);
+  const matchingIds = matching.map((camera) => camera.id);
   const checked = cameraTreeChecked(ids, chosen);
-  const counted = shown.length > 0 && shown.every((camera) => camera.count !== undefined);
-  const total = shown.reduce((sum, camera) => sum + (camera.count ?? 0), 0);
+  const counted = matching.length > 0 && matching.every((camera) => camera.count !== undefined);
+  const total = matching.reduce((sum, camera) => sum + (camera.count ?? 0), 0);
   const words = search.trim() === '' ? 'All cameras' : 'All matching cameras';
   const label = (name: string, count: number | undefined) =>
     count === undefined ? (
@@ -245,7 +248,7 @@ export function CameraFilterGroup({ cameras, chosen, onChange }: CameraFilterGro
           tickParents
           mixedTicksAll
           onChange={(next) => {
-            onChange(cameraTreeChange(ids, chosen, checked, next));
+            onChange(cameraTreeChange(ids, matchingIds, chosen, checked, next));
           }}
         />
       )}
