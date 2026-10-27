@@ -427,6 +427,8 @@ A dark surface appears only in shot 9 ("add to case" panel over video): header a
 |---|---|---|
 | `--motion-switch-fade` | 150 ms | Owner's request (2026-10-25): a switch between HQ and LQ fades from the old picture to the new one, never through the tile's background. Applied as a CSS animation or transition; under `prefers-reduced-motion` the picture is swapped in one step. Not measured from references. |
 | `--motion-lit` | 200 ms | Owner's request (2026-10-27): a timeline event icon lights up on hover or focus with a short ease (the ring fades in, the icon pulses once). Under `prefers-reduced-motion` the icon is lit in one step, with no pulse. Not measured from references. |
+| `--motion-arrive` | 400 ms | Owner's request (2026-10-27): a search result that comes in while the list is open fades in and slides down a step, with no banner to click. Under `prefers-reduced-motion` it does not move. Not measured from references. |
+| `--motion-arrive-glow` | 1600 ms | The accent highlight on that result, fading out, so the change is seen; kept under reduced motion (it does not move). Not measured from references. |
 
 ### Lit event icon
 

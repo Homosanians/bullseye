@@ -141,5 +141,10 @@ test('a picture from another second than the one asked says when it is from', as
       words={(ms) => `t${String(ms)}`}
     />,
   );
-  expect(await screen.findByText('Picture from t3000')).toBeInTheDocument();
+  const words = await screen.findByText('Picture from t3000');
+  expect(words).toHaveClass('sr-only');
+  // On the picture, the time alone, in a chip at the bottom right that names it in full.
+  const chip = words.closest('[data-still-caption]');
+  expect(chip).toHaveAttribute('title', 'Picture from t3000');
+  expect(chip?.querySelector('[aria-hidden="true"]')).toHaveTextContent(/^t3000$/);
 });
