@@ -1591,6 +1591,8 @@ test('the Reading presets row of the menu is not choosable', async () => {
   const { client } = await renderPtz('yard');
   const user = await showPtz();
   vi.spyOn(client, 'listPtzPresets').mockReturnValue(new Promise(() => undefined));
+  // No cache yet (a first open): the row says it is reading.
+  window.sessionStorage.clear();
   await user.hover(presetsButton());
   const menu = await screen.findByRole('menu', { name: 'Presets' }, LATE);
   const row = within(menu).getByRole('menuitem', { name: 'Reading presets…' });
@@ -1643,7 +1645,9 @@ const CACHE_KEY = 'bullseye.ptz.presets.yard';
 
 test('a cached preset list shows at once in the menu, with no Reading row', async () => {
   window.sessionStorage.setItem(CACHE_KEY, JSON.stringify([cachedPreset('Cached door')]));
-  const { client } = await renderPtz('yard');
+  const { client } = await renderPtz('yard', async (c) => {
+    await c.testPtz('yard', true);
+  });
   const user = await showPtz();
   vi.spyOn(client, 'listPtzPresets').mockReturnValue(new Promise(() => undefined));
   await user.hover(presetsButton());
@@ -1654,11 +1658,13 @@ test('a cached preset list shows at once in the menu, with no Reading row', asyn
 
 test('opening the menu refreshes the cache once, in the background', async () => {
   window.sessionStorage.setItem(CACHE_KEY, JSON.stringify([cachedPreset('Cached door')]));
-  const { client } = await renderPtz('yard');
+  const { client } = await renderPtz('yard', async (c) => {
+    await c.testPtz('yard', true);
+  });
   const user = await showPtz();
   const list = vi
     .spyOn(client, 'listPtzPresets')
-    .mockResolvedValue({ presets: [cachedPreset('Fresh gate')] });
+    .mockResolvedValue({ presets: [cachedPreset('Fresh gate')], imported: [], vanished: [] });
   await user.hover(presetsButton());
   const menu = await screen.findByRole('menu', { name: 'Presets' }, LATE);
   expect(await within(menu).findByRole('menuitem', { name: 'Fresh gate' })).toBeInTheDocument();
@@ -1674,13 +1680,15 @@ test('what the panel reads and changes is kept in the cache', async () => {
   });
   await showPtz();
   const panel = await screen.findByTestId('ptz-panel');
-  await within(panel).findByRole('button', { name: /^Preset001/ });
+  await within(panel).findByRole('button', { name: /^Door/ });
   const cached = JSON.parse(window.sessionStorage.getItem(CACHE_KEY) ?? '[]') as PtzPreset[];
-  expect(cached.some((preset) => preset.name === 'Preset001')).toBe(true);
+  expect(cached.some((preset) => preset.name === 'Door')).toBe(true);
 });
 
 test('Click to move and Presets stand in the bar before the pause button, not over the picture', async () => {
-  await renderPtz('yard');
+  await renderPtz('yard', async (c) => {
+    await c.testPtz('yard', true);
+  });
   await showPtz();
   const bar = screen.getByRole('toolbar', { name: /^Controls of/ });
   const names = within(bar)
