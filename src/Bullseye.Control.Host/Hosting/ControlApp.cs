@@ -429,7 +429,8 @@ public static class ControlApp
             services.GetRequiredService<EventStore>(),
             services.GetRequiredService<SettingsStore>(),
             services.GetRequiredService<TimeProvider>(),
-            services.GetRequiredService<ILoggerFactory>()));
+            services.GetRequiredService<ILoggerFactory>(),
+            services.GetRequiredService<CameraStore>()));
         builder.Services.AddSingleton(services => new AuditLog(
             services.GetRequiredService<AuditStore>(),
             services.GetRequiredService<SettingsStore>(),

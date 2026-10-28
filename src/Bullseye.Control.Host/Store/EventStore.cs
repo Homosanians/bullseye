@@ -244,12 +244,15 @@ public sealed class EventStore(LogDatabase database, TimeProvider time)
     /// <summary>
     /// Removes events that have ended and started before <paramref name="olderThan"/>, then the oldest
     /// ended ones beyond <paramref name="keepAtMost"/> rows in all. An event that has not ended is never
-    /// removed: it is still true, however long it has lasted.
+    /// removed: it is still true, however long it has lasted. Neither is an event that <paramref name="kept"/>
+    /// names, whatever its age and the count: its footage is still protected, and the footage keeps it.
     /// </summary>
+    /// <param name="kept">Events whose footage is still protected; none when null or empty.</param>
     /// <returns>How many rows went.</returns>
-    public int Purge(DateTimeOffset olderThan, int keepAtMost)
+    public int Purge(DateTimeOffset olderThan, int keepAtMost, IReadOnlyCollection<KeptEvents>? kept = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(keepAtMost);
+        kept ??= [];
         return database.Write((connection, transaction) =>
         {
             int removed;
@@ -258,22 +261,55 @@ public sealed class EventStore(LogDatabase database, TimeProvider time)
                 byAge.Transaction = transaction;
 
                 // Ids begin with the start time, so "started before" is a range of the primary key and reads no other row.
-                byAge.CommandText = "DELETE FROM events WHERE id < $before AND end_ms IS NOT NULL;";
+                byAge.CommandText = $"{KeptTable(byAge, kept)}DELETE FROM events WHERE id < $before AND end_ms IS NOT NULL{NotKept(kept)};";
                 byAge.Parameters.AddWithValue("$before", EventIds.Prefix(olderThan));
                 removed = byAge.ExecuteNonQuery();
             }
 
             using SqliteCommand byCount = connection.CreateCommand();
             byCount.Transaction = transaction;
-            byCount.CommandText = """
-                DELETE FROM events WHERE end_ms IS NOT NULL AND id IN (
-                    SELECT id FROM events WHERE end_ms IS NOT NULL ORDER BY id DESC
-                    LIMIT -1 OFFSET MAX(0, $keep - (SELECT COUNT(*) FROM events WHERE end_ms IS NULL)));
+            string notKept = NotKept(kept);
+            // The rows that stay whatever the count: the open ones and the kept ones.
+            string isKept = kept.Count == 0 ? string.Empty : $" OR (end_ms IS NOT NULL AND {KeptRow})";
+            byCount.CommandText = $"""
+                {KeptTable(byCount, kept)}DELETE FROM events WHERE end_ms IS NOT NULL{notKept} AND id IN (
+                    SELECT id FROM events WHERE end_ms IS NOT NULL{notKept} ORDER BY id DESC
+                    LIMIT -1 OFFSET MAX(0, $keep - (SELECT COUNT(*) FROM events WHERE end_ms IS NULL{isKept})));
                 """;
             byCount.Parameters.AddWithValue("$keep", keepAtMost);
             return removed + byCount.ExecuteNonQuery();
         });
     }
+
+    /// <summary>The <c>WITH</c> clause that lists <paramref name="kept"/> as a table, with its parameters; empty when there are none.</summary>
+    private static string KeptTable(SqliteCommand command, IReadOnlyCollection<KeptEvents> kept)
+    {
+        if (kept.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        var rows = new List<string>(kept.Count);
+        int n = 0;
+        foreach (KeptEvents rule in kept)
+        {
+            rows.Add($"($c{n}, $s{n}, $k{n}, $e{n})");
+            command.Parameters.AddWithValue($"$c{n}", rule.CameraId);
+            command.Parameters.AddWithValue($"$s{n}", rule.Source);
+            command.Parameters.AddWithValue($"$k{n}", (object?)rule.Kind ?? DBNull.Value);
+            command.Parameters.AddWithValue($"$e{n}", rule.EndedSince.ToUnixTimeMilliseconds());
+            n++;
+        }
+
+        return $"WITH kept (camera_id, source, kind, ended_since) AS (VALUES {string.Join(", ", rows)}) ";
+    }
+
+    /// <summary>True for a row of <c>events</c> that a rule of the <c>kept</c> table names.</summary>
+    private const string KeptRow = "EXISTS (SELECT 1 FROM kept WHERE kept.camera_id = events.camera_id AND kept.source = events.source"
+        + " AND (kept.kind IS NULL OR kept.kind = events.kind) AND events.end_ms >= kept.ended_since)";
+
+    /// <summary>The condition that leaves out the rows a rule of <paramref name="kept"/> names; empty when there are none.</summary>
+    private static string NotKept(IReadOnlyCollection<KeptEvents> kept) => kept.Count == 0 ? string.Empty : " AND NOT " + KeptRow;
 
     private void Bind(SqliteCommand command, BoxEvent e)
     {
@@ -341,3 +377,9 @@ public sealed class EventStore(LogDatabase database, TimeProvider time)
         _ => EventSeverity.Warning,
     };
 }
+
+/// <summary>
+/// Events the purge keeps whatever their age: those of one camera, one source and one kind (every kind when
+/// <paramref name="Kind"/> is null) that ended at or after <paramref name="EndedSince"/>.
+/// </summary>
+public readonly record struct KeptEvents(string CameraId, string Source, string? Kind, DateTimeOffset EndedSince);

@@ -122,6 +122,41 @@ public sealed class EventStoreTests
     }
 
     [Fact]
+    public void Purge_keeps_the_events_a_rule_names_whatever_their_age_and_the_count()
+    {
+        using var harness = new LogsHarness();
+        const string ProfileM = "onvif_profile_m";
+        harness.Events.Insert(LogsHarness.Event(Id(0), T0, T0.AddMinutes(1), "gate", "person", ProfileM));
+        harness.Events.Insert(LogsHarness.Event(Id(10), T0.AddMinutes(10), T0.AddMinutes(11), "gate", "vehicle", ProfileM));
+        harness.Events.Insert(LogsHarness.Event(Id(20), T0.AddMinutes(20), T0.AddMinutes(21), "yard", "person", ProfileM));
+        harness.Events.Insert(LogsHarness.Event(Id(30), T0.AddMinutes(30), T0.AddMinutes(31), "gate", "person", ProfileM));
+
+        // Gate's person events that ended at T0 + 5 minutes or later stay: the one at 30 does, the one at 0 ended too early.
+        KeptEvents[] kept = [new("gate", ProfileM, "person", T0.AddMinutes(5))];
+        int removed = harness.Events.Purge(T0.AddYears(1), keepAtMost: 0, kept);
+
+        Assert.Equal(3, removed);
+        Assert.Equal([30], harness.Events.List(All()).Select(e => (int)(e.StartUtc - T0).TotalMinutes));
+    }
+
+    [Fact]
+    public void A_rule_without_a_kind_keeps_every_kind_of_its_source_and_the_count_spares_the_kept_rows()
+    {
+        using var harness = new LogsHarness();
+        const string ProfileM = "onvif_profile_m";
+        harness.Events.Insert(LogsHarness.Event(Id(0), T0, T0.AddMinutes(1), "gate", "person", ProfileM));
+        harness.Events.Insert(LogsHarness.Event(Id(10), T0.AddMinutes(10), T0.AddMinutes(11), "gate", "vehicle", ProfileM));
+        harness.Events.Insert(LogsHarness.Event(Id(20), T0.AddMinutes(20), T0.AddMinutes(21), "gate"));
+        harness.Events.Insert(LogsHarness.Event(Id(30), T0.AddMinutes(30), T0.AddMinutes(31), "gate"));
+
+        // Two kept rows and a cap of three: one of the two system events may stay, the newer.
+        int removed = harness.Events.Purge(T0, keepAtMost: 3, [new KeptEvents("gate", ProfileM, null, T0)]);
+
+        Assert.Equal(1, removed);
+        Assert.Equal([30, 10, 0], harness.Events.List(All()).Select(e => (int)(e.StartUtc - T0).TotalMinutes));
+    }
+
+    [Fact]
     public void Purge_never_removes_an_event_that_has_not_ended()
     {
         using var harness = new LogsHarness();
