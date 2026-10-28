@@ -3408,14 +3408,18 @@ a.cardStorage:hover {
   grid-area: head;
 }
 
-/* Only the two buttons: the track between them is a picture of the level, which has no room here. */
+/*
+ * The zoom slider between the buttons takes the middle column, at least room for a track a
+ * finger can drag (`ZoomSlider`): the head row is the scale's width, 390 px on an upright phone.
+ */
 .scroller[data-horizontal] .scrollerZoom {
   grid-area: zoom;
-  justify-self: center;
+  justify-self: stretch;
+  min-width: 0;
 }
 
-.scroller[data-horizontal] .scrollerZoomTrack {
-  display: none;
+.scroller[data-horizontal] .scrollerZoomSlider {
+  min-width: calc(4 * var(--size-chip));
 }
 
 .scroller[data-horizontal] .scrollerJumps {

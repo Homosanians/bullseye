@@ -48,7 +48,9 @@ export function ZoomSlider({ level, onLevel, onStep }: ZoomSliderProps) {
   };
   /** The level under the pointer, along the track. */
   const levelAt = (clientX: number) => {
-    const box = (track.current ?? node.current)?.getBoundingClientRect();
+    // The track, or the whole slider where the track has no width of its own.
+    const trackBox = track.current?.getBoundingClientRect();
+    const box = trackBox && trackBox.width > 0 ? trackBox : node.current?.getBoundingClientRect();
     if (!box || box.width <= 0) return latest.current.level;
     const share = Math.max(0, Math.min(1, (clientX - box.left) / box.width));
     return LAST - Math.round(share * LAST);
