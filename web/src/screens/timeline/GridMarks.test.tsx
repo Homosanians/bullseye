@@ -87,9 +87,19 @@ interface Setup {
   found?: BoxEventModel[];
   cameraIds?: string[];
   props?: Partial<TimeScrollerProps>;
+  /** The search answers once this settles (a page still on its way). */
+  hold?: Promise<void>;
+  /** The search's pages in turn, instead of `found` once; `next` links them. */
+  pages?: { items: BoxEventModel[]; next?: string }[];
 }
 
-function grid({ found = [], cameraIds = ['gate', 'yard', 'drive'], props = {} }: Setup = {}) {
+function grid({
+  found = [],
+  cameraIds = ['gate', 'yard', 'drive'],
+  props = {},
+  hold,
+  pages,
+}: Setup = {}) {
   sized(624);
   const sockets = fakeSockets();
   const searched: URL[] = [];
@@ -99,7 +109,11 @@ function grid({ found = [], cameraIds = ['gate', 'yard', 'drive'], props = {} }:
     if (url.pathname.endsWith('/events/counted')) return Promise.resolve(json({ items: COUNTED }));
     if (url.pathname.endsWith('/search/events')) {
       searched.push(url);
-      return Promise.resolve(json({ items: found.map(hit) }));
+      const page = pages?.[searched.length - 1];
+      const body = page
+        ? { items: page.items.map(hit), ...(page.next ? { next: page.next } : {}) }
+        : { items: found.map(hit) };
+      return (hold ?? Promise.resolve()).then(() => json(body));
     }
     return box.fetch(input, init);
   };
@@ -233,4 +247,31 @@ test('The_search_of_the_grid_names_each_type_once_and_none_whose_source_is_asked
     types: ['onvif_profile_m.person'],
   });
   expect(gridSearchOf(['drive'], counted)).toBeNull();
+});
+
+test('a search page on its way does not reopen an Alert the socket has ended', async () => {
+  let land: () => void = () => undefined;
+  const hold = new Promise<void>((resolve) => {
+    land = resolve;
+  });
+  const open = event('gate-person');
+  const { sockets } = grid({ found: [open], hold });
+  await waitFor(() => {
+    expect(sockets.opened).toHaveLength(1);
+  });
+  const ended = { ...open, end: new Date(NOW - 4 * MINUTE).toISOString() };
+  // The socket's end comes first (once the Alert types are known, it is marked).
+  await waitFor(() => {
+    act(() => {
+      sockets.opened[0]?.text({ type: 'event', event: ended });
+    });
+    expect(screen.getByTestId('event-mark')).toBeInTheDocument();
+  });
+  expect(screen.getByTestId('event-mark').getAttribute('aria-label')).not.toMatch(/happening now/);
+  // Then the page asked before the end lands, with the event still open.
+  await act(async () => {
+    land();
+    await new Promise((resolve) => setTimeout(resolve, 600));
+  });
+  expect(screen.getByTestId('event-mark').getAttribute('aria-label')).not.toMatch(/happening now/);
 });

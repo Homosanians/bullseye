@@ -3,7 +3,13 @@ import { useApi } from '../../api/context';
 import type { BoxEventModel, CountedType } from '../../api/types';
 import { drawsMark, useEventKinds } from '../../events/useKindClasses';
 import { useEventStream } from '../logsData';
-import { EVENT_DELAY_MS, MARK_CAP, PRUNE_EVERY_MS, type EventMarks } from './useEventMarks';
+import {
+  EVENT_DELAY_MS,
+  MARK_CAP,
+  PRUNE_EVERY_MS,
+  keepNewer,
+  type EventMarks,
+} from './useEventMarks';
 
 /*
  * The marks of the grid's timeline (the multi-tile scroller): the Alerts of the grid's cameras,
@@ -169,7 +175,10 @@ export function useGridEventMarks(
         setHeld((last) => {
           if (last.key !== key) return last;
           const next = new Map(last.events);
-          for (const event of found.slice(0, MARK_CAP)) next.set(event.id, event);
+          // A fetched copy never replaces a newer one from the socket (one with an end).
+          for (const event of found.slice(0, MARK_CAP)) {
+            next.set(event.id, keepNewer(next.get(event.id), event));
+          }
           prune(next, range.fromMs - span, range.toMs + span);
           return { key, events: next, tooMany, failed: false };
         });
