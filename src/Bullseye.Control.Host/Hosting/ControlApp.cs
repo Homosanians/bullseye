@@ -363,6 +363,7 @@ public static class ControlApp
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
         builder.Services.AddSingleton(services => new EventStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new AuditStore(services.GetRequiredService<LogDatabase>()));
+        builder.Services.AddSingleton(services => new SeenKindStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
 
         // Search (Phase 1c, Task 2): it only reads. The footage state of a result is asked of the media core once per camera in 30 s.
         builder.Services.AddSingleton(services => new EventSearchStore(services.GetRequiredService<LogDatabase>()));
@@ -409,7 +410,8 @@ public static class ControlApp
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>(),
             services.GetRequiredService<Meter>(),
-            services.GetRequiredService<SettingsStore>()));
+            services.GetRequiredService<SettingsStore>(),
+            services.GetRequiredService<SeenKindStore>()));
         builder.Services.AddSingleton(services => new EventLogPurge(
             services.GetRequiredService<EventStore>(),
             services.GetRequiredService<SettingsStore>(),

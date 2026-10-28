@@ -326,13 +326,13 @@ public sealed record EffectiveSettings
 
     /// <summary>
     /// The kinds some layer switches on or off, by <see cref="EventRecordPaths"/> path, with every layer applied entry by entry. A kind
-    /// that is not here is recorded (<see cref="RecordsEvent"/>).
+    /// that is not here has its default: on, except those of <see cref="Events.DetectOffByDefault"/> (<see cref="RecordsEvent"/>).
     /// </summary>
     public IReadOnlyDictionary<string, bool> EventRecording { get; init; } = new Dictionary<string, bool>(StringComparer.Ordinal);
 
-    /// <summary>Whether the server makes an event of this source and kind: true unless a layer switched the kind off.</summary>
+    /// <summary>Whether the server makes an event of this source and kind: the layers' entry, or the default (<see cref="EventRecordPaths.DefaultOf"/>).</summary>
     public bool RecordsEvent(string source, string kind) =>
-        !EventRecording.TryGetValue(EventRecordPaths.Of(source, kind), out bool on) || on;
+        EventRecordPaths.Records(EventRecording, source, kind);
 
     /// <summary>How long event footage is kept: its own number, or the total age when unset.</summary>
     public int EventRetentionDays => RetentionEventDays ?? RetentionTotalDays;
