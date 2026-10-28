@@ -16,6 +16,7 @@ using Bullseye.Control.Host.Network;
 using Bullseye.Control.Host.Notifications;
 using Bullseye.Control.Host.Ptz;
 using Bullseye.Control.Host.Search;
+using Bullseye.Control.Host.Sharing;
 using Bullseye.Control.Host.Stills;
 using Bullseye.Control.Host.Store;
 using Bullseye.Control.Host.Time;
@@ -196,6 +197,12 @@ public static class ControlApp
         // Cases (Phase 1b, Task 18): the cases and clips, and the reader that copies their segments into the archive.
         builder.Services.AddSingleton(services => new CaseStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new SegmentReader(services.GetRequiredService<IMediaCore>(), services.GetRequiredService<MediaTickets>()));
+
+        // Share links (Phase 1b, Task 19): the box's own key signs the tokens; the links and their devices.
+        builder.Services.AddSingleton(_ => new ShareTokens(KeyFile.LoadOrCreate(Path.Combine(options.Keys, ShareTokens.KeyFileName))));
+        builder.Services.AddSingleton(services => new ShareLinkStore(services.GetRequiredService<ControlDatabase>()));
+        builder.Services.AddSingleton(services => new ShareViewers(services.GetRequiredService<ShareLinkStore>()));
+        builder.Services.AddSingleton(services => new ShareLinkPurge(services.GetRequiredService<ShareLinkStore>(), services.GetRequiredService<TimeProvider>(), services.GetRequiredService<ILoggerFactory>()));
 
         // The adoption wizard: discovery, the ONVIF reader and the adoptions in progress. A test swaps
         // CameraDiscovery and OnvifConnector in configure, so no test sends to the network.
