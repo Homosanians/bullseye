@@ -89,6 +89,14 @@ public sealed class PtzOptions
     public TimeSpan PlanLife { get; init; } = TimeSpan.FromHours(1);
 
     /// <summary>
+    /// How long what a camera's PTZ node lists, as kept with its capabilities, is used before it is read again, in the background, the next time the PTZ view
+    /// opens. The view is answered from what is kept at once either way, so a camera that is slow to open its PTZ does not hold its controls back (owner,
+    /// 2026-10-28: they came 5 to 10 seconds after the picture). A week, because a camera's PTZ rarely changes (the owner): a firmware update or a camera
+    /// swapped at the same address is found within it, and the self-test reads it again at once.
+    /// </summary>
+    public TimeSpan NodeLife { get; init; } = TimeSpan.FromDays(7);
+
+    /// <summary>
     /// The shortest move a person's tap makes (PTZ round 2): a press let go of sooner still moves the camera this long from the first send, then stops it. A press
     /// held longer moves until it is let go. A timed nudge lasts this long too.
     /// </summary>
@@ -391,6 +399,36 @@ public sealed class PtzSessions(PtzConnect connect, TimeProvider time, PtzOption
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// Reads the camera's PTZ node afresh: a full opening of its own, asking the camera everything (never a kept plan or session), within
+    /// <see cref="PtzOptions.CallLimit"/>. What it found becomes the camera's plan; its connection is closed again, and the open session, if any, is left
+    /// as it is. Null when the camera answered and has no PTZ.
+    /// </summary>
+    public async Task<PtzNode?> ReadNodeAsync(string cameraId, PtzTarget target, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        using var limit = new CancellationTokenSource(options.CallLimit, time);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(limit.Token, cancellationToken);
+        using OpenedPtz? opened = await connect(target.WithReuse(null), linked.Token).ConfigureAwait(false);
+        if (opened is null)
+        {
+            return null;
+        }
+
+        if (opened.Plan is { } plan)
+        {
+            lock (_gate)
+            {
+                if (!_disposed)
+                {
+                    _plans[cameraId] = new KeptPlan(plan, target.Fingerprint(), time.GetUtcNow());
+                }
+            }
+        }
+
+        return opened.Ptz.Node;
     }
 
     private sealed class Opening(string fingerprint, Task<IPtz?> task)

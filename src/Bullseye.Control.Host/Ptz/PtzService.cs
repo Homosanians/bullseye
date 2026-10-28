@@ -109,7 +109,9 @@ public sealed partial class PtzService(
         if (stored is { Node: not null })
         {
             // The panel is being opened: the camera's session is opened now, in the background, so that the first press does not pay for it (Task 89).
+            // The answer is what is kept, at once, tested or not; a node read long ago is read again behind it.
             Warm(camera);
+            RefreshNodeIfOld(camera, stored);
             return View(camera, true, Effective(camera, stored));
         }
 
@@ -119,10 +121,105 @@ public sealed partial class PtzService(
         }
 
         IPtz? ptz = await OpenOrNullAsync(camera, PtzOperation.ReadStatus, cancellationToken).ConfigureAwait(false);
-        return ptz is null
-            ? View(camera, false, PtzCapabilities.Untested)
-            : View(camera, true, Effective(camera, PtzCapabilities.Untested with { Node = NodeFacts(ptz.Node) }));
+        if (ptz is null)
+        {
+            return View(camera, false, PtzCapabilities.Untested);
+        }
+
+        // Kept (as a claim, never with a model's quirks), so that the next opening of the view does not wait for the camera's session.
+        PtzCapabilities found = PtzCapabilities.Untested with { Node = NodeFacts(ptz.Node), NodeReadAt = time.GetUtcNow() };
+        KeepNode(cameraId, found.Node, onlyIfMissing: true);
+        return View(camera, true, Effective(camera, found));
     }
+
+    /// <summary>
+    /// Writes the node facts into the camera's record and nothing else, in one transaction (<see cref="PtzStore.SaveNode"/>): a test's results,
+    /// written at any moment, stay as they are. With <paramref name="onlyIfMissing"/>, a record that has a node already is left alone. A camera
+    /// deleted meanwhile is not written.
+    /// </summary>
+    private void KeepNode(string cameraId, PtzNodeFacts? node, bool onlyIfMissing) =>
+        _ = store.SaveNode(cameraId, node, node is null ? null : time.GetUtcNow(), onlyIfMissing);
+
+    /// <summary>
+    /// Reads the camera's node again, in the background, when what is kept is older than <see cref="PtzOptions.NodeLife"/>. One at a time for a camera
+    /// (the read gate shares one in flight) and at most one a minute (a camera that does not answer is not opened on every view). Nothing escapes it.
+    /// </summary>
+    private void RefreshNodeIfOld(CameraRecord camera, PtzCapabilities stored)
+    {
+        DateTimeOffset now = time.GetUtcNow();
+        if (Volatile.Read(ref _closed) != 0 || (stored.NodeReadAt is { } read && now - read < options.NodeLife))
+        {
+            return;
+        }
+
+        if (_nodeNotBefore.TryGetValue(camera.Id, out DateTimeOffset notBefore) && now < notBefore)
+        {
+            return;
+        }
+
+        PtzTarget? target;
+        try
+        {
+            target = TargetOf(camera);
+        }
+        catch (PtzProblemException)
+        {
+            // The login cannot be opened: a move says so; the view is answered from what is kept.
+            return;
+        }
+
+        if (target is null)
+        {
+            return;
+        }
+
+        _nodeNotBefore[camera.Id] = now + WarmBackOff;
+        _ = reads.ReadAsync("node", camera.Id, () => RefreshNodeAsync(camera.Id, target));
+    }
+
+    private async Task<bool> RefreshNodeAsync(string cameraId, PtzTarget target)
+    {
+        try
+        {
+            PtzNode? node = await sessions.ReadNodeAsync(cameraId, target, CancellationToken.None).ConfigureAwait(false);
+            PtzCapabilities? before = store.Capabilities(cameraId);
+            if (before is null)
+            {
+                return false;
+            }
+
+            if (node is null)
+            {
+                // The camera answered and has no PTZ any more. An untested record forgets its node, so the next view asks the camera, as it did before
+                // anything was kept; a test's record is kept until the test is run again.
+                if (!before.Tested)
+                {
+                    KeepNode(cameraId, null, onlyIfMissing: false);
+                }
+
+                ControlLog.PtzNodeRefreshed(_logger, cameraId, false, true);
+                return true;
+            }
+
+            PtzNodeFacts facts = NodeFacts(node);
+            KeepNode(cameraId, facts, onlyIfMissing: false);
+            reads.Invalidate(cameraId);
+            ControlLog.PtzNodeRefreshed(_logger, cameraId, true, facts != before.Node);
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            ControlLog.PtzNodeRefreshFailed(_logger, cameraId, "no answer within the call limit");
+            return false;
+        }
+        catch (Exception)
+        {
+            ControlLog.PtzNodeRefreshFailed(_logger, cameraId, "the camera refused or failed");
+            return false;
+        }
+    }
+
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _nodeNotBefore = new(StringComparer.Ordinal);
 
     /// <summary>Opens the camera's session ahead of the first move. Fire and forget: an opening that fails is found again, and reported, by the move that needs it.</summary>
     private void Warm(CameraRecord camera)

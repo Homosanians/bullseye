@@ -219,6 +219,36 @@ test('resting the pointer on Presets opens a menu above it, and a click on an it
   await expectBoxKept(button, before, 'the Presets button');
 });
 
+test('the Presets button is the square icon button Click to move is, its icon on the same centre, and its menu has menu rows', async ({
+  page,
+}) => {
+  await showPtz(page);
+  await fontsReady(page);
+  const bar = page.getByRole('toolbar', { name: /^Controls of/ });
+  const click = bar.getByRole('button', { name: 'Click to move', exact: true });
+  const presets = bar.getByRole('button', { name: 'Presets', exact: true });
+  const [clickBox, presetsBox] = [await settledBox(click), await settledBox(presets)];
+  const [clickIcon, presetsIcon] = [
+    await settledBox(click.locator('svg')),
+    await settledBox(presets.locator('svg')),
+  ];
+  expect(presetsBox.width).toBeCloseTo(clickBox.width, 1);
+  expect(presetsBox.height).toBeCloseTo(clickBox.height, 1);
+  // The icon sits in the middle of its button, as its neighbour's does: on one centre line across the row.
+  const centre = (box: Box) => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
+  expect(Math.abs(centre(presetsIcon).y - centre(clickIcon).y)).toBeLessThanOrEqual(0.5);
+  expect(Math.abs(centre(presetsIcon).x - centre(presetsBox).x)).toBeLessThanOrEqual(0.5);
+  expect(Math.abs(centre(presetsIcon).y - centre(presetsBox).y)).toBeLessThanOrEqual(0.5);
+
+  await presets.hover();
+  const menu = page.getByRole('menu', { name: 'Presets' });
+  await expect(menu).toBeVisible();
+  const menuBox = await settledBox(menu);
+  expect(menuBox.width).toBeGreaterThanOrEqual(192);
+  const row = await settledBox(menu.getByRole('menuitem').first());
+  expect(row.height).toBeGreaterThanOrEqual(40);
+});
+
 test('the presets window is docked on the left and leaves the middle of the picture and the pad free', async ({
   page,
 }) => {
@@ -301,4 +331,40 @@ test('a double-click on the picture where the docked window stands does not cent
   await page.mouse.dblclick(x, y);
   await page.waitForTimeout(500);
   expect((await sent(page)).some((line) => line.startsWith('POST center'))).toBe(false);
+});
+
+// ---------- a phone held upright: the bar's menus stay on the screen (review of PR 260) ----------
+
+test.describe('on a 375 px phone', () => {
+  test.use({ viewport: { width: 375, height: 812 } });
+
+  async function expectOnScreen(page: Page, menuName: string) {
+    const menu = page.getByRole('menu', { name: menuName });
+    await expect(menu).toBeVisible();
+    const box = await settledBox(menu);
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(375);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      375,
+    );
+  }
+
+  test('the Presets menu stays inside the screen', async ({ page }) => {
+    await showPtz(page);
+    const presets = page.getByRole('button', { name: 'Presets', exact: true });
+    if (!(await presets.isVisible())) {
+      await page.locator('button[aria-label="More controls"]:visible').first().click();
+    }
+    await presets.focus();
+    await page.keyboard.press('Enter');
+    await expectOnScreen(page, 'Presets');
+  });
+
+  test('the playback speed menu stays inside the screen', async ({ page }) => {
+    await page.goto(`./#/live/yard?at=${String(Date.now() - 10 * 60_000)}`);
+    const speed = page.getByRole('button', { name: /^Playback speed/ });
+    await speed.focus();
+    await page.keyboard.press('ArrowUp');
+    await expectOnScreen(page, 'Playback speed');
+  });
 });

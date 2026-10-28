@@ -23,6 +23,7 @@ import { FetchBytesContext, LiveSocketContext } from '../video/context';
 import { fakeSockets, fakeSourceClass } from '../video/fakes';
 import { RecordingsUnavailable } from '../video/recordedPlayer';
 import { Live, liveHref } from './Live';
+import styles from './screens.module.css';
 import { HOME_LABEL, PHONE_HIDE_MS } from './ptz/PtzOverlay';
 import { defaultPresetName } from './ptz/PtzPanel';
 import { UNREACHABLE_LABEL } from './ptz/ptzText';
@@ -1708,4 +1709,93 @@ test('Click to move and Presets stand in the bar before the pause button, not ov
   expect(
     within(screen.getByTestId('ptz-overlay')).queryByRole('button', { name: 'Click to move' }),
   ).toBeNull();
+});
+
+// ---------- the controls show at once (they came 5 to 10 s after the picture) ----------
+
+/** How long the slow box takes to answer the capabilities in the timing tests. */
+const SLOW_BOX_MS = 2000;
+
+test('opening the view again shows the PTZ controls from what was read before, without waiting for the box', async () => {
+  // The first opening reads the box, and keeps the answer for the tab.
+  await renderPtz('yard');
+  await screen.findByRole('button', { name: 'PTZ' }, LATE);
+  cleanup();
+
+  // Opened again (a reload keeps the tab's storage); the box now takes two seconds to answer.
+  const started = performance.now();
+  await renderPtz('yard', (client) => {
+    const real = client.getPtzCapabilities.bind(client);
+    vi.spyOn(client, 'getPtzCapabilities').mockImplementation(
+      (id) =>
+        new Promise((resolve, reject) => {
+          setTimeout(() => {
+            real(id).then(resolve, reject);
+          }, SLOW_BOX_MS);
+        }),
+    );
+  });
+  await screen.findByRole('button', { name: 'PTZ' }, { timeout: SLOW_BOX_MS * 3 });
+  const shownAfter = performance.now() - started;
+  console.info(
+    `PTZ button shown ${shownAfter.toFixed(0)} ms after the view opened (box answers in ${String(SLOW_BOX_MS)} ms)`,
+  );
+  expect(shownAfter).toBeLessThan(SLOW_BOX_MS);
+});
+
+test('a dropped or refused read of the capabilities: a refusal forgets what was kept, so the next opening shows nothing', async () => {
+  await renderPtz('yard');
+  await screen.findByRole('button', { name: 'PTZ' }, LATE);
+  expect(window.sessionStorage.getItem('bullseye.ptz.caps.yard')).not.toBeNull();
+  cleanup();
+
+  await renderPtz('yard', (client) => {
+    vi.spyOn(client, 'getPtzCapabilities').mockRejectedValue(problem(PROBLEM_FORBIDDEN, 403));
+  });
+  await waitFor(() => {
+    expect(window.sessionStorage.getItem('bullseye.ptz.caps.yard')).toBeNull();
+  });
+  expect(ptzButton()).toBeNull();
+});
+
+test('kept capabilities that are not capabilities are ignored, and the box is waited for', async () => {
+  window.sessionStorage.setItem('bullseye.ptz.caps.yard', JSON.stringify({ hasPtz: true }));
+  await renderPtz('yard');
+  expect(await screen.findByRole('button', { name: 'PTZ' }, LATE)).toBeInTheDocument();
+  expect(
+    JSON.parse(window.sessionStorage.getItem('bullseye.ptz.caps.yard') ?? '{}'),
+  ).toHaveProperty('offer.move');
+});
+
+// ---------- the bar's Presets button and its menu ----------
+
+test('the Presets button is the same square icon button as Click to move beside it', async () => {
+  await renderPtz('yard', async (c) => {
+    await c.testPtz('yard', true);
+  });
+  await showPtz();
+  const bar = screen.getByRole('toolbar', { name: /^Controls of/ });
+  const click = within(bar).getByRole('button', { name: 'Click to move' });
+  const presets = within(bar).getByRole('button', { name: 'Presets' });
+  expect(presets.className).toBe(click.className);
+  // A text button is wider, for its label; an icon button is not one.
+  expect(presets).not.toHaveAttribute('data-text');
+  expect(presets.querySelector('span')?.className).toBe(styles.stageIcon);
+});
+
+test('the presets menu has the menu sizing of the design system', async () => {
+  await renderPtz('yard', async (c) => {
+    await c.testPtz('yard', true);
+  });
+  const user = await showPtz();
+  await user.hover(presetsButton());
+  const menu = await screen.findByRole('menu', { name: 'Presets' }, LATE);
+  expect(menu.className).toContain(styles.presetMenu);
+  const css = readFileSync(join(process.cwd(), 'src/screens/screens.module.css'), 'utf8');
+  const block = /\.menuGroup \.presetMenu\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+  expect(block).toMatch(/min-width:\s*max\(100%, var\(--size-menu-min\)\)/);
+  expect(block).toMatch(/background:\s*var\(--color-surface-menu\)/);
+  const row = /\.presetMenu > li\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+  expect(row).toMatch(/min-height:\s*var\(--size-menu-item\)/);
+  expect(row).toMatch(/padding:\s*0 calc\(var\(--space-3\) - var\(--border-width\)\)/);
 });
