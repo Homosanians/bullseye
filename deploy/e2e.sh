@@ -4,6 +4,10 @@
 #   - two containers sign in, and the sign-in throttle tells them apart (two sources);
 #   - the box is stopped while a camera records, and must stop in order within the compose file's
 #     stop_grace_period and leave every segment complete.
+# Phase 1b's checks need a mail server with STARTTLS (mailpit, in deploy/docker-compose.e2e.yml)
+# and a push listener in the tests: both use certificates of a test CA made here for the run, in
+# its own folder, and removed with it; after the tests no line of the box's log may hold a secret
+# they made (check_markers).
 # Prints what the two processes weigh after the run. Exits with the first failure's code.
 # With --browser, the same stack is tested through the web app in a real Chrome instead
 # (web/e2e-full, `npm run e2e:full`; run `npm ci --ignore-scripts` in web/ first); the throttle
@@ -32,6 +36,47 @@ work="$root/.e2e"
 recordings="$work/recordings-$(date -u +%Y%m%dT%H%M%SZ)"
 mkdir -p "$recordings"
 chmod 777 "$recordings"
+# The run's own TLS, made here and gone with the run: a test CA, a leaf for mailpit (STARTTLS)
+# and a leaf for the tests' push listener (host.docker.internal). The CA's key is deleted once the
+# two leaves are signed, so nothing can be signed by it afterwards; the box trusts the CA only
+# through SSL_CERT_FILE in deploy/docker-compose.e2e.yml, which mounts this folder.
+tls="$work/tls-$(date -u +%Y%m%dT%H%M%SZ)"
+mkdir -p "$tls"
+tls_fail() { echo "e2e: $1" >&2; rm -rf "$tls"; exit 1; }
+# conf <file> <common name> <extension>...: an openssl config of its own, so that no system
+# openssl.cnf adds extensions of its own (OpenSSL 1.1's adds a second basicConstraints to a CA).
+conf() {
+  local file="$1" name="$2"
+  shift 2
+  { printf '[req]\nprompt=no\ndistinguished_name=dn\nx509_extensions=ext\n[dn]\nCN=%s\n[ext]\n' "$name"; printf '%s\n' "$@"; } >"$file"
+}
+conf "$tls/ca.cnf" "Bullseye e2e test CA" "basicConstraints=critical,CA:TRUE" "keyUsage=critical,keyCertSign,cRLSign" "subjectKeyIdentifier=hash"
+openssl req -x509 -config "$tls/ca.cnf" -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 2 \
+  -keyout "$tls/ca.key" -out "$tls/ca.crt" 2>/dev/null || tls_fail "openssl could not make the test CA"
+rm -f "$tls/ca.cnf"
+# leaf <name> <dns name>: <name>.crt and <name>.key, signed by the test CA, for a server of that name.
+leaf() {
+  conf "$tls/$1.cnf" "$2" "subjectAltName=DNS:$2" "basicConstraints=critical,CA:FALSE" \
+    "keyUsage=critical,digitalSignature" "extendedKeyUsage=serverAuth" "authorityKeyIdentifier=keyid"
+  openssl req -new -config "$tls/$1.cnf" -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
+    -keyout "$tls/$1.key" -out "$tls/$1.csr" 2>/dev/null || tls_fail "openssl could not make the $1 key"
+  openssl x509 -req -in "$tls/$1.csr" -CA "$tls/ca.crt" -CAkey "$tls/ca.key" -CAcreateserial -days 2 \
+    -extfile "$tls/$1.cnf" -extensions ext -out "$tls/$1.crt" 2>/dev/null || tls_fail "openssl could not sign the $1 certificate"
+  openssl verify -CAfile "$tls/ca.crt" -purpose sslserver "$tls/$1.crt" >/dev/null || tls_fail "the $1 certificate does not verify"
+  rm -f "$tls/$1.csr" "$tls/$1.cnf"
+}
+leaf mailpit mailpit
+leaf push host.docker.internal
+rm -f "$tls/ca.key" "$tls/ca.srl"
+# Read by mailpit and by the box, which run as users of their own.
+chmod 755 "$tls"
+chmod 644 "$tls"/*
+# The secrets the tests make (the mail password, a share token, the push endpoint's path), one
+# "name=value" a line: no line of the box's log may hold one (check_markers below).
+markers="$tls/markers.txt"
+: >"$markers"
+chmod 666 "$markers"
+
 # Neither a developer's own deploy/.env (BULLSEYE_PROXY, say) nor variables exported in the shell
 # may reach the two projects: an empty env file for the first, `env -u` in sim() and box() for the
 # second (shell variables win over any env file in Compose's interpolation).
@@ -41,6 +86,10 @@ export BULLSEYE_IMAGE="$image" BULLSEYE_ADMIN_USER=admin BULLSEYE_ADMIN_PASSWORD
 # Not the smoke test's 18443/18080, so that the two can run side by side.
 export BULLSEYE_HTTPS_PUBLISH=28443 BULLSEYE_HTTP_PUBLISH=28080
 export BULLSEYE_E2E_RECORDINGS="$recordings"
+# Phase 1b: the TLS folder above (mounted into the box and mailpit), the port of the tests' push
+# listener on this machine (the box reaches it as host.docker.internal), mailpit's API on this machine.
+export BULLSEYE_E2E_TLS="$tls" BULLSEYE_E2E_PUSH_PORT=28444 BULLSEYE_E2E_MAILPIT_PUBLISH=28025
+export BULLSEYE_E2E_MARKERS="$markers" BULLSEYE_E2E_MAILPIT="http://127.0.0.1:$BULLSEYE_E2E_MAILPIT_PUBLISH"
 # The simulated cameras name RTSP port 8554 and listen on 8581-8590, 8591 and 8899 only with their defaults.
 sim() {
   env -u CAMERASIM_ONVIF_RTSP_PORT -u CAMERASIM_ONVIF_PORTS -u CAMERASIM_ONVIF_MOVED_PUBLISH -u CAMERASIM_ONVIF_HTTPS_PUBLISH -u CAMERASIM_ONVIF_HTTPS_CERTIFICATE -u CAMERASIM_PORT -u CAMERASIM_BASIC_PORT \
@@ -69,9 +118,32 @@ finish() {
   fi
   box down --volumes || true
   if [ "$started_sim" = 1 ]; then sim down --volumes || true; fi
+  rm -rf "$tls" || true
   exit "$status"
 }
 trap finish EXIT
+
+# No line of the box's log holds a secret the tests made. The lines found are never printed, only
+# the name of the secret they hold. <names>: the markers this mode's tests must have written.
+check_markers() {
+  for name in "$@"; do
+    grep -q "^$name=" "$markers" || fail "the tests wrote no $name to look for in the log"
+  done
+  local logs found=0 line name value
+  logs="$(box logs --no-color --no-log-prefix bullseye 2>&1)"
+  [ -n "$logs" ] || fail "the box's log is empty"
+  while IFS= read -r line; do
+    name="${line%%=*}"
+    value="${line#*=}"
+    [ -n "$value" ] || continue
+    if grep -qF -- "$value" <<<"$logs"; then
+      echo "e2e: a line of the box's log holds the $name" >&2
+      found=1
+    fi
+  done <"$markers"
+  [ "$found" = 0 ] || fail "the box's log holds a secret of the run"
+  echo "e2e: no line of the box's log holds a secret of the run ($(wc -l <"$markers") checked)"
+}
 
 # Another run of the project's tests may be using CameraSim already. An `up` would rebuild and
 # could recreate its containers under that run, so a running one is only checked.
@@ -95,6 +167,13 @@ else
     fail "the CameraSim that is already running is older than this checkout (no camera on 8899); stop it, or let its run finish"
   echo "e2e: using the CameraSim that is already running"
 fi
+# What the box trusts in this run (SSL_CERT_FILE): the image's own system CAs and the test CA.
+box run --rm --no-deps --entrypoint cat bullseye /etc/ssl/certs/ca-certificates.crt >"$tls/ca-bundle.crt" ||
+  fail "could not read the image's system CA bundle"
+[ "$(grep -c 'BEGIN CERTIFICATE' "$tls/ca-bundle.crt")" -gt 10 ] || fail "the image's system CA bundle is nearly empty"
+cat "$tls/ca.crt" >>"$tls/ca-bundle.crt"
+chmod 644 "$tls/ca-bundle.crt"
+
 # The image checks its health every 2 minutes; an engine before Docker 25 ignores --start-interval
 # and checks first after that, so the wait has a margin over it.
 box up --detach --wait --wait-timeout 150
@@ -126,6 +205,7 @@ cert_spki="$(openssl x509 -pubkey -noout <<<"$cert" | openssl pkey -pubin -outfo
 if [ "$mode" = --browser ]; then
   (cd "$root/web" && BULLSEYE_E2E_URL="https://localhost:$BULLSEYE_HTTPS_PUBLISH/" BULLSEYE_E2E_CERT_SPKI="$cert_spki" \
     BULLSEYE_E2E_CAMERA=camera:8581 BULLSEYE_E2E_CAMERA_2=camera:8583 npm run e2e:full)
+  check_markers share-token
   box exec -T bullseye sh -c 'for f in /tmp/bullseye-*.pid; do p=$(cat "$f"); echo "$f: $(grep VmRSS /proc/$p/status)"; done'
   echo "e2e: the browser test passed (the throttle and the clean stop are the API mode's)"
   exit 0
@@ -136,6 +216,9 @@ BULLSEYE_E2E_URL=https://localhost:$BULLSEYE_HTTPS_PUBLISH BULLSEYE_E2E_CERT_SHA
 BULLSEYE_E2E_CAMERA=camera:8581 BULLSEYE_E2E_SINGLE_CAMERA=camera:8583 \
   dotnet test "$root/tests/Bullseye.Tests.E2E" --configuration Release \
   --logger "console;verbosity=detailed" --logger "trx;LogFileName=e2e.trx" --results-directory "$root/TestResults"
+
+# No log line of the run holds a marker secret (the API mode makes all three).
+check_markers mail-password share-token push-path
 
 # What the two processes weigh after the run. The 4 GB budget is set from the gate run (Task 38).
 box exec -T bullseye sh -c 'for f in /tmp/bullseye-*.pid; do p=$(cat "$f"); echo "$f: $(grep VmRSS /proc/$p/status)"; done'
