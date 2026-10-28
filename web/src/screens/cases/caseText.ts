@@ -4,7 +4,11 @@ import type { ZoneClock } from '../zoneClock';
 
 /** What a case says about footage it holds (Q11). */
 export const KEPT_LINE =
-  'Footage in a case is kept until you remove it from the case or delete the case.';
+  'Footage in a case is kept while the case is open: until you close it, remove the clip or delete the case.';
+
+/** What a closed case says about its footage: it is not kept any more. */
+export const CLOSED_LINE =
+  'This case is closed, so its footage ages out like other footage; reopening it keeps what is still there.';
 
 /** Q6: what a share link lets a person do, and what it needs. */
 export function reachSentence(maxViewers: number): string {

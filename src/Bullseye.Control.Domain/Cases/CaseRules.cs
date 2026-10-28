@@ -31,7 +31,7 @@ public static class CaseRules
     public const int MaxNote = 2_000;
 
     /// <summary>The one line of copy about how long footage in a case is kept; the archive's README says it as it is.</summary>
-    public const string RetentionCopy = "Footage in a case is kept until you remove it from the case or delete the case.";
+    public const string RetentionCopy = "Footage in a case is kept while the case is open: until you close it, remove the clip or delete the case.";
 
     /// <summary>Whether a clip of this length is allowed: <see cref="MinClip"/> to <see cref="MaxClip"/>, both included.</summary>
     public static bool IsClipLength(TimeSpan length) => length >= MinClip && length <= MaxClip;

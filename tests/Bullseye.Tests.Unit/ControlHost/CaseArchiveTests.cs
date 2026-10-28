@@ -124,7 +124,7 @@ public sealed class CaseArchiveTests
 
         string readme = Text(archive, "README.txt");
         Assert.Contains("Case: Broken gate", readme, StringComparison.Ordinal);
-        Assert.Contains("Footage in a case is kept until you remove it from the case or delete the case.", readme, StringComparison.Ordinal);
+        Assert.Contains("Footage in a case is kept while the case is open: until you close it, remove the clip or delete the case.", readme, StringComparison.Ordinal);
         Assert.Contains("Clip 1: Front gate, main stream", readme, StringComparison.Ordinal);
         Assert.Contains("12:00:00 UTC", readme, StringComparison.Ordinal);
         Assert.Contains("(server time)", readme, StringComparison.Ordinal);

@@ -30,7 +30,7 @@ public static class DesiredConfigurationBuilder
     /// <param name="settings">The stored setting layers.</param>
     /// <param name="generations">Each camera's restart counters (<see cref="CameraStore.RestartGenerations"/>); a camera without one has zero.</param>
     /// <param name="locked">
-    /// The span of every clip of every case (<see cref="CaseStore.AllClipSpans"/>), or null for none. They are merged per camera
+    /// The span of every clip of every open case (<see cref="CaseStore.AllClipSpans"/>), or null for none. They are merged per camera
     /// (<see cref="CaseRules.LockedRanges"/>) into <c>locked_ranges</c>; a camera that is not stored is left out, since its footage is
     /// kept or not by the media core's rules for footage of removed cameras. The caller passes none to a media core that would ignore them.
     /// </param>
