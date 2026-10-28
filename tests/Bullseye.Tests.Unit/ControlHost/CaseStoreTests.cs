@@ -89,6 +89,58 @@ public sealed class CaseStoreTests
     }
 
     [Fact]
+    public async Task A_closed_case_locks_nothing_and_re_opening_it_locks_its_clips_again()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        var store = host.Services.GetRequiredService<CaseStore>();
+        UserRecord vera = AddUser(host, "Vera");
+        CaseRecord gate = store.Create("Broken gate", vera.Id, vera.Name);
+        CaseRecord parcel = store.Create("Parcel", vera.Id, vera.Name);
+        store.AddClip(gate.Id, "gate", "main", Noon, Noon.AddMinutes(5), string.Empty, "Vera");
+        store.AddClip(parcel.Id, "yard", "main", Noon, Noon.AddMinutes(5), string.Empty, "Vera");
+
+        store.Update(gate.Id, null, null, "closed");
+        Assert.Equal(["yard"], store.AllClipSpans().Select(span => span.CameraId));
+        Assert.True(store.HasLockedClips());
+
+        store.Update(parcel.Id, null, null, "closed");
+        Assert.Empty(store.AllClipSpans());
+        Assert.False(store.HasLockedClips());
+
+        store.Update(gate.Id, null, null, "open");
+        Assert.Equal(["gate"], store.AllClipSpans().Select(span => span.CameraId));
+        Assert.True(store.HasLockedClips());
+    }
+
+    [Fact]
+    public async Task Closing_or_re_opening_a_case_with_clips_takes_a_configuration_version_and_nothing_else_does()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        var store = host.Services.GetRequiredService<CaseStore>();
+        var database = host.Services.GetRequiredService<ControlDatabase>();
+        UserRecord vera = AddUser(host, "Vera");
+        CaseRecord empty = store.Create("Nothing yet", vera.Id, vera.Name);
+        CaseRecord held = store.Create("Broken gate", vera.Id, vera.Name);
+        store.AddClip(held.Id, "gate", "main", Noon, Noon.AddMinutes(5), string.Empty, "Vera");
+        int changes = 0;
+        store.Changed += () => changes++;
+        long version = database.ConfigVersion;
+
+        // A case without clips, a title or summary, or a status it has already: nothing kept changes.
+        store.Update(empty.Id, null, null, "closed");
+        store.Update(held.Id, "Gate, east side", "Seen at night.", null);
+        store.Update(held.Id, null, null, "open");
+        Assert.Equal((version, 0), (database.ConfigVersion, changes));
+
+        store.Update(held.Id, null, null, "closed");
+        Assert.Equal((version + 1, 1), (database.ConfigVersion, changes));
+        store.Update(held.Id, null, null, "closed");
+        Assert.Equal((version + 1, 1), (database.ConfigVersion, changes));
+        store.Update(held.Id, null, null, "open");
+        Assert.Equal((version + 2, 2), (database.ConfigVersion, changes));
+    }
+
+    [Fact]
     public async Task A_case_takes_a_hundred_clips_and_no_more_and_the_list_counts_them()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();

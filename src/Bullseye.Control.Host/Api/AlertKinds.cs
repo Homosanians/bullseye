@@ -66,7 +66,7 @@ public static class AlertKinds
     /// <summary>Warning: three mails in a row could not be sent. It ends with the next mail that goes, or when the mail server settings change.</summary>
     public const string MailFailing = "mail-failing";
     /// <summary>
-    /// Warning: a case holds clips, and the recorder is older than the contract that can keep locked footage, so it ignores the
+    /// Warning: an open case holds clips, and the recorder is older than the contract that can keep locked footage, so it ignores the
     /// lock and retention may delete the footage of those clips. Update the recorder.
     /// </summary>
     public const string CaseLocksUnsupported = "case-locks-unsupported";

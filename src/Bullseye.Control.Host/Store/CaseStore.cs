@@ -39,7 +39,13 @@ public sealed class CaseStore(ControlDatabase database, TimeProvider time)
     private const string CaseColumns = "id, title, summary, status, owner_id, owner_name, created_ms, updated_ms";
     private const string ClipColumns = "id, case_id, camera_id, stream, start_ms, end_ms, note, added_by, added_ms";
 
-    /// <summary>Raised after any change to the footage that must be kept: a clip added, moved or removed, a case with clips deleted.</summary>
+    /// <summary>
+    /// The clips that lock their footage: those of open cases. A closed case's footage goes back to normal retention, and
+    /// re-opening it locks again what is still there.
+    /// </summary>
+    private const string LockingClips = "case_clips WHERE case_id IN (SELECT id FROM cases WHERE status = 'open')";
+
+    /// <summary>Raised after any change to the footage that must be kept: a clip added, moved or removed, a case with clips deleted, closed or re-opened.</summary>
     public event Action? Changed;
 
     /// <summary>The cases of one owner, or all when <paramref name="ownerId"/> is null, the most recently changed first.</summary>
@@ -114,12 +120,12 @@ public sealed class CaseStore(ControlDatabase database, TimeProvider time)
         return FindClip(connection, null, clipId);
     }
 
-    /// <summary>Whether any clip is stored: whether the media core has anything to keep.</summary>
-    public bool HasClips()
+    /// <summary>Whether an open case holds a clip: whether the media core has anything to keep.</summary>
+    public bool HasLockedClips()
     {
         using SqliteConnection connection = database.Connect();
         using SqliteCommand command = connection.CreateCommand();
-        command.CommandText = "SELECT EXISTS (SELECT 1 FROM case_clips);";
+        command.CommandText = $"SELECT EXISTS (SELECT 1 FROM {LockingClips});";
         return Convert.ToInt64(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture) != 0;
     }
 
@@ -154,14 +160,21 @@ public sealed class CaseStore(ControlDatabase database, TimeProvider time)
         });
     }
 
-    /// <summary>Changes what is given and bumps the case's change time.</summary>
+    /// <summary>
+    /// Changes what is given and bumps the case's change time. Closing or re-opening a case with clips changes what the media core
+    /// must keep, so it takes the next configuration version and raises <see cref="Changed"/>.
+    /// </summary>
     /// <exception cref="KeyNotFoundException">There is no such case.</exception>
     public CaseRecord Update(string caseId, string? title, string? summary, string? status)
     {
         ArgumentNullException.ThrowIfNull(caseId);
         long now = time.GetUtcNow().ToUnixTimeMilliseconds();
-        return database.Write((connection, transaction) =>
+        bool locksChanged = false;
+        CaseRecord updated = database.Write((connection, transaction) =>
         {
+            CaseRecord? before = FindCase(connection, transaction, caseId);
+            locksChanged = before is not null && status is not null && status != before.Status
+                && Count(connection, transaction, "SELECT COUNT(*) FROM case_clips WHERE case_id = $case;", caseId) > 0;
             using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = """
@@ -179,8 +192,19 @@ public sealed class CaseStore(ControlDatabase database, TimeProvider time)
                 throw new KeyNotFoundException("There is no such case.");
             }
 
+            if (locksChanged)
+            {
+                database.NextConfigVersion(connection, transaction);
+            }
+
             return FindCase(connection, transaction, caseId)!;
         });
+        if (locksChanged)
+        {
+            Changed?.Invoke();
+        }
+
+        return updated;
     }
 
     /// <summary>Deletes the case with its clips (foreign key) and, with them, their locks.</summary>
@@ -328,12 +352,12 @@ public sealed class CaseStore(ControlDatabase database, TimeProvider time)
         return removed;
     }
 
-    /// <summary>The span of every clip of every case: what the media core must keep (merge them with <see cref="CaseRules.LockedRanges"/>).</summary>
+    /// <summary>The span of every clip of every open case: what the media core must keep (merge them with <see cref="CaseRules.LockedRanges"/>).</summary>
     public IReadOnlyList<(string CameraId, DateTimeOffset Start, DateTimeOffset End)> AllClipSpans()
     {
         using SqliteConnection connection = database.Connect();
         using SqliteCommand command = connection.CreateCommand();
-        command.CommandText = "SELECT camera_id, start_ms, end_ms FROM case_clips;";
+        command.CommandText = $"SELECT camera_id, start_ms, end_ms FROM {LockingClips};";
         var spans = new List<(string, DateTimeOffset, DateTimeOffset)>();
         using SqliteDataReader reader = command.ExecuteReader();
         while (reader.Read())

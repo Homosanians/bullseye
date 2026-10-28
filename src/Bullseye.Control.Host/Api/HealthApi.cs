@@ -125,7 +125,7 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
         if (status is not null)
         {
             AddCameraAlerts(alerts, (Wire.StatusReply)status, push, known, ids);
-            if (cases is not null && !Wire.ContractRevision.KeepsLockedFootage(status) && cases.HasClips())
+            if (cases is not null && !Wire.ContractRevision.KeepsLockedFootage(status) && cases.HasLockedClips())
             {
                 alerts.Add((AlertKinds.CaseLocksUnsupported, false, "The recorder is too old to keep the footage of cases: it ignores the lock, so it may delete that footage as it ages out. Update the recorder.", null, null));
             }
