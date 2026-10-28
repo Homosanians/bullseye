@@ -358,6 +358,10 @@ for (const size of SIZES) {
       await expect(scale).toBeVisible();
       await expect(scale).toHaveAttribute('aria-orientation', 'horizontal');
       await expect(page.getByRole('dialog')).toHaveCount(0);
+      // Its marks are the Alerts over the grid, from the same one reading.
+      await expect(
+        page.getByRole('region', { name: 'Time' }).getByTestId('event-mark').first(),
+      ).toBeVisible();
       const dock = await box(page, '[data-testid="grid-scroller"]');
       const nav = await page.getByRole('navigation', { name: 'Main' }).boundingBox();
       if (!nav) throw new Error('no nav');

@@ -49,10 +49,12 @@ import { useRangeSelect } from './timeline/useRangeSelect';
 import { TimeScroller } from './TimeScroller';
 import { KeepRanking } from '../video/keepRanking';
 import { ViewOptions } from './ViewOptions';
+import { useNow } from './useNow';
 import { useZoneClock } from './useZoneClock';
 import { autoColumns, pageColumns, type ColumnsChoice } from './live/layout';
 import { GridTimelineDock } from './live/GridTimelineDock';
-import { PhoneAlerts } from './live/PhoneAlerts';
+import { PhoneAlerts, TODAY_TICK_MS } from './live/PhoneAlerts';
+import { useGridEventMarks } from './timeline/useGridEventMarks';
 import { StageMenuSlotContext } from './timeline/stageMenuSlot';
 import { LiveHeader } from './live/LiveHeader';
 import { liveLayout } from './live/phoneLayout';
@@ -942,6 +944,24 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     gridPlayback: gridMode,
     otherStrip,
   });
+  // The phone's Live reads the grid's Alerts once: today's, over the cameras,
+  // and the docked timeline's marks from the same reading, over today and the time it shows.
+  const alertsShown = layout.alerts && !stagedMode && devices.length > 0;
+  const alertNow = useNow(TODAY_TICK_MS);
+  const todayFromMs = clock.day(alertNow).fromMs;
+  const [shownFromMs, setShownFromMs] = useState<number | null>(null);
+  const onGridView = useCallback((fromMs: number) => {
+    // To the minute: a pan moves the reading on rarely, not at every frame.
+    const minute = Math.floor(fromMs / 60_000) * 60_000;
+    setShownFromMs((was) => (was === minute ? was : minute));
+  }, []);
+  const docked = alertsShown && layout.gridScroller === 'docked';
+  const alertMarks = useGridEventMarks(
+    alertCameraIds,
+    alertsShown,
+    docked && shownFromMs !== null ? Math.min(todayFromMs, shownFromMs) : todayFromMs,
+    alertNow,
+  );
   const page = useRef<HTMLDivElement>(null);
   // One camera full screen on a phone (its own button): the controls over the picture fade as sideways.
   const [stageFull, setStageFull] = useState(false);
@@ -1173,7 +1193,12 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
             horizontal={layout.gridScroller !== 'column'}
             gridMarks={
               layout.gridScroller !== 'hidden' && gridMarks
-                ? { ...gridMarks, onOpen: openAtEvent }
+                ? {
+                    ...gridMarks,
+                    onOpen: openAtEvent,
+                    // Docked under the phone's Alerts: their reading draws the marks too.
+                    ...(docked ? { shared: alertMarks, onView: onGridView } : {}),
+                  }
                 : null
             }
           />
@@ -1258,7 +1283,8 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
           // cameras under their count.
           <>
             <PhoneAlerts
-              cameraIds={alertCameraIds}
+              marks={alertMarks}
+              todayFromMs={todayFromMs}
               nameOf={nameOfCamera}
               clock={clock}
               onOpen={openAtEvent}

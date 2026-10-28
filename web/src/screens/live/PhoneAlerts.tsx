@@ -6,14 +6,18 @@ import { playFromMs } from '../../events/playFrom';
 import { StillImage } from '../../search/StillImage';
 import { useEventStill } from '../../search/useStill';
 import screens from '../screens.module.css';
-import { useGridEventMarks } from '../timeline/useGridEventMarks';
-import { useNow } from '../useNow';
+import type { EventMarks } from '../timeline/useEventMarks';
 import type { ZoneClock } from '../zoneClock';
 import { alertsSince, alertTypeKey, alertTypesOf, type AlertType } from './alertTypes';
 
 export interface PhoneAlertsProps {
-  /** The grid's cameras: their Alerts are counted and shown. */
-  cameraIds: readonly string[];
+  /**
+   * The Alerts of the grid's cameras (`useGridEventMarks`), read once by the page over today and
+   * whatever the docked timeline shows: the same reading draws the timeline's marks.
+   */
+  marks: EventMarks;
+  /** The box zone's midnight today: the Alerts counted and shown begin at it. */
+  todayFromMs: number;
   nameOf: (cameraId: string) => string;
   clock: ZoneClock;
   /** A picture tapped: that camera at the event, as the grid timeline's "Play from here" does. */
@@ -21,7 +25,7 @@ export interface PhoneAlertsProps {
 }
 
 /** How often today's span moves on: its end is now, its start the box's midnight. */
-const TODAY_TICK_MS = 60_000;
+export const TODAY_TICK_MS = 60_000;
 
 /**
  * The top of the Live grid on a phone held upright: one chip per Alert type
@@ -30,14 +34,8 @@ const TODAY_TICK_MS = 60_000;
  * the event. The Alerts are the grid timeline's (`useGridEventMarks`, the types each camera
  * counts) and the pictures come through the app's one still loader.
  */
-export function PhoneAlerts({ cameraIds, nameOf, clock, onOpen }: PhoneAlertsProps) {
-  const now = useNow(TODAY_TICK_MS);
-  const today = clock.day(now);
-  const marks = useGridEventMarks(cameraIds, true, today.fromMs, now);
-  const alerts = useMemo(
-    () => alertsSince(marks.events, today.fromMs),
-    [marks.events, today.fromMs],
-  );
+export function PhoneAlerts({ marks, todayFromMs, nameOf, clock, onOpen }: PhoneAlertsProps) {
+  const alerts = useMemo(() => alertsSince(marks.events, todayFromMs), [marks.events, todayFromMs]);
   const types = useMemo(() => alertTypesOf(alerts), [alerts]);
   const [chosen, setChosen] = useState<string | null>(null);
   // A type that is gone (another day) no longer filters.

@@ -98,7 +98,7 @@ import { formatDateWords } from '../time/boxTime';
 import { EventMarks, EventMarksMenu } from './timeline/EventMarks';
 import { RangeLayer } from './timeline/RangeLayer';
 import type { ClipRange, RangeMove } from './timeline/rangeSelect';
-import { useEventMarks, useMarkFilter } from './timeline/useEventMarks';
+import { useEventMarks, useMarkFilter, type EventMarks as MarkSet } from './timeline/useEventMarks';
 import { EventStrip, STRIP_THUMB_PX } from './timeline/EventStrip';
 import pictureStyles from './timeline/eventPictures.module.css';
 import { usePreRoll } from './timeline/usePreRoll';
@@ -819,6 +819,13 @@ export interface TimeScrollerProps {
     cameraIds: readonly string[];
     nameOf: (cameraId: string) => string;
     onOpen: (cameraId: string, timeMs: number) => void;
+    /**
+     * The Alerts already read by the page (the phone's Live, which shows today's over the grid):
+     * drawn from them, of `cameraIds`, with no search or socket of the scroller's own. The page
+     * hears of the time shown through `onView`, so that its reading covers it.
+     */
+    shared?: MarkSet;
+    onView?: (fromMs: number, toMs: number) => void;
   } | null;
   /**
    * The scale lies on its side, as on a phone: later is at the right end, earlier to the left,
@@ -1098,12 +1105,31 @@ export function TimeScroller({
   const marksOn = singleMarks || gridMarksOn;
   const markFilter = useMarkFilter();
   const single = useEventMarks(deviceId, singleMarks, view.topMs - span, view.topMs);
-  const grid = useGridEventMarks(
+  const shared = gridMarks?.shared;
+  const own = useGridEventMarks(
     gridMarks?.cameraIds ?? NO_CAMERAS,
-    gridMarksOn,
+    gridMarksOn && shared === undefined,
     view.topMs - span,
     view.topMs,
   );
+  const sharedIds = gridMarks?.cameraIds;
+  const grid = useMemo(
+    () =>
+      shared === undefined
+        ? own
+        : {
+            ...shared,
+            events: shared.events.filter(
+              (event) => event.cameraId !== null && (sharedIds ?? []).includes(event.cameraId),
+            ),
+          },
+    [shared, own, sharedIds],
+  );
+  // The page that reads the Alerts hears of the time shown, so that its reading covers it.
+  const onView = gridMarks?.onView;
+  useEffect(() => {
+    onView?.(view.topMs - span, view.topMs);
+  }, [onView, view.topMs, span]);
   const {
     events: cameraEvents,
     tooMany: marksTooMany,
