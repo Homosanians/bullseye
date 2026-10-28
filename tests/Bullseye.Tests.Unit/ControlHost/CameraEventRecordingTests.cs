@@ -121,6 +121,19 @@ public sealed class CameraEventRecordingTests : IDisposable
     }
 
     [Fact]
+    public void A_type_that_is_not_recorded_is_noted_as_seen_and_a_recorded_one_or_a_status_report_is_not()
+    {
+        var seen = new SeenKindStore(_logs.Database, _logs.Time);
+        CameraEventRecording recording = new(_settings, "gate", _logs.Loggers.CreateLogger("test"), seen);
+
+        Assert.False(recording.Records("onvif_profile_t", "io_input"));
+        Assert.True(recording.Records("onvif_profile_t", "motion"));
+        Assert.True(recording.Records("onvif_profile_t", "vendor.Monitoring/ProcessorUsage"));
+
+        Assert.Equal([("onvif_profile_t", "io_input", (string?)"gate")], seen.Kinds());
+    }
+
+    [Fact]
     public void Without_a_settings_store_every_type_has_its_default()
     {
         CameraEventRecording recording = new(null, "gate", _logs.Loggers.CreateLogger("test"));

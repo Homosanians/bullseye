@@ -248,11 +248,10 @@ test('Alert on input signal ticks its Detect on too', async () => {
   expect(values['events.counted']).toContainEqual({ source: 'onvif_profile_t', kind: 'io_input' });
 });
 
-test('a vendor type the log holds that starts off shows unticked, from the default', async () => {
+test('a vendor type a camera sent with Detect off has a row, unticked from the default, and ticking it saves on', async () => {
+  const user = userEvent.setup();
   const mock = createMockControlPlane(Date.now());
-  const api = createApiClient({ fetch: mock.fetch });
-  // An event of it from before the update (when it was recorded), then its global value removed.
-  await api.updateSettings({ values: { [TOO_DARK]: true } });
+  // Off by default, so it makes no event: only its row tells that the gate sent it.
   expect(
     mock.cameraSays({
       id: 'too-dark-1',
@@ -264,25 +263,20 @@ test('a vendor type the log holds that starts off shows unticked, from the defau
       end: new Date(Date.now() - 56_000).toISOString(),
       message: 'Gate: too dark',
     }),
-  ).toBe(true);
-  await api.updateSettings({ inherit: [TOO_DARK] });
-  expect(
-    mock.cameraSays({
-      id: 'too-dark-2',
-      source: 'onvif_profile_t',
-      kind: 'vendor.VideoSource/ImageTooDark/ImagingService',
-      cameraId: 'gate',
-      severity: 'info',
-      start: new Date(Date.now() - 30_000).toISOString(),
-      end: new Date(Date.now() - 26_000).toISOString(),
-      message: 'Gate: too dark',
-    }),
   ).toBe(false);
 
-  renderSettings(mock);
+  const { calls } = renderSettings(mock);
   const card = await eventsCard();
-  const row = (await within(card).findAllByRole('checkbox', { name: /^Detect .*dark/i }))[0];
+  const [row] = await within(card).findAllByRole('checkbox', { name: /^Detect .*dark/i });
+  if (row === undefined) throw new Error('no row for the too-dark type');
   expect(row).not.toBeChecked();
+
+  await user.click(row);
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(patches(calls)).toHaveLength(1);
+  });
+  expect(lastValues(calls)).toEqual({ [TOO_DARK]: true });
 });
 
 test('a camera follows the global values until it overrides, and each reset goes back to them', async () => {

@@ -103,9 +103,10 @@ public sealed class LogDatabaseTests
                 "object_links", "object_links_by_b",
                 "objects", "objects_by_camera", "objects_by_event", "objects_by_label", "objects_by_review_item", "objects_open",
                 "review_items", "review_items_by_camera",
+                "seen_kinds",
             ],
             names);
-        Assert.Equal(4, LogDatabase.SchemaVersion);
+        Assert.Equal(5, LogDatabase.SchemaVersion);
     }
 
     [Fact]
@@ -122,7 +123,7 @@ public sealed class LogDatabaseTests
         using LogDatabase database = LogDatabase.Open(path, time, NullLogger.Instance);
 
         Assert.Equal(25L, Scalar(database, "SELECT COUNT(*) FROM events;"));
-        Assert.Equal("4", Scalar(database, "SELECT value FROM meta WHERE key = 'schema_version';"));
+        Assert.Equal("5", Scalar(database, "SELECT value FROM meta WHERE key = 'schema_version';"));
         Assert.Equal(
             ["events_by_camera_type", "events_by_type"],
             Names(database, "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'events' AND name IN ('events_by_type', 'events_by_camera_type') ORDER BY name;"));
@@ -145,7 +146,7 @@ public sealed class LogDatabaseTests
 
         using LogDatabase database = LogDatabase.Open(path, time, NullLogger.Instance);
 
-        Assert.Equal("4", Scalar(database, "SELECT value FROM meta WHERE key = 'schema_version';"));
+        Assert.Equal("5", Scalar(database, "SELECT value FROM meta WHERE key = 'schema_version';"));
         Assert.Equal(3L, Scalar(database, "SELECT COUNT(*) FROM events;"));
         Assert.False(File.Exists(path + ".unusable-" + LogsHarness.Start.ToUnixTimeMilliseconds()));
     }
@@ -163,7 +164,7 @@ public sealed class LogDatabaseTests
 
         using LogDatabase database = LogDatabase.Open(path, time, NullLogger.Instance);
 
-        Assert.Equal("4", Scalar(database, "SELECT value FROM meta WHERE key = 'schema_version';"));
+        Assert.Equal("5", Scalar(database, "SELECT value FROM meta WHERE key = 'schema_version';"));
         Assert.Equal(5L, Scalar(database, "SELECT COUNT(*) FROM events;"));
         Assert.Equal(
             ["events_by_camera_type", "events_by_type", "events_kinds"],

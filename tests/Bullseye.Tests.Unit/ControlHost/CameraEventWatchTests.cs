@@ -44,6 +44,10 @@ public sealed class CameraEventWatchTests
         await Rig.UntilAsync(() => rig.Logs.Open.Open().Count == 1);
         Assert.Equal(CameraEventKinds.Motion, Assert.Single(rig.Logs.Open.Open()).Kind);
 
+        // No event, but the input is noted as seen, so the Event types tree lists it for the gate.
+        Assert.DoesNotContain(rig.Events(), e => e.Kind == CameraEventKinds.IoInput);
+        Assert.Contains((CameraEventSources.ProfileT, CameraEventKinds.IoInput, (string?)"gate"), rig.Seen.Kinds());
+
         Assert.True(rig.Settings.SaveGlobal(RecordInput()).IsSaved);
         camera.Send(Input(false, rig.Now));
         camera.Send(Input(true, rig.Now));
@@ -1310,6 +1314,7 @@ public sealed class CameraEventWatchTests
             Link = new MediaLink(Media, _control, Cameras, Settings, Logs.Time, Logs.Loggers, Meter);
             Paths = new CameraEventPaths(Logs.Time);
             Offsets = new Offsets();
+            Seen = new SeenKindStore(Logs.Database, Logs.Time);
             Watch = new CameraEventWatch(
                 Cameras,
                 Logs.Open,
@@ -1321,7 +1326,8 @@ public sealed class CameraEventWatchTests
                 Logs.Time,
                 Logs.Loggers,
                 Meter,
-                Settings);
+                Settings,
+                Seen);
         }
 
         public LogsHarness Logs { get; }
@@ -1331,6 +1337,8 @@ public sealed class CameraEventWatchTests
         public CameraStore Cameras { get; }
 
         public SettingsStore Settings { get; }
+
+        public SeenKindStore Seen { get; }
 
         public FakeMediaCore Media { get; }
 
