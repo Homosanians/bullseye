@@ -35,6 +35,7 @@ import { DRIFT_MS, SharedClock, TICK_MS } from './gridClock';
 import { useThumbFootage } from './thumbFootage';
 import { PlaybackControls } from './PlaybackControls';
 import { PictureHold, TimeCell, usePlayback, type PlaybackView } from './playback';
+import { recordedChoice, rememberRecordedChoice, wantedRecordedRole } from './recordedQuality';
 import { FALLBACK_FRAME_MS } from './stepping';
 import { useNeighbours } from './useNeighbours';
 import { useIdle } from './useIdle';
@@ -397,9 +398,12 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   }, [held]);
   const heldCoverage = useCallback(() => heldRef.current, []);
   const stagedRoles = openedDevice?.streams.map((stream) => stream.role) ?? [];
-  const wantedRole: StreamRole =
-    (stagedId === null ? undefined : recordedQuality[stagedId]) ??
-    (stagedRoles.includes('main') ? 'main' : 'sub');
+  // The choice is shared with the event and case clip player (recordedQuality.ts).
+  const wantedRole: StreamRole = wantedRecordedRole(
+    stagedId ?? '',
+    stagedRoles,
+    stagedId === null ? undefined : (recordedQuality[stagedId] ?? recordedChoice(stagedId)),
+  );
   const { view: playback, videoRef: recordedRef } = usePlayback({
     device: openedDevice,
     at: stagedAt,
@@ -1345,6 +1349,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                                 onLive: goLive,
                                 range: clipRange,
                                 onQuality: (next) => {
+                                  rememberRecordedChoice(device.id, next);
                                   setRecordedQuality((previous) => ({
                                     ...previous,
                                     [device.id]: next,

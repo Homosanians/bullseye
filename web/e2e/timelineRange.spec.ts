@@ -111,7 +111,7 @@ test('a clip is made by dragging its handles on the scale and added to a case', 
   const toast = page.locator('[data-toasts]').filter({ hasText: 'Added to Range made' });
   await toast.getByRole('link', { name: 'Open the case' }).click();
   await expect(page).toHaveURL(/#\/cases\/range-made$/);
-  await expect(page.getByRole('link', { name: /^Play the clip from Gate/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Play the clip from Gate/ })).toBeVisible();
 });
 
 test('Cancel and Escape put the scale back as it was', async ({ page }) => {

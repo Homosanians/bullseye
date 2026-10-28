@@ -40,7 +40,10 @@ public static class ClipApi
 
     /// <summary>
     /// <c>from</c> and <c>to</c> are times such as 2026-10-13T08:00:00Z, at most <see cref="MaxSpan"/> apart. <c>stream</c> is
-    /// main or sub; without it the main stream is taken, and the sub stream where main kept nothing of the span.
+    /// main or sub; without it the main stream is taken, and the sub stream where main kept nothing readable of the span.
+    /// A span that crosses a change of the camera's picture (resolution or codec) is answered with the part before the change only:
+    /// the file ends there, still 200, and the log says where (one file holds one init). A recording with other tracks than video
+    /// is answered with its video track only.
     /// </summary>
     private static async Task<IResult> DownloadAsync(string id, string? from, string? to, string? stream, HttpContext context, CameraStore cameras, SegmentReader segments, RecordingRelayLimit limit, TimeProvider time, ILoggerFactory loggers)
     {
@@ -71,7 +74,8 @@ public static class ClipApi
         }
 
         HttpResponse response = context.Response;
-        string file = FileName(camera.Name, start, time.LocalTimeZone);
+        // Named again once the stream is chosen; the headers are set when the first byte goes out, after that.
+        string file = FileName(camera.Name, start, time.LocalTimeZone, "main");
         response.OnStarting(() =>
         {
             if (response.StatusCode == StatusCodes.Status200OK)
@@ -97,7 +101,29 @@ public static class ClipApi
 
             string userId = context.SignedInUser()!.Id;
             ControlLog.ClipDownloadStarted(logger, userId, id, chosen, listed.Count);
-            written = await ClipMp4Writer.WriteAsync(id, chosen, listed, start, end, segments, () => response.Body, context.RequestAborted).ConfigureAwait(false);
+            file = FileName(camera.Name, start, time.LocalTimeZone, chosen);
+            ClipMp4Writer.Result result = await ClipMp4Writer.WriteAsync(id, chosen, listed, start, end, segments, (_, _) => ValueTask.FromResult(response.Body), context.RequestAborted).ConfigureAwait(false);
+            if (result.Fragments == 0 && stream is null && chosen == "main")
+            {
+                // Main lists segments but none could be read: the sub stream is tried as it is for an empty listing.
+                chosen = "sub";
+                listed = await segments.ListAsync(id, chosen, start, end, context.RequestAborted).ConfigureAwait(false);
+                ControlLog.ClipDownloadStarted(logger, userId, id, chosen, listed.Count);
+                file = FileName(camera.Name, start, time.LocalTimeZone, chosen);
+                result = await ClipMp4Writer.WriteAsync(id, chosen, listed, start, end, segments, (_, _) => ValueTask.FromResult(response.Body), context.RequestAborted).ConfigureAwait(false);
+            }
+
+            written = result.Fragments;
+            if (result.Rest.Count > 0)
+            {
+                // The file is the span up to the change; it is 200, not a refusal, so the log is where this is told.
+                ControlLog.ClipEndedEarly(logger, id, chosen, Math.Max(0, (end.ToUnixTimeMilliseconds() - result.Rest[0].StartUnixMs) / 1000), result.Rest.Count);
+            }
+
+            if (result.OtherTracks > 0)
+            {
+                ControlLog.ClipTracksLeftOut(logger, id, result.OtherTracks);
+            }
         }
         catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
         {
@@ -134,11 +160,15 @@ public static class ClipApi
         return Results.Empty;
     }
 
-    /// <summary>The camera's name, the day and the time of the start in the box's zone: <c>front-gate-2026-10-13-080000.mp4</c>.</summary>
-    internal static string FileName(string cameraName, DateTimeOffset start, TimeZoneInfo zone)
+    /// <summary>
+    /// The camera's name, the day and the time of the start in the box's zone: <c>front-gate-2026-10-13-080000.mp4</c>; a clip of
+    /// the sub stream says so: <c>front-gate-2026-10-13-080000-sub.mp4</c>.
+    /// </summary>
+    internal static string FileName(string cameraName, DateTimeOffset start, TimeZoneInfo zone, string stream)
     {
         DateTimeOffset local = TimeZoneInfo.ConvertTime(start, zone);
-        return $"{CasesApi.Slug(cameraName)}-{local.ToString("yyyy-MM-dd-HHmmss", CultureInfo.InvariantCulture)}.mp4";
+        string suffix = stream == "sub" ? "-sub" : string.Empty;
+        return $"{CasesApi.Slug(cameraName)}-{local.ToString("yyyy-MM-dd-HHmmss", CultureInfo.InvariantCulture)}{suffix}.mp4";
     }
 
     private static bool TrySpan(string? from, string? to, out DateTimeOffset start, out DateTimeOffset end, out IResult problem)

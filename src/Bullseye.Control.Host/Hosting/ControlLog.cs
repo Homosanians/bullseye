@@ -576,4 +576,11 @@ internal static partial class ControlLog
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The download of a clip of {Camera} stopped ({ErrorType}); the file was cut off and is not whole")]
     public static partial void ClipDownloadBroken(ILogger logger, string camera, string errorType);
+
+    // The camera by its id; the gap is a length, never the times asked for.
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A clip of {Camera} ({Stream}) ends about {ShortSeconds} s before the end asked for: the camera's picture settings changed there, so the {Segments} segments from it on are not in the file")]
+    public static partial void ClipEndedEarly(ILogger logger, string camera, string stream, long shortSeconds, int segments);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A clip of {Camera} holds the video track only: {Tracks} other tracks of the recording were left out")]
+    public static partial void ClipTracksLeftOut(ILogger logger, string camera, int tracks);
 }

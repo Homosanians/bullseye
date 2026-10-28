@@ -6,6 +6,7 @@ import { parseRoute } from '../App';
 import { createApiClient } from '../api/client';
 import { ApiContext } from '../api/context';
 import { createMockControlPlane } from '../api/mock';
+import type { Me } from '../api/types';
 import { FetchBytesContext, LiveSocketContext } from '../video/context';
 import { fakeSockets, fakeSourceClass } from '../video/fakes';
 import { setBoxFormat } from '../time/boxTime';
@@ -14,6 +15,7 @@ import { rangeWords } from './timeline/ClipBar';
 import { ZoneClock } from './zoneClock';
 import { Live } from './Live';
 import { withoutFollow } from './withoutFollow';
+import { ADMIN_ME, AsAdmin } from '../test/asAdmin';
 
 /*
  * The clip range of the one-camera view in Playback: the Clip button (or "Add to case", or I and
@@ -62,20 +64,34 @@ afterEach(() => {
 
 const pending = () => new Promise<ArrayBuffer>(() => undefined);
 
-async function openAt(at = AT) {
+async function openAt(
+  at = AT,
+  /** As an administrator, who may download, with the clip download answered by `clip`. */
+  admin?: { clip: (url: URL, init?: RequestInit) => Promise<Response>; me?: Me },
+) {
   window.location.hash = `#/live/gate?at=${String(at)}`;
   const sockets = fakeSockets();
   vi.stubGlobal('MediaSource', fakeSourceClass().Source);
   const box = createMockControlPlane(NOW);
-  render(
-    <ApiContext value={createApiClient({ fetch: withoutFollow(box.fetch) })}>
+  const fetch = withoutFollow(box.fetch);
+  const ui = (
+    <ApiContext
+      value={createApiClient({
+        fetch: (input, init) => {
+          const url = new URL(input, 'http://box');
+          if (admin && url.pathname.endsWith('/clip')) return admin.clip(url, init);
+          return fetch(input, init);
+        },
+      })}
+    >
       <LiveSocketContext value={sockets.create}>
         <FetchBytesContext value={pending}>
           <LiveRoute />
         </FetchBytesContext>
       </LiveSocketContext>
-    </ApiContext>,
+    </ApiContext>
   );
+  render(admin ? <AsAdmin {...(admin.me ? { me: admin.me } : {})}>{ui}</AsAdmin> : ui);
   const bar = await screen.findByRole('toolbar', { name: 'Controls of Gate' });
   await within(screen.getByRole('figure', { name: 'Gate' })).findByText(/^Playback · /);
   return bar;
@@ -145,6 +161,93 @@ test('the Clip button puts a minute around the playhead on the scale, zoomed in,
   expect(screen.queryByTestId('clip-range')).toBeNull();
   expect(spanOfScale()).toBe(spanBefore);
   expect(Math.abs(Number(scale().getAttribute('data-top')) - topBefore)).toBeLessThan(SECOND);
+});
+
+test('Export video downloads the range as an mp4, is busy meanwhile, and Cancel abandons it', async () => {
+  Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:clip'), revokeObjectURL: vi.fn() });
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+  const asked: { url: URL; signal: AbortSignal | null | undefined }[] = [];
+  let release: (response: Response) => void = () => undefined;
+  const user = userEvent.setup();
+  const bar = await openAt(AT, {
+    clip: (url, init) => {
+      asked.push({ url, signal: init?.signal });
+      return new Promise((resolve) => {
+        release = resolve;
+      });
+    },
+  });
+  await user.click(within(bar).getByRole('button', { name: 'Clip' }));
+  const exportButton = () =>
+    within(clipBar() as HTMLElement).getByRole('button', { name: /^Export/ });
+  expect(exportButton()).toBeEnabled();
+
+  await user.click(exportButton());
+  expect(exportButton()).toHaveAttribute('aria-busy', 'true');
+  expect(exportButton()).toHaveTextContent('Exporting…');
+  const first = asked.at(-1);
+  expect(first?.url.pathname).toBe('/api/v1/devices/gate/clip');
+  expect(Date.parse(first?.url.searchParams.get('from') ?? '')).toBe(AT - 30 * SECOND);
+  expect(Date.parse(first?.url.searchParams.get('to') ?? '')).toBe(AT + 30 * SECOND);
+  // No stream: the server takes main where it has footage, else sub.
+  expect(first?.url.searchParams.get('stream')).toBeNull();
+
+  // Cancel abandons it: nothing is saved when the answer comes late.
+  await user.click(within(clipBar() as HTMLElement).getByRole('button', { name: 'Cancel' }));
+  expect(first?.signal?.aborted).toBe(true);
+  expect(clipBar()).toBeNull();
+
+  await user.click(within(bar).getByRole('button', { name: 'Clip' }));
+  await user.click(exportButton());
+  release(
+    new Response(new Uint8Array([0, 0, 0, 8]), {
+      status: 200,
+      headers: { 'Content-Disposition': 'attachment; filename="gate-2026-10-13-090000.mp4"' },
+    }),
+  );
+  await waitFor(() => {
+    expect(click).toHaveBeenCalledTimes(1);
+  });
+  expect((click.mock.contexts.at(-1) as HTMLAnchorElement).download).toBe(
+    'gate-2026-10-13-090000.mp4',
+  );
+  expect(exportButton()).toHaveTextContent('Export video');
+});
+
+test('Export video is disabled with a reason over 30 minutes', async () => {
+  const user = userEvent.setup();
+  const bar = await openAt(AT, { clip: () => new Promise<Response>(() => undefined) });
+  await user.click(within(bar).getByRole('button', { name: 'Clip' }));
+  for (let step = 0; step < 3; step += 1)
+    await user.click(screen.getByRole('button', { name: 'Zoom out' }));
+  const end = valueOf(endHandle());
+  drag(startHandle(), yOf(AT - 30 * SECOND), 300);
+  expect(end - valueOf(startHandle())).toBeGreaterThan(30 * MINUTE);
+  const exported = within(clipBar() as HTMLElement).getByRole('button', { name: /^Export/ });
+  expect(exported).toBeDisabled();
+  expect(exported.parentElement).toHaveAttribute(
+    'title',
+    expect.stringContaining('at most 30 minutes'),
+  );
+});
+
+test('Export video is disabled with a reason for a user who may not download', async () => {
+  const user = userEvent.setup();
+  const plain = await openAt(AT, {
+    clip: () => new Promise<Response>(() => undefined),
+    me: {
+      ...ADMIN_ME,
+      isAdmin: false,
+      permissions: ADMIN_ME.permissions.filter((each) => each !== 'playbackDownload'),
+    },
+  });
+  await user.click(within(plain).getByRole('button', { name: 'Clip' }));
+  const refused = within(clipBar() as HTMLElement).getByRole('button', { name: /^Export/ });
+  expect(refused).toBeDisabled();
+  expect(refused.parentElement).toHaveAttribute(
+    'title',
+    'You may not download footage of this camera.',
+  );
 });
 
 test('"Add to case" begins a clip too, and Escape cancels it without leaving the view', async () => {

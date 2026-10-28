@@ -561,6 +561,24 @@ button.cardBody:focus-visible {
   color: var(--color-text-primary);
 }
 
+/* The picture, and the mark on it while low quality fills a hole of high quality (as in Playback). */
+.playerPicture {
+  position: relative;
+  min-width: 0;
+}
+
+.playerFill {
+  position: absolute;
+  top: var(--space-2);
+  left: var(--space-2);
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-inverse);
+  color: var(--color-text-on-inverse);
+  font-size: var(--font-size-sm);
+  opacity: 0.85;
+}
+
 .playerVideo,
 .playerNone {
   display: block;

@@ -86,11 +86,11 @@ test('a clip is added from the one-camera view, opened in its case, shared and t
   await expect(page.getByRole('textbox', { name: /^Note for the clip/ })).toHaveValue(
     'Rings the bell',
   );
-  await expect(page.getByRole('link', { name: /^Play the clip from Gate/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Play the clip from Gate/ })).toBeVisible();
   await expectNoSidewaysScroll(page, 'the case page');
   if (touch) {
     for (const target of [
-      page.getByRole('link', { name: /^Play the clip/ }).first(),
+      page.getByRole('button', { name: /^Play the clip/ }).first(),
       page.getByRole('button', { name: /^Remove the clip/ }).first(),
     ]) {
       expect((await boxOf(target)).height).toBeGreaterThanOrEqual(44);
@@ -117,14 +117,27 @@ test('a clip is added from the one-camera view, opened in its case, shared and t
   await expect(link).toHaveCount(0);
 });
 
-test('Play on a clip opens the camera in Playback at its start, and Back returns to the case', async ({
+test('Play on a clip plays it in place over the case, and Open in timeline goes to Playback and Back returns', async ({
   page,
 }) => {
   await page.goto('./#/cases/shed-break-in');
-  const play = page.getByRole('link', { name: /^Play the clip from Shed/ }).first();
+  const play = page.getByRole('button', { name: /^Play the clip from Shed/ }).first();
   await expect(play).toBeVisible();
   await play.click();
 
+  const player = page.getByRole('dialog', { name: 'Shed' });
+  await expect(player).toBeVisible();
+  await expect(player.getByRole('slider', { name: 'Position in the clip' })).toBeVisible();
+  // Still on the case: the player is over it.
+  await expect(page).toHaveURL(/#\/cases\/shed-break-in$/);
+  await expectNoSidewaysScroll(page, 'the clip player over the case');
+
+  // The brackets go to the next clip of the case.
+  await player.getByRole('button', { name: 'Next frame' }).focus();
+  await page.keyboard.press(']');
+  await expect(page.getByRole('dialog', { name: 'Shed' })).toBeVisible();
+
+  await page.getByRole('dialog').getByRole('link', { name: 'Open in timeline' }).click();
   await expect(page).toHaveURL(/#\/live\/shed\?at=\d+$/);
   // The mocked box has no camera `shed` in its device list (mockPhase1b.ts seeds clips for it), so the view itself is not asserted.
   await expect(page.getByRole('textbox', { name: 'Case title' })).toHaveCount(0);
@@ -132,6 +145,50 @@ test('Play on a clip opens the camera in Playback at its start, and Back returns
   await page.goBack();
   await expect(page).toHaveURL(/#\/cases\/shed-break-in$/);
   await expect(page.getByRole('textbox', { name: 'Case title' })).toHaveValue('Shed break-in');
+});
+
+test('Download on a clip saves that clip, of its own stream', async ({ page }) => {
+  await page.goto('./#/cases/shed-break-in');
+  const downloads = page.getByRole('button', { name: /^Download the clip from Shed/ });
+  // The first clip of Shed is HQ, the second LQ: the file of the second says so, as the box names it.
+  const main = page.waitForEvent('download');
+  await downloads.first().click();
+  expect((await main).suggestedFilename()).toMatch(/^shed-.+\d\.mp4$/);
+  const sub = page.waitForEvent('download');
+  await downloads.nth(1).click();
+  expect((await sub).suggestedFilename()).toMatch(/^shed-.+-sub\.mp4$/);
+});
+
+test('the trim bar exports the range as a video', async ({ page }) => {
+  await openPlayback(page);
+  // "Add to case" begins a clip on every width (the Clip button is not on a phone's bar).
+  await bar(page).getByRole('button', { name: 'Add to case' }).click();
+  const clipBar = page.getByRole('group', { name: 'Clip' });
+  await expect(clipBar).toBeVisible();
+  await expectNoSidewaysScroll(page, 'the clip bar with Export');
+  const saved = page.waitForEvent('download');
+  await clipBar.getByRole('button', { name: 'Export video' }).click();
+  expect((await saved).suggestedFilename()).toMatch(/^gate-.+\.mp4$/);
+});
+
+test('at 360 px the case page, its clip player and the clip bar scroll no sideways', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto('./#/cases/shed-break-in');
+  await expect(page.getByRole('button', { name: /^Download the clip/ }).first()).toBeVisible();
+  await expectNoSidewaysScroll(page, 'the case page at 360 px');
+  await page
+    .getByRole('button', { name: /^Play the clip/ })
+    .first()
+    .click();
+  await expect(page.getByRole('slider', { name: 'Position in the clip' })).toBeVisible();
+  await expectNoSidewaysScroll(page, 'the clip player at 360 px');
+
+  await openPlayback(page);
+  await bar(page).getByRole('button', { name: 'Add to case' }).click();
+  await expect(page.getByRole('group', { name: 'Clip' })).toBeVisible();
+  await expectNoSidewaysScroll(page, 'the clip bar at 360 px');
 });
 
 test('the case list opens a case and a case can be made from it', async ({ page }) => {

@@ -10,36 +10,40 @@ import {
   StepBack,
   StepForward,
 } from 'lucide-react';
-import { useContext, useEffect, useRef, useState } from 'react';
-import { ApiError } from '../../api/client';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useApi } from '../../api/context';
 import { usePermissions } from '../../api/permissions';
-import type { EventHit } from '../../api/types';
+import type { Coverage, DeviceStream, EventHit, StreamRole } from '../../api/types';
 import { BottomSheet } from '../../components/BottomSheet';
 import { Button } from '../../components/Button';
 import { Icon } from '../../components/Icon';
 import { Modal } from '../../components/Modal';
+import { SegmentedControl } from '../../components/SegmentedControl';
 import { Select } from '../../components/Select';
 import { Status } from '../../components/Status';
 import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
 import { formatClock } from '../../time/boxTime';
-import type { Span } from '../../video/playbackSchedule';
-import { FetchBytesContext } from '../../video/context';
-import { RecordedPlayer, type PlaybackState } from '../../video/recordedPlayer';
-import { sessionLost } from '../../api/sessionLost';
+import type { PlaybackState } from '../../video/recordedPlayer';
+import { FILL_WORDS } from '../holeFill';
 import { liveHref } from '../liveAddress';
-import { nextFootageOf } from '../nextFootage';
-import { footageOf, frameDurationMs, speedText } from '../stepping';
-import { CLIP_SPEEDS, clipWindowOf, holesIn, readClipSpeed, writeClipSpeed } from './clipWindow';
+import type { LoadedCoverage } from '../nextFootage';
+import { usePlayback, useTime } from '../playback';
+import { rememberRecordedChoice, wantedRecordedRole } from '../recordedQuality';
+import { footageOf, speedText, type PlaybackSpeed } from '../stepping';
+import { useZoneClock } from '../useZoneClock';
+import { MAX_CLIP_MS, useClipDownload } from './clipDownload';
+import {
+  CLIP_SPEEDS,
+  clipWindowOf,
+  holesIn,
+  playWindowOf,
+  readClipSpeed,
+  writeClipSpeed,
+  type PlayWindow,
+} from './clipWindow';
 import { ScrubBar } from './ScrubBar';
-import { accessOf, kindWords, whyNoPlay } from './searchWords';
+import { accessOf, kindWords, whyNoPlay, type ResultAccess } from './searchWords';
 import styles from './search.module.css';
-
-/** The longest clip the server makes (`ClipApi.MaxSpan`). */
-const MAX_CLIP_MS = 30 * 60_000;
-
-/** How long the words of a failed download stay. */
-const FAILED_WORDS_MS = 6000;
 
 const STATE_WORDS: Partial<Record<PlaybackState, string>> = {
   idle: 'Loading…',
@@ -49,89 +53,7 @@ const STATE_WORDS: Partial<Record<PlaybackState, string>> = {
   caughtUp: 'Waiting for footage…',
 };
 
-export interface QuickPlayerProps {
-  hit: EventHit;
-  cameraName: string;
-  /** After the kind: the group of a Bullseye detection ("Bullseye motion"); null for the camera's. */
-  tag: string | null;
-  /** The sub stream's frame rate as the box measured it: one frame step. Null: 40 ms. */
-  frameRate?: number | null;
-  /** The result below this one in the list (older), and the one above it (newer). */
-  previous?: EventHit | null;
-  next?: EventHit | null;
-  /** Opens another result in this player. */
-  onGo?: (hit: EventHit) => void;
-  onClose: () => void;
-}
-
-/**
- * Plays a result: the sub stream of the clip window (the camera's pre-roll before the event to
- * its post-roll after), with a scrub bar of the window, play and pause, a frame back and forward,
- * a jump to the event's start, the speed, the results either side, the clip as an MP4 and the way
- * on to the timeline. A modal on a wide screen, a sheet on a phone. A result that cannot be played
- * (retention removed it, or the user may watch the camera live only) builds no player and says
- * why. Closing stops the player and lets go of it.
- */
-export function QuickPlayer({
-  hit,
-  cameraName,
-  tag,
-  frameRate = null,
-  previous = null,
-  next = null,
-  onGo,
-  onClose,
-}: QuickPlayerProps) {
-  const phone = useMediaQuery(PHONE_QUERY);
-  const body = (
-    <PlayerBody
-      key={hit.event.id}
-      hit={hit}
-      cameraName={cameraName}
-      tag={tag}
-      frameRate={frameRate}
-      previous={previous}
-      next={next}
-      onGo={onGo}
-    />
-  );
-  return phone ? (
-    <BottomSheet title={cameraName} onClose={onClose}>
-      {body}
-    </BottomSheet>
-  ) : (
-    <Modal title={cameraName} size="wide" onClose={onClose}>
-      {body}
-    </Modal>
-  );
-}
-
-type DownloadState = { kind: 'idle' } | { kind: 'busy' } | { kind: 'failed'; words: string };
-
-function downloadWords(error: unknown): string {
-  if (error instanceof ApiError) {
-    if (error.status === 403) return 'You may not download footage of this camera.';
-    if (error.status === 404) return 'No footage was kept of this clip.';
-    if (error.status === 429) return 'Another download is under way. Try again when it ends.';
-    if (error.status === 422) return 'The server will not make a clip of this span.';
-  }
-  return 'The clip could not be downloaded. Try again.';
-}
-
-/** Saves a file the browser holds, as a link with `download` does. */
-function save(blob: Blob, fileName: string): void {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = fileName;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  // The browser has taken the file once the click is handled.
-  setTimeout(() => {
-    URL.revokeObjectURL(url);
-  }, 1000);
-}
+const NO_STREAMS: readonly DeviceStream[] = [];
 
 /** Keys typed into a field are the field's, not the player's. */
 function typing(event: KeyboardEvent): boolean {
@@ -145,32 +67,89 @@ function typing(event: KeyboardEvent): boolean {
   );
 }
 
-function PlayerBody({
+/** The items either side of the one played, and what they are called. */
+export interface PlayerNeighbours {
+  /** "event" or "clip". */
+  noun: string;
+  /** Said after the noun in the tooltips: ", older" for the results of a search. */
+  previousWords?: string;
+  nextWords?: string;
+  onPrevious: (() => void) | null;
+  onNext: (() => void) | null;
+}
+
+export interface ClipPlayerProps {
+  /** The dialog's title: the camera. */
+  title: string;
+  /** A line above the picture (the event's kind), if any. */
+  facts?: ReactNode;
+  cameraId: string | null;
+  /** The camera's streams: which qualities it has, and the frame rate the box measured of each. */
+  streams: readonly DeviceStream[];
+  window: PlayWindow;
+  /** Whether the footage can be played; why not is said in its place. */
+  access: ResultAccess;
+  /** The words of the button that goes to the span's start (the window's without one). */
+  startWords: string;
+  /** The stream Download takes; omitted, main where it has footage of the window, else sub. */
+  downloadStream?: StreamRole;
+  /** Where a download over 30 minutes is to be had instead. */
+  tooLongWords: string;
+  neighbours: PlayerNeighbours;
+  onClose: () => void;
+}
+
+/**
+ * Plays a window of a camera's recording (an event's clip window in Search, a clip of a case),
+ * with a scrub bar of the window, play and pause, a frame back and forward, a jump to the span's
+ * start, the speed, the quality (Auto plays HQ, and LQ over a hole of HQ, as Playback does), the
+ * items either side, the window as an MP4 and the way on to the timeline. A modal on a wide screen,
+ * a sheet on a phone. Footage that cannot be played builds no player and says why. Closing stops
+ * the player and lets go of it.
+ */
+export function ClipPlayer(props: ClipPlayerProps & { playerKey: string }) {
+  const phone = useMediaQuery(PHONE_QUERY);
+  const { playerKey, onClose, title, ...rest } = props;
+  const body = <PlayerBody key={playerKey} title={title} {...rest} />;
+  return phone ? (
+    <BottomSheet title={title} onClose={onClose}>
+      {body}
+    </BottomSheet>
+  ) : (
+    <Modal title={title} size="wide" onClose={onClose}>
+      {body}
+    </Modal>
+  );
+}
+
+export interface QuickPlayerProps {
+  hit: EventHit;
+  cameraName: string;
+  /** After the kind: the group of a Bullseye detection ("Bullseye motion"); null for the camera's. */
+  tag: string | null;
+  /** The camera's streams, with the frame rate the box measured of each. */
+  streams?: readonly DeviceStream[];
+  /** The result below this one in the list (older), and the one above it (newer). */
+  previous?: EventHit | null;
+  next?: EventHit | null;
+  /** Opens another result in this player. */
+  onGo?: (hit: EventHit) => void;
+  onClose: () => void;
+}
+
+/** The player of a search result: its clip window, from the camera's pre-roll before the event to its post-roll after. */
+export function QuickPlayer({
   hit,
   cameraName,
   tag,
-  frameRate,
-  previous,
-  next,
+  streams = NO_STREAMS,
+  previous = null,
+  next = null,
   onGo,
-}: {
-  hit: EventHit;
-  cameraName: string;
-  tag: string | null;
-  frameRate: number | null;
-  previous: EventHit | null;
-  next: EventHit | null;
-  onGo: ((hit: EventHit) => void) | undefined;
-}) {
-  const api = useApi();
-  const { has } = usePermissions();
-  const fetchBytes = useContext(FetchBytesContext);
+  onClose,
+}: QuickPlayerProps) {
   const { event } = hit;
-  const access = accessOf(hit);
-  const playable = access === 'play';
-  const cameraId = event.cameraId;
   const ongoing = event.end === null;
-
   // An event still going on runs up to now: the window grows each second.
   const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
@@ -182,101 +161,83 @@ function PlayerBody({
       clearInterval(timer);
     };
   }, [ongoing]);
-  const clip = clipWindowOf(hit, nowMs);
-  const fromMs = clip.fromMs;
-
-  const video = useRef<HTMLVideoElement>(null);
-  const player = useRef<RecordedPlayer | null>(null);
-  const [state, setState] = useState<{ state: PlaybackState; detail?: string }>({
-    state: 'loading',
-  });
-  const [timeMs, setTimeMs] = useState(fromMs);
-  const timeRef = useRef(fromMs);
-  const [dragMs, setDragMs] = useState<number | null>(null);
-  const [note, setNote] = useState<string | null>(null);
-  const [speed, setSpeedState] = useState(readClipSpeed);
-  const speedRef = useRef(speed);
-  const [footage, setFootage] = useState<Span[] | null>(null);
-  const [download, setDownload] = useState<DownloadState>({ kind: 'idle' });
-  // The download under way. The body is keyed by the event, so closing the player and going to
-  // another event both unmount it, and the request is abandoned.
-  const downloading = useRef<AbortController | null>(null);
-  useEffect(
-    () => () => {
-      downloading.current?.abort();
-    },
-    [],
+  const window = playWindowOf(clipWindowOf(hit, nowMs));
+  return (
+    <ClipPlayer
+      playerKey={event.id}
+      title={cameraName}
+      facts={
+        <>
+          <span>{kindWords(event.kind)}</span>{' '}
+          {tag !== null && <span className={styles.source}>· {tag}</span>}
+        </>
+      }
+      cameraId={event.cameraId}
+      streams={streams}
+      window={window}
+      access={accessOf(hit)}
+      startWords="Go to the event's start"
+      tooLongWords="A clip is at most 30 minutes long. Add a longer span to a case and download the case."
+      neighbours={{
+        noun: 'event',
+        previousWords: ', older',
+        nextWords: ', newer',
+        onPrevious: previous === null ? null : () => onGo?.(previous),
+        onNext: next === null ? null : () => onGo?.(next),
+      }}
+      onClose={onClose}
+    />
   );
-  // A failed download's words stay a while, then go.
-  useEffect(() => {
-    if (download.kind !== 'failed') return;
-    const timer = setTimeout(() => {
-      setDownload({ kind: 'idle' });
-    }, FAILED_WORDS_MS);
-    return () => {
-      clearTimeout(timer);
-    };
-  }, [download]);
+}
 
-  useEffect(() => {
-    const element = video.current;
-    if (!playable || cameraId === null || !element) return;
-    let live = true;
-    const made = new RecordedPlayer({
-      video: element,
-      segments: (from, to) =>
-        api.listSegments(cameraId, {
-          stream: 'sub',
-          from: new Date(from).toISOString(),
-          to: new Date(to).toISOString(),
-        }),
-      nextFootage: nextFootageOf(api, cameraId, 'sub', () => null),
-      url: (segment) => api.segmentUrl(cameraId, 'sub', segment.start),
-      fetchBytes,
-      onState: (next, detail) => {
-        if (live) setState({ state: next, ...(detail === undefined ? {} : { detail }) });
-      },
-      onTime: (ms) => {
-        if (!live) return;
-        timeRef.current = ms;
-        setTimeMs(ms);
-      },
-      onNote: (told) => {
-        if (!live) return;
-        setNote(
-          told.kind === 'later'
-            ? `No footage at the event time. Playing from ${formatClock(told.atMs, { seconds: true })}.`
-            : 'Skipped a gap in the recording.',
-        );
-      },
-      onSessionLost: () => {
-        sessionLost.raise();
-      },
-    });
-    player.current = made;
-    if (speedRef.current !== 1) made.setRate(speedRef.current);
-    void made.seek(fromMs);
-    return () => {
-      live = false;
-      player.current = null;
-      made.stop();
-    };
-  }, [api, fetchBytes, playable, cameraId, fromMs]);
+function PlayerBody({
+  title,
+  facts,
+  cameraId,
+  streams,
+  window: clip,
+  access,
+  startWords,
+  downloadStream,
+  tooLongWords,
+  neighbours,
+}: Omit<ClipPlayerProps, 'onClose'>) {
+  const api = useApi();
+  const { has } = usePermissions();
+  const clock = useZoneClock();
+  const playable = access === 'play' && cameraId !== null;
+  const fromMs = clip.fromMs;
+  const roles = useMemo(() => streams.map((stream) => stream.role), [streams]);
+  const device = useMemo(
+    () => (playable ? { id: cameraId, streams: [...streams] } : null),
+    [playable, cameraId, streams],
+  );
 
-  // The holes of the recording in the window, as the timeline draws them. Asked once: an
-  // ongoing event's last part is being recorded, not missing.
+  // The quality: the one Playback remembers for this camera, else HQ where it has footage.
+  // Streams not known (the device list has not come): HQ is asked for.
+  const [wanted, setWanted] = useState<StreamRole>(() =>
+    wantedRecordedRole(cameraId ?? '', roles.length === 0 ? ['main', 'sub'] : roles),
+  );
+
+  // The coverage of the window, for the holes on the bar and the choice of stream. Asked once:
+  // an ongoing event's last part is being recorded, not missing.
   const coverageTo = useRef(clip.toMs);
+  const [coverage, setCoverage] = useState<Coverage | null>(null);
+  const loaded = useRef<LoadedCoverage | null>(null);
   useEffect(() => {
-    if (!playable || cameraId === null) return;
+    if (!playable) return;
     let live = true;
+    const toMs = coverageTo.current;
     api
       .getCoverage(cameraId, {
         from: new Date(fromMs).toISOString(),
-        to: new Date(coverageTo.current).toISOString(),
+        to: new Date(toMs).toISOString(),
       })
       .then(
-        (coverage) => {
-          if (live) setFootage(footageOf(coverage));
+        (value) => {
+          if (!live) return;
+          loaded.current = { deviceId: cameraId, fromMs, toMs, value };
+          setCoverage(value);
         },
         () => undefined,
       );
@@ -284,88 +245,88 @@ function PlayerBody({
       live = false;
     };
   }, [api, playable, cameraId, fromMs]);
+  const heldCoverage = useCallback(() => loaded.current, []);
 
+  // The moment asked for: the window's start, then wherever the player is sent.
+  const [at, setAt] = useState<number | null>(fromMs);
+  const { view, videoRef } = usePlayback({
+    device,
+    at: playable ? at : null,
+    wanted,
+    coverage: heldCoverage,
+    clock,
+    onAddress: setAt,
+  });
+  const timeMs = useTime(view.time) ?? at ?? fromMs;
+  const [dragMs, setDragMs] = useState<number | null>(null);
+
+  // The speed the browser remembers for clips.
+  const [speed, setSpeedState] = useState(readClipSpeed);
+  const speedSet = useRef(false);
+  useEffect(() => {
+    if (speedSet.current || !playable) return;
+    speedSet.current = true;
+    if (speed !== 1) view.setSpeed(speed as PlaybackSpeed);
+  });
+
+  const download = useClipDownload();
   const reason = whyNoPlay(access);
-  const paused = state.state === 'paused';
+  const state = view.state;
+  const paused = view.paused;
   // A recording this browser cannot play, or that failed, has nothing to pause or step through.
-  const dead = state.state === 'unsupported' || state.state === 'failed';
+  const dead = state === 'unsupported' || state === 'failed';
   const controls = playable && !dead;
   const stateWords =
-    state.state === 'unsupported'
-      ? (state.detail ?? 'This browser cannot play this recording.')
-      : state.state === 'failed'
-        ? (state.detail ?? 'Playback failed.')
-        : (STATE_WORDS[state.state] ?? '');
+    state === 'unsupported'
+      ? (view.detail ?? 'This browser cannot play this recording.')
+      : state === 'failed'
+        ? (view.detail ?? 'Playback failed.')
+        : (STATE_WORDS[state] ?? '');
   const shownMs = dragMs ?? timeMs;
 
   const seek = (ms: number) => {
     setDragMs(null);
-    // The bar moves at once; the picture follows when it has the frame.
-    timeRef.current = ms;
-    setTimeMs(ms);
-    void player.current?.seek(ms);
+    view.seek(ms);
   };
-  const frame = frameDurationMs(frameRate, null);
   const stepFrame = (direction: -1 | 1) => {
-    const current = player.current;
-    if (!controls || !current) return;
-    // A frame is looked at, not played through: pause first, then land on it.
-    if (!current.paused) current.pause();
-    const from = current.pictureTimeMs ?? timeRef.current;
-    seek(from + direction * frame);
+    if (!controls) return;
+    view.stepFrame(direction < 0 ? 'back' : 'forward');
   };
   const setSpeed = (value: number) => {
-    speedRef.current = value;
     setSpeedState(value);
     writeClipSpeed(value);
-    player.current?.setRate(value);
+    view.setSpeed(value as PlaybackSpeed);
   };
-  const go = (to: EventHit | null) => {
-    if (to !== null) onGo?.(to);
+  const setQuality = (role: StreamRole) => {
+    if (cameraId !== null) rememberRecordedChoice(cameraId, role);
+    setWanted(role);
+    view.changeRole(role);
   };
 
-  // The server makes a clip of at most 30 minutes; a longer span (a long event) belongs in a case.
+  // The server makes a clip of at most 30 minutes; a longer span belongs in a case.
   const tooLong = clip.toMs - clip.fromMs > MAX_CLIP_MS;
-  const mayDownload = playable && cameraId !== null && has('playbackDownload') && !tooLong;
+  const mayDownload = playable && has('playbackDownload') && !tooLong;
+  const busy = download.state.kind === 'busy';
   const downloadTitle = !playable
     ? (reason ?? 'There is no footage to download.')
     : !has('playbackDownload')
       ? 'You may not download footage of this camera.'
       : tooLong
-        ? 'A clip is at most 30 minutes long. Add a longer span to a case and download the case.'
-        : download.kind === 'busy'
+        ? tooLongWords
+        : busy
           ? 'Preparing the clip…'
           : 'Download the clip as MP4';
   const startDownload = () => {
-    if (!mayDownload || download.kind === 'busy') return;
-    setDownload({ kind: 'busy' });
-    const controller = new AbortController();
-    downloading.current = controller;
-    api
-      .downloadClip(
-        cameraId,
-        {
-          from: new Date(clip.fromMs).toISOString(),
-          to: new Date(clip.toMs).toISOString(),
-        },
-        controller.signal,
-      )
-      .then(
-        ({ blob, fileName }) => {
-          // Closed, or moved to another event, while the server prepared it: nothing is saved.
-          if (controller.signal.aborted) return;
-          downloading.current = null;
-          save(blob, fileName);
-          setDownload({ kind: 'idle' });
-        },
-        (error: unknown) => {
-          if (controller.signal.aborted) return;
-          downloading.current = null;
-          setDownload({ kind: 'failed', words: downloadWords(error) });
-        },
-      );
+    if (!mayDownload || busy) return;
+    download.start({
+      cameraId,
+      fromMs: clip.fromMs,
+      toMs: clip.toMs,
+      ...(downloadStream === undefined ? {} : { stream: downloadStream }),
+    });
   };
 
+  const { noun, onPrevious, onNext } = neighbours;
   const onKeyDown = (keyEvent: KeyboardEvent) => {
     if (typing(keyEvent) || keyEvent.ctrlKey || keyEvent.metaKey || keyEvent.altKey) return;
     const actions: Record<string, () => void> = {
@@ -376,10 +337,10 @@ function PlayerBody({
         stepFrame(1);
       },
       '[': () => {
-        go(previous);
+        onPrevious?.();
       },
       ']': () => {
-        go(next);
+        onNext?.();
       },
     };
     const action = actions[keyEvent.key];
@@ -406,22 +367,33 @@ function PlayerBody({
   }, []);
 
   const timelineHref = cameraId === null ? null : liveHref(cameraId, Math.round(shownMs));
+  const shownRole = view.role;
+  const twoQualities = roles.includes('main') && roles.includes('sub');
 
   return (
     <div className={styles.player} ref={root}>
-      <p className={styles.playerFacts}>
-        <span>{kindWords(event.kind)}</span>{' '}
-        {tag !== null && <span className={styles.source}>· {tag}</span>}
-      </p>
+      {facts !== undefined && <p className={styles.playerFacts}>{facts}</p>}
       {playable ? (
-        <video
-          ref={video}
-          className={styles.playerVideo}
-          aria-label={`Recording of ${cameraName}`}
-          muted
-          playsInline
-          disableRemotePlayback
-        />
+        <div className={styles.playerPicture}>
+          <video
+            ref={videoRef}
+            className={styles.playerVideo}
+            aria-label={`Recording of ${title}`}
+            muted
+            playsInline
+            disableRemotePlayback
+          />
+          {view.filling && (
+            <span
+              className={styles.playerFill}
+              role="img"
+              aria-label={FILL_WORDS}
+              title={FILL_WORDS}
+            >
+              LQ
+            </span>
+          )}
+        </div>
       ) : (
         <div className={styles.playerNone} />
       )}
@@ -430,10 +402,10 @@ function PlayerBody({
         <ScrubBar
           clip={clip}
           valueMs={shownMs}
-          holes={holesIn(clip, footage)}
+          holes={holesIn(clip, coverage === null ? null : footageOf(coverage))}
           onPreview={(ms) => {
             setDragMs(ms);
-            void player.current?.previewSeek(ms);
+            view.preview(ms);
           }}
           onSeek={seek}
         />
@@ -441,7 +413,7 @@ function PlayerBody({
       {playable ? (
         <>
           <Status className={styles.message}>
-            {`${stateWords}${note === null ? '' : ` ${note}`}`.trim() || null}
+            {`${stateWords}${view.note === null ? '' : ` ${view.note}`}`.trim() || null}
           </Status>
           <p className={styles.playerTime}>
             <time dateTime={new Date(shownMs).toISOString()}>
@@ -460,10 +432,7 @@ function PlayerBody({
             disabled={!controls}
             aria-label={controls && !paused ? 'Pause' : 'Play'}
             title={controls && !paused ? 'Pause' : 'Play'}
-            onClick={() => {
-              if (paused) player.current?.resume();
-              else player.current?.pause();
-            }}
+            onClick={view.togglePause}
           >
             <Icon icon={controls && !paused ? Pause : Play} />
           </Button>
@@ -492,10 +461,10 @@ function PlayerBody({
           <Button
             className={styles.playerIcon}
             disabled={!controls}
-            aria-label="Go to the event's start"
-            title="Go to the event's start"
+            aria-label={startWords}
+            title={startWords}
             onClick={() => {
-              seek(clip.eventStartMs);
+              seek(clip.span?.startMs ?? clip.fromMs);
             }}
           >
             <Icon icon={SkipBack} />
@@ -512,26 +481,38 @@ function PlayerBody({
               }}
             />
           </div>
+          {playable && twoQualities && (
+            <SegmentedControl
+              label="Picture quality"
+              variant="track"
+              options={[
+                { value: 'sub', label: 'LQ', ariaLabel: 'Low quality (sub stream)' },
+                { value: 'main', label: 'HQ', ariaLabel: 'High quality (main stream)' },
+              ]}
+              value={shownRole}
+              onChange={setQuality}
+            />
+          )}
         </div>
         <div className={styles.playerGroup}>
           <Button
             className={styles.playerIcon}
-            disabled={previous === null}
-            aria-label="Previous event"
-            title="Previous event, older ([)"
+            disabled={onPrevious === null}
+            aria-label={`Previous ${noun}`}
+            title={`Previous ${noun}${neighbours.previousWords ?? ''} ([)`}
             onClick={() => {
-              go(previous);
+              onPrevious?.();
             }}
           >
             <Icon icon={ChevronLeft} />
           </Button>
           <Button
             className={styles.playerIcon}
-            disabled={next === null}
-            aria-label="Next event"
-            title="Next event, newer (])"
+            disabled={onNext === null}
+            aria-label={`Next ${noun}`}
+            title={`Next ${noun}${neighbours.nextWords ?? ''} (])`}
             onClick={() => {
-              go(next);
+              onNext?.();
             }}
           >
             <Icon icon={ChevronRight} />
@@ -541,13 +522,13 @@ function PlayerBody({
             <Button
               className={styles.playerIcon}
               disabled={!mayDownload}
-              aria-label={download.kind === 'busy' ? 'Preparing the clip' : 'Download clip'}
-              aria-busy={download.kind === 'busy' || undefined}
+              aria-label={busy ? 'Preparing the clip' : 'Download clip'}
+              aria-busy={busy || undefined}
               onClick={startDownload}
             >
               <Icon
-                icon={download.kind === 'busy' ? LoaderCircle : Download}
-                className={download.kind === 'busy' ? styles.spinning : undefined}
+                icon={busy ? LoaderCircle : Download}
+                className={busy ? styles.spinning : undefined}
               />
             </Button>
           </span>
@@ -564,7 +545,7 @@ function PlayerBody({
         </div>
       </div>
       <Status className={styles.message}>
-        {download.kind === 'failed' ? download.words : null}
+        {download.state.kind === 'failed' ? download.state.words : null}
       </Status>
       {access === 'live-only' && cameraId !== null && (
         <div className={styles.playerLinks}>
