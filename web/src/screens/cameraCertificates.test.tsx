@@ -15,7 +15,11 @@ import { parseRoute } from '../navigation';
 import { AdoptModal, MULTICAST_OFF, NETWORK_SCAN_NO_RANGE } from './AdoptModal';
 import { fingerprintLines } from './CertificateFacts';
 import { Devices } from './Devices';
-import { CERTIFICATE_CHANGED, CERTIFICATE_REFUSED } from './devices/DeviceOverview';
+import {
+  CERTIFICATE_CHANGED,
+  CERTIFICATE_CHANGED_REQUIRE_TRUSTED,
+  CERTIFICATE_REFUSED,
+} from './devices/DeviceOverview';
 import { Settings } from './Settings';
 
 /*
@@ -389,7 +393,7 @@ test('a camera that changed its certificate again meanwhile shows the newer one,
   expect(sent.at(-1)?.body).toBe(JSON.stringify({ sha256: THIRD.sha256 }));
 });
 
-test('a camera that requires a trusted certificate refuses a re-trust and says what can be changed', async () => {
+test('under require-trusted the panel offers no trust of the new certificate', async () => {
   const box = createMockControlPlane();
   box.changeDeviceCertificate('gate');
   const { client } = recorder(box);
@@ -398,8 +402,29 @@ test('a camera that requires a trusted certificate refuses a re-trust and says w
     values: { 'cameras.tls_trust': 'require_trusted' },
     revision: own.revision,
   });
+  const { panel } = await openGate(box);
+
+  expect(await within(panel).findByText(CERTIFICATE_CHANGED_REQUIRE_TRUSTED)).toBeVisible();
+  expect(panel).toHaveTextContent('accepts only certificates the server already trusts');
+  expect(within(panel).queryByText(CERTIFICATE_CHANGED)).not.toBeInTheDocument();
+  expect(
+    within(panel).queryByRole('button', { name: 'Trust the new certificate' }),
+  ).not.toBeInTheDocument();
+});
+
+test('a re-trust the server refuses for require-trusted says what can be changed', async () => {
+  const box = createMockControlPlane();
+  box.changeDeviceCertificate('gate');
   const { user, panel } = await openGate(box);
-  await user.click(await within(panel).findByRole('button', { name: 'Trust the new certificate' }));
+  const button = await within(panel).findByRole('button', { name: 'Trust the new certificate' });
+  // Set elsewhere after the panel read the camera's settings.
+  const { client } = recorder(box);
+  const own = await client.getCameraSettings('gate');
+  await client.updateCameraSettings('gate', {
+    values: { 'cameras.tls_trust': 'require_trusted' },
+    revision: own.revision,
+  });
+  await user.click(button);
   const dialog = screen.getByRole('dialog', { name: 'Trust the new certificate?' });
   await user.click(within(dialog).getByRole('button', { name: 'Trust the new certificate' }));
 
