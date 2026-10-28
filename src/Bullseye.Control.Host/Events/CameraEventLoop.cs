@@ -118,6 +118,13 @@ internal sealed class CameraEventLoop(
     private readonly HashSet<(string Source, string Kind, string Key)> _touched = [];
     private readonly AlternateOccurrences _alternates = new();
 
+    // The state events the longest-event limit ended whose camera has not said off since (by source, kind and event key): their on opens
+    // nothing. Kept by this loop only, so it goes with a camera removed; a restart starts without, and a still-on camera gets a fresh event.
+    private readonly HashSet<(string Source, string Kind, string Key)> _capped = [];
+
+    // When the next open state event reaches the limit, if any: a pull does not wait past it.
+    private DateTimeOffset? _nextLimit;
+
     // Whether the notification in hand is of a type the settings record: set at each, cleared by the gate (Recorded).
     private bool _recorded = true;
 
@@ -292,6 +299,9 @@ internal sealed class CameraEventLoop(
                 && !(e.Data.TryGetValue(OpenEvents.KeyName, out string? held) && _folder.IsOpen(e.Source, e.Kind, held))),
         ];
         bool staleEnded = stale.Count == 0;
+
+        // The events the limit ended are confirmed by this subscription the same way, at the same time (ForgetUnconfirmedCuts).
+        bool cutsConfirmed = _capped.Count == 0;
         bool restartSession = !_restartHandled;
         bool first = true;
         int pulls = 0;
@@ -329,6 +339,11 @@ internal sealed class CameraEventLoop(
                 if (_folder.NextEnd is { } nextEnd)
                 {
                     timeout = Shortest(timeout, nextEnd - asked);
+                }
+
+                if (_nextLimit is { } limitAt)
+                {
+                    timeout = Shortest(timeout, limitAt - asked);
                 }
 
                 // The wait for the answer is measured from the full pull timeout, not from this pull's shortened one: a camera (Hikvision) that
@@ -387,6 +402,12 @@ internal sealed class CameraEventLoop(
                     EndStale(stale, heardBefore);
                 }
 
+                if (!cutsConfirmed && (result.Notifications.Count > 0 || arrival - subscribedAt >= options.StaleAfter))
+                {
+                    cutsConfirmed = true;
+                    ForgetUnconfirmedCuts();
+                }
+
                 if (unreadable > 0)
                 {
                     dropped.Add(unreadable, new KeyValuePair<string, object?>("camera", camera.Id));
@@ -394,6 +415,7 @@ internal sealed class CameraEventLoop(
                 }
 
                 EndQuietPulses(arrival);
+                EndLongEvents(arrival, staleEnded ? null : stale);
                 _heardAt = arrival;
                 if (arrival - _heardNoted >= options.HeardEvery)
                 {
@@ -465,7 +487,14 @@ internal sealed class CameraEventLoop(
                 end = heard;
             }
 
-            if (events.Close(open.Source, open.Kind, camera.Id, key, end) is not null)
+            // Nor later than the longest-event limit allows: the box was not there to end it in time.
+            TimeSpan limit = recording.MaxDuration();
+            if (end - open.StartUtc > limit && Cut(open, key, limit))
+            {
+                _alternates.ForgetKey(key);
+                ended++;
+            }
+            else if (events.Close(open.Source, open.Kind, camera.Id, key, end) is not null)
             {
                 _alternates.ForgetKey(key);
                 ended++;
@@ -483,6 +512,81 @@ internal sealed class CameraEventLoop(
         foreach (PulseAction action in _folder.Advance(now))
         {
             events.Close(action.Source, action.Kind, camera.Id, action.Key, action.At);
+        }
+    }
+
+    // A state event the camera ends (off or Deleted): at the camera's time, or at its start plus the limit when that came first (the off was
+    // heard after the limit ran out, before the loop's tick ended it). Either way the next on is a new event.
+    private void EndState((string Source, string Kind, string Key) id, DateTimeOffset at)
+    {
+        _capped.Remove(id);
+        TimeSpan limit = recording.MaxDuration();
+        if (events.Find(id.Source, id.Kind, camera.Id, id.Key) is { } open && at - open.StartUtc > limit)
+        {
+            Cut(open, id.Key, limit);
+            return;
+        }
+
+        events.Close(id.Source, id.Kind, camera.Id, id.Key, at);
+    }
+
+    // The loop's tick for the longest-event limit (events.max_duration), after each pull: a state event of this camera open that long is
+    // ended at its start plus the limit, and waits for the camera's off (_capped). A pull never waits past the next such end (_nextLimit),
+    // so a silent camera's event ends on time too. An event the pulse folder holds ends by its own timeout, and one left by an earlier run
+    // or subscription that this one has not yet confirmed (unconfirmed) is the stale sweep's.
+    private void EndLongEvents(DateTimeOffset now, List<BoxEvent>? unconfirmed)
+    {
+        TimeSpan limit = recording.MaxDuration();
+        DateTimeOffset? next = null;
+        foreach (BoxEvent open in events.Open())
+        {
+            if (open.CameraId != camera.Id
+                || !CameraEventSources.IsKnown(open.Source)
+                || !open.Data.TryGetValue(OpenEvents.KeyName, out string? key)
+                || _folder.IsOpen(open.Source, open.Kind, key)
+                || (unconfirmed is not null && unconfirmed.Any(e => e.Id == open.Id)))
+            {
+                continue;
+            }
+
+            DateTimeOffset end = open.StartUtc + limit;
+            if (end > now)
+            {
+                next = next is { } sooner && sooner <= end ? sooner : end;
+            }
+            else if (Cut(open, key, limit))
+            {
+                _capped.Add((open.Source, open.Kind, key));
+            }
+        }
+
+        _nextLimit = next;
+    }
+
+    // Ends an open event at its start plus the limit, and says so in its data (CameraEventData.Ended).
+    private bool Cut(BoxEvent open, string key, TimeSpan limit)
+    {
+        events.Note(open.Source, open.Kind, camera.Id, key, CameraEventData.Ended, CameraEventData.EndedByLimit);
+        if (events.Close(open.Source, open.Kind, camera.Id, key, open.StartUtc + limit) is null)
+        {
+            return false;
+        }
+
+        string words = CameraEventKinds.PlainWords(open.Kind);
+        int minutes = (int)Math.Round(limit.TotalMinutes);
+        ControlLog.CameraEventCapped(logger, camera.Id, words, minutes);
+        return true;
+    }
+
+    // A new subscription has heard what the camera says is still on: an event the limit ended whose on it did not confirm went off while
+    // the box could not hear it, as the stale sweep reasons, so its next on is a new event. One it confirmed stays ended and quiet.
+    private void ForgetUnconfirmedCuts()
+    {
+        _alternates.DropUnconfirmed();
+        foreach ((string Source, string Kind, string Key) id in _capped.Where(id => !_touched.Contains(id)).ToList())
+        {
+            _capped.Remove(id);
+            _alternates.ForgetKey(id.Key);
         }
     }
 
@@ -527,15 +631,19 @@ internal sealed class CameraEventLoop(
     // a new subscription confirms); on with nothing open is a new one, from the camera's time for a Changed and from when the box heard it for
     // an Initialized (the camera says it is on now, not when it began). Off and Deleted end it. The topics of a group of alternates are one
     // event between them (AlternateOccurrences).
+    // An event open for events.max_duration is ended by the loop at its start plus that (EndLongEvents) and kept in _capped: the camera's
+    // on that goes on (a Changed to the same value, an Initialized at a new subscription) opens nothing, and its off clears it, so that the
+    // next on is a new event.
     private bool HandleState(TopicRule rule, CameraNotification notification, string key, DateTimeOffset at, DateTimeOffset arrival, CameraEventTime stamped)
     {
         string? group = rule.Alternates;
         string eventKey = group is null ? key : AlternateOccurrences.KeyOf(group);
+        var id = (rule.Source, rule.Kind, eventKey);
         if (notification.Operation == PropertyOperation.Deleted)
         {
             if (group is null || _alternates.Off(group, key))
             {
-                events.Close(rule.Source, rule.Kind, camera.Id, eventKey, at);
+                EndState(id, at);
             }
 
             return true;
@@ -550,14 +658,14 @@ internal sealed class CameraEventLoop(
         {
             if (group is null || _alternates.Off(group, key))
             {
-                events.Close(rule.Source, rule.Kind, camera.Id, eventKey, at);
+                EndState(id, at);
             }
 
             return true;
         }
 
-        _touched.Add((rule.Source, rule.Kind, eventKey));
-        if (group is null || _alternates.On(group, key))
+        _touched.Add(id);
+        if ((group is null || _alternates.On(group, key)) && !_capped.Contains(id))
         {
             // A type switched off makes no event. The alternates still count this topic as on, so that its off finds its pair, and one
             // that was open before the type was switched off still ends when the camera says so.

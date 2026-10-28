@@ -9318,6 +9318,12 @@
           },
           "message": {
             "type": "string"
+          },
+          "ended": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

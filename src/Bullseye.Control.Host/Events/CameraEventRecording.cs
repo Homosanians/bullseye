@@ -22,6 +22,7 @@ namespace Bullseye.Control.Host.Events;
 internal sealed class CameraEventRecording(SettingsStore? settings, string cameraId, ILogger logger, SeenKindStore? seen = null)
 {
     private IReadOnlyDictionary<string, bool>? _entries;
+    private TimeSpan _maxDuration = BuiltInDefaults.Settings.MaxEventDuration;
     private long _generation;
     private bool _failing;
     private bool _seenFailing;
@@ -45,11 +46,32 @@ internal sealed class CameraEventRecording(SettingsStore? settings, string camer
         return false;
     }
 
+    /// <summary>
+    /// The camera's <c>events.max_duration</c>: how long one of its state events may stay open before its loop ends it. Read with the
+    /// event types, at the same generation: the default with no settings store, and the last value read while the settings cannot be read.
+    /// </summary>
+    public TimeSpan MaxDuration()
+    {
+        Refresh();
+        return _maxDuration;
+    }
+
     private bool Resolve(string source, string kind)
     {
         if (settings is null)
         {
             return EventRecordPaths.DefaultOf(EventRecordPaths.Of(source, kind));
+        }
+
+        return !Refresh() || _entries is null || EventRecordPaths.Records(_entries, source, kind);
+    }
+
+    // Reads the camera's settings again when a save has moved the generation. False when they cannot be read: every type is then recorded.
+    private bool Refresh()
+    {
+        if (settings is null)
+        {
+            return true;
         }
 
         // The generation is read before the settings, so a save that lands between the two is read again next time.
@@ -59,7 +81,9 @@ internal sealed class CameraEventRecording(SettingsStore? settings, string camer
             try
             {
                 Reads++;
-                _entries = settings.Resolve(cameraId).Settings.EventRecording;
+                EffectiveSettings resolved = settings.Resolve(cameraId).Settings;
+                _entries = resolved.EventRecording;
+                _maxDuration = resolved.MaxEventDuration;
                 _generation = generation;
                 _failing = false;
             }
@@ -72,11 +96,11 @@ internal sealed class CameraEventRecording(SettingsStore? settings, string camer
                     ControlLog.CameraEventRecordingUnreadable(logger, cameraId, error.GetType().Name);
                 }
 
-                return true;
+                return false;
             }
         }
 
-        return EventRecordPaths.Records(_entries, source, kind);
+        return true;
     }
 
     // Only a path that can be set is noted: a camera's status reports are always recorded and never listed.

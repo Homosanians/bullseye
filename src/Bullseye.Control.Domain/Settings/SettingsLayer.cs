@@ -437,6 +437,7 @@ public sealed record EffectiveSettings
 /// <list type="bullet">
 /// <item>Silence timeouts, 20 s: the media host's own default, copied.</item>
 /// <item>Hold window, 10 minutes: the coordinator's ruling; the spec lists it as open.</item>
+/// <item>Longest camera event, 10 minutes: the owner's decision of 2026-10-28.</item>
 /// <item>Unknown faces, 14 days: the coordinator's ruling.</item>
 /// <item>Face recognition, off: a project decision, "off by default, switched on per camera".</item>
 /// <item>Jurisdiction, "none": no preset until one is picked.</item>
