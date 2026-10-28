@@ -280,6 +280,97 @@ public sealed class ClipApiTests
     }
 
     [Fact]
+    public async Task A_span_across_a_change_of_codec_gives_the_part_before_it_and_logs_where_the_clip_ends_once()
+    {
+        await using ControlHostFixture host = await CasesApiTests.HostAsync();
+        Serve(host);
+        long changeAt = Noon.AddSeconds(10).ToUnixTimeMilliseconds();
+        host.Media.Segment = (_, _, start, _) => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new ByteArrayContent(Segment(start, codec: start >= changeAt ? VideoCodec.H265 : VideoCodec.H264)),
+        };
+
+        using HttpResponseMessage response = await host.Client.GetAsync($"api/v1/devices/gate/clip?{Query(Noon, Noon.AddSeconds(30))}");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        RegularMp4 clip = RegularMp4.Read(await response.Content.ReadAsByteArrayAsync());
+        Assert.Equal(["ftyp", .. Enumerable.Repeat("mdat", 10), "moov"], clip.TopLevel);
+        Assert.Equal("avc1", clip.SampleEntry);
+        Assert.Single(host.Logs.Lines, line => line.Message.Contains("ends about 20 s before the end asked for", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task An_init_with_an_audio_track_before_the_video_gives_the_video_track_only_and_logs_it_once()
+    {
+        await using ControlHostFixture host = await CasesApiTests.HostAsync();
+        Serve(host, segments: 1);
+        host.Media.Segment = (_, _, start, _) => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(WithAudioTrackFirst(Segment(start))) };
+
+        using HttpResponseMessage response = await host.Client.GetAsync($"api/v1/devices/gate/clip?{Query(Noon, Noon.AddSeconds(10))}");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        byte[] bytes = await response.Content.ReadAsByteArrayAsync();
+        RegularMp4 clip = RegularMp4.Read(bytes);
+        Assert.Equal(["ftyp", .. Enumerable.Repeat("mdat", 10), "moov"], clip.TopLevel);
+        Assert.Equal("avc1", clip.SampleEntry);
+        Assert.Equal(250, clip.Sizes.Count);
+        Assert.Equal(1, CountOf(bytes, "trak"));
+        Assert.Single(host.Logs.Lines, line => line.Message.Contains("video track only: 1 other tracks", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Main_segments_that_are_listed_but_cannot_be_read_fall_back_to_the_sub_stream_unless_main_was_asked_for()
+    {
+        await using ControlHostFixture host = await CasesApiTests.HostAsync();
+        Serve(host, role: Wire.StreamRole.Sub);
+        Func<Wire.SegmentsRequest, Wire.SegmentsReply> listSub = host.Media.Segments;
+        host.Media.Segments = request => listSub(new Wire.SegmentsRequest { CameraId = request.CameraId, Role = Wire.StreamRole.Sub, FromUnixMs = request.FromUnixMs, ToUnixMs = request.ToUnixMs });
+        host.Media.Segment = (_, stream, start, _) => stream == "sub"
+            ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Segment(start)) }
+            : new HttpResponseMessage(HttpStatusCode.NotFound);
+
+        using HttpResponseMessage fallback = await host.Client.GetAsync($"api/v1/devices/gate/clip?{Query(Noon, Noon.AddSeconds(10))}");
+        using HttpResponseMessage explicitMain = await host.Client.GetAsync($"api/v1/devices/gate/clip?{Query(Noon, Noon.AddSeconds(10))}&stream=main");
+
+        Assert.Equal(HttpStatusCode.OK, fallback.StatusCode);
+        Assert.EndsWith("-sub.mp4", fallback.Content.Headers.ContentDisposition?.FileName?.Trim('"'), StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.NotFound, explicitMain.StatusCode);
+    }
+
+    /// <summary>The init of a segment with a copy of its trak put before it, as an audio track (id 2, handler soun).</summary>
+    private static byte[] WithAudioTrackFirst(byte[] segment)
+    {
+        int moov = IndexOf(segment, "moov", 0) - 4;
+        int trak = IndexOf(segment, "trak", moov) - 4;
+        int trakSize = (int)System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(segment.AsSpan(trak));
+        byte[] copy = segment[trak..(trak + trakSize)];
+        int tkhd = IndexOf(copy, "tkhd", 0);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(copy.AsSpan(tkhd + 4 + 4 + (copy[tkhd + 4] == 1 ? 16 : 8)), 2);
+        int hdlr = IndexOf(copy, "hdlr", 0);
+        System.Text.Encoding.ASCII.GetBytes("soun").CopyTo(copy, hdlr + 12);
+        byte[] result = [.. segment[..trak], .. copy, .. segment[trak..]];
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(result.AsSpan(moov), (uint)(System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(segment.AsSpan(moov)) + trakSize));
+        return result;
+    }
+
+    private static int IndexOf(byte[] data, string name, int from) => data.AsSpan(from).IndexOf(System.Text.Encoding.ASCII.GetBytes(name)) + from;
+
+    private static int CountOf(byte[] data, string name)
+    {
+        ReadOnlySpan<byte> needle = System.Text.Encoding.ASCII.GetBytes(name);
+        int count = 0;
+        for (int at = 0; at <= data.Length - needle.Length; at++)
+        {
+            if (data.AsSpan(at, needle.Length).SequenceEqual(needle))
+            {
+                count++;
+            }
+        }
+
+        return count;
+    }
+
+    [Fact]
     public async Task A_media_core_that_gives_up_on_its_own_deadline_answers_503_not_500()
     {
         await using ControlHostFixture host = await CasesApiTests.HostAsync();

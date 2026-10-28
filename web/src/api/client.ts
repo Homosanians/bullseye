@@ -348,12 +348,9 @@ export interface ApiClient {
   caseDownloadUrl(caseId: string): string;
   /**
    * A span of a camera's footage as one MP4 (`GET devices/{id}/clip`, at most 30 minutes): the
-   * file and the name the server gave it. ApiError 403 without the Playback download permission,
-   * 404 when nothing was kept of the span, 422 for a span the server will not make.
-   */
-  /**
-   * One span of a camera as an MP4, at most 30 minutes. Without `stream` the server takes the
-   * main stream, and the sub stream where main kept nothing of the span.
+   * file and the name the server gave it. Without `stream` the server takes the main stream, and
+   * the sub stream where main kept nothing of the span. ApiError 403 without the Playback download
+   * permission, 404 when nothing was kept of the span, 422 for a span the server will not make.
    */
   downloadClip(
     deviceId: string,

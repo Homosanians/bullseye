@@ -22,7 +22,7 @@ namespace Bullseye.Control.Host.Cases;
 /// <para>
 /// A segment whose init differs from the first (the camera's resolution or codec changed) ends the file there; the segments
 /// from it on are given back, for another file. A fragment whose mdat is not whole (the end of a segment still being written) is
-/// left out. Recordings have one video track; an init with more tracks is not taken.
+/// left out. Only the video track is written: the other tracks of an init (audio) are left out until the audio phase, and the result says how many.
 /// </para>
 /// </summary>
 public static class ClipMp4Writer
@@ -44,7 +44,8 @@ public static class ClipMp4Writer
     /// <param name="Fragments">The fragments written; 0 when the span holds no footage, and nothing was written.</param>
     /// <param name="Samples">The frames written.</param>
     /// <param name="Rest">The segments from the first whose init differs on, in order; empty when the span was written whole.</param>
-    public sealed record Result(int Fragments, int Samples, IReadOnlyList<Wire.Segment> Rest);
+    /// <param name="OtherTracks">The tracks of the init besides the video track, which were left out.</param>
+    public sealed record Result(int Fragments, int Samples, IReadOnlyList<Wire.Segment> Rest, int OtherTracks = 0);
 
     /// <summary>
     /// Writes the clip of <paramref name="from"/> to <paramref name="to"/> to the stream <paramref name="output"/> gives. The
@@ -100,7 +101,7 @@ public static class ClipMp4Writer
         }
 
         await clip.FinishAsync(cancellation).ConfigureAwait(false);
-        return new Result(clip.Fragments, clip.Samples, ordered[index..]);
+        return new Result(clip.Fragments, clip.Samples, ordered[index..], clip.OtherTracks);
     }
 
     private static uint FourCc(string name) => BinaryPrimitives.ReadUInt32BigEndian(System.Text.Encoding.ASCII.GetBytes(name));
@@ -130,6 +131,9 @@ public static class ClipMp4Writer
         private long _endTicks = long.MinValue;
 
         public int Fragments { get; private set; }
+
+        /// <summary>The tracks of the init besides the video track; 0 until an init is taken.</summary>
+        public int OtherTracks => _init is null ? 0 : _track.OtherTracks;
 
         public int Samples => _tables.Count;
 
@@ -328,17 +332,48 @@ public static class ClipMp4Writer
         return w.ToArray();
     }
 
-    /// <summary>The one track of an init: its id, its timescale, the movie's, and the defaults its trex gives fragments.</summary>
-    private readonly record struct Track(uint Id, uint Timescale, uint MovieTimescale, uint DefaultDuration, uint DefaultSize, uint DefaultFlags)
+    /// <summary>
+    /// The video track of an init: its id, its timescale, the movie's, the defaults its trex gives fragments, where its trak box
+    /// starts in the moov, and how many other tracks the init holds (left out of the clip).
+    /// </summary>
+    private readonly record struct Track(uint Id, uint Timescale, uint MovieTimescale, uint DefaultDuration, uint DefaultSize, uint DefaultFlags, int BoxStart, int OtherTracks)
     {
         public static Track? Of(ReadOnlySpan<byte> moov)
         {
             uint trak = FourCc("trak");
-            if (Children(moov, 8, moov.Length).Count(child => child.Type == trak) != 1
-                || Find(moov, 8, moov.Length, ["mvhd"]) is not { } mvhd
-                || Find(moov, 8, moov.Length, ["trak", "tkhd"]) is not { } tkhd
-                || Find(moov, 8, moov.Length, ["trak", "mdia", "mdhd"]) is not { } mdhd
-                || Find(moov, 8, moov.Length, ["trak", "mdia", "minf", "stbl", "stsd"]) is null)
+            List<(uint Type, int Start, int Length, int HeaderSize)> traks = Children(moov, 8, moov.Length).FindAll(child => child.Type == trak);
+            if (traks.Count == 0 || Find(moov, 8, moov.Length, ["mvhd"]) is not { } mvhd)
+            {
+                return null;
+            }
+
+            // The video one; a lone track is taken as it is.
+            (uint Type, int Start, int Length, int HeaderSize) chosen = traks[0];
+            if (traks.Count > 1)
+            {
+                int video = -1;
+                for (int each = 0; each < traks.Count && video < 0; each++)
+                {
+                    if (Find(moov, traks[each].Start + traks[each].HeaderSize, traks[each].Start + traks[each].Length, ["mdia", "hdlr"]) is { Length: >= 20 } hdlr
+                        && BinaryPrimitives.ReadUInt32BigEndian(moov[(hdlr.Start + 16)..]) == FourCc("vide"))
+                    {
+                        video = each;
+                    }
+                }
+
+                if (video < 0)
+                {
+                    return null;
+                }
+
+                chosen = traks[video];
+            }
+
+            int from = chosen.Start + chosen.HeaderSize;
+            int to = chosen.Start + chosen.Length;
+            if (Find(moov, from, to, ["tkhd"]) is not { } tkhd
+                || Find(moov, from, to, ["mdia", "mdhd"]) is not { } mdhd
+                || Find(moov, from, to, ["mdia", "minf", "stbl", "stsd"]) is null)
             {
                 return null;
             }
@@ -356,15 +391,22 @@ public static class ClipMp4Writer
             uint duration = 0;
             uint size = 0;
             uint flags = 0;
-            if (Find(moov, 8, moov.Length, ["mvex", "trex"]) is { } trex && trex.Length >= 32
-                && BinaryPrimitives.ReadUInt32BigEndian(moov[(trex.Start + 12)..]) == id)
+            if (Find(moov, 8, moov.Length, ["mvex"]) is { } mvex)
             {
-                duration = BinaryPrimitives.ReadUInt32BigEndian(moov[(trex.Start + 20)..]);
-                size = BinaryPrimitives.ReadUInt32BigEndian(moov[(trex.Start + 24)..]);
-                flags = BinaryPrimitives.ReadUInt32BigEndian(moov[(trex.Start + 28)..]);
+                uint trexType = FourCc("trex");
+                foreach ((uint type, int start, int length, _) in Children(moov, mvex.Start + 8, mvex.Start + mvex.Length))
+                {
+                    if (type == trexType && length >= 32 && BinaryPrimitives.ReadUInt32BigEndian(moov[(start + 12)..]) == id)
+                    {
+                        duration = BinaryPrimitives.ReadUInt32BigEndian(moov[(start + 20)..]);
+                        size = BinaryPrimitives.ReadUInt32BigEndian(moov[(start + 24)..]);
+                        flags = BinaryPrimitives.ReadUInt32BigEndian(moov[(start + 28)..]);
+                        break;
+                    }
+                }
             }
 
-            return new Track(id, timescale, movieTimescale, duration, size, flags);
+            return new Track(id, timescale, movieTimescale, duration, size, flags, chosen.Start, traks.Count - 1);
         }
 
         /// <summary>The timescale of an mvhd or mdhd, after its creation and modification times; 0 when it cannot be read.</summary>
@@ -554,13 +596,13 @@ public static class ClipMp4Writer
             ulong movieDuration = mediaDuration * track.MovieTimescale / track.Timescale;
             var w = new BoxBuilder();
             w.Begin("moov");
-            Copy(w, source, 8, source.Length, mediaDuration, movieDuration, tables);
+            Copy(w, source, 8, source.Length, mediaDuration, movieDuration, tables, track.BoxStart);
             w.End();
             return w.ToArray();
         }
 
         /// <summary>Copies the children between <paramref name="from"/> and <paramref name="to"/>, as a regular file needs them.</summary>
-        private static void Copy(BoxBuilder w, ReadOnlySpan<byte> source, int from, int to, ulong mediaDuration, ulong movieDuration, SampleTables tables)
+        private static void Copy(BoxBuilder w, ReadOnlySpan<byte> source, int from, int to, ulong mediaDuration, ulong movieDuration, SampleTables tables, int videoTrakAt)
         {
             foreach ((_, int start, int length, int headerSize) in Children(source, from, to))
             {
@@ -572,11 +614,14 @@ public static class ClipMp4Writer
                     case "edts":
                         // Fragments are gone, and the clip starts at its first frame.
                         break;
+                    case "trak" when start != videoTrakAt:
+                        // Another track (audio): left out for now.
+                        break;
                     case "trak":
                     case "mdia":
                     case "minf":
                         w.Begin(name);
-                        Copy(w, source, start + headerSize, start + length, mediaDuration, movieDuration, tables);
+                        Copy(w, source, start + headerSize, start + length, mediaDuration, movieDuration, tables, videoTrakAt);
                         w.End();
                         break;
                     case "stbl":
