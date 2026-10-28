@@ -10,7 +10,12 @@ import {
   type Ref,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { PHONE_LANDSCAPE_QUERY, PHONE_QUERY, STACKED_QUERY } from '../breakpoints';
+import {
+  PHONE_LANDSCAPE_QUERY,
+  PHONE_QUERY,
+  PHONE_UPRIGHT_QUERY,
+  STACKED_QUERY,
+} from '../breakpoints';
 import { BottomSheet } from '../components/BottomSheet';
 import { Button } from '../components/Button';
 import { CameraFilterGroup, type CameraFilterCamera } from '../components/FilterColumn';
@@ -103,6 +108,34 @@ function KeepSubOpenRow() {
         {KEEP_SUB_OPEN_INFO}
       </span>
     </>
+  );
+}
+
+/**
+ * A phone held upright: the grid without a timeline and one camera without the
+ * other cameras' strip, unless this browser asks for them. The tablet and the desktop always show
+ * both, whatever these say.
+ */
+function PhoneRows() {
+  const [prefs, setPrefs] = useLivePrefs();
+  return (
+    // Two switches of one topic (this phone's layout): one group, --space-row apart.
+    <Group>
+      <Switch
+        label="Timeline in multi-view"
+        checked={prefs.gridTimeline}
+        onChange={(checked) => {
+          setPrefs({ gridTimeline: checked });
+        }}
+      />
+      <Switch
+        label="Other cameras strip"
+        checked={prefs.otherStrip}
+        onChange={(checked) => {
+          setPrefs({ otherStrip: checked });
+        }}
+      />
+    </Group>
   );
 }
 
@@ -336,6 +369,8 @@ interface BodyProps {
   columns: { list: boolean; phone: boolean; auto: number; most: number };
   /** Whether "Other cameras" has a say here: the one-camera view lies side by side. */
   thumbs: boolean;
+  /** A phone held upright: "Timeline in multi-view" and "Other cameras strip". */
+  phoneUpright: boolean;
   /** The grid's cameras, for "Timeline events": absent where the grid's timeline is not shown. */
   timelineCameras?: readonly CameraFilterCamera[];
   onMakeView?: () => void;
@@ -354,6 +389,7 @@ function Body({
   bodyRef,
   columns,
   thumbs,
+  phoneUpright,
   timelineCameras,
   onMakeView,
 }: BodyProps) {
@@ -362,6 +398,7 @@ function Body({
       <Section title="This browser">
         <ColumnsRow {...columns} />
         {thumbs && <ThumbsRow />}
+        {phoneUpright && <PhoneRows />}
         {timelineCameras && <TimelineEventsRow cameras={timelineCameras} />}
         <KeepSubOpenRow />
       </Section>
@@ -587,6 +624,8 @@ export function ViewOptions({
   const titleId = useId();
   const panelId = useId();
   const phone = useMediaQuery(PHONE_QUERY);
+  // A phone held upright has its own two choices: the grid's timeline, and the strip over one camera.
+  const phoneUpright = useMediaQuery(PHONE_UPRIGHT_QUERY);
   const stacked = useMediaQuery(STACKED_QUERY);
   const sheet = phone || stacked;
   // A touch screen that gets the popover (a phone held sideways, a tablet lying down) still gets
@@ -616,6 +655,7 @@ export function ViewOptions({
       bodyRef={bodyRef}
       columns={{ list: sheet || coarse, phone, auto: now.auto, most: now.most }}
       thumbs={!sheet && !sideways}
+      phoneUpright={phoneUpright}
       {...(timelineCameras ? { timelineCameras } : {})}
       onMakeView={
         onMakeView &&

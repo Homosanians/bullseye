@@ -14,6 +14,8 @@ const LIST_KEY = 'bullseye.liveListMode';
 const THUMBS_KEY = 'bullseye.liveThumbs';
 const MARKS_KEY = 'bullseye.liveTimelineEvents';
 const MARKS_HIDDEN_KEY = 'bullseye.liveTimelineEventsHidden';
+const GRID_TIMELINE_KEY = 'bullseye.liveGridTimeline';
+const OTHER_STRIP_KEY = 'bullseye.liveOtherStrip';
 
 /** Where the other cameras sit beside one camera shown large, on a wide screen. */
 export type ThumbsPlace = 'left' | 'bottom';
@@ -32,9 +34,24 @@ export interface LivePrefs {
    * a camera added later is shown (ticked) until it is cleared.
    */
   eventsHidden: readonly string[];
+  /**
+   * A phone held upright: the grid's timeline docked under the cameras. Off by
+   * default there; the tablet and the desktop always show it.
+   */
+  gridTimeline: boolean;
+  /** A phone held upright: the other cameras' strip over one camera. Off by default; elsewhere as ever. */
+  otherStrip: boolean;
 }
 
-const KEYS: readonly string[] = [COLUMNS_KEY, LIST_KEY, THUMBS_KEY, MARKS_KEY, MARKS_HIDDEN_KEY];
+const KEYS: readonly string[] = [
+  COLUMNS_KEY,
+  LIST_KEY,
+  THUMBS_KEY,
+  MARKS_KEY,
+  MARKS_HIDDEN_KEY,
+  GRID_TIMELINE_KEY,
+  OTHER_STRIP_KEY,
+];
 
 const sameList = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && a.every((id, at) => id === b[at]);
@@ -44,15 +61,22 @@ const same = (a: LivePrefs, b: LivePrefs) =>
   a.list === b.list &&
   a.thumbs === b.thumbs &&
   a.events === b.events &&
-  sameList(a.eventsHidden, b.eventsHidden);
+  sameList(a.eventsHidden, b.eventsHidden) &&
+  a.gridTimeline === b.gridTimeline &&
+  a.otherStrip === b.otherStrip;
 
-/** Auto, Grid, the others on the left and Alerts on the timeline: a fresh browser, and one whose storage refuses. */
+/**
+ * Auto, Grid, the others on the left, Alerts on the timeline, and on a phone no docked grid timeline
+ * and no strip over one camera: a fresh browser, and one whose storage refuses.
+ */
 const DEFAULTS: LivePrefs = Object.freeze({
   columns: 'auto',
   list: false,
   thumbs: 'left',
   events: 'alerts',
   eventsHidden: Object.freeze([]),
+  gridTimeline: false,
+  otherStrip: false,
 });
 
 /** The left-out cameras as stored: a JSON list of ids; anything else is none. */
@@ -88,6 +112,8 @@ function storedOrNull(): LivePrefs | null {
       thumbs: storage.getItem(THUMBS_KEY) === 'bottom' ? 'bottom' : 'left',
       events: storage.getItem(MARKS_KEY) === 'off' ? 'off' : 'alerts',
       eventsHidden: parseHidden(storage.getItem(MARKS_HIDDEN_KEY)),
+      gridTimeline: storage.getItem(GRID_TIMELINE_KEY) === '1',
+      otherStrip: storage.getItem(OTHER_STRIP_KEY) === '1',
     };
   } catch {
     return null;
@@ -122,6 +148,12 @@ export function setLivePrefs(next: Partial<LivePrefs>): void {
     if (now.list !== was.list) window.localStorage.setItem(LIST_KEY, now.list ? '1' : '0');
     if (now.thumbs !== was.thumbs) window.localStorage.setItem(THUMBS_KEY, now.thumbs);
     if (now.events !== was.events) window.localStorage.setItem(MARKS_KEY, now.events);
+    if (now.gridTimeline !== was.gridTimeline) {
+      window.localStorage.setItem(GRID_TIMELINE_KEY, now.gridTimeline ? '1' : '0');
+    }
+    if (now.otherStrip !== was.otherStrip) {
+      window.localStorage.setItem(OTHER_STRIP_KEY, now.otherStrip ? '1' : '0');
+    }
     if (!sameList(now.eventsHidden, was.eventsHidden)) {
       window.localStorage.setItem(MARKS_HIDDEN_KEY, JSON.stringify(now.eventsHidden));
     }

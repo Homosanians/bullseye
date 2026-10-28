@@ -64,8 +64,8 @@ test('every item of the bottom bar goes where it says, and More holds the rest',
 
   await bar(page).getByRole('link', { name: 'Recordings' }).click();
   await expect(page).toHaveURL(/#\/live\?at=\d+$/);
-  // The grid in Playback: on a phone held upright its scroller waits behind the Timeline button.
-  await expect(page.getByRole('button', { name: 'Timeline' })).toBeVisible();
+  // The grid in Playback: on a phone held upright its bar has Back to live.
+  await expect(page.getByRole('toolbar', { name: 'Controls of all cameras' })).toBeVisible();
   // The bar shows Recordings, not Live, while the view plays a recording.
   await expect(bar(page).getByRole('link', { name: 'Recordings' })).toHaveAttribute(
     'aria-current',
@@ -237,7 +237,7 @@ test('Add camera is a full-screen sheet with its action at the bottom', async ({
   await expect(dialog).toHaveCount(0);
 });
 
-test('the one-camera view is stacked: the strip, the picture and its bar, the scroller standing in the rest', async ({
+test('the one-camera view is stacked: the picture and its rows, the scroller standing in the rest, no strip', async ({
   page,
 }) => {
   await page.goto('./#/live');
@@ -253,11 +253,10 @@ test('the one-camera view is stacked: the strip, the picture and its bar, the sc
   const scale = page.getByRole('slider', { name: 'Time on the scale' });
   await expect(scale).toHaveAttribute('aria-orientation', 'vertical');
   const time = await scroller.boundingBox();
-  const strip = await page.getByRole('list', { name: 'Cameras' }).boundingBox();
   const view = page.viewportSize();
-  if (!picture || !time || !strip || !view) throw new Error('no boxes');
-  // The strip on top, the picture at the full width under it, then the scroller full width.
-  expect(strip.y + strip.height).toBeLessThanOrEqual(picture.y + 1);
+  if (!picture || !time || !view) throw new Error('no boxes');
+  // No strip: the picture at the full width on top, then the scroller full width.
+  await expect(page.getByRole('button', { name: 'Gate, shown large' })).toBeHidden();
   expect(picture.width).toBe(view.width);
   expect(time.y).toBeGreaterThanOrEqual(picture.y + picture.height - 1);
   expect(time.width).toBeGreaterThan(view.width - 24);
@@ -290,8 +289,6 @@ test('the one-camera view is stacked: the strip, the picture and its bar, the sc
 
   await scroller.getByRole('button', { name: 'Back to live' }).tap();
   await expect(page).toHaveURL(/#\/live\/gate$/);
-  // The thumbnail strip is the one thing that scrolls sideways.
-  await expect(page.getByRole('button', { name: 'Gate, shown large' })).toBeVisible();
 });
 
 test('on a phone a gap shows a 44 px chip on the scale, and the scale does not move when it comes', async ({
@@ -336,9 +333,9 @@ test('on a phone a gap shows a 44 px chip on the scale, and the scale does not m
       chipBox.y >= pill.y + pill.height - 1;
     expect(apart, JSON.stringify({ chipBox, pill })).toBe(true);
   }
-  // The round button is in the slot of the LIVE pill, off the scale.
+  // The round button is at the scroller's foot (bottom right), off the scale.
   const slot = await scroller.getByRole('button', { name: 'Back to live' }).boundingBox();
-  expect(slot && slot.y + slot.height <= before.y + 1).toBe(true);
+  expect(slot && slot.y >= before.y + before.height - 1).toBe(true);
 
   await chip.tap();
   await expect(scroller.getByTestId('gap-chip')).toHaveCount(0);
@@ -583,6 +580,8 @@ test('in Playback a long press on a step or the speed opens its menu above, and 
     .poll(() => Number(new URL(page.url()).hash.split('at=')[1]))
     .toBeLessThan(before - 20_000);
 
+  // The speed is behind "⋯" on a phone held upright.
+  await openMoreControls(bar);
   const speed = bar.getByRole('button', { name: 'Playback speed, 1×' });
   await longPress(speed);
   const speeds = page.getByRole('menu', { name: 'Playback speed' });
@@ -594,18 +593,16 @@ test('in Playback a long press on a step or the speed opens its menu above, and 
   await expect(bar.getByRole('button', { name: 'Playback speed, 8×' })).toBeVisible();
 });
 
-test('the grid in Playback is one column, its scroller on its side in the Timeline sheet, and the tiles off screen are paused', async ({
+test('the grid in Playback is one column with its timeline docked, and the tiles off screen are paused', async ({
   page,
 }) => {
   await page.goto(`./#/live?at=${Date.now() - 3 * 3_600_000}`);
   const tiles = page.locator('ul[aria-label="Cameras"] figure[data-device]');
   await expect(tiles.first()).toHaveAttribute('data-mode', 'playback');
   const scroller = page.getByRole('region', { name: 'Time' });
-  await expect(scroller).toBeHidden();
-  await page.getByRole('button', { name: 'Timeline' }).tap();
+  // Playing a recording, the grid keeps its timeline docked under the cameras, on its side.
+  await expect(scroller).toBeVisible();
   await expect(scroller).toHaveAttribute('data-horizontal', '');
-  await page.getByRole('button', { name: 'Close' }).tap();
-  await expect(scroller).toBeHidden();
   await expect(page.getByRole('toolbar', { name: 'Controls of all cameras' })).toBeAttached();
 
   // One column: every tile is as wide as the next, and none is beside another.
@@ -669,6 +666,8 @@ test('on a phone nothing in the Playback bar moves when a step is tapped or a la
     .tap();
   await expect(forward).toHaveText('+10m');
   await expectBoxesKept(boxes, before);
+  // The speed is behind "⋯" on a phone held upright.
+  await openMoreControls(bar);
   for (const label of ['16×', '0.25×']) {
     await longPress(speed);
     await page
@@ -691,6 +690,8 @@ for (const size of [
     await page.goto(`./#/live/gate?at=${Date.now() - 3 * 3_600_000}`);
     const bar = page.getByRole('toolbar', { name: 'Controls of Gate' });
     await expect(bar).toBeVisible();
+    // The speed is behind "⋯" on a phone held upright.
+    await openMoreControls(bar);
     const touch = { pointerType: 'touch', isPrimary: true, bubbles: true };
     for (const [button, menuName] of [
       [bar.getByRole('button', { name: /^Playback speed/ }), 'Playback speed'],
@@ -795,7 +796,9 @@ for (const [name, width, height, text] of [
     const heading = await page.getByRole('heading', { level: 2, name: 'Yard' }).boundingBox();
     const box = await overlay.boundingBox();
     if (!heading || !box) throw new Error('no boxes');
-    expect(box.y).toBeGreaterThanOrEqual(heading.y + heading.height);
+    // Under the name on the picture, or (an upright phone) over the name row under the picture.
+    const apart = box.y >= heading.y + heading.height || box.y + box.height <= heading.y + 1;
+    expect(apart, JSON.stringify({ box, heading })).toBe(true);
     await expectNoSidewaysScroll(page, `PTZ overlay, ${name}`);
   });
 }

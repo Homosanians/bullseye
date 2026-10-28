@@ -112,9 +112,13 @@ for (const size of SIZES) {
           main.getBoundingClientRect().bottom - parseFloat(getComputedStyle(main).paddingBottom)
         );
       });
-      // The live area's bottom, or the screen area's where the tiles run past it.
-      const area = await page.evaluate(
-        () => document.querySelector('main')?.getBoundingClientRect().bottom ?? NaN,
+      // The live area's bottom, or the screen area's where the tiles run past it: on a phone held
+      // upright, the top of the grid's timeline docked at the foot of the screen.
+      const area = await page.evaluate(() =>
+        Math.min(
+          document.querySelector('main')?.getBoundingClientRect().bottom ?? NaN,
+          document.querySelector('[data-docked]')?.getBoundingClientRect().top ?? Infinity,
+        ),
       );
       const stage = Math.min(bottom, area);
       expect(

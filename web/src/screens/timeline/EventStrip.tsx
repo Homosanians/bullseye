@@ -12,7 +12,10 @@ import { placeThumbs, type PlacedThumb } from './placeThumbs';
 
 /** The width of a picture in the strip; its height is 9/16 of it. */
 export const STRIP_THUMB_PX = 96;
-const THUMB_TALL_PX = (STRIP_THUMB_PX * 9) / 16;
+/** The gutter between the scale and the pictures, where the lines run (`--strip-gutter`: 24 + 16 px). */
+export const STRIP_GUTTER_PX = 40;
+/** The widest a picture grows to fill a phone's strip (`thumbPx`): two and a half times the usual. */
+export const STRIP_THUMB_MAX_PX = 240;
 /** The room a connector's box keeps past each end of its line, for the stroke. */
 const LINE_ROOM_PX = 1;
 
@@ -35,6 +38,8 @@ interface EventStripProps {
   gestures?: HTMLAttributes<HTMLDivElement>;
   /** Swallows the click that ends a drag begun on a picture. */
   onClickCapture?: (event: MouseEvent<HTMLDivElement>) => void;
+  /** A picture's width: `STRIP_THUMB_PX`, or on a phone the strip's width. */
+  thumbPx?: number;
 }
 
 /**
@@ -58,12 +63,13 @@ export function EventStrip({
   stripRef,
   gestures,
   onClickCapture,
+  thumbPx = STRIP_THUMB_PX,
 }: EventStripProps) {
   const placed = useMemo(
-    () => placeThumbs(events, view, height, horizontal ? STRIP_THUMB_PX : THUMB_TALL_PX),
+    () => placeThumbs(events, view, height, horizontal ? thumbPx : (thumbPx * 9) / 16),
     // `view` is made of its top and zoom.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [events, view.topMs, view.zoom, height, horizontal],
+    [events, view.topMs, view.zoom, height, horizontal, thumbPx],
   );
   return (
     <div
@@ -80,6 +86,7 @@ export function EventStrip({
         <Thumb
           key={thumb.event.id}
           thumb={thumb}
+          thumbPx={thumbPx}
           length={height}
           inset={inset}
           horizontal={horizontal}
@@ -149,6 +156,7 @@ function Connector({
 
 function Thumb({
   thumb,
+  thumbPx,
   length,
   inset,
   horizontal,
@@ -158,6 +166,7 @@ function Thumb({
   onPlay,
 }: {
   thumb: PlacedThumb;
+  thumbPx: number;
   /** The scale's length, which the strip shares. */
   length: number;
   inset: number;
@@ -175,16 +184,17 @@ function Thumb({
   // Grown on hover or focus, the picture keeps to the strip: it grows away from the scale, and
   // along it from the point that keeps it within the strip's length (its top or right end at
   // that end of the scale, its middle in the middle).
-  const half = (horizontal ? STRIP_THUMB_PX : THUMB_TALL_PX) / 2;
+  const tall = (thumbPx * 9) / 16;
+  const half = (horizontal ? thumbPx : tall) / 2;
   const room = length - 2 * half;
   const toward = room > 0 ? Math.min(1, Math.max(0, (along - half) / room)) : 0.5;
   const origin = `${String(Math.round(toward * 100))}%`;
   const style: CSSProperties = horizontal
     ? {
-        right: along + inset - STRIP_THUMB_PX / 2,
+        right: along + inset - thumbPx / 2,
         transformOrigin: `${String(Math.round((1 - toward) * 100))}% 0`,
       }
-    : { top: along + inset - THUMB_TALL_PX / 2, transformOrigin: `0 ${origin}` };
+    : { top: along + inset - tall / 2, transformOrigin: `0 ${origin}` };
   const more =
     hidden > 0 ? `, and ${String(hidden)} more ${hidden === 1 ? 'event' : 'events'} here` : '';
   return (
