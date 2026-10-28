@@ -222,6 +222,18 @@ public class PtzSafetyTests
     }
 
     [Fact]
+    public async Task A_camera_that_says_idle_for_a_moment_before_it_sets_off_for_a_preset_is_found_there()
+    {
+        // It answers GotoPreset and reports IDLE where it was for 150 ms, then travels for 150 ms: the first IDLE is not where it ends up.
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull with { Ptz = new SimulatedPtz { StartDelay = TimeSpan.FromMilliseconds(150) } });
+        await rig.Client.GetAsync(Base + "presets");
+
+        JsonElement went = await PostAsync(rig, "presets/slot:1/go");
+
+        Assert.True(went.GetProperty("verified").GetBoolean(), went.GetProperty("note").GetString());
+    }
+
+    [Fact]
     public async Task A_preset_travel_behind_an_action_that_does_not_yield_is_turned_away_with_409_after_the_wait()
     {
         // PTZ round 2 review (I1): a person's steps, centrings and preset travels are latest wins among themselves; only an action that must not be cut
