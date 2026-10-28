@@ -52,7 +52,7 @@ Motion is off because many cameras report it all day. Storage problem is listed 
 
 Admins set **Camera counts as offline after** (`events.offline_after`) on the same page: how long
 a camera may send nothing before it counts as offline and the Camera offline notice goes out. The
-default is 60 seconds, from 10 to 3600, and the page sets it for all cameras.
+default is 60 seconds, from 10 to 3600.
 
 ## Push notifications
 
@@ -62,18 +62,30 @@ server's address". A private or incognito window cannot receive push at all.
 
 There are two ways to get a trusted certificate:
 
-1. **Trust the server's certificate on each device** (below). Nothing else changes.
-2. **Use a name of your own with a publicly trusted certificate.** Either give the server your
-   certificate (`BULLSEYE_TLS_CERT` and `BULLSEYE_TLS_KEY`), or put it behind a reverse proxy that
-   holds one. See [Installation](./installation.md#behind-a-reverse-proxy). Then no device needs
-   anything installed. This is the more reliable way, and the only one that works for people
-   outside your network.
+1. **Use a name of your own with a publicly trusted certificate: the reliable way.** Put the
+   server behind a reverse proxy with your own domain and its certificate, or give the server such
+   a certificate yourself (`BULLSEYE_TLS_CERT` and `BULLSEYE_TLS_KEY`). See
+   [Installation](./installation.md#behind-a-reverse-proxy). No device needs anything installed,
+   and it is the only way that works for people outside your network.
+2. **Trust the server's own certificate on each device** (below). Read the warning first.
 
 Either way, open Bullseye by a name or an address that the certificate holds.
 
 Once the address is trusted, open **Settings › Notifications** on the device and choose **Turn on
 push on this device**, then allow notifications when the browser asks. **Send a test** checks it.
 **Your devices** lists every device that gets your push notices; remove the ones you no longer use.
+
+### Trusting the server's own certificate on a phone
+
+:::warning Not tested on a phone yet
+
+The server's own certificate is a plain server certificate, not a certificate authority (CA)
+certificate. **Android may refuse to install it as a CA certificate**, and Chrome may still reject
+the server after it is installed. **An iPhone may accept it** through a profile. Neither has been
+tried on a real device yet. If it does not work on your phone, use a reverse proxy with your own
+domain instead.
+
+:::
 
 ### Get the certificate file
 
@@ -83,8 +95,9 @@ push on this device**, then allow notifications when the browser asks. **Send a 
    [HTTPS and the certificate](./installation.md#https-and-the-certificate).
 2. On a computer, open Bullseye by that address, open the browser's certificate viewer from the
    address bar, and export the certificate (in Chrome: **Details › Export**; in Firefox: the
-   **PEM (cert)** download). This gives a `.crt` or `.pem` file that holds only the public
-   certificate.
+   **PEM (cert)** download). This gives a file that holds only the public certificate.
+   **Save it as `.crt`** (or `.cer`): an iPhone does not install a `.pem` file. If the browser
+   saved `bullseye.pem`, rename it to `bullseye.crt`.
 3. Move that file to the phone: by e-mail, a chat to yourself, a cloud drive or AirDrop.
 
 **Never copy `tls.pfx` from the key directory.** It holds the server's private key.
@@ -106,21 +119,25 @@ Push on iPhone and iPad needs **iOS or iPadOS 16.4 or later**, and works only fr
 
 ### Android
 
-1. Open **Settings**, and search for **CA certificate** (on most phones it is under **Security ›
-   More security settings › Encryption & credentials › Install a certificate › CA certificate**).
-2. Confirm **Install anyway**, and choose the certificate file.
-3. Open Bullseye in Chrome by the address in the certificate, and turn on push under **Settings ›
-   Notifications**. To keep it like an app, use Chrome's **Add to Home screen**.
+1. **Set a screen lock** (a PIN, pattern or password) if the phone has none. Android installs no
+   certificate without one.
+2. Open **Settings › Security & privacy › More security settings › Encryption & credentials ›
+   Install a certificate › CA certificate**. The path varies by maker and version; if yours differs,
+   search Settings for **CA certificate**.
+3. Confirm **Install anyway**, and choose the certificate file.
+4. Open Bullseye **in Chrome** by the address in the certificate, and turn on push under
+   **Settings › Notifications**. To keep it like an app, use Chrome's **Add to Home screen**.
+   Other browsers may ignore certificates installed this way.
 
-Firefox for Android does not use certificates installed this way unless set to.
-
-If the phone refuses the file, use the second way above: your own certificate, or a reverse proxy.
+If the phone refuses the file ("not a CA certificate", say), or Chrome still warns, use a reverse
+proxy with your own domain.
 
 ### Renewal
 
 The server's own certificate lasts 825 days, and is renewed at a start when fewer than 30 days
 remain. A new certificate (also one made because you added a name or an address) has to be trusted
-again on every device.
+again on every device. You can tell when a device needs it: **This device** says again that the
+browser "does not trust the server's address".
 
 ### What the server needs
 

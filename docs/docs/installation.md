@@ -19,13 +19,13 @@ recordings.
    - If you leave the password empty, the web page asks for the first account, and whoever opens
      the page first becomes the admin.
    - The variables are read on the first start only. **Remove `BULLSEYE_ADMIN_PASSWORD` from
-     `.env` once the box has started**: kept there, it is your password in clear beside the
+     `.env` once the server has started**: kept there, it is your password in clear beside the
      installation, and changing it later changes nothing.
    - A password that is set but too short, or set without a user name, stops the start (exit code 2)
      rather than leaving the first-run screen open to anybody.
 3. Run `docker compose up --detach`. `docker compose ps` shows the container as `healthy` once the
    web page answers.
-4. Open `https://<address of the machine>/`. The browser warns about the certificate: the box made
+4. Open `https://<address of the machine>/`. The browser warns about the certificate: the server made
    it itself. See [HTTPS and the certificate](#https-and-the-certificate) to trust it. Then sign in.
 
 Then add your cameras under **Devices → Add camera**.
@@ -48,7 +48,7 @@ Then add your cameras under **Devices → Add camera**.
   wait and no footage.
 - `media-ticket.key` signs the short-lived tickets the control plane hands the recorder for video.
 - `interprocess.pfx` is the identity of the link between the two processes.
-- `tls.pfx` is the box's own HTTPS certificate.
+- `tls.pfx` is the server's own HTTPS certificate.
 - `push-vapid.key` signs the server's push notices. **Losing it signs out every push device**: each
   user has to turn push on again on each device.
 - `share-link.key` signs the share links of cases. **Losing it breaks every share link**; new links
@@ -96,11 +96,11 @@ that limit.
   heap. Set `storage.write_queue_budget_bytes` under **Settings** to choose it yourself.
 - **Live view** holds at most 256 MiB for the viewers together; a viewer that falls behind is ended
   first.
-- The box is meant for a 4 GB machine; see [Hardware](./hardware.md).
+- The server is meant for a 4 GB machine; see [Hardware](./hardware.md).
 
 ## HTTPS and the certificate
 
-The box serves HTTPS on container port 8443 and redirects plain HTTP from 8080 to it. The one
+Bullseye serves HTTPS on container port 8443 and redirects plain HTTP from 8080 to it. The one
 exception is the address cameras send their events to by Basic Notification, which the server
 answers over plain HTTP; see [Camera events](./camera-events.md#how-events-reach-the-server).
 
@@ -108,27 +108,27 @@ answers over plain HTTP; see [Camera events](./camera-events.md#how-events-reach
   `BULLSEYE_HTTPS_PUBLISH` and `BULLSEYE_HTTP_PUBLISH` in `.env`; the compose file passes the HTTPS
   one on as `BULLSEYE_PUBLIC_HTTPS_PORT`, the port the redirect names. Run without this compose
   file, set `BULLSEYE_PUBLIC_HTTPS_PORT` yourself whenever HTTPS is not on 443.
-- **The certificate.** On first start the box makes a self-signed certificate, `keys/tls.pfx`. It
-  names the box's host name, `localhost`, the names in `BULLSEYE_HOSTNAMES`, the addresses in
-  `BULLSEYE_CERT_ADDRESSES`, and the box's own IPv4 addresses. In a container those own addresses
+- **The certificate.** On first start the server makes a self-signed certificate, `keys/tls.pfx`. It
+  names the server's host name, `localhost`, the names in `BULLSEYE_HOSTNAMES`, the addresses in
+  `BULLSEYE_CERT_ADDRESSES`, and the server's own IPv4 addresses. In a container those own addresses
   are the container's, not the machine's (with `network_mode: host`, they are the machine's).
-- **Trusting it** works only when the box is opened by a name or an address that is in it: list
+- **Trusting it** works only when the server is opened by a name or an address that is in it: list
   the name in `BULLSEYE_HOSTNAMES`, or the machine's LAN address in `BULLSEYE_CERT_ADDRESSES` (for
   example `192.0.2.5`). Opened any other way, the browser keeps warning. Trust it once per browser
   or device: export it from the browser's certificate viewer and import it as trusted.
 - **A new name or address** in either variable makes a new certificate at the next start, which
   has to be trusted again.
 - **Renewal.** The certificate is valid 825 days and renewed only at a start, when fewer than 30
-  days remain; the renewed one has to be trusted again. A box that runs 795 days without a restart
-  serves an expired certificate. To make a new certificate now, stop the box, delete
+  days remain; the renewed one has to be trusted again. A server that runs 795 days without a restart
+  serves an expired certificate. To make a new certificate now, stop the server, delete
   `keys/tls.pfx` from the `data` volume, and start it.
 - **Your own certificate.** Put it in a directory beside `docker-compose.yml`, say `certs/`, and
   uncomment the volume line `- ./certs:/certs:ro` in `docker-compose.yml`. Then set, in `.env`,
   `BULLSEYE_TLS_CERT=/certs/fullchain.pem` (the certificate first, then its chain) and
   `BULLSEYE_TLS_KEY=/certs/privkey.pem` (or put the key in the first file). The paths are inside
   the container, and the files must be readable by user id 1654. They are read at start: restart
-  the box after renewing them. The log warns within 30 days of the end.
-- The box sends no HSTS header.
+  the server after renewing them. The log warns within 30 days of the end.
+- The server sends no HSTS header.
 - `BULLSEYE_HTTPS_PORT` and `BULLSEYE_HTTP_PORT` (in `.env`) move the container's own ports;
   change the right-hand side of `ports:` in `docker-compose.yml` with them. A port that is taken
   stops the start with exit code 2, and the message says which.
@@ -144,13 +144,13 @@ answers over plain HTTP; see [Camera events](./camera-events.md#how-events-reach
 
 ## Names
 
-The box answers only to names that cannot belong to someone else: its IP address, `localhost`, a
+The server answers only to names that cannot belong to someone else: its IP address, `localhost`, a
 one-word name (`nvr`), a `.local` or `.home.arpa` name, and the names in `BULLSEYE_HOSTNAMES`
 (comma-separated, for example `nvr.example.com,nvr.lan`).
 
-- Opened by any other name, it answers "This box is not reached by that name" (400). This stops a
-  web page elsewhere from reaching the box by pointing its own name at the box's address.
-- **A name your router or DNS gives the box** (`nvr.lan`, `nvr.fritz.box`) and any public name
+- Opened by any other name, it answers "This server is not reached by that name" (400). This stops a
+  web page elsewhere from reaching the server by pointing its own name at the server's address.
+- **A name your router or DNS gives the server** (`nvr.lan`, `nvr.fritz.box`) and any public name
   must be listed.
 - The first account can be made on the first-run screen through any accepted name, or with the
   two admin variables.
@@ -160,12 +160,12 @@ one-word name (`nvr`), a `.local` or `.home.arpa` name, and the names in `BULLSE
 Wrong passwords slow down further attempts from the same source (the client's address); a browser
 in which the right password was typed before is counted on its own.
 
-- **Behind Docker Desktop, rootless Docker, or a reverse proxy without proxy mode**, the box sees
+- **Behind Docker Desktop, rootless Docker, or a reverse proxy without proxy mode**, the server sees
   every client come from one address. They are then one source: one person's wrong guesses make
   everyone else wait too. On a Linux host with ordinary Docker the clients' own addresses are seen.
   Behind a proxy, use [proxy mode](#behind-a-reverse-proxy).
-- **Scripts.** A script that changes things with the session cookie must send the box's own
-  `Origin` (`Origin: https://<address of the box>`, with the port if it is not 443) or
+- **Scripts.** A script that changes things with the session cookie must send the server's own
+  `Origin` (`Origin: https://<address of the server>`, with the port if it is not 443) or
   `Sec-Fetch-Site: same-origin`. Only a request without the cookie, such as signing in, may send
   neither. Any other `Origin` is refused (403), as a request from another web site would be.
 
@@ -183,7 +183,7 @@ in which the right password was typed before is counted on its own.
 - **Finding cameras** uses WS-Discovery, which needs multicast on the cameras' LAN. A container on
   Docker's own network does not get it. Either add the cameras by their address (which also works
   across subnets), or give the container the machine's network: in `docker-compose.yml` add
-  `network_mode: host`, remove `ports`, and set `BULLSEYE_HTTPS_PUBLISH=8443` in `.env`. The box
+  `network_mode: host`, remove `ports`, and set `BULLSEYE_HTTPS_PUBLISH=8443` in `.env`. The server
   then listens on 8443 and 8080 of the machine itself, and the link between its two processes on
   the machine's loopback port 7443 (see [How the image runs](#how-the-image-runs)).
   - If something on the machine already uses port 7443, the recorder cannot listen: it stops with
@@ -209,18 +209,18 @@ browser or set the camera to H.264.
 Set `BULLSEYE_PROXY=1`, and `BULLSEYE_TRUSTED_PROXIES` to the **proxy's own** address or a small
 network, for example `192.0.2.1` or the subnet of the proxy's Docker network.
 
-- **Do not publish 8080.** Remove `ports` from `docker-compose.yml` and put the box on the proxy's
+- **Do not publish 8080.** Remove `ports` from `docker-compose.yml` and put the server on the proxy's
   network (or use `expose:`). Anyone who reaches the plain port directly talks plain HTTP, and the
   password crosses the network in clear.
-  - The box answers only the listed proxies and itself (the loopback, for the health check).
+  - The server answers only the listed proxies and itself (the loopback, for the health check).
     Anyone else is told "Open Bullseye through its proxy" (403).
   - Never list the Docker bridge gateway of a published port: behind Docker's port mapping, LAN
-    clients come from that address, and the box would take them for the proxy. `0.0.0.0/0` is
+    clients come from that address, and the server would take them for the proxy. `0.0.0.0/0` is
     refused; a network wider than /16 is warned of.
-- The box then serves plain HTTP on 8080 only and makes no certificate. `BULLSEYE_TLS_CERT` and
+- The server then serves plain HTTP on 8080 only and makes no certificate. `BULLSEYE_TLS_CERT` and
   `BULLSEYE_CERT_ADDRESSES` are refused in this mode.
 - List the public name in `BULLSEYE_HOSTNAMES`. Without it, only IP addresses and local names work,
-  and the box warns at start.
+  and the server warns at start.
 - Set the **Public address** under **Settings › Network** to the proxy's address, so that share
   links and invites name it. See [Network](./network.md#public-address).
 - Cameras that need Basic Notification for their events cannot use it in this mode. See
@@ -238,13 +238,13 @@ network, for example `192.0.2.1` or the subnet of the proxy's Docker network.
   ```
 
   Only the nearest proxy's entry in `X-Forwarded-For` is believed. A proxy that sends none makes
-  all browsers one source to the sign-in throttle, and the box warns once.
+  all browsers one source to the sign-in throttle, and the server warns once.
 - To serve under a path such as `https://example.org/bullseye/`, set `BULLSEYE_BASE_PATH=/bullseye`
   and have the proxy pass the path through unstripped, in the same letter case.
 - **The way in without the proxy** (while it is down, say): set `BULLSEYE_PROXY=0` and restart. The
-  box then serves its own HTTPS again; publish 8443 for the time.
+  server then serves its own HTTPS again; publish 8443 for the time.
 - Behind a proxy **without** proxy mode, every client is one source to the sign-in throttle, and
-  every change through a TLS proxy is refused (403), because the box sees `http` where the browser
+  every change through a TLS proxy is refused (403), because the server sees `http` where the browser
   says `https`.
 
 ## How the image runs
@@ -264,8 +264,8 @@ network, for example `192.0.2.1` or the subnet of the proxy's Docker network.
   requests in flight 5 seconds, and the compose file gives the whole 30 seconds. Run without the
   compose file, `docker run` needs `--init` (the supervisor reaps only its own children) and
   `--stop-timeout 30`.
-- **The health check** runs every 2 minutes (every 5 seconds while the box starts): each check
-  starts a small .NET process, which a small box should not pay for often.
+- **The health check** runs every 2 minutes (every 5 seconds while the server starts): each check
+  starts a small .NET process, which a small server should not pay for often.
 - **What it checks:** it asks the control plane, on the loopback, `GET /api/v1/health/ready`. It is
   healthy whenever the control plane answers. The answer also says whether the recorder answers
   (`"mediaCore":"answers"` or `"away"`), but a recorder that is away does not make the container
@@ -300,7 +300,7 @@ wrong. Five of its kinds need a word here:
   not enter, say), so its index does not account for everything there. Give user id 1654 access
   to the whole volume.
 - `index-row-invalid`: an entry of the recordings index makes no sense; the footage it concerns is
-  not deleted. Stopping the box and deleting `index.sqlite` from the recordings volume makes the
+  not deleted. Stopping the server and deleting `index.sqlite` from the recordings volume makes the
   index again from the files.
 - `analysis-feed-unavailable` ("Detection can't receive video"): recording goes on, but the recorder
   cannot pass video to detection. Its message says which of two things is wrong. Either the folder
@@ -346,19 +346,19 @@ cameras it does not list stop recording; their footage stays), sign in and send
 `POST /api/v1/media/replace` with the session cookie, for example:
 
 ```sh
-box='https://<address of the box>'   # exactly as in the browser, with the port if it is not 443
+server='https://<address of the server>'   # exactly as in the browser, with the port if it is not 443
 read -rs password                    # typed, not shown, and kept out of the shell history
 curl --insecure --cookie-jar jar --header 'Content-Type: application/json' \
-  --data "{\"username\":\"admin\",\"password\":\"$password\"}" "$box/api/v1/session"
-curl --insecure --cookie jar --header "Origin: $box" --request POST "$box/api/v1/media/replace"
+  --data "{\"username\":\"admin\",\"password\":\"$password\"}" "$server/api/v1/session"
+curl --insecure --cookie jar --header "Origin: $server" --request POST "$server/api/v1/media/replace"
 rm jar; unset password
 ```
 
-The second call carries the session cookie, so it must say it comes from the box itself
+The second call carries the session cookie, so it must say it comes from the server itself
 (`Origin`, see [Scripts](#signing-in)); without it the answer is 403. A password with `"` or `\` in
 it needs a backslash before each. An answer of 204 means done; 404 means nothing was waiting.
 
-The confirmation is written to the log with the user's name. Meanwhile the box stays healthy.
+The confirmation is written to the log with the user's name. Meanwhile the server stays healthy.
 
 **The recorder does not answer** (alert `media-core-unreachable`). The container stays healthy:
 `/api/v1/health/ready` answers `"mediaCore":"away"`, and the supervisor starts the recorder again.
@@ -381,7 +381,7 @@ deleted.
 - A live tile closes when its session ends (the socket closes with code 4401): sign in again.
 - One session reads at most eight recordings at once; a player needs one or two. More are refused
   for the moment ("Too many recordings are being read at once").
-- The timeline of a camera's whole history takes a second or two to come on a small box.
+- The timeline of a camera's whole history takes a second or two to come on a small server.
 
 **Logs.** `docker compose logs bullseye`. The categories and how to read a line are under
 [Logging](./troubleshooting/logging.md).

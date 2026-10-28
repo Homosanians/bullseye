@@ -26,7 +26,8 @@ The camera's **status reports** (processor load, a clock synchronisation, a rest
 too, under **Camera status** in the log. They are not alarms: they make no timeline mark, are not
 in Search, and never notify.
 
-An event that the camera never ends is ended after 10 minutes (`events.max_duration`).
+An event that the camera never ends is ended after 10 minutes (`events.max_duration`, from 1 minute
+to 2 hours).
 
 ## Detect and Alert
 
@@ -94,11 +95,11 @@ everything else there is sent to HTTPS.
 
 When Basic Notification cannot work, the card says why, in one of these lines:
 
-- "This camera has no PullPoint, and Basic Notification needs the box reachable from the camera":
+- "This camera has no PullPoint, and Basic Notification needs the server reachable from the camera":
   the server has no address on the camera's network, or the camera's first notification did not
   come in time. Usually the bridge network; use host networking.
 - "This camera has no PullPoint, and Basic Notification is not offered behind a reverse proxy".
-- "This camera has no PullPoint, and Basic Notification needs the box to listen on HTTP": the
+- "This camera has no PullPoint, and Basic Notification needs the server to listen on HTTP": the
   server takes nothing over plain HTTP.
 
 A camera whose events worked and then fail for 5 minutes raises the `camera-events-failing` alert

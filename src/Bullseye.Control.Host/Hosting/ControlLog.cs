@@ -482,7 +482,7 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} events: a Basic Notification subscription is open and its first notification came in")]
     public static partial void CameraEventsBasicSubscribed(ILogger logger, string camera);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Camera {Camera} took a Basic Notification subscription and posted nothing within {Seconds} s: it cannot reach the box")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Camera {Camera} took a Basic Notification subscription and posted nothing within {Seconds} s: it cannot reach the server")]
     public static partial void CameraEventsBasicUnheard(ILogger logger, string camera, int seconds);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} events: the box reaches the camera by another address now; the Basic Notification subscription is made again")]

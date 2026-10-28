@@ -8,8 +8,10 @@ title: Planned settings
 
 None of the settings on this page can be set today. The recorder reads only the keys listed in [Recorder configuration](./index.md), and it deletes nothing. This page lists the storage and retention settings the product is designed around, so that the names and rules are known in advance. They may change before they ship.
 
-Which events count (`events.counted`) is no longer planned: it is the **Alert** column of the event
-types, described under [Camera events](../camera-events.md#detect-and-alert).
+This page is out of date and is due to be rewritten. Most of the storage and retention settings
+below can now be set in the web app, under **Settings › Storage & Retention**, `retention.event_days`
+(**Event footage**) among them. Which events count (`events.counted`) is the **Alert** column of
+the event types, described under [Camera events](../camera-events.md#detect-and-alert).
 
 :::
 

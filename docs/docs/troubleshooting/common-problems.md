@@ -17,7 +17,9 @@ explained.
 - **"Notifications are blocked for this site"**: allow notifications for the server's address in
   the browser's or the phone's settings.
 - **Push stopped on every device at once**: the key `push-vapid.key` was lost or replaced (a restore
-  without it, say). Turn push on again on each device.
+  without it, say), or the server made a new certificate that the devices do not trust yet (see
+  [Renewal](../notifications.md#renewal)). Trust the certificate again where needed, and turn push
+  on again on each device.
 - **Nothing arrives for a camera event**: the type must be detected and an Alert, and the row must
   be on in your matrix. The row says which is missing. See
   [Camera events › Detect and Alert](../camera-events.md#detect-and-alert).
