@@ -831,6 +831,8 @@ export function TimeScroller({
   const scale = useRef<HTMLDivElement>(null);
   /** With event marks: the box that holds the scale and its marks, which takes the pointer and the wheel. */
   const host = useRef<HTMLDivElement>(null);
+  /** The open strip of event pictures: it takes the wheel, a drag and a touch as the scale does. */
+  const strip = useRef<HTMLDivElement>(null);
   /** A press began on a mark and has become a pan or a pinch: the click that ends it is not a tap. */
   const suppressClick = useRef(false);
   /** The press that began on a mark, until it is a tap (the mark opens) or a gesture. */
@@ -864,14 +866,19 @@ export function TimeScroller({
     second: { x: number; y: number },
     element: HTMLElement,
   ) => {
-    const box = element.getBoundingClientRect();
+    // Over the strip the scale's own box measures: the strip lies along the same span.
+    const box = (
+      element === strip.current && host.current ? host.current : element
+    ).getBoundingClientRect();
     const x = (first.x + second.x) / 2;
     const y = (first.y + second.y) / 2;
     return (horizontal ? box.right - x : y - box.top) - inset;
   };
   /** How far along the scale from its now end a pointer is. */
   const alongOf = (event: PointerEvent<HTMLDivElement>) => {
-    const box = event.currentTarget.getBoundingClientRect();
+    const box = (
+      event.currentTarget === strip.current && host.current ? host.current : event.currentTarget
+    ).getBoundingClientRect();
     return horizontal ? box.right - event.clientX - inset : event.clientY - box.top - inset;
   };
   const [ownZoom, setOwnZoom] = useState(DEFAULT_ZOOM);
@@ -1417,7 +1424,8 @@ export function TimeScroller({
     const node = host.current;
     if (!node) return;
     const onWheel = (event: WheelEvent) => {
-      // Over the scale the wheel is the scale's, whether or not it can move on: never the page's.
+      // Over the scale (and the strip of pictures beside it) the wheel is the scale's, whether or
+      // not it can move on: never the page's.
       event.preventDefault();
       const here = latest.current;
       const lines = event.deltaMode === 1 ? WHEEL_LINE_PX : event.deltaMode === 2 ? here.height : 1;
@@ -1470,13 +1478,16 @@ export function TimeScroller({
       glideTo(target, gliding?.followsNow ?? here.live);
       setWheeledAt(here.now);
     };
+    const pictures = strip.current;
     node.addEventListener('wheel', onWheel, { passive: false });
+    pictures?.addEventListener('wheel', onWheel, { passive: false });
     return () => {
       node.removeEventListener('wheel', onWheel);
+      pictures?.removeEventListener('wheel', onWheel);
     };
     // The handler reads the rest from `latest` and `callbacks`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [horizontal, marksOn]);
+  }, [horizontal, marksOn, stripOpen]);
 
   // The rest of the scroller (its head, the zoom and jump buttons) consumes the wheel too, so the
   // page or grid behind it never scrolls under a pointer that is over the scroller.
@@ -1542,10 +1553,12 @@ export function TimeScroller({
       stopMotion();
       // A press on a mark is a tap until it moves: the mark opens on its click. It takes the pointer
       // for the scale only when it becomes a pan or a pinch, and then its click is not a tap.
+      // A press on a picture of the strip is the same: its click plays it, a drag pans the scale.
       const fromMark =
         marksOn &&
         event.target instanceof Element &&
-        event.target.closest('[data-event-mark]') !== null;
+        event.target.closest('[data-event-mark], [data-event-thumb]') !== null;
+      const fromStrip = event.currentTarget === strip.current;
       if (pointers.current.size === 0) {
         suppressClick.current = false;
         onMark.current = fromMark ? event.pointerId : null;
@@ -1576,7 +1589,7 @@ export function TimeScroller({
       }
       const type = event.pointerType;
       // In live the handle is at now, where the newest marks are: a mark there opens, it is not the handle.
-      if (onScale && !(fromMark && live) && takesHandle(along, playheadY, type)) {
+      if (onScale && !fromStrip && !(fromMark && live) && takesHandle(along, playheadY, type)) {
         // The handle wins over a mark under it: it follows the finger, from where it is.
         if (fromMark) {
           capture(event.currentTarget, event.pointerId);
@@ -1686,6 +1699,8 @@ export function TimeScroller({
         return;
       }
       if (g !== null || event.pointerType === 'touch') return;
+      // The pictures say their own time: the scale's pill is for the scale.
+      if (event.currentTarget === strip.current) return;
       setHover({ y: along });
     },
     onPointerUp: (event: PointerEvent<HTMLDivElement>) => {
@@ -2108,6 +2123,15 @@ export function TimeScroller({
             clock={clock}
             leadInMs={leadInMs}
             onPlay={playEvent}
+            stripRef={strip}
+            gestures={pointerHandlers}
+            onClickCapture={(event) => {
+              // A drag that began on a picture is a pan: the click that ends it plays nothing.
+              if (!suppressClick.current || event.detail === 0 || !fromPage(event)) return;
+              suppressClick.current = false;
+              event.stopPropagation();
+              event.preventDefault();
+            }}
           />
         )}
       </div>

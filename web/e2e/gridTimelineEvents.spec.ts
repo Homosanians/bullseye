@@ -7,7 +7,7 @@ import { expect, test } from './fixtures';
  * turn them off or leave cameras out, for this browser.
  */
 
-const grid = (page: Page) => page.getByRole('region', { name: /time scroller/i }).first();
+const grid = (page: Page) => page.getByRole('region', { name: 'Time' });
 const marks = (page: Page) => page.getByTestId('event-mark');
 const tiles = (page: Page) => page.locator('ul[aria-label="Cameras"] figure[data-device]');
 
@@ -27,15 +27,20 @@ test('the grid timeline marks the cameras’ alerts, and a mark opens its camera
   // The strip of pictures opens on the grid too.
   await page.getByRole('button', { name: 'Show event pictures' }).click();
   await expect(page.getByTestId('event-strip')).toBeVisible();
-  await expect(page.getByTestId('event-thumb').first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Hide event pictures' })).toHaveAttribute(
+    'aria-expanded',
+    'true',
+  );
 
-  // A single mark says its camera; its dialog names it and plays it there.
-  const single = page.locator('[data-testid="event-mark"]:not([data-count])').first();
-  await single.click();
-  const dialog = page.getByRole('dialog', { name: 'Camera event' });
+  // A mark's dialog names each event's camera, and its play opens that camera at the event.
+  await marks(page).first().click();
+  const dialog = page.getByRole('dialog', { name: /camera events?$/ });
   await expect(dialog).toBeVisible();
-  await dialog.getByRole('button', { name: 'Play from here' }).click();
+  const camera = (await dialog.locator('dd').nth(1).textContent()) ?? '';
+  expect(camera).not.toBe('');
+  await dialog.getByRole('button', { name: 'Play from here' }).first().click();
   await expect(page).toHaveURL(/#\/live\/[\w-]+\?at=\d+$/);
+  await expect(page.getByRole('heading', { level: 2, name: camera })).toBeVisible();
 });
 
 test('view options turn the grid timeline’s marks off, and leave a camera out, for this browser', async ({

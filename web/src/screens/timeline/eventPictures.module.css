@@ -69,6 +69,8 @@
   z-index: 1;
   flex: none;
   box-sizing: border-box;
+  /* A drag or a touch over the pictures pans the scale, as on the scale itself. */
+  touch-action: none;
 }
 
 .pictureStrip:not([data-horizontal]) {

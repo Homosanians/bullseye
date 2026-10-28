@@ -1,4 +1,4 @@
-import { useMemo, type CSSProperties, type Ref } from 'react';
+import { useMemo, type CSSProperties, type HTMLAttributes, type MouseEvent, type Ref } from 'react';
 import type { BoxEventModel } from '../../api/types';
 import { kindLook } from '../../events/eventKinds';
 import { playFromMs } from '../../events/playFrom';
@@ -31,6 +31,10 @@ interface EventStripProps {
   onPlay: (timeMs: number, event: BoxEventModel) => void;
   /** The strip's element: the scroller takes the wheel, drag and touch over it as over the scale. */
   stripRef?: Ref<HTMLDivElement>;
+  /** The scale's pointer handling, so a drag or a touch over the pictures pans as on the scale. */
+  gestures?: HTMLAttributes<HTMLDivElement>;
+  /** Swallows the click that ends a drag begun on a picture. */
+  onClickCapture?: (event: MouseEvent<HTMLDivElement>) => void;
 }
 
 /**
@@ -52,6 +56,8 @@ export function EventStrip({
   leadInMs,
   onPlay,
   stripRef,
+  gestures,
+  onClickCapture,
 }: EventStripProps) {
   const placed = useMemo(
     () => placeThumbs(events, view, height, horizontal ? STRIP_THUMB_PX : THUMB_TALL_PX),
@@ -62,6 +68,8 @@ export function EventStrip({
   return (
     <div
       ref={stripRef}
+      {...gestures}
+      onClickCapture={onClickCapture}
       className={styles.pictureStrip}
       data-testid="event-strip"
       data-horizontal={horizontal ? '' : undefined}
@@ -188,6 +196,7 @@ function Thumb({
         className={styles.pictureThumb}
         style={style}
         data-testid="event-thumb"
+        data-event-thumb=""
         data-hidden={hidden > 0 ? hidden : undefined}
         aria-label={`${look.label}${named ? ` on ${cameraName}` : ''} at ${time}${more}. Play`}
         onClick={onPlay}
