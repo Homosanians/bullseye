@@ -3923,7 +3923,7 @@ a.cardStorage:hover {
 .sharedColumns {
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--size-side-panel);
-  gap: var(--space-4);
+  gap: var(--space-group);
   align-items: start;
 }
 
@@ -3931,11 +3931,22 @@ a.cardStorage:hover {
   min-width: 0;
 }
 
+/* The picture, the scrubber, the play bar and its words are one group, --space-row apart. */
 .sharedPlayer {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-row);
   min-width: 0;
+}
+
+/*
+ * The scrubber keeps its --size-touch box for a finger, but its thin track sits on the picture's
+ * bottom edge with no gap (the box overlaps the picture by the empty half above the track), and
+ * the play bar is --space-row under the track. The track is 2 * --space-1 high, centred in the box.
+ */
+.sharedScrub {
+  margin-top: calc(var(--space-1) - var(--size-touch) / 2 - var(--space-row));
+  margin-bottom: calc(var(--space-1) - var(--size-touch) / 2);
 }
 
 .sharedVideo {
@@ -3978,6 +3989,7 @@ a.cardStorage:hover {
 }
 
 .sharedClip {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--space-row);

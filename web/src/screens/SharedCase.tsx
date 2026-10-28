@@ -33,10 +33,16 @@ function refusalWords(error: unknown): string {
   return CANNOT_SHOW;
 }
 
-/** The token of `#/share/<token>`; empty when the address has none. */
+/** The token of `#/share/<token>`; empty when the address has none or a mangled one. */
 function tokenOf(hash: string): string {
   const parts = hash.replace(/^#\/?/, '').split('?')[0]?.split('/') ?? [];
-  return parts[0] === 'share' ? decodeURIComponent(parts[1] ?? '') : '';
+  if (parts[0] !== 'share') return '';
+  try {
+    return decodeURIComponent(parts[1] ?? '');
+  } catch {
+    // A link cut or garbled in transit ("%E0%A4%A"): no token, so the link does not work.
+    return '';
+  }
 }
 
 type Opened =
@@ -191,11 +197,12 @@ function OpenCase({
                   type="button"
                   className={styles.sharedClip}
                   aria-current={each.id === clip?.id ? 'true' : undefined}
-                  aria-label={`Play the clip from ${each.cameraName} at ${formatMoment(each.start)}`}
                   onClick={() => {
                     setSelected({ id: each.id, play: true });
                   }}
                 >
+                  {/* The visible text is the name: camera, length, time and note, after "Play". */}
+                  <span className="sr-only">Play </span>
                   <span className={styles.sharedClipHead}>
                     <span className={styles.sharedClipCamera}>
                       <Icon icon={Cctv} size="sm" />
@@ -347,20 +354,22 @@ function SharedPlayer({
         playsInline
         disableRemotePlayback
       />
-      <ScrubBar
-        clip={{ fromMs: startMs, toMs: endMs, span: null }}
-        valueMs={shownMs}
-        holes={[]}
-        onPreview={(ms) => {
-          setDragMs(ms);
-          void playerRef.current?.previewSeek(ms);
-        }}
-        onSeek={(ms) => {
-          setDragMs(null);
-          setAtEnd(false);
-          void playerRef.current?.seek(Math.min(ms, endMs - 1));
-        }}
-      />
+      <div className={styles.sharedScrub}>
+        <ScrubBar
+          clip={{ fromMs: startMs, toMs: endMs, span: null }}
+          valueMs={shownMs}
+          holes={[]}
+          onPreview={(ms) => {
+            setDragMs(ms);
+            void playerRef.current?.previewSeek(ms);
+          }}
+          onSeek={(ms) => {
+            setDragMs(null);
+            setAtEnd(false);
+            void playerRef.current?.seek(Math.min(ms, endMs - 1));
+          }}
+        />
+      </div>
       <div className={styles.sharedBar}>
         <Button
           variant="secondary"

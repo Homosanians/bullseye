@@ -114,6 +114,21 @@ test('an expired link says so', async () => {
   expect(screen.queryByRole('button', { name: 'Download all' })).not.toBeInTheDocument();
 });
 
+test('a mangled link says it does not work, and nothing is asked', async () => {
+  const { sent } = renderShared('%E0%A4%A');
+
+  expect(await screen.findByText('This link has expired or was withdrawn.')).toBeInTheDocument();
+  expect(window.location.hash).toBe('#/share');
+  expect(sent).toEqual([]);
+});
+
+test('a clip is named by what it shows: its camera, length, time and note', async () => {
+  renderShared('good');
+
+  const clips = within(await screen.findByRole('list', { name: 'Clips' })).getAllByRole('button');
+  expect(clips[0]).toHaveAccessibleName(/^Play Shed\s*3 min\s*.+The door opens\.$/);
+});
+
 test('a full link says so', async () => {
   renderShared('full');
 
