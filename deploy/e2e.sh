@@ -54,23 +54,40 @@ conf "$tls/ca.cnf" "Bullseye e2e test CA" "basicConstraints=critical,CA:TRUE" "k
 openssl req -x509 -config "$tls/ca.cnf" -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 2 \
   -keyout "$tls/ca.key" -out "$tls/ca.crt" 2>/dev/null || tls_fail "openssl could not make the test CA"
 rm -f "$tls/ca.cnf"
-# leaf <name> <dns name>: <name>.crt and <name>.key, signed by the test CA, for a server of that name.
+# leaf <name> <dns name> [<extension>...]: <name>.crt and <name>.key, signed by the test CA, for a
+# server of that name.
 leaf() {
-  conf "$tls/$1.cnf" "$2" "subjectAltName=DNS:$2" "basicConstraints=critical,CA:FALSE" \
-    "keyUsage=critical,digitalSignature" "extendedKeyUsage=serverAuth" "authorityKeyIdentifier=keyid"
-  openssl req -new -config "$tls/$1.cnf" -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
-    -keyout "$tls/$1.key" -out "$tls/$1.csr" 2>/dev/null || tls_fail "openssl could not make the $1 key"
-  openssl x509 -req -in "$tls/$1.csr" -CA "$tls/ca.crt" -CAkey "$tls/ca.key" -CAcreateserial -days 2 \
-    -extfile "$tls/$1.cnf" -extensions ext -out "$tls/$1.crt" 2>/dev/null || tls_fail "openssl could not sign the $1 certificate"
-  openssl verify -CAfile "$tls/ca.crt" -purpose sslserver "$tls/$1.crt" >/dev/null || tls_fail "the $1 certificate does not verify"
-  rm -f "$tls/$1.csr" "$tls/$1.cnf"
+  local name="$1" dns="$2"
+  shift 2
+  conf "$tls/$name.cnf" "$dns" "subjectAltName=DNS:$dns" "basicConstraints=critical,CA:FALSE" \
+    "keyUsage=critical,digitalSignature" "extendedKeyUsage=serverAuth" "authorityKeyIdentifier=keyid" "$@"
+  openssl req -new -config "$tls/$name.cnf" -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
+    -keyout "$tls/$name.key" -out "$tls/$name.csr" 2>/dev/null || tls_fail "openssl could not make the $name key"
+  openssl x509 -req -in "$tls/$name.csr" -CA "$tls/ca.crt" -CAkey "$tls/ca.key" -CAcreateserial -days 2 \
+    -extfile "$tls/$name.cnf" -extensions ext -out "$tls/$name.crt" 2>/dev/null || tls_fail "openssl could not sign the $name certificate"
+  openssl verify -CAfile "$tls/ca.crt" -purpose sslserver "$tls/$name.crt" >/dev/null || tls_fail "the $name certificate does not verify"
+  rm -f "$tls/$name.csr" "$tls/$name.cnf"
 }
-leaf mailpit mailpit
+# The mail client checks revocation (MailKit does by default), as it would for a real mail server:
+# mailpit's certificate names a CRL distribution point, which the crl service of
+# deploy/docker-compose.e2e.yml serves on the e2e network from $tls/crl (the CRL alone: no key).
+leaf mailpit mailpit "crlDistributionPoints=URI:http://crl/e2e.crl"
 leaf push host.docker.internal
-rm -f "$tls/ca.key" "$tls/ca.srl"
-# Read by mailpit and by the box, which run as users of their own.
-chmod 755 "$tls"
-chmod 644 "$tls"/*
+# The test CA's CRL, empty, made before its key goes. `openssl ca` wants a database of its own.
+mkdir -p "$tls/crl"
+: >"$tls/index.txt"
+echo 01 >"$tls/crlnumber"
+printf '[ca]\ndefault_ca=e2e\n[e2e]\ndatabase=%s\ncrlnumber=%s\ndefault_md=sha256\ndefault_crl_days=2\ncrl_extensions=crl_ext\n[crl_ext]\nauthorityKeyIdentifier=keyid\n' \
+  "$tls/index.txt" "$tls/crlnumber" >"$tls/crl.cnf"
+openssl ca -gencrl -config "$tls/crl.cnf" -keyfile "$tls/ca.key" -cert "$tls/ca.crt" -out "$tls/crl.pem" 2>/dev/null ||
+  tls_fail "openssl could not make the test CA's CRL"
+openssl verify -crl_check -CAfile "$tls/ca.crt" -CRLfile "$tls/crl.pem" -purpose sslserver "$tls/mailpit.crt" >/dev/null ||
+  tls_fail "the mailpit certificate does not verify against the test CA's CRL"
+openssl crl -in "$tls/crl.pem" -outform DER -out "$tls/crl/e2e.crl" || tls_fail "openssl could not write the CRL"
+rm -f "$tls/ca.key" "$tls/ca.srl" "$tls/crl.pem" "$tls/crl.cnf" "$tls/index.txt"* "$tls/crlnumber"*
+# Read by mailpit, the crl service and the box, which run as users of their own.
+chmod 755 "$tls" "$tls/crl"
+find "$tls" -type f -exec chmod 644 {} +
 # The secrets the tests make (the mail password, a share token, the push endpoint's path), one
 # "name=value" a line: no line of the box's log may hold one (check_markers below).
 markers="$tls/markers.txt"
@@ -106,11 +123,19 @@ box() {
 fail() { echo "e2e: $1" >&2; exit 1; }
 
 started_sim=0
+# masked: the text on stdin with every marker secret of the run replaced by [marker], by plain text
+# (awk's index, no pattern), so that a failure's log dump never prints one. The markers are read
+# from their file, never echoed.
+masked() {
+  awk -v file="$markers" '
+    BEGIN { while ((getline line < file) > 0) { at = index(line, "="); if (at > 0 && at < length(line)) secret[++n] = substr(line, at + 1) } }
+    { for (k = 1; k <= n; k++) while ((at = index($0, secret[k])) > 0) $0 = substr($0, 1, at - 1) "[marker]" substr($0, at + length(secret[k])); print }'
+}
 finish() {
   status=$?
   if [ "$status" -ne 0 ]; then
-    box logs --tail 300 || true
-    if [ "$started_sim" = 1 ]; then sim logs --tail 100 || true; fi
+    box logs --tail 300 2>&1 | masked || true
+    if [ "$started_sim" = 1 ]; then sim logs --tail 100 2>&1 | masked || true; fi
     echo "e2e: the recordings of this run are kept in $recordings" >&2
   else
     box run --rm --no-deps --entrypoint sh bullseye -c 'find /recordings -mindepth 1 -delete' >/dev/null 2>&1 || true

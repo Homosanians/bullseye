@@ -35,6 +35,16 @@ services:
     ports:
       - "127.0.0.1:${BULLSEYE_E2E_MAILPIT_PUBLISH:-28025}:8025"
 
+  # The test CA's CRL at http://crl/e2e.crl, the distribution point mailpit's certificate names, so
+  # that the box's mail client checks revocation as it does for a real server. On the e2e network
+  # only (no published port), and only the CRL is mounted: never the keys beside it.
+  crl:
+    # 1.37.0
+    image: busybox:1.37.0@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e
+    command: ["httpd", "-f", "-p", "80", "-h", "/srv"]
+    volumes:
+      - ${BULLSEYE_E2E_TLS:?}/crl:/srv:ro
+
 networks:
   camerasim:
     name: bullseye-sim_default
