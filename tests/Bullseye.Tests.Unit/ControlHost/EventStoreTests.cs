@@ -31,6 +31,26 @@ public sealed class EventStoreTests
     }
 
     [Fact]
+    public void The_footage_rows_are_the_open_events_and_those_ending_at_or_after_the_bound_of_a_camera()
+    {
+        using var harness = new LogsHarness();
+        harness.Events.Insert(LogsHarness.Event(Id(0), T0, T0.AddMinutes(5), camera: "gate", source: "onvif_profile_t", kind: "motion"));
+        harness.Events.Insert(LogsHarness.Event(Id(1), T0.AddMinutes(1), T0.AddMinutes(10), camera: "gate"));
+        harness.Events.Insert(LogsHarness.Event(Id(2), T0.AddMinutes(2), T0.AddMinutes(30), camera: "yard"));
+        harness.Events.Insert(LogsHarness.Event(Id(3), T0.AddMinutes(3), null, camera: "yard"));
+        harness.Events.Insert(LogsHarness.Event(Id(4), T0.AddMinutes(4), null, camera: null, kind: SystemEventKinds.RecorderUnreachable));
+        harness.Events.Insert(LogsHarness.Event(Id(5), T0.AddMinutes(5), T0.AddMinutes(40), camera: null));
+
+        IReadOnlyList<EventFootageRow> bounded = harness.Events.FootageRows(T0.AddMinutes(10));
+        IReadOnlyList<EventFootageRow> unbounded = harness.Events.FootageRows(null);
+
+        (string?, DateTimeOffset, DateTimeOffset?)[] expected = [("gate", T0.AddMinutes(1), T0.AddMinutes(10)), ("yard", T0.AddMinutes(2), T0.AddMinutes(30)), ("yard", T0.AddMinutes(3), null)];
+        Assert.Equal(expected, bounded.Select(row => (row.CameraId, row.Start, row.End)).OrderBy(row => row.Item2));
+        Assert.Equal(4, unbounded.Count);
+        Assert.Contains(unbounded, row => row is { CameraId: "gate", Source: "onvif_profile_t", Kind: "motion" } && row.End == T0.AddMinutes(5));
+    }
+
+    [Fact]
     public void The_filters_narrow_the_list()
     {
         using var harness = new LogsHarness();
