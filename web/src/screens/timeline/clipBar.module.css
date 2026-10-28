@@ -58,7 +58,7 @@
 }
 
 /* The wrapper of Export, whose tooltip shows while the button is disabled. */
-.tip {
+.exportTip {
   display: inline-flex;
 }
 

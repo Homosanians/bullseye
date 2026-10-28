@@ -193,7 +193,7 @@ export function ClipBar({
               Cancel
             </Button>
             {/* A disabled button gets no hover: the tooltip sits on its wrapper. */}
-            <span className={styles.tip} title={exportTitle}>
+            <span className={styles.exportTip} title={exportTitle}>
               <Button
                 className={styles.action}
                 disabled={!mayExport}
