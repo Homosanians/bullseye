@@ -12,8 +12,24 @@ namespace Bullseye.Control.Host.Api;
 /// <param name="Group"><c>system</c>, <c>cameras</c>, <c>onvif_profile_t</c> or <c>onvif_profile_m</c>.</param>
 /// <param name="PushAvailable">False when the user has no way to be pushed to; <paramref name="UnavailableReason"/> says why.</param>
 /// <param name="UnavailableReason">Plain words about what is missing; null when both channels can reach the user.</param>
-/// <param name="RecordedOff">True for a camera-event row whose type the global settings switch off for recording (<c>events.record.*</c>): such a type makes no event, so nothing can be notified about it. False for every other row.</param>
-public sealed record NotificationRuleModel(string Trigger, string Group, bool Push, bool Email, bool PushAvailable, bool EmailAvailable, string? UnavailableReason, bool RecordedOff);
+/// <param name="RecordedOff">True for a camera-event row whose type is not detected (<c>events.record.*</c>) on any camera the user may see: such a type makes no event, so nothing can be notified about it. With no such camera, the global settings decide. False for every other row.</param>
+/// <param name="AlertOff">True for a camera-event row whose type is detected but is not an Alert (<c>events.counted</c>) on every camera the user may see: its events never notify (<see cref="CameraEventReach"/>, the dispatcher's own check). With no such camera, the global settings decide. False when <paramref name="RecordedOff"/> is true, and for every other row.</param>
+/// <param name="Cameras">How many cameras the user may see: what <paramref name="RecordedOffCameras"/> and <paramref name="AlertOffCameras"/> count out of. 0 for a row that is not a camera event.</param>
+/// <param name="RecordedOffCameras">Of those cameras, how many do not detect the type (their own setting or the global one they follow).</param>
+/// <param name="AlertOffCameras">Of those cameras, how many detect the type but do not make it an Alert.</param>
+public sealed record NotificationRuleModel(
+    string Trigger,
+    string Group,
+    bool Push,
+    bool Email,
+    bool PushAvailable,
+    bool EmailAvailable,
+    string? UnavailableReason,
+    bool RecordedOff,
+    bool AlertOff,
+    int Cameras,
+    int RecordedOffCameras,
+    int AlertOffCameras);
 
 /// <summary>The answer of <c>GET</c> and <c>PUT notifications/rules</c>.</summary>
 public sealed record NotificationRulesModel(IReadOnlyList<NotificationRuleModel> Rules, CameraScopeModel Cameras);
@@ -41,8 +57,6 @@ public static class NotificationsApi
 
     public const string CamerasGroup = "cameras";
     public const string SystemGroup = "system";
-
-    private static readonly IReadOnlyDictionary<string, bool> NoEntries = new Dictionary<string, bool>(StringComparer.Ordinal);
 
     public static void Map(RouteGroupBuilder api)
     {
@@ -206,34 +220,66 @@ public static class NotificationsApi
         INotificationChannel[] channels = [.. Channels(context)];
         string? pushReason = ReasonOf(channels, "push", user);
         string? emailReason = ReasonOf(channels, "email", user);
-        IReadOnlyDictionary<string, bool>? recording = context.RequestServices.GetService<SettingsStore>()?.ResolveGlobal().Settings.EventRecording;
         string? reason = pushReason is null && emailReason is null ? null : string.Join(' ', new[] { pushReason, emailReason }.OfType<string>());
+
+        // The settings each camera the user may see follows (its own layer over the global one), resolved once for every row: the
+        // dispatcher asks the same of the event's camera. With no camera to see, the global settings stand in.
+        SettingsStore? settings = context.RequestServices.GetService<SettingsStore>();
+        EffectiveSettings global = settings?.ResolveGlobal().Settings ?? BuiltInDefaults.Settings;
+        EffectiveSettings[] seen = [.. VisibleCameras(context).Select(camera => settings?.Resolve(camera).Settings ?? global)];
+
         return new NotificationRulesModel(
             [
                 .. store.Rules(user.Id, isAdmin)
                     .Where(rule => NotificationRules.IsListedFor(isAdmin, rule.Trigger))
-                    .Select(rule => new NotificationRuleModel(rule.Trigger, GroupOf(rule.Trigger), rule.Push, rule.Email, pushReason is null, emailReason is null, reason, RecordedOff(recording, rule.Trigger))),
+                    .Select(rule =>
+                    {
+                        Reach reach = ReachOf(rule.Trigger, seen, global);
+                        return new NotificationRuleModel(
+                            rule.Trigger, GroupOf(rule.Trigger), rule.Push, rule.Email, pushReason is null, emailReason is null, reason,
+                            reach.RecordedOff, reach.AlertOff, reach.Cameras, reach.RecordedOffCameras, reach.AlertOffCameras);
+                    }),
             ],
             UserWire.ScopeOf(store.Cameras(user.Id)));
     }
 
-    /// <summary>
-    /// True for a camera-event row (an alarm type) that the global settings switch off for recording, or that starts off when no layer
-    /// sets it (<see cref="DetectOffByDefault"/>): it makes no event, so it cannot notify. With no settings store, the defaults apply.
-    /// </summary>
-    private static bool RecordedOff(IReadOnlyDictionary<string, bool>? recording, string trigger)
+    /// <summary>Whether a row can notify, over the cameras the user may see; see <see cref="NotificationRuleModel"/>.</summary>
+    private readonly record struct Reach(bool RecordedOff, bool AlertOff, int Cameras, int RecordedOffCameras, int AlertOffCameras);
+
+    private static Reach ReachOf(string trigger, EffectiveSettings[] cameras, EffectiveSettings global)
     {
         if (!NotificationTriggers.IsCameraEvent(trigger))
         {
-            return false;
+            return default;
         }
 
         int dot = trigger.IndexOf('.', StringComparison.Ordinal);
         string source = trigger[..dot];
         string kind = trigger[(dot + 1)..];
-        return EventClasses.Of(source, kind) == EventClasses.Alarm
-            && !EventRecordPaths.Records(recording ?? NoEntries, source, kind);
+        if (cameras.Length == 0)
+        {
+            bool notDetected = !CameraEventReach.IsDetected(global, source, kind);
+            return new Reach(notDetected, !notDetected && !CameraEventReach.MayAlert(global, source, kind), 0, 0, 0);
+        }
+
+        int recordedOff = cameras.Count(camera => !CameraEventReach.IsDetected(camera, source, kind));
+        int alertOff = cameras.Count(camera => CameraEventReach.IsDetected(camera, source, kind) && !CameraEventReach.MayAlert(camera, source, kind));
+        return new Reach(recordedOff == cameras.Length, alertOff == cameras.Length, cameras.Length, recordedOff, alertOff);
     }
+
+    /// <summary>The cameras whose events the signed-in user may see (<see cref="AccessAction.ViewEvents"/>), as the dispatcher's Q3 check allows.</summary>
+    private static IEnumerable<string> VisibleCameras(HttpContext context)
+    {
+        CameraStore? cameras = context.RequestServices.GetService<CameraStore>();
+        Principal? viewer = context.Principal();
+        if (cameras is null || viewer is null)
+        {
+            return [];
+        }
+
+        return cameras.List().Select(camera => camera.Id).Where(id => AccessControl.Decide(viewer, AccessAction.ViewEvents, id).Allowed);
+    }
+
 
     private static string? ReasonOf(INotificationChannel[] channels, string name, UserRecord user) =>
         channels.FirstOrDefault(channel => channel.Name == name) is { } found ? found.UnavailableReason(user) : NotSetUp(name);

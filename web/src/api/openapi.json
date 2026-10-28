@@ -9650,6 +9650,10 @@
               "null",
               "string"
             ]
+          },
+          "dropped": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -10620,7 +10624,11 @@
           "pushAvailable",
           "emailAvailable",
           "unavailableReason",
-          "recordedOff"
+          "recordedOff",
+          "alertOff",
+          "cameras",
+          "recordedOffCameras",
+          "alertOffCameras"
         ],
         "type": "object",
         "properties": {
@@ -10642,14 +10650,41 @@
           "emailAvailable": {
             "type": "boolean"
           },
-          "recordedOff": {
-            "type": "boolean"
-          },
           "unavailableReason": {
             "type": [
               "null",
               "string"
             ]
+          },
+          "recordedOff": {
+            "type": "boolean"
+          },
+          "alertOff": {
+            "type": "boolean"
+          },
+          "cameras": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "recordedOffCameras": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "alertOffCameras": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },

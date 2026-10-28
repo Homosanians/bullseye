@@ -1328,8 +1328,16 @@ export interface NotificationRule {
   emailAvailable: boolean;
   /** Says in plain words why a channel is unavailable. */
   unavailableReason: string | null;
-  /** True for a camera-event row whose type the global settings switch off for recording: it makes no event, so it cannot notify. */
+  /** True for a camera-event row whose type no camera the user may see detects: it makes no event, so it cannot notify. */
   recordedOff: boolean;
+  /** True for a camera-event row whose type is detected but not an Alert (`events.counted`) on every camera the user may see: it never notifies. False when `recordedOff` is. */
+  alertOff: boolean;
+  /** How many cameras the user may see (0 for a row that is not a camera event). */
+  cameras: number;
+  /** Of those, how many do not detect the type. */
+  recordedOffCameras: number;
+  /** Of those, how many detect the type but do not make it an Alert. */
+  alertOffCameras: number;
 }
 export interface NotificationRules {
   rules: NotificationRule[];

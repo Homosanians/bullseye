@@ -284,7 +284,7 @@ public sealed class NotificationDispatcher : BackgroundService
         }
 
         EffectiveSettings settings = e.CameraId is { } camera ? _settings.Resolve(camera).Settings : _settings.ResolveGlobal().Settings;
-        return settings.Counts(e.Source, e.Kind);
+        return CameraEventReach.MayAlert(settings, e.Source, e.Kind);
     }
 
     private static bool IsOn(RuleSetting rule, string channel) => channel switch

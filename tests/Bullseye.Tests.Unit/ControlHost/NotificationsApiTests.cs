@@ -148,6 +148,86 @@ public sealed class NotificationsApiTests
     }
 
     [Fact]
+    public async Task A_detected_type_that_is_an_alert_on_no_camera_is_not_an_alert_on_all_of_them()
+    {
+        await using ControlHostFixture host = await HostAsync();
+
+        (_, JsonElement admins) = await UsersApiTests.ReadAsync(await host.Client.GetAsync("api/v1/notifications/rules"));
+
+        // By default only Profile M, the server's analytics and tamper alert: motion is detected on both cameras and alerts on none.
+        JsonElement motion = Row(admins, "onvif_profile_t.motion");
+        Assert.True(motion.GetProperty("alertOff").GetBoolean());
+        Assert.Equal(2, motion.GetProperty("cameras").GetInt32());
+        Assert.Equal(2, motion.GetProperty("alertOffCameras").GetInt32());
+        Assert.Equal(0, motion.GetProperty("recordedOffCameras").GetInt32());
+        // A type that is not detected says that instead, and a server row says neither and counts no camera.
+        JsonElement input = Row(admins, "onvif_profile_t.io_input");
+        Assert.True(input.GetProperty("recordedOff").GetBoolean());
+        Assert.False(input.GetProperty("alertOff").GetBoolean());
+        Assert.Equal(2, input.GetProperty("recordedOffCameras").GetInt32());
+        JsonElement offline = Row(admins, "camera_offline");
+        Assert.False(offline.GetProperty("alertOff").GetBoolean());
+        Assert.Equal(0, offline.GetProperty("cameras").GetInt32());
+    }
+
+    [Fact]
+    public async Task A_camera_that_makes_a_type_an_alert_leaves_it_not_an_alert_on_the_others_only()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        Assert.True(host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer
+        {
+            CountedEvents = [new CountedEvent(EventSource.OnvifProfileT, "motion")],
+            EventRecording = new Dictionary<string, bool>(StringComparer.Ordinal) { ["events.record.onvif_profile_t.io_input"] = true },
+        }).IsSaved);
+
+        (_, JsonElement admins) = await UsersApiTests.ReadAsync(await host.Client.GetAsync("api/v1/notifications/rules"));
+
+        // Motion alerts on the gate, so the row can notify: it is not an alert on 1 of 2 cameras, not on all of them.
+        JsonElement motion = Row(admins, "onvif_profile_t.motion");
+        Assert.False(motion.GetProperty("alertOff").GetBoolean());
+        Assert.Equal(1, motion.GetProperty("alertOffCameras").GetInt32());
+        Assert.Equal(2, motion.GetProperty("cameras").GetInt32());
+        // The gate detects its input signal; the yard follows the global default, off.
+        JsonElement input = Row(admins, "onvif_profile_t.io_input");
+        Assert.False(input.GetProperty("recordedOff").GetBoolean());
+        Assert.Equal(1, input.GetProperty("recordedOffCameras").GetInt32());
+        Assert.Equal(1, input.GetProperty("alertOffCameras").GetInt32());
+    }
+
+    [Fact]
+    public async Task A_type_that_alerts_on_every_camera_is_off_on_none_of_them()
+    {
+        await using ControlHostFixture host = await HostAsync();
+
+        (_, JsonElement admins) = await UsersApiTests.ReadAsync(await host.Client.GetAsync("api/v1/notifications/rules"));
+
+        JsonElement tamper = Row(admins, "onvif_profile_t.tamper");
+        Assert.False(tamper.GetProperty("recordedOff").GetBoolean());
+        Assert.False(tamper.GetProperty("alertOff").GetBoolean());
+        Assert.Equal(0, tamper.GetProperty("recordedOffCameras").GetInt32());
+        Assert.Equal(0, tamper.GetProperty("alertOffCameras").GetInt32());
+        Assert.Equal(2, tamper.GetProperty("cameras").GetInt32());
+    }
+
+    [Fact]
+    public async Task A_scoped_user_counts_only_the_cameras_they_may_see()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        Assert.True(host.Services.GetRequiredService<SettingsStore>().SaveCamera("yard", new SettingsLayer
+        {
+            CountedEvents = [new CountedEvent(EventSource.OnvifProfileT, "motion")],
+        }).IsSaved);
+        HttpClient vera = await VeraAsync(host, Gate);
+
+        (_, JsonElement rules) = await UsersApiTests.ReadAsync(await vera.GetAsync("api/v1/notifications/rules"));
+
+        // Vera sees only the gate, where motion is not an alert; the yard, where it is, is not hers to count.
+        JsonElement motion = Row(rules, "onvif_profile_t.motion");
+        Assert.True(motion.GetProperty("alertOff").GetBoolean());
+        Assert.Equal(1, motion.GetProperty("cameras").GetInt32());
+    }
+
+    [Fact]
     public async Task The_input_row_is_switched_off_for_recording_by_default_until_the_global_layer_switches_it_on()
     {
         await using ControlHostFixture host = await HostAsync();
