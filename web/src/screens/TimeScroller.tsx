@@ -22,7 +22,12 @@ import {
 } from 'react';
 import { useApi } from '../api/context';
 import { ApiError, type ApiClient } from '../api/client';
-import { COVERAGE_MAX_RANGE_MS, type Coverage, type StreamRole } from '../api/types';
+import {
+  COVERAGE_MAX_RANGE_MS,
+  type BoxEventModel,
+  type Coverage,
+  type StreamRole,
+} from '../api/types';
 import { DatePickerPopover } from '../components/DatePicker';
 import { Icon } from '../components/Icon';
 import { coverageFailed, coverageServed } from './coverageServed';
@@ -94,6 +99,8 @@ import { useEventMarks, useMarkFilter } from './timeline/useEventMarks';
 import { EventStrip, STRIP_THUMB_PX } from './timeline/EventStrip';
 import pictureStyles from './timeline/eventPictures.module.css';
 import { usePreRoll } from './timeline/usePreRoll';
+import { useGridEventMarks } from './timeline/useGridEventMarks';
+import type { CameraNaming } from './timeline/cameraNaming';
 import { readStripOpen, writeStripOpen } from './timeline/stripOpen';
 import { useZoneClock } from './useZoneClock';
 import type { ZoneClock } from './zoneClock';
@@ -159,6 +166,8 @@ function worthAskingAgain(error: unknown): boolean {
 
 /** The grid's scroller asks for this many cameras' coverage at once. */
 export const COVERAGE_CONCURRENCY = 4;
+/** The grid with no cameras' marks chosen: one empty list, so the marks' key stays put. */ const NO_CAMERAS: readonly string[] =
+  [];
 /** An answer is reused this long: a camera added to the grid asks for itself only. */
 export const COVERAGE_CACHE_MS = 60_000;
 
@@ -748,6 +757,16 @@ export interface TimeScrollerProps {
   /** The camera's name, for the words a mark opens. */
   cameraName?: string;
   /**
+   * The grid's timeline (with `cameras`): the Alerts of these cameras as marks (View options
+   * choose the cameras; null draws none), each named by `nameOf`, and a press on one (or its
+   * picture) opens that camera at the event through `onOpen`.
+   */
+  gridMarks?: {
+    cameraIds: readonly string[];
+    nameOf: (cameraId: string) => string;
+    onOpen: (cameraId: string, timeMs: number) => void;
+  } | null;
+  /**
    * The scale lies on its side, as on a phone: later is at the right end, earlier to the left,
    * the same drag, tap and keys as the vertical one. The size of the box decides the rest.
    */
@@ -798,6 +817,7 @@ export function TimeScroller({
   events,
   eventMarks = false,
   cameraName,
+  gridMarks = null,
   horizontal = false,
   picturesByDefault = false,
   onPreview,
@@ -1002,21 +1022,44 @@ export function TimeScroller({
     callbacks.current = { onPreview, onPreviewCancel, setZoom };
   });
   const { loaded, loading, failed } = useFootage(footageKey, cameras, view, now, true);
-  // The camera's events as marks: what the server shows this user. The grid scroller (several
-  // cameras on one track) has none for now: its marks would need a camera named on each.
-  const marksOn = eventMarks && cameras === undefined;
+  // The camera's events as marks: what the server shows this user. The grid's scroller (several
+  // cameras on one track) marks their Alerts only, each named by its camera.
+  const singleMarks = eventMarks && cameras === undefined;
+  const gridMarksOn = cameras !== undefined && gridMarks !== null;
+  const marksOn = singleMarks || gridMarksOn;
   const markFilter = useMarkFilter();
+  const single = useEventMarks(deviceId, singleMarks, view.topMs - span, view.topMs);
+  const grid = useGridEventMarks(
+    gridMarks?.cameraIds ?? NO_CAMERAS,
+    gridMarksOn,
+    view.topMs - span,
+    view.topMs,
+  );
   const {
     events: cameraEvents,
     tooMany: marksTooMany,
     failed: marksFailed,
-  } = useEventMarks(deviceId, marksOn, view.topMs - span, view.topMs);
+  } = gridMarksOn ? grid : single;
   const shownEvents = useMemo(
     () => cameraEvents.filter(markFilter.shows),
     [cameraEvents, markFilter.shows],
   );
   // An event plays from its start less the camera's own pre-roll, as search plays it.
-  const leadInMs = usePreRoll(deviceId, marksOn);
+  const leadInMs = usePreRoll(deviceId, singleMarks);
+  /** Who the marks name: the one camera, or on the grid each event's own. */
+  const naming: CameraNaming =
+    gridMarks === null
+      ? (cameraName ?? deviceId)
+      : (cameraId) => (cameraId === null ? '' : gridMarks.nameOf(cameraId));
+  /** A mark's "Play from here", or its picture: this camera plays there, or the grid opens the event's. */
+  const playEvent = (timeMs: number, event: BoxEventModel) => {
+    if (gridMarksOn && event.cameraId !== null) {
+      stopMotion();
+      gridMarks.onOpen(event.cameraId, Math.round(timeMs));
+      return;
+    }
+    pick(timeMs);
+  };
   // The strip of event pictures beside (or under) the scale, remembered per browser.
   const [stripChosen, setStripChosen] = useState(() => readStripOpen(picturesByDefault));
   const stripOpen = marksOn && stripChosen;
@@ -1884,9 +1927,9 @@ export function TimeScroller({
               horizontal={horizontal}
               now={now}
               clock={clock}
-              cameraName={cameraName ?? deviceId}
+              cameraName={naming}
               closeKey={`${String(zoom)}|${top === null ? 'live' : String(Math.round(top))}`}
-              onPlay={pick}
+              onPlay={playEvent}
               leadInMs={leadInMs}
               scale={scale}
             />
@@ -2061,10 +2104,10 @@ export function TimeScroller({
             height={height}
             inset={inset}
             horizontal={horizontal}
-            cameraName={cameraName ?? deviceId}
+            cameraName={naming}
             clock={clock}
             leadInMs={leadInMs}
-            onPlay={pick}
+            onPlay={playEvent}
           />
         )}
       </div>

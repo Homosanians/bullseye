@@ -52,6 +52,7 @@ import {
   type Case,
   type CaseClip,
   type CaseSummary,
+  type CameraCounted,
   type EventKind,
   type Invite,
   type InviteInspected,
@@ -879,6 +880,18 @@ export function isBoxEvent(value: unknown): value is BoxEventModel {
     isIso(value.start) &&
     isNullableIso(value.end) &&
     isString(value.message)
+  );
+}
+
+export function isCameraCounted(value: unknown): value is CameraCounted {
+  return (
+    isRecord(value) &&
+    isString(value.camera) &&
+    Array.isArray(value.counted) &&
+    value.counted.every(
+      (item) =>
+        isRecord(item) && isString(item.source) && (item.kind === undefined || isString(item.kind)),
+    )
   );
 }
 

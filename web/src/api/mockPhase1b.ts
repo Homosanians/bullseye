@@ -54,6 +54,7 @@ import {
   type ShareLinkModel,
   type UserSummary,
   type EventClass,
+  type CountedType,
   type EventKind,
 } from './types';
 
@@ -131,6 +132,8 @@ export interface Phase1bEnv {
   recordsGlobally?(source: string, kind: string): boolean;
   /** Whether a camera's settings (the global ones for `null`) make this source and kind an Alert (`events.counted`); every kind when absent. */
   countsEvent?(cameraId: string | null, source: string, kind: string): boolean;
+  /** A camera's effective Alert list (`events.counted`, with its override); none when absent. */
+  countedOf?(cameraId: string): CountedType[];
   /** The box's cameras, for the matrix's per-camera counts; none when absent. */
   cameraIds?(): string[];
 }
@@ -1158,6 +1161,13 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
         ...(more && kept.length < limit && cursor !== null ? { next: cursor } : {}),
       });
     },
+
+    'GET events/counted': () =>
+      ok(200, {
+        items: (env.cameraIds?.() ?? [])
+          .filter(mayWatch)
+          .map((camera) => ({ camera, counted: env.countedOf?.(camera) ?? [] })),
+      }),
 
     'GET events/kinds': () => {
       const seen = new Map<string, EventKind>();

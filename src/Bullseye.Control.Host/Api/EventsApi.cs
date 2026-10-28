@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Threading.Channels;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Events;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Media;
@@ -34,6 +35,15 @@ public sealed record EventKindListModel(IReadOnlyList<EventKindModel> Items);
 
 /// <summary>A text message of the event stream.</summary>
 public sealed record EventStreamMessage(string Type, BoxEventModel Event);
+
+/// <summary>One entry of a camera's counted list: a source, and one kind of it or (no kind) every kind.</summary>
+public sealed record CountedTypeModel(string Source, [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Kind);
+
+/// <summary>The event types that are Alerts on one camera (its effective <c>events.counted</c>).</summary>
+public sealed record CameraCountedModel(string Camera, IReadOnlyList<CountedTypeModel> Counted);
+
+/// <summary>The answer to <c>GET events/counted</c>.</summary>
+public sealed record CountedListModel(IReadOnlyList<CameraCountedModel> Items);
 
 /// <summary>
 /// The event list and the live event stream (D7, Q3). Every route needs a session (<see cref="AccessAction.UseApp"/>)
@@ -70,6 +80,11 @@ public static class EventsApi
             .WithName("ListEventKinds").WithTags("Events")
             .RequireAccess(AccessAction.UseApp)
             .Produces<EventKindListModel>();
+
+        api.MapGet("events/counted", ListCounted)
+            .WithName("ListCountedEvents").WithTags("Events")
+            .RequireAccess(AccessAction.UseApp)
+            .Produces<CountedListModel>();
 
         api.MapGet("events/stream", StreamAsync)
             .WithName("WatchEvents").WithTags("Events")
@@ -160,6 +175,25 @@ public static class EventsApi
         }
 
         return Results.Ok(new EventListModel(kept, more && kept.Count < count ? cursor : null));
+    }
+
+    /// <summary>
+    /// Which event types are Alerts on each camera the user may see the events of: the effective <c>events.counted</c>, global
+    /// with the camera's override. A timeline that shows Alerts only reads it; the settings themselves stay for those who may edit them.
+    /// </summary>
+    private static IResult ListCounted(HttpContext context, CameraStore cameras, SettingsStore settings)
+    {
+        if (context.Principal() is not { } viewer)
+        {
+            return Problems.NoSession();
+        }
+
+        StoredSettings stored = settings.Snapshot();
+        return Results.Ok(new CountedListModel([.. cameras.List()
+            .Where(camera => AccessControl.Decide(viewer, AccessAction.ViewEvents, camera.Id).Allowed)
+            .Select(camera => new CameraCountedModel(
+                camera.Id,
+                [.. stored.Resolve(camera.Id).Settings.CountedEvents.Select(item => new CountedTypeModel(EventSourceNames.Name(item.Source), item.Kind))]))]));
     }
 
     /// <summary>

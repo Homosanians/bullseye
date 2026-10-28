@@ -1,4 +1,4 @@
-import { useMemo, type CSSProperties } from 'react';
+import { useMemo, type CSSProperties, type Ref } from 'react';
 import type { BoxEventModel } from '../../api/types';
 import { kindLook } from '../../events/eventKinds';
 import { playFromMs } from '../../events/playFrom';
@@ -6,6 +6,7 @@ import { StillImage } from '../../search/StillImage';
 import { useEventStill } from '../../search/useStill';
 import type { ScaleView } from '../timeScale';
 import type { ZoneClock } from '../zoneClock';
+import { nameOf, namesEach, type CameraNaming } from './cameraNaming';
 import styles from './eventPictures.module.css';
 import { placeThumbs, type PlacedThumb } from './placeThumbs';
 
@@ -22,12 +23,14 @@ interface EventStripProps {
   height: number;
   inset: number;
   horizontal: boolean;
-  cameraName: string;
+  cameraName: CameraNaming;
   clock: ZoneClock;
   /** The camera's effective pre-roll (ms). */
   leadInMs: number;
-  /** Plays from a moment (the scroller's pick). */
-  onPlay: (timeMs: number) => void;
+  /** Plays from a moment (the scroller's pick), the event's own. */
+  onPlay: (timeMs: number, event: BoxEventModel) => void;
+  /** The strip's element: the scroller takes the wheel, drag and touch over it as over the scale. */
+  stripRef?: Ref<HTMLDivElement>;
 }
 
 /**
@@ -48,6 +51,7 @@ export function EventStrip({
   clock,
   leadInMs,
   onPlay,
+  stripRef,
 }: EventStripProps) {
   const placed = useMemo(
     () => placeThumbs(events, view, height, horizontal ? STRIP_THUMB_PX : THUMB_TALL_PX),
@@ -57,6 +61,7 @@ export function EventStrip({
   );
   return (
     <div
+      ref={stripRef}
       className={styles.pictureStrip}
       data-testid="event-strip"
       data-horizontal={horizontal ? '' : undefined}
@@ -70,10 +75,11 @@ export function EventStrip({
           length={height}
           inset={inset}
           horizontal={horizontal}
-          cameraName={cameraName}
+          cameraName={nameOf(cameraName, thumb.event)}
+          named={namesEach(cameraName)}
           clock={clock}
           onPlay={() => {
-            onPlay(playFromMs(Date.parse(thumb.event.start), leadInMs));
+            onPlay(playFromMs(Date.parse(thumb.event.start), leadInMs), thumb.event);
           }}
         />
       ))}
@@ -139,6 +145,7 @@ function Thumb({
   inset,
   horizontal,
   cameraName,
+  named,
   clock,
   onPlay,
 }: {
@@ -148,6 +155,8 @@ function Thumb({
   inset: number;
   horizontal: boolean;
   cameraName: string;
+  /** The grid's strip, of several cameras: the name says whose. */
+  named: boolean;
   clock: ZoneClock;
   onPlay: () => void;
 }) {
@@ -180,7 +189,7 @@ function Thumb({
         style={style}
         data-testid="event-thumb"
         data-hidden={hidden > 0 ? hidden : undefined}
-        aria-label={`${look.label} at ${time}${more}. Play`}
+        aria-label={`${look.label}${named ? ` on ${cameraName}` : ''} at ${time}${more}. Play`}
         onClick={onPlay}
       >
         <StillImage

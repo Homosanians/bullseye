@@ -7,7 +7,7 @@ import { createApiClient } from '../api/client';
 import { ApiContext } from '../api/context';
 import { createMockControlPlane } from '../api/mock';
 import { LiveSocketContext } from '../video/context';
-import { fakeSockets, fakeSourceClass } from '../video/fakes';
+import { fakeSockets, fakeSourceClass, fakeTileSockets } from '../video/fakes';
 import { Live } from './Live';
 
 /*
@@ -134,7 +134,7 @@ test('the first open waits for the settings, but not longer than 300 ms', async 
     // The settings never come.
     const hung: typeof plane = (input, init) =>
       /\/settings$/.test(input) ? new Promise(() => undefined) : plane(input, init);
-    const sockets = fakeSockets();
+    const sockets = fakeTileSockets();
     vi.stubGlobal('MediaSource', fakeSourceClass().Source);
     render(
       <ApiContext value={createApiClient({ fetch: hung })}>

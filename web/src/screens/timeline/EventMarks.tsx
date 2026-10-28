@@ -20,6 +20,7 @@ import { EventPreview } from './EventPreview';
 import { PREVIEW_ID, usePreview } from './usePreview';
 import { type ScaleView } from '../timeScale';
 import type { ZoneClock } from '../zoneClock';
+import { nameOf, namesEach, type CameraNaming } from './cameraNaming';
 import styles from './eventMarks.module.css';
 import { foldMarks, type FoldedMark } from './foldMarks';
 import { ScrollerPopover } from './ScrollerPopover';
@@ -35,11 +36,12 @@ function foldWords(events: readonly BoxEventModel[]): string {
   );
 }
 
-function markName(mark: FoldedMark, clock: ZoneClock): string {
+function markName(mark: FoldedMark, clock: ZoneClock, naming: CameraNaming): string {
   const [first] = mark.events;
   if (mark.events.length === 1 && first) {
     const look = kindLook(first.source, first.kind);
-    return `${look.label}, ${look.sourceLabel}, ${clock.clock(Date.parse(first.start))}${
+    const camera = namesEach(naming) ? `, ${nameOf(naming, first)}` : '';
+    return `${look.label}, ${look.sourceLabel}${camera}, ${clock.clock(Date.parse(first.start))}${
       first.end === null ? ', happening now' : ''
     }`;
   }
@@ -81,11 +83,12 @@ interface EventMarksProps {
   horizontal: boolean;
   now: number;
   clock: ZoneClock;
-  cameraName: string;
+  /** The camera named, or on the grid's timeline each event's own camera. */
+  cameraName: CameraNaming;
   /** The popover closes when this changes: the scale moved or zoomed. */
   closeKey: string;
-  /** "Play from here": the moment to play from, the lead-in taken off already. */
-  onPlay: (timeMs: number) => void;
+  /** "Play from here": the moment to play from, the lead-in taken off already, and the event. */
+  onPlay: (timeMs: number, event: BoxEventModel) => void;
   /** The camera's effective pre-roll (ms): an event plays from its start less this. */
   leadInMs?: number;
   /** The scale: where the focus goes when what it was on is gone. */
@@ -181,7 +184,7 @@ export function EventMarks({
                 data-clipped={mark.clipped ? '' : undefined}
                 data-horizontal={horizontal ? '' : undefined}
                 data-lit={lit ? '' : undefined}
-                aria-label={markName(mark, clock)}
+                aria-label={markName(mark, clock, cameraName)}
                 aria-haspopup="dialog"
                 aria-expanded={expanded}
                 aria-describedby={preview.shownFor(mark.key) ? PREVIEW_ID : undefined}
@@ -254,7 +257,7 @@ export function EventMarks({
           anchor={preview.state.anchor}
           onPlay={(event) => {
             preview.hide();
-            onPlay(playFromMs(Date.parse(event.start), leadInMs));
+            onPlay(playFromMs(Date.parse(event.start), leadInMs), event);
             scale.current?.focus();
           }}
           onPointerEnter={preview.keep}
@@ -285,7 +288,7 @@ export function EventMarks({
                       <EventGlyph look={look} /> {look.label}
                     </dd>
                     <dt>Camera</dt>
-                    <dd>{cameraName}</dd>
+                    <dd>{nameOf(cameraName, event)}</dd>
                     <dt>Time</dt>
                     <dd>
                       <time dateTime={event.start}>{clock.full(startMs)}</time>
@@ -300,7 +303,7 @@ export function EventMarks({
                     onClick={() => {
                       setOpen(null);
                       // A few seconds before the event, as search plays it (`playFrom.ts`).
-                      onPlay(playFromMs(startMs, leadInMs));
+                      onPlay(playFromMs(startMs, leadInMs), event);
                       // The popover is gone and the picture moves: the focus stays with the scale.
                       scale.current?.focus();
                     }}

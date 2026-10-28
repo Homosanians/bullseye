@@ -2,8 +2,10 @@ using System.Net;
 using System.Text.Json;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Events;
+using Bullseye.Control.Host.Store;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Bullseye.Tests.Unit.ControlHost;
@@ -151,6 +153,43 @@ public sealed class CameraEventsApiTests
         JsonElement list = await GetAsync(host.Client, "api/v1/events/kinds");
 
         Assert.Empty(list.GetProperty("items").EnumerateArray());
+    }
+
+    private static async Task<string[]> CountedAsync(HttpClient client)
+    {
+        JsonElement list = await GetAsync(client, "api/v1/events/counted");
+        return
+        [
+            .. list.GetProperty("items").EnumerateArray().Select(item =>
+                item.GetProperty("camera").GetString() + ":" + string.Join(",", item.GetProperty("counted").EnumerateArray().Select(entry =>
+                    entry.TryGetProperty("kind", out JsonElement kind) ? $"{entry.GetProperty("source").GetString()}.{kind.GetString()}" : entry.GetProperty("source").GetString()))),
+        ];
+    }
+
+    [Fact]
+    public async Task The_counted_list_gives_each_camera_its_effective_alert_types_with_its_override()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await host.SignInAsync();
+        MediaLinkTests.AddCamera(host, "gate");
+        MediaLinkTests.AddCamera(host, "yard");
+        var settings = host.Services.GetRequiredService<SettingsStore>();
+        Assert.True(settings.SaveGlobal(new SettingsLayer { CountedEvents = [new CountedEvent(EventSource.OnvifProfileT, "motion")] }).IsSaved);
+        Assert.True(settings.SaveCamera("yard", new SettingsLayer { CountedEvents = [new CountedEvent(EventSource.OnvifProfileM)] }).IsSaved);
+
+        Assert.Equal(["gate:onvif_profile_t.motion", "yard:onvif_profile_m"], (await CountedAsync(host.Client)).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task The_counted_list_holds_only_the_cameras_whose_events_the_user_may_see()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        MediaLinkTests.AddCamera(host, "gate");
+        MediaLinkTests.AddCamera(host, "yard");
+
+        await ScopedUser.ViewOnly("vic", "gate").SignInAsync(host, host.Client);
+
+        Assert.Equal(["gate"], (await CountedAsync(host.Client)).Select(line => line.Split(':')[0]));
     }
 
     [Fact]
