@@ -42,6 +42,7 @@ export const HEALTH_LABELS: Readonly<Record<string, string>> = {
   'analysis-feed-unavailable': "Detection can't receive video",
   'retention-short-history': 'Short recording history',
   'camera-clock-rate-corrected': 'Camera clock corrected',
+  'mail-failing': 'Mail is not being sent',
 };
 
 export const GENERIC_HEALTH_LABEL = 'Needs attention';

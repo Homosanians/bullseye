@@ -152,6 +152,9 @@ public static class Problems
     /// </summary>
     public const string TooManyRecordings = "urn:bullseye:problem:too-many-recordings";
 
+    /// <summary>422: a test mail was asked for and no mail server is set up.</summary>
+    public const string MailNotConfigured = "urn:bullseye:problem:mail-not-configured";
+
     /// <summary>422: the fragment of a moment is larger than a still may be made from (four mebibytes).</summary>
     public const string StillTooLarge = "urn:bullseye:problem:still-too-large";
 
