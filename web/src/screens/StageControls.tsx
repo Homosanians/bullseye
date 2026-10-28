@@ -266,7 +266,16 @@ export function StageControls({
               <Icon icon={paused ? Play : Pause} />
             </button>
           ) : (
-            <span className={styles.stageButton} aria-hidden="true" />
+            // The row never has a hole: Play stands there, disabled, until there is a picture.
+            <button
+              type="button"
+              className={styles.stageButton}
+              aria-label="Play"
+              title="Nothing to play here"
+              disabled
+            >
+              <Icon icon={Play} />
+            </button>
           )}
           <button
             type="button"

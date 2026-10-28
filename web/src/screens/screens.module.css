@@ -3319,6 +3319,12 @@ a.cardStorage:hover {
     display: none;
   }
 
+  /* A control of the row with nothing to act on (Play with no picture): there, dimmed. */
+  .liveStagedPage .stageBar .stageButton:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+
   /* The bar is the bottom row; the name row is over it, the camera's actions (in the bar) at its right. */
   .liveStagedPage .tileStaged .stageBar {
     justify-content: space-evenly;

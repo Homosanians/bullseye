@@ -273,6 +273,21 @@ export function PlaybackControls({
   ) : (
     <span className={styles.stageButton} aria-hidden="true" />
   );
+  // On a phone the row never has a hole: Play stands there, disabled,
+  // while there is no picture to play or pause.
+  const phonePlayButton = picture ? (
+    playButton
+  ) : (
+    <button
+      type="button"
+      className={styles.stageButton}
+      aria-label="Play"
+      title="Nothing to play here"
+      disabled
+    >
+      <Icon icon={Play} />
+    </button>
+  );
   const fullButton = fullscreen && (
     <button
       type="button"
@@ -420,7 +435,7 @@ export function PlaybackControls({
             </div>
             <span className="sr-only">{time}</span>
             {stepButton('back')}
-            {playButton}
+            {phonePlayButton}
             {stepButton('forward')}
             {fullButton}
           </div>

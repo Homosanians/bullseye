@@ -88,6 +88,9 @@ for (const size of SIZES) {
       );
       expect(new Set(order.map((each) => each.middle)).size).toBe(1);
       expect(order[0]?.name).toMatch(/^Back /);
+      // Play stands second even with nothing to play (disabled), so the row never has a hole.
+      expect(order[1]?.name).toBe('Play');
+      expect(order).toHaveLength(4);
       expect(order.at(-1)?.name).toBe('Full screen');
 
       // The speed and the rarer controls are behind "⋯", with the event filter.
