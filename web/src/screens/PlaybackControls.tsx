@@ -34,7 +34,7 @@ import {
 } from './stepping';
 import { StageOverflow } from './StageOverflow';
 import { StatsButton } from './StatsOverlay';
-import { useFullscreen } from './useFullscreen';
+import { NO_FIGURE, useFullscreen, type FullscreenControl } from './useFullscreen';
 import { useZoneClock } from './useZoneClock';
 import { ZoomControl } from './ZoomControl';
 
@@ -68,6 +68,8 @@ export const ONLY_HIGH_HERE = 'Only high quality kept here';
 export interface PlaybackControlsProps {
   name: string;
   figure: RefObject<HTMLElement | null>;
+  /** The figure's full screen, kept by the tile across the live and Playback bars. */
+  fullscreen?: FullscreenControl;
   playback: PlaybackView;
   /** The coverage on the scale: where it says low quality only, high quality is not offered. */
   coverage: LoadedCoverage | null;
@@ -109,6 +111,7 @@ export interface PlaybackControlsProps {
 export function PlaybackControls({
   name,
   figure,
+  fullscreen: fullscreenControl,
   playback,
   coverage,
   zoom,
@@ -129,7 +132,9 @@ export function PlaybackControls({
   const [added, setAdded] = useState<{ caseId: string; title: string } | null>(null);
   const cellAt = useTime(playback.time);
   const at = cellAt ?? fallbackAt;
-  const { supported: fullscreen, full, toggle: toggleFull } = useFullscreen(figure);
+  // The tile's full screen when it gives one: a bar that goes (live to Playback) does not end it.
+  const own = useFullscreen(fullscreenControl ? NO_FIGURE : figure);
+  const { supported: fullscreen, full, toggle: toggleFull } = fullscreenControl ?? own;
   const compact = useMediaQuery(PHONE_UPRIGHT_QUERY);
   const q = useMemo(() => qualitiesOf(coverage?.value ?? null, streams), [coverage, streams]);
   const asked = coverage === null ? null : { fromMs: coverage.fromMs, toMs: coverage.toMs };

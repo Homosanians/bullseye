@@ -14,7 +14,7 @@ import { useStageKeys } from './stageKeys';
 import { PtzBarControls } from './ptz/PtzBarControls';
 import { CENTRE_HINT } from './ptz/ptzText';
 import type { PtzControl } from './ptz/usePtz';
-import { useFullscreen } from './useFullscreen';
+import { NO_FIGURE, useFullscreen, type FullscreenControl } from './useFullscreen';
 import { useNow } from './useNow';
 import { useZoneClock } from './useZoneClock';
 import { DEFAULT_STEP, readStep, stepOf } from './stepping';
@@ -47,6 +47,8 @@ export interface StagePtz {
 export interface StageControlsProps {
   name: string;
   figure: RefObject<HTMLElement | null>;
+  /** The figure's full screen, kept by the tile across the live and Playback bars. */
+  fullscreen?: FullscreenControl;
   /** The canvas a pause draws the held frame on: in the picture box, so it zooms with the videos. */
   hold: RefObject<HTMLCanvasElement | null>;
   /** The picture's zoom. */
@@ -119,6 +121,7 @@ export function holdFrame(
 export function StageControls({
   name,
   figure,
+  fullscreen: fullscreenControl,
   hold,
   zoom,
   frontVideo,
@@ -131,7 +134,9 @@ export function StageControls({
 }: StageControlsProps) {
   const clock = useZoneClock();
   const now = useNow();
-  const { supported: fullscreen, full, toggle: toggleFull } = useFullscreen(figure);
+  // The tile's full screen when it gives one: a bar that goes (live to Playback) does not end it.
+  const own = useFullscreen(fullscreenControl ? NO_FIGURE : figure);
+  const { supported: fullscreen, full, toggle: toggleFull } = fullscreenControl ?? own;
 
   const pausedAt = pause?.at ?? null;
   const paused = pausedAt !== null;

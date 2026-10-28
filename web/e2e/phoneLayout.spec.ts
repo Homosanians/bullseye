@@ -218,6 +218,11 @@ for (const size of SIZES) {
       // The browser's own way out (Escape, Back) leaves as well.
       await controls.getByRole('button', { name: 'Full screen' }).tap();
       await expect(figure).toHaveAttribute('data-full', '');
+      // A step back from live swaps the live bar for Playback's: full screen stays.
+      await controls.getByRole('button', { name: /^Back / }).tap();
+      await expect(figure).toHaveAttribute('data-mode', 'playback');
+      await expect(figure).toHaveAttribute('data-full', '');
+      expect(await page.evaluate(() => document.fullscreenElement?.tagName)).toBe('FIGURE');
       await page.evaluate(() => document.exitFullscreen());
       await expect(figure).not.toHaveAttribute('data-full');
     });

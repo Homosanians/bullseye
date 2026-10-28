@@ -107,3 +107,9 @@ export function useFullscreen(figure: RefObject<HTMLElement | null>) {
     toggle,
   };
 }
+
+/** Full screen as the one-camera view's figure has it: one hook in `LiveTile`, given to both bars. */
+export type FullscreenControl = ReturnType<typeof useFullscreen>;
+
+/** For a bar given its full screen by the tile: its own hook then watches no element. */
+export const NO_FIGURE: RefObject<HTMLElement | null> = { current: null };
