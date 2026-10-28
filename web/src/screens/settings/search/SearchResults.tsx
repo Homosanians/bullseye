@@ -8,7 +8,7 @@ import { RowHighlightContext, type RowHighlight } from '../../../components/Sett
 import { Status } from '../../../components/Status';
 import { useTheme, type ThemeChoice } from '../../../theme';
 import { NetworkFactsCard, PublicAddressCard } from '../NetworkSection';
-import { SectionForm } from '../SectionForm';
+import { SectionForm, UnreadableWarning } from '../SectionForm';
 import { TimeBoxCard, TimeCamerasCard } from '../TimeSection';
 import { isAdminOnlyHref } from '../sectionList';
 import { MailServerCard } from '../MailServerCard';
@@ -311,6 +311,8 @@ export function SearchResults({
         </div>
       ) : (
         <>
+          {/* Once over the cards, not in each: they are forms of the one layer. */}
+          {hits.length > 0 && <UnreadableWarning scope={scope} />}
           {hits.length > 0 && (
             <ul className={styles.resultList} aria-label="Settings found">
               {hits.map((hit) => {
@@ -336,7 +338,7 @@ export function SearchResults({
                       {card.id === 'general.theme' ? (
                         view
                       ) : (
-                        <SectionForm scope={scope} name={cardPlace(card)}>
+                        <SectionForm scope={scope} name={cardPlace(card)} warnUnreadable={false}>
                           {view}
                         </SectionForm>
                       )}

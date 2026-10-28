@@ -62,6 +62,8 @@ function renderSettings(
   values?: Readonly<Record<string, SettingData>>,
   ui: ReactNode = <Routed />,
   strategy?: 'space' | 'days',
+  /** The stored settings have parts that cannot be read. */
+  unreadable = false,
 ) {
   const box = createMockControlPlane(Date.now(), strategy ? { retentionStrategy: strategy } : {});
   const calls: string[] = [];
@@ -69,14 +71,21 @@ function renderSettings(
     const method = init?.method ?? 'GET';
     calls.push(`${method} ${input} ${typeof init?.body === 'string' ? init.body : ''}`.trim());
     const answer = await box.fetch(input, init);
-    if (!values || method !== 'GET' || input.replace(/^api\/v1\//, '') !== 'settings') {
+    if (
+      (!values && !unreadable) ||
+      method !== 'GET' ||
+      input.replace(/^api\/v1\//, '') !== 'settings'
+    ) {
       return answer;
     }
     const settings = (await answer.json()) as SettingsAnswer;
     return json({
       ...settings,
+      ...(unreadable ? { unreadable: true } : {}),
       values: settings.values.map((value) =>
-        value.path in values ? { ...value, value: values[value.path], source: 'global' } : value,
+        values && value.path in values
+          ? { ...value, value: values[value.path], source: 'global' }
+          : value,
       ),
     });
   };
@@ -363,6 +372,23 @@ describe('the results', () => {
       );
     });
     expect(within(first).getByRole('radio', { name: 'Equal' })).toBeChecked();
+  });
+
+  test('the stored-settings warning shows once over the results, not in each card', async () => {
+    window.location.hash = '#/settings?q=disk';
+    renderSettings(undefined, undefined, undefined, true);
+    const found = await cards();
+    expect(found.length).toBeGreaterThan(1);
+
+    const warnings = screen.getAllByText(/Some stored settings cannot be read/);
+    expect(warnings).toHaveLength(1);
+    expect(await results()).not.toContainElement(warnings[0] ?? null);
+  });
+
+  test('a page still warns that stored settings cannot be read', async () => {
+    window.location.hash = '#/settings/general';
+    renderSettings(undefined, undefined, undefined, true);
+    expect(await screen.findByText(/Some stored settings cannot be read/)).toBeInTheDocument();
   });
 
   test('a value the server refuses is shown at its field in the results, which takes the focus', async () => {
