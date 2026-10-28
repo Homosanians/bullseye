@@ -1,5 +1,13 @@
 import { ChartNoAxesGantt, X } from 'lucide-react';
-import { useId, useRef, useState, type PointerEvent, type ReactNode, type RefObject } from 'react';
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type PointerEvent,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from '../../components/Icon';
 import { useFocusTrap } from '../../components/useFocusTrap';
@@ -65,9 +73,20 @@ export function GridTimelineSheet({ sheet, children }: GridTimelineSheetProps) {
    * A pick lands on the finger's lift; the click that follows it must not reach what the shut
    * sheet uncovers (the bar's Back to live): the sheet goes once that click has passed.
    */
+  const [picks, setPicks] = useState(0);
   const closeAfterPick = () => {
-    window.setTimeout(close, 0);
+    setPicks((count) => count + 1);
   };
+  // A timer, so that it runs after the click; cleared if the sheet goes first (or another pick comes).
+  useEffect(() => {
+    if (picks === 0) return;
+    const timer = window.setTimeout(() => {
+      setOpen(false);
+    }, 0);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [picks]);
 
   if (!sheet) {
     return (

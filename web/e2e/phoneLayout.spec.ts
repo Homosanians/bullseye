@@ -216,6 +216,47 @@ for (const size of SIZES) {
       const tile = await last.boundingBox();
       if (!button || !tile) throw new Error('no boxes');
       expect(tile.y + tile.height).toBeLessThanOrEqual(button.y);
+    });
+
+    test('in the grid in Playback the bar ends the list, clear of the Timeline button', async ({
+      page,
+    }) => {
+      await page.goto(`./#/live?at=${String(Date.now() - 3 * 3_600_000)}`);
+      const tiles = page.locator('ul[aria-label="Cameras"] figure[data-device]');
+      await expect(tiles.first()).toHaveAttribute('data-mode', 'playback');
+      const bar = page.getByRole('toolbar', { name: 'Controls of all cameras' });
+      await expect(bar).toBeVisible();
+      const overlaps = (
+        a: { x: number; y: number; width: number; height: number },
+        b: { x: number; y: number; width: number; height: number },
+      ) =>
+        a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+      const check = async () => {
+        const button = await page.getByRole('button', { name: 'Timeline' }).boundingBox();
+        const live = await bar.getByRole('button', { name: 'Back to live' }).boundingBox();
+        const more = await bar.getByRole('button', { name: 'More controls' }).boundingBox();
+        if (!button || !live || !more) throw new Error('no boxes');
+        expect(overlaps(button, live), 'Timeline over Back to live').toBe(false);
+        expect(overlaps(button, more), 'Timeline over ⋯').toBe(false);
+      };
+      // While the tiles scroll the bar sticks above the button.
+      await check();
+      // At the very end of whatever scrolls: the bar right after the tiles, and still clear.
+      await page.evaluate(() => {
+        for (const element of [document.scrollingElement, ...document.querySelectorAll('*')]) {
+          if (element && element.scrollHeight > element.clientHeight + 1) {
+            element.scrollTop = element.scrollHeight;
+          }
+        }
+      });
+      await check();
+      const grid = await page.locator('ul[aria-label="Cameras"]').boundingBox();
+      const placed = await bar.boundingBox();
+      if (!grid || !placed) throw new Error('no boxes');
+      // No room left between them but the grid's own 8 px to its bar.
+      expect(placed.y - (grid.y + grid.height)).toBeLessThanOrEqual(9);
+      expect(placed.y - (grid.y + grid.height)).toBeGreaterThanOrEqual(-1);
+      await expectNoSidewaysScroll(page, 'the grid in Playback at its end');
       if (SHOTS && size.width === 390) {
         await page.screenshot({ path: `${SHOTS}/grid-end-${String(size.width)}.png` });
       }

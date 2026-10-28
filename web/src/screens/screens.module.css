@@ -2981,9 +2981,28 @@ a.cardStorage:hover {
   display: contents;
 }
 
-/* The end of the list scrolls clear of the floating button: its sub/main switch is not under it. */
-.liveGridPage:has(.timelineOpen) .liveGrid {
-  padding-bottom: calc(var(--size-control) + 2 * var(--space-4));
+/*
+ * The floating button (a phone held upright: only there is it drawn) keeps its own room at the
+ * bottom: the Live area ends with it, after the tiles and, in Playback, after the bar, so neither the
+ * last tile's switch nor the bar's end is under it at the end of the scroll; and the bar, which
+ * sticks to the bottom while the tiles scroll, sticks above it.
+ */
+.liveGridPage:has(.timelineOpen) {
+  --timeline-room: calc(var(--size-control) + 2 * var(--space-4));
+}
+
+/* Live, the tiles end the area (they run past the page's box): the room is under the list. */
+.liveGridPage:not([data-grid='playback']):has(.timelineOpen) .liveGrid {
+  padding-bottom: var(--timeline-room);
+}
+
+/* In Playback the bar ends the area, right after the tiles: the room is under the bar. */
+.liveGridPage[data-grid='playback']:has(.timelineOpen) > .liveMain {
+  padding-bottom: var(--timeline-room);
+}
+
+.liveGridPage:has(.timelineOpen) .gridBar {
+  bottom: var(--timeline-room);
 }
 
 .timelineScrim {
