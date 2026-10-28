@@ -410,6 +410,13 @@ public static class ControlApp
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>()));
         builder.Services.AddSingleton<CameraEventsConnect>(services => services.GetRequiredService<OnvifCameraEvents>().OpenAsync);
+
+        // Basic Notification for a camera with no PullPoint (Task 36): cameras post to the plain-HTTP port, which takes them when the box is
+        // reached directly. Behind a proxy the plain port serves the proxy alone, so there is none.
+        builder.Services.AddSingleton(_ => new BasicNotificationSubscriptions(
+            () => options.Listen && !options.ProxyMode ? options.HttpPort : null,
+            BasicNotificationSubscriptions.FindRouteAsync,
+            behindProxy: options.ProxyMode));
         builder.Services.AddSingleton(services => new CameraEventWatch(
             services.GetRequiredService<CameraStore>(),
             services.GetRequiredService<OpenEvents>(),
@@ -422,7 +429,8 @@ public static class ControlApp
             services.GetRequiredService<ILoggerFactory>(),
             services.GetRequiredService<Meter>(),
             services.GetRequiredService<SettingsStore>(),
-            services.GetRequiredService<SeenKindStore>()));
+            services.GetRequiredService<SeenKindStore>(),
+            services.GetRequiredService<BasicNotificationSubscriptions>()));
         builder.Services.AddSingleton(services => new EventLogPurge(
             services.GetRequiredService<EventStore>(),
             services.GetRequiredService<SettingsStore>(),
@@ -674,6 +682,7 @@ public static class ControlApp
         StreamStatsApi.Map(api);
         EventsApi.Map(api);
         CameraEventsApi.Map(api);
+        CameraNotifyApi.Map(api);
         LogsApi.Map(api);
         NotificationsApi.Map(api);
         MailApi.Map(api);

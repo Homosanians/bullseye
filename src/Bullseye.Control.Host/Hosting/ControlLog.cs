@@ -468,6 +468,20 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} events are coming in again")]
     public static partial void CameraEventsRecovered(ILogger logger, string camera);
 
+    // Task 36: camera events by Basic Notification. EventIds 4370-4379 are this task's block; like the file's other lines, these carry none.
+    // No line holds a subscription's id, the consumer address or a body.
+    [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} events: a Basic Notification subscription is open and its first notification came in")]
+    public static partial void CameraEventsBasicSubscribed(ILogger logger, string camera);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Camera {Camera} took a Basic Notification subscription and posted nothing within {Seconds} s: it cannot reach the box")]
+    public static partial void CameraEventsBasicUnheard(ILogger logger, string camera, int seconds);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} events: the box reaches the camera by another address now; the Basic Notification subscription is made again")]
+    public static partial void CameraEventsBasicRerouted(ILogger logger, string camera);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "A camera notification from {Source} was refused with {Status} ({Reason})")]
+    public static partial void CameraNotificationRefused(ILogger logger, IPAddress? source, int status, string reason);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} sends no events the box can take: {Reason}; it is looked at again in {RecheckHours} h")]
     public static partial void CameraEventsNone(ILogger logger, string camera, string reason, int recheckHours);
 

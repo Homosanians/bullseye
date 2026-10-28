@@ -7075,6 +7075,38 @@
         }
       }
     },
+    "/api/v1/camera-events/{subscriptionId}": {
+      "post": {
+        "tags": [
+          "Events"
+        ],
+        "operationId": "PostCameraNotification",
+        "parameters": [
+          {
+            "name": "subscriptionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "415": {
+            "description": "Unsupported Media Type"
+          }
+        }
+      }
+    },
     "/api/v1/logs/audit": {
       "get": {
         "tags": [

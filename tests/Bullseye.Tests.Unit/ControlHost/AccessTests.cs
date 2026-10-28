@@ -23,6 +23,12 @@ public class AccessTests
     /// MAC is checked before any row is read, unknown, expired and revoked links get one answer, guessing is stopped per address, and
     /// <c>GET shared/download</c> takes a one-use ticket that only a request with the token can get.
     /// </remarks>
+    /// <remarks>
+    /// <c>POST camera-events/{subscriptionId}</c> (Task 36): a camera that has no PullPoint posts its Basic Notifications here, and a camera
+    /// has no session. It is the only open route a camera's network reaches, and the only one plain HTTP passes to. The id is 32 random bytes
+    /// made for one subscription and dropped with it; the sender must be the address of the camera it was made for; the body is SOAP or XML
+    /// of at most 64 KB; an unknown id, an ended one and a wrong sender get the same bytes; and the answer says nothing about the box.
+    /// </remarks>
     private static readonly string[] Open =
     [
         "GET api/v1/session",
@@ -36,6 +42,7 @@ public class AccessTests
         "GET api/v1/shared/clips/{clipId}/recordings/{start:long}.mp4",
         "POST api/v1/shared/download",
         "GET api/v1/shared/download",
+        "POST api/v1/camera-events/{subscriptionId}",
     ];
 
     private static string PathOf(RouteEndpoint endpoint) => (endpoint.RoutePattern.RawText ?? string.Empty).TrimStart('/');
