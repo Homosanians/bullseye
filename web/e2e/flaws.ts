@@ -24,6 +24,15 @@ export const SWEEP_ALLOW: readonly { check: Flaw['check']; match: RegExp; why: s
     match: /^span\.\S*headLabel\S* .* in span\.\S*cell\S* /,
     why: 'A tree column header spills over its column on purpose (CheckboxTree.module.css).',
   },
+  {
+    // An event that began before the scale shows waits at its end, its invisible 44 px target
+    // centred on the edge (EventMarks.test, "waits at the end of the scale"). The layer clips the
+    // target, never the 18 px pill. PR 253 (0761d775) made it common: the grid's cameras' open
+    // alerts fold there.
+    check: 'escape',
+    match: /^button\.\S*mark\S* .* in div\.\S*layer\S* /,
+    why: 'A timeline mark at the scale’s end is centred on the edge on purpose (EventMarks.tsx).',
+  },
 ];
 
 /**
