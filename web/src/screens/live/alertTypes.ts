@@ -47,3 +47,15 @@ export function alertTypesOf(events: readonly BoxEventModel[]): AlertType[] {
   }
   return [...types.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
 }
+
+/**
+ * Whether today's counts may be short: the reading stopped at its cap and never reached back past
+ * midnight. It reads the newest first, so an Alert from before `fromMs` means today's are all in.
+ */
+export function countsArePartial(
+  events: readonly Pick<BoxEventModel, 'start'>[],
+  tooMany: boolean,
+  fromMs: number,
+): boolean {
+  return tooMany && !events.some((event) => Date.parse(event.start) < fromMs);
+}

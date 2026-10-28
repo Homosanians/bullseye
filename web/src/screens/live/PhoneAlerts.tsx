@@ -8,7 +8,13 @@ import { useEventStill } from '../../search/useStill';
 import screens from '../screens.module.css';
 import type { EventMarks } from '../timeline/useEventMarks';
 import type { ZoneClock } from '../zoneClock';
-import { alertsSince, alertTypeKey, alertTypesOf, type AlertType } from './alertTypes';
+import {
+  alertsSince,
+  alertTypeKey,
+  alertTypesOf,
+  countsArePartial,
+  type AlertType,
+} from './alertTypes';
 
 export interface PhoneAlertsProps {
   /**
@@ -37,6 +43,7 @@ export const TODAY_TICK_MS = 60_000;
 export function PhoneAlerts({ marks, todayFromMs, nameOf, clock, onOpen }: PhoneAlertsProps) {
   const alerts = useMemo(() => alertsSince(marks.events, todayFromMs), [marks.events, todayFromMs]);
   const types = useMemo(() => alertTypesOf(alerts), [alerts]);
+  const partial = countsArePartial(marks.events, marks.tooMany, todayFromMs);
   const [chosen, setChosen] = useState<string | null>(null);
   // A type that is gone (another day) no longer filters.
   const filter = chosen !== null && types.some((type) => type.key === chosen) ? chosen : null;
@@ -50,7 +57,7 @@ export function PhoneAlerts({ marks, todayFromMs, nameOf, clock, onOpen }: Phone
           <AlertChip
             key={type.key}
             type={type}
-            more={marks.tooMany}
+            more={partial}
             pressed={filter === type.key}
             onPress={() => {
               setChosen(filter === type.key ? null : type.key);

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { BoxEventModel } from '../../api/types';
-import { alertsSince, alertTypesOf } from './alertTypes';
+import { alertsSince, alertTypesOf, countsArePartial } from './alertTypes';
 
 const event = (id: string, source: string, kind: string, start: string): BoxEventModel =>
   ({ id, source, kind, start, end: null, cameraId: 'gate' }) as unknown as BoxEventModel;
@@ -29,4 +29,11 @@ test('each source and kind is a type of its own, never merged by its words', () 
   const persons = types.filter((type) => type.kind === 'person');
   expect(persons).toHaveLength(2);
   expect(new Set(persons.map((type) => type.label)).size).toBe(2);
+});
+
+test('the counts read "N+" only when the capped reading never reached yesterday', () => {
+  const today = alertsSince(events, midnight);
+  expect(countsArePartial(today, true, midnight)).toBe(true);
+  expect(countsArePartial(events, true, midnight)).toBe(false);
+  expect(countsArePartial(today, false, midnight)).toBe(false);
 });

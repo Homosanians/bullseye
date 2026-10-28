@@ -99,7 +99,12 @@ import { EventMarks, EventMarksMenu } from './timeline/EventMarks';
 import { RangeLayer } from './timeline/RangeLayer';
 import type { ClipRange, RangeMove } from './timeline/rangeSelect';
 import { useEventMarks, useMarkFilter, type EventMarks as MarkSet } from './timeline/useEventMarks';
-import { EventStrip, STRIP_THUMB_PX } from './timeline/EventStrip';
+import {
+  EventStrip,
+  STRIP_GUTTER_PX,
+  STRIP_THUMB_MAX_PX,
+  STRIP_THUMB_PX,
+} from './timeline/EventStrip';
 import pictureStyles from './timeline/eventPictures.module.css';
 import { usePreRoll } from './timeline/usePreRoll';
 import { useGridEventMarks } from './timeline/useGridEventMarks';
@@ -1159,6 +1164,24 @@ export function TimeScroller({
   const [stripChosen, setStripChosen] = useState(() => readStripOpen(picturesByDefault));
   // On a phone held upright the pictures are the point of the scale: always open there.
   const stripOpen = marksOn && (stripChosen || phone);
+  // On a phone the pictures take the strip's width (snapshots on the right, as on
+  // the desktop), between the usual size and STRIP_THUMB_MAX_PX; the overlap merge uses that size.
+  const [phoneThumbPx, setPhoneThumbPx] = useState(STRIP_THUMB_PX);
+  useEffect(() => {
+    const node = strip.current;
+    if (!phone || !stripOpen || !node || typeof ResizeObserver === 'undefined') return;
+    const measure = () => {
+      const room = node.clientWidth - STRIP_GUTTER_PX - SCALE_INSET_PX;
+      setPhoneThumbPx(Math.round(Math.max(STRIP_THUMB_PX, Math.min(STRIP_THUMB_MAX_PX, room))));
+    };
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(node);
+    return () => {
+      watch.disconnect();
+    };
+  }, [phone, stripOpen]);
+  const thumbPx = phone ? phoneThumbPx : STRIP_THUMB_PX;
   const qualities = useMemo(() => qualitiesOf(loaded?.value ?? null, streams), [loaded, streams]);
   /** Where there is footage in either quality: what a clip range has, and its hatched holes. */
   const footageSpans = useMemo(
@@ -2030,7 +2053,7 @@ export function TimeScroller({
       data-horizontal={horizontal ? '' : undefined}
       data-strip={stripOpen ? '' : undefined}
       data-phone={phone ? '' : undefined}
-      style={{ '--strip-thumb-width': `${String(STRIP_THUMB_PX)}px` } as CSSProperties}
+      style={{ '--strip-thumb-width': `${String(thumbPx)}px` } as CSSProperties}
       onPointerDownCapture={touch}
       onKeyDownCapture={touch}
       onWheelCapture={touch}
@@ -2307,6 +2330,7 @@ export function TimeScroller({
             leadInMs={leadInMs}
             onPlay={playEvent}
             stripRef={strip}
+            thumbPx={thumbPx}
             gestures={pointerHandlers}
             onClickCapture={(event) => {
               // A drag that began on a picture is a pan: the click that ends it plays nothing.
