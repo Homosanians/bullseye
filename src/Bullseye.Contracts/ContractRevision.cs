@@ -9,17 +9,29 @@ namespace Bullseye.Contracts.Media;
 /// </summary>
 public static class ContractRevision
 {
-    /// <summary>The revision of this build. Revision 1 is the contract of Phase 1; revision 2 adds locked ranges, which a media core of revision 1 ignores.</summary>
-    public const int Current = 2;
+    /// <summary>
+    /// The revision of this build. Revision 1 is the contract of Phase 1; revision 2 adds locked ranges, which a media core of
+    /// revision 1 ignores; revision 3 adds the footage of counted events (<c>SetEventFootage</c>), which an older one answers UNIMPLEMENTED.
+    /// </summary>
+    public const int Current = 3;
 
     /// <summary>The first revision whose media core keeps locked ranges (<c>locked_ranges</c>); an older one ignores the field.</summary>
     public const int LockedRanges = 2;
+
+    /// <summary>The first revision whose media core keeps the footage of counted events (<c>SetEventFootage</c>); nothing is sent to an older one.</summary>
+    public const int EventFootage = 3;
 
     /// <summary>
     /// Whether the media core that sent <paramref name="status"/> keeps locked footage. An older one silently ignores
     /// the ranges and deletes by its limits, so a clip is locked only when this is true.
     /// </summary>
     public static bool KeepsLockedFootage(StatusReply? status) => status is not null && Of(status) >= LockedRanges;
+
+    /// <summary>
+    /// Whether the media core that sent <paramref name="status"/> keeps the footage of counted events. An older one has no
+    /// <c>SetEventFootage</c> and deletes event footage by its regular days, so the set is sent only when this is true.
+    /// </summary>
+    public static bool KeepsEventFootage(StatusReply? status) => status is not null && Of(status) >= EventFootage;
 
     /// <summary>The revision the media core that sent <paramref name="status"/> was built with.</summary>
     public static int Of(StatusReply status)
