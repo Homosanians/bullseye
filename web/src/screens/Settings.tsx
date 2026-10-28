@@ -327,7 +327,13 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
             search={search}
             scope={global}
             health={health}
+            cameras={devices ?? undefined}
             onJump={jump}
+            onOpen={(href) => {
+              navigate(href);
+              // On the page the search began on the path does not change, so it closes here.
+              if (searchAddress(where, '') === href) setQuery('');
+            }}
             onQuery={(next) => {
               changeQuery(next);
               searchField.current?.focus();

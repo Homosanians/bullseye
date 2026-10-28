@@ -8,7 +8,7 @@ import { RowHighlightContext, type RowHighlight } from '../../../components/Sett
 import { Status } from '../../../components/Status';
 import { useTheme, type ThemeChoice } from '../../../theme';
 import { NetworkFactsCard, PublicAddressCard } from '../NetworkSection';
-import { SectionForm } from '../SectionForm';
+import { SectionForm, UnreadableWarning } from '../SectionForm';
 import { TimeBoxCard, TimeCamerasCard } from '../TimeSection';
 import { isAdminOnlyHref } from '../sectionList';
 import { MailServerCard } from '../MailServerCard';
@@ -40,9 +40,9 @@ import {
   type SearchCard,
 } from './catalog';
 import { ActionResults } from './ActionResults';
-import { matchActions } from './actions';
+import { matchActions, matchCameras, type NamedCamera } from './actions';
 import { fromRussianLayout, markSegments, parseQuery, type Query } from './match';
-import { rankCards, type CardHit } from './rank';
+import { rankCards, type CardHit, type IndexedRow } from './rank';
 
 /** At most this many cards: past it, more words are the better help. */
 export const MAX_CARDS = 8;
@@ -88,7 +88,7 @@ export function useSettingsSearch(text: string, scope: SettingsScope): SettingsS
         : [],
     [loaded, stored, choice, isAdmin, paths],
   );
-  return useMemo(() => {
+  const fresh = useMemo(() => {
     const query = parseQuery(text);
     const hits = rankCards(index, query, MAX_CARDS);
     const latin = hits.length === 0 ? fromRussianLayout(text) : null;
@@ -101,6 +101,38 @@ export function useSettingsSearch(text: string, scope: SettingsScope): SettingsS
     }
     return { query, hits, searchedAs: null };
   }, [index, text]);
+
+  // The cards shown stay, in their order, until the query changes: a card found by its value
+  // (q=30) is not taken away when that value is saved as something else.
+  const [kept, setKept] = useState<{ text: string; search: SettingsSearch } | null>(null);
+  const search = useMemo(
+    () => (kept?.text === text ? keepShown(kept.search, fresh, index) : fresh),
+    [kept, text, fresh, index],
+  );
+  const cardsOf = (of: SettingsSearch) => of.hits.map((hit) => hit.card).join(',');
+  if (kept?.text !== text || cardsOf(kept.search) !== cardsOf(search)) {
+    setKept({ text, search });
+  }
+  return search;
+}
+
+/**
+ * The cards shown before, in their order, each with its new hit where it still matches, then the
+ * cards that match now and were not shown. A card that left the index (not the person's to see
+ * any more) goes.
+ */
+function keepShown(
+  shown: SettingsSearch,
+  fresh: SettingsSearch,
+  index: readonly IndexedRow<CardId>[],
+): SettingsSearch {
+  const now = new Map(fresh.hits.map((hit) => [hit.card, hit]));
+  const indexed = new Set(index.map((row) => row.card));
+  const before = shown.hits
+    .filter((hit) => indexed.has(hit.card))
+    .map((hit) => now.get(hit.card) ?? hit);
+  const added = fresh.hits.filter((hit) => !shown.hits.some((was) => was.card === hit.card));
+  return { ...fresh, hits: [...before, ...added] };
 }
 
 /** The settings paths of the rows in these cards: the rows that are in the page while searching. */
@@ -184,13 +216,19 @@ export interface SearchResultsProps {
   search: SettingsSearch;
   scope: SettingsScope;
   health: Health | null;
+  /** The cameras, found by name: each leads to its panel in Settings › Cameras. */
+  cameras?: readonly NamedCamera[];
   /** Goes to a card's page, to the row (`key`) it should focus. */
   onJump: (card: SearchCard, key: string | null) => void;
+  /** Goes to the page of a result that is not a card (a camera's panel, Users & Access). */
+  onOpen: (href: string) => void;
   /** Escape, or a suggested word chosen. */
   onQuery: (text: string) => void;
   /** Arrow up from the first result: back to the field. */
   onLeaveTop: () => void;
 }
+
+const NO_CAMERAS: readonly NamedCamera[] = [];
 
 /** The count is announced once typing pauses this long, not at every key. */
 export const ANNOUNCE_AFTER_MS = 400;
@@ -209,7 +247,9 @@ export function SearchResults({
   search,
   scope,
   health,
+  cameras = NO_CAMERAS,
   onJump,
+  onOpen,
   onQuery,
   onLeaveTop,
 }: SearchResultsProps) {
@@ -231,15 +271,30 @@ export function SearchResults({
   );
   const shown = text.trim();
   const typing = shown.length < MIN_LETTERS;
-  // Things a camera's panel has (its stream settings): found beside the cards, not among them.
+  // The cameras found by name, then things a camera's panel has (its stream settings): found
+  // beside the cards, not among them.
   const actions = useMemo(
-    () => (typing ? [] : matchActions(query).filter((a) => isAdmin || !isAdminOnlyHref(a.href))),
-    [typing, query, isAdmin],
+    () =>
+      typing
+        ? []
+        : [...matchCameras(query, cameras), ...matchActions(query)].filter(
+            (a) => isAdmin || !isAdminOnlyHref(a.href),
+          ),
+    [typing, query, cameras, isAdmin],
   );
+  const onlyCameras = actions.every((action) => action.id.startsWith('camera:'));
   const status = typing
     ? null
     : hits.length === 0 && actions.length > 0
-      ? `${actions.length} ${actions.length === 1 ? 'setting matches' : 'settings match'} “${shown}”.`
+      ? `${actions.length} ${
+          onlyCameras
+            ? actions.length === 1
+              ? 'camera matches'
+              : 'cameras match'
+            : actions.length === 1
+              ? 'setting matches'
+              : 'settings match'
+        } “${shown}”.`
       : hits.length === 0
         ? `No settings match “${shown}”.`
         : `${hits.length} ${hits.length === 1 ? 'section matches' : 'sections match'} “${
@@ -311,6 +366,8 @@ export function SearchResults({
         </div>
       ) : (
         <>
+          {/* Once over the cards, not in each: they are forms of the one layer. */}
+          {hits.length > 0 && <UnreadableWarning scope={scope} />}
           {hits.length > 0 && (
             <ul className={styles.resultList} aria-label="Settings found">
               {hits.map((hit) => {
@@ -336,7 +393,7 @@ export function SearchResults({
                       {card.id === 'general.theme' ? (
                         view
                       ) : (
-                        <SectionForm scope={scope} name={cardPlace(card)}>
+                        <SectionForm scope={scope} name={cardPlace(card)} warnUnreadable={false}>
                           {view}
                         </SectionForm>
                       )}
@@ -346,7 +403,7 @@ export function SearchResults({
               })}
             </ul>
           )}
-          <ActionResults actions={actions} onLinkKey={onLinkKey} />
+          <ActionResults actions={actions} onLinkKey={onLinkKey} onOpen={onOpen} />
         </>
       )}
     </div>
