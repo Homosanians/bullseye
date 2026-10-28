@@ -38,7 +38,13 @@ async function open(props: Partial<Parameters<typeof ViewOptions>[0]> = {}, resu
 
 beforeEach(() => {
   window.localStorage.clear();
-  setLivePrefs({ columns: 'auto', list: false, thumbs: 'left' });
+  setLivePrefs({
+    columns: 'auto',
+    list: false,
+    thumbs: 'left',
+    events: 'alerts',
+    eventsHidden: [],
+  });
 });
 
 afterEach(() => {
@@ -187,4 +193,52 @@ test('this browser places the other cameras on the left or the bottom, with help
   expect(
     within(browser).getByRole('switch', { name: /Keep sub streams/ }),
   ).toHaveAccessibleDescription(/Costs one low-quality stream/);
+});
+
+const GRID = [
+  { id: 'gate', name: 'Gate' },
+  { id: 'yard', name: 'Yard' },
+  { id: 'drive', name: 'Drive' },
+];
+
+test('the grid timeline marks alerts by default and can be turned off for this browser', async () => {
+  const { user, dialog } = await open({ timelineCameras: GRID });
+  const browser = within(dialog).getByRole('group', { name: 'This browser' });
+  const show = within(browser).getByRole('radiogroup', { name: 'Timeline events' });
+  expect(
+    within(show)
+      .getAllByRole('radio')
+      .map((radio) => radio.getAttribute('value')),
+  ).toEqual(['off', 'alerts']);
+  expect(within(show).getByRole('radio', { name: 'Alerts' })).toBeChecked();
+  expect(within(browser).getByRole('checkbox', { name: 'All cameras' })).toBeChecked();
+
+  await user.click(within(show).getByRole('radio', { name: 'Off' }));
+  expect(getLivePrefs().events).toBe('off');
+  expect(window.localStorage.getItem('bullseye.liveTimelineEvents')).toBe('off');
+  // Off marks nothing: there are no cameras to pick.
+  expect(within(browser).queryByRole('checkbox', { name: 'All cameras' })).not.toBeInTheDocument();
+});
+
+test('the grid timeline marks the ticked cameras only, and remembers the ones left out', async () => {
+  const { user, dialog } = await open({ timelineCameras: GRID });
+  const browser = within(dialog).getByRole('group', { name: 'This browser' });
+
+  await user.click(within(browser).getByRole('checkbox', { name: 'Yard' }));
+  expect(getLivePrefs().eventsHidden).toEqual(['yard']);
+  expect(window.localStorage.getItem('bullseye.liveTimelineEventsHidden')).toBe('["yard"]');
+  expect(within(browser).getByRole('checkbox', { name: 'Gate' })).toBeChecked();
+  expect(within(browser).getByRole('checkbox', { name: 'Yard' })).not.toBeChecked();
+
+  await user.click(within(browser).getByRole('checkbox', { name: 'All cameras' }));
+  expect(getLivePrefs().eventsHidden).toEqual([]);
+  await user.click(within(browser).getByRole('checkbox', { name: 'All cameras' }));
+  expect(getLivePrefs().eventsHidden).toEqual(['gate', 'yard', 'drive']);
+});
+
+test('view options without the grid timeline have no timeline events group', async () => {
+  const { dialog } = await open();
+  expect(
+    within(dialog).queryByRole('radiogroup', { name: 'Timeline events' }),
+  ).not.toBeInTheDocument();
 });
