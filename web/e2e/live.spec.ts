@@ -40,7 +40,7 @@ test('the described stream gets a media source of its own in this browser', asyn
   ).toBe(true);
 });
 
-test('four columns for ten cameras, tiles in 16:9, touching (seamless is the default)', async ({
+test('three columns for ten cameras on Auto at 1440 px, tiles in 16:9, touching (seamless is the default)', async ({
   page,
 }) => {
   await page.goto('./');
@@ -56,7 +56,7 @@ test('four columns for ten cameras, tiles in 16:9, touching (seamless is the def
   const [first, second, , , fifth] = boxes;
   if (!first || !second || !fifth) throw new Error('fewer tiles than expected');
 
-  expect(new Set(boxes.map((box) => Math.round(box.x))).size).toBe(4);
+  expect(new Set(boxes.map((box) => Math.round(box.x))).size).toBe(3);
   expect(first.width / first.height).toBeCloseTo(16 / 9, 1);
   expect(second.x - (first.x + first.width)).toBeCloseTo(0, 0);
   expect(fifth.y - (first.y + first.height)).toBeCloseTo(0, 0);

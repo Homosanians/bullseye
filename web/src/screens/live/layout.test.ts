@@ -99,8 +99,10 @@ describe('layout rule', () => {
     };
     expect(cols('4x4', 375)[0]).toBe(2);
     expect(cols('4x4', 599)[0]).toBe(3);
-    expect(cols('4x4', 600)[0]).toBe(2);
-    expect(cols('1+12', 700)).toEqual([3, 2]);
+    expect(cols('4x4', 600)[0]).toBe(3);
+    expect(cols('1+12', 700)).toEqual([4, 2]);
+    expect(cols('4x4', 1024)[0]).toBe(4);
+    expect(cols('4x4', 800)[0]).toBe(4);
     expect(cols('1+5', 375)).toEqual([2, 2]);
     expect(cols('1+12', 375)).toEqual([2, 2]);
   });
@@ -173,10 +175,12 @@ describe('layout rule', () => {
     ).toBeNull();
   });
 
-  it('the minimum tile is 160 below 600 pixels and 200 from 600', () => {
+  it('the minimum tile is 160 below 1024 pixels and 200 from 1024', () => {
     expect(minTileWidth(320)).toBe(160);
     expect(minTileWidth(599)).toBe(160);
-    expect(minTileWidth(600)).toBe(200);
+    expect(minTileWidth(600)).toBe(160);
+    expect(minTileWidth(1023)).toBe(160);
+    expect(minTileWidth(1024)).toBe(200);
     expect(minTileWidth(1920)).toBe(200);
   });
 

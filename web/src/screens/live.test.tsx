@@ -15,7 +15,7 @@ import {
   OFFLINE_RETRY_MS,
 } from '../video/liveGrid';
 import { STALL_MS } from '../video/liveStream';
-import { DEVICES_REFRESH_MS, Live, columnsFor } from './Live';
+import { DEVICES_REFRESH_MS, Live } from './Live';
 import { setLivePrefs } from './live/livePrefs';
 import { LiveTile } from './LiveTile';
 
@@ -691,13 +691,6 @@ test('a tile outside a grid plays the address it is given, with no switch: an ad
   });
   expect(sockets.at(-1).url).toBe('ws://localhost:3000/api/v1/adoptions/adoption-1/preview/main');
   expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument();
-});
-
-test('the grid has as many columns as make a wall of the cameras, six at most', () => {
-  expect([1, 2, 4, 5, 9, 10, 16, 17, 36, 64].map(columnsFor)).toEqual([
-    1, 2, 2, 3, 3, 4, 4, 5, 6, 6,
-  ]);
-  expect(columnsFor(0)).toBe(1);
 });
 
 test('a number chosen under Columns is the number of columns the grid draws', async () => {

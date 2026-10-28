@@ -1645,11 +1645,13 @@ const CACHE_KEY = 'bullseye.ptz.presets.yard';
 
 test('a cached preset list shows at once in the menu, with no Reading row', async () => {
   window.sessionStorage.setItem(CACHE_KEY, JSON.stringify([cachedPreset('Cached door')]));
-  const { client } = await renderPtz('yard', async (c) => {
+  await renderPtz('yard', async (c) => {
     await c.testPtz('yard', true);
+    // The box never answers, from the first render on: a read that answered before the menu
+    // opened would replace the cached list, and the test would race it.
+    vi.spyOn(c, 'listPtzPresets').mockReturnValue(new Promise(() => undefined));
   });
   const user = await showPtz();
-  vi.spyOn(client, 'listPtzPresets').mockReturnValue(new Promise(() => undefined));
   await user.hover(presetsButton());
   const menu = await screen.findByRole('menu', { name: 'Presets' }, LATE);
   expect(within(menu).getByRole('menuitem', { name: 'Cached door' })).toBeInTheDocument();
