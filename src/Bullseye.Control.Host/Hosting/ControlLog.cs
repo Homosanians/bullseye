@@ -146,6 +146,12 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "PTZ test of device {Id}: move {CanMove}, position {CanReportPosition}, absolute {CanAbsolute}, save {CanSave}, remove {CanRemove}, home {HomeWorks}")]
     public static partial void PtzSelfTested(ILogger logger, string id, bool canMove, bool canReportPosition, bool canAbsolute, bool canSave, bool canRemove, bool homeWorks);
 
+    [LoggerMessage(Level = LogLevel.Debug, Message = "PTZ node of device {Id} read again in the background (has PTZ: {HasPtz}, changed: {Changed})")]
+    public static partial void PtzNodeRefreshed(ILogger logger, string id, bool hasPtz, bool changed);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "PTZ node of device {Id} could not be read again in the background: {Reason}")]
+    public static partial void PtzNodeRefreshFailed(ILogger logger, string id, string reason);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Device {Id} was sent home after idle time (took it: {Ok}, seen there: {Verified})")]
     public static partial void PtzReturnedHome(ILogger logger, string id, bool ok, bool verified);
 
