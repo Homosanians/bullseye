@@ -67,3 +67,27 @@ export function cameraTreeChange(
   const kept = chosen.filter((id) => !removed.has(id));
   return [...kept, ...adding.filter((id) => !kept.includes(id))];
 }
+
+/**
+ * A camera filter, ticked = shown: no filter shows every camera with every box
+ * ticked; `none` shows no camera with no box ticked; otherwise the chosen cameras are shown.
+ */
+export interface CameraFilter {
+  /** The cameras chosen; empty with `none` false is no filter (every camera). */
+  chosen: readonly string[];
+  /** Every camera was cleared: nothing is shown until one is ticked again. */
+  none: boolean;
+}
+
+/** The ticked cameras of a filter, among the cameras of the list. */
+export function camerasTicked(all: readonly string[], filter: CameraFilter): string[] {
+  if (filter.none) return [];
+  return filter.chosen.length === 0 ? [...all] : [...filter.chosen];
+}
+
+/** The filter the ticked cameras make: all of them ticked is no filter, none ticked is `none`. */
+export function cameraFilterOf(all: readonly string[], ticked: readonly string[]): CameraFilter {
+  if (ticked.length === 0) return { chosen: [], none: true };
+  if (all.length > 0 && all.every((id) => ticked.includes(id))) return { chosen: [], none: false };
+  return { chosen: [...ticked], none: false };
+}

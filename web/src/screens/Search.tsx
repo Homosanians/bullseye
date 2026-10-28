@@ -244,10 +244,11 @@ export function Search({ path }: ScreenProps) {
       },
     })),
   ];
-  // Every event type cleared counts as a filter too: it is not the default.
-  const activeCount = chips.length + (state.none === true ? 1 : 0);
+  // Every event type or every camera cleared counts as a filter too: it is not the default.
+  const activeCount =
+    chips.length + (state.none === true ? 1 : 0) + (state.noCameras === true ? 1 : 0);
   const clearFilters = () => {
-    setState({ ...state, cameras: [], sources: [], types: [], none: false });
+    setState({ ...state, cameras: [], sources: [], types: [], none: false, noCameras: false });
   };
 
   const filters = (inSheet: boolean) => (
@@ -340,6 +341,7 @@ export function Search({ path }: ScreenProps) {
         <EventResults
           search={search}
           noTypes={state.none === true}
+          noCameras={state.noCameras === true}
           view={showGrid ? 'grid' : 'list'}
           zone={zone}
           now={now}

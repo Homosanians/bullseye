@@ -31,6 +31,33 @@ test('the events table lists the log and a filter narrows it', async ({ page }) 
   await expect(table.locator('tbody tr')).toHaveCount(rows);
 });
 
+test('every camera is ticked with no filter, cleared they show nothing, and an older camera link still filters', async ({
+  page,
+}) => {
+  await page.goto('./#/logs');
+  const table = page.getByRole('table', { name: 'Events' });
+  await expect(table).toBeVisible();
+  const rows = await table.locator('tbody tr').count();
+  const tree = page.getByRole('region', { name: 'Log filters' }).getByRole('group', {
+    name: 'Cameras',
+  });
+  const all = tree.getByRole('checkbox', { name: /^All cameras \(\d+\)$/ });
+  await expect(all).toBeChecked();
+  await expect(page.locator('p', { hasText: /^All cameras$/ })).toHaveCount(0);
+  await all.uncheck();
+  await expect(page).toHaveURL(/#\/logs\?camera=$/);
+  await expect(page.getByText(/^No camera chosen/)).toBeVisible();
+  await all.check();
+  await expect(page).toHaveURL(/#\/logs$/);
+  await expect(table.locator('tbody tr')).toHaveCount(rows);
+
+  await page.goto('./#/logs?camera=gate');
+  await page.reload();
+  await expect(tree.getByRole('checkbox', { name: /^Gate \(/ })).toBeChecked();
+  await expect(tree.getByRole('checkbox', { name: /^Yard \(/ })).not.toBeChecked();
+  expect(await all.evaluate((box) => (box as HTMLInputElement).indeterminate)).toBe(true);
+});
+
 test('the audit tab lists who did what', async ({ page }) => {
   await page.goto('./#/logs');
   await page.getByRole('tab', { name: 'Audit' }).click();

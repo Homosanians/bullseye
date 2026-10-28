@@ -123,6 +123,8 @@ export interface EventResultsProps {
   tagOf: (hit: EventHit) => string | null;
   /** Every event type was cleared: say so instead of searching. */
   noTypes?: boolean;
+  /** Every camera was cleared: say so instead of searching. */
+  noCameras?: boolean;
 }
 
 /** The results of a search: the count, the days, the pages and the words for an empty or failed search. */
@@ -135,6 +137,7 @@ export function EventResults({
   onOpen,
   tagOf,
   noTypes = false,
+  noCameras = false,
 }: EventResultsProps) {
   const sentinel = useRef<HTMLDivElement>(null);
   const { more, hasMore, loadingMore, moreError, items } = search;
@@ -147,7 +150,7 @@ export function EventResults({
   const list = useRef<HTMLDivElement>(null);
   const anchor = useRef<Anchor | null>(null);
   // The list is on the page (not one of the states below).
-  const listed = !noTypes && search.status === 'ready';
+  const listed = !noTypes && !noCameras && search.status === 'ready';
   useLayoutEffect(() => {
     const element = list.current;
     const scroller = element === null ? null : scrollerOf(element);
@@ -196,6 +199,16 @@ export function EventResults({
         <Icon icon={SearchIcon} className={styles.stateIcon} />
         <p className={styles.stateTitle}>No event type selected</p>
         <p className={styles.stateText}>Select at least one event type to see results.</p>
+      </div>
+    );
+  }
+  if (noCameras) {
+    // Every camera was cleared: as with the event types, nothing is searched for.
+    return (
+      <div className={styles.state} role="status">
+        <Icon icon={SearchIcon} className={styles.stateIcon} />
+        <p className={styles.stateTitle}>No camera chosen</p>
+        <p className={styles.stateText}>Select at least one camera to see results.</p>
       </div>
     );
   }

@@ -24,7 +24,16 @@ export interface EventSearchState {
    * camera's status reports (`isDefaultTypes`).
    */
   none?: boolean;
+  /**
+   * Every camera was cleared (an empty `camera=`): the search finds nothing until one is ticked
+   * again. With no camera named and not this, every camera is searched (and ticked).
+   */
+  noCameras?: boolean;
 }
+
+/** Nothing can match: every event type or every camera was cleared. */
+export const searchesNothing = (state: Pick<EventSearchState, 'none' | 'noCameras'>) =>
+  state.none === true || state.noCameras === true;
 
 /** No event type was chosen: the default, Camera and Server without the camera's status reports. */
 export const isDefaultTypes = (state: Pick<EventSearchState, 'sources' | 'types' | 'none'>) =>
@@ -90,6 +99,8 @@ export function parseSearch(query: string): SearchAddress {
   if (params.getAll('type').includes('none') && events.sources.length + events.types.length === 0) {
     events.none = true;
   }
+  // An empty `camera=` is every camera cleared; it cannot be a camera's id.
+  if (params.has('camera') && cameras.length === 0) events.noCameras = true;
   const mode = params.get('mode') === 'days' ? 'days' : 'moment';
   const at = milliseconds(params.get('at'));
   const from = params.get('from');
@@ -123,6 +134,7 @@ export function searchHref(state: {
         query.set('to', String(events.range.to));
       }
       for (const camera of events.cameras) query.append('camera', camera);
+      if (events.noCameras === true && events.cameras.length === 0) query.append('camera', '');
       for (const source of events.sources) query.append('source', source);
       for (const type of events.types) query.append('type', type);
       if (events.none === true) query.append('type', 'none');

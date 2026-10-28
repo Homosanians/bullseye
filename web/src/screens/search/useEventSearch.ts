@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ApiClient } from '../../api/client';
 import type { BoxEventModel, EventClass, EventHit } from '../../api/types';
 import { isCameraStatus } from '../../events/eventWords';
-import { rangeOf, type EventSearchState } from './searchAddress';
+import { rangeOf, searchesNothing, type EventSearchState } from './searchAddress';
 
 /** One page of the search; the server allows 200 at most. */
 export const PAGE_SIZE = 50;
@@ -111,7 +111,7 @@ export function eventMatches(
   now: number,
   zone: string,
 ): boolean {
-  if (state.none === true) return false;
+  if (searchesNothing(state)) return false;
   if (event.source === 'system') return false;
   if (
     state.cameras.length > 0 &&
@@ -152,8 +152,8 @@ export function useEventSearch(api: ApiClient, state: EventSearchState, zone: st
     const { from, to } = rangeOf(state.range, Date.now(), zone);
     const fromIso = new Date(from).toISOString();
     const toIso = new Date(to).toISOString();
-    // Every event type cleared: nothing to ask for (the answer is made below).
-    if (state.none === true) return;
+    // Every event type or every camera cleared: nothing to ask for (the answer is made below).
+    if (searchesNothing(state)) return;
     api
       .searchEvents({
         from: fromIso,
@@ -296,7 +296,7 @@ export function useEventSearch(api: ApiClient, state: EventSearchState, zone: st
     run();
   }, [api, zone]);
 
-  if (state.none === true) {
+  if (searchesNothing(state)) {
     return {
       status: 'ready',
       stale: false,

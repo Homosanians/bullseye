@@ -7,6 +7,7 @@ import { CAMERA_GROUP, CAMERA_STATUS_GROUP, SERVER_GROUP } from '../events/event
  * groups that source is in. A kind is written
  * under its source (`<source>.<kind>`, as a notification trigger is), because a kind is only ever
  * chosen under its own source. The filters are held in the page's state as `source|kind` keys.
+ * An empty `camera=` is every camera cleared: nothing is listed (ticked = shown).
  */
 
 export interface AddressFilters {
@@ -15,6 +16,8 @@ export interface AddressFilters {
   /** `source|kind` keys. */
   kinds: readonly string[];
   cameras: readonly string[];
+  /** Every camera was cleared (an empty `camera=`): nothing is listed until one is ticked again. */
+  noCameras: boolean;
 }
 
 /** The groups an older address's whole source is in. */
@@ -45,6 +48,8 @@ export function readAddress(path: string): AddressFilters {
     ]),
     kinds: unique(kinds),
     cameras: unique(query.getAll('camera')),
+    // An empty `camera=` is every camera cleared; it cannot be a camera's id.
+    noCameras: query.has('camera') && unique(query.getAll('camera')).length === 0,
   };
 }
 
@@ -59,6 +64,7 @@ export function writeAddress(tab: 'events' | 'audit', filters: AddressFilters): 
     }
   }
   for (const camera of filters.cameras) query.append('camera', camera);
+  if (filters.noCameras && filters.cameras.length === 0) query.append('camera', '');
   const text = query.toString();
   return `#/logs${tab === 'audit' ? '/audit' : ''}${text === '' ? '' : `?${text}`}`;
 }

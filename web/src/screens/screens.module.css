@@ -89,10 +89,6 @@
   padding-bottom: var(--space-2);
 }
 
-.manyOption {
-  margin-top: var(--space-3);
-}
-
 .cameraItem > .cameraRow {
   flex: 1;
   min-width: 0;
@@ -790,6 +786,25 @@
 /* Progress and result under the title: the darker grey, as this is small text. */
 .wizardStatus {
   color: var(--color-text-tertiary-small);
+}
+
+/* A step's groups start as an intro does, 16 px under the dialog's title. */
+.wizardBody {
+  margin-top: var(--space-4);
+}
+
+/* A short line inside a step's group: the group sets the space around it. */
+.wizardText {
+  margin: 0;
+}
+
+/* A list inside a step's group, as the batch's list without its own margin. */
+.wizardList {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 .wizardNote {
@@ -3880,7 +3895,7 @@ a.cardStorage:hover {
 
 /* Nothing chosen is the whole log: said, so that it is not taken for Search's default. */
 .logTypesAll {
-  margin: 0 0 var(--space-2);
+  margin: 0;
   color: var(--color-text-tertiary-small);
 }
 

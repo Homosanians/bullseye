@@ -1,6 +1,8 @@
 import { expect, test } from 'vitest';
 import {
   ALL_CAMERAS,
+  cameraFilterOf,
+  camerasTicked,
   cameraItemId,
   camerasMatching,
   camerasShown,
@@ -68,4 +70,16 @@ test('while the list is searched the chosen cameras stay listed and the parent a
   expect(cameraTreeChange(listed, matching, ticked, all, set())).toEqual(['door']);
   // Door's own box clears it.
   expect(cameraTreeChange(listed, matching, ['door'], before, set(ALL_CAMERAS))).toEqual([]);
+});
+
+test('no camera filter ticks every camera, none ticks none, and a choice ticks only its cameras', () => {
+  expect(camerasTicked(shown, { chosen: [], none: false })).toEqual(shown);
+  expect(camerasTicked(shown, { chosen: [], none: true })).toEqual([]);
+  expect(camerasTicked(shown, { chosen: ['gate'], none: false })).toEqual(['gate']);
+});
+
+test('all cameras ticked is no filter, none ticked shows none, and some ticked filters to them', () => {
+  expect(cameraFilterOf(shown, ['yard', 'door', 'gate'])).toEqual({ chosen: [], none: false });
+  expect(cameraFilterOf(shown, [])).toEqual({ chosen: [], none: true });
+  expect(cameraFilterOf(shown, ['gate'])).toEqual({ chosen: ['gate'], none: false });
 });
