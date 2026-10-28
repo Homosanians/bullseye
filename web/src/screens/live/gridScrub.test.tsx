@@ -5,7 +5,14 @@ import { createApiClient } from '../../api/client';
 import { ApiContext } from '../../api/context';
 import { createMockControlPlane } from '../../api/mock';
 import { StillLoaderContext, type StillLoader, type StillResult } from '../../search/stills';
-import { SCRUB_EVERY_MS, SCRUB_HOLD_MS, tilesOnScreen, useGridScrub } from './gridScrub';
+import {
+  SCRUB_EVERY_MS,
+  SCRUB_HOLD_MS,
+  SCRUB_LANDED_MS,
+  scrubStillShown,
+  tilesOnScreen,
+  useGridScrub,
+} from './gridScrub';
 
 /*
  * The grid's scrub preview: the dragged moment's pictures of the tiles on screen, through the
@@ -94,7 +101,7 @@ test('a newer moment cancels the pictures still on their way, and a picture show
   expect(result.current.stills.has('yard')).toBe(false);
 });
 
-test('the release asks for the final moment and its pictures go once they land', async () => {
+test('the release asks for the final moment, and its pictures wait for the tiles up to the hold', async () => {
   const { result, asked, at } = setup(['gate']);
   act(() => {
     result.current.preview(NOW - 60_000);
@@ -112,11 +119,28 @@ test('the release asks for the final moment and its pictures go once they land',
   });
   expect(asked.some((one) => one.url.includes(at(NOW - 20_000)))).toBe(false);
 
+  // Its picture stays when it lands: each tile drops it once its own picture is at the moment.
   await act(async () => {
     asked.at(-1)?.answer(picture('blob:final'));
     await Promise.resolve();
   });
+  expect(result.current.stills.get('gate')).toBe('blob:final');
+  expect(result.current.releasedAt).toBe(NOW - 10_000);
+  act(() => {
+    vi.advanceTimersByTime(SCRUB_HOLD_MS);
+  });
   expect(result.current.stills.size).toBe(0);
+  expect(result.current.releasedAt).toBeNull();
+});
+
+test('after a release a tile keeps its still until its own picture is at the released moment', () => {
+  // During a drag: always.
+  expect(scrubStillShown(null, NOW)).toBe(true);
+  // The tile still shows the moment before, or nothing yet.
+  expect(scrubStillShown(NOW, NOW - 60_000)).toBe(true);
+  expect(scrubStillShown(NOW, null)).toBe(true);
+  // Its picture has landed.
+  expect(scrubStillShown(NOW, NOW + SCRUB_LANDED_MS - 1)).toBe(false);
 });
 
 test('the pictures of the release go after a while even when they never land', () => {

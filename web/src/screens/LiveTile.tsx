@@ -1,6 +1,7 @@
 import { VideoOff } from 'lucide-react';
 import { Icon } from '../components/Icon';
 import {
+  useCallback,
   useContext,
   useEffect,
   useId,
@@ -30,6 +31,7 @@ import { PlaybackControls } from './PlaybackControls';
 import type { Neighbours } from './stepping';
 import { useTime, type PlaybackView } from './playback';
 import { useGridTile, type GridTilePlayback } from './gridTile';
+import { scrubStillShown } from './live/gridScrub';
 import { holdFrame, StageControls, type StagePause, type StageQuality } from './StageControls';
 import { StatsOverlay } from './StatsOverlay';
 import { useStatsOpen } from './statsLogic';
@@ -63,6 +65,11 @@ export interface LiveTileProps {
    * (a still's object URL), over the tile's own picture; null or absent otherwise.
    */
   scrubStill?: string | null;
+  /**
+   * The moment the grid's handle was let go at, while the scrub stills wait for the tiles: this
+   * tile drops its still once its own picture is at that moment. Null during a drag.
+   */
+  scrubReleasedAt?: number | null;
   name: string;
   stream: StreamRole;
   /** Another socket address than the device's live stream: an adoption's preview. */
@@ -505,6 +512,7 @@ interface Note {
 export function LiveTile({
   deviceId,
   scrubStill = null,
+  scrubReleasedAt = null,
   name,
   stream,
   url,
@@ -768,6 +776,18 @@ export function LiveTile({
   useEffect(() => {
     gridVideo.current = gridTile.videoRef;
   }, [gridTile.videoRef]);
+  // After a scrub's release the still stays until this tile's own picture is at the released
+  // moment (the grid's cap takes it away at the latest): no flash of the moment before.
+  const gridPictureTime = gridTile.view.time;
+  const watchLanding = useCallback(
+    (onChange: () => void) =>
+      scrubReleasedAt === null ? () => undefined : gridPictureTime.subscribe(onChange),
+    [scrubReleasedAt, gridPictureTime],
+  );
+  const scrubLanded = useSyncExternalStore(
+    watchLanding,
+    () => scrubReleasedAt !== null && !scrubStillShown(scrubReleasedAt, gridPictureTime.value),
+  );
   // The recorded picture's elements are made when the grid first plays recordings, and stay: a
   // live grid that never did carries none of them.
   const [gridShown, setGridShown] = useState(false);
@@ -1227,7 +1247,7 @@ export function LiveTile({
               aria-hidden="true"
             />
           )}
-          {scrubStill !== null && (
+          {scrubStill !== null && !scrubLanded && (
             <img
               className={`${styles.stageHold} ${styles.tileScrubStill}`}
               data-held=""

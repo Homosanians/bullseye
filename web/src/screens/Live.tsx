@@ -1349,6 +1349,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                       labels={liveSettings.labels}
                       quiet={wallIdle}
                       scrubStill={stagedMode ? null : (scrub.stills.get(device.id) ?? null)}
+                      scrubReleasedAt={scrub.releasedAt}
                       dim={liveSettings.dim}
                       fit={liveSettings.fitOf(device.id)}
                       zoomable={!stagedMode}

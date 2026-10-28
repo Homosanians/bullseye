@@ -7,8 +7,9 @@ import { useStillLoader } from '../../search/stills';
  * dragged, each tile on screen shows its camera's picture at the dragged moment, from the stills
  * API through the app's one StillLoader (at most `STILLS_IN_FLIGHT` asked at once). A moment is
  * asked about four times a second at most; a newer one cancels what is still on its way. On the
- * release the final moment is asked for and the tiles seek as before; its pictures stay until
- * they land (or `SCRUB_HOLD_MS` passes), so the tiles do not flash back to the old moment.
+ * release the final moment is asked for and the tiles seek as before; each tile keeps its still
+ * until its own picture is at that moment (or `SCRUB_HOLD_MS` passes), so it does not flash back
+ * to the old moment.
  */
 
 /** The least time between two moments asked for while the handle moves: about four a second. */
@@ -19,6 +20,11 @@ export const SCRUB_HOLD_MS = 2000;
 export interface GridScrub {
   /** Each camera's picture at the moment shown, by camera id; empty while nothing is scrubbed. */
   stills: ReadonlyMap<string, string>;
+  /**
+   * The moment the handle was let go at, while its stills wait for the tiles: each tile drops
+   * its still once its own picture is at this moment (`scrubStillShown`). Null during a drag.
+   */
+  releasedAt: number | null;
   /** The handle is at this moment (a drag). */
   preview: (atMs: number) => void;
   /** The handle was let go at this moment: the final one is asked for, and the tiles seek. */
@@ -28,6 +34,18 @@ export interface GridScrub {
 }
 
 const NONE: ReadonlyMap<string, string> = new Map();
+
+/** A tile's picture this near the released moment has landed there (Live's `SEEK_LANDED_MS`). */
+export const SCRUB_LANDED_MS = 1000;
+
+/**
+ * Whether a tile still shows its scrub still: always during a drag; after the release until the
+ * tile's own picture (`pictureMs`, null while it has none) is at the released moment.
+ */
+export function scrubStillShown(releasedAt: number | null, pictureMs: number | null): boolean {
+  if (releasedAt === null) return true;
+  return pictureMs === null || Math.abs(pictureMs - releasedAt) > SCRUB_LANDED_MS;
+}
 
 /** The ids of the tiles whose box lies (at least partly) within the viewport. */
 export function tilesOnScreen(
@@ -62,6 +80,7 @@ export function useGridScrub(
   const api = useApi();
   const loader = useStillLoader();
   const [stills, setStills] = useState<ReadonlyMap<string, string>>(NONE);
+  const [releasedAt, setReleasedAt] = useState<number | null>(null);
   const pending = useRef<number | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hold = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -88,16 +107,6 @@ export function useGridScrub(
       asking.current = controller;
       lastAsked.current = Date.now();
       const ids = latest.current.visible();
-      let left = ids.length;
-      const landed = () => {
-        left -= 1;
-        if (final && left <= 0 && asking.current === controller) {
-          // The released moment is drawn: the tiles have their own picture of it by now.
-          if (hold.current !== null) clearTimeout(hold.current);
-          hold.current = null;
-          setStills(NONE);
-        }
-      };
       for (const id of ids) {
         if (latest.current.footage?.(id, atMs) === false) {
           setStills((last) => {
@@ -106,7 +115,6 @@ export function useGridScrub(
             next.delete(id);
             return next;
           });
-          landed();
           continue;
         }
         void loader.load(api.footageStillUrl(id, atMs), controller.signal).then((result) => {
@@ -114,7 +122,6 @@ export function useGridScrub(
           if (result.kind === 'picture') {
             setStills((last) => new Map(last).set(id, result.url));
           }
-          landed();
         });
       }
       if (final && ids.length === 0) setStills(NONE);
@@ -124,6 +131,7 @@ export function useGridScrub(
 
   const preview = useCallback(
     (atMs: number) => {
+      if (!scrubbing.current) setReleasedAt(null);
       scrubbing.current = true;
       pending.current = atMs;
       if (timer.current !== null) return;
@@ -142,11 +150,14 @@ export function useGridScrub(
       scrubbing.current = false;
       clearTimers();
       pending.current = null;
+      setReleasedAt(atMs);
       ask(atMs, true);
+      // The tiles drop their stills as their pictures land; at the latest, all go now.
       hold.current = setTimeout(() => {
         hold.current = null;
         asking.current?.abort();
         setStills(NONE);
+        setReleasedAt(null);
       }, SCRUB_HOLD_MS);
     },
     [ask],
@@ -159,6 +170,7 @@ export function useGridScrub(
     asking.current?.abort();
     asking.current = null;
     setStills(NONE);
+    setReleasedAt(null);
   }, []);
 
   // Leaving the grid lets go of what is on its way.
@@ -171,5 +183,5 @@ export function useGridScrub(
     [],
   );
 
-  return { stills, preview, release, cancel };
+  return { stills, releasedAt, preview, release, cancel };
 }
