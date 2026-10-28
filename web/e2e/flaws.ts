@@ -15,7 +15,16 @@ export interface Flaw {
  * in the source (it covers the element and everything inside it); an entry here is for a thing
  * the source cannot mark. `match` is tested against the flaw's `where`.
  */
-export const SWEEP_ALLOW: readonly { check: Flaw['check']; match: RegExp; why: string }[] = [];
+export const SWEEP_ALLOW: readonly { check: Flaw['check']; match: RegExp; why: string }[] = [
+  {
+    // PR 235 (af2495fb): a CheckboxTree header wider than its column, such as "Alert (i)" on
+    // Recording > Events, spills evenly over both sides of it, centred on the boxes. A
+    // `data-overlay` would also drop the overlap check on the header text; this entry keeps it.
+    check: 'outside parent',
+    match: /^span\.\S*headLabel\S* .* in span\.\S*cell\S* /,
+    why: 'A tree column header spills over its column on purpose (CheckboxTree.module.css).',
+  },
+];
 
 /**
  * Looks for layout flaws on the screen that shows, in the page:
