@@ -1161,21 +1161,27 @@ export function TimeScroller({
   const [stripChosen, setStripChosen] = useState(() => readStripOpen(picturesByDefault));
   // On a phone held upright the pictures are the point of the scale: always open there.
   const stripOpen = marksOn && (stripChosen || phone);
-  // On a phone the pictures take the strip's width but its gutter, never smaller than the usual size; the overlap merge uses it.
+  // On a phone the pictures are bigger than the desktop's but no wider than `--size-phone-picture`, so that three or four show at
+  // once on the short scale, as in his reference; never wider than the strip but its gutter, nor
+  // smaller than the usual size. The overlap merge uses that size.
   const [phoneThumbPx, setPhoneThumbPx] = useState(STRIP_THUMB_PX);
   useEffect(() => {
     const node = strip.current;
     if (!phone || !stripOpen || !node || typeof ResizeObserver === 'undefined') return;
-    const measure = () => {
-      // The gutter is the style sheet's alone (`--strip-gutter`, `--space-group` on a phone): measured
-      // on a probe as wide as it, so the token (or a calc) there is never repeated here.
+    // The style sheet's lengths (`--strip-gutter`, `--size-phone-picture`): measured on a probe as
+    // wide as each, so no token (or calc) there is repeated here.
+    const widthOf = (length: string) => {
       const probe = document.createElement('div');
-      probe.style.cssText = 'position:absolute;visibility:hidden;width:var(--strip-gutter)';
+      probe.style.cssText = `position:absolute;visibility:hidden;width:${length}`;
       node.append(probe);
-      const gutter = probe.offsetWidth;
+      const px = probe.offsetWidth;
       probe.remove();
-      const room = node.clientWidth - gutter;
-      setPhoneThumbPx(Math.round(Math.max(STRIP_THUMB_PX, room)));
+      return px;
+    };
+    const measure = () => {
+      const room = node.clientWidth - widthOf('var(--strip-gutter)');
+      const cap = widthOf('var(--size-phone-picture)') || room;
+      setPhoneThumbPx(Math.round(Math.max(STRIP_THUMB_PX, Math.min(cap, room))));
     };
     measure();
     const watch = new ResizeObserver(measure);
@@ -1649,7 +1655,11 @@ export function TimeScroller({
   // On a phone the playhead's pill is wider than the narrow scale and lies across the label column
   // a label it covers is hidden (its tick stays) and comes back once it moves on.
   const pillCovers = (labelY: number) =>
-    phone && !horizontal && onScale && !rangeOn && Math.abs(labelY - playheadY) < PILL_LABEL_CLEAR_PX;
+    phone &&
+    !horizontal &&
+    onScale &&
+    !rangeOn &&
+    Math.abs(labelY - playheadY) < PILL_LABEL_CLEAR_PX;
   /** The edge the playhead lies beyond when it is scrolled out of view. */
   const away = playheadSide(playheadY, height, horizontal);
   /** The off-screen playhead's pill: the view glides back to it, as the wheel glides. */

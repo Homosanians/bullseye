@@ -270,7 +270,7 @@ for (const size of SIZES) {
       expect(captionPlayback.y).toBeGreaterThanOrEqual(pictureNow.y + pictureNow.height - 1);
     });
 
-    test('the coverage bar stands beside the time labels and the pictures take the rest of the width, never overlapping', async ({
+    test('the coverage bar stands beside the time labels and several pictures show right of it, never overlapping', async ({
       page,
     }) => {
       // Two vehicles at Gate, half an hour apart above the moment: pictures apart (motion has none).
@@ -344,12 +344,9 @@ for (const size of SIZES) {
       // Polled: the scale may still be settling on the moment.
       await expect.poll(underPill).toBe(0);
 
-      // A phone's scale has room for one picture this big (about 270 px for 143 px pictures and their
-      // gap): the rest wait behind its "+N". A taller screen of the same width has room for two, so
-      // the merge at this size is seen to keep them apart.
-      await page.setViewportSize({ width: size.width, height: 1400 });
+      // Several pictures at once on the phone's scale (the reference shows three or four).
       await expect.poll(() => pictures.count()).toBeGreaterThanOrEqual(2);
-      // Each picture keeps 16:9, wider than the old 240 px clamp at 390, inside the screen.
+      // Each picture keeps 16:9, right of the bar, inside the screen.
       const boxes = [];
       for (const picture of await pictures.all()) {
         const found = await picture.boundingBox();
@@ -358,7 +355,8 @@ for (const size of SIZES) {
         expect(Math.abs(found.height - (found.width * 9) / 16)).toBeLessThan(2);
         expect(found.x).toBeGreaterThan(barBox.x + barBox.width);
         expect(found.x + found.width).toBeLessThanOrEqual(size.width);
-        if (size.width === 390) expect(found.width).toBeGreaterThan(240);
+        // As wide as `--size-phone-picture` (160 px) where there is room, as at 390 and 360.
+        expect(Math.abs(found.width - 160)).toBeLessThan(2);
       }
       // At least two pictures apart, so the check below checks something.
       expect(boxes.length).toBeGreaterThanOrEqual(2);
