@@ -54,6 +54,28 @@ test('a held pad sends a move at once and resends it every 300 ms with a one-sec
   expect(api.stop).not.toHaveBeenCalled();
 });
 
+test('a press sends its move in the same call that sets it, with no timer in between', () => {
+  const { api, calls } = sender();
+  const hold = new PtzHold(api);
+  hold.update({ tilt: 0.5 });
+  expect(calls).toEqual(['move 0 0.5 0']);
+});
+
+test('a ten-second hold keeps the move going the whole time, with no Stop before the release, and the release stops it', async () => {
+  const { api, calls } = sender();
+  const hold = new PtzHold(api);
+  hold.update({ pan: -0.5 });
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(api.stop).not.toHaveBeenCalled();
+  expect(calls.every((call) => call === 'move -0.5 0 0')).toBe(true);
+  // Resent all the while (the server's watchdog needs one inside every second).
+  expect(calls.length).toBeGreaterThanOrEqual(10_000 / RESEND_MS);
+  hold.update({ pan: 0 });
+  expect(calls.at(-1)).toBe('stop');
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(api.stop).toHaveBeenCalledTimes(1);
+});
+
 test('letting go of a long press sends a Stop at once and ends the resending', async () => {
   const { api, calls } = sender();
   const hold = new PtzHold(api);
@@ -173,7 +195,7 @@ test('an exit stops at once, however short the press', async () => {
   expect(api.stop).toHaveBeenCalledTimes(1);
 });
 
-test('a Stop does not wait for a move that has not answered', async () => {
+test('a Stop waits for the first move of a press no longer than that move is waited for', async () => {
   const stopped = vi.fn(() => Promise.resolve());
   // A move that never comes back.
   const api: PtzSender = { move: vi.fn(() => new Promise<never>(() => undefined)), stop: stopped };
@@ -181,7 +203,9 @@ test('a Stop does not wait for a move that has not answered', async () => {
   hold.update({ pan: 1 });
   await vi.advanceTimersByTimeAsync(0);
   hold.release();
-  await vi.advanceTimersByTimeAsync(MIN_MOVE_MS);
+  await vi.advanceTimersByTimeAsync(MOVE_TIMEOUT_MS - 1);
+  expect(stopped).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
   expect(stopped).toHaveBeenCalledTimes(1);
 });
 
@@ -371,4 +395,28 @@ test('a press soon after a Stop waits out the rate before it moves', async () =>
   expect(api.move).toHaveBeenCalledTimes(1);
   await vi.advanceTimersByTimeAsync(MIN_GAP_MS);
   expect(api.move).toHaveBeenCalledTimes(2);
+});
+
+test('an exit while the first move has not answered leaves no timer behind', async () => {
+  const api: PtzSender = {
+    move: vi.fn(() => new Promise<unknown>(() => undefined)),
+    stop: vi.fn(() => Promise.resolve()),
+  };
+  const hold = new PtzHold(api);
+  hold.update({ pan: 0.5 });
+  expect(api.move).toHaveBeenCalledTimes(1);
+  hold.release({ now: true });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(api.stop).toHaveBeenCalledTimes(1);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+test('the cap on the wait for the first move is cleared as soon as that move answers', async () => {
+  const { api } = sender();
+  const hold = new PtzHold(api);
+  hold.update({ pan: 0.5 });
+  await vi.advanceTimersByTimeAsync(0);
+  // Only the resend is left: the first move answered, so the one-second cap on its wait is gone.
+  expect(vi.getTimerCount()).toBe(1);
+  hold.release({ now: true });
 });

@@ -375,11 +375,7 @@ export function Search({ path }: ScreenProps) {
           hit={opened}
           cameraName={cameraName(opened.event.cameraId)}
           tag={kindTag(opened.event.source)}
-          frameRate={
-            devices
-              .find((device) => device.id === opened.event.cameraId)
-              ?.streams.find((stream) => stream.role === 'sub')?.frameRate ?? null
-          }
+          streams={devices.find((device) => device.id === opened.event.cameraId)?.streams}
           previous={neighboursOf(search.items, opened.event.id).earlier}
           next={neighboursOf(search.items, opened.event.id).later}
           onGo={setOpened}

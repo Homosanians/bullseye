@@ -703,7 +703,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     key: 'ptz.pad',
     card: 'cameras.ptz',
     label: 'PTZ control',
-    help: 'The PTZ control over the picture: a joystick you drag, or buttons for up, down, left, right, zoom and home. A held button moves the camera until you let go; a tap nudges it a little. A camera that takes only steps always shows the buttons.',
+    help: 'The PTZ control over the picture: a joystick you drag, or buttons for up, down, left, right, zoom and home. A button moves the camera while you hold it and stops it when you let go; a quick press still moves it for a moment. A camera that takes only steps always shows the buttons.',
     options: ['Joystick', 'Buttons'],
     keywords: ['ptz', 'joystick', 'buttons', 'arrows', 'pad', 'd-pad', 'no yoke', 'touch'],
   },
@@ -711,7 +711,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     key: 'ptz.move_mode',
     card: 'cameras.ptz',
     label: 'Move mode',
-    help: 'How a click on the picture (click to move) and a tap of a button move the camera. Auto takes the best the camera has. Generic is a short move at a speed towards the point; FOV moves by a share of the view, for a camera that has that space; Absolute goes to a position worked out from where the camera points. A mode a camera lacks is refused when chosen for that camera, and is Auto there when chosen for the whole box.',
+    help: 'How a click on the picture (click to move) moves the camera. The PTZ buttons do not use it: they move the camera from the moment one is pressed until it is let go. Auto takes the best the camera has. Generic is a short move at a speed towards the point; FOV moves by a share of the view, for a camera that has that space; Absolute goes to a position worked out from where the camera points. A mode a camera lacks is refused when chosen for that camera, and is Auto there when chosen for the whole box.',
     options: ['Auto', 'Generic', 'FOV', 'Absolute'],
     keywords: [
       'ptz',

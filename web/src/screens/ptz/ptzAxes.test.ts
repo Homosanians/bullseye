@@ -2,8 +2,8 @@
  * PTZ round 2: the keys, the joystick and the buttons go through one mapping (`steer`). A camera that acts on the sign of an axis
  * and not its size (the owner's NVT, whose joystick left and right went down) is sent an exact zero on an axis that is not asked for.
  */
-import { expect, test, vi } from 'vitest';
-import { ButtonPress, TAP_MS } from './ptzButtons';
+import { expect, test } from 'vitest';
+import { ButtonPress } from './ptzButtons';
 import type { PtzVector } from './ptzHold';
 import { KEY_SPEED, MIN_SPEED, SNAP_DEGREES, keyVelocity, padVelocity, steer } from './ptzMath';
 
@@ -28,10 +28,7 @@ function heldButton(direction: PtzVector, speed: number): Partial<PtzVector> {
     direction,
   );
   press.configure(speed, true);
-  vi.useFakeTimers();
   press.press();
-  vi.advanceTimersByTime(TAP_MS + 1);
-  vi.useRealTimers();
   return sent;
 }
 

@@ -274,7 +274,7 @@ export interface ApiClient {
   /** Brings the point clicked, `x` and `y` in 0..1 from the top left, to the middle of the picture. */
   centerPtz(deviceId: string, request: PtzCenterRequest): Promise<PtzAction>;
   zoomPtz(deviceId: string, request: PtzZoomRequest): Promise<PtzAction>;
-  /** A tap of a pad button: a small step. Which kind of move it was is the answer's `method`. */
+  /** A nudge: a short timed move on a camera that moves continuously, a small step on one that takes steps only (the pad buttons of such a camera, the axis test). Which kind of move it was is the answer's `method`. */
   nudgePtz(deviceId: string, request: PtzNudgeRequest): Promise<PtzAction>;
   /** Reads the camera's presets now: ask when the panel opens. */
   listPtzPresets(deviceId: string): Promise<PtzPresets>;
@@ -348,12 +348,13 @@ export interface ApiClient {
   caseDownloadUrl(caseId: string): string;
   /**
    * A span of a camera's footage as one MP4 (`GET devices/{id}/clip`, at most 30 minutes): the
-   * file and the name the server gave it. ApiError 403 without the Playback download permission,
-   * 404 when nothing was kept of the span, 422 for a span the server will not make.
+   * file and the name the server gave it. Without `stream` the server takes the main stream, and
+   * the sub stream where main kept nothing of the span. ApiError 403 without the Playback download
+   * permission, 404 when nothing was kept of the span, 422 for a span the server will not make.
    */
   downloadClip(
     deviceId: string,
-    range: { from: string; to: string },
+    range: { from: string; to: string; stream?: StreamRole },
     signal?: AbortSignal,
   ): Promise<{ blob: Blob; fileName: string }>;
   /** The link in the answer is shown once. */
@@ -1005,7 +1006,11 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
       return `${baseUrl}/cases/${encodeURIComponent(caseId)}/download`;
     },
     async downloadClip(deviceId, range, signal) {
-      const search = new URLSearchParams(range).toString();
+      const search = new URLSearchParams({
+        from: range.from,
+        to: range.to,
+        ...(range.stream === undefined ? {} : { stream: range.stream }),
+      }).toString();
       let response: Response;
       try {
         response = await send(`${baseUrl}/devices/${encodeURIComponent(deviceId)}/clip?${search}`, {

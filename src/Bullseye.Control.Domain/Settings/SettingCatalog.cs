@@ -222,13 +222,13 @@ public static class SettingCatalog
         SettingPaths.PtzInvertTilt, GlobalAndCamera, "on/off", "For a PTZ camera that tilts the wrong way: up and down trade places. The server applies it before a move is sent.");
 
     public static SettingInfo PtzPad { get; } = new(
-        SettingPaths.PtzPad, GlobalAndCamera, "pad", "The PTZ control: a joystick (drag to move) or buttons (up, down, left, right, zoom and home; hold to move, tap to nudge).");
+        SettingPaths.PtzPad, GlobalAndCamera, "pad", "The PTZ control: a joystick (drag to move) or buttons (up, down, left, right, zoom and home; a button moves the camera while it is held and stops it when let go).");
 
     public static SettingInfo PtzButtonSpeed { get; } = new(
         SettingPaths.PtzButtonSpeed, GlobalAndCamera, "speed", "How fast a held PTZ button moves the camera, 0.1 to 1; the joystick does not use it.");
 
     public static SettingInfo PtzMoveMode { get; } = new(
-        SettingPaths.PtzMoveMode, GlobalAndCamera, "mode", "How a click on the picture and a tap of a button move the camera: auto (the best the camera has), generic (a short velocity move), fov (a move by a share of the view) or absolute (to a computed position). The foundation of autotracking.");
+        SettingPaths.PtzMoveMode, GlobalAndCamera, "mode", "How a click on the picture moves the camera: auto (the best the camera has), generic (a short velocity move), fov (a move by a share of the view) or absolute (to a computed position). The buttons do not use it: they move the camera from the press to the release. The foundation of autotracking.");
 
     public static SettingInfo RetentionStrategy { get; } = new(
         SettingPaths.RetentionStrategy, GlobalOnly, "strategy", "How footage ages out: automatically by space (the server shares the disk by each camera's bitrate), or after a fixed number of days.");
@@ -378,6 +378,23 @@ public static class EventRecordPaths
         ArgumentNullException.ThrowIfNull(kind);
         return Prefix + source + "." + kind;
     }
+
+    /// <summary>
+    /// What a path is when no layer sets it: on, except the types of <see cref="Events.DetectOffByDefault"/>. A path that is not of the
+    /// family is on (nothing switches it).
+    /// </summary>
+    public static bool DefaultOf(string path) =>
+        !(TryShape(path, out string source, out string kind) && Events.DetectOffByDefault.Applies(source, kind));
+
+    /// <summary>Whether the resolved entries record this path: the entry a layer stored, or the default (<see cref="DefaultOf"/>).</summary>
+    public static bool Records(IReadOnlyDictionary<string, bool> entries, string path)
+    {
+        ArgumentNullException.ThrowIfNull(entries);
+        return entries.TryGetValue(path, out bool on) ? on : DefaultOf(path);
+    }
+
+    /// <summary>Whether the resolved entries record this source and kind (<see cref="Records(IReadOnlyDictionary{string, bool}, string)"/>).</summary>
+    public static bool Records(IReadOnlyDictionary<string, bool> entries, string source, string kind) => Records(entries, Of(source, kind));
 
     /// <summary>True for a path that starts like the family, whether or not it names a source and kind that can be set.</summary>
     public static bool IsFamily(string? path) => path is not null && path.StartsWith(Prefix, StringComparison.Ordinal);

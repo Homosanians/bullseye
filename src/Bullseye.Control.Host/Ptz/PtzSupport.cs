@@ -64,6 +64,20 @@ public sealed class PtzOptions
     /// <summary>The shortest time between a send and a different move after it: a change of direction goes out almost at once (Task 89).</summary>
     public TimeSpan DirectionGap { get; init; } = TimeSpan.FromMilliseconds(20);
 
+    /// <summary>
+    /// The timeout a held move (a control a person holds, kept alive by the page's resends) is sent to the camera with. Longer than the camera's round trip, so that the
+    /// camera never runs out of its move between two sends of it: with the page's one second, a camera that takes a second and a half to answer stopped between every two
+    /// resends, and a hold moved in bursts (a tested camera). The box still stops the camera when the page's resends stop (the move's own timeout and
+    /// <see cref="WatchdogGrace"/>); this is how long the camera keeps going only if the box itself is gone.
+    /// </summary>
+    public TimeSpan HeldCameraTimeout { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// How long after a held move's send began the same move is sent to the camera again. The page's resends in between only keep the box's watchdog alive; the camera
+    /// hears the move once a refresh, well before <see cref="HeldCameraTimeout"/> runs out, and never a gap or a stop between two refreshes.
+    /// </summary>
+    public TimeSpan HeldRefresh { get; init; } = TimeSpan.FromSeconds(2);
+
     /// <summary>How long a session to a camera is kept after its last use. Long, because opening one is five requests (the camera's own time each; a slow camera takes seconds) that a person pressing a PTZ control after a pause would otherwise wait for (Task 89).</summary>
     public TimeSpan SessionIdle { get; init; } = TimeSpan.FromMinutes(10);
 

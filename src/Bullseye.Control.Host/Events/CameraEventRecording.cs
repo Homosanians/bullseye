@@ -14,22 +14,42 @@ namespace Bullseye.Control.Host.Events;
 /// Settings that cannot be read are no reason to lose an event: every type is recorded, and a warning is logged once, until a read
 /// succeeds again.
 /// </para>
+/// <para>
+/// A type that is not recorded is noted in <paramref name="seen"/> (throttled there), so the Event types tree has a row for it even
+/// though the event log holds none: a type that starts off can be switched on once the camera has sent it once.
+/// </para>
 /// </summary>
-internal sealed class CameraEventRecording(SettingsStore? settings, string cameraId, ILogger logger)
+internal sealed class CameraEventRecording(SettingsStore? settings, string cameraId, ILogger logger, SeenKindStore? seen = null)
 {
     private IReadOnlyDictionary<string, bool>? _entries;
     private long _generation;
     private bool _failing;
+    private bool _seenFailing;
 
     /// <summary>How many times the settings were read. For a test of the cache.</summary>
     public int Reads { get; private set; }
 
-    /// <summary>True unless the settings switch this source and kind off for the camera.</summary>
+    /// <summary>
+    /// Whether the settings record this source and kind for the camera: its resolved entry, or the default when no layer sets it
+    /// (<see cref="EventRecordPaths.DefaultOf"/>). With no settings store, every type has its default. A type that is not recorded is
+    /// noted as seen.
+    /// </summary>
     public bool Records(string source, string kind)
+    {
+        if (Resolve(source, kind))
+        {
+            return true;
+        }
+
+        Saw(source, kind);
+        return false;
+    }
+
+    private bool Resolve(string source, string kind)
     {
         if (settings is null)
         {
-            return true;
+            return EventRecordPaths.DefaultOf(EventRecordPaths.Of(source, kind));
         }
 
         // The generation is read before the settings, so a save that lands between the two is read again next time.
@@ -56,6 +76,29 @@ internal sealed class CameraEventRecording(SettingsStore? settings, string camer
             }
         }
 
-        return !_entries.TryGetValue(EventRecordPaths.Of(source, kind), out bool on) || on;
+        return EventRecordPaths.Records(_entries, source, kind);
+    }
+
+    // Only a path that can be set is noted: a camera's status reports are always recorded and never listed.
+    private void Saw(string source, string kind)
+    {
+        if (seen is null || !EventRecordPaths.IsValid(EventRecordPaths.Of(source, kind)))
+        {
+            return;
+        }
+
+        try
+        {
+            seen.Saw(cameraId, source, kind);
+            _seenFailing = false;
+        }
+        catch (Exception error) when (error is SqliteException or IOException or InvalidOperationException)
+        {
+            if (!_seenFailing)
+            {
+                _seenFailing = true;
+                ControlLog.CameraSeenKindUnwritable(logger, cameraId, error.GetType().Name);
+            }
+        }
     }
 }

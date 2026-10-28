@@ -67,7 +67,8 @@ public static class EventClasses
     public static bool IsSearched(string source, string kind) =>
         source != EventSources.System && !IsCameraStatus(source, kind);
 
-    private static bool IsUnder(string topic, string branch) =>
+    /// <summary>True when a topic is the branch or under it, compared without case.</summary>
+    internal static bool IsUnder(string topic, string branch) =>
         topic.StartsWith(branch, StringComparison.OrdinalIgnoreCase)
         && (topic.Length == branch.Length || topic[branch.Length] == '/');
 }
