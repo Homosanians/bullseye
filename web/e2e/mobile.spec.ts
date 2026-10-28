@@ -295,7 +295,7 @@ for (const size of [
   { width: 390, height: 844 },
   { width: 360, height: 800 },
 ]) {
-  test(`on a ${String(size.width)} px phone a gap shows a 44 px chip on one line, its words whole, and the scale does not move when it comes`, async ({
+  test(`on a ${String(size.width)} px phone a gap shows a 44 px chip in the free column, its words whole, and the scale does not move when it comes`, async ({
     page,
   }) => {
     await page.setViewportSize(size);
@@ -319,13 +319,14 @@ for (const size of [
     const chipBox = await chip.boundingBox();
     if (!before || !chipBox) throw new Error('no box');
     expect(chipBox.height).toBeGreaterThanOrEqual(44);
-    // One line, wide enough for its words: never squeezed by the narrow scale.
+    // "next" over the time, no taller than a target and a half, a target wide, its words whole.
     expect(chipBox.height).toBeLessThan(2 * 44);
-    expect(chipBox.width).toBeGreaterThan(80);
+    expect(chipBox.width).toBeGreaterThanOrEqual(44);
     // Right of the bar, in the pictures' column: never over a time label.
     const track = await page.getByTestId('track').first().boundingBox();
     if (!track) throw new Error('no box');
     expect(chipBox.x).toBeGreaterThan(track.x + track.width);
+    // In the free column at the right edge: it covers no picture.    for (const picture of await scroller.getByTestId('event-thumb').all()) {      const shown = await picture.boundingBox();      if (!shown) continue;      const apart =        chipBox.x >= shown.x + shown.width - 1 ||        chipBox.x + chipBox.width <= shown.x + 1 ||        chipBox.y >= shown.y + shown.height - 1 ||        chipBox.y + chipBox.height <= shown.y + 1;      expect(apart, JSON.stringify({ chipBox, shown })).toBe(true);    }    // Under LIVE, never over it.    const liveBox = await scroller.getByText('LIVE', { exact: true }).boundingBox();    if (liveBox) expect(chipBox.y).toBeGreaterThanOrEqual(liveBox.y + liveBox.height - 1);
     expect(await chip.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
     // On the scale, and inside the screen.
     expect(chipBox.y).toBeGreaterThanOrEqual(before.y - 1);

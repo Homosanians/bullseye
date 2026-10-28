@@ -676,7 +676,8 @@ function GapChip({
       style={
         horizontal
           ? { right: Math.max(0, beside), maxWidth: Math.max(0, length / 2 - PILL_CLEAR_PX) }
-          : { top: beside }
+          : // The moment along the scale, for a phone's style sheet to clamp (`--gap-along`).
+            ({ '--gap-along': `${String(beside)}px` } as CSSProperties)
       }
       aria-label={name}
       title={title}
@@ -685,7 +686,9 @@ function GapChip({
       onPointerUp={stop}
       onClick={onClick}
     >
-      {words}
+      {/* "next" and the time: one line, or two where a phone's column is narrow. */}
+      <span className={styles.scrollerGapLead}>{words.slice(0, words.indexOf(' '))}</span>{' '}
+      <span>{words.slice(words.indexOf(' ') + 1)}</span>
     </button>
   );
 }

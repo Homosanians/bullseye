@@ -2531,6 +2531,7 @@ a.cardStorage:hover {
   position: absolute;
   /* Under the marks' layer (z-index 1 in the host): a mark beside the gap stays tappable. */
   z-index: 0;
+  top: var(--gap-along);
   right: var(--space-1);
   max-width: calc(100% - var(--space-2));
   min-height: var(--size-chip);
@@ -3510,20 +3511,40 @@ a.cardStorage:hover {
   }
 
   /*
-   * The chip of a gap is wider than the narrow scale: it lies right of the bar, a group's gap off,
-   * in the pictures' column, level with the moment in the gap, on one line and never past the
-   * screen. So it never covers a label or the playhead's pill (2026-10-28).
+   * The chip of a gap on a phone held upright (2026-10-28): in the free column at the right edge,
+   * right of the pictures (`--size-phone-picture`), right-aligned with LIVE and level with the
+   * moment, but never higher than under LIVE and the zoom, nor past the scale's foot. It covers no
+   * label, pill or picture: "next" over the time, in the room the column has.
    */
   .scroller[data-phone]:not([data-horizontal]) .scrollerGapChip,
   .scroller[data-phone]:not([data-horizontal]) .scrollerGapChip[data-flip] {
     z-index: 2;
-    right: auto;
-    left: calc(100% + var(--space-group));
-    width: max-content;
-    max-width: calc(100vw - 100% - var(--space-group) - 2 * var(--space-2));
+    top: clamp(
+      calc(
+        var(--size-control) + var(--space-1) + var(--size-chip) + var(--space-2) +
+          var(--size-control) / 2
+      ),
+      var(--gap-along),
+      calc(100% - var(--size-control) / 2)
+    );
+    right: calc(100% - 100vw + 2 * var(--space-2));
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    justify-content: center;
+    min-height: var(--size-control);
+    max-width: calc(
+      100vw - 2 * var(--space-2) - 100% - var(--space-group) - var(--size-phone-picture) -
+        var(--space-1)
+    );
     margin-top: 0;
+    padding: var(--space-0-5) var(--space-1);
     white-space: nowrap;
     transform: translateY(-50%);
+  }
+
+  .scroller[data-phone]:not([data-horizontal]) .scrollerGapLead {
+    font-weight: var(--font-weight-regular);
   }
 
   /* The label's own room: its inset, the text, the gap to its tick, the tick, then the bar and the marks. */
