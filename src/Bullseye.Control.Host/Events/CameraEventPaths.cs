@@ -17,13 +17,13 @@ public sealed class CameraEventPaths(TimeProvider time)
     public const string NoEventsReason = "This camera sends no events";
 
     /// <summary>The reason shown for a camera that has no PullPoint when the box takes nothing over plain HTTP (Task 36).</summary>
-    public const string BasicNeedsHttpReason = "This camera has no PullPoint, and Basic Notification needs the box to listen on HTTP";
+    public const string BasicNeedsHttpReason = "This camera has no PullPoint, and Basic Notification needs the server to listen on HTTP";
 
     /// <summary>The reason shown for a camera that has no PullPoint on a box behind a reverse proxy, whose plain port serves the proxy alone.</summary>
     public const string BasicBehindProxyReason = "This camera has no PullPoint, and Basic Notification is not offered behind a reverse proxy";
 
     /// <summary>The reason shown when the camera cannot post to the box: no address of the box on its network, or no first notification in time.</summary>
-    public const string BasicNeedsReachReason = "This camera has no PullPoint, and Basic Notification needs the box reachable from the camera";
+    public const string BasicNeedsReachReason = "This camera has no PullPoint, and Basic Notification needs the server reachable from the camera";
 
     /// <summary>How long a camera that had a working subscription must fail before the box says so.</summary>
     public static readonly TimeSpan FailingAlertAfter = TimeSpan.FromMinutes(5);

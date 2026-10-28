@@ -203,7 +203,7 @@ public sealed class BasicNotificationTests
 
         CameraEventPathModel path = rig.Paths.Find(CameraId)!;
         Assert.Equal(("none", "none"), (path.Path, path.State));
-        Assert.Contains("needs the box to listen on HTTP", path.Reason, StringComparison.Ordinal);
+        Assert.Contains("needs the server to listen on HTTP", path.Reason, StringComparison.Ordinal);
         Assert.Equal(0, rig.Camera.BasicSubscribes);
     }
 
@@ -215,7 +215,7 @@ public sealed class BasicNotificationTests
         {
             lost.Watch.Pass();
             await Rig.UntilAsync(() => lost.Paths.Find(CameraId) is { Path: "none" });
-            Assert.Contains("needs the box reachable from the camera", lost.Paths.Find(CameraId)!.Reason, StringComparison.Ordinal);
+            Assert.Contains("needs the server reachable from the camera", lost.Paths.Find(CameraId)!.Reason, StringComparison.Ordinal);
             Assert.Equal(0, lost.Camera.BasicSubscribes);
         }
 
@@ -225,7 +225,7 @@ public sealed class BasicNotificationTests
         Uri consumer = await silent.SubscribedAsync();
         await silent.AdvanceUntilAsync(() => silent.Paths.Find(CameraId) is { Path: "none" }, TimeSpan.FromMinutes(3));
 
-        Assert.Contains("needs the box reachable from the camera", silent.Paths.Find(CameraId)!.Reason, StringComparison.Ordinal);
+        Assert.Contains("needs the server reachable from the camera", silent.Paths.Find(CameraId)!.Reason, StringComparison.Ordinal);
         Assert.Equal(1, silent.Camera.Syncs);
         await Rig.UntilAsync(() => silent.Camera.Unsubscribes == 1);
         using HttpResponseMessage late = await silent.PostAsync(consumer.AbsolutePath, Motion(true), CameraAddress);

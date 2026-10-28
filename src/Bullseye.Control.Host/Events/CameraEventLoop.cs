@@ -575,7 +575,7 @@ internal sealed class CameraEventLoop(
     private sealed class BasicUnreachableException : Exception
     {
         public BasicUnreachableException()
-            : base("The camera cannot reach the box.")
+            : base("The camera cannot reach the server.")
         {
         }
     }
