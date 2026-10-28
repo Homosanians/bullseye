@@ -79,6 +79,10 @@ test('the filters open in a sheet and narrow the list', async ({ page }) => {
 
   await page.getByRole('button', { name: /^Filters/ }).click();
   const sheet = page.getByRole('dialog', { name: 'Filters' });
+  // Every type starts ticked: clear the groups, then tick the one kind.
+  for (const name of [/^Camera \(/, /^Camera status \(/, /^Server \(/]) {
+    await sheet.getByRole('checkbox', { name }).uncheck();
+  }
   await sheet.getByRole('checkbox', { name: /^Tamper \(/ }).check();
   await sheet.getByRole('button', { name: /^Show 1 row/ }).click();
   await expect(list.getByRole('listitem')).toHaveCount(1);

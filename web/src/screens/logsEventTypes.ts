@@ -88,3 +88,53 @@ export function logsTreeChange(
   }
   return { groups: [...new Set(chosenGroups)], kinds: [...new Set(kinds)] };
 }
+
+/**
+ * The event type filter, ticked = shown: no filter shows every type with every
+ * box ticked; `none` shows no type with no box ticked; otherwise the chosen groups and kinds.
+ */
+export interface LogsTypeSelection extends LogsTypeFilters {
+  /** Every type was cleared: nothing is listed until one is ticked again. */
+  none: boolean;
+}
+
+/** The filters as the tree sees them: no filter is every group chosen whole. */
+function effective(
+  groups: readonly LogsTypeGroup[],
+  selection: LogsTypeSelection,
+): LogsTypeFilters {
+  if (selection.none) return { groups: [], kinds: [] };
+  if (selection.groups.length + selection.kinds.length === 0) {
+    return { groups: groups.map(({ group }) => group), kinds: [] };
+  }
+  return selection;
+}
+
+/** The ids ticked in the tree: all of them without a filter, none when every type was cleared. */
+export function logsTicked(
+  groups: readonly LogsTypeGroup[],
+  selection: LogsTypeSelection,
+): Set<string> {
+  return logsChecked(groups, effective(groups, selection));
+}
+
+/**
+ * What a change of the tree means for the selection. Every group ticked is no filter; nothing
+ * ticked is `none`.
+ */
+export function logsSelectionChange(
+  groups: readonly LogsTypeGroup[],
+  selection: LogsTypeSelection,
+  after: ReadonlySet<string>,
+): LogsTypeSelection {
+  const before = logsTicked(groups, selection);
+  const next = logsTreeChange(groups, effective(groups, selection), before, after);
+  const ticked = logsChecked(groups, next);
+  if (groups.length > 0 && groups.every(({ group }) => ticked.has(groupItemId(group)))) {
+    return { groups: [], kinds: [], none: false };
+  }
+  if (ticked.size === 0 && next.groups.length + next.kinds.length === 0) {
+    return { groups: [], kinds: [], none: true };
+  }
+  return { ...next, none: false };
+}
