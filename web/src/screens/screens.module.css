@@ -3451,6 +3451,15 @@ a.cardStorage:hover {
     display: none;
   }
 
+  /*
+   * No Sub/Main switch on a block tile: unseen until the tile is engaged, it still took the tap
+   * at the centre of a 164 px tile (360 px screen) and changed the stream instead of opening the
+   * camera. The one-camera view keeps its own choice of stream.
+   */
+  .liveGridPage[data-phone-grid] .tile:not(.tileStaged) .tileSwitch {
+    display: none;
+  }
+
   .liveGridPage[data-phone-grid] > .gridScroller[data-phone-vertical] {
     order: 1;
     position: static;

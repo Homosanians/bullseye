@@ -692,6 +692,10 @@ for (const size of SIZES) {
       await expect(speeds.getByRole('menuitemradio')).toHaveText(['1×', '2×', '4×', '8×']);
       await speeds.getByRole('menuitemradio', { name: '2×' }).tap();
       await expect(bar.getByRole('button', { name: 'Playback speed, 2×' })).toBeVisible();
+
+      // A tap at a tile's centre opens that camera at the grid's moment.
+      await page.locator('ul[aria-label="Cameras"] figure[data-device="gate"]').tap();
+      await expect(page).toHaveURL(/#\/live\/gate\?at=\d+$/);
     });
 
     test('“Timeline in multi-view” stands the grid’s timeline under a block of the cameras, always open', async ({
@@ -750,13 +754,9 @@ for (const size of SIZES) {
       if (SHOTS) {
         await page.screenshot({ path: `${SHOTS}/live-option-on-${String(size.width)}.png` });
       }
-      // A tile opens its camera, as it did.
-      await page
-        .getByRole('list', { name: 'Cameras' })
-        .locator('figure[data-device="gate"] a')
-        .first()
-        .tap();
-      await expect(page).toHaveURL(/#\/live\/gate/);
+      // A tap anywhere on a tile opens its camera: here its centre, the picture, not its name.
+      await page.locator('ul[aria-label="Cameras"] figure[data-device="gate"]').tap();
+      await expect(page).toHaveURL(/#\/live\/gate$/);
       await page.goBack();
 
       // Kept for this browser.
