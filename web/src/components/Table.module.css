@@ -105,10 +105,6 @@
   visibility: visible;
 }
 
-/*
- * Not specified: the references show the same grey arrow on every sortable header and
- * no sorted state. The column in use gets the accent arrow, pointing the sort's way.
- */
 .sorted svg {
   color: var(--color-accent);
 }
