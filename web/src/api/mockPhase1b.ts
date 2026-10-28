@@ -301,6 +301,8 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
   const next = (prefix: string) => `${prefix}-${++sequence}`;
   const nameOf = (cameraId: string) => env.cameraName(cameraId) ?? EXTRA_CAMERAS[cameraId] ?? null;
   const cameraKnown = (cameraId: string) => nameOf(cameraId) !== null;
+  /** What a share calls a camera that was deleted, as the server does (`SharedApi.RemovedCamera`). */
+  const REMOVED_CAMERA = 'A removed camera';
 
   // ---------- Users ----------
 
@@ -791,7 +793,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
   ): CaseClip => ({
     id,
     cameraId,
-    cameraName: nameOf(cameraId) ?? cameraId,
+    cameraName: nameOf(cameraId) ?? REMOVED_CAMERA,
     stream,
     start: at(startOffset),
     end: at(startOffset + minutes * MINUTE_MS),
@@ -1459,9 +1461,10 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
         title: found.title,
         summary: found.summary,
         expiresAt: share.expiresAt,
-        clips: found.clips.map(({ id, cameraName, stream, start, end, note }) => ({
+        // The camera's name now, as the server looks it up: never its id.
+        clips: found.clips.map(({ id, cameraId, stream, start, end, note }) => ({
           id,
-          cameraName,
+          cameraName: nameOf(cameraId) ?? REMOVED_CAMERA,
           stream,
           start,
           end,

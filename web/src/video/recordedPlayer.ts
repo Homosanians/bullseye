@@ -126,6 +126,8 @@ export interface FetchBytesInit {
   signal: AbortSignal;
   /** Fetch from this byte on: the rest of a file that grew since part of it was fetched. */
   from?: number;
+  /** More headers for the request (a share's token, which is never in an address). */
+  headers?: Readonly<Record<string, string>>;
 }
 
 /** A file's bytes as they arrive; null at the end. */
@@ -226,7 +228,11 @@ export async function fetchWhole(url: string, init: FetchBytesInit): Promise<Byt
   const from = init.from ?? 0;
   const response = await fetch(url, {
     signal: init.signal,
-    headers: { Accept: 'video/mp4', ...(from > 0 ? { Range: `bytes=${from}-` } : {}) },
+    headers: {
+      Accept: 'video/mp4',
+      ...init.headers,
+      ...(from > 0 ? { Range: `bytes=${from}-` } : {}),
+    },
   });
   // Asked from the end of the file: nothing new yet.
   if (response.status === 416) return { read: () => Promise.resolve(null) };
