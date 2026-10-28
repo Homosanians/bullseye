@@ -3097,13 +3097,15 @@ a.cardStorage:hover {
     align-items: center;
   }
 
-  .liveStagedPage .scrollerTrackRow {
+  .liveStagedPage .scrollerTrackRow,
+  .gridScroller[data-phone-vertical] .scrollerTrackRow {
     grid-area: track;
     align-self: stretch;
     min-height: 0;
   }
 
-  .liveStagedPage .scrollerNote {
+  .liveStagedPage .scrollerNote,
+  .gridScroller[data-phone-vertical] .scrollerNote {
     grid-column: 1 / -1;
   }
 
@@ -3316,23 +3318,81 @@ a.cardStorage:hover {
 }
 
 /*
- * The grid's timeline docked under the cameras of a phone held upright (View options, or the grid
- * playing a recording): on its side, always open, held at the foot of the screen while the
- * cameras scroll above it. It is in the page after them, so the end of the list (and the grid's
- * bar in Playback) is never under it.
+ * The grid's timeline on a phone held upright (View options, or the grid playing a recording;
+ * "Bring vertical back"): the cameras on top as a compact block of small tiles,
+ * at most 40% of the height under the header and scrolling inside itself; the grid's bar under
+ * it on one row; then the one-camera view's standing scale in the rest of the height, down to the
+ * bottom bar. Nothing else scrolls. The scale is full width, as the one-camera view's.
  */
 @media (max-width: 599px) and (orientation: portrait) {
-  .gridScroller[data-docked] {
-    order: 1;
-    position: sticky;
-    top: auto;
-    bottom: 0;
-    padding-top: var(--space-2);
-    background: var(--color-surface-page);
+  .liveGridPage[data-phone-grid] {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    gap: var(--live-gap);
+    height: 100%;
+    min-height: 0;
+    padding-bottom: var(--live-gap);
+    overflow: hidden;
   }
 
-  .liveGridPage:has(.gridScroller[data-docked]) .gridBar {
-    bottom: var(--grid-dock-height, 0px);
+  .liveGridPage[data-phone-grid] > .liveMain {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .liveGridPage[data-phone-grid] > .liveMain > .liveGrid {
+    flex: none;
+    max-height: calc(0.4 * (100dvh - var(--size-topbar) - var(--shell-bottom)));
+    margin-bottom: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .liveGridPage[data-phone-grid] > .liveMain > .gridBar {
+    position: static;
+    margin-top: var(--live-gap);
+  }
+
+  /*
+   * The grid's phone bar on one row, as one camera's: Play, the steps, the speed and "⋯", spread
+   * evenly. The time is read out, not shown: the scale's playhead pill shows it, as on one camera.
+   */
+  .liveGridPage[data-phone-grid] .gridBar .stageBar {
+    flex-wrap: nowrap;
+    justify-content: space-evenly;
+  }
+
+  .liveGridPage[data-phone-grid] .gridBar .stageTime {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .liveGridPage[data-phone-grid] > .gridScroller[data-phone-vertical] {
+    order: 1;
+    position: static;
+    flex: 1 1 0;
+    align-self: stretch;
+    width: auto;
+    height: auto;
+    min-height: 0;
+    margin: 0 calc(-1 * var(--space-4));
+  }
+
+  /* The one-camera view's standing scroller (its grid areas are set with `[data-phone]` below). */
+  .gridScroller[data-phone-vertical] > .scroller {
+    display: grid;
+    align-items: center;
+    gap: var(--space-1) var(--space-3);
+    flex: 1;
+    width: auto;
+    height: auto;
+    min-height: 0;
   }
 }
 
@@ -3505,6 +3565,11 @@ a.cardStorage:hover {
     pointer-events: auto;
   }
 
+  /* At the right edge under the zoom, also where the grid's event filter widens the row above. */
+  .scroller[data-phone]:not([data-horizontal]) .scrollerPhoneTop > .scrollerLive {
+    align-self: flex-end;
+  }
+
   /* As wide as its widest label, held unseen in it: the bar right beside the labels. */
   .scroller[data-phone]:not([data-horizontal]) .scrollerScaleHost {
     flex: none;
@@ -3625,6 +3690,9 @@ a.cardStorage:hover {
 
 .scrollerPhoneZoom {
   position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
 }
 
 .scrollerPhoneZoomPanel {
@@ -3640,8 +3708,16 @@ a.cardStorage:hover {
   box-shadow: var(--shadow-modal);
 }
 
+/* A track a finger can drag (the zoom slider "shows its track"). */
 .scrollerPhoneZoomPanel .scrollerZoomSlider {
   display: flex;
+  min-width: calc(4 * var(--size-chip));
+}
+
+@media (pointer: coarse) {
+  .scrollerPhoneZoomPanel .scrollerZoomSlider {
+    height: var(--size-touch);
+  }
 }
 
 .scrollerPhoneFoot {

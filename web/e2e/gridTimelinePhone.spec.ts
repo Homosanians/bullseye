@@ -2,12 +2,12 @@ import { settledBox } from './boxes';
 import { expect, test } from './fixtures';
 
 /*
- * The zoom slider of the grid's timeline docked on an upright phone ("Timeline in multi-view",
- * ): its track shows, a finger's target, and a tap or a drag on
- * it sets the zoom.
+ * The zoom slider of the grid's standing timeline on an upright phone ("Timeline in multi-view",
+ * ): behind the Zoom button at the top right, as on one camera,
+ * its track shows, a finger's target, and a tap or a drag on it sets the zoom.
  */
 
-test('the zoom slider of the phone’s docked grid timeline shows its track and a drag sets the zoom', async ({
+test('the zoom slider of the phone’s grid timeline shows its track and a drag sets the zoom', async ({
   page,
 }) => {
   await page.addInitScript(() => {
@@ -16,6 +16,7 @@ test('the zoom slider of the phone’s docked grid timeline shows its track and 
   await page.goto('./#/live');
   const dock = page.getByRole('region', { name: 'Time' });
   await expect(dock).toBeVisible();
+  await dock.getByRole('button', { name: 'Zoom', exact: true }).tap();
   const zoom = dock.getByRole('slider', { name: 'Zoom level' });
   const scale = dock.getByRole('slider', { name: 'Time on the scale' });
   await expect(zoom).toHaveAttribute('aria-valuetext', '1 h on the scale');

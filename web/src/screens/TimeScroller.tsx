@@ -2026,6 +2026,8 @@ export function TimeScroller({
           LIVE
         </span>
         <div ref={zoomRoot} className={styles.scrollerPhoneZoom}>
+          {/* The grid's scale has no bar of its own with a "⋯": its filter stands beside the zoom. */}
+          {menuSlot === null && filterMenu}
           <button
             ref={zoomToggle}
             type="button"

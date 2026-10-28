@@ -610,29 +610,29 @@ test('in Playback a long press on a step or the speed opens its menu above, and 
   await expect(bar.getByRole('button', { name: 'Playback speed, 8×' })).toBeVisible();
 });
 
-test('the grid in Playback is one column with its timeline docked, and the tiles off screen are paused', async ({
+test('the grid in Playback is a block of two columns over its standing scale, and the tiles out of view are paused', async ({
   page,
 }) => {
   await page.goto(`./#/live?at=${Date.now() - 3 * 3_600_000}`);
   const tiles = page.locator('ul[aria-label="Cameras"] figure[data-device]');
   await expect(tiles.first()).toHaveAttribute('data-mode', 'playback');
   const scroller = page.getByRole('region', { name: 'Time' });
-  // Playing a recording, the grid keeps its timeline docked under the cameras, on its side.
+  // Playing a recording, the grid's timeline stands under the cameras, as one camera's does.
   await expect(scroller).toBeVisible();
-  await expect(scroller).toHaveAttribute('data-horizontal', '');
+  await expect(scroller).not.toHaveAttribute('data-horizontal', '');
   await expect(page.getByRole('toolbar', { name: 'Controls of all cameras' })).toBeAttached();
 
-  // One column: every tile is as wide as the next, and none is beside another.
+  // Two columns of tiles as wide as each other.
   const boxes = await tiles.evaluateAll((figures) =>
     figures.slice(0, 4).map((figure) => {
       const box = figure.getBoundingClientRect();
       return { left: Math.round(box.left), width: Math.round(box.width) };
     }),
   );
-  expect(new Set(boxes.map((box) => box.left)).size).toBe(1);
+  expect(new Set(boxes.map((box) => box.left)).size).toBe(2);
   expect(new Set(boxes.map((box) => box.width)).size).toBe(1);
 
-  // The first is on screen and plays; the last is far below and is paused.
+  // The first is in the block's view and plays; the last is far down it and is paused.
   await expect(tiles.first()).not.toHaveAttribute('data-state', 'paused');
   await expect(tiles.last()).toHaveAttribute('data-state', 'paused');
 

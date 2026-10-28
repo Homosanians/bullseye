@@ -12,6 +12,7 @@ test('a phone held upright stands the one-camera scroller up, hides the grid scr
     gridScroller: 'hidden',
     picturesByDefault: true,
     alerts: true,
+    alertsOverGrid: true,
     stageStrip: false,
     phoneScroller: true,
   });
@@ -23,6 +24,7 @@ test('an upright tablet keeps the scrollers on their side, as before', () => {
     gridScroller: 'row',
     picturesByDefault: false,
     alerts: false,
+    alertsOverGrid: false,
     stageStrip: true,
     phoneScroller: false,
   });
@@ -35,6 +37,7 @@ test('a phone held sideways keeps the scrollers on their side, even a small one 
       gridScroller: 'row',
       picturesByDefault: false,
       alerts: false,
+      alertsOverGrid: false,
       stageStrip: true,
       phoneScroller: false,
     });
@@ -47,6 +50,7 @@ test('a desktop keeps the standing scroller and the grid column', () => {
     gridScroller: 'column',
     picturesByDefault: false,
     alerts: false,
+    alertsOverGrid: false,
     stageStrip: true,
     phoneScroller: false,
   });
@@ -61,18 +65,40 @@ test('the event pictures follow the layout until the browser chooses, and then t
   expect(readStripOpen(false)).toBe(true);
 });
 
-test('on a phone held upright the options dock the grid timeline and bring the strip back', () => {
+test('on a phone held upright the options stand the grid timeline under the cameras and bring the strip back', () => {
   const phone = { phoneUpright: true, stacked: true, landscape: false };
+  // The one-camera view's standing scale, under a block of the cameras that takes the Alerts' place.
   expect(liveLayout({ ...phone, gridTimeline: true })).toMatchObject({
-    gridScroller: 'docked',
+    gridScroller: 'phoneVertical',
+    phoneScroller: true,
+    picturesByDefault: true,
+    alerts: true,
+    alertsOverGrid: false,
     stageStrip: false,
   });
   expect(liveLayout({ ...phone, otherStrip: true })).toMatchObject({
     gridScroller: 'hidden',
+    alertsOverGrid: true,
     stageStrip: true,
   });
-  // The grid playing a recording (Recordings) docks it whatever the option.
-  expect(liveLayout({ ...phone, gridPlayback: true })).toMatchObject({ gridScroller: 'docked' });
+  // The grid playing a recording (Recordings) stands it there whatever the option.
+  expect(liveLayout({ ...phone, gridPlayback: true })).toMatchObject({
+    gridScroller: 'phoneVertical',
+    alertsOverGrid: false,
+  });
+});
+
+test('the grid’s standing scale is a phone held upright’s only: never on a tablet, a desktop or a phone held sideways', () => {
+  for (const shape of [
+    { phoneUpright: false, stacked: true, landscape: false },
+    { phoneUpright: false, stacked: false, landscape: false },
+    { phoneUpright: true, stacked: true, landscape: true },
+    { phoneUpright: false, stacked: false, landscape: true },
+  ]) {
+    for (const option of [{ gridTimeline: true }, { gridPlayback: true }]) {
+      expect(liveLayout({ ...shape, ...option }).gridScroller).not.toBe('phoneVertical');
+    }
+  }
 });
 
 test('the options change nothing on a tablet, a desktop or a phone held sideways', () => {
