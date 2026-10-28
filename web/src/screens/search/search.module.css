@@ -447,6 +447,22 @@ button.cardBody:focus-visible {
     box-shadow var(--motion-hover-grow) ease;
 }
 
+/*
+ * A result stays raised while its picture shrinks back: it drops its stacking only once the
+ * shrink is over, so the shrinking picture is not covered by the results after it.
+ */
+.row,
+.card {
+  transition: z-index 0s linear var(--motion-hover-grow);
+}
+
+.row:has(.rowPicture[data-still='picture']:hover),
+.card:has(button.cardBody:hover [data-still='picture']),
+.row:has(button.rowBody:focus-visible [data-still='picture']),
+.card:has(button.cardBody:focus-visible [data-still='picture']) {
+  transition-delay: 0s;
+}
+
 @media (hover: hover) {
   .rowBody .rowPicture[data-still='picture']:hover,
   button.cardBody:hover .cardPicture:has([data-still='picture']) {
@@ -476,7 +492,9 @@ button.cardBody:focus-visible .cardPicture:has([data-still='picture']) {
 /* No motion asked for: the picture is at its size in one step. */
 @media (prefers-reduced-motion: reduce) {
   .rowBody .rowPicture[data-still='picture'],
-  .cardPicture:has([data-still='picture']) {
+  .cardPicture:has([data-still='picture']),
+  .row,
+  .card {
     transition: none;
   }
 }
