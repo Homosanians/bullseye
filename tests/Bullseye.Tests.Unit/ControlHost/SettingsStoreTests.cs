@@ -205,6 +205,30 @@ public sealed class SettingsStoreTests : IDisposable
     }
 
     [Fact]
+    public void A_stored_global_value_of_a_setting_now_per_camera_only_is_dropped_by_the_next_global_update()
+    {
+        Run("INSERT INTO settings (scope, json, updated_ms) VALUES ('global', '{\"ptz.move_mode\":\"fov\",\"retention.total_days\":14}', 0);");
+
+        SettingsSaveResult result = _store.UpdateGlobal(Changes("""{"retention.total_days":10}"""));
+
+        Assert.True(result.IsSaved);
+        Assert.Equal("""{"retention.total_days":10}""", StoredJson(SettingsStore.GlobalScope));
+    }
+
+    [Fact]
+    public void A_move_mode_is_refused_at_the_global_level_and_kept_on_a_camera()
+    {
+        AddCamera("gate");
+
+        SettingsSaveResult global = _store.UpdateGlobal(Changes("""{"ptz.move_mode":"generic"}"""));
+        SettingsSaveResult camera = _store.UpdateCamera("gate", Changes("""{"ptz.move_mode":"generic"}"""));
+
+        Assert.Equal(SettingPaths.PtzMoveMode, Assert.Single(global.Problems).Problem.Path);
+        Assert.True(camera.IsSaved);
+        Assert.Equal(PtzMoveMode.Generic, _store.Camera("gate").PtzMoveMode);
+    }
+
+    [Fact]
     public void Events_only_is_refused_in_this_release()
     {
         AddCamera("gate");

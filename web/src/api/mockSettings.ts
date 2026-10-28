@@ -32,6 +32,7 @@ export const EVENTS_ONLY_REFUSAL =
 
 const BOTH = ['global', 'camera'] as const;
 const GLOBAL = ['global'] as const;
+const CAMERA = ['camera'] as const;
 
 const MAX_DAYS = 100_000;
 /** The most days `retention.max_days` takes (`RetentionLimits.MaxCapDays`). */
@@ -500,11 +501,11 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
   },
   {
     path: 'ptz.move_mode',
-    levels: BOTH,
+    levels: CAMERA,
     fallback: SETTING_DEFAULTS['ptz.move_mode'] ?? null,
     unit: 'mode',
     description:
-      'How a click on the picture moves the camera: auto (the best the camera has), generic (a short velocity move), fov (a move by a share of the view) or absolute (to a computed position). The buttons do not use it: they move the camera from the press to the release. The foundation of autotracking.',
+      'Set per camera only, since it depends on the camera. How a click on the picture moves the camera: auto (the best the camera has), generic (a short velocity move), fov (a move by a share of the view) or absolute (to a computed position). The buttons do not use it: they move the camera from the press to the release. The foundation of autotracking.',
     check: oneOf(['auto', 'generic', 'fov', 'absolute']),
   },
   {

@@ -17,7 +17,9 @@ public class SettingsValidatorTests
     [Fact]
     public void The_built_in_defaults_are_valid()
     {
-        Assert.Empty(SettingsValidator.Validate(Defaults.AsLayer(), SettingLayer.Global));
+        // The move mode is per camera only, so the defaults are checked at the global level without it, and at a camera's with it.
+        Assert.Empty(SettingsValidator.Validate(Defaults.AsLayer() with { PtzMoveMode = null }, SettingLayer.Global));
+        Assert.Empty(SettingsValidator.Validate(new SettingsLayer { PtzMoveMode = Defaults.PtzMoveMode }, SettingLayer.Camera));
         Assert.Empty(SettingsValidator.ValidateResolved(SettingsResolver.Resolve(Defaults, SettingsLayer.Empty)));
     }
 
