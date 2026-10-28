@@ -1,0 +1,260 @@
+using Bullseye.Control.Domain.Settings;
+
+namespace Bullseye.Control.Domain.Events;
+
+/// <summary>One row of the event log, as much of it as decides the footage it protects.</summary>
+/// <param name="CameraId">The camera it is about; null for an event about the whole box.</param>
+/// <param name="Source">Where it comes from, as events carry it (<c>onvif_profile_t</c>, <c>system</c>).</param>
+/// <param name="Kind">What it is, within the source.</param>
+/// <param name="Start">When it began.</param>
+/// <param name="End">When it ended; null while it is open.</param>
+public readonly record struct EventFootageRow(string? CameraId, string Source, string Kind, DateTimeOffset Start, DateTimeOffset? End)
+{
+    /// <summary>The row of an event as the log holds it.</summary>
+    public static EventFootageRow From(BoxEvent boxEvent)
+    {
+        ArgumentNullException.ThrowIfNull(boxEvent);
+        return new(boxEvent.CameraId, boxEvent.Source, boxEvent.Kind, boxEvent.StartUtc, boxEvent.EndUtc);
+    }
+}
+
+/// <summary>A protected range: both ends included.</summary>
+public readonly record struct EventFootageRange(DateTimeOffset Start, DateTimeOffset End);
+
+/// <summary>The footage one camera's counted events protect.</summary>
+/// <param name="CameraId">The camera.</param>
+/// <param name="Ranges">Closed ranges, sorted by start, disjoint and not touching.</param>
+/// <param name="OpenFrom">Where the footage of an open event begins, kept with no end; null when no counted event is open.</param>
+public sealed record CameraEventFootage(string CameraId, IReadOnlyList<EventFootageRange> Ranges, DateTimeOffset? OpenFrom);
+
+/// <summary>The whole protected set for the media core.</summary>
+/// <param name="Cameras">One entry per camera with protected footage, in ordinal order of camera id.</param>
+/// <param name="Coarsened">True when the cap merged ranges across gaps to fit.</param>
+public sealed record EventFootageSet(IReadOnlyList<CameraEventFootage> Cameras, bool Coarsened)
+{
+    /// <summary>The number of closed ranges over all cameras.</summary>
+    public int RangeCount => Cameras.Sum(camera => camera.Ranges.Count);
+}
+
+/// <summary>
+/// Which footage the counted events protect: per camera, the union of <c>[start − pre-roll, end + post-roll]</c> of every event that
+/// counts on that camera (<see cref="EffectiveSettings.Counts(string, string?)"/>), merged where ranges overlap or touch.
+/// Pure: no clock, no store.
+/// </summary>
+public static class EventFootage
+{
+    /// <summary>The most closed ranges in one set: packed, about 1.2 MB, under gRPC's 4 MB.</summary>
+    public const int MaxRanges = 100_000;
+
+    /// <summary>How far past a camera's footage horizon an ended event still protects, for the clocks and the cadence.</summary>
+    public static readonly TimeSpan WindowSlack = TimeSpan.FromDays(1);
+
+    /// <summary>
+    /// How far back a camera's footage can reach: under the days strategy the larger of the total and the event days; under the
+    /// space strategy the most days when set. Null is no bound, and then the host's query has no bound either.
+    /// </summary>
+    public static TimeSpan? Horizon(EffectiveSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        return settings.RetentionStrategy == RetentionStrategy.Days
+            ? TimeSpan.FromDays(Math.Max(settings.RetentionTotalDays, settings.EventRetentionDays))
+            : settings.RetentionMaxDays is int maxDays ? TimeSpan.FromDays(maxDays) : null;
+    }
+
+    /// <summary>
+    /// The protected set. An event counts when its camera is stored and the camera's settings count its source and kind; an
+    /// event of the box (no camera) never does. Ended events whose <c>end + post-roll</c> is older than the camera's
+    /// <see cref="Horizon"/> plus <see cref="WindowSlack"/> are left out; open events are always kept. An open event protects
+    /// from <c>start − pre-roll</c> with no end and swallows every closed range that ends at or after that. Over
+    /// <paramref name="maxRanges"/> closed ranges, the smallest gaps are merged first (across all cameras) until the set fits,
+    /// which keeps more footage, never less; it cannot go below one range per camera.
+    /// </summary>
+    public static EventFootageSet Protect(
+        IEnumerable<EventFootageRow> events,
+        Func<string, EffectiveSettings> settingsOf,
+        IReadOnlySet<string> storedCameras,
+        DateTimeOffset now,
+        int maxRanges = MaxRanges)
+    {
+        ArgumentNullException.ThrowIfNull(events);
+        ArgumentNullException.ThrowIfNull(settingsOf);
+        ArgumentNullException.ThrowIfNull(storedCameras);
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxRanges, 1);
+
+        var cameras = new Dictionary<string, CameraWindow>(StringComparer.Ordinal);
+        var closed = new List<(string CameraId, DateTimeOffset Start, DateTimeOffset End)>();
+        var openFrom = new Dictionary<string, DateTimeOffset>(StringComparer.Ordinal);
+
+        foreach (EventFootageRow row in events)
+        {
+            if (row.CameraId is not string cameraId || !storedCameras.Contains(cameraId))
+            {
+                continue;
+            }
+
+            if (!cameras.TryGetValue(cameraId, out CameraWindow window))
+            {
+                EffectiveSettings settings = settingsOf(cameraId);
+                TimeSpan? horizon = Horizon(settings);
+                window = new(settings, horizon is TimeSpan reach ? now - reach - WindowSlack : null);
+                cameras.Add(cameraId, window);
+            }
+
+            if (!window.Settings.Counts(row.Source, row.Kind))
+            {
+                continue;
+            }
+
+            DateTimeOffset start = row.Start - window.Settings.PreRoll;
+            if (row.End is not DateTimeOffset rowEnd)
+            {
+                if (!openFrom.TryGetValue(cameraId, out DateTimeOffset earliest) || start < earliest)
+                {
+                    openFrom[cameraId] = start;
+                }
+
+                continue;
+            }
+
+            DateTimeOffset end = rowEnd + window.Settings.PostRoll;
+            if (window.KeepSince is DateTimeOffset keepSince && end < keepSince)
+            {
+                continue;
+            }
+
+            closed.Add((cameraId, start, end < start ? start : end));
+        }
+
+        List<(string CameraId, List<EventFootageRange> Ranges, DateTimeOffset? OpenFrom)> merged = Merge(closed, openFrom);
+        bool coarsened = Coarsen(merged, maxRanges);
+        return new(merged.Select(camera => new CameraEventFootage(camera.CameraId, camera.Ranges, camera.OpenFrom)).ToList(), coarsened);
+    }
+
+    /// <summary>
+    /// The oldest raw event end the host must read for this camera: <c>end + post-roll</c> at the window's edge. Null is no bound.
+    /// The host queries from the earliest over its cameras, or without a bound when any camera has none.
+    /// </summary>
+    public static DateTimeOffset? OldestEnd(EffectiveSettings settings, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        return Horizon(settings) is TimeSpan horizon ? now - horizon - WindowSlack - settings.PostRoll : null;
+    }
+
+    private static List<(string CameraId, List<EventFootageRange> Ranges, DateTimeOffset? OpenFrom)> Merge(
+        List<(string CameraId, DateTimeOffset Start, DateTimeOffset End)> closed,
+        Dictionary<string, DateTimeOffset> openFrom)
+    {
+        closed.Sort(static (left, right) =>
+        {
+            int order = string.CompareOrdinal(left.CameraId, right.CameraId);
+            if (order == 0)
+            {
+                order = left.Start.CompareTo(right.Start);
+            }
+
+            return order == 0 ? left.End.CompareTo(right.End) : order;
+        });
+
+        var byCamera = new Dictionary<string, List<EventFootageRange>>(StringComparer.Ordinal);
+        List<EventFootageRange>? ranges = null;
+        string? current = null;
+        foreach ((string cameraId, DateTimeOffset start, DateTimeOffset end) in closed)
+        {
+            if (!string.Equals(cameraId, current, StringComparison.Ordinal))
+            {
+                current = cameraId;
+                ranges = [];
+                byCamera.Add(cameraId, ranges);
+            }
+
+            if (ranges!.Count > 0 && start <= ranges[^1].End)
+            {
+                if (end > ranges[^1].End)
+                {
+                    ranges[^1] = ranges[^1] with { End = end };
+                }
+
+                continue;
+            }
+
+            ranges.Add(new(start, end));
+        }
+
+        var result = new List<(string CameraId, List<EventFootageRange> Ranges, DateTimeOffset? OpenFrom)>();
+        foreach (string cameraId in byCamera.Keys.Union(openFrom.Keys, StringComparer.Ordinal).Order(StringComparer.Ordinal))
+        {
+            List<EventFootageRange> cameraRanges = byCamera.TryGetValue(cameraId, out List<EventFootageRange>? found) ? found : [];
+            DateTimeOffset? open = null;
+            if (openFrom.TryGetValue(cameraId, out DateTimeOffset from))
+            {
+                while (cameraRanges.Count > 0 && cameraRanges[^1].End >= from)
+                {
+                    if (cameraRanges[^1].Start < from)
+                    {
+                        from = cameraRanges[^1].Start;
+                    }
+
+                    cameraRanges.RemoveAt(cameraRanges.Count - 1);
+                }
+
+                open = from;
+            }
+
+            result.Add((cameraId, cameraRanges, open));
+        }
+
+        return result;
+    }
+
+    private static bool Coarsen(List<(string CameraId, List<EventFootageRange> Ranges, DateTimeOffset? OpenFrom)> cameras, int maxRanges)
+    {
+        int total = cameras.Sum(camera => camera.Ranges.Count);
+        if (total <= maxRanges)
+        {
+            return false;
+        }
+
+        // Each gap merged removes exactly one range, whatever its neighbours do, so the smallest gaps can be picked up front.
+        var gaps = new List<(TimeSpan Length, int Camera, int Index)>(total);
+        for (int camera = 0; camera < cameras.Count; camera++)
+        {
+            List<EventFootageRange> ranges = cameras[camera].Ranges;
+            for (int index = 1; index < ranges.Count; index++)
+            {
+                gaps.Add((ranges[index].Start - ranges[index - 1].End, camera, index));
+            }
+        }
+
+        // Cameras are in ordinal order and gaps in start order, so (length, camera, index) breaks ties deterministically.
+        gaps.Sort();
+        int merges = Math.Min(total - maxRanges, gaps.Count);
+        var joined = new HashSet<(int Camera, int Index)>();
+        for (int gap = 0; gap < merges; gap++)
+        {
+            joined.Add((gaps[gap].Camera, gaps[gap].Index));
+        }
+
+        for (int camera = 0; camera < cameras.Count; camera++)
+        {
+            List<EventFootageRange> ranges = cameras[camera].Ranges;
+            var kept = new List<EventFootageRange>(ranges.Count);
+            for (int index = 0; index < ranges.Count; index++)
+            {
+                if (index > 0 && joined.Contains((camera, index)))
+                {
+                    kept[^1] = kept[^1] with { End = ranges[index].End };
+                }
+                else
+                {
+                    kept.Add(ranges[index]);
+                }
+            }
+
+            cameras[camera] = (cameras[camera].CameraId, kept, cameras[camera].OpenFrom);
+        }
+
+        return merges > 0;
+    }
+
+    private readonly record struct CameraWindow(EffectiveSettings Settings, DateTimeOffset? KeepSince);
+}
