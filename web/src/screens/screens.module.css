@@ -3422,6 +3422,31 @@ a.cardStorage:hover {
   min-width: calc(4 * var(--size-chip));
 }
 
+/*
+ * A phone held sideways keeps the grid's timeline a narrow column beside the pictures: no room
+ * for a track a finger can drag, so only − and + (no half-slider). The keys still zoom.
+ */
+@media (orientation: landscape) and (max-height: 500px) {
+  .scroller[data-horizontal] .scrollerZoom {
+    justify-self: center;
+  }
+
+  .scroller[data-horizontal] .scrollerZoomSlider {
+    display: none;
+  }
+}
+
+/* An upright phone has no room for it beside the date and LIVE: the zoom is a row of its own. */
+@media (max-width: 599px) and (orientation: portrait) {
+  .scroller[data-horizontal] {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'head live'
+      'zoom zoom'
+      'scale scale';
+  }
+}
+
 .scroller[data-horizontal] .scrollerJumps {
   grid-area: live;
   flex-direction: row;
