@@ -1,8 +1,10 @@
 import { useEffect, useRef } from 'react';
+import { usePermissions } from '../../api/permissions';
 import type { StreamRole } from '../../api/types';
 import { Button } from '../../components/Button';
 import { AddToCaseDialog } from '../cases/AddToCaseDialog';
 import { formatLength } from '../cases/caseText';
+import { MAX_CLIP_MS, useClipDownload } from '../search/clipDownload';
 import { aMenuIsOpen } from '../stageKeys';
 import { useNow } from '../useNow';
 import type { ZoneClock } from '../zoneClock';
@@ -63,14 +65,12 @@ export interface ClipBarProps {
 
 /**
  * The commit bar of a clip range: the start, the end and the length of the clip, and Add to case
- * (the dialog, with the range filled in) or Cancel. A handle stopped at a limit says so in a note
+ * (the dialog, with the range filled in), Export video (the range as an MP4, at most 30 minutes:
+ * HQ where it has footage, else LQ; Cancel abandons it) or Cancel. A handle stopped at a limit says so in a note
  * above it. On the desktop it lies over the picture above the control bar; stacked, in the
  * control bar's place: nothing moves when it appears. While it is shown, I and O set the start
  * and the end at the playhead, Enter adds the clip to a case, and Escape cancels; a menu or a
  * panel that is open keeps its own Escape and Enter.
- *
- * There is no export of a single clip on the server yet, so there is no Download: a clip is
- * downloaded from its case.
  */
 export function ClipBar({
   session,
@@ -82,6 +82,8 @@ export function ClipBar({
   onAdded,
 }: ClipBarProps) {
   const range = session.range;
+  const download = useClipDownload();
+  const { has } = usePermissions();
   /** Now, by the minute: whether the clip is today is all it is read for. */
   const now = useNow(60_000);
   const latest = useRef({ session, playheadMs });
@@ -131,8 +133,26 @@ export function ClipBar({
     };
   }, []);
 
+  // The range is gone (Escape, or the clip was added): an export under way goes with it.
+  const cancelExport = download.cancel;
+  const gone = range === null;
+  useEffect(() => {
+    if (gone) cancelExport();
+  }, [gone, cancelExport]);
+
   if (range === null) return null;
   const length = formatLength(range.endMs - range.startMs);
+  const tooLong = range.endMs - range.startMs > MAX_CLIP_MS;
+  const busy = download.state.kind === 'busy';
+  const mayExport = has('playbackDownload') && !tooLong;
+  const exportTitle = !has('playbackDownload')
+    ? 'You may not download footage of this camera.'
+    : tooLong
+      ? 'An export is at most 30 minutes long. Add a longer clip to a case and download the case.'
+      : busy
+        ? 'Preparing the video… Cancel stops it.'
+        : 'Download the clip as MP4';
+  const note = download.state.kind === 'failed' ? download.state.words : session.note;
   const words = rangeWords(range, clock, now);
   return (
     <>
@@ -162,9 +182,30 @@ export function ClipBar({
             {length}
           </span>
           <span className={styles.actions}>
-            <Button className={styles.action} onClick={session.cancel}>
+            <Button
+              className={styles.action}
+              onClick={() => {
+                // Cancel abandons an export under way too.
+                download.cancel();
+                session.cancel();
+              }}
+            >
               Cancel
             </Button>
+            {/* A disabled button gets no hover: the tooltip sits on its wrapper. */}
+            <span className={styles.tip} title={exportTitle}>
+              <Button
+                className={styles.action}
+                disabled={!mayExport}
+                aria-busy={busy || undefined}
+                onClick={() => {
+                  if (busy) return;
+                  download.start({ cameraId, fromMs: range.startMs, toMs: range.endMs });
+                }}
+              >
+                {busy ? 'Exporting…' : 'Export video'}
+              </Button>
+            </span>
             <Button className={styles.action} variant="primary" onClick={session.ask}>
               Add to case
             </Button>
@@ -175,9 +216,9 @@ export function ClipBar({
           className={styles.note}
           aria-live="polite"
           data-testid="clip-note"
-          data-empty={session.note === null ? '' : undefined}
+          data-empty={note === null ? '' : undefined}
         >
-          {session.note}
+          {note}
         </span>
       </div>
       {session.asking && (

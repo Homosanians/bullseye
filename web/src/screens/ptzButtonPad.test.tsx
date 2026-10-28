@@ -190,7 +190,7 @@ test('the buttons are at least 44 px, in the stylesheet', () => {
 
 // ---------- tap, hold and the ways out ----------
 
-test('a tap on a button nudges the camera one step and moves nothing', async () => {
+test('a tap on a button is one move, sent as the button goes down, and one Stop: never a step', async () => {
   const { client } = await renderYard(withPad({ 'ptz.pad': 'buttons' }));
   await showButtons();
   const nudge = vi.spyOn(client, 'nudgePtz');
@@ -199,14 +199,18 @@ test('a tap on a button nudges the camera one step and moves nothing', async () 
   const up = dirButton('Move up');
 
   fireEvent.pointerDown(up, { pointerId: 1, button: 0 });
+  // At once, not on the release nor after a wait to tell a tap from a hold.
+  expect(move).toHaveBeenCalledTimes(1);
+  expect(move.mock.calls[0]?.[1]).toMatchObject({ pan: 0, tilt: 0.5, zoom: 0 });
   fireEvent.pointerUp(up, { pointerId: 1 });
 
+  // A press shorter than the shortest move still makes it: the Stop follows it, as a let-go.
   await waitFor(() => {
-    expect(nudge).toHaveBeenCalledWith('yard', { pan: 0, tilt: 1, zoom: 0 });
-  });
-  expect(nudge).toHaveBeenCalledTimes(1);
-  expect(move).not.toHaveBeenCalled();
-  expect(stop).not.toHaveBeenCalled();
+    expect(stop).toHaveBeenCalledTimes(1);
+  }, LATE);
+  expect(stop).toHaveBeenCalledWith('yard', true);
+  expect(move).toHaveBeenCalledTimes(1);
+  expect(nudge).not.toHaveBeenCalled();
 });
 
 test('a press held moves the camera at the speed set for it, and letting go sends a Stop', async () => {
@@ -218,10 +222,12 @@ test('a press held moves the camera at the speed set for it, and letting go send
   const left = dirButton('Move left');
 
   fireEvent.pointerDown(left, { pointerId: 1, button: 0 });
-  await waitFor(() => {
-    expect(move).toHaveBeenCalled();
-  }, LATE);
+  expect(move).toHaveBeenCalledTimes(1);
   expect(move.mock.calls[0]?.[1]).toMatchObject({ pan: -0.8, tilt: 0, zoom: 0, timeoutMs: 1000 });
+  // Held: the move is resent, and no Stop comes before the release.
+  await waitFor(() => {
+    expect(move.mock.calls.length).toBeGreaterThan(1);
+  }, LATE);
   expect(stop).not.toHaveBeenCalled();
   fireEvent.pointerUp(left, { pointerId: 1 });
 
@@ -298,7 +304,7 @@ test('a Stop is sent when the view closes while a button is held', async () => {
   expect(stop).toHaveBeenCalledTimes(1);
 });
 
-test('a press that is lost before it became a hold nudges and stops nothing', async () => {
+test('a press that is cancelled at once has sent its move and stops the camera at once, with no step', async () => {
   const { client } = await renderYard(withPad({ 'ptz.pad': 'buttons' }));
   await showButtons();
   const nudge = vi.spyOn(client, 'nudgePtz');
@@ -307,13 +313,17 @@ test('a press that is lost before it became a hold nudges and stops nothing', as
   const up = dirButton('Move up');
   fireEvent.pointerDown(up, { pointerId: 1, button: 0 });
   fireEvent.pointerCancel(up, { pointerId: 1 });
+  expect(move).toHaveBeenCalledTimes(1);
+  // Not a let-go: the Stop goes now, not after the shortest move.
+  expect(stop).toHaveBeenCalledTimes(1);
+  expect(stop.mock.calls[0]?.[1]).not.toBe(true);
   await new Promise((resolve) => setTimeout(resolve, 400));
   expect(nudge).not.toHaveBeenCalled();
-  expect(move).not.toHaveBeenCalled();
-  expect(stop).not.toHaveBeenCalled();
+  expect(move).toHaveBeenCalledTimes(1);
+  expect(stop).toHaveBeenCalledTimes(1);
 });
 
-test('the arrow keys tap and hold the buttons while the pad has the focus, and plus and minus the lens', async () => {
+test('the arrow keys press the buttons while the pad has the focus, and plus and minus the lens: a move from the key going down, a Stop when it comes up', async () => {
   const { client } = await renderYard(async (api) => {
     await withPad({ 'ptz.pad': 'buttons' })(api);
     await capsWith(api, { zoom: true });
@@ -326,32 +336,40 @@ test('the arrow keys tap and hold the buttons while the pad has the focus, and p
     buttonPad().focus();
   });
 
-  await user.keyboard('{ArrowRight}');
-  await waitFor(() => {
-    expect(nudge).toHaveBeenCalledWith('yard', { pan: 1, tilt: 0, zoom: 0 });
-  });
-
-  await user.keyboard('{ArrowUp>}');
-  await waitFor(() => {
-    expect(move.mock.calls.some((call) => call[1].tilt === 0.5)).toBe(true);
-  }, LATE);
-  await user.keyboard('{/ArrowUp}');
+  await user.keyboard('{ArrowRight>}');
+  expect(move.mock.calls.some((call) => call[1].pan === 0.5 && call[1].tilt === 0)).toBe(true);
+  expect(stop).not.toHaveBeenCalled();
+  await user.keyboard('{/ArrowRight}');
   // A press shorter than the shortest move still makes it: the Stop follows it.
   await waitFor(() => {
     expect(stop).toHaveBeenCalledTimes(1);
   }, LATE);
 
+  await user.keyboard('{ArrowUp>}');
+  expect(move.mock.calls.some((call) => call[1].tilt === 0.5 && call[1].pan === 0)).toBe(true);
+  await user.keyboard('{/ArrowUp}');
+  await waitFor(() => {
+    expect(stop).toHaveBeenCalledTimes(2);
+  }, LATE);
+
   await user.keyboard('{+}');
   await waitFor(() => {
-    expect(nudge).toHaveBeenCalledWith('yard', { pan: 0, tilt: 0, zoom: 1 });
-  });
+    expect(move.mock.calls.some((call) => call[1].zoom === 0.5)).toBe(true);
+  }, LATE);
+  await waitFor(() => {
+    expect(stop).toHaveBeenCalledTimes(3);
+  }, LATE);
   await user.keyboard('{-}');
   await waitFor(() => {
-    expect(nudge).toHaveBeenCalledWith('yard', { pan: 0, tilt: 0, zoom: -1 });
-  });
+    expect(move.mock.calls.some((call) => call[1].zoom === -0.5)).toBe(true);
+  }, LATE);
+  await waitFor(() => {
+    expect(stop).toHaveBeenCalledTimes(4);
+  }, LATE);
+  expect(nudge).not.toHaveBeenCalled();
 });
 
-test('the zoom buttons of the pad tap and hold the lens', async () => {
+test('the zoom buttons of the pad move the lens from the press to the release', async () => {
   const { client } = await renderYard(async (api) => {
     await withPad({ 'ptz.pad': 'buttons' })(api);
     await capsWith(api, { zoom: true });
@@ -359,21 +377,37 @@ test('the zoom buttons of the pad tap and hold the lens', async () => {
   await showButtons();
   const nudge = vi.spyOn(client, 'nudgePtz');
   const move = vi.spyOn(client, 'movePtz');
+  const stop = vi.spyOn(client, 'stopPtz');
   const zoomIn = within(screen.getByRole('group', { name: 'Optical zoom' })).getByRole('button', {
     name: 'Optical zoom in',
   });
 
   fireEvent.pointerDown(zoomIn, { pointerId: 1, button: 0 });
+  expect(move.mock.calls.some((call) => call[1].zoom === 0.5)).toBe(true);
   fireEvent.pointerUp(zoomIn, { pointerId: 1 });
   await waitFor(() => {
-    expect(nudge).toHaveBeenCalledWith('yard', { pan: 0, tilt: 0, zoom: 1 });
-  });
-
-  fireEvent.pointerDown(zoomIn, { pointerId: 2, button: 0 });
-  await waitFor(() => {
-    expect(move.mock.calls.some((call) => call[1].zoom === 0.5)).toBe(true);
+    expect(stop).toHaveBeenCalledTimes(1);
   }, LATE);
-  fireEvent.pointerUp(zoomIn, { pointerId: 2 });
+  expect(nudge).not.toHaveBeenCalled();
+});
+
+test('a camera that takes steps only is nudged as the button goes down, and the release sends nothing', async () => {
+  const { client } = await renderYard(async (api) => {
+    await withPad({ 'ptz.pad': 'buttons' })(api);
+    await capsWith(api, { move: false, nudge: true });
+  });
+  await showButtons();
+  const nudge = vi.spyOn(client, 'nudgePtz');
+  const move = vi.spyOn(client, 'movePtz');
+  const stop = vi.spyOn(client, 'stopPtz');
+  const up = dirButton('Move up');
+  fireEvent.pointerDown(up, { pointerId: 1, button: 0 });
+  expect(nudge).toHaveBeenCalledWith('yard', { pan: 0, tilt: 1, zoom: 0 });
+  fireEvent.pointerUp(up, { pointerId: 1 });
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(nudge).toHaveBeenCalledTimes(1);
+  expect(move).not.toHaveBeenCalled();
+  expect(stop).not.toHaveBeenCalled();
 });
 
 test('a camera someone else holds turns the buttons off', async () => {
@@ -393,16 +427,16 @@ test('a camera someone else holds turns the buttons off', async () => {
   });
 });
 
-test('a nudge that fails because the camera does not answer shows the warning icon', async () => {
+test('a press whose move fails because the camera does not answer shows the warning icon', async () => {
   const { client } = await renderYard(withPad({ 'ptz.pad': 'buttons' }));
   await showButtons();
-  vi.spyOn(client, 'nudgePtz').mockRejectedValue(
+  vi.spyOn(client, 'movePtz').mockRejectedValue(
     new ApiError({ type: PROBLEM_CAMERA_UNREACHABLE, title: 'Nope', status: 422 }),
   );
   const up = dirButton('Move up');
   fireEvent.pointerDown(up, { pointerId: 1, button: 0 });
-  fireEvent.pointerUp(up, { pointerId: 1 });
   await screen.findByRole('img', { name: UNREACHABLE_LABEL });
+  fireEvent.pointerUp(up, { pointerId: 1 });
 });
 
 test('Tab stops once on the pad: the six buttons are not tab stops', async () => {
@@ -417,20 +451,24 @@ test('Tab stops once on the pad: the six buttons are not tab stops', async () =>
   }
 });
 
-test('a held button whose pointer could not be captured ends when the pointer leaves it', async () => {
+test('a held button ends when the pointer leaves it, as letting go does', async () => {
   const { client } = await renderYard(withPad({ 'ptz.pad': 'buttons' }));
   await showButtons();
   const move = vi.spyOn(client, 'movePtz');
   const stop = vi.spyOn(client, 'stopPtz');
   const up = dirButton('Move up');
-  // jsdom has no pointer capture: the press is not captured.
   fireEvent.pointerDown(up, { pointerId: 1, button: 0 });
-  await waitFor(() => {
-    expect(move).toHaveBeenCalled();
-  }, LATE);
+  expect(move).toHaveBeenCalledTimes(1);
 
   fireEvent.pointerLeave(up, { pointerId: 1 });
 
+  await waitFor(() => {
+    expect(stop).toHaveBeenCalledTimes(1);
+  }, LATE);
+  expect(stop).toHaveBeenCalledWith('yard', true);
+  // The pointer coming up afterwards, elsewhere, sends nothing more.
+  fireEvent.pointerUp(up, { pointerId: 1 });
+  await new Promise((resolve) => setTimeout(resolve, 500));
   expect(stop).toHaveBeenCalledTimes(1);
 });
 

@@ -957,13 +957,13 @@ test('the go to start button seeks to the event start, after the pre-roll', asyn
   expect(seek).toHaveBeenLastCalledWith(start);
 });
 
-test('a frame step pauses and moves one frame of the sub stream, by the keys too', async () => {
+test('a frame step pauses and moves one frame of the main stream, by the keys too', async () => {
   const { dialog, start, seek, user, box } = await openPlayer();
   const pause = vi.spyOn(RecordedPlayer.prototype, 'pause');
   const devices = await createApiClient({ fetch: box.fetch }).listDevices();
   const fps = devices
     .find((device) => device.id === 'gate')
-    ?.streams.find((stream) => stream.role === 'sub')?.frameRate;
+    ?.streams.find((stream) => stream.role === 'main')?.frameRate;
   const frame = fps ? 1000 / fps : 40;
   const from = start - 5000;
 

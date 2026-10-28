@@ -18,8 +18,9 @@ public readonly record struct PtzAxes(bool Swap, bool InvertPan, bool InvertTilt
     /// </summary>
     public (double Pan, double Tilt) Apply(double pan, double tilt)
     {
-        double turnedPan = InvertPan ? -pan : pan;
-        double turnedTilt = InvertTilt ? -tilt : tilt;
+        // 0 - x, not -x: an axis at rest stays 0 and never becomes -0, which a camera is sent as "-0".
+        double turnedPan = InvertPan ? 0 - pan : pan;
+        double turnedTilt = InvertTilt ? 0 - tilt : tilt;
         return Swap ? (turnedTilt, turnedPan) : (turnedPan, turnedTilt);
     }
 }
@@ -53,9 +54,11 @@ public static class PtzNudge
     public const double TimedSpeed = 0.4;
 
     /// <summary>
-    /// How to send a nudge of <paramref name="pan"/>, <paramref name="tilt"/> and <paramref name="zoom"/> (-1..1 each, as asked). A camera with a
-    /// relative pan and tilt (and a relative zoom, when a zoom is asked) takes it as a relative move. Anything else falls back to the timed move if
-    /// the camera has the continuous spaces for it, and is otherwise unsupported.
+    /// How to send a nudge of <paramref name="pan"/>, <paramref name="tilt"/> and <paramref name="zoom"/> (-1..1 each, as asked). A camera that moves
+    /// continuously for what is asked takes the timed move: the same request as a held button, which every such camera takes the same way (the PTZ tap
+    /// brief, 2026-10-27: a relative step in the field-of-view space a Dahua advertises sent it far left). A camera without one takes a relative move
+    /// where it has a relative pan and tilt (and a relative zoom, when a zoom is asked), and is otherwise unsupported. The move mode plays no part: it
+    /// decides click to move only.
     /// </summary>
     public static PtzNudgeKind Choose(bool relativePanTilt, bool relativeZoom, bool continuousPanTilt, bool continuousZoom, double pan, double tilt, double zoom)
     {
@@ -66,12 +69,11 @@ public static class PtzNudge
             return PtzNudgeKind.Unsupported;
         }
 
-        if (relativePanTilt && (!wantsZoom || relativeZoom))
+        if ((!panTilt || continuousPanTilt) && (!wantsZoom || continuousZoom))
         {
-            return PtzNudgeKind.Relative;
+            return PtzNudgeKind.Timed;
         }
 
-        bool continuous = (!panTilt || continuousPanTilt) && (!wantsZoom || continuousZoom);
-        return continuous ? PtzNudgeKind.Timed : PtzNudgeKind.Unsupported;
+        return relativePanTilt && (!wantsZoom || relativeZoom) ? PtzNudgeKind.Relative : PtzNudgeKind.Unsupported;
     }
 }

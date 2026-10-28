@@ -1236,7 +1236,7 @@ export function ReturnHomeSetting({ scope, layer }: SectionProps & { layer: Laye
 }
 
 export const PTZ_PAD_INFO =
-  'The PTZ control over the picture: a joystick you drag, or buttons for up, down, left, right, zoom and home. A held button moves the camera until you let go; a tap nudges it a little. A camera that takes only steps always shows the buttons.';
+  'The PTZ control over the picture: a joystick you drag, or buttons for up, down, left, right, zoom and home. A button moves the camera while you hold it and stops it when you let go; a quick press still moves it for a moment. A camera that takes only steps always shows the buttons.';
 
 export const PTZ_PAD_CHOICES = [
   { value: 'joystick', label: 'Joystick' },
@@ -1244,7 +1244,7 @@ export const PTZ_PAD_CHOICES = [
 ];
 
 export const PTZ_MOVE_MODE_INFO =
-  'How a click on the picture (click to move) and a tap of a button move the camera. Auto takes the best the camera has. Generic is a short move at a speed towards the point; FOV moves by a share of the view, for a camera that has that space; Absolute goes to a position worked out from where the camera points. A mode a camera lacks is refused when chosen for that camera, and is Auto there when chosen for the whole box.';
+  'How a click on the picture (click to move) moves the camera. The PTZ buttons do not use it: they move the camera from the moment one is pressed until it is let go. Auto takes the best the camera has. Generic is a short move at a speed towards the point; FOV moves by a share of the view, for a camera that has that space; Absolute goes to a position worked out from where the camera points. A mode a camera lacks is refused when chosen for that camera, and is Auto there when chosen for the whole box.';
 
 export const PTZ_BUTTON_SPEED_INFO =
   '0.1 to 1: how fast a held PTZ button moves the camera, 1 being the fastest. The joystick goes faster the further you drag it and does not use this.';

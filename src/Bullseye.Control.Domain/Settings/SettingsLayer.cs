@@ -158,7 +158,7 @@ public sealed record SettingsLayer
     /// <summary><c>ptz.button_speed</c>: the speed of a held PTZ button, 0.1 to 1.</summary>
     public double? PtzButtonSpeed { get; init; }
 
-    /// <summary><c>ptz.move_mode</c>: how a click and a tap move the camera.</summary>
+    /// <summary><c>ptz.move_mode</c>: how a click to move moves the camera (the buttons hold a move from the press to the release whatever it is).</summary>
     public PtzMoveMode? PtzMoveMode { get; init; }
 
     /// <summary><c>cameras.timestamps</c>: whose timestamps the footage gets.</summary>

@@ -2,6 +2,7 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, configure } from '@testing-library/react';
 import { useContext } from 'react';
 import { afterEach, vi } from 'vitest';
+import { forgetRecordedChoices } from '../screens/recordedQuality';
 
 // A screen rendered alone in a test has no shell to say who is signed in. The real hook fails closed;
 // here a screen with no provider above it sees an administrator, so the older tests need no wrapper.
@@ -27,6 +28,8 @@ vi.mock('../api/permissions', async (importOriginal) => {
 
 afterEach(() => {
   cleanup();
+  // The LQ/HQ choice for recordings is kept for the page's life: each test starts with none.
+  forgetRecordedChoices();
 });
 
 // A second, the library's default, is not enough for a screen to appear on a machine that is
