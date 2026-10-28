@@ -1,3 +1,4 @@
+import { settledBox } from './boxes';
 import { expect, test } from './fixtures';
 
 /*
@@ -16,17 +17,16 @@ test('the zoom slider in the phone’s Timeline sheet shows its track and a drag
   const scale = sheet.getByRole('slider', { name: 'Time on the scale' });
   await expect(zoom).toHaveAttribute('aria-valuetext', '1 h on the scale');
 
-  const box = await zoom.boundingBox();
-  if (!box) throw new Error('no zoom slider');
+  // The sheet slides up (--motion-sheet): measured once it rests, or a tap lands on the scale.
+  const box = await settledBox(zoom);
   // A finger's target, and a track wide enough to drag.
   expect(box.height).toBeGreaterThanOrEqual(44);
   expect(box.width).toBeGreaterThanOrEqual(90);
-  const track = await zoom.locator('span').first().boundingBox();
-  expect(track?.width ?? 0).toBeGreaterThanOrEqual(40);
+  const track = await settledBox(zoom.locator('span').first());
+  expect(track.width).toBeGreaterThanOrEqual(40);
 
   // A tap at the track's right end is the finest; a drag to its left end the coarsest.
   const y = box.y + box.height / 2;
-  if (!track) throw new Error('no track');
   await page.touchscreen.tap(track.x + track.width - 1, y);
   await expect(zoom).toHaveAttribute('aria-valuetext', '5 min on the scale');
   await expect.poll(async () => Number(await scale.getAttribute('data-span'))).toBe(5 * 60_000);
