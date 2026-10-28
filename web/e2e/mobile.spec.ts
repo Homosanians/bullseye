@@ -322,6 +322,10 @@ for (const size of [
     // One line, wide enough for its words: never squeezed by the narrow scale.
     expect(chipBox.height).toBeLessThan(2 * 44);
     expect(chipBox.width).toBeGreaterThan(80);
+    // Right of the bar, in the pictures' column: never over a time label.
+    const track = await page.getByTestId('track').first().boundingBox();
+    if (!track) throw new Error('no box');
+    expect(chipBox.x).toBeGreaterThan(track.x + track.width);
     expect(await chip.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
     // On the scale, and inside the screen.
     expect(chipBox.y).toBeGreaterThanOrEqual(before.y - 1);

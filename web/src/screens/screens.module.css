@@ -3510,16 +3510,20 @@ a.cardStorage:hover {
   }
 
   /*
-   * The chip of a gap is wider than the narrow scale: it starts at the scale's left and reaches over
-   * the pictures' column, on one line, never past the screen.
+   * The chip of a gap is wider than the narrow scale: it lies right of the bar, a group's gap off,
+   * in the pictures' column, level with the moment in the gap, on one line and never past the
+   * screen. So it never covers a label or the playhead's pill (2026-10-28).
    */
-  .scroller[data-phone]:not([data-horizontal]) .scrollerGapChip {
+  .scroller[data-phone]:not([data-horizontal]) .scrollerGapChip,
+  .scroller[data-phone]:not([data-horizontal]) .scrollerGapChip[data-flip] {
     z-index: 2;
     right: auto;
-    left: var(--space-1);
+    left: calc(100% + var(--space-group));
     width: max-content;
-    max-width: calc(100vw - 2 * var(--space-2) - var(--space-1));
+    max-width: calc(100vw - 100% - var(--space-group) - 2 * var(--space-2));
+    margin-top: 0;
     white-space: nowrap;
+    transform: translateY(-50%);
   }
 
   /* The label's own room: its inset, the text, the gap to its tick, the tick, then the bar and the marks. */
