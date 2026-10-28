@@ -135,7 +135,9 @@ public static class ControlApp
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>(),
             services.GetRequiredService<Meter>(),
-            services.GetRequiredService<CaseStore>()));
+            services.GetRequiredService<CaseStore>(),
+            services.GetRequiredService<EventStore>(),
+            services.GetRequiredService<IEventBus>()));
         builder.Services.AddHostedService(services => services.GetRequiredService<MediaLink>());
         // The video relay (Task 28): the tickets it hands the media core, signed with the key file the core checks them with.
         builder.Services.AddSingleton(services => new MediaTickets(
@@ -435,7 +437,8 @@ public static class ControlApp
             services.GetRequiredService<EventStore>(),
             services.GetRequiredService<SettingsStore>(),
             services.GetRequiredService<TimeProvider>(),
-            services.GetRequiredService<ILoggerFactory>()));
+            services.GetRequiredService<ILoggerFactory>(),
+            services.GetRequiredService<CameraStore>()));
         builder.Services.AddSingleton(services => new AuditLog(
             services.GetRequiredService<AuditStore>(),
             services.GetRequiredService<SettingsStore>(),

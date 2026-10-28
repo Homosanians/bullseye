@@ -146,6 +146,26 @@ public class MediaCoreContractTests
         Assert.True(ContractRevision.KeepsLockedFootage(new StatusReply { ContractRevision = ContractRevision.Current }));
     }
 
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    [InlineData(3, true)]
+    [InlineData(7, true)]
+    public void Only_a_media_core_of_revision_three_or_later_keeps_event_footage(int revision, bool keeps)
+    {
+        Assert.Equal(keeps, ContractRevision.KeepsEventFootage(new StatusReply { ContractRevision = revision }));
+        Assert.False(ContractRevision.KeepsEventFootage(null));
+        Assert.True(ContractRevision.KeepsEventFootage(new StatusReply { ContractRevision = ContractRevision.Current }));
+    }
+
+    [Fact]
+    public void A_status_from_a_core_that_holds_no_event_footage_reads_as_an_empty_digest()
+    {
+        Assert.True(new StatusReply().EventFootageDigest.IsEmpty);
+        Assert.False(new CameraEventFootage().HasOpenFromUnixMs);
+    }
+
     [Fact]
     public void The_revision_a_peer_did_not_send_reads_as_zero_which_stands_for_the_first()
     {

@@ -233,6 +233,18 @@ internal static partial class HostLog
     [LoggerMessage(Level = LogLevel.Error, Message = "Configuration version {Version} runs but could not be saved to {File}; a restart before the next save starts from the configuration saved before")]
     public static partial void ConfigurationNotSaved(ILogger logger, Exception error, long version, string file);
 
+    [LoggerMessage(Level = LogLevel.Error, Message = "The event footage set from the control plane was refused and the set held before stays: {Problem}")]
+    public static partial void EventFootageRefused(ILogger logger, string problem);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Event footage of {Cameras} camera(s) in {Ranges} range(s) is kept from the next retention pass on")]
+    public static partial void EventFootageHeld(ILogger logger, int cameras, int ranges);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The event footage set holds but could not be saved to {File}; a restart before the next save starts from the set saved before, until the control plane sends it again")]
+    public static partial void EventFootageNotSaved(ILogger logger, Exception error, string file);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The saved event footage set {File} could not be read (a damaged file, or one of another release); no footage is kept for events until the control plane sends its set")]
+    public static partial void SavedEventFootageUnreadable(ILogger logger, string file);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Preview {Preview} started with {Streams} stream(s)")]
     public static partial void PreviewStarted(ILogger logger, string preview, int streams);
 

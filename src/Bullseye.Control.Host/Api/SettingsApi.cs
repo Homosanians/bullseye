@@ -189,6 +189,11 @@ public static class SettingsApi
         {
             link.Changed();
         }
+        else
+        {
+            // Settings the media core's configuration does not carry (what counts, the rolls) still decide the event footage it keeps.
+            link.EventFootageChanged();
+        }
 
         LogChange(context, loggers, cameraId, result);
 

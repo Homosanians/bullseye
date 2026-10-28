@@ -1,3 +1,5 @@
+using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Store;
 using Microsoft.Data.Sqlite;
@@ -8,10 +10,16 @@ namespace Bullseye.Control.Host.Events;
 /// Once a day, the first time <see cref="FirstRunAfter"/> after the start, removes events that ended before
 /// <c>logs.event_days</c> ago and the oldest ended ones beyond <see cref="RowCap"/> rows. The number of days is read from the
 /// resolved settings at each run, so a change applies at the next purge without a restart.
+/// <para>
+/// An event that counts on its camera (<c>events.counted</c>) stays while its footage is protected: until
+/// <c>retention.event_days</c> (<c>total_days</c> when unset) have passed since its end, with that camera's settings at the time
+/// of the purge, plus its post-roll and <see cref="EventFootage.WindowSlack"/>. It is the row that protects the footage
+/// (<see cref="EventFootage"/>), so it must outlive <c>logs.event_days</c> when the event days are longer.
+/// </para>
 /// </summary>
-public sealed class EventLogPurge(EventStore events, SettingsStore settings, TimeProvider time, ILoggerFactory loggers) : IHostedService, IDisposable
+public sealed class EventLogPurge(EventStore events, SettingsStore settings, TimeProvider time, ILoggerFactory loggers, CameraStore? cameras = null) : IHostedService, IDisposable
 {
-    /// <summary>The most rows the event log keeps, whatever <c>logs.event_days</c> says.</summary>
+    /// <summary>The most rows the event log keeps, whatever <c>logs.event_days</c> says; events whose footage is protected stay beyond it.</summary>
     public const int RowCap = 500_000;
 
     public static readonly TimeSpan FirstRunAfter = TimeSpan.FromMinutes(10);
@@ -39,13 +47,40 @@ public sealed class EventLogPurge(EventStore events, SettingsStore settings, Tim
     {
         try
         {
-            int days = settings.Snapshot().ResolveGlobal().Settings.LogsEventDays;
-            int removed = events.Purge(time.GetUtcNow() - TimeSpan.FromDays(days), RowCap);
+            StoredSettings snapshot = settings.Snapshot();
+            DateTimeOffset now = time.GetUtcNow();
+            int days = snapshot.ResolveGlobal().Settings.LogsEventDays;
+            int removed = events.Purge(now - TimeSpan.FromDays(days), RowCap, Kept(snapshot, now));
             ControlLog.LogPurged(_logger, "event", removed, days, RowCap);
         }
         catch (Exception error) when (error is SqliteException or IOException or InvalidOperationException)
         {
             ControlLog.LogPurgeFailed(_logger, "event", error.GetType().Name);
         }
+    }
+
+    /// <summary>One rule per stored camera and counted entry: the events of that source and kind that ended recently enough to protect footage.</summary>
+    private List<KeptEvents> Kept(StoredSettings snapshot, DateTimeOffset now)
+    {
+        var kept = new List<KeptEvents>();
+        if (cameras is null)
+        {
+            return kept;
+        }
+
+        foreach (CameraRecord camera in cameras.List())
+        {
+            EffectiveSettings own = snapshot.Resolve(camera.Id).Settings;
+            DateTimeOffset since = now - TimeSpan.FromDays(own.EventRetentionDays) - own.PostRoll - EventFootage.WindowSlack;
+            foreach (CountedEvent entry in own.CountedEvents.Distinct())
+            {
+                if (entry is not null)
+                {
+                    kept.Add(new KeptEvents(camera.Id, EventSourceNames.Name(entry.Source), entry.Kind, since));
+                }
+            }
+        }
+
+        return kept;
     }
 }

@@ -31,6 +31,7 @@ public partial class MediaCoreContractShapeTests
           rpc GetExtent(ExtentRequest) returns (ExtentReply)
           rpc GetFootageDays(FootageDaysRequest) returns (FootageDaysReply)
           rpc OpenAnalysisFeed(stream FeedControl) returns (stream FeedBatch)
+          rpc SetEventFootage(EventFootage) returns (EventFootageReply)
         enum StreamRole
           0 STREAM_ROLE_UNSPECIFIED
           1 STREAM_ROLE_MAIN
@@ -197,6 +198,7 @@ public partial class MediaCoreContractShapeTests
           10 cameras_with_footage_known bool
           11 process_cpu_percent optional double
           12 system_cpu_percent optional double
+          13 event_footage_digest bytes
         message TimeRange
           1 start_unix_ms int64
           2 end_unix_ms int64
@@ -310,6 +312,15 @@ public partial class MediaCoreContractShapeTests
         message FeedEnded
           1 camera_id string
           2 reason string
+        message EventFootage
+          1 digest bytes
+          2 cameras repeated CameraEventFootage
+        message CameraEventFootage
+          1 camera_id string
+          2 start_unix_ms repeated int64
+          3 end_unix_ms repeated int64
+          4 open_from_unix_ms optional int64
+        message EventFootageReply
         """;
 
     [Fact]
