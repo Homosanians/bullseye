@@ -87,7 +87,8 @@ export function ButtonPad({
       made[button.id] = new ButtonPress(
         {
           hold: (part, options) => {
-            hold.update(part, options);
+            // A button starts slow: a tap is a small step.
+            hold.update(part, { ...options, ramp: true });
           },
           nudge: (direction) => {
             nudge(direction);

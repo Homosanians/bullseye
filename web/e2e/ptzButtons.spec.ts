@@ -98,7 +98,8 @@ test('a tap is one move and one Stop, never a step, and a press held moves the c
   else await right.click();
   await expect.poll(async () => (await stops(page)).length).toBe(1);
   expect(await moves(page)).toHaveLength(1);
-  expect((await moves(page))[0]).toContain('"pan":0.5');
+  // A button starts slow (0.4 of the button speed, 0.5): a tap is a small step.
+  expect((await moves(page))[0]).toContain('"pan":0.2');
   expect((await sent(page)).some((line) => line.startsWith('POST nudge'))).toBe(false);
 
   // A hold: the move goes out while the pointer is still down, and is only resent until it comes up.
@@ -108,10 +109,12 @@ test('a tap is one move and one Stop, never a step, and a press held moves the c
   const y = box.y + box.height / 2;
   await page.mouse.move(x, y);
   await page.mouse.down();
-  await expect.poll(async () => (await moves(page)).length, { timeout: 5000 }).toBeGreaterThan(1);
+  // It starts slow, and the first resend (about 300 ms in) carries the button speed.
+  await expect.poll(async () => (await moves(page)).length, { timeout: 5000 }).toBeGreaterThan(2);
   const first = (await moves(page))[1] ?? '';
-  expect(first).toContain('"pan":0.5');
+  expect(first).toContain('"pan":0.2');
   expect(first).toContain('"timeoutMs":1000');
+  expect((await moves(page))[2]).toContain('"pan":0.5');
   await page.waitForTimeout(1500);
   expect(await stops(page)).toHaveLength(1);
   await page.mouse.up();
@@ -130,7 +133,7 @@ test('the arrow keys press the buttons while the pad has the focus: a move from 
 
   await page.keyboard.press('ArrowUp');
   await expect.poll(async () => (await stops(page)).length).toBe(1);
-  expect((await moves(page))[0]).toContain('"tilt":0.5');
+  expect((await moves(page))[0]).toContain('"tilt":0.2');
   expect((await sent(page)).some((line) => line.startsWith('POST nudge'))).toBe(false);
 
   await page.keyboard.down('ArrowLeft');

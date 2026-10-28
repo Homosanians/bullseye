@@ -22,10 +22,33 @@ export const MOVE_TIMEOUT_MS = 1000;
  */
 export const MIN_GAP_MS = 120;
 /**
- * The shortest move a press makes (PTZ round 2: short presses did not register). A press let go of sooner still moves the camera this long
- * from its first move, then stops it; one held longer moves until it is let go. The box keeps the same minimum (`PtzOptions.MinMove`).
+ * The shortest move a press makes. A press let go of sooner still moves the camera this long from its first move, then stops it; one held
+ * longer moves until it is let go. The box keeps the same minimum (`PtzOptions.MinMove`). It was 400 ms (PTZ round 2: short presses did not
+ * register, because a slow camera's Stop overtook its move; a tap's Stop now waits for its move's answer instead). The owner (2026-10-28):
+ * a short press is a small step, as in another recorder.
  */
-export const MIN_MOVE_MS = 400;
+export const MIN_MOVE_MS = 100;
+
+/**
+ * A held button starts slow and reaches its speed after this long: a tap is a small step, a hold soon moves at the
+ * button speed. The first resend of the hold carries the full speed.
+ */
+export const RAMP_MS = RESEND_MS;
+
+/** The share of the button speed a button starts at, never below the slowest button speed (`ptz.button_speed`'s floor). */
+export const RAMP_START = 0.4;
+const SLOWEST_BUTTON_SPEED = 0.1;
+
+/** The vector a ramped hold sends `elapsed` ms after its first move. */
+function ramped(vector: PtzVector, elapsed: number): PtzVector {
+  if (elapsed >= RAMP_MS) return vector;
+  const slow = (value: number) =>
+    value === 0
+      ? 0
+      : Math.sign(value) *
+        Math.max(Math.min(Math.abs(value), SLOWEST_BUTTON_SPEED), Math.abs(value) * RAMP_START);
+  return { pan: slow(vector.pan), tilt: slow(vector.tilt), zoom: slow(vector.zoom) };
+}
 
 export interface PtzVector {
   pan: number;
@@ -74,6 +97,8 @@ export class PtzHold {
   private firstSentAt: number | null = null;
   /** A Stop held back until the shortest move is over. */
   private stopTimer: ReturnType<typeof setTimeout> | null = null;
+  /** True for a hold of a button or a key, which starts slow (`RAMP_MS`). */
+  private ramp = false;
 
   constructor(
     private readonly sender: PtzSender,
@@ -97,7 +122,7 @@ export class PtzHold {
   }
 
   /** Sets part of the vector (the pad's pan and tilt, or the zoom). All zeros is a Stop: with `now`, at once (an exit, not a let-go). */
-  update(part: Partial<PtzVector>, options: { now?: boolean } = {}): void {
+  update(part: Partial<PtzVector>, options: { now?: boolean; ramp?: boolean } = {}): void {
     const next = { ...this.vector, ...part };
     if (options.now === true && isZero(next)) {
       // An exit: a Stop held back for the shortest move goes now too.
@@ -118,7 +143,11 @@ export class PtzHold {
     } else if (!this.moving) {
       this.firstSentAt = null;
     }
-    if (!this.moving) this.generation += 1;
+    if (!this.moving) {
+      this.generation += 1;
+      // A new hold: a button starts slow (`ramp`), the joystick at the speed the thumb gives.
+      this.ramp = options.ramp === true;
+    }
     this.moving = true;
     // The change goes out as soon as the rate allows (now, when it does: a press moves the camera from the moment it goes down); the timer then goes
     // on resending it.
@@ -163,7 +192,10 @@ export class PtzHold {
       this.lastMoveAt = this.firstSentAt;
       // Its Stop waits for its answer too (a first move that opens the camera's session can take longer than the shortest move), so that it cannot overtake it.
       this.tapMove = this.sender
-        .move({ ...held, timeoutMs: MOVE_TIMEOUT_MS }, AbortSignal.timeout(MOVE_TIMEOUT_MS))
+        .move(
+          { ...(this.ramp ? ramped(held, 0) : held), timeoutMs: MOVE_TIMEOUT_MS },
+          AbortSignal.timeout(MOVE_TIMEOUT_MS),
+        )
         .then(
           () => {
             this.onOk();
@@ -231,7 +263,10 @@ export class PtzHold {
       this.waiting = true;
       return;
     }
-    const vector = this.vector;
+    // A button holds back its speed until the ramp is over, counted from the first move of the hold.
+    const vector = this.ramp
+      ? ramped(this.vector, this.firstSentAt === null ? 0 : Date.now() - this.firstSentAt)
+      : this.vector;
     const generation = this.generation;
     const signal = AbortSignal.timeout(MOVE_TIMEOUT_MS);
     this.lastMoveAt = Date.now();
