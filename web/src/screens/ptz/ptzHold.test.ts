@@ -5,6 +5,7 @@ import {
   MIN_MOVE_MS,
   MOVE_TIMEOUT_MS,
   PtzHold,
+  RAMP_MS,
   RESEND_MS,
   type PtzSender,
 } from './ptzHold';
@@ -80,7 +81,8 @@ test('letting go of a long press sends a Stop at once and ends the resending', a
   const { api, calls } = sender();
   const hold = new PtzHold(api);
   hold.update({ pan: 1 });
-  await vi.advanceTimersByTimeAsync(MIN_MOVE_MS);
+  // Longer than the shortest move, and long enough for one resend.
+  await vi.advanceTimersByTimeAsync(Math.max(MIN_MOVE_MS, RESEND_MS));
   hold.update({ pan: 0, tilt: 0 });
   expect(calls.at(-1)).toBe('stop');
   await vi.advanceTimersByTimeAsync(5000);
@@ -143,7 +145,7 @@ test('pressing again within the shortest move goes on without a Stop between', a
   hold.update({ pan: 1 });
   await vi.advanceTimersByTimeAsync(0);
   hold.release();
-  await vi.advanceTimersByTimeAsync(100);
+  await vi.advanceTimersByTimeAsync(MIN_MOVE_MS / 2);
   hold.update({ pan: -1 });
   await vi.advanceTimersByTimeAsync(MIN_MOVE_MS);
   expect(calls).not.toContain('stop');
@@ -419,4 +421,83 @@ test('the cap on the wait for the first move is cleared as soon as that move ans
   // Only the resend is left: the first move answered, so the one-second cap on its wait is gone.
   expect(vi.getTimerCount()).toBe(1);
   hold.release({ now: true });
+});
+
+/** What a press makes the camera do: the time from its first move to its Stop, and the pan speed it moved at meanwhile, weighted by time. */
+async function pressFor(pressMs: number, speed: number) {
+  const sent: { at: number; pan: number }[] = [];
+  const stopped: { at: number | null } = { at: null };
+  const api: PtzSender = {
+    move: vi.fn((request: PtzMoveRequest) => {
+      sent.push({ at: Date.now(), pan: request.pan ?? 0 });
+      return Promise.resolve();
+    }),
+    stop: vi.fn(() => {
+      stopped.at ??= Date.now();
+      return Promise.resolve();
+    }),
+  };
+  const hold = new PtzHold(api);
+  hold.update({ pan: speed }, { ramp: true });
+  await vi.advanceTimersByTimeAsync(pressMs);
+  hold.update({ pan: 0 });
+  await vi.advanceTimersByTimeAsync(2000);
+  const start = sent[0]?.at ?? 0;
+  const end = stopped.at ?? start;
+  let travel = 0;
+  sent.forEach((move, index) => {
+    const until = Math.min(sent[index + 1]?.at ?? end, end);
+    travel += Math.max(0, until - move.at) * move.pan;
+  });
+  return { movedMs: end - start, firstSpeed: sent[0]?.pan ?? 0, travel: travel / 1000 };
+}
+
+test('a 50 ms tap of a button moves for 100 ms at the slow start speed, a tenth of what the 400 ms floor at button speed moved', async () => {
+  const tap = await pressFor(50, 0.5);
+
+  expect(tap.movedMs).toBe(MIN_MOVE_MS);
+  expect(MIN_MOVE_MS).toBe(100);
+  expect(tap.firstSpeed).toBeCloseTo(0.2);
+  // The 400 ms floor at button speed 0.5 was 0.2 speed-seconds of travel.
+  expect(tap.travel).toBeCloseTo(0.02);
+});
+
+test('a button held past the ramp reaches its full speed at the first resend', async () => {
+  const { api } = sender();
+  const hold = new PtzHold(api);
+  hold.update({ pan: 0.5 }, { ramp: true });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(api.move).toHaveBeenLastCalledWith(
+    expect.objectContaining({ pan: 0.2 }),
+    expect.any(AbortSignal),
+  );
+  // The ramp ends a little before the first resend, which carries the full speed.
+  expect(RAMP_MS).toBeLessThan(RESEND_MS);
+  await vi.advanceTimersByTimeAsync(RESEND_MS);
+  expect(api.move).toHaveBeenLastCalledWith(
+    expect.objectContaining({ pan: 0.5 }),
+    expect.any(AbortSignal),
+  );
+  hold.release({ now: true });
+});
+
+test('the slow start never goes below the slowest button speed, and the joystick has none', async () => {
+  const { api } = sender();
+  const slow = new PtzHold(api);
+  slow.update({ tilt: -0.1 }, { ramp: true });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(api.move).toHaveBeenLastCalledWith(
+    expect.objectContaining({ tilt: -0.1 }),
+    expect.any(AbortSignal),
+  );
+  slow.release({ now: true });
+
+  const stick = new PtzHold(api);
+  stick.update({ pan: 0.5 });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(api.move).toHaveBeenLastCalledWith(
+    expect.objectContaining({ pan: 0.5 }),
+    expect.any(AbortSignal),
+  );
+  stick.release({ now: true });
 });
