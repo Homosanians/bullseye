@@ -145,9 +145,10 @@ test('the Events tab filters by group and kind, in the address', async ({ page }
   // Cleared, then one kind of it.
   await status.uncheck();
   await expect(table.getByText(/^No event type chosen/)).toBeVisible();
-  const unfold = tree.getByRole('button', { name: 'Unfold Camera status' });
-  if (await unfold.isVisible()) await unfold.click();
-  await tree.getByRole('checkbox', { name: /^Restart \(/ }).check();
+  // A group that is ticked opens, so with no filter Camera status is already open here.
+  const restart = tree.getByRole('checkbox', { name: /^Restart \(/ });
+  await expect(restart).toBeVisible();
+  await restart.check();
   await expect(table.locator('tbody tr')).toHaveCount(1);
   await expect(page).toHaveURL(
     /#\/logs\?kind=onvif_profile_t\.vendor\.Monitoring%2FOperatingTime%2FLastReboot$/,
