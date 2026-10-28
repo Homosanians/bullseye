@@ -31,9 +31,10 @@ export const MIN_MOVE_MS = 100;
 
 /**
  * A held button starts slow and reaches its speed after this long: a tap is a small step, a hold soon moves at the
- * button speed. The first resend of the hold carries the full speed.
+ * button speed. The first resend of the hold carries the full speed: the ramp ends a little before it, since a browser's timer can fire a
+ * few ms early against `Date.now()`, which would otherwise hold the full speed back for one more resend.
  */
-export const RAMP_MS = RESEND_MS;
+export const RAMP_MS = RESEND_MS - 20;
 
 /** The share of the button speed a button starts at, never below the slowest button speed (`ptz.button_speed`'s floor). */
 export const RAMP_START = 0.4;

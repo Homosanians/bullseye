@@ -471,7 +471,9 @@ test('a button held past the ramp reaches its full speed at the first resend', a
     expect.objectContaining({ pan: 0.2 }),
     expect.any(AbortSignal),
   );
-  await vi.advanceTimersByTimeAsync(RAMP_MS);
+  // The ramp ends a little before the first resend, which carries the full speed.
+  expect(RAMP_MS).toBeLessThan(RESEND_MS);
+  await vi.advanceTimersByTimeAsync(RESEND_MS);
   expect(api.move).toHaveBeenLastCalledWith(
     expect.objectContaining({ pan: 0.5 }),
     expect.any(AbortSignal),
