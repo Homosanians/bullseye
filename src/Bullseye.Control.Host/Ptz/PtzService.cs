@@ -86,6 +86,9 @@ public sealed partial class PtzService(
 {
     private readonly ConcurrentDictionary<string, PtzCameraActor> _actors = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, byte> _deleting = new(StringComparer.Ordinal);
+
+    /// <summary>The last move each camera was sent since its last stop, so that only the first send of a move and a turn are logged at Information.</summary>
+    private readonly ConcurrentDictionary<string, (PtzVelocity Velocity, bool Held)> _lastMoveLogged = new(StringComparer.Ordinal);
     private int _closed;
     private readonly ILogger _logger = loggers.CreateLogger(ControlLog.ApiCategory);
 
@@ -259,8 +262,8 @@ public sealed partial class PtzService(
     }
 
     /// <summary>
-    /// A tap of a pad button (Task 89): a small relative move where the camera has one for what is asked, otherwise a continuous move that ends after a quarter of
-    /// a second. <paramref name="pan"/>, <paramref name="tilt"/> and <paramref name="zoom"/> are directions, -1..1 (pan right, tilt up, zoom in are positive). The same
+    /// A nudge (Task 89; the page's buttons on a camera that takes steps only): a continuous move that ends after <see cref="PtzNudge.TimedMilliseconds"/> where the
+    /// camera moves continuously, otherwise a small relative move. The page's buttons on a continuous camera hold a move from the press to the release instead. <paramref name="pan"/>, <paramref name="tilt"/> and <paramref name="zoom"/> are directions, -1..1 (pan right, tilt up, zoom in are positive). The same
     /// lease, queue and stops as any move; the person's axis corrections apply.
     /// </summary>
     public async Task<PtzActionResult> NudgeAsync(string cameraId, PtzHolder holder, double pan, double tilt, double zoom, CancellationToken cancellationToken)
@@ -271,42 +274,24 @@ public sealed partial class PtzService(
         PtzLease lease = await LeaseAsync(cameraId, holder, PtzLeases.ManualPriority, cancellationToken).ConfigureAwait(false);
         IPtz ptz = await OpenAsync(camera, PtzOperation.Move, cancellationToken).ConfigureAwait(false);
         PtzNode node = ptz.Node;
+        // A continuous pulse wherever the camera moves continuously (the self-test judges that), whatever the move mode, which decides click to move only
+        // (the PTZ tap brief, 2026-10-27); a relative step on a camera that takes steps only.
         PtzNudgeKind kind = PtzNudge.Choose(
             node.CanRelativePanTilt,
             node.RelativeZoom is not null || node.FovZoom is not null,
-            node.ContinuousPan is not null,
-            node.ContinuousZoom is not null,
+            node.ContinuousPan is not null && caps.CanMove,
+            node.ContinuousZoom is not null && caps.CanMove,
             pan,
             tilt,
             zoom);
-        // A move mode other than auto (PTZ round 2) decides a step of pan and tilt as it decides a click to move.
-        PtzMoveMode mode = EffectiveMoveMode(cameraId, StepSpaces(node, caps));
-        if (mode != PtzMoveMode.Auto && zoom == 0)
-        {
-            PtzStepKind step = PtzStepChoice.Choose(mode, StepSpaces(node, caps));
-            if (step == PtzStepKind.Absolute)
-            {
-                return await AbsoluteStepAsync(cameraId, camera, 0.5 + (PtzNudge.Step * Math.Clamp(pan, -1, 1)), 0.5 - (PtzNudge.Step * Math.Clamp(tilt, -1, 1)), cancellationToken).ConfigureAwait(false);
-            }
-
-            kind = step switch
-            {
-                PtzStepKind.Pulse => PtzNudgeKind.Timed,
-                PtzStepKind.Fov => PtzNudgeKind.Relative,
-                _ => PtzNudgeKind.Unsupported,
-            };
-        }
-
         if (kind == PtzNudgeKind.Unsupported)
         {
-            throw PtzProblemException.Unsupported("This camera can't be nudged", mode == PtzMoveMode.Auto ? "It takes neither a relative nor a continuous move for that." : "It does not support the move mode chosen for it. Choose another in its PTZ settings, or auto.");
+            throw PtzProblemException.Unsupported("This camera can't be nudged", "It takes neither a relative nor a continuous move for that.");
         }
 
         (double sentPan, double sentTilt) = AxesOf(cameraId).Apply(pan, tilt);
         if (kind == PtzNudgeKind.Timed)
         {
-            // The self-test judges continuous moves; a relative step is not held against it.
-            RequireCanMove(caps);
             // Ended by the camera's own timeout and, a moment later, by the stop of the camera's loop, which counts from the camera's answer.
             TimeSpan prepared = time.GetElapsedTime(begun);
             (bool timedSent, PtzSendTiming timed) = await ThroughActorAsync(
@@ -1093,7 +1078,12 @@ public sealed partial class PtzService(
         double pan = Scale(velocity.Pan, node.ContinuousPan);
         double tilt = Scale(velocity.Tilt, node.ContinuousTilt ?? node.ContinuousPan);
         double zoom = Scale(velocity.Zoom, node.ContinuousZoom);
-        ControlLog.PtzVelocitySent(_logger, cameraId, pan, tilt, zoom, node.ContinuousPanTiltSpace ?? "-");
+        // A held move goes with the held timeout (the actor's); anything shorter is a pulse (a nudge, a click to move), which ends by itself.
+        bool held = timeout >= options.HeldCameraTimeout;
+        (PtzVelocity, bool) move = (velocity, held);
+        bool again = _lastMoveLogged.TryGetValue(cameraId, out (PtzVelocity, bool) last) && last == move;
+        _lastMoveLogged[cameraId] = move;
+        ControlLog.PtzVelocitySent(_logger, again ? LogLevel.Debug : LogLevel.Information, held ? "held" : "pulse", cameraId, pan, tilt, zoom, node.ContinuousPanTiltSpace ?? "-", (long)timeout.TotalMilliseconds);
         await CallAsync(cameraId, PtzOperation.Move, call => ptz.ContinuousMoveAsync(pan, tilt, zoom, timeout, call), cancellationToken).ConfigureAwait(false);
     }
 
@@ -1104,6 +1094,8 @@ public sealed partial class PtzService(
     /// <summary>A stop, through the camera's session; as with a move, a stop given up on keeps the session.</summary>
     private async Task SendStopToCameraAsync(string cameraId, CancellationToken cancellationToken)
     {
+        // The next move after a stop is a new one, logged at Information.
+        _lastMoveLogged.TryRemove(cameraId, out _);
         IPtz ptz = await OpenAsync(Camera(cameraId), PtzOperation.Stop, cancellationToken).ConfigureAwait(false);
         await CallAsync(cameraId, PtzOperation.Stop, call => ptz.StopAsync(true, true, call), cancellationToken).ConfigureAwait(false);
     }
@@ -1406,7 +1398,7 @@ public sealed partial class PtzService(
     private static string NameOf(IReadOnlyList<PtzPreset> presets, string token) => presets.FirstOrDefault(item => item.Token == token)?.Name ?? token;
 
     private static double Scale(double velocity, PtzRange? range) =>
-        range is not { } space ? 0 : velocity >= 0 ? velocity * space.Max : -velocity * space.Min;
+        range is not { } space || velocity == 0 ? 0 : velocity > 0 ? velocity * space.Max : -velocity * space.Min;
 
     private static (double PanTilt, double Zoom) Tolerance(PtzNodeFacts? node) =>
         ((node?.AbsolutePanWidth ?? 2) * 0.02, (node?.AbsoluteZoomWidth ?? 1) * 0.02);

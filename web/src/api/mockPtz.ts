@@ -437,7 +437,10 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
             tilt: clamp(state.position.tilt + sent.tilt * 0.05, -1, 1),
             zoom: clamp(state.position.zoom + (request.zoom ?? 0) * 0.05, 0, 1),
           };
-          return done(action({ note: 'The camera was told to move a small step.', method: 'fov' }));
+          // As the box does for a camera that moves continuously: a short timed move, never a step in the field-of-view space.
+          return done(
+            action({ note: 'The camera was told to move for a moment.', method: 'timed' }),
+          );
         },
         true,
       ),
