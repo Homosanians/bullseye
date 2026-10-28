@@ -57,6 +57,7 @@ public static class SettingsComparison
         Live(SettingPaths.PostRoll, before.PostRoll == after.PostRoll);
         Live(SettingPaths.CountedEvents, SameSet(before.CountedEvents, after.CountedEvents));
         Live(SettingPaths.HoldWindow, before.HoldWindow == after.HoldWindow);
+        Live(SettingPaths.MaxEventDuration, before.MaxEventDuration == after.MaxEventDuration);
         Live(SettingPaths.RetentionTotalDays, before.RetentionTotalDays == after.RetentionTotalDays);
         Live(SettingPaths.RetentionTiered, before.RetentionTiered == after.RetentionTiered);
         Live(SettingPaths.RetentionHighQualityDays, before.RetentionHighQualityDays == after.RetentionHighQualityDays);

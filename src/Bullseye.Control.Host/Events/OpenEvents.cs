@@ -151,6 +151,15 @@ public sealed class OpenEvents
         }
     }
 
+    /// <summary>The open event for (source, kind, cameraId, key); null when none is open.</summary>
+    public BoxEvent? Find(string source, string kind, string? cameraId, string key)
+    {
+        lock (_gate)
+        {
+            return _open.TryGetValue((source, kind, cameraId, key), out BoxEvent? open) ? open : null;
+        }
+    }
+
     /// <summary>The events that have not ended, oldest first.</summary>
     public IReadOnlyList<BoxEvent> Open()
     {

@@ -57,6 +57,36 @@ test('the system page keeps the event log for a set number of days, saved from t
   ).toBeVisible();
 });
 
+test('the longest event is set in minutes on Recording and a camera follows it until it sets its own', async ({
+  page,
+}) => {
+  await page.goto('./#/settings/recording');
+  const form = page.getByRole('form', { name: 'Recording' });
+  const longest = form.getByRole('spinbutton', { name: 'Longest event' });
+  await expect(longest).toHaveValue('10');
+
+  await longest.fill('30');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Settings saved')).toBeVisible();
+  await expect(
+    form
+      .locator('[data-setting-path="events.max_duration"]')
+      .getByRole('button', { name: 'Reset Longest event to default: 10 min' }),
+  ).toBeVisible();
+
+  await page.evaluate(() => {
+    window.location.hash = '#/settings/cameras';
+  });
+  await page.getByRole('table', { name: 'Cameras' }).getByRole('button', { name: 'Gate' }).click();
+  const panel = page.getByRole('complementary', { name: 'Gate' });
+  await panel.getByRole('tab', { name: 'Settings' }).click();
+  const own = panel
+    .getByRole('form', { name: 'Gate settings' })
+    .getByRole('spinbutton', { name: 'Longest event' });
+  await expect(own).toHaveValue('30');
+  await expect(own).toHaveAccessibleDescription(/Follows the global setting: 30 min\./);
+});
+
 test('the reset appears beside the label when the value changes, takes no room, and goes when used', async ({
   page,
 }) => {

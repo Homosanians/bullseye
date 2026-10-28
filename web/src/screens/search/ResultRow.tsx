@@ -14,6 +14,7 @@ import {
   preRollOf,
   accessOf,
   durationWords,
+  endedWords,
   kindWords,
   shortNoPlay,
   type ResultAccess,
@@ -96,6 +97,9 @@ function Facts({
       </span>
       <span className={styles.rowDuration}>
         {durationWords(start, event.end === null ? null : Date.parse(event.end))}
+        {endedWords(event) !== null && (
+          <span className={styles.rowNote}> · {endedWords(event)}</span>
+        )}
         {note !== null && <span className={styles.rowNote}> · {note}</span>}
       </span>
     </span>

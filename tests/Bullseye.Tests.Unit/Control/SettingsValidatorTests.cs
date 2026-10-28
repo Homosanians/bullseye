@@ -39,6 +39,7 @@ public class SettingsValidatorTests
                 new CountedEvent(EventSource.ServerAnalytics, "licence plate"),
             ],
             HoldWindow = SettingLimits.MaxHoldWindow,
+            MaxEventDuration = SettingLimits.MaxEventDuration,
             RetentionTotalDays = 1,
             RetentionTiered = true,
             RetentionHighQualityDays = 1,
@@ -80,6 +81,22 @@ public class SettingsValidatorTests
     public void The_hold_window_must_be_in_range(int seconds)
     {
         AssertProblems(new SettingsLayer { HoldWindow = Seconds(seconds) }, SettingLayer.Camera, SettingPaths.HoldWindow);
+    }
+
+    [Theory]
+    [InlineData(59)]
+    [InlineData((2 * 3600) + 1)]
+    public void The_longest_event_must_be_between_a_minute_and_two_hours(int seconds)
+    {
+        AssertProblems(new SettingsLayer { MaxEventDuration = Seconds(seconds) }, SettingLayer.Camera, SettingPaths.MaxEventDuration);
+    }
+
+    [Theory]
+    [InlineData(60)]
+    [InlineData(2 * 3600)]
+    public void The_longest_event_may_be_a_minute_or_two_hours(int seconds)
+    {
+        Assert.Empty(SettingsValidator.Validate(new SettingsLayer { MaxEventDuration = Seconds(seconds) }, SettingLayer.Camera));
     }
 
     [Theory]
@@ -214,6 +231,7 @@ public class SettingsValidatorTests
             PostRoll = Seconds(5),
             CountedEvents = [new CountedEvent(EventSource.ServerAnalytics)],
             HoldWindow = Seconds(60),
+            MaxEventDuration = Seconds(60),
             RetentionTotalDays = 7,
             RetentionTiered = true,
             RetentionHighQualityDays = 7,
@@ -232,6 +250,7 @@ public class SettingsValidatorTests
             SettingPaths.PostRoll,
             SettingPaths.CountedEvents,
             SettingPaths.HoldWindow,
+            SettingPaths.MaxEventDuration,
             SettingPaths.RetentionTotalDays,
             SettingPaths.RetentionTiered,
             SettingPaths.RetentionHighQualityDays,

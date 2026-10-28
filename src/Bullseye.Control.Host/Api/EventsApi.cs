@@ -16,9 +16,19 @@ namespace Bullseye.Control.Host.Api;
 
 /// <summary>
 /// One event as the API gives it. <paramref name="CameraId"/> is null for an event about the whole box.
-/// <paramref name="End"/> is null while the event goes on.
+/// <paramref name="End"/> is null while the event goes on. <paramref name="Ended"/> is "cap" for a camera event the box ended because it had
+/// been open for <c>events.max_duration</c> (<see cref="Bullseye.Control.Domain.Events.CameraEventData.Ended"/>), and left out otherwise.
 /// </summary>
-public sealed record BoxEventModel(string Id, string Source, string Kind, string? CameraId, EventSeverity Severity, DateTimeOffset Start, DateTimeOffset? End, string Message);
+public sealed record BoxEventModel(
+    string Id,
+    string Source,
+    string Kind,
+    string? CameraId,
+    EventSeverity Severity,
+    DateTimeOffset Start,
+    DateTimeOffset? End,
+    string Message,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Ended = null);
 
 /// <summary>
 /// The answer to <c>GET events</c>. <paramref name="Next"/> is left out unless the scan stopped before the end of the log with a page
@@ -100,7 +110,16 @@ public static class EventsApi
             : AccessControl.Decide(viewer, AccessAction.ViewEvents, e.CameraId).Allowed;
     }
 
-    internal static BoxEventModel Model(BoxEvent e) => new(e.Id, e.Source, e.Kind, e.CameraId, e.Severity, e.StartUtc, e.EndUtc, e.Message);
+    internal static BoxEventModel Model(BoxEvent e) => new(
+        e.Id,
+        e.Source,
+        e.Kind,
+        e.CameraId,
+        e.Severity,
+        e.StartUtc,
+        e.EndUtc,
+        e.Message,
+        e.EndUtc is not null && e.Data.TryGetValue(CameraEventData.Ended, out string? ended) && ended == CameraEventData.EndedByLimit ? ended : null);
 
     private static IResult ListEvents(HttpContext context, EventStore store, string? from, string? to, string? source, string? kind, string? camera, string? before, string? limit)
     {

@@ -68,6 +68,7 @@ import {
   kindKey,
 } from './logLabels';
 import { PAGE_SIZE, useEventStream, useScannedList } from './logsData';
+import { endedWords } from './search/searchWords';
 import styles from './screens.module.css';
 
 type Tab = 'events' | 'audit';
@@ -319,6 +320,7 @@ function KindCell({ event, status }: { event: BoxEventModel; status: boolean }) 
       )}
       <span className={styles.logKindText}>{eventTitle(event)}</span>
       {event.end === null && <Badge variant="subtle">Ongoing</Badge>}
+      {endedWords(event) !== null && <Badge variant="subtle">{endedWords(event)}</Badge>}
     </span>
   );
 }
