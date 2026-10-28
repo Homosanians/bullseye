@@ -753,6 +753,9 @@ for (const size of SIZES) {
       // pictures are today's Alerts, from the one reading.
       await expect(page.getByRole('dialog')).toHaveCount(0);
       await expectStandingGrid(page, size);
+      if (SHOTS) {
+        await page.screenshot({ path: `${SHOTS}/live-option-on-${String(size.width)}.png` });
+      }
       // "System status" from the header's "⋯": the cards in a sheet, the scale as it was.
       await page.getByRole('button', { name: 'More Live options' }).tap();
       await page
@@ -794,9 +797,7 @@ for (const size of SIZES) {
       await filter.tap();
       await expect(zoomLevel).toHaveCount(0);
       await page.keyboard.press('Escape');
-      if (SHOTS) {
-        await page.screenshot({ path: `${SHOTS}/live-option-on-${String(size.width)}.png` });
-      }
+
       // A tap anywhere on a tile opens its camera: here its centre, the picture, not its name.
       await page.locator('ul[aria-label="Cameras"] figure[data-device="gate"]').tap();
       await expect(page).toHaveURL(/#\/live\/gate$/);
