@@ -182,7 +182,7 @@ test('the capabilities say whether home can be gone to and set, and agree with t
   expect(none.home).toEqual({ supported: false, settable: false });
 });
 
-test('a nudge is a small step; it needs a direction inside the range, and a camera that has PTZ', async () => {
+test('a nudge of a camera that moves continuously is a timed move; it needs a direction inside the range, and a camera that has PTZ', async () => {
   const { plane, client } = box();
 
   const caps = await client.getPtzCapabilities('yard');
@@ -193,7 +193,7 @@ test('a nudge is a small step; it needs a direction inside the range, and a came
 
   expect(caps.offer.nudge).toBe(true);
   expect(nudged.ok).toBe(true);
-  expect(nudged.method).toBe('fov');
+  expect(nudged.method).toBe('timed');
   expect(plane.ptzTold('yard')).toEqual([{ pan: 0, tilt: 1, zoom: 0, kind: 'nudge' }]);
   expect(none.type).toBe(PROBLEM_PTZ_UNSUPPORTED);
   expect(empty.type).toBe(PROBLEM_VALIDATION);

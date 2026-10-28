@@ -121,7 +121,7 @@ public class PtzRoundTwoTests(Xunit.Abstractions.ITestOutputHelper output)
         await using Rig rig = await RigAsync(SimulatedCamera.PtzDefaultCrossed);
         PtzPosition start = await PositionAsync(rig.Responder);
 
-        // The first command, a tap of Left: a step, the camera's relative move (the Dahua went up for it).
+        // The first command, a nudge of Left: a timed continuous move, the same request as a hold (the Dahua went up for the first one).
         JsonElement tap = await PostAsync(rig, "nudge", new { pan = -1 });
         PtzPosition tapped = await PositionAsync(rig.Responder);
 
@@ -131,7 +131,7 @@ public class PtzRoundTwoTests(Xunit.Abstractions.ITestOutputHelper output)
         await PostAsync(rig, "stop");
         PtzPosition held = await PositionAsync(rig.Responder);
 
-        Assert.Equal("proportional", tap.GetProperty("method").GetString());
+        Assert.Equal("timed", tap.GetProperty("method").GetString());
         Assert.True(tapped.Pan < start.Pan - 0.01, $"the tap did not go left: {start} -> {tapped}");
         Assert.Equal(start.Tilt!.Value, tapped.Tilt!.Value, 0.005);
         Assert.True(held.Pan < tapped.Pan - 0.01, $"the hold did not go left: {tapped} -> {held}");
@@ -167,7 +167,8 @@ public class PtzRoundTwoTests(Xunit.Abstractions.ITestOutputHelper output)
     [Fact]
     public async Task A_step_that_a_stop_takes_over_is_answered_as_superseded_and_not_as_a_server_failure()
     {
-        await using Rig rig = await RigAsync(SimulatedCamera.PtzSlowMoves);
+        // A camera that takes steps only (a nudge of a continuous camera is a timed move, not a step).
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzRelativeOnly with { Ptz = new SimulatedPtz { RelativeOnly = true, MoveReplyDelay = TimeSpan.FromSeconds(2) } });
 
         // The step (a relative move) is answered two seconds late; the stop cancels it meanwhile.
         Task<JsonElement> step = PostAsync(rig, "nudge", new { pan = 1 });
