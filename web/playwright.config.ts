@@ -69,6 +69,8 @@ export default defineConfig({
   webServer: {
     command: `npx vite preview --port ${port} --strictPort`,
     url: `http://localhost:${port}/`,
-    reuseExistingServer: !process.env.CI,
+    // A run with its own PW_PORT starts its own server: a server already on that port is another
+    // run's, maybe of an old build, and is refused (the port is taken) rather than tested.
+    reuseExistingServer: !process.env.CI && process.env.PW_PORT === undefined,
   },
 });
