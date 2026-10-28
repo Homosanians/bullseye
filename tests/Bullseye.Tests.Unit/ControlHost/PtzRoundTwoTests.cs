@@ -233,7 +233,14 @@ public class PtzRoundTwoTests(Xunit.Abstractions.ITestOutputHelper output)
         await using Rig rig = await RigAsync(SimulatedCamera.PtzFull with { Ptz = new SimulatedPtz { MoveTime = TimeSpan.FromSeconds(5) } }, new PtzOptions { MinInterval = TimeSpan.Zero, MinMove = TimeSpan.Zero, DirectionGap = TimeSpan.Zero, VerifyPoll = TimeSpan.FromMilliseconds(15), VerifyAttempts = 2000, IdleHomeTimer = false, ReadInterval = TimeSpan.Zero, SessionIdle = TimeSpan.FromSeconds(5) });
 
         Task<JsonElement> going = PostAsync(rig, "presets/slot:1/go", expected: HttpStatusCode.GatewayTimeout);
-        await Task.Delay(300);
+
+        // The camera is on its way: the script, and with it the timer of its limit, began before the travel was sent (a fixed wait raced it under load).
+        for (int i = 0; i < 500 && !rig.Responder.PtzMoving; i++)
+        {
+            await Task.Delay(10);
+        }
+
+        Assert.True(rig.Responder.PtzMoving, "the preset travel never reached the camera");
 
         // The script's limit runs on the host's clock, which the test moves.
         rig.Host.Time.Advance(new PtzOptions().ScriptLimit + TimeSpan.FromSeconds(1));

@@ -38,8 +38,9 @@ import type { SettingsScope } from './useSettingsScope';
  *
  * - Detect is `events.record.<source>.<kind>`: off makes no event, so no mark and no notification;
  *   the video goes on recording.
- * - Alert is the row's place in `events.counted`: its footage is kept for the event days and it may
- *   notify (the matrix in Notifications picks the channels). Alert needs Detect: ticking Alert ticks
+ * - Alert is the row's place in `events.counted`: it may notify (the matrix in Notifications picks
+ *   the channels); keeping its footage longer comes with Phase 2, when the recorder hears of events,
+ *   and the tip says only what is true today. Alert needs Detect: ticking Alert ticks
  *   Detect, and unticking Detect clears Alert.
  *
  * Global on Recording > Events, and the same table as a camera's override in its panel. The groups
@@ -66,7 +67,7 @@ export const MOTION_HELP: Readonly<Record<Layer, string>> = {
 export const DETECT_TIP =
   'Make an event of this type: a timeline mark you can search for. Off makes nothing, and the video still records.';
 export const ALERT_TIP =
-  'Keep the footage of this type for the event days and let it notify you; Notifications chooses how. It turns Detect on.';
+  'The event can notify you (choose the channels in Notifications). Keeping its footage longer comes later. It turns Detect on.';
 
 const onOff = (value: unknown) => (value === false ? 'off' : 'on');
 

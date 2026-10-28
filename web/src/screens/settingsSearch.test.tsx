@@ -62,6 +62,8 @@ function renderSettings(
   values?: Readonly<Record<string, SettingData>>,
   ui: ReactNode = <Routed />,
   strategy?: 'space' | 'days',
+  /** The stored settings have parts that cannot be read. */
+  unreadable = false,
 ) {
   const box = createMockControlPlane(Date.now(), strategy ? { retentionStrategy: strategy } : {});
   const calls: string[] = [];
@@ -69,14 +71,21 @@ function renderSettings(
     const method = init?.method ?? 'GET';
     calls.push(`${method} ${input} ${typeof init?.body === 'string' ? init.body : ''}`.trim());
     const answer = await box.fetch(input, init);
-    if (!values || method !== 'GET' || input.replace(/^api\/v1\//, '') !== 'settings') {
+    if (
+      (!values && !unreadable) ||
+      method !== 'GET' ||
+      input.replace(/^api\/v1\//, '') !== 'settings'
+    ) {
       return answer;
     }
     const settings = (await answer.json()) as SettingsAnswer;
     return json({
       ...settings,
+      ...(unreadable ? { unreadable: true } : {}),
       values: settings.values.map((value) =>
-        value.path in values ? { ...value, value: values[value.path], source: 'global' } : value,
+        values && value.path in values
+          ? { ...value, value: values[value.path], source: 'global' }
+          : value,
       ),
     });
   };
@@ -288,6 +297,68 @@ describe('the results', () => {
     expect(days).toHaveValue(7);
   });
 
+  test('the settings search finds a camera by name', async () => {
+    const user = userEvent.setup();
+    renderSettings();
+    await user.type(field(), 'yard');
+    await waitFor(() => {
+      expect(statuses()).toContain('1 camera matches “yard”.');
+    });
+    await user.clear(field());
+    await user.type(field(), 'gat');
+    const others = await screen.findByRole('list', { name: 'Other settings found' });
+    const link = within(others).getByRole('link', { name: 'Cameras › Gate' });
+    expect(link).toHaveAttribute('href', '#/settings/cameras/gate');
+
+    await user.click(link);
+    expect(await screen.findByRole('complementary', { name: 'Gate' })).toBeVisible();
+    expect(window.location.hash).toBe('#/settings/cameras/gate');
+    expect(field()).toHaveValue('');
+
+    // From that camera's own page, choosing it again closes the search too.
+    await user.type(field(), 'gate');
+    await user.click(
+      within(await screen.findByRole('list', { name: 'Other settings found' })).getByRole('link', {
+        name: 'Cameras › Gate',
+      }),
+    );
+    expect(field()).toHaveValue('');
+    expect(screen.getByRole('complementary', { name: 'Gate' })).toBeVisible();
+  });
+
+  test('a value-only search result stays after Save', async () => {
+    const user = userEvent.setup();
+    window.location.hash = '#/settings?q=30';
+    const { calls } = renderSettings(undefined, undefined, 'days');
+    const patches = () => calls.filter((call) => call.startsWith('PATCH api/v1/settings')).length;
+    const totalDays = async () =>
+      within(await results()).getByRole('spinbutton', { name: 'Total days' });
+    const setTotalDays = async (days: number) => {
+      const saved = patches();
+      await user.clear(await totalDays());
+      await user.type(await totalDays(), String(days));
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => {
+        expect(patches()).toBe(saved + 1);
+      });
+    };
+    // A value no other row holds, so only the value finds the card.
+    await setTotalDays(47);
+    await user.clear(field());
+    await user.type(field(), '47');
+    const place = 'Storage & Retention › Retention › How long footage is kept';
+    const shown = async () =>
+      (await cards()).map((card) => card.querySelector('[data-search-result]')?.textContent);
+    await waitFor(async () => {
+      expect(await shown()).toEqual([place]);
+    });
+
+    await setTotalDays(8);
+
+    expect(await shown()).toEqual([place]);
+    expect(await totalDays()).toHaveValue(8);
+  });
+
   test('Escape in an open (i) tip of a result closes the tip, not the search', async () => {
     const user = userEvent.setup();
     window.location.hash = '#/settings?q=locked';
@@ -363,6 +434,23 @@ describe('the results', () => {
       );
     });
     expect(within(first).getByRole('radio', { name: 'Equal' })).toBeChecked();
+  });
+
+  test('the stored-settings warning shows once over the results, not in each card', async () => {
+    window.location.hash = '#/settings?q=disk';
+    renderSettings(undefined, undefined, undefined, true);
+    const found = await cards();
+    expect(found.length).toBeGreaterThan(1);
+
+    const warnings = screen.getAllByText(/Some stored settings cannot be read/);
+    expect(warnings).toHaveLength(1);
+    expect(await results()).not.toContainElement(warnings[0] ?? null);
+  });
+
+  test('a page still warns that stored settings cannot be read', async () => {
+    window.location.hash = '#/settings/general';
+    renderSettings(undefined, undefined, undefined, true);
+    expect(await screen.findByText(/Some stored settings cannot be read/)).toBeInTheDocument();
   });
 
   test('a value the server refuses is shown at its field in the results, which takes the focus', async () => {

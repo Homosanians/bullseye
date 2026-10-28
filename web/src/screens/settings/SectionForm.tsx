@@ -323,13 +323,26 @@ export interface SectionFormProps {
   /** Names the form. */
   name: string;
   children: ReactNode;
+  /** False where the page says it once for several forms (the search results). */
+  warnUnreadable?: boolean;
+}
+
+/** Says that the layer's stored settings could not all be read; nothing when they could. */
+export function UnreadableWarning({ scope }: { scope: SettingsScope }) {
+  if (scope.settings?.unreadable !== true) return null;
+  return (
+    <Callout tone="warning">
+      Some stored settings cannot be read, so a value below may be a default instead of what was
+      saved. Saving asks you whether to discard the unreadable parts.
+    </Callout>
+  );
 }
 
 /**
  * One section's rows, as a named form. Enter in a field saves the layer, as the bar's Save does.
  * The layer's notice and Save are in its `SaveBar`.
  */
-export function SectionForm({ scope, name, children }: SectionFormProps) {
+export function SectionForm({ scope, name, children, warnUnreadable = true }: SectionFormProps) {
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     scope.save();
@@ -337,12 +350,7 @@ export function SectionForm({ scope, name, children }: SectionFormProps) {
 
   return (
     <form aria-label={name} className={styles.form} noValidate onSubmit={submit}>
-      {scope.settings?.unreadable === true && (
-        <Callout tone="warning">
-          Some stored settings cannot be read, so a value below may be a default instead of what was
-          saved. Saving asks you whether to discard the unreadable parts.
-        </Callout>
-      )}
+      {warnUnreadable && <UnreadableWarning scope={scope} />}
       {children}
     </form>
   );

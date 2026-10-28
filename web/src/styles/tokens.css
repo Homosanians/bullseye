@@ -122,6 +122,7 @@
   --motion-arrive-glow: 1600ms;           /* the highlight behind that result, fading out */
   --motion-hover-grow: 180ms;             /* hover or focus feedback that grows and shrinks back (a scale transition, never a pulse); no transition under reduced motion */
   --motion-sheet: 200ms;                  /* a phone sheet sliding up from the bottom edge, and away; in one step under reduced motion */
+  --motion-playhead-away: 150ms;          /* the off-screen playhead pill fading and sliding in at the scale's edge; no slide under reduced motion */
   --scale-hover-grow: 1.2;                /* how much a timeline mark's pill grows on hover or focus */
   --scale-picture-grow: 1.8;              /* how much a timeline event picture grows on hover or focus, to look closer */
 

@@ -7,7 +7,13 @@ import { createMockControlPlane } from '../api/mock';
 import { sessionLost } from '../api/sessionLost';
 import type { Device } from '../api/types';
 import { LiveGridContext, LiveSocketContext } from '../video/context';
-import { fakeSockets, fakeSourceClass, initSegment, keyframe } from '../video/fakes';
+import {
+  fakeSockets,
+  fakeTileSockets,
+  fakeSourceClass,
+  initSegment,
+  keyframe,
+} from '../video/fakes';
 import {
   ConnectionSlots,
   HIDE_DELAY_MS,
@@ -38,7 +44,7 @@ afterEach(() => {
 function renderLive(
   options: { fetch?: Fetch; supported?: ((type: string) => boolean) | null } = {},
 ) {
-  const sockets = fakeSockets();
+  const sockets = fakeTileSockets();
   const sources = options.supported === null ? null : fakeSourceClass(options.supported);
   if (sources) vi.stubGlobal('MediaSource', sources.Source);
   const view = render(

@@ -22,7 +22,12 @@ import {
 } from 'react';
 import { useApi } from '../api/context';
 import { ApiError, type ApiClient } from '../api/client';
-import { COVERAGE_MAX_RANGE_MS, type Coverage, type StreamRole } from '../api/types';
+import {
+  COVERAGE_MAX_RANGE_MS,
+  type BoxEventModel,
+  type Coverage,
+  type StreamRole,
+} from '../api/types';
 import { DatePickerPopover } from '../components/DatePicker';
 import { Icon } from '../components/Icon';
 import { coverageFailed, coverageServed } from './coverageServed';
@@ -94,6 +99,9 @@ import { useEventMarks, useMarkFilter } from './timeline/useEventMarks';
 import { EventStrip, STRIP_THUMB_PX } from './timeline/EventStrip';
 import pictureStyles from './timeline/eventPictures.module.css';
 import { usePreRoll } from './timeline/usePreRoll';
+import { useGridEventMarks } from './timeline/useGridEventMarks';
+import { ZoomSlider } from './timeline/ZoomSlider';
+import type { CameraNaming } from './timeline/cameraNaming';
 import { readStripOpen, writeStripOpen } from './timeline/stripOpen';
 import { useZoneClock } from './useZoneClock';
 import type { ZoneClock } from './zoneClock';
@@ -159,6 +167,8 @@ function worthAskingAgain(error: unknown): boolean {
 
 /** The grid's scroller asks for this many cameras' coverage at once. */
 export const COVERAGE_CONCURRENCY = 4;
+/** The grid with no cameras' marks chosen: one empty list, so the marks' key stays put. */ const NO_CAMERAS: readonly string[] =
+  [];
 /** An answer is reused this long: a camera added to the grid asks for itself only. */
 export const COVERAGE_CACHE_MS = 60_000;
 
@@ -572,6 +582,54 @@ const PILL_CLEAR_PX = 52;
  * reached), a press on it is never the scale's gesture, and it lies under the event marks and
  * clear of their column, so that a mark beside the gap stays tappable.
  */
+/** Where the playhead lies when it is off the visible part of the scale; null while it is on it. */
+export function playheadSide(
+  along: number,
+  length: number,
+  horizontal: boolean,
+): 'above' | 'below' | 'right' | 'left' | null {
+  if (along >= 0 && along <= length) return null;
+  // Along runs from the later end: the top of a standing scale, the right of one on its side.
+  if (horizontal) return along < 0 ? 'right' : 'left';
+  return along < 0 ? 'above' : 'below';
+}
+
+const SIDE_WORDS = { above: 'above', below: 'below', right: 'to the right', left: 'to the left' };
+const SIDE_ICONS = { above: ChevronUp, below: ChevronDown, right: ChevronRight, left: ChevronLeft };
+
+/**
+ * The playhead scrolled out of what the scale shows: a compact pill in its
+ * colour pinned at the edge it lies beyond, with a chevron its way and the playing time. A press
+ * (or Enter) glides the view back to it. It is over the scale, clear of the zoom and LIVE.
+ */
+function PlayheadPill({
+  side,
+  time,
+  onGo,
+}: {
+  side: 'above' | 'below' | 'right' | 'left';
+  time: string;
+  onGo: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className={styles.scrollerPlayheadAway}
+      data-side={side}
+      data-testid="playhead-away"
+      aria-label={`Playhead at ${time}, ${SIDE_WORDS[side]}. Go to playhead`}
+      onPointerDown={(event) => {
+        // Its own press: not a gesture of the scale under it.
+        event.stopPropagation();
+      }}
+      onClick={onGo}
+    >
+      <Icon icon={SIDE_ICONS[side]} size="sm" />
+      <span className={styles.scrollerPlayheadAwayTime}>{time}</span>
+    </button>
+  );
+}
+
 function GapChip({
   words,
   name,
@@ -748,6 +806,16 @@ export interface TimeScrollerProps {
   /** The camera's name, for the words a mark opens. */
   cameraName?: string;
   /**
+   * The grid's timeline (with `cameras`): the Alerts of these cameras as marks (View options
+   * choose the cameras; null draws none), each named by `nameOf`, and a press on one (or its
+   * picture) opens that camera at the event through `onOpen`.
+   */
+  gridMarks?: {
+    cameraIds: readonly string[];
+    nameOf: (cameraId: string) => string;
+    onOpen: (cameraId: string, timeMs: number) => void;
+  } | null;
+  /**
    * The scale lies on its side, as on a phone: later is at the right end, earlier to the left,
    * the same drag, tap and keys as the vertical one. The size of the box decides the rest.
    */
@@ -798,6 +866,7 @@ export function TimeScroller({
   events,
   eventMarks = false,
   cameraName,
+  gridMarks = null,
   horizontal = false,
   picturesByDefault = false,
   onPreview,
@@ -811,6 +880,8 @@ export function TimeScroller({
   const scale = useRef<HTMLDivElement>(null);
   /** With event marks: the box that holds the scale and its marks, which takes the pointer and the wheel. */
   const host = useRef<HTMLDivElement>(null);
+  /** The open strip of event pictures: it takes the wheel, a drag and a touch as the scale does. */
+  const strip = useRef<HTMLDivElement>(null);
   /** A press began on a mark and has become a pan or a pinch: the click that ends it is not a tap. */
   const suppressClick = useRef(false);
   /** The press that began on a mark, until it is a tap (the mark opens) or a gesture. */
@@ -844,14 +915,19 @@ export function TimeScroller({
     second: { x: number; y: number },
     element: HTMLElement,
   ) => {
-    const box = element.getBoundingClientRect();
+    // Over the strip the scale's own box measures: the strip lies along the same span.
+    const box = (
+      element === strip.current && host.current ? host.current : element
+    ).getBoundingClientRect();
     const x = (first.x + second.x) / 2;
     const y = (first.y + second.y) / 2;
     return (horizontal ? box.right - x : y - box.top) - inset;
   };
   /** How far along the scale from its now end a pointer is. */
   const alongOf = (event: PointerEvent<HTMLDivElement>) => {
-    const box = event.currentTarget.getBoundingClientRect();
+    const box = (
+      event.currentTarget === strip.current && host.current ? host.current : event.currentTarget
+    ).getBoundingClientRect();
     return horizontal ? box.right - event.clientX - inset : event.clientY - box.top - inset;
   };
   const [ownZoom, setOwnZoom] = useState(DEFAULT_ZOOM);
@@ -1002,21 +1078,44 @@ export function TimeScroller({
     callbacks.current = { onPreview, onPreviewCancel, setZoom };
   });
   const { loaded, loading, failed } = useFootage(footageKey, cameras, view, now, true);
-  // The camera's events as marks: what the server shows this user. The grid scroller (several
-  // cameras on one track) has none for now: its marks would need a camera named on each.
-  const marksOn = eventMarks && cameras === undefined;
+  // The camera's events as marks: what the server shows this user. The grid's scroller (several
+  // cameras on one track) marks their Alerts only, each named by its camera.
+  const singleMarks = eventMarks && cameras === undefined;
+  const gridMarksOn = cameras !== undefined && gridMarks !== null;
+  const marksOn = singleMarks || gridMarksOn;
   const markFilter = useMarkFilter();
+  const single = useEventMarks(deviceId, singleMarks, view.topMs - span, view.topMs);
+  const grid = useGridEventMarks(
+    gridMarks?.cameraIds ?? NO_CAMERAS,
+    gridMarksOn,
+    view.topMs - span,
+    view.topMs,
+  );
   const {
     events: cameraEvents,
     tooMany: marksTooMany,
     failed: marksFailed,
-  } = useEventMarks(deviceId, marksOn, view.topMs - span, view.topMs);
+  } = gridMarksOn ? grid : single;
   const shownEvents = useMemo(
     () => cameraEvents.filter(markFilter.shows),
     [cameraEvents, markFilter.shows],
   );
   // An event plays from its start less the camera's own pre-roll, as search plays it.
-  const leadInMs = usePreRoll(deviceId, marksOn);
+  const leadInMs = usePreRoll(deviceId, singleMarks);
+  /** Who the marks name: the one camera, or on the grid each event's own. */
+  const naming: CameraNaming =
+    gridMarks === null
+      ? (cameraName ?? deviceId)
+      : (cameraId) => (cameraId === null ? '' : gridMarks.nameOf(cameraId));
+  /** A mark's "Play from here", or its picture: this camera plays there, or the grid opens the event's. */
+  const playEvent = (timeMs: number, event: BoxEventModel) => {
+    if (gridMarksOn && event.cameraId !== null) {
+      stopMotion();
+      gridMarks.onOpen(event.cameraId, Math.round(timeMs));
+      return;
+    }
+    pick(timeMs);
+  };
   // The strip of event pictures beside (or under) the scale, remembered per browser.
   const [stripChosen, setStripChosen] = useState(() => readStripOpen(picturesByDefault));
   const stripOpen = marksOn && stripChosen;
@@ -1230,11 +1329,17 @@ export function TimeScroller({
     );
   };
   /** One level finer (-1) or coarser (+1), from the buttons or the keys, keeping the playhead where it is. */
-  const zoomTo = (direction: -1 | 1) => {
+  const zoomTo = (direction: number) => {
+    const moving = zoomMotion.current;
+    const base = moving === null ? zoom : clampZoom(moving.target);
+    zoomToLevel(clampZoom(base + direction));
+  };
+  /** A level of the zoom slider: the same eased zoom as the buttons, anchored at the playhead. */
+  const zoomToLevel = (level: number) => {
     stopMoves();
     const moving = zoomMotion.current;
     const base = moving === null ? zoom : clampZoom(moving.target);
-    const target = clampZoom(base + direction);
+    const target = clampZoom(level);
     if (target === base && moving === null) return;
     // A button's step does not wait for a wheel to rest.
     if (moving !== null && moving.idle !== null) {
@@ -1374,7 +1479,8 @@ export function TimeScroller({
     const node = host.current;
     if (!node) return;
     const onWheel = (event: WheelEvent) => {
-      // Over the scale the wheel is the scale's, whether or not it can move on: never the page's.
+      // Over the scale (and the strip of pictures beside it) the wheel is the scale's, whether or
+      // not it can move on: never the page's.
       event.preventDefault();
       const here = latest.current;
       const lines = event.deltaMode === 1 ? WHEEL_LINE_PX : event.deltaMode === 2 ? here.height : 1;
@@ -1427,13 +1533,16 @@ export function TimeScroller({
       glideTo(target, gliding?.followsNow ?? here.live);
       setWheeledAt(here.now);
     };
+    const pictures = strip.current;
     node.addEventListener('wheel', onWheel, { passive: false });
+    pictures?.addEventListener('wheel', onWheel, { passive: false });
     return () => {
       node.removeEventListener('wheel', onWheel);
+      pictures?.removeEventListener('wheel', onWheel);
     };
     // The handler reads the rest from `latest` and `callbacks`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [horizontal, marksOn]);
+  }, [horizontal, marksOn, stripOpen]);
 
   // The rest of the scroller (its head, the zoom and jump buttons) consumes the wheel too, so the
   // page or grid behind it never scrolls under a pointer that is over the scroller.
@@ -1459,6 +1568,14 @@ export function TimeScroller({
 
   const playheadY = positionOf(at, view, height);
   const onScale = playheadY >= 0 && playheadY <= height;
+  /** The edge the playhead lies beyond when it is scrolled out of view. */
+  const away = playheadSide(playheadY, height, horizontal);
+  /** The off-screen playhead's pill: the view glides back to it, as the wheel glides. */
+  const goToPlayhead = () => {
+    stopMotion();
+    glideTo(clampTop(showMoment(view, at, now).topMs, now), live);
+    scale.current?.focus();
+  };
   // The moment is in a gap of the footage: a chip on the scale says where the nearest is. While a
   // range is selected the span's hatching says it.
   const gap =
@@ -1499,10 +1616,12 @@ export function TimeScroller({
       stopMotion();
       // A press on a mark is a tap until it moves: the mark opens on its click. It takes the pointer
       // for the scale only when it becomes a pan or a pinch, and then its click is not a tap.
+      // A press on a picture of the strip is the same: its click plays it, a drag pans the scale.
       const fromMark =
         marksOn &&
         event.target instanceof Element &&
-        event.target.closest('[data-event-mark]') !== null;
+        event.target.closest('[data-event-mark], [data-event-thumb]') !== null;
+      const fromStrip = event.currentTarget === strip.current;
       if (pointers.current.size === 0) {
         suppressClick.current = false;
         onMark.current = fromMark ? event.pointerId : null;
@@ -1533,7 +1652,7 @@ export function TimeScroller({
       }
       const type = event.pointerType;
       // In live the handle is at now, where the newest marks are: a mark there opens, it is not the handle.
-      if (onScale && !(fromMark && live) && takesHandle(along, playheadY, type)) {
+      if (onScale && !fromStrip && !(fromMark && live) && takesHandle(along, playheadY, type)) {
         // The handle wins over a mark under it: it follows the finger, from where it is.
         if (fromMark) {
           capture(event.currentTarget, event.pointerId);
@@ -1643,6 +1762,8 @@ export function TimeScroller({
         return;
       }
       if (g !== null || event.pointerType === 'touch') return;
+      // The pictures say their own time: the scale's pill is for the scale.
+      if (event.currentTarget === strip.current) return;
       setHover({ y: along });
     },
     onPointerUp: (event: PointerEvent<HTMLDivElement>) => {
@@ -1796,14 +1917,7 @@ export function TimeScroller({
         >
           <Icon icon={Minus} size="sm" />
         </button>
-        <span className={styles.scrollerZoomTrack} aria-hidden="true">
-          <span
-            className={styles.scrollerZoomFill}
-            style={{
-              width: `${(100 * (ZOOM_SPANS_MS.length - 1 - level)) / (ZOOM_SPANS_MS.length - 1)}%`,
-            }}
-          />
-        </span>
+        <ZoomSlider level={level} onLevel={zoomToLevel} onStep={zoomTo} />
         <button
           type="button"
           className={styles.scrollerZoomButton}
@@ -1884,9 +1998,9 @@ export function TimeScroller({
               horizontal={horizontal}
               now={now}
               clock={clock}
-              cameraName={cameraName ?? deviceId}
+              cameraName={naming}
               closeKey={`${String(zoom)}|${top === null ? 'live' : String(Math.round(top))}`}
-              onPlay={pick}
+              onPlay={playEvent}
               leadInMs={leadInMs}
               scale={scale}
             />
@@ -1906,6 +2020,9 @@ export function TimeScroller({
                     (onJump ?? onPlayAt)?.(gap.to);
                   }}
                 />
+              )}
+              {away !== null && drag === null && !rangeOn && (
+                <PlayheadPill side={away} time={clock.clock(at)} onGo={goToPlayhead} />
               )}
               {range !== null && (
                 <RangeLayer
@@ -2061,10 +2178,19 @@ export function TimeScroller({
             height={height}
             inset={inset}
             horizontal={horizontal}
-            cameraName={cameraName ?? deviceId}
+            cameraName={naming}
             clock={clock}
             leadInMs={leadInMs}
-            onPlay={pick}
+            onPlay={playEvent}
+            stripRef={strip}
+            gestures={pointerHandlers}
+            onClickCapture={(event) => {
+              // A drag that began on a picture is a pan: the click that ends it plays nothing.
+              if (!suppressClick.current || event.detail === 0 || !fromPage(event)) return;
+              suppressClick.current = false;
+              event.stopPropagation();
+              event.preventDefault();
+            }}
           />
         )}
       </div>

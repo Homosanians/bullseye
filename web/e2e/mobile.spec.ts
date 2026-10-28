@@ -529,7 +529,10 @@ test('the View options open as a sheet, with a 48 px button and no sideways scro
   await expectNoSidewaysScroll(page, 'live, View options');
   expect(await sheet.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
 
-  await sheet.getByRole('radio', { name: 'Off' }).check({ force: true });
+  await sheet
+    .getByRole('group', { name: 'For everyone' })
+    .getByRole('radio', { name: 'Off' })
+    .check({ force: true });
   await sheet.getByRole('button', { name: 'Close' }).tap();
   await expect(sheet).toHaveCount(0);
 });

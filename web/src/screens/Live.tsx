@@ -55,6 +55,7 @@ import { GridTimelineSheet } from './live/GridTimelineSheet';
 import { LiveHeader } from './live/LiveHeader';
 import { liveLayout } from './live/phoneLayout';
 import { useLivePrefs } from './live/livePrefs';
+import { tilesOnScreen, useGridScrub } from './live/gridScrub';
 
 export { liveHref, openedIn };
 
@@ -125,6 +126,8 @@ const onWindowResize = (onChange: () => void) => {
 
 /** A seek that has not landed after this long is not waited for when another camera is picked. */
 const PENDING_SEEK_MS = 5000;
+/** The wall clock, read where a moment is compared with now (outside a render). */
+const wallNow = () => Date.now();
 
 /** A picture this near its target (either side) has landed. */
 const SEEK_LANDED_MS = 1000;
@@ -379,6 +382,25 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     if (!own || atMs < own.fromMs || atMs >= own.toMs) return null;
     return footageAtIn(own.value, atMs);
   }, []);
+  // The grid's timeline marks the Alerts of its cameras: View options (this browser's) turn them
+  // off, or leave some cameras out.
+  const [{ events: timelineEvents, eventsHidden }] = useLivePrefs();
+  const gridMarks = useMemo(() => {
+    if (load.status !== 'ready' || timelineEvents === 'off') return null;
+    const hidden = new Set(eventsHidden);
+    return {
+      cameraIds: load.devices.filter((device) => !hidden.has(device.id)).map((device) => device.id),
+      nameOf: (cameraId: string) =>
+        load.devices.find((device) => device.id === cameraId)?.name ?? cameraId,
+    };
+  }, [load, timelineEvents, eventsHidden]);
+  const timelineCameras = useMemo(
+    () =>
+      load.status === 'ready'
+        ? load.devices.map((device) => ({ id: device.id, name: device.name }))
+        : [],
+    [load],
+  );
   const gridCameras = useMemo(
     () =>
       load.status === 'ready'
@@ -597,6 +619,27 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     }
   };
 
+  /** The cameras whose tiles are on screen now: a scrub of the grid's handle asks for their pictures only. */
+  const visibleTiles = () => {
+    const figures = [...(grid.current?.querySelectorAll<HTMLElement>('figure[data-device]') ?? [])];
+    return tilesOnScreen(
+      figures.flatMap((figure) =>
+        figure.dataset.device
+          ? [{ id: figure.dataset.device, box: figure.getBoundingClientRect() }]
+          : [],
+      ),
+      { width: window.innerWidth, height: window.innerHeight },
+    );
+  };
+  // While the grid's handle is dragged, each tile on screen shows its camera at the dragged
+  // moment; a camera the grid's coverage says has no footage there is not asked.
+  const scrub = useGridScrub(visibleTiles, footageOfCamera);
+  // Back to live by any way (LIVE, L, the clock reaching now): no scrub stills over live tiles.
+  const { cancel: cancelScrub } = scrub;
+  useEffect(() => {
+    if (!gridMode) cancelScrub();
+  }, [gridMode, cancelScrub]);
+
   /** A moment was picked on the grid's scroller or by a step: every tile plays from there. */
   const pickGrid = (atMs: number) => {
     const target = Math.round(atMs);
@@ -638,7 +681,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     },
     step: (deltaMs) => {
       const target = gridClock.position() + deltaMs;
-      if (target >= Date.now()) goLive();
+      if (target >= wallNow()) goLive();
       else pickGrid(target);
     },
     stepFrame: (direction) => {
@@ -661,7 +704,11 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
       ? null
       : Math.round(pendingTarget(playback.time.value) ?? playback.time.value ?? addressAt);
 
-  const open = (device: Device) => {
+  /**
+   * The camera large: on the grid in Playback at the clock's moment, or at `atMs` (a mark of the
+   * grid's timeline: the camera at its event, from live too).
+   */
+  const open = (device: Device, atMs?: number) => {
     const scroller = scrollerOf(grid.current);
     scrolledTo.current = scroller?.scrollTop ?? null;
     openedFrom.current = device.id;
@@ -672,9 +719,20 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     setPickedId(null);
     // On the grid in Playback the camera opens in Playback at the clock's moment, on main (the
     // one-camera view's own choice of stream), paused if the grid was.
-    openPaused.current = gridMode && gridClock.paused;
+    openPaused.current = atMs === undefined && gridMode && gridClock.paused;
     fromGridPlayback.current = gridMode;
-    go(gridMode ? liveHref(device.id, gridClock.position()) : liveHref(device.id));
+    go(
+      atMs !== undefined
+        ? liveHref(device.id, atMs)
+        : gridMode
+          ? liveHref(device.id, gridClock.position())
+          : liveHref(device.id),
+    );
+  };
+  /** A mark of the grid's timeline (or its picture): that camera at the event. */
+  const openAtEvent = (cameraId: string, atMs: number) => {
+    const device = devices.find((one) => one.id === cameraId);
+    if (device) open(device, atMs);
   };
   /** Another camera large, from the thumbnails: the same step back to the grid as before. */
   const pickThumbnail = (device: Device) => {
@@ -1056,14 +1114,30 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
               clock={clock}
               playback={gridMode ? { time: gridPosition, at: gridAt ?? 0 } : null}
               onPlayAt={(atMs) => {
+                scrub.release(atMs);
                 pickGrid(atMs);
                 afterPick();
               }}
-              onLive={goLive}
+              onPreview={scrub.preview}
+              onPreviewCancel={scrub.cancel}
+              onLive={() => {
+                // A drag let go at live seeks nothing: its stills go with it.
+                scrub.cancel();
+                goLive();
+              }}
               onCoverage={setGridHeld}
               zoom={zoom}
               onZoom={setZoom}
               horizontal={layout.gridScroller !== 'column'}
+              gridMarks={
+                gridMarks && {
+                  ...gridMarks,
+                  onOpen: (cameraId, atMs) => {
+                    afterPick();
+                    openAtEvent(cameraId, atMs);
+                  },
+                }
+              }
             />
           )}
         </GridTimelineSheet>
@@ -1118,6 +1192,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                 settings={liveSettings}
                 autoColumns={autoColumnCount}
                 mostColumns={mostColumnCount}
+                {...(canPlay && !stagedMode && devices.length > 0 ? { timelineCameras } : {})}
               />
             }
           />
@@ -1282,6 +1357,8 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                       openTabIndex={stagedMode ? -1 : undefined}
                       labels={liveSettings.labels}
                       quiet={wallIdle}
+                      scrubStill={stagedMode ? null : (scrub.stills.get(device.id) ?? null)}
+                      scrubReleasedAt={scrub.releasedAt}
                       dim={liveSettings.dim}
                       fit={liveSettings.fitOf(device.id)}
                       zoomable={!stagedMode}

@@ -2,10 +2,10 @@ import { useSyncExternalStore, type ReactNode } from 'react';
 import { MeContext } from './api/permissions';
 import { parseRoute } from './navigation';
 import { InviteAccept } from './screens/InviteAccept';
-import { PublicPlaceholder, type PublicKind } from './screens/PublicPlaceholder';
+import { SharedCase } from './screens/SharedCase';
 
 /** The first segments of the addresses that need no sign-in. */
-const PUBLIC_KINDS: Readonly<Record<string, PublicKind>> = {
+const PUBLIC_KINDS: Readonly<Record<string, 'share' | 'invite'>> = {
   share: 'share',
   invite: 'invite',
 };
@@ -28,9 +28,7 @@ export function Root({ children }: { children: ReactNode }) {
   // Nobody is signed in here: what a screen shows by permission, it shows to no one.
   if (kind !== undefined) {
     return (
-      <MeContext value={null}>
-        {kind === 'invite' ? <InviteAccept /> : <PublicPlaceholder kind={kind} />}
-      </MeContext>
+      <MeContext value={null}>{kind === 'invite' ? <InviteAccept /> : <SharedCase />}</MeContext>
     );
   }
   return <>{children}</>;

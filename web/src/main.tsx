@@ -6,8 +6,8 @@ import './styles/base.css';
 
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { createApiClient, type Fetch } from './api/client';
-import { ApiContext } from './api/context';
+import { createApiClient, createShareClient, type Fetch } from './api/client';
+import { ApiContext, ShareClientContext } from './api/context';
 import type { BoxEventModel } from './api/types';
 import { BoxTimeProvider } from './time/boxTime';
 import { browserZone } from './screens/zoneClock';
@@ -144,6 +144,9 @@ async function start() {
 
   const root = document.getElementById('root');
   if (!root) throw new Error('index.html has no #root element');
+  // The public share page's client: the mocked box answers it too, in a build that has one.
+  const shareFetch = mockFetch;
+  const shareClientOf = (token: string) => createShareClient(token, { fetch: shareFetch });
 
   createRoot(root).render(
     <StrictMode>
@@ -158,15 +161,17 @@ async function start() {
         <LiveSocketContext value={mockSocket}>
           <FetchBytesContext value={mockFetchBytes}>
             <StillLoaderContext value={stillLoader}>
-              <Root>
-                <SessionGate>
-                  {(session, signOut) => (
-                    <BoxTimeProvider>
-                      <App session={session} onSignOut={signOut} />
-                    </BoxTimeProvider>
-                  )}
-                </SessionGate>
-              </Root>
+              <ShareClientContext value={shareClientOf}>
+                <Root>
+                  <SessionGate>
+                    {(session, signOut) => (
+                      <BoxTimeProvider>
+                        <App session={session} onSignOut={signOut} />
+                      </BoxTimeProvider>
+                    )}
+                  </SessionGate>
+                </Root>
+              </ShareClientContext>
             </StillLoaderContext>
           </FetchBytesContext>
         </LiveSocketContext>

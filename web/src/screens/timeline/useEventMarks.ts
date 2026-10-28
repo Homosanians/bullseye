@@ -34,7 +34,7 @@ const covers = (asked: Asked | null, deviceId: string, fromMs: number, toMs: num
   asked !== null && asked.deviceId === deviceId && asked.fromMs <= fromMs && asked.toMs >= toMs;
 
 /** A fetched event never replaces a newer one of the same id (one with an end beats one without). */
-function keepNewer(held: BoxEventModel | undefined, incoming: BoxEventModel): BoxEventModel {
+export function keepNewer(held: BoxEventModel | undefined, incoming: BoxEventModel): BoxEventModel {
   if (held !== undefined && held.end !== null && incoming.end === null) return held;
   return incoming;
 }

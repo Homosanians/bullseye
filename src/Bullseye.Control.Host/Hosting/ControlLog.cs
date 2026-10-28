@@ -161,6 +161,10 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "Device {Id} was stopped after {Tries} tries")]
     public static partial void PtzStopRecovered(ILogger logger, string id, int tries);
 
+    // PR 257: the line that closes a run of failed stops which a preset travel or a step took the place of (the camera answered it, so the stop is not sent).
+    [LoggerMessage(Level = LogLevel.Information, Message = "The stop that failed for device {Id} ({Tries} tries) is no longer needed: the camera answered a newer move")]
+    public static partial void PtzStopSuperseded(ILogger logger, string id, int tries);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Device {Id} was not sent home after idle time: {Problem}")]
     public static partial void PtzReturnHomeFailed(ILogger logger, string id, string problem);
 
@@ -484,6 +488,9 @@ internal static partial class ControlLog
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} events: {Count} events left open by an earlier run were ended")]
     public static partial void CameraEventsStaleEnded(ILogger logger, string camera, int count);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} events: a {Kind} event open for {Minutes} minutes was ended by the longest-event limit; a new one starts after the camera says it ended")]
+    public static partial void CameraEventCapped(ILogger logger, string camera, string kind, int minutes);
 
     // Task 22: the network page.
     [LoggerMessage(Level = LogLevel.Information, Message = "The connectivity check ran: {Failed} of {Total} targets did not answer")]

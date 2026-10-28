@@ -7,7 +7,7 @@ import { StillImage } from '../../search/StillImage';
 import { useEventStill } from '../../search/useStill';
 import { formatClock } from '../../time/boxTime';
 import type { ResultProps } from './ResultRow';
-import { accessOf, durationWords, kindWords, shortNoPlay } from './searchWords';
+import { accessOf, durationWords, endedWords, kindWords, shortNoPlay } from './searchWords';
 import styles from './search.module.css';
 
 /**
@@ -25,10 +25,12 @@ export function ResultCard({ hit, cameraName, onOpen, tag, fresh = false }: Resu
   const time = formatClock(start, { seconds: true });
   const name = event.cameraId === null ? 'The server' : cameraName;
   const note = shortNoPlay(access);
+  const ended = endedWords(event);
   const words = [
     `${name} at ${time}`,
     tag === null ? kindWords(event.kind) : `${kindWords(event.kind)}, ${tag}`,
     durationWords(start, event.end === null ? null : Date.parse(event.end)),
+    ...(ended === null ? [] : [ended]),
     ...(details.confidence === null
       ? []
       : [`${String(Math.round(details.confidence * 100))}% sure`]),

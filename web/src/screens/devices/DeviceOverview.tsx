@@ -1,5 +1,5 @@
 import { Clock, Film, Video } from 'lucide-react';
-import { useEffect, useId, useRef, useState, type SubmitEvent } from 'react';
+import { useContext, useEffect, useId, useRef, useState, type SubmitEvent } from 'react';
 import { ApiError } from '../../api/client';
 import { useApi } from '../../api/context';
 import { usePermissions } from '../../api/permissions';
@@ -21,7 +21,7 @@ import { KeyValueList, type KeyValueItem } from '../../components/SidePanel';
 import { TextInput } from '../../components/TextInput';
 import { codecWords } from '../../video/codecs';
 import { Problem } from '../AdoptModal';
-import { CameraClockCard } from './CameraClockCard';
+import { CameraClockCard, CameraSettingsContext } from './CameraClockCard';
 import { CameraEventsCard } from './CameraEventsCard';
 import { CertificateFacts, fingerprintLines } from '../CertificateFacts';
 import {
@@ -93,6 +93,9 @@ export function DeviceOverview({
   const refusedBySetting =
     offered !== null &&
     (health.certificateRefused !== null || offered.sha256 === (trusted?.sha256 ?? null));
+  // A changed certificate the camera's saved setting would refuse to trust: no trust offered.
+  const requiresTrusted =
+    useContext(CameraSettingsContext)?.stored('cameras.tls_trust')?.value === 'require_trusted';
   const [removeFailure, setRemoveFailure] = useState<ErrorMessage | null>(null);
   const [removing, setRemoving] = useState(false);
   const main = device.streams.find((stream) => stream.role === 'main');
@@ -220,7 +223,10 @@ export function DeviceOverview({
       {offered !== null && refusedBySetting && (
         <Callout tone="warning">{CERTIFICATE_REFUSED}</Callout>
       )}
-      {offered !== null && !refusedBySetting && (
+      {offered !== null && !refusedBySetting && requiresTrusted && (
+        <Callout tone="warning">{CERTIFICATE_CHANGED_REQUIRE_TRUSTED}</Callout>
+      )}
+      {offered !== null && !refusedBySetting && !requiresTrusted && (
         <Callout
           tone="warning"
           action={
@@ -354,6 +360,13 @@ export const CERTIFICATE_REFUSED =
 /** What the panel says while a camera presents another certificate than its trusted one. */
 export const CERTIFICATE_CHANGED =
   'This camera presents another HTTPS certificate than the one you trusted, so Bullseye does not connect to its ONVIF service. Recording goes on. Compare the fingerprints before you trust the new one.';
+
+/**
+ * The same, while the camera's setting requires a certificate from an authority the server
+ * trusts: trusting the new one would be refused, so it is not offered.
+ */
+export const CERTIFICATE_CHANGED_REQUIRE_TRUSTED =
+  'This camera presents another HTTPS certificate than the one you trusted, so Bullseye does not connect to its ONVIF service. Recording goes on. This camera’s setting accepts only certificates the server already trusts.';
 
 /**
  * Trusts the certificate a camera presents now in place of its trusted one: both

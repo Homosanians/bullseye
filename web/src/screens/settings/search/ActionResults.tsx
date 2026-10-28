@@ -1,7 +1,6 @@
 import { ArrowRight } from 'lucide-react';
 import type { KeyboardEvent } from 'react';
 import { Icon } from '../../../components/Icon';
-import { navigate } from '../../../navigation';
 import styles from '../settings.module.css';
 import type { SearchAction } from './actions';
 
@@ -9,10 +8,13 @@ import type { SearchAction } from './actions';
 export function ActionResults({
   actions,
   onLinkKey,
+  onOpen,
 }: {
   actions: readonly SearchAction[];
   /** The arrow keys between the results' links. */
   onLinkKey: (event: KeyboardEvent<HTMLAnchorElement>) => void;
+  /** Goes to a result's page; the search closes with the change of address. */
+  onOpen: (href: string) => void;
 }) {
   if (actions.length === 0) return null;
   return (
@@ -26,8 +28,7 @@ export function ActionResults({
             onKeyDown={onLinkKey}
             onClick={(event) => {
               event.preventDefault();
-              // The search closes with the change of address, as for a card.
-              navigate(action.href);
+              onOpen(action.href);
             }}
           >
             <span>{`${action.place ?? 'Cameras'} › ${action.label}`}</span>
