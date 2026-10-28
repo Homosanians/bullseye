@@ -651,6 +651,10 @@ Buttons in a modal share the width equally with an 8 px gap (shot 6, raw 137 eac
 - Under the time: a 12 px tertiary duration ("24s") or a small camera icon.
 - Case title: a pill (`.pill`) 32 high, fill `#f4f4f7`, radius 4, with a status dot and the name.
 
+### Clip bar (`ClipBar`, `web/src/screens/timeline/clipBar.module.css`)
+
+- On a phone held upright the clip bar takes the control bar's place with its own two rows: the times, then the length and the actions in 44 px targets. It is taller than the one-row control bar, so it rises over the bottom of the picture.
+
 ### Chart (`.chart`)
 
 - Shot 3. No frame. Horizontal grid lines every 32.5 px (raw 30.6) and vertical ones every 49.6 px (raw 46.7), 1 px `#eeeeee`.

@@ -1,6 +1,6 @@
 import { expect, test } from './fixtures';
 import { findFlaws } from './flaws';
-import { SCREENS, type Screen } from './layout';
+import { SCREENS, openMoreControls, type Screen } from './layout';
 
 /*
  * The flaw sweep: every screen, at five widths, in both themes, looked over for overlapping
@@ -20,6 +20,15 @@ const WIDTHS = [
 
 const THREE_HOURS_AGO = Date.now() - 3 * 3_600_000;
 const GRID_BAR = 'Controls of all cameras';
+
+/** The screens that show the Live grid's time scale, with its event marks. */
+const GRID_SCALE = new Set([
+  '#/live',
+  '#/timeline',
+  '#/live (Playback)',
+  '#/live (Playback, paused)',
+  '#/live (View options)',
+]);
 
 /** Playback bars, playing and paused: states that are not a screen of their own in SCREENS. */
 const EXTRA: readonly Screen[] = [
@@ -68,10 +77,17 @@ const EXTRA: readonly Screen[] = [
     ready: (page) => page.getByRole('group', { name: 'Clip' }),
     opens: async (page) => {
       await page.goto(`./#/live/gate?at=${String(THREE_HOURS_AGO)}`);
-      await page
-        .getByRole('toolbar', { name: 'Controls of Gate' })
-        .getByRole('button', { name: 'Add to case' })
-        .click();
+      // On an upright phone "Add to case" is behind the bar's "More controls" (PR 248).
+      const bar = page.getByRole('toolbar', { name: 'Controls of Gate' });
+      await openMoreControls(bar);
+      await bar.getByRole('button', { name: 'Add to case' }).click();
+      await expect(page.getByRole('group', { name: 'Clip' })).toBeVisible();
+      // The tray stays open after the press; Escape shuts it and keeps the clip.
+      const more = bar.getByRole('button', { name: 'More controls' });
+      if ((await more.count()) > 0 && (await more.getAttribute('aria-expanded')) === 'true') {
+        await page.keyboard.press('Escape');
+        await expect(more).toHaveAttribute('aria-expanded', 'false');
+      }
     },
   },
   {
@@ -79,7 +95,19 @@ const EXTRA: readonly Screen[] = [
     ready: (page) => page.getByRole('dialog', { name: 'View options' }),
     opens: async (page) => {
       await page.goto('./#/live');
-      await page.getByRole('button', { name: 'View options' }).click();
+      // In the top bar; on a phone, a row of the Live header's "More Live options" menu (PR 244).
+      const button = page.getByRole('button', { name: 'View options' });
+      const more = page.getByRole('button', { name: 'More Live options' });
+      await expect(button.or(more).first()).toBeVisible();
+      if (await more.isVisible()) {
+        await more.click();
+        await page
+          .getByRole('dialog', { name: 'More Live options' })
+          .getByRole('button', { name: 'View options' })
+          .click();
+      } else {
+        await button.click();
+      }
     },
   },
 ];
@@ -109,6 +137,11 @@ for (const theme of ['light', 'dark'] as const) {
                   .first()
               : screen.ready(page);
           await expect(ready).toBeVisible({ timeout: 20_000 });
+          // The grid's scale (in view from 600 px) marks every camera's alerts, with a fold of
+          // them at its end (PR 253): measured once the marks are in, never before.
+          if (size.width >= 600 && GRID_SCALE.has(screen.hash)) {
+            await expect(page.locator('[data-event-mark][data-count]').first()).toBeAttached();
+          }
           await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
           // Let the entrance transitions end before the boxes are measured.
           await page.evaluate(() => document.fonts.ready);

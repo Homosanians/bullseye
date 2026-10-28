@@ -23,10 +23,11 @@ import type { ZoneClock } from '../zoneClock';
 import { nameOf, namesEach, type CameraNaming } from './cameraNaming';
 import styles from './eventMarks.module.css';
 import { foldMarks, type FoldedMark } from './foldMarks';
+import { MARK_TARGET_PX } from './markSize';
 import { ScrollerPopover } from './ScrollerPopover';
 
 /** The hit area of a mark: the least size of a target. */
-const HIT_PX = 44;
+const HIT_PX = MARK_TARGET_PX;
 
 /** "Motion, Tamper, Person": the kinds a fold holds, each once. Every mark is the camera's. */
 function foldWords(events: readonly BoxEventModel[]): string {

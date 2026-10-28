@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { MARK_TARGET_PX } from '../src/screens/timeline/markSize';
 
 /**
  * One flaw the sweep found. `check` says which rule, `where` names the elements (tag, class and
@@ -10,12 +11,43 @@ export interface Flaw {
   detail: string;
 }
 
+/** `--size-list-row` in tokens.css with a mouse: a CheckboxTree column's width. */
+const LIST_ROW_PX = 28;
+
 /**
  * Intended exceptions to the sweep, each with its reason. Prefer `data-overlay` on the element
  * in the source (it covers the element and everything inside it); an entry here is for a thing
- * the source cannot mark. `match` is tested against the flaw's `where`.
+ * the source cannot mark. `match` is tested against the flaw's `where`, and `maxPx` bounds the
+ * distance in its `detail`: a flaw that goes further is still one.
  */
-export const SWEEP_ALLOW: readonly { check: Flaw['check']; match: RegExp; why: string }[] = [];
+export const SWEEP_ALLOW: readonly {
+  check: Flaw['check'];
+  match: RegExp;
+  maxPx: number;
+  why: string;
+}[] = [
+  {
+    maxPx: LIST_ROW_PX / 2,
+    // PR 235 (af2495fb): a CheckboxTree header wider than its column, such as "Alert (i)" on
+    // Recording > Events, spills evenly over both sides of it, centred on the boxes. A
+    // `data-overlay` would also drop the overlap check on the header text; this entry keeps it.
+    check: 'outside parent',
+    match: /^span\.\S*headLabel\S* .* in span\.\S*cell\S* /,
+    why: 'A tree column header spills over its column on purpose (CheckboxTree.module.css).',
+  },
+  {
+    // An event that began before the scale shows waits at its end, its invisible 44 px target
+    // centred on the edge (EventMarks.test, "waits at the end of the scale"). The layer clips the
+    // target, never the 18 px pill. PR 253 (0761d775) made it common: the grid's cameras' open
+    // alerts fold there.
+    // Centred on the edge, it leaves the layer by half its target less the scale's inset: never
+    // more than half a target.
+    check: 'escape',
+    match: /^button\.\S*mark\S* .* in div\.\S*layer\S* /,
+    maxPx: MARK_TARGET_PX / 2,
+    why: 'A timeline mark at the scale’s end is centred on the edge on purpose (EventMarks.tsx).',
+  },
+];
 
 /**
  * Looks for layout flaws on the screen that shows, in the page:
@@ -322,6 +354,12 @@ export async function findFlaws(page: Page): Promise<Flaw[]> {
     return flaws;
   });
   return found.filter(
-    (flaw) => !SWEEP_ALLOW.some((a) => a.check === flaw.check && a.match.test(flaw.where)),
+    (flaw) =>
+      !SWEEP_ALLOW.some(
+        (a) =>
+          a.check === flaw.check &&
+          a.match.test(flaw.where) &&
+          Number.parseFloat(flaw.detail) <= a.maxPx,
+      ),
   );
 }
