@@ -73,7 +73,7 @@ public sealed partial class PtzService
             await CleanUpAsync(id, ptz, facts, notes, cleanup.Token).ConfigureAwait(false);
         }
 
-        PtzCapabilities decided = PtzSelfTestDecision.Decide(facts.ToFacts(node.HomeSupported), time.GetUtcNow()) with { Node = nodeFacts, HomePosition = facts.HomePosition };
+        PtzCapabilities decided = PtzSelfTestDecision.Decide(facts.ToFacts(node.HomeSupported), time.GetUtcNow()) with { Node = nodeFacts, NodeReadAt = time.GetUtcNow(), HomePosition = facts.HomePosition };
         if (facts.Overwrote)
         {
             notes.Add("The camera saved the test preset over one that was already there, and that preset now points at the place the test used. Nothing else of yours was touched. Do not save presets on this camera from Bullseye.");

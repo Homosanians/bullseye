@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -19,7 +20,7 @@ namespace Bullseye.Tests.Unit.ControlHost;
 /// A lost client never leaves a camera moving; a stop is the camera's last word; the self-test keeps what it learned; the box's own move home
 /// gives way; reads are coalesced; sessions are swept (fix round 1 of Task 65). The camera's side is recorded, and faults can be put into it.
 /// </summary>
-public class PtzSafetyTests
+public class PtzSafetyTests(Xunit.Abstractions.ITestOutputHelper output)
 {
     private const string Base = "api/v1/devices/gate/ptz/";
 
@@ -572,6 +573,164 @@ public class PtzSafetyTests
         using HttpResponseMessage fourth = await rig.Client.GetAsync(Base + "presets");
         Assert.True(rig.Camera.Count("GetPresets") >= 3);
         Assert.Contains("Front door", await fourth.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+    }
+
+    // ---- what a camera's node lists is kept, so the controls show at once
+
+    /// <summary>How long each request of the slow camera takes to be answered: a tested camera takes about this.</summary>
+    private static readonly TimeSpan SlowCall = TimeSpan.FromMilliseconds(400);
+
+    private static async Task<string> CapabilitiesTextAsync(Rig rig)
+    {
+        using HttpResponseMessage response = await rig.Client.GetAsync(Base + "capabilities");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return await response.Content.ReadAsStringAsync();
+    }
+
+    [Fact]
+    public async Task Opening_the_view_again_after_the_cameras_session_is_gone_answers_from_what_was_read_without_waiting_for_the_camera()
+    {
+        var tape = new Tape { Hang = _ => Task.Delay(SlowCall) };
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull, tape);
+        var clock = Stopwatch.StartNew();
+        string first = await CapabilitiesTextAsync(rig);
+        TimeSpan cold = clock.Elapsed;
+        int calls = tape.Bodies.Count;
+
+        // An idle hour later: the session and what its opening found are gone (the owner's case: the controls came 5 to 10 seconds after the picture).
+        // Every request to the camera is now held until the end of the test: a read that waited for it would not answer.
+        rig.Host.Services.GetRequiredService<PtzSessions>().Invalidate("gate");
+        var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        tape.Hang = _ => held.Task;
+        clock.Restart();
+        string second = await CapabilitiesTextAsync(rig).WaitAsync(TimeSpan.FromSeconds(5));
+        TimeSpan again = clock.Elapsed;
+        held.SetResult();
+
+        output.WriteLine($"First read: {cold.TotalMilliseconds:F0} ms ({calls} camera requests at {SlowCall.TotalMilliseconds:F0} ms). Read after the session was gone: {again.TotalMilliseconds:F0} ms.");
+        Assert.Equal(first, second);
+        Assert.NotNull(rig.Host.Services.GetRequiredService<PtzStore>().Capabilities("gate")!.NodeReadAt);
+    }
+
+    private static PtzCapabilities WrongNode(PtzCapabilities record, Rig rig) => record with
+    {
+        // Facts the simulated camera does not have (it zooms, and holds more than one preset), read long ago.
+        Node = new PtzNodeFacts { ContinuousPanTilt = true, MaxPresets = 1 },
+        NodeReadAt = rig.Host.Time.GetUtcNow() - TimeSpan.FromDays(30),
+    };
+
+    private static int Refreshes(Rig rig) =>
+        rig.Host.Logs.Text.Split('\n').Count(line => line.Contains("read again in the background (has PTZ", StringComparison.Ordinal));
+
+    [Fact]
+    public async Task A_node_read_long_ago_is_read_again_once_in_the_background_and_the_next_read_shows_it()
+    {
+        var tape = new Tape();
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull, tape);
+        PtzStore store = rig.Host.Services.GetRequiredService<PtzStore>();
+        store.SaveCapabilities("gate", WrongNode(PtzCapabilities.Untested, rig));
+        var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        tape.Hang = _ => held.Task;
+
+        // Two openings of the view while the camera is slow: both are answered at once, from what is kept.
+        using JsonDocument first = JsonDocument.Parse(await CapabilitiesTextAsync(rig).WaitAsync(TimeSpan.FromSeconds(5)));
+        using JsonDocument second = JsonDocument.Parse(await CapabilitiesTextAsync(rig).WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.False(first.RootElement.GetProperty("offer").GetProperty("zoom").GetBoolean());
+        Assert.False(second.RootElement.GetProperty("offer").GetProperty("zoom").GetBoolean());
+
+        held.SetResult();
+        await WaitForAsync(() => store.Capabilities("gate")!.Node!.MaxPresets != 1, "the node was not read again");
+        await WaitForAsync(() => Refreshes(rig) == 1, "the read again was not logged");
+        using JsonDocument third = JsonDocument.Parse(await CapabilitiesTextAsync(rig));
+
+        Assert.True(third.RootElement.GetProperty("offer").GetProperty("zoom").GetBoolean());
+        Assert.Equal(rig.Host.Time.GetUtcNow(), store.Capabilities("gate")!.NodeReadAt);
+        await Task.Delay(100);
+        Assert.Equal(1, Refreshes(rig));
+        output.WriteLine($"Camera requests: {string.Join(", ", tape.Calls)}");
+    }
+
+    [Fact]
+    public async Task Reading_a_tested_cameras_node_again_changes_its_node_and_never_its_test_results()
+    {
+        var tape = new Tape();
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull, tape);
+        PtzStore store = rig.Host.Services.GetRequiredService<PtzStore>();
+        PtzCapabilities tested = new PtzCapabilities
+        {
+            CanMove = true,
+            CanReportPosition = true,
+            TestedAt = rig.Host.Time.GetUtcNow() - TimeSpan.FromDays(40),
+            Reasons = new Dictionary<string, string>(StringComparer.Ordinal) { ["canSavePreset"] = "Saving a preset was not tried." },
+            LeftoverTestPreset = "7",
+        };
+        store.SaveCapabilities("gate", WrongNode(tested, rig));
+
+        await CapabilitiesTextAsync(rig);
+        await WaitForAsync(() => store.Capabilities("gate")!.Node!.MaxPresets != 1, "the node was not read again");
+
+        PtzCapabilities after = store.Capabilities("gate")!;
+        Assert.Equal(tested.TestedAt, after.TestedAt);
+        Assert.Equal((tested.CanMove, tested.CanReportPosition, tested.CanAbsolute, tested.CanSavePreset, tested.CanRemovePreset, tested.HomeWorks), (after.CanMove, after.CanReportPosition, after.CanAbsolute, after.CanSavePreset, after.CanRemovePreset, after.HomeWorks));
+        Assert.Equal(tested.Reasons, after.Reasons);
+        Assert.Equal("7", after.LeftoverTestPreset);
+        Assert.True(after.Node!.ContinuousZoom);
+    }
+
+    [Fact]
+    public async Task A_node_read_lately_is_not_read_again()
+    {
+        var tape = new Tape();
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull, tape);
+        PtzStore store = rig.Host.Services.GetRequiredService<PtzStore>();
+        store.SaveCapabilities("gate", WrongNode(PtzCapabilities.Untested, rig) with { NodeReadAt = rig.Host.Time.GetUtcNow() - TimeSpan.FromDays(1) });
+
+        await CapabilitiesTextAsync(rig);
+        await Task.Delay(200);
+
+        Assert.Equal(1, store.Capabilities("gate")!.Node!.MaxPresets);
+        Assert.Equal(0, Refreshes(rig));
+    }
+
+    [Fact]
+    public async Task A_read_again_that_the_camera_fails_is_caught_and_the_view_is_still_answered_from_what_is_kept()
+    {
+        var tape = new Tape { Fail = _ => true };
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull, tape);
+        PtzStore store = rig.Host.Services.GetRequiredService<PtzStore>();
+        store.SaveCapabilities("gate", WrongNode(PtzCapabilities.Untested, rig));
+
+        await CapabilitiesTextAsync(rig);
+        await WaitForAsync(() => rig.Host.Logs.Text.Contains("could not be read again in the background", StringComparison.Ordinal), "the failed read again was not logged");
+        using JsonDocument next = JsonDocument.Parse(await CapabilitiesTextAsync(rig));
+
+        Assert.True(next.RootElement.GetProperty("hasPtz").GetBoolean());
+        Assert.False(next.RootElement.GetProperty("offer").GetProperty("zoom").GetBoolean());
+        Assert.Equal(1, store.Capabilities("gate")!.Node!.MaxPresets);
+        Assert.Equal(0, Refreshes(rig));
+    }
+
+    [Fact]
+    public async Task A_test_result_saved_after_the_read_again_looked_at_the_record_is_kept_when_the_node_is_written()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
+        PtzStore store = rig.Host.Services.GetRequiredService<PtzStore>();
+        store.SaveCapabilities("gate", WrongNode(PtzCapabilities.Untested, rig));
+
+        // The read again looks at the record (untested), then a self-test saves its result, then the read again writes the node it read.
+        PtzCapabilities seen = store.Capabilities("gate")!;
+        PtzCapabilities tested = PtzSelfTestDecision.Decide(new PtzSelfTestFacts { ContinuousAccepted = true, StatusReadable = true, PositionChangedAfterNudge = true }, rig.Host.Time.GetUtcNow());
+        store.SaveCapabilities("gate", tested with { Node = new PtzNodeFacts { ContinuousPanTilt = true, MaxPresets = 5 } });
+        var fresh = new PtzNodeFacts { ContinuousPanTilt = true, ContinuousZoom = true, MaxPresets = 8 };
+        Assert.True(store.SaveNode("gate", fresh, rig.Host.Time.GetUtcNow(), onlyIfMissing: false));
+
+        PtzCapabilities after = store.Capabilities("gate")!;
+        Assert.False(seen.Tested);
+        Assert.Equal(tested.TestedAt, after.TestedAt);
+        Assert.Equal((tested.CanMove, tested.CanReportPosition), (after.CanMove, after.CanReportPosition));
+        Assert.Equal(fresh, after.Node);
+        Assert.False(store.SaveNode("gate", new PtzNodeFacts(), rig.Host.Time.GetUtcNow(), onlyIfMissing: true));
+        Assert.False(store.SaveNode("nowhere", fresh, rig.Host.Time.GetUtcNow(), onlyIfMissing: false));
     }
 
     [Fact]

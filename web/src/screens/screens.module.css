@@ -2131,6 +2131,36 @@ a.cardStorage:hover {
 }
 
 /*
+ * A control-bar menu that lists named items (Presets) has the menu sizing of the design system (owner,
+ * 2026-10-28: the presets menu was too compact): rows of --size-menu-item with --space-3 at the sides,
+ * at least --size-menu-min wide, on the menu surface. A finger keeps its taller row. The list menu's own
+ * cap (20 rem) still holds. The speed and step menus keep the list menu's own rows.
+ */
+.menuGroup .presetMenu {
+  min-width: max(100%, var(--size-menu-min));
+  background: var(--color-surface-menu);
+}
+
+.presetMenu > li {
+  gap: var(--space-3);
+  min-height: var(--size-menu-item);
+  padding: 0 calc(var(--space-3) - var(--border-width));
+}
+
+@media (pointer: coarse) {
+  .presetMenu > li {
+    min-height: calc(var(--size-control) + var(--space-1));
+  }
+}
+
+/* An icon in a control-bar menu button: centred in the square box, as the bar's plain icon buttons are. */
+.stageIcon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/*
  * Buttons that show text (a step, a speed) have a width of their own, sized for the longest
  * label they take ("−10m", "0.25×"), so that nothing beside them moves when the label does.
  */
