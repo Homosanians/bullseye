@@ -372,6 +372,49 @@ test('at 1440 px the filters stay open beside the docked panel, and below 1230 p
   expect(await screen.findByRole('dialog', { name: 'Gate' })).toBeInTheDocument();
 });
 
+/** A window that can be resized: its media queries tell their listeners when they flip. */
+function resizableViewport(initial: number) {
+  let width = initial;
+  const listeners = new Set<() => void>();
+  vi.stubGlobal('matchMedia', (query: string) => {
+    const max = /max-width:\s*(\d+)px/.exec(query);
+    return {
+      get matches() {
+        return max ? width <= Number(max[1]) : false;
+      },
+      media: query,
+      addEventListener: (_: string, listener: () => void) => listeners.add(listener),
+      removeEventListener: (_: string, listener: () => void) => listeners.delete(listener),
+    };
+  });
+  return (next: number) => {
+    width = next;
+    act(() => {
+      for (const listener of [...listeners]) listener();
+    });
+  };
+}
+
+test('narrowing the window with the panel open folds the filters', async () => {
+  const resize = resizableViewport(1440);
+  const user = userEvent.setup();
+  renderDevices();
+  await user.click(within(await table()).getByRole('button', { name: 'Gate' }));
+  await screen.findByRole('complementary', { name: 'Gate' });
+  expect(screen.getByRole('button', { name: 'Hide filters' })).toBeInTheDocument();
+
+  resize(1280);
+  expect(screen.getByRole('complementary', { name: 'Gate' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Show filters' })).toHaveAttribute(
+    'aria-expanded',
+    'false',
+  );
+
+  // Wide again, the room is back, and so are the filters.
+  resize(1440);
+  expect(screen.getByRole('button', { name: 'Hide filters' })).toBeInTheDocument();
+});
+
 test('in the grid, the camera the panel shows lets go of its stream until the panel lets go', async () => {
   const user = userEvent.setup();
   renderDevices();

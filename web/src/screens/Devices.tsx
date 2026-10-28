@@ -251,18 +251,20 @@ export function Devices({
   const address = useMemo(() => parseDevicesPath(path), [path]);
   const openId = address.openId;
 
-  // The filter column folds by itself to make room for the docked panel below 1426 px, and
-  // unfolds when the panel closes, unless the person folded or unfolded it meanwhile.
+  // The filter column folds by itself to make room for the docked panel below 1426 px (when the
+  // panel opens there, or the window narrows to it with the panel open), and unfolds when that
+  // need goes (the panel closes, or the window widens or narrows past the docked widths), unless
+  // the person folded or unfolded it meanwhile.
   const foldsForPanel = dockable && foldToDock && openId !== null;
   const [filtersOpen, setFiltersOpen] = useState(!phone && !foldsForPanel);
   const [autoFolded, setAutoFolded] = useState(!phone && foldsForPanel);
-  const [seenOpenId, setSeenOpenId] = useState(openId);
-  if (openId !== seenOpenId) {
-    setSeenOpenId(openId);
-    if (seenOpenId === null && foldsForPanel && filtersOpen) {
+  const [seenFolds, setSeenFolds] = useState(foldsForPanel);
+  if (foldsForPanel !== seenFolds) {
+    setSeenFolds(foldsForPanel);
+    if (foldsForPanel && filtersOpen) {
       setFiltersOpen(false);
       setAutoFolded(true);
-    } else if (openId === null && autoFolded) {
+    } else if (!foldsForPanel && autoFolded) {
       setFiltersOpen(true);
       setAutoFolded(false);
     }
