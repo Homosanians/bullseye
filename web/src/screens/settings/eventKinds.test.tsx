@@ -17,6 +17,8 @@ import { MOTION_HELP } from './EventKindSettings';
 
 const MOTION = 'events.record.onvif_profile_t.motion';
 const TAMPER = 'events.record.onvif_profile_t.tamper';
+const INPUT = 'events.record.onvif_profile_t.io_input';
+const TOO_DARK = 'events.record.onvif_profile_t.vendor.VideoSource/ImageTooDark/ImagingService';
 
 function subscribe(onChange: () => void) {
   window.addEventListener('hashchange', onChange);
@@ -197,6 +199,90 @@ test('ticking a box and back is no change, and a kind no camera sent saves only 
   });
   // It did not alert, so the list is left alone.
   expect(lastValues(calls)).toEqual({ 'events.record.onvif_profile_t.audio_alarm': false });
+});
+
+test('input signal starts with Detect off by default, and ticking it saves on', async () => {
+  const user = userEvent.setup();
+  const { calls } = renderSettings();
+  const card = await eventsCard();
+
+  // Off by default, with no mark or reset: the value is the default's, not one stored here.
+  expect(box(card, 'Detect Input signal')).not.toBeChecked();
+  expect(box(card, 'Alert Input signal')).not.toBeChecked();
+  expect(
+    within(settingRow(card, 'Input signal')).queryByRole('button', { name: /^Use / }),
+  ).toBeNull();
+  expect(box(card, 'Detect all Camera alarms')).toHaveProperty('indeterminate', true);
+  expect(box(card, 'Detect Motion')).toBeChecked();
+  expect(box(card, 'Detect Tamper')).toBeChecked();
+
+  // Ticking and back is no change.
+  await user.click(box(card, 'Detect Input signal'));
+  await user.click(box(card, 'Detect Input signal'));
+  expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+
+  await user.click(box(card, 'Detect Input signal'));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(patches(calls)).toHaveLength(1);
+  });
+  expect(lastValues(calls)).toEqual({ [INPUT]: true });
+  await waitFor(() => {
+    expect(box(card, 'Detect Input signal')).toBeChecked();
+  });
+});
+
+test('Alert on input signal ticks its Detect on too', async () => {
+  const user = userEvent.setup();
+  const { calls } = renderSettings();
+  const card = await eventsCard();
+
+  await user.click(box(card, 'Alert Input signal'));
+  expect(box(card, 'Detect Input signal')).toBeChecked();
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(patches(calls)).toHaveLength(1);
+  });
+  const values = lastValues(calls);
+  expect(values[INPUT]).toBe(true);
+  expect(values['events.counted']).toContainEqual({ source: 'onvif_profile_t', kind: 'io_input' });
+});
+
+test('a vendor type the log holds that starts off shows unticked, from the default', async () => {
+  const mock = createMockControlPlane(Date.now());
+  const api = createApiClient({ fetch: mock.fetch });
+  // An event of it from before the update (when it was recorded), then its global value removed.
+  await api.updateSettings({ values: { [TOO_DARK]: true } });
+  expect(
+    mock.cameraSays({
+      id: 'too-dark-1',
+      source: 'onvif_profile_t',
+      kind: 'vendor.VideoSource/ImageTooDark/ImagingService',
+      cameraId: 'gate',
+      severity: 'info',
+      start: new Date(Date.now() - 60_000).toISOString(),
+      end: new Date(Date.now() - 56_000).toISOString(),
+      message: 'Gate: too dark',
+    }),
+  ).toBe(true);
+  await api.updateSettings({ inherit: [TOO_DARK] });
+  expect(
+    mock.cameraSays({
+      id: 'too-dark-2',
+      source: 'onvif_profile_t',
+      kind: 'vendor.VideoSource/ImageTooDark/ImagingService',
+      cameraId: 'gate',
+      severity: 'info',
+      start: new Date(Date.now() - 30_000).toISOString(),
+      end: new Date(Date.now() - 26_000).toISOString(),
+      message: 'Gate: too dark',
+    }),
+  ).toBe(false);
+
+  renderSettings(mock);
+  const card = await eventsCard();
+  const row = (await within(card).findAllByRole('checkbox', { name: /^Detect .*dark/i }))[0];
+  expect(row).not.toBeChecked();
 });
 
 test('a camera follows the global values until it overrides, and each reset goes back to them', async () => {
