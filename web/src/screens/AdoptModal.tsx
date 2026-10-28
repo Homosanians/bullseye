@@ -1622,7 +1622,7 @@ function TestStep({
             // The tile plays the adoption's preview socket and says in its own words what it is
             // doing, also when this browser cannot play the camera's codec: that never stops the
             // wizard, and Start recording stays as the test left it.
-            <div className={styles.wizardTile}>
+            <div>
               <LiveTile
                 deviceId={adoption.id}
                 name={adoption.camera.name}

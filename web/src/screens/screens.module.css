@@ -735,14 +735,13 @@
   }
 }
 
-/* ---------- Adoption wizard: test step (Task 32) ---------- */
-.wizardTile {
-  margin: var(--space-3) 0 0;
-}
-
+/*
+ * ---------- Adoption wizard: test step (Task 32) ----------
+ * The tile, the facts and the notes are one Group: the group sets the space between them.
+ */
 .factTable {
   width: 100%;
-  margin: var(--space-3) 0;
+  margin: 0;
   border-collapse: collapse;
   font-size: var(--font-size-sm);
 }
@@ -815,6 +814,16 @@
 /* A live region with nothing to say takes no room. */
 .wizardNote:empty {
   display: none;
+}
+
+/*
+ * In a step built from Groups (its body is .wizardBody) a note and an alert sit in a Group, and
+ * the group's gap sets the space: they keep no margins of their own there. The steps not yet
+ * built from Groups keep the margins above.
+ */
+.wizardBody .wizardNote,
+.wizardBody .alert {
+  margin: 0;
 }
 
 /* A camera's HTTPS certificate: what a person compares, on a filled box. */

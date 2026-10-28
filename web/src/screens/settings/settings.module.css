@@ -150,12 +150,23 @@
   color: var(--color-text-warning);
 }
 
-/* A field and its unit choice side by side, wrapping on a narrow column. */
+/*
+ * A field and its unit choice side by side, wrapping on a narrow column. They are one group, so a
+ * wrapped line sits --space-row under the first.
+ */
 .inline {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2) var(--space-3);
+  gap: var(--space-row) var(--space-3);
+}
+
+/* A control and the (i) after it: the label's gap to its icon (6 px), as Switch and Checkbox have it. */
+.withInfo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-row) var(--space-1-5);
 }
 
 /* ---------- Event types ---------- */
@@ -200,8 +211,11 @@
   min-width: 0;
 }
 
-.panelSection + .panelSection {
-  margin-top: var(--space-4);
+/* The panel's cards, one under the other in the page's card rhythm (16 px), with no margins. */
+.panelForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
 }
 
 /* In the 400 px panel the rows stack: label over control. */
@@ -366,20 +380,15 @@
   justify-content: flex-end;
 }
 
-/* The split between high and low quality: the caption, the bar, and the estimates under it. */
-.splitBlock {
+/*
+ * The split between high and low quality: the caption, the bar, and the estimates under it (or
+ * the estimate line, in a camera's compact form). One group: its parts are --space-row apart.
+ */
+.splitBlock,
+.splitCompact {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
-  width: 100%;
-  min-width: 0;
-}
-
-.splitBlock > .estimateLine {
-  margin: 0;
-}
-
-.splitCompact {
+  gap: var(--space-row);
   width: 100%;
   min-width: 0;
 }
@@ -445,13 +454,14 @@
 }
 
 .estimateLine {
-  margin: var(--space-1) 0 0;
+  margin: 0;
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
 }
 
+/* A group of its own between two rows: with the rows' 8 px padding, --space-group above and below. */
 .historyTable {
-  padding: var(--space-3) var(--space-5);
+  padding: calc(var(--space-group) - var(--space-2)) var(--space-5);
 }
 
 .ownTag {

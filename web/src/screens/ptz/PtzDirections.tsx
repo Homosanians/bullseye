@@ -3,6 +3,7 @@ import { useApi } from '../../api/context';
 import type { Settings, SettingSource } from '../../api/types';
 import { Button } from '../../components/Button';
 import { Collapsible } from '../../components/Collapsible';
+import { Group, Groups } from '../../components/Grouping';
 import { Status } from '../../components/Status';
 import { Switch } from '../../components/Switch';
 import { describeError } from '../errors';
@@ -126,54 +127,59 @@ export function PtzDirections({ control }: { control: PtzControl }) {
   if (axes === null) return null;
   return (
     <Collapsible title="Controls go the wrong way?" className={styles.ptzDirections}>
-      <p className={styles.ptzHint}>
-        Some cameras turn the wrong way. Press a test button, watch the camera, and turn on the
-        switch that fits. This is saved for this camera only.
-      </p>
-      <div className={styles.ptzDirectionTests} role="group" aria-label="Test the directions">
-        {TESTS.map((which) => (
-          <Button
-            key={which.name}
-            disabled={blocked || pending || !offer?.nudge}
-            onClick={() => {
-              test(which);
-            }}
-          >
-            Test: press {which.name}
-          </Button>
-        ))}
-      </div>
-      <ul className={styles.ptzAxisList}>
-        {AXIS_SETTINGS.map((setting) => {
-          const axis = axes[setting.path];
-          return (
-            <li key={setting.path} className={styles.ptzAxisRow}>
-              <Switch
-                label={setting.label}
-                checked={axis.value}
-                disabled={pending}
-                onChange={(next) => {
-                  change(setting.path, next);
+      {/* Groups: the tests with what they are for, each switch with its note, then the result. */}
+      <Groups>
+        <Group>
+          <p className={styles.ptzHint}>
+            Some cameras turn the wrong way. Press a test button, watch the camera, and turn on the
+            switch that fits. This is saved for this camera only.
+          </p>
+          <div className={styles.ptzDirectionTests} role="group" aria-label="Test the directions">
+            {TESTS.map((which) => (
+              <Button
+                key={which.name}
+                disabled={blocked || pending || !offer?.nudge}
+                onClick={() => {
+                  test(which);
                 }}
-              />
-              <span className={styles.ptzHint}>{setting.hint}</span>
-              {axis.source === 'camera' && (
-                <Button
-                  variant="link"
+              >
+                Test: press {which.name}
+              </Button>
+            ))}
+          </div>
+        </Group>
+        <ul className={styles.ptzAxisList}>
+          {AXIS_SETTINGS.map((setting) => {
+            const axis = axes[setting.path];
+            return (
+              <li key={setting.path} className={styles.ptzAxisRow}>
+                <Switch
+                  label={setting.label}
+                  checked={axis.value}
                   disabled={pending}
-                  aria-label={`Use the global value for ${setting.label}`}
-                  onClick={() => {
-                    change(setting.path, 'global');
+                  onChange={(next) => {
+                    change(setting.path, next);
                   }}
-                >
-                  Use the global value
-                </Button>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-      <Status className={styles.ptzResult}>{message}</Status>
+                />
+                <span className={styles.ptzHint}>{setting.hint}</span>
+                {axis.source === 'camera' && (
+                  <Button
+                    variant="link"
+                    disabled={pending}
+                    aria-label={`Use the global value for ${setting.label}`}
+                    onClick={() => {
+                      change(setting.path, 'global');
+                    }}
+                  >
+                    Use the global value
+                  </Button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+        <Status className={styles.ptzResult}>{message}</Status>
+      </Groups>
     </Collapsible>
   );
 }

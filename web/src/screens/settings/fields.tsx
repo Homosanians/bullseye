@@ -277,7 +277,7 @@ export function ChoiceSetting({
               />
             );
           return after ? (
-            <div className={styles.inline}>
+            <div className={styles.withInfo}>
               {control}
               {after}
             </div>
