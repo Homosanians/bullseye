@@ -148,7 +148,7 @@ test('Change password is in the More sheet, a 44 px target that opens the dialog
   page,
 }) => {
   await page.goto('./#/live');
-  await page.getByRole('button', { name: 'More' }).tap();
+  await page.getByRole('button', { name: 'More', exact: true }).tap();
   const row = page.getByRole('dialog', { name: 'More' }).getByRole('button', {
     name: 'Change password',
   });
