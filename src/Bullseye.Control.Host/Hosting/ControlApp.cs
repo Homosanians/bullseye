@@ -775,7 +775,33 @@ public static class ControlApp
         X509Certificate2 certificate = serving.Certificate;
         string thumbprint = certificate.Thumbprint;
         DateTime notAfter = certificate.NotAfter.ToUniversalTime();
-        ControlLog.Certificate(logger, thumbprint, serving.Supplied ? "from BULLSEYE_TLS_CERT" : $"made by the server, {TlsSetup.FileName} in the key directory", notAfter);
+        if (serving.Authority is { } authority)
+        {
+            if (serving.Notes.ReplacedForeign)
+            {
+                ControlLog.CertificateReissued(logger, authority.Subject);
+            }
+
+            if (serving.Notes.AuthorityReplaced)
+            {
+                ControlLog.LocalAuthorityReplaced(logger, authority.Subject);
+            }
+
+            DateTime authorityEnds = authority.NotAfter.ToUniversalTime();
+            string fingerprint = LocalAuthority.Fingerprint(authority);
+            ControlLog.LocalAuthorityInUse(logger, authority.Subject, LocalAuthority.FileName, authorityEnds, fingerprint);
+            if (authorityEnds - app.Services.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime < LocalAuthority.WarnWithin)
+            {
+                ControlLog.LocalAuthorityEndsSoon(logger, authority.Subject, authorityEnds);
+            }
+        }
+
+        foreach (string leftOut in serving.Notes.LeftOut)
+        {
+            ControlLog.CertificateNameLeftOut(logger, leftOut);
+        }
+
+        ControlLog.Certificate(logger, thumbprint, serving.Supplied ? "from BULLSEYE_TLS_CERT" : $"made by the server, {TlsSetup.FileName} in the key directory, issued by its local CA ({LocalAuthority.FileName})", notAfter);
         if (serving.Supplied && TlsSetup.NeedsRenewal(certificate, app.Services.GetRequiredService<TimeProvider>().GetUtcNow()))
         {
             ControlLog.CertificateEndsSoon(logger, thumbprint, notAfter);

@@ -4,7 +4,10 @@ import { useApi } from '../../api/context';
 import type { NetworkCheck, NetworkFacts } from '../../api/types';
 import { StatusText } from '../../components/ActionLinks';
 import { Button } from '../../components/Button';
+import buttonStyles from '../../components/Button.module.css';
+import { cx } from '../../components/cx';
 import inputStyles from '../../components/TextInput.module.css';
+import { CertificateFacts } from '../CertificateFacts';
 import {
   SettingGroup,
   SettingNote,
@@ -20,6 +23,7 @@ import {
   HOST_NAME_INFO,
   HTTP_PORT_INFO,
   HTTPS_PORT_INFO,
+  PHONE_CERTIFICATE_INFO,
   PROXY_INFO,
   PUBLIC_ADDRESS_INFO,
   TRUSTED_PROXIES_INFO,
@@ -101,6 +105,35 @@ function InterfaceTable({ interfaces }: { interfaces: NetworkFacts['interfaces']
 }
 
 /**
+ * The server's local CA, which a phone installs to trust the server (push needs it): a Download
+ * link and the fingerprint to compare on the phone. The user's own certificate, or a proxy's,
+ * needs nothing installed from here.
+ */
+function PhoneCertificate({ facts }: { facts: NetworkFacts }) {
+  const api = useApi();
+  if (facts.certificate === 'own') {
+    return <span className={styles.fact}>Your own certificate is in use</span>;
+  }
+  if (facts.certificate === 'proxy') {
+    return <span className={styles.fact}>Your reverse proxy’s certificate is in use</span>;
+  }
+  if (facts.localCa === null) {
+    return <span className={styles.fact}>Made when the server first serves HTTPS</span>;
+  }
+  return (
+    <div className={styles.phoneCertificate}>
+      <a
+        className={cx(buttonStyles.button, buttonStyles.link, styles.touchLink)}
+        href={api.localCaUrl()}
+      >
+        Download
+      </a>
+      <CertificateFacts certificate={facts.localCa} />
+    </div>
+  );
+}
+
+/**
  * Network › This box, and How it is reached: read-only, each start setting naming its .env variable.
  * The rows are there before the facts come, with "…" for a value, so the page does not jump.
  */
@@ -169,6 +202,9 @@ export function NetworkFactsView({
         <Fact label="Certificate addresses" info={CERT_ADDRESSES_INFO}>
           {facts ? list(facts.certificateAddresses, 'None listed') : wait}
         </Fact>
+        <SettingRow label="Certificate for phones" info={PHONE_CERTIFICATE_INFO} labelFor="group">
+          {facts ? <PhoneCertificate facts={facts} /> : <span className={styles.fact}>{wait}</span>}
+        </SettingRow>
       </SettingGroup>
     </>
   );

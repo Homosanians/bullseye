@@ -58,7 +58,7 @@ public sealed record ControlOptions
     /// <summary><c>BULLSEYE_PUBLIC_HTTPS_PORT</c>: the HTTPS port the redirect names, which behind Docker's port mapping is not the one listened on. Default 443.</summary>
     public int PublicHttpsPort { get; init; } = 443;
 
-    /// <summary><c>BULLSEYE_TLS_CERT</c>: a PEM certificate of the user's own (with its chain after it, if any). Without it a self-signed one is made in the key directory.</summary>
+    /// <summary><c>BULLSEYE_TLS_CERT</c>: a PEM certificate of the user's own (with its chain after it, if any). Without it one is made in the key directory, issued by the server's local CA (<see cref="LocalAuthority"/>).</summary>
     public string? TlsCertificateFile { get; init; }
 
     /// <summary><c>BULLSEYE_TLS_KEY</c>: the PEM private key of <see cref="TlsCertificateFile"/>. Unset: the key is read from the certificate file.</summary>

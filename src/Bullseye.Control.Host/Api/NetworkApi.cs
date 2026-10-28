@@ -16,7 +16,7 @@ public static class NetworkApi
     {
         ArgumentNullException.ThrowIfNull(api);
 
-        api.MapGet("network", (ControlOptions options, SettingsStore settings) => Results.Ok(NetworkFacts.Read(options, settings)))
+        api.MapGet("network", (ControlOptions options, SettingsStore settings, IServiceProvider services) => Results.Ok(NetworkFacts.Read(options, settings, services.GetService<ServingCertificate>())))
         .WithName("GetNetwork").WithTags("Network")
         .RequireAccess(AccessAction.ChangeSystemSettings)
         .Produces<NetworkFactsModel>();
@@ -33,5 +33,30 @@ public static class NetworkApi
         .WithName("CheckNetwork").WithTags("Network")
         .RequireAccess(AccessAction.ChangeSystemSettings)
         .Produces<NetworkChecksModel>();
+
+        // The server's local CA as DER, for a phone to install: a phone opens it outside the app, with no session, and it is a
+        // public certificate (its key never leaves the key directory). Plain HTTP is sent to HTTPS like every route but a camera's
+        // notification. 404 when the server serves the user's own certificate, or none (behind a proxy).
+        api.MapGet("network/ca.crt", (HttpContext context) =>
+        {
+            if (context.RequestServices.GetService<ServingCertificate>()?.Authority is not { } authority)
+            {
+                return Problems.Missing("The server's own certificate authority");
+            }
+
+            // Inline, not attachment: iOS Safari then offers the configuration profile instead of saving the file to Files.
+            context.Response.Headers.ContentDisposition = $"inline; filename=\"{CaFileName}\"";
+            return Results.Bytes(authority.RawData, CaContentType);
+        })
+        .WithName("DownloadLocalCa").WithTags("Network")
+        .AllowWithoutSession()
+        .Produces(StatusCodes.Status200OK, contentType: CaContentType)
+        .ProducesProblem(StatusCodes.Status404NotFound);
     }
+
+    /// <summary>The media type phones open as a CA certificate to install.</summary>
+    public const string CaContentType = "application/x-x509-ca-cert";
+
+    /// <summary>The name the CA is saved under.</summary>
+    public const string CaFileName = "bullseye-ca.crt";
 }

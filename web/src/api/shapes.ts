@@ -1120,7 +1120,11 @@ export function isNetworkFacts(value: unknown): value is NetworkFacts {
     isStringArray(value.trustedProxies) &&
     isStringArray(value.hostnames) &&
     isStringArray(value.certificateAddresses) &&
-    isNullable(isString)(value.publicUrl)
+    isNullable(isString)(value.publicUrl) &&
+    (value.certificate === 'local' ||
+      value.certificate === 'own' ||
+      value.certificate === 'proxy') &&
+    isNullable(isCameraCertificate)(value.localCa)
   );
 }
 

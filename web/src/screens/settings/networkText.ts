@@ -44,5 +44,8 @@ export const HOSTNAMES_INFO = startTip(
 
 export const CERT_ADDRESSES_INFO = startTip(
   'BULLSEYE_CERT_ADDRESSES',
-  'The addresses put in the certificate Bullseye makes for itself.',
+  'The addresses put in the certificate Bullseye makes for itself. Only private addresses can be in it.',
 );
+
+export const PHONE_CERTIFICATE_INFO =
+  "Install this certificate on a phone so that it trusts this server: push notifications need it. On the phone, open /api/v1/network/ca.crt at the server's address without signing in, and install it only when the fingerprint the phone shows matches the one here (or the one the server logs at start). Bullseye made it for itself, for private addresses and local names (.local, .lan, .home.arpa, .internal); browsers refuse it for public sites, but some apps may not check, so keep the key directory private. It is local-ca.pfx there: back it up, or every phone has to install a new one.";
