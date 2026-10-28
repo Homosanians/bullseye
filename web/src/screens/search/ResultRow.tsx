@@ -10,6 +10,7 @@ import { useEventStill } from '../../search/useStill';
 import { formatClock } from '../../time/boxTime';
 import { liveHref } from '../liveAddress';
 import { useDismiss } from '../useDismiss';
+import { fitGrowth } from './growFit';
 import {
   preRollOf,
   accessOf,
@@ -173,6 +174,10 @@ export function ResultRow({ hit, cameraName, onOpen, tag, fresh = false }: Resul
   const open = () => {
     onOpen(hit);
   };
+  // The picture is fitted to the list's visible box before it grows (see ResultCard).
+  const fit = (body: HTMLElement) => {
+    fitGrowth(body.querySelector<HTMLElement>('[data-still="picture"]'));
+  };
   return (
     <li
       className={cx(styles.row, fresh && styles.fresh)}
@@ -185,7 +190,20 @@ export function ResultRow({ hit, cameraName, onOpen, tag, fresh = false }: Resul
           <Facts hit={hit} cameraName={cameraName} access={access} tag={tag} />
         </div>
       ) : (
-        <button type="button" className={styles.rowBody} onClick={open}>
+        <button
+          type="button"
+          className={styles.rowBody}
+          onClick={open}
+          onPointerEnter={(pointer) => {
+            fit(pointer.currentTarget);
+          }}
+          onFocus={(focus) => {
+            const body = focus.currentTarget;
+            requestAnimationFrame(() => {
+              fit(body);
+            });
+          }}
+        >
           <Slot hit={hit} access={access} cameraName={cameraName} />
           <Facts hit={hit} cameraName={cameraName} access={access} tag={tag} />
         </button>

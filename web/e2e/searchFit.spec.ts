@@ -124,3 +124,83 @@ for (const size of [
     });
   });
 }
+
+/** The box of a result's picture and of the list's visible box, and whether the list scrolls sideways. */
+async function measureGrowth(picture: Locator) {
+  return picture.evaluate((node) => {
+    let list = node.parentElement;
+    while (list && !/auto|scroll/.test(getComputedStyle(list).overflowY)) list = list.parentElement;
+    if (!list) throw new Error('no scrolling list');
+    const box = node.getBoundingClientRect();
+    const room = list.getBoundingClientRect();
+    return {
+      width: box.width,
+      inside:
+        box.left >= room.left + list.clientLeft - 1 &&
+        box.top >= room.top + list.clientTop - 1 &&
+        box.right <= room.left + list.clientLeft + list.clientWidth + 1 &&
+        box.bottom <= room.top + list.clientTop + list.clientHeight + 1,
+      sideways: list.scrollWidth - list.clientWidth,
+      height: list.scrollHeight,
+    };
+  });
+}
+
+/** Hovers a picture: it grows, stays inside the list's visible box and makes nothing scroll. */
+async function expectGrowsInside(page: Page, picture: Locator, where: string) {
+  const before = await measureGrowth(picture);
+  await picture.hover();
+  await expect
+    .poll(async () => (await measureGrowth(picture)).width, { message: `${where} grows` })
+    .toBeGreaterThan(before.width * 1.1);
+  // Once the transition has ended: two reads in a row agree.
+  let grown = await measureGrowth(picture);
+  await expect
+    .poll(async () => {
+      const next = await measureGrowth(picture);
+      const steady = Math.abs(next.width - grown.width) < 0.5;
+      grown = next;
+      return steady;
+    })
+    .toBe(true);
+  expect(grown.inside, `${where} stays inside the list`).toBe(true);
+  expect(grown.sideways, `${where} makes the list scroll sideways`).toBeLessThanOrEqual(0);
+  expect(grown.height, `${where} makes the list longer`).toBe(before.height);
+  await expectNoSidewaysScroll(page, where);
+  await page.mouse.move(0, 0);
+  await expect.poll(async () => (await measureGrowth(picture)).width).toBeCloseTo(before.width, 0);
+}
+
+test.describe('at 1280 px with a mouse', () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test('a result picture under the pointer grows and stays inside the list', async ({ page }) => {
+    await page.clock.setFixedTime(NOW);
+    await page.goto('./#/search');
+    const region = page.getByRole('region', { name: 'Search' });
+    const cards = region.locator('section[aria-label] > ul > li');
+    await expect(cards.locator('[data-still="picture"] img').first()).toBeVisible();
+
+    // The last card of the first row: at the right edge of the list.
+    const edge = await cards.evaluateAll((items) => {
+      const firstTop = Math.round(items[0]?.getBoundingClientRect().top ?? 0);
+      let last = 0;
+      items.forEach((item, at) => {
+        if (Math.round(item.getBoundingClientRect().top) === firstTop) last = at;
+      });
+      return last;
+    });
+    expect(edge, 'the grid has more than one column').toBeGreaterThan(0);
+    const card = cards.nth(edge);
+    await expect(card.locator('[data-still="picture"] img')).toBeVisible();
+    await expectGrowsInside(page, card.locator('[class*="cardPicture"]'), 'the edge card');
+
+    // The rows of the list.
+    await region
+      .locator('label', { has: page.getByRole('radio', { name: 'List', exact: true }) })
+      .click();
+    const row = region.locator('li[data-event-id] [data-still="picture"]').first();
+    await expect(row.locator('img')).toBeVisible();
+    await expectGrowsInside(page, row, 'the first row');
+  });
+});
