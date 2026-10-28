@@ -297,6 +297,39 @@ describe('the results', () => {
     expect(days).toHaveValue(7);
   });
 
+  test('a value-only search result stays after Save', async () => {
+    const user = userEvent.setup();
+    window.location.hash = '#/settings?q=30';
+    const { calls } = renderSettings(undefined, undefined, 'days');
+    const patches = () => calls.filter((call) => call.startsWith('PATCH api/v1/settings')).length;
+    const totalDays = async () =>
+      within(await results()).getByRole('spinbutton', { name: 'Total days' });
+    const setTotalDays = async (days: number) => {
+      const saved = patches();
+      await user.clear(await totalDays());
+      await user.type(await totalDays(), String(days));
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => {
+        expect(patches()).toBe(saved + 1);
+      });
+    };
+    // A value no other row holds, so only the value finds the card.
+    await setTotalDays(47);
+    await user.clear(field());
+    await user.type(field(), '47');
+    const place = 'Storage & Retention › Retention › How long footage is kept';
+    const shown = async () =>
+      (await cards()).map((card) => card.querySelector('[data-search-result]')?.textContent);
+    await waitFor(async () => {
+      expect(await shown()).toEqual([place]);
+    });
+
+    await setTotalDays(8);
+
+    expect(await shown()).toEqual([place]);
+    expect(await totalDays()).toHaveValue(8);
+  });
+
   test('Escape in an open (i) tip of a result closes the tip, not the search', async () => {
     const user = userEvent.setup();
     window.location.hash = '#/settings?q=locked';

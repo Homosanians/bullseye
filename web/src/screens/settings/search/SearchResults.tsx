@@ -42,7 +42,7 @@ import {
 import { ActionResults } from './ActionResults';
 import { matchActions } from './actions';
 import { fromRussianLayout, markSegments, parseQuery, type Query } from './match';
-import { rankCards, type CardHit } from './rank';
+import { rankCards, type CardHit, type IndexedRow } from './rank';
 
 /** At most this many cards: past it, more words are the better help. */
 export const MAX_CARDS = 8;
@@ -88,7 +88,7 @@ export function useSettingsSearch(text: string, scope: SettingsScope): SettingsS
         : [],
     [loaded, stored, choice, isAdmin, paths],
   );
-  return useMemo(() => {
+  const fresh = useMemo(() => {
     const query = parseQuery(text);
     const hits = rankCards(index, query, MAX_CARDS);
     const latin = hits.length === 0 ? fromRussianLayout(text) : null;
@@ -101,6 +101,38 @@ export function useSettingsSearch(text: string, scope: SettingsScope): SettingsS
     }
     return { query, hits, searchedAs: null };
   }, [index, text]);
+
+  // The cards shown stay, in their order, until the query changes: a card found by its value
+  // (q=30) is not taken away when that value is saved as something else.
+  const [kept, setKept] = useState<{ text: string; search: SettingsSearch } | null>(null);
+  const search = useMemo(
+    () => (kept?.text === text ? keepShown(kept.search, fresh, index) : fresh),
+    [kept, text, fresh, index],
+  );
+  const cardsOf = (of: SettingsSearch) => of.hits.map((hit) => hit.card).join(',');
+  if (kept?.text !== text || cardsOf(kept.search) !== cardsOf(search)) {
+    setKept({ text, search });
+  }
+  return search;
+}
+
+/**
+ * The cards shown before, in their order, each with its new hit where it still matches, then the
+ * cards that match now and were not shown. A card that left the index (not the person's to see
+ * any more) goes.
+ */
+function keepShown(
+  shown: SettingsSearch,
+  fresh: SettingsSearch,
+  index: readonly IndexedRow<CardId>[],
+): SettingsSearch {
+  const now = new Map(fresh.hits.map((hit) => [hit.card, hit]));
+  const indexed = new Set(index.map((row) => row.card));
+  const before = shown.hits
+    .filter((hit) => indexed.has(hit.card))
+    .map((hit) => now.get(hit.card) ?? hit);
+  const added = fresh.hits.filter((hit) => !shown.hits.some((was) => was.card === hit.card));
+  return { ...fresh, hits: [...before, ...added] };
 }
 
 /** The settings paths of the rows in these cards: the rows that are in the page while searching. */
