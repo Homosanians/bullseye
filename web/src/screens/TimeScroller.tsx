@@ -582,6 +582,54 @@ const PILL_CLEAR_PX = 52;
  * reached), a press on it is never the scale's gesture, and it lies under the event marks and
  * clear of their column, so that a mark beside the gap stays tappable.
  */
+/** Where the playhead lies when it is off the visible part of the scale; null while it is on it. */
+export function playheadSide(
+  along: number,
+  length: number,
+  horizontal: boolean,
+): 'above' | 'below' | 'right' | 'left' | null {
+  if (along >= 0 && along <= length) return null;
+  // Along runs from the later end: the top of a standing scale, the right of one on its side.
+  if (horizontal) return along < 0 ? 'right' : 'left';
+  return along < 0 ? 'above' : 'below';
+}
+
+const SIDE_WORDS = { above: 'above', below: 'below', right: 'to the right', left: 'to the left' };
+const SIDE_ICONS = { above: ChevronUp, below: ChevronDown, right: ChevronRight, left: ChevronLeft };
+
+/**
+ * The playhead scrolled out of what the scale shows: a compact pill in its
+ * colour pinned at the edge it lies beyond, with a chevron its way and the playing time. A press
+ * (or Enter) glides the view back to it. It is over the scale, clear of the zoom and LIVE.
+ */
+function PlayheadPill({
+  side,
+  time,
+  onGo,
+}: {
+  side: 'above' | 'below' | 'right' | 'left';
+  time: string;
+  onGo: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className={styles.scrollerPlayheadAway}
+      data-side={side}
+      data-testid="playhead-away"
+      aria-label={`Playhead at ${time}, ${SIDE_WORDS[side]}. Go to playhead`}
+      onPointerDown={(event) => {
+        // Its own press: not a gesture of the scale under it.
+        event.stopPropagation();
+      }}
+      onClick={onGo}
+    >
+      <Icon icon={SIDE_ICONS[side]} size="sm" />
+      <span className={styles.scrollerPlayheadAwayTime}>{time}</span>
+    </button>
+  );
+}
+
 function GapChip({
   words,
   name,
@@ -1520,6 +1568,14 @@ export function TimeScroller({
 
   const playheadY = positionOf(at, view, height);
   const onScale = playheadY >= 0 && playheadY <= height;
+  /** The edge the playhead lies beyond when it is scrolled out of view. */
+  const away = playheadSide(playheadY, height, horizontal);
+  /** The off-screen playhead's pill: the view glides back to it, as the wheel glides. */
+  const goToPlayhead = () => {
+    stopMotion();
+    glideTo(clampTop(showMoment(view, at, now).topMs, now), live);
+    scale.current?.focus();
+  };
   // The moment is in a gap of the footage: a chip on the scale says where the nearest is. While a
   // range is selected the span's hatching says it.
   const gap =
@@ -1964,6 +2020,9 @@ export function TimeScroller({
                     (onJump ?? onPlayAt)?.(gap.to);
                   }}
                 />
+              )}
+              {away !== null && drag === null && !rangeOn && (
+                <PlayheadPill side={away} time={clock.clock(at)} onGo={goToPlayhead} />
               )}
               {range !== null && (
                 <RangeLayer

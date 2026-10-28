@@ -2720,6 +2720,98 @@ a.cardStorage:hover {
   white-space: nowrap;
 }
 
+/*
+ * The playhead scrolled out of view: a compact pill in its colour, pinned at
+ * the edge it lies beyond, over the scale (never over the zoom or LIVE, which are outside it). It
+ * fades and slides in from that edge; under reduced motion it only fades.
+ */
+.scrollerPlayheadAway {
+  position: absolute;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-0-5);
+  height: var(--size-badge);
+  padding: 0 var(--space-1-5) 0 var(--space-1);
+  border: 0;
+  border-radius: var(--radius-round);
+  background: var(--color-accent-fill);
+  box-shadow: var(--shadow-pill);
+  color: var(--color-text-on-accent);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--size-badge);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+  animation: playhead-away-in var(--motion-playhead-away) ease-out;
+}
+
+.scrollerPlayheadAway:focus-visible {
+  outline: var(--border-width) solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.scrollerPlayheadAway[data-side='above'] {
+  --away-from: translate(-50%, -4px);
+
+  top: var(--space-1);
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.scrollerPlayheadAway[data-side='below'] {
+  --away-from: translate(-50%, 4px);
+
+  bottom: var(--space-1);
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.scrollerPlayheadAway[data-side='right'] {
+  --away-from: translate(4px, -50%);
+
+  top: 50%;
+  right: var(--space-1);
+  transform: translateY(-50%);
+}
+
+.scrollerPlayheadAway[data-side='left'] {
+  --away-from: translate(-4px, -50%);
+
+  top: 50%;
+  left: var(--space-1);
+  transform: translateY(-50%);
+}
+
+@keyframes playhead-away-in {
+  from {
+    opacity: 0;
+    transform: var(--away-from);
+  }
+}
+
+@media (pointer: coarse) {
+  /* The pill stays compact; its target is a finger's. */
+  .scrollerPlayheadAway::before {
+    position: absolute;
+    inset: calc((var(--size-badge) - var(--size-list-row)) / 2) 0;
+    content: '';
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scrollerPlayheadAway {
+    animation-name: playhead-away-fade;
+  }
+}
+
+@keyframes playhead-away-fade {
+  from {
+    opacity: 0;
+  }
+}
+
 /* --- Phones, and the one-camera view stacked --- */
 
 @media (max-width: 599px) {

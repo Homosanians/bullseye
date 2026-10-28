@@ -447,6 +447,7 @@ Classes in `components.css`: `.groups` > `.section` (with `.section__title`) > `
 | `--scale-hover-grow` | 1.2 | How much a timeline mark's pill grows on hover, focus, or while its dialog is open. |
 | `--scale-picture-grow` | 1.8 | How much a timeline event picture grows on hover or focus, so it can be looked at closely. It grows away from the scale and stays within the strip's length. |
 | `--motion-sheet` | 200 ms | A phone sheet that slides up from the bottom edge and back down (the Live grid's Timeline sheet), with an `ease`. Under `prefers-reduced-motion` it appears and goes in one step. Not measured from references. |
+| `--motion-playhead-away` | 150 ms | Owner's request (2026-10-27): when the playhead is scrolled out of the visible part of the timeline, a compact pill in its colour, with a chevron its way and the playing time, fades and slides in at the edge it lies beyond (top or bottom, or right or left on a scale on its side). A press glides the view back. Under `prefers-reduced-motion` it fades without the slide. Its own token, not `--motion-switch-fade`, which is for pictures. Not measured from references. |
 
 ### Owner's rules: timeline marks
 
