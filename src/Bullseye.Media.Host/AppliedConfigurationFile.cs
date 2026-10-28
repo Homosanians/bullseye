@@ -113,7 +113,7 @@ public sealed class AppliedConfigurationFile
         }
 
         File.Move(temporary, _path, overwrite: true);
-        SyncDirectory(directory);
+        SyncDirectory(directory, _logger);
     }
 
     /// <summary>
@@ -121,7 +121,7 @@ public sealed class AppliedConfigurationFile
     /// bring the older file back. .NET cannot open a directory for this, so it is libc's <c>open</c> and <c>fsync</c>; a
     /// failure there is let be (the file itself is on the disk, and the older one is whole). Windows makes the move durable itself.
     /// </summary>
-    private void SyncDirectory(string directory)
+    internal static void SyncDirectory(string directory, ILogger? logger)
     {
         if (OperatingSystem.IsWindows())
         {
@@ -137,7 +137,7 @@ public sealed class AppliedConfigurationFile
                 _ = Native.Fsync(descriptor);
                 _ = Native.Close(descriptor);
             }
-            else if (_logger is { } logger)
+            else if (logger is not null)
             {
                 int error = Marshal.GetLastPInvokeError();
                 HostLog.DirectorySyncSkipped(logger, directory, "the directory could not be opened", error);
@@ -146,7 +146,7 @@ public sealed class AppliedConfigurationFile
         catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException)
         {
             // A libc without these: the save stands without it.
-            if (_logger is { } logger)
+            if (logger is not null)
             {
                 HostLog.DirectorySyncSkipped(logger, directory, "this system's C library has no open or fsync", 0);
             }

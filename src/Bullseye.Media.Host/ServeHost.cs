@@ -409,6 +409,14 @@ public static class ServeHost
                 HostLog.SavedConfigurationUnreadable(logger, file.FilePath);
             }
 
+            // Before the core is made, so the first retention pass (which needs the core) already keeps it.
+            var eventFootageFile = EventFootageFile.Beside(file, logger);
+            EventFootageSet eventFootage = eventFootageFile.Load(out bool eventFootageUnreadable);
+            if (eventFootageUnreadable)
+            {
+                HostLog.SavedEventFootageUnreadable(logger, eventFootageFile.FilePath);
+            }
+
             CoreConfiguration start = saved.Configuration ?? CoreConfiguration.Empty;
             string address = options.ListenAddress.ToString();
             HostLog.ServeStarting(logger, address, start.Version, start.Cameras.Count);
@@ -428,6 +436,7 @@ public static class ServeHost
                     Sessions = template.Sessions,
                     Index = services.GetRequiredService<SegmentIndex>(),
                     StartCameras = saved.Cameras,
+                    StartEventFootage = eventFootage,
                     LiveMemoryBytes = template.LiveMemoryBytes,
 
                     // The control plane's wizard checked each address; a name may resolve elsewhere since, so every connect is judged again.
