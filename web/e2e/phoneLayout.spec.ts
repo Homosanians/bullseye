@@ -216,6 +216,9 @@ for (const size of SIZES) {
       await expect(words).toBeVisible();
       const name = page.getByRole('heading', { level: 2, name: 'Gate' });
       const nameBox = await name.boundingBox();
+      // The heading has the focus (for a screen reader) but no ring: it is not a control.
+      await expect(name).toBeFocused();
+      expect(await name.evaluate((node) => getComputedStyle(node).outlineStyle)).toBe('none');
       const wordsBox = await words.boundingBox();
       const captionBox = await caption.boundingBox();
       if (!nameBox || !wordsBox || !captionBox) throw new Error('no boxes');

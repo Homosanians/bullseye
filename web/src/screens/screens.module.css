@@ -1278,12 +1278,15 @@
   white-space: nowrap;
 }
 
-.stageHeading:focus {
-  outline: none;
-}
-
+/*
+ * The heading takes the focus only from a script, when a view opens, so that a screen reader starts
+ * there (`tabIndex={-1}`: Tab never lands on it). It is not a control, so it shows no ring, even where
+ * the browser counts that focus as visible (a cold open of a deep link, a Home Screen app). The
+ * controls keep their own rings.
+ */
+.stageHeading:focus,
 .stageHeading:focus-visible {
-  outline: 2px solid var(--color-focus-ring);
+  outline: none;
 }
 
 /* Why the picture is not on the stream asked for: the third line of the label. */
