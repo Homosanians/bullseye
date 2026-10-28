@@ -75,6 +75,7 @@ public static class EventMessages
     public const string RenewAction = "http://docs.oasis-open.org/wsn/bw-2/SubscriptionManager/RenewRequest";
     public const string UnsubscribeAction = "http://docs.oasis-open.org/wsn/bw-2/SubscriptionManager/UnsubscribeRequest";
     public const string GetPropertiesAction = EventsWsdl + "/EventPortType/GetEventPropertiesRequest";
+    public const string SubscribeAction = "http://docs.oasis-open.org/wsn/bw-2/NotificationProducer/SubscribeRequest";
 
     /// <summary>Asks the device service for the address of the events service, for a camera that has no <c>GetServices</c>.</summary>
     public static string GetEventsCapabilities =>
@@ -85,6 +86,14 @@ public static class EventMessages
 
     public static string PullMessages(TimeSpan timeout, int limit) =>
         $"<PullMessages xmlns=\"{EventsWsdl}\"><Timeout>{Duration(timeout)}</Timeout><MessageLimit>{limit.ToString(CultureInfo.InvariantCulture)}</MessageLimit></PullMessages>";
+
+    /// <summary>A Basic Notification subscription: the camera posts its notifications to <paramref name="consumer"/>.</summary>
+    public static string Subscribe(Uri consumer, TimeSpan initialTermination)
+    {
+        ArgumentNullException.ThrowIfNull(consumer);
+        return $"<Subscribe xmlns=\"{Wsnt}\"><ConsumerReference><Address xmlns=\"{Addressing}\">{SecurityElement.Escape(consumer.AbsoluteUri)}</Address></ConsumerReference>"
+            + $"<InitialTerminationTime>{Duration(initialTermination)}</InitialTerminationTime></Subscribe>";
+    }
 
     public static string Renew(TimeSpan termination) =>
         $"<Renew xmlns=\"{Wsnt}\"><TerminationTime>{Duration(termination)}</TerminationTime></Renew>";

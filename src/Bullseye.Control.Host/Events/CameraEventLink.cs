@@ -37,6 +37,24 @@ public interface ICameraEventSession : IDisposable
 
     /// <summary>Opens a PullPoint subscription lasting <paramref name="termination"/> unless renewed. Null when the camera refuses PullPoint.</summary>
     Task<IEventPullPoint?> SubscribeAsync(TimeSpan termination, CancellationToken cancellation);
+
+    /// <summary>
+    /// Opens a Basic Notification subscription lasting <paramref name="termination"/> unless renewed: the camera posts to
+    /// <paramref name="consumer"/>. Null when the camera refuses it (a fault). A camera that offers none, by default.
+    /// </summary>
+    Task<IBasicSubscription?> SubscribeBasicAsync(Uri consumer, TimeSpan termination, CancellationToken cancellation) =>
+        Task.FromResult<IBasicSubscription?>(null);
+}
+
+/// <summary>One Basic Notification subscription, as the camera holds it: what the loop asks of it. Its notifications come by the route.</summary>
+public interface IBasicSubscription
+{
+    Task RenewAsync(TimeSpan termination, CancellationToken cancellation);
+
+    /// <summary>Asks for the state of every property again (Initialized messages), posted like any notification.</summary>
+    Task SynchronizeAsync(CancellationToken cancellation);
+
+    Task UnsubscribeAsync(CancellationToken cancellation);
 }
 
 /// <summary>
@@ -114,7 +132,28 @@ public sealed class OnvifCameraEvents(OnvifConnector connect, TimeProvider time,
             }
         }
 
+        public async Task<IBasicSubscription?> SubscribeBasicAsync(Uri consumer, TimeSpan termination, CancellationToken cancellation)
+        {
+            try
+            {
+                return new BasicSubscription(client, await client.SubscribeAsync(service, consumer, termination, cancellation).ConfigureAwait(false));
+            }
+            catch (OnvifException error) when (error.Failure is OnvifFailure.Fault or OnvifFailure.HttpStatus && !error.IsLoginRefused)
+            {
+                return null;
+            }
+        }
+
         public void Dispose() => http.Dispose();
+    }
+
+    private sealed class BasicSubscription(OnvifClient client, EventSubscription subscription) : IBasicSubscription
+    {
+        public Task RenewAsync(TimeSpan termination, CancellationToken cancellation) => client.RenewAsync(subscription, termination, cancellation);
+
+        public Task SynchronizeAsync(CancellationToken cancellation) => client.SynchronizeEventsAsync(subscription, cancellation);
+
+        public Task UnsubscribeAsync(CancellationToken cancellation) => client.UnsubscribeAsync(subscription, cancellation);
     }
 
     private sealed class PullPoint(OnvifClient client, EventSubscription subscription) : IEventPullPoint

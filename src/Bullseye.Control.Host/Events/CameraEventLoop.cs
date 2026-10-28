@@ -60,6 +60,12 @@ public sealed class CameraEventOptions
     /// <summary>The most event loops that run at once.</summary>
     public int MaxLoops { get; init; } = 64;
 
+    /// <summary>
+    /// How long after the synchronization point a Basic Notification subscription waits for the camera's first notification. None by then:
+    /// the camera cannot reach the box, and its path says so (Task 36).
+    /// </summary>
+    public TimeSpan FirstNotificationWithin { get; init; } = TimeSpan.FromMinutes(2);
+
     /// <summary>How often the time a camera was last heard is written to its open events (<see cref="CameraEventData.LastHeard"/>).</summary>
     public TimeSpan HeardEvery { get; init; } = TimeSpan.FromSeconds(30);
 
@@ -106,7 +112,8 @@ internal sealed class CameraEventLoop(
     Counter<long> received,
     Counter<long> dropped,
     CameraEventRecording recording,
-    Counter<long> notRecorded)
+    Counter<long> notRecorded,
+    BasicNotificationSubscriptions? basic = null)
 {
     // The most status property values a loop remembers; a camera that names a new property in every message cannot grow it without end.
     private const int MaxValues = 1024;
@@ -131,6 +138,12 @@ internal sealed class CameraEventLoop(
     // The value each status property (a topic the map does not name, sent as a property) is known to have, so that only a change is an event.
     private readonly Dictionary<(string Source, string Kind, string Key), string> _values = [];
     private TimeSpan _backoff = options.FirstBackoff;
+
+    // The path of the subscription in hand (pullpoint or basic), which a failure is shown on.
+    private string _path = "pullpoint";
+
+    // The route of the Basic Notification subscription in hand: where the camera is, and the box's address the camera was told to post to.
+    private CameraRoute? _route;
 
     // When a pull of this camera was last answered, in this run; and when that was last written to its open events.
     private DateTimeOffset? _heardAt;
@@ -202,7 +215,7 @@ internal sealed class CameraEventLoop(
                 }
 
                 string kind = Describe(failure, out string reason);
-                paths.Failed(camera.Id, reason);
+                paths.Failed(camera.Id, reason, _path);
                 EndLeftovers();
                 int retrySeconds = (int)Math.Ceiling(_backoff.TotalSeconds);
                 if (_failureLogged)
@@ -260,25 +273,58 @@ internal sealed class CameraEventLoop(
         }
     }
 
-    /// <returns>True when the camera refuses PullPoint and has never had one working: it is looked at again much later.</returns>
+    /// <returns>
+    /// True when the camera's events cannot be taken (it refuses PullPoint and Basic Notification, or Basic Notification cannot reach the box):
+    /// it is looked at again much later.
+    /// </returns>
     private async Task<bool> RunSessionAsync(ICameraEventSession session, CancellationToken stopping)
     {
         string vendor = map.VendorOf(session.Manufacturer);
+        _path = "pullpoint";
         IEventPullPoint? point = await LimitedAsync(options.CallLimit, token => session.SubscribeAsync(options.Termination, token), stopping).ConfigureAwait(false);
+        bool isBasic = false;
+        if (point is null && paths.WorkedBy(camera.Id) == "pullpoint")
+        {
+            // A camera that has had PullPoint working refused it for now (no room for another subscription, say): PullPoint is tried again
+            // after the wait. It is not moved to Basic Notification by one refusal.
+            throw new OnvifException("The camera refused a subscription.") { Failure = OnvifFailure.Fault };
+        }
+
         if (point is null)
         {
-            if (paths.EverWorked(camera.Id))
+            // No PullPoint: the camera is asked to post its notifications to the box instead (Basic Notification, Task 36).
+            (point, string? unavailable) = await SubscribeBasicAsync(session, stopping).ConfigureAwait(false);
+            if (point is null)
             {
-                throw new OnvifException("The camera refused a subscription.") { Failure = OnvifFailure.Fault };
+                if (unavailable is null && paths.EverWorked(camera.Id))
+                {
+                    throw new OnvifException("The camera refused a subscription.") { Failure = OnvifFailure.Fault };
+                }
+
+                if (unavailable == CameraEventPaths.BasicNeedsReachReason && paths.WorkedBy(camera.Id) == "basic")
+                {
+                    // A camera that has posted to the box before is failing, not without events: it is tried again after the wait.
+                    _path = "basic";
+                    throw new BasicUnreachableException();
+                }
+
+                await NoneForNowAsync(unavailable ?? "This camera does not offer PullPoint events", stopping).ConfigureAwait(false);
+                return true;
             }
 
-            const string Reason = "This camera does not offer PullPoint events";
-            paths.None(camera.Id, Reason);
-            EndLeftovers();
-            ControlLog.CameraEventsNone(logger, camera.Id, Reason, (int)options.RecheckNone.TotalHours);
-            await Task.Delay(options.RecheckNone, time, stopping).ConfigureAwait(false);
-            return true;
+            isBasic = true;
+            _path = "basic";
+            paths.Subscribing(camera.Id, _path);
         }
+
+        // A Basic Notification subscription is renewed at half its termination time; the loop's own pull waits stand in for its posts.
+        TimeSpan renewEvery = isBasic ? options.Termination / 2 : options.RenewEvery;
+
+        // Until a Basic Notification subscription has had its first post, it is not receiving, and it gets FirstNotificationWithin to have one.
+        bool posted = !isBasic;
+        DateTimeOffset firstBy = DateTimeOffset.MaxValue;
+        bool unreachable = false;
+        bool rerouted = false;
 
         DateTimeOffset subscribedAt = time.GetUtcNow();
         DateTimeOffset renewedAt = subscribedAt;
@@ -321,11 +367,25 @@ internal sealed class CameraEventLoop(
                 // A camera that does not know the call, or is slow with it, is still pulled from.
             }
 
+            if (isBasic)
+            {
+                firstBy = time.GetUtcNow() + options.FirstNotificationWithin;
+            }
+
             while (!stopping.IsCancellationRequested)
             {
                 DateTimeOffset now = time.GetUtcNow();
-                if (now - renewedAt >= options.RenewEvery)
+                if (now - renewedAt >= renewEvery)
                 {
+                    // A Basic Notification subscription follows the box's address: the route is looked up again at each renewal, and when the
+                    // box now reaches the camera from another address (or not at all), the subscription is made again with a new consumer and id.
+                    // Silence is no failure: a camera sends nothing when nothing happens.
+                    if (isBasic && !SameRoute(await FindRouteAsync(stopping).ConfigureAwait(false)))
+                    {
+                        rerouted = true;
+                        break;
+                    }
+
                     await LimitedAsync(options.CallLimit, async token =>
                     {
                         await point.RenewAsync(options.Termination, token).ConfigureAwait(false);
@@ -335,7 +395,12 @@ internal sealed class CameraEventLoop(
                 }
 
                 DateTimeOffset asked = time.GetUtcNow();
-                TimeSpan timeout = Shortest(options.PullTimeout, renewedAt + options.RenewEvery - asked);
+                TimeSpan timeout = Shortest(options.PullTimeout, renewedAt + renewEvery - asked);
+                if (!posted)
+                {
+                    timeout = Shortest(timeout, firstBy - asked);
+                }
+
                 if (_folder.NextEnd is { } nextEnd)
                 {
                     timeout = Shortest(timeout, nextEnd - asked);
@@ -360,13 +425,37 @@ internal sealed class CameraEventLoop(
                     ControlLog.CameraEventsPullHeld(logger, camera.Id, pulls, askedSeconds, heldSeconds, result.Notifications.Count);
                 }
 
+                if (!posted)
+                {
+                    if (result.Notifications.Count == 0 && result.Unreadable == 0)
+                    {
+                        if (arrival >= firstBy)
+                        {
+                            // Nothing came of the synchronization point: the camera cannot post to the address it was given.
+                            unreachable = true;
+                            break;
+                        }
+
+                        continue;
+                    }
+
+                    posted = true;
+                }
+
                 if (first)
                 {
                     first = false;
-                    ControlLog.CameraEventsSubscribed(logger, camera.Id);
+                    if (isBasic)
+                    {
+                        ControlLog.CameraEventsBasicSubscribed(logger, camera.Id);
+                    }
+                    else
+                    {
+                        ControlLog.CameraEventsSubscribed(logger, camera.Id);
+                    }
                 }
 
-                paths.Receiving(camera.Id);
+                paths.Receiving(camera.Id, _path);
                 _restartHandled = true;
                 if (_failureLogged)
                 {
@@ -441,7 +530,124 @@ internal sealed class CameraEventLoop(
             await UnsubscribeQuietlyAsync(point).ConfigureAwait(false);
         }
 
+        if (unreachable)
+        {
+            ControlLog.CameraEventsBasicUnheard(logger, camera.Id, (int)options.FirstNotificationWithin.TotalSeconds);
+            if (paths.WorkedBy(camera.Id) == "basic")
+            {
+                // It posted to the box before: failing, tried again after the wait, and the alert says so if it lasts.
+                throw new BasicUnreachableException();
+            }
+
+            await NoneForNowAsync(CameraEventPaths.BasicNeedsReachReason, stopping).ConfigureAwait(false);
+            return true;
+        }
+
+        if (rerouted)
+        {
+            ControlLog.CameraEventsBasicRerouted(logger, camera.Id);
+        }
+
         return false;
+    }
+
+    private bool SameRoute(CameraRoute? now) =>
+        now is not null && _route is not null && now.Camera.Equals(_route.Camera) && now.Local.Equals(_route.Local);
+
+    private async Task<CameraRoute?> FindRouteAsync(CancellationToken stopping)
+    {
+        if (basic is null || camera.DeviceService is not { } deviceService)
+        {
+            return null;
+        }
+
+        try
+        {
+            return await LimitedAsync(options.CallLimit, token => basic.FindRoute(deviceService, token), stopping).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!stopping.IsCancellationRequested)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>A camera that has posted to the box before cannot now: no route to it, or nothing came of a new subscription.</summary>
+    private sealed class BasicUnreachableException : Exception
+    {
+        public BasicUnreachableException()
+            : base("The camera cannot reach the box.")
+        {
+        }
+    }
+
+    // The camera's events cannot be taken now: its path says why, what an earlier run left open is ended, and it is looked at again much later.
+    private async Task NoneForNowAsync(string reason, CancellationToken stopping)
+    {
+        paths.None(camera.Id, reason);
+        EndLeftovers();
+        ControlLog.CameraEventsNone(logger, camera.Id, reason, (int)options.RecheckNone.TotalHours);
+        await Task.Delay(options.RecheckNone, time, stopping).ConfigureAwait(false);
+    }
+
+    // A Basic Notification subscription for a camera with no PullPoint (Task 36): a new id, the box's address on the camera's network and the
+    // plain-HTTP port make the consumer address the camera posts to. The point is null when there is none, with the reason the path shows, or
+    // with no reason when the camera refused it. The id lives as long as the subscription: it ends before the camera is asked to let go.
+    private async Task<(IEventPullPoint? Point, string? Unavailable)> SubscribeBasicAsync(ICameraEventSession session, CancellationToken stopping)
+    {
+        if (basic is null || camera.DeviceService is not { } deviceService)
+        {
+            // A watch made without Basic Notification takes none: the camera is one that refused PullPoint, as before Task 36.
+            return (null, null);
+        }
+
+        if (basic.HttpPort is not int port)
+        {
+            return (null, basic.BehindProxy ? CameraEventPaths.BasicBehindProxyReason : CameraEventPaths.BasicNeedsHttpReason);
+        }
+
+        CameraRoute? route = await FindRouteAsync(stopping).ConfigureAwait(false);
+        if (route is null)
+        {
+            return (null, CameraEventPaths.BasicNeedsReachReason);
+        }
+
+        _route = route;
+        BasicNotificationSubscription registration = basic.Register(camera.Id, route.Camera);
+        try
+        {
+            Uri consumer = registration.ConsumerAt(route.Local, port);
+            IBasicSubscription? subscription = await LimitedAsync(options.CallLimit, token => session.SubscribeBasicAsync(consumer, options.Termination, token), stopping).ConfigureAwait(false);
+            if (subscription is null)
+            {
+                registration.Dispose();
+                return (null, null);
+            }
+
+            return (new BasicPoint(subscription, registration, time), null);
+        }
+        catch
+        {
+            registration.Dispose();
+            throw;
+        }
+    }
+
+    // A Basic Notification subscription seen as a pull point: a pull waits for what the route put in its inbox.
+    private sealed class BasicPoint(IBasicSubscription subscription, BasicNotificationSubscription registration, TimeProvider time) : IEventPullPoint
+    {
+        public Task<PullMessagesResult> PullAsync(TimeSpan timeout, int limit, CancellationToken cancellation) =>
+            registration.PullAsync(timeout, limit, time, cancellation);
+
+        public Task RenewAsync(TimeSpan termination, CancellationToken cancellation) => subscription.RenewAsync(termination, cancellation);
+
+        public Task SynchronizeAsync(CancellationToken cancellation) => subscription.SynchronizeAsync(cancellation);
+
+        public Task UnsubscribeAsync(CancellationToken cancellation)
+        {
+            // The id ends first, so that it stops working whatever the camera answers.
+            registration.Dispose();
+            return subscription.UnsubscribeAsync(cancellation);
+        }
     }
 
     // Writes when the camera was last heard to each of its open events, except those left by an earlier run or subscription that this one
@@ -907,6 +1113,9 @@ internal sealed class CameraEventLoop(
             case OnvifException onvif:
                 reason = onvif.Failure == OnvifFailure.Unreachable ? "The camera does not answer." : "The camera refused or garbled a request.";
                 return onvif.Failure.ToString();
+            case BasicUnreachableException:
+                reason = CameraEventPaths.BasicNeedsReachReason;
+                return "unreachable from the camera";
             case OperationCanceledException:
                 reason = "The camera did not answer in time.";
                 return "timeout";

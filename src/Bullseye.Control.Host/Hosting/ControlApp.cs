@@ -135,7 +135,9 @@ public static class ControlApp
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>(),
             services.GetRequiredService<Meter>(),
-            services.GetRequiredService<CaseStore>()));
+            services.GetRequiredService<CaseStore>(),
+            services.GetRequiredService<EventStore>(),
+            services.GetRequiredService<IEventBus>()));
         builder.Services.AddHostedService(services => services.GetRequiredService<MediaLink>());
         // The video relay (Task 28): the tickets it hands the media core, signed with the key file the core checks them with.
         builder.Services.AddSingleton(services => new MediaTickets(
@@ -410,6 +412,13 @@ public static class ControlApp
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>()));
         builder.Services.AddSingleton<CameraEventsConnect>(services => services.GetRequiredService<OnvifCameraEvents>().OpenAsync);
+
+        // Basic Notification for a camera with no PullPoint (Task 36): cameras post to the plain-HTTP port, which takes them when the box is
+        // reached directly. Behind a proxy the plain port serves the proxy alone, so there is none.
+        builder.Services.AddSingleton(_ => new BasicNotificationSubscriptions(
+            () => options.Listen && !options.ProxyMode ? options.HttpPort : null,
+            BasicNotificationSubscriptions.FindRouteAsync,
+            behindProxy: options.ProxyMode));
         builder.Services.AddSingleton(services => new CameraEventWatch(
             services.GetRequiredService<CameraStore>(),
             services.GetRequiredService<OpenEvents>(),
@@ -422,12 +431,14 @@ public static class ControlApp
             services.GetRequiredService<ILoggerFactory>(),
             services.GetRequiredService<Meter>(),
             services.GetRequiredService<SettingsStore>(),
-            services.GetRequiredService<SeenKindStore>()));
+            services.GetRequiredService<SeenKindStore>(),
+            services.GetRequiredService<BasicNotificationSubscriptions>()));
         builder.Services.AddSingleton(services => new EventLogPurge(
             services.GetRequiredService<EventStore>(),
             services.GetRequiredService<SettingsStore>(),
             services.GetRequiredService<TimeProvider>(),
-            services.GetRequiredService<ILoggerFactory>()));
+            services.GetRequiredService<ILoggerFactory>(),
+            services.GetRequiredService<CameraStore>()));
         builder.Services.AddSingleton(services => new AuditLog(
             services.GetRequiredService<AuditStore>(),
             services.GetRequiredService<SettingsStore>(),
@@ -674,6 +685,7 @@ public static class ControlApp
         StreamStatsApi.Map(api);
         EventsApi.Map(api);
         CameraEventsApi.Map(api);
+        CameraNotifyApi.Map(api);
         LogsApi.Map(api);
         NotificationsApi.Map(api);
         MailApi.Map(api);

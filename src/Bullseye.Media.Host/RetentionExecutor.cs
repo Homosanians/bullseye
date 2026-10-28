@@ -44,8 +44,9 @@ public sealed class RetentionExecutorOptions
 }
 
 /// <summary>
-/// What protects footage beyond its days: counted events with their rolls, and clips locked by hand. Phase 1 has
-/// neither, so the host passes <see cref="None"/>; the seam is here so that the rules that hold for them are pinned now.
+/// What protects footage beyond its days: counted events with their rolls, and clips locked by hand. The host passes the
+/// event footage set the control plane sent (<see cref="MediaCore.EventFootage"/>, its rolls already applied) and the
+/// locked ranges of the configuration that runs, read afresh at each pass.
 /// </summary>
 public sealed record RetentionMarks(IReadOnlyList<RecordedEvent> Events, IReadOnlyList<LockedRange> Locked)
 {

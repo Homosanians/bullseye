@@ -31,6 +31,45 @@ public sealed class EventStoreTests
     }
 
     [Fact]
+    public void The_footage_rows_are_the_open_events_and_those_ending_at_or_after_the_bound_of_a_camera()
+    {
+        using var harness = new LogsHarness();
+        harness.Events.Insert(LogsHarness.Event(Id(0), T0, T0.AddMinutes(5), camera: "gate", source: "onvif_profile_t", kind: "motion"));
+        harness.Events.Insert(LogsHarness.Event(Id(1), T0.AddMinutes(1), T0.AddMinutes(10), camera: "gate"));
+        harness.Events.Insert(LogsHarness.Event(Id(2), T0.AddMinutes(2), T0.AddMinutes(30), camera: "yard"));
+        harness.Events.Insert(LogsHarness.Event(Id(3), T0.AddMinutes(3), null, camera: "yard"));
+        harness.Events.Insert(LogsHarness.Event(Id(4), T0.AddMinutes(4), null, camera: null, kind: SystemEventKinds.RecorderUnreachable));
+        harness.Events.Insert(LogsHarness.Event(Id(5), T0.AddMinutes(5), T0.AddMinutes(40), camera: null));
+
+        (string, string?)[] all = [("onvif_profile_t", null), (EventSources.System, null)];
+        IReadOnlyList<EventFootageRow> bounded = harness.Events.FootageRows(T0.AddMinutes(10), all);
+        IReadOnlyList<EventFootageRow> unbounded = harness.Events.FootageRows(null, all);
+
+        (string?, DateTimeOffset, DateTimeOffset?)[] expected = [("gate", T0.AddMinutes(1), T0.AddMinutes(10)), ("yard", T0.AddMinutes(2), T0.AddMinutes(30)), ("yard", T0.AddMinutes(3), null)];
+        Assert.Equal(expected, bounded.Select(row => (row.CameraId, row.Start, row.End)).OrderBy(row => row.Item2));
+        Assert.Equal(4, unbounded.Count);
+        Assert.Contains(unbounded, row => row is { CameraId: "gate", Source: "onvif_profile_t", Kind: "motion" } && row.End == T0.AddMinutes(5));
+    }
+
+    [Fact]
+    public void The_footage_rows_are_only_those_of_the_counted_sources_and_kinds_and_share_their_names()
+    {
+        using var harness = new LogsHarness();
+        harness.Events.Insert(LogsHarness.Event(Id(0), T0, T0.AddMinutes(1), camera: "gate", source: "onvif_profile_t", kind: "motion"));
+        harness.Events.Insert(LogsHarness.Event(Id(1), T0.AddMinutes(1), T0.AddMinutes(2), camera: "gate", source: "onvif_profile_t", kind: "tamper"));
+        harness.Events.Insert(LogsHarness.Event(Id(2), T0.AddMinutes(2), T0.AddMinutes(3), camera: "gate", source: "onvif_profile_m", kind: "person"));
+        harness.Events.Insert(LogsHarness.Event(Id(3), T0.AddMinutes(3), T0.AddMinutes(4), camera: "yard", source: "onvif_profile_m", kind: "vehicle"));
+        harness.Events.Insert(LogsHarness.Event(Id(4), T0.AddMinutes(4), T0.AddMinutes(5), camera: "yard", source: "server_motion", kind: "motion"));
+        harness.Events.Insert(LogsHarness.Event(Id(5), T0.AddMinutes(5), null, camera: "gate"));
+
+        IReadOnlyList<EventFootageRow> rows = harness.Events.FootageRows(null, [("onvif_profile_t", "tamper"), ("onvif_profile_m", null)]);
+
+        Assert.Equal([("onvif_profile_m", "person"), ("onvif_profile_m", "vehicle"), ("onvif_profile_t", "tamper")], rows.Select(row => (row.Source, row.Kind)).Order());
+        Assert.Same(rows.Single(row => row.Kind == "person").Source, rows.Single(row => row.Kind == "vehicle").Source);
+        Assert.Empty(harness.Events.FootageRows(null, []));
+    }
+
+    [Fact]
     public void The_filters_narrow_the_list()
     {
         using var harness = new LogsHarness();
@@ -80,6 +119,41 @@ public sealed class EventStoreTests
         int byCount = harness.Events.Purge(T0, keepAtMost: 4);
         Assert.Equal(3, byCount);
         Assert.Equal([9, 8, 7, 6], harness.Events.List(All()).Select(e => (int)(e.StartUtc - T0).TotalDays));
+    }
+
+    [Fact]
+    public void Purge_keeps_the_events_a_rule_names_whatever_their_age_and_the_count()
+    {
+        using var harness = new LogsHarness();
+        const string ProfileM = "onvif_profile_m";
+        harness.Events.Insert(LogsHarness.Event(Id(0), T0, T0.AddMinutes(1), "gate", "person", ProfileM));
+        harness.Events.Insert(LogsHarness.Event(Id(10), T0.AddMinutes(10), T0.AddMinutes(11), "gate", "vehicle", ProfileM));
+        harness.Events.Insert(LogsHarness.Event(Id(20), T0.AddMinutes(20), T0.AddMinutes(21), "yard", "person", ProfileM));
+        harness.Events.Insert(LogsHarness.Event(Id(30), T0.AddMinutes(30), T0.AddMinutes(31), "gate", "person", ProfileM));
+
+        // Gate's person events that ended at T0 + 5 minutes or later stay: the one at 30 does, the one at 0 ended too early.
+        KeptEvents[] kept = [new("gate", ProfileM, "person", T0.AddMinutes(5))];
+        int removed = harness.Events.Purge(T0.AddYears(1), keepAtMost: 0, kept);
+
+        Assert.Equal(3, removed);
+        Assert.Equal([30], harness.Events.List(All()).Select(e => (int)(e.StartUtc - T0).TotalMinutes));
+    }
+
+    [Fact]
+    public void A_rule_without_a_kind_keeps_every_kind_of_its_source_and_the_count_spares_the_kept_rows()
+    {
+        using var harness = new LogsHarness();
+        const string ProfileM = "onvif_profile_m";
+        harness.Events.Insert(LogsHarness.Event(Id(0), T0, T0.AddMinutes(1), "gate", "person", ProfileM));
+        harness.Events.Insert(LogsHarness.Event(Id(10), T0.AddMinutes(10), T0.AddMinutes(11), "gate", "vehicle", ProfileM));
+        harness.Events.Insert(LogsHarness.Event(Id(20), T0.AddMinutes(20), T0.AddMinutes(21), "gate"));
+        harness.Events.Insert(LogsHarness.Event(Id(30), T0.AddMinutes(30), T0.AddMinutes(31), "gate"));
+
+        // Two kept rows and a cap of three: one of the two system events may stay, the newer.
+        int removed = harness.Events.Purge(T0, keepAtMost: 3, [new KeptEvents("gate", ProfileM, null, T0)]);
+
+        Assert.Equal(1, removed);
+        Assert.Equal([30, 10, 0], harness.Events.List(All()).Select(e => (int)(e.StartUtc - T0).TotalMinutes));
     }
 
     [Fact]

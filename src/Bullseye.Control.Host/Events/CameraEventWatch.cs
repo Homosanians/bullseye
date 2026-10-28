@@ -18,6 +18,10 @@ namespace Bullseye.Control.Host.Events;
 /// This watch does not look at the recorder: whether the media core answers changes the camera-offline events only. Camera events
 /// go on while it does not (D6).
 /// </para>
+/// <para>
+/// A camera that refuses PullPoint is asked for Basic Notification instead, when the Basic Notification subscriptions are given and the box takes
+/// notifications over plain HTTP (Task 36): it posts them to <c>api/v1/camera-events/{subscriptionId}</c>.
+/// </para>
 /// </summary>
 public sealed class CameraEventWatch : BackgroundService
 {
@@ -35,6 +39,7 @@ public sealed class CameraEventWatch : BackgroundService
     private readonly Counter<long> _notRecorded;
     private readonly SettingsStore? _settings;
     private readonly SeenKindStore? _seen;
+    private readonly BasicNotificationSubscriptions? _basic;
     private readonly Lock _gate = new();
     private readonly Dictionary<string, Running> _running = new(StringComparer.Ordinal);
     private readonly List<Task> _retiring = [];
@@ -53,7 +58,8 @@ public sealed class CameraEventWatch : BackgroundService
         ILoggerFactory loggers,
         Meter meter,
         SettingsStore? settings = null,
-        SeenKindStore? seen = null)
+        SeenKindStore? seen = null,
+        BasicNotificationSubscriptions? basic = null)
     {
         ArgumentNullException.ThrowIfNull(cameras);
         ArgumentNullException.ThrowIfNull(events);
@@ -82,6 +88,7 @@ public sealed class CameraEventWatch : BackgroundService
         _notRecorded = meter.CreateCounter<long>("bullseye.control.camera_events.not_recorded", "{message}", "Notifications from cameras that were read but made no event: their event type is switched off in the settings. Not counted as received.");
         _settings = settings;
         _seen = seen;
+        _basic = basic;
     }
 
     /// <summary>How many loops run now.</summary>
@@ -255,7 +262,8 @@ public sealed class CameraEventWatch : BackgroundService
             _received,
             _dropped,
             new CameraEventRecording(_settings, camera.Id, _logger, _seen),
-            _notRecorded);
+            _notRecorded,
+            _basic);
         Task task = Task.Run(() => RunObservedAsync(loop, stop.Token), CancellationToken.None);
         return new Running(fingerprint, stop, task);
     }

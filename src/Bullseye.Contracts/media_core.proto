@@ -108,6 +108,12 @@ service MediaCoreControl {
   // alone (FeedEnded "slow"); the media core never waits for the reader, and the recording never
   // waits for the feed.
   rpc OpenAnalysisFeed(stream FeedControl) returns (stream FeedBatch);
+
+  // The footage that counted camera events protect from retention (revision 3), whole: each call replaces
+  // the set before it, and sending the set the media core holds changes nothing. The media core keeps the
+  // set across its own restarts and reports its digest in StatusReply.event_footage_digest. A set that
+  // cannot be used is refused whole with INVALID_ARGUMENT, and the set held before stays.
+  rpc SetEventFootage(EventFootage) returns (EventFootageReply);
 }
 
 // Which of a camera's two streams.
@@ -554,6 +560,9 @@ message StatusReply {
   // The whole machine's CPU use over the same time (0 to 100). Absent where the media core
   // cannot read it.
   optional double system_cpu_percent = 12;
+  // The digest of the event footage set the media core holds, as EventFootage.digest brought it. Empty:
+  // it holds none, or it is older than revision 3 and keeps no event footage.
+  bytes event_footage_digest = 13;
 }
 
 // A stretch of time: from start, up to and not including end.
@@ -875,4 +884,35 @@ message FeedEnded {
   string camera_id = 1;
   // camera_gone | slow | stopping | refused | removed
   string reason = 2;
+}
+
+// The footage that counted camera events protect, for every camera, whole (revision 3). Retention keeps it
+// past a camera's regular days, up to its event days, and under the space strategy deletes it after regular
+// footage. Footage of a camera that is not listed is protected by no event.
+message EventFootage {
+  // Chosen by the control plane, opaque to the media core, which keeps it with the set and returns it in
+  // StatusReply.event_footage_digest. Empty: the control plane gave the set none.
+  bytes digest = 1;
+  // At most one entry per camera. A camera the media core does not run is allowed: its footage still ages
+  // out. At most 100,000 ranges in all (closed ranges, and one for each open_from); more, and the set is
+  // refused whole.
+  repeated CameraEventFootage cameras = 2;
+}
+
+// The ranges of one camera's footage that its counted events protect, in both streams, pre- and post-roll
+// included. Ranges may come in any order and may overlap.
+message CameraEventFootage {
+  // A camera id as the media core names them (lowercase letters, digits, '-' and '_', at most 64).
+  string camera_id = 1;
+  // The starts of the closed ranges, inclusive. As many as end_unix_ms.
+  repeated int64 start_unix_ms = 2;
+  // The ends of the closed ranges, inclusive (unlike LockedRange's): a segment that begins on this
+  // millisecond is protected. Not before the start at the same position.
+  repeated int64 end_unix_ms = 3;
+  // An event still in progress protects everything from here on, with no end. Absent: none is in progress.
+  optional int64 open_from_unix_ms = 4;
+}
+
+// The set was taken. Nothing more is said: the status's digest tells which set the media core holds.
+message EventFootageReply {
 }
