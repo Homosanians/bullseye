@@ -254,8 +254,13 @@ export function Devices({
   // The filter column folds by itself to make room for the docked panel below 1426 px (when the
   // panel opens there, or the window narrows to it with the panel open), and unfolds when that
   // need goes (the panel closes, or the window widens or narrows past the docked widths), unless
-  // the person folded or unfolded it meanwhile.
-  const foldsForPanel = dockable && foldToDock && openId !== null;
+  // the person folded or unfolded it meanwhile. Only a camera that is in the list opens a panel
+  // (a link to an unknown one opens none); while the list loads, the one asked for is taken to be.
+  const panelCamera =
+    openId !== null &&
+    (load.status === 'loading' ||
+      (load.status === 'ready' && load.devices.some((device) => device.id === openId)));
+  const foldsForPanel = dockable && foldToDock && panelCamera;
   const [filtersOpen, setFiltersOpen] = useState(!phone && !foldsForPanel);
   const [autoFolded, setAutoFolded] = useState(!phone && foldsForPanel);
   const [seenFolds, setSeenFolds] = useState(foldsForPanel);

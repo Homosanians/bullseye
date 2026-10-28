@@ -372,6 +372,33 @@ test('at 1440 px the filters stay open beside the docked panel, and below 1230 p
   expect(await screen.findByRole('dialog', { name: 'Gate' })).toBeInTheDocument();
 });
 
+test('a deep link to an unknown camera does not fold the filters', async () => {
+  viewportWidth(1280);
+  window.history.replaceState(null, '', '#/devices/nowhere');
+  renderDevices();
+  await table();
+
+  await waitFor(() => {
+    expect(screen.getByRole('button', { name: 'Hide filters' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+  });
+  expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
+});
+
+test('a deep link to a camera folds the filters for its docked panel', async () => {
+  viewportWidth(1280);
+  window.history.replaceState(null, '', '#/devices/gate');
+  renderDevices();
+
+  expect(await screen.findByRole('complementary', { name: 'Gate' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Show filters' })).toHaveAttribute(
+    'aria-expanded',
+    'false',
+  );
+});
+
 /** A window that can be resized: its media queries tell their listeners when they flip. */
 function resizableViewport(initial: number) {
   let width = initial;
