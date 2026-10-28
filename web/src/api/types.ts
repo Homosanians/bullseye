@@ -1243,6 +1243,8 @@ export interface BoxEventModel {
   start: string;
   end: string | null;
   message: string;
+  /** `cap` when the box ended the event because it had been open for `events.max_duration`; absent when its camera ended it. */
+  ended?: string;
 }
 /** `limit` is 1 to 500 (100 by default); `before` is an event id to page from. */
 export interface EventQuery {

@@ -620,8 +620,8 @@ test('each scope lists only what may be set there, and a camera inherits until i
   const camera = await client.getCameraSettings('gate');
   const paths = (settings: Settings) => settings.values.map((value) => value.path);
 
-  // The catalog's 55, then a row per camera event type the server's cameras have sent (`events.record.<source>.<kind>`).
-  expect(paths(global).filter((path) => !path.startsWith('events.record.'))).toHaveLength(55);
+  // The catalog's 56, then a row per camera event type the server's cameras have sent (`events.record.<source>.<kind>`).
+  expect(paths(global).filter((path) => !path.startsWith('events.record.'))).toHaveLength(56);
   // Task 89: the PTZ control, the speed of its buttons and the axis corrections, and the move mode of PTZ round 2, are a box's setting a camera can override.
   for (const path of [
     'ptz.pad',

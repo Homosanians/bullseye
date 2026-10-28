@@ -878,7 +878,8 @@ export function isBoxEvent(value: unknown): value is BoxEventModel {
     isOneOf(EVENT_SEVERITIES, value.severity) &&
     isIso(value.start) &&
     isNullableIso(value.end) &&
-    isString(value.message)
+    isString(value.message) &&
+    (value.ended === undefined || isString(value.ended))
   );
 }
 

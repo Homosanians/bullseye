@@ -118,6 +118,7 @@ export const RECORDING_PATHS = [
   'events.post_roll',
   'recording.segment_length',
   'events.counted',
+  'events.max_duration',
   // Every kind's own setting, `events.record.<source>.<kind>` (see `ownsPath`).
   'events.record.*',
   'streams.main.silence_timeout',
@@ -225,9 +226,30 @@ export function RecordingMainCard({ scope }: SectionProps) {
   );
 }
 
+export const LONGEST_EVENT_INFO =
+  'Some cameras never say an event has ended. An event still open after this long is ended here, and a new one starts only after the camera says it ended.';
+
+/** `events.max_duration`, kept in seconds and shown in minutes. Shared by the global page and a camera's panel. */
+export function LongestEventSetting({ scope, layer }: { scope: SettingsScope; layer: Layer }) {
+  return (
+    <NumberSetting
+      scope={scope}
+      layer={layer}
+      path="events.max_duration"
+      label="Longest event"
+      info={LONGEST_EVENT_INFO}
+      unit="min"
+      scale={60}
+      min={1}
+      max={120}
+    />
+  );
+}
+
 export function RecordingEventsCard({ scope }: SectionProps) {
   return (
     <SettingGroup title="Events">
+      <LongestEventSetting scope={scope} layer="global" />
       <EventTypeSettings scope={scope} layer="global" />
     </SettingGroup>
   );
@@ -1481,6 +1503,7 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   'recording.audio': { label: 'Audio', ...RECORDING_WHERE },
   'events.pre_roll': { label: 'Pre-roll', ...RECORDING_WHERE },
   'events.post_roll': { label: 'Post-roll', ...RECORDING_WHERE },
+  'events.max_duration': { label: 'Longest event', ...RECORDING_WHERE },
   'recording.segment_length': { label: 'Segment length', ...RECORDING_WHERE },
   'events.counted': { label: 'Event types: Alert', ...RECORDING_WHERE },
   'streams.main.silence_timeout': { label: 'Main stream silence', ...RECORDING_WHERE },

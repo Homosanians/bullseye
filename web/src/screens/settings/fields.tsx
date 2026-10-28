@@ -166,12 +166,27 @@ export function NumberSetting({
   min,
   max,
   step = 1,
+  scale = 1,
   children,
-}: FieldProps & { unit: string; min?: number; max?: number; step?: number | 'any' }) {
+}: FieldProps & {
+  unit: string;
+  min?: number;
+  max?: number;
+  step?: number | 'any';
+  /** Stored units per shown unit: 60 shows a value kept in seconds as minutes (`min`, `max` and `unit` are the shown ones). */
+  scale?: number;
+}) {
   const stored = scope.stored(path);
   if (!stored) return null;
   const edit = scope.draft[path];
-  const text = edit?.text ?? (typeof stored.value === 'number' ? String(stored.value) : '');
+  const text = edit?.text ?? (typeof stored.value === 'number' ? String(stored.value / scale) : '');
+  const format =
+    scale === 1
+      ? undefined
+      : (value: SettingData | null) =>
+          typeof value === 'number'
+            ? `${String(value / scale)} ${unit}`
+            : describeValue(value, stored.unit);
   return (
     <>
       <SettingRow
@@ -180,7 +195,7 @@ export function NumberSetting({
         badge={badge}
         path={path}
         error={scope.errors[path]}
-        {...caption(scope, layer, path, label)}
+        {...caption(scope, layer, path, label, format)}
       >
         {(ids) => (
           <NumberField
@@ -196,7 +211,9 @@ export function NumberSetting({
             describedBy={ids.describedBy}
             onChange={(next) => {
               const value = parseNumber(next);
-              scope.setDraft(path, { text: next, wire: value, complete: value !== null });
+              const wire =
+                value === null || scale === 1 ? value : Math.round(value * scale * 1000) / 1000;
+              scope.setDraft(path, { text: next, wire, complete: value !== null });
             }}
           />
         )}
