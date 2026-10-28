@@ -285,6 +285,23 @@ for (const size of SIZES) {
       );
       expect(barBox.x - labelsEnd).toBeLessThan(32);
 
+      // The playhead's pill lies across the label column: no label's text shows under it.
+      const underPill = await scroller.evaluate((section) => {
+        const pill = section.querySelector('[class*="scrollerPlayheadPill"]');
+        if (!pill) return null;
+        const p = pill.getBoundingClientRect();
+        return [...section.querySelectorAll('[class*="scrollerLabel"]:not([class*="Sizer"])')]
+          .filter((label) => getComputedStyle(label).color !== 'rgba(0, 0, 0, 0)')
+          .map((label) => {
+            const range = document.createRange();
+            range.selectNodeContents(label);
+            return range.getBoundingClientRect();
+          })
+          .filter((l) => l.left < p.right && l.right > p.left && l.top < p.bottom && l.bottom > p.top)
+          .length;
+      });
+      expect(underPill).toBe(0);
+
       // Each picture keeps 16:9, wider than the old 240 px clamp at 390, inside the screen.
       const boxes = [];
       for (const picture of await pictures.all()) {

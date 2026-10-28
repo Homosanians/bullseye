@@ -119,6 +119,8 @@ const COVERAGE_DELAY_MS = 300;
 const LIVE_SNAP_PX = 6;
 /** Room above and below the scale's ends, so that the pills and labels there are not cut. */
 const SCALE_INSET_PX = 12;
+/** Half the pill (`--size-badge`, 20 px) and half a label (`--line-height-sm`, 16 px): closer, they meet. */
+const PILL_LABEL_CLEAR_PX = (20 + 16) / 2;
 /** Along a horizontal scale the playhead's pill is wide: it needs more room at the ends. */
 const SCALE_INSET_ALONG_PX = 36;
 /** A tick of lost footage is a pixel or two thin: a pointer this close to it is on it. */
@@ -1637,6 +1639,10 @@ export function TimeScroller({
 
   const playheadY = positionOf(at, view, height);
   const onScale = playheadY >= 0 && playheadY <= height;
+  // On a phone the playhead's pill is wider than the narrow scale and lies across the label column
+  // a label it covers is hidden (its tick stays) and comes back once it moves on.
+  const pillCovers = (labelY: number) =>
+    phone && !horizontal && onScale && !rangeOn && Math.abs(labelY - playheadY) < PILL_LABEL_CLEAR_PX;
   /** The edge the playhead lies beyond when it is scrolled out of view. */
   const away = playheadSide(playheadY, height, horizontal);
   /** The off-screen playhead's pill: the view glides back to it, as the wheel glides. */
@@ -2242,6 +2248,7 @@ export function TimeScroller({
                 key={label.timeMs}
                 className={styles.scrollerLabel}
                 data-day={label.day ? '' : undefined}
+                data-under={pillCovers(label.y) ? '' : undefined}
                 style={place(label.y)}
                 aria-hidden="true"
               >

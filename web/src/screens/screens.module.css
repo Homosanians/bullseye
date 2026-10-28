@@ -2575,6 +2575,11 @@ a.cardStorage:hover {
   font-weight: var(--font-weight-bold);
 }
 
+/* A label the playhead's pill lies over (a phone held upright): its text goes, its tick stays. */
+.scrollerLabel[data-under] {
+  color: transparent;
+}
+
 /*
  * The one track, 6 px wide, beside the time labels: solid accent where both qualities are
  * recorded, the accent at about 35 % where only low quality is, and nothing where nothing is.
