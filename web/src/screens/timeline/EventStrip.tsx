@@ -14,8 +14,11 @@ import { placeThumbs, type PlacedThumb } from './placeThumbs';
 export const STRIP_THUMB_PX = 96;
 /** The gutter between the scale and the pictures, where the lines run (`--strip-gutter`: 24 + 16 px). */
 export const STRIP_GUTTER_PX = 40;
-/** The widest a picture grows to fill a phone's strip (`thumbPx`): two and a half times the usual. */
-export const STRIP_THUMB_MAX_PX = 240;
+/**
+ * The gutter on a phone held upright (`--space-group`): its pictures take the rest of the strip's
+ * width.
+ */
+export const PHONE_STRIP_GUTTER_PX = 20;
 /** The room a connector's box keeps past each end of its line, for the stroke. */
 const LINE_ROOM_PX = 1;
 

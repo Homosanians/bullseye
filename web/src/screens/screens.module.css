@@ -2498,6 +2498,11 @@ a.cardStorage:hover {
   pointer-events: none;
 }
 
+/* What sets the width of the scale on a phone held upright (below); elsewhere the scale is as wide as its column. */
+.scrollerLabelSizer {
+  display: none;
+}
+
 .scrollerLabel::after {
   content: '';
   flex: none;
@@ -3435,8 +3440,25 @@ a.cardStorage:hover {
     background: transparent;
   }
 
-  .scroller[data-phone] .scrollerScaleHost {
-    flex: 0 0 var(--size-phone-scale);
+  /* As wide as its widest label, held unseen in it: the bar right beside the labels. */
+  .scroller[data-phone]:not([data-horizontal]) .scrollerScaleHost {
+    flex: none;
+    width: max-content;
+    min-width: var(--size-phone-scale);
+  }
+
+  /* The label's own room: its inset, the text, the gap to its tick, the tick, then the bar and the marks. */
+  .scroller[data-phone]:not([data-horizontal]) .scrollerLabelSizer {
+    display: block;
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
+    padding: 0 calc(var(--space-1) + var(--space-2) + var(--scroller-tick-edge)) 0
+      calc(2 * var(--space-1));
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-bold);
+    line-height: var(--line-height-sm);
+    white-space: nowrap;
   }
 
   .scroller[data-phone] .scrollerTrackRow > :last-child:not(.scrollerScaleHost) {

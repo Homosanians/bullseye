@@ -135,6 +135,69 @@ for (const size of SIZES) {
       await expect(live).toHaveCount(0);
     });
 
+    test('the coverage bar stands beside the time labels and the pictures take the rest of the width, never overlapping', async ({
+      page,
+    }) => {
+      await page.goto(`./#/live/gate?at=${String(Date.now() - 2 * 3_600_000)}`);
+      const scroller = page.getByRole('region', { name: 'Time' });
+      const bar = scroller.getByTestId('track').first();
+      await expect(bar).toBeVisible();
+      const pictures = scroller.getByTestId('event-thumb');
+      await expect(pictures.first()).toBeVisible();
+
+      const time = await scroller.boundingBox();
+      const barBox = await bar.boundingBox();
+      if (!time || !barBox) throw new Error('no boxes');
+      // The bar in the left third of the scroller, right after the labels.
+      expect(barBox.x + barBox.width).toBeLessThan(time.x + time.width / 3);
+      const labelsEnd = await scroller.evaluate((section) =>
+        Math.max(
+          ...[...section.querySelectorAll('[class*="scrollerLabel"]:not([class*="Sizer"])')].map(
+            (label) => {
+              const range = document.createRange();
+              range.selectNodeContents(label);
+              return range.getBoundingClientRect().right;
+            },
+          ),
+        ),
+      );
+      expect(barBox.x - labelsEnd).toBeLessThan(32);
+
+      // Each picture keeps 16:9, wider than the old 240 px clamp at 390, inside the screen.
+      const boxes = [];
+      for (const picture of await pictures.all()) {
+        const found = await picture.boundingBox();
+        if (!found) continue;
+        boxes.push(found);
+        expect(Math.abs(found.height - (found.width * 9) / 16)).toBeLessThan(2);
+        expect(found.x).toBeGreaterThan(barBox.x + barBox.width);
+        expect(found.x + found.width).toBeLessThanOrEqual(size.width);
+        if (size.width === 390) expect(found.width).toBeGreaterThan(240);
+      }
+      boxes.sort((a, b) => a.y - b.y);
+      for (let index = 1; index < boxes.length; index += 1) {
+        const above = boxes[index - 1];
+        const below = boxes[index];
+        if (!above || !below) continue;
+        expect(below.y).toBeGreaterThanOrEqual(above.y + above.height - 1);
+      }
+
+      // The ticking time box stays gone from the row (only a screen reader has the time), in Playback and live.
+      const controls = page.getByRole('toolbar', { name: 'Controls of Gate' });
+      const timeSeen = () =>
+        controls.evaluate((toolbar) =>
+          [...toolbar.querySelectorAll('[class*="stageTime"], time')].some(
+            (each) => each.closest('.sr-only') === null && each.getBoundingClientRect().width > 1,
+          ),
+        );
+      expect(await timeSeen()).toBe(false);
+      await scroller.getByRole('button', { name: 'Back to live' }).tap();
+      await expect(page).toHaveURL(/#\/live\/gate$/);
+      await expect(controls).toBeVisible();
+      expect(await timeSeen()).toBe(false);
+      await expectNoSidewaysScroll(page, 'one camera, the pictures beside the scale');
+    });
+
     test('the event filter in "⋯" takes a kind’s marks off the scale', async ({ page }) => {
       await page.goto(`./#/live/gate?at=${String(Date.now() - 2 * 3_600_000)}`);
       const marks = page.getByTestId('event-mark');

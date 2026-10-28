@@ -145,7 +145,7 @@
   --size-phone-strip: 72px;               /* the camera strip on top of the one-camera view on a phone held upright */
   --size-phone-strip-tile: 128px;         /* one camera in it: 16:9 of the strip's height */
   --size-alert-picture: 128px;            /* one Alert's picture in the strip over the Live grid of a phone held upright */
-  --size-phone-scale: 128px;              /* the time labels, the track and the marks of the standing scale on a phone held upright; the pictures take the rest */
+  --size-phone-scale: 72px;               /* the least width of the standing scale on a phone held upright: it is as wide as its widest time label, the track and the marks; the pictures take the rest */
   --shell-bottom: 0px;                    /* what the bar takes of the screen area: 0 where there is a rail */
   --size-control: 32px;                   /* inputs, buttons, selects, segmented controls, nav items */
   --size-control-sm: 28px;                /* selected pill inside a segmented track; compact button (estimate) */

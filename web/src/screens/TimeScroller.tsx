@@ -99,12 +99,7 @@ import { EventMarks, EventMarksMenu } from './timeline/EventMarks';
 import { RangeLayer } from './timeline/RangeLayer';
 import type { ClipRange, RangeMove } from './timeline/rangeSelect';
 import { useEventMarks, useMarkFilter, type EventMarks as MarkSet } from './timeline/useEventMarks';
-import {
-  EventStrip,
-  STRIP_GUTTER_PX,
-  STRIP_THUMB_MAX_PX,
-  STRIP_THUMB_PX,
-} from './timeline/EventStrip';
+import { EventStrip, PHONE_STRIP_GUTTER_PX, STRIP_THUMB_PX } from './timeline/EventStrip';
 import pictureStyles from './timeline/eventPictures.module.css';
 import { usePreRoll } from './timeline/usePreRoll';
 import { useGridEventMarks } from './timeline/useGridEventMarks';
@@ -1164,15 +1159,14 @@ export function TimeScroller({
   const [stripChosen, setStripChosen] = useState(() => readStripOpen(picturesByDefault));
   // On a phone held upright the pictures are the point of the scale: always open there.
   const stripOpen = marksOn && (stripChosen || phone);
-  // On a phone the pictures take the strip's width (snapshots on the right, as on
-  // the desktop), between the usual size and STRIP_THUMB_MAX_PX; the overlap merge uses that size.
+  // On a phone the pictures take the strip's width but its gutter, never smaller than the usual size; the overlap merge uses it.
   const [phoneThumbPx, setPhoneThumbPx] = useState(STRIP_THUMB_PX);
   useEffect(() => {
     const node = strip.current;
     if (!phone || !stripOpen || !node || typeof ResizeObserver === 'undefined') return;
     const measure = () => {
-      const room = node.clientWidth - STRIP_GUTTER_PX - SCALE_INSET_PX;
-      setPhoneThumbPx(Math.round(Math.max(STRIP_THUMB_PX, Math.min(STRIP_THUMB_MAX_PX, room))));
+      const room = node.clientWidth - PHONE_STRIP_GUTTER_PX;
+      setPhoneThumbPx(Math.round(Math.max(STRIP_THUMB_PX, room)));
     };
     measure();
     const watch = new ResizeObserver(measure);
@@ -1182,6 +1176,18 @@ export function TimeScroller({
     };
   }, [phone, stripOpen]);
   const thumbPx = phone ? phoneThumbPx : STRIP_THUMB_PX;
+  // On a phone the scale is as wide as its widest label: the bar right beside the labels, whatever the clock. The longest of a
+  // day's labels, held unseen in the scale, sets its width, so the width never moves with a pan.
+  const widestLabel = useMemo(() => {
+    if (!phone || horizontal) return null;
+    const midnight = new Date().setHours(0, 0, 0, 0);
+    let widest = clock.tickLabel(midnight, 1440);
+    for (let hour = 0; hour < 24; hour += 1) {
+      const text = clock.tickLabel(midnight + (hour * 60 + 55) * 60_000, 5);
+      if (text.length > widest.length) widest = text;
+    }
+    return widest;
+  }, [phone, horizontal, clock]);
   const qualities = useMemo(() => qualitiesOf(loaded?.value ?? null, streams), [loaded, streams]);
   /** Where there is footage in either quality: what a clip range has, and its hatched holes. */
   const footageSpans = useMemo(
@@ -2154,6 +2160,11 @@ export function TimeScroller({
           }
           over={
             <>
+              {widestLabel !== null && (
+                <span className={styles.scrollerLabelSizer} aria-hidden="true">
+                  {widestLabel}
+                </span>
+              )}
               {gap !== null && onScale && (
                 <GapChip
                   words={gap.words}
