@@ -650,6 +650,8 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
           : [],
       ),
       { width: window.innerWidth, height: window.innerHeight },
+      // The list's own box: on a phone the block of cameras scrolls inside it.
+      grid.current?.getBoundingClientRect(),
     );
   };
   // While the grid's handle is dragged, each tile on screen shows its camera at the dragged

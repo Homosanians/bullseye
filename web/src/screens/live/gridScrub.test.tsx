@@ -265,3 +265,20 @@ test('a new drag within the hold of a release keeps its stills past the hold', a
   expect(result.current.stills.get('gate')).toBe('blob:again');
   expect(ask?.signal.aborted).toBe(false);
 });
+
+test('in a box that scrolls on its own, only the tiles within the box are on screen', () => {
+  const box = (top: number) => ({ top, bottom: top + 90, left: 16, right: 180, width: 164 });
+  // The phone's block: 300 px high from 120; the tiles below it are still inside the window.
+  expect(
+    tilesOnScreen(
+      [
+        { id: 'gate', box: box(130) },
+        { id: 'hall', box: box(380) },
+        { id: 'yard', box: box(500) },
+        { id: 'above', box: box(20) },
+      ],
+      { width: 390, height: 844 },
+      { top: 120, bottom: 420, left: 16, right: 374 },
+    ),
+  ).toEqual(['gate', 'hall']);
+});

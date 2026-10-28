@@ -47,22 +47,31 @@ export function scrubStillShown(releasedAt: number | null, pictureMs: number | n
   return pictureMs === null || Math.abs(pictureMs - releasedAt) > SCRUB_LANDED_MS;
 }
 
-/** The ids of the tiles whose box lies (at least partly) within the viewport. */
+/**
+ * The ids of the tiles whose box lies (at least partly) within the viewport, and within `clip`
+ * where the tiles scroll in a box of their own (the phone's compact block): a tile scrolled out
+ * of it is still inside the window, behind what follows the block, but it is not seen.
+ */
 export function tilesOnScreen(
   tiles: readonly {
     id: string;
     box: Pick<DOMRect, 'top' | 'bottom' | 'left' | 'right' | 'width'>;
   }[],
   viewport: { width: number; height: number },
+  clip?: Pick<DOMRect, 'top' | 'bottom' | 'left' | 'right'>,
 ): string[] {
+  const top = Math.max(0, clip?.top ?? 0);
+  const bottom = Math.min(viewport.height, clip?.bottom ?? viewport.height);
+  const left = Math.max(0, clip?.left ?? 0);
+  const right = Math.min(viewport.width, clip?.right ?? viewport.width);
   return tiles
     .filter(
       ({ box }) =>
         box.width > 0 &&
-        box.bottom > 0 &&
-        box.top < viewport.height &&
-        box.right > 0 &&
-        box.left < viewport.width,
+        box.bottom > top &&
+        box.top < bottom &&
+        box.right > left &&
+        box.left < right,
     )
     .map((tile) => tile.id);
 }
