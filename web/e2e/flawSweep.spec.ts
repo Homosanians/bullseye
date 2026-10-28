@@ -79,7 +79,19 @@ const EXTRA: readonly Screen[] = [
     ready: (page) => page.getByRole('dialog', { name: 'View options' }),
     opens: async (page) => {
       await page.goto('./#/live');
-      await page.getByRole('button', { name: 'View options' }).click();
+      // In the top bar; on a phone, a row of the Live header's "More Live options" menu (PR 244).
+      const button = page.getByRole('button', { name: 'View options' });
+      const more = page.getByRole('button', { name: 'More Live options' });
+      await expect(button.or(more).first()).toBeVisible();
+      if (await more.isVisible()) {
+        await more.click();
+        await page
+          .getByRole('dialog', { name: 'More Live options' })
+          .getByRole('button', { name: 'View options' })
+          .click();
+      } else {
+        await button.click();
+      }
     },
   },
 ];
