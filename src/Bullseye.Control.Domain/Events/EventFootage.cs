@@ -32,8 +32,8 @@ public sealed record CameraEventFootage(string CameraId, IReadOnlyList<EventFoot
 /// <param name="Coarsened">True when the cap merged ranges across gaps to fit.</param>
 public sealed record EventFootageSet(IReadOnlyList<CameraEventFootage> Cameras, bool Coarsened)
 {
-    /// <summary>The number of closed ranges over all cameras.</summary>
-    public int RangeCount => Cameras.Sum(camera => camera.Ranges.Count);
+    /// <summary>The number of ranges over all cameras, an open start counted as one, as the media core counts them.</summary>
+    public int RangeCount => Cameras.Sum(camera => camera.Ranges.Count + (camera.OpenFrom is null ? 0 : 1));
 }
 
 /// <summary>
@@ -43,7 +43,10 @@ public sealed record EventFootageSet(IReadOnlyList<CameraEventFootage> Cameras, 
 /// </summary>
 public static class EventFootage
 {
-    /// <summary>The most closed ranges in one set: packed, about 1.2 MB, under gRPC's 4 MB.</summary>
+    /// <summary>
+    /// The most ranges in one set, an open start counted as one: packed, about 1.2 MB, under gRPC's 4 MB. The media core refuses a
+    /// larger set; its own copy is <c>CoreRules.MaxEventFootageRanges</c> (this pure project references no contract).
+    /// </summary>
     public const int MaxRanges = 100_000;
 
     /// <summary>How far past a camera's footage horizon an ended event still protects, for the clocks and the cadence.</summary>
@@ -66,7 +69,7 @@ public static class EventFootage
     /// event of the box (no camera) never does. Ended events whose <c>end + post-roll</c> is older than the camera's
     /// <see cref="Horizon"/> plus <see cref="WindowSlack"/> are left out; open events are always kept. An open event protects
     /// from <c>start − pre-roll</c> with no end and swallows every closed range that ends at or after that. Over
-    /// <paramref name="maxRanges"/> closed ranges, the smallest gaps are merged first (across all cameras) until the set fits,
+    /// <paramref name="maxRanges"/> ranges (an open start counts as one), the smallest closed gaps are merged first (across all cameras) until the set fits,
     /// which keeps more footage, never less; it cannot go below one range per camera.
     /// </summary>
     public static EventFootageSet Protect(
@@ -208,7 +211,8 @@ public static class EventFootage
 
     private static bool Coarsen(List<(string CameraId, List<EventFootageRange> Ranges, DateTimeOffset? OpenFrom)> cameras, int maxRanges)
     {
-        int total = cameras.Sum(camera => camera.Ranges.Count);
+        // An open start counts as a range, as the media core counts it (CoreRules.MaxEventFootageRanges).
+        int total = cameras.Sum(camera => camera.Ranges.Count + (camera.OpenFrom is null ? 0 : 1));
         if (total <= maxRanges)
         {
             return false;

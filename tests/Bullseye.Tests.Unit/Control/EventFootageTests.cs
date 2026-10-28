@@ -258,6 +258,18 @@ public sealed class EventFootageTests
     }
 
     [Fact]
+    public void An_open_event_counts_toward_the_cap_as_the_media_core_counts_it()
+    {
+        // Two closed ranges and one open start are three ranges: over a cap of two, the closed ones merge.
+        EventFootageSet set = Protect([Ended("gate", -60, -55), Ended("gate", -50, -45), Open("yard", -10)], maxRanges: 2);
+
+        Assert.True(set.Coarsened);
+        Assert.Equal(2, set.RangeCount);
+        Assert.Equal([Range(-60, -45)], Camera(set, "gate").Ranges);
+        Assert.NotNull(Camera(set, "yard").OpenFrom);
+    }
+
+    [Fact]
     public void Within_the_cap_nothing_is_coarsened()
     {
         EventFootageSet set = Protect([Ended("gate", -60, -55), Ended("gate", -50, -45)], maxRanges: 2);
