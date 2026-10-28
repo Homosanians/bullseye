@@ -145,11 +145,11 @@ public static class VideoApi
         {
             Wire.CoverageReply reply = await media.GetCoverageAsync(new Wire.CoverageRequest { CameraId = id, FromUnixMs = start.ToUnixTimeMilliseconds(), ToUnixMs = end.ToUnixTimeMilliseconds() }, cancellation).ConfigureAwait(false);
             List<CoverageStreamModel> streams = [];
-            foreach (Wire.StreamCoverage stream in reply.Streams)
+            foreach (Wire.StreamCoverage coverage in reply.Streams)
             {
-                if (Role(stream.Role) is { } role)
+                if (Role(coverage.Role) is { } role)
                 {
-                    streams.Add(new CoverageStreamModel(role, [.. stream.Ranges.Select(range => new TimeRangeModel(Time(range.StartUnixMs), Time(range.EndUnixMs)))]));
+                    streams.Add(new CoverageStreamModel(role, [.. coverage.Ranges.Select(range => new TimeRangeModel(Time(range.StartUnixMs), Time(range.EndUnixMs)))]));
                 }
             }
 
@@ -269,10 +269,10 @@ public static class VideoApi
         {
             Wire.ExtentReply reply = await media.GetExtentAsync(new Wire.ExtentRequest { CameraId = id }, cancellation).ConfigureAwait(false);
             List<StreamExtentModel> streams = [];
-            foreach (Wire.StreamExtent stream in reply.Streams)
+            foreach (Wire.StreamExtent extent in reply.Streams)
             {
                 // One of no role is no stream's, and one without a range has no footage: both are skipped.
-                if (Role(stream.Role) is { } role && stream.Range is { } range)
+                if (Role(extent.Role) is { } role && extent.Range is { } range)
                 {
                     streams.Add(new StreamExtentModel(role, Time(range.StartUnixMs), Time(range.EndUnixMs)));
                 }
