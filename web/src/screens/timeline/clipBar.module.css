@@ -120,6 +120,17 @@
 }
 
 /*
+ * A phone held upright: the control bar is one row (PR 248), too low for the clip bar's two. The
+ * clip bar keeps its two rows and rises over the bottom of the picture from the bar's top edge.
+ */
+@media (max-width: 599px) and (orientation: portrait) {
+  .bar {
+    height: auto;
+    min-height: var(--stage-bar);
+  }
+}
+
+/*
  * The Clip button of the control bar. A phone's two rows have no room for it beside "Add to case",
  * which begins a clip all the same (as do I and O): there it is left out.
  */
