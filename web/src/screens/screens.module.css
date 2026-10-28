@@ -3821,6 +3821,237 @@ a.cardStorage:hover {
   max-width: 446px;
 }
 
+/* The shared case (`#/share/<token>`): one slim header, then the case. No rail, no top bar. */
+.sharedPage {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: var(--color-surface-page);
+}
+
+.sharedHeader {
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--space-2);
+  align-items: center;
+  height: var(--size-topbar);
+  padding: 0 var(--space-4);
+  border-bottom: var(--border-width) solid var(--color-border);
+  background: var(--color-surface-bar);
+}
+
+.sharedBrand {
+  color: var(--color-text-primary);
+  font-weight: var(--font-weight-bold);
+}
+
+.sharedKind {
+  padding-left: var(--space-2);
+  border-left: var(--border-width) solid var(--color-border-control);
+  color: var(--color-text-secondary);
+}
+
+.sharedMain {
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-4);
+}
+
+.sharedBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-group);
+}
+
+.sharedRefused {
+  max-width: 446px;
+}
+
+.sharedIntro {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-row);
+}
+
+.sharedTitle {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-lg);
+  overflow-wrap: anywhere;
+}
+
+.sharedSummary {
+  margin: 0;
+  color: var(--color-text-secondary);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.sharedExpiry {
+  margin: 0;
+  color: var(--color-text-tertiary-small);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}
+
+.sharedActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  margin-top: var(--space-2);
+}
+
+.sharedMessage {
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+
+.sharedMessage:empty {
+  display: none;
+}
+
+.sharedEmpty {
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+
+/* The player on the left, the clips on the right; stacked, player first, below the desktop. */
+.sharedColumns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--size-side-panel);
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.sharedStage {
+  min-width: 0;
+}
+
+.sharedPlayer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.sharedVideo {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius-control);
+  background: var(--color-surface-inverse);
+}
+
+.sharedBar {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  min-width: 0;
+}
+
+.sharedClock {
+  flex-shrink: 0;
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.sharedPlaying {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-tertiary-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sharedClips {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sharedClip {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-row);
+  box-sizing: border-box;
+  width: 100%;
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-page);
+  color: var(--color-text-secondary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sharedClip:hover {
+  background: var(--color-surface-hover);
+}
+
+.sharedClip:focus-visible {
+  outline: var(--border-width) solid var(--color-focus-ring);
+  outline-offset: var(--border-width);
+}
+
+.sharedClip[aria-current='true'] {
+  border-color: var(--color-accent);
+  background: var(--color-accent-subtle);
+}
+
+.sharedClipHead {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+}
+
+.sharedClipCamera {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  min-width: 0;
+  color: var(--color-text-primary);
+  font-weight: var(--font-weight-bold);
+  overflow-wrap: anywhere;
+}
+
+.sharedClipSpan {
+  flex-shrink: 0;
+  color: var(--color-text-tertiary-small);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}
+
+.sharedClipTime {
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.sharedClipNote {
+  padding: var(--space-2);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-control);
+  color: var(--color-text-primary);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 1023px) {
+  .sharedColumns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .notFound {
   display: flex;
   flex-direction: column;
