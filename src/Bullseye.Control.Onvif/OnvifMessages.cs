@@ -381,6 +381,13 @@ public static partial class OnvifMessages
         "DeletionOfFixedProfile", "IncompleteConfiguration", "InvalidStreamSetup", "StreamConflict",
     ];
 
+    /// <summary>ONVIF PTZ fault names, for <see cref="KnownFaultName"/> only.</summary>
+    private static readonly string[] PtzCodes =
+    [
+        "NoToken", "NoProfile", "NoPTZProfile", "NoStatus", "InvalidPosition", "InvalidSpeed", "InvalidTranslation", "InvalidVelocity",
+        "TimeoutNotSupported", "PTZNotSupported", "TooManyPresets", "PresetExist", "InvalidPresetName", "MovingPTZ", "NoHomePosition", "CannotOverwriteHome",
+    ];
+
     /// <summary>The ONVIF fault name a code ends with, when it is one this box knows; null otherwise. Safe for a log: never the camera's own text.</summary>
     public static string? KnownFaultName(string? code)
     {
@@ -391,7 +398,7 @@ public static partial class OnvifMessages
 
         string trimmed = code.Trim();
         string name = trimmed[(trimmed.LastIndexOf(':') + 1)..];
-        return OtherCodes.Concat(AuthorizationCodes).FirstOrDefault(known => known.Equals(name, StringComparison.OrdinalIgnoreCase));
+        return OtherCodes.Concat(AuthorizationCodes).Concat(PtzCodes).FirstOrDefault(known => known.Equals(name, StringComparison.OrdinalIgnoreCase));
     }
 
     private static readonly string[] AuthorizationPhrases =
