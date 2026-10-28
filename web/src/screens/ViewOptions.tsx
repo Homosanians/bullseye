@@ -13,7 +13,7 @@ import { createPortal } from 'react-dom';
 import { PHONE_LANDSCAPE_QUERY, PHONE_QUERY, STACKED_QUERY } from '../breakpoints';
 import { BottomSheet } from '../components/BottomSheet';
 import { Button } from '../components/Button';
-import { Group, Section, Sections } from '../components/Grouping';
+import { Group, Groups, Section } from '../components/Grouping';
 import { Icon } from '../components/Icon';
 import { InfoTip } from '../components/InfoTip';
 import { Radio } from '../components/Radio';
@@ -308,7 +308,7 @@ function Body({
   onMakeView,
 }: BodyProps) {
   return (
-    <Sections ref={bodyRef}>
+    <Groups ref={bodyRef}>
       <Section title="This browser">
         <ColumnsRow {...columns} />
         {thumbs && <ThumbsRow />}
@@ -325,7 +325,7 @@ function Body({
           </Button>
         </p>
       )}
-    </Sections>
+    </Groups>
   );
 }
 

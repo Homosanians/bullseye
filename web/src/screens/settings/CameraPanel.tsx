@@ -188,7 +188,7 @@ export function CameraPanel({
             )}
             <SectionForm scope={scope} name={`${device.name} settings`}>
               <div className={styles.panelForm}>
-                <SettingGroup title="Retention" className={styles.panelSection}>
+                <SettingGroup title="Retention">
                   <RetentionRows
                     scope={scope}
                     layer="camera"
@@ -196,13 +196,13 @@ export function CameraPanel({
                     cameraId={device.id}
                   />
                 </SettingGroup>
-                <SettingGroup title="Recording" className={styles.panelSection}>
+                <SettingGroup title="Recording">
                   <RecordingRows scope={scope} layer="camera" />
                 </SettingGroup>
-                <SettingGroup title="Events" className={styles.panelSection}>
+                <SettingGroup title="Events">
                   <EventTypeSettings scope={scope} layer="camera" />
                 </SettingGroup>
-                <SettingGroup title="Live view" className={styles.panelSection}>
+                <SettingGroup title="Live view">
                   <ChoiceSetting
                     scope={scope}
                     layer="camera"
@@ -221,43 +221,41 @@ export function CameraPanel({
                   />
                 </SettingGroup>
                 <PtzSettings deviceId={device.id} scope={scope} />
-                <div className={styles.panelSection}>
-                  <Collapsible
-                    title="Advanced"
-                    variant="card"
-                    forceOpen={
-                      scope.errors['analysis.face_recognition'] !== undefined ||
-                      scope.errors['cameras.tls_trust'] !== undefined ||
-                      scope.errors['cameras.timestamps'] !== undefined
-                    }
-                  >
-                    <OnOffSetting
-                      scope={scope}
-                      layer="camera"
-                      path="analysis.face_recognition"
-                      label="Face recognition"
-                      look="checkbox"
-                      checkboxLabel="Recognize faces on this camera"
-                    />
-                    <ChoiceSetting
-                      scope={scope}
-                      layer="camera"
-                      path="cameras.tls_trust"
-                      label="Certificate trust"
-                      info={TLS_TRUST_INFO}
-                      look="radios"
-                      choices={TLS_TRUST_CHOICES}
-                    />
-                    <ChoiceSetting
-                      scope={scope}
-                      layer="camera"
-                      path="cameras.timestamps"
-                      label="Camera clock"
-                      info={TIMESTAMPS_INFO}
-                      choices={TIMESTAMPS_CHOICES}
-                    />
-                  </Collapsible>
-                </div>
+                <Collapsible
+                  title="Advanced"
+                  variant="card"
+                  forceOpen={
+                    scope.errors['analysis.face_recognition'] !== undefined ||
+                    scope.errors['cameras.tls_trust'] !== undefined ||
+                    scope.errors['cameras.timestamps'] !== undefined
+                  }
+                >
+                  <OnOffSetting
+                    scope={scope}
+                    layer="camera"
+                    path="analysis.face_recognition"
+                    label="Face recognition"
+                    look="checkbox"
+                    checkboxLabel="Recognize faces on this camera"
+                  />
+                  <ChoiceSetting
+                    scope={scope}
+                    layer="camera"
+                    path="cameras.tls_trust"
+                    label="Certificate trust"
+                    info={TLS_TRUST_INFO}
+                    look="radios"
+                    choices={TLS_TRUST_CHOICES}
+                  />
+                  <ChoiceSetting
+                    scope={scope}
+                    layer="camera"
+                    path="cameras.timestamps"
+                    label="Camera clock"
+                    info={TIMESTAMPS_INFO}
+                    choices={TIMESTAMPS_CHOICES}
+                  />
+                </Collapsible>
               </div>
             </SectionForm>
           </div>

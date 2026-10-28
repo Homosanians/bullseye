@@ -3,14 +3,7 @@
  * sits apart. A group's controls are --space-row apart; groups are --space-group apart; a named
  * section starts with a divider and its heading. Screens use these and set no margins of their own.
  */
-.sections {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-group);
-  min-width: 0;
-}
-
-/* Groups with no section name: apart as groups are, with no divider. */
+/* The stack of groups, or of named sections: apart as groups are. */
 .groups {
   display: flex;
   flex-direction: column;

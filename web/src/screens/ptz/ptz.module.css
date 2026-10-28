@@ -658,23 +658,28 @@
   gap: var(--space-2);
 }
 
-/* "Controls go the wrong way?": the tests and the three switches, under the presets. */
+/*
+ * "Controls go the wrong way?": the tests and the three switches, under the presets. It is a named
+ * section, so its divider has --space-group above it; the presets' stack gives --space-2 of that.
+ * Inside, Groups and Group set the space (Grouping and spacing).
+ */
 .ptzDirections {
-  margin-top: var(--space-3);
+  margin-top: calc(var(--space-group) - var(--space-2));
 }
 
+/* The test buttons: one group, so a wrapped button sits --space-row under the first. */
 .ptzDirectionTests {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
-  margin: var(--space-2) 0;
+  gap: var(--space-row) var(--space-2);
 }
 
+/* Each switch with its note is a group: the switches are --space-group apart. */
 .ptzAxisList {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  margin: 0 0 var(--space-2);
+  gap: var(--space-group);
+  margin: 0;
   padding: 0;
   list-style: none;
 }
@@ -683,5 +688,5 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: var(--space-1);
+  gap: var(--space-row);
 }

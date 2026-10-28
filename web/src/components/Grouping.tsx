@@ -8,8 +8,12 @@ import styles from './Grouping.module.css';
  * heading. Screens build their panels from these and set no margins of their own.
  */
 
-/** Named sections, one under the other, each after a divider. */
-export function Sections({
+/**
+ * The stack: groups, or named sections, one under the other and `--space-group` apart. Groups
+ * with no name over them are the fields of a dialog's form, each field (its label and its
+ * control) a group of its own; named sections each start after a divider.
+ */
+export function Groups({
   children,
   className,
   ref,
@@ -19,18 +23,10 @@ export function Sections({
   ref?: Ref<HTMLDivElement>;
 }) {
   return (
-    <div ref={ref} className={cx(styles.sections, className)}>
+    <div ref={ref} className={cx(styles.groups, className)}>
       {children}
     </div>
   );
-}
-
-/**
- * Groups with no name over them, one under the other and `--space-group` apart: the fields of a
- * dialog's form, each field (its label and its control) a group of its own.
- */
-export function Groups({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cx(styles.groups, className)}>{children}</div>;
 }
 
 /** A named section of groups: a group (for assistive technology) named by its heading. */
