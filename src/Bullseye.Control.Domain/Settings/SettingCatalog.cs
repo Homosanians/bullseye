@@ -222,7 +222,7 @@ public static class SettingCatalog
         SettingPaths.PtzInvertTilt, GlobalAndCamera, "on/off", "For a PTZ camera that tilts the wrong way: up and down trade places. The server applies it before a move is sent.");
 
     public static SettingInfo PtzPad { get; } = new(
-        SettingPaths.PtzPad, GlobalAndCamera, "pad", "The PTZ control: a joystick (drag to move) or buttons (up, down, left, right, zoom and home; hold to move, tap to nudge).");
+        SettingPaths.PtzPad, GlobalAndCamera, "pad", "The PTZ control: a joystick (drag to move) or buttons (up, down, left, right, zoom and home; a button moves the camera while it is held and stops it when let go).");
 
     public static SettingInfo PtzButtonSpeed { get; } = new(
         SettingPaths.PtzButtonSpeed, GlobalAndCamera, "speed", "How fast a held PTZ button moves the camera, 0.1 to 1; the joystick does not use it.");

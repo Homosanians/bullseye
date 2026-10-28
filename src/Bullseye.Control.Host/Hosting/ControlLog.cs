@@ -164,9 +164,10 @@ internal static partial class ControlLog
 
     // PTZ round 2: the exact velocity sent and the space it was named in (an ONVIF URI, never an address), so that a camera that goes the wrong way can be shown what it was told.
     // The PTZ tap brief (2026-10-27): with the kind of request (a held move or a pulse) and the camera's timeout, at Information, so that a camera that still jumps on
-    // the generic move mode shows what it was sent without turning on debug logging.
-    [LoggerMessage(Level = LogLevel.Information, Message = "PTZ ContinuousMove ({Kind}) for device {Id}: pan {Pan} tilt {Tilt} zoom {Zoom} in {Space}, timeout {TimeoutMs} ms")]
-    public static partial void PtzVelocitySent(ILogger logger, string kind, string id, double pan, double tilt, double zoom, string space, long timeoutMs);
+    // the generic move mode shows what it was sent without turning on debug logging. PR 246 review: at Information only for the first send of a move and a turn (a
+    // joystick sends several a second, a hold refreshes every two seconds); the same move again is at Debug.
+    [LoggerMessage(Message = "PTZ ContinuousMove ({Kind}) for device {Id}: pan {Pan} tilt {Tilt} zoom {Zoom} in {Space}, timeout {TimeoutMs} ms")]
+    public static partial void PtzVelocitySent(ILogger logger, LogLevel level, string kind, string id, double pan, double tilt, double zoom, string space, long timeoutMs);
 
     // PTZ round 2 review: the same for a relative or an absolute move (a step, a click to move): the translation or position sent and its space.
     [LoggerMessage(Level = LogLevel.Debug, Message = "PTZ {Kind} move for device {Id}: pan {Pan} tilt {Tilt} zoom {Zoom} in {Space}")]

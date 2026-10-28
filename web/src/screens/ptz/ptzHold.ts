@@ -136,6 +136,8 @@ export class PtzHold {
    * if it had not), then stops; `now` stops at once whatever the length (the tab hidden, the window left, the controls turned off).
    */
   release(options: { now?: boolean } = {}): void {
+    // An exit (an unmount among them) waits for nothing: the timer that caps the wait for the first move goes with it.
+    if (options.now === true) this.endTapCap?.();
     this.clear();
     this.waiting = false;
     const held = this.vector;
@@ -171,6 +173,9 @@ export class PtzHold {
     }
     this.armStop(this.firstSentAt ?? Date.now());
   }
+
+  /** Ends the cap on the wait for the first move of the hold (its timer cleared), while that wait is on. */
+  private endTapCap: (() => void) | null = null;
 
   /** The move of a tap sent on its release, until it answered. */
   private tapMove: Promise<void> | null = null;
@@ -245,17 +250,30 @@ export class PtzHold {
     // The let-go Stop of the hold waits for its first move to answer (a quick tap's Stop must not reach the box before its move does, or the
     // box would stop a camera at rest and then start it), but never past that move's own abort.
     if (first) {
+      // The cap on that wait is cleared once the move answers, or by an exit (an unmount among them): no timer outlives the hold.
+      let resolveCap: () => void = () => undefined;
+      const cap = new Promise<void>((resolve) => {
+        resolveCap = resolve;
+      });
+      const capTimer = setTimeout(() => {
+        resolveCap();
+      }, MOVE_TIMEOUT_MS);
+      const endCap = () => {
+        clearTimeout(capTimer);
+        if (this.endTapCap === endCap) this.endTapCap = null;
+        resolveCap();
+      };
+      this.endTapCap = endCap;
       const waiting = Promise.race([
         sent.then(
           () => undefined,
           () => undefined,
         ),
-        new Promise<void>((resolve) => {
-          setTimeout(resolve, MOVE_TIMEOUT_MS);
-        }),
+        cap,
       ]);
       this.tapMove = waiting;
       void waiting.then(() => {
+        endCap();
         if (this.tapMove === waiting) this.tapMove = null;
       });
     }

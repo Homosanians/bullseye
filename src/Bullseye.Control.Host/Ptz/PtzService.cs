@@ -86,6 +86,9 @@ public sealed partial class PtzService(
 {
     private readonly ConcurrentDictionary<string, PtzCameraActor> _actors = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, byte> _deleting = new(StringComparer.Ordinal);
+
+    /// <summary>The last move each camera was sent since its last stop, so that only the first send of a move and a turn are logged at Information.</summary>
+    private readonly ConcurrentDictionary<string, (PtzVelocity Velocity, bool Held)> _lastMoveLogged = new(StringComparer.Ordinal);
     private int _closed;
     private readonly ILogger _logger = loggers.CreateLogger(ControlLog.ApiCategory);
 
@@ -1076,7 +1079,11 @@ public sealed partial class PtzService(
         double tilt = Scale(velocity.Tilt, node.ContinuousTilt ?? node.ContinuousPan);
         double zoom = Scale(velocity.Zoom, node.ContinuousZoom);
         // A held move goes with the held timeout (the actor's); anything shorter is a pulse (a nudge, a click to move), which ends by itself.
-        ControlLog.PtzVelocitySent(_logger, timeout >= options.HeldCameraTimeout ? "held" : "pulse", cameraId, pan, tilt, zoom, node.ContinuousPanTiltSpace ?? "-", (long)timeout.TotalMilliseconds);
+        bool held = timeout >= options.HeldCameraTimeout;
+        (PtzVelocity, bool) move = (velocity, held);
+        bool again = _lastMoveLogged.TryGetValue(cameraId, out (PtzVelocity, bool) last) && last == move;
+        _lastMoveLogged[cameraId] = move;
+        ControlLog.PtzVelocitySent(_logger, again ? LogLevel.Debug : LogLevel.Information, held ? "held" : "pulse", cameraId, pan, tilt, zoom, node.ContinuousPanTiltSpace ?? "-", (long)timeout.TotalMilliseconds);
         await CallAsync(cameraId, PtzOperation.Move, call => ptz.ContinuousMoveAsync(pan, tilt, zoom, timeout, call), cancellationToken).ConfigureAwait(false);
     }
 
@@ -1087,6 +1094,8 @@ public sealed partial class PtzService(
     /// <summary>A stop, through the camera's session; as with a move, a stop given up on keeps the session.</summary>
     private async Task SendStopToCameraAsync(string cameraId, CancellationToken cancellationToken)
     {
+        // The next move after a stop is a new one, logged at Information.
+        _lastMoveLogged.TryRemove(cameraId, out _);
         IPtz ptz = await OpenAsync(Camera(cameraId), PtzOperation.Stop, cancellationToken).ConfigureAwait(false);
         await CallAsync(cameraId, PtzOperation.Stop, call => ptz.StopAsync(true, true, call), cancellationToken).ConfigureAwait(false);
     }

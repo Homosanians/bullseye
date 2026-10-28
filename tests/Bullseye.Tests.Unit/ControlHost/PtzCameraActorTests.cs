@@ -532,6 +532,69 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Turning_back_to_the_direction_the_camera_had_while_the_turn_was_slow_to_answer_sends_that_direction_again()
+    {
+        _options = new PtzOptions { DirectionGap = TimeSpan.Zero, ScriptWait = TimeSpan.FromSeconds(30) };
+        TimeSpan second = TimeSpan.FromSeconds(1);
+        var right = new PtzVelocity(1, 0, 0);
+        var left = new PtzVelocity(-1, 0, 0);
+        Assert.True(await Actor.MoveAsync(right, second, 1, CancellationToken.None));
+        await StepAsync(TimeSpan.FromMilliseconds(300));
+
+        // The turn to the left is slow to answer, and the person turns back to the right before it is: the left may still land after it.
+        int timers = _time.ActiveTimers;
+        var slow = new TaskCompletionSource();
+        _camera.MoveIgnores = slow;
+        Task<bool> turn = Actor.MoveAsync(left, second, 1, CancellationToken.None);
+        await _time.UntilAsync(time => _camera.Moves.Count == 2 && time.ActiveTimers > timers);
+        _camera.MoveIgnores = null;
+        Assert.True(await Actor.MoveAsync(right, second, 1, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30)));
+        Assert.False(await turn.WaitAsync(TimeSpan.FromSeconds(30)));
+        slow.SetResult();
+
+        // The right goes to the camera again, though it was the last move the camera answered and its refresh is not due for two seconds.
+        Assert.Equal([right, left, right], _camera.Moves.ToArray());
+        Assert.Equal(0, _camera.Stops);
+    }
+
+    [Fact]
+    public async Task After_a_refresh_the_camera_gave_up_on_the_pages_very_next_resend_is_sent_to_the_camera()
+    {
+        _options = new PtzOptions { DirectionGap = TimeSpan.Zero, ScriptWait = TimeSpan.FromSeconds(30) };
+        TimeSpan second = TimeSpan.FromSeconds(1);
+        var up = new PtzVelocity(0, 1, 0);
+        await Actor.MoveAsync(up, second, 1, CancellationToken.None);
+        for (int i = 0; i < 6; i++)
+        {
+            await StepAsync(TimeSpan.FromMilliseconds(300));
+            await Actor.MoveAsync(up, second, 1, CancellationToken.None);
+        }
+
+        Assert.Single(_camera.Moves);
+
+        // The refresh at 2.1 s is not answered within the send's limit.
+        await StepAsync(TimeSpan.FromMilliseconds(300));
+        int timers = _time.ActiveTimers;
+        var slow = new TaskCompletionSource();
+        _camera.MoveIgnores = slow;
+        Task<bool> refresh = Actor.MoveAsync(up, second, 1, CancellationToken.None);
+        await _time.UntilAsync(time => _camera.Moves.Count == 2 && time.ActiveTimers > timers);
+        _camera.MoveIgnores = null;
+        _time.Advance(_options.SendTimeout);
+        Assert.True(await refresh.WaitAsync(TimeSpan.FromSeconds(30)));
+        slow.SetResult();
+        await IdleAsync();
+
+        // The camera's own timeout runs from the first send: the resend that comes next goes to it at once, and once it is answered the hold goes on as before.
+        Assert.True(await Actor.MoveAsync(up, second, 1, CancellationToken.None));
+        Assert.Equal(3, _camera.Moves.Count);
+        await StepAsync(TimeSpan.FromMilliseconds(300));
+        await Actor.MoveAsync(up, second, 1, CancellationToken.None);
+        Assert.Equal(3, _camera.Moves.Count);
+        Assert.Equal(0, _camera.StopAttempts);
+    }
+
+    [Fact]
     public async Task A_tap_whose_move_and_stop_come_together_still_moves_for_the_minimum_and_then_stops()
     {
         _camera.Opening = new TaskCompletionSource();

@@ -703,7 +703,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     key: 'ptz.pad',
     card: 'cameras.ptz',
     label: 'PTZ control',
-    help: 'The PTZ control over the picture: a joystick you drag, or buttons for up, down, left, right, zoom and home. A held button moves the camera until you let go; a tap nudges it a little. A camera that takes only steps always shows the buttons.',
+    help: 'The PTZ control over the picture: a joystick you drag, or buttons for up, down, left, right, zoom and home. A button moves the camera while you hold it and stops it when you let go; a quick press still moves it for a moment. A camera that takes only steps always shows the buttons.',
     options: ['Joystick', 'Buttons'],
     keywords: ['ptz', 'joystick', 'buttons', 'arrows', 'pad', 'd-pad', 'no yoke', 'touch'],
   },

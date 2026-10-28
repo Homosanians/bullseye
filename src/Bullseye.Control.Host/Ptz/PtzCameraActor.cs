@@ -824,7 +824,8 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
         {
             TimeSpan since = _time.GetElapsedTime(lastSentAt, started);
             bool heldGoingOn = newest.Held && _lastSentHeld && !_refreshDue && _time.GetElapsedTime(_lastSendStartedAt, started) < _options.HeldRefresh;
-            if (_velocity == _lastSent && (heldGoingOn || (newest.Timeout <= _lastSentTimeout && since < _options.MinInterval)))
+            // Never after a turn the camera was slow to answer (PR 246 review): the old move may land after this one, so what it was last told is sent again.
+            if (_velocity == _lastSent && !_turned && (heldGoingOn || (newest.Timeout <= _lastSentTimeout && since < _options.MinInterval)))
             {
                 _until = Math.Max(_until, DeadlineOf(newest));
                 ArmDeadline();
@@ -920,6 +921,10 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
             else
             {
                 _turned = true;
+
+                // The camera may still be told the old move after this one, and what it was last told is not what it has: the next move is sent, and the
+                // resend after it too.
+                _refreshDue = true;
             }
 
             newest.Done.TrySetResult(false);
@@ -929,6 +934,9 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
             // A refresh the camera was slow to answer (a Dahua's spikes of several seconds): the hold goes on, since the camera still has the move before it for the
             // rest of its long timeout, and the next resend of the page tries the refresh again. The stop at the end is sent twice, since this one can still arrive.
             _extraStops = 1;
+
+            // The camera's timeout runs from the move before it, so the very next resend is sent, never held back as one the camera has (PR 246 review).
+            _refreshDue = true;
             if (!_wantedStopped)
             {
                 _until = Math.Max(_until, DeadlineOf(newest));

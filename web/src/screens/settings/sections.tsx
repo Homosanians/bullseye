@@ -1236,7 +1236,7 @@ export function ReturnHomeSetting({ scope, layer }: SectionProps & { layer: Laye
 }
 
 export const PTZ_PAD_INFO =
-  'The PTZ control over the picture: a joystick you drag, or buttons for up, down, left, right, zoom and home. A held button moves the camera until you let go; a tap nudges it a little. A camera that takes only steps always shows the buttons.';
+  'The PTZ control over the picture: a joystick you drag, or buttons for up, down, left, right, zoom and home. A button moves the camera while you hold it and stops it when you let go; a quick press still moves it for a moment. A camera that takes only steps always shows the buttons.';
 
 export const PTZ_PAD_CHOICES = [
   { value: 'joystick', label: 'Joystick' },

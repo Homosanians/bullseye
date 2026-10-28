@@ -474,7 +474,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['ptz.pad'] ?? null,
     unit: 'pad',
     description:
-      'The PTZ control: a joystick (drag to move) or buttons (up, down, left, right, zoom and home; hold to move, tap to nudge).',
+      'The PTZ control: a joystick (drag to move) or buttons (up, down, left, right, zoom and home; a button moves the camera while it is held and stops it when let go).',
     check: oneOf(['joystick', 'buttons']),
   },
   {
