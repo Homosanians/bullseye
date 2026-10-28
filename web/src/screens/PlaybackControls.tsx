@@ -264,16 +264,17 @@ export function PlaybackControls({
   /**
    * The speed on a phone held upright: on the row,
    * showing the speed; a tap opens a menu of the phone's four. A speed it does not offer (a key
-   * chose it) shows as the nearest one it does.
+   * chose it) shows as the nearest one it does; its name and tooltip say the real speed, and then no
+   * row of the menu is checked.
    */
   const phoneSpeed = nearestPhoneSpeed(playback.speed);
   const phoneSpeedButton = (
     <StageMenuButton
-      label={`Playback speed, ${speedText(phoneSpeed)}`}
-      title={`Playback speed ${speedText(phoneSpeed)}`}
+      label={`Playback speed, ${speedText(playback.speed)}`}
+      title={`Playback speed ${speedText(playback.speed)}`}
       menuLabel="Playback speed"
       options={PHONE_SPEEDS.map((each) => ({ value: String(each), label: speedText(each) }))}
-      value={String(phoneSpeed)}
+      value={String(playback.speed)}
       pressOpens
       alignToRoom
       onChoose={(picked) => {

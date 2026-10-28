@@ -189,6 +189,16 @@ for (const size of SIZES) {
       await menu.getByRole('menuitemradio', { name: '4×' }).tap();
       await expect(menu).toHaveCount(0);
       await expect(controls.getByRole('button', { name: 'Playback speed, 4×' })).toHaveText('4×');
+
+      // A key may choose a speed the phone does not offer: it shows the nearest, says the real one,
+      // and its menu checks none.
+      for (let press = 0; press < 3; press += 1) await page.keyboard.press('[');
+      const slow = controls.getByRole('button', { name: 'Playback speed, 0.5×' });
+      await expect(slow).toHaveText('1×');
+      await slow.tap();
+      await expect(menu.getByRole('menuitemradio', { checked: true })).toHaveCount(0);
+      await menu.getByRole('menuitemradio', { name: '1×' }).tap();
+      await expect(controls.getByRole('button', { name: 'Playback speed, 1×' })).toBeVisible();
       expect(new Set((await rowOf()).map((each) => each.middle)).size).toBe(1);
 
       // Live has the same row: the speed there, dimmed, at 1×.

@@ -53,12 +53,8 @@ export function ListMenu({
   plain = false,
 }: ListMenuProps) {
   const id = useId();
-  const checked = plain
-    ? -1
-    : Math.max(
-        options.findIndex((option) => option.value === value),
-        0,
-      );
+  // A value none of the options has (the phone's speed menu at 0.5×) checks none of them.
+  const checked = plain ? -1 : options.findIndex((option) => option.value === value);
   const [active, setActive] = useState(Math.max(checked, 0));
   const items = useRef<(HTMLLIElement | null)[]>([]);
 

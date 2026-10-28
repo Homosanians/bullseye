@@ -86,3 +86,23 @@ test('a long press opens the menu, and the click that ends it does not shut it',
   fireEvent.click(button, { detail: 1 });
   expect(menu()).not.toBeNull();
 });
+
+test('a value none of the options has checks none of them', () => {
+  render(
+    <StageMenuButton
+      label="Playback speed, 0.5×"
+      title="Playback speed 0.5×"
+      menuLabel="Playback speed"
+      options={SPEEDS}
+      value="0.5"
+      pressOpens
+      onChoose={vi.fn()}
+    >
+      1×
+    </StageMenuButton>,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Playback speed, 0.5×' }), { detail: 1 });
+  const rows = screen.getAllByRole('menuitemradio');
+  expect(rows).toHaveLength(4);
+  for (const row of rows) expect(row).toHaveAttribute('aria-checked', 'false');
+});
