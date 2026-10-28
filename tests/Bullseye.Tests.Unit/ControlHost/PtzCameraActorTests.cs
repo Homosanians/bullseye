@@ -1148,10 +1148,9 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
         Assert.Equal(1, _camera.Stops);
     }
 
-    [Fact]
-    public async Task A_stop_still_owed_for_a_slow_move_goes_out_before_a_script_and_never_after_it()
+    /// <summary>A held move, then a refresh the camera is slow to answer: one more stop is owed after the next, since the refresh may still land.</summary>
+    private async Task OweOneMoreStopAsync()
     {
-        // A refresh the camera was slow to answer leaves one more stop owed (it may land after the first).
         _options = new PtzOptions { DirectionGap = TimeSpan.Zero, ScriptWait = TimeSpan.FromSeconds(30), HeldRefresh = TimeSpan.FromMilliseconds(200) };
         TimeSpan second = TimeSpan.FromSeconds(1);
         await Actor.MoveAsync(new PtzVelocity(1, 0, 0), second, 1, CancellationToken.None);
@@ -1163,23 +1162,56 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
         _time.Advance(_options.SendTimeout);
         Assert.True(await refresh.WaitAsync(TimeSpan.FromSeconds(30)));
         _camera.MoveIgnores.SetResult();
+    }
 
-        // A preset travel: both stops reach the camera before the script is let start, a tick apart.
-        Task<PtzScriptHandle> starting = Actor.BeginScriptAsync(CancellationToken.None, yieldsToMoves: true);
-        await Task.WhenAny(starting, _time.UntilAsync(time => _camera.Stops == 1 && time.ActiveTimers >= 2)).WaitAsync(TimeSpan.FromSeconds(30));
-        if (!starting.IsCompleted)
-        {
-            _time.Advance(_options.TickInterval);
-        }
+    [Fact]
+    public async Task A_stop_still_owed_for_a_slow_move_is_not_sent_after_a_script_whose_own_move_the_camera_answered()
+    {
+        await OweOneMoreStopAsync();
 
-        PtzScriptHandle script = await starting.WaitAsync(TimeSpan.FromSeconds(30));
+        // A preset travel: the camera is stopped once before it, and answers the travel.
+        PtzScriptHandle script = await Actor.BeginScriptAsync(CancellationToken.None, yieldsToMoves: true);
+        Assert.Equal(1, _camera.Stops);
+        script.Moved();
+        script.Dispose();
+        await IdleAsync();
+
+        // The travel is the camera's last word: the stop that was owed would cut it short.
+        await StepAsync(TimeSpan.FromSeconds(2));
+        Assert.Equal(1, _camera.StopAttempts);
+        Assert.False(Actor.MayBeMoving);
+    }
+
+    [Fact]
+    public async Task A_stop_that_failed_before_a_script_is_not_tried_again_after_the_scripts_answered_move_and_its_alert_goes()
+    {
+        // A camera whose stop does not answer in time (as a Dahua's often does): the stop before the preset travel fails.
+        await Actor.MoveAsync(new PtzVelocity(1, 0, 0), Half, 1, CancellationToken.None);
+        _camera.StopFailures = 1;
+        PtzScriptHandle script = await Actor.BeginScriptAsync(CancellationToken.None, yieldsToMoves: true);
+        Assert.Equal(1, _camera.StopAttempts);
+        script.Moved();
+        script.Dispose();
+        await IdleAsync();
+
+        await StepAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(1, _camera.StopAttempts);
+        Assert.False(Actor.MayBeMoving);
+    }
+
+    [Fact]
+    public async Task A_stop_still_owed_is_sent_after_a_script_that_never_moved_the_camera()
+    {
+        await OweOneMoreStopAsync();
+
+        // A preset save, or a travel that failed before its move: the move before it may still be landing, so the owed stop goes out.
+        PtzScriptHandle script = await Actor.BeginScriptAsync(CancellationToken.None, yieldsToMoves: true);
+        script.Dispose();
+        await IdleAsync();
+        await StepAsync(TimeSpan.FromSeconds(2));
+
         Assert.Equal(2, _camera.Stops);
         Assert.False(Actor.MayBeMoving);
-
-        // The script's own move is the camera's last word: nothing stops it after the script ends.
-        script.Dispose();
-        await StepAsync(TimeSpan.FromSeconds(2));
-        Assert.Equal(2, _camera.StopAttempts);
     }
 
     [Fact]

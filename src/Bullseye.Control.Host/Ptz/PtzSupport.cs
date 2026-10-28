@@ -142,6 +142,12 @@ public sealed class PtzOptions
     /// <summary>How many reads at most wait for a move to end.</summary>
     public int VerifyAttempts { get; init; } = 12;
 
+    /// <summary>
+    /// After a move to a known place, how long the check waits for a camera that says IDLE where it was to set off (many answer the command and only
+    /// then start their motor) before it takes the camera as still. Counted in reads, each <see cref="VerifyPoll"/> apart.
+    /// </summary>
+    public TimeSpan VerifyStartWait { get; init; } = TimeSpan.FromSeconds(1);
+
     /// <summary>How long the self-test's nudge runs.</summary>
     public TimeSpan Nudge { get; init; } = TimeSpan.FromMilliseconds(600);
 

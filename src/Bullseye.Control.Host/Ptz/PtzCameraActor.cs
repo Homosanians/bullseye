@@ -37,10 +37,13 @@ public sealed class PtzScriptHandle : IDisposable
 
     private readonly Func<bool> _timedOut;
 
-    internal PtzScriptHandle(CancellationTokenSource cancel, TaskCompletionSource release, CancellationToken caller, Func<bool>? timedOut = null)
+    private readonly Action _moved;
+
+    internal PtzScriptHandle(CancellationTokenSource cancel, TaskCompletionSource release, CancellationToken caller, Func<bool>? timedOut = null, Action? moved = null)
     {
         _release = release;
         _timedOut = timedOut ?? (() => false);
+        _moved = moved ?? (() => { });
 
         // A script that ended before its caller got the handle (its limit, an end of the actor) has had its source disposed: that is a script that is over.
         CancellationToken source;
@@ -64,6 +67,12 @@ public sealed class PtzScriptHandle : IDisposable
 
     /// <summary>True when the script was cancelled because it ran past its own limit, not because a stop or a newer action took over.</summary>
     public bool TimedOut => _timedOut();
+
+    /// <summary>
+    /// The camera answered a move this script sent it (a preset, home, a click to move, a step). When the script ends, that move is the camera's last word:
+    /// a stop still owed for a move before the script is not sent after it, where it would stop this move short.
+    /// </summary>
+    public void Moved() => _moved();
 
     public void Dispose()
     {
@@ -339,7 +348,7 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
             throw;
         }
 
-        return new PtzScriptHandle(command.Cancel, command.Release, cancellationToken, () => command.TimedOut);
+        return new PtzScriptHandle(command.Cancel, command.Release, cancellationToken, () => command.TimedOut, () => command.Moved = true);
     }
 
     /// <summary>For tests: completes when every message posted before it has been handled and the camera reconciled.</summary>
@@ -1107,27 +1116,6 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
         _wantedStopped = true;
         _velocity = default;
         await ReconcileAsync().ConfigureAwait(false);
-
-        // The one more stop a move given up on calls for goes out now, a tick after the first, and not after the script: sent then, it would stop the
-        // script's own move (a preset travel, a step) short of where it was sent. A stop that failed is left to its back-off, as before.
-        if (_sentMoving && _failures == 0)
-        {
-            TimeSpan wait = _time.GetElapsedTime(Now, _retryAt);
-            try
-            {
-                if (wait > TimeSpan.Zero)
-                {
-                    await Task.Delay(wait, _time, script.Cancel.Token).ConfigureAwait(false);
-                }
-            }
-            catch (OperationCanceledException)
-            {
-                // A newer step took its place meanwhile: the stop still goes out.
-            }
-
-            await ReconcileAsync().ConfigureAwait(false);
-        }
-
         lock (_scriptGate)
         {
             _runningScript = script;
@@ -1158,6 +1146,25 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
             MarkMoving(true);
             _wantedStopped = true;
             _retryAt = default;
+        }
+        else if (script.Moved && _sentMoving)
+        {
+            // The camera answered the script's own move (a preset travel, a step), which took the place of the move before it: a stop still owed for that
+            // one (one more after a move given up on, or one that failed and waits to be tried again) would now stop the script's move short of where it
+            // was sent. It is not sent; the camera answered, so a run of failed stops is over too.
+            _wantedStopped = true;
+            _velocity = default;
+            _extraStops = 0;
+            _retryAt = default;
+            _failures = 0;
+            if (_alerted)
+            {
+                _alerted = false;
+                _alerts?.Clear(_cameraId);
+            }
+
+            MarkMoving(false);
+            StopTick();
         }
 
         script.Cancel.Dispose();
@@ -1423,6 +1430,9 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
 
         /// <summary>Cancelled by its own limit rather than by a stop or a take-over.</summary>
         public volatile bool TimedOut;
+
+        /// <summary>The camera answered a move the script sent it (<see cref="PtzScriptHandle.Moved"/>).</summary>
+        public volatile bool Moved;
 
         public override void Fail(Exception error) => Started.TrySetException(error);
     }

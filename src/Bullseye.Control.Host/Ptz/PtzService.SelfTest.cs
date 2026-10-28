@@ -249,7 +249,7 @@ public sealed partial class PtzService
         if (went)
         {
             PtzPoint? expected = created.Position is { } listedAt ? Point(listedAt) : here?.Position is { } hereAt ? Point(hereAt) : null;
-            PtzStatus? arrived = await SettleAsync(id, ptz, token, expected).ConfigureAwait(false);
+            PtzStatus? arrived = await SettleAsync(id, ptz, token, expected, Tolerance(NodeFacts(node))).ConfigureAwait(false);
             facts.GotoPresetReached = arrived?.Position is { } now && expected is { } want
                 ? PtzGeometry.Within(Point(now), want, Tolerance(NodeFacts(node)).PanTilt, Tolerance(NodeFacts(node)).Zoom)
                 : null;
@@ -308,7 +308,7 @@ public sealed partial class PtzService
 
         // And again: a camera that goes home goes to the same place.
         await Try(() => CallAsync(id, PtzOperation.GoHome, ptz.GotoHomeAsync, token), () => { }).ConfigureAwait(false);
-        PtzStatus? second = await SettleAsync(id, ptz, token, homePoint).ConfigureAwait(false);
+        PtzStatus? second = await SettleAsync(id, ptz, token, homePoint, Tolerance(NodeFacts(node))).ConfigureAwait(false);
         bool same = second?.Position is { } again && PtzGeometry.Within(Point(again), homePoint, Tolerance(NodeFacts(node)).PanTilt, Tolerance(NodeFacts(node)).Zoom);
         facts.HomeReached = same;
         if (same)
