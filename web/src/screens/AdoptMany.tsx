@@ -5,6 +5,7 @@ import type { CameraCertificate, Device, DiscoveredCamera, StreamTest } from '..
 import { Button } from '../components/Button';
 import { Checkbox } from '../components/Checkbox';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { Group, Groups } from '../components/Grouping';
 import { Icon } from '../components/Icon';
 import { InfoTip } from '../components/InfoTip';
 import { Modal, ModalActions } from '../components/Modal';
@@ -390,23 +391,26 @@ export function ManyStep({
         onClose={close}
       >
         <form onSubmit={start}>
-          <p className={`${styles.intro} ${styles.textSm}`}>
-            One ONVIF login for all of them. It is used for this batch only and is not kept.
-          </p>
-          <ul className={`${styles.batchList} ${styles.textSm}`} aria-label="Cameras to adopt">
-            {names.map((row) => (
-              <li key={row.camera.id} className={styles.batchRow}>
-                <Icon icon={Cctv} />
-                <span className={styles.batchText}>
-                  <span className={styles.batchName} title={row.camera.name}>
-                    {row.camera.name}
-                  </span>
-                </span>
-                <span className={styles.cameraRowEnd}>{address(row.camera)}</span>
-              </li>
-            ))}
-          </ul>
-          <div className={styles.fields}>
+          {/* Four groups: the cameras, the username, the password, how they record. */}
+          <Groups className={styles.wizardBody}>
+            <Group>
+              <p className={`${styles.wizardText} ${styles.textSm}`}>
+                One ONVIF login for all of them. It is used for this batch only and is not kept.
+              </p>
+              <ul className={`${styles.wizardList} ${styles.textSm}`} aria-label="Cameras to adopt">
+                {names.map((row) => (
+                  <li key={row.camera.id} className={styles.batchRow}>
+                    <Icon icon={Cctv} />
+                    <span className={styles.batchText}>
+                      <span className={styles.batchName} title={row.camera.name}>
+                        {row.camera.name}
+                      </span>
+                    </span>
+                    <span className={styles.cameraRowEnd}>{address(row.camera)}</span>
+                  </li>
+                ))}
+              </ul>
+            </Group>
             <TextInput
               label="Username"
               name="onvif-user"
@@ -441,21 +445,21 @@ export function ManyStep({
                 </button>
               }
             />
-          </div>
-          <div className={styles.manyOption}>
-            <Checkbox
-              label="Record with the global settings"
-              checked
-              readOnly
-              disabled
-              after={
-                <InfoTip about="Record with the global settings" placement="bottom" align="start">
-                  Each camera follows the global settings until you set something for it. The main
-                  and sub streams are chosen as when you adopt one camera.
-                </InfoTip>
-              }
-            />
-          </div>
+            <div>
+              <Checkbox
+                label="Record with the global settings"
+                checked
+                readOnly
+                disabled
+                after={
+                  <InfoTip about="Record with the global settings" placement="bottom" align="start">
+                    Each camera follows the global settings until you set something for it. The main
+                    and sub streams are chosen as when you adopt one camera.
+                  </InfoTip>
+                }
+              />
+            </div>
+          </Groups>
           <ModalActions>
             <Button block onClick={close}>
               Cancel

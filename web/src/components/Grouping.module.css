@@ -10,6 +10,14 @@
   min-width: 0;
 }
 
+/* Groups with no section name: apart as groups are, with no divider. */
+.groups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-group);
+  min-width: 0;
+}
+
 .section {
   display: flex;
   flex-direction: column;

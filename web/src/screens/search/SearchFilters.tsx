@@ -287,18 +287,16 @@ export function SearchFilters({
         {items.length === 0 ? (
           <p className={styles.filterEmpty}>No events recorded yet</p>
         ) : (
-          <div className={styles.typeTree}>
-            <CheckboxTree
-              label="Event type"
-              items={items}
-              checked={checked}
-              tickParents
-              mixedTicksAll
-              onChange={(next) => {
-                onChange(treeChange(groups, state, checked, next));
-              }}
-            />
-          </div>
+          <CheckboxTree
+            label="Event type"
+            items={items}
+            checked={checked}
+            tickParents
+            mixedTicksAll
+            onChange={(next) => {
+              onChange(treeChange(groups, state, checked, next));
+            }}
+          />
         )}
       </Collapsible>
     </FilterColumn>

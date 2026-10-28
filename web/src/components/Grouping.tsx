@@ -25,6 +25,14 @@ export function Sections({
   );
 }
 
+/**
+ * Groups with no name over them, one under the other and `--space-group` apart: the fields of a
+ * dialog's form, each field (its label and its control) a group of its own.
+ */
+export function Groups({ children, className }: { children: ReactNode; className?: string }) {
+  return <div className={cx(styles.groups, className)}>{children}</div>;
+}
+
 /** A named section of groups: a group (for assistive technology) named by its heading. */
 export function Section({ title, children }: { title: string; children: ReactNode }) {
   const id = useId();

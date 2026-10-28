@@ -37,6 +37,7 @@ import { InfoTip } from '../components/InfoTip';
 import { Modal, ModalActions } from '../components/Modal';
 import { Select } from '../components/Select';
 import { Status } from '../components/Status';
+import { Group, Groups } from '../components/Grouping';
 import { TextInput } from '../components/TextInput';
 import inputStyles from '../components/TextInput.module.css';
 import { codecWords } from '../video/codecs';
@@ -1260,16 +1261,16 @@ function LoginStep({
         <div className={`${styles.subCaption} ${styles.textSm}`}>
           {camera.model} at {camera.address}
         </div>
-        <p className={`${styles.intro} ${styles.textSm}`}>
-          Enter the ONVIF credential of the camera to complete the adoption.
-        </p>
         {/*
           The camera's credential, not a login for this site. The names and the
           autocomplete values keep a password manager from filling in the user's own
           password, or from offering to save the camera's as the login for this address.
           They stay the same when the password is shown as text.
         */}
-        <div className={styles.fields}>
+        <Groups className={styles.wizardBody}>
+          <p className={`${styles.wizardText} ${styles.textSm}`}>
+            Enter the ONVIF credential of the camera to complete the adoption.
+          </p>
           <TextInput
             label="Username"
             name="onvif-user"
@@ -1282,34 +1283,37 @@ function LoginStep({
               setUsername(event.target.value);
             }}
           />
-          <TextInput
-            ref={passwordField}
-            label="Password"
-            name="onvif-password"
-            type={revealed ? 'text' : 'password'}
-            autoComplete="new-password"
-            {...MACHINE_TEXT}
-            invalid={refused}
-            aria-describedby={describedBy}
-            onChange={(event) => {
-              setHasPassword(event.target.value !== '');
-            }}
-            trailing={
-              <button
-                type="button"
-                className={inputStyles.adornment}
-                aria-label="Show password"
-                aria-pressed={revealed}
-                onClick={() => {
-                  setRevealed((shown) => !shown);
-                }}
-              >
-                <Icon icon={revealed ? Eye : EyeOff} />
-              </button>
-            }
-          />
-          {emptied && <PasswordGone id={emptiedId} />}
-        </div>
+          {/* The password and its note are one group. */}
+          <Group>
+            <TextInput
+              ref={passwordField}
+              label="Password"
+              name="onvif-password"
+              type={revealed ? 'text' : 'password'}
+              autoComplete="new-password"
+              {...MACHINE_TEXT}
+              invalid={refused}
+              aria-describedby={describedBy}
+              onChange={(event) => {
+                setHasPassword(event.target.value !== '');
+              }}
+              trailing={
+                <button
+                  type="button"
+                  className={inputStyles.adornment}
+                  aria-label="Show password"
+                  aria-pressed={revealed}
+                  onClick={() => {
+                    setRevealed((shown) => !shown);
+                  }}
+                >
+                  <Icon icon={revealed ? Eye : EyeOff} />
+                </button>
+              }
+            />
+            {emptied && <PasswordGone id={emptiedId} />}
+          </Group>
+        </Groups>
         {failure && <AdoptProblem id={alertId} message={failure} />}
         <ModalActions>
           <Button block onClick={onClose}>
@@ -1375,7 +1379,7 @@ function RolesStep({
             </li>
           ))}
         </ul>
-        <div className={styles.fields}>
+        <Groups>
           <Select
             label="Main stream"
             options={options}
@@ -1392,7 +1396,7 @@ function RolesStep({
               setSub(event.target.value);
             }}
           />
-        </div>
+        </Groups>
         {failure && <Problem message={failure} />}
         <ModalActions>
           {onBack && (
@@ -1610,69 +1614,81 @@ function TestStep({
 
   return (
     <Modal title="Test streams" onClose={onClose} initialFocus="dialog">
-      <Status className={`${styles.message} ${styles.wizardStatus}`}>{status}</Status>
-      {result?.passed === true && previewable.length > 0 && (
-        // The tile plays the adoption's preview socket and says in its own words what it is
-        // doing, also when this browser cannot play the camera's codec: that never stops the
-        // wizard, and Start recording stays as the test left it.
-        <div className={styles.wizardTile}>
-          <LiveTile
-            deviceId={adoption.id}
-            name={adoption.camera.name}
-            stream={previewStream}
-            url={api.previewUrl(adoption.id, previewStream)}
-            streams={previewable}
-            onStreamChange={setChosen}
-          />
-        </div>
-      )}
-      {result && (
-        <table className={styles.factTable} aria-label="Measured streams">
-          <thead className="sr-only">
-            <tr>
-              <th scope="col">Stream</th>
-              <th scope="col">Measured</th>
-            </tr>
-          </thead>
-          <tbody>
-            {streams.map((stream) => (
-              <tr key={stream.role}>
-                <th scope="row">{roleName(stream)}</th>
-                <td>
-                  <span className={styles.factLine}>
-                    {stream.connected ? facts(stream) : 'Not connected'}
-                  </span>
-                  {stream.connected && <span className={styles.factLine}>{measured(stream)}</span>}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-      <Status className={`${styles.wizardNote} ${styles.textSm}`}>{storage}</Status>
-      {streams.some((stream) => stream.gopSeconds !== null && stream.gopSeconds > 4) && (
-        <p className={`${styles.wizardNote} ${styles.textSm}`}>
-          A keyframe every few seconds makes a tile start more slowly. A shorter interval can be set
-          in the camera.
-        </p>
-      )}
-      {(broken.length > 0 || unexplained) && (
-        <div ref={alert} tabIndex={-1} role="alert" className={`${styles.alert} ${styles.textSm}`}>
-          <strong>{unexplained ? 'The test did not pass' : 'Recording cannot start yet'}</strong>
-          {unexplained ? (
-            <div>Try again. If it keeps failing, check the stream settings of the camera.</div>
-          ) : (
-            <ul>
-              {broken.map((stream) => (
-                <li key={stream.role}>
-                  {roleName(stream)}: {stream.problem ?? 'The stream did not connect.'}
-                </li>
-              ))}
-            </ul>
+      {/* Two groups: what the test found, then the camera's name. */}
+      <Groups className={styles.wizardBody}>
+        <Group>
+          <Status className={`${styles.message} ${styles.wizardStatus}`}>{status}</Status>
+          {result?.passed === true && previewable.length > 0 && (
+            // The tile plays the adoption's preview socket and says in its own words what it is
+            // doing, also when this browser cannot play the camera's codec: that never stops the
+            // wizard, and Start recording stays as the test left it.
+            <div className={styles.wizardTile}>
+              <LiveTile
+                deviceId={adoption.id}
+                name={adoption.camera.name}
+                stream={previewStream}
+                url={api.previewUrl(adoption.id, previewStream)}
+                streams={previewable}
+                onStreamChange={setChosen}
+              />
+            </div>
           )}
-        </div>
-      )}
-      <div className={styles.wizardSection}>
+          {result && (
+            <table className={styles.factTable} aria-label="Measured streams">
+              <thead className="sr-only">
+                <tr>
+                  <th scope="col">Stream</th>
+                  <th scope="col">Measured</th>
+                </tr>
+              </thead>
+              <tbody>
+                {streams.map((stream) => (
+                  <tr key={stream.role}>
+                    <th scope="row">{roleName(stream)}</th>
+                    <td>
+                      <span className={styles.factLine}>
+                        {stream.connected ? facts(stream) : 'Not connected'}
+                      </span>
+                      {stream.connected && (
+                        <span className={styles.factLine}>{measured(stream)}</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          <Status className={`${styles.wizardNote} ${styles.textSm}`}>{storage}</Status>
+          {streams.some((stream) => stream.gopSeconds !== null && stream.gopSeconds > 4) && (
+            <p className={`${styles.wizardNote} ${styles.textSm}`}>
+              A keyframe every few seconds makes a tile start more slowly. A shorter interval can be
+              set in the camera.
+            </p>
+          )}
+          {(broken.length > 0 || unexplained) && (
+            <div
+              ref={alert}
+              tabIndex={-1}
+              role="alert"
+              className={`${styles.alert} ${styles.textSm}`}
+            >
+              <strong>
+                {unexplained ? 'The test did not pass' : 'Recording cannot start yet'}
+              </strong>
+              {unexplained ? (
+                <div>Try again. If it keeps failing, check the stream settings of the camera.</div>
+              ) : (
+                <ul>
+                  {broken.map((stream) => (
+                    <li key={stream.role}>
+                      {roleName(stream)}: {stream.problem ?? 'The stream did not connect.'}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+        </Group>
         <TextInput
           ref={nameField}
           label="Name"
@@ -1686,8 +1702,9 @@ function TestStep({
             setName(event.target.value);
           }}
         />
-      </div>
-      {failure && <Problem ref={alert} message={failure} />}
+
+        {failure && <Problem ref={alert} message={failure} />}
+      </Groups>
       <div ref={actions}>
         <ModalActions>
           <Button block onClick={onBack} disabled={pending}>

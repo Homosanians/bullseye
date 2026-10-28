@@ -16,6 +16,7 @@ import { Badge } from '../components/Badge';
 import { Button } from '../components/Button';
 import { CheckboxTree, type CheckboxTreeItem } from '../components/CheckboxTree';
 import { Collapsible } from '../components/Collapsible';
+import { Group } from '../components/Grouping';
 import { Callout } from '../components/Callout';
 import {
   CameraFilterGroup,
@@ -619,24 +620,27 @@ function LogsView({ path }: ScreenProps) {
           {/* The Event type tree of Search: the groups, each with its kinds (a kind stays a kind
               of its own wire source); Camera status is folded until it holds a choice. */}
           <Collapsible title="Event type" defaultOpen className={styles.logTypes}>
-            {/* The log is the whole log until a type is chosen, status reports included;
+            {/* The line and the tree are one group. */}
+            <Group>
+              {/* The log is the whole log until a type is chosen, status reports included;
                 Search starts from Camera and Server instead, so the log says what it holds. */}
-            {filters.groups.length + filters.kinds.length === 0 && (
-              <p className={styles.logTypesAll}>All event types</p>
-            )}
-            <CheckboxTree
-              label="Event type"
-              items={typeItems}
-              checked={typeChecked}
-              tickParents
-              mixedTicksAll
-              onChange={(next) => {
-                setFilters((last) => ({
-                  ...last,
-                  ...logsTreeChange(typeGroups, last, logsChecked(typeGroups, last), next),
-                }));
-              }}
-            />
+              {filters.groups.length + filters.kinds.length === 0 && (
+                <p className={styles.logTypesAll}>All event types</p>
+              )}
+              <CheckboxTree
+                label="Event type"
+                items={typeItems}
+                checked={typeChecked}
+                tickParents
+                mixedTicksAll
+                onChange={(next) => {
+                  setFilters((last) => ({
+                    ...last,
+                    ...logsTreeChange(typeGroups, last, logsChecked(typeGroups, last), next),
+                  }));
+                }}
+              />
+            </Group>
           </Collapsible>
           <FilterGroup
             title="Severity"
@@ -668,19 +672,24 @@ function LogsView({ path }: ScreenProps) {
             onToggle={(value) => {
               setFilters((last) => ({ ...last, actions: toggled(last.actions, value) }));
             }}
+            // It acts on the actions, so it is in their group.
+            after={
+              <div>
+                <Button
+                  variant="link"
+                  className={styles.logTouch}
+                  onClick={() => {
+                    setFilters((last) => ({
+                      ...last,
+                      actions: everyActionChosen ? [] : [...AUDIT_ACTIONS],
+                    }));
+                  }}
+                >
+                  {everyActionChosen ? 'Clear actions' : 'Select all actions'}
+                </Button>
+              </div>
+            }
           />
-          <Button
-            variant="link"
-            className={styles.logTouch}
-            onClick={() => {
-              setFilters((last) => ({
-                ...last,
-                actions: everyActionChosen ? [] : [...AUDIT_ACTIONS],
-              }));
-            }}
-          >
-            {everyActionChosen ? 'Clear actions' : 'Select all actions'}
-          </Button>
           <FilterGroup
             title="Outcome"
             options={OUTCOMES.map((outcome) => ({
