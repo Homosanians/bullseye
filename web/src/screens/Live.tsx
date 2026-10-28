@@ -943,11 +943,15 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     otherStrip,
   });
   const page = useRef<HTMLDivElement>(null);
-  // One camera full screen (its own button): the controls over the picture fade as sideways.
+  // One camera full screen on a phone (its own button): the controls over the picture fade as sideways.
   const [stageFull, setStageFull] = useState(false);
   useEffect(() => {
     const onChange = () => {
-      setStageFull(document.fullscreenElement?.matches('figure[data-device]') === true);
+      // The phone's full screen only (`data-full`, set by the tile as the change comes in): the
+      // tablet's and the desktop's keep their bar as it was.
+      queueMicrotask(() => {
+        setStageFull(document.fullscreenElement?.matches('figure[data-full]') === true);
+      });
     };
     document.addEventListener('fullscreenchange', onChange);
     return () => {

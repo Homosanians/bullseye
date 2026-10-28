@@ -1,4 +1,5 @@
-import { useEffect, useState, type RefObject } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
+import { PHONE_UPRIGHT_QUERY } from '../breakpoints';
 
 /** Whether this browser can show an element full screen (not, for one, Safari on an iPhone). */
 export function canFullscreen(): boolean {
@@ -62,15 +63,21 @@ function unlockOrientation(): void {
  */
 export function useFullscreen(figure: RefObject<HTMLElement | null>) {
   const [full, setFull] = useState(false);
+  /**
+   * Asked for on a phone held upright: only there is it the picture alone with
+   * the rows over it (`data-full`) and turned to landscape. The tablet and the desktop keep their
+   * full screen as it was.
+   */
+  const phone = useRef(false);
 
   useEffect(() => {
     const onChange = () => {
       const now =
         document.fullscreenElement != null && document.fullscreenElement === figure.current;
       setFull(now);
-      figure.current?.toggleAttribute('data-full', now);
-      if (now) lockLandscape();
-      else unlockOrientation();
+      figure.current?.toggleAttribute('data-full', now && phone.current);
+      if (now && phone.current) lockLandscape();
+      else if (!now && phone.current) unlockOrientation();
     };
     document.addEventListener('fullscreenchange', onChange);
     return () => {
@@ -93,7 +100,11 @@ export function useFullscreen(figure: RefObject<HTMLElement | null>) {
     if (!element) return;
     if (full) {
       document.exitFullscreen().catch(() => undefined);
-    } else if (canFullscreen()) {
+      return;
+    }
+    // Read as it is asked for: once locked to landscape the phone is no longer upright.
+    phone.current = phoneUpright();
+    if (canFullscreen()) {
       element.requestFullscreen().catch(() => undefined);
     } else {
       // An iPhone: the video's own full screen, which the browser leaves by its own Done.
@@ -113,3 +124,8 @@ export type FullscreenControl = ReturnType<typeof useFullscreen>;
 
 /** For a bar given its full screen by the tile: its own hook then watches no element. */
 export const NO_FIGURE: RefObject<HTMLElement | null> = { current: null };
+
+/** A phone held upright now (`PHONE_UPRIGHT_QUERY`); false where the browser cannot say. */
+function phoneUpright(): boolean {
+  return typeof window.matchMedia === 'function' && window.matchMedia(PHONE_UPRIGHT_QUERY).matches;
+}
