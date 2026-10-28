@@ -225,6 +225,12 @@ internal static class CoreRules
     /// <summary>The most locked ranges a configuration may carry.</summary>
     public const int MaxLockedRanges = 10_000;
 
+    /// <summary>
+    /// The most ranges one event footage set may carry (<see cref="EventFootageSet"/>): packed on the wire, about 1.2 MB,
+    /// under gRPC's 4 MB. Over it the control plane merges the smallest gaps until the set fits.
+    /// </summary>
+    public const int MaxEventFootageRanges = 100_000;
+
     /// <summary>What is wrong with the locked ranges, or null. Such a configuration is refused whole.</summary>
     public static string? ProblemOfLocks(IReadOnlyList<LockedRange>? locked)
     {
