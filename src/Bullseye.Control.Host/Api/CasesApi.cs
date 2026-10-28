@@ -277,7 +277,7 @@ public static class CasesApi
 
     private static async Task<IResult> AddClipAsync(string caseId, HttpContext context, CaseStore store, CameraStore cameras, MediaLink link, TimeProvider time, ILoggerFactory loggers)
     {
-        if (Mine(context, store, caseId) is null)
+        if (Mine(context, store, caseId) is not { } owning)
         {
             return Problems.Missing("The case");
         }
@@ -344,7 +344,7 @@ public static class CasesApi
             return ClipLength();
         }
 
-        if (NoLocks(link, loggers, caseId) is { } refused)
+        if (NoLocks(link, loggers, owning) is { } refused)
         {
             return refused;
         }
@@ -369,7 +369,7 @@ public static class CasesApi
 
     private static async Task<IResult> UpdateClipAsync(string caseId, string clipId, HttpContext context, CaseStore store, CameraStore cameras, MediaLink link, TimeProvider time, ILoggerFactory loggers)
     {
-        if (Mine(context, store, caseId) is null || store.FindClip(clipId) is not { } clip || clip.CaseId != caseId)
+        if (Mine(context, store, caseId) is not { } owning || store.FindClip(clipId) is not { } clip || clip.CaseId != caseId)
         {
             return Problems.Missing("The clip");
         }
@@ -405,7 +405,7 @@ public static class CasesApi
             return ClipLength();
         }
 
-        if (moved && NoLocks(link, loggers, caseId) is { } refused)
+        if (moved && NoLocks(link, loggers, owning) is { } refused)
         {
             return refused;
         }
@@ -691,19 +691,20 @@ public static class CasesApi
     /// <summary>
     /// A clip is kept by the media core's lock, so a media core that would ignore the lock (an older one) or that does not answer
     /// (so its revision is not known) takes no new clip: the footage would not be safe. The health report raises an alert for clips
-    /// that exist already.
+    /// that exist already. A closed case locks nothing, so it takes the clip whatever the media core: the clip locks its footage
+    /// when the case is re-opened, if that footage is still there.
     /// </summary>
-    private static IResult? NoLocks(MediaLink link, ILoggerFactory loggers, string caseId)
+    private static IResult? NoLocks(MediaLink link, ILoggerFactory loggers, CaseRecord owning)
     {
         MediaLinkSnapshot snapshot = link.Snapshot;
-        if (snapshot.CoreKeepsLockedFootage)
+        if (owning.Status != "open" || snapshot.CoreKeepsLockedFootage)
         {
             return null;
         }
 
         int revision = snapshot.Status is null ? 0 : Wire.ContractRevision.Of(snapshot.Status);
         ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
-        ControlLog.ClipRefusedNoLocks(logger, caseId, revision, snapshot.Reachable);
+        ControlLog.ClipRefusedNoLocks(logger, owning.Id, revision, snapshot.Reachable);
         return snapshot.Reachable
             ? Problems.Of(StatusCodes.Status503ServiceUnavailable, Problems.MediaUnavailable, "The recorder cannot keep this footage", "This recorder is too old to keep the footage of a case: it would delete the clip as it ages out. Update the recorder, then add the clip.")
             : AdoptionApi.MediaDown("The recorder has to keep the clip's footage, and it does not answer now. Try again in a moment.");

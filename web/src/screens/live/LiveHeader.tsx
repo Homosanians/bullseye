@@ -1,4 +1,4 @@
-import { Maximize, SlidersHorizontal } from 'lucide-react';
+import { Activity, Maximize, SlidersHorizontal } from 'lucide-react';
 import { useCallback, useRef, type ReactNode, type RefObject } from 'react';
 import { PHONE_QUERY } from '../../breakpoints';
 import { Icon } from '../../components/Icon';
@@ -16,6 +16,11 @@ export interface LiveHeaderProps {
   start?: ReactNode;
   /** The full-screen button, so that leaving full screen can put the focus back on it. */
   enterButton: RefObject<HTMLButtonElement | null>;
+  /**
+   * Opens the system cards in a sheet: on a phone whose grid shows its standing timeline the
+   * "System status" button is not over the cameras, and the "⋯" menu has it first.
+   */
+  systemStatus?: () => void;
 }
 
 /**
@@ -23,7 +28,13 @@ export interface LiveHeaderProps {
  * toolbar row above the tiles. On a tablet or a desktop the end slot holds View options, then Full
  * screen. On a phone they are in the "⋯" menu: the bar has no room for them beside the title.
  */
-export function LiveHeader({ fullscreen, viewOptions, start, enterButton }: LiveHeaderProps) {
+export function LiveHeader({
+  fullscreen,
+  viewOptions,
+  start,
+  enterButton,
+  systemStatus,
+}: LiveHeaderProps) {
   const phone = useMediaQuery(PHONE_QUERY);
   /** On a phone, holds View options' own button out of sight: the menu's row presses it. */
   const hiddenOptions = useRef<HTMLSpanElement>(null);
@@ -41,8 +52,13 @@ export function LiveHeader({ fullscreen, viewOptions, start, enterButton }: Live
       icon: SlidersHorizontal,
       onSelect: openOptions,
     };
+    const statusItems: LiveHeaderMenuItem[] =
+      systemStatus === undefined
+        ? []
+        : [{ id: 'system-status', label: 'System status', icon: Activity, onSelect: systemStatus }];
     const items: LiveHeaderMenuItem[] = canEnter
       ? [
+          ...statusItems,
           optionsItem,
           {
             id: 'fullscreen',
@@ -53,7 +69,7 @@ export function LiveHeader({ fullscreen, viewOptions, start, enterButton }: Live
             },
           },
         ]
-      : [optionsItem];
+      : [...statusItems, optionsItem];
     end = (
       <>
         <LiveHeaderMenu items={items} />

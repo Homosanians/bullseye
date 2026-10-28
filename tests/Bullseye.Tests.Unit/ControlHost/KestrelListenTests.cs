@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Net.Security;
 using System.Net.Sockets;
+using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Tests.Unit.Media;
@@ -119,6 +120,89 @@ public sealed class KestrelListenTests : IDisposable
         Assert.Empty(SetCookie.Of(posted));
         Assert.DoesNotContain(_logs.Lines, line => line.Message.Contains("signed in", StringComparison.Ordinal));
         Assert.Equal("https://[2001:db8::10]:9443/api/v1/session", byIpv6.Headers.Location!.OriginalString);
+    }
+
+    [Fact]
+    public async Task A_phone_downloads_the_local_ca_over_https_without_a_session_and_plain_http_is_sent_to_https()
+    {
+        await using WebApplication app = Build(Options());
+        await ListenSetup.StartAsync(app);
+        (Uri https, Uri http) = Addresses(app);
+        ServingCertificate serving = app.Services.GetRequiredService<ServingCertificate>();
+        using HttpClient client = Trusting(serving.Certificate, out _);
+
+        using HttpResponseMessage download = await client.GetAsync(new Uri(https, "api/v1/network/ca.crt"));
+        using HttpResponseMessage plain = await client.GetAsync(new Uri(http, "api/v1/network/ca.crt"));
+        byte[] body = await download.Content.ReadAsByteArrayAsync();
+        using X509Certificate2 downloaded = X509CertificateLoader.LoadCertificate(body);
+
+        Assert.Equal(HttpStatusCode.OK, download.StatusCode);
+        Assert.Equal("application/x-x509-ca-cert", download.Content.Headers.ContentType!.ToString());
+        Assert.Equal("inline; filename=\"bullseye-ca.crt\"", download.Content.Headers.ContentDisposition!.ToString());
+        Assert.Equal(serving.Authority!.RawData, body);
+        Assert.False(serving.Authority.HasPrivateKey);
+        Assert.True(downloaded.Extensions.OfType<X509BasicConstraintsExtension>().Single().CertificateAuthority);
+        Assert.Equal(downloaded.Subject, serving.Certificate.Issuer);
+        Assert.Equal(HttpStatusCode.Found, plain.StatusCode);
+        Assert.Equal(new Uri("https://127.0.0.1:9443/api/v1/network/ca.crt"), plain.Headers.Location);
+        string fingerprint = LocalAuthority.Fingerprint(downloaded);
+        Assert.Matches("^([0-9A-F]{2}:){31}[0-9A-F]{2}$", fingerprint);
+        Assert.Single(_logs.Lines, line => line.Level == LogLevel.Information && line.Message.Contains(fingerprint, StringComparison.Ordinal));
+        Assert.DoesNotContain(_logs.Lines, line => line.Message.Contains("ends", StringComparison.Ordinal) && line.Message.Contains("local CA", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_local_ca_with_less_than_a_year_left_is_warned_about_at_start()
+    {
+        await using (WebApplication first = Build(Options()))
+        {
+            Assert.NotNull(first.Services.GetRequiredService<ServingCertificate>().Authority);
+        }
+
+        _time.Advance(TimeSpan.FromDays(3400));
+        await using WebApplication later = Build(Options());
+
+        Assert.NotNull(later.Services.GetRequiredService<ServingCertificate>().Authority);
+        Assert.Single(_logs.Lines, line => line.Level == LogLevel.Warning && line.Message.Contains("local CA", StringComparison.Ordinal) && line.Message.Contains("every phone", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_public_name_listed_for_the_certificate_is_left_out_and_logged_and_the_server_still_starts()
+    {
+        await using WebApplication app = Build(Options() with { Hostnames = ["nvr.example.com", "nvr.lan"] });
+        await ListenSetup.StartAsync(app);
+        X509Certificate2 served = app.Services.GetRequiredService<ServingCertificate>().Certificate;
+        string[] names = [.. served.Extensions.OfType<X509SubjectAlternativeNameExtension>().Single().EnumerateDnsNames()];
+
+        Assert.DoesNotContain("nvr.example.com", names);
+        Assert.Contains("nvr.lan", names);
+        Assert.Single(_logs.Lines, line => line.Level == LogLevel.Warning && line.Message.Contains("nvr.example.com", StringComparison.Ordinal) && line.Message.Contains("reverse proxy", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_self_signed_certificate_from_before_the_local_ca_is_replaced_at_start_and_that_is_logged_once()
+    {
+        string keys = Path.Combine(_directory.Path, "keys");
+        Directory.CreateDirectory(keys);
+        using (var key = ECDsa.Create(ECCurve.NamedCurves.nistP256))
+        using (X509Certificate2 old = new CertificateRequest("CN=Bullseye", key, HashAlgorithmName.SHA256).CreateSelfSigned(_time.GetUtcNow().AddDays(-10), _time.GetUtcNow().AddDays(800)))
+        {
+            File.WriteAllBytes(Path.Combine(keys, TlsSetup.FileName), old.Export(X509ContentType.Pkcs12));
+        }
+
+        string issuer;
+        await using (WebApplication first = Build(Options()))
+        {
+            issuer = first.Services.GetRequiredService<ServingCertificate>().Certificate.Issuer;
+        }
+
+        await using (WebApplication second = Build(Options()))
+        {
+            Assert.Equal(issuer, second.Services.GetRequiredService<ServingCertificate>().Certificate.Issuer);
+        }
+
+        Assert.StartsWith("CN=Bullseye local CA ", issuer, StringComparison.Ordinal);
+        Assert.Single(_logs.Lines, line => line.Level == LogLevel.Information && line.Message.Contains("replaced by one issued by the server's local CA", StringComparison.Ordinal));
     }
 
     /// <summary>The allow-list comes first: a redirect never names a host that was not vetted.</summary>

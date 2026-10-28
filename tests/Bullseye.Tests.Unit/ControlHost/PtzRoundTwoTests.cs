@@ -278,16 +278,15 @@ public class PtzRoundTwoTests(Xunit.Abstractions.ITestOutputHelper output)
     }
 
     [Fact]
-    public async Task A_global_move_mode_the_camera_lacks_falls_back_to_auto_and_a_camera_s_own_is_refused()
+    public async Task Auto_moves_a_camera_and_a_mode_it_lacks_chosen_for_it_is_refused()
     {
         await using Rig rig = await RigAsync(SimulatedCamera.PtzDefaultCrossed);
-        rig.Host.Services.GetRequiredService<SettingsStore>().UpdateGlobal(new Dictionary<string, JsonElement> { ["ptz.move_mode"] = JsonDocument.Parse("\"fov\"").RootElement });
 
-        JsonElement fallback = await PostAsync(rig, "center", new { x = 0.9, y = 0.5 });
+        JsonElement auto = await PostAsync(rig, "center", new { x = 0.9, y = 0.5 });
         SetCamera(rig, "ptz.move_mode", "\"fov\"");
         await PostAsync(rig, "center", new { x = 0.9, y = 0.5 }, HttpStatusCode.UnprocessableEntity);
 
-        Assert.Equal("proportional", fallback.GetProperty("method").GetString());
+        Assert.Equal("proportional", auto.GetProperty("method").GetString());
     }
 
     // ---- 3: the holder is the person and the tab

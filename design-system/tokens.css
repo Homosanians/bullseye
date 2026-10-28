@@ -125,6 +125,7 @@
   --motion-playhead-away: 150ms;          /* the off-screen playhead pill fading and sliding in at the scale's edge; no slide under reduced motion */
   --scale-hover-grow: 1.2;                /* how much a timeline mark's pill grows on hover or focus */
   --scale-picture-grow: 1.8;              /* how much a timeline event picture grows on hover or focus, to look closer */
+  --scale-result-grow: 1.5;               /* how much a Search result's picture (a card in the grid) grows on hover or focus; less than the timeline's, the card is already large */
 
   /* ---------- Border widths ---------- */
   --border-width: 1px;
@@ -144,6 +145,9 @@
   --size-strip-tile: 160px;               /* one thumbnail in it, and a tablet grid tile's least width */
   --size-phone-strip: 72px;               /* the camera strip on top of the one-camera view on a phone held upright */
   --size-phone-strip-tile: 128px;         /* one camera in it: 16:9 of the strip's height */
+  --size-alert-picture: 128px;            /* one Alert's picture in the strip over the Live grid of a phone held upright */
+  --size-phone-scale: 72px;               /* the least width of the standing scale on a phone held upright: it is as wide as its widest time label, the track and the marks; the pictures take the rest */
+  --size-phone-picture: 160px;            /* the widest an event picture of the standing scale is on a phone held upright (16:9, 90 px high): three or four show at once */
   --shell-bottom: 0px;                    /* what the bar takes of the screen area: 0 where there is a rail */
   --size-control: 32px;                   /* inputs, buttons, selects, segmented controls, nav items */
   --size-control-sm: 28px;                /* selected pill inside a segmented track; compact button (estimate) */

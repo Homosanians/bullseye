@@ -10,6 +10,7 @@ import { useApi } from '../api/context';
 import { usePermissions } from '../api/permissions';
 import type { Device, Health } from '../api/types';
 import { Badge } from '../components/Badge';
+import { BottomSheet } from '../components/BottomSheet';
 import { Icon } from '../components/Icon';
 import {
   cameraStates,
@@ -182,9 +183,17 @@ const STATE_ORDER = [
 /**
  * The live dashboard's left column: system cards beside the grid. Each card is drawn only
  * when the box answers what it shows. Folded or open is remembered per browser; on a phone the
- * column is behind a button above the grid, closed at first.
+ * column is behind a button above the grid, closed at first. With `sheet` (a phone's grid with
+ * its standing timeline, where nothing above the cameras may push the scale away) there is no
+ * button or column in the page: the header's "⋯" opens the same cards in a sheet.
  */
-export function SystemCards({ devices }: { devices: readonly Device[] }) {
+export function SystemCards({
+  devices,
+  sheet,
+}: {
+  devices: readonly Device[];
+  sheet?: { open: boolean; onClose: () => void };
+}) {
   const columnId = useId();
   const [folded, setFolded] = useState(readFolded);
   const [phoneOpen, setPhoneOpen] = useState(false);
@@ -240,6 +249,101 @@ export function SystemCards({ devices }: { devices: readonly Device[] }) {
     writeFolded(next);
   };
 
+  const cards = (
+    <aside id={columnId} className={styles.cards} aria-label="System status">
+      <section className={styles.systemCard} aria-label="Clock and recorder">
+        <p className={styles.cardClock}>
+          <time dateTime={new Date(now).toISOString()}>{clock.clock(now)}</time>
+        </p>
+        {DEMO && (
+          <p className={styles.cardDemo}>
+            <Badge variant="subtle">Demo data</Badge>
+            <span>Made-up figures of the demo server.</span>
+          </p>
+        )}
+        {line !== null && (
+          <StorageLine
+            href={isAdmin ? '#/settings/storage' : undefined}
+            label={`${line.tone === 'success' ? 'Storage working' : 'Storage needs attention'}. Recordings use ${line.used} of the ${line.limit} space limit${line.capped ? ', limited by free space' : ''}.${isAdmin ? ' Storage settings' : ''}`}
+          >
+            <span className={styles.cardStorageMark} data-tone={line.tone}>
+              <Icon icon={line.tone === 'success' ? CircleCheck : TriangleAlert} size="sm" />
+            </span>
+            <span className={styles.cardStorageText}>
+              {line.used} of {line.limit} limit{line.capped ? ' (limited by free space)' : ''}
+            </span>
+            {isAdmin && <Icon icon={ChevronRight} size="sm" className={styles.cardChevron} />}
+          </StorageLine>
+        )}
+        {oldest !== null && (
+          <dl className={styles.cardFacts}>
+            <div className={styles.cardFact}>
+              <dt>Oldest recording</dt>
+              <dd>{formatAge(Math.max(0, now - oldest))}</dd>
+            </div>
+          </dl>
+        )}
+      </section>
+      {devices.length > 0 && (
+        <section className={styles.systemCard} aria-labelledby={`${columnId}-cameras`}>
+          <h2 id={`${columnId}-cameras`} className={styles.cardTitle}>
+            Cameras ({devices.length})
+          </h2>
+          <ul className={styles.cardStates}>
+            {[
+              ...STATE_ORDER.filter((state) => ALWAYS_LISTED.has(state) || states[state] > 0),
+              'alerts' as const,
+            ].map((state) => (
+              <li key={state}>
+                <a
+                  href={hrefs[state]}
+                  className={styles.cardState}
+                  data-state={state}
+                  aria-label={`${states[state]} ${STATE_WORDS[state]}`}
+                >
+                  <span className={styles.cardStateCount}>{states[state]}</span>
+                  <span>{STATE_WORDS[state]}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+          <p className={styles.cardNote}>With alerts also counts cameras listed above.</p>
+          {!noResolutionKnown(devices) && (
+            <>
+              <h3 id={`${columnId}-resolution`} className={styles.cardSubtitle}>
+                By resolution
+              </h3>
+              <ul className={styles.cardChips} aria-labelledby={`${columnId}-resolution`}>
+                {resolutions.classes.map(({ name, count }) => (
+                  <li key={name} className={styles.cardChip} data-empty={count === 0 || undefined}>
+                    <span className={styles.cardChipName}>{name}</span>
+                    <span aria-hidden="true">×{count}</span>
+                    <span className="sr-only">: {count}</span>
+                  </li>
+                ))}
+                {resolutions.unknown > 0 && (
+                  <li className={styles.cardChip}>
+                    <span className={styles.cardChipName}>{RESOLUTION_LABEL.unknown}</span>
+                    <span aria-hidden="true">×{resolutions.unknown}</span>
+                    <span className="sr-only">: {resolutions.unknown}</span>
+                  </li>
+                )}
+              </ul>
+            </>
+          )}
+        </section>
+      )}
+    </aside>
+  );
+
+  if (sheet !== undefined) {
+    return sheet.open ? (
+      <BottomSheet title="System status" onClose={sheet.onClose}>
+        {cards}
+      </BottomSheet>
+    ) : null;
+  }
+
   return (
     <div
       ref={column}
@@ -275,94 +379,7 @@ export function SystemCards({ devices }: { devices: readonly Device[] }) {
       >
         <Icon icon={folded ? PanelLeftOpen : PanelLeftClose} />
       </button>
-      <aside id={columnId} className={styles.cards} aria-label="System status">
-        <section className={styles.systemCard} aria-label="Clock and recorder">
-          <p className={styles.cardClock}>
-            <time dateTime={new Date(now).toISOString()}>{clock.clock(now)}</time>
-          </p>
-          {DEMO && (
-            <p className={styles.cardDemo}>
-              <Badge variant="subtle">Demo data</Badge>
-              <span>Made-up figures of the demo server.</span>
-            </p>
-          )}
-          {line !== null && (
-            <StorageLine
-              href={isAdmin ? '#/settings/storage' : undefined}
-              label={`${line.tone === 'success' ? 'Storage working' : 'Storage needs attention'}. Recordings use ${line.used} of the ${line.limit} space limit${line.capped ? ', limited by free space' : ''}.${isAdmin ? ' Storage settings' : ''}`}
-            >
-              <span className={styles.cardStorageMark} data-tone={line.tone}>
-                <Icon icon={line.tone === 'success' ? CircleCheck : TriangleAlert} size="sm" />
-              </span>
-              <span className={styles.cardStorageText}>
-                {line.used} of {line.limit} limit{line.capped ? ' (limited by free space)' : ''}
-              </span>
-              {isAdmin && <Icon icon={ChevronRight} size="sm" className={styles.cardChevron} />}
-            </StorageLine>
-          )}
-          {oldest !== null && (
-            <dl className={styles.cardFacts}>
-              <div className={styles.cardFact}>
-                <dt>Oldest recording</dt>
-                <dd>{formatAge(Math.max(0, now - oldest))}</dd>
-              </div>
-            </dl>
-          )}
-        </section>
-        {devices.length > 0 && (
-          <section className={styles.systemCard} aria-labelledby={`${columnId}-cameras`}>
-            <h2 id={`${columnId}-cameras`} className={styles.cardTitle}>
-              Cameras ({devices.length})
-            </h2>
-            <ul className={styles.cardStates}>
-              {[
-                ...STATE_ORDER.filter((state) => ALWAYS_LISTED.has(state) || states[state] > 0),
-                'alerts' as const,
-              ].map((state) => (
-                <li key={state}>
-                  <a
-                    href={hrefs[state]}
-                    className={styles.cardState}
-                    data-state={state}
-                    aria-label={`${states[state]} ${STATE_WORDS[state]}`}
-                  >
-                    <span className={styles.cardStateCount}>{states[state]}</span>
-                    <span>{STATE_WORDS[state]}</span>
-                  </a>
-                </li>
-              ))}
-            </ul>
-            <p className={styles.cardNote}>With alerts also counts cameras listed above.</p>
-            {!noResolutionKnown(devices) && (
-              <>
-                <h3 id={`${columnId}-resolution`} className={styles.cardSubtitle}>
-                  By resolution
-                </h3>
-                <ul className={styles.cardChips} aria-labelledby={`${columnId}-resolution`}>
-                  {resolutions.classes.map(({ name, count }) => (
-                    <li
-                      key={name}
-                      className={styles.cardChip}
-                      data-empty={count === 0 || undefined}
-                    >
-                      <span className={styles.cardChipName}>{name}</span>
-                      <span aria-hidden="true">×{count}</span>
-                      <span className="sr-only">: {count}</span>
-                    </li>
-                  ))}
-                  {resolutions.unknown > 0 && (
-                    <li className={styles.cardChip}>
-                      <span className={styles.cardChipName}>{RESOLUTION_LABEL.unknown}</span>
-                      <span aria-hidden="true">×{resolutions.unknown}</span>
-                      <span className="sr-only">: {resolutions.unknown}</span>
-                    </li>
-                  )}
-                </ul>
-              </>
-            )}
-          </section>
-        )}
-      </aside>
+      {cards}
     </div>
   );
 }

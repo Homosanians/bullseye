@@ -484,6 +484,19 @@
   min-width: 0;
 }
 
+/* Certificate for phones: the Download link on the control's line, the fingerprint box under it. */
+.phoneCertificate {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.phoneCertificate > dl {
+  align-self: stretch;
+  margin-top: var(--space-row);
+}
+
 .interfaces {
   width: 100%;
   border-collapse: collapse;

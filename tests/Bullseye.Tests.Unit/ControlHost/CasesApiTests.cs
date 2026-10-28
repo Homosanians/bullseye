@@ -226,6 +226,30 @@ public sealed class CasesApiTests
     }
 
     [Fact]
+    public async Task Closing_a_case_lifts_its_locks_and_re_opening_it_sends_them_again()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        string caseId = await MakeCaseAsync(host.Client);
+        await SendAsync(host.Client, HttpMethod.Post, $"cases/{caseId}/clips", Clip("gate", 0, 5));
+        await host.SyncAsync();
+        Assert.Single(host.Media.Applied[^1].LockedRanges);
+        long locked = host.Media.Applied[^1].Version;
+
+        (HttpStatusCode closed, _) = await SendAsync(host.Client, HttpMethod.Patch, $"cases/{caseId}", new { status = "closed" });
+        Wire.DesiredConfiguration released = await host.Media.AppliedAsync(desired => desired.Version > locked);
+
+        Assert.Equal(HttpStatusCode.OK, closed);
+        Assert.Empty(released.LockedRanges);
+
+        (HttpStatusCode reopened, _) = await SendAsync(host.Client, HttpMethod.Patch, $"cases/{caseId}", new { status = "open" });
+        Wire.DesiredConfiguration relocked = await host.Media.AppliedAsync(desired => desired.Version > released.Version);
+
+        Assert.Equal(HttpStatusCode.OK, reopened);
+        Wire.LockedRange range = Assert.Single(relocked.LockedRanges);
+        Assert.Equal(("gate", Noon.ToUnixTimeMilliseconds(), Noon.AddMinutes(5).ToUnixTimeMilliseconds()), (range.CameraId, range.StartUnixMs, range.EndUnixMs));
+    }
+
+    [Fact]
     public async Task Removing_a_clip_lifts_its_lock_and_the_case_lists_its_clips_oldest_first()
     {
         await using ControlHostFixture host = await HostAsync();
@@ -390,6 +414,28 @@ public sealed class CasesApiTests
         Assert.Equal(2, host.Media.Applied[^1].LockedRanges.Count);
         (_, JsonElement healed) = await SendAsync(host.Client, HttpMethod.Get, "health");
         Assert.DoesNotContain(healed.GetProperty("alerts").EnumerateArray(), found => found.GetProperty("kind").GetString() == AlertKinds.CaseLocksUnsupported);
+    }
+
+    [Fact]
+    public async Task A_closed_case_takes_a_clip_on_any_recorder_and_the_health_report_counts_open_cases_only()
+    {
+        await using ControlHostFixture host = await HostAsync(revision: 1);
+        string caseId = await MakeCaseAsync(host.Client);
+        await SendAsync(host.Client, HttpMethod.Patch, $"cases/{caseId}", new { status = "closed" });
+
+        // A closed case locks nothing, so a recorder that would ignore a lock is no reason to refuse the clip.
+        (HttpStatusCode added, _) = await SendAsync(host.Client, HttpMethod.Post, $"cases/{caseId}/clips", Clip("gate", 0, 5));
+        await host.SyncAsync();
+
+        Assert.Equal(HttpStatusCode.Created, added);
+        (_, JsonElement health) = await SendAsync(host.Client, HttpMethod.Get, "health");
+        Assert.DoesNotContain(health.GetProperty("alerts").EnumerateArray(), found => found.GetProperty("kind").GetString() == AlertKinds.CaseLocksUnsupported);
+
+        // Re-opened, its clip asks for a lock the recorder would ignore: that is called out.
+        await SendAsync(host.Client, HttpMethod.Patch, $"cases/{caseId}", new { status = "open" });
+        await host.SyncAsync();
+        (_, JsonElement reopened) = await SendAsync(host.Client, HttpMethod.Get, "health");
+        Assert.Contains(reopened.GetProperty("alerts").EnumerateArray(), found => found.GetProperty("kind").GetString() == AlertKinds.CaseLocksUnsupported);
     }
 
     [Fact]

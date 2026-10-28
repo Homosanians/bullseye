@@ -181,8 +181,8 @@ public sealed class BasicNotificationTests
                 .Where(endpoint => endpoint.Metadata.GetMetadata<Access.OpenRouteMetadata>() is not null),
         ];
 
-        // The other open routes are a person's: a sign-in, the first setup, an invite, a share link, the container's health check.
-        string[] people = ["api/v1/session", "api/v1/setup", "api/v1/health/", "api/v1/invites/", "api/v1/shared"];
+        // The other open routes are a person's: a sign-in, the first setup, an invite, a share link, the container's health check, the local CA a phone installs.
+        string[] people = ["api/v1/session", "api/v1/setup", "api/v1/health/", "api/v1/invites/", "api/v1/shared", "api/v1/network/ca.crt"];
         RouteEndpoint camera = Assert.Single(open, endpoint => !people.Any(prefix => (endpoint.RoutePattern.RawText ?? string.Empty).TrimStart('/').StartsWith(prefix, StringComparison.Ordinal)));
         Assert.Equal("api/v1/camera-events/{subscriptionId}", camera.RoutePattern.RawText!.TrimStart('/'));
         Assert.Equal(["POST"], camera.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods);

@@ -2,11 +2,14 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Net.Sockets;
 using System.Security.Authentication;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using System.Threading.Channels;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Network;
 using Bullseye.Tests.Unit.Media;
+using Bullseye.Tests.Unit.Storage;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Bullseye.Tests.Unit.ControlHost;
@@ -58,6 +61,58 @@ public sealed class NetworkApiTests
     }
 
     [Fact]
+    public async Task The_local_ca_downloads_without_a_session_and_the_page_shows_its_fingerprint()
+    {
+        using var keys = new TempDirectory();
+        var time = new ManualTimeProvider(new DateTimeOffset(2026, 10, 28, 8, 0, 0, TimeSpan.Zero));
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(
+            services => services.AddSingleton(_ => ServingCertificate.Load(new ControlOptions { DataDirectory = keys.Path }, time)),
+            withAdmin: true,
+            https: true);
+
+        using HttpResponseMessage download = await host.Client.GetAsync(Api + "/ca.crt");
+        byte[] body = await download.Content.ReadAsByteArrayAsync();
+        await host.SignInAsync();
+        JsonElement facts = JsonDocument.Parse(await host.Client.GetStringAsync(Api)).RootElement;
+
+        Assert.Equal(HttpStatusCode.OK, download.StatusCode);
+        Assert.Equal("application/x-x509-ca-cert", download.Content.Headers.ContentType!.ToString());
+        Assert.Equal("inline; filename=\"bullseye-ca.crt\"", download.Content.Headers.ContentDisposition!.ToString());
+        using X509Certificate2 authority = X509CertificateLoader.LoadCertificate(body);
+        using X509Certificate2 stored = LocalAuthority.LoadPublic(new ControlOptions { DataDirectory = keys.Path }.Keys)!;
+        Assert.Equal(stored.Thumbprint, authority.Thumbprint);
+        Assert.Equal("local", facts.GetProperty("certificate").GetString());
+        JsonElement localCa = facts.GetProperty("localCa");
+        Assert.Equal(authority.GetCertHashString(HashAlgorithmName.SHA256), localCa.GetProperty("sha256").GetString());
+        Assert.StartsWith("CN=Bullseye local CA ", localCa.GetProperty("subject").GetString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task With_the_users_own_certificate_no_ca_is_made_and_the_download_answers_404()
+    {
+        using var files = new TempDirectory();
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using X509Certificate2 own = new CertificateRequest("CN=nvr.example.com", key, HashAlgorithmName.SHA256).CreateSelfSigned(DateTimeOffset.UnixEpoch.AddYears(56), DateTimeOffset.UnixEpoch.AddYears(57));
+        string certificateFile = Path.Combine(files.Path, "own.crt");
+        await File.WriteAllTextAsync(certificateFile, own.ExportCertificatePem() + "\n" + key.ExportPkcs8PrivateKeyPem() + "\n");
+        var options = new ControlOptions { DataDirectory = files.Path, TlsCertificateFile = certificateFile };
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(
+            services => services.AddSingleton(_ => ServingCertificate.Load(options, new ManualTimeProvider(DateTimeOffset.UnixEpoch.AddYears(56)))),
+            withAdmin: true,
+            https: true,
+            options: started => started with { TlsCertificateFile = certificateFile });
+
+        using HttpResponseMessage download = await host.Client.GetAsync(Api + "/ca.crt");
+        await host.SignInAsync();
+        JsonElement facts = JsonDocument.Parse(await host.Client.GetStringAsync(Api)).RootElement;
+
+        Assert.Equal(HttpStatusCode.NotFound, download.StatusCode);
+        Assert.False(File.Exists(Path.Combine(options.Keys, LocalAuthority.FileName)));
+        Assert.Equal("own", facts.GetProperty("certificate").GetString());
+        Assert.Equal(JsonValueKind.Null, facts.GetProperty("localCa").ValueKind);
+    }
+
+    [Fact]
     public async Task Behind_a_proxy_the_page_names_no_https_port_and_the_trusted_proxies()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
@@ -75,6 +130,8 @@ public sealed class NetworkApiTests
         Assert.Equal("/bullseye", facts.BasePath);
         Assert.Equal(["192.0.2.0/24"], facts.TrustedProxies);
         Assert.Null(facts.PublicUrl);
+        Assert.Equal("proxy", facts.Certificate);
+        Assert.Null(facts.LocalCa);
     }
 
     [Fact]

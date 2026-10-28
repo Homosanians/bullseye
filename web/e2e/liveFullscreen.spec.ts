@@ -91,3 +91,39 @@ test('F enters full screen, and the pointer and the exit button step aside when 
   await expect(page.locator('[data-fullscreen]')).not.toHaveAttribute('data-wall-idle', '');
   await expect(exit).toHaveCSS('opacity', '1');
 });
+
+test('one camera full screen on the desktop keeps its bar under the picture, never fading, and no lock', async ({
+  page,
+}) => {
+  // The phone's full screen is the phone's only: here it is as it was.
+  await page.addInitScript(() => {
+    const locks: string[] = [];
+    Object.defineProperty(window, '__locks', { value: locks });
+    Object.defineProperty(screen.orientation, 'lock', {
+      value: (orientation: string) => {
+        locks.push(orientation);
+        return Promise.resolve();
+      },
+      configurable: true,
+    });
+  });
+  await page.goto('./#/live/gate');
+  const figure = page.locator('figure[data-device="gate"]');
+  const bar = page.getByRole('toolbar', { name: 'Controls of Gate' });
+  await bar.getByRole('button', { name: 'Full screen' }).click();
+  await expect.poll(() => fullscreenElementIs(page, 'figure[data-device="gate"]')).toBe(true);
+  await expect(figure).not.toHaveAttribute('data-full');
+  expect(await page.evaluate(() => (window as unknown as { __locks: string[] }).__locks)).toEqual(
+    [],
+  );
+  // The picture ends where the bar begins, and the bar is still there after the idle delay.
+  const picture = await figure.locator('[role="group"][aria-label]').first().boundingBox();
+  const placed = await bar.boundingBox();
+  if (!picture || !placed) throw new Error('no boxes');
+  expect(Math.abs(picture.y + picture.height - placed.y)).toBeLessThanOrEqual(1);
+  await page.waitForTimeout(4000);
+  await expect(page.locator('[data-idle]')).toHaveCount(0);
+  expect(await bar.evaluate((element) => getComputedStyle(element).opacity)).toBe('1');
+  await bar.getByRole('button', { name: 'Leave full screen' }).click();
+  await expect.poll(() => page.evaluate(() => document.fullscreenElement === null)).toBe(true);
+});

@@ -72,3 +72,29 @@ test('a short scale shows only what fits, and none when not even one fits', () =
 test('an event outside what the scale shows has no picture', () => {
   expect(placeThumbs([event('old', 90), event('future', -5)], VIEW, 600, 54)).toEqual([]);
 });
+
+test('a phone’s big pictures (255 and 340 px wide) never overlap, and every event is shown or counted', () => {
+  // An event every three minutes for the hour: far more than fit at these sizes.
+  const events = Array.from({ length: 20 }, (_, index) =>
+    event(`e${String(index)}`, 2 + 3 * index),
+  );
+  for (const widthPx of [255, 340]) {
+    const tall = (widthPx * 9) / 16;
+    const placed = placeThumbs(events, VIEW, 600, tall);
+    expect(placed.length).toBeGreaterThanOrEqual(2);
+    const sorted = [...placed].sort((a, b) => a.along - b.along);
+    for (let index = 1; index < sorted.length; index += 1) {
+      const above = sorted[index - 1];
+      const below = sorted[index];
+      if (!above || !below) continue;
+      // Middles at least a picture and the gap apart: their boxes never meet.
+      expect(below.along - above.along).toBeGreaterThanOrEqual(tall + THUMB_GAP_PX);
+    }
+    // Each picture whole on the scale.
+    for (const one of placed) {
+      expect(one.along - tall / 2).toBeGreaterThanOrEqual(0);
+      expect(one.along + tall / 2).toBeLessThanOrEqual(600);
+    }
+    expect(placed.reduce((sum, one) => sum + 1 + one.hidden, 0)).toBe(events.length);
+  }
+});

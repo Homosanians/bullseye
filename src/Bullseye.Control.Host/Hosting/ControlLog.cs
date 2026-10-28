@@ -82,6 +82,21 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "The HTTPS certificate {Thumbprint} from BULLSEYE_TLS_CERT ends {NotAfter:O}: browsers refuse it after that. Replace the files and restart")]
     public static partial void CertificateEndsSoon(ILogger logger, string thumbprint, DateTime notAfter);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "The HTTPS certificate was made by the server without a certificate authority; it is replaced by one issued by the server's local CA {Authority}, which phones can install (Settings › Network)")]
+    public static partial void CertificateReissued(ILogger logger, string authority);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Local CA {Authority} ({FileName} in the key directory), valid until {NotAfter:O}, SHA-256 fingerprint {Fingerprint}: compare it with the one a phone shows before installing the CA")]
+    public static partial void LocalAuthorityInUse(ILogger logger, string authority, string fileName, DateTime notAfter, string fingerprint);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The HTTPS certificate was issued by an earlier local CA whose file is gone; a new local CA {Authority} was made and issued a new certificate. Every phone has to install the new CA (Settings › Network). To keep the old one, stop the server and restore local-ca.pfx and tls.pfx from a backup")]
+    public static partial void LocalAuthorityReplaced(ILogger logger, string authority);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The local CA {Authority} ends {NotAfter:O}; the server does not start after that. Before then, remove local-ca.pfx from the key directory and restart to make a new one, and install it on every phone")]
+    public static partial void LocalAuthorityEndsSoon(ILogger logger, string authority, DateTime notAfter);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Name} is left out of the HTTPS certificate: the server's local CA issues only for private addresses and the names local, lan, home.arpa, internal and localhost. For a public name, put a reverse proxy with a certificate for it in front of the server (BULLSEYE_PROXY=1)")]
+    public static partial void CertificateNameLeftOut(ILogger logger, string name);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "A request to {Route} from {Source} could not be read and was refused with {Status} ({Reason})")]
     public static partial void BadRequest(ILogger logger, string route, IPAddress? source, int status, string reason);
 
@@ -154,6 +169,9 @@ internal static partial class ControlLog
 
     [LoggerMessage(Level = LogLevel.Information, Message = "PTZ test of device {Id}: move {CanMove}, position {CanReportPosition}, absolute {CanAbsolute}, save {CanSave}, remove {CanRemove}, home {HomeWorks}")]
     public static partial void PtzSelfTested(ILogger logger, string id, bool canMove, bool canReportPosition, bool canAbsolute, bool canSave, bool canRemove, bool homeWorks);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "PTZ test of device {Id}: the camera refused a call: {Refusal}")]
+    public static partial void PtzSelfTestRefused(ILogger logger, string id, string refusal);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "PTZ node of device {Id} read again in the background (has PTZ: {HasPtz}, changed: {Changed})")]
     public static partial void PtzNodeRefreshed(ILogger logger, string id, bool hasPtz, bool changed);

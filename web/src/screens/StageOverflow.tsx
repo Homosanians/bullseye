@@ -1,9 +1,10 @@
 import { Ellipsis } from 'lucide-react';
-import { useCallback, useId, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useContext, useId, useRef, useState, type ReactNode } from 'react';
 import { PHONE_UPRIGHT_QUERY } from '../breakpoints';
 import { Icon } from '../components/Icon';
 import { useMediaQuery } from '../components/useMediaQuery';
 import styles from './screens.module.css';
+import { StageMenuSlotContext } from './timeline/stageMenuSlot';
 import { useDismiss } from './useDismiss';
 
 /**
@@ -13,7 +14,15 @@ import { useDismiss } from './useDismiss';
  * controls are the same elements in both places and stay mounted while the tray is shut, so
  * their keys, their state and what they opened go on as they were.
  */
-export function StageOverflow({ children }: { children: ReactNode }) {
+export function StageOverflow({
+  children,
+  menuSlot = false,
+}: {
+  children: ReactNode;
+  /** One camera's bar: the tray has a place for the scroller's event filter (`StageMenuSlot`). */
+  menuSlot?: boolean;
+}) {
+  const setSlot = useContext(StageMenuSlotContext)?.set;
   const compact = useMediaQuery(PHONE_UPRIGHT_QUERY);
   const trayId = useId();
   const root = useRef<HTMLSpanElement>(null);
@@ -54,6 +63,7 @@ export function StageOverflow({ children }: { children: ReactNode }) {
         hidden={!open}
       >
         {children}
+        {menuSlot && setSlot && <span ref={setSlot} className={styles.stageMenuSlot} />}
       </span>
     </span>
   );

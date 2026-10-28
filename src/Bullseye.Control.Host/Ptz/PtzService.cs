@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using Bullseye.Control.Domain.Ptz;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Api;
@@ -447,7 +448,7 @@ public sealed partial class PtzService(
         RequireCanMove(caps);
         PtzLease lease = await LeaseAsync(cameraId, holder, PtzLeases.ManualPriority, cancellationToken).ConfigureAwait(false);
         IPtz opened = await OpenAsync(camera, PtzOperation.Center, cancellationToken).ConfigureAwait(false);
-        PtzMoveMode mode = EffectiveMoveMode(cameraId, StepSpaces(opened.Node, caps));
+        PtzMoveMode mode = MoveMode(cameraId);
         PtzStepKind kind = PtzStepChoice.Choose(mode, StepSpaces(opened.Node, caps));
         switch (kind)
         {
@@ -560,21 +561,10 @@ public sealed partial class PtzService(
         Absolute: node.CanAbsolute && (caps.CanReportPosition || !caps.Tested));
 
     /// <summary>
-    /// The mode a move by an amount uses on this camera (review of round 2, I3): the camera's own choice as it is (a mode it lacks is then refused in plain
-    /// words), but a global default it lacks falls back to auto, so that one box-wide choice never turns every tap of a camera without that space into an error.
+    /// The mode a move by an amount uses on this camera: its own choice, or auto. The setting is per camera only, so a mode the camera lacks
+    /// was chosen for it and is refused in plain words.
     /// </summary>
-    private PtzMoveMode EffectiveMoveMode(string cameraId, PtzStepSpaces spaces)
-    {
-        if (settings is null)
-        {
-            return PtzMoveMode.Auto;
-        }
-
-        ResolvedSettings resolved = settings.Resolve(cameraId);
-        PtzMoveMode mode = resolved.Settings.PtzMoveMode;
-        bool own = resolved.Sources.TryGetValue(SettingPaths.PtzMoveMode, out SettingSource source) && source.Layer == SettingLayer.Camera;
-        return own || PtzStepChoice.Choose(mode, spaces) != PtzStepKind.Unsupported ? mode : PtzMoveMode.Auto;
-    }
+    private PtzMoveMode MoveMode(string cameraId) => settings?.Resolve(cameraId).Settings.PtzMoveMode ?? PtzMoveMode.Auto;
 
     // ---- presets
 
@@ -1053,6 +1043,14 @@ public sealed partial class PtzService(
             {
                 // A session opened from a kept plan that the camera turns down at once no longer holds (PTZ round 2).
                 sessions.Failed(cameraId);
+            }
+
+            if (operation == PtzOperation.SelfTest)
+            {
+                // What the camera answered, in safe words only, so that a test that disagrees with the buttons can be explained from the log.
+                string refusal = error.Check
+                    ?? $"{error.Failure}, HTTP {error.HttpStatus?.ToString(CultureInfo.InvariantCulture) ?? "-"}, fault {OnvifMessages.KnownFaultName(error.FaultCode) ?? "unnamed"}";
+                ControlLog.PtzSelfTestRefused(_logger, cameraId, refusal);
             }
 
             throw Map(error, operation);

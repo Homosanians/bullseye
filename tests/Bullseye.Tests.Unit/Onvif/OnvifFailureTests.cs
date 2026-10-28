@@ -18,6 +18,15 @@ public class OnvifFailureTests
         </env:Envelope>
         """;
 
+    [Theory]
+    [InlineData("ter:InvalidArgVal", "InvalidArgVal")]
+    [InlineData("TimeoutNotSupported", "TimeoutNotSupported")]
+    [InlineData("env:Receiver", null)]
+    [InlineData("ter:Something the camera made up", null)]
+    [InlineData(null, null)]
+    public void A_fault_code_is_named_only_when_it_is_a_known_onvif_fault(string? code, string? expected) =>
+        Assert.Equal(expected, OnvifMessages.KnownFaultName(code));
+
     [Fact]
     public async Task A_fault_gives_its_code_and_its_text_apart()
     {

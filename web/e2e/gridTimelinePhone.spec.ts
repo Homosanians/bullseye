@@ -2,22 +2,25 @@ import { settledBox } from './boxes';
 import { expect, test } from './fixtures';
 
 /*
- * The zoom slider in the grid's Timeline sheet on an upright phone: its track
- * shows, a finger's target, and a tap or a drag on it sets the zoom.
+ * The zoom slider of the grid's standing timeline on an upright phone ("Timeline in multi-view",
+ * ): behind the Zoom button at the top right, as on one camera,
+ * its track shows, a finger's target, and a tap or a drag on it sets the zoom.
  */
 
-test('the zoom slider in the phone’s Timeline sheet shows its track and a drag sets the zoom', async ({
+test('the zoom slider of the phone’s grid timeline shows its track and a drag sets the zoom', async ({
   page,
 }) => {
+  await page.addInitScript(() => {
+    window.localStorage.setItem('bullseye.liveGridTimeline', '1');
+  });
   await page.goto('./#/live');
-  await page.getByRole('button', { name: 'Timeline' }).tap();
-  const sheet = page.getByRole('dialog', { name: 'Timeline' });
-  await expect(sheet).toBeVisible();
-  const zoom = sheet.getByRole('slider', { name: 'Zoom level' });
-  const scale = sheet.getByRole('slider', { name: 'Time on the scale' });
+  const dock = page.getByRole('region', { name: 'Time' });
+  await expect(dock).toBeVisible();
+  await dock.getByRole('button', { name: 'Zoom', exact: true }).tap();
+  const zoom = dock.getByRole('slider', { name: 'Zoom level' });
+  const scale = dock.getByRole('slider', { name: 'Time on the scale' });
   await expect(zoom).toHaveAttribute('aria-valuetext', '1 h on the scale');
 
-  // The sheet slides up (--motion-sheet): measured once it rests, or a tap lands on the scale.
   const box = await settledBox(zoom);
   // A finger's target, and a track wide enough to drag.
   expect(box.height).toBeGreaterThanOrEqual(44);

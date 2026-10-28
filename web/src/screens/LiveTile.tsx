@@ -37,6 +37,7 @@ import { StatsOverlay } from './StatsOverlay';
 import { useStatsOpen } from './statsLogic';
 import type { KeepRanking, Membership } from '../video/keepRanking';
 import { useKeepSubOpen } from './keepSubOpen';
+import { useFullscreen } from './useFullscreen';
 import { useZoneClock } from './useZoneClock';
 import { pictureLabel, useStageZoom, useZoomedIn } from './useStageZoom';
 import { FILL_WORDS } from './holeFill';
@@ -582,6 +583,9 @@ export function LiveTile({
     ? gridTime
     : (cellTime ?? (stagedRecording ? playback.at : null));
   const clock = useZoneClock();
+  // One full screen for the figure, whichever bar (live or Playback) is drawn: a step back from
+  // live, or back to live, swaps the bar and must not end it.
+  const fullscreen = useFullscreen(figure);
   const leaving = useRef<HTMLCanvasElement>(null);
   const focusHeading = useRef(true);
   const wantsHeading = stage?.focusHeading !== false;
@@ -1332,6 +1336,10 @@ export function LiveTile({
         data-labels={labels}
         data-visible={labelShown.visible ? '' : undefined}
         data-badge={labelShown.badge ? '' : undefined}
+        // Live but not plainly live ("Catching up…", "Connecting…"): on a phone held upright the
+        // name row under the picture says it in words. Playback never does:
+        // the timeline has the time.
+        data-words={!recording && state !== 'playing' ? '' : undefined}
       >
         {staged ? (
           <h2
@@ -1395,6 +1403,7 @@ export function LiveTile({
         <PlaybackControls
           name={name}
           figure={figure}
+          fullscreen={fullscreen}
           playback={playback.view}
           coverage={playback.coverage}
           fallbackAt={playback.at}
@@ -1412,6 +1421,7 @@ export function LiveTile({
         <StageControls
           name={name}
           figure={figure}
+          fullscreen={fullscreen}
           frontVideo={() =>
             [first.current, second.current].find((video) => video?.hasAttribute('data-front')) ??
             null
@@ -1427,6 +1437,14 @@ export function LiveTile({
               : { shown: ptz.shown, onChange: ptz.setShown, lens: ptz.offer.zoom, control: ptz }
           }
           announce={grid?.announce}
+          // A step back from live is a seek into Playback, as a moment picked on the scroller is.
+          seekBack={
+            stage.playback
+              ? (stepMs) => {
+                  stage.playback?.view.seek(Date.now() - stepMs);
+                }
+              : undefined
+          }
         />
       )}
       {explanation !== undefined && (

@@ -2,7 +2,10 @@ using System.Globalization;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Store;
 
@@ -25,7 +28,22 @@ public sealed record NetworkFactsModel(
     IReadOnlyList<string> TrustedProxies,
     IReadOnlyList<string> Hostnames,
     IReadOnlyList<string> CertificateAddresses,
-    string? PublicUrl);
+    string? PublicUrl,
+    string Certificate,
+    CertificateModel? LocalCa);
+
+/// <summary>Where the HTTPS certificate comes from, as <see cref="NetworkFactsModel.Certificate"/> says it.</summary>
+public static class CertificateSources
+{
+    /// <summary>Issued by the server's local CA, which phones install (<see cref="NetworkFactsModel.LocalCa"/>).</summary>
+    public const string Local = "local";
+
+    /// <summary>The user's own, from <c>BULLSEYE_TLS_CERT</c>.</summary>
+    public const string Own = "own";
+
+    /// <summary>Behind a reverse proxy, whose certificate browsers see.</summary>
+    public const string Proxy = "proxy";
+}
 
 /// <summary>
 /// The network as the container sees it (decision D22): read through <c>System.Net.NetworkInformation</c>
@@ -33,11 +51,12 @@ public sealed record NetworkFactsModel(
 /// </summary>
 public static class NetworkFacts
 {
-    public static NetworkFactsModel Read(ControlOptions options, SettingsStore settings) =>
-        Read(options, settings, NetworkInterface.GetAllNetworkInterfaces, File.Exists);
+    /// <param name="serving">The certificate served, for its local CA; null when there is none (behind a proxy, or not listening).</param>
+    public static NetworkFactsModel Read(ControlOptions options, SettingsStore settings, ServingCertificate? serving = null) =>
+        Read(options, settings, NetworkInterface.GetAllNetworkInterfaces, File.Exists, serving);
 
     /// <summary>The same with the machine's interfaces and files supplied, for a test.</summary>
-    internal static NetworkFactsModel Read(ControlOptions options, SettingsStore settings, Func<IEnumerable<NetworkInterface>> interfaces, Func<string, bool> exists)
+    internal static NetworkFactsModel Read(ControlOptions options, SettingsStore settings, Func<IEnumerable<NetworkInterface>> interfaces, Func<string, bool> exists, ServingCertificate? serving = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(settings);
@@ -91,8 +110,17 @@ public static class NetworkFacts
             [.. options.TrustedProxies],
             [.. options.Hostnames],
             [.. options.CertificateAddresses.Select(address => address.ToString())],
-            effective.PublicUrl is null ? null : SettingsCodec.PublicUrlText(effective.PublicUrl));
+            effective.PublicUrl is null ? null : SettingsCodec.PublicUrlText(effective.PublicUrl),
+            options.ProxyMode ? CertificateSources.Proxy : options.TlsCertificateFile is not null ? CertificateSources.Own : CertificateSources.Local,
+            serving?.Authority is { } authority ? Describe(authority) : null);
     }
+
+    /// <summary>The CA as the page shows it: the SHA-256 fingerprint a phone shows too, its name and its dates.</summary>
+    private static CertificateModel Describe(X509Certificate2 authority) => new(
+        authority.GetCertHashString(HashAlgorithmName.SHA256),
+        authority.Subject,
+        new DateTimeOffset(authority.NotBefore.ToUniversalTime(), TimeSpan.Zero),
+        new DateTimeOffset(authority.NotAfter.ToUniversalTime(), TimeSpan.Zero));
 
     private static List<NetworkInterface> Safe(Func<IEnumerable<NetworkInterface>> interfaces)
     {

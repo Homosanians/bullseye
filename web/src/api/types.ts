@@ -1522,6 +1522,14 @@ export interface NetworkFacts {
   hostnames: string[];
   certificateAddresses: string[];
   publicUrl: string | null;
+  /**
+   * Where the HTTPS certificate comes from: `local` is issued by the server's own CA, which a
+   * phone installs from `GET network/ca.crt`; `own` is the user's (`BULLSEYE_TLS_CERT`); `proxy`
+   * is the reverse proxy's.
+   */
+  certificate: 'local' | 'own' | 'proxy';
+  /** The server's local CA, for its fingerprint; null with the user's own certificate, behind a proxy, or before one is made. */
+  localCa: CameraCertificate | null;
 }
 /** The targets are `pushGoogle`, `pushMozilla`, `pushApple`, `pushMicrosoft` and, when one is set, `mailServer`. */
 export interface NetworkCheck {
@@ -2362,4 +2370,6 @@ export const MEDIA_ROUTES = [
   'GET objects/{id}/best-frame',
   // Phase 1d: a JPEG of the last keyframe of the newest closed sub-stream segment (query `width`: 320 or 640).
   'GET devices/{id}/snapshot',
+  // The server's local CA as DER, for a phone to install: no session, 404 with the user's own certificate.
+  'GET network/ca.crt',
 ] as const;

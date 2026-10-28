@@ -6,8 +6,10 @@ import {
   ChevronUp,
   Minus,
   Plus,
+  ZoomIn,
 } from 'lucide-react';
 import {
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -20,6 +22,7 @@ import {
   type RefObject,
   type SyntheticEvent,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { useApi } from '../api/context';
 import { ApiError, type ApiClient } from '../api/client';
 import {
@@ -95,12 +98,14 @@ import { formatDateWords } from '../time/boxTime';
 import { EventMarks, EventMarksMenu } from './timeline/EventMarks';
 import { RangeLayer } from './timeline/RangeLayer';
 import type { ClipRange, RangeMove } from './timeline/rangeSelect';
-import { useEventMarks, useMarkFilter } from './timeline/useEventMarks';
+import { useEventMarks, useMarkFilter, type EventMarks as MarkSet } from './timeline/useEventMarks';
 import { EventStrip, STRIP_THUMB_PX } from './timeline/EventStrip';
 import pictureStyles from './timeline/eventPictures.module.css';
 import { usePreRoll } from './timeline/usePreRoll';
 import { useGridEventMarks } from './timeline/useGridEventMarks';
+import { StageMenuSlotContext } from './timeline/stageMenuSlot';
 import { ZoomSlider } from './timeline/ZoomSlider';
+import { useDismiss } from './useDismiss';
 import type { CameraNaming } from './timeline/cameraNaming';
 import { readStripOpen, writeStripOpen } from './timeline/stripOpen';
 import { useZoneClock } from './useZoneClock';
@@ -114,6 +119,8 @@ const COVERAGE_DELAY_MS = 300;
 const LIVE_SNAP_PX = 6;
 /** Room above and below the scale's ends, so that the pills and labels there are not cut. */
 const SCALE_INSET_PX = 12;
+/** Half the pill (`--size-badge`, 20 px), half a label (`--line-height-sm`, 16 px) and a little: closer, they meet. */
+const PILL_LABEL_CLEAR_PX = (20 + 16) / 2 + 2;
 /** Along a horizontal scale the playhead's pill is wide: it needs more room at the ends. */
 const SCALE_INSET_ALONG_PX = 36;
 /** A tick of lost footage is a pixel or two thin: a pointer this close to it is on it. */
@@ -669,7 +676,8 @@ function GapChip({
       style={
         horizontal
           ? { right: Math.max(0, beside), maxWidth: Math.max(0, length / 2 - PILL_CLEAR_PX) }
-          : { top: beside }
+          : // The moment along the scale, for a phone's style sheet to clamp (`--gap-along`).
+            ({ '--gap-along': `${String(beside)}px` } as CSSProperties)
       }
       aria-label={name}
       title={title}
@@ -678,7 +686,9 @@ function GapChip({
       onPointerUp={stop}
       onClick={onClick}
     >
-      {words}
+      {/* "next" and the time: one line, or two where a phone's column is narrow. */}
+      <span className={styles.scrollerGapLead}>{words.slice(0, words.indexOf(' '))}</span>{' '}
+      <span>{words.slice(words.indexOf(' ') + 1)}</span>
     </button>
   );
 }
@@ -814,6 +824,13 @@ export interface TimeScrollerProps {
     cameraIds: readonly string[];
     nameOf: (cameraId: string) => string;
     onOpen: (cameraId: string, timeMs: number) => void;
+    /**
+     * The Alerts already read by the page (the phone's Live, which shows today's over the grid):
+     * drawn from them, of `cameraIds`, with no search or socket of the scroller's own. The page
+     * hears of the time shown through `onView`, so that its reading covers it.
+     */
+    shared?: MarkSet;
+    onView?: (fromMs: number, toMs: number) => void;
   } | null;
   /**
    * The scale lies on its side, as on a phone: later is at the right end, earlier to the left,
@@ -825,6 +842,13 @@ export interface TimeScrollerProps {
    * standing scale has the width for them). Elsewhere they wait to be opened.
    */
   picturesByDefault?: boolean;
+  /**
+   * A phone held upright: LIVE at the top, one zoom button at the top right
+   * (pinch zooms too), the date a chip at the bottom left that opens the day picker, a round Live
+   * button at the bottom right while not live, the event filter in the bar's "⋯" (`StageMenuSlot`)
+   * and the pictures always open.
+   */
+  phone?: boolean;
   /**
    * While the handle is dragged in Playback: the moment it is at, for a preview of the picture
    * there (throttled by the receiver). Not called for a moment that is live.
@@ -869,6 +893,7 @@ export function TimeScroller({
   gridMarks = null,
   horizontal = false,
   picturesByDefault = false,
+  phone = false,
   onPreview,
   onPreviewCancel,
   range = null,
@@ -1085,12 +1110,31 @@ export function TimeScroller({
   const marksOn = singleMarks || gridMarksOn;
   const markFilter = useMarkFilter();
   const single = useEventMarks(deviceId, singleMarks, view.topMs - span, view.topMs);
-  const grid = useGridEventMarks(
+  const shared = gridMarks?.shared;
+  const own = useGridEventMarks(
     gridMarks?.cameraIds ?? NO_CAMERAS,
-    gridMarksOn,
+    gridMarksOn && shared === undefined,
     view.topMs - span,
     view.topMs,
   );
+  const sharedIds = gridMarks?.cameraIds;
+  const grid = useMemo(
+    () =>
+      shared === undefined
+        ? own
+        : {
+            ...shared,
+            events: shared.events.filter(
+              (event) => event.cameraId !== null && (sharedIds ?? []).includes(event.cameraId),
+            ),
+          },
+    [shared, own, sharedIds],
+  );
+  // The page that reads the Alerts hears of the time shown, so that its reading covers it.
+  const onView = gridMarks?.onView;
+  useEffect(() => {
+    onView?.(view.topMs - span, view.topMs);
+  }, [onView, view.topMs, span]);
   const {
     events: cameraEvents,
     tooMany: marksTooMany,
@@ -1118,7 +1162,50 @@ export function TimeScroller({
   };
   // The strip of event pictures beside (or under) the scale, remembered per browser.
   const [stripChosen, setStripChosen] = useState(() => readStripOpen(picturesByDefault));
-  const stripOpen = marksOn && stripChosen;
+  // On a phone held upright the pictures are the point of the scale: always open there.
+  const stripOpen = marksOn && (stripChosen || phone);
+  // On a phone the pictures are bigger than the desktop's but no wider than `--size-phone-picture`, so that three or four show at
+  // once on the short scale, as in his reference; never wider than the strip but its gutter, nor
+  // smaller than the usual size. The overlap merge uses that size.
+  const [phoneThumbPx, setPhoneThumbPx] = useState(STRIP_THUMB_PX);
+  useEffect(() => {
+    const node = strip.current;
+    if (!phone || !stripOpen || !node || typeof ResizeObserver === 'undefined') return;
+    // The style sheet's lengths (`--strip-gutter`, `--size-phone-picture`): measured on a probe as
+    // wide as each, so no token (or calc) there is repeated here.
+    const widthOf = (length: string) => {
+      const probe = document.createElement('div');
+      probe.style.cssText = `position:absolute;visibility:hidden;width:${length}`;
+      node.append(probe);
+      const px = probe.offsetWidth;
+      probe.remove();
+      return px;
+    };
+    const measure = () => {
+      const room = node.clientWidth - widthOf('var(--strip-gutter)');
+      const cap = widthOf('var(--size-phone-picture)') || room;
+      setPhoneThumbPx(Math.round(Math.max(STRIP_THUMB_PX, Math.min(cap, room))));
+    };
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(node);
+    return () => {
+      watch.disconnect();
+    };
+  }, [phone, stripOpen]);
+  const thumbPx = phone ? phoneThumbPx : STRIP_THUMB_PX;
+  // On a phone the scale is as wide as its widest label: the bar right beside the labels, whatever the clock. The longest of a
+  // day's labels, held unseen in the scale, sets its width, so the width never moves with a pan.
+  const widestLabel = useMemo(() => {
+    if (!phone || horizontal) return null;
+    const midnight = new Date().setHours(0, 0, 0, 0);
+    let widest = clock.tickLabel(midnight, 1440);
+    for (let hour = 0; hour < 24; hour += 1) {
+      const text = clock.tickLabel(midnight + (hour * 60 + 55) * 60_000, 5);
+      if (text.length > widest.length) widest = text;
+    }
+    return widest;
+  }, [phone, horizontal, clock]);
   const qualities = useMemo(() => qualitiesOf(loaded?.value ?? null, streams), [loaded, streams]);
   /** Where there is footage in either quality: what a clip range has, and its hatched holes. */
   const footageSpans = useMemo(
@@ -1568,6 +1655,14 @@ export function TimeScroller({
 
   const playheadY = positionOf(at, view, height);
   const onScale = playheadY >= 0 && playheadY <= height;
+  // On a phone the playhead's pill is wider than the narrow scale and lies across the label column
+  // a label it covers is hidden (its tick stays) and comes back once it moves on.
+  const pillCovers = (labelY: number) =>
+    phone &&
+    !horizontal &&
+    onScale &&
+    !rangeOn &&
+    Math.abs(labelY - playheadY) < PILL_LABEL_CLEAR_PX;
   /** The edge the playhead lies beyond when it is scrolled out of view. */
   const away = playheadSide(playheadY, height, horizontal);
   /** The off-screen playhead's pill: the view glides back to it, as the wheel glides. */
@@ -1841,6 +1936,154 @@ export function TimeScroller({
     },
   };
 
+  const datePicker = choosing && (
+    <DatePickerPopover
+      anchor={dayButton}
+      value={live ? null : clock.dateValue(at)}
+      today={clock.dateValue(now)}
+      hasFootage={
+        extent === null
+          ? undefined
+          : (value) => {
+              const day = clock.dayOfDateValue(value);
+              return day === null || (day.toMs > extent.oldestMs && day.fromMs <= extent.newestMs);
+            }
+      }
+      onClose={() => {
+        setChoosing(false);
+      }}
+      onPick={(value) => {
+        setChoosing(false);
+        const day = clock.dayOfDateValue(value);
+        if (day) pick(Math.min(day.fromMs, now - 1000));
+      }}
+      onClear={
+        live
+          ? undefined
+          : () => {
+              setChoosing(false);
+              goLive();
+            }
+      }
+    />
+  );
+  const zoomGroup = (
+    <div className={styles.scrollerZoom} role="group" aria-label="Zoom">
+      <button
+        type="button"
+        className={styles.scrollerZoomButton}
+        aria-label="Zoom out"
+        title="Zoom out (Ctrl + scroll)"
+        disabled={level >= ZOOM_SPANS_MS.length - 1}
+        onClick={() => {
+          zoomTo(1);
+        }}
+      >
+        <Icon icon={Minus} size="sm" />
+      </button>
+      <ZoomSlider level={level} onLevel={zoomToLevel} onStep={zoomTo} />
+      <button
+        type="button"
+        className={styles.scrollerZoomButton}
+        aria-label="Zoom in"
+        title="Zoom in (Ctrl + scroll)"
+        disabled={level <= 0}
+        onClick={() => {
+          zoomTo(-1);
+        }}
+      >
+        <Icon icon={Plus} size="sm" />
+      </button>
+    </div>
+  );
+  const filterMenu = marksOn && (
+    <EventMarksMenu
+      hidden={markFilter.hidden}
+      onToggle={markFilter.toggle}
+      events={cameraEvents}
+      scale={scale}
+    />
+  );
+  // A phone held upright: the event filter is in the bar's "⋯" (its slot), the
+  // zoom behind one small button at the top right, the date a chip at the bottom left.
+  const menuSlot = useContext(StageMenuSlotContext);
+  const [zoomOpen, setZoomOpen] = useState(false);
+  const zoomRoot = useRef<HTMLDivElement>(null);
+  const zoomToggle = useRef<HTMLButtonElement>(null);
+  useDismiss(phone && zoomOpen, zoomRoot, (byKeyboard) => {
+    setZoomOpen(false);
+    if (byKeyboard) zoomToggle.current?.focus();
+  });
+  const phoneHead = phone && (
+    <>
+      <div className={styles.scrollerPhoneTop}>
+        {/* Now is at the top of the scale, and the time runs down from it. */}
+        <span
+          className={styles.scrollerLive}
+          data-pressed={live ? '' : undefined}
+          aria-hidden="true"
+        >
+          LIVE
+        </span>
+        <div className={styles.scrollerPhoneTools}>
+          {/*
+           * The grid's scale has no bar of its own with a "⋯": its filter stands beside the zoom,
+           * outside the zoom's own box, so that a tap on it shuts the zoom's panel.
+           */}
+          {menuSlot === null && filterMenu}
+          <div ref={zoomRoot} className={styles.scrollerPhoneZoom}>
+            <button
+              ref={zoomToggle}
+              type="button"
+              className={styles.scrollerZoomButton}
+              aria-label="Zoom"
+              title="Zoom (or pinch the scale)"
+              aria-expanded={zoomOpen}
+              onClick={() => {
+                setZoomOpen((was) => !was);
+              }}
+            >
+              <Icon icon={ZoomIn} size="sm" />
+            </button>
+            {zoomOpen && <div className={styles.scrollerPhoneZoomPanel}>{zoomGroup}</div>}
+          </div>
+        </div>
+      </div>
+      {filterMenu && menuSlot?.node && createPortal(filterMenu, menuSlot.node)}
+    </>
+  );
+  const phoneFoot = phone && (
+    <div className={styles.scrollerPhoneFoot}>
+      <button
+        ref={dayButton}
+        type="button"
+        className={styles.scrollerDateChip}
+        aria-label={`${formatDateWords(at, { timeZone: clock.timeZone })}. Choose a day`}
+        title="Choose a day"
+        aria-haspopup="dialog"
+        aria-expanded={choosing}
+        onClick={() => {
+          setChoosing(true);
+        }}
+      >
+        <Icon icon={CalendarDays} size="sm" />
+        {formatDateWords(at, { timeZone: clock.timeZone })}
+      </button>
+      {datePicker}
+      {!live && (
+        <button
+          type="button"
+          className={styles.scrollerGoLive}
+          aria-label="Back to live"
+          title="Back to live (L)"
+          onClick={goLive}
+        >
+          Live
+        </button>
+      )}
+    </div>
+  );
+
   return (
     <section
       ref={root}
@@ -1848,141 +2091,84 @@ export function TimeScroller({
       aria-label="Time"
       data-horizontal={horizontal ? '' : undefined}
       data-strip={stripOpen ? '' : undefined}
-      style={{ '--strip-thumb-width': `${String(STRIP_THUMB_PX)}px` } as CSSProperties}
+      data-phone={phone ? '' : undefined}
+      style={{ '--strip-thumb-width': `${String(thumbPx)}px` } as CSSProperties}
       onPointerDownCapture={touch}
       onKeyDownCapture={touch}
       onWheelCapture={touch}
       onFocusCapture={touch}
     >
-      <div className={styles.scrollerHead}>
-        <p className={styles.scrollerDate}>{formatDateWords(at, { timeZone: clock.timeZone })}</p>
-        <button
-          ref={dayButton}
-          type="button"
-          className={styles.scrollerZoomButton}
-          aria-label="Choose a day"
-          title="Choose a day"
-          aria-haspopup="dialog"
-          aria-expanded={choosing}
-          onClick={() => {
-            setChoosing(true);
-          }}
-        >
-          <Icon icon={CalendarDays} size="sm" />
-        </button>
-        {choosing && (
-          <DatePickerPopover
-            anchor={dayButton}
-            value={live ? null : clock.dateValue(at)}
-            today={clock.dateValue(now)}
-            hasFootage={
-              extent === null
-                ? undefined
-                : (value) => {
-                    const day = clock.dayOfDateValue(value);
-                    return (
-                      day === null || (day.toMs > extent.oldestMs && day.fromMs <= extent.newestMs)
-                    );
+      {phoneHead}
+      {!phone && (
+        <>
+          <div className={styles.scrollerHead}>
+            <p className={styles.scrollerDate}>
+              {formatDateWords(at, { timeZone: clock.timeZone })}
+            </p>
+            <button
+              ref={dayButton}
+              type="button"
+              className={styles.scrollerZoomButton}
+              aria-label="Choose a day"
+              title="Choose a day"
+              aria-haspopup="dialog"
+              aria-expanded={choosing}
+              onClick={() => {
+                setChoosing(true);
+              }}
+            >
+              <Icon icon={CalendarDays} size="sm" />
+            </button>
+            {datePicker}
+          </div>
+          {zoomGroup}
+          <div className={styles.scrollerJumps} data-marks={marksOn ? '' : undefined}>
+            {/*
+             * The LIVE pill, in the same place in both modes: pressed while live, and in Playback
+             * the way back to live (L does the same).
+             */}
+            <button
+              type="button"
+              className={styles.scrollerLive}
+              aria-pressed={live}
+              aria-label={playing ? 'Back to live' : undefined}
+              title={playing ? 'Back to live (L)' : undefined}
+              data-away={playing ? '' : undefined}
+              onClick={goLive}
+            >
+              LIVE
+            </button>
+            {filterMenu}
+            {marksOn && (
+              <button
+                type="button"
+                className={pictureStyles.pictureToggle}
+                aria-expanded={stripOpen}
+                aria-label={stripOpen ? 'Hide event pictures' : 'Show event pictures'}
+                title={stripOpen ? 'Hide event pictures' : 'Show event pictures'}
+                onClick={() => {
+                  writeStripOpen(!stripChosen);
+                  setStripChosen(!stripChosen);
+                }}
+              >
+                {/* Where the pictures open to (right of a standing scale, under one on its side), and back. */}
+                <Icon
+                  icon={
+                    horizontal
+                      ? stripOpen
+                        ? ChevronUp
+                        : ChevronDown
+                      : stripOpen
+                        ? ChevronLeft
+                        : ChevronRight
                   }
-            }
-            onClose={() => {
-              setChoosing(false);
-            }}
-            onPick={(value) => {
-              setChoosing(false);
-              const day = clock.dayOfDateValue(value);
-              if (day) pick(Math.min(day.fromMs, now - 1000));
-            }}
-            onClear={
-              live
-                ? undefined
-                : () => {
-                    setChoosing(false);
-                    goLive();
-                  }
-            }
-          />
-        )}
-      </div>
-      <div className={styles.scrollerZoom} role="group" aria-label="Zoom">
-        <button
-          type="button"
-          className={styles.scrollerZoomButton}
-          aria-label="Zoom out"
-          title="Zoom out (Ctrl + scroll)"
-          disabled={level >= ZOOM_SPANS_MS.length - 1}
-          onClick={() => {
-            zoomTo(1);
-          }}
-        >
-          <Icon icon={Minus} size="sm" />
-        </button>
-        <ZoomSlider level={level} onLevel={zoomToLevel} onStep={zoomTo} />
-        <button
-          type="button"
-          className={styles.scrollerZoomButton}
-          aria-label="Zoom in"
-          title="Zoom in (Ctrl + scroll)"
-          disabled={level <= 0}
-          onClick={() => {
-            zoomTo(-1);
-          }}
-        >
-          <Icon icon={Plus} size="sm" />
-        </button>
-      </div>
-      <div className={styles.scrollerJumps} data-marks={marksOn ? '' : undefined}>
-        {/*
-         * The LIVE pill, in the same place in both modes: pressed while live, and in Playback
-         * the way back to live (L does the same).
-         */}
-        <button
-          type="button"
-          className={styles.scrollerLive}
-          aria-pressed={live}
-          aria-label={playing ? 'Back to live' : undefined}
-          title={playing ? 'Back to live (L)' : undefined}
-          data-away={playing ? '' : undefined}
-          onClick={goLive}
-        >
-          LIVE
-        </button>
-        {marksOn && (
-          <EventMarksMenu
-            hidden={markFilter.hidden}
-            onToggle={markFilter.toggle}
-            events={cameraEvents}
-            scale={scale}
-          />
-        )}
-        {marksOn && (
-          <button
-            type="button"
-            className={pictureStyles.pictureToggle}
-            aria-expanded={stripOpen}
-            aria-label={stripOpen ? 'Hide event pictures' : 'Show event pictures'}
-            title={stripOpen ? 'Hide event pictures' : 'Show event pictures'}
-            onClick={() => {
-              writeStripOpen(!stripChosen);
-              setStripChosen(!stripChosen);
-            }}
-          >
-            {/* Where the pictures open to (right of a standing scale, under one on its side), and back. */}
-            <Icon
-              icon={
-                horizontal
-                  ? stripOpen
-                    ? ChevronUp
-                    : ChevronDown
-                  : stripOpen
-                    ? ChevronLeft
-                    : ChevronRight
-              }
-              size="sm"
-            />
-          </button>
-        )}
-      </div>{' '}
+                  size="sm"
+                />
+              </button>
+            )}
+          </div>
+        </>
+      )}
       <div className={styles.scrollerTrackRow} data-strip={stripOpen ? '' : undefined}>
         <ScaleHost
           on={marksOn}
@@ -2007,6 +2193,11 @@ export function TimeScroller({
           }
           over={
             <>
+              {widestLabel !== null && (
+                <span className={styles.scrollerLabelSizer} aria-hidden="true">
+                  {widestLabel}
+                </span>
+              )}
               {gap !== null && onScale && (
                 <GapChip
                   words={gap.words}
@@ -2084,6 +2275,7 @@ export function TimeScroller({
                 key={label.timeMs}
                 className={styles.scrollerLabel}
                 data-day={label.day ? '' : undefined}
+                data-under={pillCovers(label.y) ? '' : undefined}
                 style={place(label.y)}
                 aria-hidden="true"
               >
@@ -2183,6 +2375,7 @@ export function TimeScroller({
             leadInMs={leadInMs}
             onPlay={playEvent}
             stripRef={strip}
+            thumbPx={thumbPx}
             gestures={pointerHandlers}
             onClickCapture={(event) => {
               // A drag that began on a picture is a pan: the click that ends it plays nothing.
@@ -2194,6 +2387,7 @@ export function TimeScroller({
           />
         )}
       </div>
+      {phoneFoot}
       {marksOn && marksFailed && (
         <p className={styles.scrollerNote} role="status" data-testid="marks-note">
           Event marks could not be loaded.

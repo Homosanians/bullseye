@@ -1,8 +1,8 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
-/** The grid timeline's marks of a fresh browser: Alerts, of every camera. */
-const ALERTS = { events: 'alerts', eventsHidden: [] };
+/** A fresh browser's other choices: Alerts of every camera, and on a phone neither the docked grid timeline nor the strip. */
+const ALERTS = { events: 'alerts', eventsHidden: [], gridTimeline: false, otherStrip: false };
 
 /** The module as a page load sees it: nothing held yet, so the browser's storage is read anew. */
 async function load() {
@@ -144,4 +144,17 @@ test('a left-out list the browser cannot read leaves every camera in', async () 
   window.localStorage.setItem('bullseye.liveTimelineEventsHidden', '{not json');
   const { getLivePrefs } = await load();
   expect(getLivePrefs().eventsHidden).toEqual([]);
+});
+
+test('a phone’s docked grid timeline and strip over one camera are off until chosen, and kept', async () => {
+  const before = await load();
+  expect(before.getLivePrefs()).toMatchObject({ gridTimeline: false, otherStrip: false });
+  before.setLivePrefs({ gridTimeline: true, otherStrip: true });
+  expect(window.localStorage.getItem('bullseye.liveGridTimeline')).toBe('1');
+  expect(window.localStorage.getItem('bullseye.liveOtherStrip')).toBe('1');
+
+  const after = await load();
+  expect(after.getLivePrefs()).toMatchObject({ gridTimeline: true, otherStrip: true });
+  after.setLivePrefs({ otherStrip: false });
+  expect((await load()).getLivePrefs()).toMatchObject({ gridTimeline: true, otherStrip: false });
 });

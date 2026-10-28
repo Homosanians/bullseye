@@ -244,6 +244,23 @@ public sealed class SettingsStore
     /// <summary>The path problems of an update name for a list of settings to inherit that holds an empty entry.</summary>
     public const string InheritPath = "inherit";
 
+    /// <summary>
+    /// The stored layer without the values its level no longer takes, as when a setting became per camera only (<c>ptz.move_mode</c>).
+    /// The resolver ignores those values already; dropping them here keeps them from refusing every later save of that layer.
+    /// </summary>
+    private static SettingsLayer WithoutDisallowed(SettingsLayer layer, SettingLayer level)
+    {
+        foreach (SettingInfo info in SettingCatalog.All)
+        {
+            if (!info.AllowedAt(level) && SettingsCodec.IsSetting(info.Path))
+            {
+                layer = SettingsCodec.Inherit(layer, info.Path);
+            }
+        }
+
+        return layer;
+    }
+
     private static SettingsLayer Change(
         SettingsLayer current,
         IReadOnlyDictionary<string, JsonElement> changes,
@@ -310,7 +327,9 @@ public sealed class SettingsStore
         (SettingsSaveResult result, string outcome) = _database.Write((connection, transaction) =>
         {
             StoredSettings before = ReadAll(connection, transaction);
-            SettingsLayer current = cameraId is null ? before.Global : before.Cameras.GetValueOrDefault(cameraId, SettingsLayer.Empty);
+            SettingsLayer current = WithoutDisallowed(
+                cameraId is null ? before.Global : before.Cameras.GetValueOrDefault(cameraId, SettingsLayer.Empty),
+                cameraId is null ? SettingLayer.Global : SettingLayer.Camera);
             long revision = before.RevisionOf(cameraId);
             if (cameraId is not null && !CameraExists(connection, transaction, cameraId))
             {
