@@ -60,8 +60,20 @@ test('an address with an unknown parameter or a bad range falls back to the defa
   expect(parseSearch('?colour=red&range=fortnight').events).toEqual(DEFAULTS);
   expect(parseSearch('range=custom&from=9&to=3').events).toEqual(DEFAULTS);
   expect(parseSearch('range=custom&from=abc&to=3').events).toEqual(DEFAULTS);
-  expect(parseSearch('type=nodot&type=.kind&type=source.&camera=').events).toEqual(DEFAULTS);
+  expect(parseSearch('type=nodot&type=.kind&type=source.').events).toEqual(DEFAULTS);
   expect(parseSearch('tab=elsewhere').tab).toBe('events');
+});
+
+test('an empty camera is every camera cleared, and a named camera still filters as before', () => {
+  const none = parseSearch('tab=events&range=24h&camera=').events;
+  expect(none).toEqual({ ...DEFAULTS, noCameras: true });
+  expect(searchHref({ tab: 'events', events: none })).toBe('#/search?tab=events&range=24h&camera=');
+  const old = parseSearch('tab=events&range=24h&camera=gate').events;
+  expect(old.cameras).toEqual(['gate']);
+  expect(old.noCameras).toBeUndefined();
+  expect(searchHref({ tab: 'events', events: old })).toBe(
+    '#/search?tab=events&range=24h&camera=gate',
+  );
 });
 
 test('a type with a vendor kind keeps its dots and slashes through the address', () => {

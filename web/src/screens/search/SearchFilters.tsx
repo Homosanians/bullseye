@@ -278,8 +278,9 @@ export function SearchFilters({
       <CameraFilterGroup
         cameras={listed}
         chosen={state.cameras}
-        onChange={(chosen) => {
-          onChange({ ...state, cameras: chosen });
+        none={state.noCameras === true}
+        onChange={({ chosen, none }) => {
+          onChange({ ...state, cameras: [...chosen], noCameras: none });
         }}
       />
       <Collapsible title="Event type" defaultOpen className={styles.filterGroup}>

@@ -333,38 +333,36 @@ test('the cameras are a tree under All cameras, which ticks them all, shows some
     within(tree)
       .getAllByRole('checkbox')
       .filter((box) => box !== all);
-  // No camera ticked is no camera filter: every camera's events show, and the column says so.
-  expect(all).not.toBeChecked();
-  expect(all).not.toBePartiallyChecked();
-  expect(within(sheet).getByText('All cameras', { selector: 'p' })).toBeInTheDocument();
-  expect(boxes().length).toBeGreaterThan(1);
-
-  await user.click(all);
-  await waitFor(() => {
-    expect(last(sent).searchParams.getAll('camera')).toHaveLength(boxes().length);
-  });
-  for (const box of boxes()) expect(box).toBeChecked();
+  // Ticked is shown: with no camera filter every camera is ticked, and no line says so.
   expect(all).toBeChecked();
   expect(within(sheet).queryByText('All cameras', { selector: 'p' })).toBeNull();
+  expect(boxes().length).toBeGreaterThan(1);
+  for (const box of boxes()) expect(box).toBeChecked();
+  expect(last(sent).searchParams.getAll('camera')).toEqual([]);
 
+  // Gate cleared: the others are searched, and the parent is mixed.
   await user.click(within(tree).getByRole('checkbox', { name: 'Gate' }));
   await waitFor(() => {
-    expect(last(sent).searchParams.getAll('camera')).not.toContain('gate');
+    expect(last(sent).searchParams.getAll('camera')).toHaveLength(boxes().length - 1);
   });
-  expect(last(sent).searchParams.getAll('camera')).toHaveLength(boxes().length - 1);
+  expect(last(sent).searchParams.getAll('camera')).not.toContain('gate');
   expect(all).toBePartiallyChecked();
 
-  // A mixed box ticks all, then clears all.
+  // A mixed box ticks all, which is no filter again; ticked, it clears all, which shows nothing.
   await user.click(all);
   await waitFor(() => {
-    expect(all).toBeChecked();
+    expect(window.location.hash).toBe('#/search?tab=events&range=24h');
   });
+  expect(all).toBeChecked();
+  expect(last(sent).searchParams.getAll('camera')).toEqual([]);
+  const asked = sent.length;
   await user.click(all);
   await waitFor(() => {
-    expect(last(sent).searchParams.getAll('camera')).toEqual([]);
+    expect(window.location.hash).toBe('#/search?tab=events&range=24h&camera=');
   });
-  expect(window.location.hash).toBe('#/search?tab=events&range=24h');
   for (const box of boxes()) expect(box).not.toBeChecked();
+  expect(screen.getByText('No camera chosen')).toBeInTheDocument();
+  expect(sent.length).toBe(asked);
 
   // While the list is searched, the parent says so and ticks only the cameras that match.
   await user.type(within(sheet).getByRole('searchbox', { name: 'Search cameras' }), 'gat');
@@ -381,7 +379,7 @@ test('the cameras are a tree under All cameras, which ticks them all, shows some
   expect(boxes().map((box) => box.closest('label')?.textContent)).toEqual(['Gate', 'Yard']);
   await user.click(within(tree).getByRole('checkbox', { name: 'Gate' }));
   await waitFor(() => {
-    expect(last(sent).searchParams.getAll('camera')).toEqual([]);
+    expect(window.location.hash).toBe('#/search?tab=events&range=24h&camera=');
   });
 });
 
@@ -390,6 +388,8 @@ test('filters are kept in the address and the address restores them', async () =
   await loaded();
   await chooseOption('Time', 'Yesterday', first.user);
   const sheet = await openFilters(first.user);
+  // Every camera is ticked: clearing them all and ticking Gate shows the gate's alone.
+  await first.user.click(within(sheet).getByRole('checkbox', { name: 'All cameras' }));
   await first.user.click(within(sheet).getByRole('checkbox', { name: 'Gate' }));
   await waitFor(() => {
     expect(window.location.hash).toBe('#/search?tab=events&range=yesterday&camera=gate');

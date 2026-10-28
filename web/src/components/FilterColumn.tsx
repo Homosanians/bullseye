@@ -2,11 +2,14 @@ import { PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { useId, useState, type ReactNode } from 'react';
 import {
   ALL_CAMERAS,
+  cameraFilterOf,
   cameraItemId,
   camerasMatching,
   camerasShown,
+  camerasTicked,
   cameraTreeChange,
   cameraTreeChecked,
+  type CameraFilter,
 } from './cameraTree';
 import { Checkbox } from './Checkbox';
 import { CheckboxTree, type CheckboxTreeItem } from './CheckboxTree';
@@ -182,25 +185,35 @@ export interface CameraFilterCamera {
 export interface CameraFilterGroupProps {
   /** The cameras of the list, in the order shown. */
   cameras: readonly CameraFilterCamera[];
-  /** The chosen camera ids; none is no camera filter. */
+  /** The chosen camera ids; none (with `none` false) is no camera filter, every camera ticked. */
   chosen: readonly string[];
-  onChange: (chosen: string[]) => void;
+  /** Every camera was cleared: no box is ticked and no camera is shown. */
+  none?: boolean;
+  onChange: (filter: CameraFilter) => void;
 }
 
 /**
- * The cameras of a filter column, as the event types are: a camera search, the plain line "All
- * cameras" while none is chosen (nothing chosen is no camera filter), and a tree with one parent,
- * "All cameras", that ticks or clears the cameras under it and shows whether all or some are
- * ticked. While the list is searched it shows the matching cameras and the chosen ones (so each
- * can be cleared), and the parent says "All matching cameras" and acts on the matching ones only.
+ * The cameras of a filter column, as the event types are: a camera search over a tree with one
+ * parent, "All cameras", that ticks or clears the cameras under it and shows whether all or some
+ * are ticked. Ticked is shown: with no camera filter every box is ticked, and
+ * with every box cleared no camera is shown. While the list is searched it shows the matching
+ * cameras and the chosen ones (so each can be cleared), and the parent says "All matching
+ * cameras" and acts on the matching ones only.
  */
-export function CameraFilterGroup({ cameras, chosen, onChange }: CameraFilterGroupProps) {
+export function CameraFilterGroup({
+  cameras,
+  chosen,
+  none = false,
+  onChange,
+}: CameraFilterGroupProps) {
   const [search, setSearch] = useState('');
+  const all = cameras.map((camera) => camera.id);
+  const ticked = camerasTicked(all, { chosen, none });
   const matching = camerasMatching(cameras, search);
   const shown = camerasShown(cameras, search, chosen);
   const ids = shown.map((camera) => camera.id);
   const matchingIds = matching.map((camera) => camera.id);
-  const checked = cameraTreeChecked(ids, chosen);
+  const checked = cameraTreeChecked(ids, ticked);
   const counted = matching.length > 0 && matching.every((camera) => camera.count !== undefined);
   const total = matching.reduce((sum, camera) => sum + (camera.count ?? 0), 0);
   const words = search.trim() === '' ? 'All cameras' : 'All matching cameras';
@@ -237,7 +250,6 @@ export function CameraFilterGroup({ cameras, chosen, onChange }: CameraFilterGro
           }}
         />
       </div>
-      {chosen.length === 0 && cameras.length > 0 && <p className={styles.allHint}>All cameras</p>}
       {shown.length === 0 ? (
         <p className={styles.empty}>No cameras</p>
       ) : (
@@ -248,7 +260,9 @@ export function CameraFilterGroup({ cameras, chosen, onChange }: CameraFilterGro
           tickParents
           mixedTicksAll
           onChange={(next) => {
-            onChange(cameraTreeChange(ids, matchingIds, chosen, checked, next));
+            onChange(
+              cameraFilterOf(all, cameraTreeChange(ids, matchingIds, ticked, checked, next)),
+            );
           }}
         />
       )}

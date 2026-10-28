@@ -82,6 +82,8 @@ interface Filters {
   actions: readonly string[];
   outcomes: readonly string[];
   cameras: readonly string[];
+  /** Every camera was cleared: nothing is listed until one is ticked again (ticked = shown). */
+  noCameras: boolean;
   range: Range;
   /** `datetime-local` values of a custom range. */
   from: string;
@@ -96,6 +98,7 @@ const NO_FILTERS: Filters = {
   actions: [],
   outcomes: [],
   cameras: [],
+  noCameras: false,
   range: 'any',
   from: '',
   to: '',
@@ -215,6 +218,7 @@ function eventKept(
     (filters.groups.length + filters.kinds.length === 0 ||
       filters.groups.includes(group) ||
       filters.kinds.includes(kindKey(event.source, event.kind))) &&
+    !filters.noCameras &&
     (filters.cameras.length === 0 ||
       (event.cameraId !== null && filters.cameras.includes(event.cameraId))) &&
     includes(
@@ -232,6 +236,7 @@ function auditKept(
   return (
     (filters.actions.length === 0 || filters.actions.includes(entry.action)) &&
     (filters.outcomes.length === 0 || filters.outcomes.includes(entry.outcome)) &&
+    !filters.noCameras &&
     (filters.cameras.length === 0 ||
       (entry.cameraId !== null && filters.cameras.includes(entry.cameraId))) &&
     includes(
@@ -415,17 +420,22 @@ function LogsView({ path }: ScreenProps) {
   const events = useScannedList<BoxEventModel>(
     tab === 'events',
     `events:${filterKey}`,
+    // Every camera cleared: nothing to ask for, so the server is not asked for every camera.
     (before) =>
-      api.listEventsPage({ ...eventQuery(filters, Date.now()), ...(before ? { before } : {}) }),
+      filters.noCameras
+        ? Promise.resolve({ items: [] })
+        : api.listEventsPage({ ...eventQuery(filters, Date.now()), ...(before ? { before } : {}) }),
     (event) => eventKept(event, filters, cameraName, groupOfEvent),
   );
   const audit = useScannedList<AuditEntryModel>(
     tab === 'audit',
     `audit:${filterKey}`,
     (before) =>
-      api
-        .listAudit({ ...auditQuery(filters, Date.now()), ...(before ? { before } : {}) })
-        .then((items) => ({ items })),
+      filters.noCameras
+        ? Promise.resolve({ items: [] })
+        : api
+            .listAudit({ ...auditQuery(filters, Date.now()), ...(before ? { before } : {}) })
+            .then((items) => ({ items })),
     (entry) => auditKept(entry, filters, cameraName),
   );
 
@@ -560,7 +570,7 @@ function LogsView({ path }: ScreenProps) {
         (filters.groups.length > 0 ? 1 : 0) +
         (filters.kinds.length > 0 ? 1 : 0)
       : (filters.actions.length > 0 ? 1 : 0) + (filters.outcomes.length > 0 ? 1 : 0)) +
-    (filters.cameras.length > 0 ? 1 : 0) +
+    (filters.cameras.length > 0 || filters.noCameras ? 1 : 0) +
     (filters.range === 'any' ? 0 : 1);
 
   const clearFilters = () => {
@@ -599,8 +609,9 @@ function LogsView({ path }: ScreenProps) {
       <CameraFilterGroup
         cameras={cameraRows}
         chosen={filters.cameras}
-        onChange={(cameras) => {
-          setFilters((last) => ({ ...last, cameras }));
+        none={filters.noCameras}
+        onChange={({ chosen, none }) => {
+          setFilters((last) => ({ ...last, cameras: chosen, noCameras: none }));
         }}
       />
       {tab === 'events' && (
@@ -810,8 +821,9 @@ function LogsView({ path }: ScreenProps) {
     [now],
   );
 
-  const emptyText =
-    activeCount > 0
+  const emptyText = filters.noCameras
+    ? 'No camera chosen. Select at least one camera to see entries.'
+    : activeCount > 0
       ? tab === 'events'
         ? 'No events match the filters.'
         : 'No audit entries match the filters.'
