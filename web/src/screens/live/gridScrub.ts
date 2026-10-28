@@ -131,7 +131,12 @@ export function useGridScrub(
 
   const preview = useCallback(
     (atMs: number) => {
-      if (!scrubbing.current) setReleasedAt(null);
+      if (!scrubbing.current) {
+        // A new drag: the last release's hold must not fire under it and take its stills away.
+        if (hold.current !== null) clearTimeout(hold.current);
+        hold.current = null;
+        setReleasedAt(null);
+      }
       scrubbing.current = true;
       pending.current = atMs;
       if (timer.current !== null) return;

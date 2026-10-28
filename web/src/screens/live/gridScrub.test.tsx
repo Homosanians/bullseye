@@ -238,3 +238,30 @@ test('back at live the stills go at once, whether the drag was let go or not', a
   expect(result.current.stills.size).toBe(0);
   expect(result.current.releasedAt).toBeNull();
 });
+
+test('a new drag within the hold of a release keeps its stills past the hold', async () => {
+  const { result, asked } = setup(['gate']);
+  act(() => {
+    result.current.preview(NOW - 60_000);
+    vi.advanceTimersByTime(0);
+    result.current.release(NOW - 50_000);
+  });
+  // Dragged again a second later: a new moment, whose picture lands.
+  act(() => {
+    vi.advanceTimersByTime(1000);
+    result.current.preview(NOW - 40_000);
+    vi.advanceTimersByTime(SCRUB_EVERY_MS);
+  });
+  const ask = asked.at(-1);
+  expect(ask?.url).toContain(`at=${String(NOW - 40_000)}`);
+  await act(async () => {
+    ask?.answer(picture('blob:again'));
+    await Promise.resolve();
+  });
+  // The first release's hold would have ended now: the drag's still and its ask stay.
+  act(() => {
+    vi.advanceTimersByTime(SCRUB_HOLD_MS);
+  });
+  expect(result.current.stills.get('gate')).toBe('blob:again');
+  expect(ask?.signal.aborted).toBe(false);
+});
