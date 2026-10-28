@@ -260,6 +260,28 @@ for (const size of SIZES) {
     test('the coverage bar stands beside the time labels and the pictures take the rest of the width, never overlapping', async ({
       page,
     }) => {
+      // Two events of Gate half an hour apart, either side of the moment: two pictures, apart.
+      await page.goto('./#/live/gate');
+      for (const [id, minutesAgo] of [
+        ['e2e-apart-1', 105],
+        ['e2e-apart-2', 135],
+      ] as const) {
+        const said = await page.evaluate(
+          ({ id, minutesAgo }) =>
+            (window as unknown as { __cameraSays: (event: unknown) => boolean }).__cameraSays({
+              id,
+              source: 'onvif_profile_t',
+              kind: 'motion',
+              cameraId: 'gate',
+              severity: 'info',
+              start: new Date(Date.now() - minutesAgo * 60_000).toISOString(),
+              end: new Date(Date.now() - minutesAgo * 60_000 + 4_000).toISOString(),
+              message: 'Gate: motion',
+            }),
+          { id, minutesAgo },
+        );
+        expect(said).toBe(true);
+      }
       await page.goto(`./#/live/gate?at=${String(Date.now() - 2 * 3_600_000)}`);
       const scroller = page.getByRole('region', { name: 'Time' });
       const bar = scroller.getByTestId('track').first();
@@ -313,6 +335,8 @@ for (const size of SIZES) {
         expect(found.x + found.width).toBeLessThanOrEqual(size.width);
         if (size.width === 390) expect(found.width).toBeGreaterThan(240);
       }
+      // At least two pictures apart, so the check below checks something.
+      expect(boxes.length).toBeGreaterThanOrEqual(2);
       boxes.sort((a, b) => a.y - b.y);
       for (let index = 1; index < boxes.length; index += 1) {
         const above = boxes[index - 1];
