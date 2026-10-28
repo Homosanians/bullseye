@@ -464,7 +464,9 @@ test('Space pauses and resumes the large view, and L resumes a pause', async () 
     await gatePlays();
     await user.click(screen.getByRole('button', { name: 'Show Gate large' }));
     const bar = await screen.findByRole('toolbar', { name: 'Controls of Gate' });
-    const slider = within(screen.getByRole('region', { name: 'Time' })).getByRole('slider');
+    const slider = within(screen.getByRole('region', { name: 'Time' })).getByRole('slider', {
+      name: 'Time on the scale',
+    });
 
     await user.keyboard(' ');
     await within(bar).findByText('Paused');
@@ -516,7 +518,7 @@ test('the control bar works from the keyboard: pause, LQ/HQ and full screen', as
     expect(screen.getByRole('status')).toHaveTextContent('Gate: paused.');
     // The time scroller says the same: held at the moment of the pause, and not live.
     const scroller = screen.getByRole('region', { name: 'Time' });
-    const slider = within(scroller).getByRole('slider');
+    const slider = within(scroller).getByRole('slider', { name: 'Time on the scale' });
     expect(slider.getAttribute('aria-valuetext')).toMatch(/^Paused at /);
     expect(within(scroller).getByRole('button', { name: 'LIVE' })).toHaveAttribute(
       'aria-pressed',
@@ -652,7 +654,9 @@ async function pausedGate() {
     expect(within(bar).queryByText('Paused')).not.toBeInTheDocument();
     const figure = screen.getByRole('figure', { name: 'Gate' });
     expect(figure.querySelector('canvas[data-held]')).toBeNull();
-    expect(screen.getByRole('slider').getAttribute('aria-valuetext')).toMatch(/^Live, /);
+    expect(
+      screen.getByRole('slider', { name: 'Time on the scale' }).getAttribute('aria-valuetext'),
+    ).toMatch(/^Live, /);
   };
   await user.click(screen.getByRole('button', { name: 'Show Gate large' }));
   await pauseGate();
@@ -702,7 +706,7 @@ test('a picked moment stays where it is on the scale while time goes on', async 
   await gatePlays();
   await user.click(screen.getByRole('button', { name: 'Show Gate large' }));
   const scroller = await screen.findByRole('region', { name: 'Time' });
-  const slider = within(scroller).getByRole('slider');
+  const slider = within(scroller).getByRole('slider', { name: 'Time on the scale' });
   // The finest zoom moves fastest: five minutes on the scale.
   for (let step = 0; step < 3; step++) {
     await user.click(within(scroller).getByRole('button', { name: 'Zoom in' }));

@@ -100,6 +100,7 @@ import { EventStrip, STRIP_THUMB_PX } from './timeline/EventStrip';
 import pictureStyles from './timeline/eventPictures.module.css';
 import { usePreRoll } from './timeline/usePreRoll';
 import { useGridEventMarks } from './timeline/useGridEventMarks';
+import { ZoomSlider } from './timeline/ZoomSlider';
 import type { CameraNaming } from './timeline/cameraNaming';
 import { readStripOpen, writeStripOpen } from './timeline/stripOpen';
 import { useZoneClock } from './useZoneClock';
@@ -1280,11 +1281,17 @@ export function TimeScroller({
     );
   };
   /** One level finer (-1) or coarser (+1), from the buttons or the keys, keeping the playhead where it is. */
-  const zoomTo = (direction: -1 | 1) => {
+  const zoomTo = (direction: number) => {
+    const moving = zoomMotion.current;
+    const base = moving === null ? zoom : clampZoom(moving.target);
+    zoomToLevel(clampZoom(base + direction));
+  };
+  /** A level of the zoom slider: the same eased zoom as the buttons, anchored at the playhead. */
+  const zoomToLevel = (level: number) => {
     stopMoves();
     const moving = zoomMotion.current;
     const base = moving === null ? zoom : clampZoom(moving.target);
-    const target = clampZoom(base + direction);
+    const target = clampZoom(level);
     if (target === base && moving === null) return;
     // A button's step does not wait for a wheel to rest.
     if (moving !== null && moving.idle !== null) {
@@ -1854,14 +1861,7 @@ export function TimeScroller({
         >
           <Icon icon={Minus} size="sm" />
         </button>
-        <span className={styles.scrollerZoomTrack} aria-hidden="true">
-          <span
-            className={styles.scrollerZoomFill}
-            style={{
-              width: `${(100 * (ZOOM_SPANS_MS.length - 1 - level)) / (ZOOM_SPANS_MS.length - 1)}%`,
-            }}
-          />
-        </span>
+        <ZoomSlider level={level} onLevel={zoomToLevel} onStep={zoomTo} />
         <button
           type="button"
           className={styles.scrollerZoomButton}
