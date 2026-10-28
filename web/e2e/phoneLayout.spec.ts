@@ -775,6 +775,25 @@ for (const size of SIZES) {
       // No round Live button while live; the event filter beside the zoom (the grid has no "⋯" bar).
       const scroller = page.getByRole('region', { name: 'Time' });
       await expect(scroller.getByRole('button', { name: 'Back to live' })).toHaveCount(0);
+      const filter = scroller.getByRole('button', { name: /^Event marks/ });
+      const zoomButton = scroller.getByRole('button', { name: 'Zoom', exact: true });
+      await expect(filter).toBeVisible();
+      const filterBox = await filter.boundingBox();
+      const zoomBox = await zoomButton.boundingBox();
+      if (!filterBox || !zoomBox) throw new Error('no filter or zoom');
+      expect(filterBox.x + filterBox.width).toBeLessThanOrEqual(zoomBox.x);
+      expect(Math.abs(filterBox.y - zoomBox.y)).toBeLessThan(2);
+      for (const each of [filterBox, zoomBox]) {
+        expect(each.width).toBeGreaterThanOrEqual(44);
+        expect(each.height).toBeGreaterThanOrEqual(44);
+      }
+      // A tap on the filter shuts the zoom's panel.
+      await zoomButton.tap();
+      const zoomLevel = scroller.getByRole('slider', { name: 'Zoom level' });
+      await expect(zoomLevel).toBeVisible();
+      await filter.tap();
+      await expect(zoomLevel).toHaveCount(0);
+      await page.keyboard.press('Escape');
       if (SHOTS) {
         await page.screenshot({ path: `${SHOTS}/live-option-on-${String(size.width)}.png` });
       }
