@@ -128,10 +128,14 @@ test('the Events tab filters by group and kind, in the address', async ({ page }
   ]);
   const all = await table.locator('tbody tr').count();
 
-  // The Event type tree of Search: the camera's status reports are a group of their own.
+  // The Event type tree of Search: the camera's status reports are a group of their own. Ticked is
+  // shown, so with no filter every group is ticked, and the others are cleared to keep status alone.
   const tree = page.getByRole('group', { name: 'Event type' });
   const status = tree.getByRole('checkbox', { name: /^Camera status \(/ });
-  await status.check();
+  await expect(status).toBeChecked();
+  for (const other of await tree.getByRole('checkbox', { name: /^(Camera|Server) \(/ }).all()) {
+    await other.uncheck();
+  }
   await expect(page).toHaveURL(/#\/logs\?group=camera-status$/);
   await expect(table.locator('tbody tr')).toHaveCount(4);
   for (const row of await table.locator('tbody tr').all()) {
@@ -140,7 +144,9 @@ test('the Events tab filters by group and kind, in the address', async ({ page }
 
   // Cleared, then one kind of it.
   await status.uncheck();
-  await tree.getByRole('button', { name: 'Unfold Camera status' }).click();
+  await expect(table.getByText(/^No event type chosen/)).toBeVisible();
+  const unfold = tree.getByRole('button', { name: 'Unfold Camera status' });
+  if (await unfold.isVisible()) await unfold.click();
   await tree.getByRole('checkbox', { name: /^Restart \(/ }).check();
   await expect(table.locator('tbody tr')).toHaveCount(1);
   await expect(page).toHaveURL(
@@ -157,8 +163,9 @@ test('plain motion is off in the matrix until it is turned on, under Camera alar
   await page.goto('./#/settings/notifications');
   await expect(page.getByRole('heading', { name: 'Camera alarms', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Server', exact: true })).toBeVisible();
-  await expect(page.getByText('Off by default: motion is frequent.')).toBeVisible();
+  // Motion is not an alert by default, and its row says so; its buttons carry that note.
   const motion = page.getByRole('button', { name: 'E-mail for Motion' });
+  await expect(motion).toHaveAccessibleDescription(/^Not an alert/);
   await expect(motion).toHaveAttribute('aria-pressed', 'false');
   // No mail server yet: the envelope is greyed, so one is set up, and the matrix is opened again.
   await expect(motion).toBeDisabled();
