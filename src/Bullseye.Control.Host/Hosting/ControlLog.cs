@@ -82,6 +82,12 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "The HTTPS certificate {Thumbprint} from BULLSEYE_TLS_CERT ends {NotAfter:O}: browsers refuse it after that. Replace the files and restart")]
     public static partial void CertificateEndsSoon(ILogger logger, string thumbprint, DateTime notAfter);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "The HTTPS certificate was made by the server without a certificate authority; it is replaced by one issued by the server's local CA {Authority}, which phones can install (Settings › Network)")]
+    public static partial void CertificateReissued(ILogger logger, string authority);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Name} is left out of the HTTPS certificate: the server's local CA issues only for private addresses and the names local, lan, home.arpa, internal and localhost. For a public name, put a reverse proxy with a certificate for it in front of the server (BULLSEYE_PROXY=1)")]
+    public static partial void CertificateNameLeftOut(ILogger logger, string name);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "A request to {Route} from {Source} could not be read and was refused with {Status} ({Reason})")]
     public static partial void BadRequest(ILogger logger, string route, IPAddress? source, int status, string reason);
 

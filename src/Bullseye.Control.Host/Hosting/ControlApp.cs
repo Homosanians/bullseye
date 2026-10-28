@@ -775,7 +775,17 @@ public static class ControlApp
         X509Certificate2 certificate = serving.Certificate;
         string thumbprint = certificate.Thumbprint;
         DateTime notAfter = certificate.NotAfter.ToUniversalTime();
-        ControlLog.Certificate(logger, thumbprint, serving.Supplied ? "from BULLSEYE_TLS_CERT" : $"made by the server, {TlsSetup.FileName} in the key directory", notAfter);
+        if (serving.Notes.ReplacedForeign && serving.Authority is { } authority)
+        {
+            ControlLog.CertificateReissued(logger, authority.Subject);
+        }
+
+        foreach (string leftOut in serving.Notes.LeftOut)
+        {
+            ControlLog.CertificateNameLeftOut(logger, leftOut);
+        }
+
+        ControlLog.Certificate(logger, thumbprint, serving.Supplied ? "from BULLSEYE_TLS_CERT" : $"made by the server, {TlsSetup.FileName} in the key directory, issued by its local CA ({LocalAuthority.FileName})", notAfter);
         if (serving.Supplied && TlsSetup.NeedsRenewal(certificate, app.Services.GetRequiredService<TimeProvider>().GetUtcNow()))
         {
             ControlLog.CertificateEndsSoon(logger, thumbprint, notAfter);

@@ -8,10 +8,17 @@ namespace Bullseye.Control.Host.Hosting;
 /// <summary>
 /// The certificate the box serves HTTPS with when it is reached directly (decision D16). Either the
 /// user's own (PEM files, which is also how a certificate from ACME DNS-01 run elsewhere gets in),
-/// or one made here: self-signed ECDSA P-256, for the box's host names and addresses, valid for
-/// <see cref="Validity"/> and replaced at a start when fewer than <see cref="RenewWithin"/> remain.
-/// A browser warns about a self-signed certificate until the user trusts it, and a replaced one
-/// has to be trusted again; the install page says how.
+/// or one made here: ECDSA P-256, issued by the server's own CA (<see cref="LocalAuthority"/>) for
+/// the box's host names and addresses, valid for <see cref="Validity"/> and replaced at a start
+/// when fewer than <see cref="RenewWithin"/> remain. A device that has the CA installed trusts
+/// every certificate it issues, a replaced one too; the docs say how to install it.
+/// <para>
+/// The CA may issue only for private addresses and local names. A name or address outside them
+/// is left out of the certificate (a listed one is reported in <see cref="TlsSetupNotes.LeftOut"/>):
+/// one such name would make phones refuse the whole certificate. A certificate in
+/// <see cref="FileName"/> that the CA did not issue (a self-signed one from before the CA) is
+/// replaced by one it did.
+/// </para>
 /// <para>
 /// The certificate is read once, at start. A self-made one is also made again at a start when it
 /// lacks a name now in <see cref="ControlOptions.Hostnames"/> or an address in
@@ -50,7 +57,12 @@ public static class TlsSetup
     /// </summary>
     /// <exception cref="InvalidOperationException">The user's files or the self-made file cannot be used. The message names the variables or the file, and nothing the files hold.</exception>
     /// <exception cref="IOException">The lock beside the self-made file stayed taken, or the key directory cannot be written to.</exception>
-    public static X509Certificate2 LoadOrCreate(ControlOptions options, TimeProvider time, IEnumerable<string> hostNames, IEnumerable<IPAddress> addresses)
+    public static X509Certificate2 LoadOrCreate(ControlOptions options, TimeProvider time, IEnumerable<string> hostNames, IEnumerable<IPAddress> addresses) =>
+        LoadOrCreate(options, time, hostNames, addresses, out _);
+
+    /// <inheritdoc cref="LoadOrCreate(ControlOptions, TimeProvider, IEnumerable{string}, IEnumerable{IPAddress})"/>
+    /// <param name="notes">What this call did that the start logs: a certificate the CA did not issue replaced, listed names left out.</param>
+    public static X509Certificate2 LoadOrCreate(ControlOptions options, TimeProvider time, IEnumerable<string> hostNames, IEnumerable<IPAddress> addresses, out TlsSetupNotes notes)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(time);
@@ -58,28 +70,40 @@ public static class TlsSetup
         ArgumentNullException.ThrowIfNull(addresses);
         if (options.TlsCertificateFile is { } certificateFile)
         {
+            notes = TlsSetupNotes.None;
             return LoadOwn(certificateFile, options.TlsKeyFile);
         }
 
         string path = Path.GetFullPath(Path.Combine(options.Keys, FileName));
         DateTimeOffset now = time.GetUtcNow();
-        // What the operator asked for must be in the certificate; the machine's own name and
-        // addresses (in a container, new at every re-creation) are added but never make it stale.
-        string[] required = [.. options.Hostnames];
-        IPAddress[] requiredAddresses = [.. options.CertificateAddresses];
-        string[] names = [.. hostNames, .. required];
-        IPAddress[] literals = [.. addresses, .. requiredAddresses];
+        using X509Certificate2 authority = LocalAuthority.LoadOrCreate(options.Keys, now);
+
+        // What the operator asked for must be in the certificate, when the CA may issue for it; the
+        // machine's own name and addresses (in a container, new at every re-creation) are added
+        // when it may, but never make it stale.
+        string[] required = [.. options.Hostnames.Where(LocalAuthority.Permits)];
+        IPAddress[] requiredAddresses = [.. options.CertificateAddresses.Where(LocalAuthority.Permits)];
+        string[] leftOut =
+        [
+            .. options.Hostnames.Where(name => !LocalAuthority.Permits(name)),
+            .. options.CertificateAddresses.Where(address => !LocalAuthority.Permits(address)).Select(address => address.ToString()),
+        ];
+        string[] names = [.. hostNames.Where(LocalAuthority.Permits), .. required];
+        IPAddress[] literals = [.. addresses.Where(LocalAuthority.Permits), .. requiredAddresses];
         try
         {
-            KeyFile.CreateOnce(path, () => Create(now, names, literals));
+            KeyFile.CreateOnce(path, () => Create(authority, now, names, literals));
             X509Certificate2 existing = X509CertificateLoader.LoadPkcs12FromFile(path, password: null);
-            if (!NeedsRenewal(existing, now) && Covers(existing, required, requiredAddresses))
+            bool foreign = !LocalAuthority.Issued(authority, existing);
+            if (!foreign && !NeedsRenewal(existing, now) && Covers(existing, required, requiredAddresses))
             {
+                notes = new TlsSetupNotes(false, leftOut);
                 return existing;
             }
 
             existing.Dispose();
-            KeyFile.ReplaceWhenStale(path, current => IsStale(current, now, required, requiredAddresses), () => Create(now, names, literals));
+            bool replaced = KeyFile.ReplaceWhenStale(path, current => IsStale(current, authority, now, required, requiredAddresses), () => Create(authority, now, names, literals));
+            notes = new TlsSetupNotes(foreign && replaced, leftOut);
             return X509CertificateLoader.LoadPkcs12FromFile(path, password: null);
         }
         catch (CryptographicException error)
@@ -166,11 +190,11 @@ public static class TlsSetup
             : $"The certificate named by BULLSEYE_TLS_CERT ({certificateFile}) and BULLSEYE_TLS_KEY ({keyFile}) cannot be used: both must be readable PEM files, the certificate first in the one and its private key in the other.",
         cause);
 
-    private static bool IsStale(byte[] store, DateTimeOffset now, IReadOnlyCollection<string> names, IReadOnlyCollection<IPAddress> addresses)
+    private static bool IsStale(byte[] store, X509Certificate2 authority, DateTimeOffset now, IReadOnlyCollection<string> names, IReadOnlyCollection<IPAddress> addresses)
     {
-        // Only the dates and names are looked at; an ephemeral key leaves nothing behind in a key store.
+        // Only the issuer, dates and names are looked at; an ephemeral key leaves nothing behind in a key store.
         using X509Certificate2 current = X509CertificateLoader.LoadPkcs12(store, password: null, X509KeyStorageFlags.EphemeralKeySet);
-        return NeedsRenewal(current, now) || !Covers(current, names, addresses);
+        return !LocalAuthority.Issued(authority, current) || NeedsRenewal(current, now) || !Covers(current, names, addresses);
     }
 
     /// <summary>True when the certificate names every one of <paramref name="names"/> and <paramref name="addresses"/>.</summary>
@@ -193,7 +217,7 @@ public static class TlsSetup
     }
 
     /// <summary>A new certificate as the bytes of a PKCS#12 store. They hold the private key; <see cref="KeyFile"/> wipes them.</summary>
-    private static byte[] Create(DateTimeOffset now, IEnumerable<string> hostNames, IEnumerable<IPAddress> addresses)
+    private static byte[] Create(X509Certificate2 authority, DateTimeOffset now, IEnumerable<string> hostNames, IEnumerable<IPAddress> addresses)
     {
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var request = new CertificateRequest("CN=Bullseye", key, HashAlgorithmName.SHA256);
@@ -213,10 +237,28 @@ public static class TlsSetup
         request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, critical: true));
         request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension([new Oid(ServerAuthentication)], critical: false));
         request.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(request.PublicKey, critical: false));
+        request.CertificateExtensions.Add(X509AuthorityKeyIdentifierExtension.CreateFromCertificate(authority, includeKeyIdentifier: true, includeIssuerAndSerial: false));
 
-        // A day back, for a client whose clock is a little behind; the whole span stays within the limit.
-        DateTimeOffset notBefore = now.AddDays(-1);
-        using X509Certificate2 certificate = request.CreateSelfSigned(notBefore, notBefore.Add(Validity));
+        // A day back, for a client whose clock is a little behind; the whole span stays within the
+        // limit, and within the CA's own span.
+        DateTimeOffset notBefore = Later(now.AddDays(-1), new DateTimeOffset(authority.NotBefore));
+        DateTimeOffset notAfter = Earlier(notBefore.Add(Validity), new DateTimeOffset(authority.NotAfter));
+        byte[] serial = RandomNumberGenerator.GetBytes(16);
+        serial[0] = (byte)((serial[0] & 0x7F) | 0x01);
+        using X509Certificate2 issued = request.Create(authority, notBefore, notAfter, serial);
+        using X509Certificate2 certificate = issued.CopyWithPrivateKey(key);
         return certificate.Export(X509ContentType.Pkcs12);
     }
+
+    private static DateTimeOffset Later(DateTimeOffset one, DateTimeOffset other) => one > other ? one : other;
+
+    private static DateTimeOffset Earlier(DateTimeOffset one, DateTimeOffset other) => one < other ? one : other;
+}
+
+/// <summary>What <see cref="TlsSetup.LoadOrCreate(ControlOptions, TimeProvider, IEnumerable{string}, IEnumerable{IPAddress}, out TlsSetupNotes)"/> did that the start logs.</summary>
+/// <param name="ReplacedForeign">A certificate the local CA had not issued (a self-signed one from before it) was replaced by one it issued.</param>
+/// <param name="LeftOut">The listed host names and certificate addresses the local CA may not issue for, left out of the certificate.</param>
+public sealed record TlsSetupNotes(bool ReplacedForeign, IReadOnlyList<string> LeftOut)
+{
+    public static readonly TlsSetupNotes None = new(false, []);
 }
