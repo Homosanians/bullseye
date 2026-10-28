@@ -119,8 +119,8 @@ const COVERAGE_DELAY_MS = 300;
 const LIVE_SNAP_PX = 6;
 /** Room above and below the scale's ends, so that the pills and labels there are not cut. */
 const SCALE_INSET_PX = 12;
-/** Half the pill (`--size-badge`, 20 px) and half a label (`--line-height-sm`, 16 px): closer, they meet. */
-const PILL_LABEL_CLEAR_PX = (20 + 16) / 2;
+/** Half the pill (`--size-badge`, 20 px), half a label (`--line-height-sm`, 16 px) and a little: closer, they meet. */
+const PILL_LABEL_CLEAR_PX = (20 + 16) / 2 + 2;
 /** Along a horizontal scale the playhead's pill is wide: it needs more room at the ends. */
 const SCALE_INSET_ALONG_PX = 36;
 /** A tick of lost footage is a pixel or two thin: a pointer this close to it is on it. */
