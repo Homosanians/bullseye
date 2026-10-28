@@ -109,5 +109,6 @@ public sealed class EventFootageFile
 
     private sealed record Model(int Format, byte[]? Digest, List<CameraModel> Cameras);
 
-    private sealed record CameraModel(string CameraId, List<long> StartsMs, List<long> EndsMs, long? OpenFromMs);
+    // Absent and null both mean no open range.
+    private sealed record CameraModel(string CameraId, List<long> StartsMs, List<long> EndsMs, long? OpenFromMs = null);
 }

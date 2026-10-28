@@ -378,6 +378,18 @@ public sealed class EventFootageTests : IAsyncDisposable
     }
 
     [Fact]
+    public void A_file_without_an_open_range_field_loads_its_ranges()
+    {
+        File.WriteAllText(FootageFile, "{\"Format\":1,\"Digest\":\"YQ==\",\"Cameras\":[{\"CameraId\":\"gate\",\"StartsMs\":[1],\"EndsMs\":[2]}]}");
+
+        EventFootageSet loaded = new EventFootageFile(FootageFile).Load(out bool unreadable);
+
+        Assert.False(unreadable);
+        Assert.Equal("a", System.Text.Encoding.UTF8.GetString(loaded.Digest));
+        Assert.Equal(new RecordedEvent("gate", DateTimeOffset.FromUnixTimeMilliseconds(1), DateTimeOffset.FromUnixTimeMilliseconds(2), true, TimeSpan.Zero, TimeSpan.Zero), Assert.Single(loaded.Events));
+    }
+
+    [Fact]
     public void No_file_is_no_set_and_not_unreadable()
     {
         EventFootageSet loaded = new EventFootageFile(FootageFile).Load(out bool unreadable);
@@ -391,6 +403,10 @@ public sealed class EventFootageTests : IAsyncDisposable
     [InlineData("not json at all")]
     [InlineData("{\"Format\":1,\"Digest\":\"YQ==\",\"Cameras\":[{\"CameraId\":\"gate\",\"StartsMs\":[1],\"EndsMs\":[]}]}")]
     [InlineData("{\"Format\":1,\"Digest\":\"YQ==\",\"Cameras\":[{\"CameraId\":\"Gate\",\"StartsMs\":[1],\"EndsMs\":[2]}]}")]
+    [InlineData("{\"Format\":1,\"Digest\":\"YQ==\",\"Cameras\":[{\"CameraId\":null,\"StartsMs\":[1],\"EndsMs\":[2],\"OpenFromMs\":null}]}")]
+    [InlineData("{\"Format\":1,\"Digest\":\"YQ==\",\"Cameras\":[{\"CameraId\":\"gate\",\"StartsMs\":null,\"EndsMs\":[2],\"OpenFromMs\":5}]}")]
+    [InlineData("{\"Format\":1,\"Digest\":\"YQ==\",\"Cameras\":[{\"CameraId\":\"gate\",\"StartsMs\":[3],\"EndsMs\":[2],\"OpenFromMs\":null}]}")]
+    [InlineData("{\"Format\":1,\"Digest\":\"YQ==\",\"Cameras\":[null]}")]
     [InlineData("{\"Format\":99,\"Digest\":\"YQ==\",\"Cameras\":[]}")]
     [InlineData("{\"Format\":1,\"Digest\":\"YQ==\"")]
     public void A_file_that_does_not_read_is_treated_as_absent(string content)
