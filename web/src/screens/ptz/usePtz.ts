@@ -18,13 +18,35 @@ import {
   type PtzOffer,
   type Settings,
 } from '../../api/types';
+import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
 import { describeError } from '../errors';
 import { PtzHold } from './ptzHold';
 
 const SHOWN_KEY = 'bullseye.ptzShown';
+const OPEN_KEY = 'bullseye.ptzPresetsOpen';
+
+/** Whether this browser left the presets window open: null when it never said (or storage is not there). */
+function readOpen(): boolean | null {
+  try {
+    const stored = window.localStorage.getItem(OPEN_KEY);
+    return stored === null ? null : stored === '1';
+  } catch {
+    return null;
+  }
+}
+
+function writeOpen(open: boolean): void {
+  try {
+    window.localStorage.setItem(OPEN_KEY, open ? '1' : '0');
+  } catch {
+    // Not kept; it is open or shut for this visit.
+  }
+}
 
 /** The capabilities are read again this often while the camera is held by someone else. */
 export const BLOCKED_POLL_MS = 4000;
+/** How long the target ring of a click to move stays on the picture. */
+export const TARGET_MS = 900;
 /** How long the pad stays off when the server does not say. */
 const BLOCKED_DEFAULT_S = 5;
 
@@ -61,17 +83,49 @@ function subscribeShown(onChange: () => void): () => void {
 }
 
 /** Who has the camera, when a request answered `ptz-busy`; null for any other failure. */
-export function busyOf(error: unknown): { heldBy: string | null; seconds: number } | null {
+export function busyOf(
+  error: unknown,
+): { heldBy: string | null; seconds: number; sameUser: boolean } | null {
   if (!(error instanceof ApiError) || error.problem.type !== PROBLEM_PTZ_BUSY) return null;
   const seconds = error.problem.retryAfterSeconds;
   return {
     heldBy: error.problem.heldBy ?? null,
     seconds: typeof seconds === 'number' && seconds > 0 ? seconds : BLOCKED_DEFAULT_S,
+    sameUser: error.problem.sameUser === true,
   };
 }
 
 export const UNAVAILABLE_NOTICE = 'PTZ unavailable: the server did not answer';
+/** Another person holds the camera. */
 export const BUSY_NOTICE = 'Another user is controlling this camera';
+
+/**
+ * What a 409 `ptz-busy` says, by who holds the camera (PTZ round 2): "another user" only for another person, never for the box's own work,
+ * a rule, the person's own PTZ test or their own other tab.
+ */
+export function busyNotice(heldBy: string | null, sameUser = false): string {
+  switch (heldBy) {
+    case 'person':
+      return sameUser ? 'You are controlling this camera in another tab' : BUSY_NOTICE;
+    case 'rule':
+      return 'A rule is controlling this camera';
+    case 'test':
+      return 'The PTZ test is running on this camera';
+    case 'action':
+      return 'Another PTZ action is still running on this camera';
+    case 'system':
+      return 'The server is moving this camera';
+    default:
+      return 'This camera is busy';
+  }
+}
+
+const BUSY_NOTICES = new Set(
+  [null, 'person', 'rule', 'test', 'action', 'system'].flatMap((by) => [
+    busyNotice(by),
+    busyNotice(by, true),
+  ]),
+);
 
 /** The control the person chose for the camera (`ptz.pad`), and the speed of a held button (`ptz.button_speed`). */
 export interface PtzPrefs {
@@ -100,6 +154,9 @@ export interface PtzControl {
   offer: PtzOffer | null;
   shown: boolean;
   setShown: (shown: boolean) => void;
+  /** The presets window is open (desktop: docked beside the picture; phone: a sheet). The Presets button of the bar toggles it. */
+  panelOpen: boolean;
+  setPanelOpen: (open: boolean) => void;
   /** True while someone else (a person, a rule or the box) holds the camera: the pad is off. */
   blocked: boolean;
   /** The latest thing worth saying about a command that failed or was not verified; null when there is none. */
@@ -117,8 +174,13 @@ export interface PtzControl {
   buttonSpeed: number;
   /** Taps the camera one small step in a direction (-1, 0 or 1 on each axis); says what came of it, or why not, as a centring does. */
   nudge: (direction: PtzNudgeRequest) => void;
-  /** Click-to-center on a point of the picture (0 to 1 from its top left). */
-  centerAt: (point: { x: number; y: number }) => void;
+  /** Click-to-center on a point of the picture (0 to 1 from its top left); `client` is where on the screen, for the target ring. */
+  centerAt: (point: { x: number; y: number }, client?: { x: number; y: number }) => void;
+  /** Click to move (PTZ round 2): while on, a single click or tap of the picture centres the camera there. */
+  clickToMove: boolean;
+  setClickToMove: (on: boolean) => void;
+  /** The ring shown for a moment where the picture was clicked to move the camera (screen coordinates); null when there is none. */
+  target: { x: number; y: number; id: number } | null;
   /** Sends the camera to its home position; says what came of it, or why not, as a click to center does. */
   goHome: () => void;
   /** The capabilities again (after a self-test). */
@@ -197,7 +259,7 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
     const busy = busyOf(error);
     if (busy !== null) {
       setBlockedUntil(Date.now() + busy.seconds * 1000);
-      setNotice(BUSY_NOTICE);
+      setNotice(busyNotice(busy.heldBy, busy.sameUser));
       return;
     }
     if (error instanceof ApiError && error.problem.type === PROBLEM_CAMERA_UNREACHABLE) {
@@ -218,7 +280,7 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
     () =>
       new PtzHold({
         move: (request: PtzMoveRequest, signal) => api.movePtz(deviceId, request, signal),
-        stop: () => api.stopPtz(deviceId),
+        stop: (letGo) => api.stopPtz(deviceId, letGo),
       }),
     [api, deviceId],
   );
@@ -236,10 +298,10 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
   useEffect(() => {
     if (!enabled) return;
     const stop = () => {
-      hold.release();
+      hold.release({ now: true });
     };
     const onVisibility = () => {
-      if (document.visibilityState === 'hidden') hold.release();
+      if (document.visibilityState === 'hidden') hold.release({ now: true });
     };
     window.addEventListener('blur', stop);
     window.addEventListener('pagehide', stop);
@@ -248,7 +310,7 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
       window.removeEventListener('blur', stop);
       window.removeEventListener('pagehide', stop);
       document.removeEventListener('visibilitychange', onVisibility);
-      hold.release();
+      hold.release({ now: true });
     };
   }, [hold, enabled]);
 
@@ -263,7 +325,7 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
     const free = setTimeout(
       () => {
         setBlockedUntil(null);
-        setNotice((was) => (was === BUSY_NOTICE ? null : was));
+        setNotice((was) => (was !== null && BUSY_NOTICES.has(was) ? null : was));
       },
       Math.max(0, blockedUntil - Date.now()),
     );
@@ -276,19 +338,56 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
   // Blocked, shown off or no PTZ: whatever is held stops.
   const active = enabled && usable && shown && !blocked;
   useEffect(() => {
-    if (!active) hold.release();
+    if (!active) hold.release({ now: true });
   }, [active, hold]);
 
   const setShown = useCallback((next: boolean) => {
     writeShown(next);
   }, []);
 
+  // A desktop shows the presets with the controls unless this browser left them shut; a phone keeps them behind their button.
+  const phone = useMediaQuery(PHONE_QUERY);
+  const [panelOpen, setPanelOpenState] = useState(() => !phone && (readOpen() ?? true));
+  const setPanelOpen = useCallback(
+    (open: boolean) => {
+      setPanelOpenState(open);
+      if (!phone) writeOpen(open);
+    },
+    [phone],
+  );
+
+  const [clickToMove, setClickToMove] = useState(false);
+  const [target, setTarget] = useState<{ x: number; y: number; id: number } | null>(null);
+  const targetId = useRef(0);
+  useEffect(() => {
+    if (target === null) return;
+    const gone = setTimeout(() => {
+      setTarget(null);
+    }, TARGET_MS);
+    return () => {
+      clearTimeout(gone);
+    };
+  }, [target]);
+  // Another camera, or the view closing: click to move is off again.
+  useEffect(
+    () => () => {
+      setClickToMove(false);
+      setTarget(null);
+    },
+    [deviceId, enabled],
+  );
+
   const centerAt = useCallback(
-    (point: { x: number; y: number }) => {
+    (point: { x: number; y: number }, client?: { x: number; y: number }) => {
+      if (client) {
+        targetId.current += 1;
+        setTarget({ ...client, id: targetId.current });
+      }
       api.centerPtz(deviceId, point).then(
         (result) => {
           setUnreachable(false);
-          setNotice(result.ok && result.verified ? null : result.note || null);
+          // A click moves the camera: what kind of move it was is no news after every click. Only a move that did not happen is said (a newer one taking its place is not news either).
+          setNotice(result.ok || result.superseded ? null : result.note || null);
         },
         (error: unknown) => {
           failRef.current(error);
@@ -335,6 +434,8 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
     offer: enabled && usable ? caps.offer : null,
     shown,
     setShown,
+    panelOpen,
+    setPanelOpen,
     blocked,
     notice,
     unreachable,
@@ -345,6 +446,9 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
     buttonSpeed: prefs.buttonSpeed,
     nudge,
     centerAt,
+    clickToMove: clickToMove && enabled && usable && caps.offer.center && shown,
+    setClickToMove,
+    target,
     goHome,
     reload: () => {
       setAttempt((count) => count + 1);

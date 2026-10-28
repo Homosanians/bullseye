@@ -4,6 +4,7 @@ import { normalizedAt, type Rect, type View } from '../../video/zoom';
 import {
   DEAD_ZONE,
   KEY_SPEED,
+  MAX_SPEED,
   ZOOM_SPEED,
   keyVelocity,
   knobOffset,
@@ -19,25 +20,26 @@ test('a thumb inside the dead zone moves nothing', () => {
   expect(padVelocity(0, -R * DEAD_ZONE, R)).toEqual({ pan: 0, tilt: 0 });
 });
 
-test('the speed rises with the distance and reaches 1 at the rim', () => {
+test('the speed rises with the distance and reaches the cap, not 1, at the rim', () => {
   const near = padVelocity(R * 0.4, 0, R).pan;
   const far = padVelocity(R * 0.7, 0, R).pan;
   expect(near).toBeGreaterThan(0);
   expect(far).toBeGreaterThan(near);
-  expect(padVelocity(R, 0, R).pan).toBe(1);
+  expect(padVelocity(R, 0, R).pan).toBe(MAX_SPEED);
+  expect(padVelocity(R * 0.5, 0, R).pan).toBeLessThan(0.3);
 });
 
 test('dragging past the rim goes no faster than the rim', () => {
-  expect(padVelocity(R * 3, 0, R).pan).toBe(1);
+  expect(padVelocity(R * 3, 0, R).pan).toBe(MAX_SPEED);
   const diagonal = padVelocity(R * 5, -R * 5, R);
-  expect(Math.hypot(diagonal.pan, diagonal.tilt)).toBeCloseTo(1, 2);
+  expect(Math.hypot(diagonal.pan, diagonal.tilt)).toBeCloseTo(MAX_SPEED, 2);
 });
 
 test('right is pan positive, and up is tilt positive although the screen counts down', () => {
-  expect(padVelocity(R, 0, R)).toEqual({ pan: 1, tilt: 0 });
-  expect(padVelocity(-R, 0, R)).toEqual({ pan: -1, tilt: 0 });
-  expect(padVelocity(0, -R, R)).toEqual({ pan: 0, tilt: 1 });
-  expect(padVelocity(0, R, R)).toEqual({ pan: 0, tilt: -1 });
+  expect(padVelocity(R, 0, R)).toEqual({ pan: MAX_SPEED, tilt: 0 });
+  expect(padVelocity(-R, 0, R)).toEqual({ pan: -MAX_SPEED, tilt: 0 });
+  expect(padVelocity(0, -R, R)).toEqual({ pan: 0, tilt: MAX_SPEED });
+  expect(padVelocity(0, R, R)).toEqual({ pan: 0, tilt: -MAX_SPEED });
 });
 
 test('a diagonal keeps its direction', () => {
@@ -57,10 +59,10 @@ test('no velocity is ever negative zero', () => {
 
 test('the arrow keys give a steady velocity, and opposite keys cancel', () => {
   expect(keyVelocity(new Set(['ArrowRight']))).toEqual({ pan: KEY_SPEED, tilt: 0 });
-  expect(keyVelocity(new Set(['ArrowDown', 'ArrowLeft']))).toEqual({
-    pan: -KEY_SPEED,
-    tilt: -KEY_SPEED,
-  });
+  // Two keys are a diagonal at the keys' speed, not faster.
+  const diagonal = keyVelocity(new Set(['ArrowDown', 'ArrowLeft']));
+  expect(diagonal.pan).toBeCloseTo(-KEY_SPEED / Math.SQRT2, 2);
+  expect(diagonal.tilt).toBeCloseTo(-KEY_SPEED / Math.SQRT2, 2);
   expect(keyVelocity(new Set(['ArrowLeft', 'ArrowRight']))).toEqual({ pan: 0, tilt: 0 });
 });
 
@@ -74,9 +76,9 @@ test('plus zooms in and minus out, and both together cancel', () => {
 
 test('the knob rests in the middle and follows a velocity out toward the rim', () => {
   expect(knobOffset({ pan: 0, tilt: 0 })).toEqual({ x: 0, y: 0 });
-  const full = knobOffset({ pan: 1, tilt: 0 });
+  const full = knobOffset({ pan: MAX_SPEED, tilt: 0 });
   expect(full.x).toBeCloseTo(1, 5);
-  expect(knobOffset({ pan: 0, tilt: 1 }).y).toBeCloseTo(-1, 5);
+  expect(knobOffset({ pan: 0, tilt: MAX_SPEED }).y).toBeCloseTo(-1, 5);
 });
 
 // ---------- click-to-center through the digital zoom ----------

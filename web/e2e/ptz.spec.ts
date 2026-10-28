@@ -41,7 +41,8 @@ test('dragging the pad sends moves while held and a Stop the moment it is let go
   expect(Number(/"pan":([\d.]+)/.exec(first)?.[1])).toBeGreaterThan(0);
 
   await page.mouse.up();
-  await expect.poll(async () => (await sent(page)).at(-1)).toBe('POST stop');
+  // A let-go Stop says so (the box then keeps a tap's shortest move).
+  await expect.poll(async () => (await sent(page)).at(-1)).toMatch(/^POST stop([?]letGo=true)?$/);
   const after = (await moves(page)).length;
   // The count stays put across two resend intervals: three samples, 650 ms apart.
   const samples: number[] = [];
@@ -64,7 +65,8 @@ test('the arrow keys move the camera while held and stop it on release', async (
   await page.keyboard.down('ArrowRight');
   await expect.poll(async () => (await moves(page)).length).toBeGreaterThanOrEqual(1);
   await page.keyboard.up('ArrowRight');
-  await expect.poll(async () => (await sent(page)).at(-1)).toBe('POST stop');
+  // A let-go Stop says so (the box then keeps a tap's shortest move).
+  await expect.poll(async () => (await sent(page)).at(-1)).toMatch(/^POST stop([?]letGo=true)?$/);
 });
 
 test('going to a preset says where the camera is', async ({ page }) => {

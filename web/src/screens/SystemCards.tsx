@@ -22,6 +22,7 @@ import {
   storageLine,
 } from './dashboardFacts';
 import { RESOLUTION_LABEL } from './devices/deviceFilters';
+import { STATUS_LABEL } from './format';
 import { coverageFailed, coverageServed } from './coverageServed';
 import styles from './screens.module.css';
 import { useNow } from './useNow';
@@ -152,12 +153,31 @@ function StorageLine({
   );
 }
 
+// The words are the Devices page's (STATUS_LABEL), so a state reads the same in both.
 const STATE_WORDS = {
-  online: 'Online',
-  unreachable: 'Unreachable',
-  needsAttention: 'Needs attention',
+  online: STATUS_LABEL.online,
+  connecting: STATUS_LABEL.connecting,
+  unreachable: STATUS_LABEL.unreachable,
+  needsAttention: STATUS_LABEL['needs-attention'],
+  disabled: STATUS_LABEL.disabled,
+  unknown: STATUS_LABEL.unknown,
   alerts: 'With alerts',
 } as const;
+
+/** Online and Unreachable are always listed; the rest only while a camera is in them. */
+const ALWAYS_LISTED = new Set<keyof typeof STATE_WORDS>([
+  'online',
+  'unreachable',
+  'needsAttention',
+]);
+const STATE_ORDER = [
+  'online',
+  'connecting',
+  'unreachable',
+  'needsAttention',
+  'disabled',
+  'unknown',
+] as const;
 
 /**
  * The live dashboard's left column: system cards beside the grid. Each card is drawn only
@@ -295,7 +315,10 @@ export function SystemCards({ devices }: { devices: readonly Device[] }) {
               Cameras ({devices.length})
             </h2>
             <ul className={styles.cardStates}>
-              {(['online', 'unreachable', 'needsAttention', 'alerts'] as const).map((state) => (
+              {[
+                ...STATE_ORDER.filter((state) => ALWAYS_LISTED.has(state) || states[state] > 0),
+                'alerts' as const,
+              ].map((state) => (
                 <li key={state}>
                   <a
                     href={hrefs[state]}
@@ -309,6 +332,7 @@ export function SystemCards({ devices }: { devices: readonly Device[] }) {
                 </li>
               ))}
             </ul>
+            <p className={styles.cardNote}>With alerts also counts cameras listed above.</p>
             {!noResolutionKnown(devices) && (
               <>
                 <h3 id={`${columnId}-resolution`} className={styles.cardSubtitle}>

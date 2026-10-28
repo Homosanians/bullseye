@@ -56,6 +56,7 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   'ptz.invert_tilt': false,
   'ptz.pad': 'joystick',
   'ptz.button_speed': 0.5,
+  'ptz.move_mode': 'auto',
   'cameras.timestamps': 'auto',
   'events.offline_after': 60,
   'network.public_url': null,

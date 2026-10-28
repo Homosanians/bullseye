@@ -78,8 +78,9 @@ test('with everything served: the clock, storage, the oldest recording, cameras 
     .filter((link) => link !== storage);
   expect(states.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
     ['8Online', '#/devices?status=online'],
+    ['1Connecting', '#/devices?status=connecting'],
     ['1Unreachable', '#/devices?status=unreachable'],
-    // Cellar is connecting, which needs nothing of anyone; no camera has an alert.
+    // Cellar is connecting and has never dropped, so no alert; the states add up to the ten cameras.
     ['0Needs attention', '#/devices?status=needs-attention'],
     ['0With alerts', '#/devices?alerts=with'],
   ]);
@@ -369,6 +370,51 @@ const camera = (status: Device['status'], height: number | null): Device => ({
   ],
 });
 
+test('the states add up to the number of cameras, whatever the mix', () => {
+  const mixes: string[][] = [
+    ['online', 'online', 'online', 'online', 'online', 'online', 'connecting'],
+    ['online', 'unreachable', 'needs-attention', 'disabled', 'unknown', 'connecting', 'online'],
+    ['asleep', 'online', 'asleep'],
+    [],
+  ];
+  for (const statuses of mixes) {
+    const devices = statuses.map((status) => camera(status, 1080));
+    const { alerts, ...states } = cameraStates(devices, null);
+    expect(alerts).toBe(0);
+    expect(Object.values(states).reduce((sum, count) => sum + count, 0)).toBe(devices.length);
+  }
+});
+
+test('seven cameras, one of them dropped: the card counts seven and the alert names the dropped one', async () => {
+  const devices = [
+    ...Array.from({ length: 6 }, (_, index) => ({ ...camera('online', 1080), id: `ok-${index}` })),
+    { ...camera('connecting', 1080), id: 'drive', name: 'Dune' },
+  ];
+  const cards = await renderCards(
+    boxWith({
+      devices: () => json(200, { items: devices }),
+      health: () =>
+        json(200, {
+          status: 'warning',
+          storage: null,
+          alerts: [
+            {
+              kind: 'camera-reconnecting',
+              severity: 'warning',
+              message: 'Dune stopped sending video.',
+              cameraId: 'drive',
+              since: new Date(NOW).toISOString(),
+            },
+          ],
+        }),
+    }),
+  );
+  const section = await within(cards).findByRole('region', { name: 'Cameras (7)' });
+  expect(within(section).getByRole('link', { name: '6 Online' })).toBeVisible();
+  expect(within(section).getByRole('link', { name: '1 Connecting' })).toBeVisible();
+  expect(within(section).getByRole('link', { name: '1 With alerts' })).toBeVisible();
+});
+
 test('cameras by state, and by the class of their main stream', () => {
   const devices = [
     camera('online', 2160),
@@ -380,8 +426,11 @@ test('cameras by state, and by the class of their main stream', () => {
   // Connecting is no state that needs anyone; an alert about a camera is.
   expect(cameraStates(devices, null)).toEqual({
     online: 3,
+    connecting: 1,
     unreachable: 1,
     needsAttention: 0,
+    disabled: 0,
+    unknown: 0,
     alerts: 0,
   });
   const health = {
@@ -399,8 +448,11 @@ test('cameras by state, and by the class of their main stream', () => {
   };
   expect(cameraStates(devices, health)).toEqual({
     online: 3,
+    connecting: 1,
     unreachable: 1,
     needsAttention: 0,
+    disabled: 0,
+    unknown: 0,
     alerts: 1,
   });
   // The alerts always lead to the list filtered to them, whatever kind the alerts are.
@@ -414,8 +466,11 @@ test('cameras by state, and by the class of their main stream', () => {
   ];
   expect(cameraStates(mixed, null)).toEqual({
     online: 0,
+    connecting: 0,
     unreachable: 1,
     needsAttention: 2,
+    disabled: 0,
+    unknown: 0,
     alerts: 0,
   });
   expect(resolutionCounts(devices)).toEqual({

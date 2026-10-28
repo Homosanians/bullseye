@@ -339,6 +339,43 @@
   color: var(--color-accent);
 }
 
+.ptzPresetsButton:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* Click to move (PTZ round 2): a ring where the picture was clicked, for a moment. Above the picture, below the controls; never takes the pointer. */
+.ptzTarget {
+  position: absolute;
+  z-index: 2;
+  width: 44px;
+  height: 44px;
+  margin: -22px 0 0 -22px;
+  border: 2px solid var(--color-accent);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-surface-inverse) 60%, transparent);
+  pointer-events: none;
+  animation: ptz-target 900ms ease-out forwards;
+}
+
+@keyframes ptz-target {
+  from {
+    opacity: 1;
+    transform: scale(1.4);
+  }
+
+  to {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ptzTarget {
+    animation: none;
+  }
+}
+
 /* ---------- the presets ---------- */
 
 .ptzPanel {

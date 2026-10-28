@@ -58,8 +58,10 @@ export interface ProblemDetails {
   changed?: boolean;
   /** Extension member of `PROBLEM_CAMERA_NO_STREAM` and `PROBLEM_CAMERA_LOGIN_IN_ADDRESS`: each profile left out, and why. */
   profiles?: ProblemProfile[];
-  /** Extension member of `PROBLEM_PTZ_BUSY`: who holds the camera's PTZ, `person`, `rule` or `system`. */
+  /** Extension member of `PROBLEM_PTZ_BUSY`: who holds the camera's PTZ, `person`, `rule`, `test` (a PTZ test), `action` (another action of the box) or `system`. */
   heldBy?: string;
+  /** Extension member of `PROBLEM_PTZ_BUSY`: true when the holder is the same user (in another tab, or their own test). */
+  sameUser?: boolean;
   /** Extension member of `PROBLEM_PTZ_BUSY`: the longest to wait, in seconds. */
   retryAfterSeconds?: number;
   /** Extension member of `PROBLEM_PTZ_PRESET_IN_USE`: what uses the preset. */
@@ -188,9 +190,13 @@ export const PROBLEM_TOO_MANY_CHANGES = 'urn:bullseye:problem:too-many-changes';
 export const PROBLEM_STREAM_BUSY = 'urn:bullseye:problem:stream-busy';
 /**
  * 409: someone else, or a rule of higher priority, has this camera's PTZ now (the PTZ lock), or another PTZ
- * action runs on it. `heldBy` is `person`, `rule` or `system`; `retryAfterSeconds` is the longest to wait.
+ * action runs on it. `heldBy` is `person`, `rule`, `test`, `action` or `system`; `retryAfterSeconds` is the longest to wait.
  */
 export const PROBLEM_PTZ_BUSY = 'urn:bullseye:problem:ptz-busy';
+/** 409: a PTZ action that a stop or a newer action of the same person took over before it finished (an action route answers it as 200 `superseded`). */
+export const PROBLEM_PTZ_STOPPED = 'urn:bullseye:problem:ptz-stopped';
+/** 503: the camera's PTZ loop is being made again; try again in a moment. */
+export const PROBLEM_PTZ_UNAVAILABLE = 'urn:bullseye:problem:ptz-unavailable';
 /** 422: the camera has no PTZ, or does not do what was asked (remove a preset, go home, take a position). The words say which. */
 export const PROBLEM_PTZ_UNSUPPORTED = 'urn:bullseye:problem:ptz-unsupported';
 /** 422: the camera cannot be asked to save a preset: its PTZ test has not passed that, or it refused. The words say which. */
@@ -616,6 +622,8 @@ export interface PtzCapabilities {
   offer: PtzOffer;
   node: PtzNode | null;
   home: PtzHome;
+  /** The move modes the camera supports for click to move (`ptz.move_mode`): `generic`, `fov`, `absolute`; `auto` always. Older boxes leave it out. */
+  moveModes?: string[];
 }
 
 /** The self-test's result: the capabilities now, and notes for the person (a test preset left behind, a camera that could not be put back). */
@@ -1009,6 +1017,8 @@ export const ALERT_KINDS = [
   'camera-clock-drift',
   'camera-clock-refused',
   'camera-events-failing',
+  'camera-offline',
+  'camera-reconnecting',
   'disk-too-slow',
   'storage-failing',
   'stream-stopped',

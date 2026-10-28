@@ -94,6 +94,7 @@ public static class SettingsComparison
         Live(SettingPaths.PtzInvertTilt, before.PtzInvertTilt == after.PtzInvertTilt);
         Live(SettingPaths.PtzPad, before.PtzPad == after.PtzPad);
         Live(SettingPaths.PtzButtonSpeed, before.PtzButtonSpeed == after.PtzButtonSpeed);
+        Live(SettingPaths.PtzMoveMode, before.PtzMoveMode == after.PtzMoveMode);
         Live(SettingPaths.Timestamps, before.Timestamps == after.Timestamps);
         Live(SettingPaths.OfflineAfter, before.OfflineAfter == after.OfflineAfter);
         Live(SettingPaths.PublicUrl, before.PublicUrl == after.PublicUrl);

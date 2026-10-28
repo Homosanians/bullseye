@@ -269,7 +269,8 @@ export interface ApiClient {
   getPtzCapabilities(deviceId: string): Promise<PtzCapabilities>;
   /** A continuous move (resend while the control is held); all zeros is a stop. */
   movePtz(deviceId: string, move: PtzMoveRequest, signal?: AbortSignal): Promise<PtzAction>;
-  stopPtz(deviceId: string): Promise<PtzAction>;
+  /** A Stop; `letGo` is a person letting go of a control (the box then moves a tap at least 400 ms), anything else stops at once. */
+  stopPtz(deviceId: string, letGo?: boolean): Promise<PtzAction>;
   /** Brings the point clicked, `x` and `y` in 0..1 from the top left, to the middle of the picture. */
   centerPtz(deviceId: string, request: PtzCenterRequest): Promise<PtzAction>;
   zoomPtz(deviceId: string, request: PtzZoomRequest): Promise<PtzAction>;
@@ -581,6 +582,20 @@ function queryOf(query: object): Record<string, string> {
   );
 }
 
+/** The header that names this tab to the box's PTZ (`PtzApi.ClientHeader`). */
+export const PTZ_CLIENT_HEADER = 'X-Bullseye-Ptz-Client';
+
+/** This tab's name for the PTZ: made once per page, never stored. Not a secret; it grants nothing. */
+export const PTZ_CLIENT_ID = (() => {
+  const random = (): string => Math.random().toString(36).slice(2, 10);
+  try {
+    return globalThis.crypto.randomUUID();
+  } catch {
+    // Not a secure origin (a box on plain HTTP): any unlikely-to-repeat name does.
+    return `${random()}-${random()}-${Date.now().toString(36)}`;
+  }
+})();
+
 /**
  * The one way a JSON route is called: `headers` go on every request (the share client's token),
  * and a 401 tells `onSessionLost`, when given.
@@ -609,6 +624,8 @@ function createCaller(
     const text = new URLSearchParams(query).toString();
     const search = text === '' ? '' : `?${text}`;
 
+    // A PTZ command says which tab it comes from (PTZ round 2): every control of one tab is one holder of the camera.
+    const ptz = template.includes('/ptz/');
     let response: Response;
     try {
       response = await send(`${baseUrl}/${path}${search}`, {
@@ -616,10 +633,13 @@ function createCaller(
         headers: {
           Accept: 'application/json',
           ...headers,
+          ...(ptz ? { [PTZ_CLIENT_HEADER]: PTZ_CLIENT_ID } : {}),
           ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
         },
         body: body === undefined ? undefined : JSON.stringify(body),
         signal,
+        // A Stop sent as the tab closes still reaches the box.
+        ...(route === 'POST devices/{id}/ptz/stop' ? { keepalive: true } : {}),
       });
     } catch (cause) {
       throw new NetworkError(cause);
@@ -822,8 +842,13 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     movePtz(deviceId, move, signal) {
       return call('POST devices/{id}/ptz/move', deviceId, move, undefined, undefined, signal);
     },
-    stopPtz(deviceId) {
-      return call('POST devices/{id}/ptz/stop', deviceId, undefined);
+    stopPtz(deviceId, letGo) {
+      return call(
+        'POST devices/{id}/ptz/stop',
+        deviceId,
+        undefined,
+        letGo === true ? { letGo: 'true' } : undefined,
+      );
     },
     centerPtz(deviceId, request) {
       return call('POST devices/{id}/ptz/center', deviceId, request);

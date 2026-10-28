@@ -7,6 +7,7 @@
  * own axis, so two buttons held together (up and right) move the camera both ways.
  */
 import type { PtzVector } from './ptzHold';
+import { steer } from './ptzMath';
 
 /** A press shorter than this is a tap. */
 export const TAP_MS = 250;
@@ -16,7 +17,7 @@ export const NUDGE_REPEAT_MS = 450;
 /** What a button needs of the page. */
 export interface ButtonSink {
   /** Sets part of the held move (a continuous move at the button's speed, or zeros to let go of that axis). */
-  hold: (part: Partial<PtzVector>) => void;
+  hold: (part: Partial<PtzVector>, options?: { now?: boolean }) => void;
   /** Sends one nudge in the button's direction (-1, 0 or 1 on each axis). */
   nudge: (direction: PtzVector) => void;
 }
@@ -86,7 +87,7 @@ export class ButtonPress {
       this.timer = null;
       return;
     }
-    this.endHold();
+    this.endHold(true);
   }
 
   private startHold(): void {
@@ -102,7 +103,7 @@ export class ButtonPress {
     }, NUDGE_REPEAT_MS);
   }
 
-  private endHold(): void {
+  private endHold(now = false): void {
     if (!this.holding) return;
     this.holding = false;
     if (this.repeat !== null) {
@@ -110,14 +111,15 @@ export class ButtonPress {
       this.repeat = null;
       return;
     }
-    this.sink.hold(this.scaled(0));
+    this.sink.hold(this.scaled(0), { now });
   }
 
-  /** The axes this button owns, at `speed`; the others are left to the other buttons. */
+  /** The axes this button owns, at `speed`, through the one mapping the keys and the joystick use; the others are left to the other buttons. */
   private scaled(speed: number): Partial<PtzVector> {
     const part: Partial<PtzVector> = {};
-    if (this.direction.pan !== 0) part.pan = this.direction.pan * speed;
-    if (this.direction.tilt !== 0) part.tilt = this.direction.tilt * speed;
+    const moved = steer(this.direction.pan, this.direction.tilt, speed);
+    if (this.direction.pan !== 0) part.pan = moved.pan;
+    if (this.direction.tilt !== 0) part.tilt = moved.tilt;
     if (this.direction.zoom !== 0) part.zoom = this.direction.zoom * speed;
     return part;
   }

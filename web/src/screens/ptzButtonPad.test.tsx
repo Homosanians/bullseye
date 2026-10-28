@@ -225,7 +225,10 @@ test('a press held moves the camera at the speed set for it, and letting go send
   expect(stop).not.toHaveBeenCalled();
   fireEvent.pointerUp(left, { pointerId: 1 });
 
-  expect(stop).toHaveBeenCalledTimes(1);
+  // A press shorter than the shortest move still makes it: the Stop follows it.
+  await waitFor(() => {
+    expect(stop).toHaveBeenCalledTimes(1);
+  }, LATE);
   expect(nudge).not.toHaveBeenCalled();
 });
 
@@ -245,7 +248,10 @@ test('two buttons held together move the camera both ways, and the Stop comes wh
   fireEvent.pointerUp(up, { pointerId: 1 });
   expect(stop).not.toHaveBeenCalled();
   fireEvent.pointerUp(right, { pointerId: 2 });
-  expect(stop).toHaveBeenCalledTimes(1);
+  // A press shorter than the shortest move still makes it: the Stop follows it.
+  await waitFor(() => {
+    expect(stop).toHaveBeenCalledTimes(1);
+  }, LATE);
 });
 
 /** Every way a held button can end sends a Stop. */
@@ -330,7 +336,10 @@ test('the arrow keys tap and hold the buttons while the pad has the focus, and p
     expect(move.mock.calls.some((call) => call[1].tilt === 0.5)).toBe(true);
   }, LATE);
   await user.keyboard('{/ArrowUp}');
-  expect(stop).toHaveBeenCalledTimes(1);
+  // A press shorter than the shortest move still makes it: the Stop follows it.
+  await waitFor(() => {
+    expect(stop).toHaveBeenCalledTimes(1);
+  }, LATE);
 
   await user.keyboard('{+}');
   await waitFor(() => {

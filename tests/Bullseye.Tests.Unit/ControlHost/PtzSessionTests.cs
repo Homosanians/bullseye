@@ -142,4 +142,86 @@ public class PtzSessionTests
         using var none = new PtzSessions((_, _) => Task.FromResult<OpenedPtz?>(null), _time, new PtzOptions());
         Assert.Null(await none.GetAsync("gate", Target(), CancellationToken.None));
     }
+
+    // ---- what an opening found, kept (PTZ round 2 review: a press after a pause paid the whole opening again)
+
+    private static readonly PtzPlan Plan = new(new Uri("http://192.0.2.10/onvif/ptz_service"), "main", new PtzNode("node"));
+
+    /// <summary>Sessions whose opening says what it found, and records what each opening was given.</summary>
+    private PtzSessions Planned(List<PtzPlan?> given, PtzOptions? options = null) => new(
+        (target, _) =>
+        {
+            given.Add(target.Reuse);
+            return Task.FromResult<OpenedPtz?>(new OpenedPtz(new FakePtz(), null) { Plan = target.Reuse ?? Plan });
+        },
+        _time,
+        options ?? new PtzOptions { SessionIdle = TimeSpan.FromMinutes(10) });
+
+    [Fact]
+    public async Task A_session_opened_again_after_a_pause_is_opened_from_what_the_first_opening_found()
+    {
+        var given = new List<PtzPlan?>();
+        using PtzSessions sessions = Planned(given);
+        await sessions.GetAsync("gate", Target(), CancellationToken.None);
+
+        _time.Advance(TimeSpan.FromMinutes(11));
+        await sessions.GetAsync("gate", Target(), CancellationToken.None);
+
+        Assert.Equal([null, Plan], given);
+    }
+
+    [Fact]
+    public async Task What_was_found_is_not_used_for_another_login_after_its_life_or_once_the_camera_failed()
+    {
+        var given = new List<PtzPlan?>();
+        using PtzSessions sessions = Planned(given, new PtzOptions { SessionIdle = TimeSpan.FromMinutes(10), PlanLife = TimeSpan.FromMinutes(30) });
+        await sessions.GetAsync("gate", Target(), CancellationToken.None);
+
+        // Another login.
+        sessions.Invalidate("gate");
+        await sessions.GetAsync("gate", Target("other"), CancellationToken.None);
+
+        // Past its life.
+        _time.Advance(TimeSpan.FromMinutes(31));
+        await sessions.GetAsync("gate", Target("other"), CancellationToken.None);
+
+        // A refused login or no answer drops it.
+        _time.Advance(TimeSpan.FromMinutes(11));
+        sessions.Invalidate("gate");
+        await sessions.GetAsync("gate", Target("other"), CancellationToken.None);
+
+        Assert.Equal([null, null, null, null], given);
+    }
+
+    [Fact]
+    public async Task A_session_opened_from_what_was_found_that_the_camera_turns_down_at_once_is_opened_from_the_start_next_time()
+    {
+        var given = new List<PtzPlan?>();
+        using PtzSessions sessions = Planned(given);
+        await sessions.GetAsync("gate", Target(), CancellationToken.None);
+        _time.Advance(TimeSpan.FromMinutes(11));
+        await sessions.GetAsync("gate", Target(), CancellationToken.None);
+
+        // Its first command is refused (the profile is gone, say): the session and what was found go.
+        sessions.Failed("gate");
+        await sessions.GetAsync("gate", Target(), CancellationToken.None);
+
+        Assert.Equal([null, Plan, null], given);
+    }
+
+    [Fact]
+    public async Task A_session_opened_from_what_was_found_and_answered_once_is_kept_through_a_later_refusal()
+    {
+        var given = new List<PtzPlan?>();
+        using PtzSessions sessions = Planned(given);
+        await sessions.GetAsync("gate", Target(), CancellationToken.None);
+        _time.Advance(TimeSpan.FromMinutes(11));
+        await sessions.GetAsync("gate", Target(), CancellationToken.None);
+
+        sessions.Answered("gate");
+        sessions.Failed("gate");
+        await sessions.GetAsync("gate", Target(), CancellationToken.None);
+
+        Assert.Equal([null, Plan], given);
+    }
 }

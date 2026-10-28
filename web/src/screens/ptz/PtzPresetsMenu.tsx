@@ -6,7 +6,7 @@ import { Icon } from '../../components/Icon';
 import type { ListMenuOption } from '../../components/ListMenu';
 import { StageMenuButton } from '../StageMenuButton';
 import { actionText } from './PtzPanel';
-import styles from './ptz.module.css';
+import { readCachedPresets, writeCachedPresets } from './presetCache';
 import { BUSY_NOTICE, type PtzControl } from './usePtz';
 
 /** The menu lists this many presets; more are behind "All presets…". */
@@ -17,9 +17,9 @@ const NONE = '\u0000none';
 const BLOCKED = '\u0000blocked';
 
 /**
- * The Presets button of the overlay. A click shows or hides the presets window, as it always did. Resting the pointer
+ * The Presets button of the stage bar (before the pause button). A click shows or hides the presets window, as it always did. Resting the pointer
  * on it (or Enter or Up from the keyboard) opens a short menu above it with the camera's presets: one pick goes there,
- * with the lease and the permission of any other move. The presets are read from the camera each time the menu opens.
+ * with the lease and the permission of any other move. The cached list shows at once and is read from the camera again, in the background, each time the menu opens.
  * On a touch screen the button only taps.
  */
 export function PtzPresetsMenu({
@@ -35,7 +35,7 @@ export function PtzPresetsMenu({
 }) {
   const api = useApi();
   const { deviceId, blocked, fail, setNotice } = control;
-  const [presets, setPresets] = useState<PtzPreset[] | null>(null);
+  const [presets, setPresets] = useState<PtzPreset[] | null>(() => readCachedPresets(deviceId));
   /** The newest reading wins. */
   const reading = useRef(0);
   const [going, setGoing] = useState(false);
@@ -43,13 +43,18 @@ export function PtzPresetsMenu({
   const read = () => {
     reading.current += 1;
     const mine = reading.current;
-    setPresets(null);
+    // Stale while revalidate: what was read last is shown at once, with no spinner, and replaced when the camera answers.
+    const cached = readCachedPresets(deviceId);
+    if (cached !== null) setPresets(cached);
+    else setPresets(null);
     api.listPtzPresets(deviceId).then(
       (answer) => {
-        if (mine === reading.current) setPresets(answer.presets);
+        if (mine !== reading.current) return;
+        setPresets(answer.presets);
+        writeCachedPresets(deviceId, answer.presets);
       },
       () => {
-        if (mine === reading.current) setPresets([]);
+        if (mine === reading.current && cached === null) setPresets([]);
       },
     );
   };
@@ -95,7 +100,6 @@ export function PtzPresetsMenu({
 
   return (
     <StageMenuButton
-      className={styles.ptzPresetsButton}
       label="Presets"
       title="Presets: click shows or hides the list; rest the pointer or press Up for a short menu"
       menuLabel="Presets"
@@ -110,7 +114,6 @@ export function PtzPresetsMenu({
       onPress={onTogglePanel}
     >
       <Icon icon={ListChecks} />
-      <span>Presets</span>
     </StageMenuButton>
   );
 }

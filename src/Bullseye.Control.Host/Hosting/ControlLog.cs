@@ -162,6 +162,18 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Debug, Message = "PTZ {Kind} sent to device {Id} in {Milliseconds} ms")]
     public static partial void PtzSent(ILogger logger, string id, string kind, long milliseconds);
 
+    // PTZ round 2: the exact velocity sent and the space it was named in (an ONVIF URI, never an address), so that a camera that goes the wrong way can be shown what it was told.
+    [LoggerMessage(Level = LogLevel.Debug, Message = "PTZ velocity for device {Id}: pan {Pan} tilt {Tilt} zoom {Zoom} in {Space}")]
+    public static partial void PtzVelocitySent(ILogger logger, string id, double pan, double tilt, double zoom, string space);
+
+    // PTZ round 2 review: the same for a relative or an absolute move (a step, a click to move): the translation or position sent and its space.
+    [LoggerMessage(Level = LogLevel.Debug, Message = "PTZ {Kind} move for device {Id}: pan {Pan} tilt {Tilt} zoom {Zoom} in {Space}")]
+    public static partial void PtzStepSent(ILogger logger, string id, string kind, double? pan, double? tilt, double? zoom, string space);
+
+    // PTZ round 2: where the time of one move went, from the request to the camera's answer.
+    [LoggerMessage(Level = LogLevel.Debug, Message = "PTZ move of device {Id}: prepare {Prepare} ms, queue {Queue} ms, send {Send} ms, sent {Sent}")]
+    public static partial void PtzMoveTimed(ILogger logger, string id, long prepare, long queue, long send, bool sent);
+
     // Stream tuning (Task 58). The changes are the user's numbers and the two codec names, never a camera's words.
     [LoggerMessage(Level = LogLevel.Information, Message = "Stream {Role} of {Kind} {Id} was tuned by {User}: {Changes}; {Differences} not taken as asked; restart expected: {Restart}")]
     public static partial void StreamTuned(ILogger logger, string role, string kind, string id, string user, string changes, int differences, bool restart);

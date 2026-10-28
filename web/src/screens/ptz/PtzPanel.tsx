@@ -18,6 +18,7 @@ import { Status } from '../../components/Status';
 import { TextInput } from '../../components/TextInput';
 import { describeError } from '../errors';
 import { PtzDirections } from './PtzDirections';
+import { readCachedPresets, writeCachedPresets } from './presetCache';
 import styles from './ptz.module.css';
 import { busyOf, type PtzControl } from './usePtz';
 
@@ -236,7 +237,17 @@ function AddPresetForm({
 export function PtzPresets({ control }: { control: PtzControl }) {
   const api = useApi();
   const { deviceId, offer, blocked } = control;
-  const [presets, setPresets] = useState<PtzPreset[] | null>(null);
+  const [presets, setPresetsState] = useState<PtzPreset[] | null>(() =>
+    readCachedPresets(control.deviceId),
+  );
+  /** Shows a list and keeps it for the next open. */
+  const setPresets = useCallback(
+    (next: PtzPreset[]) => {
+      setPresetsState(next);
+      writeCachedPresets(control.deviceId, next);
+    },
+    [control.deviceId],
+  );
   const [loadError, setLoadError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
@@ -260,7 +271,7 @@ export function PtzPresets({ control }: { control: PtzControl }) {
         setLoadError(`${text.title}${text.detail ? `. ${text.detail}` : ''}`);
       },
     );
-  }, [api, deviceId]);
+  }, [api, deviceId, setPresets]);
   useEffect(() => {
     read();
   }, [read]);

@@ -1,3 +1,4 @@
+import { WithTopBar } from '../test/withTopBar';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -343,7 +344,9 @@ test('the View options have the switch, off at first, and it is kept for this br
   render(
     <ApiContext value={createApiClient({ fetch: createMockControlPlane().fetch })}>
       <LiveSocketContext value={fakeSockets().create}>
-        <Live />
+        <WithTopBar>
+          <Live />
+        </WithTopBar>
       </LiveSocketContext>
     </ApiContext>,
   );

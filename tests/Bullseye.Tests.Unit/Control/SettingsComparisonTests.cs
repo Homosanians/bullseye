@@ -52,6 +52,7 @@ public class SettingsComparisonTests
         [SettingPaths.PtzInvertPan] = s => s with { PtzInvertPan = true },
         [SettingPaths.PtzInvertTilt] = s => s with { PtzInvertTilt = true },
         [SettingPaths.PtzPad] = s => s with { PtzPad = PtzPad.Buttons },
+        [SettingPaths.PtzMoveMode] = s => s with { PtzMoveMode = PtzMoveMode.Fov },
         [SettingPaths.PtzButtonSpeed] = s => s with { PtzButtonSpeed = 0.8 },
         [SettingPaths.Timestamps] = s => s with { Timestamps = CameraTimestamps.Camera },
         [SettingPaths.OfflineAfter] = s => s with { OfflineAfter = TimeSpan.FromSeconds(120) },

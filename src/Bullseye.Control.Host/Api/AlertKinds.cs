@@ -87,6 +87,12 @@ public static class AlertKinds
     /// </summary>
     public const string CameraEventsFailing = "camera-events-failing";
 
+    /// <summary>Error, for a camera: it is unreachable, no stream has received for its <c>events.offline_after</c> (the same moment the <c>camera_offline</c> system event opens). The Devices page shows the same camera as unreachable.</summary>
+    public const string CameraOffline = "camera-offline";
+
+    /// <summary>Warning, for a camera: it was sending video since the host started and has stopped, within <c>events.offline_after</c>. A camera that never connected is only connecting and raises nothing until the delay passes.</summary>
+    public const string CameraReconnecting = "camera-reconnecting";
+
     // ----- Raised by the media core (media_core.proto, Alert.kind) and passed on -----
 
     public const string DiskTooSlow = "disk-too-slow";
@@ -152,7 +158,7 @@ public static class AlertKinds
     public static IReadOnlyList<string> All { get; } =
     [
         MediaCoreUnreachable, CameraNeedsLogin, CameraRefused, CameraNotRecorded, ConfigurationRefused, ConfigurationReplacementHeld,
-        DatabaseBehindMediaCore, SettingsUnreadable, CameraRecordDamaged, RetentionTargetNotMet, CameraCertificateChanged, CameraCertificateUntrusted, PtzStopFailing, CaseLocksUnsupported, CameraClockDrift, CameraClockRefused, CameraEventsFailing,
+        DatabaseBehindMediaCore, SettingsUnreadable, CameraRecordDamaged, RetentionTargetNotMet, CameraCertificateChanged, CameraCertificateUntrusted, PtzStopFailing, CaseLocksUnsupported, CameraClockDrift, CameraClockRefused, CameraEventsFailing, CameraOffline, CameraReconnecting,
         DiskTooSlow, StorageFailing, StreamStopped, FilesystemUnreadable, IndexRebuilt, RetentionPolicyInvalid,
         RetentionLimitNotMet, RetentionLockedExceedsLimit, RetentionLimitUnreachable, RetentionDeleteFailed,
         SavedConfigurationUnreadable, IndexRowInvalid, ConfigurationNotSaved, WriteQueueBudgetTooSmall, IndexIncomplete, AnalysisFeedUnavailable, RetentionShortHistory, CameraClockRateCorrected,
