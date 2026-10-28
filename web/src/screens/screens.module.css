@@ -3399,6 +3399,37 @@ a.cardStorage:hover {
     white-space: nowrap;
   }
 
+  /*
+   * Live but not plainly live (the label over the picture "does show when live
+   * ... whether the camera is live or catching up"): the dot, the name, then the state's words, cut
+   * with an ellipsis before the actions. Plain live and Playback keep the dot and the name only.
+   */
+  .liveStagedPage .tileStaged .stageCaption .stageHeading {
+    min-width: 0;
+  }
+
+  .liveStagedPage .tileStaged .stageCaption[data-words] .tileState {
+    display: contents;
+  }
+
+  .liveStagedPage .tileStaged .stageCaption[data-words] .tileState > :first-child {
+    order: -1;
+  }
+
+  .liveStagedPage .tileStaged .stageCaption[data-words] .tileState > span:last-child {
+    position: static;
+    order: 1;
+    flex: 0 1 auto;
+    width: auto;
+    min-width: 0;
+    height: auto;
+    overflow: hidden;
+    clip-path: none;
+    font-size: var(--font-size-sm);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   .stageActions {
     position: absolute;
     z-index: 4;

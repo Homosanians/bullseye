@@ -202,6 +202,61 @@ for (const size of SIZES) {
       await expectNoSidewaysScroll(page, 'one camera, the speed menu');
     });
 
+    test('no label lies over the picture; live and not yet live, the name row says the state in words', async ({
+      page,
+    }) => {
+      // The mocked gate describes its stream and sends no picture: live, it stays "Connecting…",
+      // one of the states that are not plainly live, as "Catching up…" is (a unit test has that one).
+      await page.goto('./#/live/gate');
+      const figure = page.locator('figure[data-device="gate"]');
+      const picture = await box(page, 'figure[data-device="gate"] [role="group"][aria-label]');
+      const caption = figure.locator('figcaption');
+      await expect(caption).toHaveAttribute('data-words', '');
+      const words = caption.getByText('Connecting…');
+      await expect(words).toBeVisible();
+      const name = page.getByRole('heading', { level: 2, name: 'Gate' });
+      const nameBox = await name.boundingBox();
+      const wordsBox = await words.boundingBox();
+      const captionBox = await caption.boundingBox();
+      if (!nameBox || !wordsBox || !captionBox) throw new Error('no boxes');
+      // The whole caption is the name row under the picture: nothing of it over the picture.
+      expect(captionBox.y).toBeGreaterThanOrEqual(picture.y + picture.height - 1);
+      // On the name's line, after it, clear of the actions at the right end.
+      expect(
+        Math.abs(wordsBox.y + wordsBox.height / 2 - (nameBox.y + nameBox.height / 2)),
+      ).toBeLessThan(4);
+      expect(wordsBox.x).toBeGreaterThan(nameBox.x + nameBox.width - 1);
+      const more = await page
+        .getByRole('toolbar', { name: 'Controls of Gate' })
+        .getByRole('button', { name: 'More controls' })
+        .boundingBox();
+      if (!more) throw new Error('no box');
+      expect(wordsBox.x + wordsBox.width).toBeLessThanOrEqual(more.x);
+      await expectNoSidewaysScroll(page, 'one camera, live, connecting');
+      if (SHOTS && size.width === 390) {
+        await page.screenshot({ path: `${SHOTS}/live-${String(size.width)}.png` });
+      }
+
+      // Playback: the dot and the name only; the timeline has the time.
+      await page.goto(`./#/live/gate?at=${String(Date.now() - 2 * 3_600_000)}`);
+      await expect(page.getByRole('slider', { name: 'Time on the scale' })).toHaveAttribute(
+        'aria-valuetext',
+        /^Playback, /,
+      );
+      await expect(caption).not.toHaveAttribute('data-words');
+      const shown = await caption.evaluate((node) =>
+        [...node.querySelectorAll('span')]
+          .filter((span) => span.children.length === 0 && span.textContent.trim())
+          .filter((span) => span.getBoundingClientRect().width > 1)
+          .map((span) => span.textContent.trim()),
+      );
+      expect(shown.filter((text) => text !== 'Gate')).toEqual([]);
+      const captionPlayback = await caption.boundingBox();
+      const pictureNow = await box(page, 'figure[data-device="gate"] [role="group"][aria-label]');
+      if (!captionPlayback) throw new Error('no box');
+      expect(captionPlayback.y).toBeGreaterThanOrEqual(pictureNow.y + pictureNow.height - 1);
+    });
+
     test('the coverage bar stands beside the time labels and the pictures take the rest of the width, never overlapping', async ({
       page,
     }) => {

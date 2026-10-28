@@ -10,6 +10,7 @@ import { createMockControlPlane } from '../api/mock';
 import { PROBLEM_FORBIDDEN } from '../api/types';
 import { LiveSocketContext } from '../video/context';
 import { fakeSockets, fakeSourceClass, initSegment, keyframe } from '../video/fakes';
+import { LivePlayer } from '../video/livePlayer';
 import { Live } from './Live';
 import { READ_ONLY_NOTE } from './ViewOptions';
 
@@ -484,4 +485,46 @@ test('on a phone the options open as a sheet', async () => {
   const dialog = await screen.findByRole('dialog', { name: 'View options' });
 
   expect(screen.getByTestId('sheet-scrim')).toContainElement(dialog);
+});
+
+test('a large live picture that is catching up says so in words for the name row, and plain live does not', async () => {
+  // The player says "catching up" as soon as it starts: the picture is coming, not live yet.
+  vi.spyOn(LivePlayer.prototype, 'start').mockImplementation(function (this: LivePlayer) {
+    (this as unknown as { options: { onState: (state: string) => void } }).options.onState(
+      'catchingUp',
+    );
+  });
+  window.location.hash = '#/live/gate';
+  await renderWith();
+
+  const heading = await screen.findByRole('heading', { name: 'Gate' });
+  const caption = heading.closest('figcaption');
+  if (!caption) throw new Error('no caption');
+  // The tile's own words, the same as everywhere else, once its player has started.
+  expect(await within(caption).findByText('Catching up…')).toBeInTheDocument();
+  expect(caption).toHaveAttribute('data-words');
+});
+
+test('a large picture plainly live, or in Playback, says no state in words', async () => {
+  const { play } = await renderWith();
+  await play();
+  window.location.hash = '#/live/gate';
+  const heading = await screen.findByRole('heading', { name: 'Gate' });
+  const caption = heading.closest('figcaption');
+  if (!caption) throw new Error('no caption');
+  await waitFor(() => {
+    expect(within(caption).getByText('Live')).toBeInTheDocument();
+  });
+  expect(caption).not.toHaveAttribute('data-words');
+
+  window.location.hash = `#/live/gate?at=${String(Date.now() - 3_600_000)}`;
+  const recorded = () => {
+    const now = screen.getByRole('heading', { name: 'Gate' }).closest('figcaption');
+    if (!now) throw new Error('no caption');
+    return now;
+  };
+  await waitFor(() => {
+    expect(within(recorded()).queryByText('Live')).toBeNull();
+  });
+  expect(recorded()).not.toHaveAttribute('data-words');
 });
