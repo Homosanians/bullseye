@@ -73,6 +73,10 @@ test('adopts a camera through the modal, after a wrong password', async ({ page 
   await roles.getByRole('option', { name: 'Third stream (1280×720)' }).click();
   await roles.getByRole('button', { name: 'Continue' }).click();
 
+  // Tune: the camera's stream settings, left as they are.
+  const tune = page.getByRole('dialog', { name: 'Tune streams' });
+  await tune.getByRole('button', { name: 'Skip' }).click();
+
   // Test: both streams are measured, with the storage they will take.
   const testStep = page.getByRole('dialog', { name: 'Test streams' });
   const measured = testStep.getByRole('table', { name: 'Measured streams' });
@@ -106,6 +110,7 @@ test('adopts a camera through the modal, after a wrong password', async ({ page 
   await page.keyboard.press('Enter');
   await expect(roles.getByLabel('Sub stream')).toHaveAttribute('value', 'profile_3');
   await roles.getByRole('button', { name: 'Continue' }).click();
+  await tune.getByRole('button', { name: 'Skip' }).click();
   await expect(measured.getByRole('row')).toHaveCount(3);
 
   await testStep.getByRole('button', { name: 'Start recording' }).click();
@@ -221,7 +226,7 @@ test('Tab stays inside the modal, and the page behind it is out of reach', async
   await expect(dialog.getByRole('button', { name: 'Close' })).toBeFocused();
 
   // Close, "Select all", three cameras with their ticks, the address tip and the address and port
-  // fields, "Scan my network", "Camera without ONVIF" and Cancel: fourteen stops come back around.
+  // fields, "Scan my network", "Add without ONVIF" and Cancel: fourteen stops come back around.
   // (Find is disabled while the address is empty.)
   for (let stop = 0; stop < 14; stop++) await page.keyboard.press('Tab');
   await expect(dialog.getByRole('button', { name: 'Close' })).toBeFocused();
@@ -269,6 +274,10 @@ test('a camera on another subnet is added by its address', async ({ page }) => {
     .getByRole('button', { name: 'Continue' })
     .click();
   await page
+    .getByRole('dialog', { name: 'Tune streams' })
+    .getByRole('button', { name: 'Skip' })
+    .click();
+  await page
     .getByRole('dialog', { name: 'Test streams' })
     .getByRole('button', { name: 'Start recording' })
     .click();
@@ -310,7 +319,7 @@ test('a camera without ONVIF is added by its stream address and tested before it
   await page.getByRole('button', { name: 'Add camera' }).click();
   await page
     .getByRole('dialog', { name: 'Add camera' })
-    .getByRole('button', { name: 'Camera without ONVIF' })
+    .getByRole('button', { name: 'Add without ONVIF' })
     .click();
 
   const manual = page.getByRole('dialog', { name: 'Add by stream address' });
@@ -348,7 +357,7 @@ async function startManual(page: Page, main: string, sub: string) {
   await page.getByRole('button', { name: 'Add camera' }).click();
   await page
     .getByRole('dialog', { name: 'Add camera' })
-    .getByRole('button', { name: 'Camera without ONVIF' })
+    .getByRole('button', { name: 'Add without ONVIF' })
     .click();
   const manual = page.getByRole('dialog', { name: 'Add by stream address' });
   await manual.getByLabel('Name', { exact: true }).fill('Old cam');
