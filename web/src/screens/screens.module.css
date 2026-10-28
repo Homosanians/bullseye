@@ -3377,6 +3377,80 @@ a.cardStorage:hover {
     white-space: nowrap;
   }
 
+  /*
+   * A tile of the block (owner: the name card is redundant on a phone, only the live state
+   * matters): one small row, as the name row of one camera: the dot, the name cut with an
+   * ellipsis, and the state's words only while live but not plainly live (`data-words`). Playback
+   * shows the dot and the name: the scale's pill has the time, its gaps the missing footage. The
+   * whole tile is the target (`.tileOpen`): the name is no finger-high link here.
+   */
+  .liveGridPage[data-phone-grid] .tile:not(.tileStaged) .tileCaption {
+    flex-direction: row;
+    align-items: center;
+    gap: var(--space-1);
+    padding: var(--space-0-5) var(--space-1);
+  }
+
+  .liveGridPage[data-phone-grid] .tile:not(.tileStaged) .tileCaption .tileName {
+    min-width: 0;
+  }
+
+  .liveGridPage[data-phone-grid] .tile:not(.tileStaged) .tileCaption .tileLink {
+    display: inline;
+    min-height: auto;
+  }
+
+  .liveGridPage[data-phone-grid] .tile:not(.tileStaged) .tileCaption .tileState {
+    order: -1;
+    flex: none;
+  }
+
+  .liveGridPage[data-phone-grid] .tile:not(.tileStaged) .tileCaption .tileState > span:last-child,
+  .liveGridPage[data-phone-grid] .tile:not(.tileStaged) .tileCaption .tileNote {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .liveGridPage[data-phone-grid] .tile:not(.tileStaged) .tileCaption[data-words] .tileState {
+    display: contents;
+  }
+
+  .liveGridPage[data-phone-grid]
+    .tile:not(.tileStaged)
+    .tileCaption[data-words]
+    .tileState
+    > :first-child {
+    order: -1;
+    flex: none;
+  }
+
+  .liveGridPage[data-phone-grid]
+    .tile:not(.tileStaged)
+    .tileCaption[data-words]
+    .tileState
+    > span:last-child {
+    position: static;
+    order: 1;
+    flex: 0 1 auto;
+    width: auto;
+    min-width: 0;
+    height: auto;
+    overflow: hidden;
+    clip-path: none;
+    font-weight: var(--font-weight-regular);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* "No picture": the sentence is still read out (`.tileMessageFull`); the scale shows the gap. */
+  .liveGridPage[data-phone-grid] .tile:not(.tileStaged) .tileMessageShort {
+    display: none;
+  }
+
   .liveGridPage[data-phone-grid] > .gridScroller[data-phone-vertical] {
     order: 1;
     position: static;

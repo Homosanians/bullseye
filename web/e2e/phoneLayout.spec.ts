@@ -22,6 +22,18 @@ async function box(page: Page, selector: string) {
   return found;
 }
 
+/** A block tile's caption: its height, and the shown width of its state's words. */
+async function captionOf(page: Page, id: string) {
+  return page.locator(`figure[data-device="${id}"] figcaption`).evaluate((caption) => {
+    const words = caption.querySelector('[class*="tileState"] > span:last-child');
+    return {
+      height: caption.getBoundingClientRect().height,
+      words: words?.textContent ?? '',
+      wordsWidth: words?.getBoundingClientRect().width ?? 0,
+    };
+  });
+}
+
 /**
  * The grid with its timeline on a phone held upright:
  * the cameras on top as a block of two columns, at most 40% of the height under the header and
@@ -647,6 +659,12 @@ for (const size of SIZES) {
       await expectStandingGrid(page, size, { pictures: false });
       const scroller = page.getByRole('region', { name: 'Time' });
       await expect(scroller.getByRole('button', { name: 'Back to live' })).toBeVisible();
+      // A tile's caption is one small row, the dot and the name: no "Playback · time" in sight.
+      const playbackCaption = await captionOf(page, 'gate');
+      expect(playbackCaption.height).toBeLessThanOrEqual(28);
+      expect(playbackCaption.words).toMatch(/^Playback · /);
+      expect(playbackCaption.wordsWidth).toBeLessThanOrEqual(1);
+      await expect(tiles.first().getByText('No picture', { exact: true })).toBeHidden();
       // The bar between the block and the scale, on one row.
       const grid = await box(page, 'ul[aria-label="Cameras"]');
       const placed = await bar.boundingBox();
@@ -721,6 +739,11 @@ for (const size of SIZES) {
       // pictures are today's Alerts, from the one reading.
       await expect(page.getByRole('dialog')).toHaveCount(0);
       await expectStandingGrid(page, size);
+      // A tile live but not plainly live says so in words on its one small row.
+      const liveCaption = await captionOf(page, 'gate');
+      expect(liveCaption.height).toBeLessThanOrEqual(28);
+      expect(liveCaption.words).not.toBe('');
+      expect(liveCaption.wordsWidth).toBeGreaterThan(10);
       // No round Live button while live; the event filter beside the zoom (the grid has no "⋯" bar).
       const scroller = page.getByRole('region', { name: 'Time' });
       await expect(scroller.getByRole('button', { name: 'Back to live' })).toHaveCount(0);
