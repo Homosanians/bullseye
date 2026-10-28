@@ -45,6 +45,9 @@ public class ShareLinkStore(ControlDatabase database)
     /// <summary>How long after a link expired or was revoked it and its devices are deleted.</summary>
     public static readonly TimeSpan KeptAfterEnd = TimeSpan.FromDays(30);
 
+    /// <summary>How often a known device's last visit is written.</summary>
+    public static readonly TimeSpan SeenEvery = TimeSpan.FromHours(1);
+
     private const string Columns = "id, case_id, created_by, created_ms, expires_ms, max_viewers, revoked_ms";
 
     /// <summary>Makes a link with a new random id.</summary>
@@ -126,23 +129,43 @@ public class ShareLinkStore(ControlDatabase database)
 
     /// <summary>
     /// Lets a device in: one it let in before always, a new one while the link has fewer than <paramref name="maxViewers"/>. The count
-    /// and the insert are one transaction, so two new devices at once cannot both take the last place.
+    /// and the insert are one transaction, so two new devices at once cannot both take the last place. A known device is a read only
+    /// (a player asks for every segment); its <c>last_ms</c> is written at most once in <see cref="SeenEvery"/>.
     /// </summary>
     public ViewerAdmission Admit(byte[] linkId, byte[] viewerHash, int maxViewers, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(linkId);
         ArgumentNullException.ThrowIfNull(viewerHash);
         long at = now.ToUnixTimeMilliseconds();
+        if (LastSeen(linkId, viewerHash) is { } last)
+        {
+            if (at - last >= (long)SeenEvery.TotalMilliseconds || at < last)
+            {
+                database.Write((connection, transaction) =>
+                {
+                    using SqliteCommand touch = connection.CreateCommand();
+                    touch.Transaction = transaction;
+                    touch.CommandText = "UPDATE share_viewers SET last_ms = $now WHERE link_id = $link AND viewer_hash = $viewer;";
+                    touch.Parameters.AddWithValue("$link", linkId);
+                    touch.Parameters.AddWithValue("$viewer", viewerHash);
+                    touch.Parameters.AddWithValue("$now", at);
+                    return touch.ExecuteNonQuery();
+                });
+            }
+
+            return ViewerAdmission.Known;
+        }
+
         return database.Write((connection, transaction) =>
         {
-            using (SqliteCommand touch = connection.CreateCommand())
+            // Asked again inside the transaction: the same device may have come in by another request since the read.
+            using (SqliteCommand known = connection.CreateCommand())
             {
-                touch.Transaction = transaction;
-                touch.CommandText = "UPDATE share_viewers SET last_ms = $now WHERE link_id = $link AND viewer_hash = $viewer;";
-                touch.Parameters.AddWithValue("$link", linkId);
-                touch.Parameters.AddWithValue("$viewer", viewerHash);
-                touch.Parameters.AddWithValue("$now", at);
-                if (touch.ExecuteNonQuery() > 0)
+                known.Transaction = transaction;
+                known.CommandText = "SELECT 1 FROM share_viewers WHERE link_id = $link AND viewer_hash = $viewer;";
+                known.Parameters.AddWithValue("$link", linkId);
+                known.Parameters.AddWithValue("$viewer", viewerHash);
+                if (known.ExecuteScalar() is not null)
                 {
                     return ViewerAdmission.Known;
                 }
@@ -204,6 +227,16 @@ public class ShareLinkStore(ControlDatabase database)
             links.Parameters.AddWithValue("$before", before);
             return links.ExecuteNonQuery();
         });
+    }
+
+    private long? LastSeen(byte[] linkId, byte[] viewerHash)
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT last_ms FROM share_viewers WHERE link_id = $link AND viewer_hash = $viewer;";
+        command.Parameters.AddWithValue("$link", linkId);
+        command.Parameters.AddWithValue("$viewer", viewerHash);
+        return command.ExecuteScalar() is long last ? last : null;
     }
 
     private static ShareLinkRecord Read(SqliteDataReader reader) => new(

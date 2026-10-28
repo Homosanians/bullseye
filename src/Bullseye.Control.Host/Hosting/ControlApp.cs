@@ -198,10 +198,12 @@ public static class ControlApp
         builder.Services.AddSingleton(services => new CaseStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new SegmentReader(services.GetRequiredService<IMediaCore>(), services.GetRequiredService<MediaTickets>()));
 
-        // Share links (Phase 1b, Task 19): the box's own key signs the tokens; the links and their devices.
+        // Share links (Phase 1b, Task 19): the box's own key signs the tokens; the devices, the tickets and the guard against guessing.
         builder.Services.AddSingleton(_ => new ShareTokens(KeyFile.LoadOrCreate(Path.Combine(options.Keys, ShareTokens.KeyFileName))));
         builder.Services.AddSingleton(services => new ShareLinkStore(services.GetRequiredService<ControlDatabase>()));
         builder.Services.AddSingleton(services => new ShareViewers(services.GetRequiredService<ShareLinkStore>()));
+        builder.Services.AddSingleton(services => new DownloadTickets(services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(_ => new ShareGuard());
         builder.Services.AddSingleton(services => new ShareLinkPurge(services.GetRequiredService<ShareLinkStore>(), services.GetRequiredService<TimeProvider>(), services.GetRequiredService<ILoggerFactory>()));
 
         // The adoption wizard: discovery, the ONVIF reader and the adoptions in progress. A test swaps
@@ -679,6 +681,7 @@ public static class ControlApp
         NetworkApi.Map(api);
         SearchApi.Map(api);
         CasesApi.Map(api);
+        SharedApi.Map(api);
         ClipApi.Map(api);
         TimeApi.Map(api);
 
