@@ -24,6 +24,8 @@ import {
 export const GRID_PAGE = 200;
 /** The most cameras and types one search may name (`EventFilter.MaxCameras`, `MaxTypes`, `MaxSources`). */
 export const SEARCH_MOST = 64;
+/** The most pages one view's searches read: far more than the cap's worth of Alerts. */
+export const GRID_MOST_PAGES = 4 * (MARK_CAP / GRID_PAGE);
 const RETRY_MS = 2000;
 const RETRY_MAX_MS = 30_000;
 
@@ -36,11 +38,42 @@ export const countsType = (
   list?.some((item) => item.source === source && (item.kind === undefined || item.kind === kind)) ??
   false;
 
+/** One search: the cameras it names (none is any), and the Alert types it asks for. */
+export interface GridSearch {
+  cameras: string[];
+  sources: string[];
+  types: string[];
+}
+
+/**
+ * The searches of the grid's Alerts: one for each set of cameras that count the same types
+ * (usually one, as every camera takes the global list unless it overrides it), so that one
+ * camera's whole source never brings every other camera's plain detections.
+ */
+export function gridSearchesOf(
+  cameraIds: readonly string[],
+  counted: ReadonlyMap<string, readonly CountedType[]>,
+): GridSearch[] {
+  const groups = new Map<string, string[]>();
+  for (const id of cameraIds) {
+    const list = counted.get(id) ?? [];
+    const key = list
+      .map((item) => `${item.source}.${item.kind ?? '*'}`)
+      .sort()
+      .join(' ');
+    groups.set(key, [...(groups.get(key) ?? []), id]);
+  }
+  return [...groups.values()].flatMap((ids) => {
+    const search = gridSearchOf(ids, counted);
+    return search === null ? [] : [search];
+  });
+}
+
 /** What one search asks for: the cameras (all when more than it may name), and the Alert types. */
 export function gridSearchOf(
   cameraIds: readonly string[],
   counted: ReadonlyMap<string, readonly CountedType[]>,
-): { cameras: string[]; sources: string[]; types: string[] } | null {
+): GridSearch | null {
   const sources = new Set<string>();
   const types = new Set<string>();
   for (const id of cameraIds) {
@@ -143,29 +176,40 @@ export function useGridEventMarks(
     const range: Asked = { key, fromMs: from - span, toMs: to + span };
     asked.current = range;
     const mine = ++ticket.current;
-    const search = gridSearchOf(key === '' ? [] : key.split(' '), counted);
+    const ids = key === '' ? [] : key.split(' ');
+    const searches = gridSearchesOf(ids, counted);
+    // Only the grid's Alerts count toward the cap: a search that had to ask wider (more cameras
+    // or types than it may name) brings others, which are dropped before they are counted.
+    const alerts = (event: BoxEventModel) =>
+      event.cameraId !== null &&
+      ids.includes(event.cameraId) &&
+      countsType(counted.get(event.cameraId), event.source, event.kind);
     void (async () => {
       const found: BoxEventModel[] = [];
       let tooMany = false;
-      if (search === null) return { found, tooMany };
-      let before: string | undefined;
-      for (;;) {
-        const page = await api.searchEvents({
-          from: new Date(range.fromMs).toISOString(),
-          to: new Date(range.toMs).toISOString(),
-          ...(search.cameras.length > 0 ? { cameras: search.cameras } : {}),
-          ...(search.sources.length > 0 ? { sources: search.sources } : {}),
-          ...(search.types.length > 0 ? { types: search.types } : {}),
-          limit: GRID_PAGE,
-          ...(before ? { before } : {}),
-        });
-        found.push(...page.items.map((hit) => hit.event));
-        before = page.next;
-        if (before === undefined) break;
-        if (found.length >= MARK_CAP) {
-          tooMany = true;
-          break;
+      let pages = 0;
+      for (const search of searches) {
+        let before: string | undefined;
+        for (;;) {
+          const page = await api.searchEvents({
+            from: new Date(range.fromMs).toISOString(),
+            to: new Date(range.toMs).toISOString(),
+            ...(search.cameras.length > 0 ? { cameras: search.cameras } : {}),
+            ...(search.sources.length > 0 ? { sources: search.sources } : {}),
+            ...(search.types.length > 0 ? { types: search.types } : {}),
+            limit: GRID_PAGE,
+            ...(before ? { before } : {}),
+          });
+          pages += 1;
+          found.push(...page.items.map((hit) => hit.event).filter(alerts));
+          before = page.next;
+          if (before === undefined) break;
+          if (found.length >= MARK_CAP || pages >= GRID_MOST_PAGES) {
+            tooMany = true;
+            break;
+          }
         }
+        if (tooMany) break;
       }
       return { found, tooMany };
     })().then(

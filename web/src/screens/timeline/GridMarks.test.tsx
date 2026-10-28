@@ -9,7 +9,7 @@ import { EVENT_LEAD_IN_MS, playFromMs } from '../../events/playFrom';
 import { LiveSocketContext } from '../../video/context';
 import { fakeSockets } from '../../video/fakes';
 import { TimeScroller, type TimeScrollerProps } from '../TimeScroller';
-import { gridSearchOf } from './useGridEventMarks';
+import { gridSearchesOf, gridSearchOf } from './useGridEventMarks';
 
 /*
  * The grid's timeline (the multi-tile scroller) marks the Alerts of its cameras: the event types
@@ -159,12 +159,41 @@ test('The_grid_marks_the_alerts_of_its_cameras_and_not_their_plain_detections', 
     expect.arrayContaining([expect.stringMatching(/Gate/), expect.stringMatching(/Yard/)]),
   );
   expect(marks).toHaveLength(2);
-  // One search for the grid: its cameras and the types that alert on any of them.
-  expect(searched).toHaveLength(1);
-  const [ask] = searched;
-  expect(ask?.searchParams.getAll('camera')).toEqual(['gate', 'yard', 'drive']);
-  expect(ask?.searchParams.getAll('source')).toEqual(['onvif_profile_t']);
-  expect(ask?.searchParams.getAll('type')).toEqual(['onvif_profile_m.person']);
+  // One search for each set of cameras that count the same types (Drive counts none): Yard's
+  // whole source is never asked of Gate, so Gate's plain detections never fill the cap.
+  expect(searched).toHaveLength(2);
+  const asks = searched.map((ask) => ({
+    cameras: ask.searchParams.getAll('camera'),
+    sources: ask.searchParams.getAll('source'),
+    types: ask.searchParams.getAll('type'),
+  }));
+  expect(asks).toEqual([
+    { cameras: ['gate'], sources: [], types: ['onvif_profile_m.person'] },
+    { cameras: ['yard'], sources: ['onvif_profile_t'], types: [] },
+  ]);
+});
+
+test('plain detections a wide search brings never use up the cap before the Alerts', async () => {
+  const MINUTE_MS = MINUTE;
+  // Ten full pages of Gate's vehicles (not an Alert on Gate), then its person.
+  const plain = Array.from({ length: 10 }, (_, page) => ({
+    items: Array.from({ length: 200 }, (_, row) =>
+      event(`vehicle-${String(page)}-${String(row)}`, {
+        kind: 'vehicle',
+        start: new Date(NOW - 10 * MINUTE_MS).toISOString(),
+      }),
+    ),
+    next: `cursor-${String(page)}`,
+  }));
+  const { searched } = grid({
+    cameraIds: ['gate'],
+    pages: [...plain, { items: [event('gate-person')] }],
+  });
+
+  const [mark] = await screen.findAllByTestId('event-mark', {}, { timeout: 3000 });
+  expect(mark?.getAttribute('aria-label')).toMatch(/^Person/);
+  expect(searched).toHaveLength(11);
+  expect(screen.queryByTestId('marks-note')).toBeNull();
 });
 
 test('Alerts_of_several_cameras_at_one_moment_fold_into_one_count_pill', async () => {
@@ -274,4 +303,21 @@ test('a search page on its way does not reopen an Alert the socket has ended', a
     await new Promise((resolve) => setTimeout(resolve, 600));
   });
   expect(screen.getByTestId('event-mark').getAttribute('aria-label')).not.toMatch(/happening now/);
+});
+
+test('cameras that count the same types share one search', () => {
+  const global = [{ source: 'onvif_profile_m' }, { source: 'onvif_profile_t', kind: 'tamper' }];
+  const counted = new Map([
+    ['gate', global],
+    ['yard', [...global].reverse()],
+    ['drive', [{ source: 'onvif_profile_t' }]],
+  ]);
+  expect(gridSearchesOf(['gate', 'yard', 'drive'], counted)).toEqual([
+    {
+      cameras: ['gate', 'yard'],
+      sources: ['onvif_profile_m'],
+      types: ['onvif_profile_t.tamper'],
+    },
+    { cameras: ['drive'], sources: ['onvif_profile_t'], types: [] },
+  ]);
 });
