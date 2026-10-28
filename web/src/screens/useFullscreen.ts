@@ -25,10 +25,14 @@ export function shownVideo(figure: HTMLElement | null): WebkitVideo | null {
   return figure.querySelector<WebkitVideo>(selector);
 }
 
-/** Whether the video's own full screen is there (Safari on an iPhone), for want of the element's. */
-function canVideoFullscreen(figure: HTMLElement | null): boolean {
-  const video = figure?.querySelector<WebkitVideo>('video') ?? null;
-  return typeof video?.webkitEnterFullscreen === 'function';
+/**
+ * Whether this browser has a video's own full screen (Safari on an iPhone), for want of the
+ * element's: read from the API, so the button is there from the first render.
+ */
+export function canVideoFullscreen(): boolean {
+  return (
+    typeof HTMLVideoElement !== 'undefined' && 'webkitEnterFullscreen' in HTMLVideoElement.prototype
+  );
 }
 
 type Lockable = ScreenOrientation & { lock?: (orientation: string) => Promise<void> };
@@ -108,12 +112,17 @@ export function useFullscreen(figure: RefObject<HTMLElement | null>) {
       element.requestFullscreen().catch(() => undefined);
     } else {
       // An iPhone: the video's own full screen, which the browser leaves by its own Done.
-      shownVideo(element)?.webkitEnterFullscreen?.();
+      // Refused (no picture yet, InvalidStateError): nothing happens, the button stays.
+      try {
+        shownVideo(element)?.webkitEnterFullscreen?.();
+      } catch {
+        // Asked again on the next press.
+      }
     }
   };
 
   return {
-    supported: canFullscreen() || canVideoFullscreen(figure.current),
+    supported: canFullscreen() || canVideoFullscreen(),
     full,
     toggle,
   };
