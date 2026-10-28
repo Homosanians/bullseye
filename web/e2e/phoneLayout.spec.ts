@@ -273,23 +273,27 @@ for (const size of SIZES) {
     test('the coverage bar stands beside the time labels and the pictures take the rest of the width, never overlapping', async ({
       page,
     }) => {
-      // Two events of Gate half an hour apart, either side of the moment: two pictures, apart.
+      // Two vehicles at Gate, half an hour apart above the moment: pictures apart (motion has none).
       await page.goto('./#/live/gate');
+      // The mocked box's hook is there once the app has started.
+      await page.waitForFunction(
+        () => typeof (window as unknown as { __cameraSays?: unknown }).__cameraSays === 'function',
+      );
       for (const [id, minutesAgo] of [
         ['e2e-apart-1', 105],
-        ['e2e-apart-2', 135],
+        ['e2e-apart-2', 75],
       ] as const) {
         const said = await page.evaluate(
           ({ id, minutesAgo }) =>
             (window as unknown as { __cameraSays: (event: unknown) => boolean }).__cameraSays({
               id,
-              source: 'onvif_profile_t',
-              kind: 'motion',
+              source: 'onvif_profile_m',
+              kind: 'vehicle',
               cameraId: 'gate',
               severity: 'info',
               start: new Date(Date.now() - minutesAgo * 60_000).toISOString(),
               end: new Date(Date.now() - minutesAgo * 60_000 + 4_000).toISOString(),
-              message: 'Gate: motion',
+              message: 'Gate: vehicle',
             }),
           { id, minutesAgo },
         );
@@ -321,23 +325,30 @@ for (const size of SIZES) {
       expect(barBox.x - labelsEnd).toBeLessThan(32);
 
       // The playhead's pill lies across the label column: no label's text shows under it.
-      const underPill = await scroller.evaluate((section) => {
-        const pill = section.querySelector('[class*="scrollerPlayheadPill"]');
-        if (!pill) return null;
-        const p = pill.getBoundingClientRect();
-        return [...section.querySelectorAll('[class*="scrollerLabel"]:not([class*="Sizer"])')]
-          .filter((label) => getComputedStyle(label).color !== 'rgba(0, 0, 0, 0)')
-          .map((label) => {
-            const range = document.createRange();
-            range.selectNodeContents(label);
-            return range.getBoundingClientRect();
-          })
-          .filter(
-            (l) => l.left < p.right && l.right > p.left && l.top < p.bottom && l.bottom > p.top,
-          ).length;
-      });
-      expect(underPill).toBe(0);
+      const underPill = () =>
+        scroller.evaluate((section) => {
+          const pill = section.querySelector('[class*="scrollerPlayheadPill"]');
+          if (!pill) return null;
+          const p = pill.getBoundingClientRect();
+          return [...section.querySelectorAll('[class*="scrollerLabel"]:not([class*="Sizer"])')]
+            .filter((label) => getComputedStyle(label).color !== 'rgba(0, 0, 0, 0)')
+            .map((label) => {
+              const range = document.createRange();
+              range.selectNodeContents(label);
+              return range.getBoundingClientRect();
+            })
+            .filter(
+              (l) => l.left < p.right && l.right > p.left && l.top < p.bottom && l.bottom > p.top,
+            ).length;
+        });
+      // Polled: the scale may still be settling on the moment.
+      await expect.poll(underPill).toBe(0);
 
+      // A phone's scale has room for one picture this big (about 270 px for 143 px pictures and their
+      // gap): the rest wait behind its "+N". A taller screen of the same width has room for two, so
+      // the merge at this size is seen to keep them apart.
+      await page.setViewportSize({ width: size.width, height: 1400 });
+      await expect.poll(() => pictures.count()).toBeGreaterThanOrEqual(2);
       // Each picture keeps 16:9, wider than the old 240 px clamp at 390, inside the screen.
       const boxes = [];
       for (const picture of await pictures.all()) {
