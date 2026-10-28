@@ -65,7 +65,8 @@ test('the rail navigates between the areas', async ({ page }) => {
     'aria-current',
     'page',
   );
-  await expect(page).toHaveTitle('Live · Bullseye');
+  // The one-camera view in Playback is the Recordings place, and the title says so (93d62d0e).
+  await expect(page).toHaveTitle('Recordings · Bullseye');
 
   await rail.getByRole('link', { name: 'Devices' }).click();
   await expect(page.getByRole('table', { name: 'Devices' })).toBeVisible();
@@ -80,7 +81,8 @@ test('the rail works from the keyboard, and the browser history follows', async 
   await page.goto('./');
   await expect(page.getByRole('list', { name: 'Cameras' })).toBeVisible();
 
-  // The skip link comes first, then the top bar: the health indicator and the account menu.
+  // The skip link comes first, then the top bar: the health indicator, the theme, the account menu, and the
+  // Live screen's View options and Full screen (48c2dfcc moved them into the bar).
   await page.keyboard.press('Tab');
   await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused();
   await page.keyboard.press('Tab');
@@ -89,6 +91,10 @@ test('the rail works from the keyboard, and the browser history follows', async 
   await expect(page.getByRole('button', { name: 'Dark theme' })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(page.getByRole('button', { name: 'Signed in as Admin' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: 'View options' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: 'Full screen' })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(page.getByRole('link', { name: 'Live' })).toBeFocused();
   await page.keyboard.press('Tab');
