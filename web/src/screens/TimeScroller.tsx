@@ -99,7 +99,7 @@ import { EventMarks, EventMarksMenu } from './timeline/EventMarks';
 import { RangeLayer } from './timeline/RangeLayer';
 import type { ClipRange, RangeMove } from './timeline/rangeSelect';
 import { useEventMarks, useMarkFilter, type EventMarks as MarkSet } from './timeline/useEventMarks';
-import { EventStrip, PHONE_STRIP_GUTTER_PX, STRIP_THUMB_PX } from './timeline/EventStrip';
+import { EventStrip, STRIP_THUMB_PX } from './timeline/EventStrip';
 import pictureStyles from './timeline/eventPictures.module.css';
 import { usePreRoll } from './timeline/usePreRoll';
 import { useGridEventMarks } from './timeline/useGridEventMarks';
@@ -1167,7 +1167,14 @@ export function TimeScroller({
     const node = strip.current;
     if (!phone || !stripOpen || !node || typeof ResizeObserver === 'undefined') return;
     const measure = () => {
-      const room = node.clientWidth - PHONE_STRIP_GUTTER_PX;
+      // The gutter is the style sheet's alone (`--strip-gutter`, `--space-group` on a phone): measured
+      // on a probe as wide as it, so the token (or a calc) there is never repeated here.
+      const probe = document.createElement('div');
+      probe.style.cssText = 'position:absolute;visibility:hidden;width:var(--strip-gutter)';
+      node.append(probe);
+      const gutter = probe.offsetWidth;
+      probe.remove();
+      const room = node.clientWidth - gutter;
       setPhoneThumbPx(Math.round(Math.max(STRIP_THUMB_PX, room)));
     };
     measure();

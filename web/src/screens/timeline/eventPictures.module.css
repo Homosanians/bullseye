@@ -79,7 +79,7 @@
 
 /*
  * A phone held upright (the scroller's `data-phone`): the pictures a group's
- * gap (`PHONE_STRIP_GUTTER_PX`) from the scale, and the rest of the width theirs.
+ * gap from the scale, and the rest of the width theirs (TimeScroller reads this gutter to size them).
  */
 [data-phone] .pictureStrip:not([data-horizontal]) {
   --strip-gutter: var(--space-group);
