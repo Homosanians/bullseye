@@ -464,6 +464,13 @@ For a phone held upright (`PHONE_UPRIGHT_QUERY`: up to 599 px wide, portrait). T
 - **The standing scroller** has its date, zoom and LIVE on one line at the top, and the scale under them with the event pictures to the right of their marks. The pictures are open until the browser closes them (`picturesByDefault`).
 - **The Live grid is one column** (Auto's count on a phone; a count chosen under View options still wins), and its time scroller is out of sight. A "Timeline" button, `--size-control` high, floats `--space-4` above the bottom bar on the right; it slides the scroller up as a sheet over the list (`GridTimelineSheet`, `--motion-sheet`). A tap above it, a swipe down its top (64 px), Escape or its close button put it away. While open it is modal (the dialogs' focus trap). Its top is `--size-touch` high with a grip, and it takes at most `--size-sheet-max` of the height. A time picked on it (a tap, or a handle let go) plays the grid and puts the sheet away, so that the grid and its Back to live are in full view; a drag of the scale keeps it up. The list ends with room for the button (`--size-control` and twice `--space-4`), so the last tile's controls are never under it.
 
+### Owner's rules: control-bar buttons and menus
+
+On the PTZ controls of the Live view.
+
+- **An icon button of the bar is a `--size-control` square, its `--size-icon` glyph centred in it**, whether it is a plain button or one with a menu (`StageMenuButton` with `icon`). Only a button that shows text (a step, a speed) is wider, for its longest label. Icons of one row line up on one centre line.
+- **A menu that opens from a bar button** (`StageMenuButton`, on `ListMenu`) has the menu sizing: rows `--size-menu-item` (40 px) high, `--space-3` (12 px) at the sides and between a label and its check, at least `--size-menu-min` (192 px) wide and at most 20 rem, on `--color-surface-menu` with `--radius-card` and `--shadow-popover`. On a touch screen a row is `--size-control` + `--space-1` high. A long label is cut with an ellipsis; in a list of commands (the presets) the row keeps its full text as its tooltip. The open list of a `Select` keeps its denser rows.
+
 ### Type
 
 The whole UI uses two sizes and two weights.

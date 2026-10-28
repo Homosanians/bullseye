@@ -106,6 +106,7 @@ export function PtzPresetsMenu({
       options={options}
       value=""
       plain
+      icon
       toggled={panelOpen}
       longPress={false}
       enterOpens

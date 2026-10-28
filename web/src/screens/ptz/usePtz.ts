@@ -20,6 +20,7 @@ import {
 } from '../../api/types';
 import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
 import { describeError } from '../errors';
+import { forgetCachedCaps, readCachedCaps, writeCachedCaps } from './capsCache';
 import { PtzHold } from './ptzHold';
 
 const SHOWN_KEY = 'bullseye.ptzShown';
@@ -196,7 +197,11 @@ export interface PtzControl {
  */
 export function usePtz(deviceId: string, enabled: boolean): PtzControl {
   const api = useApi();
-  const [caps, setCaps] = useState<PtzCapabilities | null>(null);
+  // What the box answered since the view opened (`{ caps: null }`: it refused). Until it has, what was read of this camera before, in this
+  // tab, shows at once, also on the first paint after a reload (the controls came 5 to 10 s after the picture).
+  const [answer, setAnswer] = useState<{ caps: PtzCapabilities | null } | null>(null);
+  const kept = useMemo(() => (enabled ? readCachedCaps(deviceId) : null), [deviceId, enabled]);
+  const caps = answer === null ? kept : answer.caps;
   const shown = useSyncExternalStore(subscribeShown, readShown);
   const [blockedUntil, setBlockedUntil] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -210,17 +215,25 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
   useEffect(() => {
     if (!enabled) return;
     let current = true;
+    // Stale while revalidate: what is kept shows now, and the answer replaces it only where it differs.
     api.getPtzCapabilities(deviceId).then(
       (read) => {
         if (!current) return;
-        setCaps(read);
+        writeCachedCaps(deviceId, read);
+        setAnswer((was) =>
+          was?.caps != null && JSON.stringify(was.caps) === JSON.stringify(read)
+            ? was
+            : { caps: read },
+        );
         setNotice((was) => (was === UNAVAILABLE_NOTICE ? null : was));
       },
       (error: unknown) => {
         if (!current) return;
-        // 403 (a viewer), 404 and the like: no controls. A box that does not answer keeps what was read last, and says so.
-        if (error instanceof ApiError) setCaps(null);
-        else setNotice(UNAVAILABLE_NOTICE);
+        // 403 (a viewer), 404 and the like: no controls, and nothing kept. A box that does not answer keeps what was read last, and says so.
+        if (error instanceof ApiError) {
+          forgetCachedCaps(deviceId);
+          setAnswer({ caps: null });
+        } else setNotice(UNAVAILABLE_NOTICE);
       },
     );
     return () => {
@@ -247,7 +260,7 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
   useEffect(
     () => () => {
       setPrefs(DEFAULT_PREFS);
-      setCaps(null);
+      setAnswer(null);
       setBlockedUntil(null);
       setNotice(null);
       setUnreachable(false);

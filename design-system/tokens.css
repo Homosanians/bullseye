@@ -172,7 +172,8 @@
   --size-settings-label: 300px;           /* label column of a setting row */
   --size-settings-content: 880px;         /* widest content column */
   --size-setting-row: 48px;               /* a setting row: 32 px control and 8 px above and below */
-  --size-menu-item: 40px;                 /* settings menu item */
+  --size-menu-item: 40px;                 /* settings menu item; a row of a control-bar menu */
+  --size-menu-min: 192px;                 /* least width of a control-bar menu */
   --size-side-panel: 400px;               /* right side panel */
   --size-switch-width: 36px;
   --size-switch-height: 20px;

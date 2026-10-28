@@ -50,6 +50,8 @@ export interface StageMenuButtonProps {
   onOpen?: () => void;
   /** A list of plain commands, none of them checked. */
   plain?: boolean;
+  /** The button shows an icon, not text: it keeps the square box and centring of the bar's other icon buttons. */
+  icon?: boolean;
 }
 
 /**
@@ -72,6 +74,7 @@ export function StageMenuButton({
   enterOpens = false,
   onOpen,
   plain = false,
+  icon = false,
 }: StageMenuButtonProps) {
   const root = useRef<HTMLSpanElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -271,7 +274,7 @@ export function StageMenuButton({
         ref={button}
         type="button"
         className={className}
-        data-text=""
+        data-text={icon ? undefined : ''}
         aria-label={label}
         title={title}
         aria-haspopup="menu"
@@ -288,7 +291,9 @@ export function StageMenuButton({
           if (touching.current !== null) event.preventDefault();
         }}
       >
-        <span aria-hidden="true">{children}</span>
+        <span aria-hidden="true" className={icon ? styles.stageIcon : undefined}>
+          {children}
+        </span>
       </button>
       {open && (
         <ListMenu
@@ -298,6 +303,7 @@ export function StageMenuButton({
           takeFocus={openedBy === 'keyboard'}
           hover={openedBy === 'hover'}
           plain={plain}
+          className={styles.stageMenu}
           onChoose={choose}
           onClose={close}
         />
