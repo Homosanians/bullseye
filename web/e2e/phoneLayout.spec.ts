@@ -146,7 +146,7 @@ for (const size of SIZES) {
       await expectNoSidewaysScroll(page, 'the grid, timeline open');
       if (SHOTS) await page.screenshot({ path: `${SHOTS}/grid-sheet-${String(size.width)}.png` });
 
-      // A time picked on it puts the grid in Playback, with Back to live in the bar.
+      // A time tapped on it puts the grid in Playback and the sheet away: Back to live in view.
       const scaleBox = await scale.boundingBox();
       if (!scaleBox) throw new Error('no scale');
       await page.touchscreen.tap(
@@ -155,31 +155,118 @@ for (const size of SIZES) {
       );
       await expect(page).toHaveURL(/#\/live\?at=\d+$/);
       await expect(tiles.first()).toHaveAttribute('data-mode', 'playback');
+      await expect(sheet).toBeHidden();
+      const bar = page.getByRole('toolbar', { name: 'Controls of all cameras' });
+      await expect(bar).toBeVisible();
+      await expect(bar.getByRole('button', { name: 'Back to live' })).toBeVisible();
+      // The focus is back on the button that opened it.
+      await expect(open).toBeFocused();
 
-      // A tap above the sheet puts it away; the grid stays in Playback.
+      // Opened again, it is modal; a tap above it puts it away, and the grid stays in Playback.
+      await open.tap();
+      await expect(sheet).toBeVisible();
+      await expect(sheet).toHaveAttribute('aria-modal', 'true');
+      expect(await page.locator('body > [inert]').count()).toBeGreaterThan(0);
       await page.getByTestId('timeline-scrim').click({ position: { x: 20, y: 20 } });
       await expect(sheet).toBeHidden();
-      await expect(page.getByRole('toolbar', { name: 'Controls of all cameras' })).toBeVisible();
       await expect(tiles.first()).toHaveAttribute('data-mode', 'playback');
 
       // Opened again, a swipe down its top puts it away too.
       await open.tap();
       await expect(sheet).toBeVisible();
-      const head = await sheet.getByRole('heading', { name: 'Timeline' }).boundingBox();
+      const heading = sheet.getByRole('heading', { name: 'Timeline' });
+      const head = await heading.boundingBox();
       if (!head) throw new Error('no head');
-      await sheet.getByRole('heading', { name: 'Timeline' }).dispatchEvent('pointerdown', {
+      await heading.dispatchEvent('pointerdown', {
         clientX: head.x + 4,
         clientY: head.y + 4,
         pointerId: 7,
         isPrimary: true,
       });
-      await sheet.getByRole('heading', { name: 'Timeline' }).dispatchEvent('pointerup', {
+      await heading.dispatchEvent('pointerup', {
         clientX: head.x + 4,
         clientY: head.y + 120,
         pointerId: 7,
         isPrimary: true,
       });
       await expect(sheet).toBeHidden();
+
+      // Back to live, in the bar: the grid is live again.
+      await bar.getByRole('button', { name: 'Back to live' }).tap();
+      await expect(page).toHaveURL(/#\/live$/);
+    });
+
+    test('at the end of the grid the last tile is clear of the Timeline button', async ({
+      page,
+    }) => {
+      await page.goto('./#/live');
+      const tiles = page.locator('ul[aria-label="Cameras"] figure[data-device]');
+      await expect(tiles.first()).toBeVisible();
+      const last = tiles.last();
+      await last.scrollIntoViewIfNeeded();
+      // Down to the very end of whatever scrolls.
+      await page.evaluate(() => {
+        for (const element of [document.scrollingElement, ...document.querySelectorAll('*')]) {
+          if (element && element.scrollHeight > element.clientHeight + 1) {
+            element.scrollTop = element.scrollHeight;
+          }
+        }
+      });
+      const button = await page.getByRole('button', { name: 'Timeline' }).boundingBox();
+      const tile = await last.boundingBox();
+      if (!button || !tile) throw new Error('no boxes');
+      expect(tile.y + tile.height).toBeLessThanOrEqual(button.y);
+      if (SHOTS && size.width === 390) {
+        await page.screenshot({ path: `${SHOTS}/grid-end-${String(size.width)}.png` });
+      }
+    });
+
+    test('a PTZ camera keeps the PTZ button in the one row, and its Presets in the tray', async ({
+      page,
+    }) => {
+      await page.goto('./#/live/yard');
+      const controls = page.getByRole('toolbar', { name: 'Controls of Yard' });
+      const ptz = controls.getByRole('button', { name: 'PTZ', exact: true });
+      await ptz.tap();
+      await expect(page.getByTestId('ptz-overlay')).toBeVisible();
+      const middles = await controls.evaluate((toolbar) =>
+        [...toolbar.children]
+          .filter((child) => (child as HTMLElement).offsetParent !== null)
+          .map((child) => {
+            const rect = child.getBoundingClientRect();
+            return Math.round(rect.top + rect.height / 2);
+          }),
+      );
+      expect(new Set(middles).size).toBe(1);
+      const row = await controls.boundingBox();
+      expect(row?.height).toBeLessThanOrEqual(48);
+      await expect(controls.getByRole('button', { name: 'Presets', exact: true })).toBeHidden();
+      await expectNoSidewaysScroll(page, 'PTZ shown, tray shut');
+      await controls.getByRole('button', { name: 'More controls' }).tap();
+      await expect(controls.getByRole('button', { name: 'Presets', exact: true })).toBeVisible();
+      await expectNoSidewaysScroll(page, 'PTZ shown, tray open');
+      if (SHOTS && size.width === 390) {
+        await page.screenshot({ path: `${SHOTS}/one-camera-ptz-${String(size.width)}.png` });
+      }
+    });
+
+    test('Escape in the zoom of the tray shuts the zoom, and the next one the tray', async ({
+      page,
+    }) => {
+      await page.goto('./#/live/gate');
+      const controls = page.getByRole('toolbar', { name: 'Controls of Gate' });
+      const more = controls.getByRole('button', { name: 'More controls' });
+      await more.tap();
+      const zoom = controls.getByRole('button', { name: 'Zoom', exact: true });
+      await zoom.tap();
+      await expect(zoom).toHaveAttribute('aria-expanded', 'true');
+      await page.keyboard.press('Escape');
+      await expect(zoom).toHaveAttribute('aria-expanded', 'false');
+      await expect(more).toHaveAttribute('aria-expanded', 'true');
+      await page.keyboard.press('Escape');
+      await expect(more).toHaveAttribute('aria-expanded', 'false');
+      // No full screen in the tray: turning the phone sideways is full screen.
+      await expect(controls.getByRole('button', { name: 'Full screen' })).toHaveCount(0);
     });
   });
 }
@@ -187,6 +274,8 @@ for (const size of SIZES) {
 test('a phone held sideways: one camera is the picture, the controls on a tap', async ({
   page,
 }) => {
+  // The project's touch screen: a coarse pointer, as a phone held sideways is told by.
+  expect(await page.evaluate(() => window.matchMedia('(pointer: coarse)').matches)).toBe(true);
   await page.setViewportSize({ width: 844, height: 390 });
   await page.goto('./#/live/gate');
   const picture = await box(page, 'figure[data-device="gate"]');
@@ -194,6 +283,10 @@ test('a phone held sideways: one camera is the picture, the controls on a tap', 
   expect(picture.height).toBeGreaterThan(300);
   await expectNoSidewaysScroll(page, 'sideways, one camera');
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/landscape-844.png` });
+  const controls = page.getByRole('toolbar', { name: 'Controls of Gate' });
+  await expect(controls).toHaveCSS('opacity', '0', { timeout: 8000 });
+  await page.touchscreen.tap(picture.x + 200, picture.y + 100);
+  await expect(controls).toHaveCSS('opacity', '1');
 });
 
 /** Fingers on the screen, through the DevTools protocol: real touch pointer events for the page. */

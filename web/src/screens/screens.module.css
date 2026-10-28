@@ -706,7 +706,9 @@
 
 /*
  * The stream switch sits where the thumbnail has its corner badge. Quiet until the tile is
- * pointed at or holds the keyboard focus; always there where nothing can hover.
+ * pointed at or holds the keyboard focus. Where nothing can hover it shows after a touch on the
+ * tile (the label's three seconds, tileLabels.ts) or with the focus, and goes again; while hidden
+ * it takes no touch.
  */
 .tileSwitch {
   position: absolute;
@@ -722,8 +724,18 @@
 }
 
 @media (hover: none) {
-  .tileSwitch {
+  /* A hover that sticks after a tap, or the focus a tap leaves on the tile, does not keep it. */
+  .tile .tileSwitch,
+  .tile:hover .tileSwitch,
+  .tile:focus-within .tileSwitch {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .tile[data-engaged] .tileSwitch,
+  .tile:has(:focus-visible) .tileSwitch {
     opacity: 1;
+    pointer-events: auto;
   }
 }
 
@@ -2610,6 +2622,8 @@ a.cardStorage:hover {
 
 .scrollerPlayhead {
   position: absolute;
+  /* Over the layer of event marks (1): the moment and its time are never under a mark. */
+  z-index: 2;
   right: 0;
   left: 0;
   height: 0;
@@ -2779,7 +2793,7 @@ a.cardStorage:hover {
   .liveStagedPage[data-mode='playback'],
   .liveStagedPage:not([data-mode='playback']) {
     --strip-height: var(--size-phone-strip);
-    --stage-bar: 48px;
+    --stage-bar: var(--size-touch);
     --stage-top: calc(var(--strip-height) + 2 * var(--live-gap));
     height: 100%;
     padding-top: var(--live-gap);
@@ -2890,6 +2904,26 @@ a.cardStorage:hover {
  * The rarer controls of the bar on a phone held upright: behind "⋯" (StageOverflow), in a tray that
  * opens over the picture, right above the bar. Its controls are the bar's own, 4 px apart.
  */
+/* Back to live in the grid's bar on a phone held upright, where the scroller and its LIVE pill are in a sheet. */
+.stageLive {
+  flex: none;
+  height: var(--size-control);
+  padding: 0 var(--space-3);
+  border: var(--border-width) solid var(--color-surface-inverse-soft);
+  border-radius: var(--radius-round);
+  background: transparent;
+  color: var(--color-text-on-inverse);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.stageLive:hover {
+  background: var(--color-surface-inverse-soft);
+}
+
 .stageTray {
   position: absolute;
   z-index: 4;
@@ -2942,6 +2976,16 @@ a.cardStorage:hover {
   visibility: hidden;
 }
 
+/* The sheet's portal at the end of the body: no box of its own. */
+.timelineLayer {
+  display: contents;
+}
+
+/* The end of the list scrolls clear of the floating button: its sub/main switch is not under it. */
+.liveGridPage:has(.timelineOpen) .liveGrid {
+  padding-bottom: calc(var(--size-control) + 2 * var(--space-4));
+}
+
 .timelineScrim {
   position: fixed;
   z-index: 99;
@@ -2957,7 +3001,7 @@ a.cardStorage:hover {
   left: 0;
   display: flex;
   flex-direction: column;
-  max-height: 85%;
+  max-height: var(--size-sheet-max);
   padding: 0 var(--space-2) calc(var(--space-2) + env(safe-area-inset-bottom, 0px));
   border-radius: var(--radius-card) var(--radius-card) 0 0;
   background: var(--color-surface-raised);

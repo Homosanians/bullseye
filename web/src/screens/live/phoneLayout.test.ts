@@ -12,7 +12,6 @@ test('a phone held upright stands the one-camera scroller up and hides the grid 
     stageScroller: 'vertical',
     gridScroller: 'sheet',
     picturesByDefault: true,
-    compactBar: true,
   });
 });
 
@@ -21,7 +20,6 @@ test('an upright tablet keeps the scrollers on their side, as before', () => {
     stageScroller: 'horizontal',
     gridScroller: 'row',
     picturesByDefault: false,
-    compactBar: false,
   });
 });
 
@@ -31,7 +29,6 @@ test('a phone held sideways keeps the scrollers on their side, even a small one 
       stageScroller: 'horizontal',
       gridScroller: 'row',
       picturesByDefault: false,
-      compactBar: false,
     });
   }
 });
@@ -41,7 +38,6 @@ test('a desktop keeps the standing scroller and the grid column', () => {
     stageScroller: 'vertical',
     gridScroller: 'column',
     picturesByDefault: false,
-    compactBar: false,
   });
 });
 

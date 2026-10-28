@@ -1,6 +1,12 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { SCREENS, boxOf, expectNoSidewaysScroll, expectScreenFits } from './layout';
+import {
+  SCREENS,
+  boxOf,
+  expectNoSidewaysScroll,
+  expectScreenFits,
+  openMoreControls,
+} from './layout';
 import { expectBoxKept, expectBoxesKept, fontsReady, settledBox, settledBoxes } from './boxes';
 
 /*
@@ -754,6 +760,8 @@ test('PTZ on a phone: a 96 px pad (the stage is short), the presets in a sheet, 
 
   // The presets are a sheet behind their button, not docked over the picture.
   await expect(page.getByTestId('ptz-panel')).toHaveCount(0);
+  // On a phone held upright Presets is in the tray of "⋯", beside the PTZ button's row.
+  await openMoreControls(page.getByRole('toolbar', { name: 'Controls of Yard' }));
   await page.getByRole('button', { name: 'Presets', exact: true }).tap();
   // A tap is a tap: the sheet opens and no hover menu does.
   await expect(page.getByRole('menu', { name: 'Presets' })).toHaveCount(0);

@@ -162,6 +162,9 @@ export function StageControls({
 
   // The PTZ button stays in the bar's one row on a phone held upright; the rarer ones go behind "⋯".
   const compact = useMediaQuery(PHONE_UPRIGHT_QUERY);
+  // Click to move and Presets: in the row on a wide bar, in the tray of "⋯" on a phone held upright,
+  // where the one row has no room for them beside the PTZ button.
+  const ptzBar = ptz?.shown === true && ptz.control && <PtzBarControls control={ptz.control} />;
   const ptzToggle = ptz && (
     <button
       type="button"
@@ -196,7 +199,7 @@ export function StageControls({
           {/* The Play icon shows the state and the capsule keeps its width (the bar has one row on a phone): the word is for a screen reader. */}
           {paused && <span className="sr-only">Paused</span>}
         </span>
-        {ptz?.shown === true && ptz.control && <PtzBarControls control={ptz.control} />}
+        {!compact && ptzBar}
         {pause && (picture || paused) && (
           <button
             type="button"
@@ -210,6 +213,7 @@ export function StageControls({
         )}
         {compact && ptzToggle}
         <StageOverflow>
+          {compact && ptzBar}
           <StatsButton mode="live" />
           <ShortcutsHelp mode="live" />
           {!compact && ptzToggle}
@@ -226,7 +230,7 @@ export function StageControls({
               onChange={quality.onChange}
             />
           )}
-          {fullscreen && (
+          {fullscreen && !compact && (
             <button
               type="button"
               className={styles.stageButton}

@@ -1,7 +1,8 @@
 import { ChartNoAxesGantt, X } from 'lucide-react';
-import { useEffect, useId, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { useId, useRef, useState, type PointerEvent, type ReactNode, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
 import { Icon } from '../../components/Icon';
-import { focusIsFree } from '../focusFree';
+import { useFocusTrap } from '../../components/useFocusTrap';
 import screens from '../screens.module.css';
 
 /** How far down a finger drags the sheet's top before letting go closes it. */
@@ -15,8 +16,26 @@ export function swipeCloses(fromY: number, toY: number): boolean {
 export interface GridTimelineSheetProps {
   /** On a phone held upright the scroller waits in a sheet; elsewhere it is drawn in place. */
   sheet: boolean;
-  /** The grid's time scroller. */
-  children: ReactNode;
+  /**
+   * The grid's time scroller. `afterPick` is for its pick: in the sheet a time picked (a tap, or
+   * a handle let go) puts the sheet away, so that the grid and its Back to live are in full view.
+   * A drag of the scale picks nothing, so the sheet stays up while the scale is moved.
+   */
+  children: (afterPick: () => void) => ReactNode;
+}
+
+/** While mounted, the open sheet is modal: the page is inert, Tab stays in it, Escape shuts it. */
+function SheetTrap({
+  layer,
+  panel,
+  onEscape,
+}: {
+  layer: RefObject<HTMLElement | null>;
+  panel: RefObject<HTMLElement | null>;
+  onEscape: () => void;
+}) {
+  useFocusTrap(layer, panel, { onEscape, initialFocus: 'container' });
+  return null;
 }
 
 /**
@@ -24,51 +43,41 @@ export interface GridTimelineSheetProps {
  * drawn in place (a column beside the pictures, or a row above them). On a phone held upright
  * the owner wants the cameras alone, one column of them: the scroller is out of sight until the
  * "Timeline" button at the bottom slides it up as a sheet over the list. A tap above it, a swipe
- * down its top, Escape and its close button put it away.
+ * down its top, Escape and its close button put it away; so does a time picked on it.
  *
- * The scroller stays mounted while the sheet is shut (it is moved off the screen and made inert):
- * the grid's Playback reads the footage it loads, and a picked time goes on playing as before.
+ * The scroller stays mounted while the sheet is shut (in its portal, moved off the screen and
+ * made inert): the grid's Playback reads the footage it loads. While open the sheet is modal (the
+ * same focus trap as the dialogs), and the focus goes back to the button when it shuts.
  */
 export function GridTimelineSheet({ sheet, children }: GridTimelineSheetProps) {
   const [open, setOpen] = useState(false);
+  // Turned sideways (or wider) while open: the sheet is gone, and does not come back by itself.
+  if (!sheet && open) setOpen(false);
   const titleId = useId();
-  const button = useRef<HTMLButtonElement>(null);
+  const layer = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const swipeFrom = useRef<number | null>(null);
 
   const close = () => {
     setOpen(false);
   };
+  /**
+   * A pick lands on the finger's lift; the click that follows it must not reach what the shut
+   * sheet uncovers (the bar's Back to live): the sheet goes once that click has passed.
+   */
+  const closeAfterPick = () => {
+    window.setTimeout(close, 0);
+  };
 
-  // Escape puts the sheet away, and the focus goes back to the button if it was in the sheet.
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
-      event.preventDefault();
-      setOpen(false);
-    };
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
-
-  // Opened: the focus goes into the sheet. Shut: back to the button, if it was left in the sheet.
-  const wasOpen = useRef(false);
-  useEffect(() => {
-    const was = wasOpen.current;
-    wasOpen.current = open;
-    if (open && !was) panel.current?.focus({ preventScroll: true });
-    if (!open && was) {
-      const active = document.activeElement;
-      if (focusIsFree() || (active instanceof Node && panel.current?.contains(active))) {
-        button.current?.focus({ preventScroll: true });
-      }
-    }
-  }, [open]);
-
-  if (!sheet) return <div className={screens.gridScroller}>{children}</div>;
+  if (!sheet) {
+    return (
+      <div className={screens.gridScroller}>
+        {children(() => {
+          // Drawn in place: nothing to put away.
+        })}
+      </div>
+    );
+  }
 
   const onHeadDown = (event: PointerEvent<HTMLDivElement>) => {
     swipeFrom.current = event.clientY;
@@ -82,7 +91,6 @@ export function GridTimelineSheet({ sheet, children }: GridTimelineSheetProps) {
   return (
     <>
       <button
-        ref={button}
         type="button"
         className={screens.timelineOpen}
         aria-haspopup="dialog"
@@ -94,45 +102,52 @@ export function GridTimelineSheet({ sheet, children }: GridTimelineSheetProps) {
         <Icon icon={ChartNoAxesGantt} size="sm" />
         Timeline
       </button>
-      {open && (
-        // A tap above the sheet puts it away; Escape and the close button do the same for the keyboard.
-        // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
-        <div className={screens.timelineScrim} data-testid="timeline-scrim" onClick={close} />
-      )}
-      <div
-        ref={panel}
-        className={screens.timelineSheet}
-        role="dialog"
-        aria-labelledby={titleId}
-        aria-hidden={open ? undefined : true}
-        inert={!open}
-        tabIndex={-1}
-        data-open={open ? '' : undefined}
-        data-testid="timeline-sheet"
-      >
-        <div
-          className={screens.timelineHead}
-          onPointerDown={onHeadDown}
-          onPointerUp={onHeadUp}
-          onPointerCancel={() => {
-            swipeFrom.current = null;
-          }}
-        >
-          <span className={screens.timelineGrip} aria-hidden="true" />
-          <h2 id={titleId} className={screens.timelineTitle}>
-            Timeline
-          </h2>
-          <button
-            type="button"
-            className={screens.timelineClose}
-            aria-label="Close"
-            onClick={close}
+      {createPortal(
+        <div ref={layer} className={screens.timelineLayer}>
+          {open && (
+            // A tap above the sheet puts it away; Escape and the close button do the same for the keyboard.
+            // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
+            <div className={screens.timelineScrim} data-testid="timeline-scrim" onClick={close} />
+          )}
+          <div
+            ref={panel}
+            className={screens.timelineSheet}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={titleId}
+            aria-hidden={open ? undefined : true}
+            inert={!open}
+            tabIndex={-1}
+            data-open={open ? '' : undefined}
+            data-testid="timeline-sheet"
           >
-            <Icon icon={X} size="sm" />
-          </button>
-        </div>
-        {children}
-      </div>
+            <div
+              className={screens.timelineHead}
+              onPointerDown={onHeadDown}
+              onPointerUp={onHeadUp}
+              onPointerCancel={() => {
+                swipeFrom.current = null;
+              }}
+            >
+              <span className={screens.timelineGrip} aria-hidden="true" />
+              <h2 id={titleId} className={screens.timelineTitle}>
+                Timeline
+              </h2>
+              <button
+                type="button"
+                className={screens.timelineClose}
+                aria-label="Close"
+                onClick={close}
+              >
+                <Icon icon={X} size="sm" />
+              </button>
+            </div>
+            {children(closeAfterPick)}
+          </div>
+          {open && <SheetTrap layer={layer} panel={panel} onEscape={close} />}
+        </div>,
+        document.body,
+      )}
     </>
   );
 }

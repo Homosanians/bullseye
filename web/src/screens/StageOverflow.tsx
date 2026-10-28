@@ -20,6 +20,9 @@ export function StageOverflow({ children }: { children: ReactNode }) {
   const button = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const close = useCallback((byKeyboard: boolean) => {
+    // Escape with a popup of the tray open (Zoom, Help) is that popup's: the tray stays.
+    const nested = root.current?.querySelector('[data-tray] [aria-expanded="true"]') ?? null;
+    if (byKeyboard && nested !== null) return;
     setOpen(false);
     if (byKeyboard) button.current?.focus();
   }, []);
@@ -45,6 +48,7 @@ export function StageOverflow({ children }: { children: ReactNode }) {
       <span
         id={trayId}
         className={styles.stageTray}
+        data-tray=""
         role="group"
         aria-label="More controls"
         hidden={!open}

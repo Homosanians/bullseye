@@ -25,8 +25,6 @@ export interface LiveLayout {
    * phone held upright the scale has the width for them, and they are the point of it.
    */
   picturesByDefault: boolean;
-  /** One row of controls under the picture, the rarer ones behind a "⋯". */
-  compactBar: boolean;
 }
 
 export function liveLayout({ phoneUpright, stacked, landscape }: LiveLayoutInput): LiveLayout {
@@ -36,6 +34,5 @@ export function liveLayout({ phoneUpright, stacked, landscape }: LiveLayoutInput
     stageScroller: upright ? 'vertical' : stacked || landscape ? 'horizontal' : 'vertical',
     gridScroller: upright ? 'sheet' : stacked || landscape ? 'row' : 'column',
     picturesByDefault: upright,
-    compactBar: upright,
   };
 }

@@ -1049,18 +1049,23 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
         // thumbnails, the time, the picture; Task 78); above the pictures on an upright tablet, and
         // in a sheet a button opens on a phone held upright.
         <GridTimelineSheet sheet={layout.gridScroller === 'sheet'}>
-          <TimeScroller
-            deviceId="all-cameras"
-            cameras={gridCameras}
-            clock={clock}
-            playback={gridMode ? { time: gridPosition, at: gridAt ?? 0 } : null}
-            onPlayAt={pickGrid}
-            onLive={goLive}
-            onCoverage={setGridHeld}
-            zoom={zoom}
-            onZoom={setZoom}
-            horizontal={layout.gridScroller !== 'column'}
-          />
+          {(afterPick) => (
+            <TimeScroller
+              deviceId="all-cameras"
+              cameras={gridCameras}
+              clock={clock}
+              playback={gridMode ? { time: gridPosition, at: gridAt ?? 0 } : null}
+              onPlayAt={(atMs) => {
+                pickGrid(atMs);
+                afterPick();
+              }}
+              onLive={goLive}
+              onCoverage={setGridHeld}
+              zoom={zoom}
+              onZoom={setZoom}
+              horizontal={layout.gridScroller !== 'column'}
+            />
+          )}
         </GridTimelineSheet>
       )}
       <div className={styles.liveMain} data-live-main="">
@@ -1405,6 +1410,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
               announce={shared.announce}
               fallbackAt={gridAt}
               onLive={goLive}
+              liveButton={layout.gridScroller === 'sheet'}
             />
           </div>
         )}
