@@ -64,7 +64,10 @@ test('Labels set to Off: a state shows as a badge without the name until the til
   await expect(yard).toContainText('Waiting for camera');
 
   const dialog = await openOptions(page);
-  await dialog.getByRole('radio', { name: 'Off' }).check({ force: true });
+  await dialog
+    .getByRole('group', { name: 'For everyone' })
+    .getByRole('radio', { name: 'Off' })
+    .check({ force: true });
   await page.keyboard.press('Escape');
 
   const caption = yard.locator('figcaption');

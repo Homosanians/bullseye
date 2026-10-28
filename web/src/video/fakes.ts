@@ -481,3 +481,18 @@ export const deltaFrame = () => fragment(false);
 /** Stands for the init segment: boxes, and no fragment among them. */
 export const initSegment = () =>
   new Uint8Array([...box('ftyp', [105, 115, 111, 54]), ...box('moov', [0, 0, 0, 0])]).buffer;
+
+/**
+ * A socket factory for the Live screen: the tiles' sockets in `opened`, and the events socket the
+ * grid timeline's marks listen on kept apart in `events`, so a count of streams counts streams.
+ */
+export function fakeTileSockets() {
+  const tiles = fakeSockets();
+  const events = fakeSockets();
+  return {
+    ...tiles,
+    events: events.opened,
+    create: (url: string) =>
+      url.endsWith('/events/stream') ? events.create(url) : tiles.create(url),
+  };
+}

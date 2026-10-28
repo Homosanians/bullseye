@@ -8,7 +8,7 @@ import { ApiContext } from '../api/context';
 import { createMockControlPlane } from '../api/mock';
 import { twoCameras } from '../test/twoCameras';
 import { LiveSocketContext } from '../video/context';
-import { fakeSockets, fakeSourceClass, initSegment, keyframe } from '../video/fakes';
+import { fakeSourceClass, fakeTileSockets, initSegment, keyframe } from '../video/fakes';
 import { HIDE_DELAY_MS, SHOW_DELAY_MS } from '../video/liveGrid';
 import { Live } from './Live';
 import { HOVER_PREPARE_MS } from './LiveTile';
@@ -68,7 +68,7 @@ afterEach(() => {
 
 function renderRoute(options: { two?: boolean } = {}) {
   const box = createMockControlPlane();
-  const sockets = fakeSockets();
+  const sockets = fakeTileSockets();
   const sources = fakeSourceClass();
   vi.stubGlobal('MediaSource', sources.Source);
   const view = render(
@@ -220,14 +220,13 @@ test('a tile opens large on main, with its name as the heading, and Escape takes
   expect(screen.getByRole('status')).toHaveTextContent('Gate, shown large on the main stream.');
   expect(screen.queryByRole('button', { name: 'Back to all cameras' })).not.toBeInTheDocument();
   // The main socket is the one the press opened: one more socket in all, and the sub picture stays.
-  // The one-camera scroller listens to the events socket for its marks (Task 39): the 12th.
+  // The one-camera scroller listens to the events socket for its marks (Task 39), as the grid's
+  // did for its Alerts: one is open, apart from the tiles' sockets.
   const main = await socketOf('gate', 'main');
-  expect(
-    sockets.opened.filter((socket) => !bare(socket.url).endsWith('/events/stream')),
-  ).toHaveLength(11);
-  expect(
-    sockets.opened.filter((socket) => bare(socket.url).endsWith('/events/stream')),
-  ).toHaveLength(1);
+  expect(sockets.opened).toHaveLength(11);
+  await waitFor(() => {
+    expect(sockets.events.filter((socket) => !socket.closed)).toHaveLength(1);
+  });
   expect(sub.closed).toBe(false);
   // The other tiles are the thumbnails beside it (Task 44): in the keyboard's reach, without
   // their own stream switch.
@@ -465,7 +464,9 @@ test('Space pauses and resumes the large view, and L resumes a pause', async () 
     await gatePlays();
     await user.click(screen.getByRole('button', { name: 'Show Gate large' }));
     const bar = await screen.findByRole('toolbar', { name: 'Controls of Gate' });
-    const slider = within(screen.getByRole('region', { name: 'Time' })).getByRole('slider');
+    const slider = within(screen.getByRole('region', { name: 'Time' })).getByRole('slider', {
+      name: 'Time on the scale',
+    });
 
     await user.keyboard(' ');
     await within(bar).findByText('Paused');
@@ -517,7 +518,7 @@ test('the control bar works from the keyboard: pause, LQ/HQ and full screen', as
     expect(screen.getByRole('status')).toHaveTextContent('Gate: paused.');
     // The time scroller says the same: held at the moment of the pause, and not live.
     const scroller = screen.getByRole('region', { name: 'Time' });
-    const slider = within(scroller).getByRole('slider');
+    const slider = within(scroller).getByRole('slider', { name: 'Time on the scale' });
     expect(slider.getAttribute('aria-valuetext')).toMatch(/^Paused at /);
     expect(within(scroller).getByRole('button', { name: 'LIVE' })).toHaveAttribute(
       'aria-pressed',
@@ -653,7 +654,9 @@ async function pausedGate() {
     expect(within(bar).queryByText('Paused')).not.toBeInTheDocument();
     const figure = screen.getByRole('figure', { name: 'Gate' });
     expect(figure.querySelector('canvas[data-held]')).toBeNull();
-    expect(screen.getByRole('slider').getAttribute('aria-valuetext')).toMatch(/^Live, /);
+    expect(
+      screen.getByRole('slider', { name: 'Time on the scale' }).getAttribute('aria-valuetext'),
+    ).toMatch(/^Live, /);
   };
   await user.click(screen.getByRole('button', { name: 'Show Gate large' }));
   await pauseGate();
@@ -703,7 +706,7 @@ test('a picked moment stays where it is on the scale while time goes on', async 
   await gatePlays();
   await user.click(screen.getByRole('button', { name: 'Show Gate large' }));
   const scroller = await screen.findByRole('region', { name: 'Time' });
-  const slider = within(scroller).getByRole('slider');
+  const slider = within(scroller).getByRole('slider', { name: 'Time on the scale' });
   // The finest zoom moves fastest: five minutes on the scale.
   for (let step = 0; step < 3; step++) {
     await user.click(within(scroller).getByRole('button', { name: 'Zoom in' }));

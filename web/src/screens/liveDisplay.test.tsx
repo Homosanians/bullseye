@@ -417,7 +417,11 @@ test('a change made in Settings is what the popover shows', async () => {
   });
   const { dialog } = await openOptions(user);
 
-  expect(within(dialog).getByRole('radio', { name: 'Off' })).toBeChecked();
+  expect(
+    within(within(dialog).getByRole('group', { name: 'For everyone' })).getByRole('radio', {
+      name: 'Off',
+    }),
+  ).toBeChecked();
   expect(within(dialog).getByRole('radio', { name: 'Stretch' })).toBeChecked();
   expect(within(dialog).getByRole('radio', { name: 'Low' })).toBeChecked();
   expect(await globalValue(client, 'liveview.labels')).toBe('off');
@@ -442,7 +446,11 @@ test('a viewer who may not change global settings sees them read-only, and nothi
   const { dialog } = await openOptions(user);
   expect(within(dialog).queryByText(READ_ONLY_NOTE)).not.toBeInTheDocument();
 
-  await user.click(within(dialog).getByRole('radio', { name: 'Off' }));
+  await user.click(
+    within(within(dialog).getByRole('group', { name: 'For everyone' })).getByRole('radio', {
+      name: 'Off',
+    }),
+  );
 
   // The refusal puts the old value back and turns the controls read-only, with the note.
   expect(await within(dialog).findByText(READ_ONLY_NOTE)).toBeInTheDocument();
@@ -451,7 +459,11 @@ test('a viewer who may not change global settings sees them read-only, and nothi
     expect(dialog).toHaveFocus();
   });
   expect(within(dialog).getByRole('radio', { name: 'On hover' })).toBeChecked();
-  expect(within(dialog).getByRole('radio', { name: 'Off' })).toBeDisabled();
+  expect(
+    within(within(dialog).getByRole('group', { name: 'For everyone' })).getByRole('radio', {
+      name: 'Off',
+    }),
+  ).toBeDisabled();
   expect(within(dialog).getByRole('switch', { name: 'Seamless tiles' })).toBeDisabled();
   expect(captionOf(await tile('Gate'))).toHaveAttribute('data-labels', 'hover');
 });
