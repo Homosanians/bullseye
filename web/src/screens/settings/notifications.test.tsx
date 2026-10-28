@@ -282,6 +282,39 @@ test('a detected type that is not an Alert says so under its row', async () => {
   );
 });
 
+test('a type off on some cameras says on how many, and its channels are not muted', async () => {
+  const harness = setup();
+  await addDevice(harness.api);
+  // The gate makes motion an Alert and detects its input signal; the other cameras follow the global settings.
+  await harness.api.updateCameraSettings('gate', {
+    values: {
+      'events.counted': [{ source: 'onvif_profile_t', kind: 'motion' }],
+      'events.record.onvif_profile_t.io_input': true,
+    },
+  });
+  show(<NotificationMatrixCard />, harness);
+
+  const motion = await screen.findByRole('button', { name: 'Push for Motion' });
+  const some =
+    /^Not an alert on (\d+) of (\d+) cameras: turn on Alert in Recording › Event types$/.exec(
+      motion.getAttribute('aria-describedby') === null
+        ? ''
+        : (document.getElementById(motion.getAttribute('aria-describedby') ?? '')?.textContent ??
+            ''),
+    );
+  expect(some).not.toBeNull();
+  expect(Number(some?.[1])).toBe(Number(some?.[2]) - 1);
+  expect(motion.className).not.toMatch(/toggleSilent/);
+
+  // Input signal: not detected on the others, and the gate detects it but does not alert.
+  const input = screen.getByRole('button', { name: 'Push for Input signal' });
+  expect(input).toHaveAccessibleDescription(
+    /^Not detected on \d+ and not an alert on 1 of \d+ cameras: turn on in Recording › Event types$/,
+  );
+  // No camera can notify of it, so its channels read as inactive.
+  expect(input.className).toMatch(/toggleSilent/);
+});
+
 test('a silent row links an admin to the type in Recording, and a non-admin gets the words alone', async () => {
   const harness = setup();
   const user = userEvent.setup();

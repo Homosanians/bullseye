@@ -316,14 +316,32 @@ const RULE_NOTE: Readonly<Partial<Record<NotificationTrigger, string>>> = {
  * detected makes no event, and only an Alert notifies (`events.counted`). The place is a link to
  * the type's row in Recording's Event types for those who may open Recording.
  */
-export const SILENT_ROW_WORDS = {
-  notDetected: { lead: 'Not detected: turn on in', place: 'Recording › Event types' },
-  notAlert: { lead: 'Not an alert: turn on Alert in', place: 'Recording › Event types' },
-} as const;
+export const SILENT_ROW_PLACE = 'Recording › Event types';
 
-/** Why a camera-event row will not notify, or null when it will. */
-const silentReason = (rule: NotificationRule): keyof typeof SILENT_ROW_WORDS | null =>
-  rule.recordedOff ? 'notDetected' : rule.alertOff ? 'notAlert' : null;
+/**
+ * The words before the place, or null when every camera the user may see can notify of the row's
+ * type. Off on all of them: "Not detected" or "Not an alert"; on some: how many of how many.
+ */
+export function silentLead(rule: NotificationRule): string | null {
+  if (rule.recordedOff) return 'Not detected: turn on in';
+  if (rule.alertOff) return 'Not an alert: turn on Alert in';
+  const { cameras, recordedOffCameras: notDetected, alertOffCameras: notAlert } = rule;
+  const of = `of ${cameras.toString()} cameras`;
+  if (notDetected > 0 && notAlert > 0)
+    return `Not detected on ${notDetected.toString()} and not an alert on ${notAlert.toString()} ${of}: turn on in`;
+  if (notDetected > 0) return `Not detected on ${notDetected.toString()} ${of}: turn on in`;
+  if (notAlert > 0) return `Not an alert on ${notAlert.toString()} ${of}: turn on Alert in`;
+  return null;
+}
+
+/**
+ * True when no camera the user may see can notify of the row's type: its channels read as
+ * inactive. A row that still notifies from some cameras keeps them as they are.
+ */
+const silentOnAll = (rule: NotificationRule) =>
+  rule.recordedOff ||
+  rule.alertOff ||
+  (rule.cameras > 0 && rule.recordedOffCameras + rule.alertOffCameras === rule.cameras);
 
 /** The Event types row a silent row's link goes to: the type's own row of the tree. */
 const eventTypePath = (trigger: NotificationTrigger) => `events.record.${trigger}`;
@@ -346,14 +364,13 @@ function RuleToggle({ rule, channel, onChange }: RuleToggleProps) {
   const available = channel === 'push' ? rule.pushAvailable : rule.emailAvailable;
   const name = channel === 'push' ? 'Push' : 'E-mail';
   // A row that cannot notify keeps its choice for later: usable, but muted and said why.
-  const silent = silentReason(rule) !== null;
   return (
     <button
       type="button"
-      className={cx(styles.toggle, silent && styles.toggleSilent)}
+      className={cx(styles.toggle, silentOnAll(rule) && styles.toggleSilent)}
       aria-pressed={on}
       aria-label={`${name} for ${label}`}
-      aria-describedby={silent ? noteId(rule.trigger) : undefined}
+      aria-describedby={silentLead(rule) !== null ? noteId(rule.trigger) : undefined}
       disabled={!available}
       onClick={() => {
         onChange(!on);
@@ -369,18 +386,17 @@ function RuleToggle({ rule, channel, onChange }: RuleToggleProps) {
  * those who may open Recording, makes the place a link that lands on the type's row.
  */
 function SilentNote({ rule, onOpen }: { rule: NotificationRule; onOpen?: () => void }) {
-  const reason = silentReason(rule);
-  if (reason === null) return null;
-  const words = SILENT_ROW_WORDS[reason];
+  const lead = silentLead(rule);
+  if (lead === null) return null;
   return (
     <span id={noteId(rule.trigger)} className={styles.ruleNote}>
-      {words.lead}{' '}
+      {lead}{' '}
       {onOpen ? (
         <a href={`${areaHref('settings')}/recording`} className={styles.ruleLink} onClick={onOpen}>
-          {words.place}
+          {SILENT_ROW_PLACE}
         </a>
       ) : (
-        words.place
+        SILENT_ROW_PLACE
       )}
     </span>
   );
@@ -513,7 +529,7 @@ export function NotificationMatrixCard({ scope }: { scope?: SettingsScope }) {
                             : ''}
                         </InfoTip>
                       </span>
-                      {silentReason(rule) !== null ? (
+                      {silentLead(rule) !== null ? (
                         <SilentNote
                           rule={rule}
                           onOpen={

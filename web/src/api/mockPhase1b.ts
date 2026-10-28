@@ -129,8 +129,10 @@ export interface Phase1bEnv {
   recordsEvent?(cameraId: string, source: string, kind: string): boolean;
   /** Whether the global settings record this source and kind (`events.record.*`); every kind when absent (the store applies `eventRecordDefault`). */
   recordsGlobally?(source: string, kind: string): boolean;
-  /** Whether the global settings make this source and kind an Alert (`events.counted`); every kind when absent. */
-  countsGlobally?(source: string, kind: string): boolean;
+  /** Whether a camera's settings (the global ones for `null`) make this source and kind an Alert (`events.counted`); every kind when absent. */
+  countsEvent?(cameraId: string | null, source: string, kind: string): boolean;
+  /** The box's cameras, for the matrix's per-camera counts; none when absent. */
+  cameraIds?(): string[];
 }
 
 export interface Phase1b {
@@ -710,18 +712,43 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
   });
   const myDevices = () => pushDevices.get(currentId) ?? [];
 
-  /** A camera-event row whose type the global settings do not record. */
-  function recordedOff(trigger: NotificationTrigger): boolean {
+  /**
+   * Whether a camera-event row can notify, over the cameras the user may see (the server's
+   * `NotificationsApi.ReachOf`): how many do not detect its type, how many detect it but do not
+   * make it an Alert, and "off" only when that holds on every one. With no camera to see, the
+   * global settings decide.
+   */
+  function reachOf(trigger: NotificationTrigger) {
+    const none = {
+      recordedOff: false,
+      alertOff: false,
+      cameras: 0,
+      recordedOffCameras: 0,
+      alertOffCameras: 0,
+    };
     const dot = trigger.indexOf('.');
-    if (dot < 0) return false;
-    return env.recordsGlobally?.(trigger.slice(0, dot), trigger.slice(dot + 1)) === false;
-  }
-
-  /** A recorded camera-event row whose type the global settings do not make an Alert. */
-  function alertOff(trigger: NotificationTrigger): boolean {
-    const dot = trigger.indexOf('.');
-    if (dot < 0 || recordedOff(trigger)) return false;
-    return env.countsGlobally?.(trigger.slice(0, dot), trigger.slice(dot + 1)) === false;
+    if (dot < 0) return none;
+    const source = trigger.slice(0, dot);
+    const kind = trigger.slice(dot + 1);
+    const detects = (cameraId: string | null) =>
+      (cameraId === null
+        ? env.recordsGlobally?.(source, kind)
+        : env.recordsEvent?.(cameraId, source, kind)) !== false;
+    const alerts = (cameraId: string | null) => env.countsEvent?.(cameraId, source, kind) !== false;
+    const seen = (env.cameraIds?.() ?? []).filter(mayWatch);
+    if (seen.length === 0) {
+      const notDetected = !detects(null);
+      return { ...none, recordedOff: notDetected, alertOff: !notDetected && !alerts(null) };
+    }
+    const recordedOffCameras = seen.filter((id) => !detects(id)).length;
+    const alertOffCameras = seen.filter((id) => detects(id) && !alerts(id)).length;
+    return {
+      recordedOff: recordedOffCameras === seen.length,
+      alertOff: alertOffCameras === seen.length,
+      cameras: seen.length,
+      recordedOffCameras,
+      alertOffCameras,
+    };
   }
 
   function rulesView() {
@@ -742,8 +769,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
       pushAvailable,
       emailAvailable,
       unavailableReason: reasons.length === 0 ? null : reasons.join(' '),
-      recordedOff: recordedOff(trigger),
-      alertOff: alertOff(trigger),
+      ...reachOf(trigger),
     }));
     return { rules, cameras: scopes.get(currentId) ?? ALL_CAMERAS };
   }

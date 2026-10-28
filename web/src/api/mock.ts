@@ -638,8 +638,13 @@ export function createMockControlPlane(
     },
     recordsGlobally: (source, kind) =>
       settingsStore.globalValue(`events.record.${source}.${kind}`) !== false,
-    countsGlobally: (source, kind) => {
-      const list = settingsStore.globalValue('events.counted');
+    cameraIds: () =>
+      devices.filter((device) => device.kind === 'camera').map((device) => device.id),
+    countsEvent: (cameraId, source, kind) => {
+      const list =
+        cameraId === null
+          ? settingsStore.globalValue('events.counted')
+          : settingsStore.cameraValue(cameraId, 'events.counted');
       return (
         Array.isArray(list) &&
         list.some(

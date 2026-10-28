@@ -917,7 +917,10 @@ function isNotificationRule(value: unknown): value is NotificationRule {
     isBoolean(value.emailAvailable) &&
     isNullable(isString)(value.unavailableReason) &&
     isBoolean(value.recordedOff) &&
-    isBoolean(value.alertOff)
+    isBoolean(value.alertOff) &&
+    isNumber(value.cameras) &&
+    isNumber(value.recordedOffCameras) &&
+    isNumber(value.alertOffCameras)
   );
 }
 
