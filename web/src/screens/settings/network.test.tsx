@@ -6,7 +6,9 @@ import { createApiClient, type Fetch } from '../../api/client';
 import { ApiContext } from '../../api/context';
 import { createMockControlPlane } from '../../api/mock';
 import { applyThemeChoice } from '../../theme';
+import type { NetworkFacts } from '../../api/types';
 import { Settings } from '../Settings';
+import { NetworkFactsView } from './NetworkSection';
 
 function subscribe(onChange: () => void) {
   window.addEventListener('hashchange', onChange);
@@ -154,4 +156,62 @@ test('the settings search finds the public address and DNS', async () => {
   await waitFor(() => {
     expect(document.querySelector('[data-search-hit]')).toHaveTextContent('DNS servers');
   });
+});
+
+test('the certificate for phones has a download link and the fingerprint grouped in pairs', async () => {
+  renderNetwork();
+  const form = await networkForm();
+  const download = await within(form).findByRole('link', { name: 'Download' });
+
+  expect(download).toHaveAttribute('href', 'api/v1/network/ca.crt');
+  expect(download).toHaveAttribute('download', 'bullseye-ca.crt');
+  const row = rowOf(form, 'Certificate for phones');
+  expect(row.tip).toContain('local-ca.pfx');
+  expect(row.text).toContain('3F:1A:9C:0D:52:E7:B8:6A');
+  expect(
+    within(form).getByRole('img', { name: /^SHA-256 fingerprint: 3F:1A:9C:0D:/ }),
+  ).toBeInTheDocument();
+});
+
+function factsWith(change: Partial<NetworkFacts>): NetworkFacts {
+  return {
+    hostname: 'bullseye',
+    inContainer: true,
+    interfaces: [],
+    gateways: [],
+    dnsServers: [],
+    httpsPort: 8443,
+    httpPort: 8080,
+    proxyMode: false,
+    basePath: '/',
+    trustedProxies: [],
+    hostnames: [],
+    certificateAddresses: [],
+    publicUrl: null,
+    certificate: 'local',
+    localCa: null,
+    ...change,
+  };
+}
+
+test('with the user’s own certificate or behind a proxy there is nothing for phones to download', () => {
+  const { rerender } = render(
+    <ApiContext value={createApiClient()}>
+      <NetworkFactsView facts={factsWith({ certificate: 'own' })} failed={false} retry={() => {}} />
+    </ApiContext>,
+  );
+  expect(screen.getByText('Your own certificate is in use')).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Download' })).not.toBeInTheDocument();
+
+  rerender(
+    <ApiContext value={createApiClient()}>
+      <NetworkFactsView
+        facts={factsWith({ certificate: 'proxy', proxyMode: true, httpsPort: null })}
+        failed={false}
+        retry={() => {}}
+      />
+    </ApiContext>,
+  );
+  expect(screen.getByText('Your reverse proxy’s certificate is in use')).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Download' })).not.toBeInTheDocument();
 });

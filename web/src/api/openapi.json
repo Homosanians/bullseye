@@ -7295,6 +7295,29 @@
         }
       }
     },
+    "/api/v1/network/ca.crt": {
+      "get": {
+        "tags": [
+          "Network"
+        ],
+        "operationId": "DownloadLocalCa",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/search/events": {
       "get": {
         "tags": [
@@ -11361,7 +11384,9 @@
           "trustedProxies",
           "hostnames",
           "certificateAddresses",
-          "publicUrl"
+          "publicUrl",
+          "certificate",
+          "localCa"
         ],
         "type": "object",
         "properties": {
@@ -11435,6 +11460,19 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "certificate": {
+            "type": "string"
+          },
+          "localCa": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CertificateModel"
+              }
             ]
           }
         }

@@ -363,6 +363,8 @@ export interface ApiClient {
   createShare(caseId: string, expiresIn: ShareDuration, maxViewers: number): Promise<ShareCreated>;
   revokeShare(caseId: string, shareId: string): Promise<void>;
   getNetwork(): Promise<NetworkFacts>;
+  /** The address of the server's local CA (`GET network/ca.crt`), relative like every API path: a phone downloads and installs it. */
+  localCaUrl(): string;
   checkNetwork(): Promise<{ target: string; ok: boolean; detail: string }[]>;
   getBoxTime(): Promise<BoxTime>;
   getCameraClock(cameraId: string): Promise<CameraClock>;
@@ -1047,6 +1049,9 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     getNetwork() {
       return call('GET network', null, undefined);
+    },
+    localCaUrl() {
+      return `${baseUrl}/network/ca.crt`;
     },
     async checkNetwork() {
       return (await call('POST network/check', null, undefined)).checks;

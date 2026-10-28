@@ -1529,6 +1529,13 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
           hostnames: ['bullseye.local'],
           certificateAddresses: ['192.0.2.10', 'bullseye.local'],
           publicUrl: null,
+          certificate: 'local',
+          localCa: {
+            sha256: '3F1A9C0D52E7B86A4C11F0E9D27A3B5C6D8E9F0A1B2C3D4E5F60718293A4B5C6',
+            subject: 'CN=Bullseye local CA 5e3a91c2',
+            notBefore: '2026-10-27T08:00:00Z',
+            notAfter: '2036-10-27T08:00:00Z',
+          },
         }),
       ),
 

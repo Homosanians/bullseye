@@ -29,8 +29,14 @@ public class AccessTests
     /// made for one subscription and dropped with it; the sender must be the address of the camera it was made for; the body is SOAP or XML
     /// of at most 64 KB; an unknown id, an ended one and a wrong sender get the same bytes; and the answer says nothing about the box.
     /// </remarks>
+    /// <remarks>
+    /// <c>GET network/ca.crt</c> (local CA, 2026-10-28): a phone opens it outside the app, with no session, to install the server's
+    /// local CA. It is a public certificate and nothing else (the key stays in the key directory), only over HTTPS (plain HTTP is
+    /// redirected), and 404 when the server serves the user's own certificate.
+    /// </remarks>
     private static readonly string[] Open =
     [
+        "GET api/v1/network/ca.crt",
         "GET api/v1/session",
         "POST api/v1/session",
         "POST api/v1/setup",

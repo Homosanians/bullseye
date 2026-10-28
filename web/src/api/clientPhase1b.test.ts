@@ -181,6 +181,8 @@ const NETWORK = {
   hostnames: [],
   certificateAddresses: [],
   publicUrl: null,
+  certificate: 'local',
+  localCa: null,
 };
 const CHECKS = [{ target: 'pushApple', ok: false, detail: 'No answer within 5 s.' }];
 const BOX_TIME = {
@@ -585,6 +587,7 @@ test('the events socket url is built from the base path like the live socket', (
 
 test('a case download address is relative like every API path', () => {
   expect(createApiClient().caseDownloadUrl('k 1')).toBe('api/v1/cases/k%201/download');
+  expect(createApiClient().localCaUrl()).toBe('api/v1/network/ca.crt');
 });
 
 test('the share client sends its token in a header and never in the address', async () => {
