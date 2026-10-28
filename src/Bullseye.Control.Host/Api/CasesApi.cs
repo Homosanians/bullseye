@@ -601,14 +601,16 @@ public static class CasesApi
             return Problems.Missing("The case");
         }
 
-        if (shareId is not { Length: 32 } || !shareId.All(char.IsAsciiHexDigitLower) || !links.Revoke(caseId, Convert.FromHexString(shareId), time.GetUtcNow()))
+        // The id in hex, in either letter case; it is logged as the owner sees it, in lower case.
+        if (shareId is not { Length: 32 } || !shareId.All(char.IsAsciiHexDigit) || !links.Revoke(caseId, Convert.FromHexString(shareId), time.GetUtcNow()))
         {
             return Problems.Missing("The share link");
         }
 
         UserRecord user = context.SignedInUser()!;
         ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
-        ControlLog.ShareRevoked(logger, user.Id, caseId, shareId);
+        string revoked = Convert.ToHexStringLower(Convert.FromHexString(shareId));
+        ControlLog.ShareRevoked(logger, user.Id, caseId, revoked);
         context.Record(context.Audit(AuditActions.ShareRevoked, $"{user.Name} revoked a share link of the case {found.Title}.", target: found.Title));
         return Results.NoContent();
     }

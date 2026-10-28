@@ -210,7 +210,7 @@ public sealed class SharedApiTests
         Assert.Equal(HttpStatusCode.OK, (await SendAsync(viewer, HttpMethod.Get, "shared", revoked)).Status);
         Assert.Equal(HttpStatusCode.OK, (await SendAsync(viewer, HttpMethod.Get, "shared", expiring)).Status);
 
-        (HttpStatusCode revokedStatus, _) = await CasesApiTests.SendAsync(host.Client, HttpMethod.Delete, $"cases/{caseId}/shares/{revokedId}");
+        (HttpStatusCode revokedStatus, _) = await CasesApiTests.SendAsync(host.Client, HttpMethod.Delete, $"cases/{caseId}/shares/{revokedId.ToUpperInvariant()}");
         (HttpStatusCode otherCase, _) = await CasesApiTests.SendAsync(host.Client, HttpMethod.Delete, $"cases/no-such-case/shares/{revokedId}");
         (HttpStatusCode badId, _) = await CasesApiTests.SendAsync(host.Client, HttpMethod.Delete, $"cases/{caseId}/shares/not-an-id");
         (_, _, string afterRevoke) = await SendAsync(viewer, HttpMethod.Get, "shared", revoked);
@@ -234,8 +234,8 @@ public sealed class SharedApiTests
     public async Task A_shared_clip_reaches_only_segments_that_overlap_its_window()
     {
         await using ControlHostFixture host = await HostAsync();
-        (string caseId, string[] clips) = await CaseAsync(host.Client, Clip(Gate, 0, 5));
-        (_, string[] otherClips) = await CaseAsync(host.Client, Clip(Gate, 10, 20));
+        (string caseId, string[] clips) = await CaseAsync(host.Client, Clip(Gate, 0, 5), new { cameraId = Gate, stream = "main", start = Noon.AddMinutes(10).AddSeconds(30), end = Noon.AddMinutes(13) });
+        (_, string[] otherClips) = await CaseAsync(host.Client, Clip(Gate, 20, 30));
         (_, string token, _) = await ShareAsync(host.Client, caseId);
         HttpClient viewer = host.NewBrowser(IPAddress.Parse("192.0.2.65"));
 
@@ -244,8 +244,16 @@ public sealed class SharedApiTests
         using HttpResponseMessage served = await viewer.SendAsync(inside);
         (HttpStatusCode after, _, _) = await SendAsync(viewer, HttpMethod.Get, $"shared/clips/{clips[0]}/recordings/{Ms(6)}.mp4", token);
         (HttpStatusCode between, _, _) = await SendAsync(viewer, HttpMethod.Get, $"shared/clips/{clips[0]}/recordings/{Ms(2) + 1}.mp4", token);
-        (HttpStatusCode otherCase, _, _) = await SendAsync(viewer, HttpMethod.Get, $"shared/clips/{otherClips[0]}/recordings/{Ms(12)}.mp4", token);
+        (HttpStatusCode otherCase, _, _) = await SendAsync(viewer, HttpMethod.Get, $"shared/clips/{otherClips[0]}/recordings/{Ms(22)}.mp4", token);
         (HttpStatusCode otherSegments, _, _) = await SendAsync(viewer, HttpMethod.Get, $"shared/clips/{otherClips[0]}/segments", token);
+
+        // The edges: a segment that starts at the clip's end is outside it; one that starts before the clip and runs into it is inside.
+        (HttpStatusCode atEnd, _, _) = await SendAsync(viewer, HttpMethod.Get, $"shared/clips/{clips[0]}/recordings/{Ms(5)}.mp4", token);
+        (HttpStatusCode atLaterEnd, _, _) = await SendAsync(viewer, HttpMethod.Get, $"shared/clips/{clips[1]}/recordings/{Ms(13)}.mp4", token);
+        (HttpStatusCode overlapping, _, _) = await SendAsync(viewer, HttpMethod.Get, $"shared/clips/{clips[1]}/recordings/{Ms(10)}.mp4", token);
+        (_, JsonElement edgeSegments, _) = await SendAsync(viewer, HttpMethod.Get, $"shared/clips/{clips[1]}/segments", token);
+        Assert.Equal([HttpStatusCode.NotFound, HttpStatusCode.NotFound, HttpStatusCode.OK], [atEnd, atLaterEnd, overlapping]);
+        Assert.Equal([Noon.AddMinutes(10), Noon.AddMinutes(11), Noon.AddMinutes(12)], edgeSegments.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("start").GetDateTimeOffset()));
 
         Assert.Equal(HttpStatusCode.OK, listed);
         Assert.Equal(Enumerable.Range(0, 5).Select(minute => Noon.AddMinutes(minute)), segments.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("start").GetDateTimeOffset()));
@@ -365,6 +373,40 @@ public sealed class SharedApiTests
         Assert.Contains(ownZip.Entries, entry => entry.FullName == $"clips/01-{Gate}/20261013-120000Z-main.mp4");
         using var ownManifest = new StreamReader(ownZip.GetEntry("case.json")!.Open());
         Assert.Contains($"\"cameraId\": \"{Side}\"", await ownManifest.ReadToEndAsync(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_shared_download_says_plainly_what_is_left_out_and_is_refused_when_nothing_is_left()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        (HttpClient owner, string ownerId) = await CasesApiTests.UserAsync(host, ScopedUser.ViewOnly("ownerzed", Gate, Yard), 45);
+        (string mixedCase, _) = await CaseAsync(owner, Clip(Gate, 0, 1), Clip(Yard, 10, 11));
+        (string yardCase, _) = await CaseAsync(owner, Clip(Yard, 20, 21));
+        (_, string mixed, _) = await ShareAsync(owner, mixedCase);
+        (_, string yardOnly, _) = await ShareAsync(owner, yardCase);
+        host.Services.GetRequiredService<AccountStore>().UpdateUser(ownerId, new UserChange(ViewScope: CameraScope.NoneExcept(Gate)));
+        HttpClient viewer = host.NewBrowser(IPAddress.Parse("192.0.2.74"));
+
+        (_, JsonElement mixedTicket, _) = await SendAsync(viewer, HttpMethod.Post, "shared/download", mixed);
+        using HttpResponseMessage partial = await viewer.GetAsync(mixedTicket.GetProperty("url").GetString()!);
+        (_, JsonElement yardTicket, _) = await SendAsync(viewer, HttpMethod.Post, "shared/download", yardOnly);
+        using HttpResponseMessage empty = await viewer.GetAsync(yardTicket.GetProperty("url").GetString()!);
+
+        Assert.Equal(HttpStatusCode.OK, partial.StatusCode);
+        using (var zip = new ZipArchive(new MemoryStream(await partial.Content.ReadAsByteArrayAsync()), ZipArchiveMode.Read))
+        using (var reader = new StreamReader(zip.GetEntry("README.txt")!.Open()))
+        {
+            string readme = await reader.ReadToEndAsync();
+            Assert.Contains("1 clips of this case are left out of this share.", readme, StringComparison.Ordinal);
+            Assert.DoesNotContain("you may not", readme, StringComparison.OrdinalIgnoreCase);
+        }
+
+        // Nothing the maker may still export: refused as the owner's own download is, with no empty archive.
+        (HttpStatusCode refused, JsonElement problem) = await UsersApiTests.ReadAsync(empty);
+        Assert.Equal((HttpStatusCode.Forbidden, Problems.Forbidden), (refused, Type(problem)));
+        (await owner.PostAsJsonAsync("api/v1/session", new { username = "ownerzed", password = "another-long-enough-password" })).EnsureSuccessStatusCode();
+        (HttpStatusCode ownRefused, JsonElement ownProblem) = await CasesApiTests.SendAsync(owner, HttpMethod.Get, $"cases/{yardCase}/download");
+        Assert.Equal((HttpStatusCode.Forbidden, Problems.Forbidden), (ownRefused, Type(ownProblem)));
     }
 
     [Fact]

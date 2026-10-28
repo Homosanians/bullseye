@@ -115,7 +115,7 @@ public static class CaseArchiveWriter
             }
 
             await AddTextAsync(zip, "case.json", exported, (forShare ? SharedManifestJson(@case, ordered, written, cameraName, exported) : ManifestJson(@case, ordered, written, cameraName, exported)), cancellation).ConfigureAwait(false);
-            await AddTextAsync(zip, "README.txt", exported, Readme(@case, ordered, written, cameraName, exported, time.LocalTimeZone, leftOut), cancellation).ConfigureAwait(false);
+            await AddTextAsync(zip, "README.txt", exported, Readme(@case, ordered, written, cameraName, exported, time.LocalTimeZone, leftOut, forShare), cancellation).ConfigureAwait(false);
             await zip.FinishAsync(cancellation).ConfigureAwait(false);
         }
         catch
@@ -220,7 +220,7 @@ public static class CaseArchiveWriter
         return JsonSerializer.Serialize(manifest, Json) + "\n";
     }
 
-    private static string Readme(CaseRecord @case, ClipRecord[] clips, List<string>[] files, Func<string, string> cameraName, DateTimeOffset exported, TimeZoneInfo zone, int leftOut)
+    private static string Readme(CaseRecord @case, ClipRecord[] clips, List<string>[] files, Func<string, string> cameraName, DateTimeOffset exported, TimeZoneInfo zone, int leftOut, bool forShare)
     {
         var text = new StringBuilder();
         text.Append("Case: ").Append(@case.Title).Append('\n');
@@ -233,7 +233,8 @@ public static class CaseArchiveWriter
         text.Append('\n').Append(CaseRules.RetentionCopy).Append('\n');
         if (leftOut > 0)
         {
-            text.Append('\n').Append(leftOut.ToString(CultureInfo.InvariantCulture)).Append(" clips were left out: you may not export their cameras.\n");
+            // A share's recipient is told only that some are left out, never whose scope left them out.
+            text.Append('\n').Append(leftOut.ToString(CultureInfo.InvariantCulture)).Append(forShare ? " clips of this case are left out of this share.\n" : " clips were left out: you may not export their cameras.\n");
         }
 
         for (int index = 0; index < clips.Length; index++)

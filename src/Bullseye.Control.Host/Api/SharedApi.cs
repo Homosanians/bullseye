@@ -204,6 +204,13 @@ public static class SharedApi
         }
 
         (CaseRecord found, IReadOnlyList<ClipRecord> all, ClipRecord[] clips) = served;
+
+        // As the owner's download refuses: an archive with no footage the maker may export is no download.
+        if (clips.Length == 0)
+        {
+            return Problems.Of(StatusCodes.Status403Forbidden, Problems.Forbidden, "You may not do this", "This share holds no footage that may be downloaded.");
+        }
+
         ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
         return await CasesApi.ArchiveAsync(
             context,
