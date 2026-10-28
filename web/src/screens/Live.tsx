@@ -55,6 +55,7 @@ import { GridTimelineSheet } from './live/GridTimelineSheet';
 import { LiveHeader } from './live/LiveHeader';
 import { liveLayout } from './live/phoneLayout';
 import { useLivePrefs } from './live/livePrefs';
+import { useGridScrub } from './live/gridScrub';
 
 export { liveHref, openedIn };
 
@@ -618,6 +619,23 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     }
   };
 
+  /** The cameras whose tiles are on screen now: a scrub of the grid's handle asks for their pictures only. */
+  const visibleTiles = () => {
+    const list = grid.current;
+    if (!list) return [];
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    return [...list.querySelectorAll<HTMLElement>('figure[data-device]')].flatMap((figure) => {
+      const box = figure.getBoundingClientRect();
+      const seen =
+        box.width > 0 && box.bottom > 0 && box.top < height && box.right > 0 && box.left < width;
+      const id = figure.dataset.device;
+      return seen && id ? [id] : [];
+    });
+  };
+  // While the grid's handle is dragged, each tile on screen shows its camera at the dragged moment.
+  const scrub = useGridScrub(visibleTiles);
+
   /** A moment was picked on the grid's scroller or by a step: every tile plays from there. */
   const pickGrid = (atMs: number) => {
     const target = Math.round(atMs);
@@ -1092,9 +1110,12 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
               clock={clock}
               playback={gridMode ? { time: gridPosition, at: gridAt ?? 0 } : null}
               onPlayAt={(atMs) => {
+                scrub.release(atMs);
                 pickGrid(atMs);
                 afterPick();
               }}
+              onPreview={scrub.preview}
+              onPreviewCancel={scrub.cancel}
               onLive={goLive}
               onCoverage={setGridHeld}
               zoom={zoom}
@@ -1328,6 +1349,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                       openTabIndex={stagedMode ? -1 : undefined}
                       labels={liveSettings.labels}
                       quiet={wallIdle}
+                      scrubStill={stagedMode ? null : (scrub.stills.get(device.id) ?? null)}
                       dim={liveSettings.dim}
                       fit={liveSettings.fitOf(device.id)}
                       zoomable={!stagedMode}

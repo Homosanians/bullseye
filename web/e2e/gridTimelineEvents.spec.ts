@@ -66,3 +66,91 @@ test('view options turn the grid timeline’s marks off, and leave a camera out,
   await expect(grid(page)).toBeVisible();
   await expect(marks(page)).toHaveCount(0);
 });
+
+const scale = (page: Page) => page.getByRole('slider', { name: 'Time on the scale' });
+const topOf = async (page: Page) => Number(await scale(page).getAttribute('data-top'));
+const spanOf = async (page: Page) => Number(await scale(page).getAttribute('data-span'));
+
+test('the wheel over the open picture strip moves the time as over the scale', async ({ page }) => {
+  await page.goto('./#/live/gate');
+  await expect(page.getByTestId('track').first()).toBeVisible();
+  const show = page.getByRole('button', { name: 'Show event pictures' });
+  if (await show.isVisible()) await show.click();
+  const strip = page.getByTestId('event-strip');
+  await expect(strip).toBeVisible();
+  const box = await strip.boundingBox();
+  if (!box) throw new Error('no strip');
+  const before = await topOf(page);
+
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.wheel(0, 200);
+  await expect.poll(() => topOf(page)).toBeLessThan(before);
+});
+
+test('the zoom slider changes the span the scale shows', async ({ page }) => {
+  await page.goto('./#/live/gate');
+  await expect(page.getByTestId('track').first()).toBeVisible();
+  const zoom = page.getByRole('slider', { name: 'Zoom level' });
+  await expect(zoom).toHaveAttribute('aria-valuetext', '1 h on the scale');
+  const before = await spanOf(page);
+
+  await zoom.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(() => spanOf(page)).toBe(30 * 60_000);
+  await expect(zoom).toHaveAttribute('aria-valuetext', '30 min on the scale');
+
+  // The wheel over it zooms with no Ctrl: down is out.
+  await page.mouse.move(...(await centre(page, zoom)));
+  await page.mouse.wheel(0, 120);
+  await expect.poll(() => spanOf(page)).toBeGreaterThan(before);
+
+  // A press at the track's left end is the coarsest.
+  const box = await zoom.boundingBox();
+  if (!box) throw new Error('no zoom slider');
+  await page.mouse.click(box.x + 1, box.y + box.height / 2);
+  await expect.poll(() => spanOf(page)).toBe(24 * 60 * 60_000);
+});
+
+async function centre(page: Page, locator: ReturnType<Page['locator']>): Promise<[number, number]> {
+  const box = await locator.boundingBox();
+  if (!box) throw new Error('no box');
+  return [box.x + box.width / 2, box.y + box.height / 2];
+}
+
+test('the playhead scrolled out of view shows a pill at its edge, and the pill brings it back', async ({
+  page,
+}) => {
+  await page.goto('./#/live/gate');
+  await expect(page.getByTestId('track').first()).toBeVisible();
+  const [x, y] = await centre(page, scale(page));
+  await page.mouse.move(x, y);
+  // Far into the past: the live playhead is above.
+  await page.mouse.wheel(0, 2000);
+  const away = page.getByRole('button', { name: /^Playhead at .+, above\. Go to playhead$/ });
+  await expect(away).toBeVisible();
+  await expect(page.getByTestId('playhead')).toHaveCount(0);
+
+  await away.click();
+  await expect(away).toHaveCount(0);
+  await expect(page.getByTestId('playhead')).toBeVisible();
+});
+
+test('dragging the grid’s handle shows each tile on screen at the dragged moment, and the release seeks', async ({
+  page,
+}) => {
+  await page.goto('./#/live');
+  await expect(tiles(page).first()).toBeVisible();
+  const handle = page.getByTestId('playhead');
+  await expect(handle).toBeVisible();
+  const box = await handle.boundingBox();
+  if (!box) throw new Error('no handle');
+
+  await page.mouse.move(box.x + box.width / 2, box.y + 1);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y + 200, { steps: 8 });
+  await expect(page.getByTestId('scrub-still').first()).toBeVisible();
+  // The handle's own pill says the dragged time.
+  await expect(handle).toContainText(/\d{1,2}:\d{2}/);
+  await page.mouse.up();
+  await expect(page).toHaveURL(/#\/live\?at=\d+$/);
+});

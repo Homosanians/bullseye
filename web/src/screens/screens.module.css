@@ -1821,9 +1821,19 @@ a.cardStorage:hover {
   display: block;
 }
 
+/* The grid's scrub preview: the camera at the dragged moment, over every picture of the tile. */
+.tileScrubStill {
+  z-index: 2;
+}
+
 /* A frame held over a picture that is not live is dimmed like the picture (see .tileVideo above). */
 .tile:not([data-state='playing']) .stageHold {
   filter: brightness(0.35);
+}
+
+/* The scrub preview is the picture asked for: never dimmed while the tile seeks beneath it. */
+.tile .stageHold.tileScrubStill {
+  filter: none;
 }
 
 /*

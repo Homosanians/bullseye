@@ -58,6 +58,11 @@ export const STAGE_QUIET_MS = 1000;
 
 export interface LiveTileProps {
   deviceId: string;
+  /**
+   * The grid's scrub preview: the camera's picture at the moment the grid's handle is dragged to
+   * (a still's object URL), over the tile's own picture; null or absent otherwise.
+   */
+  scrubStill?: string | null;
   name: string;
   stream: StreamRole;
   /** Another socket address than the device's live stream: an adoption's preview. */
@@ -499,6 +504,7 @@ interface Note {
  */
 export function LiveTile({
   deviceId,
+  scrubStill = null,
   name,
   stream,
   url,
@@ -1218,6 +1224,16 @@ export function LiveTile({
               ref={leaving}
               className={styles.stageHold}
               data-held={leavingShown ? '' : undefined}
+              aria-hidden="true"
+            />
+          )}
+          {scrubStill !== null && (
+            <img
+              className={`${styles.stageHold} ${styles.tileScrubStill}`}
+              data-held=""
+              data-testid="scrub-still"
+              src={scrubStill}
+              alt=""
               aria-hidden="true"
             />
           )}

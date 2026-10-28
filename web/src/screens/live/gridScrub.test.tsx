@@ -1,0 +1,146 @@
+import { act, renderHook } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { createApiClient } from '../../api/client';
+import { ApiContext } from '../../api/context';
+import { createMockControlPlane } from '../../api/mock';
+import { StillLoaderContext, type StillLoader, type StillResult } from '../../search/stills';
+import { SCRUB_EVERY_MS, SCRUB_HOLD_MS, useGridScrub } from './gridScrub';
+
+/*
+ * The grid's scrub preview: the dragged moment's pictures of the tiles on screen, through the
+ * app's one still loader, about four moments a second, the stale ones cancelled.
+ */
+
+const NOW = Date.parse('2026-10-13T12:00:00Z');
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(NOW);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+interface Asked {
+  url: string;
+  signal: AbortSignal;
+  answer: (result: StillResult) => void;
+}
+
+function setup(visible: string[] = ['gate', 'yard']) {
+  const asked: Asked[] = [];
+  const loader = {
+    load: (url: string, signal: AbortSignal) =>
+      new Promise<StillResult>((resolve) => {
+        asked.push({ url, signal, answer: resolve });
+      }),
+  } as unknown as StillLoader;
+  const api = createApiClient({ fetch: createMockControlPlane(NOW).fetch });
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <ApiContext value={api}>
+      <StillLoaderContext value={loader}>{children}</StillLoaderContext>
+    </ApiContext>
+  );
+  const view = renderHook(() => useGridScrub(() => visible), { wrapper });
+  return { ...view, asked, at: (ms: number) => `at=${String(ms)}` };
+}
+
+const picture = (url: string): StillResult => ({ kind: 'picture', url, keyframeAt: null });
+
+test('a drag asks for the pictures of the tiles on screen only, about four moments a second', () => {
+  const { result, asked, at } = setup(['gate']);
+  act(() => {
+    result.current.preview(NOW - 60_000);
+    vi.advanceTimersByTime(0);
+  });
+  expect(asked.map((one) => one.url)).toEqual([
+    expect.stringMatching(new RegExp(`devices/gate/footage/still\\?${at(NOW - 60_000)}`)),
+  ]);
+  // Moves within a quarter second wait, and only the last of them is asked for.
+  act(() => {
+    result.current.preview(NOW - 50_000);
+    result.current.preview(NOW - 40_000);
+    vi.advanceTimersByTime(SCRUB_EVERY_MS - 1);
+  });
+  expect(asked).toHaveLength(1);
+  act(() => {
+    vi.advanceTimersByTime(1);
+  });
+  expect(asked).toHaveLength(2);
+  expect(asked[1]?.url).toContain(at(NOW - 40_000));
+});
+
+test('a newer moment cancels the pictures still on their way, and a picture shows on its tile', async () => {
+  const { result, asked } = setup();
+  act(() => {
+    result.current.preview(NOW - 60_000);
+    vi.advanceTimersByTime(0);
+  });
+  expect(asked).toHaveLength(2);
+  act(() => {
+    result.current.preview(NOW - 30_000);
+    vi.advanceTimersByTime(SCRUB_EVERY_MS);
+  });
+  expect(asked.slice(0, 2).every((one) => one.signal.aborted)).toBe(true);
+  expect(asked.slice(2).some((one) => one.signal.aborted)).toBe(false);
+
+  await act(async () => {
+    asked[2]?.answer(picture('blob:gate'));
+    await Promise.resolve();
+  });
+  expect(result.current.stills.get('gate')).toBe('blob:gate');
+  expect(result.current.stills.has('yard')).toBe(false);
+});
+
+test('the release asks for the final moment and its pictures go once they land', async () => {
+  const { result, asked, at } = setup(['gate']);
+  act(() => {
+    result.current.preview(NOW - 60_000);
+    vi.advanceTimersByTime(0);
+  });
+  act(() => {
+    result.current.preview(NOW - 20_000);
+    result.current.release(NOW - 10_000);
+  });
+  // No wait for the throttle: the released moment is asked at once, and the one before is cancelled.
+  expect(asked.at(-1)?.url).toContain(at(NOW - 10_000));
+  expect(asked[0]?.signal.aborted).toBe(true);
+  act(() => {
+    vi.advanceTimersByTime(SCRUB_EVERY_MS);
+  });
+  expect(asked.some((one) => one.url.includes(at(NOW - 20_000)))).toBe(false);
+
+  await act(async () => {
+    asked.at(-1)?.answer(picture('blob:final'));
+    await Promise.resolve();
+  });
+  expect(result.current.stills.size).toBe(0);
+});
+
+test('the pictures of the release go after a while even when they never land', () => {
+  const { result } = setup(['gate']);
+  act(() => {
+    result.current.preview(NOW - 60_000);
+    vi.advanceTimersByTime(0);
+    result.current.release(NOW - 10_000);
+  });
+  act(() => {
+    vi.advanceTimersByTime(SCRUB_HOLD_MS);
+  });
+  expect(result.current.stills.size).toBe(0);
+});
+
+test('a cancelled drag lets go of what is on its way and asks for nothing more', () => {
+  const { result, asked } = setup(['gate']);
+  act(() => {
+    result.current.preview(NOW - 60_000);
+    vi.advanceTimersByTime(0);
+    result.current.preview(NOW - 50_000);
+    result.current.cancel();
+    vi.advanceTimersByTime(SCRUB_EVERY_MS);
+  });
+  expect(asked).toHaveLength(1);
+  expect(asked[0]?.signal.aborted).toBe(true);
+});

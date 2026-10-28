@@ -1,0 +1,137 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useApi } from '../../api/context';
+import { useStillLoader } from '../../search/stills';
+
+/*
+ * The grid's scrub preview: while the handle of the grid's timeline is
+ * dragged, each tile on screen shows its camera's picture at the dragged moment, from the stills
+ * API through the app's one StillLoader (at most `STILLS_IN_FLIGHT` asked at once). A moment is
+ * asked about four times a second at most; a newer one cancels what is still on its way. On the
+ * release the final moment is asked for and the tiles seek as before; its pictures stay until
+ * they land (or `SCRUB_HOLD_MS` passes), so the tiles do not flash back to the old moment.
+ */
+
+/** The least time between two moments asked for while the handle moves: about four a second. */
+export const SCRUB_EVERY_MS = 250;
+/** The longest the pictures of the released moment stay over the tiles while they seek. */
+export const SCRUB_HOLD_MS = 2000;
+
+export interface GridScrub {
+  /** Each camera's picture at the moment shown, by camera id; empty while nothing is scrubbed. */
+  stills: ReadonlyMap<string, string>;
+  /** The handle is at this moment (a drag). */
+  preview: (atMs: number) => void;
+  /** The handle was let go at this moment: the final one is asked for, and the tiles seek. */
+  release: (atMs: number) => void;
+  /** The drag ended without a seek: the pictures go. */
+  cancel: () => void;
+}
+
+const NONE: ReadonlyMap<string, string> = new Map();
+
+/** `visible` names the cameras whose tiles are on screen now: only they are asked about. */
+export function useGridScrub(visible: () => readonly string[]): GridScrub {
+  const api = useApi();
+  const loader = useStillLoader();
+  const [stills, setStills] = useState<ReadonlyMap<string, string>>(NONE);
+  const pending = useRef<number | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hold = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastAsked = useRef(-Infinity);
+  const asking = useRef<AbortController | null>(null);
+  const scrubbing = useRef(false);
+  const latest = useRef({ visible });
+  useEffect(() => {
+    latest.current = { visible };
+  });
+
+  const clearTimers = () => {
+    if (timer.current !== null) clearTimeout(timer.current);
+    timer.current = null;
+    if (hold.current !== null) clearTimeout(hold.current);
+    hold.current = null;
+  };
+
+  /** Asks every visible tile's camera for its picture at `atMs`; what was still on its way is cancelled. */
+  const ask = useCallback(
+    (atMs: number, final: boolean) => {
+      asking.current?.abort();
+      const controller = new AbortController();
+      asking.current = controller;
+      lastAsked.current = Date.now();
+      const ids = latest.current.visible();
+      let left = ids.length;
+      const landed = () => {
+        left -= 1;
+        if (final && left <= 0 && asking.current === controller) {
+          // The released moment is drawn: the tiles have their own picture of it by now.
+          if (hold.current !== null) clearTimeout(hold.current);
+          hold.current = null;
+          setStills(NONE);
+        }
+      };
+      for (const id of ids) {
+        void loader.load(api.footageStillUrl(id, atMs), controller.signal).then((result) => {
+          if (controller.signal.aborted) return;
+          if (result.kind === 'picture') {
+            setStills((last) => new Map(last).set(id, result.url));
+          }
+          landed();
+        });
+      }
+      if (final && ids.length === 0) setStills(NONE);
+    },
+    [api, loader],
+  );
+
+  const preview = useCallback(
+    (atMs: number) => {
+      scrubbing.current = true;
+      pending.current = atMs;
+      if (timer.current !== null) return;
+      const wait = Math.max(0, lastAsked.current + SCRUB_EVERY_MS - Date.now());
+      timer.current = setTimeout(() => {
+        timer.current = null;
+        if (pending.current !== null && scrubbing.current) ask(pending.current, false);
+      }, wait);
+    },
+    [ask],
+  );
+
+  const release = useCallback(
+    (atMs: number) => {
+      if (!scrubbing.current) return;
+      scrubbing.current = false;
+      clearTimers();
+      pending.current = null;
+      ask(atMs, true);
+      hold.current = setTimeout(() => {
+        hold.current = null;
+        asking.current?.abort();
+        setStills(NONE);
+      }, SCRUB_HOLD_MS);
+    },
+    [ask],
+  );
+
+  const cancel = useCallback(() => {
+    scrubbing.current = false;
+    clearTimers();
+    pending.current = null;
+    asking.current?.abort();
+    asking.current = null;
+    setStills(NONE);
+  }, []);
+
+  // Leaving the grid lets go of what is on its way.
+  useEffect(
+    () => () => {
+      if (timer.current !== null) clearTimeout(timer.current);
+      if (hold.current !== null) clearTimeout(hold.current);
+      asking.current?.abort();
+    },
+    [],
+  );
+
+  return { stills, preview, release, cancel };
+}
