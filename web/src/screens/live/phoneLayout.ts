@@ -17,14 +17,18 @@ export interface LiveLayout {
   stageScroller: 'vertical' | 'horizontal';
   /**
    * The grid's scroller: a column beside the pictures (wide), a row above them (an upright
-   * tablet, a phone held sideways), or hidden in a sheet a button opens (a phone held upright).
+   * tablet, a phone held sideways), or out of sight on a phone held upright, where the grid is
+   * today's Alerts and the cameras. Out of sight it stays mounted: the
+   * grid's Playback reads the footage it loads.
    */
-  gridScroller: 'column' | 'row' | 'sheet';
+  gridScroller: 'column' | 'row' | 'hidden';
   /**
    * The event pictures beside the standing scale are open until this browser closes them: on a
    * phone held upright the scale has the width for them, and they are the point of it.
    */
   picturesByDefault: boolean;
+  /** Over the grid of a phone held upright: today's Alert counts and the strip of recent Alerts. */
+  alerts: boolean;
 }
 
 export function liveLayout({ phoneUpright, stacked, landscape }: LiveLayoutInput): LiveLayout {
@@ -32,7 +36,8 @@ export function liveLayout({ phoneUpright, stacked, landscape }: LiveLayoutInput
   const upright = phoneUpright && !landscape;
   return {
     stageScroller: upright ? 'vertical' : stacked || landscape ? 'horizontal' : 'vertical',
-    gridScroller: upright ? 'sheet' : stacked || landscape ? 'row' : 'column',
+    gridScroller: upright ? 'hidden' : stacked || landscape ? 'row' : 'column',
     picturesByDefault: upright,
+    alerts: upright,
   };
 }

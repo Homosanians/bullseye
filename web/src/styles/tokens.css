@@ -144,6 +144,7 @@
   --size-strip-tile: 160px;               /* one thumbnail in it, and a tablet grid tile's least width */
   --size-phone-strip: 72px;               /* the camera strip on top of the one-camera view on a phone held upright */
   --size-phone-strip-tile: 128px;         /* one camera in it: 16:9 of the strip's height */
+  --size-alert-picture: 128px;            /* one Alert's picture in the strip over the Live grid of a phone held upright */
   --shell-bottom: 0px;                    /* what the bar takes of the screen area: 0 where there is a rail */
   --size-control: 32px;                   /* inputs, buttons, selects, segmented controls, nav items */
   --size-control-sm: 28px;                /* selected pill inside a segmented track; compact button (estimate) */

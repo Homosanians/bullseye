@@ -51,7 +51,8 @@ import { KeepRanking } from '../video/keepRanking';
 import { ViewOptions } from './ViewOptions';
 import { useZoneClock } from './useZoneClock';
 import { autoColumns, pageColumns, type ColumnsChoice } from './live/layout';
-import { GridTimelineSheet } from './live/GridTimelineSheet';
+import { GridTimelineDock } from './live/GridTimelineDock';
+import { PhoneAlerts } from './live/PhoneAlerts';
 import { LiveHeader } from './live/LiveHeader';
 import { liveLayout } from './live/phoneLayout';
 import { useLivePrefs } from './live/livePrefs';
@@ -394,6 +395,18 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
         load.devices.find((device) => device.id === cameraId)?.name ?? cameraId,
     };
   }, [load, timelineEvents, eventsHidden]);
+  // The phone's Alerts over the grid count every camera of the grid, whatever the timeline's marks.
+  const alertCameraIds = useMemo(
+    () => (load.status === 'ready' ? load.devices.map((device) => device.id) : []),
+    [load],
+  );
+  const nameOfCamera = useCallback(
+    (cameraId: string) =>
+      (load.status === 'ready'
+        ? load.devices.find((device) => device.id === cameraId)?.name
+        : null) ?? cameraId,
+    [load],
+  );
   const timelineCameras = useMemo(
     () =>
       load.status === 'ready'
@@ -1104,43 +1117,37 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
         // The same scroller as the one-camera view, for all the cameras: its track is where at
         // least one of them has footage, and a past time picked on it plays every tile. On the
         // left, between the cards and the pictures, as the one-camera view has it (the
-        // thumbnails, the time, the picture; Task 78); above the pictures on an upright tablet, and
-        // in a sheet a button opens on a phone held upright.
-        <GridTimelineSheet sheet={layout.gridScroller === 'sheet'}>
-          {(afterPick) => (
-            <TimeScroller
-              deviceId="all-cameras"
-              cameras={gridCameras}
-              clock={clock}
-              playback={gridMode ? { time: gridPosition, at: gridAt ?? 0 } : null}
-              onPlayAt={(atMs) => {
-                scrub.release(atMs);
-                pickGrid(atMs);
-                afterPick();
-              }}
-              onPreview={scrub.preview}
-              onPreviewCancel={scrub.cancel}
-              onLive={() => {
-                // A drag let go at live seeks nothing: its stills go with it.
-                scrub.cancel();
-                goLive();
-              }}
-              onCoverage={setGridHeld}
-              zoom={zoom}
-              onZoom={setZoom}
-              horizontal={layout.gridScroller !== 'column'}
-              gridMarks={
-                gridMarks && {
-                  ...gridMarks,
-                  onOpen: (cameraId, atMs) => {
-                    afterPick();
-                    openAtEvent(cameraId, atMs);
-                  },
-                }
-              }
-            />
-          )}
-        </GridTimelineSheet>
+        // thumbnails, the time, the picture; Task 78); above the pictures on an upright tablet. A
+        // phone held upright keeps it out of sight (live/GridTimelineDock.tsx), with no marks of
+        // its own: the Alerts are over the list there.
+        <GridTimelineDock mode={layout.gridScroller}>
+          <TimeScroller
+            deviceId="all-cameras"
+            cameras={gridCameras}
+            clock={clock}
+            playback={gridMode ? { time: gridPosition, at: gridAt ?? 0 } : null}
+            onPlayAt={(atMs) => {
+              scrub.release(atMs);
+              pickGrid(atMs);
+            }}
+            onPreview={scrub.preview}
+            onPreviewCancel={scrub.cancel}
+            onLive={() => {
+              // A drag let go at live seeks nothing: its stills go with it.
+              scrub.cancel();
+              goLive();
+            }}
+            onCoverage={setGridHeld}
+            zoom={zoom}
+            onZoom={setZoom}
+            horizontal={layout.gridScroller !== 'column'}
+            gridMarks={
+              layout.gridScroller !== 'hidden' && gridMarks
+                ? { ...gridMarks, onOpen: openAtEvent }
+                : null
+            }
+          />
+        </GridTimelineDock>
       )}
       <div className={styles.liveMain} data-live-main="">
         {/* Always mounted, so that its text is a change a screen reader announces. */}
@@ -1215,6 +1222,21 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
           >
             <Icon icon={Minimize} />
           </button>
+        )}
+        {layout.alerts && !stagedMode && !wallOn && devices.length > 0 && (
+          // A phone held upright: today's Alerts over the cameras, then the
+          // cameras under their count.
+          <>
+            <PhoneAlerts
+              cameraIds={alertCameraIds}
+              nameOf={nameOfCamera}
+              clock={clock}
+              onOpen={openAtEvent}
+            />
+            <h2 className={styles.camerasLabel}>
+              Cameras <span className={styles.camerasCount}>{devices.length}</span>
+            </h2>
+          </>
         )}
         {devices.length > 0 && (
           <LiveGridContext value={shared}>
@@ -1487,7 +1509,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
               announce={shared.announce}
               fallbackAt={gridAt}
               onLive={goLive}
-              liveButton={layout.gridScroller === 'sheet'}
+              liveButton={layout.gridScroller === 'hidden'}
             />
           </div>
         )}

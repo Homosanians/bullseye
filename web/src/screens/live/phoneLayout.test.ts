@@ -1,17 +1,17 @@
 import { afterEach, expect, test } from 'vitest';
 import { readStripOpen, writeStripOpen } from '../timeline/stripOpen';
-import { swipeCloses, SWIPE_CLOSE_PX } from './GridTimelineSheet';
 import { liveLayout } from './phoneLayout';
 
 afterEach(() => {
   window.localStorage.clear();
 });
 
-test('a phone held upright stands the one-camera scroller up and hides the grid scroller in a sheet', () => {
+test('a phone held upright stands the one-camera scroller up, hides the grid scroller and shows the Alerts', () => {
   expect(liveLayout({ phoneUpright: true, stacked: true, landscape: false })).toEqual({
     stageScroller: 'vertical',
-    gridScroller: 'sheet',
+    gridScroller: 'hidden',
     picturesByDefault: true,
+    alerts: true,
   });
 });
 
@@ -20,6 +20,7 @@ test('an upright tablet keeps the scrollers on their side, as before', () => {
     stageScroller: 'horizontal',
     gridScroller: 'row',
     picturesByDefault: false,
+    alerts: false,
   });
 });
 
@@ -29,6 +30,7 @@ test('a phone held sideways keeps the scrollers on their side, even a small one 
       stageScroller: 'horizontal',
       gridScroller: 'row',
       picturesByDefault: false,
+      alerts: false,
     });
   }
 });
@@ -38,6 +40,7 @@ test('a desktop keeps the standing scroller and the grid column', () => {
     stageScroller: 'vertical',
     gridScroller: 'column',
     picturesByDefault: false,
+    alerts: false,
   });
 });
 
@@ -48,10 +51,4 @@ test('the event pictures follow the layout until the browser chooses, and then t
   expect(readStripOpen(true)).toBe(false);
   writeStripOpen(true);
   expect(readStripOpen(false)).toBe(true);
-});
-
-test('a swipe down the sheet closes it only past the threshold', () => {
-  expect(swipeCloses(100, 100 + SWIPE_CLOSE_PX)).toBe(true);
-  expect(swipeCloses(100, 100 + SWIPE_CLOSE_PX - 1)).toBe(false);
-  expect(swipeCloses(300, 100)).toBe(false);
 });

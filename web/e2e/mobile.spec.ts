@@ -64,8 +64,8 @@ test('every item of the bottom bar goes where it says, and More holds the rest',
 
   await bar(page).getByRole('link', { name: 'Recordings' }).click();
   await expect(page).toHaveURL(/#\/live\?at=\d+$/);
-  // The grid in Playback: on a phone held upright its scroller waits behind the Timeline button.
-  await expect(page.getByRole('button', { name: 'Timeline' })).toBeVisible();
+  // The grid in Playback: on a phone held upright its bar has Back to live.
+  await expect(page.getByRole('toolbar', { name: 'Controls of all cameras' })).toBeVisible();
   // The bar shows Recordings, not Live, while the view plays a recording.
   await expect(bar(page).getByRole('link', { name: 'Recordings' })).toHaveAttribute(
     'aria-current',
@@ -594,17 +594,13 @@ test('in Playback a long press on a step or the speed opens its menu above, and 
   await expect(bar.getByRole('button', { name: 'Playback speed, 8×' })).toBeVisible();
 });
 
-test('the grid in Playback is one column, its scroller on its side in the Timeline sheet, and the tiles off screen are paused', async ({
+test('the grid in Playback is one column, and the tiles off screen are paused', async ({
   page,
 }) => {
   await page.goto(`./#/live?at=${Date.now() - 3 * 3_600_000}`);
   const tiles = page.locator('ul[aria-label="Cameras"] figure[data-device]');
   await expect(tiles.first()).toHaveAttribute('data-mode', 'playback');
   const scroller = page.getByRole('region', { name: 'Time' });
-  await expect(scroller).toBeHidden();
-  await page.getByRole('button', { name: 'Timeline' }).tap();
-  await expect(scroller).toHaveAttribute('data-horizontal', '');
-  await page.getByRole('button', { name: 'Close' }).tap();
   await expect(scroller).toBeHidden();
   await expect(page.getByRole('toolbar', { name: 'Controls of all cameras' })).toBeAttached();
 
