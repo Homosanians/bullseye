@@ -3364,6 +3364,10 @@ a.cardStorage:hover {
     justify-content: space-evenly;
   }
 
+  .liveGridPage[data-phone-grid] .gridBar .stageBarEnd {
+    margin-left: 0;
+  }
+
   .liveGridPage[data-phone-grid] .gridBar .stageTime {
     position: absolute;
     width: 1px;
