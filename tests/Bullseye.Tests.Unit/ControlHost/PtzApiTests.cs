@@ -899,6 +899,18 @@ public class PtzApiTests
     }
 
     [Fact]
+    public async Task A_camera_that_takes_only_whole_second_timeouts_is_found_to_move_and_keeps_its_controls()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzWholeSecondTimeouts);
+
+        JsonElement tested = await SelfTestAsync(rig);
+
+        JsonElement caps = tested.GetProperty("capabilities");
+        Assert.True(caps.GetProperty("canMove").GetBoolean());
+        Assert.True(caps.GetProperty("canReportPosition").GetBoolean());
+    }
+
+    [Fact]
     public async Task A_camera_with_a_fixed_home_goes_there_and_does_not_offer_to_set_it()
     {
         await using Rig rig = await RigAsync(SimulatedCamera.PtzFixedHome);
