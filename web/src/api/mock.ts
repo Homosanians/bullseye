@@ -423,7 +423,8 @@ function clipResponse(deviceId: string, target: string): Response {
     status: 200,
     headers: {
       'Content-Type': 'video/mp4',
-      'Content-Disposition': `attachment; filename="${deviceId}-${at}.mp4"`,
+      // As the server names it: a clip of the sub stream says so.
+      'Content-Disposition': `attachment; filename="${deviceId}-${at}${query.get('stream') === 'sub' ? '-sub' : ''}.mp4"`,
     },
   });
 }

@@ -51,7 +51,15 @@
 
 .actions {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: var(--space-2);
+  min-width: 0;
+}
+
+/* The wrapper of Export, whose tooltip shows while the button is disabled. */
+.tip {
+  display: inline-flex;
 }
 
 /* Over the bar's top edge, at its start: a small pill, only while there is something to say. */

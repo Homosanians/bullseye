@@ -1,11 +1,11 @@
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { formatClock } from '../../time/boxTime';
 import type { Span } from '../../video/playbackSchedule';
-import { fractionOf, sliderTarget, timeAtFraction, type ClipWindow } from './clipWindow';
+import { fractionOf, sliderTarget, timeAtFraction, type PlayWindow } from './clipWindow';
 import styles from './search.module.css';
 
 export interface ScrubBarProps {
-  clip: ClipWindow;
+  clip: PlayWindow;
   /** The moment the picture is at, or the one being dragged to. */
   valueMs: number;
   /** The parts of the window with no footage. */
@@ -67,8 +67,8 @@ export function ScrubBar({
   };
 
   const value = fractionOf(clip, valueMs);
-  const eventFrom = fractionOf(clip, clip.eventStartMs);
-  const eventTo = fractionOf(clip, clip.eventEndMs);
+  const eventFrom = clip.span === null ? 0 : fractionOf(clip, clip.span.startMs);
+  const eventTo = clip.span === null ? 0 : fractionOf(clip, clip.span.endMs);
   const clock = (ms: number) => formatClock(ms, { seconds: true });
 
   return (
@@ -112,10 +112,12 @@ export function ScrubBar({
             }}
           />
         ))}
-        <span
-          className={styles.scrubEvent}
-          style={{ left: pct(eventFrom), width: pct(Math.max(0, eventTo - eventFrom)) }}
-        />
+        {clip.span !== null && (
+          <span
+            className={styles.scrubEvent}
+            style={{ left: pct(eventFrom), width: pct(Math.max(0, eventTo - eventFrom)) }}
+          />
+        )}
         <span className={styles.scrubPlayed} style={{ width: pct(value) }} />
       </div>
       <span className={styles.scrubHandle} style={{ left: pct(value) }} aria-hidden="true" />
