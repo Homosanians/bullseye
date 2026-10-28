@@ -348,6 +348,8 @@ button.rowBody:focus-visible {
 }
 
 .card {
+  /* Positioned, so that the card whose picture is grown can go over the others. */
+  position: relative;
   min-width: 0;
 }
 
@@ -411,6 +413,90 @@ button.cardBody:focus-visible {
 .cardPicture {
   position: relative;
   display: block;
+}
+
+/*
+ * A result's picture under the pointer, or with the focus on its result, grows to be looked at
+ * closely, over its neighbours, and shrinks back when they leave; the same as a picture of the
+ * timeline's strip. A card's picture grows by `--scale-result-grow` (a card is already large),
+ * with its kind, confidence and time chip on it: they stay where they are on the picture and grow
+ * with it, still legible. A row's small picture grows by `--scale-picture-grow`. Only a picture
+ * grows, never a waiting slot or a box with no picture.
+ *
+ * The list scrolls, and a grown picture must neither be cut off by its edges nor make it scroll.
+ * The columns of the grid follow its width, so no rule can tell an edge card. Instead, as the
+ * pointer comes in or the focus does, `fitGrowth` sets the picture's `transform-origin` so that
+ * it grows away from the edge it is near and stays inside the list's visible box, and
+ * `--grow-fit`, a smaller scale, when that box cannot hold the full size. Its result goes over
+ * the others (above the sticky day heading, like a popover; below a row's More menu). A tap on a
+ * touch screen does not leave it grown: the hover is only where there is one.
+ */
+.rowBody .rowPicture[data-still='picture'] {
+  --grow: var(--scale-picture-grow);
+}
+
+.cardPicture:has([data-still='picture']) {
+  --grow: var(--scale-result-grow);
+}
+
+.rowBody .rowPicture[data-still='picture'],
+.cardPicture:has([data-still='picture']) {
+  border-radius: var(--radius-control);
+  transition:
+    transform var(--motion-hover-grow) ease,
+    box-shadow var(--motion-hover-grow) ease;
+}
+
+/*
+ * A result stays raised while its picture shrinks back: it drops its stacking only once the
+ * shrink is over, so the shrinking picture is not covered by the results after it.
+ */
+.row,
+.card {
+  transition: z-index 0s linear var(--motion-hover-grow);
+}
+
+.row:has(.rowPicture[data-still='picture']:hover),
+.card:has(button.cardBody:hover [data-still='picture']),
+.row:has(button.rowBody:focus-visible [data-still='picture']),
+.card:has(button.cardBody:focus-visible [data-still='picture']) {
+  transition-delay: 0s;
+}
+
+@media (hover: hover) {
+  .rowBody .rowPicture[data-still='picture']:hover,
+  button.cardBody:hover .cardPicture:has([data-still='picture']) {
+    box-shadow: var(--shadow-popover);
+    transform: scale(var(--grow-fit, var(--grow)));
+  }
+
+  .row:has(.rowPicture[data-still='picture']:hover),
+  .card:has(button.cardBody:hover [data-still='picture']) {
+    z-index: 3;
+  }
+}
+
+/* The grown picture covers its result's focus ring: it takes the ring. */
+button.rowBody:focus-visible .rowPicture[data-still='picture'],
+button.cardBody:focus-visible .cardPicture:has([data-still='picture']) {
+  box-shadow: var(--shadow-popover);
+  outline: 2px solid var(--color-focus-ring);
+  transform: scale(var(--grow-fit, var(--grow)));
+}
+
+.row:has(button.rowBody:focus-visible [data-still='picture']),
+.card:has(button.cardBody:focus-visible [data-still='picture']) {
+  z-index: 3;
+}
+
+/* No motion asked for: the picture is at its size in one step. */
+@media (prefers-reduced-motion: reduce) {
+  .rowBody .rowPicture[data-still='picture'],
+  .cardPicture:has([data-still='picture']),
+  .row,
+  .card {
+    transition: none;
+  }
 }
 
 .cardNoPicture {
