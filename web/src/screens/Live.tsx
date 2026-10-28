@@ -106,12 +106,17 @@ export function gridColumns(input: {
   viewportWidth: number;
   gridWidth: number | null;
   landscapePhone: boolean;
+  /** A phone held upright with the grid's standing scale: the cameras are a compact block. */
+  phoneBlock?: boolean;
   gap: number;
 }): number {
-  const { gridWidth, viewportWidth, ...rest } = input;
+  const { gridWidth, viewportWidth, phoneBlock = false, ...rest } = input;
   // A phone held sideways shows two on Auto, as it always did, whatever its box: beside the rail,
-  // the cards and the scroller it is narrow until L11 lays it out again.
-  if (rest.landscapePhone && rest.choice === 'auto') return Math.max(1, Math.min(2, rest.count));
+  // the cards and the scroller it is narrow until L11 lays it out again. A phone held upright
+  // shows two small tiles on Auto over the grid's standing scale.
+  if ((rest.landscapePhone || phoneBlock) && rest.choice === 'auto') {
+    return Math.max(1, Math.min(2, rest.count));
+  }
   return autoColumns({
     ...rest,
     viewportWidth,
@@ -645,6 +650,8 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
           : [],
       ),
       { width: window.innerWidth, height: window.innerHeight },
+      // The list's own box: on a phone the block of cameras scrolls inside it.
+      grid.current?.getBoundingClientRect(),
     );
   };
   // While the grid's handle is dragged, each tile on screen shows its camera at the dragged
@@ -945,7 +952,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     otherStrip,
   });
   // The phone's Live reads the grid's Alerts once: today's, over the cameras,
-  // and the docked timeline's marks from the same reading, over today and the time it shows.
+  // and the standing grid timeline's pictures from the same reading, over today and the time it shows.
   const alertsShown = layout.alerts && !stagedMode && devices.length > 0;
   const alertNow = useNow(TODAY_TICK_MS);
   const todayFromMs = clock.day(alertNow).fromMs;
@@ -955,11 +962,14 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     const minute = Math.floor(fromMs / 60_000) * 60_000;
     setShownFromMs((was) => (was === minute ? was : minute));
   }, []);
-  const docked = alertsShown && layout.gridScroller === 'docked';
+  // The grid's standing scale on a phone held upright (live/phoneLayout.ts): the cameras are a
+  // compact block over it, and its pictures are the Alerts of the same reading.
+  const phoneGrid = !stagedMode && layout.gridScroller === 'phoneVertical';
+  const shareAlerts = alertsShown && phoneGrid;
   const alertMarks = useGridEventMarks(
     alertCameraIds,
     alertsShown,
-    docked && shownFromMs !== null ? Math.min(todayFromMs, shownFromMs) : todayFromMs,
+    shareAlerts && shownFromMs !== null ? Math.min(todayFromMs, shownFromMs) : todayFromMs,
     alertNow,
   );
   const page = useRef<HTMLDivElement>(null);
@@ -984,6 +994,17 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   // asked for while one camera is large, so that it goes back to the grid, not out of full screen.
   const wall = useWallFullscreen(page, stagedMode);
   const wallOn = wall.active;
+  // The phone's compact block over the grid's standing scale: not on the full screen wall, which
+  // keeps its own layout. Above the block nothing but the cameras: "System status" is in the
+  // header's "⋯" and opens in a sheet, and the "Cameras N" heading is read out, not shown.
+  const phoneBlock = phoneGrid && devices.length > 0 && !wallOn;
+  const [statusSheet, setStatusSheet] = useState(false);
+  const closeStatusSheet = useCallback(() => {
+    setStatusSheet(false);
+  }, []);
+  const openStatusSheet = useCallback(() => {
+    setStatusSheet(true);
+  }, []);
   const enterButton = useRef<HTMLButtonElement>(null);
   const wallScroll = useRef<number | null>(null);
   // Nothing moved for 3 s: the pointer, the hover-only overlays and the exit button step aside.
@@ -1080,6 +1101,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     viewportWidth,
     gridWidth,
     landscapePhone: landscape,
+    phoneBlock,
     gap: tileGap,
   };
   const columnCount = gridColumns({
@@ -1161,15 +1183,24 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
       data-wall-idle={wallIdle ? '' : undefined}
       data-mode={stagedMode ? (stagedAt === null ? 'live' : 'playback') : undefined}
       data-grid={gridMode ? 'playback' : undefined}
+      // A phone held upright with the grid's timeline: the cameras a compact block over its scale
+      // (not on the full screen wall, which keeps its own layout).
+      data-phone-grid={phoneBlock ? '' : undefined}
     >
-      {!stagedMode && <SystemCards devices={devices} />}
+      {!stagedMode && (
+        <SystemCards
+          devices={devices}
+          sheet={phoneBlock ? { open: statusSheet, onClose: closeStatusSheet } : undefined}
+        />
+      )}
       {canPlay && !stagedMode && devices.length > 0 && (
         // The same scroller as the one-camera view, for all the cameras: its track is where at
         // least one of them has footage, and a past time picked on it plays every tile. On the
         // left, between the cards and the pictures, as the one-camera view has it (the
         // thumbnails, the time, the picture; Task 78); above the pictures on an upright tablet. A
         // phone held upright keeps it out of sight (live/GridTimelineDock.tsx), with no marks of
-        // its own: the Alerts are over the list there.
+        // its own: the Alerts are over the list there; or, with View options' timeline and in
+        // Playback, stands it under the cameras as the one-camera view's, the Alerts its pictures.
         <GridTimelineDock mode={layout.gridScroller}>
           <TimeScroller
             deviceId="all-cameras"
@@ -1190,14 +1221,17 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
             onCoverage={setGridHeld}
             zoom={zoom}
             onZoom={setZoom}
-            horizontal={layout.gridScroller !== 'column'}
+            horizontal={layout.gridScroller === 'row'}
+            // On a phone held upright, the one-camera view's standing scale (PRs 266 and 274).
+            phone={layout.gridScroller === 'phoneVertical'}
+            picturesByDefault={layout.picturesByDefault}
             gridMarks={
               layout.gridScroller !== 'hidden' && gridMarks
                 ? {
                     ...gridMarks,
                     onOpen: openAtEvent,
-                    // Docked under the phone's Alerts: their reading draws the marks too.
-                    ...(docked ? { shared: alertMarks, onView: onGridView } : {}),
+                    // The phone's one reading of today's Alerts draws the pictures too.
+                    ...(shareAlerts ? { shared: alertMarks, onView: onGridView } : {}),
                   }
                 : null
             }
@@ -1238,6 +1272,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
           // before the focus is put on it.
           <LiveHeader
             enterButton={enterButton}
+            {...(phoneBlock ? { systemStatus: openStatusSheet } : {})}
             fullscreen={
               stagedMode
                 ? null
@@ -1280,16 +1315,18 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
         )}
         {layout.alerts && !stagedMode && !wallOn && devices.length > 0 && (
           // A phone held upright: today's Alerts over the cameras, then the
-          // cameras under their count.
+          // cameras under their count. With the grid's standing scale the Alerts are its pictures.
           <>
-            <PhoneAlerts
-              marks={alertMarks}
-              todayFromMs={todayFromMs}
-              nameOf={nameOfCamera}
-              clock={clock}
-              onOpen={openAtEvent}
-            />
-            <h2 className={styles.camerasLabel}>
+            {layout.alertsOverGrid && (
+              <PhoneAlerts
+                marks={alertMarks}
+                todayFromMs={todayFromMs}
+                nameOf={nameOfCamera}
+                clock={clock}
+                onOpen={openAtEvent}
+              />
+            )}
+            <h2 className={phoneBlock ? 'sr-only' : styles.camerasLabel}>
               Cameras <span className={styles.camerasCount}>{devices.length}</span>
             </h2>
           </>
