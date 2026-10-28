@@ -34,7 +34,7 @@ Then add your cameras under **Devices → Add camera**.
 
 | Volume | What | Notes |
 | --- | --- | --- |
-| `data` (`/data`) | The control plane's database, the settings, the keys, and the configuration the recorder last ran | Small. Back it up whole |
+| `data` (`/data`) | The control plane's database, the settings, the event and audit logs (`logs.sqlite`), the keys, and the configuration the recorder last ran | Small. Back it up whole |
 | `recordings` (`/recordings`) | The footage, as standard fragmented MP4 files, and their index | Put it on a big disk |
 
 **The keys** are in `/data/keys`, which both processes in the container use:
@@ -49,6 +49,14 @@ Then add your cameras under **Devices → Add camera**.
 - `media-ticket.key` signs the short-lived tickets the control plane hands the recorder for video.
 - `interprocess.pfx` is the identity of the link between the two processes.
 - `tls.pfx` is the box's own HTTPS certificate.
+- `push-vapid.key` signs the server's push notices. **Losing it signs out every push device**: each
+  user has to turn push on again on each device.
+- `share-link.key` signs the share links of cases. **Losing it breaks every share link**; new links
+  work again.
+
+`logs.sqlite` in `/data` holds the [event log and the audit log](./logs.md). Losing it breaks no
+feature: the server makes a new, empty one. The event history and the audit log are lost, and
+footage that was kept longer for its events goes back to the ordinary ages.
 
 A `media.key` or `media-ticket.key` that is not a key any more (a bad restore, a hand edit, a disk
 that filled up) is moved aside as `media.key.unusable-<milliseconds>` (or
@@ -92,7 +100,9 @@ that limit.
 
 ## HTTPS and the certificate
 
-The box serves HTTPS on container port 8443 and redirects plain HTTP from 8080 to it.
+The box serves HTTPS on container port 8443 and redirects plain HTTP from 8080 to it. The one
+exception is the address cameras send their events to by Basic Notification, which the server
+answers over plain HTTP; see [Camera events](./camera-events.md#how-events-reach-the-server).
 
 - **Ports.** The compose file maps 443 to 8443 and 80 to 8080. To publish other ports, set
   `BULLSEYE_HTTPS_PUBLISH` and `BULLSEYE_HTTP_PUBLISH` in `.env`; the compose file passes the HTTPS
@@ -126,6 +136,11 @@ The box serves HTTPS on container port 8443 and redirects plain HTTP from 8080 t
   container. Two exceptions: `BULLSEYE_PUBLIC_HTTPS_PORT` is made from `BULLSEYE_HTTPS_PUBLISH`,
   and `BULLSEYE_KEY_DIR` is the image's own. A variable that is not listed under `environment:` in
   `docker-compose.yml` does not reach the container, whatever `.env` says.
+- `BULLSEYE_PUSH_EXTRA_HOSTS` is **for tests only**. It adds `host:port` entries to the push
+  services the server may send to, so that a test can stand in for one. Nothing in a real
+  installation sets it, and the compose file does not pass it on.
+- **Push notifications** need a certificate that each phone and browser trusts. See
+  [Notifications › Push notifications](./notifications.md#push-notifications).
 
 ## Names
 
@@ -206,6 +221,10 @@ network, for example `192.0.2.1` or the subnet of the proxy's Docker network.
   `BULLSEYE_CERT_ADDRESSES` are refused in this mode.
 - List the public name in `BULLSEYE_HOSTNAMES`. Without it, only IP addresses and local names work,
   and the box warns at start.
+- Set the **Public address** under **Settings › Network** to the proxy's address, so that share
+  links and invites name it. See [Network](./network.md#public-address).
+- Cameras that need Basic Notification for their events cannot use it in this mode. See
+  [Camera events](./camera-events.md#how-events-reach-the-server).
 - **The proxy must set** (not pass on from the client) `X-Forwarded-Host` with the port,
   `X-Forwarded-Proto` and `X-Forwarded-For`, and pass WebSocket upgrades through. In nginx:
 

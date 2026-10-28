@@ -8,6 +8,9 @@ title: Planned settings
 
 None of the settings on this page can be set today. The recorder reads only the keys listed in [Recorder configuration](./index.md), and it deletes nothing. This page lists the storage and retention settings the product is designed around, so that the names and rules are known in advance. They may change before they ship.
 
+Which events count (`events.counted`) is no longer planned: it is the **Alert** column of the event
+types, described under [Camera events](../camera-events.md#detect-and-alert).
+
 :::
 
 ## Storage and retention settings
@@ -30,7 +33,6 @@ None of the settings on this page can be set today. The recorder reads only the 
 | `retention.camera_sharing` | `equal_time` or `equal_space` | global | `equal_time` | Under `space`: `equal_time` gives every camera the same history (busy cameras get more of the disk); `equal_space` gives every camera the same space (busy cameras keep fewer days). |
 | `retention.quality_split` | `time` or `space` | global, camera | `time` | Under `space`: whether `retention.high_quality_share` divides the history (`time`) or the camera's space (`space`). |
 | `retention.max_days` | integer, 1 to 3650, optional | global, camera | unset: no cap | Under `space`: nothing older is kept, whatever the space. For privacy rules. |
-| `events.counted` | list of (source, kind or any) | global, camera | ONVIF Profile M events of any kind; server analytics of any kind | Which events count as events for retention and alerts. A per-camera list replaces the global one as a whole. |
 
 ## How the settings are meant to work
 

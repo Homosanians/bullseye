@@ -11,6 +11,12 @@ const sidebars: SidebarsConfig = {
     },
     {
       type: 'category',
+      label: 'Using Bullseye',
+      collapsible: false,
+      items: ['users', 'notifications', 'cases', 'network', 'logs', 'camera-time', 'camera-events'],
+    },
+    {
+      type: 'category',
       label: 'Configuration',
       collapsible: false,
       items: ['configuration/index', 'configuration/planned-settings'],
@@ -31,7 +37,7 @@ const sidebars: SidebarsConfig = {
       type: 'category',
       label: 'Troubleshooting',
       collapsible: false,
-      items: ['troubleshooting/logging'],
+      items: ['troubleshooting/logging', 'troubleshooting/common-problems'],
     },
     {
       type: 'category',
