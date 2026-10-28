@@ -19,7 +19,7 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
 
     private readonly PtzStopAlerts _alerts = new();
 
-    private PtzCameraActor Actor => _actor ??= new PtzCameraActor("gate", _options, _time, _camera.Move, _camera.Stop, (_, kind) => _camera.Logs.Enqueue(kind), null, (_, tries) => _camera.Recovered.Enqueue(tries), _alerts, _camera.Prepare);
+    private PtzCameraActor Actor => _actor ??= new PtzCameraActor("gate", _options, _time, _camera.Move, _camera.Stop, (_, kind) => _camera.Logs.Enqueue(kind), null, (_, tries) => _camera.Recovered.Enqueue(tries), _alerts, _camera.Prepare, superseded: (_, tries) => _camera.Superseded.Enqueue(tries));
 
     public async ValueTask DisposeAsync()
     {
@@ -40,6 +40,8 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
         public ConcurrentQueue<string> Logs { get; } = new();
 
         public ConcurrentQueue<int> Recovered { get; } = new();
+
+        public ConcurrentQueue<int> Superseded { get; } = new();
 
         /// <summary>A move waits for this, and ends when its token is cancelled.</summary>
         public TaskCompletionSource? MoveHangs { get; set; }
@@ -1185,11 +1187,13 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
     [Fact]
     public async Task A_stop_that_failed_before_a_script_is_not_tried_again_after_the_scripts_answered_move_and_its_alert_goes()
     {
-        // A camera whose stop does not answer in time (as a Dahua's often does): the stop before the preset travel fails.
+        // A camera whose stop does not answer in time (as a Dahua's often does): the stop before the preset travel fails, and the alert is up at once.
+        _options = new PtzOptions { MinInterval = TimeSpan.Zero, DirectionGap = TimeSpan.Zero, ScriptWait = TimeSpan.FromSeconds(30), StopAlertAfter = TimeSpan.Zero };
         await Actor.MoveAsync(new PtzVelocity(1, 0, 0), Half, 1, CancellationToken.None);
         _camera.StopFailures = 1;
         PtzScriptHandle script = await Actor.BeginScriptAsync(CancellationToken.None, yieldsToMoves: true);
         Assert.Equal(1, _camera.StopAttempts);
+        Assert.Single(_alerts.Current());
         script.Moved();
         script.Dispose();
         await IdleAsync();
@@ -1197,6 +1201,8 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
         await StepAsync(TimeSpan.FromSeconds(10));
         Assert.Equal(1, _camera.StopAttempts);
         Assert.False(Actor.MayBeMoving);
+        Assert.Empty(_alerts.Current());
+        Assert.Equal([1], _camera.Superseded.ToArray());
     }
 
     [Fact]

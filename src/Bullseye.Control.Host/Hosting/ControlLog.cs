@@ -155,6 +155,10 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "Device {Id} was stopped after {Tries} tries")]
     public static partial void PtzStopRecovered(ILogger logger, string id, int tries);
 
+    // PR 257: the line that closes a run of failed stops which a preset travel or a step took the place of (the camera answered it, so the stop is not sent).
+    [LoggerMessage(Level = LogLevel.Information, Message = "The stop that failed for device {Id} ({Tries} tries) is no longer needed: the camera answered a newer move")]
+    public static partial void PtzStopSuperseded(ILogger logger, string id, int tries);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Device {Id} was not sent home after idle time: {Problem}")]
     public static partial void PtzReturnHomeFailed(ILogger logger, string id, string problem);
 

@@ -1014,7 +1014,7 @@ public sealed partial class PtzService(
     }
 
     private PtzCameraActor NewActor(string cameraId, PtzCameraActor? predecessor) =>
-        new(cameraId, options, time, SendMotionAsync, SendStopToCameraAsync, (camera, kind) => ControlLog.PtzStopFailed(_logger, camera, kind), predecessor, (camera, tries) => ControlLog.PtzStopRecovered(_logger, camera, tries), stopAlerts, PrepareAsync, Sent);
+        new(cameraId, options, time, SendMotionAsync, SendStopToCameraAsync, (camera, kind) => ControlLog.PtzStopFailed(_logger, camera, kind), predecessor, (camera, tries) => ControlLog.PtzStopRecovered(_logger, camera, tries), stopAlerts, PrepareAsync, Sent, (camera, tries) => ControlLog.PtzStopSuperseded(_logger, camera, tries));
 
     /// <summary>One send to the camera has been answered: the round trip is kept for the stats and logged, with the device id and the milliseconds and nothing else.</summary>
     private void Sent(string cameraId, string kind, TimeSpan took)

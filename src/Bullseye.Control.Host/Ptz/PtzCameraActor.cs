@@ -140,6 +140,9 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
     private readonly PtzStopAlerts? _alerts;
     private readonly Func<string, CancellationToken, Task>? _prepare;
     private readonly Action<string, string, TimeSpan>? _sent;
+
+    /// <summary>Told when a run of failed stops ends because the camera answered a script's move instead (with the tries made).</summary>
+    private readonly Action<string, int>? _superseded;
     private PtzVelocity _lastSent;
     private long? _lastSentAt;
     private TimeSpan _lastSentTimeout;
@@ -178,9 +181,11 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
         Action<string, int>? recovered = null,
         PtzStopAlerts? alerts = null,
         Func<string, CancellationToken, Task>? prepare = null,
-        Action<string, string, TimeSpan>? sent = null)
+        Action<string, string, TimeSpan>? sent = null,
+        Action<string, int>? superseded = null)
     {
         _sent = sent;
+        _superseded = superseded;
         _cameraId = cameraId;
         _options = options;
         _time = time;
@@ -1156,7 +1161,22 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
             _velocity = default;
             _extraStops = 0;
             _retryAt = default;
-            _failures = 0;
+            _lastSentAt = null;
+            if (_failures > 0)
+            {
+                // The run of failed stops was logged when it began; this line ends it.
+                int tries = _failures;
+                _failures = 0;
+                try
+                {
+                    _superseded?.Invoke(_cameraId, tries);
+                }
+                catch (Exception callback) when (callback is not OperationCanceledException)
+                {
+                    // A logger that fails must not end the loop.
+                }
+            }
+
             if (_alerted)
             {
                 _alerted = false;
