@@ -98,6 +98,9 @@ public interface IMediaCore
 
     Task<Wire.ApplyReply> ApplyAsync(Wire.DesiredConfiguration desired, CancellationToken cancellation);
 
+    /// <summary>Replaces the footage counted events protect (revision 3). A set the media core cannot use throws <see cref="MediaRefusedException"/>.</summary>
+    Task<Wire.EventFootageReply> SetEventFootageAsync(Wire.EventFootage footage, CancellationToken cancellation);
+
     Task<Wire.CoverageReply> GetCoverageAsync(Wire.CoverageRequest request, CancellationToken cancellation);
 
     Task<Wire.SegmentsReply> ListSegmentsAsync(Wire.SegmentsRequest request, CancellationToken cancellation);

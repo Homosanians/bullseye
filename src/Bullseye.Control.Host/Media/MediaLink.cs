@@ -1,8 +1,12 @@
 using System.Collections.Frozen;
 using System.Diagnostics.Metrics;
+using System.Security.Cryptography;
+using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Host.Api;
+using Bullseye.Control.Host.Events;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Store;
+using Google.Protobuf;
 using Wire = Bullseye.Contracts.Media;
 
 namespace Bullseye.Control.Host.Media;
@@ -100,6 +104,15 @@ public sealed record ReplacementHold(long Runs, long Database, IReadOnlyList<str
 /// described, so the push lists it in <c>kept_cameras</c>: the media core keeps it running exactly as
 /// it runs, with the login it last had, and every other change goes through.
 /// </para>
+/// <para>
+/// Event footage (revision 3). After the configuration, a pass keeps the media core at the footage the counted events
+/// protect (<see cref="EventFootage.Protect"/>), built from the event log, the settings and the stored cameras. The set is
+/// rebuilt at every connect, every <see cref="EventFootageRefresh"/> (ranges age out), and while it is marked changed
+/// (<see cref="EventFootageChanged"/>) at most once every <see cref="EventFootageMinRebuild"/>; between rebuilds the last
+/// set and its digest are kept. It is sent when the media core's digest differs from the set's, so neither side's restart
+/// nor a lost change leaves it behind, and an equal digest sends nothing. A set refused whole is not sent again until the
+/// set changes. Nothing is sent to a media core older than <see cref="Wire.ContractRevision.EventFootage"/>.
+/// </para>
 /// </summary>
 public sealed class MediaLink : BackgroundService
 {
@@ -111,6 +124,15 @@ public sealed class MediaLink : BackgroundService
 
     /// <summary>How often the ids of deleted cameras are checked for footage left under them.</summary>
     public static readonly TimeSpan RetiredCheckInterval = TimeSpan.FromMinutes(10);
+
+    /// <summary>
+    /// The shortest time between two rebuilds of the event footage set while it is marked changed: on a busy box events open
+    /// and end every few seconds, and each rebuild reads the event log. A change waits at most this, plus a pass.
+    /// </summary>
+    public static readonly TimeSpan EventFootageMinRebuild = TimeSpan.FromSeconds(30);
+
+    /// <summary>How often the event footage set is rebuilt though nothing marked it changed, so that ranges past their window leave it.</summary>
+    public static readonly TimeSpan EventFootageRefresh = TimeSpan.FromMinutes(10);
 
     /// <summary>Alerts of the media core under which a segment listing is not to be trusted to be whole.</summary>
     private static readonly FrozenSet<string> IndexInDoubt = FrozenSet.Create(StringComparer.Ordinal, AlertKinds.IndexRebuilt, AlertKinds.FilesystemUnreadable, AlertKinds.StorageFailing, AlertKinds.IndexRowInvalid, AlertKinds.IndexIncomplete);
@@ -127,8 +149,14 @@ public sealed class MediaLink : BackgroundService
     private readonly Counter<long> _pushes;
     private readonly Histogram<double> _pushDuration;
     private readonly Counter<long> _released;
+    private readonly Counter<long> _footageSends;
+    private readonly EventStore? _events;
+    private readonly IDisposable? _eventSubscription;
     private TaskCompletionSource _wake = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int _dirty;
+
+    // Set by a change, read by a pass: the event footage set is to be rebuilt.
+    private int _footageDirty = 1;
     private MediaLinkSnapshot _snapshot = MediaLinkSnapshot.Initial;
 
     // Set by a request, read by a pass: the media core's version an admin confirmed the replacement of, or 0.
@@ -142,8 +170,15 @@ public sealed class MediaLink : BackgroundService
     private bool _needsLoginRead;
     private long? _lastRetiredCheck;
     private int _failures;
+    private Wire.EventFootage? _footage;
+    private int _footageCameras;
+    private int _footageRanges;
+    private long? _footageBuiltAt;
+    private ByteString? _footageRefused;
 
-    public MediaLink(IMediaCore media, ControlDatabase database, CameraStore cameras, SettingsStore settings, TimeProvider time, ILoggerFactory loggers, Meter meter, CaseStore? cases = null)
+    /// <param name="events">The event log the event footage set is built from; without it none is sent.</param>
+    /// <param name="bus">Camera events published here mark the event footage set changed.</param>
+    public MediaLink(IMediaCore media, ControlDatabase database, CameraStore cameras, SettingsStore settings, TimeProvider time, ILoggerFactory loggers, Meter meter, CaseStore? cases = null, EventStore? events = null, IEventBus? bus = null)
     {
         ArgumentNullException.ThrowIfNull(loggers);
         ArgumentNullException.ThrowIfNull(meter);
@@ -163,6 +198,22 @@ public sealed class MediaLink : BackgroundService
         _pushes = meter.CreateCounter<long>("bullseye.control.media.pushes", "{push}", "Configurations pushed to the media core, by outcome: applied, superseded, older_version, refused, unavailable, held_for_confirmation.");
         _pushDuration = meter.CreateHistogram<double>("bullseye.control.media.push.duration", "s", "How long a push to the media core took, answer included.");
         _released = meter.CreateCounter<long>("bullseye.control.media.retired_ids.released", "{id}", "Ids of deleted cameras let go because no footage is left under them.");
+        _footageSends = meter.CreateCounter<long>("bullseye.control.media.event_footage.sends", "{send}", "Event footage sets sent to the media core, by outcome: taken, refused, unavailable.");
+        _events = events;
+        if (events is not null && bus is not null)
+        {
+            // An event of a camera opened, ended or changed: the set is rebuilt at the next eligible pass, never at once.
+            _eventSubscription = bus.Subscribe("media-link-event-footage", (change, _) =>
+            {
+                if (change.Event.CameraId is not null)
+                {
+                    EventFootageChanged();
+                }
+
+                return ValueTask.CompletedTask;
+            });
+        }
+
         meter.CreateObservableGauge("bullseye.control.media.reachable", () => Snapshot.Reachable ? 1L : 0L, "{state}", "1 while the media core answers, 0 while it does not.");
         meter.CreateObservableGauge("bullseye.control.media.applied.version", () => Snapshot.Status?.AppliedVersion ?? 0L, "{version}", "The configuration version the media core last said it runs.");
         meter.CreateObservableGauge("bullseye.control.media.cameras.refused", () => (long)(Snapshot.LastPush?.Refused.Count ?? 0), "{camera}", "Cameras the media core refused in the last push.");
@@ -185,9 +236,17 @@ public sealed class MediaLink : BackgroundService
     /// <summary>The configuration changed: push it now, not at the next tick. Never waits; calls while a pass runs make one more pass.</summary>
     public void Changed()
     {
+        // A camera added or removed changes which events protect footage too.
+        EventFootageChanged();
         Volatile.Write(ref _dirty, 1);
         Volatile.Read(ref _wake).TrySetResult();
     }
+
+    /// <summary>
+    /// The events or the settings that decide the event footage set changed: it is rebuilt at the next pass that may, at most
+    /// once every <see cref="EventFootageMinRebuild"/>. Never waits, and wakes no pass.
+    /// </summary>
+    public void EventFootageChanged() => Volatile.Write(ref _footageDirty, 1);
 
     /// <summary>One pass: ask, push when due, let go of retired ids. Passes run one at a time; this waits for one that runs.</summary>
     public async Task SyncOnceAsync(CancellationToken cancellation)
@@ -209,6 +268,8 @@ public sealed class MediaLink : BackgroundService
         {
             _cases.Changed -= Changed;
         }
+
+        _eventSubscription?.Dispose();
 
         _syncing.Dispose();
         base.Dispose();
@@ -320,6 +381,7 @@ public sealed class MediaLink : BackgroundService
         try
         {
             status = await PushWhenDueAsync(status, connected, asked, cancellation).ConfigureAwait(false);
+            await SendEventFootageWhenDueAsync(status, connected, cancellation).ConfigureAwait(false);
         }
         catch (MediaUnavailableException error)
         {
@@ -462,6 +524,133 @@ public sealed class MediaLink : BackgroundService
         }
 
         return status;
+    }
+
+    /// <summary>
+    /// Keeps the media core at the event footage set (see the class's remarks): rebuilds the set when due, then sends it when
+    /// the media core holds another digest. A refusal is said once and the set waits for a change; a media core that does not
+    /// answer throws <see cref="MediaUnavailableException"/>, and the next connect rebuilds and sends again.
+    /// </summary>
+    private async Task SendEventFootageWhenDueAsync(Wire.StatusReply status, bool connected, CancellationToken cancellation)
+    {
+        if (_events is null || !Wire.ContractRevision.KeepsEventFootage(status))
+        {
+            return;
+        }
+
+        bool BuiltWithin(TimeSpan span) => _footageBuiltAt is { } built && _time.GetElapsedTime(built) < span;
+        bool due = _footage is null
+            || connected
+            || !BuiltWithin(EventFootageRefresh)
+            || (Volatile.Read(ref _footageDirty) == 1 && !BuiltWithin(EventFootageMinRebuild));
+        if (due)
+        {
+            // Cleared before the read: a change that lands during it marks the set again.
+            Volatile.Write(ref _footageDirty, 0);
+            BuildEventFootage();
+        }
+
+        Wire.EventFootage footage = _footage!;
+        if (status.EventFootageDigest == footage.Digest || footage.Digest == _footageRefused)
+        {
+            return;
+        }
+
+        try
+        {
+            await _media.SetEventFootageAsync(footage, cancellation).ConfigureAwait(false);
+        }
+        catch (MediaRefusedException refused)
+        {
+            _footageRefused = footage.Digest;
+            ControlLog.EventFootageRefused(_logger, _footageCameras, _footageRanges, refused.Message);
+            _footageSends.Add(1, new KeyValuePair<string, object?>("outcome", "refused"));
+            return;
+        }
+        catch (MediaUnavailableException)
+        {
+            _footageSends.Add(1, new KeyValuePair<string, object?>("outcome", "unavailable"));
+            throw;
+        }
+
+        _footageRefused = null;
+        _footageSends.Add(1, new KeyValuePair<string, object?>("outcome", "taken"));
+    }
+
+    private void BuildEventFootage()
+    {
+        StoredSettings settings = _settings.Snapshot();
+        HashSet<string> stored = [.. _cameras.List().Select(camera => camera.Id)];
+
+        // The oldest end any camera's window reaches; none when a camera has no bound.
+        DateTimeOffset now = _time.GetUtcNow();
+        DateTimeOffset? endedSince = null;
+        foreach (string id in stored)
+        {
+            if (EventFootage.OldestEnd(settings.Resolve(id).Settings, now) is not { } oldest)
+            {
+                endedSince = null;
+                break;
+            }
+
+            endedSince = endedSince is { } earlier && earlier < oldest ? earlier : oldest;
+        }
+
+        IReadOnlyList<EventFootageRow> rows = stored.Count == 0 ? [] : _events!.FootageRows(endedSince);
+        EventFootageSet set = EventFootage.Protect(rows, id => settings.Resolve(id).Settings, stored, now);
+        Wire.EventFootage footage = ToWire(set);
+        bool changed = _footage is null || _footage.Digest != footage.Digest;
+        if (changed && set.Coarsened)
+        {
+            ControlLog.EventFootageCoarsened(_logger, EventFootage.MaxRanges, set.RangeCount);
+        }
+
+        _footage = footage;
+        _footageCameras = set.Cameras.Count;
+        _footageRanges = set.RangeCount;
+        _footageBuiltAt = _time.GetTimestamp();
+    }
+
+    /// <summary>
+    /// The set as the media core takes it, with its digest: SHA-256 of the serialized cameras, in the set's order (ordinal by
+    /// camera id), so the same set always has the same digest. Starts are floored and ends ceiled to the millisecond, so
+    /// rounding never protects less than the set says.
+    /// </summary>
+    public static Wire.EventFootage ToWire(EventFootageSet set)
+    {
+        ArgumentNullException.ThrowIfNull(set);
+        var footage = new Wire.EventFootage();
+        foreach (CameraEventFootage camera in set.Cameras)
+        {
+            var wire = new Wire.CameraEventFootage { CameraId = camera.CameraId };
+            foreach (EventFootageRange range in camera.Ranges)
+            {
+                wire.StartUnixMs.Add(FloorMs(range.Start));
+                wire.EndUnixMs.Add(CeilMs(range.End));
+            }
+
+            if (camera.OpenFrom is { } openFrom)
+            {
+                wire.OpenFromUnixMs = FloorMs(openFrom);
+            }
+
+            footage.Cameras.Add(wire);
+        }
+
+        footage.Digest = ByteString.CopyFrom(SHA256.HashData(footage.ToByteArray()));
+        return footage;
+    }
+
+    private static long FloorMs(DateTimeOffset at)
+    {
+        (long ms, long rest) = Math.DivRem(at.UtcTicks - DateTimeOffset.UnixEpoch.UtcTicks, TimeSpan.TicksPerMillisecond);
+        return rest < 0 ? ms - 1 : ms;
+    }
+
+    private static long CeilMs(DateTimeOffset at)
+    {
+        (long ms, long rest) = Math.DivRem(at.UtcTicks - DateTimeOffset.UnixEpoch.UtcTicks, TimeSpan.TicksPerMillisecond);
+        return rest > 0 ? ms + 1 : ms;
     }
 
     /// <summary>
