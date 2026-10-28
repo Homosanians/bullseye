@@ -79,6 +79,7 @@ internal sealed class PtzRig : IDisposable
     public static async Task<PtzRig> OpenAsync(Uri deviceService, PtzOptions? options = null)
     {
         await OnvifSim.ResetPtzAsync(deviceService);
+        // The product's own timings, the tap minimum included: a plain stop (these tests send no let-go) must go out at once all the same.
         return new PtzRig(deviceService, options ?? new PtzOptions { IdleHomeTimer = false });
     }
 

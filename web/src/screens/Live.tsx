@@ -9,7 +9,7 @@ import {
   useSyncExternalStore,
   type CSSProperties,
 } from 'react';
-import { Maximize, Minimize } from 'lucide-react';
+import { Minimize } from 'lucide-react';
 import { useApi } from '../api/context';
 import { sessionLost } from '../api/sessionLost';
 import type { Device, StreamRole } from '../api/types';
@@ -35,13 +35,11 @@ import { DRIFT_MS, SharedClock, TICK_MS } from './gridClock';
 import { useThumbFootage } from './thumbFootage';
 import { PlaybackControls } from './PlaybackControls';
 import { PictureHold, TimeCell, usePlayback, type PlaybackView } from './playback';
+import { recordedChoice, rememberRecordedChoice, wantedRecordedRole } from './recordedQuality';
 import { FALLBACK_FRAME_MS } from './stepping';
 import { useNeighbours } from './useNeighbours';
 import { useIdle } from './useIdle';
 import { useBoxSize, useWallFullscreen } from './useWallFullscreen';
-import { wallColumns } from './wallFit';
-import { autoColumns, chosenColumns } from './live/layout';
-import { useLivePrefs } from './live/livePrefs';
 import { isUnreachable } from './deviceLook';
 import styles from './screens.module.css';
 import { SystemCards } from './SystemCards';
@@ -52,6 +50,9 @@ import { TimeScroller } from './TimeScroller';
 import { KeepRanking } from '../video/keepRanking';
 import { ViewOptions } from './ViewOptions';
 import { useZoneClock } from './useZoneClock';
+import { autoColumns, pageColumns, type ColumnsChoice } from './live/layout';
+import { LiveHeader } from './live/LiveHeader';
+import { useLivePrefs } from './live/livePrefs';
 
 export { liveHref, openedIn };
 
@@ -64,9 +65,51 @@ export const WALL_IDLE_MS = 3000;
 /** The gap between tiles of the grid: `--space-2`. */
 const WALL_GAP_PX = 8;
 
-/** As many columns as make a wall of the cameras: 1, 2, 3, 4 for up to 1, 4, 9, 16 of them; six at most. */
-export function columnsFor(count: number): number {
-  return Math.max(1, Math.min(6, Math.ceil(Math.sqrt(count))));
+/**
+ * The width of the grid's own box, read in a layout effect as it mounts and on every resize, so
+ * that the first frame already has its columns (a width of 0 would draw one, then jump).
+ */
+function useGridWidth(grid: { current: HTMLElement | null }, mounted: boolean): number | null {
+  const [width, setWidth] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const target = grid.current;
+    if (!mounted || !target) return undefined;
+    const measure = () => {
+      setWidth(target.clientWidth);
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(measure);
+    observer.observe(target);
+    return () => {
+      observer.disconnect();
+    };
+  }, [grid, mounted]);
+  return width;
+}
+
+/**
+ * The columns All cameras shows (D5 as amended, Task L7): the browser's choice, or Auto's number
+ * of the viewport's width class, never more than the cameras, and never tiles under the minimum
+ * in the grid's box. Before the box is measured (in a test without layout), the window stands in.
+ */
+export function gridColumns(input: {
+  count: number;
+  choice: ColumnsChoice;
+  viewportWidth: number;
+  gridWidth: number | null;
+  landscapePhone: boolean;
+  gap: number;
+}): number {
+  const { gridWidth, viewportWidth, ...rest } = input;
+  // A phone held sideways shows two on Auto, as it always did, whatever its box: beside the rail,
+  // the cards and the scroller it is narrow until L11 lays it out again.
+  if (rest.landscapePhone && rest.choice === 'auto') return Math.max(1, Math.min(2, rest.count));
+  return autoColumns({
+    ...rest,
+    viewportWidth,
+    gridWidth: gridWidth !== null && gridWidth > 0 ? gridWidth : viewportWidth,
+  });
 }
 
 /** The window's width, for the Columns choice's width class and least tile. */
@@ -355,9 +398,12 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   }, [held]);
   const heldCoverage = useCallback(() => heldRef.current, []);
   const stagedRoles = openedDevice?.streams.map((stream) => stream.role) ?? [];
-  const wantedRole: StreamRole =
-    (stagedId === null ? undefined : recordedQuality[stagedId]) ??
-    (stagedRoles.includes('main') ? 'main' : 'sub');
+  // The choice is shared with the event and case clip player (recordedQuality.ts).
+  const wantedRole: StreamRole = wantedRecordedRole(
+    stagedId ?? '',
+    stagedRoles,
+    stagedId === null ? undefined : (recordedQuality[stagedId] ?? recordedChoice(stagedId)),
+  );
   const { view: playback, videoRef: recordedRef } = usePlayback({
     device: openedDevice,
     at: stagedAt,
@@ -810,7 +856,6 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   const landscape = useMediaQuery(PHONE_LANDSCAPE_QUERY);
   const horizontalScroller = useMediaQuery(STACKED_QUERY) || landscape;
   const page = useRef<HTMLDivElement>(null);
-  const main = useRef<HTMLDivElement>(null);
   const idle = useIdle(page, stagedMode && landscape);
 
   // Full screen (Task 81): the page itself, so that the cameras are all there is. Escape is
@@ -901,39 +946,35 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
       document.removeEventListener('keydown', onKey);
     };
   }, [wallSupported, stagedMode, devices.length]);
-  const wallColumnCount = wallColumns(
-    devices.length,
-    wallSize,
-    liveSettings.seamless ? 0 : WALL_GAP_PX,
-    columnsFor(devices.length),
-  );
-  // The browser's Columns choice (View options, design 2.7): a number is drawn as that many
-  // columns, on a phone too, capped only by what fits; Auto keeps the columns above.
+  // Columns (Task 5a, L7): the browser's choice for All cameras, fitted to the grid's own box.
   const [livePrefs] = useLivePrefs();
-  const gridGap = liveSettings.seamless ? 0 : WALL_GAP_PX;
   const viewportWidth = useSyncExternalStore(onWindowResize, windowWidth);
-  const mainSize = useBoxSize(main, !stagedMode && devices.length > 0);
-  const chosenCount = stagedMode
-    ? null
-    : chosenColumns({
-        choice: livePrefs.columns,
-        count: devices.length,
-        box: wallOn ? wallSize : mainSize,
-        gap: gridGap,
-        viewportWidth,
-        landscapePhone: landscape,
-        fullScreen: wallOn,
-      });
-  const mostColumns =
-    mainSize === null
-      ? undefined
-      : autoColumns({
+  const gridWidth = useGridWidth(grid, devices.length > 0);
+  const tileGap = liveSettings.seamless ? 0 : WALL_GAP_PX;
+  const columnsInput = {
+    viewportWidth,
+    gridWidth,
+    landscapePhone: landscape,
+    gap: tileGap,
+  };
+  const columnCount = gridColumns({
+    ...columnsInput,
+    count: devices.length,
+    choice: livePrefs.columns,
+  });
+  // For View options: Auto's number now, and the most this box can show whatever the cameras (so
+  // that a one-camera box still offers 2 to 6 on a phone).
+  const autoColumnCount = gridColumns({ ...columnsInput, count: devices.length, choice: 'auto' });
+  const mostColumnCount = gridColumns({ ...columnsInput, count: 6, choice: 6 });
+  // Full screen on Auto keeps the wall fit (Task 81): the biggest tiles that show every camera.
+  const wallColumnCount =
+    wallSize === null
+      ? columnCount
+      : pageColumns(devices.length, wallSize, tileGap, {
+          columns: livePrefs.columns,
           viewportWidth,
-          gridWidth: mainSize.width,
-          count: 6,
-          choice: 6,
           landscapePhone: landscape,
-          gap: gridGap,
+          fullScreen: true,
         });
   const pausedAt = paused !== null && paused.id === stagedId ? paused.at : null;
 
@@ -1015,7 +1056,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
           />
         </div>
       )}
-      <div ref={main} className={styles.liveMain} data-live-main="">
+      <div className={styles.liveMain} data-live-main="">
         {/* Always mounted, so that its text is a change a screen reader announces. */}
         <Status className={load.status === 'loading' ? styles.message : 'sr-only'}>
           {load.status === 'loading' ? 'Loading cameras…' : announcement}
@@ -1043,26 +1084,31 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
             No camera is added yet. <a href="#/devices">Add one under Devices</a>
           </p>
         )}
-        {devices.length > 0 && (
-          // The grid's header: how the grid looks is changed where it is looked at (Task 63).
-          <div className={styles.liveToolbar}>
-            {wall.supported && !stagedMode && (
-              <button
-                ref={enterButton}
-                type="button"
-                className={styles.wallButton}
-                aria-label="Full screen"
-                title="Full screen (F)"
-                onClick={() => {
-                  rememberScroll();
-                  wall.enter(forgetScroll);
-                }}
-              >
-                <Icon icon={Maximize} size="sm" />
-              </button>
-            )}
-            <ViewOptions settings={liveSettings} mostColumns={mostColumns} />
-          </div>
+        {devices.length > 0 && !wallOn && (
+          // The Live header, in the app's top bar (Task 5a): no toolbar row above the tiles. Full
+          // screen has no top bar, so it is not drawn there; the button comes back on the way out,
+          // before the focus is put on it.
+          <LiveHeader
+            enterButton={enterButton}
+            fullscreen={
+              stagedMode
+                ? null
+                : {
+                    supported: wall.supported,
+                    enter: () => {
+                      rememberScroll();
+                      wall.enter(forgetScroll);
+                    },
+                  }
+            }
+            viewOptions={
+              <ViewOptions
+                settings={liveSettings}
+                autoColumns={autoColumnCount}
+                mostColumns={mostColumnCount}
+              />
+            }
+          />
         )}
         {wallOn && (
           <button
@@ -1093,14 +1139,15 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
               ref={grid}
               className={stagedMode ? `${styles.liveGrid} ${styles.thumbList}` : styles.liveGrid}
               data-seamless={!stagedMode && liveSettings.seamless ? '' : undefined}
-              data-columns={chosenCount === null ? undefined : chosenCount}
+              // A number chosen under Columns, not Auto (View options).
+              data-columns={
+                stagedMode || livePrefs.columns === 'auto' ? undefined : livePrefs.columns
+              }
               aria-label="Cameras"
               tabIndex={-1}
               style={
                 {
-                  '--live-columns':
-                    chosenCount ??
-                    (wallOn && !stagedMode ? wallColumnCount : columnsFor(devices.length)),
+                  '--live-columns': wallOn && !stagedMode ? wallColumnCount : columnCount,
                 } as CSSProperties
               }
             >
@@ -1247,8 +1294,16 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                       onStreamChange={
                         stagedMode
                           ? undefined
-                          : (next) => {
-                              setChosen((previous) => ({ ...previous, [device.id]: next }));
+                          : (next: StreamRole | null) => {
+                              // Null is Auto (L6's tile menu): the tile's own pick is cleared.
+                              setChosen((previous) => {
+                                if (next !== null) return { ...previous, [device.id]: next };
+                                if (!(device.id in previous)) return previous;
+                                const rest = { ...previous };
+                                // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
+                                delete rest[device.id];
+                                return rest;
+                              });
                             }
                       }
                       onOpen={() => {
@@ -1294,6 +1349,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                                 onLive: goLive,
                                 range: clipRange,
                                 onQuality: (next) => {
+                                  rememberRecordedChoice(device.id, next);
                                   setRecordedQuality((previous) => ({
                                     ...previous,
                                     [device.id]: next,

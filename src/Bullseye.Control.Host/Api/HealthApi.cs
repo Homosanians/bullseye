@@ -76,7 +76,7 @@ public static class HealthApi
 /// camera's id or null. An alert's <c>since</c> is when the media core says it began, or else when
 /// this report first saw it; an alert that goes away and comes back starts again.
 /// </summary>
-public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsStore settings, ControlDatabase database, TimeProvider time, Ptz.PtzStopAlerts? ptzStops = null, Time.CameraClockWatch? clocks = null, CaseStore? cases = null, Events.CameraEventPaths? eventPaths = null)
+public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsStore settings, ControlDatabase database, TimeProvider time, Ptz.PtzStopAlerts? ptzStops = null, Time.CameraClockWatch? clocks = null, CaseStore? cases = null, Events.CameraEventPaths? eventPaths = null, CameraStates? states = null)
 {
     private readonly Lock _gate = new();
     private Dictionary<(string Kind, string? Camera), DateTimeOffset> _seen = [];
@@ -213,6 +213,26 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
             if (ids.Contains(cameraId))
             {
                 alerts.Add((AlertKinds.CameraEventsFailing, false, "This camera's events have stopped coming in and the server cannot subscribe again. Recording is not affected. Bullseye keeps trying.", cameraId, since));
+            }
+        }
+
+        // A camera that is not coming through, by the state the Devices page shows (one source): one that was sending and
+        // stopped is a problem at once (a warning, then an error after events.offline_after); one that never connected
+        // is only starting up until that delay passes, then it is offline as well.
+        if (states is not null && status is not null)
+        {
+            HashSet<string> explained = [.. alerts.Where(alert => alert.Kind is AlertKinds.CameraRefused or AlertKinds.CameraNotRecorded or AlertKinds.CameraNeedsLogin && alert.Camera is not null).Select(alert => alert.Camera!)];
+            foreach (CameraRecord camera in all.Where(camera => !explained.Contains(camera.Id)))
+            {
+                DeviceModel device = states.Model(camera, known, stored.Resolve(camera.Id).Settings);
+                if (device.Status == "unreachable")
+                {
+                    alerts.Add((AlertKinds.CameraOffline, true, device.Dropped ? $"{camera.Name} stopped sending video and has not come back." : $"{camera.Name} is not sending video.", camera.Id, null));
+                }
+                else if (device.Dropped)
+                {
+                    alerts.Add((AlertKinds.CameraReconnecting, false, $"{camera.Name} stopped sending video. Bullseye keeps trying to reconnect.", camera.Id, null));
+                }
             }
         }
 

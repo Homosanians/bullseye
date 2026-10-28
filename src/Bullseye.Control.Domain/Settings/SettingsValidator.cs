@@ -207,6 +207,8 @@ public static class SettingsValidator
         check.Defined(SettingPaths.PtzPad, layer.PtzPad);
         check.Level(SettingCatalog.PtzButtonSpeed, layer.PtzButtonSpeed is not null);
         check.ButtonSpeed(layer.PtzButtonSpeed);
+        check.Level(SettingCatalog.PtzMoveMode, layer.PtzMoveMode is not null);
+        check.Defined(SettingPaths.PtzMoveMode, layer.PtzMoveMode);
 
         check.Level(SettingCatalog.LiveLabels, layer.LiveLabels is not null);
         check.Defined(SettingPaths.LiveLabels, layer.LiveLabels);

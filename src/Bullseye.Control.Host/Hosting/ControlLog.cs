@@ -162,6 +162,21 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Debug, Message = "PTZ {Kind} sent to device {Id} in {Milliseconds} ms")]
     public static partial void PtzSent(ILogger logger, string id, string kind, long milliseconds);
 
+    // PTZ round 2: the exact velocity sent and the space it was named in (an ONVIF URI, never an address), so that a camera that goes the wrong way can be shown what it was told.
+    // The PTZ tap brief (2026-10-27): with the kind of request (a held move or a pulse) and the camera's timeout, at Information, so that a camera that still jumps on
+    // the generic move mode shows what it was sent without turning on debug logging. PR 246 review: at Information only for the first send of a move and a turn (a
+    // joystick sends several a second, a hold refreshes every two seconds); the same move again is at Debug.
+    [LoggerMessage(Message = "PTZ ContinuousMove ({Kind}) for device {Id}: pan {Pan} tilt {Tilt} zoom {Zoom} in {Space}, timeout {TimeoutMs} ms")]
+    public static partial void PtzVelocitySent(ILogger logger, LogLevel level, string kind, string id, double pan, double tilt, double zoom, string space, long timeoutMs);
+
+    // PTZ round 2 review: the same for a relative or an absolute move (a step, a click to move): the translation or position sent and its space.
+    [LoggerMessage(Level = LogLevel.Debug, Message = "PTZ {Kind} move for device {Id}: pan {Pan} tilt {Tilt} zoom {Zoom} in {Space}")]
+    public static partial void PtzStepSent(ILogger logger, string id, string kind, double? pan, double? tilt, double? zoom, string space);
+
+    // PTZ round 2: where the time of one move went, from the request to the camera's answer.
+    [LoggerMessage(Level = LogLevel.Debug, Message = "PTZ move of device {Id}: prepare {Prepare} ms, queue {Queue} ms, send {Send} ms, sent {Sent}")]
+    public static partial void PtzMoveTimed(ILogger logger, string id, long prepare, long queue, long send, bool sent);
+
     // Stream tuning (Task 58). The changes are the user's numbers and the two codec names, never a camera's words.
     [LoggerMessage(Level = LogLevel.Information, Message = "Stream {Role} of {Kind} {Id} was tuned by {User}: {Changes}; {Differences} not taken as asked; restart expected: {Restart}")]
     public static partial void StreamTuned(ILogger logger, string role, string kind, string id, string user, string changes, int differences, bool restart);
@@ -452,6 +467,9 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "Camera {Camera} event types switched off cannot be read from the settings ({Failure}); every event type is recorded until they can")]
     public static partial void CameraEventRecordingUnreadable(ILogger logger, string camera, string failure);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Camera {Camera} sent an event type that is not recorded, and it could not be noted for the event types list ({Failure})")]
+    public static partial void CameraSeenKindUnwritable(ILogger logger, string camera, string failure);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "Camera events are taken from {Limit} cameras at most; {Skipped} cameras are left without")]
     public static partial void CameraEventLoopsCapped(ILogger logger, int limit, int skipped);
 
@@ -564,4 +582,11 @@ internal static partial class ControlLog
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The download of a clip of {Camera} stopped ({ErrorType}); the file was cut off and is not whole")]
     public static partial void ClipDownloadBroken(ILogger logger, string camera, string errorType);
+
+    // The camera by its id; the gap is a length, never the times asked for.
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A clip of {Camera} ({Stream}) ends about {ShortSeconds} s before the end asked for: the camera's picture settings changed there, so the {Segments} segments from it on are not in the file")]
+    public static partial void ClipEndedEarly(ILogger logger, string camera, string stream, long shortSeconds, int segments);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A clip of {Camera} holds the video track only: {Tracks} other tracks of the recording were left out")]
+    public static partial void ClipTracksLeftOut(ILogger logger, string camera, int tracks);
 }

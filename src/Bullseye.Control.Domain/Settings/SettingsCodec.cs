@@ -83,6 +83,7 @@ public static class SettingsCodec
         new Plain<bool>(SettingPaths.PtzInvertTilt, layer => layer.PtzInvertTilt, (layer, value) => layer with { PtzInvertTilt = value }, Kinds.Boolean, settings => settings.PtzInvertTilt),
         new Plain<PtzPad>(SettingPaths.PtzPad, layer => layer.PtzPad, (layer, value) => layer with { PtzPad = value }, Kinds.PtzPad, settings => settings.PtzPad),
         new Plain<double>(SettingPaths.PtzButtonSpeed, layer => layer.PtzButtonSpeed, (layer, value) => layer with { PtzButtonSpeed = value }, Kinds.Number, settings => settings.PtzButtonSpeed),
+        new Plain<PtzMoveMode>(SettingPaths.PtzMoveMode, layer => layer.PtzMoveMode, (layer, value) => layer with { PtzMoveMode = value }, Kinds.PtzMoveMode, settings => settings.PtzMoveMode),
         new Plain<CameraTimestamps>(SettingPaths.Timestamps, layer => layer.Timestamps, (layer, value) => layer with { Timestamps = value }, Kinds.Timestamps, settings => settings.Timestamps),
         new Plain<TimeSpan>(SettingPaths.OfflineAfter, layer => layer.OfflineAfter, (layer, value) => layer with { OfflineAfter = value }, Kinds.Seconds, settings => settings.OfflineAfter),
         new Reference<string>(SettingPaths.PublicUrl, layer => layer.PublicUrl, (layer, value) => layer with { PublicUrl = value }, Kinds.PublicUrl, settings => settings.PublicUrl is null ? null : PublicUrlText(settings.PublicUrl)),
@@ -395,6 +396,12 @@ public static class SettingsCodec
         public static readonly Codec<PtzPad> PtzPad = Names(
             ("joystick", Settings.PtzPad.Joystick),
             ("buttons", Settings.PtzPad.Buttons));
+
+        public static readonly Codec<PtzMoveMode> PtzMoveMode = Names(
+            ("auto", Settings.PtzMoveMode.Auto),
+            ("generic", Settings.PtzMoveMode.Generic),
+            ("fov", Settings.PtzMoveMode.Fov),
+            ("absolute", Settings.PtzMoveMode.Absolute));
 
         public static readonly Codec<CameraTimestamps> Timestamps = Names(
             ("auto", CameraTimestamps.Auto),
@@ -841,7 +848,7 @@ public static class SettingsCodec
         }
 
         public override object? Effective(EffectiveSettings settings) =>
-            !settings.EventRecording.TryGetValue(Path, out bool on) || on;
+            EventRecordPaths.Records(settings.EventRecording, Path);
     }
 
     private sealed class Optional<T>(

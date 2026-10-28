@@ -20,6 +20,25 @@ export interface ClipWindow {
 }
 
 /**
+ * What the clip player plays: a window of a camera's recording, and a span in it drawn in the
+ * accent colour (an event in its pre-roll and post-roll), or none (a case's clip, the window whole).
+ */
+export interface PlayWindow {
+  fromMs: number;
+  toMs: number;
+  span: Span | null;
+}
+
+/** The player's window of an event: the clip window, with the event as its span. */
+export function playWindowOf(clip: ClipWindow): PlayWindow {
+  return {
+    fromMs: clip.fromMs,
+    toMs: clip.toMs,
+    span: { startMs: clip.eventStartMs, endMs: clip.eventEndMs },
+  };
+}
+
+/**
  * The window the player shows of a result: from the pre-roll before the event to the post-roll
  * after it, never past now. An event still going on runs up to now, so the window grows.
  */

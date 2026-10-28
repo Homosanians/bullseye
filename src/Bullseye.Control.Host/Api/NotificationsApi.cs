@@ -42,6 +42,8 @@ public static class NotificationsApi
     public const string CamerasGroup = "cameras";
     public const string SystemGroup = "system";
 
+    private static readonly IReadOnlyDictionary<string, bool> NoEntries = new Dictionary<string, bool>(StringComparer.Ordinal);
+
     public static void Map(RouteGroupBuilder api)
     {
         ArgumentNullException.ThrowIfNull(api);
@@ -215,10 +217,13 @@ public static class NotificationsApi
             UserWire.ScopeOf(store.Cameras(user.Id)));
     }
 
-    /// <summary>True for a camera-event row (an alarm type) that the global settings switch off for recording: it makes no event, so it cannot notify.</summary>
+    /// <summary>
+    /// True for a camera-event row (an alarm type) that the global settings switch off for recording, or that starts off when no layer
+    /// sets it (<see cref="DetectOffByDefault"/>): it makes no event, so it cannot notify. With no settings store, the defaults apply.
+    /// </summary>
     private static bool RecordedOff(IReadOnlyDictionary<string, bool>? recording, string trigger)
     {
-        if (recording is null || !NotificationTriggers.IsCameraEvent(trigger))
+        if (!NotificationTriggers.IsCameraEvent(trigger))
         {
             return false;
         }
@@ -227,7 +232,7 @@ public static class NotificationsApi
         string source = trigger[..dot];
         string kind = trigger[(dot + 1)..];
         return EventClasses.Of(source, kind) == EventClasses.Alarm
-            && recording.TryGetValue(EventRecordPaths.Of(source, kind), out bool on) && !on;
+            && !EventRecordPaths.Records(recording ?? NoEntries, source, kind);
     }
 
     private static string? ReasonOf(INotificationChannel[] channels, string name, UserRecord user) =>

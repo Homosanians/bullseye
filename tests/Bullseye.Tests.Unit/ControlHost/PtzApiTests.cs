@@ -35,6 +35,15 @@ public class PtzApiTests
     private static readonly PtzOptions FastOptions = new()
     {
         MinInterval = TimeSpan.Zero,
+
+        // The host keeps a clock the tests move: a stop that waited out the shortest move on it would wait for ever, and so would a new direction that waited out the gap.
+        MinMove = TimeSpan.Zero,
+        DirectionGap = TimeSpan.Zero,
+
+        // The simulated camera keeps real time and no page resends here: a held move goes to the camera with its own timeout, so that it ends by itself as it did
+        // before the held timeout (the held timeout and its refresh have tests of their own, in PtzCameraActorTests and PtzSlowCameraTests).
+        HeldCameraTimeout = TimeSpan.Zero,
+        HeldRefresh = TimeSpan.Zero,
         VerifyPoll = TimeSpan.FromMilliseconds(15),
         Nudge = TimeSpan.FromMilliseconds(200),
         VerifyAttempts = 40,
@@ -435,17 +444,19 @@ public class PtzApiTests
     }
 
     [Fact]
-    public async Task A_nudge_is_a_small_relative_step_on_a_camera_that_has_one()
+    public async Task A_nudge_of_a_camera_that_moves_continuously_is_a_short_continuous_move_even_where_it_has_a_relative_step()
     {
+        // The full camera lists the field-of-view space a Dahua lists and mishandles (the PTZ tap brief): a nudge never uses it.
         await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
         PtzPosition before = await PositionAsync(rig.Responder);
 
         JsonElement nudged = await PostAsync(rig, "nudge", new { pan = 1 });
+        await Task.Delay(700);
         PtzPosition after = await PositionAsync(rig.Responder);
 
         Assert.True(nudged.GetProperty("ok").GetBoolean());
-        Assert.Equal("fov", nudged.GetProperty("method").GetString());
-        Assert.InRange(after.Pan!.Value - before.Pan!.Value, 0.005, 0.2);
+        Assert.Equal("timed", nudged.GetProperty("method").GetString());
+        Assert.InRange(after.Pan!.Value - before.Pan!.Value, 0.005, 0.3);
         Assert.Equal(before.Tilt!.Value, after.Tilt!.Value, 0.001);
     }
 

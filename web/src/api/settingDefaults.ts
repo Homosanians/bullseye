@@ -1,4 +1,4 @@
-import { isEventRecordPath } from './eventRecordPaths';
+import { eventRecordDefault, isEventRecordPath } from './eventRecordPaths';
 import type { SettingData } from './types';
 
 /**
@@ -56,6 +56,7 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   'ptz.invert_tilt': false,
   'ptz.pad': 'joystick',
   'ptz.button_speed': 0.5,
+  'ptz.move_mode': 'auto',
   'cameras.timestamps': 'auto',
   'events.offline_after': 60,
   'network.public_url': null,
@@ -71,7 +72,8 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
 
 /** The default of a setting, or undefined for a setting this copy does not know. */
 export function settingDefault(path: string): SettingData | null | undefined {
-  // Every kind of a camera's events is recorded unless a layer switches it off (`events.record.<source>.<kind>`).
-  if (isEventRecordPath(path)) return true;
+  // A kind of a camera's events is recorded unless a layer switches it off, except the few that start
+  // off (`events.record.<source>.<kind>`, `eventRecordDefault`).
+  if (isEventRecordPath(path)) return eventRecordDefault(path);
   return Object.hasOwn(SETTING_DEFAULTS, path) ? SETTING_DEFAULTS[path] : undefined;
 }

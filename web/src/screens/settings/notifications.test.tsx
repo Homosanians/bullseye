@@ -226,7 +226,10 @@ test('A_type_switched_off_for_recording_has_its_notify_cell_disabled_and_says_wh
   expect(motion).toBeDisabled();
   expect(screen.getByRole('button', { name: 'E-mail for Motion' })).toBeDisabled();
   const alarms = screen.getByRole('region', { name: 'Camera alarms' });
-  expect(within(alarms).getAllByText('Turn on recording of this type first')).toHaveLength(1);
+  // Motion, switched off here, and Input signal, which starts off (`eventRecordDefault`).
+  expect(within(alarms).getAllByText('Turn on recording of this type first')).toHaveLength(2);
+  expect(within(alarms).getByRole('button', { name: 'Push for Input signal' })).toBeDisabled();
+  expect(within(alarms).getByRole('button', { name: 'Push for Tamper' })).toBeEnabled();
   // A recorded type is not affected, nor is a server row.
   const analytics = screen.getByRole('region', { name: 'Camera analytics' });
   expect(within(analytics).queryByText('Turn on recording of this type first')).toBeNull();

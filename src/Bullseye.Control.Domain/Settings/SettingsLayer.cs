@@ -158,6 +158,9 @@ public sealed record SettingsLayer
     /// <summary><c>ptz.button_speed</c>: the speed of a held PTZ button, 0.1 to 1.</summary>
     public double? PtzButtonSpeed { get; init; }
 
+    /// <summary><c>ptz.move_mode</c>: how a click to move moves the camera (the buttons hold a move from the press to the release whatever it is).</summary>
+    public PtzMoveMode? PtzMoveMode { get; init; }
+
     /// <summary><c>cameras.timestamps</c>: whose timestamps the footage gets.</summary>
     public CameraTimestamps? Timestamps { get; init; }
 
@@ -298,6 +301,7 @@ public sealed record EffectiveSettings
     public required bool PtzInvertTilt { get; init; }
     public required PtzPad PtzPad { get; init; }
     public required double PtzButtonSpeed { get; init; }
+    public required PtzMoveMode PtzMoveMode { get; init; }
     public required CameraTimestamps Timestamps { get; init; }
 
     public required TimeSpan OfflineAfter { get; init; }
@@ -322,13 +326,13 @@ public sealed record EffectiveSettings
 
     /// <summary>
     /// The kinds some layer switches on or off, by <see cref="EventRecordPaths"/> path, with every layer applied entry by entry. A kind
-    /// that is not here is recorded (<see cref="RecordsEvent"/>).
+    /// that is not here has its default: on, except those of <see cref="Events.DetectOffByDefault"/> (<see cref="RecordsEvent"/>).
     /// </summary>
     public IReadOnlyDictionary<string, bool> EventRecording { get; init; } = new Dictionary<string, bool>(StringComparer.Ordinal);
 
-    /// <summary>Whether the server makes an event of this source and kind: true unless a layer switched the kind off.</summary>
+    /// <summary>Whether the server makes an event of this source and kind: the layers' entry, or the default (<see cref="EventRecordPaths.DefaultOf"/>).</summary>
     public bool RecordsEvent(string source, string kind) =>
-        !EventRecording.TryGetValue(EventRecordPaths.Of(source, kind), out bool on) || on;
+        EventRecordPaths.Records(EventRecording, source, kind);
 
     /// <summary>How long event footage is kept: its own number, or the total age when unset.</summary>
     public int EventRetentionDays => RetentionEventDays ?? RetentionTotalDays;
@@ -405,6 +409,7 @@ public sealed record EffectiveSettings
         PtzInvertTilt = PtzInvertTilt,
         PtzPad = PtzPad,
         PtzButtonSpeed = PtzButtonSpeed,
+        PtzMoveMode = PtzMoveMode,
         Timestamps = Timestamps,
         OfflineAfter = OfflineAfter,
         PublicUrl = PublicUrl is null ? null : SettingsCodec.PublicUrlText(PublicUrl),
@@ -491,6 +496,7 @@ public static class BuiltInDefaults
         PtzInvertTilt = false,
         PtzPad = Bullseye.Control.Domain.Settings.PtzPad.Joystick,
         PtzButtonSpeed = 0.5,
+        PtzMoveMode = Bullseye.Control.Domain.Settings.PtzMoveMode.Auto,
         // Task 69: the camera's own timestamps, corrected only when its clock is found plainly off.
         Timestamps = CameraTimestamps.Auto,
         // Task 11 of Phase 1b: a camera is offline after a minute of silence; no public address and no NTP server until given.

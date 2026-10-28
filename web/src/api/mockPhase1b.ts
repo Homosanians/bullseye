@@ -125,9 +125,9 @@ export interface Phase1bEnv {
   timeSettings?(): Pick<BoxTime, 'zone' | 'clockFormat' | 'dateFormat'>;
   /** `live` makes the mock's signed-in user the live-only `ben`. */
   as?: 'live';
-  /** Whether the settings record a camera's events of this source and kind; every kind when absent. */
+  /** Whether the settings record a camera's events of this source and kind; every kind when absent (the store applies `eventRecordDefault`). */
   recordsEvent?(cameraId: string, source: string, kind: string): boolean;
-  /** Whether the global settings record this source and kind (`events.record.*`); every kind when absent. */
+  /** Whether the global settings record this source and kind (`events.record.*`); every kind when absent (the store applies `eventRecordDefault`). */
   recordsGlobally?(source: string, kind: string): boolean;
 }
 
@@ -153,7 +153,7 @@ export interface Phase1b {
   mayManageSystem(): boolean;
   /** Whether the signed-in user may edit this camera's settings. */
   mayEditDevice(cameraId: string): boolean;
-  /** The kinds the log holds events of, for one camera or every camera (`EventStore.Kinds`). */
+  /** The kinds the log holds events of, and those a camera said that were not kept, for one camera or every camera (`EventStore.Kinds`, `SeenKindStore`). */
   cameraKinds(cameraId?: string): { source: string; kind: string }[];
   /**
    * A camera says an event, as the server's ingest takes it: kept in the log unless its kind is
@@ -390,6 +390,8 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
   // ---------- Events ----------
 
   const events: BoxEventModel[] = [];
+  // The kinds a camera said that were not kept, their Detect being off (`SeenKindStore`): the Event types tree lists them.
+  const seenKinds: { cameraId: string; source: string; kind: string }[] = [];
   const addEvent = (
     source: string,
     kind: string,
@@ -1594,6 +1596,10 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
         }
         seen.set(`${event.source}.${event.kind}`, { source: event.source, kind: event.kind });
       }
+      for (const one of seenKinds) {
+        if (cameraId !== undefined && one.cameraId !== cameraId) continue;
+        seen.set(`${one.source}.${one.kind}`, { source: one.source, kind: one.kind });
+      }
       return [...seen.values()];
     },
     cameraSays: (event) => {
@@ -1601,6 +1607,13 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
         event.cameraId !== null &&
         env.recordsEvent?.(event.cameraId, event.source, event.kind) === false
       ) {
+        const { cameraId, source, kind } = event;
+        if (
+          !seenKinds.some(
+            (one) => one.cameraId === cameraId && one.source === source && one.kind === kind,
+          )
+        )
+          seenKinds.push({ cameraId, source, kind });
         return false;
       }
       events.push(event);

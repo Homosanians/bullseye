@@ -576,10 +576,16 @@ export function LiveTile({
   const recordedVideo = stage?.recordedRef;
   const previewHold = useRef<HTMLCanvasElement>(null);
   // PTZ (Live, large picture): a double-click centres the camera there while the PTZ controls are shown.
-  const centering = useRef<((point: { x: number; y: number }) => void) | null>(null);
+  const centering = useRef<
+    ((point: { x: number; y: number }, client?: { x: number; y: number }) => void) | null
+  >(null);
+  /** PTZ click to move: a single click or tap of the picture centres the camera (PTZ round 2). */
+  const singleClick = useRef(false);
   const ptz = usePtz(deviceId, staged && !recording);
   useEffect(() => {
-    centering.current = ptz.shown && ptz.offer?.center ? ptz.centerAt : null;
+    // Not while someone else has the camera: a click would only be refused again.
+    centering.current = ptz.shown && ptz.offer?.center && !ptz.blocked ? ptz.centerAt : null;
+    singleClick.current = ptz.clickToMove;
   });
   /** The grid tile's recorded video, known once its player is made (below). */
   const gridVideo = useRef<RefObject<HTMLVideoElement | null> | null>(null);
@@ -604,6 +610,7 @@ export function LiveTile({
     },
     fit,
     staged ? 'stage' : 'grid',
+    singleClick,
   );
   // The zoom lasts for one view only: another place (grid or large), another camera, or Live and
   // Playback start at 1x. Nothing stores it, so a refresh does too.
@@ -1168,6 +1175,9 @@ export function LiveTile({
         className={styles.tilePicture}
         // The large picture is a region of its own: it takes the zoom (wheel, touch, keys).
         data-zoomable={staged || zoomable ? '' : undefined}
+        // PTZ click to move: the pointer says that a click moves the camera.
+        style={ptz.clickToMove ? { cursor: 'crosshair' } : undefined}
+        data-click-to-move={ptz.clickToMove ? '' : undefined}
         // A pan takes the pointer from the button, which then never sees it lift: the press ends here.
         onPointerUp={endPress}
         onPointerCancel={endPress}
@@ -1376,7 +1386,7 @@ export function LiveTile({
           ptz={
             ptz.offer === null
               ? undefined
-              : { shown: ptz.shown, onChange: ptz.setShown, lens: ptz.offer.zoom }
+              : { shown: ptz.shown, onChange: ptz.setShown, lens: ptz.offer.zoom, control: ptz }
           }
           announce={grid?.announce}
         />

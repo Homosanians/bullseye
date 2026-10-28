@@ -1,3 +1,4 @@
+import { WithTopBar } from '../test/withTopBar';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useSyncExternalStore } from 'react';
@@ -122,7 +123,9 @@ async function renderLive(
   const view = render(
     <ApiContext value={client}>
       <LiveSocketContext value={sockets.create}>
-        <LiveRoute />
+        <WithTopBar>
+          <LiveRoute />
+        </WithTopBar>
       </LiveSocketContext>
     </ApiContext>,
   );

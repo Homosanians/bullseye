@@ -54,8 +54,19 @@ const refuse = (
 
 type Behaviour = 'positions' | 'slots';
 
+/** Who may hold a camera, as the box says it in `heldBy`. */
+export type MockHolder = 'person' | 'rule' | 'system' | 'test' | 'action';
+
+const HELD_TITLES: Record<MockHolder, string> = {
+  person: 'Someone else is controlling this camera',
+  rule: 'A rule is controlling this camera',
+  system: 'The server is moving this camera',
+  test: 'The PTZ test is running on this camera',
+  action: 'Another PTZ action is running on this camera',
+};
+
 interface Held {
-  by: 'person' | 'rule' | 'system';
+  by: MockHolder;
   untilMs: number;
 }
 
@@ -158,7 +169,7 @@ function slot(token: string, name: string, at: PtzPoint | null, withPosition: bo
 
 export interface MockPtz {
   /** Cameras with the lock held by someone else, for a test of the 409. */
-  hold: (deviceId: string, by: 'person' | 'rule' | 'system', seconds: number) => void;
+  hold: (deviceId: string, by: MockHolder, seconds: number) => void;
   /** Sets the seconds the camera goes home after, as the setting would. */
   setReturnHomeAfter: (deviceId: string, seconds: number) => void;
   /** Sets the axis corrections, as the settings would. */
@@ -204,13 +215,9 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
     return refuse(
       409,
       PROBLEM_PTZ_BUSY,
-      state.held.by === 'person'
-        ? 'Someone else is controlling this camera'
-        : state.held.by === 'rule'
-          ? 'A rule is controlling this camera'
-          : 'The server is moving this camera',
+      HELD_TITLES[state.held.by],
       `Try again in ${seconds} second${seconds === 1 ? '' : 's'}, or when they let go.`,
-      { heldBy: state.held.by, retryAfterSeconds: seconds },
+      { heldBy: state.held.by, retryAfterSeconds: seconds, sameUser: state.held.by === 'test' },
     );
   };
 
@@ -272,6 +279,7 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
       offer,
       node: { ...NODE, absolute: full },
       home: { supported: offer.goHome, settable: offer.setHome },
+      moveModes: full ? ['generic', 'fov', 'absolute'] : ['generic', 'fov'],
     };
   }
 
@@ -429,7 +437,10 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
             tilt: clamp(state.position.tilt + sent.tilt * 0.05, -1, 1),
             zoom: clamp(state.position.zoom + (request.zoom ?? 0) * 0.05, 0, 1),
           };
-          return done(action({ note: 'The camera was told to move a small step.', method: 'fov' }));
+          // As the box does for a camera that moves continuously: a short timed move, never a step in the field-of-view space.
+          return done(
+            action({ note: 'The camera was told to move for a moment.', method: 'timed' }),
+          );
         },
         true,
       ),

@@ -59,6 +59,17 @@ test('a list is the same whatever the order of its entries', () => {
   expect(sameCounted(DEFAULT, DEFAULT.slice(1))).toBe(false);
 });
 
+test('a vendor kind the server lists with no class from the log is a row: seen with Detect off', () => {
+  const rows = rowsOf(
+    'onvif_profile_t',
+    [{ source: 'onvif_profile_t', kind: 'vendor.VideoSource/ImageTooDark/ImagingService' }],
+    [],
+    new Map(),
+  );
+
+  expect(rows.map((row) => row.kind)).toContain('vendor.VideoSource/ImageTooDark/ImagingService');
+});
+
 test('the rows of a source are its listed, known and counted kinds, each once and never a status report', () => {
   const classes = new Map([
     ['onvif_profile_t.vendor.Monitoring/ProcessorUsage', 'status' as const],

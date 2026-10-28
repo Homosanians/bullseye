@@ -51,6 +51,18 @@ public sealed record SimulatedPtz
     /// <summary>True: a tilt up moves it down, in ContinuousMove and RelativeMove (after any swap).</summary>
     public bool InvertsTilt { get; init; }
 
+    /// <summary>
+    /// True: the camera's default space (the one a request that names no space is read in) has pan and tilt the other way round, as a camera can whose
+    /// configuration defaults to a vendor's space. A PanTilt element that names its space is read as told.
+    /// </summary>
+    public bool DefaultSpaceSwapsAxes { get; init; }
+
+    /// <summary>How long the camera takes to answer a ContinuousMove, RelativeMove or AbsoluteMove: it moves at once and answers late, as a busy camera does. Zero answers at once.</summary>
+    public TimeSpan MoveReplyDelay { get; init; }
+
+    /// <summary>The range of the field-of-view translation space, ±this (ONVIF leaves it to the camera; most list 100, some 1).</summary>
+    public double FovRange { get; init; } = 100;
+
     /// <summary>How many presets the camera holds at most.</summary>
     public int PresetSlots { get; init; } = 8;
 

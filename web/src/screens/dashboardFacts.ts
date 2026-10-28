@@ -18,13 +18,22 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-/** The cameras by state, as the Devices list and the top bar name them. */
+/**
+ * The cameras by state, as the Devices list and the top bar name them. The six states add up to
+ * the number of cameras: each camera is in exactly one. `alerts` is the one count that overlaps them.
+ */
 export interface CameraStates {
   online: number;
+  /** Starting up, or a camera that stopped and is being reconnected inside the offline delay. */
+  connecting: number;
   /** Adopted and on, but no frames for the offline delay. Not an alert; nothing a user must do. */
   unreachable: number;
   /** Cameras that cannot work until a user acts: a login refused, a certificate changed. */
   needsAttention: number;
+  /** Recording mode Never: nothing is expected of the camera. */
+  disabled: number;
+  /** The box cannot say (the recorder does not answer), or a state a newer box sends. */
+  unknown: number;
   /**
    * The cameras the health report raises an alert about: a login that cannot be opened, a
    * camera the recorder refused or does not record, a stream that stopped. These are the
@@ -41,10 +50,20 @@ export function camerasWithAlerts(health: Health | null): Set<string> {
 
 export function cameraStates(devices: readonly Device[], health: Health | null): CameraStates {
   const alerted = camerasWithAlerts(health);
+  const count = (status: string) => devices.filter((device) => device.status === status).length;
+  const online = count('online');
+  const connecting = count('connecting');
+  const unreachable = count('unreachable');
+  const needsAttention = count('needs-attention');
+  const disabled = count('disabled');
   return {
-    online: devices.filter((device) => device.status === 'online').length,
-    unreachable: devices.filter((device) => device.status === 'unreachable').length,
-    needsAttention: devices.filter((device) => device.status === 'needs-attention').length,
+    online,
+    connecting,
+    unreachable,
+    needsAttention,
+    disabled,
+    // Everything else, a status from a newer box too, so that the buckets add up to the total.
+    unknown: devices.length - online - connecting - unreachable - needsAttention - disabled,
     alerts: devices.filter((device) => alerted.has(device.id)).length,
   };
 }
@@ -64,8 +83,11 @@ const listOf = (filters: Partial<DeviceFilters>) =>
 export function stateHrefs(): Record<keyof CameraStates, string> {
   return {
     online: listOf({ status: ['online'] }),
+    connecting: listOf({ status: ['connecting'] }),
     unreachable: listOf({ status: ['unreachable'] }),
     needsAttention: listOf({ status: ['needs-attention'] }),
+    disabled: listOf({ status: ['disabled'] }),
+    unknown: listOf({ status: ['unknown'] }),
     alerts: listOf({ alerts: true }),
   };
 }

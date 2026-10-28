@@ -499,10 +499,15 @@ test('the View options open as a sheet, with a 48 px button and no sideways scro
   page,
 }) => {
   await page.goto('./#/live');
-  const button = page.getByRole('button', { name: 'View options' });
+  // On a phone View options are a row of the Live header's "⋯" menu (Task 5a).
+  const button = page.getByRole('button', { name: 'More Live options' });
   await expect(button).toBeVisible();
   expect((await button.boundingBox())?.width).toBeGreaterThanOrEqual(44);
   await button.tap();
+  await page
+    .getByRole('dialog', { name: 'More Live options' })
+    .getByRole('button', { name: 'View options' })
+    .tap();
 
   const sheet = page.getByRole('dialog', { name: 'View options' });
   await expect(sheet).toBeVisible();

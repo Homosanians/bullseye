@@ -142,15 +142,24 @@ export function rowsOf(
   counted: readonly CountedItem[],
   classes: ReadonlyMap<string, EventClass>,
 ): TypeRow[] {
+  // The server lists alarm types only, so a listed kind with no class from the event log (a type
+  // that starts off, seen but never recorded: `SeenKindStore`) is a row; a known status never is.
+  const serverListed = new Set(
+    listed.filter((pair) => pair.source === source).map((pair) => pair.kind),
+  );
   const kinds = new Set<string>([
-    ...listed.filter((pair) => pair.source === source).map((pair) => pair.kind),
+    ...serverListed,
     ...(KNOWN_KINDS[source] ?? []),
     ...counted.flatMap((item) =>
       item.source === source && item.kind !== undefined ? [item.kind] : [],
     ),
   ]);
   const pairs = [...kinds]
-    .filter((kind) => !isCameraStatus(classes, source, kind))
+    .filter((kind) =>
+      serverListed.has(kind) && !classes.has(`${source}.${kind}`)
+        ? true
+        : !isCameraStatus(classes, source, kind),
+    )
     .map((kind) => ({ source, kind }))
     .sort(compareKinds);
   const labels = kindLabelsInGroup(pairs);

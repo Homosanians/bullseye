@@ -57,6 +57,7 @@ public class SettingsCodecTests
         [SettingPaths.PtzInvertPan] = "true",
         [SettingPaths.PtzInvertTilt] = "true",
         [SettingPaths.PtzPad] = "\"buttons\"",
+        [SettingPaths.PtzMoveMode] = "\"fov\"",
         [SettingPaths.PtzButtonSpeed] = "0.8",
         [SettingPaths.Timestamps] = "\"arrival\"",
         [SettingPaths.OfflineAfter] = "120",

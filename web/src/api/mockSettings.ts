@@ -5,7 +5,7 @@
  * (Task 27): each scope lists only the settings that may be set there; a refusal never repeats
  * a submitted value; the order of the checks is stale revision, unreadable layer, validation.
  */
-import { parseEventRecordPath } from './eventRecordPaths';
+import { eventRecordDefault, parseEventRecordPath } from './eventRecordPaths';
 import { mockClassOf } from './mockPhase1b';
 import { SETTING_DEFAULTS } from './settingDefaults';
 import type { FieldError, SettingData, Settings, UpdateSettingsRequest } from './types';
@@ -474,7 +474,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['ptz.pad'] ?? null,
     unit: 'pad',
     description:
-      'The PTZ control: a joystick (drag to move) or buttons (up, down, left, right, zoom and home; hold to move, tap to nudge).',
+      'The PTZ control: a joystick (drag to move) or buttons (up, down, left, right, zoom and home; a button moves the camera while it is held and stops it when let go).',
     check: oneOf(['joystick', 'buttons']),
   },
   {
@@ -488,6 +488,15 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
       typeof value === 'number' && Number.isFinite(value) && value >= 0.1 && value <= 1
         ? null
         : 'Must be a number between 0.1 and 1.',
+  },
+  {
+    path: 'ptz.move_mode',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['ptz.move_mode'] ?? null,
+    unit: 'mode',
+    description:
+      'How a click on the picture moves the camera: auto (the best the camera has), generic (a short velocity move), fov (a move by a share of the view) or absolute (to a computed position). The buttons do not use it: they move the camera from the press to the release. The foundation of autotracking.',
+    check: oneOf(['auto', 'generic', 'fov', 'absolute']),
   },
   {
     path: 'cameras.timestamps',
@@ -676,13 +685,16 @@ function isSwitchablePath(path: string): boolean {
   return pair !== null && mockClassOf(pair.source, pair.kind) === 'alarm';
 }
 
-/** A path of the event-recording family as a setting of the catalog: on unless switched off, global and per camera. */
+/**
+ * A path of the event-recording family as a setting of the catalog, global and per camera: on
+ * unless switched off, except the few types that start off (`eventRecordDefault`).
+ */
 function eventRecordSetting(path: string): MockSetting | undefined {
   return isSwitchablePath(path)
     ? {
         path,
         levels: BOTH,
-        fallback: true,
+        fallback: eventRecordDefault(path),
         unit: 'on/off',
         description: EVENT_RECORD_DESCRIPTION,
         check: onOff,

@@ -59,6 +59,21 @@ public sealed record PtzNode(string Token)
 
     public PtzRange? ContinuousZoom { get; init; }
 
+    /// <summary>The URI of the velocity space <see cref="ContinuousPan"/> and <see cref="ContinuousTilt"/> are read in; sent with every continuous move.</summary>
+    public string? ContinuousPanTiltSpace { get; init; }
+
+    /// <summary>The URI of the velocity space <see cref="ContinuousZoom"/> is read in.</summary>
+    public string? ContinuousZoomSpace { get; init; }
+
+    /// <summary>The URIs of the generic (or first listed) relative and absolute spaces, named in every relative and absolute move.</summary>
+    public string? RelativePanTiltSpace { get; init; }
+
+    public string? RelativeZoomSpace { get; init; }
+
+    public string? AbsolutePanTiltSpace { get; init; }
+
+    public string? AbsoluteZoomSpace { get; init; }
+
     public PtzRange? RelativePan { get; init; }
 
     public PtzRange? RelativeTilt { get; init; }

@@ -142,8 +142,25 @@ public sealed class NotificationsApiTests
         (_, JsonElement admins) = await UsersApiTests.ReadAsync(await host.Client.GetAsync("api/v1/notifications/rules"));
 
         Assert.True(Row(admins, "onvif_profile_t.motion").GetProperty("recordedOff").GetBoolean());
-        string[] others = [.. Triggers(admins).Where(trigger => trigger != "onvif_profile_t.motion")];
+        Assert.True(Row(admins, "onvif_profile_t.io_input").GetProperty("recordedOff").GetBoolean());
+        string[] others = [.. Triggers(admins).Where(trigger => trigger is not "onvif_profile_t.motion" and not "onvif_profile_t.io_input")];
         Assert.All(others, trigger => Assert.False(Row(admins, trigger).GetProperty("recordedOff").GetBoolean()));
+    }
+
+    [Fact]
+    public async Task The_input_row_is_switched_off_for_recording_by_default_until_the_global_layer_switches_it_on()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        (_, JsonElement before) = await UsersApiTests.ReadAsync(await host.Client.GetAsync("api/v1/notifications/rules"));
+        Assert.True(host.Services.GetRequiredService<SettingsStore>().SaveGlobal(new SettingsLayer
+        {
+            EventRecording = new Dictionary<string, bool>(StringComparer.Ordinal) { ["events.record.onvif_profile_t.io_input"] = true },
+        }).IsSaved);
+
+        (_, JsonElement after) = await UsersApiTests.ReadAsync(await host.Client.GetAsync("api/v1/notifications/rules"));
+
+        Assert.True(Row(before, "onvif_profile_t.io_input").GetProperty("recordedOff").GetBoolean());
+        Assert.False(Row(after, "onvif_profile_t.io_input").GetProperty("recordedOff").GetBoolean());
     }
 
     [Fact]

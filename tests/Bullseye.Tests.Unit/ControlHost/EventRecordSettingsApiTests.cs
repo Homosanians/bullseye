@@ -74,6 +74,27 @@ public sealed class EventRecordSettingsApiTests
     }
 
     [Fact]
+    public async Task A_kind_a_camera_sent_with_detect_off_is_listed_off_by_default_for_that_camera_and_globally_only()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        const string TooDark = "vendor.VideoSource/ImageTooDark/ImagingService";
+        const string TooDarkPath = "events.record.onvif_profile_t." + TooDark;
+        SeenKindStore seen = host.Services.GetRequiredService<SeenKindStore>();
+        seen.Saw("gate", CameraEventSources.ProfileT, TooDark);
+        seen.Saw("gate", CameraEventSources.ProfileT, ProcessorUsage);
+
+        JsonElement global = await GetAsync(host.Client, "settings");
+        JsonElement gate = await GetAsync(host.Client, "devices/gate/settings");
+        JsonElement yard = await GetAsync(host.Client, "devices/yard/settings");
+
+        // Listed with the camera's case, off from the default; a status report is never listed, and the yard never sent it.
+        Assert.Equal([Person, Motion, TooDarkPath], Family(global));
+        Assert.Equal([Motion, TooDarkPath], Family(gate));
+        Assert.Equal((false, "default"), Of(gate, TooDarkPath));
+        Assert.Equal([Person], Family(yard));
+    }
+
+    [Fact]
     public async Task A_global_off_shows_on_every_camera_as_inherited_and_a_camera_on_overrides_it()
     {
         await using ControlHostFixture host = await HostAsync();
