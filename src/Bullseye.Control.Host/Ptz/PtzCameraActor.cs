@@ -1107,6 +1107,27 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
         _wantedStopped = true;
         _velocity = default;
         await ReconcileAsync().ConfigureAwait(false);
+
+        // The one more stop a move given up on calls for goes out now, a tick after the first, and not after the script: sent then, it would stop the
+        // script's own move (a preset travel, a step) short of where it was sent. A stop that failed is left to its back-off, as before.
+        if (_sentMoving && _failures == 0)
+        {
+            TimeSpan wait = _time.GetElapsedTime(Now, _retryAt);
+            try
+            {
+                if (wait > TimeSpan.Zero)
+                {
+                    await Task.Delay(wait, _time, script.Cancel.Token).ConfigureAwait(false);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // A newer step took its place meanwhile: the stop still goes out.
+            }
+
+            await ReconcileAsync().ConfigureAwait(false);
+        }
+
         lock (_scriptGate)
         {
             _runningScript = script;

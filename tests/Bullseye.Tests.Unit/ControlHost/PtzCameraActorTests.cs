@@ -1149,6 +1149,40 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_stop_still_owed_for_a_slow_move_goes_out_before_a_script_and_never_after_it()
+    {
+        // A refresh the camera was slow to answer leaves one more stop owed (it may land after the first).
+        _options = new PtzOptions { DirectionGap = TimeSpan.Zero, ScriptWait = TimeSpan.FromSeconds(30), HeldRefresh = TimeSpan.FromMilliseconds(200) };
+        TimeSpan second = TimeSpan.FromSeconds(1);
+        await Actor.MoveAsync(new PtzVelocity(1, 0, 0), second, 1, CancellationToken.None);
+        await StepAsync(TimeSpan.FromMilliseconds(300));
+        _camera.MoveIgnores = new TaskCompletionSource();
+        Task<bool> refresh = Actor.MoveAsync(new PtzVelocity(1, 0, 0), second, 1, CancellationToken.None);
+        await _time.UntilAsync(time => _camera.Moves.Count == 2);
+        await HungAsync();
+        _time.Advance(_options.SendTimeout);
+        Assert.True(await refresh.WaitAsync(TimeSpan.FromSeconds(30)));
+        _camera.MoveIgnores.SetResult();
+
+        // A preset travel: both stops reach the camera before the script is let start, a tick apart.
+        Task<PtzScriptHandle> starting = Actor.BeginScriptAsync(CancellationToken.None, yieldsToMoves: true);
+        await Task.WhenAny(starting, _time.UntilAsync(time => _camera.Stops == 1 && time.ActiveTimers >= 2)).WaitAsync(TimeSpan.FromSeconds(30));
+        if (!starting.IsCompleted)
+        {
+            _time.Advance(_options.TickInterval);
+        }
+
+        PtzScriptHandle script = await starting.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal(2, _camera.Stops);
+        Assert.False(Actor.MayBeMoving);
+
+        // The script's own move is the camera's last word: nothing stops it after the script ends.
+        script.Dispose();
+        await StepAsync(TimeSpan.FromSeconds(2));
+        Assert.Equal(2, _camera.StopAttempts);
+    }
+
+    [Fact]
     public async Task A_move_that_arrives_during_a_script_waits_and_after_the_wait_is_turned_away()
     {
         // The two tests that want the wait to run out: the product waits on the real clock there, so these keep it short.

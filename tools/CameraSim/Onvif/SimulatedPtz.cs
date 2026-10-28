@@ -68,6 +68,12 @@ public sealed record SimulatedPtz
 
     /// <summary>How long an absolute, relative or preset move takes.</summary>
     public TimeSpan MoveTime { get; init; } = TimeSpan.FromMilliseconds(150);
+
+    /// <summary>
+    /// How long the head stays still after an absolute, relative or preset move is taken, reporting IDLE where it was, before it sets off: many
+    /// cameras answer the command and report IDLE for a moment before the motor starts. Zero sets off at once.
+    /// </summary>
+    public TimeSpan StartDelay { get; init; }
 }
 
 /// <summary>Where a simulated camera points. Pan and tilt are -1..1, zoom is 0..1.</summary>
@@ -132,8 +138,8 @@ internal sealed class SimulatedPtzState(SimulatedPtz behaviour, TimeProvider tim
         {
             lock (_gate)
             {
-                DateTimeOffset now = time.GetUtcNow();
-                return now - _started < _duration && (_target is not null || _velocity != default);
+                TimeSpan elapsed = time.GetUtcNow() - _started;
+                return elapsed >= TimeSpan.Zero && elapsed < _duration && (_target is not null || _velocity != default);
             }
         }
     }
@@ -158,7 +164,7 @@ internal sealed class SimulatedPtzState(SimulatedPtz behaviour, TimeProvider tim
     {
         lock (_gate)
         {
-            Begin(target.Clamped(), default, Behaviour.MoveTime);
+            Begin(target.Clamped(), default, Behaviour.MoveTime, Behaviour.StartDelay);
         }
     }
 
@@ -168,7 +174,7 @@ internal sealed class SimulatedPtzState(SimulatedPtz behaviour, TimeProvider tim
         {
             delta = Orient(delta);
             SimulatedPosition now = PositionAt(time.GetUtcNow());
-            Begin((now with { Pan = now.Pan + delta.Pan, Tilt = now.Tilt + delta.Tilt, Zoom = now.Zoom + delta.Zoom }).Clamped(), default, Behaviour.MoveTime);
+            Begin((now with { Pan = now.Pan + delta.Pan, Tilt = now.Tilt + delta.Tilt, Zoom = now.Zoom + delta.Zoom }).Clamped(), default, Behaviour.MoveTime, Behaviour.StartDelay);
         }
     }
 
@@ -255,13 +261,14 @@ internal sealed class SimulatedPtzState(SimulatedPtz behaviour, TimeProvider tim
         return token;
     }
 
-    private void Begin(SimulatedPosition? target, SimulatedPosition velocity, TimeSpan duration)
+    /// <summary>Starts a motion from where the head is now; <paramref name="startDelay"/> keeps it still (and IDLE) that long first.</summary>
+    private void Begin(SimulatedPosition? target, SimulatedPosition velocity, TimeSpan duration, TimeSpan startDelay = default)
     {
         DateTimeOffset now = time.GetUtcNow();
         _origin = PositionAt(now);
         _target = target;
         _velocity = velocity;
-        _started = now;
+        _started = now + startDelay;
         _duration = duration;
     }
 

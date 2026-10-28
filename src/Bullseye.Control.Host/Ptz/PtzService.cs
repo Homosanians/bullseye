@@ -667,7 +667,7 @@ public sealed partial class PtzService(
         if (caps.HomeWorks)
         {
             await CallAsync(cameraId, PtzOperation.GoHome, ptz.GotoHomeAsync, cancellationToken).ConfigureAwait(false);
-            PtzStatus? status = await SettleAsync(cameraId, ptz, cancellationToken).ConfigureAwait(false);
+            PtzStatus? status = await SettleAsync(cameraId, ptz, cancellationToken, caps.HomePosition).ConfigureAwait(false);
             if (status?.Position is { } now && caps.HomePosition is { } home)
             {
                 bool there = PtzGeometry.Within(Point(now), home, Tolerance(caps.Node).PanTilt, Tolerance(caps.Node).Zoom);
@@ -798,7 +798,7 @@ public sealed partial class PtzService(
     /// <summary>Waits for the camera to stop, reads where it is, and says whether that is where it was sent.</summary>
     private async Task<PtzActionResult> LookAsync(string cameraId, IPtz ptz, PtzPoint? expected, string went, CancellationToken cancellationToken)
     {
-        PtzStatus? status = await SettleAsync(cameraId, ptz, cancellationToken).ConfigureAwait(false);
+        PtzStatus? status = await SettleAsync(cameraId, ptz, cancellationToken, expected).ConfigureAwait(false);
         if (status?.Position is not { } position)
         {
             return new PtzActionResult(true, false, "The camera took the command. It does not report where it points, so arrival can't be confirmed.");
@@ -815,9 +815,16 @@ public sealed partial class PtzService(
         return new PtzActionResult(true, there, there ? $"{went} and is there." : $"The camera took the command but is not at the place it was sent to{(status.Moving ? " (it is still moving)" : string.Empty)}.", Position: now);
     }
 
-    private async Task<PtzStatus?> SettleAsync(string cameraId, IPtz ptz, CancellationToken cancellationToken)
+    /// <summary>
+    /// Waits for the camera to be still and reads it. With <paramref name="target"/> (just after a move sent there) an IDLE is not taken at its word until the
+    /// camera is there or has been seen to move and stop: many cameras answer the command and say IDLE, where they were, for a moment before they set off.
+    /// </summary>
+    private async Task<PtzStatus?> SettleAsync(string cameraId, IPtz ptz, CancellationToken cancellationToken, PtzPoint? target = null)
     {
         PtzStatus? previous = null;
+        PtzPoint? first = null;
+        bool setOff = false;
+        (double panTilt, double zoom) = Tolerance(store.Capabilities(cameraId)?.Node);
         for (int attempt = 0; attempt < options.VerifyAttempts; attempt++)
         {
             PtzStatus? status = await TryStatusAsync(cameraId, ptz, cancellationToken).ConfigureAwait(false);
@@ -826,13 +833,15 @@ public sealed partial class PtzService(
                 return null;
             }
 
+            PtzPoint? here = status.Position is { } position ? Point(position) : null;
+            first ??= here;
+            setOff |= status.Moving || (here is { } now && first is { } start && !PtzGeometry.Within(start, now, 0.003, 0.003));
+            bool stable = previous?.Position is { } before && here is { } at && PtzGeometry.Within(Point(before), at, 0.003, 0.003);
             bool reportsMoving = status.PanTilt != PtzMoveState.Unknown || status.Zoom != PtzMoveState.Unknown;
-            if (!status.Moving && (reportsMoving || status.Position is null))
-            {
-                return status;
-            }
-
-            if (!status.Moving && previous?.Position is { } before && status.Position is { } now && PtzGeometry.Within(Point(before), Point(now), 0.003, 0.003))
+            bool still = target is { } goal && here is { } point
+                ? PtzGeometry.Within(point, goal, panTilt, zoom) || (setOff && stable)
+                : reportsMoving || here is null || stable;
+            if (!status.Moving && still)
             {
                 return status;
             }
