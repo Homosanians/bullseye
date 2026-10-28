@@ -16,6 +16,12 @@ public sealed class CameraEventPaths(TimeProvider time)
     /// <summary>The reason shown for a camera that has no events service.</summary>
     public const string NoEventsReason = "This camera sends no events";
 
+    /// <summary>The reason shown for a camera that has no PullPoint when the box takes nothing over plain HTTP (Task 36).</summary>
+    public const string BasicNeedsHttpReason = "This camera has no PullPoint, and Basic Notification needs the box to listen on HTTP";
+
+    /// <summary>The reason shown when the camera cannot post to the box: no address of the box on its network, or no first notification in time.</summary>
+    public const string BasicNeedsReachReason = "This camera has no PullPoint, and Basic Notification needs the box reachable from the camera";
+
     /// <summary>How long a camera that had a working subscription must fail before the box says so.</summary>
     public static readonly TimeSpan FailingAlertAfter = TimeSpan.FromMinutes(5);
 
@@ -45,12 +51,12 @@ public sealed class CameraEventPaths(TimeProvider time)
     }
 
     /// <summary>A subscription is being made.</summary>
-    public void Subscribing(string cameraId)
+    public void Subscribing(string cameraId, string path = "pullpoint")
     {
         lock (_gate)
         {
             Entry entry = Of(cameraId);
-            entry.Path = "pullpoint";
+            entry.Path = path;
             if (entry.State != "failing")
             {
                 entry.State = "subscribing";
@@ -61,12 +67,12 @@ public sealed class CameraEventPaths(TimeProvider time)
     }
 
     /// <summary>A pull was answered: the subscription is alive, and a failure is over.</summary>
-    public void Receiving(string cameraId)
+    public void Receiving(string cameraId, string path = "pullpoint")
     {
         lock (_gate)
         {
             Entry entry = Of(cameraId);
-            entry.Path = "pullpoint";
+            entry.Path = path;
             entry.State = "receiving";
             entry.Reason = null;
             entry.EverWorked = true;
@@ -75,12 +81,12 @@ public sealed class CameraEventPaths(TimeProvider time)
     }
 
     /// <summary>The subscription failed or could not be made.</summary>
-    public void Failed(string cameraId, string reason)
+    public void Failed(string cameraId, string reason, string path = "pullpoint")
     {
         lock (_gate)
         {
             Entry entry = Of(cameraId);
-            entry.Path = "pullpoint";
+            entry.Path = path;
             entry.State = "failing";
             entry.Reason = reason;
             entry.FailingSince ??= time.GetUtcNow();

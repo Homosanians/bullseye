@@ -5,6 +5,7 @@ using Bullseye.Control.Host.Api;
 using Microsoft.AspNetCore.Http.Extensions;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Microsoft.Net.Http.Headers;
 
 namespace Bullseye.Control.Host.Hosting;
 
@@ -14,7 +15,8 @@ namespace Bullseye.Control.Host.Hosting;
 /// <item>Direct (the default): HTTPS on <see cref="ControlOptions.HttpsPort"/> with the
 /// <see cref="ServingCertificate"/>, and on <see cref="ControlOptions.HttpPort"/> plain HTTP that
 /// only redirects to HTTPS on <see cref="ControlOptions.PublicHttpsPort"/>. No session, cookie or
-/// body is ever handled over plain HTTP. No HSTS: a self-signed certificate under HSTS can no
+/// body is ever handled over plain HTTP, but for one: a camera's Basic Notification
+/// (<see cref="CameraNotifyApi"/>), taken with no session and its cookies dropped. No HSTS: a self-signed certificate under HSTS can no
 /// longer be clicked through, so a renewed or changed certificate would lock the owner out.</item>
 /// <item>Behind a reverse proxy (<see cref="ControlOptions.ProxyMode"/>): plain HTTP on
 /// <see cref="ControlOptions.HttpPort"/> only; the proxy ends TLS. Its <c>X-Forwarded-For</c>,
@@ -208,11 +210,19 @@ public static class ListenSetup
         {
             // Plain HTTP only says where HTTPS is. The public port is named, which behind Docker's
             // port mapping is not the port listened on. 302 and 307, never permanent: ports change.
+            // One request goes through: a camera's Basic Notification (Task 36), which a camera posts over plain HTTP and never follows to
+            // HTTPS. It takes no session: any cookie on it is dropped here.
             app.Use((context, next) =>
             {
                 HttpRequest request = context.Request;
                 if (request.IsHttps)
                 {
+                    return next(context);
+                }
+
+                if (CameraNotifyApi.IsNotification(request))
+                {
+                    request.Headers.Remove(HeaderNames.Cookie);
                     return next(context);
                 }
 

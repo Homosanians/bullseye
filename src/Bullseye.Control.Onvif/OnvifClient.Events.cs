@@ -53,6 +53,27 @@ public sealed partial class OnvifClient
         return new EventSubscription(OnDeviceService(address));
     }
 
+    /// <summary>
+    /// Opens a Basic Notification subscription: the camera posts its notifications to <paramref name="consumer"/> until it is let go or
+    /// <paramref name="initialTermination"/> passes unrenewed. <see cref="RenewAsync"/>, <see cref="SynchronizeEventsAsync"/> and
+    /// <see cref="UnsubscribeAsync"/> take the subscription this returns. Throws <see cref="OnvifException"/> when the camera refuses
+    /// (a fault: it has no Basic Notification, or no room for another subscription) or does not answer.
+    /// </summary>
+    public async Task<EventSubscription> SubscribeAsync(Uri eventsService, Uri consumer, TimeSpan initialTermination, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(eventsService);
+        ArgumentNullException.ThrowIfNull(consumer);
+        string reply = await PostAsync(
+            eventsService,
+            EventMessages.Subscribe(consumer, initialTermination),
+            signed: true,
+            cancellationToken,
+            EventMessages.SubscribeAction).ConfigureAwait(false);
+        Uri address = EventMessages.ParseSubscriptionAddress(reply)
+            ?? throw new OnvifException("The camera's reply names no subscription.") { Failure = OnvifFailure.UnreadableReply };
+        return new EventSubscription(OnDeviceService(address));
+    }
+
     /// <summary>Waits up to <paramref name="timeout"/> for the camera's notifications, at most <paramref name="limit"/> of them.</summary>
     public async Task<PullMessagesResult> PullMessagesAsync(EventSubscription subscription, TimeSpan timeout, int limit, CancellationToken cancellationToken)
     {

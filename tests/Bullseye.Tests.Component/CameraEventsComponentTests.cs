@@ -67,15 +67,24 @@ public sealed class CameraEventsComponentTests
         Assert.Empty(rig.Events());
     }
 
+    /// <summary>
+    /// The simulator's camera with Basic Notification only takes a subscription whose consumer address is the box's address on the way to it.
+    /// Here that is loopback, through Docker's port mapping, which the camera in its container cannot post to: the same as a box in a bridged
+    /// container. No first notification comes, and the path says why. (That a notification the camera posts becomes an event is
+    /// <c>BasicNotificationTests</c>, with the simulator's camera in process and the host on real sockets.)
+    /// </summary>
     [OnvifSimulatorFact]
-    public async Task A_camera_with_basic_notification_only_has_path_none_until_the_box_can_take_it()
+    public async Task A_camera_with_basic_notification_only_that_cannot_reach_the_box_has_path_none_and_says_why()
     {
-        using var rig = new Rig(1);
+        var basic = new BasicNotificationSubscriptions(() => 1, BasicNotificationSubscriptions.FindRouteAsync);
+        using var rig = new Rig(OnvifSim.EventsDeviceService(1), new CameraEventOptions { Jitter = 0, StartSpread = TimeSpan.Zero, FirstNotificationWithin = TimeSpan.FromSeconds(3) }, basic);
 
         rig.Watch.Pass();
+        await Rig.UntilAsync(() => rig.Paths.Find(CameraId) is { Path: "basic" });
         await Rig.UntilAsync(() => rig.Paths.Find(CameraId) is { Path: "none" });
 
-        Assert.Equal("This camera does not offer PullPoint events", rig.Paths.Find(CameraId)!.Reason);
+        Assert.Equal(CameraEventPaths.BasicNeedsReachReason, rig.Paths.Find(CameraId)!.Reason);
+        await Rig.UntilAsync(() => basic.Count == 0);
     }
 
     [OnvifSimulatorFact]
@@ -179,7 +188,7 @@ public sealed class CameraEventsComponentTests
         {
         }
 
-        public Rig(Uri deviceService, CameraEventOptions options)
+        public Rig(Uri deviceService, CameraEventOptions options, BasicNotificationSubscriptions? basic = null)
         {
             Directory.CreateDirectory(_directory);
             _control = ControlDatabase.Open(Path.Combine(_directory, "control.sqlite"));
@@ -207,7 +216,8 @@ public sealed class CameraEventsComponentTests
                 options,
                 TimeProvider.System,
                 _loggers,
-                _meter);
+                _meter,
+                basic: basic);
         }
 
         public CameraEventWatch Watch { get; }
