@@ -196,7 +196,8 @@ export function StageMenuButton({
 
   const onPointerEnter = (event: PointerEvent) => {
     clear(leave);
-    if (event.pointerType === 'touch' || open || pressed.current) return;
+    // A button that opens on a press opens on nothing else: a pointer resting on it opens nothing.
+    if (event.pointerType === 'touch' || open || pressed.current || pressOpens) return;
     clear(hover);
     hover.current = setTimeout(() => {
       hover.current = null;
@@ -264,7 +265,9 @@ export function StageMenuButton({
     clear(hover);
     if (pressOpens) {
       // A key (Enter, Space) gives the menu the focus; a finger or the mouse leaves it on the button.
-      setOpenedBy(open ? null : event.detail === 0 ? 'keyboard' : 'touch');
+      // A menu the pointer opened on its way (hover, before this option) is kept, not shut.
+      if (openedBy === 'hover') setOpenedBy('touch');
+      else setOpenedBy(open ? null : event.detail === 0 ? 'keyboard' : 'touch');
       return;
     }
     setOpenedBy(null);
