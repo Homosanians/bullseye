@@ -293,6 +293,70 @@ public sealed class BasicNotificationTests
     }
 
     [Fact]
+    public async Task A_camera_that_has_worked_by_basic_notification_is_failing_and_retried_never_none()
+    {
+        await using Rig rig = await Rig.StartAsync();
+        Uri first = await rig.SubscribedAsync();
+        using HttpResponseMessage posted = await rig.PostAsync(first.AbsolutePath, Motion(true), CameraAddress);
+        await Rig.UntilAsync(() => rig.Paths.Find(CameraId)?.State == "receiving");
+
+        // The box loses its route to the camera: found at the next renewal, and a failure, not "no events".
+        rig.Camera.Route = null;
+        await rig.AdvanceUntilAsync(() => rig.Paths.Find(CameraId)?.State == "failing", TimeSpan.FromSeconds(90));
+        Assert.Equal(("basic", CameraEventPaths.BasicNeedsReachReason), (rig.Paths.Find(CameraId)!.Path, rig.Paths.Find(CameraId)!.Reason));
+        await rig.AdvanceAsync(TimeSpan.FromSeconds(60));
+        Assert.Equal(("basic", "failing"), (rig.Paths.Find(CameraId)!.Path, rig.Paths.Find(CameraId)!.State));
+
+        // The route is back, and the new subscription hears nothing in its first window: still failing and retried, never none.
+        rig.Camera.Route = new CameraRoute(CameraAddress, Box);
+        await rig.AdvanceUntilAsync(() => rig.Camera.BasicSubscribes == 2, TimeSpan.FromSeconds(60));
+        await rig.AdvanceUntilAsync(() => rig.Camera.BasicSubscribes == 3, TimeSpan.FromMinutes(4));
+        Assert.Equal(("basic", "failing"), (rig.Paths.Find(CameraId)!.Path, rig.Paths.Find(CameraId)!.State));
+
+        // A post to the subscription in hand: receiving again.
+        await Rig.UntilAsync(() => rig.Camera.Syncs >= 3);
+        using HttpResponseMessage again = await rig.PostAsync(rig.Camera.Consumers[^1].AbsolutePath, Motion(false), CameraAddress);
+        Assert.Equal(HttpStatusCode.OK, again.StatusCode);
+        await Rig.UntilAsync(() => rig.Paths.Find(CameraId) is { Path: "basic", State: "receiving" });
+    }
+
+    [Fact]
+    public async Task When_the_boxs_address_for_the_camera_changes_the_next_renewal_subscribes_again_with_the_new_address_and_a_new_id()
+    {
+        await using Rig rig = await Rig.StartAsync();
+        Uri old = await rig.SubscribedAsync();
+        using HttpResponseMessage posted = await rig.PostAsync(old.AbsolutePath, Motion(true), CameraAddress);
+        await Rig.UntilAsync(() => rig.Paths.Find(CameraId)?.State == "receiving");
+
+        IPAddress moved = IPAddress.Parse("192.0.2.2");
+        rig.Camera.Route = new CameraRoute(CameraAddress, moved);
+        await rig.AdvanceUntilAsync(() => rig.Camera.BasicSubscribes == 2, TimeSpan.FromSeconds(90));
+        Uri renewed = rig.Camera.Consumers[1];
+        await Rig.UntilAsync(() => rig.Camera.Unsubscribes == 1);
+
+        using HttpResponseMessage byOld = await rig.PostAsync(old.AbsolutePath, Motion(false), CameraAddress);
+        using HttpResponseMessage byNew = await rig.PostAsync(renewed.AbsolutePath, Motion(false), CameraAddress);
+        Assert.Equal(moved.ToString(), renewed.Host);
+        Assert.NotEqual(old.Segments[^1], renewed.Segments[^1]);
+        Assert.Equal(0, rig.Camera.Renews);
+        Assert.Equal(HttpStatusCode.NotFound, byOld.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, byNew.StatusCode);
+    }
+
+    [Fact]
+    public async Task Behind_a_reverse_proxy_basic_notification_is_not_offered_and_the_path_says_so()
+    {
+        await using Rig rig = await Rig.StartAsync(listensOnHttp: false, behindProxy: true);
+
+        rig.Watch.Pass();
+        await Rig.UntilAsync(() => rig.Paths.Find(CameraId) is { Path: "none" });
+
+        Assert.Equal(CameraEventPaths.BasicBehindProxyReason, rig.Paths.Find(CameraId)!.Reason);
+        Assert.DoesNotContain("listen on HTTP", rig.Paths.Find(CameraId)!.Reason, StringComparison.Ordinal);
+        Assert.Equal(0, rig.Camera.BasicSubscribes);
+    }
+
+    [Fact]
     public async Task A_new_subscription_gets_a_new_id_and_the_old_one_stops_working()
     {
         await using Rig rig = await Rig.StartAsync();
@@ -499,6 +563,9 @@ public sealed class BasicNotificationTests
 
         public int Unsubscribes { get; private set; }
 
+        /// <summary>Where the box finds the camera, and its own address on the way to it; null when there is no route. A test may change it.</summary>
+        public CameraRoute? Route { get; set; }
+
         /// <summary>The camera takes a PullPoint subscription, whose pulls come back empty at once.</summary>
         public bool OffersPullPoint { get; set; }
 
@@ -608,24 +675,24 @@ public sealed class BasicNotificationTests
 
         public CameraEventPaths Paths => Host.Services.GetRequiredService<CameraEventPaths>();
 
-        public static async Task<Rig> StartAsync(bool listensOnHttp = true, bool routeFound = true) =>
-            await StartAsync(listensOnHttp, routeFound ? new CameraRoute(CameraAddress, Box) : null);
+        public static async Task<Rig> StartAsync(bool listensOnHttp = true, bool routeFound = true, bool behindProxy = false) =>
+            await StartAsync(listensOnHttp, routeFound ? new CameraRoute(CameraAddress, Box) : null, behindProxy);
 
-        public static async Task<Rig> StartAsync(CameraRoute? route) => await StartAsync(true, route);
+        public static async Task<Rig> StartAsync(CameraRoute? route) => await StartAsync(true, route, false);
 
-        private static async Task<Rig> StartAsync(bool listensOnHttp, CameraRoute? route)
+        private static async Task<Rig> StartAsync(bool listensOnHttp, CameraRoute? route, bool behindProxy)
         {
-            var camera = new FakeCamera();
+            var camera = new FakeCamera { Route = route };
             ControlHostFixture host = await ControlHostFixture.StartAsync(services =>
             {
                 services.RemoveAll<CameraEventsConnect>();
                 services.AddSingleton<CameraEventsConnect>(camera.ConnectAsync);
                 services.RemoveAll<CameraEventOptions>();
                 services.AddSingleton(new CameraEventOptions { Jitter = 0, StartSpread = TimeSpan.Zero });
-                if (listensOnHttp)
+                if (listensOnHttp || behindProxy)
                 {
                     services.RemoveAll<BasicNotificationSubscriptions>();
-                    services.AddSingleton(_ => new BasicNotificationSubscriptions(() => 8080, (_, _) => Task.FromResult(route)));
+                    services.AddSingleton(_ => new BasicNotificationSubscriptions(() => behindProxy ? null : 8080, (_, _) => Task.FromResult(camera.Route), behindProxy));
                 }
             });
             AddCamera(host.Services.GetRequiredService<CameraStore>(), new Uri("http://192.0.2.10/onvif/device_service"));

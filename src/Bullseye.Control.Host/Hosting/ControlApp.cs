@@ -415,7 +415,8 @@ public static class ControlApp
         // reached directly. Behind a proxy the plain port serves the proxy alone, so there is none.
         builder.Services.AddSingleton(_ => new BasicNotificationSubscriptions(
             () => options.Listen && !options.ProxyMode ? options.HttpPort : null,
-            BasicNotificationSubscriptions.FindRouteAsync));
+            BasicNotificationSubscriptions.FindRouteAsync,
+            behindProxy: options.ProxyMode));
         builder.Services.AddSingleton(services => new CameraEventWatch(
             services.GetRequiredService<CameraStore>(),
             services.GetRequiredService<OpenEvents>(),

@@ -466,6 +466,9 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "Camera {Camera} took a Basic Notification subscription and posted nothing within {Seconds} s: it cannot reach the box")]
     public static partial void CameraEventsBasicUnheard(ILogger logger, string camera, int seconds);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} events: the box reaches the camera by another address now; the Basic Notification subscription is made again")]
+    public static partial void CameraEventsBasicRerouted(ILogger logger, string camera);
+
     [LoggerMessage(Level = LogLevel.Debug, Message = "A camera notification from {Source} was refused with {Status} ({Reason})")]
     public static partial void CameraNotificationRefused(ILogger logger, IPAddress? source, int status, string reason);
 

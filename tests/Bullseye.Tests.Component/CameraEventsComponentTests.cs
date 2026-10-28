@@ -68,9 +68,10 @@ public sealed class CameraEventsComponentTests
     }
 
     /// <summary>
-    /// The simulator's camera with Basic Notification only takes a subscription whose consumer address is the box's address on the way to it.
-    /// Here that is loopback, through Docker's port mapping, which the camera in its container cannot post to: the same as a box in a bridged
-    /// container. No first notification comes, and the path says why. (That a notification the camera posts becomes an event is
+    /// The simulator's camera with Basic Notification only, subscribed over real HTTP: it takes the subscription, and the consumer address it
+    /// is given is the box's loopback address on port 1, where nothing listens and which the camera in its container could not reach anyway.
+    /// No box receives here. What this shows is the loop's side only: Subscribe is accepted, no first notification comes within the window,
+    /// the path turns to none with the reason, and the id is let go. (That a notification the camera posts becomes an event is
     /// <c>BasicNotificationTests</c>, with the simulator's camera in process and the host on real sockets.)
     /// </summary>
     [OnvifSimulatorFact]

@@ -24,8 +24,11 @@ public delegate Task<CameraRoute?> CameraRouteFinder(Uri deviceService, Cancella
 /// subscription's inbox for the loop, which reads it as it reads a pull. Ending the subscription ends the id.
 /// </para>
 /// </summary>
-public sealed class BasicNotificationSubscriptions(Func<int?> httpPort, CameraRouteFinder findRoute)
+public sealed class BasicNotificationSubscriptions(Func<int?> httpPort, CameraRouteFinder findRoute, bool behindProxy = false)
 {
+    /// <summary>True when the box runs behind a reverse proxy: there is no Basic Notification, and the path says why.</summary>
+    public bool BehindProxy { get; } = behindProxy;
+
     /// <summary>The route's path below the base, without the id.</summary>
     public const string RoutePath = "/api/v1/camera-events";
 

@@ -142,6 +142,9 @@ internal sealed class CameraEventLoop(
     // The path of the subscription in hand (pullpoint or basic), which a failure is shown on.
     private string _path = "pullpoint";
 
+    // The route of the Basic Notification subscription in hand: where the camera is, and the box's address the camera was told to post to.
+    private CameraRoute? _route;
+
     // When a pull of this camera was last answered, in this run; and when that was last written to its open events.
     private DateTimeOffset? _heardAt;
     private DateTimeOffset _heardNoted = DateTimeOffset.MinValue;
@@ -298,6 +301,13 @@ internal sealed class CameraEventLoop(
                     throw new OnvifException("The camera refused a subscription.") { Failure = OnvifFailure.Fault };
                 }
 
+                if (unavailable == CameraEventPaths.BasicNeedsReachReason && paths.WorkedBy(camera.Id) == "basic")
+                {
+                    // A camera that has posted to the box before is failing, not without events: it is tried again after the wait.
+                    _path = "basic";
+                    throw new BasicUnreachableException();
+                }
+
                 await NoneForNowAsync(unavailable ?? "This camera does not offer PullPoint events", stopping).ConfigureAwait(false);
                 return true;
             }
@@ -314,6 +324,7 @@ internal sealed class CameraEventLoop(
         bool posted = !isBasic;
         DateTimeOffset firstBy = DateTimeOffset.MaxValue;
         bool unreachable = false;
+        bool rerouted = false;
 
         DateTimeOffset subscribedAt = time.GetUtcNow();
         DateTimeOffset renewedAt = subscribedAt;
@@ -366,6 +377,15 @@ internal sealed class CameraEventLoop(
                 DateTimeOffset now = time.GetUtcNow();
                 if (now - renewedAt >= renewEvery)
                 {
+                    // A Basic Notification subscription follows the box's address: the route is looked up again at each renewal, and when the
+                    // box now reaches the camera from another address (or not at all), the subscription is made again with a new consumer and id.
+                    // Silence is no failure: a camera sends nothing when nothing happens.
+                    if (isBasic && !SameRoute(await FindRouteAsync(stopping).ConfigureAwait(false)))
+                    {
+                        rerouted = true;
+                        break;
+                    }
+
                     await LimitedAsync(options.CallLimit, async token =>
                     {
                         await point.RenewAsync(options.Termination, token).ConfigureAwait(false);
@@ -513,11 +533,51 @@ internal sealed class CameraEventLoop(
         if (unreachable)
         {
             ControlLog.CameraEventsBasicUnheard(logger, camera.Id, (int)options.FirstNotificationWithin.TotalSeconds);
+            if (paths.WorkedBy(camera.Id) == "basic")
+            {
+                // It posted to the box before: failing, tried again after the wait, and the alert says so if it lasts.
+                throw new BasicUnreachableException();
+            }
+
             await NoneForNowAsync(CameraEventPaths.BasicNeedsReachReason, stopping).ConfigureAwait(false);
             return true;
         }
 
+        if (rerouted)
+        {
+            ControlLog.CameraEventsBasicRerouted(logger, camera.Id);
+        }
+
         return false;
+    }
+
+    private bool SameRoute(CameraRoute? now) =>
+        now is not null && _route is not null && now.Camera.Equals(_route.Camera) && now.Local.Equals(_route.Local);
+
+    private async Task<CameraRoute?> FindRouteAsync(CancellationToken stopping)
+    {
+        if (basic is null || camera.DeviceService is not { } deviceService)
+        {
+            return null;
+        }
+
+        try
+        {
+            return await LimitedAsync(options.CallLimit, token => basic.FindRoute(deviceService, token), stopping).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!stopping.IsCancellationRequested)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>A camera that has posted to the box before cannot now: no route to it, or nothing came of a new subscription.</summary>
+    private sealed class BasicUnreachableException : Exception
+    {
+        public BasicUnreachableException()
+            : base("The camera cannot reach the box.")
+        {
+        }
     }
 
     // The camera's events cannot be taken now: its path says why, what an earlier run left open is ended, and it is looked at again much later.
@@ -542,24 +602,16 @@ internal sealed class CameraEventLoop(
 
         if (basic.HttpPort is not int port)
         {
-            return (null, CameraEventPaths.BasicNeedsHttpReason);
+            return (null, basic.BehindProxy ? CameraEventPaths.BasicBehindProxyReason : CameraEventPaths.BasicNeedsHttpReason);
         }
 
-        CameraRoute? route;
-        try
-        {
-            route = await LimitedAsync(options.CallLimit, token => basic.FindRoute(deviceService, token), stopping).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (!stopping.IsCancellationRequested)
-        {
-            route = null;
-        }
-
+        CameraRoute? route = await FindRouteAsync(stopping).ConfigureAwait(false);
         if (route is null)
         {
             return (null, CameraEventPaths.BasicNeedsReachReason);
         }
 
+        _route = route;
         BasicNotificationSubscription registration = basic.Register(camera.Id, route.Camera);
         try
         {
@@ -1061,6 +1113,9 @@ internal sealed class CameraEventLoop(
             case OnvifException onvif:
                 reason = onvif.Failure == OnvifFailure.Unreachable ? "The camera does not answer." : "The camera refused or garbled a request.";
                 return onvif.Failure.ToString();
+            case BasicUnreachableException:
+                reason = CameraEventPaths.BasicNeedsReachReason;
+                return "unreachable from the camera";
             case OperationCanceledException:
                 reason = "The camera did not answer in time.";
                 return "timeout";
