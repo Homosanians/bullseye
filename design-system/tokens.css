@@ -125,6 +125,7 @@
   --motion-playhead-away: 150ms;          /* the off-screen playhead pill fading and sliding in at the scale's edge; no slide under reduced motion */
   --scale-hover-grow: 1.2;                /* how much a timeline mark's pill grows on hover or focus */
   --scale-picture-grow: 1.8;              /* how much a timeline event picture grows on hover or focus, to look closer */
+  --scale-result-grow: 1.5;               /* how much a Search result's picture (a card in the grid) grows on hover or focus; less than the timeline's, the card is already large */
 
   /* ---------- Border widths ---------- */
   --border-width: 1px;

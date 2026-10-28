@@ -2315,6 +2315,8 @@ a.cardStorage:hover {
   position: relative;
   flex: 1;
   height: var(--size-slider-track);
+  /* Half a thumb in from each end, so the thumb at either end keeps the gap to − and the label. */
+  margin-inline: calc(var(--size-slider-thumb) / 2);
   border-radius: var(--radius-round);
   background: var(--color-border);
 }
