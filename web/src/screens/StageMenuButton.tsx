@@ -52,6 +52,10 @@ export interface StageMenuButtonProps {
   plain?: boolean;
   /** The button shows an icon, not text: it keeps the square box and centring of the bar's other icon buttons. */
   icon?: boolean;
+  /** A class for the open menu (the presets menu has the menu sizing of named items). */
+  menuClassName?: string;
+  /** The menu hangs from the side of its button that has room: its right edge when the button is in the right half of the screen. */
+  alignToRoom?: boolean;
 }
 
 /**
@@ -75,6 +79,8 @@ export function StageMenuButton({
   onOpen,
   plain = false,
   icon = false,
+  menuClassName,
+  alignToRoom = false,
 }: StageMenuButtonProps) {
   const root = useRef<HTMLSpanElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -142,6 +148,9 @@ export function StageMenuButton({
       let side = had;
       if (need > room(had) && (need <= room(other) || room(other) > room(had))) side = other;
       menu.dataset.side = side;
+      if (alignToRoom) {
+        menu.dataset.align = rect.left + rect.width / 2 > left + width / 2 ? 'end' : 'start';
+      }
       if (need > room(side)) {
         menu.style.maxHeight = `${String(Math.max(room(side), 0))}px`;
         menu.style.overflowY = 'auto';
@@ -162,7 +171,7 @@ export function StageMenuButton({
       window.visualViewport?.removeEventListener('scroll', place);
     };
     // The list may change length while it is open (it is read on opening): placed again then.
-  }, [open, options.length]);
+  }, [open, options.length, alignToRoom]);
 
   useEffect(
     () => () => {
@@ -303,7 +312,7 @@ export function StageMenuButton({
           takeFocus={openedBy === 'keyboard'}
           hover={openedBy === 'hover'}
           plain={plain}
-          className={styles.stageMenu}
+          className={menuClassName}
           onChoose={choose}
           onClose={close}
         />

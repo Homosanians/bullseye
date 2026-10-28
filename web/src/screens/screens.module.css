@@ -2121,23 +2121,24 @@ a.cardStorage:hover {
 }
 
 /*
- * A control-bar menu has the menu sizing of the design system (the presets menu was
- * too compact): rows of --size-menu-item with --space-3 at the sides, at least --size-menu-min wide, on
- * the menu surface. A finger keeps its taller row. The list menu's own cap (20 rem) still holds.
+ * A control-bar menu that lists named items (Presets) has the menu sizing of the design system (owner,
+ * 2026-10-28: the presets menu was too compact): rows of --size-menu-item with --space-3 at the sides,
+ * at least --size-menu-min wide, on the menu surface. A finger keeps its taller row. The list menu's own
+ * cap (20 rem) still holds. The speed and step menus keep the list menu's own rows.
  */
-.menuGroup .stageMenu {
+.menuGroup .presetMenu {
   min-width: max(100%, var(--size-menu-min));
   background: var(--color-surface-menu);
 }
 
-.stageMenu > li {
+.presetMenu > li {
   gap: var(--space-3);
   min-height: var(--size-menu-item);
   padding: 0 calc(var(--space-3) - var(--border-width));
 }
 
 @media (pointer: coarse) {
-  .stageMenu > li {
+  .presetMenu > li {
     min-height: calc(var(--size-control) + var(--space-1));
   }
 }

@@ -197,11 +197,12 @@ export interface PtzControl {
  */
 export function usePtz(deviceId: string, enabled: boolean): PtzControl {
   const api = useApi();
-  // What the box answered since the view opened (`{ caps: null }`: it refused). Until it has, what was read of this camera before, in this
-  // tab, shows at once, also on the first paint after a reload (the controls came 5 to 10 s after the picture).
-  const [answer, setAnswer] = useState<{ caps: PtzCapabilities | null } | null>(null);
+  // What the box answered since the view opened, and for which camera (`caps: null`: it refused); an answer for another camera is
+  // never shown. Until it has, what was read of this camera before, in this tab, shows at once, also on the first paint after a
+  // reload (the controls came 5 to 10 s after the picture).
+  const [answer, setAnswer] = useState<{ id: string; caps: PtzCapabilities | null } | null>(null);
   const kept = useMemo(() => (enabled ? readCachedCaps(deviceId) : null), [deviceId, enabled]);
-  const caps = answer === null ? kept : answer.caps;
+  const caps = answer === null || answer.id !== deviceId ? kept : answer.caps;
   const shown = useSyncExternalStore(subscribeShown, readShown);
   const [blockedUntil, setBlockedUntil] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -221,9 +222,11 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
         if (!current) return;
         writeCachedCaps(deviceId, read);
         setAnswer((was) =>
-          was?.caps != null && JSON.stringify(was.caps) === JSON.stringify(read)
+          was?.id === deviceId &&
+          was.caps !== null &&
+          JSON.stringify(was.caps) === JSON.stringify(read)
             ? was
-            : { caps: read },
+            : { id: deviceId, caps: read },
         );
         setNotice((was) => (was === UNAVAILABLE_NOTICE ? null : was));
       },
@@ -232,7 +235,7 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
         // 403 (a viewer), 404 and the like: no controls, and nothing kept. A box that does not answer keeps what was read last, and says so.
         if (error instanceof ApiError) {
           forgetCachedCaps(deviceId);
-          setAnswer({ caps: null });
+          setAnswer({ id: deviceId, caps: null });
         } else setNotice(UNAVAILABLE_NOTICE);
       },
     );

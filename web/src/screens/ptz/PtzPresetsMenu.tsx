@@ -4,6 +4,7 @@ import { useApi } from '../../api/context';
 import type { PtzPreset } from '../../api/types';
 import { Icon } from '../../components/Icon';
 import type { ListMenuOption } from '../../components/ListMenu';
+import styles from '../screens.module.css';
 import { StageMenuButton } from '../StageMenuButton';
 import { actionText } from './PtzPanel';
 import { readCachedPresets, writeCachedPresets } from './presetCache';
@@ -107,6 +108,8 @@ export function PtzPresetsMenu({
       value=""
       plain
       icon
+      alignToRoom
+      menuClassName={styles.presetMenu}
       toggled={panelOpen}
       longPress={false}
       enterOpens

@@ -332,3 +332,39 @@ test('a double-click on the picture where the docked window stands does not cent
   await page.waitForTimeout(500);
   expect((await sent(page)).some((line) => line.startsWith('POST center'))).toBe(false);
 });
+
+// ---------- a phone held upright: the bar's menus stay on the screen (review of PR 260) ----------
+
+test.describe('on a 375 px phone', () => {
+  test.use({ viewport: { width: 375, height: 812 } });
+
+  async function expectOnScreen(page: Page, menuName: string) {
+    const menu = page.getByRole('menu', { name: menuName });
+    await expect(menu).toBeVisible();
+    const box = await settledBox(menu);
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(375);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      375,
+    );
+  }
+
+  test('the Presets menu stays inside the screen', async ({ page }) => {
+    await showPtz(page);
+    const presets = page.getByRole('button', { name: 'Presets', exact: true });
+    if (!(await presets.isVisible())) {
+      await page.locator('button[aria-label="More controls"]:visible').first().click();
+    }
+    await presets.focus();
+    await page.keyboard.press('Enter');
+    await expectOnScreen(page, 'Presets');
+  });
+
+  test('the playback speed menu stays inside the screen', async ({ page }) => {
+    await page.goto(`./#/live/yard?at=${String(Date.now() - 10 * 60_000)}`);
+    const speed = page.getByRole('button', { name: /^Playback speed/ });
+    await speed.focus();
+    await page.keyboard.press('ArrowUp');
+    await expectOnScreen(page, 'Playback speed');
+  });
+});

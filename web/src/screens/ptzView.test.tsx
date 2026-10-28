@@ -1790,12 +1790,12 @@ test('the presets menu has the menu sizing of the design system', async () => {
   const user = await showPtz();
   await user.hover(presetsButton());
   const menu = await screen.findByRole('menu', { name: 'Presets' }, LATE);
-  expect(menu.className).toContain(styles.stageMenu);
+  expect(menu.className).toContain(styles.presetMenu);
   const css = readFileSync(join(process.cwd(), 'src/screens/screens.module.css'), 'utf8');
-  const block = /\.menuGroup \.stageMenu\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+  const block = /\.menuGroup \.presetMenu\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
   expect(block).toMatch(/min-width:\s*max\(100%, var\(--size-menu-min\)\)/);
   expect(block).toMatch(/background:\s*var\(--color-surface-menu\)/);
-  const row = /\.stageMenu > li\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+  const row = /\.presetMenu > li\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
   expect(row).toMatch(/min-height:\s*var\(--size-menu-item\)/);
   expect(row).toMatch(/padding:\s*0 calc\(var\(--space-3\) - var\(--border-width\)\)/);
 });
