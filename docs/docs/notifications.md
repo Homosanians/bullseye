@@ -109,8 +109,9 @@ keys. The download holds only the public certificate.
 Push on iPhone and iPad needs **iOS or iPadOS 16.4 or later**, and works only from Bullseye
 **added to the Home Screen**. In Safari's ordinary tabs the page says to add it first.
 
-1. Open the certificate's address in Safari (above), not from the Home Screen app. iOS says
-   **Profile Downloaded**.
+1. Open the certificate's address in Safari (above), not from the Home Screen app. Only Safari
+   offers the profile: Chrome and other browsers just save the file to Files. If that happened,
+   open it in the Files app and tap it. iOS says **Profile Downloaded**.
 2. Open **Settings › General › VPN & Device Management**, tap the downloaded profile (it is
    called *Bullseye local CA* and a short id), compare its fingerprint under **More Details**, tap
    **Install**, and confirm with your passcode.
@@ -129,7 +130,9 @@ Push on iPhone and iPad needs **iOS or iPadOS 16.4 or later**, and works only fr
 3. Open **Settings › Security › Encryption & credentials › Install a certificate › CA
    certificate**. The menu path varies by maker and version; if yours differs, search Settings for
    **CA certificate**.
-4. Confirm **Install anyway**, and choose `bullseye-ca.crt`. To check the fingerprint, open
+4. Confirm **Install anyway**, and choose `bullseye-ca.crt` from Downloads. Tapping the file in
+   the browser or the Downloads list does not install it: Android only installs a CA from this
+   menu. To check the fingerprint, open
    **Trusted credentials › User** and tap the certificate.
 5. Open Bullseye **in Chrome** by the address in the certificate, and turn on push under
    **Settings › Notifications**. To keep it like an app, use Chrome's **Add to Home screen**.
