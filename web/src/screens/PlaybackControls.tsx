@@ -476,7 +476,8 @@ export function PlaybackControls({
           {playButton}
           {stepButton('back')}
           {stepButton('forward')}
-          {speedButton}
+          {/* The phone's four speeds on a phone held upright, the grid's bar too. */}
+          {compact ? phoneSpeedButton : speedButton}
           {liveButton && onLive && (
             <button
               type="button"

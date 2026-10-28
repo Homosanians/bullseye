@@ -332,8 +332,9 @@ for (const size of SIZES) {
             range.selectNodeContents(label);
             return range.getBoundingClientRect();
           })
-          .filter((l) => l.left < p.right && l.right > p.left && l.top < p.bottom && l.bottom > p.top)
-          .length;
+          .filter(
+            (l) => l.left < p.right && l.right > p.left && l.top < p.bottom && l.bottom > p.top,
+          ).length;
       });
       expect(underPill).toBe(0);
 
@@ -571,6 +572,13 @@ for (const size of SIZES) {
       // The end of the list and the bar are clear of the dock.
       const docked = await dock.boundingBox();
       expect(docked && placed.y + placed.height <= docked.y + 1).toBe(true);
+
+      // The grid's bar has the phone's speeds too: a tap opens 1×, 2×, 4× and 8× only.
+      await bar.getByRole('button', { name: 'Playback speed, 1×' }).tap();
+      const speeds = page.getByRole('menu', { name: 'Playback speed' });
+      await expect(speeds.getByRole('menuitemradio')).toHaveText(['1×', '2×', '4×', '8×']);
+      await speeds.getByRole('menuitemradio', { name: '2×' }).tap();
+      await expect(bar.getByRole('button', { name: 'Playback speed, 2×' })).toBeVisible();
     });
 
     test('“Timeline in multi-view” docks the grid’s timeline under the cameras, always open', async ({
