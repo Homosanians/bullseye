@@ -1,6 +1,6 @@
 import { expect, test } from './fixtures';
 import { findFlaws } from './flaws';
-import { SCREENS, type Screen } from './layout';
+import { SCREENS, openMoreControls, type Screen } from './layout';
 
 /*
  * The flaw sweep: every screen, at five widths, in both themes, looked over for overlapping
@@ -68,10 +68,17 @@ const EXTRA: readonly Screen[] = [
     ready: (page) => page.getByRole('group', { name: 'Clip' }),
     opens: async (page) => {
       await page.goto(`./#/live/gate?at=${String(THREE_HOURS_AGO)}`);
-      await page
-        .getByRole('toolbar', { name: 'Controls of Gate' })
-        .getByRole('button', { name: 'Add to case' })
-        .click();
+      // On an upright phone "Add to case" is behind the bar's "More controls" (PR 248).
+      const bar = page.getByRole('toolbar', { name: 'Controls of Gate' });
+      await openMoreControls(bar);
+      await bar.getByRole('button', { name: 'Add to case' }).click();
+      await expect(page.getByRole('group', { name: 'Clip' })).toBeVisible();
+      // The tray stays open after the press; Escape shuts it and keeps the clip.
+      const more = bar.getByRole('button', { name: 'More controls' });
+      if ((await more.count()) > 0 && (await more.getAttribute('aria-expanded')) === 'true') {
+        await page.keyboard.press('Escape');
+        await expect(more).toHaveAttribute('aria-expanded', 'false');
+      }
     },
   },
   {
