@@ -12,6 +12,9 @@ public sealed record SimulatedPtz
     /// <summary>False: the node lists no absolute space and AbsoluteMove is refused.</summary>
     public bool SupportsAbsolute { get; init; } = true;
 
+    /// <summary>True: a ContinuousMove whose Timeout is not a whole number of seconds is refused, as a tested camera seems to do.</summary>
+    public bool WholeSecondTimeoutsOnly { get; init; }
+
     /// <summary>True: a camera with fixed slots. A name given to SetPreset is dropped and the slot is listed as <c>Preset00N</c>.</summary>
     public bool DropsPresetNames { get; init; }
 

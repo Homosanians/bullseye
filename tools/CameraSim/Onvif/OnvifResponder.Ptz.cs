@@ -86,6 +86,11 @@ public sealed partial class OnvifResponder
 
                     XElement? velocity = call.Elements().FirstOrDefault(element => element.Name.LocalName == "Velocity");
                     TimeSpan timeout = Seconds(Direct(call, "Timeout")) ?? TimeSpan.FromSeconds(10);
+                    if (behaviour.WholeSecondTimeoutsOnly && timeout.Ticks % TimeSpan.TicksPerSecond != 0)
+                    {
+                        return Fault("ter:InvalidArgVal", "The timeout must be whole seconds");
+                    }
+
                     (double vx, double vy) = PanTiltOf(velocity, behaviour);
                     state.MoveContinuous(new SimulatedPosition(vx, vy, Axis(velocity, "Zoom", "x")), timeout);
                     return Ok("<tptz:ContinuousMoveResponse/>");

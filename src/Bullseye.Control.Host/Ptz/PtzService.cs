@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using Bullseye.Control.Domain.Ptz;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Api;
@@ -1053,6 +1054,14 @@ public sealed partial class PtzService(
             {
                 // A session opened from a kept plan that the camera turns down at once no longer holds (PTZ round 2).
                 sessions.Failed(cameraId);
+            }
+
+            if (operation == PtzOperation.SelfTest)
+            {
+                // What the camera answered, in safe words only, so that a test that disagrees with the buttons can be explained from the log.
+                string refusal = error.Check
+                    ?? $"{error.Failure}, HTTP {error.HttpStatus?.ToString(CultureInfo.InvariantCulture) ?? "-"}, fault {OnvifMessages.KnownFaultName(error.FaultCode) ?? "unnamed"}";
+                ControlLog.PtzSelfTestRefused(_logger, cameraId, refusal);
             }
 
             throw Map(error, operation);
