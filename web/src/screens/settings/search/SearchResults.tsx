@@ -40,7 +40,7 @@ import {
   type SearchCard,
 } from './catalog';
 import { ActionResults } from './ActionResults';
-import { matchActions } from './actions';
+import { matchActions, matchCameras, type NamedCamera } from './actions';
 import { fromRussianLayout, markSegments, parseQuery, type Query } from './match';
 import { rankCards, type CardHit, type IndexedRow } from './rank';
 
@@ -216,13 +216,19 @@ export interface SearchResultsProps {
   search: SettingsSearch;
   scope: SettingsScope;
   health: Health | null;
+  /** The cameras, found by name: each leads to its panel in Settings › Cameras. */
+  cameras?: readonly NamedCamera[];
   /** Goes to a card's page, to the row (`key`) it should focus. */
   onJump: (card: SearchCard, key: string | null) => void;
+  /** Goes to the page of a result that is not a card (a camera's panel, Users & Access). */
+  onOpen: (href: string) => void;
   /** Escape, or a suggested word chosen. */
   onQuery: (text: string) => void;
   /** Arrow up from the first result: back to the field. */
   onLeaveTop: () => void;
 }
+
+const NO_CAMERAS: readonly NamedCamera[] = [];
 
 /** The count is announced once typing pauses this long, not at every key. */
 export const ANNOUNCE_AFTER_MS = 400;
@@ -241,7 +247,9 @@ export function SearchResults({
   search,
   scope,
   health,
+  cameras = NO_CAMERAS,
   onJump,
+  onOpen,
   onQuery,
   onLeaveTop,
 }: SearchResultsProps) {
@@ -263,15 +271,30 @@ export function SearchResults({
   );
   const shown = text.trim();
   const typing = shown.length < MIN_LETTERS;
-  // Things a camera's panel has (its stream settings): found beside the cards, not among them.
+  // The cameras found by name, then things a camera's panel has (its stream settings): found
+  // beside the cards, not among them.
   const actions = useMemo(
-    () => (typing ? [] : matchActions(query).filter((a) => isAdmin || !isAdminOnlyHref(a.href))),
-    [typing, query, isAdmin],
+    () =>
+      typing
+        ? []
+        : [...matchCameras(query, cameras), ...matchActions(query)].filter(
+            (a) => isAdmin || !isAdminOnlyHref(a.href),
+          ),
+    [typing, query, cameras, isAdmin],
   );
+  const onlyCameras = actions.every((action) => action.id.startsWith('camera:'));
   const status = typing
     ? null
     : hits.length === 0 && actions.length > 0
-      ? `${actions.length} ${actions.length === 1 ? 'setting matches' : 'settings match'} “${shown}”.`
+      ? `${actions.length} ${
+          onlyCameras
+            ? actions.length === 1
+              ? 'camera matches'
+              : 'cameras match'
+            : actions.length === 1
+              ? 'setting matches'
+              : 'settings match'
+        } “${shown}”.`
       : hits.length === 0
         ? `No settings match “${shown}”.`
         : `${hits.length} ${hits.length === 1 ? 'section matches' : 'sections match'} “${
@@ -380,7 +403,7 @@ export function SearchResults({
               })}
             </ul>
           )}
-          <ActionResults actions={actions} onLinkKey={onLinkKey} />
+          <ActionResults actions={actions} onLinkKey={onLinkKey} onOpen={onOpen} />
         </>
       )}
     </div>

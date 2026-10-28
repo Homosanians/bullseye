@@ -297,6 +297,35 @@ describe('the results', () => {
     expect(days).toHaveValue(7);
   });
 
+  test('the settings search finds a camera by name', async () => {
+    const user = userEvent.setup();
+    renderSettings();
+    await user.type(field(), 'yard');
+    await waitFor(() => {
+      expect(statuses()).toContain('1 camera matches “yard”.');
+    });
+    await user.clear(field());
+    await user.type(field(), 'gat');
+    const others = await screen.findByRole('list', { name: 'Other settings found' });
+    const link = within(others).getByRole('link', { name: 'Cameras › Gate' });
+    expect(link).toHaveAttribute('href', '#/settings/cameras/gate');
+
+    await user.click(link);
+    expect(await screen.findByRole('complementary', { name: 'Gate' })).toBeVisible();
+    expect(window.location.hash).toBe('#/settings/cameras/gate');
+    expect(field()).toHaveValue('');
+
+    // From that camera's own page, choosing it again closes the search too.
+    await user.type(field(), 'gate');
+    await user.click(
+      within(await screen.findByRole('list', { name: 'Other settings found' })).getByRole('link', {
+        name: 'Cameras › Gate',
+      }),
+    );
+    expect(field()).toHaveValue('');
+    expect(screen.getByRole('complementary', { name: 'Gate' })).toBeVisible();
+  });
+
   test('a value-only search result stays after Save', async () => {
     const user = userEvent.setup();
     window.location.hash = '#/settings?q=30';

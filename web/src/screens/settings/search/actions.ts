@@ -137,3 +137,29 @@ export function matchActions(query: Query): SearchAction[] {
     return query.words.every((word) => matchText(word, texts) >= QUALITY.prefix);
   });
 }
+
+/** A camera the search can find by its name. */
+export interface NamedCamera {
+  id: string;
+  name: string;
+}
+
+/**
+ * The cameras whose name every word of the query matches, each leading to its panel in
+ * Settings › Cameras (its own settings, streams and facts), in the order given.
+ */
+export function matchCameras(query: Query, from: readonly NamedCamera[]): SearchAction[] {
+  if (query.words.length === 0) return [];
+  return from
+    .filter((camera) => {
+      const texts = tokenize(camera.name);
+      return query.words.every((word) => matchText(word, texts) >= QUALITY.prefix);
+    })
+    .map((camera) => ({
+      id: `camera:${camera.id}`,
+      label: camera.name,
+      where: 'Open this camera’s panel: its own settings, streams and facts.',
+      keywords: [],
+      href: `${cameras}/${encodeURIComponent(camera.id)}`,
+    }));
+}
