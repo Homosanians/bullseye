@@ -634,6 +634,11 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   // While the grid's handle is dragged, each tile on screen shows its camera at the dragged
   // moment; a camera the grid's coverage says has no footage there is not asked.
   const scrub = useGridScrub(visibleTiles, footageOfCamera);
+  // Back to live by any way (LIVE, L, the clock reaching now): no scrub stills over live tiles.
+  const { cancel: cancelScrub } = scrub;
+  useEffect(() => {
+    if (!gridMode) cancelScrub();
+  }, [gridMode, cancelScrub]);
 
   /** A moment was picked on the grid's scroller or by a step: every tile plays from there. */
   const pickGrid = (atMs: number) => {
@@ -1115,7 +1120,11 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
               }}
               onPreview={scrub.preview}
               onPreviewCancel={scrub.cancel}
-              onLive={goLive}
+              onLive={() => {
+                // A drag let go at live seeks nothing: its stills go with it.
+                scrub.cancel();
+                goLive();
+              }}
               onCoverage={setGridHeld}
               zoom={zoom}
               onZoom={setZoom}

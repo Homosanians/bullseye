@@ -219,3 +219,22 @@ test('a camera with no footage at the moment is not asked, and its tile keeps it
   expect(asked).toHaveLength(1);
   expect(asked[0]).toContain('devices/gate/');
 });
+
+test('back at live the stills go at once, whether the drag was let go or not', async () => {
+  const { result, asked } = setup(['gate']);
+  act(() => {
+    result.current.preview(NOW - 60_000);
+    vi.advanceTimersByTime(0);
+  });
+  await act(async () => {
+    asked[0]?.answer(picture('blob:gate'));
+    await Promise.resolve();
+  });
+  expect(result.current.stills.size).toBe(1);
+  // The handle let go at live: Live cancels the scrub (onLive, and the grid leaving Playback).
+  act(() => {
+    result.current.cancel();
+  });
+  expect(result.current.stills.size).toBe(0);
+  expect(result.current.releasedAt).toBeNull();
+});

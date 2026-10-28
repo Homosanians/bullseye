@@ -170,3 +170,24 @@ test('on a scale on its side the off-screen playhead’s pill is at the right ed
   await away.click();
   await expect(away).toHaveCount(0);
 });
+
+test('a drag of the grid’s handle let go at live leaves no stills over the live tiles', async ({
+  page,
+}) => {
+  await page.goto('./#/live');
+  await expect(tiles(page).first()).toBeVisible();
+  const handle = page.getByTestId('playhead');
+  const box = await handle.boundingBox();
+  if (!box) throw new Error('no handle');
+  const x = box.x + box.width / 2;
+
+  await page.mouse.move(x, box.y + 1);
+  await page.mouse.down();
+  await page.mouse.move(x, box.y + 200, { steps: 8 });
+  await expect(page.getByTestId('scrub-still').first()).toBeVisible();
+  // Back up past now, and let go there: live, with the tiles' own pictures.
+  await page.mouse.move(x, box.y - 40, { steps: 8 });
+  await page.mouse.up();
+  await expect(page).toHaveURL(/#\/live$/);
+  await expect(page.getByTestId('scrub-still')).toHaveCount(0);
+});
