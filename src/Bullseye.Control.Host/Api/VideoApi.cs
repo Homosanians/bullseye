@@ -355,111 +355,22 @@ public static class VideoApi
         return await RelayAsync(context, relay, tickets, measurements, time, loggers, ending.Token).ConfigureAwait(false);
     }
 
-    private static async Task<IResult> RecordingAsync(string id, string stream, long start, HttpContext context, CameraStore cameras, IMediaCore media, MediaTickets tickets, RecordingRelayLimit limit, VideoMeasurements measurements, ViewAuditThrottle viewed, TimeProvider time, ILoggerFactory loggers)
+    private static Task<IResult> RecordingAsync(string id, string stream, long start, HttpContext context, CameraStore cameras, ViewAuditThrottle viewed, TimeProvider time)
     {
         if (!IsDevice(id, cameras) || stream is not ("main" or "sub") || start < 0)
         {
-            return Problems.Missing("The recording");
+            return Task.FromResult(Problems.Missing("The recording"));
         }
 
-        ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
-        string user = context.SignedInUser()?.Name ?? "-";
-        using IDisposable? place = SessionMiddleware.SessionToken(context) is { } token ? limit.TryEnter(token) : null;
-        if (place is null)
+        // As many files at once as the session may have; a request with no session has no place to count against, and is turned away.
+        return RecordingRelay.RelayAsync(context, id, stream, start, SessionMiddleware.SessionToken(context), context.SignedInUser()?.Name ?? "-", () =>
         {
-            measurements.Refused("recording", "too_many_recordings");
-            ControlLog.RecordingsBusy(logger, RecordingRelayLimit.PerSession);
-            context.Response.Headers.RetryAfter = "1";
-            return Problems.Of(StatusCodes.Status429TooManyRequests, Problems.TooManyRecordings, "Too many recordings are being read at once", "Wait for one to finish, then ask again.");
-        }
-
-        // The one header of the browser's that is passed on.
-        string? range = context.Request.Headers.Range.Count > 0 ? context.Request.Headers.Range.ToString() : null;
-        HttpResponseMessage? upstream = null;
-        try
-        {
-            upstream = await GetSegmentAsync(media, tickets, measurements, id, stream, start, range, context.RequestAborted).ConfigureAwait(false);
-            int status = (int)upstream.StatusCode;
-            switch (status)
+            // One row per user, camera and stream in ten minutes, not one per segment (D18).
+            if (context.SignedInUser() is { } viewer && viewed.ShouldWrite(viewer.Id, id, stream, time.GetUtcNow()))
             {
-                case StatusCodes.Status200OK or StatusCodes.Status206PartialContent or StatusCodes.Status416RangeNotSatisfiable:
-                    measurements.RecordingOpened();
-
-                    // Task 19 moves this relay into RecordingRelay.RelayAsync: the audit call goes with it, so that a share link's playback is audited too (actor kind share).
-                    // One row per user, camera and stream in ten minutes, not one per segment (D18).
-                    if (context.SignedInUser() is { } viewer && viewed.ShouldWrite(viewer.Id, id, stream, time.GetUtcNow()))
-                    {
-                        string played = stream;
-                        context.Record(AuditActions.PlaybackViewed, $"{viewer.Name} played back {cameras.Find(id)?.Name ?? id}, {played} stream.", id);
-                    }
-
-                    try
-                    {
-                        CopyEnd end = await VideoRelay.CopyAsync(upstream, context.Response, context.RequestAborted, measurements.RecordingRelayed).ConfigureAwait(false);
-                        if (end == CopyEnd.CoreBroke)
-                        {
-                            ControlLog.RecordingBroken(logger, id, stream, start);
-                        }
-                    }
-                    finally
-                    {
-                        measurements.RecordingEnded();
-                    }
-
-                    measurements.RecordingAnswered(status);
-                    ControlLog.RecordingServed(logger, id, stream, start, status, user);
-                    return Results.Empty;
-                case StatusCodes.Status404NotFound:
-                    // Retention removed the file, or the index never had it: the web says so.
-                    measurements.RecordingAnswered(status);
-                    ControlLog.RecordingServed(logger, id, stream, start, status, user);
-                    return Problems.Missing("The recording");
-                case StatusCodes.Status401Unauthorized:
-                    // The relay's ticket, not the browser's session: the browser is told the recorder does not answer.
-                    measurements.Refused("recording", "ticket_refused");
-                    ControlLog.TicketRefused(logger, "playback", id, stream);
-                    measurements.RecordingAnswered(StatusCodes.Status503ServiceUnavailable);
-                    return AdoptionApi.MediaDown();
-                default:
-                    if (status != StatusCodes.Status503ServiceUnavailable)
-                    {
-                        measurements.Refused("recording", "core_status");
-                        ControlLog.VideoRefused(logger, "playback", id, stream, status);
-                    }
-
-                    measurements.RecordingAnswered(StatusCodes.Status503ServiceUnavailable);
-                    return AdoptionApi.MediaDown();
+                context.Record(AuditActions.PlaybackViewed, $"{viewer.Name} played back {cameras.Find(id)?.Name ?? id}, {stream} stream.", id);
             }
-        }
-        catch (MediaUnavailableException)
-        {
-            measurements.Refused("recording", "core_unavailable");
-            measurements.RecordingAnswered(StatusCodes.Status503ServiceUnavailable);
-            return AdoptionApi.MediaDown();
-        }
-        catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
-        {
-            // The browser went away before the media core answered; nobody reads an answer.
-            return Results.Empty;
-        }
-        finally
-        {
-            // Lets go of the media core's answer: a body not read to its end drops that connection.
-            upstream?.Dispose();
-        }
-    }
-
-    /// <summary>The segment with a fresh ticket, asked once more with a ticket of a key read again when the media core refused the first.</summary>
-    private static async Task<HttpResponseMessage> GetSegmentAsync(IMediaCore media, MediaTickets tickets, VideoMeasurements measurements, string id, string stream, long start, string? range, CancellationToken cancellation)
-    {
-        HttpResponseMessage first = await media.GetSegmentAsync(id, stream, start, tickets.Issue(id, stream, MediaTicket.UseRecordings), range, cancellation).ConfigureAwait(false);
-        if (first.StatusCode != System.Net.HttpStatusCode.Unauthorized || !Reload(tickets, measurements))
-        {
-            return first;
-        }
-
-        first.Dispose();
-        return await media.GetSegmentAsync(id, stream, start, tickets.Issue(id, stream, MediaTicket.UseRecordings), range, cancellation).ConfigureAwait(false);
+        });
     }
 
     private static async Task<IResult> RelayAsync(HttpContext context, SocketRelay relay, MediaTickets tickets, VideoMeasurements measurements, TimeProvider time, ILoggerFactory loggers, CancellationToken ending)
@@ -544,7 +455,7 @@ public static class VideoApi
     }
 
     /// <summary>After the media core refused a ticket: true when the key was read again and differs, so one more try may succeed.</summary>
-    private static bool Reload(MediaTickets tickets, VideoMeasurements measurements)
+    internal static bool Reload(MediaTickets tickets, VideoMeasurements measurements)
     {
         ReloadOutcome outcome = tickets.ReloadAfterRefusal();
         if (outcome.Reloaded)

@@ -483,6 +483,23 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "The connectivity check ran: {Failed} of {Total} targets did not answer")]
     public static partial void NetworkChecked(ILogger logger, int failed, int total);
 
+    // Task 16: the e-mail channel. No line here holds the password, an address, a user name, a text or a server's reply: only the
+    // kind of failure and the host the admin chose.
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A mail could not be sent through {Host}: {Failure}")]
+    public static partial void MailSendFailed(ILogger logger, string host, string failure);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Mail has failed {Count} times in a row (last: {Failure}); the mail-failing alert is raised")]
+    public static partial void MailFailingRaised(ILogger logger, int count, string failure);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "A mail went again; the mail-failing alert ended")]
+    public static partial void MailFailingCleared(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Admin} {Change} the mail server settings")]
+    public static partial void MailSettingsChanged(ILogger logger, string admin, string change);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "An invite for user {UserId} was mailed: {Mailed}")]
+    public static partial void InviteMailed(ILogger logger, string userId, bool mailed);
+
     // Task 17: push. Never the address of a device, its keys or the payload; the service's host suffix and the device's id only.
     [LoggerMessage(Level = LogLevel.Information, Message = "User {UserId} added push device {SubscriptionId} ({Service})")]
     public static partial void PushDeviceAdded(ILogger logger, string userId, string subscriptionId, string service);
@@ -589,4 +606,26 @@ internal static partial class ControlLog
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "A clip of {Camera} holds the video track only: {Tracks} other tracks of the recording were left out")]
     public static partial void ClipTracksLeftOut(ILogger logger, string camera, int tracks);
+
+    // Task 19: share links. A link by its id in hex, never its token or its address; a device by nothing at all.
+    [LoggerMessage(Level = LogLevel.Information, Message = "User {UserId} shared case {CaseId} by link {ShareId}: {Viewers} devices, until {Expires}")]
+    public static partial void ShareCreated(ILogger logger, string userId, string caseId, string shareId, int viewers, DateTimeOffset expires);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "User {UserId} revoked link {ShareId} of case {CaseId}")]
+    public static partial void ShareRevoked(ILogger logger, string userId, string caseId, string shareId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "A shared request from {Source} was refused: {Reason}")]
+    public static partial void ShareRefused(ILogger logger, string source, string reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Source} had {Refusals} shared requests refused in {Window} minutes; it is answered 429 for {Block} minutes")]
+    public static partial void ShareGuessingStopped(ILogger logger, string source, int refusals, int window, int block);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Link {ShareId} started the download of case {CaseId}: {Clips} clips")]
+    public static partial void SharedDownloadStarted(ILogger logger, string shareId, string caseId, int clips);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Old share links were purged: {Removed} removed (ended more than 30 days ago)")]
+    public static partial void SharesPurged(ILogger logger, int removed);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Old share links could not be purged ({ErrorType}); it is tried again tomorrow")]
+    public static partial void SharesPurgeFailed(ILogger logger, string errorType);
 }

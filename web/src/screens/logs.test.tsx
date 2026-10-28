@@ -153,6 +153,10 @@ test('filters narrow the list and are sent as query parameters', async () => {
   const before = bodyRows(table).length;
 
   // A kind is chosen under its own source, and the server filters by it.
+  const tree = await screen.findByRole('group', { name: 'Event type' });
+  for (const name of [/^Camera \(/, /^Camera status \(/, /^Server \(/]) {
+    await user.click(within(tree).getByRole('checkbox', { name }));
+  }
   await user.click(await screen.findByRole('checkbox', { name: /^Tamper \(/ }));
   await waitFor(() => {
     expect(bodyRows(screen.getByRole('table', { name: 'Events' }))).toHaveLength(1);
@@ -479,8 +483,9 @@ test('the events tab filters by the Event type tree, and the filters are in the 
   const all = bodyRows(table).length;
   const tree = await screen.findByRole('group', { name: 'Event type' });
 
-  // The tree of Search: a whole group first, here the camera's status reports.
-  await user.click(within(tree).getByRole('checkbox', { name: /^Camera status \(/ }));
+  // Every type starts ticked: clearing the others leaves a whole group, here the status reports.
+  await user.click(within(tree).getByRole('checkbox', { name: /^Camera \(/ }));
+  await user.click(within(tree).getByRole('checkbox', { name: /^Server \(/ }));
   await waitFor(() => {
     const rows = bodyRows(screen.getByRole('table', { name: 'Events' }));
     expect(rows.length).toBeGreaterThan(0);
@@ -492,7 +497,6 @@ test('the events tab filters by the Event type tree, and the filters are in the 
   expect(window.location.hash).toBe('#/logs?group=camera-status');
 
   // A kind taken out of the whole group leaves the others, as kinds.
-  await user.click(within(tree).getByRole('button', { name: /^Unfold Camera status/ }));
   await user.click(within(tree).getByRole('checkbox', { name: /^Restart \(/ }));
   await waitFor(() => {
     expect(window.location.hash).not.toContain('group=');
@@ -554,14 +558,50 @@ test('the source and the kind are two cells', async () => {
   expect(cells.some((cell) => cell.includes('Camera') && cell.includes('Tamper'))).toBe(false);
 });
 
-test('nothing chosen is the whole log, and the filter column says so', async () => {
+test('no event type filter has every type ticked, and ticking all again is the clean address', async () => {
+  const user = userEvent.setup();
+  window.location.hash = '';
   renderLogs();
-  await eventsTable();
+  const table = await eventsTable();
+  const all = bodyRows(table).length;
   const tree = await screen.findByRole('group', { name: 'Event type' });
-  expect(screen.getByText('All event types')).toBeInTheDocument();
-  // Camera status reports are in the log until a type is chosen.
-  expect(within(tree).getByRole('checkbox', { name: /^Camera status \(/ })).not.toBeChecked();
+  expect(screen.queryByText('All event types')).not.toBeInTheDocument();
+  // Ticked = shown: every group and kind is ticked, camera status reports included.
+  for (const name of [/^Camera \(/, /^Camera status \(/, /^Server \(/]) {
+    expect(within(tree).getByRole('checkbox', { name })).toBeChecked();
+  }
   expect(screen.getAllByText('Camera status').length).toBeGreaterThan(1);
+  expect(window.location.hash).not.toContain('group=');
+
+  // Some: clearing a group leaves the others ticked.
+  await user.click(within(tree).getByRole('checkbox', { name: /^Server \(/ }));
+  await waitFor(() => {
+    expect(window.location.hash).toBe('#/logs?group=camera&group=camera-status');
+  });
+  expect(within(tree).getByRole('checkbox', { name: /^Server \(/ })).not.toBeChecked();
+  // Ticking it again is no filter: the clean address.
+  await user.click(within(tree).getByRole('checkbox', { name: /^Server \(/ }));
+  await waitFor(() => {
+    expect(window.location.hash).toBe('#/logs');
+  });
+  expect(bodyRows(screen.getByRole('table', { name: 'Events' }))).toHaveLength(all);
+
+  // None: every group cleared is no event type, and the server is not asked.
+  for (const name of [/^Camera \(/, /^Camera status \(/, /^Server \(/]) {
+    await user.click(within(tree).getByRole('checkbox', { name }));
+  }
+  await waitFor(() => {
+    expect(window.location.hash).toBe('#/logs?group=');
+  });
+  expect(await screen.findByText(/^No event type chosen/)).toBeInTheDocument();
+  expect(within(tree).getByRole('checkbox', { name: /^Server \(/ })).not.toBeChecked();
+});
+
+test('an older address with an empty group is no event type chosen', async () => {
+  renderLogs({ path: '?group=' });
+  expect(await screen.findByText(/^No event type chosen/)).toBeInTheDocument();
+  const tree = await screen.findByRole('group', { name: 'Event type' });
+  expect(within(tree).getByRole('checkbox', { name: /^Camera \(/ })).not.toBeChecked();
 });
 
 test('on a tablet the table keeps the width and the filters open in a sheet', async () => {

@@ -38,18 +38,6 @@ const API_ONLY: readonly string[] = [
  * for each group).
  */
 const NOT_YET_SERVED: readonly string[] = [
-  // Task 16: the mail server (Task 15 serves the rules and the test; Task 17 served push).
-  'GET notifications/mail',
-  'PUT notifications/mail',
-  'DELETE notifications/mail',
-  // Task 19: share links and the shared case.
-  'POST cases/{caseId}/shares',
-  'DELETE cases/{caseId}/shares/{shareId}',
-  'GET shared',
-  'GET shared/clips/{clipId}/segments',
-  'GET shared/clips/{clipId}/recordings/{start}',
-  'POST shared/download',
-  'GET shared/download',
   // Phase 1d, Tasks 12a, 12b, 13 and 15: zones, the review feed, intelligence, the best frame
   // and the snapshot (the last two are media routes).
   'GET devices/{id}/zones',

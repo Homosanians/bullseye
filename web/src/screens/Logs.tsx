@@ -57,7 +57,7 @@ import { navigate, replaceAddress } from '../navigation';
 import type { ScreenProps } from './areas';
 import { describeError } from './errors';
 import { readAddress, writeAddress } from './logsAddress';
-import { groupItemId, kindItemId, logsChecked, logsTreeChange } from './logsEventTypes';
+import { groupItemId, kindItemId, logsSelectionChange, logsTicked } from './logsEventTypes';
 import {
   AUDIT_ACTION_LABEL,
   SEVERITY_LABEL,
@@ -85,6 +85,8 @@ interface Filters {
   cameras: readonly string[];
   /** Every camera was cleared: nothing is listed until one is ticked again (ticked = shown). */
   noCameras: boolean;
+  /** Every event type was cleared: nothing is listed until one is ticked again (ticked = shown). */
+  noTypes: boolean;
   range: Range;
   /** `datetime-local` values of a custom range. */
   from: string;
@@ -100,6 +102,7 @@ const NO_FILTERS: Filters = {
   outcomes: [],
   cameras: [],
   noCameras: false,
+  noTypes: false,
   range: 'any',
   from: '',
   to: '',
@@ -216,6 +219,7 @@ function eventKept(
   return (
     (filters.severities.length === 0 || filters.severities.includes(event.severity)) &&
     // The Event type tree: a whole group or a kind of its own, either one; nothing chosen is all.
+    !filters.noTypes &&
     (filters.groups.length + filters.kinds.length === 0 ||
       filters.groups.includes(group) ||
       filters.kinds.includes(kindKey(event.source, event.kind))) &&
@@ -421,9 +425,9 @@ function LogsView({ path }: ScreenProps) {
   const events = useScannedList<BoxEventModel>(
     tab === 'events',
     `events:${filterKey}`,
-    // Every camera cleared: nothing to ask for, so the server is not asked for every camera.
+    // Every camera or every type cleared: nothing to ask for, so the server is not asked.
     (before) =>
-      filters.noCameras
+      filters.noCameras || filters.noTypes
         ? Promise.resolve({ items: [] })
         : api.listEventsPage({ ...eventQuery(filters, Date.now()), ...(before ? { before } : {}) }),
     (event) => eventKept(event, filters, cameraName, groupOfEvent),
@@ -529,7 +533,7 @@ function LogsView({ path }: ScreenProps) {
   for (const list of kindsByGroup.values()) list.sort(compareKinds);
   const groups = [...new Set([...kindsByGroup.keys(), ...filters.groups])].sort(compareGroups);
   const typeGroups = groups.map((group) => ({ group, pairs: kindsByGroup.get(group) ?? [] }));
-  const typeChecked = logsChecked(typeGroups, filters);
+  const typeChecked = logsTicked(typeGroups, { ...filters, none: filters.noTypes });
   /** A label that ends in an ellipsis where the room ends, with its count always shown after it. */
   const counted = (words: string, count: number) => (
     <span className={styles.logOption}>
@@ -569,7 +573,8 @@ function LogsView({ path }: ScreenProps) {
     (tab === 'events'
       ? (filters.severities.length > 0 ? 1 : 0) +
         (filters.groups.length > 0 ? 1 : 0) +
-        (filters.kinds.length > 0 ? 1 : 0)
+        (filters.kinds.length > 0 ? 1 : 0) +
+        (filters.noTypes ? 1 : 0)
       : (filters.actions.length > 0 ? 1 : 0) + (filters.outcomes.length > 0 ? 1 : 0)) +
     (filters.cameras.length > 0 || filters.noCameras ? 1 : 0) +
     (filters.range === 'any' ? 0 : 1);
@@ -620,13 +625,7 @@ function LogsView({ path }: ScreenProps) {
           {/* The Event type tree of Search: the groups, each with its kinds (a kind stays a kind
               of its own wire source); Camera status is folded until it holds a choice. */}
           <Collapsible title="Event type" defaultOpen className={styles.logTypes}>
-            {/* The line and the tree are one group. */}
             <Group>
-              {/* The log is the whole log until a type is chosen, status reports included;
-                Search starts from Camera and Server instead, so the log says what it holds. */}
-              {filters.groups.length + filters.kinds.length === 0 && (
-                <p className={styles.logTypesAll}>All event types</p>
-              )}
               <CheckboxTree
                 label="Event type"
                 items={typeItems}
@@ -634,10 +633,14 @@ function LogsView({ path }: ScreenProps) {
                 tickParents
                 mixedTicksAll
                 onChange={(next) => {
-                  setFilters((last) => ({
-                    ...last,
-                    ...logsTreeChange(typeGroups, last, logsChecked(typeGroups, last), next),
-                  }));
+                  setFilters((last) => {
+                    const { none, ...types } = logsSelectionChange(
+                      typeGroups,
+                      { ...last, none: last.noTypes },
+                      next,
+                    );
+                    return { ...last, ...types, noTypes: none };
+                  });
                 }}
               />
             </Group>
@@ -832,13 +835,15 @@ function LogsView({ path }: ScreenProps) {
 
   const emptyText = filters.noCameras
     ? 'No camera chosen. Select at least one camera to see entries.'
-    : activeCount > 0
-      ? tab === 'events'
-        ? 'No events match the filters.'
-        : 'No audit entries match the filters.'
-      : tab === 'events'
-        ? 'No events yet.'
-        : 'No audit entries yet.';
+    : tab === 'events' && filters.noTypes
+      ? 'No event type chosen. Select at least one event type to see entries.'
+      : activeCount > 0
+        ? tab === 'events'
+          ? 'No events match the filters.'
+          : 'No audit entries match the filters.'
+        : tab === 'events'
+          ? 'No events yet.'
+          : 'No audit entries yet.';
 
   const label = tab === 'events' ? 'Events' : 'Audit log';
 

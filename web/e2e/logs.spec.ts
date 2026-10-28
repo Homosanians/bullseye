@@ -25,10 +25,49 @@ test('the events table lists the log and a filter narrows it', async ({ page }) 
   await expectNoSidewaysScroll(page, '#/logs');
 
   const rows = await table.locator('tbody tr').count();
+  // Every type starts ticked: clear the groups, then tick the one kind.
+  for (const name of [/^Camera \(/, /^Camera status \(/, /^Server \(/]) {
+    await page.getByRole('checkbox', { name }).uncheck();
+  }
   await page.getByRole('checkbox', { name: /^Tamper \(/ }).check();
   await expect(table.locator('tbody tr')).toHaveCount(1);
   await page.getByRole('button', { name: 'Clear filters' }).click();
   await expect(table.locator('tbody tr')).toHaveCount(rows);
+});
+
+test('every event type is ticked with no filter, cleared they show nothing, and an older link still filters', async ({
+  page,
+}) => {
+  await page.goto('./#/logs');
+  const table = page.getByRole('table', { name: 'Events' });
+  await expect(table).toBeVisible();
+  const rows = await table.locator('tbody tr').count();
+  const tree = page.getByRole('region', { name: 'Log filters' }).getByRole('group', {
+    name: 'Event type',
+  });
+  const camera = tree.getByRole('checkbox', { name: /^Camera \(/ });
+  const status = tree.getByRole('checkbox', { name: /^Camera status \(/ });
+  const server = tree.getByRole('checkbox', { name: /^Server \(/ });
+  await expect(page.getByText('All event types')).toHaveCount(0);
+  for (const box of [camera, status, server]) await expect(box).toBeChecked();
+
+  // Some: one group cleared leaves the others.
+  await server.uncheck();
+  await expect(page).toHaveURL(/#\/logs\?group=camera&group=camera-status$/);
+  // None: all cleared is an empty group= and an empty state.
+  await camera.uncheck();
+  await status.uncheck();
+  await expect(page).toHaveURL(/#\/logs\?group=$/);
+  await expect(page.getByText(/^No event type chosen/)).toBeVisible();
+  // All again is the clean address.
+  for (const box of [camera, status, server]) await box.check();
+  await expect(page).toHaveURL(/#\/logs$/);
+  await expect(table.locator('tbody tr')).toHaveCount(rows);
+
+  await page.goto('./#/logs?group=camera-status');
+  await page.reload();
+  await expect(status).toBeChecked();
+  await expect(server).not.toBeChecked();
 });
 
 test('every camera is ticked with no filter, cleared they show nothing, and an older camera link still filters', async ({

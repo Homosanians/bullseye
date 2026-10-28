@@ -8,8 +8,11 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Grpc.Net.Client" />
+    <PackageReference Include="MailKit" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
     <PackageReference Include="Microsoft.Data.Sqlite" />
+    <!-- MailKit (MimeKit) brings 10.0.0 of this, which has known vulnerabilities; this raises it to a patched version. -->
+    <PackageReference Include="System.Security.Cryptography.Pkcs" />
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="Events\topic-map.json" LogicalName="topic-map.json" />

@@ -18,6 +18,11 @@ public class AccessTests
     /// <c>POST invites/inspect</c> and <c>POST invites/accept</c> (Task 9): the person opening an invite has no account yet; the
     /// token is the credential, guessing is throttled like a sign-in, and a token that is wrong, used or expired gets one answer.
     /// </remarks>
+    /// <remarks>
+    /// The five shared routes (Task 19): a share link's recipient has no account; the token in X-Bullseye-Share is the proof. The
+    /// MAC is checked before any row is read, unknown, expired and revoked links get one answer, guessing is stopped per address, and
+    /// <c>GET shared/download</c> takes a one-use ticket that only a request with the token can get.
+    /// </remarks>
     private static readonly string[] Open =
     [
         "GET api/v1/session",
@@ -26,6 +31,11 @@ public class AccessTests
         "GET api/v1/health/ready",
         "POST api/v1/invites/inspect",
         "POST api/v1/invites/accept",
+        "GET api/v1/shared",
+        "GET api/v1/shared/clips/{clipId}/segments",
+        "GET api/v1/shared/clips/{clipId}/recordings/{start:long}.mp4",
+        "POST api/v1/shared/download",
+        "GET api/v1/shared/download",
     ];
 
     private static string PathOf(RouteEndpoint endpoint) => (endpoint.RoutePattern.RawText ?? string.Empty).TrimStart('/');

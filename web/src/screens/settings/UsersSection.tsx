@@ -125,6 +125,7 @@ function InviteDialog({ shown, onClose }: { shown: ShownInvite; onClose: () => v
       </div>
       <Status>{said}</Status>
       {invite.emailed && email && <p>It was also sent to {email}.</p>}
+      {!invite.emailed && invite.emailNotice && <p>{invite.emailNotice}</p>}
       <p className={styles.hint}>This link is shown only now. A new invite makes a new link.</p>
       <ModalActions>
         <Button block onClick={onClose}>

@@ -1,5 +1,6 @@
 using System.Diagnostics.Metrics;
 using System.Net;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json.Serialization;
@@ -15,6 +16,7 @@ using Bullseye.Control.Host.Network;
 using Bullseye.Control.Host.Notifications;
 using Bullseye.Control.Host.Ptz;
 using Bullseye.Control.Host.Search;
+using Bullseye.Control.Host.Sharing;
 using Bullseye.Control.Host.Stills;
 using Bullseye.Control.Host.Store;
 using Bullseye.Control.Host.Time;
@@ -189,11 +191,20 @@ public static class ControlApp
             services.GetRequiredService<CameraClockWatch>(),
             services.GetRequiredService<CaseStore>(),
             services.GetRequiredService<CameraEventPaths>(),
-            services.GetRequiredService<CameraStates>()));
+            services.GetRequiredService<CameraStates>(),
+            services.GetRequiredService<MailFailureAlerts>()));
 
         // Cases (Phase 1b, Task 18): the cases and clips, and the reader that copies their segments into the archive.
         builder.Services.AddSingleton(services => new CaseStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new SegmentReader(services.GetRequiredService<IMediaCore>(), services.GetRequiredService<MediaTickets>()));
+
+        // Share links (Phase 1b, Task 19): the box's own key signs the tokens; the devices, the tickets and the guard against guessing.
+        builder.Services.AddSingleton(_ => new ShareTokens(KeyFile.LoadOrCreate(Path.Combine(options.Keys, ShareTokens.KeyFileName))));
+        builder.Services.AddSingleton(services => new ShareLinkStore(services.GetRequiredService<ControlDatabase>()));
+        builder.Services.AddSingleton(services => new ShareViewers(services.GetRequiredService<ShareLinkStore>()));
+        builder.Services.AddSingleton(services => new DownloadTickets(services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(_ => new ShareGuard());
+        builder.Services.AddSingleton(services => new ShareLinkPurge(services.GetRequiredService<ShareLinkStore>(), services.GetRequiredService<TimeProvider>(), services.GetRequiredService<ILoggerFactory>()));
 
         // The adoption wizard: discovery, the ONVIF reader and the adoptions in progress. A test swaps
         // CameraDiscovery and OnvifConnector in configure, so no test sends to the network.
@@ -449,9 +460,35 @@ public static class ControlApp
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(15), AllowAutoRedirect = false, UseCookies = false })
             .RemoveAllLoggers();
 
-        // The mail server is read from the mail settings once Task 16 stores them; until then there is none to check.
-        // Task 16 must validate the host and port it passes in here.
-        builder.Services.AddSingleton(services => new ConnectivityCheck(services.GetRequiredService<IHttpClientFactory>(), services.GetRequiredService<TimeProvider>(), () => null));
+        // Task 16: the mail server, its sender and the e-mail channel. The mail check connects only after the host and the addresses
+        // it resolves to are judged by MailTargets (the host is an admin's choice). A test swaps MailTargets, IMailSender or the channel.
+        builder.Services.AddSingleton(services => new MailServerStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>(), MailKey(options)));
+        builder.Services.AddSingleton(_ => new MailTargets());
+        builder.Services.AddSingleton<MailFailureAlerts>();
+        builder.Services.AddSingleton<IMailSender>(services => new SmtpMailSender(
+            services.GetRequiredService<MailServerStore>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory),
+            services.GetRequiredService<MailTargets>()));
+        builder.Services.AddSingleton<INotificationChannel>(services => new MailChannel(
+            services.GetRequiredService<IMailSender>(),
+            services.GetRequiredService<SettingsStore>(),
+            services.GetRequiredService<MailFailureAlerts>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
+        builder.Services.AddSingleton(services =>
+        {
+            MailServerStore mail = services.GetRequiredService<MailServerStore>();
+            MailTargets targets = services.GetRequiredService<MailTargets>();
+            return new ConnectivityCheck(
+                services.GetRequiredService<IHttpClientFactory>(),
+                services.GetRequiredService<TimeProvider>(),
+                () => mail.Read() is { } settings ? new MailEndpoint(settings.Host, settings.Port) : null,
+                async (host, port, cancellation) =>
+                {
+                    using Socket socket = await targets.ConnectAsync(host, port, cancellation).ConfigureAwait(false);
+                });
+        });
 
         // Task 17: browser push. The box's VAPID key is made once (push-vapid.key) and kept. One named client, "push": 5 s to connect,
         // 10 s in all, no redirect, no cookie, so a hung push service cannot stall the notifications behind it.
@@ -639,10 +676,12 @@ public static class ControlApp
         CameraEventsApi.Map(api);
         LogsApi.Map(api);
         NotificationsApi.Map(api);
+        MailApi.Map(api);
         PushApi.Map(api);
         NetworkApi.Map(api);
         SearchApi.Map(api);
         CasesApi.Map(api);
+        SharedApi.Map(api);
         ClipApi.Map(api);
         TimeApi.Map(api);
 
@@ -777,6 +816,20 @@ public static class ControlApp
         try
         {
             return new SecretBox(key, SecretPurposes.CameraCredential);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(key);
+        }
+    }
+
+    /// <summary>The box for the mail password: the same key file as the cameras' box, a purpose of its own.</summary>
+    private static SecretBox MailKey(ControlOptions options)
+    {
+        byte[] key = KeyFile.LoadOrCreate(Path.Combine(options.Keys, CameraKeyFileName));
+        try
+        {
+            return new SecretBox(key, SecretPurposes.MailCredential);
         }
         finally
         {

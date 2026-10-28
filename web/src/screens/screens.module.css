@@ -4082,12 +4082,6 @@ a.cardStorage:hover {
   color: var(--color-text-tertiary-small);
 }
 
-/* Nothing chosen is the whole log: said, so that it is not taken for Search's default. */
-.logTypesAll {
-  margin: 0;
-  color: var(--color-text-tertiary-small);
-}
-
 .logTime {
   display: flex;
   flex-direction: column;

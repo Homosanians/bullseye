@@ -76,7 +76,7 @@ public static class HealthApi
 /// camera's id or null. An alert's <c>since</c> is when the media core says it began, or else when
 /// this report first saw it; an alert that goes away and comes back starts again.
 /// </summary>
-public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsStore settings, ControlDatabase database, TimeProvider time, Ptz.PtzStopAlerts? ptzStops = null, Time.CameraClockWatch? clocks = null, CaseStore? cases = null, Events.CameraEventPaths? eventPaths = null, CameraStates? states = null)
+public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsStore settings, ControlDatabase database, TimeProvider time, Ptz.PtzStopAlerts? ptzStops = null, Time.CameraClockWatch? clocks = null, CaseStore? cases = null, Events.CameraEventPaths? eventPaths = null, CameraStates? states = null, Notifications.MailFailureAlerts? mailFailures = null)
 {
     private readonly Lock _gate = new();
     private Dictionary<(string Kind, string? Camera), DateTimeOffset> _seen = [];
@@ -234,6 +234,11 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
                     alerts.Add((AlertKinds.CameraReconnecting, false, $"{camera.Name} stopped sending video. Bullseye keeps trying to reconnect.", camera.Id, null));
                 }
             }
+        }
+
+        if (mailFailures?.Current() is { } mail)
+        {
+            alerts.Add((AlertKinds.MailFailing, false, "Mail could not be sent three times in a row. " + Notifications.MailTexts.Describe(mail.Last) + " Check the mail server in the notification settings.", null, mail.Since));
         }
 
         List<HealthAlertModel> models = Stamp(alerts, now);
