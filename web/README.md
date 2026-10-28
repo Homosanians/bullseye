@@ -20,7 +20,7 @@ Node 24. All commands run in `web/`.
 | `npm run e2e`         | Playwright against that build, served by `vite preview` on port 4173                               |
 | `npm run e2e:full`    | Playwright against a running box with CameraSim (`e2e-full/`); start it with `deploy/e2e.sh`       |
 
-Playwright drives the Chrome installed on the machine. Set `PW_BUNDLED_BROWSER=1` to use Playwright's own Chromium instead (CI does for `npm run e2e`; install it with `npx playwright install chromium`). After a failure the report is in `playwright-report/`. `vite preview` uses port 4173 and Playwright reuses a server already there outside CI; when another one may be running, give yours its own port.
+Playwright drives the Chrome installed on the machine. Set `PW_BUNDLED_BROWSER=1` to use Playwright's own Chromium instead (CI does for `npm run e2e`; install it with `npx playwright install chromium`). After a failure the report is in `playwright-report/`. `vite preview` uses port 4173 and Playwright reuses a server already there outside CI; when another one may be running, give yours its own port with `PW_PORT`, which always starts a fresh server and fails if the port is taken.
 
 There are two end-to-end tests of the whole product, both started from the repository's root with the image to test, and both bringing their own CameraSim and box up and down again:
 
