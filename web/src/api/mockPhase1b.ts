@@ -125,9 +125,9 @@ export interface Phase1bEnv {
   timeSettings?(): Pick<BoxTime, 'zone' | 'clockFormat' | 'dateFormat'>;
   /** `live` makes the mock's signed-in user the live-only `ben`. */
   as?: 'live';
-  /** Whether the settings record a camera's events of this source and kind; every kind when absent. */
+  /** Whether the settings record a camera's events of this source and kind; every kind when absent (the store applies `eventRecordDefault`). */
   recordsEvent?(cameraId: string, source: string, kind: string): boolean;
-  /** Whether the global settings record this source and kind (`events.record.*`); every kind when absent. */
+  /** Whether the global settings record this source and kind (`events.record.*`); every kind when absent (the store applies `eventRecordDefault`). */
   recordsGlobally?(source: string, kind: string): boolean;
 }
 

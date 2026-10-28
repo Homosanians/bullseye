@@ -9,6 +9,7 @@ import {
   SettingSubheading,
 } from '../../components/SettingRow';
 import {
+  eventRecordDefault,
   eventRecordPath,
   isEventRecordPath,
   parseEventRecordPath,
@@ -69,15 +70,21 @@ export const ALERT_TIP =
 
 const onOff = (value: unknown) => (value === false ? 'off' : 'on');
 
-/** Detect of a row: the edit, the listed value, or on (a kind no layer switched off is recorded). */
+/**
+ * Detect of a row: the edit, the listed value, or the default of a kind no layer sets (on, except
+ * the few that start off: `eventRecordDefault`).
+ */
 function detectOf(scope: SettingsScope, path: string): boolean {
-  if (scope.stored(path) === undefined) return scope.draft[path]?.wire !== false;
+  if (scope.stored(path) === undefined) {
+    const wire = scope.draft[path]?.wire;
+    return typeof wire === 'boolean' ? wire : eventRecordDefault(path);
+  }
   return current(scope, path) !== false;
 }
 
 function setDetect(scope: SettingsScope, path: string, on: boolean) {
-  // A kind the server does not list is on everywhere: ticking it back on is no change.
-  if (scope.stored(path) === undefined && on) {
+  // A kind the server does not list has its default everywhere: setting it back to that is no change.
+  if (scope.stored(path) === undefined && on === eventRecordDefault(path)) {
     if (scope.draft[path] !== undefined) scope.discard([path]);
     return;
   }

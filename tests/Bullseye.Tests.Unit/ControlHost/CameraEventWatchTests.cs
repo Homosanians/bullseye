@@ -21,8 +21,35 @@ public sealed class CameraEventWatchTests
     private const string PersonTopic = "tns1:RuleEngine/ObjectDetector/Person";
     private const string MotionSetting = "events.record.onvif_profile_t.motion";
 
+    private const string InputSetting = "events.record.onvif_profile_t.io_input";
+
     private static SettingsLayer RecordMotion(bool on) =>
         new() { EventRecording = new Dictionary<string, bool>(StringComparer.Ordinal) { [MotionSetting] = on } };
+
+    /// <summary>The input signal switched on globally: it starts off (DetectOffByDefault), and a test of the loop's shapes uses it.</summary>
+    private static SettingsLayer RecordInput() =>
+        new() { EventRecording = new Dictionary<string, bool>(StringComparer.Ordinal) { [InputSetting] = true } };
+
+    [Fact]
+    public async Task An_input_signal_makes_no_event_by_default_and_one_once_the_global_layer_switches_it_on()
+    {
+        using var rig = new Rig();
+        FakeCamera camera = rig.AddCamera("gate", "Gate");
+        camera.Send(Input(false, rig.Now, PropertyOperation.Initialized));
+        rig.Watch.Pass();
+        await Rig.UntilAsync(() => camera.Syncs >= 1 && camera.Queued == 0);
+
+        camera.Send(Input(true, rig.Now));
+        camera.Send(MotionAlarm(true, rig.Now));
+        await Rig.UntilAsync(() => rig.Logs.Open.Open().Count == 1);
+        Assert.Equal(CameraEventKinds.Motion, Assert.Single(rig.Logs.Open.Open()).Kind);
+
+        Assert.True(rig.Settings.SaveGlobal(RecordInput()).IsSaved);
+        camera.Send(Input(false, rig.Now));
+        camera.Send(Input(true, rig.Now));
+        await Rig.UntilAsync(() => rig.Logs.Open.Open().Count == 2);
+        Assert.Contains(rig.Logs.Open.Open(), e => e.Kind == CameraEventKinds.IoInput);
+    }
 
     [Fact]
     public async Task A_kind_switched_off_globally_makes_no_event_and_the_other_kinds_still_do()
@@ -299,6 +326,7 @@ public sealed class CameraEventWatchTests
     public async Task Two_topics_of_one_kind_that_the_map_does_not_name_alternates_are_two_events(string first, string second, string firstProperty, string secondProperty)
     {
         using var rig = new Rig();
+        Assert.True(rig.Settings.SaveGlobal(RecordInput()).IsSaved);
         FakeCamera camera = rig.AddCamera("gate", "Gate");
         camera.Send(new CameraNotification(first, rig.Now, PropertyOperation.Initialized, [new("Token", "1")], [new(firstProperty, "false")]));
         camera.Send(new CameraNotification(second, rig.Now, PropertyOperation.Initialized, [new("Token", "1")], [new(secondProperty, "false")]));
@@ -651,6 +679,7 @@ public sealed class CameraEventWatchTests
     public async Task An_event_left_open_by_a_restart_ends_when_the_camera_was_last_heard_and_motion_still_on_is_one_fresh_event()
     {
         using var rig = new Rig();
+        Assert.True(rig.Settings.SaveGlobal(RecordInput()).IsSaved);
 
         // The earlier run heard the camera last 90 s after the motion began; then the box was away for two hours.
         string key = CameraEventLoop.KeyOf(TopicMaps.Builtin().Resolve("generic", "tns1:Device/Trigger/DigitalInput"), Input(true, rig.Now));
