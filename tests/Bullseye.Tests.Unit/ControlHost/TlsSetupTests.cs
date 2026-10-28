@@ -105,6 +105,8 @@ public sealed class TlsSetupTests : IDisposable
         Assert.True(first.NotAfter.ToUniversalTime() > Now.AddDays(700).UtcDateTime);
         Assert.Contains(first.Extensions.OfType<X509EnhancedKeyUsageExtension>().Single().EnhancedKeyUsages.Cast<Oid>(), usage => usage.Value == "1.3.6.1.5.5.7.3.1");
         Assert.False(first.Extensions.OfType<X509BasicConstraintsExtension>().Single().CertificateAuthority);
+        Assert.Equal(string.Empty, first.Subject);
+        Assert.True(first.Extensions.OfType<X509SubjectAlternativeNameExtension>().Single().Critical);
         Assert.IsAssignableFrom<ECDsa>(first.GetECDsaPublicKey());
         Assert.Equal(KeyFiles, Directory.GetFiles(Options.Keys).Order(StringComparer.Ordinal));
     }
@@ -333,15 +335,31 @@ public sealed class TlsSetupTests : IDisposable
     [Fact]
     public void A_public_name_or_address_listed_for_the_certificate_is_left_out_reported_and_does_not_make_it_again()
     {
-        ControlOptions options = Options with { Hostnames = ["nvr.lan", "nvr.example.com"], CertificateAddresses = [IPAddress.Parse("192.0.2.7"), IPAddress.Parse("127.0.0.6")] };
+        ControlOptions options = Options with { Hostnames = ["nvr.lan", "nvr.example.com"], CertificateAddresses = [IPAddress.Parse("192.0.2.7"), IPAddress.Parse("127.0.0.6"), IPAddress.Parse("::ffff:127.0.0.7")] };
 
         using X509Certificate2 made = TlsSetup.LoadOrCreate(options, _time, ["machine-name"], [IPAddress.Parse("192.0.2.5"), IPAddress.Parse("127.0.0.5")], out TlsSetupNotes notes);
         using X509Certificate2 again = TlsSetup.LoadOrCreate(options, _time, ["machine-name"], [IPAddress.Parse("192.0.2.5")], out _);
 
-        Assert.Equal(["nvr.lan", "localhost", "127.0.0.5", "127.0.0.6", "127.0.0.1"], Names(made));
+        Assert.Equal(["nvr.lan", "localhost", "127.0.0.5", "127.0.0.6", "127.0.0.7", "127.0.0.1"], Names(made));
         Assert.Equal(["nvr.example.com", "192.0.2.7"], notes.LeftOut);
         Assert.False(notes.ReplacedForeign);
         Assert.Equal(made.Thumbprint, again.Thumbprint);
+    }
+
+    [Fact]
+    public void A_lost_local_ca_is_made_anew_and_reported_as_a_new_ca_not_as_the_first_one()
+    {
+        using X509Certificate2 first = Load();
+        using X509Certificate2 lost = Authority();
+        File.Delete(AuthorityFile);
+
+        using X509Certificate2 again = TlsSetup.LoadOrCreate(Options, _time, ["nvr.lan"], [IPAddress.Parse("127.0.0.5")], out TlsSetupNotes notes);
+        using X509Certificate2 made = Authority();
+
+        Assert.True(notes.AuthorityReplaced);
+        Assert.False(notes.ReplacedForeign);
+        Assert.NotEqual(lost.Thumbprint, made.Thumbprint);
+        Assert.Equal(made.Subject, again.Issuer);
     }
 
     [Fact]

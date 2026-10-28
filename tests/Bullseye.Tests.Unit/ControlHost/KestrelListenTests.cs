@@ -138,13 +138,32 @@ public sealed class KestrelListenTests : IDisposable
 
         Assert.Equal(HttpStatusCode.OK, download.StatusCode);
         Assert.Equal("application/x-x509-ca-cert", download.Content.Headers.ContentType!.ToString());
-        Assert.Equal("attachment; filename=\"bullseye-ca.crt\"", download.Content.Headers.ContentDisposition!.ToString());
+        Assert.Equal("inline; filename=\"bullseye-ca.crt\"", download.Content.Headers.ContentDisposition!.ToString());
         Assert.Equal(serving.Authority!.RawData, body);
         Assert.False(serving.Authority.HasPrivateKey);
         Assert.True(downloaded.Extensions.OfType<X509BasicConstraintsExtension>().Single().CertificateAuthority);
         Assert.Equal(downloaded.Subject, serving.Certificate.Issuer);
         Assert.Equal(HttpStatusCode.Found, plain.StatusCode);
         Assert.Equal(new Uri("https://127.0.0.1:9443/api/v1/network/ca.crt"), plain.Headers.Location);
+        string fingerprint = LocalAuthority.Fingerprint(downloaded);
+        Assert.Matches("^([0-9A-F]{2}:){31}[0-9A-F]{2}$", fingerprint);
+        Assert.Single(_logs.Lines, line => line.Level == LogLevel.Information && line.Message.Contains(fingerprint, StringComparison.Ordinal));
+        Assert.DoesNotContain(_logs.Lines, line => line.Message.Contains("ends", StringComparison.Ordinal) && line.Message.Contains("local CA", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_local_ca_with_less_than_a_year_left_is_warned_about_at_start()
+    {
+        await using (WebApplication first = Build(Options()))
+        {
+            Assert.NotNull(first.Services.GetRequiredService<ServingCertificate>().Authority);
+        }
+
+        _time.Advance(TimeSpan.FromDays(3400));
+        await using WebApplication later = Build(Options());
+
+        Assert.NotNull(later.Services.GetRequiredService<ServingCertificate>().Authority);
+        Assert.Single(_logs.Lines, line => line.Level == LogLevel.Warning && line.Message.Contains("local CA", StringComparison.Ordinal) && line.Message.Contains("every phone", StringComparison.Ordinal));
     }
 
     [Fact]

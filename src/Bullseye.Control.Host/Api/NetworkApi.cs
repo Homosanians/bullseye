@@ -44,7 +44,8 @@ public static class NetworkApi
                 return Problems.Missing("The server's own certificate authority");
             }
 
-            context.Response.Headers.ContentDisposition = $"attachment; filename=\"{CaFileName}\"";
+            // Inline, not attachment: iOS Safari then offers the configuration profile instead of saving the file to Files.
+            context.Response.Headers.ContentDisposition = $"inline; filename=\"{CaFileName}\"";
             return Results.Bytes(authority.RawData, CaContentType);
         })
         .WithName("DownloadLocalCa").WithTags("Network")

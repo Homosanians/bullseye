@@ -81,15 +81,17 @@ public static class TlsSetup
         // What the operator asked for must be in the certificate, when the CA may issue for it; the
         // machine's own name and addresses (in a container, new at every re-creation) are added
         // when it may, but never make it stale.
+        // An IPv4 address written as IPv6 (::ffff:192.168.1.5) is put in as the IPv4 address it is.
+        IPAddress[] listedAddresses = [.. options.CertificateAddresses.Select(Plain)];
         string[] required = [.. options.Hostnames.Where(LocalAuthority.Permits)];
-        IPAddress[] requiredAddresses = [.. options.CertificateAddresses.Where(LocalAuthority.Permits)];
+        IPAddress[] requiredAddresses = [.. listedAddresses.Where(LocalAuthority.Permits)];
         string[] leftOut =
         [
             .. options.Hostnames.Where(name => !LocalAuthority.Permits(name)),
-            .. options.CertificateAddresses.Where(address => !LocalAuthority.Permits(address)).Select(address => address.ToString()),
+            .. listedAddresses.Where(address => !LocalAuthority.Permits(address)).Select(address => address.ToString()),
         ];
         string[] names = [.. hostNames.Where(LocalAuthority.Permits), .. required];
-        IPAddress[] literals = [.. addresses.Where(LocalAuthority.Permits), .. requiredAddresses];
+        IPAddress[] literals = [.. addresses.Select(Plain).Where(LocalAuthority.Permits), .. requiredAddresses];
         try
         {
             KeyFile.CreateOnce(path, () => Create(authority, now, names, literals));
@@ -101,9 +103,11 @@ public static class TlsSetup
                 return existing;
             }
 
+            // Issued by an earlier local CA: that CA's file was lost or removed, and this is a new one.
+            bool earlierAuthority = foreign && existing.Issuer.StartsWith("CN=" + LocalAuthority.NamePrefix, StringComparison.Ordinal);
             existing.Dispose();
             bool replaced = KeyFile.ReplaceWhenStale(path, current => IsStale(current, authority, now, required, requiredAddresses), () => Create(authority, now, names, literals));
-            notes = new TlsSetupNotes(foreign && replaced, leftOut);
+            notes = new TlsSetupNotes(foreign && replaced && !earlierAuthority, leftOut, foreign && replaced && earlierAuthority);
             return X509CertificateLoader.LoadPkcs12FromFile(path, password: null);
         }
         catch (CryptographicException error)
@@ -220,7 +224,9 @@ public static class TlsSetup
     private static byte[] Create(X509Certificate2 authority, DateTimeOffset now, IEnumerable<string> hostNames, IEnumerable<IPAddress> addresses)
     {
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        var request = new CertificateRequest("CN=Bullseye", key, HashAlgorithmName.SHA256);
+        // No subject: the names are in the alternative names alone, marked critical (RFC 5280, 4.2.1.6), so
+        // no client takes a common name for a host name and checks it against the CA's name constraints.
+        var request = new CertificateRequest(new X500DistinguishedName(string.Empty), key, HashAlgorithmName.SHA256);
         var names = new SubjectAlternativeNameBuilder();
         foreach (string name in hostNames.Append("localhost").Where(name => !string.IsNullOrWhiteSpace(name)).Distinct(StringComparer.OrdinalIgnoreCase))
         {
@@ -232,7 +238,7 @@ public static class TlsSetup
             names.AddIpAddress(address);
         }
 
-        request.CertificateExtensions.Add(names.Build());
+        request.CertificateExtensions.Add(names.Build(critical: true));
         request.CertificateExtensions.Add(new X509BasicConstraintsExtension(certificateAuthority: false, hasPathLengthConstraint: false, 0, critical: true));
         request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, critical: true));
         request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension([new Oid(ServerAuthentication)], critical: false));
@@ -250,6 +256,8 @@ public static class TlsSetup
         return certificate.Export(X509ContentType.Pkcs12);
     }
 
+    private static IPAddress Plain(IPAddress address) => address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address;
+
     private static DateTimeOffset Later(DateTimeOffset one, DateTimeOffset other) => one > other ? one : other;
 
     private static DateTimeOffset Earlier(DateTimeOffset one, DateTimeOffset other) => one < other ? one : other;
@@ -258,7 +266,8 @@ public static class TlsSetup
 /// <summary>What <see cref="TlsSetup.LoadOrCreate(ControlOptions, TimeProvider, IEnumerable{string}, IEnumerable{IPAddress}, out TlsSetupNotes)"/> did that the start logs.</summary>
 /// <param name="ReplacedForeign">A certificate the local CA had not issued (a self-signed one from before it) was replaced by one it issued.</param>
 /// <param name="LeftOut">The listed host names and certificate addresses the local CA may not issue for, left out of the certificate.</param>
-public sealed record TlsSetupNotes(bool ReplacedForeign, IReadOnlyList<string> LeftOut)
+/// <param name="AuthorityReplaced">The certificate was issued by an earlier local CA whose file is gone: a new CA was made, which every phone has to install.</param>
+public sealed record TlsSetupNotes(bool ReplacedForeign, IReadOnlyList<string> LeftOut, bool AuthorityReplaced = false)
 {
     public static readonly TlsSetupNotes None = new(false, []);
 }

@@ -164,7 +164,7 @@ test('the certificate for phones has a download link and the fingerprint grouped
   const download = await within(form).findByRole('link', { name: 'Download' });
 
   expect(download).toHaveAttribute('href', 'api/v1/network/ca.crt');
-  expect(download).toHaveAttribute('download', 'bullseye-ca.crt');
+  expect(download).not.toHaveAttribute('download');
   const row = rowOf(form, 'Certificate for phones');
   expect(row.tip).toContain('local-ca.pfx');
   expect(row.text).toContain('3F:1A:9C:0D:52:E7:B8:6A');

@@ -77,7 +77,7 @@ public sealed class NetworkApiTests
 
         Assert.Equal(HttpStatusCode.OK, download.StatusCode);
         Assert.Equal("application/x-x509-ca-cert", download.Content.Headers.ContentType!.ToString());
-        Assert.Equal("attachment; filename=\"bullseye-ca.crt\"", download.Content.Headers.ContentDisposition!.ToString());
+        Assert.Equal("inline; filename=\"bullseye-ca.crt\"", download.Content.Headers.ContentDisposition!.ToString());
         using X509Certificate2 authority = X509CertificateLoader.LoadCertificate(body);
         using X509Certificate2 stored = LocalAuthority.LoadPublic(new ControlOptions { DataDirectory = keys.Path }.Keys)!;
         Assert.Equal(stored.Thumbprint, authority.Thumbprint);

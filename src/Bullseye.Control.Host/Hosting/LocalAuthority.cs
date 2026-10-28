@@ -45,6 +45,16 @@ public static class LocalAuthority
         (IPAddress.IPv6Loopback, 128),
     ];
 
+    /// <summary>How long before the CA's end the start warns: a new CA means installing it on every phone again.</summary>
+    public static readonly TimeSpan WarnWithin = TimeSpan.FromDays(365);
+
+    /// <summary>The SHA-256 fingerprint as phones and the Network page show it: upper-case pairs joined by colons.</summary>
+    public static string Fingerprint(X509Certificate2 authority)
+    {
+        ArgumentNullException.ThrowIfNull(authority);
+        return string.Join(':', authority.GetCertHashString(HashAlgorithmName.SHA256).Chunk(2).Select(pair => new string(pair)));
+    }
+
     /// <summary>The CA's file in <paramref name="keys"/>, the key directory.</summary>
     public static string PathIn(string keys) => Path.GetFullPath(Path.Combine(keys, FileName));
 

@@ -125,7 +125,6 @@ function PhoneCertificate({ facts }: { facts: NetworkFacts }) {
       <a
         className={cx(buttonStyles.button, buttonStyles.link, styles.touchLink)}
         href={api.localCaUrl()}
-        download="bullseye-ca.crt"
       >
         Download
       </a>

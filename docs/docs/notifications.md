@@ -82,19 +82,24 @@ push on this device**, then allow notifications when the browser asks. **Send a 
 
 The CA can vouch only for **private addresses** (10.x, 172.16–31.x, 192.168.x, and the private
 IPv6 ones) and **local names**: names that end in `.local`, `.lan`, `.home.arpa` or `.internal`,
-and `localhost`. It cannot vouch for any public site, even if its key were stolen. A public name in
+and `localhost`. Browsers such as Chrome and Safari refuse it for public sites, but some apps may
+not check these limits, so **keep the key directory private**. A public name in
 `BULLSEYE_HOSTNAMES` or a public address in `BULLSEYE_CERT_ADDRESSES` is left out of the server's
 certificate, and the log says so: for a public name, use a reverse proxy.
 
 1. Make sure the certificate names the address you will use: list the server's local name in
    `BULLSEYE_HOSTNAMES`, or its private LAN address in `BULLSEYE_CERT_ADDRESSES`, and restart. See
    [HTTPS and the certificate](./installation.md#https-and-the-certificate).
-2. On the phone, open Bullseye by that address (accept the browser's warning this once), sign in
-   as an administrator, open **Settings › Network**, and under **Certificate for phones** tap
-   **Download**. The file is `bullseye-ca.crt`. A user who is not an administrator opens
-   `/api/v1/network/ca.crt` after the server's address instead: it needs no sign-in.
-3. Check the **SHA-256 fingerprint** that **Settings › Network** shows under the Download link:
-   before you trust the CA, make sure the phone shows the same one.
+2. On the phone, open the certificate's address directly, without signing in:
+   `https://<server address>:8443/api/v1/network/ca.crt` (leave out `:8443` when the server is on
+   port 443). The browser warns about the connection this once; the file is `bullseye-ca.crt`.
+   **Do not sign in to Bullseye on the phone before the CA is installed**: on a connection the
+   phone does not trust yet, someone on your network could read the password.
+3. **Check the fingerprint somewhere you already trust.** Compare the SHA-256 fingerprint the phone
+   shows for the downloaded certificate with the one under **Settings › Network › Certificate for
+   phones** on a computer that already trusts the server, or with the one the server writes to its
+   log at every start ("Local CA … SHA-256 fingerprint …"). Install the certificate only if they
+   are the same. The page on the phone itself cannot prove anything before the CA is installed.
 
 **Never copy `local-ca.pfx` or `tls.pfx` from the key directory.** They hold the server's private
 keys. The download holds only the public certificate.
@@ -104,9 +109,10 @@ keys. The download holds only the public certificate.
 Push on iPhone and iPad needs **iOS or iPadOS 16.4 or later**, and works only from Bullseye
 **added to the Home Screen**. In Safari's ordinary tabs the page says to add it first.
 
-1. Download the certificate in Safari (above). iOS says **Profile Downloaded**.
+1. Open the certificate's address in Safari (above), not from the Home Screen app. iOS says
+   **Profile Downloaded**.
 2. Open **Settings › General › VPN & Device Management**, tap the downloaded profile (it is
-   called *Bullseye local CA* and a short id), check its fingerprint under **More Details**, tap
+   called *Bullseye local CA* and a short id), compare its fingerprint under **More Details**, tap
    **Install**, and confirm with your passcode.
 3. Open **Settings › General › About › Certificate Trust Settings**, and switch on full trust
    for *Bullseye local CA*. Without this step, Safari still does not trust the server.

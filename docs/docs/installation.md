@@ -121,7 +121,7 @@ answers over plain HTTP; see [Camera events](./camera-events.md#how-events-reach
 - **Trusting it** works only when the server is opened by a name or an address that is in it: list
   the local name in `BULLSEYE_HOSTNAMES`, or the machine's private LAN address in
   `BULLSEYE_CERT_ADDRESSES`. Opened any other way, the browser keeps warning. Install the CA once
-  per device: download it from **Settings › Network › Certificate for phones**, as
+  per device: open `/api/v1/network/ca.crt` on it and check the fingerprint, as
   [Notifications](./notifications.md#the-servers-own-certificate-authority) describes.
 - **A new name or address** in either variable makes a new certificate at the next start. The CA
   issues it, so a device that has the CA keeps trusting the server.
