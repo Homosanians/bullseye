@@ -193,6 +193,42 @@ public sealed class CameraEventsApiTests
     }
 
     [Fact]
+    public async Task A_live_only_user_gets_the_alert_types_of_the_cameras_in_scope_and_no_others()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        MediaLinkTests.AddCamera(host, "gate");
+        MediaLinkTests.AddCamera(host, "yard");
+        var settings = host.Services.GetRequiredService<SettingsStore>();
+        Assert.True(settings.SaveGlobal(new SettingsLayer { CountedEvents = [new CountedEvent(EventSource.OnvifProfileM, "person")] }).IsSaved);
+        Assert.True(settings.SaveCamera("gate", new SettingsLayer { CountedEvents = [new CountedEvent(EventSource.OnvifProfileT, "tamper")] }).IsSaved);
+
+        await ScopedUser.Custom("lena", Permissions.Live, "gate").SignInAsync(host, host.Client);
+
+        Assert.Equal(["gate:onvif_profile_t.tamper"], await CountedAsync(host.Client));
+    }
+
+    [Fact]
+    public async Task A_user_without_live_on_a_camera_gets_none_of_its_alert_types()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        MediaLinkTests.AddCamera(host, "gate");
+
+        await ScopedUser.Custom("cora", Permissions.Playback, "gate").SignInAsync(host, host.Client);
+
+        Assert.Empty(await CountedAsync(host.Client));
+    }
+
+    [Fact]
+    public async Task The_counted_list_needs_a_session()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+
+        using HttpResponseMessage response = await host.Client.GetAsync("api/v1/events/counted");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
     public async Task A_camera_whose_events_failed_for_five_minutes_after_working_raises_the_alert_and_a_good_pull_clears_it()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
