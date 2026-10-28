@@ -10,6 +10,8 @@ import {
   type PushDevice,
 } from '../../api/types';
 import { Button } from '../../components/Button';
+import { cx } from '../../components/cx';
+import { areaHref } from '../areas';
 import { InfoTip } from '../../components/InfoTip';
 import { Icon } from '../../components/Icon';
 import { SettingGroup, SettingNote, SettingRow } from '../../components/SettingRow';
@@ -309,8 +311,25 @@ const RULE_NOTE: Readonly<Partial<Record<NotificationTrigger, string>>> = {
   'onvif_profile_t.motion': 'Off by default: motion is frequent.',
 };
 
-/** Said under a camera-event row whose type is not recorded: nothing is made, so nothing can be told. */
-export const RECORD_FIRST_NOTE = 'Turn on recording of this type first';
+/**
+ * Said under a camera-event row that cannot notify, and how to change it: a type that is not
+ * detected makes no event, and only an Alert notifies (`events.counted`). The place is a link to
+ * the type's row in Recording's Event types for those who may open Recording.
+ */
+export const SILENT_ROW_WORDS = {
+  notDetected: { lead: 'Not detected: turn on in', place: 'Recording › Event types' },
+  notAlert: { lead: 'Not an alert: turn on Alert in', place: 'Recording › Event types' },
+} as const;
+
+/** Why a camera-event row will not notify, or null when it will. */
+const silentReason = (rule: NotificationRule): keyof typeof SILENT_ROW_WORDS | null =>
+  rule.recordedOff ? 'notDetected' : rule.alertOff ? 'notAlert' : null;
+
+/** The Event types row a silent row's link goes to: the type's own row of the tree. */
+const eventTypePath = (trigger: NotificationTrigger) => `events.record.${trigger}`;
+
+const noteId = (trigger: NotificationTrigger) =>
+  `notify-note-${trigger.replace(/[^A-Za-z0-9_-]/g, '-')}`;
 
 /** Rows only an admin sees: the other system rows (the recorder) are for everyone. */
 const ADMIN_ONLY_RULES: readonly NotificationTrigger[] = ['storage_problem'];
@@ -326,19 +345,44 @@ function RuleToggle({ rule, channel, onChange }: RuleToggleProps) {
   const on = rule[channel];
   const available = channel === 'push' ? rule.pushAvailable : rule.emailAvailable;
   const name = channel === 'push' ? 'Push' : 'E-mail';
+  // A row that cannot notify keeps its choice for later: usable, but muted and said why.
+  const silent = silentReason(rule) !== null;
   return (
     <button
       type="button"
-      className={styles.toggle}
+      className={cx(styles.toggle, silent && styles.toggleSilent)}
       aria-pressed={on}
       aria-label={`${name} for ${label}`}
-      disabled={!available || rule.recordedOff}
+      aria-describedby={silent ? noteId(rule.trigger) : undefined}
+      disabled={!available}
       onClick={() => {
         onChange(!on);
       }}
     >
       <Icon icon={channel === 'push' ? Bell : Mail} />
     </button>
+  );
+}
+
+/**
+ * The one short line under a row that cannot notify: why, and where to change it. `onOpen`, for
+ * those who may open Recording, makes the place a link that lands on the type's row.
+ */
+function SilentNote({ rule, onOpen }: { rule: NotificationRule; onOpen?: () => void }) {
+  const reason = silentReason(rule);
+  if (reason === null) return null;
+  const words = SILENT_ROW_WORDS[reason];
+  return (
+    <span id={noteId(rule.trigger)} className={styles.ruleNote}>
+      {words.lead}{' '}
+      {onOpen ? (
+        <a href={`${areaHref('settings')}/recording`} className={styles.ruleLink} onClick={onOpen}>
+          {words.place}
+        </a>
+      ) : (
+        words.place
+      )}
+    </span>
   );
 }
 
@@ -354,9 +398,11 @@ const sameScope = (a: CameraScopeModel, b: CameraScopeModel) =>
 /**
  * "What to notify": a row for each kind of event, by source, with a bell for push and an envelope
  * for e-mail, and the cameras they are about. A channel that cannot work now is greyed and its
- * (i) says why. System rows are for administrators.
+ * (i) says why. A camera-event row that cannot notify (not detected, or not an Alert) says so
+ * under its label, with its channels muted but kept. System rows are for administrators. `scope`
+ * is the global settings scope, through which the note's link focuses the type in Recording.
  */
-export function NotificationMatrixCard() {
+export function NotificationMatrixCard({ scope }: { scope?: SettingsScope }) {
   const api = useApi();
   const { isAdmin } = usePermissions();
   const [saved, setSaved] = useState<NotificationRules | null>(null);
@@ -467,8 +513,17 @@ export function NotificationMatrixCard() {
                             : ''}
                         </InfoTip>
                       </span>
-                      {rule.recordedOff ? (
-                        <span className={styles.ruleNote}>{RECORD_FIRST_NOTE}</span>
+                      {silentReason(rule) !== null ? (
+                        <SilentNote
+                          rule={rule}
+                          onOpen={
+                            isAdmin && scope !== undefined
+                              ? () => {
+                                  scope.requestFocus(eventTypePath(rule.trigger));
+                                }
+                              : undefined
+                          }
+                        />
                       ) : (
                         RULE_NOTE[rule.trigger] !== undefined && (
                           <span className={styles.ruleNote}>{RULE_NOTE[rule.trigger]}</span>
@@ -554,7 +609,7 @@ export function NotificationsSection({ scope }: { scope: SettingsScope }) {
   return (
     <div className={styles.stack}>
       <PushDevicesCard />
-      <NotificationMatrixCard />
+      <NotificationMatrixCard scope={scope} />
       {isAdmin && <OfflineAfterCard scope={scope} />}
       {isAdmin && <MailServerCard />}
     </div>

@@ -638,6 +638,18 @@ export function createMockControlPlane(
     },
     recordsGlobally: (source, kind) =>
       settingsStore.globalValue(`events.record.${source}.${kind}`) !== false,
+    countsGlobally: (source, kind) => {
+      const list = settingsStore.globalValue('events.counted');
+      return (
+        Array.isArray(list) &&
+        list.some(
+          (item) =>
+            typeof item === 'object' &&
+            item.source === source &&
+            (item.kind === undefined || item.kind === kind),
+        )
+      );
+    },
     recordsEvent: (cameraId, source, kind) =>
       settingsStore.cameraValue(cameraId, `events.record.${source}.${kind}`) !== false,
     ...(options.as === undefined ? {} : { as: options.as }),

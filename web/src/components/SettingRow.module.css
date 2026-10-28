@@ -208,6 +208,15 @@
   color: var(--color-text-primary);
 }
 
+/*
+ * A sub-heading that opens a card (Events › Event types) sits --space-group under the card's
+ * title, as two groups are apart (Grouping and spacing): the head row is a control high with its
+ * title centred, so the row's own space under the title counts.
+ */
+.groupHead + .subheading {
+  margin-top: calc(var(--space-group) - (var(--size-control) - var(--line-height-md)) / 2);
+}
+
 @media (max-width: 599px) {
   .group:not(.plain) {
     padding: var(--space-1) var(--space-4);

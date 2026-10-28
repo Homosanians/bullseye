@@ -155,6 +155,15 @@
   line-height: var(--line-height-sm);
 }
 
+.ruleLink {
+  color: var(--color-text-accent);
+  text-decoration: none;
+}
+
+.ruleLink:hover {
+  text-decoration: underline;
+}
+
 .ruleLabel {
   display: flex;
   align-items: center;
@@ -195,6 +204,15 @@
 .toggle[aria-pressed='true'] svg {
   fill: currentcolor;
   fill-opacity: 0.2;
+}
+
+/* A row that cannot notify yet: the choice is kept and can change, but reads as inactive. */
+.toggleSilent {
+  color: var(--color-text-placeholder);
+}
+
+.toggleSilent[aria-pressed='true'] {
+  color: var(--color-text-tertiary);
 }
 
 .toggle:disabled {

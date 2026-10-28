@@ -62,6 +62,25 @@ test('a change of the camera filter enables Save, and saving keeps the rule rows
   expect([after?.width, after?.height]).toEqual([before.width, before.height]);
 });
 
+test('a row that cannot notify says why, and its link opens the type in Recording', async ({
+  page,
+}) => {
+  await page.goto('./#/settings/notifications');
+  // Input signal starts not detected; motion is detected but not an Alert.
+  const input = page.getByRole('listitem').filter({ hasText: 'Input signal' });
+  await expect(input).toContainText('Not detected: turn on in Recording › Event types');
+  await expect(page.getByRole('listitem').filter({ hasText: 'Motion' }).first()).toContainText(
+    'Not an alert: turn on Alert in Recording › Event types',
+  );
+  await expect(
+    page.getByRole('button', { name: 'Push for Input signal' }),
+  ).toHaveAccessibleDescription('Not detected: turn on in Recording › Event types');
+
+  await input.getByRole('link', { name: 'Recording › Event types' }).click();
+  await expect(page).toHaveURL(/#\/settings\/recording$/);
+  await expect(page.getByRole('checkbox', { name: 'Detect Input signal' })).toBeFocused();
+});
+
 test('the manifest and the service worker are served by the app', async ({ page }) => {
   await page.goto('./#/live');
   const manifest = await page.evaluate(async () => {

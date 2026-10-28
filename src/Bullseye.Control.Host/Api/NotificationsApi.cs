@@ -13,7 +13,8 @@ namespace Bullseye.Control.Host.Api;
 /// <param name="PushAvailable">False when the user has no way to be pushed to; <paramref name="UnavailableReason"/> says why.</param>
 /// <param name="UnavailableReason">Plain words about what is missing; null when both channels can reach the user.</param>
 /// <param name="RecordedOff">True for a camera-event row whose type the global settings switch off for recording (<c>events.record.*</c>): such a type makes no event, so nothing can be notified about it. False for every other row.</param>
-public sealed record NotificationRuleModel(string Trigger, string Group, bool Push, bool Email, bool PushAvailable, bool EmailAvailable, string? UnavailableReason, bool RecordedOff);
+/// <param name="AlertOff">True for a camera-event row whose type is recorded but is not an Alert in the global settings (<c>events.counted</c>): its events never notify (the dispatcher's own check). False when <paramref name="RecordedOff"/> is true, and for every other row.</param>
+public sealed record NotificationRuleModel(string Trigger, string Group, bool Push, bool Email, bool PushAvailable, bool EmailAvailable, string? UnavailableReason, bool RecordedOff, bool AlertOff);
 
 /// <summary>The answer of <c>GET</c> and <c>PUT notifications/rules</c>.</summary>
 public sealed record NotificationRulesModel(IReadOnlyList<NotificationRuleModel> Rules, CameraScopeModel Cameras);
@@ -206,15 +207,36 @@ public static class NotificationsApi
         INotificationChannel[] channels = [.. Channels(context)];
         string? pushReason = ReasonOf(channels, "push", user);
         string? emailReason = ReasonOf(channels, "email", user);
-        IReadOnlyDictionary<string, bool>? recording = context.RequestServices.GetService<SettingsStore>()?.ResolveGlobal().Settings.EventRecording;
+        EffectiveSettings global = context.RequestServices.GetService<SettingsStore>()?.ResolveGlobal().Settings ?? BuiltInDefaults.Settings;
         string? reason = pushReason is null && emailReason is null ? null : string.Join(' ', new[] { pushReason, emailReason }.OfType<string>());
         return new NotificationRulesModel(
             [
                 .. store.Rules(user.Id, isAdmin)
                     .Where(rule => NotificationRules.IsListedFor(isAdmin, rule.Trigger))
-                    .Select(rule => new NotificationRuleModel(rule.Trigger, GroupOf(rule.Trigger), rule.Push, rule.Email, pushReason is null, emailReason is null, reason, RecordedOff(recording, rule.Trigger))),
+                    .Select(rule =>
+                    {
+                        bool recordedOff = RecordedOff(global.EventRecording, rule.Trigger);
+                        return new NotificationRuleModel(
+                            rule.Trigger, GroupOf(rule.Trigger), rule.Push, rule.Email, pushReason is null, emailReason is null, reason,
+                            recordedOff, !recordedOff && AlertOff(global, rule.Trigger));
+                    }),
             ],
             UserWire.ScopeOf(store.Cameras(user.Id)));
+    }
+
+    /// <summary>
+    /// True for a camera-event row whose type is not an Alert globally (<c>events.counted</c>): the dispatcher lets only counted
+    /// camera events notify, so its channels do nothing until it is one.
+    /// </summary>
+    private static bool AlertOff(EffectiveSettings global, string trigger)
+    {
+        if (!NotificationTriggers.IsCameraEvent(trigger))
+        {
+            return false;
+        }
+
+        int dot = trigger.IndexOf('.', StringComparison.Ordinal);
+        return !global.Counts(trigger[..dot], trigger[(dot + 1)..]);
     }
 
     /// <summary>

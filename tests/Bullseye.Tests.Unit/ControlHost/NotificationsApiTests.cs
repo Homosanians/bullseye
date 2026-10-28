@@ -148,6 +148,27 @@ public sealed class NotificationsApiTests
     }
 
     [Fact]
+    public async Task A_recorded_camera_event_row_says_when_its_type_is_not_an_alert()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        Assert.True(host.Services.GetRequiredService<SettingsStore>().SaveGlobal(new SettingsLayer
+        {
+            EventRecording = new Dictionary<string, bool>(StringComparer.Ordinal) { ["events.record.onvif_profile_t.motion"] = true },
+        }).IsSaved);
+
+        (_, JsonElement admins) = await UsersApiTests.ReadAsync(await host.Client.GetAsync("api/v1/notifications/rules"));
+
+        // By default only Profile M, the server's analytics and tamper alert: recorded motion is not an alert.
+        Assert.True(Row(admins, "onvif_profile_t.motion").GetProperty("alertOff").GetBoolean());
+        Assert.False(Row(admins, "onvif_profile_t.tamper").GetProperty("alertOff").GetBoolean());
+        Assert.False(Row(admins, "onvif_profile_m.person").GetProperty("alertOff").GetBoolean());
+        // A type that is not recorded says that instead, and a server row says neither.
+        Assert.True(Row(admins, "onvif_profile_t.io_input").GetProperty("recordedOff").GetBoolean());
+        Assert.False(Row(admins, "onvif_profile_t.io_input").GetProperty("alertOff").GetBoolean());
+        Assert.False(Row(admins, "camera_offline").GetProperty("alertOff").GetBoolean());
+    }
+
+    [Fact]
     public async Task The_input_row_is_switched_off_for_recording_by_default_until_the_global_layer_switches_it_on()
     {
         await using ControlHostFixture host = await HostAsync();

@@ -90,6 +90,7 @@ const RULES = {
       emailAvailable: false,
       unavailableReason: 'No mail server is set.',
       recordedOff: false,
+      alertOff: false,
     },
   ],
   cameras: SCOPE,

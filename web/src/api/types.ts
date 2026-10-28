@@ -1330,6 +1330,8 @@ export interface NotificationRule {
   unavailableReason: string | null;
   /** True for a camera-event row whose type the global settings switch off for recording: it makes no event, so it cannot notify. */
   recordedOff: boolean;
+  /** True for a recorded camera-event row whose type is not an Alert globally (`events.counted`): it never notifies. False when `recordedOff` is. */
+  alertOff: boolean;
 }
 export interface NotificationRules {
   rules: NotificationRule[];

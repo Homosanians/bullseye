@@ -9650,6 +9650,10 @@
               "null",
               "string"
             ]
+          },
+          "dropped": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -10620,7 +10624,8 @@
           "pushAvailable",
           "emailAvailable",
           "unavailableReason",
-          "recordedOff"
+          "recordedOff",
+          "alertOff"
         ],
         "type": "object",
         "properties": {
@@ -10642,14 +10647,17 @@
           "emailAvailable": {
             "type": "boolean"
           },
-          "recordedOff": {
-            "type": "boolean"
-          },
           "unavailableReason": {
             "type": [
               "null",
               "string"
             ]
+          },
+          "recordedOff": {
+            "type": "boolean"
+          },
+          "alertOff": {
+            "type": "boolean"
           }
         }
       },

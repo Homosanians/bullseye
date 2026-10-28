@@ -129,6 +129,8 @@ export interface Phase1bEnv {
   recordsEvent?(cameraId: string, source: string, kind: string): boolean;
   /** Whether the global settings record this source and kind (`events.record.*`); every kind when absent (the store applies `eventRecordDefault`). */
   recordsGlobally?(source: string, kind: string): boolean;
+  /** Whether the global settings make this source and kind an Alert (`events.counted`); every kind when absent. */
+  countsGlobally?(source: string, kind: string): boolean;
 }
 
 export interface Phase1b {
@@ -715,6 +717,13 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     return env.recordsGlobally?.(trigger.slice(0, dot), trigger.slice(dot + 1)) === false;
   }
 
+  /** A recorded camera-event row whose type the global settings do not make an Alert. */
+  function alertOff(trigger: NotificationTrigger): boolean {
+    const dot = trigger.indexOf('.');
+    if (dot < 0 || recordedOff(trigger)) return false;
+    return env.countsGlobally?.(trigger.slice(0, dot), trigger.slice(dot + 1)) === false;
+  }
+
   function rulesView() {
     const own = choices.get(currentId);
     const admin = isAdmin();
@@ -734,6 +743,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
       emailAvailable,
       unavailableReason: reasons.length === 0 ? null : reasons.join(' '),
       recordedOff: recordedOff(trigger),
+      alertOff: alertOff(trigger),
     }));
     return { rules, cameras: scopes.get(currentId) ?? ALL_CAMERAS };
   }
