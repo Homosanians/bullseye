@@ -175,6 +175,7 @@ public sealed class MediaLink : BackgroundService
     private int _footageRanges;
     private long? _footageBuiltAt;
     private ByteString? _footageRefused;
+    private bool _footageCoarsened;
 
     /// <param name="events">The event log the event footage set is built from; without it none is sent.</param>
     /// <param name="bus">Camera events published here mark the event footage set changed.</param>
@@ -599,11 +600,13 @@ public sealed class MediaLink : BackgroundService
         IReadOnlyList<EventFootageRow> rows = stored.Count == 0 ? [] : _events!.FootageRows(endedSince);
         EventFootageSet set = EventFootage.Protect(rows, id => settings.Resolve(id).Settings, stored, now);
         Wire.EventFootage footage = ToWire(set);
-        bool changed = _footage is null || _footage.Digest != footage.Digest;
-        if (changed && set.Coarsened)
+        if (set.Coarsened && !_footageCoarsened)
         {
+            // Said when the set goes over the cap, not at every rebuild while it stays over.
             ControlLog.EventFootageCoarsened(_logger, EventFootage.MaxRanges, set.RangeCount);
         }
+
+        _footageCoarsened = set.Coarsened;
 
         _footage = footage;
         _footageCameras = set.Cameras.Count;
