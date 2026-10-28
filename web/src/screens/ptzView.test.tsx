@@ -1227,6 +1227,8 @@ test('on a phone the presets are a sheet behind the Presets button, not docked',
   phone();
   await renderPtz('yard');
   const user = await showPtz();
+  // On a phone held upright Presets is in the tray of "⋯" (StageOverflow).
+  await user.click(screen.getByRole('button', { name: 'More controls' }));
   expect(screen.queryByTestId('ptz-panel')).toBeNull();
   await user.click(screen.getByRole('button', { name: /^Presets$/ }));
   const sheet = await screen.findByRole('dialog', { name: 'Presets' });
@@ -1478,6 +1480,7 @@ test('on a touch screen a tap opens the sheet and a finger held opens no menu', 
   phone();
   await renderPtz('yard');
   const user = await showPtz();
+  await user.click(screen.getByRole('button', { name: 'More controls' }));
   const button = presetsButton();
   const touch = { bubbles: true, pointerType: 'touch', isPrimary: true };
   act(() => {

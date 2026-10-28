@@ -2,11 +2,12 @@ import type { CDPSession, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 
 /*
- * The time scroller's gestures with fingers, on the scale lying on its side (Task 71; the
- * phone, and the tablet held upright): the track dragged pans the window and a flick carries it
- * on, the handle held at the end scrolls it, and two fingers zoom. The touches are the browser's
- * own, sent through the DevTools protocol, so the page sees real pointer events with touch as
- * their type. The mouse is in scrollerGestures.spec.ts.
+ * The time scroller's gestures with fingers, on the scale lying on its side (Task 71; the tablet
+ * held upright; the phone held upright has the standing scale, in phoneLayout.spec.ts): the
+ * track dragged pans the window and a flick carries it on, the handle held at the end scrolls
+ * it, and two fingers zoom. The touches are the browser's own, sent through the DevTools
+ * protocol, so the page sees real pointer events with touch as their type. The mouse is in
+ * scrollerGestures.spec.ts.
  */
 
 const slider = (page: Page) => page.getByRole('slider', { name: 'Time on the scale' });

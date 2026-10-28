@@ -121,6 +121,7 @@
   --motion-arrive: 400ms;                 /* a search result that came in after the list was shown: fades and slides in; under reduced motion only its highlight fades */
   --motion-arrive-glow: 1600ms;           /* the highlight behind that result, fading out */
   --motion-hover-grow: 180ms;             /* hover or focus feedback that grows and shrinks back (a scale transition, never a pulse); no transition under reduced motion */
+  --motion-sheet: 200ms;                  /* a phone sheet sliding up from the bottom edge, and away; in one step under reduced motion */
   --scale-hover-grow: 1.2;                /* how much a timeline mark's pill grows on hover or focus */
   --scale-picture-grow: 1.8;              /* how much a timeline event picture grows on hover or focus, to look closer */
 
@@ -134,11 +135,14 @@
   --size-bottom-nav: 56px;                /* the phone's bottom navigation bar, above the safe-area inset */
   --size-touch: 48px;                     /* the target of a phone sheet's title bar, close and bar items */
   --size-sheet-bar: 56px;                 /* a phone sheet's title bar */
+  --size-sheet-max: 85%;                  /* the most of the screen's height a phone sheet from the bottom edge takes */
   --size-scroller-bar: 144px;             /* the horizontal time scroller: date row, scale and padding */
   --size-scroller-scale: 72px;            /* its scale */
   --size-scroller-pills: 26px;            /* the room for the playhead pill above its labels */
   --size-strip: 100px;                    /* the thumbnail strip of the stacked one-camera view */
   --size-strip-tile: 160px;               /* one thumbnail in it, and a tablet grid tile's least width */
+  --size-phone-strip: 72px;               /* the camera strip on top of the one-camera view on a phone held upright */
+  --size-phone-strip-tile: 128px;         /* one camera in it: 16:9 of the strip's height */
   --shell-bottom: 0px;                    /* what the bar takes of the screen area: 0 where there is a rail */
   --size-control: 32px;                   /* inputs, buttons, selects, segmented controls, nav items */
   --size-control-sm: 28px;                /* selected pill inside a segmented track; compact button (estimate) */

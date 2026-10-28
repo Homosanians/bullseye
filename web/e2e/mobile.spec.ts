@@ -1,6 +1,12 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { SCREENS, boxOf, expectNoSidewaysScroll, expectScreenFits } from './layout';
+import {
+  SCREENS,
+  boxOf,
+  expectNoSidewaysScroll,
+  expectScreenFits,
+  openMoreControls,
+} from './layout';
 import { expectBoxKept, expectBoxesKept, fontsReady, settledBox, settledBoxes } from './boxes';
 
 /*
@@ -58,7 +64,8 @@ test('every item of the bottom bar goes where it says, and More holds the rest',
 
   await bar(page).getByRole('link', { name: 'Recordings' }).click();
   await expect(page).toHaveURL(/#\/live\?at=\d+$/);
-  await expect(page.getByRole('slider', { name: 'Time on the scale' })).toBeVisible();
+  // The grid in Playback: on a phone held upright its scroller waits behind the Timeline button.
+  await expect(page.getByRole('button', { name: 'Timeline' })).toBeVisible();
   // The bar shows Recordings, not Live, while the view plays a recording.
   await expect(bar(page).getByRole('link', { name: 'Recordings' })).toHaveAttribute(
     'aria-current',
@@ -147,7 +154,7 @@ test('Change password is in the More sheet, a 44 px target that opens the dialog
   page,
 }) => {
   await page.goto('./#/live');
-  await page.getByRole('button', { name: 'More' }).tap();
+  await page.getByRole('button', { name: 'More', exact: true }).tap();
   const row = page.getByRole('dialog', { name: 'More' }).getByRole('button', {
     name: 'Change password',
   });
@@ -230,7 +237,7 @@ test('Add camera is a full-screen sheet with its action at the bottom', async ({
   await expect(dialog).toHaveCount(0);
 });
 
-test('the one-camera view is stacked: the picture, its bar, the scroller on its side, the strip', async ({
+test('the one-camera view is stacked: the strip, the picture and its bar, the scroller standing in the rest', async ({
   page,
 }) => {
   await page.goto('./#/live');
@@ -244,26 +251,26 @@ test('the one-camera view is stacked: the picture, its bar, the scroller on its 
   const picture = await page.locator('figure[data-device="gate"]').boundingBox();
   const scroller = page.getByRole('region', { name: 'Time' });
   const scale = page.getByRole('slider', { name: 'Time on the scale' });
-  await expect(scale).toHaveAttribute('aria-orientation', 'horizontal');
+  await expect(scale).toHaveAttribute('aria-orientation', 'vertical');
   const time = await scroller.boundingBox();
   const strip = await page.getByRole('list', { name: 'Cameras' }).boundingBox();
   const view = page.viewportSize();
   if (!picture || !time || !strip || !view) throw new Error('no boxes');
-  // The picture on top at the full width, then the scroller full width, then the strip.
+  // The strip on top, the picture at the full width under it, then the scroller full width.
+  expect(strip.y + strip.height).toBeLessThanOrEqual(picture.y + 1);
   expect(picture.width).toBe(view.width);
-  expect(time.y).toBeGreaterThanOrEqual(picture.y + picture.height);
+  expect(time.y).toBeGreaterThanOrEqual(picture.y + picture.height - 1);
   expect(time.width).toBeGreaterThan(view.width - 24);
-  expect(strip.y).toBeGreaterThanOrEqual(time.y + time.height - 1);
   const controls = page.getByRole('toolbar', { name: /^Controls of/ });
   const bars = await controls.boundingBox();
   expect(bars && bars.y + bars.height).toBeLessThanOrEqual(picture.y + picture.height + 1);
   await expectNoSidewaysScroll(page, 'one camera, live');
 
-  // Tap on the scale: later is to the right, so a tap left of the middle is in the past.
+  // Tap on the scale: later is up, so a tap under the middle is in the past. On the side of the
+  // labels, away from the marks of the camera's events (a tap on a mark opens the mark).
   const box = await scale.boundingBox();
   if (!box) throw new Error('no scale box');
-  // Above the marks of the camera's events (a tap on a mark opens the mark: event-marks tests).
-  await page.touchscreen.tap(box.x + box.width * 0.4, box.y + box.height / 4);
+  await page.touchscreen.tap(box.x + box.width * 0.15, box.y + box.height * 0.6);
   await expect(page).toHaveURL(/#\/live\/gate\?at=\d+$/);
   const picked = Number(new URL(page.url()).hash.split('at=')[1]);
   expect(picked).toBeLessThan(Date.now());
@@ -271,9 +278,9 @@ test('the one-camera view is stacked: the picture, its bar, the scroller on its 
   await expectNoSidewaysScroll(page, 'one camera, playback');
 
   // Drag to scrub: the marker follows the finger, and the picture seeks on release.
-  await page.mouse.move(box.x + box.width * 0.4, box.y + box.height / 2);
+  await page.mouse.move(box.x + box.width * 0.15, box.y + box.height * 0.6);
   await page.mouse.down();
-  await page.mouse.move(box.x + box.width * 0.2, box.y + box.height / 2, { steps: 4 });
+  await page.mouse.move(box.x + box.width * 0.15, box.y + box.height * 0.8, { steps: 4 });
   const scrubbed = Number(await scale.getAttribute('aria-valuenow'));
   expect(scrubbed).toBeLessThan(picked);
   await page.mouse.up();
@@ -319,11 +326,15 @@ test('on a phone a gap shows a 44 px chip on the scale, and the scale does not m
   // The round button back to now is 44 px as well.
   const now = await scroller.getByRole('button', { name: 'Back to live' }).boundingBox();
   expect(now && Math.min(now.width, now.height)).toBeGreaterThanOrEqual(44);
-  // Clamped to the scale on its side, and clear of the playhead's pill.
+  // Clamped to the standing scale, and clear of the playhead's pill.
   const pill = await page.getByTestId('playhead').locator('span').boundingBox();
   if (pill) {
-    const apart = chipBox.x + chipBox.width <= pill.x + 1 || chipBox.x >= pill.x + pill.width - 1;
-    expect(apart).toBe(true);
+    const apart =
+      chipBox.x + chipBox.width <= pill.x + 1 ||
+      chipBox.x >= pill.x + pill.width - 1 ||
+      chipBox.y + chipBox.height <= pill.y + 1 ||
+      chipBox.y >= pill.y + pill.height - 1;
+    expect(apart, JSON.stringify({ chipBox, pill })).toBe(true);
   }
   // The round button is in the slot of the LIVE pill, off the scale.
   const slot = await scroller.getByRole('button', { name: 'Back to live' }).boundingBox();
@@ -580,14 +591,18 @@ test('in Playback a long press on a step or the speed opens its menu above, and 
   await expect(bar.getByRole('button', { name: 'Playback speed, 8×' })).toBeVisible();
 });
 
-test('the grid in Playback is one column under a scroller on its side, and the tiles off screen are paused', async ({
+test('the grid in Playback is one column, its scroller on its side in the Timeline sheet, and the tiles off screen are paused', async ({
   page,
 }) => {
   await page.goto(`./#/live?at=${Date.now() - 3 * 3_600_000}`);
   const tiles = page.locator('ul[aria-label="Cameras"] figure[data-device]');
   await expect(tiles.first()).toHaveAttribute('data-mode', 'playback');
   const scroller = page.getByRole('region', { name: 'Time' });
+  await expect(scroller).toBeHidden();
+  await page.getByRole('button', { name: 'Timeline' }).tap();
   await expect(scroller).toHaveAttribute('data-horizontal', '');
+  await page.getByRole('button', { name: 'Close' }).tap();
+  await expect(scroller).toBeHidden();
   await expect(page.getByRole('toolbar', { name: 'Controls of all cameras' })).toBeAttached();
 
   // One column: every tile is as wide as the next, and none is beside another.
@@ -745,6 +760,8 @@ test('PTZ on a phone: a 96 px pad (the stage is short), the presets in a sheet, 
 
   // The presets are a sheet behind their button, not docked over the picture.
   await expect(page.getByTestId('ptz-panel')).toHaveCount(0);
+  // On a phone held upright Presets is in the tray of "⋯", beside the PTZ button's row.
+  await openMoreControls(page.getByRole('toolbar', { name: 'Controls of Yard' }));
   await page.getByRole('button', { name: 'Presets', exact: true }).tap();
   // A tap is a tap: the sheet opens and no hover menu does.
   await expect(page.getByRole('menu', { name: 'Presets' })).toHaveCount(0);

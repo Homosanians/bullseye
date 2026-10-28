@@ -2,7 +2,9 @@ import { Maximize, Minimize, Pause, Play, Scissors } from 'lucide-react';
 import { useMemo, useState, type RefObject } from 'react';
 import { usePermissions } from '../api/permissions';
 import type { StreamRole } from '../api/types';
+import { PHONE_UPRIGHT_QUERY } from '../breakpoints';
 import { Icon } from '../components/Icon';
+import { useMediaQuery } from '../components/useMediaQuery';
 import { AddedToast, AddToCaseButton } from './cases/AddToCaseDialog';
 import { ClipBar } from './timeline/ClipBar';
 import clipStyles from './timeline/clipBar.module.css';
@@ -30,6 +32,7 @@ import {
   type StepDirection,
   type StepId,
 } from './stepping';
+import { StageOverflow } from './StageOverflow';
 import { StatsButton } from './StatsOverlay';
 import { useFullscreen } from './useFullscreen';
 import { useZoneClock } from './useZoneClock';
@@ -82,6 +85,11 @@ export interface PlaybackControlsProps {
   neighbours?: Neighbours | null;
   /** Back to live (the L key). */
   onLive?: () => void;
+  /**
+   * A Back to live button in the bar itself: for the grid on a phone held upright, whose time
+   * scroller (and its LIVE pill) is put away in a sheet.
+   */
+  liveButton?: boolean;
   /** The camera of the one-camera view: with it, the bar offers "Add to case" (the grid has none). */
   caseCamera?: string;
   /**
@@ -110,6 +118,7 @@ export function PlaybackControls({
   fallbackAt = null,
   neighbours = null,
   onLive,
+  liveButton = false,
   caseCamera,
   range,
 }: PlaybackControlsProps) {
@@ -121,6 +130,7 @@ export function PlaybackControls({
   const cellAt = useTime(playback.time);
   const at = cellAt ?? fallbackAt;
   const { supported: fullscreen, full, toggle: toggleFull } = useFullscreen(figure);
+  const compact = useMediaQuery(PHONE_UPRIGHT_QUERY);
   const q = useMemo(() => qualitiesOf(coverage?.value ?? null, streams), [coverage, streams]);
   const asked = coverage === null ? null : { fromMs: coverage.fromMs, toMs: coverage.toMs };
 
@@ -294,10 +304,20 @@ export function PlaybackControls({
         >
           {speedText(playback.speed)}
         </StageMenuButton>
-        <span className={styles.stageBarEnd}>
+        {liveButton && onLive && (
+          <button
+            type="button"
+            className={styles.stageLive}
+            title="Back to live (L)"
+            onClick={onLive}
+          >
+            Back to live
+          </button>
+        )}
+        <StageOverflow>
           {/*
-           * Clip, then "Add to case": the first of the end group, so that the left cluster is as
-           * wide as it was and the bar still wraps to two rows at 360 px.
+           * Clip, then "Add to case": the first of the end group (the first of the tray of "⋯" on a
+           * phone held upright, where the bar is one row).
            */}
           {clips !== null && (
             <button
@@ -376,7 +396,8 @@ export function PlaybackControls({
               onChange={onQuality}
             />
           )}
-          {fullscreen && (
+          {/* A phone held upright turns sideways for full screen: no button in its tray. */}
+          {fullscreen && !compact && (
             <button
               type="button"
               className={styles.stageButton}
@@ -387,7 +408,7 @@ export function PlaybackControls({
               <Icon icon={full ? Minimize : Maximize} />
             </button>
           )}
-        </span>
+        </StageOverflow>
       </div>
     </>
   );

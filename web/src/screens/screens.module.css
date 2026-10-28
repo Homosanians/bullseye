@@ -706,7 +706,9 @@
 
 /*
  * The stream switch sits where the thumbnail has its corner badge. Quiet until the tile is
- * pointed at or holds the keyboard focus; always there where nothing can hover.
+ * pointed at or holds the keyboard focus. Where nothing can hover it shows after a touch on the
+ * tile (the label's three seconds, tileLabels.ts) or with the focus, and goes again; while hidden
+ * it takes no touch.
  */
 .tileSwitch {
   position: absolute;
@@ -722,8 +724,18 @@
 }
 
 @media (hover: none) {
-  .tileSwitch {
+  /* A hover that sticks after a tap, or the focus a tap leaves on the tile, does not keep it. */
+  .tile .tileSwitch,
+  .tile:hover .tileSwitch,
+  .tile:focus-within .tileSwitch {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .tile[data-engaged] .tileSwitch,
+  .tile:has(:focus-visible) .tileSwitch {
     opacity: 1;
+    pointer-events: auto;
   }
 }
 
@@ -2610,6 +2622,8 @@ a.cardStorage:hover {
 
 .scrollerPlayhead {
   position: absolute;
+  /* Over the layer of event marks (1): the moment and its time are never under a mark. */
+  z-index: 2;
   right: 0;
   left: 0;
   height: 0;
@@ -2764,6 +2778,322 @@ a.cardStorage:hover {
     left: var(--live-gap);
     width: auto;
     height: var(--scroller-height);
+  }
+}
+
+/*
+ * A phone held upright: the other cameras in a strip on top, the picture
+ * under them at the full width, one row of controls, and the time scroller standing up in the rest
+ * of the height, down to the bottom bar, with the event pictures to the right of its marks. Nothing
+ * scrolls but the strip (sideways) and the scale. The strip, the picture and the scroller are
+ * three groups: --live-gap between them, as in the wide layout.
+ */
+@media (max-width: 599px) and (orientation: portrait) {
+  .liveStagedPage,
+  .liveStagedPage[data-mode='playback'],
+  .liveStagedPage:not([data-mode='playback']) {
+    --strip-height: var(--size-phone-strip);
+    --stage-bar: var(--size-touch);
+    --stage-top: calc(var(--strip-height) + 2 * var(--live-gap));
+    height: 100%;
+    padding-top: var(--live-gap);
+  }
+
+  .liveStagedPage .stageBar {
+    flex-wrap: nowrap;
+    column-gap: var(--space-1);
+  }
+
+  /* The capsule keeps the time only: the Play icon says paused, and the word is for a screen reader. */
+  .liveStagedPage .stageTime {
+    padding: 0 var(--space-2);
+  }
+
+  .liveStagedPage .stagePaused {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .liveStagedPage .tileStaged {
+    top: var(--stage-top);
+  }
+
+  .liveStagedPage .thumbList > li {
+    flex: 0 0 var(--size-phone-strip-tile);
+  }
+
+  .liveStagedPage .thumbCurrentNote {
+    display: none;
+  }
+
+  /* A camera of the strip shows its name only; its state is still read out. */
+  .liveStagedPage .thumbList .tile:not(.tileStaged) .tileState {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* The scroller stands in the rest of the height: its header on one line, then the scale and the pictures. */
+  .liveStagedPage .scroller,
+  .livePage:has(.scroller[data-strip]:not([data-horizontal])) .scroller {
+    top: calc(var(--stage-top) + var(--stage-height) + var(--live-gap));
+    bottom: var(--live-gap);
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas:
+      'head zoom live'
+      'track track track';
+    align-items: center;
+    gap: var(--space-1) var(--space-3);
+    width: auto;
+    height: auto;
+  }
+
+  .liveStagedPage .scrollerHead {
+    grid-area: head;
+  }
+
+  .liveStagedPage .scrollerZoom {
+    grid-area: zoom;
+    justify-self: center;
+  }
+
+  .liveStagedPage .scrollerZoomTrack {
+    display: none;
+  }
+
+  .liveStagedPage .scrollerJumps {
+    grid-area: live;
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .liveStagedPage .scrollerTrackRow {
+    grid-area: track;
+    align-self: stretch;
+    min-height: 0;
+  }
+
+  .liveStagedPage .scrollerNote {
+    grid-column: 1 / -1;
+  }
+
+  /*
+   * The scale is wide here, so the chip of a gap lies across the playhead's pill: it keeps clear
+   * of the pill (half of it either side of the line) by the row space.
+   */
+  .liveStagedPage .scrollerGapChip {
+    margin-top: calc(var(--size-badge) / 2 + var(--space-row));
+  }
+
+  .liveStagedPage .scrollerGapChip[data-flip] {
+    margin-top: 0;
+    transform: translateY(calc(-100% - var(--size-badge) / 2 - var(--space-row)));
+  }
+}
+
+/*
+ * The rarer controls of the bar on a phone held upright: behind "⋯" (StageOverflow), in a tray that
+ * opens over the picture, right above the bar. Its controls are the bar's own, 4 px apart.
+ */
+/* Back to live in the grid's bar on a phone held upright, where the scroller and its LIVE pill are in a sheet. */
+.stageLive {
+  flex: none;
+  height: var(--size-control);
+  padding: 0 var(--space-3);
+  border: var(--border-width) solid var(--color-surface-inverse-soft);
+  border-radius: var(--radius-round);
+  background: transparent;
+  color: var(--color-text-on-inverse);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.stageLive:hover {
+  background: var(--color-surface-inverse-soft);
+}
+
+.stageTray {
+  position: absolute;
+  z-index: 4;
+  right: var(--space-2);
+  bottom: calc(100% + var(--space-2));
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--space-row);
+  max-width: calc(100% - 2 * var(--space-2));
+  padding: var(--space-1);
+  border: var(--border-width) solid var(--color-surface-inverse-soft);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-inverse);
+  color: var(--color-text-on-inverse);
+}
+
+.stageTray[hidden] {
+  display: none;
+}
+
+/*
+ * The Live grid on a phone held upright: one column of cameras and no scroller in sight. The
+ * "Timeline" button at the bottom right slides the grid's scroller up as a sheet over the list
+ * (GridTimelineSheet); a tap above it, a swipe down its top, Escape or its close button put it
+ * away. The sheet is the scroller's own box, kept mounted and inert while it is away.
+ */
+.timelineOpen {
+  position: fixed;
+  z-index: 5;
+  right: var(--space-4);
+  bottom: calc(var(--shell-bottom) + var(--space-4));
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--size-control);
+  padding: 0 var(--space-3);
+  border: var(--border-width) solid var(--color-border-control);
+  border-radius: var(--radius-round);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-modal);
+  color: var(--color-text-primary);
+  font: inherit;
+  font-weight: var(--font-weight-bold);
+  cursor: pointer;
+}
+
+.timelineOpen[aria-expanded='true'] {
+  visibility: hidden;
+}
+
+/* The sheet's portal at the end of the body: no box of its own. */
+.timelineLayer {
+  display: contents;
+}
+
+/*
+ * The floating button (a phone held upright: only there is it drawn) keeps its own room at the
+ * bottom: the Live area ends with it, after the tiles and, in Playback, after the bar, so neither the
+ * last tile's switch nor the bar's end is under it at the end of the scroll; and the bar, which
+ * sticks to the bottom while the tiles scroll, sticks above it.
+ */
+.liveGridPage:has(.timelineOpen) {
+  --timeline-room: calc(var(--size-control) + 2 * var(--space-4));
+}
+
+/* Live, the tiles end the area (they run past the page's box): the room is under the list. */
+.liveGridPage:not([data-grid='playback']):has(.timelineOpen) .liveGrid {
+  padding-bottom: var(--timeline-room);
+}
+
+/* In Playback the bar ends the area, right after the tiles: the room is under the bar. */
+.liveGridPage[data-grid='playback']:has(.timelineOpen) > .liveMain {
+  padding-bottom: var(--timeline-room);
+}
+
+.liveGridPage:has(.timelineOpen) .gridBar {
+  bottom: var(--timeline-room);
+}
+
+.timelineScrim {
+  position: fixed;
+  z-index: 99;
+  inset: 0;
+  background: var(--color-scrim);
+}
+
+.timelineSheet {
+  position: fixed;
+  z-index: 100;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  max-height: var(--size-sheet-max);
+  padding: 0 var(--space-2) calc(var(--space-2) + env(safe-area-inset-bottom, 0px));
+  border-radius: var(--radius-card) var(--radius-card) 0 0;
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-modal);
+  transform: translateY(100%);
+  visibility: hidden;
+  transition:
+    transform var(--motion-sheet) ease,
+    visibility 0s linear var(--motion-sheet);
+}
+
+.timelineSheet[data-open] {
+  transform: none;
+  visibility: visible;
+  transition: transform var(--motion-sheet) ease;
+}
+
+.timelineSheet:focus-visible {
+  outline: 0;
+}
+
+.timelineSheet > .scroller {
+  width: auto;
+}
+
+/* The sheet's top: a grip to swipe it down by, its title and the close button, finger high. */
+.timelineHead {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: var(--size-touch);
+  padding: 0 var(--space-2);
+  touch-action: none;
+}
+
+.timelineGrip {
+  position: absolute;
+  top: var(--space-1);
+  left: 50%;
+  width: calc(2 * var(--space-6));
+  height: var(--space-1);
+  border-radius: var(--radius-round);
+  background: var(--color-border-control);
+  transform: translateX(-50%);
+}
+
+.timelineTitle {
+  margin: 0;
+  font-size: var(--font-size-lg);
+  line-height: var(--line-height-lg);
+  font-weight: var(--font-weight-bold);
+  color: var(--color-text-primary);
+}
+
+.timelineClose {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-touch);
+  height: var(--size-touch);
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--color-text-tertiary);
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .timelineSheet,
+  .timelineSheet[data-open] {
+    transition: none;
   }
 }
 

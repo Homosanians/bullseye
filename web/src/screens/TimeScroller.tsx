@@ -753,6 +753,11 @@ export interface TimeScrollerProps {
    */
   horizontal?: boolean;
   /**
+   * The event pictures are open until this browser closes them (a phone held upright, where the
+   * standing scale has the width for them). Elsewhere they wait to be opened.
+   */
+  picturesByDefault?: boolean;
+  /**
    * While the handle is dragged in Playback: the moment it is at, for a preview of the picture
    * there (throttled by the receiver). Not called for a moment that is live.
    */
@@ -794,6 +799,7 @@ export function TimeScroller({
   eventMarks = false,
   cameraName,
   horizontal = false,
+  picturesByDefault = false,
   onPreview,
   onPreviewCancel,
   range = null,
@@ -1012,7 +1018,7 @@ export function TimeScroller({
   // An event plays from its start less the camera's own pre-roll, as search plays it.
   const leadInMs = usePreRoll(deviceId, marksOn);
   // The strip of event pictures beside (or under) the scale, remembered per browser.
-  const [stripChosen, setStripChosen] = useState(readStripOpen);
+  const [stripChosen, setStripChosen] = useState(() => readStripOpen(picturesByDefault));
   const stripOpen = marksOn && stripChosen;
   const qualities = useMemo(() => qualitiesOf(loaded?.value ?? null, streams), [loaded, streams]);
   /** Where there is footage in either quality: what a clip range has, and its hatched holes. */

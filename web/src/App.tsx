@@ -138,7 +138,10 @@ export function App({
     area?.id === 'live' && atIn(path) !== null && meets(me, 'playback')
       ? 'timeline'
       : (area?.id ?? null);
-  const title = showGallery ? 'Components' : refused ? 'Not found' : (area?.label ?? '');
+  // The title is the place's: Recordings for the one-camera view in Playback, as the bar says.
+  const shownArea =
+    activeId === null ? area : (AREAS.find((candidate) => candidate.id === activeId) ?? area);
+  const title = showGallery ? 'Components' : refused ? 'Not found' : (shownArea?.label ?? '');
   const Screen = area?.screen;
   const main = useRef<HTMLElement>(null);
 

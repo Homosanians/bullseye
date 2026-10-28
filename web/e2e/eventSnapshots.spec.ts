@@ -222,8 +222,35 @@ test('hovering a picture in the strip grows it to look closer, away from the sca
   await expect.poll(async () => (await boxOf(thumb)).width).toBeCloseTo(rest.width, 0);
 });
 
-test.describe('at 360 px', () => {
+test.describe('at 360 px, a phone held upright', () => {
   test.use({ viewport: { width: 360, height: 780 } });
+
+  test('the pictures are open to the right of the standing scale, each with its plain line', async ({
+    page,
+  }) => {
+    await page.goto('./#/live/gate');
+    const slider = page.getByRole('slider', { name: 'Time on the scale' });
+    await expect(slider).toHaveAttribute('aria-orientation', 'vertical');
+    // Open until the browser shuts them (the layout's default on a phone held upright).
+    const strip = page.getByRole('group', { name: 'Event pictures' });
+    await expect(strip).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Hide event pictures' })).toBeVisible();
+    await expect(strip.getByTestId('event-thumb').first()).toBeVisible();
+    const scale = await boxOf(slider);
+    const thumbs = strip.getByTestId('event-thumb');
+    const count = await thumbs.count();
+    await expect(strip.getByTestId('event-connector')).toHaveCount(count);
+    for (let i = 0; i < count; i += 1) {
+      const thumb = await boxOf(thumbs.nth(i));
+      expect(thumb.x).toBeGreaterThanOrEqual(scale.x + scale.width - 1);
+      expect(thumb.x + thumb.width).toBeLessThanOrEqual(360);
+    }
+    await expectNoSidewaysScroll(page, 'one camera with the event pictures, standing');
+  });
+});
+
+test.describe('at 600 px, the narrowest scale on its side (a tablet held upright)', () => {
+  test.use({ viewport: { width: 600, height: 960 } });
 
   test('the strip under the scale on its side fits without a sideways scroll', async ({ page }) => {
     await page.goto('./#/live/gate');
@@ -237,7 +264,7 @@ test.describe('at 360 px', () => {
     await expect(strip.getByTestId('event-thumb').first()).toBeVisible();
     const box = await strip.boundingBox();
     expect(box && box.x).toBeGreaterThanOrEqual(0);
-    expect(box && box.x + box.width).toBeLessThanOrEqual(360);
+    expect(box && box.x + box.width).toBeLessThanOrEqual(600);
     // Under the scale, each picture with its plain line up to its mark.
     const scale = await boxOf(page.getByRole('slider', { name: 'Time on the scale' }));
     const thumbs = strip.getByTestId('event-thumb');

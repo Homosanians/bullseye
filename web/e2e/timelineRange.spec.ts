@@ -1,11 +1,11 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { expectBoxKept, fontsReady, settledBox } from './boxes';
-import { boxOf, expectNoSidewaysScroll } from './layout';
+import { boxOf, expectNoSidewaysScroll, openMoreControls } from './layout';
 
 /*
  * The clip range on the time scale, in the built app with the mocked box: a span is made by
- * dragging its handles on the scale (vertical on the desktop, on its side on the phone project),
+ * dragging its handles on the scale (standing, on the desktop and on the phone project alike),
  * added to a new case and found in it. The scale's box stays where it is when the commit bar
  * appears, the keys work, and Cancel puts the scale back.
  */
@@ -16,12 +16,14 @@ const scale = (page: Page) => page.getByRole('slider', { name: 'Time on the scal
 
 async function openPlayback(page: Page) {
   await page.goto(`./#/live/gate?at=${String(Date.now() - 3 * HOUR)}`);
+  await openMoreControls(bar(page));
   await expect(bar(page).getByRole('button', { name: 'Add to case' })).toBeVisible();
   await fontsReady(page);
 }
 
 /** The Clip button where the bar has room for it (not on a phone), else "Add to case": both begin a clip. */
 async function enterRange(page: Page) {
+  await openMoreControls(bar(page));
   const clip = bar(page).getByRole('button', { name: 'Clip' });
   if (await clip.isVisible()) await clip.click();
   else await bar(page).getByRole('button', { name: 'Add to case' }).click();
@@ -130,8 +132,16 @@ test('Cancel and Escape put the scale back as it was', async ({ page }) => {
   await expect(host).toHaveAttribute('data-span', span ?? '');
   expect(Math.abs(Number(await host.getAttribute('data-top')) - top)).toBeLessThan(5_000);
 
+  await openMoreControls(bar(page));
   await bar(page).getByRole('button', { name: 'Add to case' }).click();
   await expect(clipBar).toBeVisible();
+  // On a phone held upright the tray of "⋯" is still open: the first Escape shuts it, the clip stays.
+  const more = bar(page).getByRole('button', { name: 'More controls' });
+  if ((await more.count()) > 0 && (await more.getAttribute('aria-expanded')) === 'true') {
+    await page.keyboard.press('Escape');
+    await expect(more).toHaveAttribute('aria-expanded', 'false');
+    await expect(clipBar).toBeVisible();
+  }
   await page.keyboard.press('Escape');
   await expect(clipBar).toHaveCount(0);
   // Escape cancelled the clip; the view is still the one-camera view in Playback.
@@ -211,6 +221,7 @@ test.describe('a clip across midnight at 360 px', () => {
     const midnight = new Date();
     midnight.setUTCHours(0, 0, 0, 0);
     await page.goto(`./#/live/gate?at=${String(midnight.getTime() - 10_000)}`);
+    await openMoreControls(bar(page));
     await expect(bar(page).getByRole('button', { name: 'Add to case' })).toBeVisible();
     await fontsReady(page);
     await enterRange(page);
@@ -232,10 +243,10 @@ test.describe('a clip across midnight at 360 px', () => {
   });
 });
 
-test('a finger drags a grip along the phone’s scale', async ({ page }) => {
+test('a finger drags a grip along the phone’s standing scale', async ({ page }) => {
   test.skip(!(test.info().project.use.hasTouch ?? false), 'a touch screen only');
   await openPlayback(page);
-  await expect(scale(page)).toHaveAttribute('aria-orientation', 'horizontal');
+  await expect(scale(page)).toHaveAttribute('aria-orientation', 'vertical');
   await enterRange(page);
   const end = page.getByRole('slider', { name: 'End of the clip' });
   const before = await valueOf(end);
@@ -247,13 +258,13 @@ test('a finger drags a grip along the phone’s scale', async ({ page }) => {
   const touch = async (type: 'touchStart' | 'touchMove' | 'touchEnd', at: number) => {
     await cdp.send('Input.dispatchTouchEvent', {
       type,
-      touchPoints: type === 'touchEnd' ? [] : [{ x: at, y }],
+      touchPoints: type === 'touchEnd' ? [] : [{ x, y: at }],
     });
   };
-  await touch('touchStart', x);
-  for (let step = 1; step <= 8; step += 1) await touch('touchMove', x - step * 5);
-  await touch('touchEnd', x - 40);
-  // Forty pixels earlier on the scale: the end is earlier, the start where it was.
+  await touch('touchStart', y);
+  for (let step = 1; step <= 8; step += 1) await touch('touchMove', y + step * 5);
+  await touch('touchEnd', y + 40);
+  // Forty pixels down the scale: the end is earlier, the start where it was.
   await expect.poll(() => valueOf(end)).toBeLessThan(before);
   await expect(page.getByRole('group', { name: 'Clip' })).toBeVisible();
 });

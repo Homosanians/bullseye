@@ -1154,6 +1154,8 @@ export function LiveTile({
       ref={figure}
       className={staged ? `${styles.tile} ${styles.tileStaged}` : styles.tile}
       {...engage}
+      // A touch or the keyboard on the tile, for its controls that show on a touch screen (CSS).
+      data-engaged={isEngaged(engagement) && !quiet ? '' : undefined}
       data-fit={fit}
       data-dim={dim ? undefined : 'off'}
       data-state={state}

@@ -26,6 +26,7 @@ export default defineConfig({
       name: 'desktop',
       testIgnore: [
         '**/mobile.spec.ts',
+        '**/phoneLayout.spec.ts',
         '**/tablet.spec.ts',
         '**/scrollerTouch.spec.ts',
         '**/gridZoomTouch.spec.ts',
@@ -38,9 +39,9 @@ export default defineConfig({
       name: 'mobile',
       testMatch: [
         '**/mobile.spec.ts',
+        '**/phoneLayout.spec.ts',
         '**/cases.spec.ts',
         '**/timelineRange.spec.ts',
-        '**/scrollerTouch.spec.ts',
         '**/gridZoomTouch.spec.ts',
         '**/logsPhone.spec.ts',
         '**/devicesAlertsPhone.spec.ts',

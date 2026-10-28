@@ -39,3 +39,10 @@ export const PHONE_LANDSCAPE_QUERY =
  * wide layout would leave a picture the size of a postage stamp.
  */
 export const STACKED_QUERY = `(max-width: ${String(PHONE_MAX_PX)}px), (max-width: ${String(TABLET_MAX_PX)}px) and (orientation: portrait)`;
+
+/**
+ * A phone held upright: the one-camera view puts the other cameras in a strip on top, the picture
+ * under them, one row of controls, and the time scroller standing up in the rest of the height;
+ * the Live grid hides its time scroller in a sheet. A phone held sideways is PHONE_LANDSCAPE_QUERY.
+ */
+export const PHONE_UPRIGHT_QUERY = `(max-width: ${String(PHONE_MAX_PX)}px) and (orientation: portrait)`;
