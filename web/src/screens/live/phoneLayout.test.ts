@@ -60,3 +60,28 @@ test('the event pictures follow the layout until the browser chooses, and then t
   writeStripOpen(true);
   expect(readStripOpen(false)).toBe(true);
 });
+
+test('on a phone held upright the options dock the grid timeline and bring the strip back', () => {
+  const phone = { phoneUpright: true, stacked: true, landscape: false };
+  expect(liveLayout({ ...phone, gridTimeline: true })).toMatchObject({
+    gridScroller: 'docked',
+    stageStrip: false,
+  });
+  expect(liveLayout({ ...phone, otherStrip: true })).toMatchObject({
+    gridScroller: 'hidden',
+    stageStrip: true,
+  });
+  // The grid playing a recording (Recordings) docks it whatever the option.
+  expect(liveLayout({ ...phone, gridPlayback: true })).toMatchObject({ gridScroller: 'docked' });
+});
+
+test('the options change nothing on a tablet, a desktop or a phone held sideways', () => {
+  const options = { gridTimeline: true, gridPlayback: true, otherStrip: true };
+  for (const shape of [
+    { phoneUpright: false, stacked: true, landscape: false },
+    { phoneUpright: false, stacked: false, landscape: false },
+    { phoneUpright: true, stacked: true, landscape: true },
+  ]) {
+    expect(liveLayout({ ...shape, ...options })).toEqual(liveLayout(shape));
+  }
+});

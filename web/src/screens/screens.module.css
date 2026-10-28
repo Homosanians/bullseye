@@ -3191,6 +3191,17 @@ a.cardStorage:hover {
   font-variant-numeric: tabular-nums;
 }
 
+/* Rows of a fixed height: the chips a control high, the strip a picture and its time. */
+.alertChips {
+  min-height: var(--size-control);
+}
+
+.alertStrip,
+.alertsEmpty {
+  box-sizing: border-box;
+  height: calc(var(--size-alert-picture) * 9 / 16 + var(--space-1) + var(--line-height-sm));
+}
+
 .alertStrip > li {
   flex: 0 0 var(--size-alert-picture);
 }
@@ -3223,6 +3234,7 @@ a.cardStorage:hover {
 
 .alertTime {
   font-variant-numeric: tabular-nums;
+  line-height: var(--line-height-sm);
 }
 
 .alertsEmpty {
@@ -3248,8 +3260,33 @@ a.cardStorage:hover {
 }
 
 @media (pointer: coarse) {
+  .alertChips {
+    min-height: var(--size-touch);
+  }
+
   .alertChip {
     height: var(--size-touch);
+  }
+}
+
+/*
+ * The grid's timeline docked under the cameras of a phone held upright (View options, or the grid
+ * playing a recording): on its side, always open, held at the foot of the screen while the
+ * cameras scroll above it. It is in the page after them, so the end of the list (and the grid's
+ * bar in Playback) is never under it.
+ */
+@media (max-width: 599px) and (orientation: portrait) {
+  .gridScroller[data-docked] {
+    order: 1;
+    position: sticky;
+    top: auto;
+    bottom: 0;
+    padding-top: var(--space-2);
+    background: var(--color-surface-page);
+  }
+
+  .liveGridPage:has(.gridScroller[data-docked]) .gridBar {
+    bottom: var(--grid-dock-height, 0px);
   }
 }
 
@@ -3489,41 +3526,6 @@ a.cardStorage:hover {
 @media (pointer: coarse) {
   .scrollerDateChip {
     height: var(--size-touch);
-  }
-}
-
-/*
- * Full screen (the button on one camera's row): the picture alone fills the
- * screen, turned to landscape where the browser lets it; the rows lie over its foot and fade after
- * a few seconds without a touch (Live's idle), as a phone held sideways has them.
- */
-.tileStaged[data-full] {
-  position: fixed;
-  z-index: 1000;
-  inset: 0;
-  height: auto;
-}
-
-.tileStaged[data-full] .tilePicture {
-  bottom: 0;
-}
-
-.tileStaged[data-full] .stageBar,
-.tileStaged[data-full] .stageCaption {
-  background: color-mix(in srgb, var(--color-surface-inverse) 72%, transparent);
-  transition: opacity 160ms ease;
-}
-
-.livePage[data-idle] .tileStaged[data-full] .stageBar,
-.livePage[data-idle] .tileStaged[data-full] .stageCaption {
-  opacity: 0;
-  pointer-events: none;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .tileStaged[data-full] .stageBar,
-  .tileStaged[data-full] .stageCaption {
-    transition: none;
   }
 }
 
@@ -4761,5 +4763,40 @@ a.cardStorage:hover {
   .logSheet li label {
     width: 100%;
     min-height: var(--size-touch);
+  }
+}
+
+/*
+ * Full screen (the button on one camera's row): the picture alone fills the
+ * screen, turned to landscape where the browser lets it; the rows lie over its foot and fade after
+ * a few seconds without a touch (Live's idle), as a phone held sideways has them.
+ */
+.tileStaged[data-full] {
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  height: auto;
+}
+
+.tileStaged[data-full] .tilePicture {
+  bottom: 0;
+}
+
+.tileStaged[data-full] .stageBar,
+.tileStaged[data-full] .stageCaption {
+  background: color-mix(in srgb, var(--color-surface-inverse) 72%, transparent);
+  transition: opacity 160ms ease;
+}
+
+.livePage[data-idle] .tileStaged[data-full] .stageBar,
+.livePage[data-idle] .tileStaged[data-full] .stageCaption {
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tileStaged[data-full] .stageBar,
+  .tileStaged[data-full] .stageCaption {
+    transition: none;
   }
 }

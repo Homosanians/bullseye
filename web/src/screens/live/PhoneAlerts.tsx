@@ -46,21 +46,20 @@ export function PhoneAlerts({ cameraIds, nameOf, clock, onOpen }: PhoneAlertsPro
 
   return (
     <section className={screens.phoneAlerts} aria-label="Alerts today">
-      {types.length > 0 && (
-        <div className={screens.alertChips} role="group" aria-label="Alert types">
-          {types.map((type) => (
-            <AlertChip
-              key={type.key}
-              type={type}
-              more={marks.tooMany}
-              pressed={filter === type.key}
-              onPress={() => {
-                setChosen(filter === type.key ? null : type.key);
-              }}
-            />
-          ))}
-        </div>
-      )}
+      {/* Both rows keep their height from the first paint: the cameras under them never move. */}
+      <div className={screens.alertChips} role="group" aria-label="Alert types">
+        {types.map((type) => (
+          <AlertChip
+            key={type.key}
+            type={type}
+            more={marks.tooMany}
+            pressed={filter === type.key}
+            onPress={() => {
+              setChosen(filter === type.key ? null : type.key);
+            }}
+          />
+        ))}
+      </div>
       {shown.length > 0 ? (
         <ul className={screens.alertStrip} aria-label="Recent alerts">
           {shown.map((event) => (

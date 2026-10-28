@@ -593,14 +593,16 @@ test('in Playback a long press on a step or the speed opens its menu above, and 
   await expect(bar.getByRole('button', { name: 'Playback speed, 8×' })).toBeVisible();
 });
 
-test('the grid in Playback is one column, and the tiles off screen are paused', async ({
+test('the grid in Playback is one column with its timeline docked, and the tiles off screen are paused', async ({
   page,
 }) => {
   await page.goto(`./#/live?at=${Date.now() - 3 * 3_600_000}`);
   const tiles = page.locator('ul[aria-label="Cameras"] figure[data-device]');
   await expect(tiles.first()).toHaveAttribute('data-mode', 'playback');
   const scroller = page.getByRole('region', { name: 'Time' });
-  await expect(scroller).toBeHidden();
+  // Playing a recording, the grid keeps its timeline docked under the cameras, on its side.
+  await expect(scroller).toBeVisible();
+  await expect(scroller).toHaveAttribute('data-horizontal', '');
   await expect(page.getByRole('toolbar', { name: 'Controls of all cameras' })).toBeAttached();
 
   // One column: every tile is as wide as the next, and none is beside another.

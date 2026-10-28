@@ -132,6 +132,25 @@ for (const size of SIZES) {
       await expect(live).toHaveCount(0);
     });
 
+    test('the event filter in "⋯" takes a kind’s marks off the scale', async ({ page }) => {
+      await page.goto(`./#/live/gate?at=${String(Date.now() - 2 * 3_600_000)}`);
+      const marks = page.getByTestId('event-mark');
+      await expect(marks.first()).toBeVisible();
+      const before = await marks.count();
+      const controls = page.getByRole('toolbar', { name: 'Controls of Gate' });
+      await controls.getByRole('button', { name: 'More controls' }).tap();
+      await controls.getByRole('button', { name: /^Event marks/ }).tap();
+      const menu = page.getByRole('dialog', { name: 'Event marks' });
+      await expect(menu).toBeVisible();
+      // "Show all" unticked takes every mark off the scale; ticked, they come back.
+      const all = menu.getByRole('checkbox', { name: 'Show all' });
+      await all.tap();
+      await expect(menu).toBeVisible();
+      await expect(marks).toHaveCount(0);
+      await all.tap();
+      await expect.poll(() => marks.count()).toBe(before);
+    });
+
     test('the full screen button shows the picture alone, turns to landscape, and leaves the same way', async ({
       page,
     }) => {
@@ -186,6 +205,13 @@ for (const size of SIZES) {
       if (SHOTS && size.width === 390) {
         await page.screenshot({ path: `${SHOTS}/full-screen-${String(size.width)}.png` });
       }
+      // Turned sideways (a lock that works, or the phone turned): still the picture alone.
+      await page.setViewportSize({ width: size.height, height: size.width });
+      await expect
+        .poll(() => figure.boundingBox())
+        .toEqual({ x: 0, y: 0, width: size.height, height: size.width });
+      await expect(controls.getByRole('button', { name: 'Leave full screen' })).toBeAttached();
+      await page.setViewportSize(size);
       // The same button leaves, its name saying so now.
       await controls.getByRole('button', { name: 'Leave full screen' }).tap();
       await expect(figure).not.toHaveAttribute('data-full');
@@ -258,23 +284,30 @@ for (const size of SIZES) {
       const name = (await alert.getAttribute('aria-label')) ?? '';
       const camera = /^[^,]+, ([^,]+), /.exec(name)?.[1] ?? '';
       expect(camera).not.toBe('');
-      const tapped = Date.now();
+      // The Alert's own start: the camera opens there, less its lead-in.
+      const start = Date.parse((await alert.locator('time').getAttribute('datetime')) ?? '');
       await alert.tap();
       await expect(page).toHaveURL(/#\/live\/[\w-]+\?at=\d+$/);
       await expect(page.getByRole('heading', { level: 2, name: camera })).toBeVisible();
       const at = Number(new URL(page.url()).hash.split('at=')[1]);
-      expect(at).toBeLessThan(tapped);
+      expect(at).toBeLessThanOrEqual(start);
+      expect(start - at).toBeLessThan(60_000);
       await expect(page.locator(`figure[data-device]`).first()).toBeAttached();
       await expectNoSidewaysScroll(page, 'a camera opened from an Alert');
     });
 
-    test('in the grid in Playback the bar ends the list', async ({ page }) => {
+    test('in the grid in Playback the bar ends the list, and the docked timeline has Back to live', async ({
+      page,
+    }) => {
       await page.goto(`./#/live?at=${String(Date.now() - 3 * 3_600_000)}`);
       const tiles = page.locator('ul[aria-label="Cameras"] figure[data-device]');
       await expect(tiles.first()).toHaveAttribute('data-mode', 'playback');
       const bar = page.getByRole('toolbar', { name: 'Controls of all cameras' });
       await expect(bar).toBeVisible();
-      await expect(bar.getByRole('button', { name: 'Back to live' })).toBeVisible();
+      // Playing a recording, the timeline is docked under the cameras: its LIVE goes back.
+      const dock = page.getByRole('region', { name: 'Time' });
+      await expect(dock).toHaveAttribute('data-horizontal', '');
+      await expect(dock.getByRole('button', { name: 'Back to live' })).toBeVisible();
       await page.evaluate(() => {
         for (const element of [document.scrollingElement, ...document.querySelectorAll('*')]) {
           if (element && element.scrollHeight > element.clientHeight + 1) {
@@ -288,6 +321,87 @@ for (const size of SIZES) {
       expect(placed.y - (grid.y + grid.height)).toBeLessThanOrEqual(9);
       expect(placed.y - (grid.y + grid.height)).toBeGreaterThanOrEqual(-1);
       await expectNoSidewaysScroll(page, 'the grid in Playback at its end');
+      // The end of the list and the bar are clear of the dock.
+      const docked = await dock.boundingBox();
+      expect(docked && placed.y + placed.height <= docked.y + 1).toBe(true);
+    });
+
+    test('“Timeline in multi-view” docks the grid’s timeline under the cameras, always open', async ({
+      page,
+    }) => {
+      await page.goto('./#/live');
+      const tiles = page.locator('ul[aria-label="Cameras"] figure[data-device]');
+      await expect(tiles.first()).toBeVisible();
+      const scale = page.getByRole('slider', { name: 'Time on the scale' });
+      await expect(scale).toBeHidden();
+
+      // On a phone View options are a row of the Live header's "⋯" menu (Task 5a).
+      await page.getByRole('button', { name: 'More Live options' }).tap();
+      await page
+        .getByRole('dialog', { name: 'More Live options' })
+        .getByRole('button', { name: 'View options' })
+        .tap();
+      const options = page.getByRole('dialog', { name: 'View options' });
+      const option = options.getByRole('switch', { name: 'Timeline in multi-view' });
+      await expect(option).not.toBeChecked();
+      await expect(options.getByRole('switch', { name: 'Other cameras strip' })).not.toBeChecked();
+      await option.tap();
+      await expect(option).toBeChecked();
+      await options.getByRole('button', { name: 'Close' }).tap();
+
+      // Docked: on its side, at the foot of the screen over the bottom bar, with no dialog.
+      await expect(scale).toBeVisible();
+      await expect(scale).toHaveAttribute('aria-orientation', 'horizontal');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      const dock = await box(page, '[data-testid="grid-scroller"]');
+      const nav = await page.getByRole('navigation', { name: 'Main' }).boundingBox();
+      if (!nav) throw new Error('no nav');
+      expect(Math.abs(dock.y + dock.height - nav.y)).toBeLessThan(2);
+      await expectNoSidewaysScroll(page, 'the grid, timeline docked');
+      if (SHOTS) {
+        await page.screenshot({ path: `${SHOTS}/grid-timeline-${String(size.width)}.png` });
+      }
+
+      // Kept for this browser.
+      await page.reload();
+      await expect(scale).toBeVisible();
+    });
+
+    test('“Other cameras strip” shows the strip over one camera, and a camera tapped there is shown large at the same moment', async ({
+      page,
+    }) => {
+      await page.addInitScript(() => {
+        window.localStorage.setItem('bullseye.liveOtherStrip', '1');
+      });
+      const at = Date.now() - 2 * 3_600_000;
+      await page.goto(`./#/live/gate?at=${String(at)}`);
+      const scale = page.getByRole('slider', { name: 'Time on the scale' });
+      await expect(scale).toHaveAttribute('aria-valuetext', /^Playback, /);
+      await expect(page.getByRole('button', { name: 'Gate, shown large' })).toBeVisible();
+
+      // The strip on top, then the picture.
+      const strip = await box(page, 'ul[aria-label="Cameras"]');
+      const picture = await box(page, 'figure[data-device="gate"]');
+      expect(strip.y + strip.height).toBeLessThanOrEqual(picture.y + 1);
+      await expectNoSidewaysScroll(page, 'one camera with the strip');
+      if (SHOTS) {
+        await page.screenshot({ path: `${SHOTS}/one-camera-strip-${String(size.width)}.png` });
+      }
+
+      const other = page
+        .locator('ul[aria-label="Cameras"] li:not([class*="stageSlot"]) figure[data-device]')
+        .first();
+      const id = await other.getAttribute('data-device');
+      if (id === null) throw new Error('no other camera');
+      await other.tap();
+      await expect(page).toHaveURL(new RegExp(`#/live/${id}\\?at=\\d+$`));
+      const kept = Number(new URL(page.url()).hash.split('at=')[1]);
+      expect(Math.abs(kept - at)).toBeLessThan(60_000);
+      await expect(page.locator(`figure[data-device="${id}"]`).first()).toHaveAttribute(
+        'data-mode',
+        'playback',
+      );
+      await expectNoSidewaysScroll(page, 'another camera from the strip');
     });
 
     test('a PTZ camera keeps the PTZ button on the name row, and its Presets in the tray', async ({

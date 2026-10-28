@@ -386,7 +386,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   }, []);
   // The grid's timeline marks the Alerts of its cameras: View options (this browser's) turn them
   // off, or leave some cameras out.
-  const [{ events: timelineEvents, eventsHidden }] = useLivePrefs();
+  const [{ events: timelineEvents, eventsHidden, gridTimeline, otherStrip }] = useLivePrefs();
   const gridMarks = useMemo(() => {
     if (load.status !== 'ready' || timelineEvents === 'off') return null;
     const hidden = new Set(eventsHidden);
@@ -932,7 +932,16 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   const landscape = useMediaQuery(PHONE_LANDSCAPE_QUERY);
   const stacked = useMediaQuery(STACKED_QUERY);
   const phoneUpright = useMediaQuery(PHONE_UPRIGHT_QUERY);
-  const layout = liveLayout({ phoneUpright, stacked, landscape });
+  // View options (this browser) dock the grid's timeline and bring the strip back on a phone; the
+  // grid playing a recording docks the timeline whatever they say.
+  const layout = liveLayout({
+    phoneUpright,
+    stacked,
+    landscape,
+    gridTimeline,
+    gridPlayback: gridMode,
+    otherStrip,
+  });
   const page = useRef<HTMLDivElement>(null);
   // One camera full screen (its own button): the controls over the picture fade as sideways.
   const [stageFull, setStageFull] = useState(false);
