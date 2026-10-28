@@ -478,7 +478,8 @@ public static class CasesApi
     /// <param name="limitKey">Whose files are counted against <see cref="RecordingRelayLimit.PerSession"/>; null is turned away with 429.</param>
     /// <param name="started">Logs the start, once the limit let the download in.</param>
     /// <param name="audited">The audit row, written once the first byte has gone out.</param>
-    internal static async Task<IResult> ArchiveAsync(HttpContext context, CaseRecord found, ClipRecord[] clips, int leftOut, string? limitKey, Action started, Func<AuditEntry> audited)
+    /// <param name="forShare">A share link's archive: camera labels in place of ids (see <see cref="CaseArchiveWriter"/>), and a removed camera by <see cref="SharedApi.RemovedCamera"/>.</param>
+    internal static async Task<IResult> ArchiveAsync(HttpContext context, CaseRecord found, ClipRecord[] clips, int leftOut, string? limitKey, Action started, Func<AuditEntry> audited, bool forShare = false)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(found);
@@ -515,7 +516,7 @@ public static class CasesApi
         try
         {
             started();
-            await CaseArchiveWriter.WriteAsync(found, clips, id => names.GetValueOrDefault(id, id), id => names.ContainsKey(id), services.GetRequiredService<SegmentReader>(), services.GetRequiredService<TimeProvider>(), leftOut, response.Body, context.RequestAborted).ConfigureAwait(false);
+            await CaseArchiveWriter.WriteAsync(found, clips, id => names.GetValueOrDefault(id, forShare ? SharedApi.RemovedCamera : id), id => names.ContainsKey(id), services.GetRequiredService<SegmentReader>(), services.GetRequiredService<TimeProvider>(), leftOut, response.Body, forShare, context.RequestAborted).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
         {

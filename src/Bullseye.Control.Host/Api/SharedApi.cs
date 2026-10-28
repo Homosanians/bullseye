@@ -37,6 +37,9 @@ public static class SharedApi
     /// <summary>The request header that carries a share's token.</summary>
     public const string Header = "X-Bullseye-Share";
 
+    /// <summary>The label of a clip whose camera was deleted, in the answer and in the archive alike: never its id.</summary>
+    public const string RemovedCamera = "A removed camera";
+
     /// <summary>After this many refusals from one address in <see cref="RefusalWindow"/>, it is answered 429 for <see cref="StoppedFor"/>.</summary>
     public const int RefusalsBeforeStop = 30;
 
@@ -116,7 +119,7 @@ public static class SharedApi
             entered.Case.Title,
             entered.Case.Summary,
             entered.Link.ExpiresUtc,
-            [.. entered.Clips.Select(clip => new SharedClipModel(clip.Id, names.GetValueOrDefault(clip.CameraId, "A removed camera"), clip.Stream, clip.StartUtc, clip.EndUtc, clip.Note))]));
+            [.. entered.Clips.Select(clip => new SharedClipModel(clip.Id, names.GetValueOrDefault(clip.CameraId, RemovedCamera), clip.Stream, clip.StartUtc, clip.EndUtc, clip.Note))]));
     }
 
     private static async Task<IResult> SegmentsAsync(string clipId, HttpContext context, CameraStore cameras, SegmentReader segments)
@@ -209,7 +212,8 @@ public static class SharedApi
             all.Count - clips.Length,
             "share-link:" + link.Id,
             () => ControlLog.SharedDownloadStarted(logger, link.Id, found.Id, clips.Length),
-            () => ShareEntry(context, link, AuditActions.CaseDownloaded, "done", $"A share link's device downloaded the case {found.Title}.", target: found.Title)).ConfigureAwait(false);
+            () => ShareEntry(context, link, AuditActions.CaseDownloaded, "done", $"A share link's device downloaded the case {found.Title}.", target: found.Title),
+            forShare: true).ConfigureAwait(false);
     }
 
     /// <summary>What a request let in has reached: the link, the device, the case and the clips the link serves.</summary>

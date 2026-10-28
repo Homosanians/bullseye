@@ -308,7 +308,7 @@ public sealed class SharedApiTests
         Assert.Equal("case-broken-gate.zip", archive.Content.Headers.ContentDisposition?.FileName?.Trim('"'));
         using (var zip = new ZipArchive(new MemoryStream(await archive.Content.ReadAsByteArrayAsync()), ZipArchiveMode.Read))
         {
-            Assert.Equal(["README.txt", "case.json", $"clips/01-{Gate}/20261013-120000Z-main.mp4"], zip.Entries.Select(entry => entry.FullName).Order(StringComparer.Ordinal));
+            Assert.Equal(["README.txt", "case.json", "clips/01-Front gate/20261013-120000Z-main.mp4"], zip.Entries.Select(entry => entry.FullName).Order(StringComparer.Ordinal));
         }
 
         Assert.Equal(HttpStatusCode.Forbidden, again.StatusCode);
@@ -318,6 +318,53 @@ public sealed class SharedApiTests
         StoredAudit row = Assert.Single(rows, found => found.Action == AuditActions.CaseDownloaded);
         Assert.Equal(("share", shareId, null), (row.ActorKind, row.ActorId, row.ActorName));
         Assert.Contains("Broken gate", row.Description, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_shared_archive_holds_no_camera_id_user_name_or_address()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        const string Side = "sidedoor3";
+        AddCamera(host, Side, "Front gate", "192.0.2.53");
+        (HttpClient owner, _) = await CasesApiTests.UserAsync(host, ScopedUser.ViewOnly("ownerzed", Gate, Yard, Side), 44);
+        (string caseId, _) = await CaseAsync(owner, Clip(Gate, 0, 1, "The van."), Clip(Yard, 10, 11), Clip(Side, 20, 21));
+        (_, string token, _) = await ShareAsync(owner, caseId);
+        HttpClient viewer = host.NewBrowser(IPAddress.Parse("192.0.2.73"));
+        (_, JsonElement ticket, _) = await SendAsync(viewer, HttpMethod.Post, "shared/download", token);
+
+        using HttpResponseMessage response = await viewer.GetAsync(ticket.GetProperty("url").GetString()!);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var zip = new ZipArchive(new MemoryStream(await response.Content.ReadAsByteArrayAsync()), ZipArchiveMode.Read);
+        string[] names = [.. zip.Entries.Select(entry => entry.FullName).Order(StringComparer.Ordinal)];
+
+        // Folders by camera label and clip number: two cameras of one label stay apart.
+        Assert.Equal(["README.txt", "case.json", "clips/01-Front gate/20261013-120000Z-main.mp4", "clips/02-Back yard/20261013-121000Z-main.mp4", "clips/03-Front gate/20261013-122000Z-main.mp4"], names);
+        var texts = new List<string>(names);
+        foreach (string name in new[] { "README.txt", "case.json" })
+        {
+            using var reader = new StreamReader(zip.GetEntry(name)!.Open());
+            texts.Add(await reader.ReadToEndAsync());
+        }
+
+        foreach (string text in texts)
+        {
+            foreach (string secret in new[] { Gate, Yard, Side, "ownerzed", "192.0.2.", "cameraId", "ownerName", "addedBy" })
+            {
+                Assert.DoesNotContain(secret, text, StringComparison.OrdinalIgnoreCase);
+            }
+        }
+
+        using JsonDocument manifest = JsonDocument.Parse(texts[^1]);
+        Assert.Equal(["Front gate", "Back yard", "Front gate"], manifest.RootElement.GetProperty("clips").EnumerateArray().Select(clip => clip.GetProperty("cameraName").GetString()));
+        Assert.Equal("The van.", manifest.RootElement.GetProperty("clips")[0].GetProperty("note").GetString());
+
+        // The owner's own download is the archive it always was: camera ids in its folders and manifest.
+        using HttpResponseMessage own = await owner.GetAsync($"api/v1/cases/{caseId}/download");
+        using var ownZip = new ZipArchive(new MemoryStream(await own.Content.ReadAsByteArrayAsync()), ZipArchiveMode.Read);
+        Assert.Contains(ownZip.Entries, entry => entry.FullName == $"clips/01-{Gate}/20261013-120000Z-main.mp4");
+        using var ownManifest = new StreamReader(ownZip.GetEntry("case.json")!.Open());
+        Assert.Contains($"\"cameraId\": \"{Side}\"", await ownManifest.ReadToEndAsync(), StringComparison.Ordinal);
     }
 
     [Fact]
