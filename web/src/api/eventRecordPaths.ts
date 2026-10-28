@@ -36,3 +36,44 @@ export const isEventRecordPath = (path: string) => parseEventRecordPath(path) !=
 /** The path of one source and kind. */
 export const eventRecordPath = (source: string, kind: string) =>
   `${EVENT_RECORD_PREFIX}${source}.${kind}`;
+
+/*
+ * The types whose Detect starts off until a layer switches it on (`DetectOffByDefault` in the
+ * control domain): input signal, and a vendor kind (`vendor.` and its topic)
+ * whose topic is image too dark, scene change or object count, or under one, compared without
+ * case. Every other type starts on. A stored value, global or per camera, wins both ways.
+ */
+
+/** The named kinds that start off: a wired input. */
+export const DETECT_OFF_KINDS: readonly string[] = ['io_input'];
+
+/** The topic branches whose vendor kinds start off. */
+export const DETECT_OFF_VENDOR_TOPICS: readonly string[] = [
+  'VideoSource/ImageTooDark',
+  'VideoSource/GlobalSceneChange',
+  'RuleEngine/CountAggregation',
+];
+
+const VENDOR_PREFIX = 'vendor.';
+
+/** True when a topic is the branch or under it, compared without case. */
+function isUnder(topic: string, branch: string): boolean {
+  const lower = topic.toLowerCase();
+  const head = branch.toLowerCase();
+  return lower.startsWith(head) && (lower.length === head.length || lower[head.length] === '/');
+}
+
+/** True for a camera source and kind whose Detect is off when no layer sets it. */
+export function detectOffByDefault(source: string, kind: string): boolean {
+  if (!EVENT_RECORD_SOURCES.includes(source)) return false;
+  if (DETECT_OFF_KINDS.includes(kind)) return true;
+  if (!kind.startsWith(VENDOR_PREFIX)) return false;
+  const topic = kind.slice(VENDOR_PREFIX.length);
+  return DETECT_OFF_VENDOR_TOPICS.some((branch) => isUnder(topic, branch));
+}
+
+/** Detect of a path when no layer sets it: on, except the types above. */
+export function eventRecordDefault(path: string): boolean {
+  const pair = parseEventRecordPath(path);
+  return pair === null || !detectOffByDefault(pair.source, pair.kind);
+}

@@ -5,7 +5,7 @@
  * (Task 27): each scope lists only the settings that may be set there; a refusal never repeats
  * a submitted value; the order of the checks is stale revision, unreadable layer, validation.
  */
-import { parseEventRecordPath } from './eventRecordPaths';
+import { eventRecordDefault, parseEventRecordPath } from './eventRecordPaths';
 import { mockClassOf } from './mockPhase1b';
 import { SETTING_DEFAULTS } from './settingDefaults';
 import type { FieldError, SettingData, Settings, UpdateSettingsRequest } from './types';
@@ -685,13 +685,16 @@ function isSwitchablePath(path: string): boolean {
   return pair !== null && mockClassOf(pair.source, pair.kind) === 'alarm';
 }
 
-/** A path of the event-recording family as a setting of the catalog: on unless switched off, global and per camera. */
+/**
+ * A path of the event-recording family as a setting of the catalog, global and per camera: on
+ * unless switched off, except the few types that start off (`eventRecordDefault`).
+ */
 function eventRecordSetting(path: string): MockSetting | undefined {
   return isSwitchablePath(path)
     ? {
         path,
         levels: BOTH,
-        fallback: true,
+        fallback: eventRecordDefault(path),
         unit: 'on/off',
         description: EVENT_RECORD_DESCRIPTION,
         check: onOff,

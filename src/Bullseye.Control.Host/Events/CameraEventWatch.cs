@@ -34,6 +34,7 @@ public sealed class CameraEventWatch : BackgroundService
     private readonly Counter<long> _dropped;
     private readonly Counter<long> _notRecorded;
     private readonly SettingsStore? _settings;
+    private readonly SeenKindStore? _seen;
     private readonly Lock _gate = new();
     private readonly Dictionary<string, Running> _running = new(StringComparer.Ordinal);
     private readonly List<Task> _retiring = [];
@@ -51,7 +52,8 @@ public sealed class CameraEventWatch : BackgroundService
         TimeProvider time,
         ILoggerFactory loggers,
         Meter meter,
-        SettingsStore? settings = null)
+        SettingsStore? settings = null,
+        SeenKindStore? seen = null)
     {
         ArgumentNullException.ThrowIfNull(cameras);
         ArgumentNullException.ThrowIfNull(events);
@@ -79,6 +81,7 @@ public sealed class CameraEventWatch : BackgroundService
         _dropped = meter.CreateCounter<long>("bullseye.control.camera_events.dropped", "{message}", "Notifications from cameras that could not be read and were dropped.");
         _notRecorded = meter.CreateCounter<long>("bullseye.control.camera_events.not_recorded", "{message}", "Notifications from cameras that were read but made no event: their event type is switched off in the settings. Not counted as received.");
         _settings = settings;
+        _seen = seen;
     }
 
     /// <summary>How many loops run now.</summary>
@@ -251,7 +254,7 @@ public sealed class CameraEventWatch : BackgroundService
             _logger,
             _received,
             _dropped,
-            new CameraEventRecording(_settings, camera.Id, _logger),
+            new CameraEventRecording(_settings, camera.Id, _logger, _seen),
             _notRecorded);
         Task task = Task.Run(() => RunObservedAsync(loop, stop.Token), CancellationToken.None);
         return new Running(fingerprint, stop, task);

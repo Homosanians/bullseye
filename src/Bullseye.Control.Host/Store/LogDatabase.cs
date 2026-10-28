@@ -147,6 +147,17 @@ public sealed class LogDatabase : IDisposable
         ) WITHOUT ROWID;
         CREATE INDEX object_links_by_b ON object_links (object_id_b);
         """,
+
+        // The event types a camera sent that made no event, their Detect being off (SeenKindStore): the Event types tree lists them.
+        """
+        CREATE TABLE seen_kinds (
+            camera_id TEXT NOT NULL,
+            source TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            last_seen_ms INTEGER NOT NULL,
+            PRIMARY KEY (camera_id, source, kind)
+        ) WITHOUT ROWID;
+        """,
     ];
 
     public static int SchemaVersion => Migrations.Count;

@@ -80,3 +80,27 @@ test('turning Motion off for Gate stops its new motion marks and leaves its othe
   await expect.poll(() => markedEvents(page)).toBe(after + 1);
   await expect(page.getByRole('button', { name: /Person/ }).first()).toBeVisible();
 });
+
+test('an input signal makes no event until its Detect is ticked on for Gate', async ({ page }) => {
+  await page.goto('./#/live/gate');
+  await expect(page.getByRole('button', { name: /^Motion, Camera,/ }).first()).toBeVisible();
+
+  // Off by default: the input the camera says is not kept.
+  expect(await gateSays(page, 'e2e-input-1', 'onvif_profile_t', 'io_input', 4)).toBe(false);
+
+  await go(page, '#/settings/cameras');
+  await page.getByRole('table', { name: 'Cameras' }).getByRole('button', { name: 'Gate' }).click();
+  const panel = page.getByRole('complementary', { name: 'Gate' });
+  await panel.getByRole('tab', { name: 'Settings' }).click();
+  const kinds = panel.getByRole('region', { name: 'Events' });
+  const input = kinds.getByRole('checkbox', { name: 'Detect Input signal' });
+  await expect(input).not.toBeChecked();
+  await expect(kinds.getByRole('checkbox', { name: 'Detect Tamper' })).toBeChecked();
+  await input.check();
+  await panel.getByRole('button', { name: 'Save' }).click();
+  await expect(
+    kinds.getByRole('button', { name: 'Use the global value for Input signal: off' }),
+  ).toBeVisible();
+
+  expect(await gateSays(page, 'e2e-input-2', 'onvif_profile_t', 'io_input', 3)).toBe(true);
+});

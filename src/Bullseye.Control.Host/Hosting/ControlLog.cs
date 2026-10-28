@@ -467,6 +467,9 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "Camera {Camera} event types switched off cannot be read from the settings ({Failure}); every event type is recorded until they can")]
     public static partial void CameraEventRecordingUnreadable(ILogger logger, string camera, string failure);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Camera {Camera} sent an event type that is not recorded, and it could not be noted for the event types list ({Failure})")]
+    public static partial void CameraSeenKindUnwritable(ILogger logger, string camera, string failure);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "Camera events are taken from {Limit} cameras at most; {Skipped} cameras are left without")]
     public static partial void CameraEventLoopsCapped(ILogger logger, int limit, int skipped);
 

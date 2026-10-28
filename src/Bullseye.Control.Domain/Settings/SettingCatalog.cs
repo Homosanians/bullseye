@@ -379,6 +379,23 @@ public static class EventRecordPaths
         return Prefix + source + "." + kind;
     }
 
+    /// <summary>
+    /// What a path is when no layer sets it: on, except the types of <see cref="Events.DetectOffByDefault"/>. A path that is not of the
+    /// family is on (nothing switches it).
+    /// </summary>
+    public static bool DefaultOf(string path) =>
+        !(TryShape(path, out string source, out string kind) && Events.DetectOffByDefault.Applies(source, kind));
+
+    /// <summary>Whether the resolved entries record this path: the entry a layer stored, or the default (<see cref="DefaultOf"/>).</summary>
+    public static bool Records(IReadOnlyDictionary<string, bool> entries, string path)
+    {
+        ArgumentNullException.ThrowIfNull(entries);
+        return entries.TryGetValue(path, out bool on) ? on : DefaultOf(path);
+    }
+
+    /// <summary>Whether the resolved entries record this source and kind (<see cref="Records(IReadOnlyDictionary{string, bool}, string)"/>).</summary>
+    public static bool Records(IReadOnlyDictionary<string, bool> entries, string source, string kind) => Records(entries, Of(source, kind));
+
     /// <summary>True for a path that starts like the family, whether or not it names a source and kind that can be set.</summary>
     public static bool IsFamily(string? path) => path is not null && path.StartsWith(Prefix, StringComparison.Ordinal);
 
