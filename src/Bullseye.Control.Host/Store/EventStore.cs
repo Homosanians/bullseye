@@ -85,6 +85,45 @@ public sealed class EventStore(LogDatabase database, TimeProvider time)
     }
 
     /// <summary>
+    /// What the footage that counted events protect is made from (<see cref="EventFootage.Protect"/>): every event about a
+    /// camera that is open, or that ended at or after <paramref name="endedSince"/> (every ended one when null). Only the
+    /// columns that decide the footage are read.
+    /// <para>
+    /// One pass over the table: <c>end_ms</c> has no index, and an event's start says nothing of its end, so no range of the
+    /// primary key can stand in for the bound. The log holds at most <see cref="Bullseye.Control.Host.Events.EventLogPurge.RowCap"/> rows, and the link reads
+    /// this at most once every thirty seconds.
+    /// </para>
+    /// </summary>
+    public IReadOnlyList<EventFootageRow> FootageRows(DateTimeOffset? endedSince)
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        if (endedSince is { } since)
+        {
+            command.CommandText = "SELECT camera_id, source, kind, start_ms, end_ms FROM events WHERE camera_id IS NOT NULL AND (end_ms IS NULL OR end_ms >= $since);";
+            command.Parameters.AddWithValue("$since", since.ToUnixTimeMilliseconds());
+        }
+        else
+        {
+            command.CommandText = "SELECT camera_id, source, kind, start_ms, end_ms FROM events WHERE camera_id IS NOT NULL;";
+        }
+
+        var rows = new List<EventFootageRow>();
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            rows.Add(new EventFootageRow(
+                reader.GetString(0),
+                reader.GetString(1),
+                reader.GetString(2),
+                DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(3)),
+                reader.IsDBNull(4) ? null : DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(4))));
+        }
+
+        return rows;
+    }
+
+    /// <summary>
     /// Every combination of source, kind and camera the log holds an event of (read from an index, and kept for <see cref="KindsMemo"/>), sorted by source, kind and camera. The caller judges
     /// which of them a user may see (for the filter lists), so a camera is named here and an event about the whole box has none.
     /// </summary>
