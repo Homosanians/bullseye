@@ -48,7 +48,9 @@ Then add your cameras under **Devices → Add camera**.
   wait and no footage.
 - `media-ticket.key` signs the short-lived tickets the control plane hands the recorder for video.
 - `interprocess.pfx` is the identity of the link between the two processes.
-- `tls.pfx` is the server's own HTTPS certificate.
+- `tls.pfx` is the server's own HTTPS certificate. The server makes a new one when it is lost.
+- `local-ca.pfx` is the server's own certificate authority, which issues `tls.pfx` and which phones
+  install to trust the server. **Losing it means every phone has to install the new CA again.**
 - `push-vapid.key` signs the server's push notices. **Losing it signs out every push device**: each
   user has to turn push on again on each device.
 - `share-link.key` signs the share links of cases. **Losing it breaks every share link**; new links
@@ -108,20 +110,26 @@ answers over plain HTTP; see [Camera events](./camera-events.md#how-events-reach
   `BULLSEYE_HTTPS_PUBLISH` and `BULLSEYE_HTTP_PUBLISH` in `.env`; the compose file passes the HTTPS
   one on as `BULLSEYE_PUBLIC_HTTPS_PORT`, the port the redirect names. Run without this compose
   file, set `BULLSEYE_PUBLIC_HTTPS_PORT` yourself whenever HTTPS is not on 443.
-- **The certificate.** On first start the server makes a self-signed certificate, `keys/tls.pfx`. It
-  names the server's host name, `localhost`, the names in `BULLSEYE_HOSTNAMES`, the addresses in
-  `BULLSEYE_CERT_ADDRESSES`, and the server's own IPv4 addresses. In a container those own addresses
-  are the container's, not the machine's (with `network_mode: host`, they are the machine's).
+- **The certificate.** On first start the server makes its own certificate authority (CA),
+  `keys/local-ca.pfx`, and issues its HTTPS certificate, `keys/tls.pfx`, from it. The CA may issue
+  only for private addresses and local names (ending in `.local`, `.lan`, `.home.arpa` or
+  `.internal`, and `localhost`). The certificate names `localhost`, the names in
+  `BULLSEYE_HOSTNAMES`, the addresses in `BULLSEYE_CERT_ADDRESSES`, and the server's own host name
+  and IPv4 addresses, each when the CA may issue for it. In a container those own addresses are the
+  container's, not the machine's (with `network_mode: host`, they are the machine's). A public name
+  or address in either variable is left out, and the log warns: use a reverse proxy for it.
 - **Trusting it** works only when the server is opened by a name or an address that is in it: list
-  the name in `BULLSEYE_HOSTNAMES`, or the machine's LAN address in `BULLSEYE_CERT_ADDRESSES` (for
-  example `192.0.2.5`). Opened any other way, the browser keeps warning. Trust it once per browser
-  or device: export it from the browser's certificate viewer and import it as trusted.
-- **A new name or address** in either variable makes a new certificate at the next start, which
-  has to be trusted again.
+  the local name in `BULLSEYE_HOSTNAMES`, or the machine's private LAN address in
+  `BULLSEYE_CERT_ADDRESSES`. Opened any other way, the browser keeps warning. Install the CA once
+  per device: download it from **Settings › Network › Certificate for phones**, as
+  [Notifications](./notifications.md#the-servers-own-certificate-authority) describes.
+- **A new name or address** in either variable makes a new certificate at the next start. The CA
+  issues it, so a device that has the CA keeps trusting the server.
 - **Renewal.** The certificate is valid 825 days and renewed only at a start, when fewer than 30
-  days remain; the renewed one has to be trusted again. A server that runs 795 days without a restart
-  serves an expired certificate. To make a new certificate now, stop the server, delete
-  `keys/tls.pfx` from the `data` volume, and start it.
+  days remain. A server that runs 795 days without a restart serves an expired certificate. To make
+  a new certificate now, stop the server, delete `keys/tls.pfx` from the `data` volume, and start
+  it. The CA is valid 10 years and never renewed by itself: **back up `keys/local-ca.pfx`**. A
+  `tls.pfx` from a version before the CA is replaced at the first start, once.
 - **Your own certificate.** Put it in a directory beside `docker-compose.yml`, say `certs/`, and
   uncomment the volume line `- ./certs:/certs:ro` in `docker-compose.yml`. Then set, in `.env`,
   `BULLSEYE_TLS_CERT=/certs/fullchain.pem` (the certificate first, then its chain) and

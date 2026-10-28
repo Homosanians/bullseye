@@ -56,18 +56,21 @@ default is 60 seconds, from 10 to 3600.
 
 ## Push notifications
 
-**Push needs HTTPS with a certificate the phone or browser trusts.** The server's own certificate
-is self-signed, so until you trust it, **This device** says the browser "does not trust the
-server's address". A private or incognito window cannot receive push at all.
+**Push needs HTTPS with a certificate the phone or browser trusts.** Until a device trusts the
+server, **This device** says the browser "does not trust the server's address". A private or
+incognito window cannot receive push at all.
 
-There are two ways to get a trusted certificate:
+There are two ways to get there:
 
-1. **Use a name of your own with a publicly trusted certificate: the reliable way.** Put the
-   server behind a reverse proxy with your own domain and its certificate, or give the server such
-   a certificate yourself (`BULLSEYE_TLS_CERT` and `BULLSEYE_TLS_KEY`). See
+1. **Install the server's own certificate authority on each device** (below). The server makes a
+   small certificate authority (CA) for itself and issues its HTTPS certificate from it. Install the
+   CA once on a phone, and the phone trusts the server, also after the server's certificate is
+   renewed.
+2. **Use a name of your own with a publicly trusted certificate.** Put the server behind a reverse
+   proxy with your own domain and its certificate, or give the server such a certificate yourself
+   (`BULLSEYE_TLS_CERT` and `BULLSEYE_TLS_KEY`). See
    [Installation](./installation.md#behind-a-reverse-proxy). No device needs anything installed,
-   and it is the only way that works for people outside your network.
-2. **Trust the server's own certificate on each device** (below). Read the warning first.
+   and it is the way for public names and for people outside your network.
 
 Either way, open Bullseye by a name or an address that the certificate holds.
 
@@ -75,43 +78,38 @@ Once the address is trusted, open **Settings › Notifications** on the device a
 push on this device**, then allow notifications when the browser asks. **Send a test** checks it.
 **Your devices** lists every device that gets your push notices; remove the ones you no longer use.
 
-### Trusting the server's own certificate on a phone
+### The server's own certificate authority
 
-:::warning Not tested on a phone yet
+The CA can vouch only for **private addresses** (10.x, 172.16–31.x, 192.168.x, and the private
+IPv6 ones) and **local names**: names that end in `.local`, `.lan`, `.home.arpa` or `.internal`,
+and `localhost`. It cannot vouch for any public site, even if its key were stolen. A public name in
+`BULLSEYE_HOSTNAMES` or a public address in `BULLSEYE_CERT_ADDRESSES` is left out of the server's
+certificate, and the log says so: for a public name, use a reverse proxy.
 
-The server's own certificate is a plain server certificate, not a certificate authority (CA)
-certificate. **Android may refuse to install it as a CA certificate**, and Chrome may still reject
-the server after it is installed. **An iPhone may accept it** through a profile. Neither has been
-tried on a real device yet. If it does not work on your phone, use a reverse proxy with your own
-domain instead.
-
-:::
-
-### Get the certificate file
-
-1. Make sure the certificate names the address you will use: list the server's name in
-   `BULLSEYE_HOSTNAMES`, or its LAN address (for example `192.0.2.5`) in
-   `BULLSEYE_CERT_ADDRESSES`, and restart. See
+1. Make sure the certificate names the address you will use: list the server's local name in
+   `BULLSEYE_HOSTNAMES`, or its private LAN address in `BULLSEYE_CERT_ADDRESSES`, and restart. See
    [HTTPS and the certificate](./installation.md#https-and-the-certificate).
-2. On a computer, open Bullseye by that address, open the browser's certificate viewer from the
-   address bar, and export the certificate (in Chrome: **Details › Export**; in Firefox: the
-   **PEM (cert)** download). This gives a file that holds only the public certificate.
-   **Save it as `.crt`** (or `.cer`): an iPhone does not install a `.pem` file. If the browser
-   saved `bullseye.pem`, rename it to `bullseye.crt`.
-3. Move that file to the phone: by e-mail, a chat to yourself, a cloud drive or AirDrop.
+2. On the phone, open Bullseye by that address (accept the browser's warning this once), sign in
+   as an administrator, open **Settings › Network**, and under **Certificate for phones** tap
+   **Download**. The file is `bullseye-ca.crt`. A user who is not an administrator opens
+   `/api/v1/network/ca.crt` after the server's address instead: it needs no sign-in.
+3. Check the **SHA-256 fingerprint** that **Settings › Network** shows under the Download link:
+   before you trust the CA, make sure the phone shows the same one.
 
-**Never copy `tls.pfx` from the key directory.** It holds the server's private key.
+**Never copy `local-ca.pfx` or `tls.pfx` from the key directory.** They hold the server's private
+keys. The download holds only the public certificate.
 
 ### iPhone and iPad
 
 Push on iPhone and iPad needs **iOS or iPadOS 16.4 or later**, and works only from Bullseye
 **added to the Home Screen**. In Safari's ordinary tabs the page says to add it first.
 
-1. Open the certificate file on the iPhone. iOS says **Profile Downloaded**.
+1. Download the certificate in Safari (above). iOS says **Profile Downloaded**.
 2. Open **Settings › General › VPN & Device Management**, tap the downloaded profile (it is
-   called *Bullseye*), tap **Install**, and confirm with your passcode.
+   called *Bullseye local CA* and a short id), check its fingerprint under **More Details**, tap
+   **Install**, and confirm with your passcode.
 3. Open **Settings › General › About › Certificate Trust Settings**, and switch on full trust
-   for *Bullseye*. Without this step, Safari still does not trust the server.
+   for *Bullseye local CA*. Without this step, Safari still does not trust the server.
 4. Open Bullseye in Safari by the address in the certificate. There should be no warning.
 5. Tap **Share**, then **Add to Home Screen**, then **Add**.
 6. Open Bullseye **from the Home Screen icon**, sign in, and go to **Settings › Notifications ›
@@ -121,23 +119,24 @@ Push on iPhone and iPad needs **iOS or iPadOS 16.4 or later**, and works only fr
 
 1. **Set a screen lock** (a PIN, pattern or password) if the phone has none. Android installs no
    certificate without one.
-2. Open **Settings › Security & privacy › More security settings › Encryption & credentials ›
-   Install a certificate › CA certificate**. The path varies by maker and version; if yours differs,
-   search Settings for **CA certificate**.
-3. Confirm **Install anyway**, and choose the certificate file.
-4. Open Bullseye **in Chrome** by the address in the certificate, and turn on push under
+2. Download the certificate (above).
+3. Open **Settings › Security › Encryption & credentials › Install a certificate › CA
+   certificate**. The menu path varies by maker and version; if yours differs, search Settings for
+   **CA certificate**.
+4. Confirm **Install anyway**, and choose `bullseye-ca.crt`. To check the fingerprint, open
+   **Trusted credentials › User** and tap the certificate.
+5. Open Bullseye **in Chrome** by the address in the certificate, and turn on push under
    **Settings › Notifications**. To keep it like an app, use Chrome's **Add to Home screen**.
    Other browsers may ignore certificates installed this way.
 
-If the phone refuses the file ("not a CA certificate", say), or Chrome still warns, use a reverse
-proxy with your own domain.
-
 ### Renewal
 
-The server's own certificate lasts 825 days, and is renewed at a start when fewer than 30 days
-remain. A new certificate (also one made because you added a name or an address) has to be trusted
-again on every device. You can tell when a device needs it: **This device** says again that the
-browser "does not trust the server's address".
+The server's HTTPS certificate lasts 825 days and is renewed at a start when fewer than 30 days
+remain; a new name or address also makes a new one. The CA issues each of them, so **a device
+that has the CA installed keeps trusting the server** and needs nothing done.
+
+The CA itself lasts 10 years and is never replaced by itself. **Back up `local-ca.pfx`** with the
+other keys: if it is lost, the server makes a new CA, and every phone has to install the new one.
 
 ### What the server needs
 
