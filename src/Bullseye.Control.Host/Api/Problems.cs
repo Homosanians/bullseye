@@ -173,6 +173,12 @@ public static class Problems
     /// <summary>422: the case holds as many clips as it may, or the box holds as many clips (or cases) as it may.</summary>
     public const string CaseFull = "urn:bullseye:problem:case-full";
 
+    /// <summary>403 on a shared route (Task 19): the link is unknown, has expired or was revoked. One answer for all three, so a link's fate is told to nobody.</summary>
+    public const string ShareNotValid = "urn:bullseye:problem:share-not-valid";
+
+    /// <summary>403 on a shared route (Task 19): every device place of the link is taken, and this device is not one of them.</summary>
+    public const string ShareViewersFull = "urn:bullseye:problem:share-viewers-full";
+
     /// <summary>
     /// 409 (Task 34): a sync of a camera's clock was asked while its <c>clock.sync</c> is Off. In that mode the box only reads the camera's clock and
     /// writes nothing to it; the clock setting is changed first.

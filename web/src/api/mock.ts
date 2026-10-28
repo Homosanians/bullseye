@@ -40,6 +40,7 @@ import {
   STREAM_ROLES,
   type Adoption,
   type BoxEventModel,
+  type CountedType,
   type ApiRoutes,
   type CameraCertificate,
   type Device,
@@ -653,6 +654,19 @@ export function createMockControlPlane(
             item.source === source &&
             (item.kind === undefined || item.kind === kind),
         )
+      );
+    },
+    countedOf: (cameraId) => {
+      const list = settingsStore.cameraValue(cameraId, 'events.counted');
+      if (!Array.isArray(list)) return [];
+      return list.flatMap((item): CountedType[] =>
+        typeof item === 'object' && typeof item.source === 'string'
+          ? [
+              typeof item.kind === 'string'
+                ? { source: item.source, kind: item.kind }
+                : { source: item.source },
+            ]
+          : [],
       );
     },
     recordsEvent: (cameraId, source, kind) =>

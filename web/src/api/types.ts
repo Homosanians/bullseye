@@ -1243,6 +1243,8 @@ export interface BoxEventModel {
   start: string;
   end: string | null;
   message: string;
+  /** `cap` when the box ended the event because it had been open for `events.max_duration`; absent when its camera ended it. */
+  ended?: string;
 }
 /** `limit` is 1 to 500 (100 by default); `before` is an event id to page from. */
 export interface EventQuery {
@@ -1265,6 +1267,16 @@ export interface EventKind {
   source: string;
   kind: string;
   class: EventClass;
+}
+/** One entry of a camera's Alert list: a source, and one kind of it or (no kind) every kind. */
+export interface CountedType {
+  source: string;
+  kind?: string;
+}
+/** The event types that are Alerts on one camera: its effective `events.counted`. */
+export interface CameraCounted {
+  camera: string;
+  counted: CountedType[];
 }
 
 export const AUDIT_ACTIONS = [
@@ -1896,6 +1908,8 @@ export interface ApiRoutes {
   'GET events': Route<undefined, EventListResponse>;
   /** The source and kind pairs the user's visible events hold, sorted by source, then kind. */
   'GET events/kinds': Route<undefined, ListResponse<EventKind>>;
+  /** The event types that are Alerts (`events.counted`, with each camera's override) on each camera whose events the user may see. */
+  'GET events/counted': Route<undefined, ListResponse<CameraCounted>>;
   /** Admin (ViewAudit). Newest first. */
   'GET logs/audit': Route<undefined, ListResponse<AuditEntryModel>>;
   'GET notifications/rules': Route<undefined, NotificationRules>;
@@ -2239,6 +2253,7 @@ export const PHASE_1B_ROUTES = [
   'POST invites/accept',
   'GET events',
   'GET events/kinds',
+  'GET events/counted',
   'GET logs/audit',
   'GET notifications/rules',
   'PUT notifications/rules',

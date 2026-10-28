@@ -32,6 +32,7 @@ export default defineConfig({
         '**/gridZoomTouch.spec.ts',
         '**/logsPhone.spec.ts',
         '**/devicesAlertsPhone.spec.ts',
+        '**/gridTimelinePhone.spec.ts',
       ],
     },
     // A phone: 390 x 844, a touch screen and a phone's user agent, over the screens of the app.
@@ -46,6 +47,7 @@ export default defineConfig({
         '**/logsPhone.spec.ts',
         '**/devicesAlertsPhone.spec.ts',
         '**/ptzButtons.spec.ts',
+        '**/gridTimelinePhone.spec.ts',
       ],
       use: {
         viewport: { width: 390, height: 844 },

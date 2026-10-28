@@ -15,6 +15,7 @@ import {
   isCase,
   isCaseClip,
   isCaseSummary,
+  isCameraCounted,
   isEventKind,
   isInvite,
   isInviteInspected,
@@ -65,6 +66,7 @@ import type {
   AuditEntryModel,
   AuditQuery,
   BoxEventModel,
+  CameraCounted,
   EventKind,
   BoxTime,
   CameraClock,
@@ -367,6 +369,8 @@ export interface ApiClient {
   syncCameraClock(cameraId: string): Promise<CameraClock>;
   getCameraEventPath(cameraId: string): Promise<CameraEventPath>;
   listEventKinds(): Promise<EventKind[]>;
+  /** The Alert types (`events.counted`) of each camera whose events the user may see. */
+  listCountedEvents(): Promise<CameraCounted[]>;
   /** Phase 1j. A 409 `PROBLEM_LIVE_VIEW_CHANGED` reaches the caller as an `ApiError`; it is not retried. */
   listLiveViews(): Promise<LiveViewsResponse>;
   createLiveView(request: SaveLiveViewRequest): Promise<LiveView>;
@@ -515,6 +519,7 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'DELETE intelligence/wrong-detections': null,
   'GET intelligence': isIntelligenceStatus,
   'GET events/kinds': isListOf(isEventKind),
+  'GET events/counted': isListOf(isCameraCounted),
   'GET logs/audit': isListOf(isAuditEntry),
   'GET notifications/rules': isNotificationRules,
   'PUT notifications/rules': isNotificationRules,
@@ -1060,6 +1065,9 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     async listEventKinds() {
       return (await call('GET events/kinds', null, undefined)).items;
+    },
+    async listCountedEvents() {
+      return (await call('GET events/counted', null, undefined)).items;
     },
     listLiveViews() {
       return call('GET live-views', null, undefined);

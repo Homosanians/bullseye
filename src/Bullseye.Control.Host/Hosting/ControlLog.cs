@@ -488,6 +488,9 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} events: {Count} events left open by an earlier run were ended")]
     public static partial void CameraEventsStaleEnded(ILogger logger, string camera, int count);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} events: a {Kind} event open for {Minutes} minutes was ended by the longest-event limit; a new one starts after the camera says it ended")]
+    public static partial void CameraEventCapped(ILogger logger, string camera, string kind, int minutes);
+
     // Task 22: the network page.
     [LoggerMessage(Level = LogLevel.Information, Message = "The connectivity check ran: {Failed} of {Total} targets did not answer")]
     public static partial void NetworkChecked(ILogger logger, int failed, int total);
@@ -615,4 +618,26 @@ internal static partial class ControlLog
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "A clip of {Camera} holds the video track only: {Tracks} other tracks of the recording were left out")]
     public static partial void ClipTracksLeftOut(ILogger logger, string camera, int tracks);
+
+    // Task 19: share links. A link by its id in hex, never its token or its address; a device by nothing at all.
+    [LoggerMessage(Level = LogLevel.Information, Message = "User {UserId} shared case {CaseId} by link {ShareId}: {Viewers} devices, until {Expires}")]
+    public static partial void ShareCreated(ILogger logger, string userId, string caseId, string shareId, int viewers, DateTimeOffset expires);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "User {UserId} revoked link {ShareId} of case {CaseId}")]
+    public static partial void ShareRevoked(ILogger logger, string userId, string caseId, string shareId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "A shared request from {Source} was refused: {Reason}")]
+    public static partial void ShareRefused(ILogger logger, string source, string reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Source} had {Refusals} shared requests refused in {Window} minutes; it is answered 429 for {Block} minutes")]
+    public static partial void ShareGuessingStopped(ILogger logger, string source, int refusals, int window, int block);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Link {ShareId} started the download of case {CaseId}: {Clips} clips")]
+    public static partial void SharedDownloadStarted(ILogger logger, string shareId, string caseId, int clips);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Old share links were purged: {Removed} removed (ended more than 30 days ago)")]
+    public static partial void SharesPurged(ILogger logger, int removed);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Old share links could not be purged ({ErrorType}); it is tried again tomorrow")]
+    public static partial void SharesPurgeFailed(ILogger logger, string errorType);
 }

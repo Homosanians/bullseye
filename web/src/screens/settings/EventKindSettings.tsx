@@ -38,9 +38,10 @@ import type { SettingsScope } from './useSettingsScope';
  *
  * - Detect is `events.record.<source>.<kind>`: off makes no event, so no mark and no notification;
  *   the video goes on recording.
- * - Alert is the row's place in `events.counted`: its footage is kept for the event days and it may
- *   notify (the matrix in Notifications picks the channels). Alert needs Detect: ticking Alert ticks
- *   Detect, and unticking Detect clears Alert.
+ * - Alert is the row's place in `events.counted`: its footage is kept for the event days (the control
+ *   plane sends the recorder the footage counted events protect) and it may notify (the matrix in
+ *   Notifications picks the channels). Alert needs Detect: ticking Alert ticks Detect, and unticking
+ *   Detect clears Alert.
  *
  * Global on Recording > Events, and the same table as a camera's override in its panel. The groups
  * of Bullseye's own detector (`server_motion`, `server_analytics`) are not drawn: no camera has that

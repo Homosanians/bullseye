@@ -46,6 +46,11 @@
   font-weight: normal;
 }
 
+.previewCamera {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+}
+
 .previewTime {
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
@@ -64,6 +69,8 @@
   z-index: 1;
   flex: none;
   box-sizing: border-box;
+  /* A drag or a touch over the pictures pans the scale, as on the scale itself. */
+  touch-action: none;
 }
 
 .pictureStrip:not([data-horizontal]) {

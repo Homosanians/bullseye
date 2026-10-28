@@ -35,7 +35,15 @@ public static class CaseArchiveWriter
     /// <param name="cameraName">A camera's name from its id; the id itself for a camera that is gone.</param>
     /// <param name="time">Its clock stamps the export; its zone is the box's zone the README gives times in.</param>
     /// <exception cref="Media.MediaUnavailableException">The media core does not answer.</exception>
-    public static async Task WriteAsync(CaseRecord @case, IReadOnlyList<ClipRecord> clips, Func<string, string> cameraName, Func<string, bool> cameraExists, SegmentReader segments, TimeProvider time, int leftOut, Stream output, CancellationToken cancellation)
+    public static Task WriteAsync(CaseRecord @case, IReadOnlyList<ClipRecord> clips, Func<string, string> cameraName, Func<string, bool> cameraExists, SegmentReader segments, TimeProvider time, int leftOut, Stream output, CancellationToken cancellation) =>
+        WriteAsync(@case, clips, cameraName, cameraExists, segments, time, leftOut, output, forShare: false, cancellation);
+
+    /// <summary>
+    /// Writes the case's ZIP; with <paramref name="forShare"/>, as a share link's devices get it (Task 19): no camera id leaves.
+    /// Each clip's folder is named by its camera's label (<paramref name="cameraName"/>) and its number, which keeps two cameras
+    /// of one label apart, and <c>case.json</c> holds the fields of the shared case's answer only. Without it, the owner's archive.
+    /// </summary>
+    public static async Task WriteAsync(CaseRecord @case, IReadOnlyList<ClipRecord> clips, Func<string, string> cameraName, Func<string, bool> cameraExists, SegmentReader segments, TimeProvider time, int leftOut, Stream output, bool forShare, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(cameraExists);
         ArgumentNullException.ThrowIfNull(@case);
@@ -86,7 +94,7 @@ public static class CaseArchiveWriter
                         segments,
                         async (started, token) =>
                         {
-                            name = FileName(number, clip, started);
+                            name = forShare ? SharedFileName(number, cameraName(clip.CameraId), clip, started) : FileName(number, clip, started);
                             return await zip.BeginEntryAsync(name, started, token).ConfigureAwait(false);
                         },
                         cancellation).ConfigureAwait(false);
@@ -106,8 +114,8 @@ public static class CaseArchiveWriter
                 }
             }
 
-            await AddTextAsync(zip, "case.json", exported, ManifestJson(@case, ordered, written, cameraName, exported), cancellation).ConfigureAwait(false);
-            await AddTextAsync(zip, "README.txt", exported, Readme(@case, ordered, written, cameraName, exported, time.LocalTimeZone, leftOut), cancellation).ConfigureAwait(false);
+            await AddTextAsync(zip, "case.json", exported, (forShare ? SharedManifestJson(@case, ordered, written, cameraName, exported) : ManifestJson(@case, ordered, written, cameraName, exported)), cancellation).ConfigureAwait(false);
+            await AddTextAsync(zip, "README.txt", exported, Readme(@case, ordered, written, cameraName, exported, time.LocalTimeZone, leftOut, forShare), cancellation).ConfigureAwait(false);
             await zip.FinishAsync(cancellation).ConfigureAwait(false);
         }
         catch
@@ -127,6 +135,39 @@ public static class CaseArchiveWriter
     /// </summary>
     internal static string FileName(int number, ClipRecord clip, DateTimeOffset start) =>
         string.Create(CultureInfo.InvariantCulture, $"clips/{number:00}-{clip.CameraId}/{start.UtcDateTime:yyyyMMdd-HHmmss}Z-{clip.Stream}.mp4");
+
+    /// <summary>
+    /// The path of a clip's file in a shared archive: <c>clips/&lt;nn&gt;-&lt;camera label&gt;/&lt;yyyyMMdd-HHmmss&gt;Z-&lt;stream&gt;.mp4</c>.
+    /// The label keeps its letters and digits, spaces included; anything a path or a file system would read otherwise becomes a dash.
+    /// </summary>
+    internal static string SharedFileName(int number, string label, ClipRecord clip, DateTimeOffset start) =>
+        string.Create(CultureInfo.InvariantCulture, $"clips/{number:00}-{Label(label)}/{start.UtcDateTime:yyyyMMdd-HHmmss}Z-{clip.Stream}.mp4");
+
+    /// <summary>A camera label as one path segment: at most 60 characters, no separator, dot run or control character; "camera" when nothing is left.</summary>
+    internal static string Label(string label)
+    {
+        var text = new StringBuilder();
+        foreach (char letter in label)
+        {
+            if (text.Length >= 60)
+            {
+                break;
+            }
+
+            bool plain = char.IsLetterOrDigit(letter) || letter is ' ' or '-' or '_' or '(' or ')';
+            if (plain)
+            {
+                text.Append(letter);
+            }
+            else if (text.Length > 0 && text[^1] != '-')
+            {
+                text.Append('-');
+            }
+        }
+
+        string result = text.ToString().Trim(' ', '-');
+        return result.Length == 0 ? "camera" : result;
+    }
 
     private static Task AddTextAsync(StoredZipWriter zip, string name, DateTimeOffset modified, string text, CancellationToken cancellation)
     {
@@ -157,7 +198,29 @@ public static class CaseArchiveWriter
         return JsonSerializer.Serialize(manifest, Json) + "\n";
     }
 
-    private static string Readme(CaseRecord @case, ClipRecord[] clips, List<string>[] files, Func<string, string> cameraName, DateTimeOffset exported, TimeZoneInfo zone, int leftOut)
+    /// <summary>The manifest of a shared archive: the fields of the shared case's answer, so no camera id, user name or address.</summary>
+    private static string SharedManifestJson(CaseRecord @case, ClipRecord[] clips, List<string>[] files, Func<string, string> cameraName, DateTimeOffset exported)
+    {
+        var manifest = new
+        {
+            title = @case.Title,
+            summary = @case.Summary,
+            exportedAt = Utc(exported),
+            clips = clips.Select((clip, index) => new
+            {
+                id = clip.Id,
+                cameraName = cameraName(clip.CameraId),
+                stream = clip.Stream,
+                start = Utc(clip.StartUtc),
+                end = Utc(clip.EndUtc),
+                note = clip.Note,
+                files = files[index],
+            }).ToArray(),
+        };
+        return JsonSerializer.Serialize(manifest, Json) + "\n";
+    }
+
+    private static string Readme(CaseRecord @case, ClipRecord[] clips, List<string>[] files, Func<string, string> cameraName, DateTimeOffset exported, TimeZoneInfo zone, int leftOut, bool forShare)
     {
         var text = new StringBuilder();
         text.Append("Case: ").Append(@case.Title).Append('\n');
@@ -170,7 +233,8 @@ public static class CaseArchiveWriter
         text.Append('\n').Append(CaseRules.RetentionCopy).Append('\n');
         if (leftOut > 0)
         {
-            text.Append('\n').Append(leftOut.ToString(CultureInfo.InvariantCulture)).Append(" clips were left out: you may not export their cameras.\n");
+            // A share's recipient is told only that some are left out, never whose scope left them out.
+            text.Append('\n').Append(leftOut.ToString(CultureInfo.InvariantCulture)).Append(forShare ? " clips of this case are left out of this share.\n" : " clips were left out: you may not export their cameras.\n");
         }
 
         for (int index = 0; index < clips.Length; index++)

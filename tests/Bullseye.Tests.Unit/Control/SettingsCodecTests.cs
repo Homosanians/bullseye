@@ -21,6 +21,7 @@ public class SettingsCodecTests
         [SettingPaths.PostRoll] = "10",
         [SettingPaths.CountedEvents] = """[{"source":"onvif_profile_m","kind":"person"},{"source":"server_motion"}]""",
         [SettingPaths.HoldWindow] = "600",
+        [SettingPaths.MaxEventDuration] = "900",
         [SettingPaths.RetentionTotalDays] = "14",
         [SettingPaths.RetentionTiered] = "true",
         [SettingPaths.RetentionHighQualityDays] = "7",

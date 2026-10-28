@@ -236,6 +236,26 @@ test('a new event over the stream appears at the top', async () => {
   expect(bodyRows(await eventsTable())).toHaveLength(count);
 });
 
+test('an event the longest-event limit ended says so, and one its camera ended does not', async () => {
+  const { sockets } = renderLogs();
+  await eventsTable();
+  await waitFor(() => {
+    expect(sockets).toHaveLength(1);
+  });
+  const socket = sockets[0] as FakeSocket;
+  act(() => socket.onopen?.());
+  const ended = new Date().toISOString();
+
+  socket.say(event('cut-1', { message: 'Gate: motion', end: ended, ended: 'cap' }));
+  const first = bodyRows(await eventsTable())[0] as HTMLElement;
+  expect(within(first).getByText('Ended by the limit')).toBeInTheDocument();
+
+  socket.say(event('plain-1', { message: 'Yard: motion', end: ended }));
+  const plain = bodyRows(await eventsTable())[0] as HTMLElement;
+  expect(plain).toHaveTextContent('Yard: motion');
+  expect(within(plain).queryByText('Ended by the limit')).not.toBeInTheDocument();
+});
+
 test('the stream reconnects after 4002, goes through the session flow on 4401, and closes on unmount', async () => {
   const lost = vi.fn();
   const stop = sessionLost.subscribe(lost);

@@ -7,6 +7,7 @@ import { StillImage } from '../../search/StillImage';
 import { useEventStill } from '../../search/useStill';
 import { durationWords } from '../search/searchWords';
 import type { ZoneClock } from '../zoneClock';
+import { nameOf, namesEach, type CameraNaming } from './cameraNaming';
 import styles from './eventPictures.module.css';
 
 const EDGE_PX = 8;
@@ -16,7 +17,7 @@ interface EventPreviewProps {
   id: string;
   /** The events of the mark, newest first: the picture is of the first; a fold says how many more. */
   events: readonly BoxEventModel[];
-  cameraName: string;
+  cameraName: CameraNaming;
   clock: ZoneClock;
   /** The mark it shows for: it sits beside it, wherever there is room. */
   anchor: HTMLElement;
@@ -82,6 +83,7 @@ function Preview({
   const endMs = first.end === null ? null : Date.parse(first.end);
   const more = events.length - 1;
   const time = clock.clock(startMs);
+  const name = nameOf(cameraName, first);
 
   return createPortal(
     <div
@@ -99,13 +101,17 @@ function Preview({
         type="button"
         tabIndex={-1}
         className={styles.previewPlay}
-        aria-label={`Play ${look.label} at ${time}`}
+        aria-label={
+          namesEach(cameraName)
+            ? `Play ${look.label} on ${name} at ${time}`
+            : `Play ${look.label} at ${time}`
+        }
         onClick={() => {
           onPlay(first);
         }}
       >
         <StillImage
-          cameraName={cameraName}
+          cameraName={name}
           time={time}
           still={still}
           words={(ms) => clock.clock(ms)}
@@ -115,6 +121,12 @@ function Preview({
           <EventGlyph look={look} /> {look.label}
           {more > 0 && <span className={styles.previewMore}> and {more} more</span>}
         </span>
+        {/* On the grid's timeline the marks are several cameras': the preview says whose. */}
+        {namesEach(cameraName) && (
+          <span className={styles.previewCamera} data-testid="preview-camera">
+            {name}
+          </span>
+        )}
         <span className={styles.previewTime}>
           <time dateTime={first.start}>{clock.full(startMs)}</time> ·{' '}
           {durationWords(startMs, endMs)}

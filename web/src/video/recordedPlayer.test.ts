@@ -992,6 +992,28 @@ test('the browser fetch asks for the rest of a growing file by range, and copes 
   await expect(fetchWhole('a.mp4', { signal })).rejects.toMatchObject({ status: 404 });
 });
 
+test('the recorded player passes extra headers to its fetch', async () => {
+  const fetchMock = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(new Response(new Uint8Array([1]), { status: 200 }))
+    .mockResolvedValueOnce(new Response(new Uint8Array([2]), { status: 206 }));
+  const signal = new AbortController().signal;
+  const headers = { 'X-Bullseye-Share': 'a-made-up-token' };
+
+  await fetchWhole('a.mp4', { signal, headers });
+  await fetchWhole('a.mp4', { signal, headers, from: 3 });
+
+  expect(fetchMock.mock.calls[0]?.[1]?.headers).toEqual({
+    Accept: 'video/mp4',
+    'X-Bullseye-Share': 'a-made-up-token',
+  });
+  expect(fetchMock.mock.calls[1]?.[1]?.headers).toEqual({
+    Accept: 'video/mp4',
+    'X-Bullseye-Share': 'a-made-up-token',
+    Range: 'bytes=3-',
+  });
+});
+
 const FRAME_SECONDS = 0.04;
 
 test('the read-ahead grows in proportion to the rate and keeps the 1x amount below it', () => {

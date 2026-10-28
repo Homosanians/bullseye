@@ -319,6 +319,20 @@ export const CATALOG: readonly CatalogEntry[] = [
     keywords: ['file length', 'chunk', 'fragment', 'file size', 'power loss'],
   },
   {
+    key: 'events.max_duration',
+    card: 'recording.events',
+    label: 'Longest event',
+    help: 'Some cameras never say an event has ended. An event still open after this long is ended here, and a new one starts only after the camera says it ended.',
+    keywords: [
+      'max duration',
+      'event length',
+      'stuck event',
+      'never ends',
+      'ongoing',
+      'time limit',
+    ],
+  },
+  {
     // One row per kind of the Event types tree (`events.record.<source>.<kind>`), labelled by its kind:
     // the tree's own box is Detect.
     key: 'events.record.*',
