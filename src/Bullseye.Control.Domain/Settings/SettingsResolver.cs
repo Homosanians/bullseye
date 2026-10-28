@@ -58,6 +58,7 @@ public static class SettingsResolver
             PostRoll = pass.Value(SettingCatalog.PostRoll, layer => layer.PostRoll, defaults.PostRoll),
             CountedEvents = pass.Reference(SettingCatalog.CountedEvents, layer => layer.CountedEvents, defaults.CountedEvents) ?? [],
             HoldWindow = pass.Value(SettingCatalog.HoldWindow, layer => layer.HoldWindow, defaults.HoldWindow),
+            MaxEventDuration = pass.Value(SettingCatalog.MaxEventDuration, layer => layer.MaxEventDuration, defaults.MaxEventDuration),
             RetentionTotalDays = pass.Value(SettingCatalog.RetentionTotalDays, layer => layer.RetentionTotalDays, defaults.RetentionTotalDays),
             RetentionTiered = pass.Value(SettingCatalog.RetentionTiered, layer => layer.RetentionTiered, defaults.RetentionTiered),
             RetentionHighQualityDays = pass.Value(SettingCatalog.RetentionHighQualityDays, layer => layer.RetentionHighQualityDays, defaults.RetentionHighQualityDays),

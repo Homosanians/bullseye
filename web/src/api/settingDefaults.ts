@@ -20,6 +20,7 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
     { source: 'onvif_profile_t', kind: 'tamper' },
   ],
   'events.hold_window': 600,
+  'events.max_duration': 600,
   'retention.total_days': 30,
   'retention.tiered': false,
   'retention.high_quality_days': 14,

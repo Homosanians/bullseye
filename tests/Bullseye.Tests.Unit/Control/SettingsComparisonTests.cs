@@ -16,6 +16,7 @@ public class SettingsComparisonTests
         [SettingPaths.PostRoll] = s => s with { PostRoll = TimeSpan.FromSeconds(42) },
         [SettingPaths.CountedEvents] = s => s with { CountedEvents = [new CountedEvent(EventSource.ServerMotion)] },
         [SettingPaths.HoldWindow] = s => s with { HoldWindow = TimeSpan.FromSeconds(42) },
+        [SettingPaths.MaxEventDuration] = s => s with { MaxEventDuration = TimeSpan.FromSeconds(420) },
         [SettingPaths.RetentionTotalDays] = s => s with { RetentionTotalDays = 45 },
         [SettingPaths.RetentionTiered] = s => s with { RetentionTiered = true },
         [SettingPaths.RetentionHighQualityDays] = s => s with { RetentionHighQualityDays = 3 },

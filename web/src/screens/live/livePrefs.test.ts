@@ -1,6 +1,9 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
+/** The grid timeline's marks of a fresh browser: Alerts, of every camera. */
+const ALERTS = { events: 'alerts', eventsHidden: [] };
+
 /** The module as a page load sees it: nothing held yet, so the browser's storage is read anew. */
 async function load() {
   vi.resetModules();
@@ -18,7 +21,7 @@ afterEach(() => {
 
 test('a fresh browser has auto columns and the grid', async () => {
   const { getLivePrefs } = await load();
-  expect(getLivePrefs()).toEqual({ columns: 'auto', list: false, thumbs: 'left' });
+  expect(getLivePrefs()).toEqual({ columns: 'auto', list: false, thumbs: 'left', ...ALERTS });
 });
 
 test('the choice survives a reload', async () => {
@@ -29,11 +32,11 @@ test('the choice survives a reload', async () => {
   expect(window.localStorage.getItem('bullseye.liveListMode')).toBe('1');
 
   const after = await load();
-  expect(after.getLivePrefs()).toEqual({ columns: 4, list: true, thumbs: 'left' });
+  expect(after.getLivePrefs()).toEqual({ columns: 4, list: true, thumbs: 'left', ...ALERTS });
 
   after.setLivePrefs({ columns: 'auto', list: false });
   const again = await load();
-  expect(again.getLivePrefs()).toEqual({ columns: 'auto', list: false, thumbs: 'left' });
+  expect(again.getLivePrefs()).toEqual({ columns: 'auto', list: false, thumbs: 'left', ...ALERTS });
 });
 
 test('the other cameras sit on the left until the browser keeps the bottom', async () => {
@@ -54,7 +57,7 @@ test('a stored value that is not a choice reads as auto', async () => {
   window.localStorage.setItem('bullseye.liveColumns', '9');
   window.localStorage.setItem('bullseye.liveListMode', 'yes');
   const { getLivePrefs } = await load();
-  expect(getLivePrefs()).toEqual({ columns: 'auto', list: false, thumbs: 'left' });
+  expect(getLivePrefs()).toEqual({ columns: 'auto', list: false, thumbs: 'left', ...ALERTS });
 });
 
 test('storage that refuses gives auto and grid and breaks nothing', async () => {
@@ -65,10 +68,10 @@ test('storage that refuses gives auto and grid and breaks nothing', async () => 
     throw new Error('blocked');
   });
   const { getLivePrefs, setLivePrefs, useLivePrefs } = await load();
-  expect(getLivePrefs()).toEqual({ columns: 'auto', list: false, thumbs: 'left' });
+  expect(getLivePrefs()).toEqual({ columns: 'auto', list: false, thumbs: 'left', ...ALERTS });
 
   const { result } = renderHook(() => useLivePrefs());
-  expect(result.current[0]).toEqual({ columns: 'auto', list: false, thumbs: 'left' });
+  expect(result.current[0]).toEqual({ columns: 'auto', list: false, thumbs: 'left', ...ALERTS });
   // The page still holds the choice for as long as it is open.
   act(() => {
     setLivePrefs({ columns: 2 });
@@ -124,4 +127,21 @@ test('a change in another tab of the browser is picked up', async () => {
     window.dispatchEvent(new StorageEvent('storage', { key: 'bullseye.liveColumns' }));
   });
   expect(result.current[0].columns).toBe(6);
+});
+
+test('the grid timeline marks alerts of every camera until the browser keeps another choice', async () => {
+  const before = await load();
+  expect(before.getLivePrefs()).toMatchObject({ events: 'alerts', eventsHidden: [] });
+  before.setLivePrefs({ events: 'off', eventsHidden: ['yard'] });
+  expect(window.localStorage.getItem('bullseye.liveTimelineEvents')).toBe('off');
+  expect(window.localStorage.getItem('bullseye.liveTimelineEventsHidden')).toBe('["yard"]');
+
+  const after = await load();
+  expect(after.getLivePrefs()).toMatchObject({ events: 'off', eventsHidden: ['yard'] });
+});
+
+test('a left-out list the browser cannot read leaves every camera in', async () => {
+  window.localStorage.setItem('bullseye.liveTimelineEventsHidden', '{not json');
+  const { getLivePrefs } = await load();
+  expect(getLivePrefs().eventsHidden).toEqual([]);
 });

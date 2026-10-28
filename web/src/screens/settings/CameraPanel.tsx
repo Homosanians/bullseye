@@ -21,6 +21,7 @@ import {
   LIVE_QUALITY_CHOICES,
   LIVE_QUALITY_INFO,
   RECORDING_PATHS,
+  LongestEventSetting,
   RecordingRows,
   RetentionRows,
   TIMESTAMPS_CHOICES,
@@ -200,6 +201,7 @@ export function CameraPanel({
                   <RecordingRows scope={scope} layer="camera" />
                 </SettingGroup>
                 <SettingGroup title="Events">
+                  <LongestEventSetting scope={scope} layer="camera" />
                   <EventTypeSettings scope={scope} layer="camera" />
                 </SettingGroup>
                 <SettingGroup title="Live view">

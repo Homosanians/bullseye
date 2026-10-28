@@ -1821,9 +1821,19 @@ a.cardStorage:hover {
   display: block;
 }
 
+/* The grid's scrub preview: the camera at the dragged moment, over every picture of the tile. */
+.tileScrubStill {
+  z-index: 2;
+}
+
 /* A frame held over a picture that is not live is dimmed like the picture (see .tileVideo above). */
 .tile:not([data-state='playing']) .stageHold {
   filter: brightness(0.35);
+}
+
+/* The scrub preview is the picture asked for: never dimmed while the tile seeks beneath it. */
+.tile .stageHold.tileScrubStill {
+  filter: none;
 }
 
 /*
@@ -2247,12 +2257,61 @@ a.cardStorage:hover {
   cursor: default;
 }
 
+/*
+ * The zoom slider between − and +: the track with its fill and thumb, and the
+ * span it shows ("1 h") after it. The whole row is the slider's target, 44 px high on touch.
+ */
+.scrollerZoomSlider {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  height: var(--size-chip);
+  border-radius: var(--radius-control);
+  cursor: pointer;
+  touch-action: none;
+}
+
+.scrollerZoomSlider:focus-visible {
+  outline: var(--border-width) solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
 .scrollerZoomTrack {
   position: relative;
   flex: 1;
   height: var(--size-slider-track);
   border-radius: var(--radius-round);
   background: var(--color-border);
+}
+
+.scrollerZoomThumb {
+  position: absolute;
+  top: 50%;
+  width: var(--size-slider-thumb);
+  height: var(--size-slider-thumb);
+  box-sizing: border-box;
+  border: var(--border-width) solid var(--color-border-control);
+  border-radius: var(--radius-round);
+  background: var(--color-text-on-accent);
+  box-shadow: var(--shadow-pill);
+  transform: translate(-50%, -50%);
+}
+
+.scrollerZoomLabel {
+  flex: none;
+  min-width: 4ch;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+@media (pointer: coarse) {
+  .scrollerZoomSlider {
+    height: var(--size-list-row);
+  }
 }
 
 .scrollerZoomFill {
@@ -2671,6 +2730,98 @@ a.cardStorage:hover {
   white-space: nowrap;
 }
 
+/*
+ * The playhead scrolled out of view: a compact pill in its colour, pinned at
+ * the edge it lies beyond, over the scale (never over the zoom or LIVE, which are outside it). It
+ * fades and slides in from that edge; under reduced motion it only fades.
+ */
+.scrollerPlayheadAway {
+  position: absolute;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-0-5);
+  height: var(--size-badge);
+  padding: 0 var(--space-1-5) 0 var(--space-1);
+  border: 0;
+  border-radius: var(--radius-round);
+  background: var(--color-accent-fill);
+  box-shadow: var(--shadow-pill);
+  color: var(--color-text-on-accent);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--size-badge);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+  animation: playhead-away-in var(--motion-playhead-away) ease-out;
+}
+
+.scrollerPlayheadAway:focus-visible {
+  outline: var(--border-width) solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.scrollerPlayheadAway[data-side='above'] {
+  --away-from: translate(-50%, -4px);
+
+  top: var(--space-1);
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.scrollerPlayheadAway[data-side='below'] {
+  --away-from: translate(-50%, 4px);
+
+  bottom: var(--space-1);
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.scrollerPlayheadAway[data-side='right'] {
+  --away-from: translate(4px, -50%);
+
+  top: 50%;
+  right: var(--space-1);
+  transform: translateY(-50%);
+}
+
+.scrollerPlayheadAway[data-side='left'] {
+  --away-from: translate(-4px, -50%);
+
+  top: 50%;
+  left: var(--space-1);
+  transform: translateY(-50%);
+}
+
+@keyframes playhead-away-in {
+  from {
+    opacity: 0;
+    transform: var(--away-from);
+  }
+}
+
+@media (pointer: coarse) {
+  /* The pill stays compact; its target is a finger's. */
+  .scrollerPlayheadAway::before {
+    position: absolute;
+    inset: calc((var(--size-badge) - var(--size-list-row)) / 2) 0;
+    content: '';
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scrollerPlayheadAway {
+    animation-name: playhead-away-fade;
+  }
+}
+
+@keyframes playhead-away-fade {
+  from {
+    opacity: 0;
+  }
+}
+
 /* --- Phones, and the one-camera view stacked --- */
 
 @media (max-width: 599px) {
@@ -2890,7 +3041,7 @@ a.cardStorage:hover {
     justify-self: center;
   }
 
-  .liveStagedPage .scrollerZoomTrack {
+  .liveStagedPage .scrollerZoomSlider {
     display: none;
   }
 
@@ -3257,14 +3408,43 @@ a.cardStorage:hover {
   grid-area: head;
 }
 
-/* Only the two buttons: the track between them is a picture of the level, which has no room here. */
+/*
+ * The zoom slider between the buttons takes the middle column, at least room for a track a
+ * finger can drag (`ZoomSlider`): the head row is the scale's width, 390 px on an upright phone.
+ */
 .scroller[data-horizontal] .scrollerZoom {
   grid-area: zoom;
-  justify-self: center;
+  justify-self: stretch;
+  min-width: 0;
 }
 
-.scroller[data-horizontal] .scrollerZoomTrack {
-  display: none;
+.scroller[data-horizontal] .scrollerZoomSlider {
+  min-width: calc(4 * var(--size-chip));
+}
+
+/*
+ * A phone held sideways keeps the grid's timeline a narrow column beside the pictures: no room
+ * for a track a finger can drag, so only − and + (no half-slider). The keys still zoom.
+ */
+@media (orientation: landscape) and (max-height: 500px) {
+  .scroller[data-horizontal] .scrollerZoom {
+    justify-self: center;
+  }
+
+  .scroller[data-horizontal] .scrollerZoomSlider {
+    display: none;
+  }
+}
+
+/* An upright phone has no room for it beside the date and LIVE: the zoom is a row of its own. */
+@media (max-width: 599px) and (orientation: portrait) {
+  .scroller[data-horizontal] {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'head live'
+      'zoom zoom'
+      'scale scale';
+  }
 }
 
 .scroller[data-horizontal] .scrollerJumps {
@@ -3819,6 +3999,249 @@ a.cardStorage:hover {
 .publicCard {
   width: 100%;
   max-width: 446px;
+}
+
+/* The shared case (`#/share/<token>`): one slim header, then the case. No rail, no top bar. */
+.sharedPage {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: var(--color-surface-page);
+}
+
+.sharedHeader {
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--space-2);
+  align-items: center;
+  height: var(--size-topbar);
+  padding: 0 var(--space-4);
+  border-bottom: var(--border-width) solid var(--color-border);
+  background: var(--color-surface-bar);
+}
+
+.sharedBrand {
+  color: var(--color-text-primary);
+  font-weight: var(--font-weight-bold);
+}
+
+.sharedKind {
+  padding-left: var(--space-2);
+  border-left: var(--border-width) solid var(--color-border-control);
+  color: var(--color-text-secondary);
+}
+
+.sharedMain {
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-4);
+}
+
+.sharedBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-group);
+}
+
+.sharedRefused {
+  max-width: 446px;
+}
+
+.sharedIntro {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-row);
+}
+
+.sharedTitle {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-lg);
+  overflow-wrap: anywhere;
+}
+
+.sharedSummary {
+  margin: 0;
+  color: var(--color-text-secondary);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.sharedExpiry {
+  margin: 0;
+  color: var(--color-text-tertiary-small);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}
+
+.sharedActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  margin-top: var(--space-2);
+}
+
+.sharedMessage {
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+
+.sharedMessage:empty {
+  display: none;
+}
+
+.sharedEmpty {
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+
+/* The player on the left, the clips on the right; stacked, player first, below the desktop. */
+.sharedColumns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--size-side-panel);
+  gap: var(--space-group);
+  align-items: start;
+}
+
+.sharedStage {
+  min-width: 0;
+}
+
+/* The picture, the scrubber, the play bar and its words are one group, --space-row apart. */
+.sharedPlayer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-row);
+  min-width: 0;
+}
+
+/*
+ * The scrubber keeps its --size-touch box for a finger, but its thin track sits on the picture's
+ * bottom edge with no gap (the box overlaps the picture by the empty half above the track), and
+ * the play bar is --space-row under the track. The track is 2 * --space-1 high, centred in the box.
+ */
+.sharedScrub {
+  margin-top: calc(var(--space-1) - var(--size-touch) / 2 - var(--space-row));
+  margin-bottom: calc(var(--space-1) - var(--size-touch) / 2);
+}
+
+.sharedVideo {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius-control);
+  background: var(--color-surface-inverse);
+}
+
+.sharedBar {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  min-width: 0;
+}
+
+.sharedClock {
+  flex-shrink: 0;
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.sharedPlaying {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-tertiary-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sharedClips {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sharedClip {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-row);
+  box-sizing: border-box;
+  width: 100%;
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-page);
+  color: var(--color-text-secondary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sharedClip:hover {
+  background: var(--color-surface-hover);
+}
+
+.sharedClip:focus-visible {
+  outline: var(--border-width) solid var(--color-focus-ring);
+  outline-offset: var(--border-width);
+}
+
+.sharedClip[aria-current='true'] {
+  border-color: var(--color-accent);
+  background: var(--color-accent-subtle);
+}
+
+.sharedClipHead {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+}
+
+.sharedClipCamera {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  min-width: 0;
+  color: var(--color-text-primary);
+  font-weight: var(--font-weight-bold);
+  overflow-wrap: anywhere;
+}
+
+.sharedClipSpan {
+  flex-shrink: 0;
+  color: var(--color-text-tertiary-small);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}
+
+.sharedClipTime {
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.sharedClipNote {
+  padding: var(--space-2);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-control);
+  color: var(--color-text-primary);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 1023px) {
+  .sharedColumns {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .notFound {

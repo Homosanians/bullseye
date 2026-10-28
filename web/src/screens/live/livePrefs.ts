@@ -12,23 +12,61 @@ import { parseColumnsChoice, type ColumnsChoice } from './layout';
 const COLUMNS_KEY = 'bullseye.liveColumns';
 const LIST_KEY = 'bullseye.liveListMode';
 const THUMBS_KEY = 'bullseye.liveThumbs';
+const MARKS_KEY = 'bullseye.liveTimelineEvents';
+const MARKS_HIDDEN_KEY = 'bullseye.liveTimelineEventsHidden';
 
 /** Where the other cameras sit beside one camera shown large, on a wide screen. */
 export type ThumbsPlace = 'left' | 'bottom';
+
+/** What the grid's timeline marks: nothing, or the Alerts of its cameras. */
+export type TimelineEvents = 'off' | 'alerts';
 
 export interface LivePrefs {
   columns: ColumnsChoice;
   list: boolean;
   thumbs: ThumbsPlace;
+  /** The grid timeline's event marks. */
+  events: TimelineEvents;
+  /**
+   * The cameras whose marks the grid's timeline leaves out. Kept as the ones left out, so that
+   * a camera added later is shown (ticked) until it is cleared.
+   */
+  eventsHidden: readonly string[];
 }
 
-const KEYS: readonly string[] = [COLUMNS_KEY, LIST_KEY, THUMBS_KEY];
+const KEYS: readonly string[] = [COLUMNS_KEY, LIST_KEY, THUMBS_KEY, MARKS_KEY, MARKS_HIDDEN_KEY];
+
+const sameList = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((id, at) => id === b[at]);
 
 const same = (a: LivePrefs, b: LivePrefs) =>
-  a.columns === b.columns && a.list === b.list && a.thumbs === b.thumbs;
+  a.columns === b.columns &&
+  a.list === b.list &&
+  a.thumbs === b.thumbs &&
+  a.events === b.events &&
+  sameList(a.eventsHidden, b.eventsHidden);
 
-/** Auto, Grid and the others on the left: a fresh browser, and one whose storage refuses. */
-const DEFAULTS: LivePrefs = Object.freeze({ columns: 'auto', list: false, thumbs: 'left' });
+/** Auto, Grid, the others on the left and Alerts on the timeline: a fresh browser, and one whose storage refuses. */
+const DEFAULTS: LivePrefs = Object.freeze({
+  columns: 'auto',
+  list: false,
+  thumbs: 'left',
+  events: 'alerts',
+  eventsHidden: Object.freeze([]),
+});
+
+/** The left-out cameras as stored: a JSON list of ids; anything else is none. */
+function parseHidden(text: string | null): readonly string[] {
+  if (text === null) return DEFAULTS.eventsHidden;
+  try {
+    const value: unknown = JSON.parse(text);
+    return Array.isArray(value)
+      ? value.filter((id): id is string => typeof id === 'string')
+      : DEFAULTS.eventsHidden;
+  } catch {
+    return DEFAULTS.eventsHidden;
+  }
+}
 
 const listeners = new Set<() => void>();
 /**
@@ -48,6 +86,8 @@ function storedOrNull(): LivePrefs | null {
       columns: parseColumnsChoice(storage.getItem(COLUMNS_KEY)),
       list: storage.getItem(LIST_KEY) === '1',
       thumbs: storage.getItem(THUMBS_KEY) === 'bottom' ? 'bottom' : 'left',
+      events: storage.getItem(MARKS_KEY) === 'off' ? 'off' : 'alerts',
+      eventsHidden: parseHidden(storage.getItem(MARKS_HIDDEN_KEY)),
     };
   } catch {
     return null;
@@ -81,6 +121,10 @@ export function setLivePrefs(next: Partial<LivePrefs>): void {
     if (now.columns !== was.columns) window.localStorage.setItem(COLUMNS_KEY, String(now.columns));
     if (now.list !== was.list) window.localStorage.setItem(LIST_KEY, now.list ? '1' : '0');
     if (now.thumbs !== was.thumbs) window.localStorage.setItem(THUMBS_KEY, now.thumbs);
+    if (now.events !== was.events) window.localStorage.setItem(MARKS_KEY, now.events);
+    if (!sameList(now.eventsHidden, was.eventsHidden)) {
+      window.localStorage.setItem(MARKS_HIDDEN_KEY, JSON.stringify(now.eventsHidden));
+    }
     unkept = false;
   } catch {
     // Not kept past this page.

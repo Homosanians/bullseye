@@ -76,6 +76,15 @@ public static class CameraEventData
     /// </summary>
     public const string LastHeard = "lastHeard";
 
+    /// <summary>
+    /// Set when the box, not the camera, ended the event: <see cref="EndedByLimit"/> when it had been open for <c>events.max_duration</c> (its
+    /// end is then its start plus that). Absent for an event its camera ended.
+    /// </summary>
+    public const string Ended = "ended";
+
+    /// <summary>The value of <see cref="Ended"/> for an event ended by the longest-event limit.</summary>
+    public const string EndedByLimit = "cap";
+
     /// <summary>The event's time is the camera's own, corrected by its measured offset.</summary>
     public const string FromCamera = "camera";
 

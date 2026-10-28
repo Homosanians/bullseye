@@ -483,6 +483,9 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} events: {Count} events left open by an earlier run were ended")]
     public static partial void CameraEventsStaleEnded(ILogger logger, string camera, int count);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} events: a {Kind} event open for {Minutes} minutes was ended by the longest-event limit; a new one starts after the camera says it ended")]
+    public static partial void CameraEventCapped(ILogger logger, string camera, string kind, int minutes);
+
     // Task 22: the network page.
     [LoggerMessage(Level = LogLevel.Information, Message = "The connectivity check ran: {Failed} of {Total} targets did not answer")]
     public static partial void NetworkChecked(ILogger logger, int failed, int total);

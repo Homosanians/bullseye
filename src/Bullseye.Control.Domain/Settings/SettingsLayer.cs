@@ -39,6 +39,9 @@ public sealed record SettingsLayer
 
     public TimeSpan? HoldWindow { get; init; }
 
+    /// <summary><c>events.max_duration</c>: the longest a camera state event stays open before the box ends it.</summary>
+    public TimeSpan? MaxEventDuration { get; init; }
+
     /// <summary><c>retention.total_days</c>: how long anything recorded is kept.</summary>
     public int? RetentionTotalDays { get; init; }
 
@@ -221,6 +224,8 @@ public sealed record EffectiveSettings
 
     public required TimeSpan HoldWindow { get; init; }
 
+    public required TimeSpan MaxEventDuration { get; init; }
+
     public required int RetentionTotalDays { get; init; }
 
     public required bool RetentionTiered { get; init; }
@@ -370,6 +375,7 @@ public sealed record EffectiveSettings
         PostRoll = PostRoll,
         CountedEvents = CountedEvents,
         HoldWindow = HoldWindow,
+        MaxEventDuration = MaxEventDuration,
         RetentionTotalDays = RetentionTotalDays,
         RetentionTiered = RetentionTiered,
         RetentionHighQualityDays = RetentionHighQualityDays,
@@ -431,6 +437,7 @@ public sealed record EffectiveSettings
 /// <list type="bullet">
 /// <item>Silence timeouts, 20 s: the media host's own default, copied.</item>
 /// <item>Hold window, 10 minutes: the coordinator's ruling; the spec lists it as open.</item>
+/// <item>Longest camera event, 10 minutes: the owner's decision of 2026-10-28.</item>
 /// <item>Unknown faces, 14 days: the coordinator's ruling.</item>
 /// <item>Face recognition, off: a project decision, "off by default, switched on per camera".</item>
 /// <item>Jurisdiction, "none": no preset until one is picked.</item>
@@ -456,6 +463,7 @@ public static class BuiltInDefaults
             new CountedEvent(EventSource.OnvifProfileT, Events.CameraEventKinds.Tamper),
         ],
         HoldWindow = TimeSpan.FromMinutes(10),
+        MaxEventDuration = TimeSpan.FromMinutes(10),
         RetentionTotalDays = 30,
         RetentionTiered = false,
         RetentionHighQualityDays = 14,

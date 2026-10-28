@@ -78,6 +78,27 @@ public sealed class EventsApiTests
     }
 
     [Fact]
+    public void An_event_the_longest_event_limit_ended_says_so_and_any_other_leaves_it_out()
+    {
+        var start = new DateTimeOffset(2026, 10, 28, 12, 0, 0, TimeSpan.Zero);
+        var cut = new BoxEvent(
+            "e1",
+            CameraEventSources.ProfileT,
+            CameraEventKinds.Motion,
+            "gate",
+            EventSeverity.Info,
+            start,
+            start.AddMinutes(10),
+            "Gate: motion",
+            new Dictionary<string, string> { [CameraEventData.Ended] = CameraEventData.EndedByLimit });
+        BoxEvent plain = cut with { Data = new Dictionary<string, string>() };
+
+        Assert.Equal("cap", EventsApi.Model(cut).Ended);
+        Assert.Null(EventsApi.Model(plain).Ended);
+        Assert.DoesNotContain("ended", JsonSerializer.Serialize(EventsApi.Model(plain)), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task A_camera_scoped_user_sees_only_events_of_their_cameras()
     {
         await using ControlHostFixture host = await SignedInAsync(ViewOnlyOfGate);

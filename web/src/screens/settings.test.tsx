@@ -349,6 +349,26 @@ test('edits in several sections are one save: the bar counts them all and sends 
   expect(within(await retention()).getByRole('spinbutton', { name: DAYS })).toHaveValue(21);
 });
 
+test('the longest event shows minutes and saves seconds', async () => {
+  const user = userEvent.setup();
+  const { calls } = renderSettings();
+  go('#/settings/recording');
+  const form = await recording();
+  const field = within(form).getByRole('spinbutton', { name: 'Longest event' });
+  expect(field).toHaveValue(10);
+
+  await type(user, form, 'Longest event', '30');
+  await save(user);
+
+  await screen.findByText('Settings saved');
+  expect(patches(calls)).toEqual([
+    'PATCH api/v1/settings {"values":{"events.max_duration":1800},"revision":1}',
+  ]);
+  expect(within(await recording()).getByRole('spinbutton', { name: 'Longest event' })).toHaveValue(
+    30,
+  );
+});
+
 test('Discard drops every unsaved change of the layer', async () => {
   const user = userEvent.setup();
   const { calls } = renderSettings();

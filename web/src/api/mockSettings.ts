@@ -160,6 +160,15 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     check: seconds(0, 86_400),
   },
   {
+    path: 'events.max_duration',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['events.max_duration'] ?? null,
+    unit: 'seconds',
+    description:
+      "The longest a camera event stays open; the camera's own end time is used when it comes earlier.",
+    check: seconds(60, 7200),
+  },
+  {
     path: 'retention.total_days',
     levels: BOTH,
     fallback: SETTING_DEFAULTS['retention.total_days'] ?? null,

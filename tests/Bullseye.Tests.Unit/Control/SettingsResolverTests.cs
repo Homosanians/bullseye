@@ -44,6 +44,7 @@ public class SettingsResolverTests
         new(SettingCatalog.PostRoll, (l, n) => l with { PostRoll = Seconds(30 + n) }, s => s.PostRoll, n => Seconds(30 + n)),
         new(SettingCatalog.CountedEvents, (l, n) => l with { CountedEvents = Counted(n) }, s => string.Join(',', s.CountedEvents), n => string.Join<CountedEvent>(',', Counted(n))),
         new(SettingCatalog.HoldWindow, (l, n) => l with { HoldWindow = Seconds(100 + n) }, s => s.HoldWindow, n => Seconds(100 + n)),
+        new(SettingCatalog.MaxEventDuration, (l, n) => l with { MaxEventDuration = Seconds(300 + n) }, s => s.MaxEventDuration, n => Seconds(300 + n)),
         new(SettingCatalog.RetentionTotalDays, (l, n) => l with { RetentionTotalDays = 40 + n }, s => s.RetentionTotalDays, n => 40 + n),
         new(SettingCatalog.RetentionTiered, (l, n) => l with { RetentionTiered = n != 2 }, s => s.RetentionTiered, n => n != 2),
         new(SettingCatalog.RetentionHighQualityDays, (l, n) => l with { RetentionHighQualityDays = 5 + n }, s => s.RetentionHighQualityDays, n => 5 + n),
@@ -184,6 +185,7 @@ public class SettingsResolverTests
 
         // Coordinator rulings.
         Assert.Equal(TimeSpan.FromMinutes(10), d.HoldWindow);
+        Assert.Equal(TimeSpan.FromMinutes(10), d.MaxEventDuration);
         Assert.Equal(UnknownFaceRetention.OfDays(14), d.UnknownFaceRetention);
         Assert.Equal("none", d.Jurisdiction);
 

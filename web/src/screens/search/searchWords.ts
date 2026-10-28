@@ -109,6 +109,11 @@ export function shortNoPlay(access: ResultAccess): string | null {
   return null;
 }
 
+/** How an event ended, when the box and not its camera ended it (`events.max_duration`); null otherwise. */
+export function endedWords(event: { ended?: string }): string | null {
+  return event.ended === 'cap' ? 'Ended by the limit' : null;
+}
+
 /** `45 s`, `2 min 5 s`, `1 h 3 min`; "Ongoing" (as Logs and the timeline say it) for an event that has not ended. */
 export function durationWords(startMs: number, endMs: number | null): string {
   if (endMs === null) return 'Ongoing';

@@ -13,6 +13,7 @@ import { createPortal } from 'react-dom';
 import { PHONE_LANDSCAPE_QUERY, PHONE_QUERY, STACKED_QUERY } from '../breakpoints';
 import { BottomSheet } from '../components/BottomSheet';
 import { Button } from '../components/Button';
+import { CameraFilterGroup, type CameraFilterCamera } from '../components/FilterColumn';
 import { Group, Groups, Section } from '../components/Grouping';
 import { Icon } from '../components/Icon';
 import { InfoTip } from '../components/InfoTip';
@@ -239,6 +240,52 @@ function ThumbsRow() {
   );
 }
 
+const TIMELINE_EVENTS_CHOICES = [
+  { value: 'off', label: 'Off' },
+  { value: 'alerts', label: 'Alerts' },
+];
+
+/**
+ * What the grid's timeline marks: nothing, or the Alerts of its cameras (the
+ * event types each camera counts), and of which cameras. A choice of this browser. The camera
+ * tree is the shared one, ticked is shown; the browser keeps the cameras left out, so a camera
+ * added later is marked until it is cleared. The one-camera timeline always marks its camera.
+ */
+function TimelineEventsRow({ cameras }: { cameras: readonly CameraFilterCamera[] }) {
+  const [prefs, setPrefs] = useLivePrefs();
+  const all = cameras.map((camera) => camera.id);
+  const hidden = new Set(prefs.eventsHidden);
+  const shown = all.filter((id) => !hidden.has(id));
+  return (
+    <Row
+      label="Timeline events"
+      info="Marks the Alerts of the cameras on the grid's timeline: the event types each camera counts as an Alert (Settings › Recording › Event types). The timeline of one camera always shows all its detections."
+    >
+      <SegmentedControl
+        label="Timeline events"
+        variant="track"
+        fill
+        options={TIMELINE_EVENTS_CHOICES}
+        value={prefs.events}
+        onChange={(next) => {
+          setPrefs({ events: next === 'off' ? 'off' : 'alerts' });
+        }}
+      />
+      {prefs.events === 'alerts' && cameras.length > 1 && (
+        <CameraFilterGroup
+          cameras={cameras}
+          chosen={shown.length === all.length ? [] : shown}
+          none={shown.length === 0 && all.length > 0}
+          onChange={({ chosen, none }) => {
+            const ticked = none ? [] : chosen.length === 0 ? all : chosen;
+            setPrefs({ eventsHidden: all.filter((id) => !ticked.includes(id)) });
+          }}
+        />
+      )}
+    </Row>
+  );
+}
+
 /** A choice of a few as a column of rows the height of a finger: the touch form of a segmented control. */
 function RadioGroupList({
   label,
@@ -289,6 +336,8 @@ interface BodyProps {
   columns: { list: boolean; phone: boolean; auto: number; most: number };
   /** Whether "Other cameras" has a say here: the one-camera view lies side by side. */
   thumbs: boolean;
+  /** The grid's cameras, for "Timeline events": absent where the grid's timeline is not shown. */
+  timelineCameras?: readonly CameraFilterCamera[];
   onMakeView?: () => void;
 }
 
@@ -305,6 +354,7 @@ function Body({
   bodyRef,
   columns,
   thumbs,
+  timelineCameras,
   onMakeView,
 }: BodyProps) {
   return (
@@ -312,6 +362,7 @@ function Body({
       <Section title="This browser">
         <ColumnsRow {...columns} />
         {thumbs && <ThumbsRow />}
+        {timelineCameras && <TimelineEventsRow cameras={timelineCameras} />}
         <KeepSubOpenRow />
       </Section>
       <Section title="For everyone">
@@ -505,6 +556,8 @@ export interface ViewOptionsProps {
   mostColumns?: number;
   /** Opens New view: "Need an exact wall? Make a view". The link is hidden without it. */
   onMakeView?: () => void;
+  /** The grid's cameras, for "Timeline events" (the grid's timeline); absent elsewhere. */
+  timelineCameras?: readonly CameraFilterCamera[];
 }
 
 /**
@@ -523,6 +576,7 @@ export function ViewOptions({
   autoColumns,
   mostColumns,
   onMakeView,
+  timelineCameras,
 }: ViewOptionsProps) {
   const [open, setOpen] = useState(false);
   /** Where the button was when it was pressed: the popover opens under it. */
@@ -562,6 +616,7 @@ export function ViewOptions({
       bodyRef={bodyRef}
       columns={{ list: sheet || coarse, phone, auto: now.auto, most: now.most }}
       thumbs={!sheet && !sideways}
+      {...(timelineCameras ? { timelineCameras } : {})}
       onMakeView={
         onMakeView &&
         (() => {

@@ -22,6 +22,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  window.localStorage.clear();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   Reflect.deleteProperty(HTMLElement.prototype, 'clientHeight');
@@ -756,4 +757,56 @@ test('The_popover_of_a_camera_in_sync_says_nothing_of_its_clock', async () => {
 test('The_lead_in_is_a_few_seconds_and_the_same_as_search_plays_with', () => {
   expect(EVENT_LEAD_IN_MS).toBe(PREROLL_MS);
   expect(EVENT_LEAD_IN_MS).toBeLessThanOrEqual(5_000);
+});
+
+/** The strip of event pictures, opened (the browser remembers it open from a test before). */
+async function openStrip() {
+  const show = screen.queryByRole('button', { name: 'Show event pictures' });
+  if (show) fireEvent.click(show);
+  return screen.findByTestId('event-strip');
+}
+
+test('The_wheel_over_the_picture_strip_pans_and_with_Ctrl_zooms_like_the_scale', async () => {
+  scroller();
+  await motionMark();
+  const pictures = await openStrip();
+  rects();
+  const before = topOf();
+  // The wheel over the pictures is the scale's, not the page's.
+  expect(fireEvent.wheel(pictures, { deltaY: 100 })).toBe(false);
+  expect(topOf()).toBeLessThan(before);
+  const span = spanOf();
+  fireEvent.wheel(pictures, { deltaY: -100, ctrlKey: true, clientY: y(30) });
+  expect(spanOf()).toBeLessThan(span);
+});
+
+test('A_drag_over_the_picture_strip_pans_the_scale_and_plays_no_picture', async () => {
+  const { onPlayAt } = scroller();
+  await motionMark();
+  await openStrip();
+  const [thumb] = await screen.findAllByTestId('event-thumb');
+  if (!thumb) throw new Error('no picture');
+  rects();
+  const before = topOf();
+  const touch = { pointerId: 1, pointerType: 'touch', clientX: 140 };
+  fireEvent.pointerDown(thumb, { ...touch, clientY: y(10) });
+  fireEvent.pointerMove(thumb, { ...touch, clientY: y(0) });
+  expect(topOf()).toBe(before - 10 * MINUTE);
+  fireEvent.pointerUp(thumb, { ...touch, clientY: y(0) });
+  fireEvent.click(thumb, { detail: 1 });
+  expect(onPlayAt).not.toHaveBeenCalled();
+});
+
+test('A_click_on_a_picture_of_the_strip_still_plays_its_event', async () => {
+  const { onPlayAt } = scroller();
+  await motionMark();
+  await openStrip();
+  const [thumb] = await screen.findAllByTestId('event-thumb');
+  if (!thumb) throw new Error('no picture');
+  rects();
+  const mouse = { pointerId: 1, pointerType: 'mouse', button: 0, clientX: 140, clientY: y(10) };
+  fireEvent.pointerDown(thumb, mouse);
+  fireEvent.pointerUp(thumb, mouse);
+  fireEvent.click(thumb, { detail: 1 });
+  expect(onPlayAt).toHaveBeenCalledTimes(1);
 });
