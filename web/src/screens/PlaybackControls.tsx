@@ -236,6 +236,144 @@ export function PlaybackControls({
     );
   };
 
+  const speedButton = (
+    <StageMenuButton
+      label={`Playback speed, ${speedText(playback.speed)} (hold or press Up for speeds)`}
+      title={`Playback speed ${speedText(playback.speed)}, click for ${speedText(playback.speed === 1 ? lastSpeed : 1)} ([ slower, ] faster)`}
+      menuLabel="Playback speed"
+      options={SPEEDS.map((each) => ({ value: String(each), label: speedText(each) }))}
+      value={String(playback.speed)}
+      onPress={() => {
+        // A click toggles between normal speed and the last other one.
+        setSpeed(playback.speed === 1 ? lastSpeed : 1);
+      }}
+      onChoose={(picked) => {
+        setSpeed(Number(picked));
+      }}
+    >
+      {speedText(playback.speed)}
+    </StageMenuButton>
+  );
+  // Where there is no picture to pause the place stays, so that the buttons after it never move.
+  const playButton = picture ? (
+    <button
+      type="button"
+      className={styles.stageButton}
+      aria-label={paused ? 'Play' : 'Pause'}
+      title={paused ? 'Play (Space)' : 'Pause (Space)'}
+      onClick={playback.togglePause}
+    >
+      <Icon icon={paused ? Play : Pause} />
+    </button>
+  ) : (
+    <span className={styles.stageButton} aria-hidden="true" />
+  );
+  const fullButton = fullscreen && (
+    <button
+      type="button"
+      className={styles.stageButton}
+      aria-label={full ? 'Leave full screen' : 'Full screen'}
+      title={full ? 'Leave full screen' : 'Full screen'}
+      onClick={toggleFull}
+    >
+      <Icon icon={full ? Minimize : Maximize} />
+    </button>
+  );
+  /** Clip, then "Add to case": the first of the end group (the first of the tray of "⋯" on a phone). */
+  const caseButtons = (
+    <>
+      {clips !== null && (
+        <button
+          type="button"
+          className={`${styles.stageButton} ${clipStyles.entry}`}
+          aria-label="Clip"
+          title="Select a clip on the timeline (I, O)"
+          aria-pressed={clips.range !== null}
+          disabled={at === null && clips.range === null}
+          onClick={() => {
+            if (clips.range !== null) clips.cancel();
+            else if (at !== null) clips.enter(at);
+          }}
+        >
+          <Icon icon={Scissors} />
+        </button>
+      )}
+      {caseCamera !== undefined && (
+        <AddToCaseButton
+          cameraId={caseCamera}
+          cameraName={name}
+          playheadMs={at}
+          stream={playback.role}
+          className={styles.stageButton}
+          onSelect={
+            clips !== null
+              ? () => {
+                  // With a range on the scale, the range goes to a case; else a range begins.
+                  if (clips.range !== null) clips.ask();
+                  else if (at !== null) clips.enter(at);
+                }
+              : undefined
+          }
+        />
+      )}
+    </>
+  );
+  const zoomControl = zoom && <ZoomControl name={name} store={zoom} announce={announce} />;
+  const qualityControl = streams.includes('main') && streams.includes('sub') && (
+    <SegmentedControl
+      label="Picture quality"
+      variant="track"
+      options={[
+        {
+          value: 'sub',
+          label: (
+            <span title={lowHere ? undefined : ONLY_HIGH_HERE} data-only={lowHere ? undefined : ''}>
+              LQ
+            </span>
+          ),
+          ariaLabel: lowHere
+            ? 'Low quality (sub stream)'
+            : `Low quality (sub stream), ${ONLY_HIGH_HERE.toLowerCase()}`,
+          disabled: !lowHere,
+        },
+        {
+          value: 'main',
+          label: (
+            <span
+              title={highHere ? undefined : ONLY_LOW_HERE}
+              data-only={highHere ? undefined : ''}
+            >
+              HQ
+            </span>
+          ),
+          ariaLabel: highHere
+            ? 'High quality (main stream)'
+            : `High quality (main stream), ${ONLY_LOW_HERE.toLowerCase()}`,
+          disabled: !highHere,
+        },
+      ]}
+      value={playback.role}
+      onChange={onQuality}
+    />
+  );
+  const time = (
+    <span className={styles.stageTime}>
+      {/* The widest the time can be is held in hidden text under it (CSS), so it never grows. */}
+      <span className={styles.stageClock} data-widest="00:00:00 MM">
+        {at !== null && <time dateTime={new Date(at).toISOString()}>{clock.clock(at)}</time>}
+      </span>
+      <span className={styles.stagePaused} data-widest="Paused">
+        {paused ? <span>Paused</span> : null}
+      </span>
+    </span>
+  );
+  /**
+   * One camera on a phone held upright: its actions on the name row under the
+   * picture (zoom and "⋯", with the speed, clip, case, stats, help and LQ/HQ in its tray), and one
+   * row of controls: back a step, play/pause, forward a step and full screen, never in "⋯".
+   */
+  const phoneStage = compact && caseCamera !== undefined;
+
   return (
     <>
       {clips !== null && caseCamera !== undefined && clips.range !== null && (
@@ -257,159 +395,64 @@ export function PlaybackControls({
           }}
         />
       )}
-      <div
-        className={styles.stageBar}
-        role="toolbar"
-        aria-label={`Controls of ${name}`}
-        data-overlay=""
-      >
-        <span className={styles.stageTime}>
-          {/* The widest the time can be is held in hidden text under it (CSS), so it never grows. */}
-          <span className={styles.stageClock} data-widest="00:00:00 MM">
-            {at !== null && <time dateTime={new Date(at).toISOString()}>{clock.clock(at)}</time>}
-          </span>
-          <span className={styles.stagePaused} data-widest="Paused">
-            {paused ? <span>Paused</span> : null}
-          </span>
-        </span>
-        {/* Where there is no picture to pause the place stays, so that the buttons after it never move. */}
-        {picture ? (
-          <button
-            type="button"
-            className={styles.stageButton}
-            aria-label={paused ? 'Play' : 'Pause'}
-            title={paused ? 'Play (Space)' : 'Pause (Space)'}
-            onClick={playback.togglePause}
+      {phoneStage ? (
+        <>
+          <div
+            className={styles.stageBar}
+            role="toolbar"
+            aria-label={`Controls of ${name}`}
+            data-overlay=""
           >
-            <Icon icon={paused ? Play : Pause} />
-          </button>
-        ) : (
-          <span className={styles.stageButton} aria-hidden="true" />
-        )}
-        {stepButton('back')}
-        {stepButton('forward')}
-        <StageMenuButton
-          label={`Playback speed, ${speedText(playback.speed)} (hold or press Up for speeds)`}
-          title={`Playback speed ${speedText(playback.speed)}, click for ${speedText(playback.speed === 1 ? lastSpeed : 1)} ([ slower, ] faster)`}
-          menuLabel="Playback speed"
-          options={SPEEDS.map((each) => ({ value: String(each), label: speedText(each) }))}
-          value={String(playback.speed)}
-          onPress={() => {
-            // A click toggles between normal speed and the last other one.
-            setSpeed(playback.speed === 1 ? lastSpeed : 1);
-          }}
-          onChoose={(picked) => {
-            setSpeed(Number(picked));
-          }}
+            <div className={styles.stageActions}>
+              {zoomControl}
+              <StageOverflow menuSlot>
+                {caseButtons}
+                {speedButton}
+                {zoom !== undefined && <StatsButton mode="playback" />}
+                <ShortcutsHelp mode="playback" />
+                {qualityControl}
+              </StageOverflow>
+            </div>
+            <span className="sr-only">{time}</span>
+            {stepButton('back')}
+            {playButton}
+            {stepButton('forward')}
+            {fullButton}
+          </div>
+        </>
+      ) : (
+        <div
+          className={styles.stageBar}
+          role="toolbar"
+          aria-label={`Controls of ${name}`}
+          data-overlay=""
         >
-          {speedText(playback.speed)}
-        </StageMenuButton>
-        {liveButton && onLive && (
-          <button
-            type="button"
-            className={styles.stageLive}
-            title="Back to live (L)"
-            onClick={onLive}
-          >
-            Back to live
-          </button>
-        )}
-        <StageOverflow>
-          {/*
-           * Clip, then "Add to case": the first of the end group (the first of the tray of "⋯" on a
-           * phone held upright, where the bar is one row).
-           */}
-          {clips !== null && (
+          {time}
+          {playButton}
+          {stepButton('back')}
+          {stepButton('forward')}
+          {speedButton}
+          {liveButton && onLive && (
             <button
               type="button"
-              className={`${styles.stageButton} ${clipStyles.entry}`}
-              aria-label="Clip"
-              title="Select a clip on the timeline (I, O)"
-              aria-pressed={clips.range !== null}
-              disabled={at === null && clips.range === null}
-              onClick={() => {
-                if (clips.range !== null) clips.cancel();
-                else if (at !== null) clips.enter(at);
-              }}
+              className={styles.stageLive}
+              title="Back to live (L)"
+              onClick={onLive}
             >
-              <Icon icon={Scissors} />
+              Back to live
             </button>
           )}
-          {caseCamera !== undefined && (
-            <AddToCaseButton
-              cameraId={caseCamera}
-              cameraName={name}
-              playheadMs={at}
-              stream={playback.role}
-              className={styles.stageButton}
-              onSelect={
-                clips !== null
-                  ? () => {
-                      // With a range on the scale, the range goes to a case; else a range begins.
-                      if (clips.range !== null) clips.ask();
-                      else if (at !== null) clips.enter(at);
-                    }
-                  : undefined
-              }
-            />
-          )}
-          {zoom !== undefined && <StatsButton mode="playback" />}
-          <ShortcutsHelp mode="playback" />
-          {zoom && <ZoomControl name={name} store={zoom} announce={announce} />}
-          {streams.includes('main') && streams.includes('sub') && (
-            <SegmentedControl
-              label="Picture quality"
-              variant="track"
-              options={[
-                {
-                  value: 'sub',
-                  label: (
-                    <span
-                      title={lowHere ? undefined : ONLY_HIGH_HERE}
-                      data-only={lowHere ? undefined : ''}
-                    >
-                      LQ
-                    </span>
-                  ),
-                  ariaLabel: lowHere
-                    ? 'Low quality (sub stream)'
-                    : `Low quality (sub stream), ${ONLY_HIGH_HERE.toLowerCase()}`,
-                  disabled: !lowHere,
-                },
-                {
-                  value: 'main',
-                  label: (
-                    <span
-                      title={highHere ? undefined : ONLY_LOW_HERE}
-                      data-only={highHere ? undefined : ''}
-                    >
-                      HQ
-                    </span>
-                  ),
-                  ariaLabel: highHere
-                    ? 'High quality (main stream)'
-                    : `High quality (main stream), ${ONLY_LOW_HERE.toLowerCase()}`,
-                  disabled: !highHere,
-                },
-              ]}
-              value={playback.role}
-              onChange={onQuality}
-            />
-          )}
-          {/* A phone held upright turns sideways for full screen: no button in its tray. */}
-          {fullscreen && !compact && (
-            <button
-              type="button"
-              className={styles.stageButton}
-              aria-label={full ? 'Leave full screen' : 'Full screen'}
-              title={full ? 'Leave full screen' : 'Full screen'}
-              onClick={toggleFull}
-            >
-              <Icon icon={full ? Minimize : Maximize} />
-            </button>
-          )}
-        </StageOverflow>
-      </div>
+          <StageOverflow>
+            {caseButtons}
+            {zoom !== undefined && <StatsButton mode="playback" />}
+            <ShortcutsHelp mode="playback" />
+            {zoomControl}
+            {qualityControl}
+            {/* A phone held upright has its full screen button on one camera's row; the grid's has none. */}
+            {!compact && fullButton}
+          </StageOverflow>
+        </div>
+      )}
     </>
   );
 }

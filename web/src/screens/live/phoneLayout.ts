@@ -29,6 +29,17 @@ export interface LiveLayout {
   picturesByDefault: boolean;
   /** Over the grid of a phone held upright: today's Alert counts and the strip of recent Alerts. */
   alerts: boolean;
+  /**
+   * The one-camera view's strip of the other cameras: on a phone held upright it is left out (owner,
+   * 2026-10-28), the picture alone on top; elsewhere it is where the layout puts it.
+   */
+  stageStrip: boolean;
+  /**
+   * The standing scroller of a phone held upright: LIVE at the top, a zoom button at the top right,
+   * the date as a chip at the bottom left and a round Live button at the bottom right, the event
+   * filter in the bar's "⋯".
+   */
+  phoneScroller: boolean;
 }
 
 export function liveLayout({ phoneUpright, stacked, landscape }: LiveLayoutInput): LiveLayout {
@@ -39,5 +50,7 @@ export function liveLayout({ phoneUpright, stacked, landscape }: LiveLayoutInput
     gridScroller: upright ? 'hidden' : stacked || landscape ? 'row' : 'column',
     picturesByDefault: upright,
     alerts: upright,
+    stageStrip: !upright,
+    phoneScroller: upright,
   };
 }

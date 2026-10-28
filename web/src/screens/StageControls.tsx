@@ -17,6 +17,7 @@ import type { PtzControl } from './ptz/usePtz';
 import { useFullscreen } from './useFullscreen';
 import { useNow } from './useNow';
 import { useZoneClock } from './useZoneClock';
+import { DEFAULT_STEP, readStep, stepOf } from './stepping';
 import { ZoomControl } from './ZoomControl';
 
 export interface StageQuality {
@@ -61,6 +62,11 @@ export interface StageControlsProps {
   ptz?: StagePtz;
   /** Says a change in the grid's polite region. */
   announce?: (text: string) => void;
+  /**
+   * A phone held upright: a step back from live plays the recording that far back (the scroller's
+   * own pick). Without it the step is not offered.
+   */
+  seekBack?: (stepMs: number) => void;
 }
 
 /**
@@ -121,6 +127,7 @@ export function StageControls({
   quality,
   ptz,
   announce,
+  seekBack,
 }: StageControlsProps) {
   const clock = useZoneClock();
   const now = useNow();
@@ -186,6 +193,101 @@ export function StageControls({
     </button>
   );
 
+  if (compact) {
+    // A phone held upright: the camera's actions on the name row under the
+    // picture (PTZ, zoom, "⋯"), and one row of controls under it: back a step into Playback,
+    // play/pause, forward (nothing is later than live) and full screen, which is never in "⋯".
+    const step = stepOf(readStep('back'));
+    const stepMs = step.ms ?? stepOf(DEFAULT_STEP).ms ?? 0;
+    const stepWords = step.ms === null ? stepOf(DEFAULT_STEP) : step;
+    return (
+      <>
+        <div
+          className={styles.stageBar}
+          role="toolbar"
+          aria-label={`Controls of ${name}`}
+          data-overlay=""
+        >
+          <div className={styles.stageActions}>
+            {ptzToggle}
+            <ZoomControl
+              name={name}
+              store={zoom}
+              announce={announce}
+              digital={ptz?.lens === true}
+            />
+            <StageOverflow menuSlot>
+              {ptzBar}
+              <StatsButton mode="live" />
+              <ShortcutsHelp mode="live" />
+              {quality && (
+                <SegmentedControl
+                  label="Picture quality"
+                  variant="track"
+                  options={[
+                    { value: 'sub', label: 'LQ', ariaLabel: 'Low quality (sub stream)' },
+                    { value: 'main', label: 'HQ', ariaLabel: 'High quality (main stream)' },
+                  ]}
+                  value={quality.value}
+                  onChange={quality.onChange}
+                />
+              )}
+            </StageOverflow>
+          </div>
+          <span className={`${styles.stageTime} sr-only`}>
+            <time dateTime={new Date(time).toISOString()}>{clock.clock(time)}</time>
+            {paused && <span>Paused</span>}
+          </span>
+          <button
+            type="button"
+            className={styles.stageStep}
+            aria-label={`Back ${stepWords.spoken}`}
+            title={`Back ${stepWords.label}`}
+            disabled={!seekBack}
+            onClick={() => {
+              seekBack?.(stepMs);
+            }}
+          >
+            −{stepWords.short}
+          </button>
+          {pause && (picture || paused) ? (
+            <button
+              type="button"
+              className={styles.stageButton}
+              aria-label={paused ? 'Play' : 'Pause'}
+              title={paused ? 'Play (Space)' : 'Pause (Space)'}
+              onClick={togglePause}
+            >
+              <Icon icon={paused ? Play : Pause} />
+            </button>
+          ) : (
+            <span className={styles.stageButton} aria-hidden="true" />
+          )}
+          <button
+            type="button"
+            className={styles.stageStep}
+            aria-label={`Forward ${stepWords.spoken}`}
+            title="Live: nothing is later"
+            disabled
+          >
+            +{stepWords.short}
+          </button>
+          {fullscreen && (
+            <button
+              type="button"
+              className={styles.stageButton}
+              aria-label={full ? 'Leave full screen' : 'Full screen'}
+              title={full ? 'Leave full screen' : 'Full screen'}
+              onClick={toggleFull}
+            >
+              <Icon icon={full ? Minimize : Maximize} />
+            </button>
+          )}
+        </div>
+      </>
+    );
+  }
+
   return (
     <>
       <div
@@ -199,7 +301,7 @@ export function StageControls({
           {/* The Play icon shows the state and the capsule keeps its width (the bar has one row on a phone): the word is for a screen reader. */}
           {paused && <span className="sr-only">Paused</span>}
         </span>
-        {!compact && ptzBar}
+        {ptzBar}
         {pause && (picture || paused) && (
           <button
             type="button"
@@ -211,12 +313,10 @@ export function StageControls({
             <Icon icon={paused ? Play : Pause} />
           </button>
         )}
-        {compact && ptzToggle}
         <StageOverflow>
-          {compact && ptzBar}
           <StatsButton mode="live" />
           <ShortcutsHelp mode="live" />
-          {!compact && ptzToggle}
+          {ptzToggle}
           <ZoomControl name={name} store={zoom} announce={announce} digital={ptz?.lens === true} />
           {quality && (
             <SegmentedControl
@@ -230,7 +330,7 @@ export function StageControls({
               onChange={quality.onChange}
             />
           )}
-          {fullscreen && !compact && (
+          {fullscreen && (
             <button
               type="button"
               className={styles.stageButton}

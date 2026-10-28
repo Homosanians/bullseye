@@ -1427,6 +1427,14 @@ export function LiveTile({
               : { shown: ptz.shown, onChange: ptz.setShown, lens: ptz.offer.zoom, control: ptz }
           }
           announce={grid?.announce}
+          // A step back from live is a seek into Playback, as a moment picked on the scroller is.
+          seekBack={
+            stage.playback
+              ? (stepMs) => {
+                  stage.playback?.view.seek(Date.now() - stepMs);
+                }
+              : undefined
+          }
         />
       )}
       {explanation !== undefined && (

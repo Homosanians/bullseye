@@ -28,7 +28,7 @@ for (const size of SIZES) {
       await page.setViewportSize(size);
     });
 
-    test('one camera in Playback is the strip, the picture, one row of controls and the standing scroller', async ({
+    test('one camera in Playback is the picture, the name row, one row of controls and the standing scroller, with no strip', async ({
       page,
     }) => {
       const at = Date.now() - 2 * 3_600_000;
@@ -37,74 +37,163 @@ for (const size of SIZES) {
       await expect(scale).toHaveAttribute('aria-orientation', 'vertical');
       await expect(scale).toHaveAttribute('aria-valuetext', /^Playback, /);
 
-      const strip = await box(page, 'ul[aria-label="Cameras"]');
-      const picture = await box(page, 'figure[data-device="gate"]');
+      // No strip of the other cameras.
+      await expect(
+        page
+          .locator('ul[aria-label="Cameras"] li:not([class*="stageSlot"]) figure[data-device]')
+          .first(),
+      ).toBeHidden();
+
+      const figure = await box(page, 'figure[data-device="gate"]');
+      const picture = await box(page, 'figure[data-device="gate"] [role="group"][aria-label]');
+      const name = await page.getByRole('heading', { level: 2, name: 'Gate' }).boundingBox();
       const controls = page.getByRole('toolbar', { name: 'Controls of Gate' });
-      const bar = await controls.boundingBox();
+      const more = controls.getByRole('button', { name: 'More controls' });
+      const actions = await more.boundingBox();
+      const row = await controls.getByRole('button', { name: /^Back / }).boundingBox();
       const time = await box(page, 'section[aria-label="Time"]');
       const nav = await page.getByRole('navigation', { name: 'Main' }).boundingBox();
-      if (!bar || !nav) throw new Error('no boxes');
+      if (!name || !actions || !row || !nav) throw new Error('no boxes');
 
-      // Top to bottom: the strip, the picture with its bar, the scroller down to the bottom bar.
-      expect(strip.y + strip.height).toBeLessThanOrEqual(picture.y + 1);
-      expect(picture.width).toBe(size.width);
-      expect(bar.y + bar.height).toBeLessThanOrEqual(picture.y + picture.height + 1);
-      expect(time.y).toBeGreaterThanOrEqual(picture.y + picture.height - 1);
+      // Top to bottom: the picture at the full width, the name row (the name and "⋯" on one
+      // line), the row of controls, then the scroller down to the bottom bar.
+      expect(figure.width).toBe(size.width);
+      expect(Math.round(picture.width)).toBe(size.width);
+      expect(name.y).toBeGreaterThanOrEqual(picture.y + picture.height - 1);
+      expect(Math.abs(name.y + name.height / 2 - (actions.y + actions.height / 2))).toBeLessThan(4);
+      expect(row.y).toBeGreaterThanOrEqual(actions.y + actions.height - 1);
+      expect(time.y).toBeGreaterThanOrEqual(row.y + row.height - 1);
       expect(time.y + time.height).toBeLessThanOrEqual(nav.y);
-      expect(nav.y - (time.y + time.height)).toBeLessThan(24);
       expect(time.height).toBeGreaterThan(200);
 
-      // One row: every control of the bar has the same middle, and the bar is one control high.
-      expect(bar.height).toBeLessThanOrEqual(48);
-      const middles = await controls.evaluate((toolbar) =>
+      // One row: back, play, forward and full screen, all on one line, none wrapped.
+      const order = await controls.evaluate((toolbar) =>
         [...toolbar.children]
-          .filter((child) => (child as HTMLElement).offsetParent !== null)
+          .filter(
+            (child) =>
+              (child as HTMLElement).offsetParent !== null &&
+              !child.className.includes('stageActions') &&
+              !child.className.includes('sr-only'),
+          )
           .map((child) => {
             const rect = child.getBoundingClientRect();
-            return Math.round(rect.top + rect.height / 2);
+            return {
+              middle: Math.round(rect.top + rect.height / 2),
+              name:
+                child.getAttribute('aria-label') ??
+                child.querySelector('button')?.getAttribute('aria-label') ??
+                '',
+            };
           }),
       );
-      expect(new Set(middles).size).toBe(1);
-      // The rarer controls are behind "⋯": HQ is out of sight until it opens.
-      const more = controls.getByRole('button', { name: 'More controls' });
+      expect(new Set(order.map((each) => each.middle)).size).toBe(1);
+      expect(order[0]?.name).toMatch(/^Back /);
+      expect(order.at(-1)?.name).toBe('Full screen');
+
+      // The speed and the rarer controls are behind "⋯", with the event filter.
       await expect(controls.getByRole('radio', { name: /High quality/ })).toBeHidden();
       await more.tap();
       await expect(controls.getByRole('radio', { name: /High quality/ })).toBeVisible();
-      await expect(controls.getByRole('button', { name: 'Keyboard shortcuts' })).toBeVisible();
+      await expect(controls.getByRole('button', { name: /^Playback speed/ })).toBeVisible();
+      await expect(controls.getByRole('button', { name: /^Event marks/ })).toBeVisible();
       await expectNoSidewaysScroll(page, 'one camera, the tray open');
       if (SHOTS) {
         await page.screenshot({ path: `${SHOTS}/one-camera-tray-${String(size.width)}.png` });
       }
-      await page.mouse.click(size.width / 2, time.y + 8);
+      await page.mouse.click(size.width / 2, time.y + time.height / 2);
       await expect(controls.getByRole('radio', { name: /High quality/ })).toBeHidden();
+
+      // The scroller: the date chip and a round Live button at its foot, under the scale.
+      const scroller = page.getByRole('region', { name: 'Time' });
+      const date = scroller.getByRole('button', { name: /Choose a day$/ });
+      const live = scroller.getByRole('button', { name: 'Back to live' });
+      const dateBox = await date.boundingBox();
+      const liveBox = await live.boundingBox();
+      const scaleBox = await scale.boundingBox();
+      if (!dateBox || !liveBox || !scaleBox) throw new Error('no boxes');
+      expect(dateBox.x).toBeLessThan(size.width / 2);
+      expect(liveBox.x).toBeGreaterThan(size.width / 2);
+      expect(dateBox.y).toBeGreaterThanOrEqual(scaleBox.y + scaleBox.height - 1);
+      // The labels and the track keep to the left: the pictures have the rest.
+      expect(scaleBox.x + scaleBox.width).toBeLessThan(size.width / 2);
 
       await expectNoSidewaysScroll(page, 'one camera, playback');
       if (SHOTS) {
         await page.screenshot({ path: `${SHOTS}/one-camera-${String(size.width)}.png` });
       }
+
+      // The zoom is one button at the top right: it opens the zoom slider.
+      await scroller.getByRole('button', { name: 'Zoom', exact: true }).tap();
+      await expect(scroller.getByRole('slider', { name: 'Zoom level' })).toBeVisible();
+
+      // The round Live button goes back to live, and is gone there.
+      await live.tap();
+      await expect(page).toHaveURL(/#\/live\/gate$/);
+      await expect(live).toHaveCount(0);
     });
 
-    test('a camera tapped in the strip is shown large at the same moment', async ({ page }) => {
-      const at = Date.now() - 2 * 3_600_000;
-      await page.goto(`./#/live/gate?at=${String(at)}`);
-      const scale = page.getByRole('slider', { name: 'Time on the scale' });
-      await expect(scale).toHaveAttribute('aria-valuetext', /^Playback, /);
-      await expect(page.getByRole('button', { name: 'Gate, shown large' })).toBeVisible();
-
-      const other = page
-        .locator('ul[aria-label="Cameras"] li:not([class*="stageSlot"]) figure[data-device]')
-        .first();
-      const id = await other.getAttribute('data-device');
-      if (id === null) throw new Error('no other camera');
-      await other.tap();
-      await expect(page).toHaveURL(new RegExp(`#/live/${id}\\?at=\\d+$`));
-      const kept = Number(new URL(page.url()).hash.split('at=')[1]);
-      expect(Math.abs(kept - at)).toBeLessThan(60_000);
-      await expect(page.locator(`figure[data-device="${id}"]`).first()).toHaveAttribute(
-        'data-mode',
-        'playback',
-      );
-      await expectNoSidewaysScroll(page, 'another camera from the strip');
+    test('the full screen button shows the picture alone, turns to landscape, and leaves the same way', async ({
+      page,
+    }) => {
+      // A browser with full screen and an orientation lock that refuses, as Chrome on a phone (mocked).
+      await page.addInitScript(() => {
+        let element: Element | null = null;
+        const locks: string[] = [];
+        Object.defineProperty(window, '__locks', { value: locks });
+        Object.defineProperty(document, 'fullscreenEnabled', {
+          get: () => true,
+          configurable: true,
+        });
+        Object.defineProperty(document, 'fullscreenElement', {
+          get: () => element,
+          configurable: true,
+        });
+        Element.prototype.requestFullscreen = function (this: Element) {
+          // The mock keeps the element asked for, as the browser does.
+          // eslint-disable-next-line @typescript-eslint/no-this-alias
+          element = this;
+          document.dispatchEvent(new Event('fullscreenchange'));
+          return Promise.resolve();
+        };
+        document.exitFullscreen = () => {
+          element = null;
+          document.dispatchEvent(new Event('fullscreenchange'));
+          return Promise.resolve();
+        };
+        Object.defineProperty(screen.orientation, 'lock', {
+          value: (orientation: string) => {
+            locks.push(orientation);
+            return Promise.reject(new Error('not here'));
+          },
+          configurable: true,
+        });
+      });
+      await page.goto('./#/live/gate');
+      const controls = page.getByRole('toolbar', { name: 'Controls of Gate' });
+      const figure = page.locator('figure[data-device="gate"]');
+      await controls.getByRole('button', { name: 'Full screen' }).tap();
+      await expect(figure).toHaveAttribute('data-full', '');
+      expect(
+        await page.evaluate(() => (window as unknown as { __locks: string[] }).__locks),
+      ).toEqual(['landscape']);
+      // The picture alone, filling the screen.
+      expect(await figure.boundingBox()).toEqual({
+        x: 0,
+        y: 0,
+        width: size.width,
+        height: size.height,
+      });
+      if (SHOTS && size.width === 390) {
+        await page.screenshot({ path: `${SHOTS}/full-screen-${String(size.width)}.png` });
+      }
+      // The same button leaves, its name saying so now.
+      await controls.getByRole('button', { name: 'Leave full screen' }).tap();
+      await expect(figure).not.toHaveAttribute('data-full');
+      // The browser's own way out (Escape, Back) leaves as well.
+      await controls.getByRole('button', { name: 'Full screen' }).tap();
+      await expect(figure).toHaveAttribute('data-full', '');
+      await page.evaluate(() => document.exitFullscreen());
+      await expect(figure).not.toHaveAttribute('data-full');
     });
 
     test('the Live grid is the Alert chips, the strip of Alerts, the camera count and one column, with no timeline', async ({
@@ -201,28 +290,26 @@ for (const size of SIZES) {
       await expectNoSidewaysScroll(page, 'the grid in Playback at its end');
     });
 
-    test('a PTZ camera keeps the PTZ button in the one row, and its Presets in the tray', async ({
+    test('a PTZ camera keeps the PTZ button on the name row, and its Presets in the tray', async ({
       page,
     }) => {
       await page.goto('./#/live/yard');
       const controls = page.getByRole('toolbar', { name: 'Controls of Yard' });
       const ptz = controls.getByRole('button', { name: 'PTZ', exact: true });
+      const more = controls.getByRole('button', { name: 'More controls' });
       await ptz.tap();
       await expect(page.getByTestId('ptz-overlay')).toBeVisible();
-      const middles = await controls.evaluate((toolbar) =>
-        [...toolbar.children]
-          .filter((child) => (child as HTMLElement).offsetParent !== null)
-          .map((child) => {
-            const rect = child.getBoundingClientRect();
-            return Math.round(rect.top + rect.height / 2);
-          }),
+      // PTZ, zoom and "⋯" on the name row, on one line.
+      const named = await Promise.all(
+        [ptz, controls.getByRole('button', { name: 'Zoom', exact: true }), more].map((each) =>
+          each.boundingBox(),
+        ),
       );
+      const middles = named.map((each) => Math.round((each?.y ?? 0) + (each?.height ?? 0) / 2));
       expect(new Set(middles).size).toBe(1);
-      const row = await controls.boundingBox();
-      expect(row?.height).toBeLessThanOrEqual(48);
       await expect(controls.getByRole('button', { name: 'Presets', exact: true })).toBeHidden();
       await expectNoSidewaysScroll(page, 'PTZ shown, tray shut');
-      await controls.getByRole('button', { name: 'More controls' }).tap();
+      await more.tap();
       await expect(controls.getByRole('button', { name: 'Presets', exact: true })).toBeVisible();
       await expectNoSidewaysScroll(page, 'PTZ shown, tray open');
       if (SHOTS && size.width === 390) {
@@ -230,23 +317,23 @@ for (const size of SIZES) {
       }
     });
 
-    test('Escape in the zoom of the tray shuts the zoom, and the next one the tray', async ({
+    test('Escape in the help of the tray shuts the help, and the next one the tray', async ({
       page,
     }) => {
       await page.goto('./#/live/gate');
       const controls = page.getByRole('toolbar', { name: 'Controls of Gate' });
       const more = controls.getByRole('button', { name: 'More controls' });
       await more.tap();
-      const zoom = controls.getByRole('button', { name: 'Zoom', exact: true });
-      await zoom.tap();
-      await expect(zoom).toHaveAttribute('aria-expanded', 'true');
+      const help = controls.getByRole('button', { name: 'Keyboard shortcuts' }).first();
+      await help.tap();
+      await expect(help).toHaveAttribute('aria-expanded', 'true');
       await page.keyboard.press('Escape');
-      await expect(zoom).toHaveAttribute('aria-expanded', 'false');
+      await expect(help).toHaveAttribute('aria-expanded', 'false');
       await expect(more).toHaveAttribute('aria-expanded', 'true');
       await page.keyboard.press('Escape');
       await expect(more).toHaveAttribute('aria-expanded', 'false');
-      // No full screen in the tray: turning the phone sideways is full screen.
-      await expect(controls.getByRole('button', { name: 'Full screen' })).toHaveCount(0);
+      // Full screen is on the row of controls, never in the tray.
+      await expect(controls.getByRole('button', { name: 'Full screen' })).toBeVisible();
     });
   });
 }
@@ -300,13 +387,15 @@ test('on the standing scale a finger pans, a flick carries on and two fingers zo
   const area = await scale.boundingBox();
   if (!area) throw new Error('no scale');
   const x = area.x + area.width * 0.15;
+  // Low on the scale, with room above for the finger's way up (the scale is shorter under the name row).
+  const start = area.y + area.height - 20;
   const fingers = await fingersOn(page);
   const before = await windowOf(page);
 
   // Up pulls the past in: the window moves under the finger.
-  await fingers.send('touchStart', [{ x, y: area.y + 300 }]);
+  await fingers.send('touchStart', [{ x, y: start }]);
   for (let step = 1; step <= 10; step++) {
-    await fingers.send('touchMove', [{ x, y: area.y + 300 - step * 14 }]);
+    await fingers.send('touchMove', [{ x, y: start - step * 14 }]);
     await page.waitForTimeout(12);
   }
   await expect(page.getByTestId('pan-tip')).toBeVisible();
@@ -316,12 +405,12 @@ test('on the standing scale a finger pans, a flick carries on and two fingers zo
   await fingers.send('touchEnd', []);
 
   // A flick: moving as it lifts, it carries the window on.
-  await fingers.send('touchStart', [{ x, y: area.y + 300 }]);
+  await fingers.send('touchStart', [{ x, y: start }]);
   for (let step = 1; step < 10; step++) {
-    await fingers.send('touchMove', [{ x, y: area.y + 300 - step * 14 }]);
+    await fingers.send('touchMove', [{ x, y: start - step * 14 }]);
   }
   await Promise.all([
-    fingers.send('touchMove', [{ x, y: area.y + 160 }]),
+    fingers.send('touchMove', [{ x, y: start - 140 }]),
     fingers.send('touchEnd', []),
   ]);
   const released = await windowOf(page);
