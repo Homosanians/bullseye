@@ -291,55 +291,68 @@ test('the one-camera view is stacked: the picture and its rows, the scroller sta
   await expect(page).toHaveURL(/#\/live\/gate$/);
 });
 
-test('on a phone a gap shows a 44 px chip on the scale, and the scale does not move when it comes', async ({
-  page,
-}) => {
-  await page.goto(`./#/live/gate?at=${Date.now() - 3 * 3_600_000}`);
-  const scroller = page.getByRole('region', { name: 'Time' });
-  const scale = scroller.getByRole('slider', { name: 'Time on the scale' });
-  await expect(page.getByTestId('track').first()).toBeVisible();
-  await expect(scroller.getByTestId('gap-chip')).toHaveCount(0);
-  const before = await scale.boundingBox();
+for (const size of [
+  { width: 390, height: 844 },
+  { width: 360, height: 800 },
+]) {
+  test(`on a ${String(size.width)} px phone a gap shows a 44 px chip on one line, its words whole, and the scale does not move when it comes`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(size);
+    await page.goto(`./#/live/gate?at=${Date.now() - 3 * 3_600_000}`);
+    const scroller = page.getByRole('region', { name: 'Time' });
+    const scale = scroller.getByRole('slider', { name: 'Time on the scale' });
+    await expect(page.getByTestId('track').first()).toBeVisible();
+    await expect(scroller.getByTestId('gap-chip')).toHaveCount(0);
+    const before = await scale.boundingBox();
 
-  await page.evaluate(
-    (at) => {
-      window.location.hash = `#/live/gate?at=${at}`;
-    },
-    Date.now() - 2 * 3_600_000 + 5 * 60_000,
-  );
-  const chip = scroller.getByTestId('gap-chip');
-  await expect(chip).toBeVisible();
-  await expect(chip).toHaveText(/^next /);
-  expect(await scale.boundingBox()).toEqual(before);
-  const chipBox = await chip.boundingBox();
-  if (!before || !chipBox) throw new Error('no box');
-  expect(chipBox.height).toBeGreaterThanOrEqual(44);
-  // On the scale, and inside the screen.
-  expect(chipBox.y).toBeGreaterThanOrEqual(before.y - 1);
-  expect(chipBox.y + chipBox.height).toBeLessThanOrEqual(before.y + before.height + 1);
-  expect(chipBox.x).toBeGreaterThanOrEqual(0);
-  expect(chipBox.x + chipBox.width).toBeLessThanOrEqual(390);
-  await expectNoSidewaysScroll(page, 'a gap on the phone');
-  // The round button back to now is 44 px as well.
-  const now = await scroller.getByRole('button', { name: 'Back to live' }).boundingBox();
-  expect(now && Math.min(now.width, now.height)).toBeGreaterThanOrEqual(44);
-  // Clamped to the standing scale, and clear of the playhead's pill.
-  const pill = await page.getByTestId('playhead').locator('span').boundingBox();
-  if (pill) {
-    const apart =
-      chipBox.x + chipBox.width <= pill.x + 1 ||
-      chipBox.x >= pill.x + pill.width - 1 ||
-      chipBox.y + chipBox.height <= pill.y + 1 ||
-      chipBox.y >= pill.y + pill.height - 1;
-    expect(apart, JSON.stringify({ chipBox, pill })).toBe(true);
-  }
-  // The round button is at the scroller's foot (bottom right), off the scale.
-  const slot = await scroller.getByRole('button', { name: 'Back to live' }).boundingBox();
-  expect(slot && slot.y >= before.y + before.height - 1).toBe(true);
+    await page.evaluate(
+      (at) => {
+        window.location.hash = `#/live/gate?at=${at}`;
+      },
+      Date.now() - 2 * 3_600_000 + 5 * 60_000,
+    );
+    const chip = scroller.getByTestId('gap-chip');
+    await expect(chip).toBeVisible();
+    await expect(chip).toHaveText(/^next /);
+    expect(await scale.boundingBox()).toEqual(before);
+    const chipBox = await chip.boundingBox();
+    if (!before || !chipBox) throw new Error('no box');
+    expect(chipBox.height).toBeGreaterThanOrEqual(44);
+    // One line, wide enough for its words: never squeezed by the narrow scale.
+    expect(chipBox.height).toBeLessThan(2 * 44);
+    expect(chipBox.width).toBeGreaterThan(80);
+    expect(await chip.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+    // On the scale, and inside the screen.
+    expect(chipBox.y).toBeGreaterThanOrEqual(before.y - 1);
+    expect(chipBox.y + chipBox.height).toBeLessThanOrEqual(before.y + before.height + 1);
+    expect(chipBox.x).toBeGreaterThanOrEqual(0);
+    expect(chipBox.x + chipBox.width).toBeLessThanOrEqual(size.width);
+    await expectNoSidewaysScroll(page, 'a gap on the phone');
+    if (process.env.PHONE_SHOTS && size.width === 390) {
+      await page.screenshot({ path: `${process.env.PHONE_SHOTS}/gap-390.png` });
+    }
+    // The round button back to now is 44 px as well.
+    const now = await scroller.getByRole('button', { name: 'Back to live' }).boundingBox();
+    expect(now && Math.min(now.width, now.height)).toBeGreaterThanOrEqual(44);
+    // Clamped to the standing scale, and clear of the playhead's pill.
+    const pill = await page.getByTestId('playhead').locator('span').boundingBox();
+    if (pill) {
+      const apart =
+        chipBox.x + chipBox.width <= pill.x + 1 ||
+        chipBox.x >= pill.x + pill.width - 1 ||
+        chipBox.y + chipBox.height <= pill.y + 1 ||
+        chipBox.y >= pill.y + pill.height - 1;
+      expect(apart, JSON.stringify({ chipBox, pill })).toBe(true);
+    }
+    // The round button is at the scroller's foot (bottom right), off the scale.
+    const slot = await scroller.getByRole('button', { name: 'Back to live' }).boundingBox();
+    expect(slot && slot.y >= before.y + before.height - 1).toBe(true);
 
-  await chip.tap();
-  await expect(scroller.getByTestId('gap-chip')).toHaveCount(0);
-});
+    await chip.tap();
+    await expect(scroller.getByTestId('gap-chip')).toHaveCount(0);
+  });
+}
 
 test('a settings section opens as its own screen with a back arrow', async ({ page }) => {
   await page.goto('./#/settings');

@@ -3483,6 +3483,19 @@ a.cardStorage:hover {
     min-width: var(--size-phone-scale);
   }
 
+  /*
+   * The chip of a gap is wider than the narrow scale: it starts at the scale's left and reaches over
+   * the pictures' column, on one line, never past the screen.
+   */
+  .scroller[data-phone]:not([data-horizontal]) .scrollerGapChip {
+    z-index: 2;
+    right: auto;
+    left: var(--space-1);
+    width: max-content;
+    max-width: calc(100vw - 2 * var(--space-2) - var(--space-1));
+    white-space: nowrap;
+  }
+
   /* The label's own room: its inset, the text, the gap to its tick, the tick, then the bar and the marks. */
   .scroller[data-phone]:not([data-horizontal]) .scrollerLabelSizer {
     display: block;
