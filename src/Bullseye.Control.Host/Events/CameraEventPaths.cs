@@ -76,6 +76,7 @@ public sealed class CameraEventPaths(TimeProvider time)
             entry.State = "receiving";
             entry.Reason = null;
             entry.EverWorked = true;
+            entry.WorkedBy = path;
             entry.FailingSince = null;
         }
     }
@@ -108,6 +109,15 @@ public sealed class CameraEventPaths(TimeProvider time)
         lock (_gate)
         {
             return _entries.TryGetValue(cameraId, out Entry? entry) && entry.EverWorked;
+        }
+    }
+
+    /// <summary>The path (<c>pullpoint</c> or <c>basic</c>) the camera last received by since the box started, or null.</summary>
+    public string? WorkedBy(string cameraId)
+    {
+        lock (_gate)
+        {
+            return _entries.TryGetValue(cameraId, out Entry? entry) ? entry.WorkedBy : null;
         }
     }
 
@@ -170,6 +180,8 @@ public sealed class CameraEventPaths(TimeProvider time)
         public string? Reason { get; set; }
 
         public bool EverWorked { get; set; }
+
+        public string? WorkedBy { get; set; }
 
         public DateTimeOffset? FailingSince { get; set; }
     }

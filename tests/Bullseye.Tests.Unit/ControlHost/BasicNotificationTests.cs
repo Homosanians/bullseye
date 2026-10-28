@@ -7,6 +7,7 @@ using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Events;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Store;
+using Bullseye.Control.Onvif;
 using Bullseye.Tests.Unit.CameraSim;
 using Bullseye.Tests.Unit.Media;
 using Bullseye.Tests.Unit.Storage;
@@ -248,6 +249,50 @@ public sealed class BasicNotificationTests
     }
 
     [Fact]
+    public async Task A_camera_that_had_pull_point_working_and_is_refused_once_tries_pull_point_again_and_not_basic()
+    {
+        await using Rig rig = await Rig.StartAsync();
+        rig.Camera.OffersPullPoint = true;
+        rig.Watch.Pass();
+        await Rig.UntilAsync(() => rig.Paths.Find(CameraId) is { Path: "pullpoint", State: "receiving" });
+
+        // The subscription breaks, and the camera has no room for a new one for now.
+        rig.Camera.OffersPullPoint = false;
+        rig.Camera.BreakPull = true;
+        await rig.AdvanceUntilAsync(() => rig.Paths.Find(CameraId)?.State == "failing", TimeSpan.FromSeconds(5));
+        await rig.AdvanceAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(("pullpoint", "failing"), (rig.Paths.Find(CameraId)!.Path, rig.Paths.Find(CameraId)!.State));
+        Assert.Equal(0, rig.Camera.BasicSubscribes);
+
+        rig.Camera.OffersPullPoint = true;
+        await rig.AdvanceUntilAsync(() => rig.Paths.Find(CameraId)?.State == "receiving", TimeSpan.FromSeconds(60));
+        Assert.Equal(2, rig.Camera.PullPointSubscribes);
+        Assert.Equal(0, rig.Camera.BasicSubscribes);
+    }
+
+    [Fact]
+    public async Task A_basic_subscription_whose_renewal_fails_is_made_again_with_a_new_id()
+    {
+        await using Rig rig = await Rig.StartAsync();
+        Uri old = await rig.SubscribedAsync();
+        using HttpResponseMessage first = await rig.PostAsync(old.AbsolutePath, Motion(true), CameraAddress);
+        await Rig.UntilAsync(() => rig.Paths.Find(CameraId)?.State == "receiving");
+
+        rig.Camera.RenewFails = true;
+        await rig.AdvanceUntilAsync(() => rig.Paths.Find(CameraId)?.State == "failing", TimeSpan.FromSeconds(90));
+        rig.Camera.RenewFails = false;
+        await rig.AdvanceUntilAsync(() => rig.Camera.BasicSubscribes == 2 && rig.Camera.Syncs == 2, TimeSpan.FromSeconds(60));
+        Uri renewed = rig.Camera.Consumers[1];
+
+        using HttpResponseMessage byOld = await rig.PostAsync(old.AbsolutePath, Motion(false), CameraAddress);
+        using HttpResponseMessage byNew = await rig.PostAsync(renewed.AbsolutePath, Motion(false), CameraAddress);
+        Assert.NotEqual(old, renewed);
+        Assert.Equal(HttpStatusCode.NotFound, byOld.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, byNew.StatusCode);
+        await Rig.UntilAsync(() => rig.Paths.Find(CameraId) is { Path: "basic", State: "receiving" });
+    }
+
+    [Fact]
     public async Task A_new_subscription_gets_a_new_id_and_the_old_one_stops_working()
     {
         await using Rig rig = await Rig.StartAsync();
@@ -454,6 +499,17 @@ public sealed class BasicNotificationTests
 
         public int Unsubscribes { get; private set; }
 
+        /// <summary>The camera takes a PullPoint subscription, whose pulls come back empty at once.</summary>
+        public bool OffersPullPoint { get; set; }
+
+        /// <summary>The next pull of a PullPoint subscription fails, as one does when the camera has dropped it.</summary>
+        public bool BreakPull { get; set; }
+
+        /// <summary>Renewals of a Basic Notification subscription fail, as they do when the camera has dropped it.</summary>
+        public bool RenewFails { get; set; }
+
+        public int PullPointSubscribes { get; private set; }
+
         public Task<ICameraEventSession?> ConnectAsync(CameraEventTarget target, CancellationToken cancellation) =>
             Task.FromResult<ICameraEventSession?>(new Session(this));
 
@@ -461,7 +517,16 @@ public sealed class BasicNotificationTests
         {
             public string Manufacturer => "Acme";
 
-            public Task<IEventPullPoint?> SubscribeAsync(TimeSpan termination, CancellationToken cancellation) => Task.FromResult<IEventPullPoint?>(null);
+            public Task<IEventPullPoint?> SubscribeAsync(TimeSpan termination, CancellationToken cancellation)
+            {
+                if (!camera.OffersPullPoint)
+                {
+                    return Task.FromResult<IEventPullPoint?>(null);
+                }
+
+                camera.PullPointSubscribes++;
+                return Task.FromResult<IEventPullPoint?>(new Point(camera));
+            }
 
             public Task<IBasicSubscription?> SubscribeBasicAsync(Uri consumer, TimeSpan termination, CancellationToken cancellation)
             {
@@ -478,12 +543,37 @@ public sealed class BasicNotificationTests
             }
         }
 
+        private sealed class Point(FakeCamera camera) : IEventPullPoint
+        {
+            public Task<PullMessagesResult> PullAsync(TimeSpan timeout, int limit, CancellationToken cancellation)
+            {
+                if (camera.BreakPull)
+                {
+                    camera.BreakPull = false;
+                    throw new OnvifException("The subscription is gone.") { Failure = OnvifFailure.Fault };
+                }
+
+                return Task.FromResult(new PullMessagesResult([], 0));
+            }
+
+            public Task RenewAsync(TimeSpan termination, CancellationToken cancellation) => Task.CompletedTask;
+
+            public Task SynchronizeAsync(CancellationToken cancellation) => Task.CompletedTask;
+
+            public Task UnsubscribeAsync(CancellationToken cancellation) => Task.CompletedTask;
+        }
+
         private sealed class Subscription(FakeCamera camera) : IBasicSubscription
         {
             public Task RenewAsync(TimeSpan termination, CancellationToken cancellation)
             {
                 camera.Renews++;
                 camera.RenewedFor = termination;
+                if (camera.RenewFails)
+                {
+                    throw new OnvifException("The subscription is gone.") { Failure = OnvifFailure.Fault };
+                }
+
                 return Task.CompletedTask;
             }
 

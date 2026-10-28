@@ -280,6 +280,13 @@ internal sealed class CameraEventLoop(
         _path = "pullpoint";
         IEventPullPoint? point = await LimitedAsync(options.CallLimit, token => session.SubscribeAsync(options.Termination, token), stopping).ConfigureAwait(false);
         bool isBasic = false;
+        if (point is null && paths.WorkedBy(camera.Id) == "pullpoint")
+        {
+            // A camera that has had PullPoint working refused it for now (no room for another subscription, say): PullPoint is tried again
+            // after the wait. It is not moved to Basic Notification by one refusal.
+            throw new OnvifException("The camera refused a subscription.") { Failure = OnvifFailure.Fault };
+        }
+
         if (point is null)
         {
             // No PullPoint: the camera is asked to post its notifications to the box instead (Basic Notification, Task 36).
