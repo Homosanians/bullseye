@@ -27,8 +27,14 @@ public sealed record PtzCapabilities
     /// <summary>The token of a test preset the camera would not remove, which is still on it; null when none is.</summary>
     public string? LeftoverTestPreset { get; init; }
 
-    /// <summary>What the camera's node listed when the test ran; null before a test.</summary>
+    /// <summary>
+    /// What the camera's node lists: read by the test, or by the first opening of the PTZ view of an untested camera, and kept so that the
+    /// view's controls show at once the next time. Null when it has not been read.
+    /// </summary>
     public PtzNodeFacts? Node { get; init; }
+
+    /// <summary>When <see cref="Node"/> was read from the camera; null for a record kept before this was (it counts as old, and is read again).</summary>
+    public DateTimeOffset? NodeReadAt { get; init; }
 
     /// <summary>Where the camera was after the test sent it home and it was seen to move there; null where that was not seen.</summary>
     public PtzPoint? HomePosition { get; init; }

@@ -29,7 +29,12 @@ export const SCREENS: readonly Screen[] = [
   },
   {
     hash: '#/timeline',
-    ready: (page) => page.getByRole('slider', { name: 'Time on the scale' }),
+    // On an upright phone the scale is in the grid's Timeline sheet, opened by its button (PR 248).
+    ready: (page) =>
+      page
+        .getByRole('slider', { name: 'Time on the scale' })
+        .or(page.getByRole('button', { name: 'Timeline', exact: true }))
+        .first(),
   },
   { hash: '#/search', ready: (page) => page.getByRole('region', { name: 'Search' }) },
   { hash: '#/rules', ready: (page) => page.getByRole('region', { name: 'Rules' }) },

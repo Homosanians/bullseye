@@ -1,6 +1,6 @@
 /*
  * What a press on a pad button means (the PTZ tap brief, 2026-10-27, as another recorder does it): the camera moves from the moment the button goes
- * down until it is let go, in one continuous move at the button's fixed speed, and the release sends the Stop and nothing else. There is no
+ * down until it is let go, in one continuous move that starts slow and reaches the button speed (`RAMP_MS`), and the release sends the Stop and nothing else. There is no
  * tap and no hold to tell apart: a short press is a short move, which the hold keeps going for its shortest move (`MIN_MOVE_MS`) so that it
  * still shows. A camera that takes steps only (no continuous move) is nudged at once and again and again while the button is held.
  *

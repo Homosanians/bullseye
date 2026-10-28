@@ -69,7 +69,7 @@ public static class SessionMiddleware
         {
             ILogger logger = context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.ApiCategory);
             string method = context.Request.Method;
-            PathString path = context.Request.Path;
+            PathString path = new(CameraNotifyApi.LoggedPath(context.Request.Path));
             ControlLog.PasswordChangeRequired(logger, user.Id, method, path);
             context.RequestServices.GetRequiredService<ApiMeasurements>().Refused("password_change_required");
             await Problems.Of(StatusCodes.Status403Forbidden, Problems.PasswordChangeRequired, "Choose a new password to go on", "Change your password first.").ExecuteAsync(context).ConfigureAwait(false);
@@ -144,7 +144,7 @@ public static class SessionMiddleware
             ControlLog.CrossOrigin(
                 context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.ApiCategory),
                 request.Method,
-                request.Path,
+                new PathString(CameraNotifyApi.LoggedPath(request.Path)),
                 ClientAddress.Of(context),
                 origin.Length > MaxLoggedOrigin ? origin[..MaxLoggedOrigin] : origin,
                 request.Headers["Sec-Fetch-Site"].ToString());

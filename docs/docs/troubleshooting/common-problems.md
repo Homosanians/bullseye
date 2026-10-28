@@ -1,0 +1,60 @@
+---
+title: Common problems
+---
+
+# Common problems
+
+Problems with users, notifications, share links, camera events and camera clocks, and where each is
+explained.
+
+## Push notifications
+
+- **"This browser does not trust the server's address"**: the device does not trust the server's
+  certificate, or Bullseye was opened by a name or an address that is not in the certificate. See
+  [Push notifications](../notifications.md#push-notifications).
+- **On iPhone, there is no way to turn push on**: add Bullseye to the Home Screen and open it from
+  there (iOS 16.4 or later). See [iPhone and iPad](../notifications.md#iphone-and-ipad).
+- **"Notifications are blocked for this site"**: allow notifications for the server's address in
+  the browser's or the phone's settings.
+- **Push stopped on every device at once**: the key `push-vapid.key` was lost or replaced (a restore
+  without it, say), or the server made a new certificate that the devices do not trust yet (see
+  [Renewal](../notifications.md#renewal)). Trust the certificate again where needed, and turn push
+  on again on each device.
+- **Nothing arrives for a camera event**: the type must be detected and an Alert, and the row must
+  be on in your matrix. The row says which is missing. See
+  [Camera events › Detect and Alert](../camera-events.md#detect-and-alert).
+- **Fewer notices than events**: at most one per camera and kind comes in 5 minutes, and at most 60
+  an hour. See [How often you are told](../notifications.md#how-often-you-are-told).
+
+## E-mail
+
+- **The "mail failing" alert**: three mails in a row failed. Use **Send a test e-mail** and
+  **Check connections** to see why; for Gmail and Yandex, use an app password. See
+  [E-mail](../notifications.md#e-mail).
+- **An invite was not e-mailed**: a mail server, the user's address and the public address must
+  all be set. See [Invites](../users.md#adding-a-user-invites).
+
+## Share links
+
+- **The link opens the wrong address, or does not open outside**: set the public address. See
+  [The address in the link](../cases.md#the-address-in-the-link).
+- **"This link has already been opened on as many devices as it allows"**: every place of the link
+  is taken. Make a new link with more devices.
+- **"This link has expired or was withdrawn"**: the link expired, was revoked, or `share-link.key`
+  was lost. Make a new one.
+
+## Camera events
+
+- **"This camera sends no events"**, or one of the Basic Notification lines: see
+  [How events reach the server](../camera-events.md#how-events-reach-the-server).
+- **The `camera-events-failing` alert**: a camera whose events worked has failed for 5 minutes.
+  Check that it is online, and its login.
+- **Too many motion marks**: untick **Detect** for Motion on that camera. See
+  [Detect and Alert](../camera-events.md#detect-and-alert).
+
+## Camera clocks
+
+- **"This camera's clock is N s off"** or **"The camera refused to be set"**: see
+  [The clock in the camera panel](../camera-time.md#the-clock-in-the-camera-panel).
+- **The server's own clock is off**: the container cannot set it. Set up time synchronisation on
+  the host. See [The Time page](../camera-time.md#the-time-page).

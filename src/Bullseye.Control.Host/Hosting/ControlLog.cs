@@ -109,6 +109,15 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "Camera {Camera} was refused by the media core in configuration version {Version}: {Reason}")]
     public static partial void CameraRefused(ILogger logger, string camera, long version, string reason);
 
+    [LoggerMessage(Level = LogLevel.Error, Message = "The footage {Cameras} camera(s)' counted events protect ({Ranges} range(s)) was refused whole by the media core, which keeps the set it holds; it is sent again when the set changes: {Reason}")]
+    public static partial void EventFootageRefused(ILogger logger, int cameras, int ranges, string reason);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The footage counted events protect was over the cap of {Cap} range(s): the smallest gaps were merged into {Ranges} range(s), which keeps more footage, never less")]
+    public static partial void EventFootageCoarsened(ILogger logger, int cap, int ranges);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The footage counted events protect could not be built or sent ({ExceptionTypes}); the media core keeps the set it holds, and it is tried again: {Stack}")]
+    public static partial void EventFootageFailed(ILogger logger, string exceptionTypes, string stack);
+
     [LoggerMessage(Level = LogLevel.Error, Message = "Configuration version {Version} was refused whole by the media core, which goes on with what it runs: {Reason}")]
     public static partial void ConfigurationRefused(ILogger logger, long version, string reason);
 
@@ -146,6 +155,12 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "PTZ test of device {Id}: move {CanMove}, position {CanReportPosition}, absolute {CanAbsolute}, save {CanSave}, remove {CanRemove}, home {HomeWorks}")]
     public static partial void PtzSelfTested(ILogger logger, string id, bool canMove, bool canReportPosition, bool canAbsolute, bool canSave, bool canRemove, bool homeWorks);
 
+    [LoggerMessage(Level = LogLevel.Debug, Message = "PTZ node of device {Id} read again in the background (has PTZ: {HasPtz}, changed: {Changed})")]
+    public static partial void PtzNodeRefreshed(ILogger logger, string id, bool hasPtz, bool changed);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "PTZ node of device {Id} could not be read again in the background: {Reason}")]
+    public static partial void PtzNodeRefreshFailed(ILogger logger, string id, string reason);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Device {Id} was sent home after idle time (took it: {Ok}, seen there: {Verified})")]
     public static partial void PtzReturnedHome(ILogger logger, string id, bool ok, bool verified);
 
@@ -154,6 +169,10 @@ internal static partial class ControlLog
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Device {Id} was stopped after {Tries} tries")]
     public static partial void PtzStopRecovered(ILogger logger, string id, int tries);
+
+    // PR 257: the line that closes a run of failed stops which a preset travel or a step took the place of (the camera answered it, so the stop is not sent).
+    [LoggerMessage(Level = LogLevel.Information, Message = "The stop that failed for device {Id} ({Tries} tries) is no longer needed: the camera answered a newer move")]
+    public static partial void PtzStopSuperseded(ILogger logger, string id, int tries);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Device {Id} was not sent home after idle time: {Problem}")]
     public static partial void PtzReturnHomeFailed(ILogger logger, string id, string problem);
@@ -457,6 +476,20 @@ internal static partial class ControlLog
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} events are coming in again")]
     public static partial void CameraEventsRecovered(ILogger logger, string camera);
+
+    // Task 36: camera events by Basic Notification. EventIds 4370-4379 are this task's block; like the file's other lines, these carry none.
+    // No line holds a subscription's id, the consumer address or a body.
+    [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} events: a Basic Notification subscription is open and its first notification came in")]
+    public static partial void CameraEventsBasicSubscribed(ILogger logger, string camera);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Camera {Camera} took a Basic Notification subscription and posted nothing within {Seconds} s: it cannot reach the server")]
+    public static partial void CameraEventsBasicUnheard(ILogger logger, string camera, int seconds);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} events: the box reaches the camera by another address now; the Basic Notification subscription is made again")]
+    public static partial void CameraEventsBasicRerouted(ILogger logger, string camera);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "A camera notification from {Source} was refused with {Status} ({Reason})")]
+    public static partial void CameraNotificationRefused(ILogger logger, IPAddress? source, int status, string reason);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} sends no events the box can take: {Reason}; it is looked at again in {RecheckHours} h")]
     public static partial void CameraEventsNone(ILogger logger, string camera, string reason, int recheckHours);

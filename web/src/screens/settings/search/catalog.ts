@@ -359,7 +359,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     key: 'events.counted',
     card: 'recording.events',
     label: 'Alert',
-    help: 'The event can notify you (choose the channels in Notifications). Keeping its footage longer comes later. It turns Detect on.',
+    help: 'Keep the footage of this type for the event days and let it notify you; Notifications chooses how. It turns Detect on.',
     options: ['Alert'],
     keywords: [
       'motion',

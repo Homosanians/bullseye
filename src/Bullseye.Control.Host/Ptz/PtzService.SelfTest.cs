@@ -73,7 +73,7 @@ public sealed partial class PtzService
             await CleanUpAsync(id, ptz, facts, notes, cleanup.Token).ConfigureAwait(false);
         }
 
-        PtzCapabilities decided = PtzSelfTestDecision.Decide(facts.ToFacts(node.HomeSupported), time.GetUtcNow()) with { Node = nodeFacts, HomePosition = facts.HomePosition };
+        PtzCapabilities decided = PtzSelfTestDecision.Decide(facts.ToFacts(node.HomeSupported), time.GetUtcNow()) with { Node = nodeFacts, NodeReadAt = time.GetUtcNow(), HomePosition = facts.HomePosition };
         if (facts.Overwrote)
         {
             notes.Add("The camera saved the test preset over one that was already there, and that preset now points at the place the test used. Nothing else of yours was touched. Do not save presets on this camera from Bullseye.");
@@ -248,8 +248,8 @@ public sealed partial class PtzService
         bool went = await Try(() => CallAsync(id, PtzOperation.GoToPreset, call => ptz.GotoPresetAsync(created.Token, call), token), () => facts.GotoPresetReached = false).ConfigureAwait(false);
         if (went)
         {
-            PtzStatus? arrived = await SettleAsync(id, ptz, token).ConfigureAwait(false);
             PtzPoint? expected = created.Position is { } listedAt ? Point(listedAt) : here?.Position is { } hereAt ? Point(hereAt) : null;
+            PtzStatus? arrived = await SettleAsync(id, ptz, token, expected, Tolerance(NodeFacts(node))).ConfigureAwait(false);
             facts.GotoPresetReached = arrived?.Position is { } now && expected is { } want
                 ? PtzGeometry.Within(Point(now), want, Tolerance(NodeFacts(node)).PanTilt, Tolerance(NodeFacts(node)).Zoom)
                 : null;
@@ -308,7 +308,7 @@ public sealed partial class PtzService
 
         // And again: a camera that goes home goes to the same place.
         await Try(() => CallAsync(id, PtzOperation.GoHome, ptz.GotoHomeAsync, token), () => { }).ConfigureAwait(false);
-        PtzStatus? second = await SettleAsync(id, ptz, token).ConfigureAwait(false);
+        PtzStatus? second = await SettleAsync(id, ptz, token, homePoint, Tolerance(NodeFacts(node))).ConfigureAwait(false);
         bool same = second?.Position is { } again && PtzGeometry.Within(Point(again), homePoint, Tolerance(NodeFacts(node)).PanTilt, Tolerance(NodeFacts(node)).Zoom);
         facts.HomeReached = same;
         if (same)

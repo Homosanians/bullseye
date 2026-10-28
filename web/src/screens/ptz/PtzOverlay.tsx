@@ -102,11 +102,15 @@ function Pad({
     const at = knobOffset(velocity);
     place(at.x * 50, at.y * 50);
     setMoving(velocity.pan !== 0 || velocity.tilt !== 0);
-    hold.update({
-      pan: velocity.pan,
-      tilt: velocity.tilt,
-      zoom: zoomKeyVelocity(keys.current),
-    });
+    // Keys are buttons: they start slow, so a tap is a small step.
+    hold.update(
+      {
+        pan: velocity.pan,
+        tilt: velocity.tilt,
+        zoom: zoomKeyVelocity(keys.current),
+      },
+      { ramp: true },
+    );
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {

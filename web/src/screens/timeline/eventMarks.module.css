@@ -20,6 +20,8 @@
   align-items: center;
   justify-content: flex-end;
   width: 44px;
+  /* A fold of ten or more is wider than 44 px: the target grows to hold its pill. */
+  min-width: max-content;
   height: 44px;
   padding: 0 var(--space-1);
   border: 0;

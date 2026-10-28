@@ -60,6 +60,8 @@ public sealed class MediaControl
     private readonly ServeStart _start;
     private readonly DateTimeOffset _startedAt;
     private readonly Lock _saveGate = new();
+    private readonly EventFootageFile _eventFootageFile;
+    private readonly Lock _eventFootageGate = new();
     private readonly CpuMeter _cpu;
     private readonly Counter<long> _pushes;
     private readonly Counter<long> _saves;
@@ -95,6 +97,7 @@ public sealed class MediaControl
         _startedAt = time.GetUtcNow();
         _cpu = new CpuMeter(time);
         _savedUnreadable = start.SavedConfigurationUnreadable;
+        _eventFootageFile = EventFootageFile.Beside(saved, logger);
 
         // On the core's meter: no tag holds an address, a login or anything a camera said.
         _pushes = core.Meter.CreateCounter<long>("bullseye.serve.pushes", unit: "{configuration}", description: "Configurations the control plane sent, by what became of each: applied, superseded, older_version, refused (whole) or not_ready.");
@@ -189,6 +192,41 @@ public sealed class MediaControl
     }
 
     /// <summary>
+    /// Holds <paramref name="footage"/> as the event footage set, whole, for the next retention pass, and saves it beside the
+    /// configuration. A set that cannot be used is refused whole (<see cref="ArgumentException"/>) and the set held before
+    /// stays. A save that fails is logged and does not undo the set: it holds until the process ends, and a core started
+    /// again from the file saved before reports that set's digest, so the control plane sends this one again.
+    /// </summary>
+    /// <exception cref="ArgumentException">Refused whole; nothing was changed.</exception>
+    public Wire.EventFootageReply SetEventFootage(Wire.EventFootage footage)
+    {
+        ArgumentNullException.ThrowIfNull(footage);
+        if (WireMapping.ToCore(footage, out string? problem) is not { } set)
+        {
+            HostLog.EventFootageRefused(_logger, problem!);
+            throw new ArgumentException(problem);
+        }
+
+        lock (_eventFootageGate)
+        {
+            _core.HoldEventFootage(set);
+            HostLog.EventFootageHeld(_logger, set.Cameras.Count, set.Events.Count);
+            try
+            {
+                _eventFootageFile.Save(set);
+            }
+#pragma warning disable CA1031 // The set holds whatever the save did: the answer is success, and the failure is told.
+            catch (Exception error)
+#pragma warning restore CA1031
+            {
+                HostLog.EventFootageNotSaved(_logger, error, _eventFootageFile.FilePath);
+            }
+        }
+
+        return new Wire.EventFootageReply();
+    }
+
+    /// <summary>
     /// Connects again to the streams of a camera that stopped for good (<see cref="MediaCore.RetryAsync"/>).
     /// </summary>
     /// <exception cref="ArgumentException">The id is not a camera id.</exception>
@@ -221,6 +259,7 @@ public sealed class MediaControl
             WorkingSetBytes = Environment.WorkingSet,
             ContractRevision = Wire.ContractRevision.Current,
             StartedUnixMs = _core.StartedAt.ToUnixTimeMilliseconds(),
+            EventFootageDigest = Google.Protobuf.ByteString.CopyFrom(_core.EventFootage.Digest),
         };
         (double? processCpu, double? systemCpu) = _cpu.Read();
         if (processCpu is { } process)

@@ -51,6 +51,9 @@ public sealed class MediaCore : IAsyncDisposable
     private readonly CancellationTokenSource _stopSignal = new();
     private readonly CancellationToken _stopToken;
 
+    // Replaced whole, read and written through Volatile, never under the gate.
+    private EventFootageSet _eventFootage;
+
     // Guards everything below. Held for bookkeeping only: never across a wait, a log line or the making of a pipeline.
     private readonly Lock _gate = new();
     private readonly List<Running> _streams = [];
@@ -160,6 +163,7 @@ public sealed class MediaCore : IAsyncDisposable
 
         _time = time;
         StartedAt = time.GetUtcNow();
+        _eventFootage = _options.StartEventFootage ?? EventFootageSet.None;
         _stopToken = _stopSignal.Token;
         Clock = new UnifiedClock(time);
         _writer = new VolumeWriter(volumeRoot, error => HostLog.WriterFault(_logger, error));
@@ -531,6 +535,19 @@ public sealed class MediaCore : IAsyncDisposable
 
     /// <summary>When this core was made: once per process, so a reader of the status can tell a core that was started again.</summary>
     public DateTimeOffset StartedAt { get; }
+
+    /// <summary>
+    /// The footage of counted events retention keeps, as the control plane sent it last (or as it was saved, at the start):
+    /// read at each retention pass, never captured, so a set sent now applies to the next pass.
+    /// </summary>
+    public EventFootageSet EventFootage => Volatile.Read(ref _eventFootage);
+
+    /// <summary>Replaces the event footage set whole (<see cref="EventFootage"/>).</summary>
+    public void HoldEventFootage(EventFootageSet set)
+    {
+        ArgumentNullException.ThrowIfNull(set);
+        Volatile.Write(ref _eventFootage, set);
+    }
 
     /// <summary>
     /// What a pipeline is made with, as the core makes its own (the store, the writing thread, the clock, the budget, the
@@ -1984,6 +2001,12 @@ public sealed class MediaCoreOptions
     /// saved): the version each runs and why one was kept or refused. Null: every camera runs the start configuration's version.
     /// </summary>
     public IReadOnlyList<AppliedCamera>? StartCameras { get; init; }
+
+    /// <summary>
+    /// The event footage set the core starts with (<see cref="EventFootageFile"/>, as saved before), so the first retention pass
+    /// already protects it. Null: none, until the control plane sends one.
+    /// </summary>
+    public EventFootageSet? StartEventFootage { get; init; }
 
     /// <summary>
     /// The memory the live viewers of every stream share, previews included (<see cref="LiveMemoryBudget"/>): frames

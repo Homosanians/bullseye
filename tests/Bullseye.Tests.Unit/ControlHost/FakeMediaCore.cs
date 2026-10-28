@@ -247,6 +247,38 @@ internal sealed class FakeMediaCore : IMediaCore
     }
 
     /// <summary>A new <see cref="ApplyBegun"/>, to wait for the next apply.</summary>
+    /// <summary>Copies of every event footage set taken, oldest first. A set taken sets the status's digest, as the media core does.</summary>
+    public List<Wire.EventFootage> FootageSent { get; } = [];
+
+    /// <summary>Every event footage call that reached the media core, taken or refused.</summary>
+    public int FootageCalls { get; private set; }
+
+    /// <summary>Set: every event footage set is refused whole with this reason.</summary>
+    public string? RefuseFootage { get; set; }
+
+    public Task<Wire.EventFootageReply> SetEventFootageAsync(Wire.EventFootage footage, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(footage);
+        lock (_gate)
+        {
+            FootageCalls++;
+        }
+
+        ThrowWhenDown();
+        if (RefuseFootage is { } reason)
+        {
+            throw new MediaRefusedException(reason);
+        }
+
+        lock (_gate)
+        {
+            FootageSent.Add(footage.Clone());
+            Status.EventFootageDigest = footage.Digest;
+        }
+
+        return Task.FromResult(new Wire.EventFootageReply());
+    }
+
     public void ExpectApply() => ApplyBegun = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public Task<Wire.CoverageReply> GetCoverageAsync(Wire.CoverageRequest request, CancellationToken cancellation) => Task.FromResult(Up(() => Coverage(request)));

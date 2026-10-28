@@ -473,6 +473,13 @@ For a phone held upright (`PHONE_UPRIGHT_QUERY`: up to 599 px wide, portrait). T
 - **Alert chips:** one chip per Alert type (a source and its kind, never merged by their words: two sources with a "Person" are two chips) with today's count, the most first, `--size-control` high (`--size-touch` on a coarse pointer), `--radius-round`, the kind's glyph before its words. A chip pressed (accent border on `--color-accent-subtle`) filters the strip to its type; pressed again, every type. "Today" is the box zone's day. The Alerts are the grid timeline's (`GET events/counted`, `useGridEventMarks`); when its search stops at its cap before it reaches back past midnight the counts read "12+".
 - **The Alert strip** is today's Alerts newest first in one row that scrolls sideways, each picture `--size-alert-picture` (128 px) wide at 16:9 with its time under it (the picture's own time chip is left out), through the app's one still loader (`StillImage`). A tap opens that camera at the event, as "Play from here" does. With none: "No alerts today." The chips row and the strip keep their heights from the first paint, so the cameras under them never move as the Alerts arrive.
 
+### Owner's rules: control-bar buttons and menus
+
+On the PTZ controls of the Live view.
+
+- **An icon button of the bar is a `--size-control` square, its `--size-icon` glyph centred in it**, whether it is a plain button or one with a menu (`StageMenuButton` with `icon`). Only a button that shows text (a step, a speed) is wider, for its longest label. Icons of one row line up on one centre line.
+- **A bar menu that lists named items, like Presets** (`StageMenuButton` with `menuClassName`, on `ListMenu`), has the menu sizing: rows `--size-menu-item` (40 px) high, `--space-3` (12 px) at the sides and between a label and its check, at least `--size-menu-min` (192 px) wide and at most 20 rem, on `--color-surface-menu` with `--radius-card` and `--shadow-popover`. On a touch screen a row is `--size-control` + `--space-1` high. A long label is cut with an ellipsis; in a list of commands (the presets) the row keeps its full text as its tooltip. It hangs from the side of its button that has room (`alignToRoom`: its right edge when the button is in the right half of the screen), so it never leaves a phone's screen. Menus of short values (the playback speed and steps) and the open list of a `Select` keep the list menu's denser rows.
+
 ### Type
 
 The whole UI uses two sizes and two weights.
@@ -647,6 +654,10 @@ Buttons in a modal share the width equally with an 8 px gap (shot 6, raw 137 eac
 - Note box (`.note`): fill `#f6f6f6`, radius 4, 12 px padding, 44 px minimum height (raw 42), 14 px primary text.
 - Under the time: a 12 px tertiary duration ("24s") or a small camera icon.
 - Case title: a pill (`.pill`) 32 high, fill `#f4f4f7`, radius 4, with a status dot and the name.
+
+### Clip bar (`ClipBar`, `web/src/screens/timeline/clipBar.module.css`)
+
+- On a phone held upright the clip bar takes the control bar's place with its own two rows: the times, then the length and the actions in 44 px targets. It is taller than the one-row control bar, so it rises over the bottom of the picture.
 
 ### Chart (`.chart`)
 

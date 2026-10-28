@@ -23,10 +23,10 @@ public static class WireMapping
 
     public const int MaxSegmentSeconds = 600;
 
-    /// <summary>The times a <see cref="DateTimeOffset"/> can hold, in Unix milliseconds: a locked range outside them is refused.</summary>
-    private const long MinUnixMs = -62_135_596_800_000;
+    /// <summary>The times a <see cref="DateTimeOffset"/> can hold, in Unix milliseconds: a locked or event footage range outside them is refused.</summary>
+    internal const long MinUnixMs = -62_135_596_800_000;
 
-    private const long MaxUnixMs = 253_402_300_799_999;
+    internal const long MaxUnixMs = 253_402_300_799_999;
 
     /// <summary>The ingest driver's own default, for a stream that does not say (<c>silence_seconds</c> absent).</summary>
     public static readonly TimeSpan DefaultSilenceTimeout = TimeSpan.FromSeconds(20);
@@ -57,6 +57,24 @@ public static class WireMapping
         StreamState.Stopped => Wire.StreamStatusState.Stopped,
         _ => Wire.StreamStatusState.Unspecified,
     };
+
+    /// <summary>
+    /// The event footage set <paramref name="footage"/> sends, or null with the reason in <paramref name="problem"/> when it is
+    /// refused whole (<see cref="EventFootageSet.Create"/>). The wire's ends are inclusive, as the planner's are: none is moved.
+    /// </summary>
+    public static EventFootageSet? ToCore(Wire.EventFootage footage, out string? problem)
+    {
+        ArgumentNullException.ThrowIfNull(footage);
+        EventFootageCamera[] cameras =
+        [
+            .. footage.Cameras.Select(camera => new EventFootageCamera(
+                camera.CameraId,
+                [.. camera.StartUnixMs],
+                [.. camera.EndUnixMs],
+                camera.HasOpenFromUnixMs ? camera.OpenFromUnixMs : null)),
+        ];
+        return EventFootageSet.Create(footage.Digest.Span, cameras, out problem);
+    }
 
     /// <summary>
     /// The configuration the core is to run, and the cameras it is not to change (<paramref name="holds"/>: those listed

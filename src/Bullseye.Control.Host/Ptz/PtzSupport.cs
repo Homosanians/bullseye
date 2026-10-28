@@ -89,10 +89,20 @@ public sealed class PtzOptions
     public TimeSpan PlanLife { get; init; } = TimeSpan.FromHours(1);
 
     /// <summary>
-    /// The shortest move a person's tap makes (PTZ round 2): a press let go of sooner still moves the camera this long from the first send, then stops it. A press
-    /// held longer moves until it is let go. A timed nudge lasts this long too.
+    /// How long what a camera's PTZ node lists, as kept with its capabilities, is used before it is read again, in the background, the next time the PTZ view
+    /// opens. The view is answered from what is kept at once either way, so a camera that is slow to open its PTZ does not hold its controls back (owner,
+    /// 2026-10-28: they came 5 to 10 seconds after the picture). A week, because a camera's PTZ rarely changes (the owner): a firmware update or a camera
+    /// swapped at the same address is found within it, and the self-test reads it again at once.
     /// </summary>
-    public TimeSpan MinMove { get; init; } = TimeSpan.FromMilliseconds(PtzNudge.TimedMilliseconds);
+    public TimeSpan NodeLife { get; init; } = TimeSpan.FromDays(7);
+
+    /// <summary>
+    /// The shortest move a person's tap makes: a press let go of sooner still moves the camera this long from the first send, then stops it. A press held longer
+    /// moves until it is let go. The page keeps the same minimum (<c>MIN_MOVE_MS</c>). It was 400 ms (PTZ round 2, when a slow camera's stop overtook its move;
+    /// the page's stop now waits for the move's answer). The owner (2026-10-28): a short press is a small step, as in another recorder, so 100 ms. A timed nudge keeps
+    /// its own length (<see cref="PtzNudge.TimedMilliseconds"/>).
+    /// </summary>
+    public TimeSpan MinMove { get; init; } = TimeSpan.FromMilliseconds(100);
 
     /// <summary>How long one call to a camera may take.</summary>
     public TimeSpan CallLimit { get; init; } = TimeSpan.FromSeconds(15);
@@ -141,6 +151,12 @@ public sealed class PtzOptions
 
     /// <summary>How many reads at most wait for a move to end.</summary>
     public int VerifyAttempts { get; init; } = 12;
+
+    /// <summary>
+    /// After a move to a known place, how long the check waits for a camera that says IDLE where it was to set off (many answer the command and only
+    /// then start their motor) before it takes the camera as still. Counted in reads, each <see cref="VerifyPoll"/> apart.
+    /// </summary>
+    public TimeSpan VerifyStartWait { get; init; } = TimeSpan.FromSeconds(1);
 
     /// <summary>How long the self-test's nudge runs.</summary>
     public TimeSpan Nudge { get; init; } = TimeSpan.FromMilliseconds(600);
@@ -385,6 +401,36 @@ public sealed class PtzSessions(PtzConnect connect, TimeProvider time, PtzOption
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// Reads the camera's PTZ node afresh: a full opening of its own, asking the camera everything (never a kept plan or session), within
+    /// <see cref="PtzOptions.CallLimit"/>. What it found becomes the camera's plan; its connection is closed again, and the open session, if any, is left
+    /// as it is. Null when the camera answered and has no PTZ.
+    /// </summary>
+    public async Task<PtzNode?> ReadNodeAsync(string cameraId, PtzTarget target, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        using var limit = new CancellationTokenSource(options.CallLimit, time);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(limit.Token, cancellationToken);
+        using OpenedPtz? opened = await connect(target.WithReuse(null), linked.Token).ConfigureAwait(false);
+        if (opened is null)
+        {
+            return null;
+        }
+
+        if (opened.Plan is { } plan)
+        {
+            lock (_gate)
+            {
+                if (!_disposed)
+                {
+                    _plans[cameraId] = new KeptPlan(plan, target.Fingerprint(), time.GetUtcNow());
+                }
+            }
+        }
+
+        return opened.Ptz.Node;
     }
 
     private sealed class Opening(string fingerprint, Task<IPtz?> task)
