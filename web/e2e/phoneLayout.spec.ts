@@ -55,6 +55,14 @@ async function expectStandingGrid(
   await expect(page.getByRole('group', { name: 'Alert types' })).toHaveCount(0);
   await expect(page.getByRole('list', { name: 'Recent alerts' })).toHaveCount(0);
 
+  // Nothing over the block but the cameras: "System status" is in the header's "⋯", and the
+  // "Cameras N" heading is read out, not shown.
+  await expect(page.getByRole('button', { name: 'System status', exact: true })).toHaveCount(0);
+  const heading = await page
+    .getByRole('heading', { level: 2, name: /^Cameras \d+$/ })
+    .boundingBox();
+  expect(heading?.height ?? 0).toBeLessThanOrEqual(1);
+
   const list = page.locator('ul[aria-label="Cameras"]');
   const tiles = list.locator('figure[data-device]');
   await expect(tiles.first()).toBeVisible();
@@ -584,6 +592,8 @@ for (const size of SIZES) {
       const label = page.getByRole('heading', { level: 2, name: /^Cameras \d+$/ });
       await expect(label).toHaveText(`Cameras ${String(await tiles.count())}`);
 
+      // Without the timeline "System status" is still over the grid, behind its own button.
+      await expect(page.getByRole('button', { name: 'System status', exact: true })).toBeVisible();
       // Top to bottom: the chips, the strip, the label, the cameras.
       const top = async (locator: ReturnType<typeof page.locator>) =>
         (await locator.first().boundingBox())?.y ?? Number.NaN;
@@ -743,6 +753,20 @@ for (const size of SIZES) {
       // pictures are today's Alerts, from the one reading.
       await expect(page.getByRole('dialog')).toHaveCount(0);
       await expectStandingGrid(page, size);
+      // "System status" from the header's "⋯": the cards in a sheet, the scale as it was.
+      await page.getByRole('button', { name: 'More Live options' }).tap();
+      await page
+        .getByRole('dialog', { name: 'More Live options' })
+        .getByRole('button', { name: 'System status' })
+        .tap();
+      const status = page.getByRole('dialog', { name: 'System status' });
+      await expect(status.getByRole('region', { name: 'Clock and recorder' })).toBeVisible();
+      await status.getByRole('button', { name: 'Close' }).tap();
+      await expect(status).toHaveCount(0);
+      const scaleAfter = await page
+        .getByRole('slider', { name: 'Time on the scale' })
+        .boundingBox();
+      expect((scaleAfter?.height ?? 0) > (scaleAfter?.width ?? 0)).toBe(true);
       // A tile live but not plainly live says so in words on its one small row.
       const liveCaption = await captionOf(page, 'gate');
       expect(liveCaption.height).toBeLessThanOrEqual(28);

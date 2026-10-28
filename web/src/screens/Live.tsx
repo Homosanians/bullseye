@@ -994,6 +994,17 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   // asked for while one camera is large, so that it goes back to the grid, not out of full screen.
   const wall = useWallFullscreen(page, stagedMode);
   const wallOn = wall.active;
+  // The phone's compact block over the grid's standing scale: not on the full screen wall, which
+  // keeps its own layout. Above the block nothing but the cameras: "System status" is in the
+  // header's "⋯" and opens in a sheet, and the "Cameras N" heading is read out, not shown.
+  const phoneBlock = phoneGrid && devices.length > 0 && !wallOn;
+  const [statusSheet, setStatusSheet] = useState(false);
+  const closeStatusSheet = useCallback(() => {
+    setStatusSheet(false);
+  }, []);
+  const openStatusSheet = useCallback(() => {
+    setStatusSheet(true);
+  }, []);
   const enterButton = useRef<HTMLButtonElement>(null);
   const wallScroll = useRef<number | null>(null);
   // Nothing moved for 3 s: the pointer, the hover-only overlays and the exit button step aside.
@@ -1174,9 +1185,14 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
       data-grid={gridMode ? 'playback' : undefined}
       // A phone held upright with the grid's timeline: the cameras a compact block over its scale
       // (not on the full screen wall, which keeps its own layout).
-      data-phone-grid={phoneGrid && devices.length > 0 && !wallOn ? '' : undefined}
+      data-phone-grid={phoneBlock ? '' : undefined}
     >
-      {!stagedMode && <SystemCards devices={devices} />}
+      {!stagedMode && (
+        <SystemCards
+          devices={devices}
+          sheet={phoneBlock ? { open: statusSheet, onClose: closeStatusSheet } : undefined}
+        />
+      )}
       {canPlay && !stagedMode && devices.length > 0 && (
         // The same scroller as the one-camera view, for all the cameras: its track is where at
         // least one of them has footage, and a past time picked on it plays every tile. On the
@@ -1256,6 +1272,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
           // before the focus is put on it.
           <LiveHeader
             enterButton={enterButton}
+            {...(phoneBlock ? { systemStatus: openStatusSheet } : {})}
             fullscreen={
               stagedMode
                 ? null
@@ -1309,7 +1326,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                 onOpen={openAtEvent}
               />
             )}
-            <h2 className={styles.camerasLabel}>
+            <h2 className={phoneBlock ? 'sr-only' : styles.camerasLabel}>
               Cameras <span className={styles.camerasCount}>{devices.length}</span>
             </h2>
           </>
