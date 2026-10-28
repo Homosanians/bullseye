@@ -64,6 +64,16 @@ public static class EventSourceNames
         };
         return known;
     }
+
+    /// <summary>The name events carry for <paramref name="source"/>.</summary>
+    public static string Name(EventSource source) => source switch
+    {
+        EventSource.OnvifProfileT => "onvif_profile_t",
+        EventSource.OnvifProfileM => "onvif_profile_m",
+        EventSource.ServerMotion => "server_motion",
+        EventSource.ServerAnalytics => "server_analytics",
+        _ => throw new ArgumentOutOfRangeException(nameof(source), source.ToString(), "Not an event source."),
+    };
 }
 
 /// <summary>

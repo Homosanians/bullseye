@@ -41,13 +41,32 @@ public sealed class EventStoreTests
         harness.Events.Insert(LogsHarness.Event(Id(4), T0.AddMinutes(4), null, camera: null, kind: SystemEventKinds.RecorderUnreachable));
         harness.Events.Insert(LogsHarness.Event(Id(5), T0.AddMinutes(5), T0.AddMinutes(40), camera: null));
 
-        IReadOnlyList<EventFootageRow> bounded = harness.Events.FootageRows(T0.AddMinutes(10));
-        IReadOnlyList<EventFootageRow> unbounded = harness.Events.FootageRows(null);
+        (string, string?)[] all = [("onvif_profile_t", null), (EventSources.System, null)];
+        IReadOnlyList<EventFootageRow> bounded = harness.Events.FootageRows(T0.AddMinutes(10), all);
+        IReadOnlyList<EventFootageRow> unbounded = harness.Events.FootageRows(null, all);
 
         (string?, DateTimeOffset, DateTimeOffset?)[] expected = [("gate", T0.AddMinutes(1), T0.AddMinutes(10)), ("yard", T0.AddMinutes(2), T0.AddMinutes(30)), ("yard", T0.AddMinutes(3), null)];
         Assert.Equal(expected, bounded.Select(row => (row.CameraId, row.Start, row.End)).OrderBy(row => row.Item2));
         Assert.Equal(4, unbounded.Count);
         Assert.Contains(unbounded, row => row is { CameraId: "gate", Source: "onvif_profile_t", Kind: "motion" } && row.End == T0.AddMinutes(5));
+    }
+
+    [Fact]
+    public void The_footage_rows_are_only_those_of_the_counted_sources_and_kinds_and_share_their_names()
+    {
+        using var harness = new LogsHarness();
+        harness.Events.Insert(LogsHarness.Event(Id(0), T0, T0.AddMinutes(1), camera: "gate", source: "onvif_profile_t", kind: "motion"));
+        harness.Events.Insert(LogsHarness.Event(Id(1), T0.AddMinutes(1), T0.AddMinutes(2), camera: "gate", source: "onvif_profile_t", kind: "tamper"));
+        harness.Events.Insert(LogsHarness.Event(Id(2), T0.AddMinutes(2), T0.AddMinutes(3), camera: "gate", source: "onvif_profile_m", kind: "person"));
+        harness.Events.Insert(LogsHarness.Event(Id(3), T0.AddMinutes(3), T0.AddMinutes(4), camera: "yard", source: "onvif_profile_m", kind: "vehicle"));
+        harness.Events.Insert(LogsHarness.Event(Id(4), T0.AddMinutes(4), T0.AddMinutes(5), camera: "yard", source: "server_motion", kind: "motion"));
+        harness.Events.Insert(LogsHarness.Event(Id(5), T0.AddMinutes(5), null, camera: "gate"));
+
+        IReadOnlyList<EventFootageRow> rows = harness.Events.FootageRows(null, [("onvif_profile_t", "tamper"), ("onvif_profile_m", null)]);
+
+        Assert.Equal([("onvif_profile_m", "person"), ("onvif_profile_m", "vehicle"), ("onvif_profile_t", "tamper")], rows.Select(row => (row.Source, row.Kind)).Order());
+        Assert.Same(rows.Single(row => row.Kind == "person").Source, rows.Single(row => row.Kind == "vehicle").Source);
+        Assert.Empty(harness.Events.FootageRows(null, []));
     }
 
     [Fact]

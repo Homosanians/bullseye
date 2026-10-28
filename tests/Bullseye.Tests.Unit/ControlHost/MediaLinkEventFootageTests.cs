@@ -109,7 +109,11 @@ public sealed class MediaLinkEventFootageTests
         Assert.Single(host.Media.FootageSent);
 
         // The media core started again without its saved set.
+        host.Media.Status.StartedUnixMs = host.Time.GetUtcNow().ToUnixTimeMilliseconds();
+        await host.SyncAsync();
+        Assert.Single(host.Media.FootageSent);
         host.Media.Status.EventFootageDigest = ByteString.Empty;
+        host.Media.Status.StartedUnixMs += 1_000;
         await host.SyncAsync();
         Assert.Equal(2, host.Media.FootageSent.Count);
         Assert.Equal(host.Media.FootageSent[0], host.Media.FootageSent[1]);
@@ -218,6 +222,52 @@ public sealed class MediaLinkEventFootageTests
         Assert.Equal(2, host.Media.FootageCalls);
         Assert.Equal(2, host.Logs.Lines.Count(line => line.Message.Contains("refused whole by the media core, which keeps the set it holds", StringComparison.Ordinal)));
         Assert.True(host.Link.Reachable);
+
+        // A media core that comes back (upgraded, say) is offered the set again.
+        host.Media.RefuseFootage = null;
+        host.Media.Down = true;
+        await host.SyncAsync();
+        host.Media.Down = false;
+        await host.SyncAsync();
+        Assert.Equal(3, host.Media.FootageCalls);
+        Assert.Single(host.Media.FootageSent);
+    }
+
+    [Fact]
+    public async Task An_event_log_that_cannot_be_read_leaves_the_media_core_reachable_and_its_configuration_alone()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        Insert(host, "gate", CameraEventSources.ProfileM, Person, TimeSpan.FromMinutes(60), TimeSpan.FromMinutes(59));
+        await host.SyncAsync();
+        int applied = host.Media.Applied.Count;
+        Assert.Single(host.Media.FootageSent);
+        Insert(host, "gate", CameraEventSources.ProfileM, Person, TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(4));
+        RenameEvents(host, "events", "events_away");
+
+        host.Link.EventFootageChanged();
+        host.Time.Advance(MediaLink.EventFootageMinRebuild);
+        await host.SyncAsync();
+        await host.SyncAsync();
+
+        Assert.True(host.Link.Reachable);
+        Assert.Equal(applied, host.Media.Applied.Count);
+        Assert.Single(host.Media.FootageSent);
+        Assert.Single(host.Logs.Lines, line => line.Message.Contains("could not be built or sent", StringComparison.Ordinal));
+
+        // The mark is kept: once the log reads again, the next eligible pass sends the change.
+        RenameEvents(host, "events_away", "events");
+        host.Time.Advance(MediaLink.EventFootageMinRebuild);
+        await host.SyncAsync();
+        Assert.Equal(2, host.Media.FootageSent.Count);
+        Assert.Equal(2, Camera(host.Media.FootageSent[1], "gate").StartUnixMs.Count);
+    }
+
+    private static void RenameEvents(ControlHostFixture host, string from, string to)
+    {
+        using Microsoft.Data.Sqlite.SqliteConnection connection = host.Services.GetRequiredService<LogDatabase>().Connect();
+        using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+        command.CommandText = $"ALTER TABLE {from} RENAME TO {to};";
+        command.ExecuteNonQuery();
     }
 
     [Fact]

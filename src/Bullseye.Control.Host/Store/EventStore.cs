@@ -86,36 +86,64 @@ public sealed class EventStore(LogDatabase database, TimeProvider time)
 
     /// <summary>
     /// What the footage that counted events protect is made from (<see cref="EventFootage.Protect"/>): every event about a
-    /// camera that is open, or that ended at or after <paramref name="endedSince"/> (every ended one when null). Only the
-    /// columns that decide the footage are read.
+    /// camera, of a source and kind in <paramref name="counted"/>, that is open or ended at or after
+    /// <paramref name="endedSince"/> (every ended one when null). A kind of null takes every kind of the source. Only the
+    /// columns that decide the footage are read, and equal names share one string.
     /// <para>
-    /// One pass over the table: <c>end_ms</c> has no index, and an event's start says nothing of its end, so no range of the
-    /// primary key can stand in for the bound. The log holds at most <see cref="Bullseye.Control.Host.Events.EventLogPurge.RowCap"/> rows, and the link reads
-    /// this at most once every thirty seconds.
+    /// The counted pairs (the union over the stored cameras) only narrow the read: which event counts on which camera is
+    /// still decided by <see cref="EventFootage.Protect"/>. They leave out the events of the box and the plain motion most
+    /// installations do not count, through <c>events_by_type</c>. The end has no index, so the rows of the counted pairs are
+    /// all visited; the log holds at most <see cref="Bullseye.Control.Host.Events.EventLogPurge.RowCap"/> rows, and the link
+    /// reads this at most once every thirty seconds.
     /// </para>
     /// </summary>
-    public IReadOnlyList<EventFootageRow> FootageRows(DateTimeOffset? endedSince)
+    public IReadOnlyList<EventFootageRow> FootageRows(DateTimeOffset? endedSince, IReadOnlyCollection<(string Source, string? Kind)> counted)
     {
+        ArgumentNullException.ThrowIfNull(counted);
+        if (counted.Count == 0)
+        {
+            return [];
+        }
+
         using SqliteConnection connection = database.Connect();
         using SqliteCommand command = connection.CreateCommand();
+        var pairs = new List<string>(counted.Count);
+        int n = 0;
+        foreach ((string source, string? kind) in counted)
+        {
+            command.Parameters.AddWithValue($"$s{n}", source);
+            if (kind is null)
+            {
+                pairs.Add($"source = $s{n}");
+            }
+            else
+            {
+                pairs.Add($"(source = $s{n} AND kind = $k{n})");
+                command.Parameters.AddWithValue($"$k{n}", kind);
+            }
+
+            n++;
+        }
+
+        string ended = "1";
         if (endedSince is { } since)
         {
-            command.CommandText = "SELECT camera_id, source, kind, start_ms, end_ms FROM events WHERE camera_id IS NOT NULL AND (end_ms IS NULL OR end_ms >= $since);";
+            ended = "end_ms IS NULL OR end_ms >= $since";
             command.Parameters.AddWithValue("$since", since.ToUnixTimeMilliseconds());
         }
-        else
-        {
-            command.CommandText = "SELECT camera_id, source, kind, start_ms, end_ms FROM events WHERE camera_id IS NOT NULL;";
-        }
+
+        command.CommandText = $"SELECT camera_id, source, kind, start_ms, end_ms FROM events WHERE ({string.Join(" OR ", pairs)}) AND camera_id IS NOT NULL AND ({ended});";
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        string Shared(string name) => names.TryGetValue(name, out string? kept) ? kept : names[name] = name;
 
         var rows = new List<EventFootageRow>();
         using SqliteDataReader reader = command.ExecuteReader();
         while (reader.Read())
         {
             rows.Add(new EventFootageRow(
-                reader.GetString(0),
-                reader.GetString(1),
-                reader.GetString(2),
+                Shared(reader.GetString(0)),
+                Shared(reader.GetString(1)),
+                Shared(reader.GetString(2)),
                 DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(3)),
                 reader.IsDBNull(4) ? null : DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(4))));
         }

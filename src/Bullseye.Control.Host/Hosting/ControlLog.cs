@@ -115,6 +115,9 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "The footage counted events protect was over the cap of {Cap} range(s): the smallest gaps were merged into {Ranges} range(s), which keeps more footage, never less")]
     public static partial void EventFootageCoarsened(ILogger logger, int cap, int ranges);
 
+    [LoggerMessage(Level = LogLevel.Error, Message = "The footage counted events protect could not be built or sent ({ExceptionTypes}); the media core keeps the set it holds, and it is tried again: {Stack}")]
+    public static partial void EventFootageFailed(ILogger logger, string exceptionTypes, string stack);
+
     [LoggerMessage(Level = LogLevel.Error, Message = "Configuration version {Version} was refused whole by the media core, which goes on with what it runs: {Reason}")]
     public static partial void ConfigurationRefused(ILogger logger, long version, string reason);
 

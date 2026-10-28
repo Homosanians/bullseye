@@ -2,6 +2,7 @@ using System.Collections.Frozen;
 using System.Diagnostics.Metrics;
 using System.Security.Cryptography;
 using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Events;
 using Bullseye.Control.Host.Hosting;
@@ -530,7 +531,9 @@ public sealed class MediaLink : BackgroundService
     /// <summary>
     /// Keeps the media core at the event footage set (see the class's remarks): rebuilds the set when due, then sends it when
     /// the media core holds another digest. A refusal is said once and the set waits for a change; a media core that does not
-    /// answer throws <see cref="MediaUnavailableException"/>, and the next connect rebuilds and sends again.
+    /// answer throws <see cref="MediaUnavailableException"/>, and the next connect rebuilds and sends again. Anything else that
+    /// goes wrong (the event log cannot be read) is said, marks the set changed again, and leaves the rest of the pass alone:
+    /// the media core keeps the set it holds.
     /// </summary>
     private async Task SendEventFootageWhenDueAsync(Wire.StatusReply status, bool connected, CancellationToken cancellation)
     {
@@ -539,8 +542,30 @@ public sealed class MediaLink : BackgroundService
             return;
         }
 
+        if (connected)
+        {
+            // A media core that came back may be another one (upgraded): a set it refused before is offered again.
+            _footageRefused = null;
+        }
+
+        try
+        {
+            await SendEventFootageAsync(status, connected, cancellation).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is not MediaUnavailableException and not OperationCanceledException)
+        {
+            ControlLog.EventFootageFailed(_logger, ExceptionTypes(error), error.StackTrace ?? "-");
+
+            // Tried again after the shortest wait between rebuilds, not at every pass.
+            _footageBuiltAt = _time.GetTimestamp();
+            Volatile.Write(ref _footageDirty, 1);
+        }
+    }
+
+    private async Task SendEventFootageAsync(Wire.StatusReply status, bool connected, CancellationToken cancellation)
+    {
         bool BuiltWithin(TimeSpan span) => _footageBuiltAt is { } built && _time.GetElapsedTime(built) < span;
-        bool due = _footage is null
+        bool due = _footageBuiltAt is null
             || connected
             || !BuiltWithin(EventFootageRefresh)
             || (Volatile.Read(ref _footageDirty) == 1 && !BuiltWithin(EventFootageMinRebuild));
@@ -551,8 +576,7 @@ public sealed class MediaLink : BackgroundService
             BuildEventFootage();
         }
 
-        Wire.EventFootage footage = _footage!;
-        if (status.EventFootageDigest == footage.Digest || footage.Digest == _footageRefused)
+        if (_footage is not { } footage || status.EventFootageDigest == footage.Digest || footage.Digest == _footageRefused)
         {
             return;
         }
@@ -597,7 +621,22 @@ public sealed class MediaLink : BackgroundService
             endedSince = endedSince is { } earlier && earlier < oldest ? earlier : oldest;
         }
 
-        IReadOnlyList<EventFootageRow> rows = stored.Count == 0 ? [] : _events!.FootageRows(endedSince);
+        // Only the sources and kinds some stored camera counts are read; Protect still decides per camera.
+        var counted = new HashSet<(string Source, string? Kind)>();
+        foreach (string id in stored)
+        {
+            foreach (CountedEvent entry in settings.Resolve(id).Settings.CountedEvents)
+            {
+                if (entry is not null)
+                {
+                    counted.Add((EventSourceNames.Name(entry.Source), entry.Kind));
+                }
+            }
+        }
+
+        // A source counted with every kind takes in its single kinds.
+        counted.RemoveWhere(pair => pair.Kind is not null && counted.Contains((pair.Source, null)));
+        IReadOnlyList<EventFootageRow> rows = stored.Count == 0 ? [] : _events!.FootageRows(endedSince, counted);
         EventFootageSet set = EventFootage.Protect(rows, id => settings.Resolve(id).Settings, stored, now);
         Wire.EventFootage footage = ToWire(set);
         if (set.Coarsened && !_footageCoarsened)
