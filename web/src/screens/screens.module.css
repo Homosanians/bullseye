@@ -3479,6 +3479,29 @@ a.cardStorage:hover {
     background: transparent;
   }
 
+  /*
+   * No row of its own for LIVE and the zoom (2026-10-28: the scale starts right under the row of
+   * controls): the two lie over the scale's top, at the right end, where the pictures
+   * (`--size-phone-picture`) leave the strip empty; the zoom on top, LIVE under it. Neither covers
+   * a label, the playhead's pill or a picture.
+   */
+  .scroller[data-phone]:not([data-horizontal]) .scrollerPhoneTop {
+    position: relative;
+    z-index: 4;
+    grid-area: track;
+    flex-direction: column-reverse;
+    align-items: flex-end;
+    align-self: start;
+    justify-self: end;
+    gap: var(--space-1);
+    min-height: 0;
+    pointer-events: none;
+  }
+
+  .scroller[data-phone]:not([data-horizontal]) .scrollerPhoneTop > * {
+    pointer-events: auto;
+  }
+
   /* As wide as its widest label, held unseen in it: the bar right beside the labels. */
   .scroller[data-phone]:not([data-horizontal]) .scrollerScaleHost {
     flex: none;
