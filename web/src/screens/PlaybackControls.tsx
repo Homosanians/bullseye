@@ -21,7 +21,9 @@ import { StageMenuButton } from './StageMenuButton';
 import { useStageKeys, type StageKeyAction } from './stageKeys';
 import {
   MINUTE,
+  nearestPhoneSpeed,
   nextSpeed,
+  PHONE_SPEEDS,
   readStep,
   SPEEDS,
   speedText,
@@ -259,6 +261,28 @@ export function PlaybackControls({
       {speedText(playback.speed)}
     </StageMenuButton>
   );
+  /**
+   * The speed on a phone held upright: on the row,
+   * showing the speed; a tap opens a menu of the phone's four. A speed it does not offer (a key
+   * chose it) shows as the nearest one it does.
+   */
+  const phoneSpeed = nearestPhoneSpeed(playback.speed);
+  const phoneSpeedButton = (
+    <StageMenuButton
+      label={`Playback speed, ${speedText(phoneSpeed)}`}
+      title={`Playback speed ${speedText(phoneSpeed)}`}
+      menuLabel="Playback speed"
+      options={PHONE_SPEEDS.map((each) => ({ value: String(each), label: speedText(each) }))}
+      value={String(phoneSpeed)}
+      pressOpens
+      alignToRoom
+      onChoose={(picked) => {
+        setSpeed(Number(picked));
+      }}
+    >
+      {speedText(phoneSpeed)}
+    </StageMenuButton>
+  );
   // Where there is no picture to pause the place stays, so that the buttons after it never move.
   const playButton = picture ? (
     <button
@@ -389,8 +413,8 @@ export function PlaybackControls({
   );
   /**
    * One camera on a phone held upright: its actions on the name row under the
-   * picture (zoom and "⋯", with the speed, clip, case, stats, help and LQ/HQ in its tray), and one
-   * row of controls: back a step, play/pause, forward a step and full screen, never in "⋯".
+   * picture (zoom and "⋯", with clip, case, stats, help and LQ/HQ in its tray), and one row of
+   * controls: back a step, play/pause, forward a step, the speed and full screen, never in "⋯".
    */
   const phoneStage = compact && caseCamera !== undefined;
 
@@ -427,7 +451,6 @@ export function PlaybackControls({
               {zoomControl}
               <StageOverflow menuSlot>
                 {caseButtons}
-                {speedButton}
                 {zoom !== undefined && <StatsButton mode="playback" />}
                 <ShortcutsHelp mode="playback" />
                 {qualityControl}
@@ -437,6 +460,7 @@ export function PlaybackControls({
             {stepButton('back')}
             {phonePlayButton}
             {stepButton('forward')}
+            {phoneSpeedButton}
             {fullButton}
           </div>
         </>

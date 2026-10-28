@@ -8,7 +8,9 @@ import {
   FrameMeter,
   frameDurationMs,
   neighboursIn,
+  nearestPhoneSpeed,
   nextSpeed,
+  PHONE_SPEEDS,
   PREVIOUS_LEAD_MS,
   readStep,
   SPEEDS,
@@ -47,6 +49,23 @@ test('the menu lists a frame, 1 s, 5 s, 10 s, 30 s, 1 min and 10 min, and the sp
   ]);
   expect(SPEEDS).toEqual([0.25, 0.5, 1, 2, 4, 8, 16]);
   expect(stepOf(DEFAULT_STEP).ms).toBe(10_000);
+});
+
+test('a phone held upright offers only 1×, 2×, 4× and 8×, and the desktop keeps all its speeds', () => {
+  expect(PHONE_SPEEDS).toEqual([1, 2, 4, 8]);
+  expect(PHONE_SPEEDS.every((speed) => SPEEDS.some((each) => each === speed))).toBe(true);
+  expect(SPEEDS).toEqual([0.25, 0.5, 1, 2, 4, 8, 16]);
+});
+
+test('a speed the phone does not offer is shown as the nearest one it does', () => {
+  for (const speed of PHONE_SPEEDS) expect(nearestPhoneSpeed(speed)).toBe(speed);
+  expect(nearestPhoneSpeed(0.25)).toBe(1);
+  expect(nearestPhoneSpeed(0.5)).toBe(1);
+  expect(nearestPhoneSpeed(16)).toBe(8);
+  expect(nearestPhoneSpeed(3)).toBe(4);
+  expect(nearestPhoneSpeed(2.8)).toBe(2);
+  expect(nearestPhoneSpeed(Number.NaN)).toBe(1);
+  expect(nearestPhoneSpeed(0)).toBe(1);
 });
 
 test('each button remembers its own step in the browser, and the default is 10 s', () => {

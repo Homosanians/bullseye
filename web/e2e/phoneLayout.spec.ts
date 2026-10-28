@@ -90,14 +90,16 @@ for (const size of SIZES) {
       expect(order[0]?.name).toMatch(/^Back /);
       // Play stands second even with nothing to play (disabled), so the row never has a hole.
       expect(order[1]?.name).toBe('Play');
-      expect(order).toHaveLength(4);
+      // The speed stands before full screen, on the row.
+      expect(order[3]?.name).toBe('Playback speed, 1×');
+      expect(order).toHaveLength(5);
       expect(order.at(-1)?.name).toBe('Full screen');
 
-      // The speed and the rarer controls are behind "⋯", with the event filter.
+      // The rarer controls are behind "⋯", with the event filter; the speed is not among them.
       await expect(controls.getByRole('radio', { name: /High quality/ })).toBeHidden();
       await more.tap();
       await expect(controls.getByRole('radio', { name: /High quality/ })).toBeVisible();
-      await expect(controls.getByRole('button', { name: /^Playback speed/ })).toBeVisible();
+      await expect(controls.getByRole('button', { name: /^Playback speed/ })).toHaveCount(1);
       await expect(controls.getByRole('button', { name: /^Event marks/ })).toBeVisible();
       await expectNoSidewaysScroll(page, 'one camera, the tray open');
       if (SHOTS) {
@@ -133,6 +135,71 @@ for (const size of SIZES) {
       await live.tap();
       await expect(page).toHaveURL(/#\/live\/gate$/);
       await expect(live).toHaveCount(0);
+    });
+
+    test('the speed on the row opens on a tap with exactly 1×, 2×, 4× and 8×, and the row never wraps', async ({
+      page,
+    }) => {
+      // The widest steps either way, so the row is at its widest.
+      await page.addInitScript(() => {
+        window.localStorage.setItem('bullseye.playback.step.back', '10m');
+        window.localStorage.setItem('bullseye.playback.step.forward', '10m');
+      });
+      await page.goto(`./#/live/gate?at=${String(Date.now() - 2 * 3_600_000)}`);
+      const controls = page.getByRole('toolbar', { name: 'Controls of Gate' });
+      const speed = controls.getByRole('button', { name: 'Playback speed, 1×' });
+      await expect(speed).toBeVisible();
+      await expect(speed).toHaveText('1×');
+
+      const rowOf = () =>
+        controls.evaluate((toolbar) =>
+          [...toolbar.children]
+            .filter(
+              (child) =>
+                (child as HTMLElement).offsetParent !== null &&
+                !child.className.includes('stageActions') &&
+                !child.className.includes('sr-only'),
+            )
+            .map((child) => child.getBoundingClientRect())
+            .map((rect) => ({
+              middle: Math.round(rect.top + rect.height / 2),
+              height: rect.height,
+              right: rect.right,
+            })),
+        );
+      for (const each of await rowOf()) {
+        expect(each.height).toBeGreaterThanOrEqual(44);
+        expect(each.right).toBeLessThanOrEqual(size.width);
+      }
+      expect(new Set((await rowOf()).map((each) => each.middle)).size).toBe(1);
+
+      // A tap opens the menu (it does not toggle a speed), with the phone's four speeds only.
+      await speed.tap();
+      const menu = page.getByRole('menu', { name: 'Playback speed' });
+      await expect(menu).toBeVisible();
+      await expect(menu.getByRole('menuitemradio')).toHaveText(['1×', '2×', '4×', '8×']);
+      await expect(menu.getByRole('menuitemradio', { name: '1×' })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      );
+      const menuBox = await menu.boundingBox();
+      if (!menuBox) throw new Error('no box');
+      expect(menuBox.x).toBeGreaterThanOrEqual(0);
+      expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(size.width);
+      await menu.getByRole('menuitemradio', { name: '4×' }).tap();
+      await expect(menu).toHaveCount(0);
+      await expect(controls.getByRole('button', { name: 'Playback speed, 4×' })).toHaveText('4×');
+      expect(new Set((await rowOf()).map((each) => each.middle)).size).toBe(1);
+
+      // Live has the same row: the speed there, dimmed, at 1×.
+      await page
+        .getByRole('region', { name: 'Time' })
+        .getByRole('button', { name: 'Back to live' })
+        .tap();
+      await expect(page).toHaveURL(/#\/live\/gate$/);
+      await expect(controls.getByRole('button', { name: 'Playback speed, 1×' })).toBeDisabled();
+      expect(new Set((await rowOf()).map((each) => each.middle)).size).toBe(1);
+      await expectNoSidewaysScroll(page, 'one camera, the speed menu');
     });
 
     test('the coverage bar stands beside the time labels and the pictures take the rest of the width, never overlapping', async ({

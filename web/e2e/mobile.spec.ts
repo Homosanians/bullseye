@@ -580,10 +580,9 @@ test('in Playback a long press on a step or the speed opens its menu above, and 
     .poll(() => Number(new URL(page.url()).hash.split('at=')[1]))
     .toBeLessThan(before - 20_000);
 
-  // The speed is behind "⋯" on a phone held upright.
-  await openMoreControls(bar);
+  // The speed is on the row on a phone held upright, and a tap opens its menu.
   const speed = bar.getByRole('button', { name: 'Playback speed, 1×' });
-  await longPress(speed);
+  await speed.tap();
   const speeds = page.getByRole('menu', { name: 'Playback speed' });
   await expect(speeds).toBeVisible();
   const speedsBox = await speeds.boundingBox();
@@ -666,10 +665,9 @@ test('on a phone nothing in the Playback bar moves when a step is tapped or a la
     .tap();
   await expect(forward).toHaveText('+10m');
   await expectBoxesKept(boxes, before);
-  // The speed is behind "⋯" on a phone held upright.
-  await openMoreControls(bar);
-  for (const label of ['16×', '0.25×']) {
-    await longPress(speed);
+  // The speed is on the row on a phone held upright, and a tap opens its menu of four.
+  for (const label of ['8×', '2×']) {
+    await speed.tap();
     await page
       .getByRole('menu', { name: 'Playback speed' })
       .getByRole('menuitemradio', { name: label })
@@ -690,8 +688,6 @@ for (const size of [
     await page.goto(`./#/live/gate?at=${Date.now() - 3 * 3_600_000}`);
     const bar = page.getByRole('toolbar', { name: 'Controls of Gate' });
     await expect(bar).toBeVisible();
-    // The speed is behind "⋯" on a phone held upright.
-    await openMoreControls(bar);
     const touch = { pointerType: 'touch', isPrimary: true, bubbles: true };
     for (const [button, menuName] of [
       [bar.getByRole('button', { name: /^Playback speed/ }), 'Playback speed'],
