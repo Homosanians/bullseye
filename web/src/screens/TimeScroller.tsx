@@ -2025,23 +2025,28 @@ export function TimeScroller({
         >
           LIVE
         </span>
-        <div ref={zoomRoot} className={styles.scrollerPhoneZoom}>
-          {/* The grid's scale has no bar of its own with a "⋯": its filter stands beside the zoom. */}
+        <div className={styles.scrollerPhoneTools}>
+          {/*
+           * The grid's scale has no bar of its own with a "⋯": its filter stands beside the zoom,
+           * outside the zoom's own box, so that a tap on it shuts the zoom's panel.
+           */}
           {menuSlot === null && filterMenu}
-          <button
-            ref={zoomToggle}
-            type="button"
-            className={styles.scrollerZoomButton}
-            aria-label="Zoom"
-            title="Zoom (or pinch the scale)"
-            aria-expanded={zoomOpen}
-            onClick={() => {
-              setZoomOpen((was) => !was);
-            }}
-          >
-            <Icon icon={ZoomIn} size="sm" />
-          </button>
-          {zoomOpen && <div className={styles.scrollerPhoneZoomPanel}>{zoomGroup}</div>}
+          <div ref={zoomRoot} className={styles.scrollerPhoneZoom}>
+            <button
+              ref={zoomToggle}
+              type="button"
+              className={styles.scrollerZoomButton}
+              aria-label="Zoom"
+              title="Zoom (or pinch the scale)"
+              aria-expanded={zoomOpen}
+              onClick={() => {
+                setZoomOpen((was) => !was);
+              }}
+            >
+              <Icon icon={ZoomIn} size="sm" />
+            </button>
+            {zoomOpen && <div className={styles.scrollerPhoneZoomPanel}>{zoomGroup}</div>}
+          </div>
         </div>
       </div>
       {filterMenu && menuSlot?.node && createPortal(filterMenu, menuSlot.node)}

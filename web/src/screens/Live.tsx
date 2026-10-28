@@ -1101,7 +1101,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     viewportWidth,
     gridWidth,
     landscapePhone: landscape,
-    phoneBlock: phoneGrid,
+    phoneBlock,
     gap: tileGap,
   };
   const columnCount = gridColumns({

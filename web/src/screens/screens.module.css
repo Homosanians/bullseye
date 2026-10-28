@@ -3775,11 +3775,15 @@ a.cardStorage:hover {
   color: var(--color-text-on-accent);
 }
 
-.scrollerPhoneZoom {
-  position: relative;
+/* The zoom button, and on the grid's scale the event filter before it. */
+.scrollerPhoneTools {
   display: flex;
   align-items: center;
   gap: var(--space-1);
+}
+
+.scrollerPhoneZoom {
+  position: relative;
 }
 
 .scrollerPhoneZoomPanel {
