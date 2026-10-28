@@ -17,7 +17,7 @@ import { describeError } from '../errors';
 import { ErrorAlert } from '../ErrorAlert';
 import { MAX_CLIP_MS, useClipDownload } from '../search/clipDownload';
 import { ClipPlayer } from '../search/QuickPlayer';
-import { formatMoment, formatSpan, KEPT_LINE } from './caseText';
+import { CLOSED_LINE, formatMoment, formatSpan, KEPT_LINE } from './caseText';
 import styles from './cases.module.css';
 import { SavedText } from './SavedText';
 import { SharePanel } from './SharePanel';
@@ -273,7 +273,7 @@ export function CasePage({ caseId }: { caseId: string }) {
       </div>
       {infoShown && (
         <div className={styles.info}>
-          <Callout tone="info">{KEPT_LINE}</Callout>
+          <Callout tone="info">{open ? KEPT_LINE : CLOSED_LINE}</Callout>
           <button
             type="button"
             className={styles.iconButton}
@@ -425,7 +425,9 @@ export function CasePage({ caseId }: { caseId: string }) {
             void removeClip(clip);
           }}
         >
-          The footage is no longer kept for this case, and the clip's note is dropped.
+          {open
+            ? "The footage is no longer kept for this case, and the clip's note is dropped."
+            : "The clip's note is dropped."}
         </ConfirmDialog>
       )}
       {deleting && (
@@ -438,8 +440,9 @@ export function CasePage({ caseId }: { caseId: string }) {
           }}
           onConfirm={() => void deleteCase()}
         >
-          The case, its notes and its share links are deleted, and the footage it kept is no longer
-          kept.
+          {open
+            ? 'The case, its notes and its share links are deleted, and the footage it kept is no longer kept.'
+            : 'The case, its notes and its share links are deleted.'}
         </ConfirmDialog>
       )}
     </div>

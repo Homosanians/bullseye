@@ -7,6 +7,7 @@ import { createMockControlPlane } from '../../api/mock';
 import { ADMIN_ME, AsAdmin } from '../../test/asAdmin';
 import { AREAS } from '../areas';
 import { CasePage } from './CasePage';
+import { CLOSED_LINE, KEPT_LINE } from './caseText';
 
 afterEach(cleanup);
 
@@ -46,6 +47,31 @@ test('removing a clip asks first and says the footage is no longer kept', async 
   await waitFor(async () => {
     expect((await api.getCase('shed-break-in')).clips).toHaveLength(2);
   });
+});
+
+test('a closed case says its footage ages out and its dialogs do not promise a lock', async () => {
+  const user = userEvent.setup();
+  const mock = createMockControlPlane(Date.now(), {});
+  const fetch: Fetch = (input, init) => mock.fetch(input, init);
+  const api = createApiClient({ fetch });
+  await api.updateCase('shed-break-in', { status: 'closed' });
+  render(
+    <ApiContext value={api}>
+      <AsAdmin me={ADMIN_ME}>
+        <CasePage caseId="shed-break-in" />
+      </AsAdmin>
+    </ApiContext>,
+  );
+
+  expect(await screen.findByText(CLOSED_LINE)).toBeInTheDocument();
+  expect(screen.queryByText(KEPT_LINE)).toBeNull();
+
+  await user.click(
+    (await screen.findAllByRole('button', { name: /^Remove the clip/ }))[0] as HTMLElement,
+  );
+  const dialog = await screen.findByRole('dialog', { name: 'Remove this clip?' });
+  expect(dialog).toHaveTextContent('note is dropped');
+  expect(dialog).not.toHaveTextContent('no longer kept');
 });
 
 test('an empty case points to the area by the name the app gives it', async () => {

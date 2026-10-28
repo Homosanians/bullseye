@@ -141,6 +141,28 @@ public sealed class CaseStoreTests
     }
 
     [Fact]
+    public async Task A_change_to_a_closed_case_s_clips_takes_no_configuration_version()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        var store = host.Services.GetRequiredService<CaseStore>();
+        var database = host.Services.GetRequiredService<ControlDatabase>();
+        UserRecord vera = AddUser(host, "Vera");
+        CaseRecord made = store.Create("Broken gate", vera.Id, vera.Name);
+        ClipRecord first = store.AddClip(made.Id, "gate", "main", Noon, Noon.AddMinutes(5), string.Empty, "Vera");
+        store.Update(made.Id, null, null, "closed");
+        int changes = 0;
+        store.Changed += () => changes++;
+        long version = database.ConfigVersion;
+
+        ClipRecord second = store.AddClip(made.Id, "yard", "main", Noon, Noon.AddMinutes(5), string.Empty, "Vera");
+        store.UpdateClip(second.Id, null, Noon.AddMinutes(1), null);
+        Assert.True(store.RemoveClip(first.Id));
+        Assert.True(store.Delete(made.Id));
+
+        Assert.Equal((version, 0), (database.ConfigVersion, changes));
+    }
+
+    [Fact]
     public async Task A_case_takes_a_hundred_clips_and_no_more_and_the_list_counts_them()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();

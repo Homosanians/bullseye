@@ -43,6 +43,8 @@ public sealed class CaseStore(ControlDatabase database, TimeProvider time)
     /// The clips that lock their footage: those of open cases. A closed case's footage goes back to normal retention, and
     /// re-opening it locks again what is still there.
     /// </summary>
+    private const string OpenStatus = "open";
+
     private const string LockingClips = "case_clips WHERE case_id IN (SELECT id FROM cases WHERE status = 'open')";
 
     /// <summary>Raised after any change to the footage that must be kept: a clip added, moved or removed, a case with clips deleted, closed or re-opened.</summary>
@@ -215,7 +217,7 @@ public sealed class CaseStore(ControlDatabase database, TimeProvider time)
         bool hadClips = false;
         bool deleted = database.Write((connection, transaction) =>
         {
-            hadClips = Count(connection, transaction, "SELECT COUNT(*) FROM case_clips WHERE case_id = $case;", caseId) > 0;
+            hadClips = Locks(connection, transaction, caseId) && Count(connection, transaction, "SELECT COUNT(*) FROM case_clips WHERE case_id = $case;", caseId) > 0;
             using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = "DELETE FROM cases WHERE id = $id;";
@@ -246,12 +248,11 @@ public sealed class CaseStore(ControlDatabase database, TimeProvider time)
         ArgumentNullException.ThrowIfNull(note);
         ArgumentNullException.ThrowIfNull(addedBy);
         long now = time.GetUtcNow().ToUnixTimeMilliseconds();
+        bool locks = false;
         ClipRecord added = database.Write((connection, transaction) =>
         {
-            if (FindCase(connection, transaction, caseId) is null)
-            {
-                throw new KeyNotFoundException("There is no such case.");
-            }
+            CaseRecord owning = FindCase(connection, transaction, caseId) ?? throw new KeyNotFoundException("There is no such case.");
+            locks = owning.Status == OpenStatus;
 
             // Counted inside the writing transaction, so that two adds at once cannot both pass the limit.
             if (Count(connection, transaction, "SELECT COUNT(*) FROM case_clips WHERE case_id = $case;", caseId) >= CaseRules.MaxClipsPerCase
@@ -278,10 +279,18 @@ public sealed class CaseStore(ControlDatabase database, TimeProvider time)
             command.Parameters.AddWithValue("$now", now);
             command.ExecuteNonQuery();
             Touch(connection, transaction, caseId, now);
-            database.NextConfigVersion(connection, transaction);
+            if (locks)
+            {
+                database.NextConfigVersion(connection, transaction);
+            }
+
             return FindClip(connection, transaction, id)!;
         });
-        Changed?.Invoke();
+        if (locks)
+        {
+            Changed?.Invoke();
+        }
+
         return added;
     }
 
@@ -297,7 +306,8 @@ public sealed class CaseStore(ControlDatabase database, TimeProvider time)
             ClipRecord current = FindClip(connection, transaction, clipId) ?? throw new KeyNotFoundException("There is no such clip.");
             long newStart = (start ?? current.StartUtc).ToUnixTimeMilliseconds();
             long newEnd = (end ?? current.EndUtc).ToUnixTimeMilliseconds();
-            moved = newStart != current.StartUtc.ToUnixTimeMilliseconds() || newEnd != current.EndUtc.ToUnixTimeMilliseconds();
+            moved = (newStart != current.StartUtc.ToUnixTimeMilliseconds() || newEnd != current.EndUtc.ToUnixTimeMilliseconds())
+                && Locks(connection, transaction, current.CaseId);
             using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = "UPDATE case_clips SET note = $note, start_ms = $start, end_ms = $end WHERE id = $id;";
@@ -327,6 +337,7 @@ public sealed class CaseStore(ControlDatabase database, TimeProvider time)
     {
         ArgumentNullException.ThrowIfNull(clipId);
         long now = time.GetUtcNow().ToUnixTimeMilliseconds();
+        bool locked = false;
         bool removed = database.Write((connection, transaction) =>
         {
             ClipRecord? current = FindClip(connection, transaction, clipId);
@@ -335,16 +346,22 @@ public sealed class CaseStore(ControlDatabase database, TimeProvider time)
                 return false;
             }
 
+            locked = Locks(connection, transaction, current.CaseId);
+
             using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = "DELETE FROM case_clips WHERE id = $id;";
             command.Parameters.AddWithValue("$id", clipId);
             command.ExecuteNonQuery();
             Touch(connection, transaction, current.CaseId, now);
-            database.NextConfigVersion(connection, transaction);
+            if (locked)
+            {
+                database.NextConfigVersion(connection, transaction);
+            }
+
             return true;
         });
-        if (removed)
+        if (removed && locked)
         {
             Changed?.Invoke();
         }
@@ -367,6 +384,10 @@ public sealed class CaseStore(ControlDatabase database, TimeProvider time)
 
         return spans;
     }
+
+    /// <summary>Whether the case is open, so its clips lock their footage; a change to a closed case's clips changes nothing kept.</summary>
+    private static bool Locks(SqliteConnection connection, SqliteTransaction transaction, string caseId) =>
+        FindCase(connection, transaction, caseId)?.Status == OpenStatus;
 
     private static string NewId() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(12));
 
