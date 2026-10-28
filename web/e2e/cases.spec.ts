@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { expectBoxesKept, fontsReady, settledBoxes } from './boxes';
-import { boxOf, expectNoSidewaysScroll } from './layout';
+import { boxOf, expectNoSidewaysScroll, openMoreControls } from './layout';
 
 /*
  * Cases in the built app with the mocked box: a clip added from the one-camera view in Playback,
@@ -16,6 +16,7 @@ const bar = (page: Page) => page.getByRole('toolbar', { name: 'Controls of Gate'
 async function openPlayback(page: Page) {
   await page.goto(`./#/live/gate?at=${Date.now() - 3 * HOUR}`);
   await expect(bar(page)).toBeVisible();
+  await openMoreControls(bar(page));
   await fontsReady(page);
 }
 
@@ -76,6 +77,8 @@ test('a clip is added from the one-camera view, opened in its case, shared and t
   await dialog.getByRole('button', { name: 'Add' }).click();
 
   await expect(dialog).toHaveCount(0);
+  // The dialog took the focus, which shut the tray of "⋯" on a phone: open again to compare.
+  await openMoreControls(bar(page));
   await expectBoxesKept(slots, before, 'the bar buttons');
   const toast = page.locator('[data-toasts]').filter({ hasText: 'Added to Gate visitor' });
   await expect(toast).toBeVisible();

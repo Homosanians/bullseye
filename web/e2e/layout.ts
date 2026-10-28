@@ -127,3 +127,14 @@ export async function boxOf(locator: Locator) {
   if (!box) throw new Error('The element has no box: it is not on the screen.');
   return box;
 }
+
+/**
+ * On a phone held upright the bar's rarer controls (add to case, debug, help, zoom, LQ/HQ) are
+ * behind "⋯" (StageOverflow): opens it if it is there and shut, so that they can be pressed.
+ */
+export async function openMoreControls(toolbar: Locator): Promise<void> {
+  await expect(toolbar).toBeVisible();
+  const more = toolbar.getByRole('button', { name: 'More controls' });
+  if (!(await more.isVisible())) return;
+  if ((await more.getAttribute('aria-expanded')) !== 'true') await more.click();
+}

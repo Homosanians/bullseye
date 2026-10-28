@@ -1,6 +1,6 @@
 import { expect, test } from './fixtures';
 import { fontsReady, settledBoxes } from './boxes';
-import { expectNoSidewaysScroll } from './layout';
+import { expectNoSidewaysScroll, openMoreControls } from './layout';
 
 /*
  * The Playback bar with "Add to case" on the smallest phone, 360 x 740 (a touch screen): every
@@ -15,6 +15,8 @@ test('at 360 px every button of the Playback bar is 44 px and none overlaps anot
 }) => {
   await page.goto(`./#/live/gate?at=${Date.now() - 3 * 3_600_000}`);
   const bar = page.getByRole('toolbar', { name: 'Controls of Gate' });
+  // On a phone held upright the rarer ones are behind "⋯": all of them are measured, the tray open.
+  await openMoreControls(bar);
   await expect(bar.getByRole('button', { name: 'Add to case' })).toBeVisible();
   await expect(bar.getByRole('button', { name: 'Debug' })).toBeVisible();
   await fontsReady(page);
@@ -58,6 +60,7 @@ for (const width of [360, 390]) {
     await page.setViewportSize({ width, height: 740 });
     await page.goto(`./#/live/gate?at=${Date.now() - 3 * 3_600_000}`);
     const bar = page.getByRole('toolbar', { name: 'Controls of Gate' });
+    await openMoreControls(bar);
     await expect(bar.getByRole('button', { name: 'Debug' })).toBeVisible();
     await fontsReady(page);
     const measure = () =>
@@ -71,8 +74,7 @@ for (const width of [360, 390]) {
       );
     const before = await measure();
     for (const [x = 0, , w = 0] of before) expect(x + w).toBeLessThanOrEqual(width);
-    // Distinct rows of buttons: the bar is two rows at most.
-    expect(new Set(before.map((box) => Math.round(box[1] ?? 0))).size).toBeLessThanOrEqual(2);
+    // The bar itself is one row (phoneLayout.spec.ts); the tray of "⋯" is over the picture.
 
     await bar.getByRole('button', { name: 'Debug' }).click();
     await expect(page.getByRole('dialog', { name: 'Debug' })).toBeVisible();
@@ -81,6 +83,8 @@ for (const width of [360, 390]) {
       .getByRole('button', { name: 'Close' })
       .click();
     await expect(page.getByRole('dialog', { name: 'Debug' })).toBeHidden();
+    // The sheet took the focus, which shut the tray: it is opened again to measure the same buttons.
+    await openMoreControls(bar);
     expect(await measure()).toEqual(before);
     await expectNoSidewaysScroll(page, 'the Playback bar with Stats');
   });

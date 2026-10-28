@@ -16,7 +16,7 @@ import type { Device, StreamRole } from '../api/types';
 import { Button } from '../components/Button';
 import { Icon } from '../components/Icon';
 import { Status } from '../components/Status';
-import { PHONE_LANDSCAPE_QUERY, STACKED_QUERY } from '../breakpoints';
+import { PHONE_LANDSCAPE_QUERY, PHONE_UPRIGHT_QUERY, STACKED_QUERY } from '../breakpoints';
 import { useMediaQuery } from '../components/useMediaQuery';
 import { LiveGridContext, type LiveGridShared } from '../video/context';
 import { ConnectionSlots, PreparedOne, sharedSessionCheck } from '../video/liveGrid';
@@ -51,7 +51,9 @@ import { KeepRanking } from '../video/keepRanking';
 import { ViewOptions } from './ViewOptions';
 import { useZoneClock } from './useZoneClock';
 import { autoColumns, pageColumns, type ColumnsChoice } from './live/layout';
+import { GridTimelineSheet } from './live/GridTimelineSheet';
 import { LiveHeader } from './live/LiveHeader';
+import { liveLayout } from './live/phoneLayout';
 import { useLivePrefs } from './live/livePrefs';
 
 export { liveHref, openedIn };
@@ -851,10 +853,14 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   }, [stagedId, gridClock]);
 
   const stagedMode = stagedId !== null;
-  // The scroller lies on its side where the view is stacked, and under the picture of a phone
-  // held sideways; there the controls over the picture fade while it is watched.
+  // Where the scrollers go by the screen's shape (live/phoneLayout.ts): on a phone held upright the
+  // one-camera view's stands under the picture and the grid's waits in a sheet; it lies on its side
+  // under the picture of an upright tablet, and over the picture of a phone held sideways, where
+  // the controls over the picture fade while it is watched.
   const landscape = useMediaQuery(PHONE_LANDSCAPE_QUERY);
-  const horizontalScroller = useMediaQuery(STACKED_QUERY) || landscape;
+  const stacked = useMediaQuery(STACKED_QUERY);
+  const phoneUpright = useMediaQuery(PHONE_UPRIGHT_QUERY);
+  const layout = liveLayout({ phoneUpright, stacked, landscape });
   const page = useRef<HTMLDivElement>(null);
   const idle = useIdle(page, stagedMode && landscape);
 
@@ -1029,7 +1035,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
       // Other cameras on the bottom (View options): the wide layout only. Stacked, they are a
       // strip under the picture anyway; a phone held sideways leaves them out.
       data-thumbs={
-        stagedMode && !horizontalScroller && livePrefs.thumbs === 'bottom' ? 'bottom' : undefined
+        stagedMode && !stacked && !landscape && livePrefs.thumbs === 'bottom' ? 'bottom' : undefined
       }
       data-wall-idle={wallIdle ? '' : undefined}
       data-mode={stagedMode ? (stagedAt === null ? 'live' : 'playback') : undefined}
@@ -1040,8 +1046,9 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
         // The same scroller as the one-camera view, for all the cameras: its track is where at
         // least one of them has footage, and a past time picked on it plays every tile. On the
         // left, between the cards and the pictures, as the one-camera view has it (the
-        // thumbnails, the time, the picture; Task 78); above the pictures on a phone.
-        <div className={styles.gridScroller}>
+        // thumbnails, the time, the picture; Task 78); above the pictures on an upright tablet, and
+        // in a sheet a button opens on a phone held upright.
+        <GridTimelineSheet sheet={layout.gridScroller === 'sheet'}>
           <TimeScroller
             deviceId="all-cameras"
             cameras={gridCameras}
@@ -1052,9 +1059,9 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
             onCoverage={setGridHeld}
             zoom={zoom}
             onZoom={setZoom}
-            horizontal={horizontalScroller}
+            horizontal={layout.gridScroller !== 'column'}
           />
-        </div>
+        </GridTimelineSheet>
       )}
       <div className={styles.liveMain} data-live-main="">
         {/* Always mounted, so that its text is a change a screen reader announces. */}
@@ -1222,7 +1229,8 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                         onCoverage={setHeld}
                         zoom={zoom}
                         onZoom={setZoom}
-                        horizontal={horizontalScroller}
+                        horizontal={layout.stageScroller === 'horizontal'}
+                        picturesByDefault={layout.picturesByDefault}
                         range={
                           clipRange.range === null
                             ? null

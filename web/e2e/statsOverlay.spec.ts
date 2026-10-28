@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { openMoreControls } from './layout';
 
 /*
  * The stats overlay (Task 88) in a real browser on the mocked box: Shift+D and the Stats button turn it on and
@@ -98,6 +99,8 @@ test.describe('on a phone', () => {
     page,
   }) => {
     await openGate(page);
+    // On a phone held upright Debug is behind "⋯".
+    await openMoreControls(page.getByRole('toolbar', { name: 'Controls of Gate' }));
     await page.getByRole('button', { name: 'Debug' }).click();
     const sheet = page.getByRole('dialog', { name: 'Debug' });
     await expect(sheet).toBeVisible();

@@ -1,0 +1,56 @@
+import { Ellipsis } from 'lucide-react';
+import { useCallback, useId, useRef, useState, type ReactNode } from 'react';
+import { PHONE_UPRIGHT_QUERY } from '../breakpoints';
+import { Icon } from '../components/Icon';
+import { useMediaQuery } from '../components/useMediaQuery';
+import styles from './screens.module.css';
+import { useDismiss } from './useDismiss';
+
+/**
+ * The end of the one-camera view's control bar. On a phone held upright the bar is one row: the
+ * time, play/pause, the steps and the speed stay in it, and the rest (add to case, debug, help,
+ * zoom, LQ/HQ, full screen) moves behind a "⋯" into a tray that opens over the picture. The
+ * controls are the same elements in both places and stay mounted while the tray is shut, so
+ * their keys, their state and what they opened go on as they were.
+ */
+export function StageOverflow({ children }: { children: ReactNode }) {
+  const compact = useMediaQuery(PHONE_UPRIGHT_QUERY);
+  const trayId = useId();
+  const root = useRef<HTMLSpanElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const close = useCallback((byKeyboard: boolean) => {
+    setOpen(false);
+    if (byKeyboard) button.current?.focus();
+  }, []);
+  useDismiss(open && compact, root, close);
+
+  if (!compact) return <span className={styles.stageBarEnd}>{children}</span>;
+  return (
+    <span ref={root} className={styles.stageBarEnd} data-compact="">
+      <button
+        ref={button}
+        type="button"
+        className={styles.stageButton}
+        aria-label="More controls"
+        title="More controls"
+        aria-expanded={open}
+        aria-controls={trayId}
+        onClick={() => {
+          setOpen((was) => !was);
+        }}
+      >
+        <Icon icon={Ellipsis} />
+      </button>
+      <span
+        id={trayId}
+        className={styles.stageTray}
+        role="group"
+        aria-label="More controls"
+        hidden={!open}
+      >
+        {children}
+      </span>
+    </span>
+  );
+}

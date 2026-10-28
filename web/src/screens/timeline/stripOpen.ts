@@ -1,12 +1,14 @@
 /** Whether the timeline's strip of event pictures is open: remembered per browser. */
 const KEY = 'bullseye.timeline.eventPictures';
 
-export function readStripOpen(): boolean {
+/** What this browser chose, or `fallback` while it has chosen nothing (or storage is blocked). */
+export function readStripOpen(fallback = false): boolean {
   try {
-    return window.localStorage.getItem(KEY) === '1';
+    const stored = window.localStorage.getItem(KEY);
+    return stored === null ? fallback : stored === '1';
   } catch {
-    // Storage blocked: the strip starts closed.
-    return false;
+    // Storage blocked: the strip starts as the layout wants it.
+    return fallback;
   }
 }
 

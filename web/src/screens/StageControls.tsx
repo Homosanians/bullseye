@@ -1,11 +1,14 @@
 import { Joystick, Maximize, Minimize, Pause, Play } from 'lucide-react';
 import { type RefObject } from 'react';
 import type { StreamRole } from '../api/types';
+import { PHONE_UPRIGHT_QUERY } from '../breakpoints';
 import { Icon } from '../components/Icon';
 import { SegmentedControl } from '../components/SegmentedControl';
+import { useMediaQuery } from '../components/useMediaQuery';
 import type { ZoomStore } from '../video/zoomStore';
 import styles from './screens.module.css';
 import { ShortcutsHelp } from './ShortcutsHelp';
+import { StageOverflow } from './StageOverflow';
 import { StatsButton } from './StatsOverlay';
 import { useStageKeys } from './stageKeys';
 import { PtzBarControls } from './ptz/PtzBarControls';
@@ -157,6 +160,29 @@ export function StageControls({
   // ahead of the picture by the live latency (a fraction of a second on a LAN).
   const time = pausedAt ?? now;
 
+  // The PTZ button stays in the bar's one row on a phone held upright; the rarer ones go behind "⋯".
+  const compact = useMediaQuery(PHONE_UPRIGHT_QUERY);
+  const ptzToggle = ptz && (
+    <button
+      type="button"
+      className={styles.stageButton}
+      aria-label="PTZ"
+      title={
+        ptz.shown
+          ? `Hide the PTZ controls. ${CENTRE_HINT}`
+          : `Show the PTZ controls: a pad, optical zoom and presets. ${CENTRE_HINT}`
+      }
+      aria-pressed={ptz.shown}
+      data-zoomed={ptz.shown ? '' : undefined}
+      onClick={() => {
+        ptz.onChange(!ptz.shown);
+        announce?.(`${name}: PTZ controls ${ptz.shown ? 'hidden' : 'shown'}.`);
+      }}
+    >
+      <Icon icon={Joystick} />
+    </button>
+  );
+
   return (
     <>
       <div
@@ -182,29 +208,11 @@ export function StageControls({
             <Icon icon={paused ? Play : Pause} />
           </button>
         )}
-        <span className={styles.stageBarEnd}>
+        {compact && ptzToggle}
+        <StageOverflow>
           <StatsButton mode="live" />
           <ShortcutsHelp mode="live" />
-          {ptz && (
-            <button
-              type="button"
-              className={styles.stageButton}
-              aria-label="PTZ"
-              title={
-                ptz.shown
-                  ? `Hide the PTZ controls. ${CENTRE_HINT}`
-                  : `Show the PTZ controls: a pad, optical zoom and presets. ${CENTRE_HINT}`
-              }
-              aria-pressed={ptz.shown}
-              data-zoomed={ptz.shown ? '' : undefined}
-              onClick={() => {
-                ptz.onChange(!ptz.shown);
-                announce?.(`${name}: PTZ controls ${ptz.shown ? 'hidden' : 'shown'}.`);
-              }}
-            >
-              <Icon icon={Joystick} />
-            </button>
-          )}
+          {!compact && ptzToggle}
           <ZoomControl name={name} store={zoom} announce={announce} digital={ptz?.lens === true} />
           {quality && (
             <SegmentedControl
@@ -229,7 +237,7 @@ export function StageControls({
               <Icon icon={full ? Minimize : Maximize} />
             </button>
           )}
-        </span>
+        </StageOverflow>
       </div>
     </>
   );

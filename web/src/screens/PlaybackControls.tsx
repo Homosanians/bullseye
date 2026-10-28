@@ -30,6 +30,7 @@ import {
   type StepDirection,
   type StepId,
 } from './stepping';
+import { StageOverflow } from './StageOverflow';
 import { StatsButton } from './StatsOverlay';
 import { useFullscreen } from './useFullscreen';
 import { useZoneClock } from './useZoneClock';
@@ -294,7 +295,7 @@ export function PlaybackControls({
         >
           {speedText(playback.speed)}
         </StageMenuButton>
-        <span className={styles.stageBarEnd}>
+        <StageOverflow>
           {/*
            * Clip, then "Add to case": the first of the end group, so that the left cluster is as
            * wide as it was and the bar still wraps to two rows at 360 px.
@@ -387,7 +388,7 @@ export function PlaybackControls({
               <Icon icon={full ? Minimize : Maximize} />
             </button>
           )}
-        </span>
+        </StageOverflow>
       </div>
     </>
   );

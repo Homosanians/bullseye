@@ -446,12 +446,23 @@ Classes in `components.css`: `.sections` > `.section` (with `.section__title`) >
 | `--motion-hover-grow` | 180 ms | Owner's rule (2026-10-27), below: hover and focus feedback grows and shrinks back with a scale transition of this length, with an `ease`. Under `prefers-reduced-motion` the size changes in one step. Not measured from references. |
 | `--scale-hover-grow` | 1.2 | How much a timeline mark's pill grows on hover, focus, or while its dialog is open. |
 | `--scale-picture-grow` | 1.8 | How much a timeline event picture grows on hover or focus, so it can be looked at closely. It grows away from the scale and stays within the strip's length. |
+| `--motion-sheet` | 200 ms | A phone sheet that slides up from the bottom edge and back down (the Live grid's Timeline sheet), with an `ease`. Under `prefers-reduced-motion` it appears and goes in one step. Not measured from references. |
 
 ### Owner's rules: timeline marks
 
 - **Timeline marks share one pill size.** Every event mark on the time scroller is one rounded pill of `--size-mark-pill` (18 px) high and at least `--size-mark-pill-width` (32 px) wide, with `--radius-round`, a `--border-width` border in `--color-border-control` and `--color-surface-raised` behind it. A single event shows its kind's glyph in it, and a fold shows its count and source swatches ("5 ○"). A single event is never a bare glyph.
 - **Hover feedback grows and shrinks (scale), never pulses.** A mark's pill or an event picture under the pointer or the focus grows by a scale transition (`--motion-hover-grow`, to `--scale-hover-grow` or `--scale-picture-grow`) and shrinks back the same way when the pointer or the focus leaves. No keyframe pulses, no glow. This replaces the retired `--motion-lit`, `--ring-lit` and `--glow-lit`.
 - The line from a mark to its picture in the open strip is a plain line, with no icon on it.
+
+### Owner's rules: phone layouts of Live and Playback
+
+For a phone held upright (`PHONE_UPRIGHT_QUERY`: up to 599 px wide, portrait). The tablet and the desktop keep their layouts; a phone held sideways keeps the picture full screen with the controls on a tap. Nothing scrolls sideways but the camera strip and the scale.
+
+- **One camera is four groups, top to bottom**, `--live-gap` apart: the camera strip, the picture with its bar, then the time scroller standing up in the rest of the height down to the bottom bar.
+- **The camera strip** is the camera list in one row that scrolls sideways, `--size-phone-strip` (72 px) high, each camera `--size-phone-strip-tile` (128 px) wide with its name only (its state is read out, not shown). The camera shown large keeps its place, marked with the accent border and pill. A tap shows that camera large at the same moment.
+- **The bar is one row and never wraps** (`--stage-bar`, 48 px): the time capsule (the time only; the Play icon says paused), play/pause, the two steps, the speed, and "⋯" (`StageOverflow`). The PTZ button, and the PTZ controls while they are shown, stay in the row. Everything else (add to case, debug, help, zoom, LQ/HQ, full screen) is behind "⋯", in a tray that opens over the picture right above the bar, its controls `--space-row` apart. They are the bar's own controls, kept mounted while the tray is shut.
+- **The standing scroller** has its date, zoom and LIVE on one line at the top, and the scale under them with the event pictures to the right of their marks. The pictures are open until the browser closes them (`picturesByDefault`).
+- **The Live grid is one column** (Auto's count on a phone; a count chosen under View options still wins), and its time scroller is out of sight. A "Timeline" button, `--size-control` high, floats `--space-4` above the bottom bar on the right; it slides the scroller up as a sheet over the list (`GridTimelineSheet`, `--motion-sheet`). A tap above it, a swipe down its top (64 px), Escape or its close button put it away. The sheet's top is `--size-touch` high with a grip. A time picked on it plays the grid, whose bar has Back to live.
 
 ### Type
 
