@@ -608,7 +608,7 @@ public class PtzSafetyTests(Xunit.Abstractions.ITestOutputHelper output)
     };
 
     private static int Refreshes(Rig rig) =>
-        rig.Host.Logs.Text.Split('\n').Count(line => line.Contains("read again in the background", StringComparison.Ordinal));
+        rig.Host.Logs.Text.Split('\n').Count(line => line.Contains("read again in the background (has PTZ", StringComparison.Ordinal));
 
     [Fact]
     public async Task A_node_read_long_ago_is_read_again_once_in_the_background_and_the_next_read_shows_it()
@@ -678,6 +678,47 @@ public class PtzSafetyTests(Xunit.Abstractions.ITestOutputHelper output)
 
         Assert.Equal(1, store.Capabilities("gate")!.Node!.MaxPresets);
         Assert.Equal(0, Refreshes(rig));
+    }
+
+    [Fact]
+    public async Task A_read_again_that_the_camera_fails_is_caught_and_the_view_is_still_answered_from_what_is_kept()
+    {
+        var tape = new Tape { Fail = _ => true };
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull, tape);
+        PtzStore store = rig.Host.Services.GetRequiredService<PtzStore>();
+        store.SaveCapabilities("gate", WrongNode(PtzCapabilities.Untested, rig));
+
+        await CapabilitiesTextAsync(rig);
+        await WaitForAsync(() => rig.Host.Logs.Text.Contains("could not be read again in the background", StringComparison.Ordinal), "the failed read again was not logged");
+        using JsonDocument next = JsonDocument.Parse(await CapabilitiesTextAsync(rig));
+
+        Assert.True(next.RootElement.GetProperty("hasPtz").GetBoolean());
+        Assert.False(next.RootElement.GetProperty("offer").GetProperty("zoom").GetBoolean());
+        Assert.Equal(1, store.Capabilities("gate")!.Node!.MaxPresets);
+        Assert.Equal(0, Refreshes(rig));
+    }
+
+    [Fact]
+    public async Task A_test_result_saved_after_the_read_again_looked_at_the_record_is_kept_when_the_node_is_written()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
+        PtzStore store = rig.Host.Services.GetRequiredService<PtzStore>();
+        store.SaveCapabilities("gate", WrongNode(PtzCapabilities.Untested, rig));
+
+        // The read again looks at the record (untested), then a self-test saves its result, then the read again writes the node it read.
+        PtzCapabilities seen = store.Capabilities("gate")!;
+        PtzCapabilities tested = PtzSelfTestDecision.Decide(new PtzSelfTestFacts { ContinuousAccepted = true, StatusReadable = true, PositionChangedAfterNudge = true }, rig.Host.Time.GetUtcNow());
+        store.SaveCapabilities("gate", tested with { Node = new PtzNodeFacts { ContinuousPanTilt = true, MaxPresets = 5 } });
+        var fresh = new PtzNodeFacts { ContinuousPanTilt = true, ContinuousZoom = true, MaxPresets = 8 };
+        Assert.True(store.SaveNode("gate", fresh, rig.Host.Time.GetUtcNow(), onlyIfMissing: false));
+
+        PtzCapabilities after = store.Capabilities("gate")!;
+        Assert.False(seen.Tested);
+        Assert.Equal(tested.TestedAt, after.TestedAt);
+        Assert.Equal((tested.CanMove, tested.CanReportPosition), (after.CanMove, after.CanReportPosition));
+        Assert.Equal(fresh, after.Node);
+        Assert.False(store.SaveNode("gate", new PtzNodeFacts(), rig.Host.Time.GetUtcNow(), onlyIfMissing: true));
+        Assert.False(store.SaveNode("nowhere", fresh, rig.Host.Time.GetUtcNow(), onlyIfMissing: false));
     }
 
     [Fact]

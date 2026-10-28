@@ -58,6 +58,58 @@ public sealed class PtzStore(ControlDatabase database)
         });
     }
 
+    /// <summary>
+    /// Writes what the camera's node lists, and when it was read, into the camera's record and nothing else, in one write transaction: a test's
+    /// results saved at any moment before it are kept as they are. A camera with no record gets an untested one. With <paramref name="onlyIfMissing"/>,
+    /// a record that has a node already is left alone.
+    /// </summary>
+    /// <returns>False when nothing was written: there is no such camera, or the record had a node and <paramref name="onlyIfMissing"/> was set.</returns>
+    public bool SaveNode(string cameraId, PtzNodeFacts? node, DateTimeOffset? readAt, bool onlyIfMissing)
+    {
+        ArgumentNullException.ThrowIfNull(cameraId);
+        return database.Write((connection, transaction) =>
+        {
+            PtzCapabilities? current;
+            using (SqliteCommand read = connection.CreateCommand())
+            {
+                read.Transaction = transaction;
+                read.CommandText = "SELECT json FROM ptz_capabilities WHERE camera_id = $id;";
+                read.Parameters.AddWithValue("$id", cameraId);
+                current = read.ExecuteScalar() is string text ? Parse(text) : null;
+            }
+
+            if (onlyIfMissing && current?.Node is not null)
+            {
+                return false;
+            }
+
+            PtzCapabilities record = (current ?? PtzCapabilities.Untested) with { Node = node, NodeReadAt = readAt };
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                INSERT INTO ptz_capabilities (camera_id, json, tested_ms)
+                SELECT $id, $json, $tested WHERE EXISTS (SELECT 1 FROM cameras WHERE id = $id)
+                ON CONFLICT (camera_id) DO UPDATE SET json = excluded.json, tested_ms = excluded.tested_ms;
+                """;
+            command.Parameters.AddWithValue("$id", cameraId);
+            command.Parameters.AddWithValue("$json", JsonSerializer.Serialize(record, Json));
+            command.Parameters.AddWithValue("$tested", record.TestedAt?.ToUnixTimeMilliseconds() ?? 0);
+            return command.ExecuteNonQuery() > 0;
+        });
+    }
+
+    private static PtzCapabilities? Parse(string text)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<PtzCapabilities>(text, Json);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
     public IReadOnlyList<StoredPreset> Presets(string cameraId)
     {
         ArgumentNullException.ThrowIfNull(cameraId);

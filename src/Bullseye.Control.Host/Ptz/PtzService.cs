@@ -133,20 +133,12 @@ public sealed partial class PtzService(
     }
 
     /// <summary>
-    /// Writes the node facts into the camera's record and nothing else: a test's results, written meanwhile, stay as they are. With
-    /// <paramref name="onlyIfMissing"/>, a record that has a node already is left alone. A camera deleted meanwhile is not written.
+    /// Writes the node facts into the camera's record and nothing else, in one transaction (<see cref="PtzStore.SaveNode"/>): a test's results,
+    /// written at any moment, stay as they are. With <paramref name="onlyIfMissing"/>, a record that has a node already is left alone. A camera
+    /// deleted meanwhile is not written.
     /// </summary>
-    private void KeepNode(string cameraId, PtzNodeFacts? node, bool onlyIfMissing)
-    {
-        PtzCapabilities? current = store.Capabilities(cameraId);
-        if (onlyIfMissing && current?.Node is not null)
-        {
-            return;
-        }
-
-        PtzCapabilities record = (current ?? PtzCapabilities.Untested) with { Node = node, NodeReadAt = node is null ? null : time.GetUtcNow() };
-        _ = store.SaveCapabilities(cameraId, record);
-    }
+    private void KeepNode(string cameraId, PtzNodeFacts? node, bool onlyIfMissing) =>
+        _ = store.SaveNode(cameraId, node, node is null ? null : time.GetUtcNow(), onlyIfMissing);
 
     /// <summary>
     /// Reads the camera's node again, in the background, when what is kept is older than <see cref="PtzOptions.NodeLife"/>. One at a time for a camera
@@ -220,7 +212,7 @@ public sealed partial class PtzService(
             ControlLog.PtzNodeRefreshFailed(_logger, cameraId, "no answer within the call limit");
             return false;
         }
-        catch (Exception error) when (error is not OperationCanceledException)
+        catch (Exception)
         {
             ControlLog.PtzNodeRefreshFailed(_logger, cameraId, "the camera refused or failed");
             return false;
