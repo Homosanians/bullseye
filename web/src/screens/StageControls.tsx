@@ -201,7 +201,8 @@ export function StageControls({
   if (compact) {
     // A phone held upright: the camera's actions on the name row under the
     // picture (PTZ, zoom, "⋯"), and one row of controls under it: back a step into Playback,
-    // play/pause, forward (nothing is later than live) and full screen, which is never in "⋯".
+    // play/pause, forward (nothing is later than live), the speed (live plays at 1×; there, dimmed,
+    // so that the row is the same in Playback) and full screen, which is never in "⋯".
     const step = stepOf(readStep('back'));
     const stepMs = step.ms ?? stepOf(DEFAULT_STEP).ms ?? 0;
     const stepWords = step.ms === null ? stepOf(DEFAULT_STEP) : step;
@@ -285,6 +286,16 @@ export function StageControls({
             disabled
           >
             +{stepWords.short}
+          </button>
+          <button
+            type="button"
+            className={styles.stageButton}
+            data-text=""
+            aria-label="Playback speed, 1×"
+            title="Live plays at 1×"
+            disabled
+          >
+            <span aria-hidden="true">1×</span>
           </button>
           {fullscreen && (
             <button

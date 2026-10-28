@@ -90,14 +90,16 @@ for (const size of SIZES) {
       expect(order[0]?.name).toMatch(/^Back /);
       // Play stands second even with nothing to play (disabled), so the row never has a hole.
       expect(order[1]?.name).toBe('Play');
-      expect(order).toHaveLength(4);
+      // The speed stands before full screen, on the row.
+      expect(order[3]?.name).toBe('Playback speed, 1×');
+      expect(order).toHaveLength(5);
       expect(order.at(-1)?.name).toBe('Full screen');
 
-      // The speed and the rarer controls are behind "⋯", with the event filter.
+      // The rarer controls are behind "⋯", with the event filter; the speed is not among them.
       await expect(controls.getByRole('radio', { name: /High quality/ })).toBeHidden();
       await more.tap();
       await expect(controls.getByRole('radio', { name: /High quality/ })).toBeVisible();
-      await expect(controls.getByRole('button', { name: /^Playback speed/ })).toBeVisible();
+      await expect(controls.getByRole('button', { name: /^Playback speed/ })).toHaveCount(1);
       await expect(controls.getByRole('button', { name: /^Event marks/ })).toBeVisible();
       await expectNoSidewaysScroll(page, 'one camera, the tray open');
       if (SHOTS) {
@@ -133,6 +135,253 @@ for (const size of SIZES) {
       await live.tap();
       await expect(page).toHaveURL(/#\/live\/gate$/);
       await expect(live).toHaveCount(0);
+    });
+
+    test('the speed on the row opens on a tap with exactly 1×, 2×, 4× and 8×, and the row never wraps', async ({
+      page,
+    }) => {
+      // The widest steps either way, so the row is at its widest.
+      await page.addInitScript(() => {
+        window.localStorage.setItem('bullseye.playback.step.back', '10m');
+        window.localStorage.setItem('bullseye.playback.step.forward', '10m');
+      });
+      await page.goto(`./#/live/gate?at=${String(Date.now() - 2 * 3_600_000)}`);
+      const controls = page.getByRole('toolbar', { name: 'Controls of Gate' });
+      const speed = controls.getByRole('button', { name: 'Playback speed, 1×' });
+      await expect(speed).toBeVisible();
+      await expect(speed).toHaveText('1×');
+
+      const rowOf = () =>
+        controls.evaluate((toolbar) =>
+          [...toolbar.children]
+            .filter(
+              (child) =>
+                (child as HTMLElement).offsetParent !== null &&
+                !child.className.includes('stageActions') &&
+                !child.className.includes('sr-only'),
+            )
+            .map((child) => child.getBoundingClientRect())
+            .map((rect) => ({
+              middle: Math.round(rect.top + rect.height / 2),
+              height: rect.height,
+              right: rect.right,
+            })),
+        );
+      for (const each of await rowOf()) {
+        expect(each.height).toBeGreaterThanOrEqual(44);
+        expect(each.right).toBeLessThanOrEqual(size.width);
+      }
+      expect(new Set((await rowOf()).map((each) => each.middle)).size).toBe(1);
+
+      // A tap opens the menu (it does not toggle a speed), with the phone's four speeds only.
+      await speed.tap();
+      const menu = page.getByRole('menu', { name: 'Playback speed' });
+      await expect(menu).toBeVisible();
+      await expect(menu.getByRole('menuitemradio')).toHaveText(['1×', '2×', '4×', '8×']);
+      await expect(menu.getByRole('menuitemradio', { name: '1×' })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      );
+      const menuBox = await menu.boundingBox();
+      if (!menuBox) throw new Error('no box');
+      expect(menuBox.x).toBeGreaterThanOrEqual(0);
+      expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(size.width);
+      await menu.getByRole('menuitemradio', { name: '4×' }).tap();
+      await expect(menu).toHaveCount(0);
+      await expect(controls.getByRole('button', { name: 'Playback speed, 4×' })).toHaveText('4×');
+
+      // A key may choose a speed the phone does not offer: it shows the nearest, says the real one,
+      // and its menu checks none.
+      for (let press = 0; press < 3; press += 1) await page.keyboard.press('[');
+      const slow = controls.getByRole('button', { name: 'Playback speed, 0.5×' });
+      await expect(slow).toHaveText('1×');
+      await slow.tap();
+      await expect(menu.getByRole('menuitemradio', { checked: true })).toHaveCount(0);
+      await menu.getByRole('menuitemradio', { name: '1×' }).tap();
+      await expect(controls.getByRole('button', { name: 'Playback speed, 1×' })).toBeVisible();
+      expect(new Set((await rowOf()).map((each) => each.middle)).size).toBe(1);
+
+      // Live has the same row: the speed there, dimmed, at 1×.
+      await page
+        .getByRole('region', { name: 'Time' })
+        .getByRole('button', { name: 'Back to live' })
+        .tap();
+      await expect(page).toHaveURL(/#\/live\/gate$/);
+      await expect(controls.getByRole('button', { name: 'Playback speed, 1×' })).toBeDisabled();
+      expect(new Set((await rowOf()).map((each) => each.middle)).size).toBe(1);
+      await expectNoSidewaysScroll(page, 'one camera, the speed menu');
+    });
+
+    test('no label lies over the picture; live and not yet live, the name row says the state in words', async ({
+      page,
+    }) => {
+      // The mocked gate describes its stream and sends no picture: live, it stays "Connecting…",
+      // one of the states that are not plainly live, as "Catching up…" is (a unit test has that one).
+      await page.goto('./#/live/gate');
+      const figure = page.locator('figure[data-device="gate"]');
+      const picture = await box(page, 'figure[data-device="gate"] [role="group"][aria-label]');
+      const caption = figure.locator('figcaption');
+      await expect(caption).toHaveAttribute('data-words', '');
+      const words = caption.getByText('Connecting…');
+      await expect(words).toBeVisible();
+      const name = page.getByRole('heading', { level: 2, name: 'Gate' });
+      const nameBox = await name.boundingBox();
+      // The heading has the focus (for a screen reader) but no ring: it is not a control.
+      await expect(name).toBeFocused();
+      expect(await name.evaluate((node) => getComputedStyle(node).outlineStyle)).toBe('none');
+      const wordsBox = await words.boundingBox();
+      const captionBox = await caption.boundingBox();
+      if (!nameBox || !wordsBox || !captionBox) throw new Error('no boxes');
+      // The whole caption is the name row under the picture: nothing of it over the picture.
+      expect(captionBox.y).toBeGreaterThanOrEqual(picture.y + picture.height - 1);
+      // On the name's line, after it, clear of the actions at the right end.
+      expect(
+        Math.abs(wordsBox.y + wordsBox.height / 2 - (nameBox.y + nameBox.height / 2)),
+      ).toBeLessThan(4);
+      expect(wordsBox.x).toBeGreaterThan(nameBox.x + nameBox.width - 1);
+      const more = await page
+        .getByRole('toolbar', { name: 'Controls of Gate' })
+        .getByRole('button', { name: 'More controls' })
+        .boundingBox();
+      if (!more) throw new Error('no box');
+      expect(wordsBox.x + wordsBox.width).toBeLessThanOrEqual(more.x);
+      await expectNoSidewaysScroll(page, 'one camera, live, connecting');
+      if (SHOTS && size.width === 390) {
+        await page.screenshot({ path: `${SHOTS}/live-${String(size.width)}.png` });
+      }
+
+      // Playback: the dot and the name only; the timeline has the time.
+      await page.goto(`./#/live/gate?at=${String(Date.now() - 2 * 3_600_000)}`);
+      await expect(page.getByRole('slider', { name: 'Time on the scale' })).toHaveAttribute(
+        'aria-valuetext',
+        /^Playback, /,
+      );
+      await expect(caption).not.toHaveAttribute('data-words');
+      const shown = await caption.evaluate((node) =>
+        [...node.querySelectorAll('span')]
+          .filter((span) => span.children.length === 0 && span.textContent.trim())
+          .filter((span) => span.getBoundingClientRect().width > 1)
+          .map((span) => span.textContent.trim()),
+      );
+      expect(shown.filter((text) => text !== 'Gate')).toEqual([]);
+      const captionPlayback = await caption.boundingBox();
+      const pictureNow = await box(page, 'figure[data-device="gate"] [role="group"][aria-label]');
+      if (!captionPlayback) throw new Error('no box');
+      expect(captionPlayback.y).toBeGreaterThanOrEqual(pictureNow.y + pictureNow.height - 1);
+    });
+
+    test('the coverage bar stands beside the time labels and several pictures show right of it, never overlapping', async ({
+      page,
+    }) => {
+      // Two vehicles at Gate, half an hour apart above the moment: pictures apart (motion has none).
+      await page.goto('./#/live/gate');
+      // The mocked box's hook is there once the app has started.
+      await page.waitForFunction(
+        () => typeof (window as unknown as { __cameraSays?: unknown }).__cameraSays === 'function',
+      );
+      for (const [id, minutesAgo] of [
+        ['e2e-apart-1', 105],
+        ['e2e-apart-2', 75],
+      ] as const) {
+        const said = await page.evaluate(
+          ({ id, minutesAgo }) =>
+            (window as unknown as { __cameraSays: (event: unknown) => boolean }).__cameraSays({
+              id,
+              source: 'onvif_profile_m',
+              kind: 'vehicle',
+              cameraId: 'gate',
+              severity: 'info',
+              start: new Date(Date.now() - minutesAgo * 60_000).toISOString(),
+              end: new Date(Date.now() - minutesAgo * 60_000 + 4_000).toISOString(),
+              message: 'Gate: vehicle',
+            }),
+          { id, minutesAgo },
+        );
+        expect(said).toBe(true);
+      }
+      await page.goto(`./#/live/gate?at=${String(Date.now() - 2 * 3_600_000)}`);
+      const scroller = page.getByRole('region', { name: 'Time' });
+      const bar = scroller.getByTestId('track').first();
+      await expect(bar).toBeVisible();
+      const pictures = scroller.getByTestId('event-thumb');
+      await expect(pictures.first()).toBeVisible();
+
+      const time = await scroller.boundingBox();
+      const barBox = await bar.boundingBox();
+      if (!time || !barBox) throw new Error('no boxes');
+      // The bar in the left third of the scroller, right after the labels.
+      expect(barBox.x + barBox.width).toBeLessThan(time.x + time.width / 3);
+      const labelsEnd = await scroller.evaluate((section) =>
+        Math.max(
+          ...[...section.querySelectorAll('[class*="scrollerLabel"]:not([class*="Sizer"])')].map(
+            (label) => {
+              const range = document.createRange();
+              range.selectNodeContents(label);
+              return range.getBoundingClientRect().right;
+            },
+          ),
+        ),
+      );
+      expect(barBox.x - labelsEnd).toBeLessThan(32);
+
+      // The playhead's pill lies across the label column: no label's text shows under it.
+      const underPill = () =>
+        scroller.evaluate((section) => {
+          const pill = section.querySelector('[class*="scrollerPlayheadPill"]');
+          if (!pill) return null;
+          const p = pill.getBoundingClientRect();
+          return [...section.querySelectorAll('[class*="scrollerLabel"]:not([class*="Sizer"])')]
+            .filter((label) => getComputedStyle(label).color !== 'rgba(0, 0, 0, 0)')
+            .map((label) => {
+              const range = document.createRange();
+              range.selectNodeContents(label);
+              return range.getBoundingClientRect();
+            })
+            .filter(
+              (l) => l.left < p.right && l.right > p.left && l.top < p.bottom && l.bottom > p.top,
+            ).length;
+        });
+      // Polled: the scale may still be settling on the moment.
+      await expect.poll(underPill).toBe(0);
+
+      // Several pictures at once on the phone's scale (the reference shows three or four).
+      await expect.poll(() => pictures.count()).toBeGreaterThanOrEqual(2);
+      // Each picture keeps 16:9, right of the bar, inside the screen.
+      const boxes = [];
+      for (const picture of await pictures.all()) {
+        const found = await picture.boundingBox();
+        if (!found) continue;
+        boxes.push(found);
+        expect(Math.abs(found.height - (found.width * 9) / 16)).toBeLessThan(2);
+        expect(found.x).toBeGreaterThan(barBox.x + barBox.width);
+        expect(found.x + found.width).toBeLessThanOrEqual(size.width);
+        // As wide as `--size-phone-picture` (160 px) where there is room, as at 390 and 360.
+        expect(Math.abs(found.width - 160)).toBeLessThan(2);
+      }
+      // At least two pictures apart, so the check below checks something.
+      expect(boxes.length).toBeGreaterThanOrEqual(2);
+      boxes.sort((a, b) => a.y - b.y);
+      for (let index = 1; index < boxes.length; index += 1) {
+        const above = boxes[index - 1];
+        const below = boxes[index];
+        if (!above || !below) continue;
+        expect(below.y).toBeGreaterThanOrEqual(above.y + above.height - 1);
+      }
+
+      // The ticking time box stays gone from the row (only a screen reader has the time), in Playback and live.
+      const controls = page.getByRole('toolbar', { name: 'Controls of Gate' });
+      const timeSeen = () =>
+        controls.evaluate((toolbar) =>
+          [...toolbar.querySelectorAll('[class*="stageTime"], time')].some(
+            (each) => each.closest('.sr-only') === null && each.getBoundingClientRect().width > 1,
+          ),
+        );
+      expect(await timeSeen()).toBe(false);
+      await scroller.getByRole('button', { name: 'Back to live' }).tap();
+      await expect(page).toHaveURL(/#\/live\/gate$/);
+      await expect(controls).toBeVisible();
+      expect(await timeSeen()).toBe(false);
+      await expectNoSidewaysScroll(page, 'one camera, the pictures beside the scale');
     });
 
     test('the event filter in "⋯" takes a kind’s marks off the scale', async ({ page }) => {
@@ -332,6 +581,13 @@ for (const size of SIZES) {
       // The end of the list and the bar are clear of the dock.
       const docked = await dock.boundingBox();
       expect(docked && placed.y + placed.height <= docked.y + 1).toBe(true);
+
+      // The grid's bar has the phone's speeds too: a tap opens 1×, 2×, 4× and 8× only.
+      await bar.getByRole('button', { name: 'Playback speed, 1×' }).tap();
+      const speeds = page.getByRole('menu', { name: 'Playback speed' });
+      await expect(speeds.getByRole('menuitemradio')).toHaveText(['1×', '2×', '4×', '8×']);
+      await speeds.getByRole('menuitemradio', { name: '2×' }).tap();
+      await expect(bar.getByRole('button', { name: 'Playback speed, 2×' })).toBeVisible();
     });
 
     test('“Timeline in multi-view” docks the grid’s timeline under the cameras, always open', async ({

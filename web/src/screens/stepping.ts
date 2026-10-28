@@ -81,6 +81,22 @@ export function writeStep(direction: StepDirection, id: StepId): void {
 export const SPEEDS = [0.25, 0.5, 1, 2, 4, 8, 16] as const;
 export type PlaybackSpeed = (typeof SPEEDS)[number];
 
+/** The speeds of the menu on a phone held upright. */
+export const PHONE_SPEEDS = [1, 2, 4, 8] as const;
+export type PhoneSpeed = (typeof PHONE_SPEEDS)[number];
+
+/** The phone's speed nearest to `speed`, by ratio (0.5× is 1×, 16× is 8×); a tie goes to the slower. */
+export function nearestPhoneSpeed(speed: number): PhoneSpeed {
+  if (!Number.isFinite(speed) || speed <= 0) return 1;
+  let nearest: PhoneSpeed = 1;
+  for (const candidate of PHONE_SPEEDS) {
+    if (Math.abs(Math.log2(candidate / speed)) < Math.abs(Math.log2(nearest / speed))) {
+      nearest = candidate;
+    }
+  }
+  return nearest;
+}
+
 /** "1×", "0.25×". */
 export function speedText(speed: number): string {
   return `${String(speed)}×`;

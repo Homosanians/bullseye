@@ -37,7 +37,12 @@ export interface StageMenuButtonProps {
   /** An option was picked: the menu is closed. */
   onChoose: (value: string) => void;
   /** What a click does. It acts and never opens the menu, which opens by hover, long press or Up. */
-  onPress: () => void;
+  onPress?: () => void;
+  /**
+   * A click (a tap) opens the menu, or shuts it, instead of acting: for a button that is only its
+   * menu, as the speed on a phone held upright.
+   */
+  pressOpens?: boolean;
   /** The button's own look (default: the control bar's square button). */
   className?: string;
   /** A finger held on the button opens the menu (default). Off: a finger only taps. */
@@ -72,6 +77,7 @@ export function StageMenuButton({
   value,
   onChoose,
   onPress,
+  pressOpens = false,
   className = styles.stageButton,
   longPress = true,
   toggled,
@@ -190,7 +196,8 @@ export function StageMenuButton({
 
   const onPointerEnter = (event: PointerEvent) => {
     clear(leave);
-    if (event.pointerType === 'touch' || open || pressed.current) return;
+    // A button that opens on a press opens on nothing else: a pointer resting on it opens nothing.
+    if (event.pointerType === 'touch' || open || pressed.current || pressOpens) return;
     clear(hover);
     hover.current = setTimeout(() => {
       hover.current = null;
@@ -256,8 +263,15 @@ export function StageMenuButton({
       return;
     }
     clear(hover);
+    if (pressOpens) {
+      // A key (Enter, Space) gives the menu the focus; a finger or the mouse leaves it on the button.
+      // A menu the pointer opened on its way (hover, before this option) is kept, not shut.
+      if (openedBy === 'hover') setOpenedBy('touch');
+      else setOpenedBy(open ? null : event.detail === 0 ? 'keyboard' : 'touch');
+      return;
+    }
     setOpenedBy(null);
-    onPress();
+    onPress?.();
   };
 
   const onKeyDown = (event: KeyboardEvent) => {

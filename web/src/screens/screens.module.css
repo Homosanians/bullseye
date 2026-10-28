@@ -1278,12 +1278,15 @@
   white-space: nowrap;
 }
 
-.stageHeading:focus {
-  outline: none;
-}
-
+/*
+ * The heading takes the focus only from a script, when a view opens, so that a screen reader starts
+ * there (`tabIndex={-1}`: Tab never lands on it). It is not a control, so it shows no ring, even where
+ * the browser counts that focus as visible (a cold open of a deep link, a Home Screen app). The
+ * controls keep their own rings.
+ */
+.stageHeading:focus,
 .stageHeading:focus-visible {
-  outline: 2px solid var(--color-focus-ring);
+  outline: none;
 }
 
 /* Why the picture is not on the stream asked for: the third line of the label. */
@@ -2500,6 +2503,11 @@ a.cardStorage:hover {
   pointer-events: none;
 }
 
+/* What sets the width of the scale on a phone held upright (below); elsewhere the scale is as wide as its column. */
+.scrollerLabelSizer {
+  display: none;
+}
+
 .scrollerLabel::after {
   content: '';
   flex: none;
@@ -2525,6 +2533,7 @@ a.cardStorage:hover {
   position: absolute;
   /* Under the marks' layer (z-index 1 in the host): a mark beside the gap stays tappable. */
   z-index: 0;
+  top: var(--gap-along);
   right: var(--space-1);
   max-width: calc(100% - var(--space-2));
   min-height: var(--size-chip);
@@ -2570,6 +2579,11 @@ a.cardStorage:hover {
 .scrollerLabel[data-day] {
   color: var(--color-text-primary);
   font-weight: var(--font-weight-bold);
+}
+
+/* A label the playhead's pill lies over (a phone held upright): its text goes, its tick stays. */
+.scrollerLabel[data-under] {
+  color: transparent;
 }
 
 /*
@@ -3396,6 +3410,37 @@ a.cardStorage:hover {
     white-space: nowrap;
   }
 
+  /*
+   * Live but not plainly live (the label over the picture "does show when live
+   * ... whether the camera is live or catching up"): the dot, the name, then the state's words, cut
+   * with an ellipsis before the actions. Plain live and Playback keep the dot and the name only.
+   */
+  .liveStagedPage .tileStaged .stageCaption .stageHeading {
+    min-width: 0;
+  }
+
+  .liveStagedPage .tileStaged .stageCaption[data-words] .tileState {
+    display: contents;
+  }
+
+  .liveStagedPage .tileStaged .stageCaption[data-words] .tileState > :first-child {
+    order: -1;
+  }
+
+  .liveStagedPage .tileStaged .stageCaption[data-words] .tileState > span:last-child {
+    position: static;
+    order: 1;
+    flex: 0 1 auto;
+    width: auto;
+    min-width: 0;
+    height: auto;
+    overflow: hidden;
+    clip-path: none;
+    font-size: var(--font-size-sm);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   .stageActions {
     position: absolute;
     z-index: 4;
@@ -3437,8 +3482,85 @@ a.cardStorage:hover {
     background: transparent;
   }
 
-  .scroller[data-phone] .scrollerScaleHost {
-    flex: 0 0 var(--size-phone-scale);
+  /*
+   * No row of its own for LIVE and the zoom (2026-10-28: the scale starts right under the row of
+   * controls): the two lie over the scale's top, at the right end, where the pictures
+   * (`--size-phone-picture`) leave the strip empty; the zoom on top, LIVE under it. Neither covers
+   * a label, the playhead's pill or a picture.
+   */
+  .scroller[data-phone]:not([data-horizontal]) .scrollerPhoneTop {
+    position: relative;
+    z-index: 4;
+    grid-area: track;
+    flex-direction: column-reverse;
+    align-items: flex-end;
+    align-self: start;
+    justify-self: end;
+    gap: var(--space-1);
+    min-height: 0;
+    pointer-events: none;
+  }
+
+  .scroller[data-phone]:not([data-horizontal]) .scrollerPhoneTop > * {
+    pointer-events: auto;
+  }
+
+  /* As wide as its widest label, held unseen in it: the bar right beside the labels. */
+  .scroller[data-phone]:not([data-horizontal]) .scrollerScaleHost {
+    flex: none;
+    width: max-content;
+    min-width: var(--size-phone-scale);
+  }
+
+  /*
+   * The chip of a gap on a phone held upright (2026-10-28): in the free column at the right edge,
+   * right of the pictures (`--size-phone-picture`), right-aligned with LIVE and level with the
+   * moment, but never higher than under LIVE and the zoom, nor past the scale's foot. It covers no
+   * label, pill or picture: "next" over the time, in the room the column has.
+   */
+  .scroller[data-phone]:not([data-horizontal]) .scrollerGapChip,
+  .scroller[data-phone]:not([data-horizontal]) .scrollerGapChip[data-flip] {
+    z-index: 2;
+    top: clamp(
+      calc(
+        var(--size-control) + var(--space-1) + var(--size-chip) + var(--space-2) +
+          var(--size-control) / 2
+      ),
+      var(--gap-along),
+      calc(100% - var(--size-control) / 2)
+    );
+    right: calc(100% - 100vw + 2 * var(--space-2));
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    justify-content: center;
+    min-height: var(--size-control);
+    max-width: calc(
+      100vw - 2 * var(--space-2) - 100% - var(--space-group) - var(--size-phone-picture) -
+        var(--space-1)
+    );
+    margin-top: 0;
+    padding: var(--space-0-5) var(--space-1);
+    white-space: nowrap;
+    transform: translateY(-50%);
+  }
+
+  .scroller[data-phone]:not([data-horizontal]) .scrollerGapLead {
+    font-weight: var(--font-weight-regular);
+  }
+
+  /* The label's own room: its inset, the text, the gap to its tick, the tick, then the bar and the marks. */
+  .scroller[data-phone]:not([data-horizontal]) .scrollerLabelSizer {
+    display: block;
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
+    padding: 0 calc(var(--space-1) + var(--space-2) + var(--scroller-tick-edge)) 0
+      calc(2 * var(--space-1));
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-bold);
+    line-height: var(--line-height-sm);
+    white-space: nowrap;
   }
 
   .scroller[data-phone] .scrollerTrackRow > :last-child:not(.scrollerScaleHost) {

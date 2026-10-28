@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 
 namespace Bullseye.Tests.Unit.ControlHost;
 
@@ -34,5 +35,59 @@ public class StaticFilesTests
         Assert.Equal(HttpStatusCode.OK, manifest.StatusCode);
         Assert.Equal("application/manifest+json", manifest.Content.Headers.ContentType?.MediaType);
         Assert.Null(other.Headers.CacheControl);
+    }
+
+    [Fact]
+    public async Task The_page_is_asked_for_again_every_time_whether_reached_as_the_root_or_by_its_name()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(options: options =>
+        {
+            Directory.CreateDirectory(options.WebRoot);
+            File.WriteAllText(Path.Combine(options.WebRoot, "index.html"), "<!doctype html><title>Bullseye</title>");
+            return options with
+            {
+                ProxyMode = true,
+                TrustedProxies = ["192.0.2.1"],
+                Hostnames = ["bullseye.test"],
+                BasePath = "/bullseye",
+            };
+        });
+        HttpClient proxy = host.NewBrowser(IPAddress.Parse("192.0.2.1"));
+
+        using HttpResponseMessage root = await proxy.GetAsync("bullseye/");
+        using HttpResponseMessage named = await proxy.GetAsync("bullseye/index.html");
+
+        Assert.Equal(HttpStatusCode.OK, root.StatusCode);
+        Assert.Equal("text/html", root.Content.Headers.ContentType?.MediaType);
+        Assert.Contains("no-cache", root.Headers.CacheControl?.ToString(), StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.OK, named.StatusCode);
+        Assert.Contains("no-cache", named.Headers.CacheControl?.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_hashed_bundle_under_assets_is_kept_for_a_year_and_never_asked_for_again()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(options: options =>
+        {
+            Directory.CreateDirectory(Path.Combine(options.WebRoot, "assets"));
+            File.WriteAllText(Path.Combine(options.WebRoot, "assets", "index-B2x9Qk7a.js"), "export {};");
+            return options with
+            {
+                ProxyMode = true,
+                TrustedProxies = ["192.0.2.1"],
+                Hostnames = ["bullseye.test"],
+                BasePath = "/bullseye",
+            };
+        });
+        HttpClient proxy = host.NewBrowser(IPAddress.Parse("192.0.2.1"));
+
+        using HttpResponseMessage bundle = await proxy.GetAsync("bullseye/assets/index-B2x9Qk7a.js");
+
+        Assert.Equal(HttpStatusCode.OK, bundle.StatusCode);
+        CacheControlHeaderValue? cache = bundle.Headers.CacheControl;
+        Assert.NotNull(cache);
+        Assert.True(cache.Public);
+        Assert.Equal(TimeSpan.FromDays(365), cache.MaxAge);
+        Assert.Contains("immutable", cache.ToString(), StringComparison.Ordinal);
     }
 }

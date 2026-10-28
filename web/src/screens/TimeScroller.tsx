@@ -99,12 +99,7 @@ import { EventMarks, EventMarksMenu } from './timeline/EventMarks';
 import { RangeLayer } from './timeline/RangeLayer';
 import type { ClipRange, RangeMove } from './timeline/rangeSelect';
 import { useEventMarks, useMarkFilter, type EventMarks as MarkSet } from './timeline/useEventMarks';
-import {
-  EventStrip,
-  STRIP_GUTTER_PX,
-  STRIP_THUMB_MAX_PX,
-  STRIP_THUMB_PX,
-} from './timeline/EventStrip';
+import { EventStrip, STRIP_THUMB_PX } from './timeline/EventStrip';
 import pictureStyles from './timeline/eventPictures.module.css';
 import { usePreRoll } from './timeline/usePreRoll';
 import { useGridEventMarks } from './timeline/useGridEventMarks';
@@ -124,6 +119,8 @@ const COVERAGE_DELAY_MS = 300;
 const LIVE_SNAP_PX = 6;
 /** Room above and below the scale's ends, so that the pills and labels there are not cut. */
 const SCALE_INSET_PX = 12;
+/** Half the pill (`--size-badge`, 20 px), half a label (`--line-height-sm`, 16 px) and a little: closer, they meet. */
+const PILL_LABEL_CLEAR_PX = (20 + 16) / 2 + 2;
 /** Along a horizontal scale the playhead's pill is wide: it needs more room at the ends. */
 const SCALE_INSET_ALONG_PX = 36;
 /** A tick of lost footage is a pixel or two thin: a pointer this close to it is on it. */
@@ -679,7 +676,8 @@ function GapChip({
       style={
         horizontal
           ? { right: Math.max(0, beside), maxWidth: Math.max(0, length / 2 - PILL_CLEAR_PX) }
-          : { top: beside }
+          : // The moment along the scale, for a phone's style sheet to clamp (`--gap-along`).
+            ({ '--gap-along': `${String(beside)}px` } as CSSProperties)
       }
       aria-label={name}
       title={title}
@@ -688,7 +686,9 @@ function GapChip({
       onPointerUp={stop}
       onClick={onClick}
     >
-      {words}
+      {/* "next" and the time: one line, or two where a phone's column is narrow. */}
+      <span className={styles.scrollerGapLead}>{words.slice(0, words.indexOf(' '))}</span>{' '}
+      <span>{words.slice(words.indexOf(' ') + 1)}</span>
     </button>
   );
 }
@@ -1164,15 +1164,27 @@ export function TimeScroller({
   const [stripChosen, setStripChosen] = useState(() => readStripOpen(picturesByDefault));
   // On a phone held upright the pictures are the point of the scale: always open there.
   const stripOpen = marksOn && (stripChosen || phone);
-  // On a phone the pictures take the strip's width (snapshots on the right, as on
-  // the desktop), between the usual size and STRIP_THUMB_MAX_PX; the overlap merge uses that size.
+  // On a phone the pictures are bigger than the desktop's but no wider than `--size-phone-picture`, so that three or four show at
+  // once on the short scale, as in his reference; never wider than the strip but its gutter, nor
+  // smaller than the usual size. The overlap merge uses that size.
   const [phoneThumbPx, setPhoneThumbPx] = useState(STRIP_THUMB_PX);
   useEffect(() => {
     const node = strip.current;
     if (!phone || !stripOpen || !node || typeof ResizeObserver === 'undefined') return;
+    // The style sheet's lengths (`--strip-gutter`, `--size-phone-picture`): measured on a probe as
+    // wide as each, so no token (or calc) there is repeated here.
+    const widthOf = (length: string) => {
+      const probe = document.createElement('div');
+      probe.style.cssText = `position:absolute;visibility:hidden;width:${length}`;
+      node.append(probe);
+      const px = probe.offsetWidth;
+      probe.remove();
+      return px;
+    };
     const measure = () => {
-      const room = node.clientWidth - STRIP_GUTTER_PX - SCALE_INSET_PX;
-      setPhoneThumbPx(Math.round(Math.max(STRIP_THUMB_PX, Math.min(STRIP_THUMB_MAX_PX, room))));
+      const room = node.clientWidth - widthOf('var(--strip-gutter)');
+      const cap = widthOf('var(--size-phone-picture)') || room;
+      setPhoneThumbPx(Math.round(Math.max(STRIP_THUMB_PX, Math.min(cap, room))));
     };
     measure();
     const watch = new ResizeObserver(measure);
@@ -1182,6 +1194,18 @@ export function TimeScroller({
     };
   }, [phone, stripOpen]);
   const thumbPx = phone ? phoneThumbPx : STRIP_THUMB_PX;
+  // On a phone the scale is as wide as its widest label: the bar right beside the labels, whatever the clock. The longest of a
+  // day's labels, held unseen in the scale, sets its width, so the width never moves with a pan.
+  const widestLabel = useMemo(() => {
+    if (!phone || horizontal) return null;
+    const midnight = new Date().setHours(0, 0, 0, 0);
+    let widest = clock.tickLabel(midnight, 1440);
+    for (let hour = 0; hour < 24; hour += 1) {
+      const text = clock.tickLabel(midnight + (hour * 60 + 55) * 60_000, 5);
+      if (text.length > widest.length) widest = text;
+    }
+    return widest;
+  }, [phone, horizontal, clock]);
   const qualities = useMemo(() => qualitiesOf(loaded?.value ?? null, streams), [loaded, streams]);
   /** Where there is footage in either quality: what a clip range has, and its hatched holes. */
   const footageSpans = useMemo(
@@ -1631,6 +1655,14 @@ export function TimeScroller({
 
   const playheadY = positionOf(at, view, height);
   const onScale = playheadY >= 0 && playheadY <= height;
+  // On a phone the playhead's pill is wider than the narrow scale and lies across the label column
+  // a label it covers is hidden (its tick stays) and comes back once it moves on.
+  const pillCovers = (labelY: number) =>
+    phone &&
+    !horizontal &&
+    onScale &&
+    !rangeOn &&
+    Math.abs(labelY - playheadY) < PILL_LABEL_CLEAR_PX;
   /** The edge the playhead lies beyond when it is scrolled out of view. */
   const away = playheadSide(playheadY, height, horizontal);
   /** The off-screen playhead's pill: the view glides back to it, as the wheel glides. */
@@ -2154,6 +2186,11 @@ export function TimeScroller({
           }
           over={
             <>
+              {widestLabel !== null && (
+                <span className={styles.scrollerLabelSizer} aria-hidden="true">
+                  {widestLabel}
+                </span>
+              )}
               {gap !== null && onScale && (
                 <GapChip
                   words={gap.words}
@@ -2231,6 +2268,7 @@ export function TimeScroller({
                 key={label.timeMs}
                 className={styles.scrollerLabel}
                 data-day={label.day ? '' : undefined}
+                data-under={pillCovers(label.y) ? '' : undefined}
                 style={place(label.y)}
                 aria-hidden="true"
               >

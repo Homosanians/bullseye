@@ -77,6 +77,14 @@
   width: calc(var(--strip-gutter) + var(--strip-thumb-width));
 }
 
+/*
+ * A phone held upright (the scroller's `data-phone`): the pictures a group's
+ * gap from the scale, and the rest of the width theirs (TimeScroller reads this gutter to size them).
+ */
+[data-phone] .pictureStrip:not([data-horizontal]) {
+  --strip-gutter: var(--space-group);
+}
+
 .pictureStrip[data-horizontal] {
   --strip-gutter: calc(var(--space-6) + var(--space-2));
 

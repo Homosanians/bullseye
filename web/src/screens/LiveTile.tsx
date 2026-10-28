@@ -1336,6 +1336,10 @@ export function LiveTile({
         data-labels={labels}
         data-visible={labelShown.visible ? '' : undefined}
         data-badge={labelShown.badge ? '' : undefined}
+        // Live but not plainly live ("Catching up…", "Connecting…"): on a phone held upright the
+        // name row under the picture says it in words. Playback never does:
+        // the timeline has the time.
+        data-words={!recording && state !== 'playing' ? '' : undefined}
       >
         {staged ? (
           <h2

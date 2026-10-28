@@ -650,12 +650,21 @@ public static class ControlApp
             {
                 FileProvider = files,
                 ContentTypeProvider = types,
-                // A new service worker must be found at once: the browser asks again every time.
                 OnPrepareResponse = context =>
                 {
-                    if (string.Equals(context.File.Name, "sw.js", StringComparison.Ordinal))
+                    // A new service worker, and a new page after a deploy, must be found at once: the
+                    // browser asks again every time. The page names the bundles, so a page kept from
+                    // before keeps the old app; a phone's Home Screen app would keep it for hours.
+                    // The routes are the hash, so the page is only ever reached as / or by its name.
+                    if (string.Equals(context.File.Name, "sw.js", StringComparison.Ordinal)
+                        || string.Equals(context.File.Name, "index.html", StringComparison.Ordinal))
                     {
                         context.Context.Response.Headers.CacheControl = "no-cache";
+                    }
+                    // Vite names every file it writes under assets/ by its content hash, so a file there never changes.
+                    else if (context.Context.Request.Path.StartsWithSegments("/assets", StringComparison.Ordinal))
+                    {
+                        context.Context.Response.Headers.CacheControl = "public, max-age=31536000, immutable";
                     }
                 },
             });
