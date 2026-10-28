@@ -53,7 +53,34 @@ import {
   type RecordedSegment,
   type ShareLinkModel,
   type UserSummary,
+  type EventClass,
+  type EventKind,
 } from './types';
+
+/** The mock's copy of the server's `EventClasses`: a vendor kind is an alarm only under an alarm topic. */
+const ALARM_TOPICS = [
+  'RuleEngine',
+  'VideoSource/MotionAlarm',
+  'VideoSource/ImageTooBlurry',
+  'VideoSource/ImageTooDark',
+  'VideoSource/ImageTooBright',
+  'VideoSource/GlobalSceneChange',
+  'VideoSource/SignalLoss',
+  'AudioAnalytics',
+  'Device/Trigger/DigitalInput',
+  'Device/Trigger/Relay',
+  'Device/IO',
+  'VideoAnalytics',
+].map((topic) => topic.toLowerCase());
+
+export function mockClassOf(source: string, kind: string): EventClass {
+  if (source === 'system') return 'status';
+  if (!kind.startsWith('vendor.')) return 'alarm';
+  const topic = kind.slice('vendor.'.length).toLowerCase();
+  return ALARM_TOPICS.some((branch) => topic === branch || topic.startsWith(`${branch}/`))
+    ? 'alarm'
+    : 'status';
+}
 
 export type Answer<Body> =
   | { kind: 'ok'; status: 200 | 201 | 202 | 204; body: Body }
@@ -98,6 +125,14 @@ export interface Phase1bEnv {
   timeSettings?(): Pick<BoxTime, 'zone' | 'clockFormat' | 'dateFormat'>;
   /** `live` makes the mock's signed-in user the live-only `ben`. */
   as?: 'live';
+  /** Whether the settings record a camera's events of this source and kind; every kind when absent (the store applies `eventRecordDefault`). */
+  recordsEvent?(cameraId: string, source: string, kind: string): boolean;
+  /** Whether the global settings record this source and kind (`events.record.*`); every kind when absent (the store applies `eventRecordDefault`). */
+  recordsGlobally?(source: string, kind: string): boolean;
+  /** Whether a camera's settings (the global ones for `null`) make this source and kind an Alert (`events.counted`); every kind when absent. */
+  countsEvent?(cameraId: string | null, source: string, kind: string): boolean;
+  /** The box's cameras, for the matrix's per-camera counts; none when absent. */
+  cameraIds?(): string[];
 }
 
 export interface Phase1b {
@@ -122,6 +157,13 @@ export interface Phase1b {
   mayManageSystem(): boolean;
   /** Whether the signed-in user may edit this camera's settings. */
   mayEditDevice(cameraId: string): boolean;
+  /** The kinds the log holds events of, and those a camera said that were not kept, for one camera or every camera (`EventStore.Kinds`, `SeenKindStore`). */
+  cameraKinds(cameraId?: string): { source: string; kind: string }[];
+  /**
+   * A camera says an event, as the server's ingest takes it: kept in the log unless its kind is
+   * switched off for the camera (`events.record.<source>.<kind>`). True when it was kept.
+   */
+  cameraSays(event: BoxEventModel): boolean;
 }
 
 const BASE = 'https://bullseye.example.com';
@@ -352,6 +394,8 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
   // ---------- Events ----------
 
   const events: BoxEventModel[] = [];
+  // The kinds a camera said that were not kept, their Detect being off (`SeenKindStore`): the Event types tree lists them.
+  const seenKinds: { cameraId: string; source: string; kind: string }[] = [];
   const addEvent = (
     source: string,
     kind: string,
@@ -445,6 +489,33 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     -90 * MINUTE_MS,
     6000,
     'Gate: cell motion',
+  );
+  // A camera's status reports, as ONVIF PullPoint brings them: kept, but never alarms (EventClasses).
+  for (const [kind, ago, message] of [
+    ['vendor.Monitoring/ProcessorUsage', 95 * MINUTE_MS, 'Gate: processor load 82 %.'],
+    ['vendor.Monitoring/OperatingTime/LastReboot', 100 * MINUTE_MS, 'Gate restarted.'],
+    [
+      'vendor.Monitoring/OperatingTime/LastClockSynchronization',
+      105 * MINUTE_MS,
+      'Gate synchronised its clock.',
+    ],
+    [
+      'vendor.Device/HardwareFailure/StorageFailure',
+      110 * MINUTE_MS,
+      'Gate reports a problem with its SD card.',
+    ],
+  ] as const) {
+    addEvent('onvif_profile_t', kind, 'gate', 'info', -ago, 1000, message);
+  }
+  // A rule of the camera's own with a long name, so that long words are seen to fit.
+  addEvent(
+    'onvif_profile_t',
+    'vendor.RuleEngine/MyRuleDetector/ObjectLeftBehindNearTheSouthLoadingBayGate',
+    'gate',
+    'info',
+    -91 * MINUTE_MS,
+    5000,
+    'Gate: an object was left behind near the south loading bay gate.',
   );
   addEvent('onvif_profile_t', 'tamper', 'gate', 'warning', -45 * MINUTE_MS, null, 'Gate: tamper');
   addEvent('onvif_profile_m', 'person', 'gate', 'info', -20 * MINUTE_MS, 8000, 'Gate: person');
@@ -553,6 +624,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     null,
     'Admin downloaded the case Shed break-in.',
   );
+  addAudit(45, 'clip_downloaded', 'user', 'Admin', 'gate', 'Admin downloaded a clip of Gate.');
   addAudit(
     55,
     'share_opened',
@@ -640,6 +712,45 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
   });
   const myDevices = () => pushDevices.get(currentId) ?? [];
 
+  /**
+   * Whether a camera-event row can notify, over the cameras the user may see (the server's
+   * `NotificationsApi.ReachOf`): how many do not detect its type, how many detect it but do not
+   * make it an Alert, and "off" only when that holds on every one. With no camera to see, the
+   * global settings decide.
+   */
+  function reachOf(trigger: NotificationTrigger) {
+    const none = {
+      recordedOff: false,
+      alertOff: false,
+      cameras: 0,
+      recordedOffCameras: 0,
+      alertOffCameras: 0,
+    };
+    const dot = trigger.indexOf('.');
+    if (dot < 0) return none;
+    const source = trigger.slice(0, dot);
+    const kind = trigger.slice(dot + 1);
+    const detects = (cameraId: string | null) =>
+      (cameraId === null
+        ? env.recordsGlobally?.(source, kind)
+        : env.recordsEvent?.(cameraId, source, kind)) !== false;
+    const alerts = (cameraId: string | null) => env.countsEvent?.(cameraId, source, kind) !== false;
+    const seen = (env.cameraIds?.() ?? []).filter(mayWatch);
+    if (seen.length === 0) {
+      const notDetected = !detects(null);
+      return { ...none, recordedOff: notDetected, alertOff: !notDetected && !alerts(null) };
+    }
+    const recordedOffCameras = seen.filter((id) => !detects(id)).length;
+    const alertOffCameras = seen.filter((id) => detects(id) && !alerts(id)).length;
+    return {
+      recordedOff: recordedOffCameras === seen.length,
+      alertOff: alertOffCameras === seen.length,
+      cameras: seen.length,
+      recordedOffCameras,
+      alertOffCameras,
+    };
+  }
+
   function rulesView() {
     const own = choices.get(currentId);
     const admin = isAdmin();
@@ -658,6 +769,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
       pushAvailable,
       emailAvailable,
       unavailableReason: reasons.length === 0 ? null : reasons.join(' '),
+      ...reachOf(trigger),
     }));
     return { rules, cameras: scopes.get(currentId) ?? ALL_CAMERAS };
   }
@@ -919,7 +1031,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
         if (errors.length > 0) return invalid('The user cannot be changed like this', errors);
         const losesAdmin = user.level === 'full' && (level !== 'full' || request.disabled === true);
         if (losesAdmin && !adminsLeft(id)) {
-          return problem(409, 'The box needs an admin', { type: PROBLEM_LAST_ADMIN });
+          return problem(409, 'The server needs an admin', { type: PROBLEM_LAST_ADMIN });
         }
         if (request.name !== undefined) user.name = request.name.trim();
         if (request.email !== undefined) user.email = request.email?.trim() || null;
@@ -948,7 +1060,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
           });
         }
         if (user.level === 'full' && !adminsLeft(id)) {
-          return problem(409, 'The box needs an admin', { type: PROBLEM_LAST_ADMIN });
+          return problem(409, 'The server needs an admin', { type: PROBLEM_LAST_ADMIN });
         }
         if (user.inviteToken !== undefined) invites.delete(user.inviteToken);
         users.splice(index, 1);
@@ -1048,9 +1160,13 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     },
 
     'GET events/kinds': () => {
-      const seen = new Map<string, { source: string; kind: string }>();
+      const seen = new Map<string, EventKind>();
       for (const event of visibleEvents()) {
-        seen.set(`${event.source}\n${event.kind}`, { source: event.source, kind: event.kind });
+        seen.set(`${event.source}\n${event.kind}`, {
+          source: event.source,
+          kind: event.kind,
+          class: mockClassOf(event.source, event.kind),
+        });
       }
       return ok(200, {
         items: [...seen.values()].sort(
@@ -1120,7 +1236,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
 
     'POST notifications/push/subscriptions': (request) => {
       if (!request.endpoint.startsWith('https://')) {
-        return problem(422, 'The box will not send to that address', {
+        return problem(422, 'The server will not send to that address', {
           type: PROBLEM_PUSH_ENDPOINT_REFUSED,
         });
       }
@@ -1442,7 +1558,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
       if (!may('editDeviceSettings') || !inScope(current().editScope, id)) return forbidden();
       const before = clockFor(id);
       if (before.mode === 'off') {
-        return problem(409, "This camera's clock is not set by the box", {
+        return problem(409, "This camera's clock is not set by the server", {
           type: PROBLEM_CLOCK_SYNC_OFF,
         });
       }
@@ -1508,5 +1624,36 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     mayManageSystem: isAdmin,
     mayEditDevice: (cameraId) =>
       may('editDeviceSettings') && inScope(current().editScope, cameraId),
+    cameraKinds: (cameraId) => {
+      const seen = new Map<string, { source: string; kind: string }>();
+      for (const event of events) {
+        if (event.cameraId === null || (cameraId !== undefined && event.cameraId !== cameraId)) {
+          continue;
+        }
+        seen.set(`${event.source}.${event.kind}`, { source: event.source, kind: event.kind });
+      }
+      for (const one of seenKinds) {
+        if (cameraId !== undefined && one.cameraId !== cameraId) continue;
+        seen.set(`${one.source}.${one.kind}`, { source: one.source, kind: one.kind });
+      }
+      return [...seen.values()];
+    },
+    cameraSays: (event) => {
+      if (
+        event.cameraId !== null &&
+        env.recordsEvent?.(event.cameraId, event.source, event.kind) === false
+      ) {
+        const { cameraId, source, kind } = event;
+        if (
+          !seenKinds.some(
+            (one) => one.cameraId === cameraId && one.source === source && one.kind === kind,
+          )
+        )
+          seenKinds.push({ cameraId, source, kind });
+        return false;
+      }
+      events.push(event);
+      return true;
+    },
   };
 }

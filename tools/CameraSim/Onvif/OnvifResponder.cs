@@ -163,7 +163,7 @@ public sealed partial class OnvifResponder(SimulatedCamera camera, TimeProvider 
             "SetSynchronizationPoint" => camera.Profiles.FirstOrDefault(profile => profile.Token == token) is { } profile
                 ? SynchronizationPoint(profile, media2)
                 : NoProfile(),
-            _ when camera.Ptz is not null && IsPtzCall(name) => HandlePtz(name, call),
+            _ when camera.Ptz is not null && IsPtzCall(name) => await HandlePtzAsync(name, call, wait, cancellation).ConfigureAwait(false),
             _ => NotSupported(name),
         };
     }

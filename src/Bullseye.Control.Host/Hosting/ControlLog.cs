@@ -162,6 +162,21 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Debug, Message = "PTZ {Kind} sent to device {Id} in {Milliseconds} ms")]
     public static partial void PtzSent(ILogger logger, string id, string kind, long milliseconds);
 
+    // PTZ round 2: the exact velocity sent and the space it was named in (an ONVIF URI, never an address), so that a camera that goes the wrong way can be shown what it was told.
+    // The PTZ tap brief (2026-10-27): with the kind of request (a held move or a pulse) and the camera's timeout, at Information, so that a camera that still jumps on
+    // the generic move mode shows what it was sent without turning on debug logging. PR 246 review: at Information only for the first send of a move and a turn (a
+    // joystick sends several a second, a hold refreshes every two seconds); the same move again is at Debug.
+    [LoggerMessage(Message = "PTZ ContinuousMove ({Kind}) for device {Id}: pan {Pan} tilt {Tilt} zoom {Zoom} in {Space}, timeout {TimeoutMs} ms")]
+    public static partial void PtzVelocitySent(ILogger logger, LogLevel level, string kind, string id, double pan, double tilt, double zoom, string space, long timeoutMs);
+
+    // PTZ round 2 review: the same for a relative or an absolute move (a step, a click to move): the translation or position sent and its space.
+    [LoggerMessage(Level = LogLevel.Debug, Message = "PTZ {Kind} move for device {Id}: pan {Pan} tilt {Tilt} zoom {Zoom} in {Space}")]
+    public static partial void PtzStepSent(ILogger logger, string id, string kind, double? pan, double? tilt, double? zoom, string space);
+
+    // PTZ round 2: where the time of one move went, from the request to the camera's answer.
+    [LoggerMessage(Level = LogLevel.Debug, Message = "PTZ move of device {Id}: prepare {Prepare} ms, queue {Queue} ms, send {Send} ms, sent {Sent}")]
+    public static partial void PtzMoveTimed(ILogger logger, string id, long prepare, long queue, long send, bool sent);
+
     // Stream tuning (Task 58). The changes are the user's numbers and the two codec names, never a camera's words.
     [LoggerMessage(Level = LogLevel.Information, Message = "Stream {Role} of {Kind} {Id} was tuned by {User}: {Changes}; {Differences} not taken as asked; restart expected: {Restart}")]
     public static partial void StreamTuned(ILogger logger, string role, string kind, string id, string user, string changes, int differences, bool restart);
@@ -437,6 +452,9 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Debug, Message = "Camera {Camera} named more than {Limit} event keys at once; {Count} pulses were not folded and were dropped")]
     public static partial void CameraEventsPulsesRefused(ILogger logger, string camera, int count, int limit);
 
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Camera {Camera} events: pull {Pull} of the subscription asked {AskedSeconds} s and answered in {HeldSeconds} s with {Count} messages")]
+    public static partial void CameraEventsPullHeld(ILogger logger, string camera, int pull, int askedSeconds, int heldSeconds, int count);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} events are coming in again")]
     public static partial void CameraEventsRecovered(ILogger logger, string camera);
 
@@ -445,6 +463,12 @@ internal static partial class ControlLog
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Camera {Camera} sent {Count} messages that could not be read; they were dropped")]
     public static partial void CameraEventsUnreadable(ILogger logger, string camera, int count);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Camera {Camera} event types switched off cannot be read from the settings ({Failure}); every event type is recorded until they can")]
+    public static partial void CameraEventRecordingUnreadable(ILogger logger, string camera, string failure);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Camera {Camera} sent an event type that is not recorded, and it could not be noted for the event types list ({Failure})")]
+    public static partial void CameraSeenKindUnwritable(ILogger logger, string camera, string failure);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Camera events are taken from {Limit} cameras at most; {Skipped} cameras are left without")]
     public static partial void CameraEventLoopsCapped(ILogger logger, int limit, int skipped);
@@ -533,7 +557,53 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "Camera {Camera}: looking at the clock failed ({ErrorType})")]
     public static partial void CameraClockPassFailed(ILogger logger, string camera, string errorType);
 
+    // Search stills (Phase 1c, Task 5; the plan's block 4430 to 4449). This file sets no event ids on any line. A line names the
+    // camera and stream, a size or a count; ffmpeg's own text is never logged, because it can hold a path.
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Still of {Camera}/{Stream} served from {Source} ({Bytes} bytes) for {User}")]
+    public static partial void StillServed(ILogger logger, string camera, string stream, string source, int bytes, string user);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Still of {Camera}/{Stream} was not made: the media core's answer could not be used")]
+    public static partial void StillMediaAnswerOdd(ILogger logger, string camera, string stream);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Stills: {Limit} stills of one session are in the making at once; another was turned away")]
+    public static partial void StillsBusy(ILogger logger, int limit);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The still encoder runs {Runs} at a time and {Waiting} more wait; another was turned away")]
+    public static partial void StillEncoderBusy(ILogger logger, int runs, int waiting);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "ffmpeg could not be started for a still ({ErrorType})")]
+    public static partial void StillEncoderNotStarted(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "ffmpeg took more than {Seconds} s to make a still and was stopped")]
+    public static partial void StillEncoderTimedOut(ILogger logger, int seconds);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "ffmpeg made no still: exit code {ExitCode}, {ErrorBytes} bytes on its error output")]
+    public static partial void StillEncoderFailed(ILogger logger, int exitCode, int errorBytes);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "ffmpeg made no still: {PictureBytes} bytes on its output that are not a picture, {ErrorBytes} bytes on its error output")]
+    public static partial void StillEncoderNoFrame(ILogger logger, int pictureBytes, int errorBytes);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A still could not be kept in the cache ({ErrorType})")]
+    public static partial void StillNotCached(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Count} stills of footage that has expired were deleted")]
+    public static partial void StillsSwept(ILogger logger, int count);
+
     // Phase 1c Task 4 (block 4420-4429): footage days. Counts and timings only, never the dates asked for.
     [LoggerMessage(Level = LogLevel.Debug, Message = "The footage days of {Camera} were answered: {Days} days in {Milliseconds} ms")]
     public static partial void FootageDaysServed(ILogger logger, string camera, int days, long milliseconds);
+
+    // The event player's clip download. The camera by its id; never the span asked for.
+    [LoggerMessage(Level = LogLevel.Information, Message = "User {UserId} started the download of a clip of {Camera} ({Stream}): {Segments} segments")]
+    public static partial void ClipDownloadStarted(ILogger logger, string userId, string camera, string stream, int segments);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The download of a clip of {Camera} stopped ({ErrorType}); the file was cut off and is not whole")]
+    public static partial void ClipDownloadBroken(ILogger logger, string camera, string errorType);
+
+    // The camera by its id; the gap is a length, never the times asked for.
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A clip of {Camera} ({Stream}) ends about {ShortSeconds} s before the end asked for: the camera's picture settings changed there, so the {Segments} segments from it on are not in the file")]
+    public static partial void ClipEndedEarly(ILogger logger, string camera, string stream, long shortSeconds, int segments);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A clip of {Camera} holds the video track only: {Tracks} other tracks of the recording were left out")]
+    public static partial void ClipTracksLeftOut(ILogger logger, string camera, int tracks);
 }

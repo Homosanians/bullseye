@@ -348,7 +348,7 @@ public sealed class OnvifCameraReader(OnvifConnector connect, TimeProvider time,
             throw new OnvifException("The camera's stream address names a login placeholder.")
             {
                 Failure = OnvifFailure.StreamAddressHoldsLogin,
-                Check = "the stream address contains the text {username} or {password}, which this box keeps for its own placeholders",
+                Check = "the stream address contains the text {username} or {password}, which this server keeps for its own placeholders",
             };
         }
 

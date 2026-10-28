@@ -97,6 +97,30 @@ public sealed class CameraEventsApiTests
     }
 
     [Fact]
+    public async Task Event_kinds_carry_their_class_so_a_camera_status_report_is_not_an_alarm()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await host.SignInAsync();
+        Raise(host, CameraEventSources.ProfileT, "motion", "gate", "a");
+        Raise(host, CameraEventSources.ProfileT, "vendor.Monitoring/ProcessorUsage", "gate", "b");
+        Raise(host, CameraEventSources.ProfileT, "vendor.VideoSource/ImageTooBlurry/ImagingService", "gate", "c");
+        Raise(host, CameraEventSources.ProfileM, "person", "gate", "d");
+        Raise(host, EventSources.System, SystemEventKinds.StorageProblem, null, "e");
+
+        JsonElement list = await GetAsync(host.Client, "api/v1/events/kinds");
+
+        Assert.Equal(
+            [
+                "onvif_profile_m/person/alarm",
+                "onvif_profile_t/motion/alarm",
+                "onvif_profile_t/vendor.Monitoring/ProcessorUsage/status",
+                "onvif_profile_t/vendor.VideoSource/ImageTooBlurry/ImagingService/alarm",
+                "system/storage_problem/status",
+            ],
+            list.GetProperty("items").EnumerateArray().Select(item => $"{item.GetProperty("source").GetString()}/{item.GetProperty("kind").GetString()}/{item.GetProperty("class").GetString()}"));
+    }
+
+    [Fact]
     public async Task Event_kinds_lists_only_pairs_the_user_may_see()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();

@@ -77,8 +77,17 @@ test('the widest 12-hour time fits the playhead pill and the hover pill on the v
   await expectPillsFit(page);
 });
 
-test.describe('on a phone, where the scale lies on its side', () => {
+test.describe('on a phone held upright, where the scale stands', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test('the widest 12-hour time fits the pills of the standing scale', async ({ page }) => {
+    await expectPillsFit(page);
+    await expect(scale(page)).toHaveAttribute('aria-orientation', 'vertical');
+  });
+});
+
+test.describe('on an upright tablet, where the scale lies on its side', () => {
+  test.use({ viewport: { width: 768, height: 1024 }, hasTouch: true, isMobile: true });
 
   test('the widest 12-hour time fits the pills, within the length the hover pill is given', async ({
     page,

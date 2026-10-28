@@ -67,9 +67,9 @@ test('the page shows the zone the formats and the ntp state in words', async () 
   expect(within(ntp).getByText('ntp.example.com')).toBeInTheDocument();
   expect(within(ntp).getByText('Off by 40 ms')).toBeInTheDocument();
   expect(
-    within(ntp).getByText(/The box reads the time but cannot set it; the host does\./),
+    within(ntp).getByText(/The server reads the time but cannot set it; the host does\./),
   ).toBeInTheDocument();
-  expect(within(form).getByRole('radio', { name: 'Sync from the box' })).toBeChecked();
+  expect(within(form).getByRole('radio', { name: 'Sync from the server' })).toBeChecked();
   expect(within(form).queryByRole('textbox', { name: 'NTP server' })).not.toBeInTheDocument();
 });
 

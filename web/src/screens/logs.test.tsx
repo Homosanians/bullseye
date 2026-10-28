@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { act } from 'react';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createApiClient, type ApiClient, type Fetch } from '../api/client';
 import { ApiContext } from '../api/context';
 import { createMockControlPlane } from '../api/mock';
@@ -13,7 +13,8 @@ import { LiveSocketContext } from '../video/context';
 import type { WebSocketLike } from '../video/liveStream';
 import { AREAS, type Area } from './areas';
 import { Logs } from './Logs';
-import { AUDIT_ACTION_LABEL, actionLabel, kindLabel } from './logLabels';
+import { kindLabel } from '../events/eventWords';
+import { AUDIT_ACTION_LABEL, actionLabel } from './logLabels';
 
 const area = AREAS.find((candidate) => candidate.id === 'logs') as Area;
 
@@ -76,8 +77,19 @@ function renderLogs({
   return { box, sent, sockets, ...view };
 }
 
+// A desktop: the filter column sits beside the table from 1024 px (narrower, it is a sheet).
+beforeEach(() => {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query.includes('min-width: 1024px'),
+    media: query,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
+});
+
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 const eventsTable = () => screen.findByRole('table', { name: 'Events' });
@@ -153,7 +165,9 @@ test('filters narrow the list and are sent as query parameters', async () => {
     expect(bodyRows(screen.getByRole('table', { name: 'Events' }))).toHaveLength(before);
   });
 
-  // One camera is a query parameter; the time is a pair of bounds.
+  // One camera is a query parameter (every camera is ticked: cleared, then Gate ticked); the time
+  // is a pair of bounds.
+  await user.click(await screen.findByRole('checkbox', { name: /^All cameras \(/ }));
   await user.click(await screen.findByRole('checkbox', { name: /^Gate \(/ }));
   await waitFor(() => {
     expect(sent.some((url) => url.includes('camera=gate'))).toBe(true);
@@ -458,46 +472,71 @@ test('a non-admin cannot open the logs', () => {
   expect(listEventsPage).not.toHaveBeenCalled();
 });
 
-test('The_events_tab_filters_by_source_then_kind_and_the_filters_are_in_the_address', async () => {
+test('the events tab filters by the Event type tree, and the filters are in the address', async () => {
   const user = userEvent.setup();
   const { sent } = renderLogs();
   const table = await eventsTable();
   const all = bodyRows(table).length;
+  const tree = await screen.findByRole('group', { name: 'Event type' });
 
-  // The source first: only the camera's own analytics are left.
-  await user.click(await screen.findByRole('checkbox', { name: /^Camera analytics \(/ }));
+  // The tree of Search: a whole group first, here the camera's status reports.
+  await user.click(within(tree).getByRole('checkbox', { name: /^Camera status \(/ }));
   await waitFor(() => {
     const rows = bodyRows(screen.getByRole('table', { name: 'Events' }));
     expect(rows.length).toBeGreaterThan(0);
     expect(rows.length).toBeLessThan(all);
-    for (const row of rows) expect(row).toHaveTextContent('Camera analytics');
+    for (const row of rows) expect(row).toHaveTextContent('Camera status');
   });
-  expect(sent.some((url) => url.includes('source=onvif_profile_m'))).toBe(true);
-  expect(window.location.hash).toBe('#/logs?source=onvif_profile_m');
+  // The server is asked for the one wire source the group is in; the class is kept here.
+  expect(sent.some((url) => url.includes('source=onvif_profile_t'))).toBe(true);
+  expect(window.location.hash).toBe('#/logs?group=camera-status');
 
-  // Then a kind under it, and a camera.
-  await user.click(await screen.findByRole('checkbox', { name: /^Person \(/ }));
+  // A kind taken out of the whole group leaves the others, as kinds.
+  await user.click(within(tree).getByRole('button', { name: /^Unfold Camera status/ }));
+  await user.click(within(tree).getByRole('checkbox', { name: /^Restart \(/ }));
+  await waitFor(() => {
+    expect(window.location.hash).not.toContain('group=');
+  });
+  expect(within(tree).getByRole('checkbox', { name: /^Camera status \(/ })).toBePartiallyChecked();
+
+  // Pressed while mixed it is whole again, pressed once more it is cleared; then one kind and a camera.
+  await user.click(within(tree).getByRole('checkbox', { name: /^Camera status \(/ }));
+  await waitFor(() => {
+    expect(window.location.hash).toBe('#/logs?group=camera-status');
+  });
+  await user.click(within(tree).getByRole('checkbox', { name: /^Camera status \(/ }));
+  await user.click(within(tree).getByRole('checkbox', { name: /^CPU usage \(/ }));
   await waitFor(() => {
     expect(bodyRows(screen.getByRole('table', { name: 'Events' }))).toHaveLength(1);
   });
+  await user.click(await screen.findByRole('checkbox', { name: /^All cameras \(/ }));
   await user.click(await screen.findByRole('checkbox', { name: /^Gate \(/ }));
   await waitFor(() => {
     expect(window.location.hash).toBe(
-      '#/logs?source=onvif_profile_m&kind=onvif_profile_m.person&camera=gate',
+      '#/logs?kind=onvif_profile_t.vendor.Monitoring%2FProcessorUsage&camera=gate',
     );
   });
 });
 
-test('The_filters_in_the_address_are_the_filters_the_page_opens_with', async () => {
+test('an older address with a whole source opens with the groups of that source', async () => {
+  renderLogs({ path: '?source=onvif_profile_t&camera=gate' });
+  const tree = await screen.findByRole('group', { name: 'Event type' });
+  // The camera's alarms and its status reports share that source: both groups are ticked.
+  expect(within(tree).getByRole('checkbox', { name: /^Camera \(/ })).toBeChecked();
+  expect(within(tree).getByRole('checkbox', { name: /^Camera status \(/ })).toBeChecked();
+  expect(within(tree).getByRole('checkbox', { name: /^Server \(/ })).not.toBeChecked();
+});
+
+test('an older address with a source and a kind is that kind', async () => {
   renderLogs({ path: '?source=onvif_profile_t&kind=onvif_profile_t.tamper&camera=gate' });
   const rows = bodyRows(await eventsTable());
   expect(rows).toHaveLength(1);
   expect(rows[0]).toHaveTextContent('Tamper');
-  expect(await screen.findByRole('checkbox', { name: /^Camera alarms \(/ })).toBeChecked();
-  expect(screen.getByRole('checkbox', { name: /^Tamper \(/ })).toBeChecked();
+  expect(await screen.findByRole('checkbox', { name: /^Tamper \(/ })).toBeChecked();
+  expect(screen.getByRole('checkbox', { name: /^Camera \(/ })).toBePartiallyChecked();
 });
 
-test('Source_and_kind_are_two_cells', async () => {
+test('the source and the kind are two cells', async () => {
   renderLogs();
   const table = await eventsTable();
   const headers = within(table)
@@ -509,10 +548,86 @@ test('Source_and_kind_are_two_cells', async () => {
   const cells = within(row as HTMLElement)
     .getAllByRole('cell')
     .map((cell) => cell.textContent.trim());
-  expect(cells).toContain('Camera alarms');
+  expect(cells).toContain('Camera');
   expect(cells.some((cell) => cell.startsWith('Tamper'))).toBe(true);
   // Never one cell holding both.
-  expect(cells.some((cell) => cell.includes('Camera alarms') && cell.includes('Tamper'))).toBe(
-    false,
-  );
+  expect(cells.some((cell) => cell.includes('Camera') && cell.includes('Tamper'))).toBe(false);
+});
+
+test('nothing chosen is the whole log, and the filter column says so', async () => {
+  renderLogs();
+  await eventsTable();
+  const tree = await screen.findByRole('group', { name: 'Event type' });
+  expect(screen.getByText('All event types')).toBeInTheDocument();
+  // Camera status reports are in the log until a type is chosen.
+  expect(within(tree).getByRole('checkbox', { name: /^Camera status \(/ })).not.toBeChecked();
+  expect(screen.getAllByText('Camera status').length).toBeGreaterThan(1);
+});
+
+test('on a tablet the table keeps the width and the filters open in a sheet', async () => {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: false,
+    media: query,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
+  const user = userEvent.setup();
+  renderLogs();
+  await eventsTable();
+  expect(screen.queryByRole('region', { name: 'Log filters' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: /^Filters/ }));
+  const sheet = await screen.findByRole('dialog', { name: 'Filters' });
+  // Search's order: Cameras, then Event type, then Severity.
+  const headings = within(sheet)
+    .getAllByRole('heading', { level: 3 })
+    .map((heading) => heading.textContent);
+  expect(headings.slice(0, 3)).toEqual(['Cameras', 'Event type', 'Severity']);
+});
+
+test('every camera is ticked with no filter, and all cameras clears them to show nothing and ticks them again', async () => {
+  const user = userEvent.setup();
+  renderLogs();
+  const table = await eventsTable();
+  const every = bodyRows(table).length;
+  const tree = await screen.findByRole('group', { name: 'Cameras' });
+  const all = within(tree).getByRole('checkbox', { name: /^All cameras \(\d+\)$/ });
+  // Ticked is shown: no camera filter ticks every box, and no line says "All cameras".
+  expect(all).toBeChecked();
+  for (const box of within(tree).getAllByRole('checkbox')) expect(box).toBeChecked();
+  expect(screen.queryByText('All cameras', { selector: 'p' })).toBeNull();
+
+  await user.click(within(tree).getByRole('checkbox', { name: /^Gate \(/ }));
+  await waitFor(() => {
+    expect(all).toBePartiallyChecked();
+  });
+  expect(window.location.hash).toContain('camera=yard');
+  expect(window.location.hash).not.toContain('camera=gate');
+
+  // Mixed, it ticks the rest, which is no camera filter again; ticked, it clears them all, which
+  // shows no entry until a camera is ticked again.
+  await user.click(all);
+  await waitFor(() => {
+    expect(window.location.hash).not.toContain('camera=');
+  });
+  expect(all).toBeChecked();
+  await user.click(all);
+  await waitFor(() => {
+    expect(window.location.hash).toBe('#/logs?camera=');
+  });
+  for (const box of within(tree).getAllByRole('checkbox')) expect(box).not.toBeChecked();
+  expect(await screen.findByText(/^No camera chosen/)).toBeInTheDocument();
+  await user.click(all);
+  await waitFor(() => {
+    expect(bodyRows(screen.getByRole('table', { name: 'Events' }))).toHaveLength(every);
+  });
+  expect(window.location.hash).toBe('#/logs');
+});
+
+test('an older address that names a camera still ticks that camera alone', async () => {
+  renderLogs({ path: '?camera=gate' });
+  const tree = await screen.findByRole('group', { name: 'Cameras' });
+  await waitFor(() => {
+    expect(within(tree).getByRole('checkbox', { name: /^Gate \(/ })).toBeChecked();
+  });
+  expect(within(tree).getByRole('checkbox', { name: /^Yard \(/ })).not.toBeChecked();
 });

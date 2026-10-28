@@ -335,7 +335,9 @@ button, input, select { font: inherit; letter-spacing: inherit; color: inherit; 
 @media (max-width: 1023px) { .setting-row { grid-template-columns: minmax(0, 1fr); row-gap: var(--space-1); } .setting-row__label { min-height: 0; } }
 
 /* ---------- Text links, action links, status words ---------- */
-.link { padding: 0; border: 0; background: none; color: var(--color-text-accent); text-decoration: none; cursor: pointer; }
+/* No underline at rest; one while pointed at or focused from the keyboard, clear of the text. The button's weight. */
+.link { padding: 0; border: 0; background: none; color: var(--color-text-accent); font-weight: var(--font-weight-regular); text-decoration: none; text-underline-offset: 0.2em; cursor: pointer; }
+.link:hover, .link:focus-visible { text-decoration: underline; }
 .link--danger { color: var(--color-text-danger); }
 .action-links { display: flex; flex-wrap: wrap; align-items: center; }
 .action-links > * + *::before { content: ''; display: inline-block; width: var(--border-width); height: var(--space-4); margin: 0 var(--space-3);
@@ -362,6 +364,15 @@ button, input, select { font: inherit; letter-spacing: inherit; color: inherit; 
   height: calc(var(--size-switch-height) - 2 * var(--space-0-5)); border-radius: var(--radius-round); background: var(--color-text-on-accent); box-shadow: var(--shadow-pill); }
 .switch[aria-checked='true'] { background: var(--color-accent); }
 .switch[aria-checked='true']::after { transform: translateX(calc(var(--size-switch-width) - var(--size-switch-height))); }
+.switch-row { display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--size-control); color: var(--color-text-secondary); }
+
+/* ---------- Grouping and spacing (README): close inside a group, apart between groups ---------- */
+.groups { display: flex; flex-direction: column; gap: var(--space-group); min-width: 0; }
+.section { display: flex; flex-direction: column; gap: var(--space-group); min-width: 0; }
+.section + .section { padding-top: var(--space-group); border-top: var(--border-width) solid var(--color-border); }
+.section__title { margin: 0 0 calc(var(--space-2) - var(--space-group)); font-size: var(--font-size-sm); line-height: var(--line-height-sm); font-weight: var(--font-weight-bold); color: var(--color-text-secondary); }
+.group { display: flex; flex-direction: column; gap: var(--space-row); min-width: 0; }
+.group__label { display: flex; align-items: center; gap: var(--space-1-5); font-size: var(--font-size-sm); line-height: var(--line-height-sm); color: var(--color-text-secondary); }
 
 /* ---------- Number field with unit and steppers ---------- */
 .number { display: flex; align-items: center; gap: var(--space-2); width: 160px; height: var(--size-control); padding-left: var(--space-2);
@@ -414,6 +425,14 @@ button, input, select { font: inherit; letter-spacing: inherit; color: inherit; 
 /* ---------- Nested checkboxes ---------- */
 .check-tree, .check-tree ul { display: flex; flex-direction: column; gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
 .check-tree ul { margin-top: var(--space-3); padding-left: calc(var(--size-check) + var(--space-2) + var(--space-1)); }
+/* Columns of a tree (`.check-tree.check-tree-columns`): a header line and a box cell per column at the right of every row, on the list-row size (44 px on touch). */
+.check-tree-row { display: flex; align-items: center; gap: var(--space-1); }
+.check-tree-row > .check { flex: 1; min-width: 0; white-space: normal; }
+.check-tree-head { display: flex; align-items: flex-end; gap: var(--space-1); color: var(--color-text-tertiary-small); font-size: var(--font-size-sm); line-height: var(--line-height-sm); }
+.check-tree-head > :first-child { flex: 1; }
+.check-tree-cell { display: flex; flex: none; justify-content: center; width: var(--size-list-row); min-height: var(--size-list-row); align-items: center; }
+.check-tree-columns > ul { gap: var(--space-group); }
+.check-tree-columns ul ul { gap: var(--space-row); margin-top: var(--space-row); }
 
 /* ---------- Side panel and key-value list ---------- */
 .side-panel { display: flex; flex-direction: column; width: var(--size-side-panel); border-left: var(--border-width) solid var(--color-border);

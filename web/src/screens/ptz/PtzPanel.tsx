@@ -18,6 +18,7 @@ import { Status } from '../../components/Status';
 import { TextInput } from '../../components/TextInput';
 import { describeError } from '../errors';
 import { PtzDirections } from './PtzDirections';
+import { readCachedPresets, writeCachedPresets } from './presetCache';
 import styles from './ptz.module.css';
 import { busyOf, type PtzControl } from './usePtz';
 
@@ -26,7 +27,7 @@ export function actionText(result: PtzAction, where: string): string {
   if (result.ok && result.verified) return `At ${where}`;
   if (result.note !== '') return result.note;
   return result.ok
-    ? `Sent to the camera. This box could not see it arrive at ${where}.`
+    ? `Sent to the camera. This server could not see it arrive at ${where}.`
     : `The camera did not go to ${where}.`;
 }
 
@@ -236,7 +237,17 @@ function AddPresetForm({
 export function PtzPresets({ control }: { control: PtzControl }) {
   const api = useApi();
   const { deviceId, offer, blocked } = control;
-  const [presets, setPresets] = useState<PtzPreset[] | null>(null);
+  const [presets, setPresetsState] = useState<PtzPreset[] | null>(() =>
+    readCachedPresets(control.deviceId),
+  );
+  /** Shows a list and keeps it for the next open. */
+  const setPresets = useCallback(
+    (next: PtzPreset[]) => {
+      setPresetsState(next);
+      writeCachedPresets(control.deviceId, next);
+    },
+    [control.deviceId],
+  );
   const [loadError, setLoadError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
@@ -260,7 +271,7 @@ export function PtzPresets({ control }: { control: PtzControl }) {
         setLoadError(`${text.title}${text.detail ? `. ${text.detail}` : ''}`);
       },
     );
-  }, [api, deviceId]);
+  }, [api, deviceId, setPresets]);
   useEffect(() => {
     read();
   }, [read]);
@@ -296,7 +307,7 @@ export function PtzPresets({ control }: { control: PtzControl }) {
       setMessage(
         result.verified
           ? `Saved “${name}”.${result.note ? ` ${result.note}` : ''}`
-          : result.note || `Sent “${name}” to the camera. This box could not see it saved.`,
+          : result.note || `Sent “${name}” to the camera. This server could not see it saved.`,
       );
       read();
       return null;
@@ -356,7 +367,7 @@ export function PtzPresets({ control }: { control: PtzControl }) {
       setMessage(
         result.ok && result.verified
           ? `Home is set here.${result.note ? ` ${result.note}` : ''}`
-          : result.note || 'Sent to the camera. This box could not see home change.',
+          : result.note || 'Sent to the camera. This server could not see home change.',
       );
       read();
     } catch (error) {

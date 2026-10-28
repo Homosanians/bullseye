@@ -13,10 +13,22 @@ public enum PtzHolderKind
     System,
 }
 
-/// <summary>Who holds a lease. Two holders are the same when kind and id are.</summary>
-public readonly record struct PtzHolder(PtzHolderKind Kind, string Id)
+/// <summary>
+/// Who holds a lease. Two holders are the same when kind, id and client are. <paramref name="Client"/> tells one browser tab of a person from another (PTZ round 2):
+/// every control of one tab (keys, joystick, buttons, presets, a reconnect) is one holder; the same person in another tab is another, of the same owner.
+/// </summary>
+public readonly record struct PtzHolder(PtzHolderKind Kind, string Id, string? Client = null)
 {
-    public static PtzHolder Session(string userId) => new(PtzHolderKind.Session, userId);
+    /// <summary>The client of the PTZ self-test: a person's own test, which holds the camera above their own controls.</summary>
+    public const string TestClient = "ptz-test";
+
+    public static PtzHolder Session(string userId, string? client = null) => new(PtzHolderKind.Session, userId, client);
+
+    /// <summary>The self-test run by a person.</summary>
+    public static PtzHolder Test(string userId) => new(PtzHolderKind.Session, userId, TestClient);
+
+    /// <summary>True when both are the same kind and id, whatever the client: the same person.</summary>
+    public bool SameOwner(PtzHolder other) => Kind == other.Kind && string.Equals(Id, other.Id, StringComparison.Ordinal);
 
     public static PtzHolder Rule(string ruleId) => new(PtzHolderKind.Rule, ruleId);
 
@@ -54,8 +66,11 @@ public sealed class PtzLeases(TimeProvider time)
     /// <summary>The priority of the box's own move home: it gives way to everyone.</summary>
     public const int SystemPriority = 10;
 
-    /// <summary>How long a manual lease lasts without a command to renew it.</summary>
-    public static readonly TimeSpan ManualTimeToLive = TimeSpan.FromSeconds(30);
+    /// <summary>
+    /// How long a manual lease lasts without a command to renew it. Short (PTZ round 2: it was 30 s), since a held control renews it three times a second; longer than
+    /// the longest script (10 s), so that a preset travel is not stopped by its own lease.
+    /// </summary>
+    public static readonly TimeSpan ManualTimeToLive = TimeSpan.FromSeconds(15);
 
     /// <summary>How long a lease lives on after its holder stopped.</summary>
     public static readonly TimeSpan Grace = TimeSpan.FromSeconds(2);
@@ -188,6 +203,16 @@ public sealed class PtzLeases(TimeProvider time)
         {
             Sweep(time.GetUtcNow());
             return [.. _leases.Where(pair => pair.Value.Holder == holder).Select(pair => pair.Key)];
+        }
+    }
+
+    /// <summary>The live leases of every holder of <paramref name="kind"/> and <paramref name="id"/> (a person in any of their tabs), with the exact holder of each.</summary>
+    public IReadOnlyList<(string Camera, PtzHolder Holder)> HeldByOwner(PtzHolderKind kind, string id)
+    {
+        lock (_gate)
+        {
+            Sweep(time.GetUtcNow());
+            return [.. _leases.Where(pair => pair.Value.Holder.Kind == kind && string.Equals(pair.Value.Holder.Id, id, StringComparison.Ordinal)).Select(pair => (pair.Key, pair.Value.Holder))];
         }
     }
 

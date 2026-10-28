@@ -35,7 +35,7 @@ public enum HostCheck
 public sealed class CameraAddressRefusedException : Exception
 {
     public CameraAddressRefusedException()
-        : base("The address is not on a local network, so the box does not connect to it.")
+        : base("The address is not on a local network, so the server does not connect to it.")
     {
     }
 

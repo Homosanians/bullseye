@@ -46,6 +46,12 @@ public static class Problems
     /// </summary>
     public const string PtzBusy = "urn:bullseye:problem:ptz-busy";
 
+    /// <summary>409: a PTZ action that a stop or a newer action of the same person took over before it finished (PTZ round 2). Nothing failed.</summary>
+    public const string PtzStopped = "urn:bullseye:problem:ptz-stopped";
+
+    /// <summary>503: the camera's PTZ loop has ended and is being made again; try again in a moment (PTZ round 2).</summary>
+    public const string PtzUnavailable = "urn:bullseye:problem:ptz-unavailable";
+
     /// <summary>422: the camera has no PTZ, or does not do what was asked of it (remove a preset, go home, take a position). The words say which.</summary>
     public const string PtzUnsupported = "urn:bullseye:problem:ptz-unsupported";
 
@@ -148,6 +154,16 @@ public static class Problems
 
     /// <summary>422: a test mail was asked for and no mail server is set up.</summary>
     public const string MailNotConfigured = "urn:bullseye:problem:mail-not-configured";
+
+    /// <summary>422: the fragment of a moment is larger than a still may be made from (four mebibytes).</summary>
+    public const string StillTooLarge = "urn:bullseye:problem:still-too-large";
+
+    /// <summary>409: the segment holding the moment is still being written, so its picture is not ready yet.</summary>
+    public const string StillNotYet = "urn:bullseye:problem:still-not-yet";
+
+    /// <summary>503: the picture could not be made (the encoder failed or timed out). Recording is not affected.</summary>
+    public const string StillUnavailable = "urn:bullseye:problem:still-unavailable";
+
     /// <summary>422: the address of a push subscription is not a known push service (Task 17).</summary>
     public const string PushEndpointRefused = "urn:bullseye:problem:push-endpoint-refused";
 

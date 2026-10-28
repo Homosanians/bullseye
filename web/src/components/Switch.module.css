@@ -48,6 +48,12 @@
   color: var(--color-text-secondary);
 }
 
+/* An info tip after the label: the label's gap to an icon (6 px), not the track's 8 px. */
+.after {
+  display: inline-flex;
+  margin-left: calc(var(--space-1-5) - var(--space-2));
+}
+
 @media (prefers-reduced-motion: reduce) {
   .switch,
   .knob {

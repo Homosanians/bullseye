@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Json;
@@ -8,6 +9,8 @@ using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Cases;
 using Bullseye.Control.Host.Media;
 using Bullseye.Control.Host.Store;
+using Bullseye.Media.Domain;
+using Bullseye.Tests.Unit.Mp4;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
@@ -21,7 +24,10 @@ public sealed class CaseArchiveTests
 
     private static long Ms(int minute) => Noon.AddMinutes(minute).ToUnixTimeMilliseconds();
 
-    private static byte[] Body(string camera, long start) => Encoding.UTF8.GetBytes($"MP4:{camera}:{start}");
+    private static readonly ConcurrentDictionary<long, byte[]> Recorded = new();
+
+    /// <summary>A one-minute segment as the recorder writes it (one fragment a second, 25 frames each).</summary>
+    private static byte[] Body(long start) => Recorded.GetOrAdd(start, static at => ClipApiTests.Segment(at, seconds: 60));
 
     /// <summary>A media core that has a one-minute segment at every whole minute from noon, for the cameras named.</summary>
     private static void Serve(ControlHostFixture host, params string[] cameras)
@@ -36,14 +42,14 @@ public sealed class CaseArchiveTests
                     long start = Ms(minute);
                     if (start < request.ToUnixMs && start + 60_000 > request.FromUnixMs)
                     {
-                        reply.Segments.Add(new Wire.Segment { StartUnixMs = start, DurationMs = 60_000, SizeBytes = Body(request.CameraId, start).Length });
+                        reply.Segments.Add(new Wire.Segment { StartUnixMs = start, DurationMs = 60_000, SizeBytes = 1 });
                     }
                 }
             }
 
             return reply;
         };
-        host.Media.Segment = (camera, _, start, _) => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Body(camera, start)) };
+        host.Media.Segment = (_, _, start, _) => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Body(start)) };
     }
 
     private static async Task<byte[]> ArchiveAsync(ControlHostFixture host, CaseRecord found, IReadOnlyList<ClipRecord> clips, int leftOut = 0, Func<string, bool>? exists = null)
@@ -73,7 +79,7 @@ public sealed class CaseArchiveTests
     }
 
     [Fact]
-    public async Task The_archive_holds_the_segments_overlapping_each_clip_and_a_case_json_that_names_them()
+    public async Task The_archive_holds_one_regular_mp4_per_clip_and_a_case_json_that_names_them()
     {
         await using ControlHostFixture host = await CasesApiTests.HostAsync();
         Serve(host, "gate", "yard");
@@ -85,20 +91,22 @@ public sealed class CaseArchiveTests
         string[] expected =
         [
             "clips/01-gate/20261013-120000Z-main.mp4",
-            "clips/01-gate/20261013-120100Z-main.mp4",
             "clips/02-yard/20261013-121000Z-main.mp4",
         ];
         Assert.Equal(expected.Concat(["case.json", "README.txt"]).Order(StringComparer.Ordinal), archive.Entries.Select(entry => entry.FullName).Order(StringComparer.Ordinal));
 
-        // The files are the segments as the media core gave them: nothing is remuxed.
-        foreach (string name in expected)
+        // Each file is the clip's segments joined by copy, as the clip download makes it: its moov last, its frames as recorded.
+        foreach ((string name, int minutes) in expected.Zip([2, 1]))
         {
             using Stream stream = archive.GetEntry(name)!.Open();
             using var copy = new MemoryStream();
             await stream.CopyToAsync(copy);
-            string camera = name.Contains("gate", StringComparison.Ordinal) ? "gate" : "yard";
-            long start = DateTimeOffset.ParseExact(name.Split('/')[2][..15], "yyyyMMdd-HHmmss", null, System.Globalization.DateTimeStyles.AssumeUniversal).ToUnixTimeMilliseconds();
-            Assert.Equal(Body(camera, start), copy.ToArray());
+            byte[] file = copy.ToArray();
+            RegularMp4 mp4 = RegularMp4.Read(file);
+            Assert.Equal("moov", mp4.TopLevel[^1]);
+            Assert.Equal(minutes * 60 * 25, mp4.Sizes.Count);
+            Assert.Equal((ulong)minutes * 60_000, mp4.MovieDuration);
+            Assert.Equal(TestStreams.Slice264(idr: true).Length + 4, (int)mp4.Sizes[0]);
         }
 
         using JsonDocument json = JsonDocument.Parse(Text(archive, "case.json"));
@@ -111,16 +119,16 @@ public sealed class CaseArchiveTests
         Assert.Equal(["First, \"quoted\".", "Later."], listed.Select(clip => clip.GetProperty("note").GetString()));
         Assert.Equal(Noon, listed[0].GetProperty("start").GetDateTimeOffset());
         Assert.Equal(Noon.AddMinutes(2), listed[0].GetProperty("end").GetDateTimeOffset());
-        Assert.Equal(expected[..2], listed[0].GetProperty("files").EnumerateArray().Select(file => file.GetString()));
-        Assert.Equal(expected[2..], listed[1].GetProperty("files").EnumerateArray().Select(file => file.GetString()));
+        Assert.Equal(expected[..1], listed[0].GetProperty("files").EnumerateArray().Select(file => file.GetString()));
+        Assert.Equal(expected[1..], listed[1].GetProperty("files").EnumerateArray().Select(file => file.GetString()));
 
         string readme = Text(archive, "README.txt");
         Assert.Contains("Case: Broken gate", readme, StringComparison.Ordinal);
         Assert.Contains("Footage in a case is kept until you remove it from the case or delete the case.", readme, StringComparison.Ordinal);
         Assert.Contains("Clip 1: Front gate, main stream", readme, StringComparison.Ordinal);
         Assert.Contains("12:00:00 UTC", readme, StringComparison.Ordinal);
-        Assert.Contains("(box time)", readme, StringComparison.Ordinal);
-        Assert.Contains(expected[2], readme, StringComparison.Ordinal);
+        Assert.Contains("(server time)", readme, StringComparison.Ordinal);
+        Assert.Contains(expected[1], readme, StringComparison.Ordinal);
         Assert.DoesNotContain("No footage was found", readme, StringComparison.Ordinal);
     }
 
@@ -151,7 +159,7 @@ public sealed class CaseArchiveTests
         Serve(host, "gate");
         host.Media.Segment = (camera, _, start, _) => start == Ms(0)
             ? new HttpResponseMessage(HttpStatusCode.NotFound)
-            : new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Body(camera, start)) };
+            : new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Body(start)) };
         (CaseRecord found, ClipRecord[] clips) = await MakeCaseAsync(host, ("gate", 0, 2, string.Empty));
 
         byte[] bytes = await ArchiveAsync(host, found, clips);
@@ -163,25 +171,34 @@ public sealed class CaseArchiveTests
     }
 
     [Fact]
-    public async Task The_archive_is_streamed_without_holding_a_segment_in_memory()
+    public async Task A_clip_over_a_change_of_the_cameras_codec_is_one_file_each_side_of_it()
     {
         await using ControlHostFixture host = await CasesApiTests.HostAsync();
-        const long Size = 300L << 20;
-        var body = new GeneratedStream(Size);
-        host.Media.Segments = _ => new Wire.SegmentsReply { Segments = { new Wire.Segment { StartUnixMs = Ms(0), DurationMs = 60_000, SizeBytes = Size } } };
-        host.Media.Segment = (_, _, _, _) => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(body) };
-        (CaseRecord found, ClipRecord[] clips) = await MakeCaseAsync(host, ("gate", 0, 1, string.Empty));
-        var sink = new CountingSink(() => body.Position);
-        SegmentReader reader = host.Services.GetRequiredService<SegmentReader>();
+        Serve(host, "gate");
+        host.Media.Segment = (_, _, start, _) => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new ByteArrayContent(start < Ms(2) ? Body(start) : ClipApiTests.Segment(start, seconds: 60, codec: VideoCodec.H265)),
+        };
+        (CaseRecord found, ClipRecord[] clips) = await MakeCaseAsync(host, ("gate", 0, 3, string.Empty));
 
-        await CaseArchiveWriter.WriteAsync(found, clips, id => id, _ => true, reader, host.Time, 0, sink, CancellationToken.None);
+        byte[] bytes = await ArchiveAsync(host, found, clips);
 
-        Assert.True(sink.Bytes > Size, "the whole segment went through");
-        Assert.True(body.LargestRead <= CaseArchiveWriter.BufferSize, $"a read of {body.LargestRead} bytes is more than the one buffer");
-        Assert.True(sink.LargestWrite <= CaseArchiveWriter.BufferSize, $"a write of {sink.LargestWrite} bytes is more than the one buffer");
+        using var archive = new ZipArchive(new MemoryStream(bytes), ZipArchiveMode.Read);
+        string[] expected = ["clips/01-gate/20261013-120000Z-main.mp4", "clips/01-gate/20261013-120200Z-main.mp4"];
+        using JsonDocument json = JsonDocument.Parse(Text(archive, "case.json"));
+        Assert.Equal(expected, json.RootElement.GetProperty("clips")[0].GetProperty("files").EnumerateArray().Select(file => file.GetString()));
+        string[] entries = [.. expected.Select(name =>
+        {
+            using var copy = new MemoryStream();
+            using (Stream stream = archive.GetEntry(name)!.Open())
+            {
+                stream.CopyTo(copy);
+            }
 
-        // What was read from the media core is never far ahead of what was written to the response: nothing is gathered first.
-        Assert.True(sink.LargestLead <= 2 * CaseArchiveWriter.BufferSize, $"the segment was read {sink.LargestLead} bytes ahead of the response");
+            RegularMp4 mp4 = RegularMp4.Read(copy.ToArray());
+            return $"{mp4.SampleEntry}:{mp4.Sizes.Count}";
+        })];
+        Assert.Equal(["avc1:3000", "hvc1:1500"], entries);
     }
 
     [Fact]
@@ -201,7 +218,7 @@ public sealed class CaseArchiveTests
         Assert.Equal("case-broken-gate-night.zip", response.Content.Headers.ContentDisposition?.FileName?.Trim('"'));
         Assert.True(response.Headers.CacheControl?.NoStore);
         using var archive = new ZipArchive(new MemoryStream(await response.Content.ReadAsByteArrayAsync()), ZipArchiveMode.Read);
-        Assert.Equal(4, archive.Entries.Count);
+        Assert.Equal(3, archive.Entries.Count);
         Assert.Contains(archive.Entries, entry => entry.FullName == "clips/01-gate/20261013-120000Z-main.mp4");
 
         IReadOnlyList<StoredAudit> rows = await AuditHooksTests.FlushAuditAsync(host);
@@ -353,10 +370,11 @@ public sealed class CaseArchiveTests
         };
     }
 
-    /// <summary>Gives a few bytes and then waits until the reader gives up.</summary>
+    /// <summary>Gives the first second of a segment (its init and one fragment) and then waits until the reader gives up.</summary>
     private sealed class HangingStream(TaskCompletionSource cancelled) : Stream
     {
-        private bool _gave;
+        private readonly byte[] _first = ClipApiTests.Segment(Ms(0), seconds: 1);
+        private int _gave;
 
         public override bool CanRead => true;
 
@@ -374,11 +392,12 @@ public sealed class CaseArchiveTests
 
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
-            if (!_gave)
+            if (_gave < _first.Length)
             {
-                _gave = true;
-                buffer.Span[..100].Fill(1);
-                return 100;
+                int count = Math.Min(buffer.Length, _first.Length - _gave);
+                _first.AsSpan(_gave, count).CopyTo(buffer.Span);
+                _gave += count;
+                return count;
             }
 
             try
@@ -432,96 +451,5 @@ public sealed class CaseArchiveTests
         Assert.Equal("export", CasesApi.Slug("двор"));
         Assert.Equal("export", CasesApi.Slug("   "));
         Assert.True(CasesApi.Slug(new string('a', 500)).Length <= 60);
-    }
-
-    /// <summary>Bytes made as they are read: nothing is held.</summary>
-    private sealed class GeneratedStream(long length) : Stream
-    {
-        private long _read;
-
-        public int LargestRead { get; private set; }
-
-        public override bool CanRead => true;
-
-        public override bool CanSeek => false;
-
-        public override bool CanWrite => false;
-
-        public override long Length => length;
-
-        public override long Position
-        {
-            get => _read;
-            set => throw new NotSupportedException();
-        }
-
-        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
-        {
-            LargestRead = Math.Max(LargestRead, buffer.Length);
-            int count = (int)Math.Min(buffer.Length, length - _read);
-            buffer.Span[..count].Fill(0x5A);
-            _read += count;
-            return ValueTask.FromResult(count);
-        }
-
-        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) => ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
-
-        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException("Read asynchronously.");
-
-        public override void Flush()
-        {
-        }
-
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-
-        public override void SetLength(long value) => throw new NotSupportedException();
-
-        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-    }
-
-    private sealed class CountingSink(Func<long> read) : Stream
-    {
-        public long Bytes { get; private set; }
-
-        public int LargestWrite { get; private set; }
-
-        /// <summary>The most the source had been read past what was written, seen at a write.</summary>
-        public long LargestLead { get; private set; }
-
-        public override bool CanRead => false;
-
-        public override bool CanSeek => false;
-
-        public override bool CanWrite => true;
-
-        public override long Length => Bytes;
-
-        public override long Position
-        {
-            get => throw new NotSupportedException();
-            set => throw new NotSupportedException();
-        }
-
-        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
-        {
-            Bytes += buffer.Length;
-            LargestWrite = Math.Max(LargestWrite, buffer.Length);
-            LargestLead = Math.Max(LargestLead, read() - Bytes);
-            return ValueTask.CompletedTask;
-        }
-
-        public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) => WriteAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
-
-        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-
-        public override void Flush() => throw new NotSupportedException();
-
-        public override Task FlushAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-
-        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-
-        public override void SetLength(long value) => throw new NotSupportedException();
     }
 }

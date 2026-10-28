@@ -142,10 +142,10 @@ function Body({
           />
         )}
       </Rows>
-      <h3 className={styles.group}>Box: from the camera</h3>
+      <h3 className={styles.group}>Server: from the camera</h3>
       {stats === null ? (
         <p className={styles.note}>
-          {figures.failed ? 'The box did not answer.' : 'Asking the box…'}
+          {figures.failed ? 'The server did not answer.' : 'Asking the server…'}
         </p>
       ) : (
         <Rows>
@@ -180,7 +180,7 @@ function Body({
       )}
       {stats !== null && relay && box && (
         <>
-          <h3 className={styles.group}>Box: to browsers</h3>
+          <h3 className={styles.group}>Server: to browsers</h3>
           <Rows>
             <Row
               label="Viewers"
@@ -200,7 +200,7 @@ function Body({
               />
             ))}
           </Rows>
-          <h3 className={styles.group}>Box: machine</h3>
+          <h3 className={styles.group}>Server: machine</h3>
           <Rows>
             <Row
               label="CPU recorder"
@@ -383,7 +383,7 @@ export function StatsOverlay(props: StatsOverlayProps) {
 
   if (phone) {
     return (
-      <BottomSheet title="Stats" onClose={onClose}>
+      <BottomSheet title="Debug" onClose={onClose}>
         <div className={styles.sheetBody}>
           <div className={styles.head}>{actions}</div>
           <Body figures={figures} recording={recording} role={role} />
@@ -393,9 +393,9 @@ export function StatsOverlay(props: StatsOverlayProps) {
     );
   }
   return (
-    <section className={styles.overlay} aria-label="Stats" data-testid="stats-overlay">
+    <section className={styles.overlay} aria-label="Debug" data-testid="stats-overlay">
       <div className={styles.head}>
-        <h2 className={styles.title}>Stats</h2>
+        <h2 className={styles.title}>Debug</h2>
         {actions}
       </div>
       <Body figures={figures} recording={recording} role={role} />
@@ -405,7 +405,7 @@ export function StatsOverlay(props: StatsOverlayProps) {
 }
 
 /**
- * The bar's "Stats" button and the key that does the same, Shift+D. The overlay is one switch for the
+ * The bar's "Debug" button and the key that does the same, Shift+D. The overlay is one switch for the
  * browser (`statsLogic.ts`), so the live bar, the playback bar and the key all turn the same one.
  */
 export function StatsButton({ mode }: { mode: StageMode }) {
@@ -419,8 +419,8 @@ export function StatsButton({ mode }: { mode: StageMode }) {
     <button
       type="button"
       className={stageStyles.stageButton}
-      aria-label="Stats"
-      title="Stats for nerds (Shift+D)"
+      aria-label="Debug"
+      title="Debug (Shift+D)"
       aria-pressed={open}
       data-zoomed={open ? '' : undefined}
       onClick={() => {

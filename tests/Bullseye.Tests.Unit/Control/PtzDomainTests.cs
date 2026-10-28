@@ -33,11 +33,14 @@ public class PtzDomainTests
     }
 
     [Fact]
-    public void A_field_of_view_move_stays_inside_the_cameras_range()
+    public void A_field_of_view_move_is_a_share_of_the_cameras_range_and_stays_inside_it()
     {
+        // PTZ round 2: the range is the whole picture each way, whatever its size (as another recorder maps it), so the edge of the picture is half of it.
         var spaces = Fov with { FovPan = new PtzSpan(-20, 20) };
+        var lopsided = Fov with { FovPan = new PtzSpan(-5, 20) };
 
-        Assert.Equal(20, PtzGeometry.Center(1, 0.5, null, spaces, null)!.Pan);
+        Assert.Equal(10, PtzGeometry.Center(1, 0.5, null, spaces, null)!.Pan);
+        Assert.Equal(-5, PtzGeometry.Center(0, 0.5, null, lopsided, null)!.Pan);
     }
 
     [Fact]

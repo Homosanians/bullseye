@@ -1,7 +1,7 @@
 import { expect, test, vi } from 'vitest';
 import { ApiError, createApiClient } from './client';
 import { EVENTS_ONLY_REFUSAL } from './mockSettings';
-import { SETTING_DEFAULTS } from './settingDefaults';
+import { settingDefault } from './settingDefaults';
 import {
   MOCK_ADMIN_PASSWORD,
   MOCK_ADMIN_USERNAME,
@@ -620,10 +620,12 @@ test('each scope lists only what may be set there, and a camera inherits until i
   const camera = await client.getCameraSettings('gate');
   const paths = (settings: Settings) => settings.values.map((value) => value.path);
 
-  expect(paths(global)).toHaveLength(54);
-  // Task 89: the PTZ control, the speed of its buttons and the axis corrections are a box's setting a camera can override.
+  // The catalog's 55, then a row per camera event type the server's cameras have sent (`events.record.<source>.<kind>`).
+  expect(paths(global).filter((path) => !path.startsWith('events.record.'))).toHaveLength(55);
+  // Task 89: the PTZ control, the speed of its buttons and the axis corrections, and the move mode of PTZ round 2, are a box's setting a camera can override.
   for (const path of [
     'ptz.pad',
+    'ptz.move_mode',
     'ptz.button_speed',
     'ptz.swap_axes',
     'ptz.invert_pan',
@@ -957,9 +959,45 @@ test('events only is refused at both layers in this release, without the value',
 test('every setting the mock lists has a built-in default in the shared copy', async () => {
   const { client } = box();
   for (const value of (await client.getSettings()).values) {
-    expect(Object.hasOwn(SETTING_DEFAULTS, value.path), value.path).toBe(true);
-    expect(value.value).toEqual(SETTING_DEFAULTS[value.path]);
+    expect(settingDefault(value.path), value.path).not.toBeUndefined();
+    expect(value.value).toEqual(settingDefault(value.path));
   }
+});
+
+test('the event kinds the cameras sent are listed on/off, and a camera follows the global value until it has its own', async () => {
+  const { client } = box();
+  const motion = 'events.record.onvif_profile_t.motion';
+  const of = (settings: Settings, path: string) =>
+    settings.values.find((value) => value.path === path);
+
+  expect(of(await client.getSettings(), motion)).toMatchObject({
+    value: true,
+    source: 'default',
+    unit: 'on/off',
+  });
+  await client.updateSettings({ values: { [motion]: false } });
+  expect(of(await client.getCameraSettings('gate'), motion)).toMatchObject({
+    value: false,
+    source: 'global',
+  });
+  await client.updateCameraSettings('gate', { values: { [motion]: true } });
+  expect(of(await client.getCameraSettings('gate'), motion)).toMatchObject({
+    value: true,
+    source: 'camera',
+  });
+  await client.updateCameraSettings('gate', { inherit: [motion] });
+  expect(of(await client.getCameraSettings('gate'), motion)).toMatchObject({
+    value: false,
+    source: 'global',
+  });
+  await expect(
+    client.updateSettings({ values: { 'events.record.system.camera_offline': false } }),
+  ).rejects.toThrow();
+  // A camera's status report the camera sent is always recorded: never listed, and refused.
+  const load = 'events.record.onvif_profile_t.vendor.Monitoring/ProcessorUsage';
+  expect(of(await client.getCameraSettings('gate'), load)).toBeUndefined();
+  expect(of(await client.getSettings(), load)).toBeUndefined();
+  await expect(client.updateSettings({ values: { [load]: false } })).rejects.toThrow();
 });
 
 test('the Phase 1b settings keep the server levels and refuse what the server refuses', async () => {

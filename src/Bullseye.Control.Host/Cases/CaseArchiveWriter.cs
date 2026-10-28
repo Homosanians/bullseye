@@ -9,23 +9,21 @@ using Wire = Bullseye.Contracts.Media;
 namespace Bullseye.Control.Host.Cases;
 
 /// <summary>
-/// Writes a case as one ZIP archive (D11). It holds the segment files that overlap each clip, copied as they are (nothing is remuxed,
-/// so there is no audio the recording did not have), a <c>case.json</c> and a <c>README.txt</c> that say what the clips are and
-/// which files belong to them.
+/// Writes a case as one ZIP archive (D11). It holds one MP4 per clip, joined from its segments by <see cref="ClipMp4Writer"/> as
+/// the clip download is (by copy: nothing is encoded again, so there is no audio the recording did not have; a clip over a change
+/// of the camera's resolution or codec is one file each side of it), a <c>case.json</c> and a <c>README.txt</c> that say what the
+/// clips are and which files belong to them.
 /// <para>
 /// The segments of every clip are listed first, before a byte is written, so that a media core that does not answer is found
-/// while the caller can still answer with a problem. The two description files are written last, after the footage: a segment
-/// that retention removed between the listing and the reading is left out of them instead of being named in them.
-/// Each segment is read through <see cref="SegmentReader"/> and copied with one 64 KiB buffer; no segment is held in memory.
+/// while the caller can still answer with a problem. The two description files are written last, after the footage: a clip whose
+/// segments retention removed between the listing and the reading has no file, and none is named.
+/// Each segment is read through <see cref="SegmentReader"/> one fragment at a time; only the sample tables are held.
 /// </para>
 /// A failure after the first byte leaves an archive without a central directory (see <see cref="StoredZipWriter"/>), which no reader
 /// takes for a whole one, and the exception reaches the caller.
 /// </summary>
 public static class CaseArchiveWriter
 {
-    /// <summary>The size of the one buffer a segment is copied with.</summary>
-    public const int BufferSize = 64 * 1024;
-
     private static readonly JsonSerializerOptions Json = new()
     {
         WriteIndented = true,
@@ -72,22 +70,39 @@ public static class CaseArchiveWriter
             {
                 ClipRecord clip = ordered[index];
                 written[index] = [];
-                foreach (Wire.Segment segment in listed[index])
-                {
-                    Stream? body = await segments.OpenAsync(clip.CameraId, clip.Stream, segment.StartUnixMs, cancellation).ConfigureAwait(false);
-                    if (body is null)
-                    {
-                        // Removed since it was listed.
-                        continue;
-                    }
+                IReadOnlyList<Wire.Segment> rest = listed[index];
 
-                    await using (body.ConfigureAwait(false))
+                // One file for the clip; another from each place the camera's resolution or codec changed.
+                while (rest.Count > 0)
+                {
+                    int number = index + 1;
+                    string? name = null;
+                    ClipMp4Writer.Result result = await ClipMp4Writer.WriteAsync(
+                        clip.CameraId,
+                        clip.Stream,
+                        rest,
+                        clip.StartUtc,
+                        clip.EndUtc,
+                        segments,
+                        async (started, token) =>
+                        {
+                            name = FileName(number, clip, started);
+                            return await zip.BeginEntryAsync(name, started, token).ConfigureAwait(false);
+                        },
+                        cancellation).ConfigureAwait(false);
+                    if (name is not null)
                     {
-                        DateTimeOffset started = DateTimeOffset.FromUnixTimeMilliseconds(segment.StartUnixMs);
-                        string name = FileName(index + 1, clip, started);
-                        await zip.AddAsync(name, started, (entry, token) => body.CopyToAsync(entry, BufferSize, token), cancellation).ConfigureAwait(false);
+                        await zip.EndEntryAsync(cancellation).ConfigureAwait(false);
                         written[index].Add(name);
                     }
+
+                    // Nothing more was taken: what is left cannot be read as footage of this clip.
+                    if (result.Rest.Count == rest.Count)
+                    {
+                        break;
+                    }
+
+                    rest = result.Rest;
                 }
             }
 
@@ -106,9 +121,12 @@ public static class CaseArchiveWriter
         }
     }
 
-    /// <summary>The path of a segment in the archive: <c>clips/&lt;nn&gt;-&lt;camera id&gt;/&lt;yyyyMMdd-HHmmss&gt;Z-&lt;stream&gt;.mp4</c>.</summary>
-    internal static string FileName(int number, ClipRecord clip, DateTimeOffset segmentStart) =>
-        string.Create(CultureInfo.InvariantCulture, $"clips/{number:00}-{clip.CameraId}/{segmentStart.UtcDateTime:yyyyMMdd-HHmmss}Z-{clip.Stream}.mp4");
+    /// <summary>
+    /// The path of a clip's file in the archive, from the time of its first frame:
+    /// <c>clips/&lt;nn&gt;-&lt;camera id&gt;/&lt;yyyyMMdd-HHmmss&gt;Z-&lt;stream&gt;.mp4</c>.
+    /// </summary>
+    internal static string FileName(int number, ClipRecord clip, DateTimeOffset start) =>
+        string.Create(CultureInfo.InvariantCulture, $"clips/{number:00}-{clip.CameraId}/{start.UtcDateTime:yyyyMMdd-HHmmss}Z-{clip.Stream}.mp4");
 
     private static Task AddTextAsync(StoredZipWriter zip, string name, DateTimeOffset modified, string text, CancellationToken cancellation)
     {
@@ -187,6 +205,6 @@ public static class CaseArchiveWriter
     private static string Both(DateTimeOffset moment, TimeZoneInfo zone)
     {
         DateTimeOffset local = TimeZoneInfo.ConvertTime(moment, zone);
-        return string.Create(CultureInfo.InvariantCulture, $"{local:yyyy-MM-dd HH:mm:ss zzz} (box time), {moment.UtcDateTime:yyyy-MM-dd HH:mm:ss} UTC");
+        return string.Create(CultureInfo.InvariantCulture, $"{local:yyyy-MM-dd HH:mm:ss zzz} (server time), {moment.UtcDateTime:yyyy-MM-dd HH:mm:ss} UTC");
     }
 }

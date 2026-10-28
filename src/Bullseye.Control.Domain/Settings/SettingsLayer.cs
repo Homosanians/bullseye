@@ -158,6 +158,9 @@ public sealed record SettingsLayer
     /// <summary><c>ptz.button_speed</c>: the speed of a held PTZ button, 0.1 to 1.</summary>
     public double? PtzButtonSpeed { get; init; }
 
+    /// <summary><c>ptz.move_mode</c>: how a click to move moves the camera (the buttons hold a move from the press to the release whatever it is).</summary>
+    public PtzMoveMode? PtzMoveMode { get; init; }
+
     /// <summary><c>cameras.timestamps</c>: whose timestamps the footage gets.</summary>
     public CameraTimestamps? Timestamps { get; init; }
 
@@ -187,6 +190,13 @@ public sealed record SettingsLayer
 
     /// <summary><c>time.date_format</c>: the order of day, month and year. Global only.</summary>
     public DateFormat? TimeDateFormat { get; init; }
+
+    /// <summary>
+    /// <c>events.record.&lt;source&gt;.&lt;kind&gt;</c> (<see cref="EventRecordPaths"/>): the kinds this layer switches on or off, by path.
+    /// Unlike a list setting, the entries layer one by one: a camera that sets motion still inherits every other kind. Null or
+    /// empty says nothing.
+    /// </summary>
+    public IReadOnlyDictionary<string, bool>? EventRecording { get; init; }
 }
 
 /// <summary>
@@ -291,6 +301,7 @@ public sealed record EffectiveSettings
     public required bool PtzInvertTilt { get; init; }
     public required PtzPad PtzPad { get; init; }
     public required double PtzButtonSpeed { get; init; }
+    public required PtzMoveMode PtzMoveMode { get; init; }
     public required CameraTimestamps Timestamps { get; init; }
 
     public required TimeSpan OfflineAfter { get; init; }
@@ -313,6 +324,16 @@ public sealed record EffectiveSettings
 
     public required DateFormat TimeDateFormat { get; init; }
 
+    /// <summary>
+    /// The kinds some layer switches on or off, by <see cref="EventRecordPaths"/> path, with every layer applied entry by entry. A kind
+    /// that is not here has its default: on, except those of <see cref="Events.DetectOffByDefault"/> (<see cref="RecordsEvent"/>).
+    /// </summary>
+    public IReadOnlyDictionary<string, bool> EventRecording { get; init; } = new Dictionary<string, bool>(StringComparer.Ordinal);
+
+    /// <summary>Whether the server makes an event of this source and kind: the layers' entry, or the default (<see cref="EventRecordPaths.DefaultOf"/>).</summary>
+    public bool RecordsEvent(string source, string kind) =>
+        EventRecordPaths.Records(EventRecording, source, kind);
+
     /// <summary>How long event footage is kept: its own number, or the total age when unset.</summary>
     public int EventRetentionDays => RetentionEventDays ?? RetentionTotalDays;
 
@@ -326,6 +347,13 @@ public sealed record EffectiveSettings
     /// </summary>
     public bool Counts(EventSource source, string? kind) =>
         CountedEvents.Any(counted => counted is not null && counted.Matches(source, kind));
+
+    /// <summary>
+    /// The same, for a source as events carry it (<c>onvif_profile_m</c>). A source the list cannot name (<c>system</c>, a later one)
+    /// never counts.
+    /// </summary>
+    public bool Counts(string source, string? kind) =>
+        EventSourceNames.TryParse(source, out EventSource parsed) && Counts(parsed, kind);
 
     /// <summary>True unless the active mode lists the rule as off. An id nobody listed is active.</summary>
     public bool AlertRuleEnabled(string ruleId) =>
@@ -381,6 +409,7 @@ public sealed record EffectiveSettings
         PtzInvertTilt = PtzInvertTilt,
         PtzPad = PtzPad,
         PtzButtonSpeed = PtzButtonSpeed,
+        PtzMoveMode = PtzMoveMode,
         Timestamps = Timestamps,
         OfflineAfter = OfflineAfter,
         PublicUrl = PublicUrl is null ? null : SettingsCodec.PublicUrlText(PublicUrl),
@@ -391,6 +420,7 @@ public sealed record EffectiveSettings
         TimeZone = SettingTimeZones.NameOf(TimeZone),
         TimeClockFormat = TimeClockFormat,
         TimeDateFormat = TimeDateFormat,
+        EventRecording = EventRecording.Count > 0 ? EventRecording : null,
     };
 }
 
@@ -417,8 +447,14 @@ public static class BuiltInDefaults
         PreRoll = TimeSpan.FromSeconds(5),
         PostRoll = TimeSpan.FromSeconds(10),
 
-        // Detections count; plain motion (Profile T, server motion) does not.
-        CountedEvents = [new CountedEvent(EventSource.OnvifProfileM), new CountedEvent(EventSource.ServerAnalytics)],
+        // Detections and the camera's tamper alarm count (they protect footage and can alert, as the matrix pushed them before
+        // counting decided alerting); plain motion (Profile T, server motion) does not.
+        CountedEvents =
+        [
+            new CountedEvent(EventSource.OnvifProfileM),
+            new CountedEvent(EventSource.ServerAnalytics),
+            new CountedEvent(EventSource.OnvifProfileT, Events.CameraEventKinds.Tamper),
+        ],
         HoldWindow = TimeSpan.FromMinutes(10),
         RetentionTotalDays = 30,
         RetentionTiered = false,
@@ -460,6 +496,7 @@ public static class BuiltInDefaults
         PtzInvertTilt = false,
         PtzPad = Bullseye.Control.Domain.Settings.PtzPad.Joystick,
         PtzButtonSpeed = 0.5,
+        PtzMoveMode = Bullseye.Control.Domain.Settings.PtzMoveMode.Auto,
         // Task 69: the camera's own timestamps, corrected only when its clock is found plainly off.
         Timestamps = CameraTimestamps.Auto,
         // Task 11 of Phase 1b: a camera is offline after a minute of silence; no public address and no NTP server until given.

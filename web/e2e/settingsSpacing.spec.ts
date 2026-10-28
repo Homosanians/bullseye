@@ -84,3 +84,26 @@ for (const place of PLACES) {
     expect(await audit(page)).toEqual([]);
   });
 }
+
+/*
+ * Grouping and spacing: the sub-heading that opens the Events card ("Event types") sits one
+ * --space-group (20 px) under the card's title, at a desk and on a phone alike.
+ */
+for (const [name, size] of [
+  ['at a desk', { width: 1280, height: 800 }],
+  ['on a phone', { width: 375, height: 812 }],
+] as const) {
+  test(`the Event types sub-heading is one group gap under the Events title ${name}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(size);
+    await page.goto('./#/settings/recording');
+    const card = page.getByRole('region', { name: 'Events' });
+    const title = card.getByRole('heading', { name: 'Events', exact: true });
+    const heading = card.getByRole('heading', { name: 'Event types', exact: true });
+    await expect(heading).toBeVisible();
+    const above = await title.boundingBox();
+    const below = await heading.boundingBox();
+    expect(Math.round((below?.y ?? 0) - ((above?.y ?? 0) + (above?.height ?? 0)))).toBe(20);
+  });
+}

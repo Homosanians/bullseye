@@ -404,7 +404,7 @@ test('a camera that requires a trusted certificate refuses a re-trust and says w
   await user.click(within(dialog).getByRole('button', { name: 'Trust the new certificate' }));
 
   const refusal = await within(dialog).findByRole('alert');
-  expect(refusal).toHaveTextContent('This camera needs a certificate the box trusts');
+  expect(refusal).toHaveTextContent('This camera needs a certificate the server trusts');
   expect(refusal).toHaveTextContent('Trust on first use');
   expect(dialog).toBeInTheDocument();
 });
@@ -449,8 +449,8 @@ test('Settings › Cameras has the Finding cameras and Certificates cards, saved
   expect(within(form).getByLabelText('Network to scan')).toHaveValue('');
   expect(within(form).getByRole('radio', { name: 'Trust on first use' })).toBeChecked();
   // No "accept any certificate".
-  // Two for the certificates, and the PTZ card's Joystick and Buttons.
-  expect(within(form).getAllByRole('radio')).toHaveLength(4);
+  // Two for the certificates, the PTZ card's Joystick and Buttons, and its four move modes.
+  expect(within(form).getAllByRole('radio')).toHaveLength(8);
   expect(
     within(form).getByRole('radio', { name: 'Require a trusted certificate' }),
   ).toBeInTheDocument();

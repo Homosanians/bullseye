@@ -24,6 +24,7 @@ public class SettingsResolverTests
     private static readonly LiveQuality[] Qualities = [LiveQuality.High, LiveQuality.Low, LiveQuality.High];
     private static readonly LiveLabels[] LabelChoices = [LiveLabels.Always, LiveLabels.Off, LiveLabels.Always];
     private static readonly PtzPad[] Pads = [PtzPad.Buttons, PtzPad.Joystick, PtzPad.Buttons];
+    private static readonly PtzMoveMode[] MoveModes = [PtzMoveMode.Fov, PtzMoveMode.Generic, PtzMoveMode.Absolute];
     private static readonly PictureFit[] Fits = [PictureFit.Cover, PictureFit.Stretch, PictureFit.Cover];
     private static readonly CameraTimestamps[] Stamps = [CameraTimestamps.Camera, CameraTimestamps.Arrival, CameraTimestamps.Camera];
     private static readonly CameraTlsTrust[] Trusts = [CameraTlsTrust.RequireTrusted, CameraTlsTrust.TrustOnFirstUse, CameraTlsTrust.RequireTrusted];
@@ -79,6 +80,7 @@ public class SettingsResolverTests
         new(SettingCatalog.PtzInvertPan, (l, n) => l with { PtzInvertPan = n != 2 }, s => s.PtzInvertPan, n => n != 2),
         new(SettingCatalog.PtzInvertTilt, (l, n) => l with { PtzInvertTilt = n != 2 }, s => s.PtzInvertTilt, n => n != 2),
         new(SettingCatalog.PtzPad, (l, n) => l with { PtzPad = Pads[n - 1] }, s => s.PtzPad, n => Pads[n - 1]),
+        new(SettingCatalog.PtzMoveMode, (l, n) => l with { PtzMoveMode = MoveModes[n - 1] }, s => s.PtzMoveMode, n => MoveModes[n - 1]),
         new(SettingCatalog.PtzButtonSpeed, (l, n) => l with { PtzButtonSpeed = 0.2 + (n / 10.0) }, s => s.PtzButtonSpeed, n => 0.2 + (n / 10.0)),
         new(SettingCatalog.Timestamps, (l, n) => l with { Timestamps = Stamps[n - 1] }, s => s.Timestamps, n => Stamps[n - 1]),
         new(SettingCatalog.OfflineAfter, (l, n) => l with { OfflineAfter = TimeSpan.FromSeconds(10 * n + 5) }, s => s.OfflineAfter, n => TimeSpan.FromSeconds(10 * n + 5)),
@@ -168,7 +170,7 @@ public class SettingsResolverTests
         Assert.Equal(SlowDiskPriority.ProtectLowQuality, d.SlowDiskPriority);
         Assert.Null(d.WriteQueueBudgetBytes);
         Assert.Equal(20, d.LockedShareWarningPercent);
-        Assert.Equal([new CountedEvent(EventSource.OnvifProfileM), new CountedEvent(EventSource.ServerAnalytics)], d.CountedEvents);
+        Assert.Equal([new CountedEvent(EventSource.OnvifProfileM), new CountedEvent(EventSource.ServerAnalytics), new CountedEvent(EventSource.OnvifProfileT, "tamper")], d.CountedEvents);
     }
 
     [Fact]
@@ -205,6 +207,7 @@ public class SettingsResolverTests
         Assert.False(d.PtzInvertPan);
         Assert.False(d.PtzInvertTilt);
         Assert.Equal(PtzPad.Joystick, d.PtzPad);
+        Assert.Equal(PtzMoveMode.Auto, d.PtzMoveMode);
         Assert.Equal(0.5, d.PtzButtonSpeed);
         Assert.Equal(CameraTimestamps.Auto, d.Timestamps);
 
@@ -238,7 +241,13 @@ public class SettingsResolverTests
     [Fact]
     public void Every_layer_property_is_one_catalog_setting_and_the_other_way_round()
     {
-        string[] properties = [.. typeof(SettingsLayer).GetProperties().Where(property => property.GetMethod?.IsStatic == false).Select(property => property.Name)];
+        // The event-recording family has a path per source and kind, not one catalog entry; its own tests are in EventRecordSettingsTests.
+        string[] properties =
+        [
+            .. typeof(SettingsLayer).GetProperties()
+                .Where(property => property.GetMethod?.IsStatic == false && property.Name != nameof(SettingsLayer.EventRecording))
+                .Select(property => property.Name),
+        ];
         var setBy = new Dictionary<string, string>(StringComparer.Ordinal);
 
         foreach (Probe probe in Probes.Values)
@@ -253,7 +262,7 @@ public class SettingsResolverTests
         Assert.Equal(SettingCatalog.All.Count, properties.Length);
         Assert.Equal(
             properties.Length,
-            typeof(EffectiveSettings).GetProperties().Count(property => property.SetMethod is not null && property.GetMethod?.IsStatic == false));
+            typeof(EffectiveSettings).GetProperties().Count(property => property.SetMethod is not null && property.GetMethod?.IsStatic == false && property.Name != nameof(EffectiveSettings.EventRecording)));
     }
 
     [Fact]
@@ -302,7 +311,7 @@ public class SettingsResolverTests
     }
 
     [Fact]
-    public void By_default_detections_count_as_events_and_plain_motion_does_not()
+    public void By_default_detections_and_tamper_count_as_events_and_plain_motion_does_not()
     {
         EffectiveSettings d = BuiltInDefaults.Settings;
 
@@ -310,7 +319,8 @@ public class SettingsResolverTests
         Assert.True(d.Counts(EventSource.ServerAnalytics, "plate"));
         Assert.True(d.Counts(EventSource.ServerAnalytics, null));
         Assert.False(d.Counts(EventSource.OnvifProfileT, "motion"));
-        Assert.False(d.Counts(EventSource.OnvifProfileT, "tamper"));
+        Assert.True(d.Counts(EventSource.OnvifProfileT, "tamper"));
+        Assert.False(d.Counts(EventSource.OnvifProfileT, "audio_alarm"));
         Assert.False(d.Counts(EventSource.ServerMotion, "motion"));
     }
 

@@ -1,9 +1,18 @@
-import { ArrowRight, ArrowUp, CalendarDays, Minus, Plus } from 'lucide-react';
+import {
+  CalendarDays,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  Minus,
+  Plus,
+} from 'lucide-react';
 import {
   useEffect,
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type HTMLAttributes,
   type KeyboardEvent,
   type PointerEvent,
@@ -35,6 +44,7 @@ import {
   clampWindow,
   edgeScroll,
   flickMoves,
+  glideMs,
   handleTime,
   isTap,
   momentumDistance,
@@ -43,13 +53,14 @@ import {
   pinchZoom,
   scrolledTop,
   takesHandle,
-  wheelZoomSteps,
+  wheelZoomLevels,
   zoomAround,
   type Bounds,
 } from './scrollerGestures';
 import {
   describeTrackAt,
   lostTicks,
+  mergeSpans,
   qualitiesOf,
   trackBars,
   type ScrollerEvent,
@@ -60,21 +71,30 @@ import {
   LABEL_MIN_PX,
   ZOOM_SPANS_MS,
   clampTop,
+  clampLevel,
   clampZoom,
   keyStepMs,
   minorTicks,
   positionOf,
   scaleLabels,
   showMoment,
+  spanAt,
   spanOf,
   timeAt,
-  zoomBy,
+  easeLevel,
+  zoomEaseMs,
   type ScaleView,
 } from './timeScale';
 import { useNow } from './useNow';
 import { formatDateWords } from '../time/boxTime';
 import { EventMarks, EventMarksMenu } from './timeline/EventMarks';
+import { RangeLayer } from './timeline/RangeLayer';
+import type { ClipRange, RangeMove } from './timeline/rangeSelect';
 import { useEventMarks, useMarkFilter } from './timeline/useEventMarks';
+import { EventStrip, STRIP_THUMB_PX } from './timeline/EventStrip';
+import pictureStyles from './timeline/eventPictures.module.css';
+import { usePreRoll } from './timeline/usePreRoll';
+import { readStripOpen, writeStripOpen } from './timeline/stripOpen';
 import { useZoneClock } from './useZoneClock';
 import type { ZoneClock } from './zoneClock';
 
@@ -90,10 +110,8 @@ const SCALE_INSET_PX = 12;
 const SCALE_INSET_ALONG_PX = 36;
 /** A tick of lost footage is a pixel or two thin: a pointer this close to it is on it. */
 const TICK_REACH_PX = 4;
-/** A pointer resting this long on one spot (a press held, on touch) adds what the track says to the hover pill. */
-export const HOVER_DWELL_MS = 700;
-/** A pointer that moves no more than this many pixels is resting on the same spot. */
-const HOVER_SLOP_PX = 4;
+/** A press held this long on the track, on touch, shows the hover pill (a phone has no hover). */
+export const HOVER_HOLD_MS = 700;
 /** The hover pill's length along a horizontal scale, as far as keeping clear of the playhead's pill goes. */
 const HOVER_PILL_ALONG_PX = 96;
 /** After the wheel moved the scale, a playing picture does not pull it back for this long. */
@@ -367,8 +385,72 @@ function useExtent(
 
 /** Pixels per line of a wheel that reports lines (`deltaMode` 1), and per page (2). */
 const WHEEL_LINE_PX = 16;
-/** Ctrl+wheel deltas that come further apart than this are not one pinch. */
-const WHEEL_ZOOM_REST_MS = 300;
+/** After the last Ctrl+wheel event this long, the zoom settles on the nearest of the levels. */
+const WHEEL_SETTLE_MS = 200;
+
+/** True where the viewer asks for less motion, or where nothing can be animated (a test's page). */
+function prefersInstantZoom(): boolean {
+  if (typeof requestAnimationFrame !== 'function' || typeof window.matchMedia !== 'function') {
+    return true;
+  }
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+/**
+ * A change of zoom under way: from the level drawn when it was last asked for to its target,
+ * around a moment kept at its pixel (the pointer's, or the playhead's).
+ */
+class ZoomMotion {
+  from = 0;
+  target = 0;
+  startedAt = 0;
+  anchorMs = 0;
+  anchorAlong = 0;
+  /** The scale followed now when the zoom began: it follows it again if it reaches now. */
+  followsNow = false;
+  /** Cancels the next frame, while one is asked for. */
+  stop: (() => void) | null = null;
+  /** The wheel is still turning: the zoom settles on a level only when it stops. */
+  idle: ReturnType<typeof setTimeout> | null = null;
+
+  /** Changes what the motion is (it outlives the renders: a loop of frames reads it). */
+  set(change: Partial<Omit<ZoomMotion, 'set' | 'cancel'>>): this {
+    Object.assign(this, change);
+    return this;
+  }
+
+  /** No frame and no rest of the wheel waits on this motion any more. */
+  cancel(): void {
+    this.stop?.();
+    if (this.idle !== null) clearTimeout(this.idle);
+    this.stop = null;
+    this.idle = null;
+  }
+}
+
+/**
+ * The window gliding after the wheel (a mouse's notches, a trackpad's scroll): the top eases out
+ * from where it is drawn to where the wheel has sent it, and each new delta moves the target on.
+ */
+class Glide {
+  from = 0;
+  target = 0;
+  startedAt = 0;
+  /** The scale followed now when the glide began: it follows it again if it reaches now. */
+  followsNow = false;
+  /** Cancels the next frame, while one is asked for. */
+  stop: (() => void) | null = null;
+
+  set(change: Partial<Omit<Glide, 'set' | 'cancel'>>): this {
+    Object.assign(this, change);
+    return this;
+  }
+
+  cancel(): void {
+    this.stop?.();
+    this.stop = null;
+  }
+}
 
 /** A gesture on the track, from the press to the release. */
 type Gesture =
@@ -481,8 +563,8 @@ function gapChipWords(
   return null;
 }
 
-/** Half the width of the playhead's pill, and a little: the chip on a scale on its side stays beside it. */
-const PILL_CLEAR_PX = 44;
+/** Half the width of the playhead's pill and a margin: the chip on a scale on its side stays clear of it. */
+const PILL_CLEAR_PX = 52;
 
 /**
  * The moment is in a gap: a small chip on the scale next to the moment that says where the nearest
@@ -539,40 +621,6 @@ function GapChip({
       onClick={onClick}
     >
       {words}
-    </button>
-  );
-}
-
-/**
- * A small round button that goes back to now: at the past corner of a vertical scale, and in the
- * slot of the LIVE pill (`slot`) on a scale on its side, where it covers nothing.
- */
-function BackToNow({
-  horizontal,
-  slot,
-  onClick,
-}: {
-  horizontal: boolean;
-  slot: boolean;
-  onClick: () => void;
-}) {
-  const stop = (event: { stopPropagation: () => void }) => {
-    event.stopPropagation();
-  };
-  return (
-    <button
-      type="button"
-      className={styles.scrollerNow}
-      data-testid="back-to-now"
-      data-slot={slot ? '' : undefined}
-      aria-label="Back to live"
-      title="Back to live"
-      onPointerDown={stop}
-      onPointerMove={stop}
-      onPointerUp={stop}
-      onClick={onClick}
-    >
-      <Icon icon={horizontal ? ArrowRight : ArrowUp} size="sm" />
     </button>
   );
 }
@@ -705,12 +753,22 @@ export interface TimeScrollerProps {
    */
   horizontal?: boolean;
   /**
+   * The event pictures are open until this browser closes them (a phone held upright, where the
+   * standing scale has the width for them). Elsewhere they wait to be opened.
+   */
+  picturesByDefault?: boolean;
+  /**
    * While the handle is dragged in Playback: the moment it is at, for a preview of the picture
    * there (throttled by the receiver). Not called for a moment that is live.
    */
   onPreview?: (timeMs: number) => void;
   /** The drag of the handle ended without a seek (cancelled): the preview is over. */
   onPreviewCancel?: () => void;
+  /**
+   * A clip range is being selected (timeline/useRangeSelect.ts): its span and handles lie over
+   * the scale, the window holds still unless moved, and leaving puts the window back.
+   */
+  range?: { value: ClipRange; onChange: (move: RangeMove) => void } | null;
 }
 
 /**
@@ -741,8 +799,10 @@ export function TimeScroller({
   eventMarks = false,
   cameraName,
   horizontal = false,
+  picturesByDefault = false,
   onPreview,
   onPreviewCancel,
+  range = null,
 }: TimeScrollerProps) {
   /** Now, ticking: the top of the scale while it is live. */
   const now = useNow();
@@ -801,6 +861,13 @@ export function TimeScroller({
     onZoom?.(next);
   };
   /**
+   * The zoom drawn while it moves (between two levels), or null when it is the settled one. It
+   * is the scroller's own: the screen around it hears of a zoom only once it has settled, so
+   * that the frames of an animation draw the scale and nothing else.
+   */
+  const [shownZoom, setShownZoom] = useState<number | null>(null);
+  const level = shownZoom ?? zoom;
+  /**
    * The top of the scale, or null while it follows now. It is a number whenever a moment is
    * picked, the picture is held or a recording plays, so that moment stays where it is.
    */
@@ -818,27 +885,26 @@ export function TimeScroller({
     stopFlick: null,
     stopEdge: null,
   });
-  /** Ctrl+wheel deltas not yet a step, and when the last one came. */
-  const wheelZoom = useRef({ sum: 0, at: 0 });
+  /** The zoom moving toward its target (the wheel, the buttons, the keys), or null. */
+  const zoomMotion = useRef<ZoomMotion | null>(null);
+  /** The window gliding after the wheel, or null. */
+  const glide = useRef<Glide | null>(null);
   /** The pointer resting on the track: where, and the moment there. */
   const [hover, setHover] = useState<{ y: number } | null>(null);
-  /** The pointer has rested on one spot long enough (or a touch has been held): the pill says more. */
-  const [dwelled, setDwelled] = useState(false);
   /** A finger held on the track: the pill shows while it is down. */
   const [held, setHeld] = useState(false);
   const rest = useRef<{ along: number; timer: ReturnType<typeof setTimeout> | null }>({
     along: 0,
     timer: null,
   });
-  /** Starts the count of a rest at `along`; `then` runs when it is over. */
+  /** Starts the count of a touch held at `along`; `then` runs when it is over. */
   const startRest = (along: number, then: () => void) => {
     if (rest.current.timer !== null) clearTimeout(rest.current.timer);
-    rest.current = { along, timer: setTimeout(then, HOVER_DWELL_MS) };
+    rest.current = { along, timer: setTimeout(then, HOVER_HOLD_MS) };
   };
   const endRest = () => {
     if (rest.current.timer !== null) clearTimeout(rest.current.timer);
     rest.current.timer = null;
-    setDwelled(false);
   };
   useEffect(
     () => () => {
@@ -863,13 +929,16 @@ export function TimeScroller({
 
   // The scale follows the picture: it moves to keep the marker in view, unless the wheel moved
   // it a moment ago or a pointer is dragging. Back in live, it follows now again.
+  // While a clip range is selected the window holds still: a handle's preview moves the picture,
+  // and the scale must not run after it.
+  const rangeOn = range !== null;
   const [followed, setFollowed] = useState<number | null>(null);
   if (playbackAt !== followed) {
     setFollowed(playbackAt);
     if (playbackAt !== null) {
-      if (drag === null && !panning && now - wheeledAt >= WHEEL_HOLD_MS) {
+      if (drag === null && !panning && !rangeOn && now - wheeledAt >= WHEEL_HOLD_MS) {
         const base = clampTop(top ?? now, now);
-        setTop(showMoment({ topMs: base, zoom }, playbackAt, now).topMs);
+        setTop(showMoment({ topMs: base, zoom: level }, playbackAt, now).topMs);
       } else if (top === null) {
         setTop(now);
       }
@@ -878,7 +947,26 @@ export function TimeScroller({
     }
   }
 
-  const view: ScaleView = { topMs: top === null ? now : clampTop(top, now), zoom };
+  // A range begins: the window is kept to be put back, and is held where it is (not following
+  // now), with the whole span in it. The range ends: the window is where it was.
+  const [rangeFrom, setRangeFrom] = useState<{ top: number | null } | null>(null);
+  if (range !== null && rangeFrom === null) {
+    setRangeFrom({ top });
+    // The span in the middle of the window.
+    const middle = (range.value.startMs + range.value.endMs) / 2;
+    setTop(clampTop(middle + spanOf({ topMs: now, zoom: level }) / 2, now));
+  } else if (range === null && rangeFrom !== null) {
+    setRangeFrom(null);
+    // The window as it was, with the playhead in it: a tap during the range may have moved it
+    // (with the picture paused, nothing follows it there of itself).
+    setTop(
+      rangeFrom.top === null || playbackAt === null
+        ? rangeFrom.top
+        : showMoment({ topMs: clampTop(rangeFrom.top, now), zoom: level }, playbackAt, now).topMs,
+    );
+  }
+
+  const view: ScaleView = { topMs: top === null ? now : clampTop(top, now), zoom: level };
   const span = spanOf(view);
   const dragAt = drag === null ? null : drag === 'live' ? now : drag;
   const at = dragAt ?? playbackAt ?? heldAt ?? now;
@@ -905,9 +993,9 @@ export function TimeScroller({
   const oldest = extent?.oldestMs ?? null;
   const bounds: Bounds = { nowMs: now, oldestMs: oldest, horizonMs: COVERAGE_MAX_RANGE_MS };
   /** What the loops of a gesture read: they outlive the render that started them. */
-  const latest = useRef({ view, height, inset, bounds, now, live, playing, zoom, top });
+  const latest = useRef({ view, height, inset, bounds, now, live, playing, zoom, level, top });
   useEffect(() => {
-    latest.current = { view, height, inset, bounds, now, live, playing, zoom, top };
+    latest.current = { view, height, inset, bounds, now, live, playing, zoom, level, top };
   });
   const callbacks = useRef({ onPreview, onPreviewCancel, setZoom });
   useEffect(() => {
@@ -927,7 +1015,21 @@ export function TimeScroller({
     () => cameraEvents.filter(markFilter.shows),
     [cameraEvents, markFilter.shows],
   );
+  // An event plays from its start less the camera's own pre-roll, as search plays it.
+  const leadInMs = usePreRoll(deviceId, marksOn);
+  // The strip of event pictures beside (or under) the scale, remembered per browser.
+  const [stripChosen, setStripChosen] = useState(() => readStripOpen(picturesByDefault));
+  const stripOpen = marksOn && stripChosen;
   const qualities = useMemo(() => qualitiesOf(loaded?.value ?? null, streams), [loaded, streams]);
+  /** Where there is footage in either quality: what a clip range has, and its hatched holes. */
+  const footageSpans = useMemo(
+    () => mergeSpans([...qualities.main, ...qualities.sub]),
+    [qualities],
+  );
+  const known = useMemo(
+    () => (loaded === null ? null : { fromMs: loaded.fromMs, toMs: loaded.toMs }),
+    [loaded],
+  );
   const bars = loaded === null ? [] : trackBars(qualities, view, height);
   const ticks = loaded === null ? [] : lostTicks(loaded.value.drops, view, height);
   // While another window is on its way, the parts of the view it does not hold are a skeleton.
@@ -935,7 +1037,7 @@ export function TimeScroller({
     () => (loading ? unloadedSpans(view, loaded, now) : []),
     // `view` is made of `top`, `zoom` and `now`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [loading, loaded, top, zoom, now],
+    [loading, loaded, top, level, now],
   );
   const skeleton = skeletonBars(unloaded, view, height);
 
@@ -962,15 +1064,23 @@ export function TimeScroller({
     motion.current.stopEdge?.();
     motion.current.stopEdge = null;
   };
-  /** Whatever moves the window by itself yields to the viewer's next touch, key or wheel. */
-  const stopMotion = () => {
+  /** Stops what carries the window along (a flick, an end's scrolling), not a zoom on its way. */
+  const stopMoves = () => {
     stopFlick();
     stopEdge();
+    stopGlide();
+  };
+  /** Whatever moves the window by itself yields to the viewer's next touch, key or wheel. */
+  const stopMotion = () => {
+    stopMoves();
+    finishZoom();
   };
   useEffect(
     () => () => {
       motion.current.stopFlick?.();
       motion.current.stopEdge?.();
+      zoomMotion.current?.cancel();
+      glide.current?.cancel();
     },
     [],
   );
@@ -992,13 +1102,6 @@ export function TimeScroller({
     setTop(clampTop(showMoment(view, timeMs, now).topMs, now));
     onPlayAt?.(Math.round(timeMs));
   };
-  const zoomTo = (direction: -1 | 1) => {
-    stopMotion();
-    const next = zoomBy(view, direction, at, now);
-    setZoom(next.zoom);
-    setTop(live && top === null ? null : clampTop(next.topMs, now));
-  };
-
   /** What the pointer is at: live near the top of a scale that follows now, else a moment. */
   const targetOf = (y: number): number | 'live' => {
     if (y <= LIVE_SNAP_PX && top === null && !playing) return 'live';
@@ -1009,6 +1112,137 @@ export function TimeScroller({
   /** The top to set for a window that is `next`: a live scale that reaches now follows it again. */
   const settleTop = (next: number, followsNow: boolean) => {
     setTop(followsNow && next >= latest.current.now ? null : next);
+  };
+
+  /** The window's glide stops where it is drawn: a press, a drag, a pick or a zoom takes over. */
+  const stopGlide = () => {
+    glide.current?.cancel();
+    glide.current = null;
+  };
+  /**
+   * The window glides to `target` from where it is drawn: eased out, so it slows down after the
+   * wheel stops, or there at once for a viewer who asks for reduced motion.
+   */
+  const glideTo = (target: number, followsNow: boolean) => {
+    const duration = glideMs(prefersInstantZoom());
+    if (duration === 0) {
+      stopGlide();
+      settleTop(target, followsNow);
+      return;
+    }
+    const moving = (glide.current ?? new Glide()).set({
+      from: latest.current.view.topMs,
+      target,
+      startedAt: frameClock(),
+      followsNow,
+    });
+    glide.current = moving;
+    if (moving.stop !== null) return;
+    const frame = () => {
+      moving.set({ stop: null });
+      if (glide.current !== moving) return;
+      const top = easeLevel(moving.from, moving.target, frameClock() - moving.startedAt, duration);
+      settleTop(top, moving.followsNow);
+      if (top === moving.target) {
+        glide.current = null;
+        return;
+      }
+      moving.set({ stop: nextFrame(frame) });
+    };
+    moving.set({ stop: nextFrame(frame) });
+  };
+
+  /** Draws the scale at zoom `at` (maybe between two levels), with the motion's anchor kept at its pixel. */
+  const drawZoom = (at: number, moving: ZoomMotion) => {
+    const here = latest.current;
+    // From the window as it is drawn now, so that a pan or a pick made while the zoom eases
+    // keeps its place: only the span changes, around the anchor's pixel. With the window as it
+    // was left by the zoom, this is the anchor's time kept at its pixel.
+    const level = clampLevel(at);
+    const span = spanAt(level);
+    const wanted =
+      here.view.topMs +
+      (moving.anchorAlong / Math.max(1, here.height)) * (span - spanOf(here.view));
+    setShownZoom(level);
+    settleTop(clampWindow(wanted, span, here.bounds), moving.followsNow);
+  };
+  /** The zoom has arrived on a level: the screen around is told, and the scale draws it as its own. */
+  const commitZoom = (moving: ZoomMotion) => {
+    moving.cancel();
+    if (zoomMotion.current === moving) zoomMotion.current = null;
+    const settled = clampZoom(moving.target);
+    drawZoom(settled, moving);
+    setShownZoom(null);
+    if (settled !== latest.current.zoom) callbacks.current.setZoom(settled);
+  };
+  /**
+   * Moves the drawn zoom toward the motion's target: eased over a few frames, or at once for a
+   * viewer who asks for reduced motion. A new target (another wheel event) takes over from where
+   * the zoom is drawn, so the motion never jumps.
+   */
+  const runZoom = (moving: ZoomMotion) => {
+    const duration = zoomEaseMs(prefersInstantZoom());
+    if (duration === 0) {
+      moving.stop?.();
+      moving.set({ stop: null });
+      if (moving.idle === null) commitZoom(moving);
+      else drawZoom(moving.target, moving);
+      return;
+    }
+    if (moving.stop !== null) return;
+    const frame = () => {
+      moving.set({ stop: null });
+      if (zoomMotion.current !== moving) return;
+      const at = easeLevel(moving.from, moving.target, frameClock() - moving.startedAt, duration);
+      if (at === moving.target && moving.idle === null) {
+        commitZoom(moving);
+        return;
+      }
+      drawZoom(at, moving);
+      if (at !== moving.target) moving.set({ stop: nextFrame(frame) });
+    };
+    moving.set({ stop: nextFrame(frame) });
+  };
+  /** Aims the zoom at `target` from the level drawn now, keeping `anchorMs` at `anchorAlong`. */
+  const aimZoom = (target: number, anchorMs: number, anchorAlong: number, followsNow: boolean) => {
+    const moving = (zoomMotion.current ?? new ZoomMotion()).set({
+      from: latest.current.level,
+      target: clampLevel(target),
+      startedAt: frameClock(),
+      anchorMs,
+      anchorAlong,
+      followsNow,
+    });
+    zoomMotion.current = moving;
+    return moving;
+  };
+  /**
+   * The viewer has taken the scale while a zoom was on its way: it goes no further than the
+   * nearest level to where it is drawn, and eases there (no snap) without waiting for the wheel.
+   */
+  const finishZoom = () => {
+    const moving = zoomMotion.current;
+    if (moving === null) return;
+    if (moving.idle !== null) clearTimeout(moving.idle);
+    const drawn = latest.current.level;
+    runZoom(
+      moving.set({ idle: null, from: drawn, target: clampZoom(drawn), startedAt: frameClock() }),
+    );
+  };
+  /** One level finer (-1) or coarser (+1), from the buttons or the keys, keeping the playhead where it is. */
+  const zoomTo = (direction: -1 | 1) => {
+    stopMoves();
+    const moving = zoomMotion.current;
+    const base = moving === null ? zoom : clampZoom(moving.target);
+    const target = clampZoom(base + direction);
+    if (target === base && moving === null) return;
+    // A button's step does not wait for a wheel to rest.
+    if (moving !== null && moving.idle !== null) {
+      clearTimeout(moving.idle);
+      moving.set({ idle: null });
+    }
+    const along = positionOf(at, view, height);
+    runZoom(aimZoom(target, at, along, live && top === null));
   };
 
   /**
@@ -1143,45 +1377,54 @@ export function TimeScroller({
       // Over the scale the wheel is the scale's, whether or not it can move on: never the page's.
       event.preventDefault();
       const here = latest.current;
-      stopMotion();
       const lines = event.deltaMode === 1 ? WHEEL_LINE_PX : event.deltaMode === 2 ? here.height : 1;
       if (event.ctrlKey) {
-        const sum = wheelZoom.current;
-        const at = frameClock();
-        if (at - sum.at > WHEEL_ZOOM_REST_MS) sum.sum = 0;
-        sum.at = at;
-        const { steps, rest } = wheelZoomSteps(sum.sum, event.deltaY * lines);
-        sum.sum = rest;
-        const level = clampZoom(here.zoom + steps);
-        if (steps === 0 || level === clampZoom(here.zoom)) return;
+        // A smooth zoom around the pointer: the delta moves the target, the drawn zoom eases
+        // after it, and once the wheel rests the zoom settles on the nearest level.
+        stopMoves();
+        const change = wheelZoomLevels(event.deltaY * lines);
+        const aimed = zoomMotion.current?.target ?? here.level;
+        const target = clampLevel(aimed + change);
+        if (change === 0 || (target === aimed && zoomMotion.current === null)) return;
         const box = node.getBoundingClientRect();
         const along =
           (horizontal ? box.right - event.clientX : event.clientY - box.top) - here.inset;
-        const next = zoomAround(
-          level,
-          timeAt(along, here.view, here.height),
-          along,
-          here.height,
-          here.bounds,
-        );
-        callbacks.current.setZoom(next.zoom);
-        settleTop(next.topMs, here.live);
+        const moving = aimZoom(target, timeAt(along, here.view, here.height), along, here.live);
+        if (moving.idle !== null) clearTimeout(moving.idle);
+        const idle = setTimeout(() => {
+          if (zoomMotion.current !== moving) return;
+          moving.set({
+            idle: null,
+            from: latest.current.level,
+            target: clampZoom(moving.target),
+            startedAt: frameClock(),
+          });
+          runZoom(moving);
+        }, WHEEL_SETTLE_MS);
+        moving.set({ idle });
+        runZoom(moving);
         setWheeledAt(here.now);
         return;
       }
+      // The glide of the wheel before goes on from where it is drawn, toward the new target.
+      stopFlick();
+      stopEdge();
+      finishZoom();
       // A horizontal scale answers a sideways wheel too: to the right is later.
       const delta =
         horizontal && Math.abs(event.deltaX) > Math.abs(event.deltaY)
           ? -event.deltaX
           : event.deltaY;
       const pixels = delta * lines;
+      const span = spanOf(here.view);
+      const gliding = glide.current;
       // Down the scale is into the past, as on a page. Only live may follow now again.
-      const next = clampWindow(
-        here.view.topMs - (pixels / here.height) * spanOf(here.view),
-        spanOf(here.view),
+      const target = clampWindow(
+        (gliding?.target ?? here.view.topMs) - (pixels / here.height) * span,
+        span,
         here.bounds,
       );
-      settleTop(next, here.live);
+      glideTo(target, gliding?.followsNow ?? here.live);
       setWheeledAt(here.now);
     };
     node.addEventListener('wheel', onWheel, { passive: false });
@@ -1216,20 +1459,18 @@ export function TimeScroller({
 
   const playheadY = positionOf(at, view, height);
   const onScale = playheadY >= 0 && playheadY <= height;
-  // The way back to now is a round button in Playback, not while a drag is on.
-  const showNow = playing && drag === null;
-  // The moment is in a gap of the footage: a chip on the scale says where the nearest is.
+  // The moment is in a gap of the footage: a chip on the scale says where the nearest is. While a
+  // range is selected the span's hatching says it.
   const gap =
-    playing && drag === null && neighbours !== null && neighbours.inGap
+    playing && drag === null && !rangeOn && neighbours !== null && neighbours.inGap
       ? gapChipWords(clock, neighbours)
       : null;
-  // The hover pill: the time, and after a rest what the track says there. It keeps clear of the
-  // playhead's pill by going to the other side of its line.
+  // The hover pill: the time alone (what the track holds there is its thickness and shade). It
+  // keeps clear of the playhead's pill by going to the other side of its line.
   const shown = hover !== null && (drag === null || held);
   // The time under the pointer now: the view may have moved (the wheel, a tick of now) since it did.
   const hoverMs = hover === null ? null : timeAt(hover.y, view, height);
-  const dwellWords = hoverMs !== null && dwelled ? wordsAt(hoverMs) : null;
-  const pillAlong = horizontal ? HOVER_PILL_ALONG_PX : dwellWords === null ? 20 : 40;
+  const pillAlong = horizontal ? HOVER_PILL_ALONG_PX : 20;
   const side =
     hover === null
       ? 'before'
@@ -1325,11 +1566,10 @@ export function TimeScroller({
         startedAt: frameClock(),
       };
       if (type === 'touch') {
-        // A press held on the spot shows the pill, as a rest of the mouse does.
+        // A press held on the spot shows the pill, as the mouse over the track does.
         startRest(along, () => {
           setHover({ y: rest.current.along });
           setHeld(true);
-          setDwelled(true);
         });
       }
     },
@@ -1357,7 +1597,7 @@ export function TimeScroller({
           if (isTap(pressDistance(g, event), g.type)) return;
           g.moved = true;
         }
-        followHandle(g, g.top === null ? view : { topMs: g.top, zoom });
+        followHandle(g, g.top === null ? view : { topMs: g.top, zoom: level });
         if (edgeScroll(g.rawAlong, height + 2 * inset) !== 0) scrollAtEdge();
         return;
       }
@@ -1404,13 +1644,6 @@ export function TimeScroller({
       }
       if (g !== null || event.pointerType === 'touch') return;
       setHover({ y: along });
-      // Resting on one spot (within a few pixels) for a moment says more.
-      if (rest.current.timer === null || Math.abs(along - rest.current.along) > HOVER_SLOP_PX) {
-        setDwelled(false);
-        startRest(along, () => {
-          setDwelled(true);
-        });
-      }
     },
     onPointerUp: (event: PointerEvent<HTMLDivElement>) => {
       pointers.current.delete(event.pointerId);
@@ -1493,6 +1726,8 @@ export function TimeScroller({
       className={styles.scroller}
       aria-label="Time"
       data-horizontal={horizontal ? '' : undefined}
+      data-strip={stripOpen ? '' : undefined}
+      style={{ '--strip-thumb-width': `${String(STRIP_THUMB_PX)}px` } as CSSProperties}
       onPointerDownCapture={touch}
       onKeyDownCapture={touch}
       onWheelCapture={touch}
@@ -1553,8 +1788,8 @@ export function TimeScroller({
           type="button"
           className={styles.scrollerZoomButton}
           aria-label="Zoom out"
-          title="Zoom out"
-          disabled={zoom >= ZOOM_SPANS_MS.length - 1}
+          title="Zoom out (Ctrl + scroll)"
+          disabled={level >= ZOOM_SPANS_MS.length - 1}
           onClick={() => {
             zoomTo(1);
           }}
@@ -1565,7 +1800,7 @@ export function TimeScroller({
           <span
             className={styles.scrollerZoomFill}
             style={{
-              width: `${(100 * (ZOOM_SPANS_MS.length - 1 - zoom)) / (ZOOM_SPANS_MS.length - 1)}%`,
+              width: `${(100 * (ZOOM_SPANS_MS.length - 1 - level)) / (ZOOM_SPANS_MS.length - 1)}%`,
             }}
           />
         </span>
@@ -1573,8 +1808,8 @@ export function TimeScroller({
           type="button"
           className={styles.scrollerZoomButton}
           aria-label="Zoom in"
-          title="Zoom in"
-          disabled={zoom <= 0}
+          title="Zoom in (Ctrl + scroll)"
+          disabled={level <= 0}
           onClick={() => {
             zoomTo(-1);
           }}
@@ -1582,203 +1817,257 @@ export function TimeScroller({
           <Icon icon={Plus} size="sm" />
         </button>
       </div>
-      {(horizontal || !playing || marksOn) && (
-        <div className={styles.scrollerJumps} data-marks={marksOn ? '' : undefined}>
-          {/*
-           * In Playback the way back is the round button: on a scale on its side it takes the
-           * pill's slot (the pill keeps its place, hidden, so that nothing moves); on a vertical
-           * scale the pill is gone, and the scale takes its row.
-           */}
-          {(horizontal || !playing) && (
-            <button
-              type="button"
-              className={styles.scrollerLive}
-              aria-pressed={live}
-              aria-hidden={playing ? true : undefined}
-              tabIndex={playing ? -1 : undefined}
-              data-away={playing ? '' : undefined}
-              onClick={goLive}
-            >
-              LIVE
-            </button>
-          )}
-          {horizontal && showNow && <BackToNow horizontal slot onClick={goLive} />}
-          {marksOn && (
-            <EventMarksMenu
-              hidden={markFilter.hidden}
-              onToggle={markFilter.toggle}
-              events={cameraEvents}
+      <div className={styles.scrollerJumps} data-marks={marksOn ? '' : undefined}>
+        {/*
+         * The LIVE pill, in the same place in both modes: pressed while live, and in Playback
+         * the way back to live (L does the same).
+         */}
+        <button
+          type="button"
+          className={styles.scrollerLive}
+          aria-pressed={live}
+          aria-label={playing ? 'Back to live' : undefined}
+          title={playing ? 'Back to live (L)' : undefined}
+          data-away={playing ? '' : undefined}
+          onClick={goLive}
+        >
+          LIVE
+        </button>
+        {marksOn && (
+          <EventMarksMenu
+            hidden={markFilter.hidden}
+            onToggle={markFilter.toggle}
+            events={cameraEvents}
+            scale={scale}
+          />
+        )}
+        {marksOn && (
+          <button
+            type="button"
+            className={pictureStyles.pictureToggle}
+            aria-expanded={stripOpen}
+            aria-label={stripOpen ? 'Hide event pictures' : 'Show event pictures'}
+            title={stripOpen ? 'Hide event pictures' : 'Show event pictures'}
+            onClick={() => {
+              writeStripOpen(!stripChosen);
+              setStripChosen(!stripChosen);
+            }}
+          >
+            {/* Where the pictures open to (right of a standing scale, under one on its side), and back. */}
+            <Icon
+              icon={
+                horizontal
+                  ? stripOpen
+                    ? ChevronUp
+                    : ChevronDown
+                  : stripOpen
+                    ? ChevronLeft
+                    : ChevronRight
+              }
+              size="sm"
+            />
+          </button>
+        )}
+      </div>{' '}
+      <div className={styles.scrollerTrackRow} data-strip={stripOpen ? '' : undefined}>
+        <ScaleHost
+          on={marksOn}
+          hostRef={host}
+          handlers={pointerHandlers}
+          suppressClickRef={suppressClick}
+          layer={
+            <EventMarks
+              events={shownEvents}
+              view={view}
+              height={height}
+              inset={inset}
+              horizontal={horizontal}
+              now={now}
+              clock={clock}
+              cameraName={cameraName ?? deviceId}
+              closeKey={`${String(zoom)}|${top === null ? 'live' : String(Math.round(top))}`}
+              onPlay={pick}
+              leadInMs={leadInMs}
               scale={scale}
             />
-          )}
-        </div>
-      )}{' '}
-      <ScaleHost
-        on={marksOn}
-        hostRef={host}
-        handlers={pointerHandlers}
-        suppressClickRef={suppressClick}
-        layer={
-          <EventMarks
+          }
+          over={
+            <>
+              {gap !== null && onScale && (
+                <GapChip
+                  words={gap.words}
+                  name={gap.name}
+                  title={`${gap.name} (${clock.full(gap.to)})`}
+                  along={playheadY + inset}
+                  length={height + 2 * inset}
+                  horizontal={horizontal}
+                  marks={marksOn}
+                  onClick={() => {
+                    (onJump ?? onPlayAt)?.(gap.to);
+                  }}
+                />
+              )}
+              {range !== null && (
+                <RangeLayer
+                  range={range.value}
+                  onChange={range.onChange}
+                  view={view}
+                  height={height}
+                  inset={inset}
+                  horizontal={horizontal}
+                  bounds={bounds}
+                  clock={clock}
+                  footage={footageSpans}
+                  known={known}
+                  marks={marksOn}
+                  onScroll={(next) => {
+                    stopMotion();
+                    setTop(next);
+                    setWheeledAt(now);
+                  }}
+                  onPreview={onPreview}
+                  onPreviewCancel={onPreviewCancel}
+                  onPick={pick}
+                />
+              )}
+            </>
+          }
+        >
+          <div
+            ref={scale}
+            className={styles.scrollerScale}
+            role="slider"
+            tabIndex={0}
+            aria-label="Time on the scale"
+            aria-orientation={horizontal ? 'horizontal' : 'vertical'}
+            aria-valuemin={Math.round(view.topMs - span)}
+            aria-valuemax={Math.round(now)}
+            aria-valuenow={Math.round(at)}
+            aria-valuetext={valueText}
+            data-live={live ? '' : undefined}
+            data-playback={playing ? '' : undefined}
+            // The window as it is drawn (its top, and how much time it shows), for a test to read.
+            data-top={Math.round(view.topMs)}
+            data-span={span}
+            onKeyDown={onKeyDown}
+            {...(marksOn ? {} : pointerHandlers)}
+            data-panning={panning ? '' : undefined}
+          >
+            {minors.map((tick) => (
+              <span
+                key={tick.timeMs}
+                className={styles.scrollerTick}
+                data-testid="minor-tick"
+                style={place(tick.y)}
+                aria-hidden="true"
+              />
+            ))}
+            {labels.map((label) => (
+              <span
+                key={label.timeMs}
+                className={styles.scrollerLabel}
+                data-day={label.day ? '' : undefined}
+                style={place(label.y)}
+                aria-hidden="true"
+              >
+                {label.text}
+              </span>
+            ))}
+            {skeleton.map((bone, index) => (
+              <span
+                key={`skeleton-${String(index)}`}
+                className={styles.scrollerSkeleton}
+                data-testid="skeleton"
+                aria-hidden="true"
+                style={{
+                  ...place(bone.top),
+                  ...(horizontal ? { width: bone.height } : { height: bone.height }),
+                }}
+              />
+            ))}
+            {bars.map((bar, index) => (
+              <span
+                // The bars of a shade never overlap, and a bar is a place: its order is its key.
+                key={index}
+                className={styles.scrollerTrackBar}
+                data-testid="track"
+                data-shade={bar.shade}
+                data-hover={hovered === bar ? '' : undefined}
+                style={{
+                  ...place(bar.top),
+                  ...(horizontal ? { width: bar.height } : { height: bar.height }),
+                }}
+              />
+            ))}
+            {ticks.map((tick) => (
+              <span
+                key={tick.fromMs}
+                className={styles.scrollerLost}
+                data-testid="lost"
+                data-reason={tick.title}
+                style={place(tick.top)}
+              />
+            ))}
+            {/* Phase 2: the dots of events, and thumbnails at close zoom, go in this lane. */}
+            <span
+              className={styles.scrollerEvents}
+              data-testid="events-lane"
+              data-events={events?.length ?? 0}
+              aria-hidden="true"
+            />
+            {hover !== null && hoverMs !== null && shown && side !== 'hidden' && (
+              <span
+                className={styles.scrollerHover}
+                data-testid="hover-line"
+                style={place(hover.y)}
+              >
+                <span
+                  className={styles.scrollerHoverPill}
+                  data-testid="hover-pill"
+                  data-side={side}
+                >
+                  <span className={styles.scrollerHoverTime}>{clock.clock(hoverMs)}</span>
+                </span>
+              </span>
+            )}
+            {panning && (
+              <span
+                className={styles.scrollerPanTip}
+                data-testid="pan-tip"
+                style={place(height / 2)}
+                aria-hidden="true"
+              >
+                {clock.clock(timeAt(height / 2, view, height))}
+              </span>
+            )}
+            {onScale && (
+              <span
+                className={styles.scrollerPlayhead}
+                data-testid="playhead"
+                style={place(playheadY)}
+                aria-hidden="true"
+              >
+                {/* While a range is selected its grips have the times: the playhead is its line. */}
+                {!rangeOn && <span className={styles.scrollerPlayheadPill}>{clock.clock(at)}</span>}
+              </span>
+            )}
+          </div>
+        </ScaleHost>
+        {/* After the scale, so the pictures come after it on Tab as they do on screen. */}
+        {stripOpen && (
+          <EventStrip
             events={shownEvents}
             view={view}
             height={height}
             inset={inset}
             horizontal={horizontal}
-            now={now}
-            clock={clock}
             cameraName={cameraName ?? deviceId}
-            closeKey={`${String(zoom)}|${top === null ? 'live' : String(Math.round(top))}`}
+            clock={clock}
+            leadInMs={leadInMs}
             onPlay={pick}
-            scale={scale}
           />
-        }
-        over={
-          <>
-            {gap !== null && onScale && (
-              <GapChip
-                words={gap.words}
-                name={gap.name}
-                title={`${gap.name} (${clock.full(gap.to)})`}
-                along={playheadY + inset}
-                length={height + 2 * inset}
-                horizontal={horizontal}
-                marks={marksOn}
-                onClick={() => {
-                  (onJump ?? onPlayAt)?.(gap.to);
-                }}
-              />
-            )}
-            {!horizontal && showNow && (
-              <BackToNow horizontal={false} slot={false} onClick={goLive} />
-            )}
-          </>
-        }
-      >
-        <div
-          ref={scale}
-          className={styles.scrollerScale}
-          role="slider"
-          tabIndex={0}
-          aria-label="Time on the scale"
-          aria-orientation={horizontal ? 'horizontal' : 'vertical'}
-          aria-valuemin={Math.round(view.topMs - span)}
-          aria-valuemax={Math.round(now)}
-          aria-valuenow={Math.round(at)}
-          aria-valuetext={valueText}
-          data-live={live ? '' : undefined}
-          data-playback={playing ? '' : undefined}
-          // The window as it is drawn (its top, and how much time it shows), for a test to read.
-          data-top={Math.round(view.topMs)}
-          data-span={span}
-          onKeyDown={onKeyDown}
-          {...(marksOn ? {} : pointerHandlers)}
-          data-panning={panning ? '' : undefined}
-        >
-          {minors.map((tick) => (
-            <span
-              key={tick.timeMs}
-              className={styles.scrollerTick}
-              data-testid="minor-tick"
-              style={place(tick.y)}
-              aria-hidden="true"
-            />
-          ))}
-          {labels.map((label) => (
-            <span
-              key={label.timeMs}
-              className={styles.scrollerLabel}
-              data-day={label.day ? '' : undefined}
-              style={place(label.y)}
-              aria-hidden="true"
-            >
-              {label.text}
-            </span>
-          ))}
-          {skeleton.map((bone, index) => (
-            <span
-              key={`skeleton-${String(index)}`}
-              className={styles.scrollerSkeleton}
-              data-testid="skeleton"
-              aria-hidden="true"
-              style={{
-                ...place(bone.top),
-                ...(horizontal ? { width: bone.height } : { height: bone.height }),
-              }}
-            />
-          ))}
-          {bars.map((bar, index) => (
-            <span
-              // The bars of a shade never overlap, and a bar is a place: its order is its key.
-              key={index}
-              className={styles.scrollerTrackBar}
-              data-testid="track"
-              data-shade={bar.shade}
-              data-hover={hovered === bar ? '' : undefined}
-              style={{
-                ...place(bar.top),
-                ...(horizontal ? { width: bar.height } : { height: bar.height }),
-              }}
-            />
-          ))}
-          {ticks.map((tick) => (
-            <span
-              key={tick.fromMs}
-              className={styles.scrollerLost}
-              data-testid="lost"
-              data-reason={tick.title}
-              style={place(tick.top)}
-            />
-          ))}
-          {/* Phase 2: the dots of events, and thumbnails at close zoom, go in this lane. */}
-          <span
-            className={styles.scrollerEvents}
-            data-testid="events-lane"
-            data-events={events?.length ?? 0}
-            aria-hidden="true"
-          />
-          {hover !== null && hoverMs !== null && shown && side !== 'hidden' && (
-            <span className={styles.scrollerHover} data-testid="hover-line" style={place(hover.y)}>
-              <span
-                className={styles.scrollerHoverPill}
-                data-testid="hover-pill"
-                data-side={side}
-                data-detail={dwellWords === null ? undefined : ''}
-                title={
-                  dwellWords === null
-                    ? clock.clock(hoverMs)
-                    : `${clock.clock(hoverMs)}, ${dwellWords}`
-                }
-              >
-                <span className={styles.scrollerHoverTime}>{clock.clock(hoverMs)}</span>
-                {dwellWords !== null && (
-                  <span className={styles.scrollerHoverWords}>{dwellWords}</span>
-                )}
-              </span>
-            </span>
-          )}
-          {panning && (
-            <span
-              className={styles.scrollerPanTip}
-              data-testid="pan-tip"
-              style={place(height / 2)}
-              aria-hidden="true"
-            >
-              {clock.clock(timeAt(height / 2, view, height))}
-            </span>
-          )}
-          {onScale && (
-            <span
-              className={styles.scrollerPlayhead}
-              data-testid="playhead"
-              style={place(playheadY)}
-              aria-hidden="true"
-            >
-              <span className={styles.scrollerPlayheadPill}>{clock.clock(at)}</span>
-            </span>
-          )}
-        </div>
-      </ScaleHost>
+        )}
+      </div>
       {marksOn && marksFailed && (
         <p className={styles.scrollerNote} role="status" data-testid="marks-note">
           Event marks could not be loaded.

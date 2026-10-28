@@ -7,7 +7,14 @@ namespace Bullseye.Control.Host.Notifications;
 /// an error's text. <paramref name="Path"/> is the in-app route the notice opens (<c>#/devices/&lt;camera&gt;</c>,
 /// <c>#/settings/storage</c> or <c>#/live</c>).
 /// </summary>
-public sealed record Notice(string EventId, string Phase, string Trigger, string? CameraId, string Title, string Body, string Path, DateTimeOffset AtUtc);
+public sealed record Notice(string EventId, string Phase, string Trigger, string? CameraId, string Title, string Body, string Path, DateTimeOffset AtUtc)
+{
+    /// <summary>
+    /// The picture a push shows, as an address relative to the app (<c>api/v1/devices/&lt;camera&gt;/footage/still?at=…</c>,
+    /// <see cref="NoticeTexts.StillPath"/>); null for none. The device fetches it with the user's session, as the app does.
+    /// </summary>
+    public string? Image { get; init; }
+}
 
 /// <summary>How one send went.</summary>
 public enum DeliveryOutcome

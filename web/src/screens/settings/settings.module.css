@@ -150,44 +150,72 @@
   color: var(--color-text-warning);
 }
 
-/* A field and its unit choice side by side, wrapping on a narrow column. */
+/*
+ * A field and its unit choice side by side, wrapping on a narrow column. They are one group, so a
+ * wrapped line sits --space-row under the first.
+ */
 .inline {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2) var(--space-3);
+  gap: var(--space-row) var(--space-3);
 }
 
-/* ---------- Counted events ---------- */
-
-.sources {
+/* A control and the (i) after it: the label's gap to its icon (6 px), as Switch and Checkbox have it. */
+.withInfo {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  width: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-row) var(--space-1-5);
 }
 
-.source {
+/* ---------- Event types ---------- */
+
+/* The Detect / Alert table, and the line under it that says where the Alert list comes from. */
+.eventTypes {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-row);
+  padding-bottom: var(--space-2);
 }
 
-.sourceDetail {
+/* A row or the Alert header a search found: lit as a setting row is. */
+.eventTypes [data-search-hit] {
+  border-radius: var(--radius-control);
+  background: var(--color-accent-subtle);
+  box-shadow: inset 3px 0 0 var(--color-accent);
+}
+
+.eventTypesError,
+.eventTypesSource {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding-left: calc(var(--size-check) + var(--space-2));
+  align-items: center;
+  gap: var(--space-1);
+  margin: 0;
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}
+
+.eventTypesError {
+  color: var(--color-text-danger);
+}
+
+.eventTypesSource {
+  color: var(--color-text-tertiary-small);
 }
 
 /* ---------- Cameras ---------- */
 
+/* The table scrolls inside its own box (Table.module.css); this one only holds it. */
 .tableWrap {
-  overflow-x: auto;
+  min-width: 0;
 }
 
-.panelSection + .panelSection {
-  margin-top: var(--space-4);
+/* The panel's cards, one under the other in the page's card rhythm (16 px), with no margins. */
+.panelForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
 }
 
 /* In the 400 px panel the rows stack: label over control. */
@@ -352,20 +380,15 @@
   justify-content: flex-end;
 }
 
-/* The split between high and low quality: the caption, the bar, and the estimates under it. */
-.splitBlock {
+/*
+ * The split between high and low quality: the caption, the bar, and the estimates under it (or
+ * the estimate line, in a camera's compact form). One group: its parts are --space-row apart.
+ */
+.splitBlock,
+.splitCompact {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
-  width: 100%;
-  min-width: 0;
-}
-
-.splitBlock > .estimateLine {
-  margin: 0;
-}
-
-.splitCompact {
+  gap: var(--space-row);
   width: 100%;
   min-width: 0;
 }
@@ -431,15 +454,14 @@
 }
 
 .estimateLine {
-  margin: var(--space-1) 0 0;
+  margin: 0;
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
 }
 
+/* A group of its own between two rows: with the rows' 8 px padding, --space-group above and below. */
 .historyTable {
-  padding: var(--space-3) var(--space-5);
-  /* The table scrolls inside its card on a phone, not the page. */
-  overflow-x: auto;
+  padding: calc(var(--space-group) - var(--space-2)) var(--space-5);
 }
 
 .ownTag {

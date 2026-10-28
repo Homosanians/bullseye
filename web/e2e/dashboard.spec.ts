@@ -26,6 +26,23 @@ async function expectNoSidewaysScroll(page: Page) {
     .toEqual({ page: 0, main: 0 });
 }
 
+test('the camera states on the cards add up to the number of cameras, and match the Devices page', async ({
+  page,
+}) => {
+  await page.goto('./');
+  const cards = page.getByRole('complementary', { name: 'System status' });
+  const heading = cards.getByRole('heading', { name: /^Cameras \(\d+\)$/ });
+  await expect(heading).toHaveText('Cameras (10)');
+  const counts = await cards
+    .locator('a[data-state]:not([data-state="alerts"])')
+    .evaluateAll((links) => links.map((link) => Number(link.firstElementChild?.textContent)));
+  expect(counts.reduce((sum, count) => sum + count, 0)).toBe(10);
+  // The same word on the cards and in the list.
+  await cards.getByRole('link', { name: '1 Connecting' }).click();
+  await expect(page).toHaveURL(/#\/devices\?status=connecting$/);
+  await expect(page.getByText('Connecting', { exact: true }).first()).toBeVisible();
+});
+
 test('the system cards show what the box serves, say it is demo data, and leave out the version it does not serve', async ({
   page,
 }) => {
@@ -296,7 +313,7 @@ test('Tab goes as the screen reads: the thumbnails, the time scroller, then the 
     'Picture of Hall. Use plus and minus to zoom, arrows to move',
     // The heading's name leads to the camera's recordings.
     'Hall',
-    'Stats',
+    'Debug',
     'Keyboard shortcuts',
     'Zoom',
     'High quality (main stream)',

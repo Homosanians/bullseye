@@ -232,6 +232,9 @@ ai_limit_hex="$(printf '%x' "$ai_limit")"
 # The AI host checks the control plane's process by this file.
 BULLSEYE_AI_CONTROL_PID_FILE="$CONTROL_PID_FILE"
 export BULLSEYE_AI_CONTROL_PID_FILE
+# The media core checks the AI host's process by this file before it feeds it (the analysis feed's socket).
+BULLSEYE_MEDIA_AI_PID_FILE="$AI_PID_FILE"
+export BULLSEYE_MEDIA_AI_PID_FILE
 
 log INFO "starting the media core and the control plane; the AI host runs while $AI_MARKER exists"
 keep "the media core" "$MEDIA_PID_FILE" "$MEDIA_EXIT_FILE" 0 dotnet "$APP_DIR/media/Bullseye.Media.Host.dll" --serve &

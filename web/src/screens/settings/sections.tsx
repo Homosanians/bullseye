@@ -26,12 +26,19 @@ import { TabPanel } from '../../components/Tabs';
 import { FlaskConical } from 'lucide-react';
 import { applyThemeChoice, useTheme, type ThemeChoice } from '../../theme';
 import { formatLastEvent } from '../format';
-import { CountedEvents } from './CountedEvents';
+import { EventTypeSettings } from './EventKindSettings';
 import { AutomaticRetentionRows } from './RetentionAutomatic';
 import { StorageOverview } from './StorageOverview';
 import { formatBytes as formatSize } from '../dashboardFacts';
 import { footageOlderThan } from './retentionPreview';
-import { STRATEGY_INFO } from './retentionText';
+import {
+  AUDIT_LOG_DAYS_INFO,
+  AUDIT_LOG_MIN_DAYS,
+  EVENT_LOG_DAYS_INFO,
+  EVENT_LOG_MIN_DAYS,
+  LOG_MAX_DAYS,
+  STRATEGY_INFO,
+} from './retentionText';
 import { settingDefault } from '../../api/settingDefaults';
 import {
   DIM_INFO,
@@ -53,6 +60,7 @@ import {
   type Layer,
 } from './fields';
 import { SectionForm, type SettingPlace } from './SectionForm';
+import { moveModeChoices } from './ptzMoveModes';
 import { TIME_PATHS } from './TimeSection';
 import styles from './settings.module.css';
 import type { SettingsScope } from './useSettingsScope';
@@ -110,6 +118,8 @@ export const RECORDING_PATHS = [
   'events.post_roll',
   'recording.segment_length',
   'events.counted',
+  // Every kind's own setting, `events.record.<source>.<kind>` (see `ownsPath`).
+  'events.record.*',
   'streams.main.silence_timeout',
   'streams.sub.silence_timeout',
   'cameras.timestamps',
@@ -218,7 +228,7 @@ export function RecordingMainCard({ scope }: SectionProps) {
 export function RecordingEventsCard({ scope }: SectionProps) {
   return (
     <SettingGroup title="Events">
-      <CountedEvents scope={scope} layer="global" />
+      <EventTypeSettings scope={scope} layer="global" />
     </SettingGroup>
   );
 }
@@ -1095,6 +1105,7 @@ export const CAMERAS_PATHS = [
   'ptz.invert_tilt',
   'ptz.pad',
   'ptz.button_speed',
+  'ptz.move_mode',
 ] as const;
 
 /** Certificate trust. There is no "accept any certificate". */
@@ -1104,7 +1115,7 @@ export const TLS_TRUST_CHOICES = [
 ];
 
 export const TLS_TRUST_INFO =
-  'Cameras reached over HTTPS often have a self-signed certificate. Trust on first use shows its fingerprint when the camera is added; once you trust it, only that certificate is accepted from the camera. Require a trusted certificate accepts only a certificate from an authority this box trusts.';
+  'Cameras reached over HTTPS often have a self-signed certificate. Trust on first use shows its fingerprint when the camera is added; once you trust it, only that certificate is accepted from the camera. Require a trusted certificate accepts only a certificate from an authority this server trusts.';
 
 /** The network a scan covers: typed as text, empty for the box's own network. */
 function ScanRangeSetting({ scope, suggested }: SectionProps & { suggested: string | null }) {
@@ -1116,11 +1127,11 @@ function ScanRangeSetting({ scope, suggested }: SectionProps & { suggested: stri
   return (
     <SettingRow
       label={label}
-      info="A private network such as 192.168.1.0/24, at most a /16; several may be separated by commas. Empty: the box's own network, or the one of its address in BULLSEYE_CERT_ADDRESSES."
+      info="A private network such as 192.168.1.0/24, at most a /16; several may be separated by commas. Empty: the server's own network, or the one of its address in BULLSEYE_CERT_ADDRESSES."
       path={path}
       error={scope.errors[path]}
       {...caption(scope, 'global', path, label, (saved) =>
-        choiceText(saved) === '' ? "the box's network" : choiceText(saved),
+        choiceText(saved) === '' ? "the server's network" : choiceText(saved),
       )}
     >
       {(ids) => (
@@ -1225,27 +1236,44 @@ export function ReturnHomeSetting({ scope, layer }: SectionProps & { layer: Laye
 }
 
 export const PTZ_PAD_INFO =
-  'The PTZ control over the picture: a joystick you drag, or buttons for up, down, left, right, zoom and home. A held button moves the camera until you let go; a tap nudges it a little. A camera that takes only steps always shows the buttons.';
+  'The PTZ control over the picture: a joystick you drag, or buttons for up, down, left, right, zoom and home. A button moves the camera while you hold it and stops it when you let go; a quick press still moves it for a moment. A camera that takes only steps always shows the buttons.';
 
 export const PTZ_PAD_CHOICES = [
   { value: 'joystick', label: 'Joystick' },
   { value: 'buttons', label: 'Buttons' },
 ];
 
+export const PTZ_MOVE_MODE_INFO =
+  'How a click on the picture (click to move) moves the camera. The PTZ buttons do not use it: they move the camera from the moment one is pressed until it is let go. Auto takes the best the camera has. Generic is a short move at a speed towards the point; FOV moves by a share of the view, for a camera that has that space; Absolute goes to a position worked out from where the camera points. A mode a camera lacks is refused when chosen for that camera, and is Auto there when chosen for the whole box.';
+
 export const PTZ_BUTTON_SPEED_INFO =
   '0.1 to 1: how fast a held PTZ button moves the camera, 1 being the fastest. The joystick goes faster the further you drag it and does not use this.';
 
 export const PTZ_SWAP_INFO =
-  'For a camera whose up and down move it left and right. Pan and tilt trade places. The box applies this before it sends a move, for every screen.';
+  'For a camera whose up and down move it left and right. Pan and tilt trade places. The server applies this before it sends a move, for every screen.';
 
 export const PTZ_INVERT_PAN_INFO =
-  'For a camera that pans the wrong way: left and right trade places. The box applies this before it sends a move.';
+  'For a camera that pans the wrong way: left and right trade places. The server applies this before it sends a move.';
 
 export const PTZ_INVERT_TILT_INFO =
-  'For a camera that tilts the wrong way: up and down trade places. The box applies this before it sends a move.';
+  'For a camera that tilts the wrong way: up and down trade places. The server applies this before it sends a move.';
 
 /** The rows that make a PTZ camera's controls fit the camera and the person: the pad, the speed of its buttons, and the axes. */
-export function PtzControlRows({ scope, layer }: SectionProps & { layer: Layer }) {
+export function PtzControlRows({
+  scope,
+  layer,
+  moveModes,
+}: SectionProps & {
+  layer: Layer;
+  /** The move modes this camera supports (its capabilities' `moveModes`); undefined in the box-wide settings. */
+  moveModes?: readonly string[];
+}) {
+  const stored = scope.stored('ptz.move_mode');
+  const modes = moveModeChoices(
+    layer === 'camera' ? moveModes : undefined,
+    choiceText(current(scope, 'ptz.move_mode')),
+    scope.draft['ptz.move_mode'] !== undefined || stored?.source === 'camera',
+  );
   return (
     <>
       <ChoiceSetting
@@ -1266,6 +1294,16 @@ export function PtzControlRows({ scope, layer }: SectionProps & { layer: Layer }
         min={0.1}
         max={1}
         step={0.1}
+      />
+      <ChoiceSetting
+        scope={scope}
+        layer={layer}
+        path="ptz.move_mode"
+        label="Move mode"
+        info={PTZ_MOVE_MODE_INFO}
+        choices={modes.choices}
+        shownAs={modes.shownAs}
+        look="radios"
       />
       <OnOffSetting
         scope={scope}
@@ -1371,22 +1409,50 @@ export function SystemSection({
           />
         </div>
       </SettingGroup>
-      <LogsCard scope={scope} />
+      <SectionForm scope={scope} name="System">
+        <LogsCard scope={scope} />
+      </SectionForm>
     </>
   );
 }
 
+/** The settings the System page edits: how long the logs keep their entries. Global only. */
+export const SYSTEM_PATHS = ['logs.event_days', 'logs.audit_days'] as const;
+
 export function LogsCard({ scope }: SectionProps) {
-  if (!scope.stored('system.log_rules')) return null;
+  const level = scope.stored('system.log_rules') !== undefined;
+  if (!level && SYSTEM_PATHS.every((path) => !scope.stored(path))) return null;
   return (
     <SettingGroup title="Logs">
-      <SettingRow
-        label="Log level"
-        labelFor="group"
-        info="Bullseye reads the log level when it starts, from BULLSEYE_LOG_LEVEL. Changing it here comes in a later version."
-      >
-        <span className={styles.fixedValue}>Set at start (BULLSEYE_LOG_LEVEL)</span>
-      </SettingRow>
+      {level && (
+        <SettingRow
+          label="Log level"
+          labelFor="group"
+          info="Bullseye reads the log level when it starts, from BULLSEYE_LOG_LEVEL. Changing it here comes in a later version."
+        >
+          <span className={styles.fixedValue}>Set at start (BULLSEYE_LOG_LEVEL)</span>
+        </SettingRow>
+      )}
+      <NumberSetting
+        scope={scope}
+        layer="global"
+        path="logs.event_days"
+        label="Keep events for"
+        info={EVENT_LOG_DAYS_INFO}
+        unit="days"
+        min={EVENT_LOG_MIN_DAYS}
+        max={LOG_MAX_DAYS}
+      />
+      <NumberSetting
+        scope={scope}
+        layer="global"
+        path="logs.audit_days"
+        label="Keep the audit log for"
+        info={AUDIT_LOG_DAYS_INFO}
+        unit="days"
+        min={AUDIT_LOG_MIN_DAYS}
+        max={LOG_MAX_DAYS}
+      />
     </SettingGroup>
   );
 }
@@ -1405,6 +1471,7 @@ const GENERAL_WHERE = { where: 'General', href: `${areaHref('settings')}/general
 const CAMERAS_WHERE = { where: 'Cameras', href: `${areaHref('settings')}/cameras` };
 const TIME_WHERE = { where: 'Time', href: `${areaHref('settings')}/time` };
 const NETWORK_WHERE = { where: 'Network', href: `${areaHref('settings')}/network` };
+const SYSTEM_WHERE = { where: 'System', href: `${areaHref('settings')}/system` };
 
 /** Where each global setting's row is: a refusal of one not in the page links to it. */
 export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
@@ -1415,7 +1482,7 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   'events.pre_roll': { label: 'Pre-roll', ...RECORDING_WHERE },
   'events.post_roll': { label: 'Post-roll', ...RECORDING_WHERE },
   'recording.segment_length': { label: 'Segment length', ...RECORDING_WHERE },
-  'events.counted': { label: 'Events that count', ...RECORDING_WHERE },
+  'events.counted': { label: 'Event types: Alert', ...RECORDING_WHERE },
   'streams.main.silence_timeout': { label: 'Main stream silence', ...RECORDING_WHERE },
   'streams.sub.silence_timeout': { label: 'Sub stream silence', ...RECORDING_WHERE },
   'cameras.timestamps': { label: 'Camera clock', ...RECORDING_WHERE },
@@ -1458,6 +1525,7 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   'ptz.invert_tilt': { label: 'Invert up and down', ...CAMERAS_WHERE },
   'ptz.pad': { label: 'PTZ control', ...CAMERAS_WHERE },
   'ptz.button_speed': { label: 'Button speed', ...CAMERAS_WHERE },
+  'ptz.move_mode': { label: 'Move mode', ...CAMERAS_WHERE },
   'events.offline_after': {
     label: 'Camera counts as offline after',
     where: 'Notifications',
@@ -1469,6 +1537,8 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   'clock.sync': { label: 'Keep cameras on time', ...TIME_WHERE },
   'clock.ntp_server': { label: 'NTP server', ...TIME_WHERE },
   'network.public_url': { label: 'Public address', ...NETWORK_WHERE },
+  'logs.event_days': { label: 'Keep events for', ...SYSTEM_WHERE },
+  'logs.audit_days': { label: 'Keep the audit log for', ...SYSTEM_WHERE },
 };
 
 /** The one setting of the Notifications page. */
@@ -1484,4 +1554,5 @@ export const SECTION_PATHS: Readonly<Record<string, readonly string[]>> = {
   notifications: NOTIFICATIONS_PATHS,
   time: TIME_PATHS,
   network: ['network.public_url'],
+  system: SYSTEM_PATHS,
 };

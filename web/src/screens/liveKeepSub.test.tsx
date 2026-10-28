@@ -1,3 +1,4 @@
+import { WithTopBar } from '../test/withTopBar';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -272,7 +273,7 @@ test('leaving the page closes the kept streams', async () => {
   expect(playing()).toEqual([]);
 });
 
-test('a tile the box refused while it was out of view asks again as soon as it is in view', async () => {
+test('a tile the server refused while it was out of view asks again as soon as it is in view', async () => {
   setKeepSubOpen(true);
   const { sockets, open } = renderTiles(['Gate']);
   scroll('Gate', false);
@@ -343,7 +344,9 @@ test('the View options have the switch, off at first, and it is kept for this br
   render(
     <ApiContext value={createApiClient({ fetch: createMockControlPlane().fetch })}>
       <LiveSocketContext value={fakeSockets().create}>
-        <Live />
+        <WithTopBar>
+          <Live />
+        </WithTopBar>
       </LiveSocketContext>
     </ApiContext>,
   );
@@ -355,7 +358,7 @@ test('the View options have the switch, off at first, and it is kept for this br
   );
   expect(keep).toHaveAttribute('aria-checked', 'false');
   expect(keep).toHaveAccessibleDescription(
-    /Shows every camera at once when you scroll back\. Costs one low-quality stream per camera on this device and on the box.*mobile data/,
+    /Shows every camera at once when you scroll back\. Costs one low-quality stream per camera on this device and on the server.*mobile data/,
   );
 
   await user.click(keep);

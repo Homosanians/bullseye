@@ -3,7 +3,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { useApi } from '../../api/context';
 import { usePermissions } from '../../api/permissions';
 import {
-  NOTIFICATION_GROUPS,
   type CameraScopeModel,
   type NotificationRule,
   type NotificationRules,
@@ -11,6 +10,8 @@ import {
   type PushDevice,
 } from '../../api/types';
 import { Button } from '../../components/Button';
+import { cx } from '../../components/cx';
+import { areaHref } from '../areas';
 import { InfoTip } from '../../components/InfoTip';
 import { Icon } from '../../components/Icon';
 import { SettingGroup, SettingNote, SettingRow } from '../../components/SettingRow';
@@ -23,6 +24,13 @@ import {
   turnOnPush,
   type PushState,
 } from '../../push/pushSetup';
+import {
+  detectionGroupWords,
+  SERVER_GROUP,
+  compareKinds,
+  groupWords,
+  kindLabel,
+} from '../../events/eventWords';
 import { formatDateTime } from '../../time/boxTime';
 import { describeError, type ErrorMessage } from '../errors';
 import { ErrorAlert } from '../ErrorAlert';
@@ -35,7 +43,7 @@ import type { SettingsScope } from './useSettingsScope';
 /** The words a state of push gets on the page (Q2): plain, and what to do about it. */
 export const PUSH_STATE_WORDS: Readonly<Partial<Record<PushState, string>>> = {
   insecure:
-    "This browser does not trust the box's address, so it cannot receive push. Open Bullseye by an address with a trusted certificate (see the docs: Push notifications). A private or incognito window cannot receive push either.",
+    "This browser does not trust the server's address, so it cannot receive push. Open Bullseye by an address with a trusted certificate (see the docs: Push notifications). A private or incognito window cannot receive push either.",
   iosNeedsInstall:
     'On iPhone and iPad, add Bullseye to the Home Screen (Share, then Add to Home Screen) and open it from there.',
   blocked: "Notifications are blocked for this site in the browser's settings.",
@@ -239,22 +247,28 @@ export function PushDevicesCard() {
 
 // ---------- What to notify ----------
 
-const RULE_LABEL: Readonly<Record<NotificationTrigger, string>> = {
-  camera_offline: 'Camera goes offline',
-  camera_online: 'Camera comes back',
-  recorder_unreachable: 'Recorder not answering',
-  storage_problem: 'Storage needs attention',
-  'onvif_profile_t.motion': 'Motion',
-  'onvif_profile_t.tamper': 'Tampering',
-  'onvif_profile_t.audio_alarm': 'Audio alarm',
-  'onvif_profile_t.io_input': 'Input triggered',
-  'onvif_profile_m.person': 'Person',
-  'onvif_profile_m.vehicle': 'Vehicle',
-  'onvif_profile_m.face': 'Face',
-  'onvif_profile_m.plate': 'Licence plate',
-  'onvif_profile_m.line_cross': 'Line crossed',
-  'onvif_profile_m.intrusion': 'Intrusion',
+/**
+ * A row's words: a camera kind as Search and the timeline say it (`eventWords`), and the
+ * server's own events in the words of what happens.
+ */
+const SERVER_RULE_LABEL: Readonly<Record<string, string>> = {
+  camera_offline: 'Camera offline',
+  camera_online: 'Camera back online',
+  recorder_unreachable: kindLabel('recorder_unreachable'),
+  storage_problem: kindLabel('storage_problem'),
 };
+
+/** The kind a trigger is about: `onvif_profile_t.motion` is `motion`; a server trigger is its own. */
+const triggerKind = (trigger: NotificationTrigger) => ({
+  kind: trigger.includes('.') ? trigger.slice(trigger.indexOf('.') + 1) : trigger,
+});
+
+function ruleLabel(trigger: NotificationTrigger): string {
+  const dot = trigger.indexOf('.');
+  return dot < 0
+    ? (SERVER_RULE_LABEL[trigger] ?? kindLabel(trigger))
+    : kindLabel(trigger.slice(dot + 1));
+}
 
 const RULE_TIP: Readonly<Record<NotificationTrigger, string>> = {
   camera_offline: 'A camera has sent nothing for longer than the offline time.',
@@ -273,29 +287,70 @@ const RULE_TIP: Readonly<Record<NotificationTrigger, string>> = {
   'onvif_profile_m.intrusion': 'Something enters an area drawn on the camera.',
 };
 
-/** Each source is a group of its own: camera motion and camera detections are never one list. */
-const GROUP_TITLE: Readonly<Record<(typeof NOTIFICATION_GROUPS)[number], string>> = {
-  cameras: 'Cameras',
-  system: 'System',
-  onvif_profile_t: 'Camera alarms',
-  onvif_profile_m: 'Camera analytics',
-};
-
-/** The small line under the heading of a camera-event group: where its events come from. */
-const GROUP_NOTE: Readonly<Partial<Record<(typeof NOTIFICATION_GROUPS)[number], string>>> = {
-  onvif_profile_t: "From the camera's basic alarms",
-  onvif_profile_m: "From the camera's own analytics",
-};
+/**
+ * The sections of the matrix, the groups of Search: Camera alarms and Camera analytics (one source
+ * each, never merged, every row one alarm type of that source) and Server (cameras going offline,
+ * the recorder, the storage). A camera's status reports are never offered: they are not alarms.
+ */
+const SECTIONS: readonly { id: string; title: string; groups: readonly string[] }[] = [
+  {
+    id: 'onvif_profile_t',
+    title: detectionGroupWords('onvif_profile_t'),
+    groups: ['onvif_profile_t'],
+  },
+  {
+    id: 'onvif_profile_m',
+    title: detectionGroupWords('onvif_profile_m'),
+    groups: ['onvif_profile_m'],
+  },
+  { id: SERVER_GROUP, title: groupWords(SERVER_GROUP), groups: ['cameras', 'system'] },
+];
 
 /** Said under a row that is off until it is turned on, and why. */
 const RULE_NOTE: Readonly<Partial<Record<NotificationTrigger, string>>> = {
   'onvif_profile_t.motion': 'Off by default: motion is frequent.',
 };
 
+/**
+ * Said under a camera-event row that cannot notify, and how to change it: a type that is not
+ * detected makes no event, and only an Alert notifies (`events.counted`). The place is a link to
+ * the type's row in Recording's Event types for those who may open Recording.
+ */
+export const SILENT_ROW_PLACE = 'Recording › Event types';
+
+/**
+ * The words before the place, or null when every camera the user may see can notify of the row's
+ * type. Off on all of them: "Not detected" or "Not an alert"; on some: how many of how many.
+ */
+export function silentLead(rule: NotificationRule): string | null {
+  if (rule.recordedOff) return 'Not detected: turn on in';
+  if (rule.alertOff) return 'Not an alert: turn on Alert in';
+  const { cameras, recordedOffCameras: notDetected, alertOffCameras: notAlert } = rule;
+  const of = `of ${cameras.toString()} cameras`;
+  if (notDetected > 0 && notAlert > 0)
+    return `Not detected on ${notDetected.toString()} and not an alert on ${notAlert.toString()} ${of}: turn on in`;
+  if (notDetected > 0) return `Not detected on ${notDetected.toString()} ${of}: turn on in`;
+  if (notAlert > 0) return `Not an alert on ${notAlert.toString()} ${of}: turn on Alert in`;
+  return null;
+}
+
+/**
+ * True when no camera the user may see can notify of the row's type: its channels read as
+ * inactive. A row that still notifies from some cameras keeps them as they are.
+ */
+const silentOnAll = (rule: NotificationRule) =>
+  rule.recordedOff ||
+  rule.alertOff ||
+  (rule.cameras > 0 && rule.recordedOffCameras + rule.alertOffCameras === rule.cameras);
+
+/** The Event types row a silent row's link goes to: the type's own row of the tree. */
+const eventTypePath = (trigger: NotificationTrigger) => `events.record.${trigger}`;
+
+const noteId = (trigger: NotificationTrigger) =>
+  `notify-note-${trigger.replace(/[^A-Za-z0-9_-]/g, '-')}`;
+
 /** Rows only an admin sees: the other system rows (the recorder) are for everyone. */
 const ADMIN_ONLY_RULES: readonly NotificationTrigger[] = ['storage_problem'];
-
-const GROUP_ORDER = ['cameras', 'system', 'onvif_profile_t', 'onvif_profile_m'] as const;
 
 interface RuleToggleProps {
   rule: NotificationRule;
@@ -304,16 +359,18 @@ interface RuleToggleProps {
 }
 
 function RuleToggle({ rule, channel, onChange }: RuleToggleProps) {
-  const label = RULE_LABEL[rule.trigger];
+  const label = ruleLabel(rule.trigger);
   const on = rule[channel];
   const available = channel === 'push' ? rule.pushAvailable : rule.emailAvailable;
   const name = channel === 'push' ? 'Push' : 'E-mail';
+  // A row that cannot notify keeps its choice for later: usable, but muted and said why.
   return (
     <button
       type="button"
-      className={styles.toggle}
+      className={cx(styles.toggle, silentOnAll(rule) && styles.toggleSilent)}
       aria-pressed={on}
       aria-label={`${name} for ${label}`}
+      aria-describedby={silentLead(rule) !== null ? noteId(rule.trigger) : undefined}
       disabled={!available}
       onClick={() => {
         onChange(!on);
@@ -321,6 +378,27 @@ function RuleToggle({ rule, channel, onChange }: RuleToggleProps) {
     >
       <Icon icon={channel === 'push' ? Bell : Mail} />
     </button>
+  );
+}
+
+/**
+ * The one short line under a row that cannot notify: why, and where to change it. `onOpen`, for
+ * those who may open Recording, makes the place a link that lands on the type's row.
+ */
+function SilentNote({ rule, onOpen }: { rule: NotificationRule; onOpen?: () => void }) {
+  const lead = silentLead(rule);
+  if (lead === null) return null;
+  return (
+    <span id={noteId(rule.trigger)} className={styles.ruleNote}>
+      {lead}{' '}
+      {onOpen ? (
+        <a href={`${areaHref('settings')}/recording`} className={styles.ruleLink} onClick={onOpen}>
+          {SILENT_ROW_PLACE}
+        </a>
+      ) : (
+        SILENT_ROW_PLACE
+      )}
+    </span>
   );
 }
 
@@ -336,9 +414,11 @@ const sameScope = (a: CameraScopeModel, b: CameraScopeModel) =>
 /**
  * "What to notify": a row for each kind of event, by source, with a bell for push and an envelope
  * for e-mail, and the cameras they are about. A channel that cannot work now is greyed and its
- * (i) says why. System rows are for administrators.
+ * (i) says why. A camera-event row that cannot notify (not detected, or not an Alert) says so
+ * under its label, with its channels muted but kept. System rows are for administrators. `scope`
+ * is the global settings scope, through which the note's link focuses the type in Recording.
  */
-export function NotificationMatrixCard() {
+export function NotificationMatrixCard({ scope }: { scope?: SettingsScope }) {
   const api = useApi();
   const { isAdmin } = usePermissions();
   const [saved, setSaved] = useState<NotificationRules | null>(null);
@@ -413,20 +493,20 @@ export function NotificationMatrixCard() {
       description="Choose how each kind of event reaches you: the bell is push, the envelope is e-mail."
     >
       {saved === null && error === null && <p className={styles.empty}>Loading…</p>}
-      {GROUP_ORDER.map((group) => {
-        const inGroup = shown.filter((rule) => rule.group === group);
+      {SECTIONS.map((section) => {
+        // In the one kind order of Search, the timeline legend and Logs.
+        const inGroup = section.groups
+          .flatMap((group) => shown.filter((rule) => rule.group === group))
+          .sort((a, b) => compareKinds(triggerKind(a.trigger), triggerKind(b.trigger)));
         if (inGroup.length === 0) return null;
-        const titleId = `notify-group-${group}`;
+        const titleId = `notify-group-${section.id}`;
         return (
-          <section key={group} aria-labelledby={titleId} className={styles.matrixGroup}>
+          <section key={section.id} aria-labelledby={titleId} className={styles.matrixGroup}>
             <div className={styles.matrixHead}>
               <div className={styles.matrixHeading}>
                 <h4 id={titleId} className={styles.matrixTitle}>
-                  {GROUP_TITLE[group]}
+                  {section.title}
                 </h4>
-                {GROUP_NOTE[group] !== undefined && (
-                  <p className={styles.matrixNote}>{GROUP_NOTE[group]}</p>
-                )}
               </div>
               <div className={styles.channels} aria-hidden="true">
                 <span>Push</span>
@@ -435,7 +515,7 @@ export function NotificationMatrixCard() {
             </div>
             <ul className={styles.rows}>
               {inGroup.map((rule) => {
-                const label = RULE_LABEL[rule.trigger];
+                const label = ruleLabel(rule.trigger);
                 const unavailable = !rule.pushAvailable || !rule.emailAvailable;
                 return (
                   <li key={rule.trigger} className={styles.rule}>
@@ -449,8 +529,21 @@ export function NotificationMatrixCard() {
                             : ''}
                         </InfoTip>
                       </span>
-                      {RULE_NOTE[rule.trigger] !== undefined && (
-                        <span className={styles.ruleNote}>{RULE_NOTE[rule.trigger]}</span>
+                      {silentLead(rule) !== null ? (
+                        <SilentNote
+                          rule={rule}
+                          onOpen={
+                            isAdmin && scope !== undefined
+                              ? () => {
+                                  scope.requestFocus(eventTypePath(rule.trigger));
+                                }
+                              : undefined
+                          }
+                        />
+                      ) : (
+                        RULE_NOTE[rule.trigger] !== undefined && (
+                          <span className={styles.ruleNote}>{RULE_NOTE[rule.trigger]}</span>
+                        )
                       )}
                     </span>
                     <span className={styles.toggles}>
@@ -532,7 +625,7 @@ export function NotificationsSection({ scope }: { scope: SettingsScope }) {
   return (
     <div className={styles.stack}>
       <PushDevicesCard />
-      <NotificationMatrixCard />
+      <NotificationMatrixCard scope={scope} />
       {isAdmin && <OfflineAfterCard scope={scope} />}
       {isAdmin && <MailServerCard />}
     </div>

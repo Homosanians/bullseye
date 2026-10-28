@@ -43,6 +43,7 @@ public static class NoticeTexts
                 end),
             NotificationTriggers.RecorderUnreachable => ("The recorder is not answering", $"Since {Clock(e.StartUtc, zone, clock)}. Recording may still be running.", "#/live", e.StartUtc),
             NotificationTriggers.StorageProblem => ("Storage needs attention", e.Message, "#/settings/storage", e.StartUtc),
+            _ when NotificationTriggers.IsCameraEvent(trigger) => CameraEvent(trigger, e, cameraName, zone, clock),
             _ => throw new ArgumentOutOfRangeException(nameof(trigger)),
         };
 
@@ -52,6 +53,54 @@ public static class NoticeTexts
         }
 
         return new Notice(e.Id, NoticeTexts.PhaseName(phase), trigger, e.CameraId, title, body, path, at);
+    }
+
+    /// <summary>
+    /// The address of a camera's still at a moment, relative to the app, as the web app asks for it
+    /// (<c>footageStillUrl</c>): the sub stream's JPEG of the keyframe at or before <paramref name="atMs"/>.
+    /// </summary>
+    public static string StillPath(string cameraId, long atMs)
+    {
+        ArgumentNullException.ThrowIfNull(cameraId);
+        return string.Create(CultureInfo.InvariantCulture, $"api/v1/devices/{Uri.EscapeDataString(cameraId)}/footage/still?at={atMs}&stream=sub");
+    }
+
+    /// <summary>
+    /// The notice of a camera event with its picture: the still at <see cref="StillMoment.Of(DateTimeOffset, DateTimeOffset?)"/>,
+    /// the same moment the app's results and timeline show. When the still is not ready yet (<paramref name="stillReady"/>
+    /// false: the segment that holds the moment is still being written) the notice goes without a picture and is never held
+    /// back for one; an event about no camera has none either.
+    /// </summary>
+    public static Notice WithStill(Notice notice, BoxEvent e, bool stillReady)
+    {
+        ArgumentNullException.ThrowIfNull(notice);
+        ArgumentNullException.ThrowIfNull(e);
+        if (!stillReady || e.CameraId is null)
+        {
+            return notice with { Image = null };
+        }
+
+        return notice with { Image = StillPath(e.CameraId, StillMoment.Of(e.StartUtc, e.EndUtc)) };
+    }
+
+    // The words of a camera event: its start, by the box's clock (the event's time is already corrected by the camera's offset).
+    private static (string Title, string Body, string Path, DateTimeOffset At) CameraEvent(string trigger, BoxEvent e, string cameraName, TimeZoneInfo zone, ClockFormat clock)
+    {
+        string at = $"At {Clock(e.StartUtc, zone, clock)}.";
+        string kind = trigger[(trigger.IndexOf('.', StringComparison.Ordinal) + 1)..];
+        (string what, string body) = kind switch
+        {
+            CameraEventKinds.Motion => ("motion", at),
+            CameraEventKinds.Tamper => ("tamper", $"{at} The camera says it was covered, moved or blurred."),
+            CameraEventKinds.AudioAlarm => ("loud sound", at),
+            CameraEventKinds.IoInput => ("input", $"{at} A wired input changed."),
+            CameraEventKinds.Face => ("face", at),
+            CameraEventKinds.Plate => ("licence plate", at),
+            CameraEventKinds.LineCross => ("line crossed", at),
+            CameraEventKinds.Intrusion => ("someone in a protected area", at),
+            _ => (kind, at),
+        };
+        return ($"{cameraName}: {what}", body, $"#/devices/{e.CameraId}", e.StartUtc);
     }
 
     /// <summary>The notice with "(and N more)" added to its title when <paramref name="folded"/> is above 0.</summary>

@@ -8,6 +8,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createApiClient, type Fetch } from './api/client';
 import { ApiContext } from './api/context';
+import type { BoxEventModel } from './api/types';
 import { BoxTimeProvider } from './time/boxTime';
 import { browserZone } from './screens/zoneClock';
 import { sessionLost } from './api/sessionLost';
@@ -16,6 +17,7 @@ import { Root } from './Root';
 import { applyThemeChoice, readThemeChoice } from './theme';
 import { listenForNotificationClicks } from './push/pushSetup';
 import { SessionGate } from './screens/SessionGate';
+import { StillLoader, StillLoaderContext } from './search/stills';
 import { FetchBytesContext, LiveSocketContext } from './video/context';
 import type { WebSocketLike } from './video/liveStream';
 import { RecordingsUnavailable, type FetchBytes } from './video/recordedPlayer';
@@ -32,7 +34,10 @@ async function start() {
   let mockSocket: ((url: string) => WebSocketLike) | undefined;
   // And for recordings: the mocked box lists segments but has no files to play.
   let mockFetchBytes: FetchBytes | undefined;
+  // And for stills: the mocked box draws them in memory, so no request leaves for a box that is not there.
+  let stillLoader: StillLoader | null = null;
   if (import.meta.env.VITE_API_MOCK === '1') {
+    stillLoader = new StillLoader({ fetch: (await import('./search/mockStills')).mockStillFetch });
     // A test of the fixed days starts the demo box on them (?retention=days): the default is the automatic retention.
     const fixedDays = new URLSearchParams(window.location.search).get('retention') === 'days';
     // ?as=live signs the demo box in as a live-only user who sees one camera.
@@ -124,6 +129,15 @@ async function start() {
     // A browser test says an event to the open log screen as the server's events socket would (`window.__emitBoxEvent`).
     (window as unknown as { __emitBoxEvent: (event: unknown) => void }).__emitBoxEvent =
       mockLive.emitMockBoxEvent;
+    // A browser test has a camera say an event as the server's ingest takes it (`window.__cameraSays`): kept and
+    // said on the socket, unless its kind is switched off for the camera in the settings.
+    (window as unknown as { __cameraSays: (event: BoxEventModel) => boolean }).__cameraSays = (
+      event,
+    ) => {
+      if (!box.cameraSays(event)) return false;
+      mockLive.emitMockBoxEvent(event);
+      return true;
+    };
     mockFetchBytes = () =>
       Promise.reject(new RecordingsUnavailable('The demo has no recordings to play.'));
   }
@@ -143,15 +157,17 @@ async function start() {
       >
         <LiveSocketContext value={mockSocket}>
           <FetchBytesContext value={mockFetchBytes}>
-            <Root>
-              <SessionGate>
-                {(session, signOut) => (
-                  <BoxTimeProvider>
-                    <App session={session} onSignOut={signOut} />
-                  </BoxTimeProvider>
-                )}
-              </SessionGate>
-            </Root>
+            <StillLoaderContext value={stillLoader}>
+              <Root>
+                <SessionGate>
+                  {(session, signOut) => (
+                    <BoxTimeProvider>
+                      <App session={session} onSignOut={signOut} />
+                    </BoxTimeProvider>
+                  )}
+                </SessionGate>
+              </Root>
+            </StillLoaderContext>
           </FetchBytesContext>
         </LiveSocketContext>
       </ApiContext>

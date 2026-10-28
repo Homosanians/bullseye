@@ -1,3 +1,5 @@
+import { VideoOff } from 'lucide-react';
+import { Icon } from '../components/Icon';
 import {
   useContext,
   useEffect,
@@ -40,6 +42,7 @@ import { ZoomBadge, ZoomMinimap } from './ZoomControl';
 import { PtzLayer } from './ptz/PtzLayer';
 import { usePtz } from './ptz/usePtz';
 import { DEFAULT_LABELS, isEngaged, labelView, useEngagement, type LabelMode } from './tileLabels';
+import type { RangeSession } from './timeline/useRangeSelect';
 
 /**
  * A pointer resting on a tile, or the keyboard's focus staying on it, this long starts opening
@@ -92,6 +95,8 @@ export interface LiveTileProps {
   href?: string;
   /** The tooltip of that link; "Recordings of …" unless given. */
   linkTitle?: string;
+  /** A plain click on that link, instead of following it (the grid in Playback opens the camera at its clock). */
+  onLinkClick?: () => void;
   /** Another view plays this camera (the side panel): the tile lets go of its stream and its place, and says so. */
   held?: boolean;
   /** False where a title above already names the camera: the name is then read out only. */
@@ -158,6 +163,8 @@ export interface StagePlayback {
   neighbours: Neighbours | null;
   /** Back to live, for the L key. */
   onLive: () => void;
+  /** The clip range of the time scale, for the Clip button, "Add to case" and the commit bar. */
+  range?: RangeSession;
 }
 
 export interface TileStage {
@@ -507,6 +514,7 @@ export function LiveTile({
   onStreamChange,
   href,
   linkTitle,
+  onLinkClick,
   held = false,
   showName = true,
   onOpen,
@@ -568,10 +576,16 @@ export function LiveTile({
   const recordedVideo = stage?.recordedRef;
   const previewHold = useRef<HTMLCanvasElement>(null);
   // PTZ (Live, large picture): a double-click centres the camera there while the PTZ controls are shown.
-  const centering = useRef<((point: { x: number; y: number }) => void) | null>(null);
+  const centering = useRef<
+    ((point: { x: number; y: number }, client?: { x: number; y: number }) => void) | null
+  >(null);
+  /** PTZ click to move: a single click or tap of the picture centres the camera (PTZ round 2). */
+  const singleClick = useRef(false);
   const ptz = usePtz(deviceId, staged && !recording);
   useEffect(() => {
-    centering.current = ptz.shown && ptz.offer?.center ? ptz.centerAt : null;
+    // Not while someone else has the camera: a click would only be refused again.
+    centering.current = ptz.shown && ptz.offer?.center && !ptz.blocked ? ptz.centerAt : null;
+    singleClick.current = ptz.clickToMove;
   });
   /** The grid tile's recorded video, known once its player is made (below). */
   const gridVideo = useRef<RefObject<HTMLVideoElement | null> | null>(null);
@@ -596,7 +610,13 @@ export function LiveTile({
     },
     fit,
     staged ? 'stage' : 'grid',
+    singleClick,
   );
+  // The zoom lasts for one view only: another place (grid or large), another camera, or Live and
+  // Playback start at 1x. Nothing stores it, so a refresh does too.
+  useEffect(() => {
+    zoomStore.reset();
+  }, [zoomStore, staged, deviceId, stagedRecording, gridRecording]);
   const zoomedIn = useZoomedIn(zoomStore);
   const zoomed = useSyncExternalStore(zoomStore.subscribe, () => isZoomed(zoomStore.get()));
   /** The switch to main for a zoom was made (once per zoom): a later LQ is the viewer's. */
@@ -1100,7 +1120,29 @@ export function LiveTile({
     href === undefined ? (
       name
     ) : (
-      <a href={href} className={styles.tileLink} title={linkTitle ?? `Recordings of ${name}`}>
+      <a
+        href={href}
+        className={styles.tileLink}
+        title={linkTitle ?? `Recordings of ${name}`}
+        onClick={
+          onLinkClick === undefined
+            ? undefined
+            : (event) => {
+                // A new tab or window keeps the address; a plain click is the screen's.
+                if (
+                  event.button !== 0 ||
+                  event.ctrlKey ||
+                  event.metaKey ||
+                  event.shiftKey ||
+                  event.altKey
+                ) {
+                  return;
+                }
+                event.preventDefault();
+                onLinkClick();
+              }
+        }
+      >
         {name}
       </a>
     );
@@ -1112,6 +1154,8 @@ export function LiveTile({
       ref={figure}
       className={staged ? `${styles.tile} ${styles.tileStaged}` : styles.tile}
       {...engage}
+      // A touch or the keyboard on the tile, for its controls that show on a touch screen (CSS).
+      data-engaged={isEngaged(engagement) && !quiet ? '' : undefined}
       data-fit={fit}
       data-dim={dim ? undefined : 'off'}
       data-state={state}
@@ -1133,6 +1177,9 @@ export function LiveTile({
         className={styles.tilePicture}
         // The large picture is a region of its own: it takes the zoom (wheel, touch, keys).
         data-zoomable={staged || zoomable ? '' : undefined}
+        // PTZ click to move: the pointer says that a click moves the camera.
+        style={ptz.clickToMove ? { cursor: 'crosshair' } : undefined}
+        data-click-to-move={ptz.clickToMove ? '' : undefined}
         // A pan takes the pointer from the button, which then never sees it lift: the press ends here.
         onPointerUp={endPress}
         onPointerCancel={endPress}
@@ -1318,6 +1365,7 @@ export function LiveTile({
           neighbours={playback.neighbours}
           onLive={playback.onLive}
           caseCamera={deviceId}
+          range={playback.range}
           streams={streams ?? []}
           zoom={zoomStore}
           onQuality={playback.onQuality}
@@ -1340,12 +1388,26 @@ export function LiveTile({
           ptz={
             ptz.offer === null
               ? undefined
-              : { shown: ptz.shown, onChange: ptz.setShown, lens: ptz.offer.zoom }
+              : { shown: ptz.shown, onChange: ptz.setShown, lens: ptz.offer.zoom, control: ptz }
           }
           announce={grid?.announce}
         />
       )}
-      {explanation !== undefined && <p className={styles.tileMessage}>{explanation}</p>}
+      {explanation !== undefined && (
+        <p className={styles.tileMessage}>
+          <span className={styles.tileMessageFull}>{explanation}</span>
+          {/* A small tile has no room for the sentence: an icon and two words, the sentence in the tooltip. */}
+          <span
+            className={styles.tileMessageShort}
+            aria-hidden="true"
+            data-sweep=""
+            title={explanation}
+          >
+            <Icon icon={VideoOff} />
+            <span>No picture</span>
+          </span>
+        </p>
+      )}
       {roles && onStreamChange && (
         <SegmentedControl
           label={`Stream of ${name}`}

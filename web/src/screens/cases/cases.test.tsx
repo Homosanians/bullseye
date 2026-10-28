@@ -7,6 +7,7 @@ import { createMockControlPlane } from '../../api/mock';
 import { meets } from '../../api/permissions';
 import type { Case, Me } from '../../api/types';
 import { ADMIN_ME, AsAdmin } from '../../test/asAdmin';
+import { RecordedPlayer } from '../../video/recordedPlayer';
 import { chooseOption } from '../../test/chooseOption';
 import { AREAS } from '../areas';
 import { Cases } from '../Cases';
@@ -30,7 +31,8 @@ function box(change?: (method: string, url: string, body: unknown) => unknown) {
     const method = init?.method ?? 'GET';
     requests.push(`${method} ${input}`);
     const answer = await mock.fetch(input, init);
-    if (!change || !answer.ok || answer.status === 204) return answer;
+    const json = answer.headers.get('Content-Type')?.includes('json') ?? false;
+    if (!change || !answer.ok || answer.status === 204 || !json) return answer;
     const body = change(method, input, (await answer.json()) as unknown);
     return new Response(JSON.stringify(body), {
       status: answer.status,
@@ -107,8 +109,81 @@ test('a case page shows clips oldest first with their notes and saves a note on 
     'Leaves by the gate.',
   ]);
   expect(notes[1]).toHaveValue('A second angle');
-  const playLinks = screen.getAllByRole('link', { name: /^Play the clip/ });
-  expect(playLinks[0]).toHaveAttribute('href', expect.stringMatching(/^#\/live\/shed\?at=\d+$/));
+  expect(screen.getAllByRole('button', { name: /^Play the clip/ })).toHaveLength(3);
+});
+
+test('Play opens the clip in place over its own window, and the brackets go to the clips either side', async () => {
+  vi.spyOn(RecordedPlayer.prototype, 'seek').mockResolvedValue(undefined);
+  vi.spyOn(RecordedPlayer.prototype, 'previewSeek').mockResolvedValue(undefined);
+  vi.spyOn(RecordedPlayer.prototype, 'stop').mockImplementation(() => undefined);
+  const { api } = box();
+  renderWith(api, <CasePage caseId="shed-break-in" />);
+  const user = userEvent.setup();
+  const clips = (await api.getCase('shed-break-in')).clips;
+  const [first, second] = clips;
+  if (!first || !second) throw new Error('the mock case has no clips');
+
+  const plays = await screen.findAllByRole('button', { name: /^Play the clip from Shed/ });
+  await user.click(plays[0] as HTMLElement);
+  const dialog = await screen.findByRole('dialog', { name: first.cameraName });
+  const slider = within(dialog).getByRole('slider', { name: 'Position in the clip' });
+  expect(slider).toHaveAttribute('aria-valuemin', String(Date.parse(first.start)));
+  expect(slider).toHaveAttribute('aria-valuemax', String(Date.parse(first.end)));
+  expect(within(dialog).getByRole('link', { name: 'Open in timeline' })).toHaveAttribute(
+    'href',
+    expect.stringMatching(/^#\/live\/shed\?at=\d+$/),
+  );
+  expect(within(dialog).getByRole('button', { name: 'Previous clip' })).toBeDisabled();
+
+  within(dialog).getByRole('button', { name: 'Next frame' }).focus();
+  await user.keyboard(']');
+  await waitFor(() => {
+    expect(
+      within(screen.getByRole('dialog')).getByRole('slider', { name: 'Position in the clip' }),
+    ).toHaveAttribute('aria-valuemin', String(Date.parse(second.start)));
+  });
+  within(screen.getByRole('dialog')).getByRole('button', { name: 'Next frame' }).focus();
+  await user.keyboard('[[');
+  await waitFor(() => {
+    expect(
+      within(screen.getByRole('dialog')).getByRole('slider', { name: 'Position in the clip' }),
+    ).toHaveAttribute('aria-valuemin', String(Date.parse(first.start)));
+  });
+  vi.restoreAllMocks();
+});
+
+test("Download saves one clip as an mp4 of its own stream, and a clip over 30 minutes points to the case's download", async () => {
+  Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:clip'), revokeObjectURL: vi.fn() });
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+  const { api, requests } = box((_method, url, body) =>
+    url.endsWith('cases/shed-break-in')
+      ? {
+          ...(body as Case),
+          clips: (body as Case).clips.map((clip, index) =>
+            index === 2
+              ? { ...clip, end: new Date(Date.parse(clip.start) + 31 * 60_000).toISOString() }
+              : clip,
+          ),
+        }
+      : body,
+  );
+  renderWith(api, <CasePage caseId="shed-break-in" />);
+  const user = userEvent.setup();
+  const buttons = await screen.findAllByRole('button', { name: /^Download the clip/ });
+
+  await user.click(buttons[1] as HTMLElement);
+
+  await waitFor(() => {
+    expect(click).toHaveBeenCalled();
+  });
+  const asked = requests.find((request) => request.includes('/clip?'));
+  expect(asked).toMatch(/^GET api\/v1\/devices\/shed\/clip\?from=.+&to=.+&stream=sub$/);
+  expect(buttons[2]).toBeDisabled();
+  expect(buttons[2]?.parentElement).toHaveAttribute(
+    'title',
+    expect.stringContaining('downloaded with the case'),
+  );
+  vi.restoreAllMocks();
 });
 
 test('download and share are offered only when every camera may be downloaded', async () => {
@@ -143,7 +218,7 @@ test('creating a share link shows it once with the reach sentence', async () => 
   expect(field).toHaveAttribute('readonly');
   expect(
     screen.getByText(
-      'Anyone with this link can watch these clips until it expires, on at most 3 devices, if they can reach this box: on your network, over your VPN or through your own proxy.',
+      'Anyone with this link can watch these clips until it expires, on at most 3 devices, if they can reach this server: on your network, over your VPN or through your own proxy.',
     ),
   ).toBeInTheDocument();
   const token = field.value.slice(field.value.indexOf('/#/share/') + 9);

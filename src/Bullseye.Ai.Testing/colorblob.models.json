@@ -1,0 +1,29 @@
+// The colorblob family's one entry (D19), for e2e builds only. It needs no file: magenta blocks are people and cyan ones
+// vehicles, as CameraSim's walker camera paints them.
+{
+  "models": [
+    {
+      "name": "colorblob",
+      "version": "1",
+      "family": "colorblob",
+      "file": null,
+      "sha256": null,
+      "inputWidth": 640,
+      "inputHeight": 360,
+      "resize": "stretch",
+      "channelOrder": "bgr",
+      "scale": 1,
+      "mean": null,
+      "std": null,
+      "outputNames": [],
+      "classes": [
+        { "index": 0, "source": "magenta", "label": "person", "subLabel": null },
+        { "index": 1, "source": "cyan", "label": "vehicle", "subLabel": "car" }
+      ],
+      "licence": "Bullseye's own test code",
+      "licenceUrl": null,
+      "trainingData": "None: a colour threshold, not a trained model",
+      "runtimes": [ "fake" ]
+    }
+  ]
+}

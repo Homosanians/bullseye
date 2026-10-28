@@ -26,7 +26,7 @@ import { Live, liveHref } from './Live';
 import { HOME_LABEL, PHONE_HIDE_MS } from './ptz/PtzOverlay';
 import { defaultPresetName } from './ptz/PtzPanel';
 import { UNREACHABLE_LABEL } from './ptz/ptzText';
-import { BLOCKED_POLL_MS, BUSY_NOTICE, UNAVAILABLE_NOTICE, usePtz } from './ptz/usePtz';
+import { BLOCKED_POLL_MS, BUSY_NOTICE, UNAVAILABLE_NOTICE, busyNotice, usePtz } from './ptz/usePtz';
 
 /*
  * PTZ in the one-camera view (Task 66): what the capabilities gate, the pad and its Stops, the lens buttons,
@@ -53,6 +53,7 @@ beforeEach(() => {
     return 0;
   });
   window.localStorage.clear();
+  window.sessionStorage.clear();
 });
 
 afterEach(() => {
@@ -259,7 +260,10 @@ test('dragging the pad sends moves that follow the thumb, and letting go sends a
   expect(stop).not.toHaveBeenCalled();
 
   fireEvent.pointerUp(element, { pointerId: 1, clientX: 72 + 60, clientY: 72 });
-  expect(stop).toHaveBeenCalledTimes(1);
+  // A press shorter than the shortest move still makes it: the Stop follows it.
+  await waitFor(() => {
+    expect(stop).toHaveBeenCalledTimes(1);
+  }, LATE);
 });
 
 test('a thumb on the dead zone sends nothing', async () => {
@@ -349,14 +353,20 @@ test('the arrow keys move while held and stop when released; plus zooms the lens
   expect(move.mock.calls.at(-1)?.[1].pan).toBeLessThan(0);
   expect(stop).not.toHaveBeenCalled();
   await user.keyboard('{/ArrowLeft}');
-  expect(stop).toHaveBeenCalledTimes(1);
+  // A press shorter than the shortest move still makes it: the Stop follows it.
+  await waitFor(() => {
+    expect(stop).toHaveBeenCalledTimes(1);
+  }, LATE);
 
   await user.keyboard('{+>}');
   await waitFor(() => {
     expect(move.mock.calls.at(-1)?.[1].zoom).toBeGreaterThan(0);
   });
   await user.keyboard('{/+}');
-  expect(stop).toHaveBeenCalledTimes(2);
+  // A press shorter than the shortest move still makes it: the Stop follows it.
+  await waitFor(() => {
+    expect(stop).toHaveBeenCalledTimes(2);
+  }, LATE);
 });
 
 test('the optical zoom buttons move the lens while pressed and stop on release, with tooltips that tell them from the digital zoom', async () => {
@@ -372,7 +382,10 @@ test('the optical zoom buttons move the lens while pressed and stop on release, 
   });
   expect(move.mock.calls[0]?.[1].zoom).toBeGreaterThan(0);
   fireEvent.pointerUp(inButton, { pointerId: 2 });
-  expect(stop).toHaveBeenCalledTimes(1);
+  // A press shorter than the shortest move still makes it: the Stop follows it.
+  await waitFor(() => {
+    expect(stop).toHaveBeenCalledTimes(1);
+  }, LATE);
 
   const outButton = screen.getByRole('button', { name: 'Optical zoom out' });
   fireEvent.pointerDown(outButton, { pointerId: 3, button: 0 });
@@ -431,6 +444,49 @@ test('while PTZ is shown, a double-click centres the camera on the point instead
   expect(screen.getByRole('button', { name: 'Zoom' }).getAttribute('title')).toBe(
     'Digital zoom, 1×',
   );
+});
+
+test('with Click to move on, one click centres the camera on the point, shows a ring there, and a double-click adds nothing', async () => {
+  const { client } = await renderPtz('yard', (c) => capsWith(c, { center: true, zoom: true }));
+  await showPtz();
+  const center = vi.spyOn(client, 'centerPtz');
+  const region = screen.getByRole('group', { name: /^Picture of Yard/ });
+  region.getBoundingClientRect = () => new DOMRect(0, 0, 800, 450);
+  const toggle = screen.getByRole('button', { name: 'Click to move' });
+  expect(toggle).toHaveAttribute('aria-pressed', 'false');
+
+  // Off: a single click is not a move.
+  fireEvent.click(region, { clientX: 200, clientY: 100 });
+  expect(center).not.toHaveBeenCalled();
+
+  fireEvent.click(toggle);
+  expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.click(region, { clientX: 200, clientY: 337.5 });
+
+  await waitFor(() => {
+    expect(center).toHaveBeenCalledTimes(1);
+  });
+  // Left of the middle by a quarter of the picture, below it by a quarter: the offset the box turns into a move.
+  expect(center.mock.calls[0]?.[1]).toEqual({ x: 0.25, y: 0.75 });
+  expect(screen.getByTestId('ptz-target')).toBeInTheDocument();
+  // A double-click is two clicks and a dblclick: the camera moves once, not twice from the same stale point.
+  fireEvent.click(region, { clientX: 600, clientY: 112.5 });
+  fireEvent.click(region, { clientX: 601, clientY: 113 });
+  fireEvent.doubleClick(region, { clientX: 601, clientY: 113 });
+  await waitFor(() => {
+    expect(center).toHaveBeenCalledTimes(2);
+  });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(center).toHaveBeenCalledTimes(2);
+  expect(center.mock.calls[1]?.[1]).toEqual({ x: 0.75, y: 0.25 });
+  // The picture was not zoomed by it either.
+  expect(screen.getByRole('button', { name: 'Zoom' }).getAttribute('title')).toBe(
+    'Digital zoom, 1×',
+  );
+
+  fireEvent.click(toggle);
+  fireEvent.click(region, { clientX: 600, clientY: 225 });
+  expect(center).toHaveBeenCalledTimes(2);
 });
 
 test('with PTZ hidden, a double-click zooms the picture as before', async () => {
@@ -655,7 +711,7 @@ test('Add while someone else holds the camera closes the form and blocks the pad
   );
   const { user, panel, form } = await openAdd();
   await user.click(within(form).getByRole('button', { name: 'Save' }));
-  await screen.findByText(BUSY_NOTICE);
+  await screen.findByText(busyNotice('rule'));
   expect(within(panel).queryByRole('form', { name: 'Add preset' })).toBeNull();
   expect(pad()).toHaveAttribute('aria-disabled', 'true');
 });
@@ -1048,7 +1104,7 @@ test('H goes home from anywhere in the controls, once however long it is held, a
     problem(PROBLEM_PTZ_BUSY, 409, { heldBy: 'rule', retryAfterSeconds: 30 }),
   );
   fireEvent.keyDown(pad(), { key: 'h' });
-  await screen.findByText(BUSY_NOTICE);
+  await screen.findByText(busyNotice('rule'));
   expect(pad()).toHaveAttribute('aria-disabled', 'true');
   goHome.mockClear();
   fireEvent.keyDown(pad(), { key: 'h' });
@@ -1065,7 +1121,7 @@ test('the Home button goes home, and a refusal because someone else has the came
 
   await user.click(screen.getByRole('button', { name: HOME_LABEL }));
 
-  await screen.findByText(BUSY_NOTICE);
+  await screen.findByText(busyNotice('rule'));
   expect(goHome).toHaveBeenCalledTimes(1);
   expect(pad()).toHaveAttribute('aria-disabled', 'true');
   expect(screen.getByRole('button', { name: HOME_LABEL })).toBeDisabled();
@@ -1131,7 +1187,7 @@ test('a 409 on a preset move shows the notice and turns the pad off', async () =
   );
   const panel = await screen.findByTestId('ptz-panel');
   await user.click(await within(panel).findByRole('button', { name: /^Door/ }));
-  await screen.findByText(BUSY_NOTICE);
+  await screen.findByText(busyNotice('rule'));
   expect(pad()).toHaveAttribute('aria-disabled', 'true');
 });
 
@@ -1171,6 +1227,8 @@ test('on a phone the presets are a sheet behind the Presets button, not docked',
   phone();
   await renderPtz('yard');
   const user = await showPtz();
+  // On a phone held upright Presets is in the tray of "⋯" (StageOverflow).
+  await user.click(screen.getByRole('button', { name: 'More controls' }));
   expect(screen.queryByTestId('ptz-panel')).toBeNull();
   await user.click(screen.getByRole('button', { name: /^Presets$/ }));
   const sheet = await screen.findByRole('dialog', { name: 'Presets' });
@@ -1422,6 +1480,7 @@ test('on a touch screen a tap opens the sheet and a finger held opens no menu', 
   phone();
   await renderPtz('yard');
   const user = await showPtz();
+  await user.click(screen.getByRole('button', { name: 'More controls' }));
   const button = presetsButton();
   const touch = { bubbles: true, pointerType: 'touch', isPrimary: true };
   act(() => {
@@ -1535,6 +1594,8 @@ test('the Reading presets row of the menu is not choosable', async () => {
   const { client } = await renderPtz('yard');
   const user = await showPtz();
   vi.spyOn(client, 'listPtzPresets').mockReturnValue(new Promise(() => undefined));
+  // No cache yet (a first open): the row says it is reading.
+  window.sessionStorage.clear();
   await user.hover(presetsButton());
   const menu = await screen.findByRole('menu', { name: 'Presets' }, LATE);
   const row = within(menu).getByRole('menuitem', { name: 'Reading presets…' });
@@ -1569,4 +1630,82 @@ test('the speed-style menus carry no tooltip on their rows; the presets menu doe
   expect(row).toHaveAttribute('title', 'Door');
   const source = readFileSync(join(process.cwd(), 'src/components/ListMenu.tsx'), 'utf8');
   expect(source).toContain('title={plain ? option.label : undefined}');
+});
+
+// PTZ round 3: the presets are cached per camera for the tab (stale while revalidate), and Click to move and Presets stand in the bar.
+const cachedPreset = (name: string): PtzPreset => ({
+  key: `slot:${name}`,
+  name,
+  kind: 'camera',
+  token: name,
+  missing: false,
+  cameraName: null,
+  position: null,
+  lastSeen: null,
+  isHome: false,
+});
+const CACHE_KEY = 'bullseye.ptz.presets.yard';
+
+test('a cached preset list shows at once in the menu, with no Reading row', async () => {
+  window.sessionStorage.setItem(CACHE_KEY, JSON.stringify([cachedPreset('Cached door')]));
+  await renderPtz('yard', async (c) => {
+    await c.testPtz('yard', true);
+    // The box never answers, from the first render on: a read that answered before the menu
+    // opened would replace the cached list, and the test would race it.
+    vi.spyOn(c, 'listPtzPresets').mockReturnValue(new Promise(() => undefined));
+  });
+  const user = await showPtz();
+  await user.hover(presetsButton());
+  const menu = await screen.findByRole('menu', { name: 'Presets' }, LATE);
+  expect(within(menu).getByRole('menuitem', { name: 'Cached door' })).toBeInTheDocument();
+  expect(within(menu).queryByRole('menuitem', { name: 'Reading presets…' })).toBeNull();
+});
+
+test('opening the menu refreshes the cache once, in the background', async () => {
+  window.sessionStorage.setItem(CACHE_KEY, JSON.stringify([cachedPreset('Cached door')]));
+  const { client } = await renderPtz('yard', async (c) => {
+    await c.testPtz('yard', true);
+  });
+  const user = await showPtz();
+  const list = vi
+    .spyOn(client, 'listPtzPresets')
+    .mockResolvedValue({ presets: [cachedPreset('Fresh gate')], imported: [], vanished: [] });
+  await user.hover(presetsButton());
+  const menu = await screen.findByRole('menu', { name: 'Presets' }, LATE);
+  expect(await within(menu).findByRole('menuitem', { name: 'Fresh gate' })).toBeInTheDocument();
+  expect(list).toHaveBeenCalledTimes(1);
+  expect(JSON.parse(window.sessionStorage.getItem(CACHE_KEY) ?? '[]')).toEqual([
+    cachedPreset('Fresh gate'),
+  ]);
+});
+
+test('what the panel reads and changes is kept in the cache', async () => {
+  await renderPtz('yard', async (c) => {
+    await c.testPtz('yard', true);
+  });
+  await showPtz();
+  const panel = await screen.findByTestId('ptz-panel');
+  await within(panel).findByRole('button', { name: /^Door/ });
+  const cached = JSON.parse(window.sessionStorage.getItem(CACHE_KEY) ?? '[]') as PtzPreset[];
+  expect(cached.some((preset) => preset.name === 'Door')).toBe(true);
+});
+
+test('Click to move and Presets stand in the bar before the pause button, not over the picture', async () => {
+  await renderPtz('yard', async (c) => {
+    await c.testPtz('yard', true);
+  });
+  await showPtz();
+  const bar = screen.getByRole('toolbar', { name: /^Controls of/ });
+  const names = within(bar)
+    .getAllByRole('button')
+    .map((button) => button.getAttribute('aria-label'));
+  const click = names.indexOf('Click to move');
+  const presets = names.indexOf('Presets');
+  const pause = names.findIndex((name) => name === 'Pause' || name === 'Play');
+  expect(click).toBeGreaterThanOrEqual(0);
+  expect(presets).toBe(click + 1);
+  if (pause >= 0) expect(presets).toBeLessThan(pause);
+  expect(
+    within(screen.getByTestId('ptz-overlay')).queryByRole('button', { name: 'Click to move' }),
+  ).toBeNull();
 });

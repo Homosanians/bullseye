@@ -24,6 +24,40 @@ public sealed partial class OnvifResponder
 
     private static bool IsPtzCall(string name) => PtzCalls.Contains(name);
 
+    /// <summary>One PTZ call. A camera with a <see cref="SimulatedPtz.MoveReplyDelay"/> takes a move at once and answers it late (only where the caller waits).</summary>
+    private async Task<OnvifReply> HandlePtzAsync(string name, XElement call, bool wait, CancellationToken cancellation)
+    {
+        OnvifReply reply = HandlePtz(name, call);
+        TimeSpan delay = PtzState!.Behaviour.MoveReplyDelay;
+        if (wait && name is "ContinuousMove" or "RelativeMove" or "AbsoluteMove" && delay > TimeSpan.Zero)
+        {
+            await Task.Delay(delay, Clock, cancellation).ConfigureAwait(false);
+            Interlocked.Increment(ref _lateMovesAnswered);
+        }
+
+        return reply;
+    }
+
+    private int _lateMovesAnswered;
+
+    /// <summary>How many moves of a camera with a <see cref="SimulatedPtz.MoveReplyDelay"/> it has answered (a caller that gave up is never answered). For a test.</summary>
+    public int LateMovesAnswered => Volatile.Read(ref _lateMovesAnswered);
+
+    /// <summary>True while the simulated head moves. For a test.</summary>
+    public bool PtzMoving => PtzState?.Moving == true;
+
+    /// <summary>
+    /// The pan and tilt of a PanTilt element. One that names no space is read in the camera's default space, which on a camera with
+    /// <see cref="SimulatedPtz.DefaultSpaceSwapsAxes"/> has them the other way round.
+    /// </summary>
+    private static (double Pan, double Tilt) PanTiltOf(XElement? parent, SimulatedPtz behaviour)
+    {
+        XElement? element = parent?.Elements().FirstOrDefault(item => item.Name.LocalName == "PanTilt");
+        double x = Axis(parent, "PanTilt", "x");
+        double y = Axis(parent, "PanTilt", "y");
+        return behaviour.DefaultSpaceSwapsAxes && element is not null && element.Attribute("space") is null ? (y, x) : (x, y);
+    }
+
     private OnvifReply HandlePtz(string name, XElement call)
     {
         SimulatedPtzState state = PtzState!;
@@ -52,7 +86,8 @@ public sealed partial class OnvifResponder
 
                     XElement? velocity = call.Elements().FirstOrDefault(element => element.Name.LocalName == "Velocity");
                     TimeSpan timeout = Seconds(Direct(call, "Timeout")) ?? TimeSpan.FromSeconds(10);
-                    state.MoveContinuous(new SimulatedPosition(Axis(velocity, "PanTilt", "x"), Axis(velocity, "PanTilt", "y"), Axis(velocity, "Zoom", "x")), timeout);
+                    (double vx, double vy) = PanTiltOf(velocity, behaviour);
+                    state.MoveContinuous(new SimulatedPosition(vx, vy, Axis(velocity, "Zoom", "x")), timeout);
                     return Ok("<tptz:ContinuousMoveResponse/>");
                 }
 
@@ -69,8 +104,7 @@ public sealed partial class OnvifResponder
 
                     XElement? translation = call.Elements().FirstOrDefault(element => element.Name.LocalName == "Translation");
                     bool fov = translation?.Elements().FirstOrDefault(element => element.Name.LocalName == "PanTilt")?.Attribute("space")?.Value.Contains("Fov", StringComparison.Ordinal) == true;
-                    double pan = Axis(translation, "PanTilt", "x");
-                    double tilt = Axis(translation, "PanTilt", "y");
+                    (double pan, double tilt) = PanTiltOf(translation, behaviour);
                     double zoom = Axis(translation, "Zoom", "x");
                     if (fov)
                     {
@@ -79,11 +113,11 @@ public sealed partial class OnvifResponder
                             return Fault("ter:InvalidArgVal", "The translation space is not supported");
                         }
 
-                        // Percent of the picture. At full zoom the picture spans an eighth of what it does wide.
+                        // A share of the picture, the range being the whole of it (±100 on most cameras). At full zoom the picture spans an eighth of what it does wide.
                         double scale = 1 / (1 + (7 * state.Position.Zoom));
-                        pan = pan / 100 * 0.5 * scale;
-                        tilt = tilt / 100 * 0.3 * scale;
-                        zoom = zoom / 100;
+                        pan = pan / behaviour.FovRange * 0.5 * scale;
+                        tilt = tilt / behaviour.FovRange * 0.3 * scale;
+                        zoom = zoom / behaviour.FovRange;
                     }
 
                     state.MoveBy(new SimulatedPosition(pan, tilt, zoom));
@@ -99,9 +133,10 @@ public sealed partial class OnvifResponder
 
                     XElement? position = call.Elements().FirstOrDefault(element => element.Name.LocalName == "Position");
                     SimulatedPosition here = state.Position;
+                    (double toPan, double toTilt) = PanTiltOf(position, behaviour);
                     state.MoveTo(new SimulatedPosition(
-                        Has(position, "PanTilt") ? Axis(position, "PanTilt", "x") : here.Pan,
-                        Has(position, "PanTilt") ? Axis(position, "PanTilt", "y") : here.Tilt,
+                        Has(position, "PanTilt") ? toPan : here.Pan,
+                        Has(position, "PanTilt") ? toTilt : here.Tilt,
                         Has(position, "Zoom") ? Axis(position, "Zoom", "x") : here.Zoom));
                     return Ok("<tptz:AbsoluteMoveResponse/>");
                 }
@@ -230,8 +265,9 @@ public sealed partial class OnvifResponder
                 + Space("RelativeZoomTranslationSpace", GenericZoom + "TranslationGenericSpace", "-1", "1", twoAxes: false);
             if (behaviour.FovTranslation)
             {
-                spaces += Space("RelativePanTiltTranslationSpace", GenericPanTilt + "TranslationSpaceFov", "-100", "100", twoAxes: true)
-                    + Space("RelativeZoomTranslationSpace", GenericZoom + "TranslationSpaceFov", "-100", "100", twoAxes: false);
+                string fovMax = behaviour.FovRange.ToString(CultureInfo.InvariantCulture);
+                spaces += Space("RelativePanTiltTranslationSpace", GenericPanTilt + "TranslationSpaceFov", "-" + fovMax, fovMax, twoAxes: true)
+                    + Space("RelativeZoomTranslationSpace", GenericZoom + "TranslationSpaceFov", "-" + fovMax, fovMax, twoAxes: false);
             }
         }
 

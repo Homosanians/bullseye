@@ -1,4 +1,5 @@
 using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Notifications;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Notifications;
 
@@ -63,5 +64,61 @@ public sealed class NoticeTextsTests
 
         Assert.Equal("Test notification", notice.Title);
         Assert.Equal("Notifications from Bullseye reach this device.", notice.Body);
+        Assert.Null(notice.Image);
+    }
+
+    [Fact]
+    public void A_camera_event_notice_shows_the_still_of_the_same_moment_the_app_shows()
+    {
+        BoxEvent person = new("0000000000000000000000000002", CameraEventSources.ProfileM, "person", "gate", EventSeverity.Info, Start, Start.AddSeconds(30), "Person.", new Dictionary<string, string>());
+        Notice notice = NoticeTexts.For(NotificationTriggers.CameraOffline, Offline(), EventPhase.Started, "Gate", Utc, ClockFormat.H24, 0);
+
+        Notice shown = NoticeTexts.WithStill(notice, person, stillReady: true);
+
+        long moment = StillMoment.Of(Start, Start.AddSeconds(30));
+        Assert.Equal(Start.AddSeconds(2).ToUnixTimeMilliseconds(), moment);
+        Assert.Equal($"api/v1/devices/gate/footage/still?at={moment}&stream=sub", shown.Image);
+    }
+
+    [Fact]
+    public void A_still_that_is_not_ready_yet_sends_the_notice_without_a_picture()
+    {
+        Notice notice = NoticeTexts.For(NotificationTriggers.CameraOffline, Offline(), EventPhase.Started, "Gate", Utc, ClockFormat.H24, 0);
+
+        Notice shown = NoticeTexts.WithStill(notice, Offline(), stillReady: false);
+
+        Assert.Null(shown.Image);
+        Assert.Equal(notice.Title, shown.Title);
+        Assert.Equal(notice.Body, shown.Body);
+    }
+
+    [Fact]
+    public void The_ten_camera_event_texts_are_pinned()
+    {
+        (string Trigger, string Title, string Body)[] expected =
+        [
+            ("onvif_profile_t.motion", "Front Gate: motion", "At 13:05."),
+            ("onvif_profile_t.tamper", "Front Gate: tamper", "At 13:05. The camera says it was covered, moved or blurred."),
+            ("onvif_profile_t.audio_alarm", "Front Gate: loud sound", "At 13:05."),
+            ("onvif_profile_t.io_input", "Front Gate: input", "At 13:05. A wired input changed."),
+            ("onvif_profile_m.person", "Front Gate: person", "At 13:05."),
+            ("onvif_profile_m.vehicle", "Front Gate: vehicle", "At 13:05."),
+            ("onvif_profile_m.face", "Front Gate: face", "At 13:05."),
+            ("onvif_profile_m.plate", "Front Gate: licence plate", "At 13:05."),
+            ("onvif_profile_m.line_cross", "Front Gate: line crossed", "At 13:05."),
+            ("onvif_profile_m.intrusion", "Front Gate: someone in a protected area", "At 13:05."),
+        ];
+
+        foreach ((string trigger, string title, string body) in expected)
+        {
+            int dot = trigger.IndexOf('.', StringComparison.Ordinal);
+            BoxEvent e = Offline() with { Source = trigger[..dot], Kind = trigger[(dot + 1)..] };
+            Notice notice = NoticeTexts.For(trigger, e, EventPhase.Started, "Front Gate", Utc, ClockFormat.H24, folded: 0);
+            Assert.Equal(title, notice.Title);
+            Assert.Equal(body, notice.Body);
+            Assert.Equal("#/devices/gate", notice.Path);
+        }
+
+        Assert.Equal(10, expected.Length);
     }
 }

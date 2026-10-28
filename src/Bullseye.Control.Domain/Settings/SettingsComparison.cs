@@ -94,6 +94,7 @@ public static class SettingsComparison
         Live(SettingPaths.PtzInvertTilt, before.PtzInvertTilt == after.PtzInvertTilt);
         Live(SettingPaths.PtzPad, before.PtzPad == after.PtzPad);
         Live(SettingPaths.PtzButtonSpeed, before.PtzButtonSpeed == after.PtzButtonSpeed);
+        Live(SettingPaths.PtzMoveMode, before.PtzMoveMode == after.PtzMoveMode);
         Live(SettingPaths.Timestamps, before.Timestamps == after.Timestamps);
         Live(SettingPaths.OfflineAfter, before.OfflineAfter == after.OfflineAfter);
         Live(SettingPaths.PublicUrl, before.PublicUrl == after.PublicUrl);
@@ -105,7 +106,16 @@ public static class SettingsComparison
         Live(SettingPaths.TimeClockFormat, before.TimeClockFormat == after.TimeClockFormat);
         Live(SettingPaths.TimeDateFormat, before.TimeDateFormat == after.TimeDateFormat);
 
+        // One change per kind switched on or off; a kind no layer names has its default (EventRecordPaths.DefaultOf), so naming it with that value changes nothing.
+        foreach (string path in before.EventRecording.Keys.Union(after.EventRecording.Keys, StringComparer.Ordinal).Order(StringComparer.Ordinal))
+        {
+            Live(path, Records(before, path) == Records(after, path));
+        }
+
         return changes;
+
+        static bool Records(EffectiveSettings settings, string path) =>
+            EventRecordPaths.Records(settings.EventRecording, path);
 
         void Live(string path, bool same)
         {

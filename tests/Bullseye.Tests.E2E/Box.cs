@@ -41,6 +41,9 @@ internal sealed class Box : IDisposable
     public static string Camera => Environment.GetEnvironmentVariable("BULLSEYE_E2E_CAMERA") ?? "camera:8581";
 
     /// <summary>The simulated camera with one H.264 stream, left recording when the test ends.</summary>
+    /// <summary>The simulated camera with H.265 streams (cam2), as the box reaches it.</summary>
+    public static string HevcCamera => Environment.GetEnvironmentVariable("BULLSEYE_E2E_HEVC_CAMERA") ?? "camera:8582";
+
     public static string SingleStreamCamera => Environment.GetEnvironmentVariable("BULLSEYE_E2E_SINGLE_CAMERA") ?? "camera:8583";
 
     /// <summary>The host of the simulated cameras alone, with no port: the moved camera answers ONVIF on 8899, a port the wizard tries without being told.</summary>

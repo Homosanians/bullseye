@@ -1,0 +1,18 @@
+/* Full screen, in the top bar's end slot beside View options: an icon button of the control size. */
+.wallButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--size-control);
+  height: var(--size-control);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.wallButton:hover {
+  background: var(--color-surface-hover);
+}

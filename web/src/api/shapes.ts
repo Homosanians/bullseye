@@ -6,6 +6,7 @@ import {
   ACCESS_LEVELS,
   CLOCK_STATES,
   DEVICE_KINDS,
+  EVENT_CLASSES,
   EVENT_SEVERITIES,
   LIVE_VIEW_CYCLE_MAX_S,
   LIVE_VIEW_CYCLE_MIN_S,
@@ -507,6 +508,7 @@ export function toProblem(value: unknown, status: number): ProblemDetails {
   if (typeof body.changed === 'boolean') problem.changed = body.changed;
   if (isString(body.heldBy)) problem.heldBy = body.heldBy;
   if (isNumber(body.retryAfterSeconds)) problem.retryAfterSeconds = body.retryAfterSeconds;
+  if (typeof body.sameUser === 'boolean') problem.sameUser = body.sameUser;
   if (
     Array.isArray(body.uses) &&
     body.uses.every((use) => isRecord(use) && isString(use.kind) && isString(use.description))
@@ -764,7 +766,9 @@ export function isPtzCapabilities(value: unknown): value is PtzCapabilities {
     isNullable(isString)(value.leftoverTestPreset) &&
     isPtzOffer(value.offer) &&
     isNullable(isPtzNode)(value.node) &&
-    isPtzHome(value.home)
+    isPtzHome(value.home) &&
+    (value.moveModes === undefined ||
+      (Array.isArray(value.moveModes) && value.moveModes.every(isString)))
   );
 }
 
@@ -879,7 +883,12 @@ export function isBoxEvent(value: unknown): value is BoxEventModel {
 }
 
 export function isEventKind(value: unknown): value is EventKind {
-  return isRecord(value) && isString(value.source) && isString(value.kind);
+  return (
+    isRecord(value) &&
+    isString(value.source) &&
+    isString(value.kind) &&
+    isOneOf(EVENT_CLASSES, value.class)
+  );
 }
 
 export function isAuditEntry(value: unknown): value is AuditEntryModel {
@@ -906,7 +915,12 @@ function isNotificationRule(value: unknown): value is NotificationRule {
     isBoolean(value.email) &&
     isBoolean(value.pushAvailable) &&
     isBoolean(value.emailAvailable) &&
-    isNullable(isString)(value.unavailableReason)
+    isNullable(isString)(value.unavailableReason) &&
+    isBoolean(value.recordedOff) &&
+    isBoolean(value.alertOff) &&
+    isNumber(value.cameras) &&
+    isNumber(value.recordedOffCameras) &&
+    isNumber(value.alertOffCameras)
   );
 }
 
@@ -1241,7 +1255,9 @@ export function isEventHit(value: unknown): value is EventHit {
     isRecord(value) &&
     isBoxEvent(value.event) &&
     isEventDetails(value.details) &&
-    isOneOf(FOOTAGE_STATES, value.footage)
+    isOneOf(FOOTAGE_STATES, value.footage) &&
+    (value.preRollMs === undefined || isNumber(value.preRollMs)) &&
+    (value.postRollMs === undefined || isNumber(value.postRollMs))
   );
 }
 

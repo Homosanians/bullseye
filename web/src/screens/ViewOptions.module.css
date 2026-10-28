@@ -64,28 +64,42 @@
   font-size: var(--font-size-md);
   font-weight: var(--font-weight-bold);
 }
-
-.optionsBody {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  min-width: 0;
-}
-
-.optionsRow {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-width: 0;
-}
-
-.optionsRowLabel {
-  font-size: var(--font-size-sm);
-  color: var(--color-text-secondary);
-}
-
 .optionsNote {
   margin: 0;
   font-size: var(--font-size-sm);
   color: var(--color-text-tertiary-small);
+}
+
+/*
+ * Columns in the popover: seven choices across the panel, each as wide as its words ("Auto (3)"
+ * is wider than a digit), sharing what is left. Two classes, to beat the track's own padding.
+ */
+.columns.columns {
+  display: flex;
+}
+
+.columns.columns > label {
+  flex: 1 1 auto;
+  padding: 0 var(--space-2);
+}
+
+/* Columns in the sheet: one choice per row, each the height of a finger. */
+.choiceList {
+  display: flex;
+  flex-direction: column;
+}
+
+.choiceList .choiceListItem {
+  height: auto;
+  min-height: var(--size-touch);
+  color: var(--color-text-primary);
+}
+
+/* A number this screen cannot show: off, in the disabled text colour (Choice.module.css). */
+.choiceList .choiceListItem:has(input:disabled) {
+  color: var(--color-text-placeholder);
+}
+
+.optionsLink {
+  font-size: inherit;
 }

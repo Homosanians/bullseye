@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Notifications;
 using Bullseye.Control.Host.Store;
 using Microsoft.Extensions.DependencyInjection;
@@ -11,7 +12,12 @@ namespace Bullseye.Tests.Unit.ControlHost;
 public sealed class NotificationsApiTests
 {
     private static readonly string[] CameraRows = ["camera_offline", "camera_online"];
-    private static readonly string[] AllRows = ["camera_offline", "camera_online", "recorder_unreachable", "storage_problem"];
+    private static readonly string[] EventRows =
+    [
+        "onvif_profile_t.motion", "onvif_profile_t.tamper", "onvif_profile_t.audio_alarm", "onvif_profile_t.io_input",
+        "onvif_profile_m.person", "onvif_profile_m.vehicle", "onvif_profile_m.face", "onvif_profile_m.plate", "onvif_profile_m.line_cross", "onvif_profile_m.intrusion",
+    ];
+    private static readonly string[] AllRows = ["camera_offline", "camera_online", "recorder_unreachable", "storage_problem", .. EventRows];
     private static readonly string[] Gate = ["gate"];
     private static readonly string[] Nowhere = ["nowhere"];
     private static readonly string[] Yard = ["yard"];
@@ -91,17 +97,195 @@ public sealed class NotificationsApiTests
         (_, JsonElement admins) = await UsersApiTests.ReadAsync(await host.Client.GetAsync("api/v1/notifications/rules"));
 
         // The ruling on Q3 and Q20: the recorder not answering is listed for everyone, off by default; storage is for admins.
-        Assert.Equal([.. CameraRows, "recorder_unreachable"], Triggers(hers));
-        Assert.Equal(["cameras", "cameras", "system"], hers.GetProperty("rules").EnumerateArray().Select(row => row.GetProperty("group").GetString()));
+        Assert.Equal([.. CameraRows, "recorder_unreachable", .. EventRows], Triggers(hers));
+        Assert.Equal(["cameras", "cameras", "system", .. EventGroups], hers.GetProperty("rules").EnumerateArray().Select(row => row.GetProperty("group").GetString()));
         Assert.False(Row(hers, "recorder_unreachable").GetProperty("push").GetBoolean());
         Assert.False(Row(hers, "recorder_unreachable").GetProperty("email").GetBoolean());
         Assert.Equal(AllRows, Triggers(admins));
-        Assert.Equal(["cameras", "cameras", "system", "system"], admins.GetProperty("rules").EnumerateArray().Select(row => row.GetProperty("group").GetString()));
+        Assert.Equal(["cameras", "cameras", "system", "system", .. EventGroups], admins.GetProperty("rules").EnumerateArray().Select(row => row.GetProperty("group").GetString()));
 
-        // Her matrix is the default one: push for a camera offline, nothing else.
+        // Her matrix is the default one: push for a camera offline, the camera-event defaults of D26, nothing by e-mail.
         Assert.True(Row(hers, "camera_offline").GetProperty("push").GetBoolean());
         Assert.False(Row(hers, "camera_offline").GetProperty("email").GetBoolean());
         Assert.False(Row(hers, "camera_online").GetProperty("push").GetBoolean());
+    }
+
+    private static readonly string[] EventGroups = [.. EventRows.Select(row => row[..row.IndexOf('.', StringComparison.Ordinal)])];
+
+    [Fact]
+    public async Task The_rules_list_the_camera_event_rows_in_their_two_groups_in_the_documented_order()
+    {
+        await using ControlHostFixture host = await HostAsync();
+
+        (_, JsonElement admins) = await UsersApiTests.ReadAsync(await host.Client.GetAsync("api/v1/notifications/rules"));
+
+        string[] events = [.. Triggers(admins).Where(trigger => trigger.Contains('.', StringComparison.Ordinal))];
+        Assert.Equal(EventRows, events);
+        Assert.Equal(4, EventGroups.Count(group => group == "onvif_profile_t"));
+        Assert.Equal(6, EventGroups.Count(group => group == "onvif_profile_m"));
+        Assert.Equal("onvif_profile_t", Row(admins, "onvif_profile_t.motion").GetProperty("group").GetString());
+        Assert.Equal("onvif_profile_m", Row(admins, "onvif_profile_m.person").GetProperty("group").GetString());
+        Assert.False(Row(admins, "onvif_profile_t.motion").GetProperty("push").GetBoolean());
+        Assert.True(Row(admins, "onvif_profile_t.tamper").GetProperty("push").GetBoolean());
+        Assert.True(Row(admins, "onvif_profile_m.intrusion").GetProperty("push").GetBoolean());
+    }
+
+    [Fact]
+    public async Task A_camera_event_row_says_when_its_type_is_switched_off_for_recording()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        Assert.True(host.Services.GetRequiredService<SettingsStore>().SaveGlobal(new SettingsLayer
+        {
+            EventRecording = new Dictionary<string, bool>(StringComparer.Ordinal) { ["events.record.onvif_profile_t.motion"] = false },
+        }).IsSaved);
+
+        (_, JsonElement admins) = await UsersApiTests.ReadAsync(await host.Client.GetAsync("api/v1/notifications/rules"));
+
+        Assert.True(Row(admins, "onvif_profile_t.motion").GetProperty("recordedOff").GetBoolean());
+        Assert.True(Row(admins, "onvif_profile_t.io_input").GetProperty("recordedOff").GetBoolean());
+        string[] others = [.. Triggers(admins).Where(trigger => trigger is not "onvif_profile_t.motion" and not "onvif_profile_t.io_input")];
+        Assert.All(others, trigger => Assert.False(Row(admins, trigger).GetProperty("recordedOff").GetBoolean()));
+    }
+
+    [Fact]
+    public async Task A_detected_type_that_is_an_alert_on_no_camera_is_not_an_alert_on_all_of_them()
+    {
+        await using ControlHostFixture host = await HostAsync();
+
+        (_, JsonElement admins) = await UsersApiTests.ReadAsync(await host.Client.GetAsync("api/v1/notifications/rules"));
+
+        // By default only Profile M, the server's analytics and tamper alert: motion is detected on both cameras and alerts on none.
+        JsonElement motion = Row(admins, "onvif_profile_t.motion");
+        Assert.True(motion.GetProperty("alertOff").GetBoolean());
+        Assert.Equal(2, motion.GetProperty("cameras").GetInt32());
+        Assert.Equal(2, motion.GetProperty("alertOffCameras").GetInt32());
+        Assert.Equal(0, motion.GetProperty("recordedOffCameras").GetInt32());
+        // A type that is not detected says that instead, and a server row says neither and counts no camera.
+        JsonElement input = Row(admins, "onvif_profile_t.io_input");
+        Assert.True(input.GetProperty("recordedOff").GetBoolean());
+        Assert.False(input.GetProperty("alertOff").GetBoolean());
+        Assert.Equal(2, input.GetProperty("recordedOffCameras").GetInt32());
+        JsonElement offline = Row(admins, "camera_offline");
+        Assert.False(offline.GetProperty("alertOff").GetBoolean());
+        Assert.Equal(0, offline.GetProperty("cameras").GetInt32());
+    }
+
+    [Fact]
+    public async Task A_camera_that_makes_a_type_an_alert_leaves_it_not_an_alert_on_the_others_only()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        Assert.True(host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer
+        {
+            CountedEvents = [new CountedEvent(EventSource.OnvifProfileT, "motion")],
+            EventRecording = new Dictionary<string, bool>(StringComparer.Ordinal) { ["events.record.onvif_profile_t.io_input"] = true },
+        }).IsSaved);
+
+        (_, JsonElement admins) = await UsersApiTests.ReadAsync(await host.Client.GetAsync("api/v1/notifications/rules"));
+
+        // Motion alerts on the gate, so the row can notify: it is not an alert on 1 of 2 cameras, not on all of them.
+        JsonElement motion = Row(admins, "onvif_profile_t.motion");
+        Assert.False(motion.GetProperty("alertOff").GetBoolean());
+        Assert.Equal(1, motion.GetProperty("alertOffCameras").GetInt32());
+        Assert.Equal(2, motion.GetProperty("cameras").GetInt32());
+        // The gate detects its input signal; the yard follows the global default, off.
+        JsonElement input = Row(admins, "onvif_profile_t.io_input");
+        Assert.False(input.GetProperty("recordedOff").GetBoolean());
+        Assert.Equal(1, input.GetProperty("recordedOffCameras").GetInt32());
+        Assert.Equal(1, input.GetProperty("alertOffCameras").GetInt32());
+    }
+
+    [Fact]
+    public async Task A_type_that_alerts_on_every_camera_is_off_on_none_of_them()
+    {
+        await using ControlHostFixture host = await HostAsync();
+
+        (_, JsonElement admins) = await UsersApiTests.ReadAsync(await host.Client.GetAsync("api/v1/notifications/rules"));
+
+        JsonElement tamper = Row(admins, "onvif_profile_t.tamper");
+        Assert.False(tamper.GetProperty("recordedOff").GetBoolean());
+        Assert.False(tamper.GetProperty("alertOff").GetBoolean());
+        Assert.Equal(0, tamper.GetProperty("recordedOffCameras").GetInt32());
+        Assert.Equal(0, tamper.GetProperty("alertOffCameras").GetInt32());
+        Assert.Equal(2, tamper.GetProperty("cameras").GetInt32());
+    }
+
+    [Fact]
+    public async Task A_scoped_user_counts_only_the_cameras_they_may_see()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        Assert.True(host.Services.GetRequiredService<SettingsStore>().SaveCamera("yard", new SettingsLayer
+        {
+            CountedEvents = [new CountedEvent(EventSource.OnvifProfileT, "motion")],
+        }).IsSaved);
+        HttpClient vera = await VeraAsync(host, Gate);
+
+        (_, JsonElement rules) = await UsersApiTests.ReadAsync(await vera.GetAsync("api/v1/notifications/rules"));
+
+        // Vera sees only the gate, where motion is not an alert; the yard, where it is, is not hers to count.
+        JsonElement motion = Row(rules, "onvif_profile_t.motion");
+        Assert.True(motion.GetProperty("alertOff").GetBoolean());
+        Assert.Equal(1, motion.GetProperty("cameras").GetInt32());
+    }
+
+    [Fact]
+    public async Task The_input_row_is_switched_off_for_recording_by_default_until_the_global_layer_switches_it_on()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        (_, JsonElement before) = await UsersApiTests.ReadAsync(await host.Client.GetAsync("api/v1/notifications/rules"));
+        Assert.True(host.Services.GetRequiredService<SettingsStore>().SaveGlobal(new SettingsLayer
+        {
+            EventRecording = new Dictionary<string, bool>(StringComparer.Ordinal) { ["events.record.onvif_profile_t.io_input"] = true },
+        }).IsSaved);
+
+        (_, JsonElement after) = await UsersApiTests.ReadAsync(await host.Client.GetAsync("api/v1/notifications/rules"));
+
+        Assert.True(Row(before, "onvif_profile_t.io_input").GetProperty("recordedOff").GetBoolean());
+        Assert.False(Row(after, "onvif_profile_t.io_input").GetProperty("recordedOff").GetBoolean());
+    }
+
+    [Fact]
+    public async Task A_non_admin_gets_the_camera_and_camera_event_rows_and_not_the_system_rows()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        HttpClient vera = await VeraAsync(host);
+
+        (_, JsonElement hers) = await UsersApiTests.ReadAsync(await vera.GetAsync("api/v1/notifications/rules"));
+
+        Assert.Subset(Triggers(hers).ToHashSet(), EventRows.ToHashSet());
+        Assert.DoesNotContain("storage_problem", Triggers(hers));
+        Assert.True(Row(hers, "onvif_profile_m.person").GetProperty("push").GetBoolean());
+        Assert.False(Row(hers, "onvif_profile_t.motion").GetProperty("push").GetBoolean());
+    }
+
+    [Fact]
+    public async Task A_user_with_rules_saved_before_this_task_gets_the_defaults_for_the_new_rows()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        // Rules saved by Task 15: one changed row, stored as text, and none for any camera event.
+        await PutRulesAsync(host.Client, new[] { new { trigger = "camera_online", push = false, email = false } });
+
+        (_, JsonElement admins) = await UsersApiTests.ReadAsync(await host.Client.GetAsync("api/v1/notifications/rules"));
+
+        Assert.False(Row(admins, "camera_online").GetProperty("push").GetBoolean());
+        Assert.Equal(AllRows, Triggers(admins));
+        Assert.True(Row(admins, "onvif_profile_t.tamper").GetProperty("push").GetBoolean());
+        Assert.False(Row(admins, "onvif_profile_t.audio_alarm").GetProperty("push").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Saving_a_row_that_is_not_a_trigger_is_422()
+    {
+        await using ControlHostFixture host = await HostAsync();
+
+        (HttpStatusCode vendor, _) = await PutRulesAsync(host.Client, new[] { new { trigger = "onvif_profile_t.vendor.RuleEngine/CellMotion", push = true, email = false } });
+        (HttpStatusCode pooled, _) = await PutRulesAsync(host.Client, new[] { new { trigger = "person", push = true, email = false } });
+        (HttpStatusCode wrongSource, _) = await PutRulesAsync(host.Client, new[] { new { trigger = "onvif_profile_t.person", push = true, email = false } });
+        (HttpStatusCode good, _) = await PutRulesAsync(host.Client, new[] { new { trigger = "onvif_profile_t.motion", push = true, email = false } });
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, vendor);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, pooled);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, wrongSource);
+        Assert.Equal(HttpStatusCode.OK, good);
     }
 
     [Fact]
@@ -260,7 +444,7 @@ public sealed class NotificationsApiTests
         (_, JsonElement none) = await UsersApiTests.ReadAsync(await host.Client.PostAsJsonAsync("api/v1/notifications/test", new { channel = "email" }));
         Assert.Equal(0, none.GetProperty("sent").GetInt32());
         Assert.Equal(0, none.GetProperty("failed").GetInt32());
-        Assert.Equal("E-mail is not set up on this box.", none.GetProperty("problem").GetString());
+        Assert.Equal("E-mail is not set up on this server.", none.GetProperty("problem").GetString());
 
         // Push is, and fails.
         (_, JsonElement failed) = await UsersApiTests.ReadAsync(await host.Client.PostAsJsonAsync("api/v1/notifications/test", new { channel = "push" }));

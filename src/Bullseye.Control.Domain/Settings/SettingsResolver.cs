@@ -95,6 +95,7 @@ public static class SettingsResolver
             PtzInvertTilt = pass.Value(SettingCatalog.PtzInvertTilt, layer => layer.PtzInvertTilt, defaults.PtzInvertTilt),
             PtzPad = pass.Value(SettingCatalog.PtzPad, layer => layer.PtzPad, defaults.PtzPad),
             PtzButtonSpeed = pass.Value(SettingCatalog.PtzButtonSpeed, layer => layer.PtzButtonSpeed, defaults.PtzButtonSpeed),
+            PtzMoveMode = pass.Value(SettingCatalog.PtzMoveMode, layer => layer.PtzMoveMode, defaults.PtzMoveMode),
             Timestamps = pass.Value(SettingCatalog.Timestamps, layer => layer.Timestamps, defaults.Timestamps),
             OfflineAfter = pass.Value(SettingCatalog.OfflineAfter, layer => layer.OfflineAfter, defaults.OfflineAfter),
             PublicUrl = PublicUrlOf(pass.Reference(SettingCatalog.PublicUrl, layer => layer.PublicUrl, null)) ?? defaults.PublicUrl,
@@ -105,6 +106,7 @@ public static class SettingsResolver
             TimeZone = SettingTimeZones.Find(pass.Reference(SettingCatalog.TimeZone, layer => layer.TimeZone, null)) ?? defaults.TimeZone,
             TimeClockFormat = pass.Value(SettingCatalog.TimeClockFormat, layer => layer.TimeClockFormat, defaults.TimeClockFormat),
             TimeDateFormat = pass.Value(SettingCatalog.TimeDateFormat, layer => layer.TimeDateFormat, defaults.TimeDateFormat),
+            EventRecording = pass.Entries(SettingCatalog.EventRecord, layer => layer.EventRecording, defaults.EventRecording),
         };
 
         return new ResolvedSettings(settings, pass.Sources.AsReadOnly());
@@ -161,6 +163,41 @@ public static class SettingsResolver
 
             Sources[info.Path] = new SettingSource(SettingLayer.Default, info.Path);
             return fallback;
+        }
+
+        /// <summary>
+        /// A family of settings with a path per entry (<see cref="EventRecordPaths"/>): each entry is resolved on its own, the latest
+        /// layer that sets it winning, and has a source of its own. A path that is not one of the family's is left out.
+        /// </summary>
+        public Dictionary<string, bool> Entries(SettingInfo info, Func<SettingsLayer, IReadOnlyDictionary<string, bool>?> read, IReadOnlyDictionary<string, bool> fallback)
+        {
+            var resolved = new Dictionary<string, bool>(StringComparer.Ordinal);
+            foreach ((string path, bool on) in fallback)
+            {
+                resolved[path] = on;
+                Sources[path] = new SettingSource(SettingLayer.Default, path);
+            }
+
+            // Earliest first, so that a later layer's entry replaces an earlier one's.
+            for (int i = _layers.Length - 1; i >= 0; i--)
+            {
+                (SettingLayer level, SettingsLayer? values) = _layers[i];
+                if (values is null || !info.AllowedAt(level) || read(values) is not { } entries)
+                {
+                    continue;
+                }
+
+                foreach ((string path, bool on) in entries)
+                {
+                    if (EventRecordPaths.IsValid(path))
+                    {
+                        resolved[path] = on;
+                        Sources[path] = new SettingSource(level, path);
+                    }
+                }
+            }
+
+            return resolved;
         }
 
         public T? Reference<T>(SettingInfo info, Func<SettingsLayer, T?> read, T? fallback)

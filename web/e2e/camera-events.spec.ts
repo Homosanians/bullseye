@@ -26,12 +26,12 @@ async function sayAudioAlarm(page: Page) {
   });
 }
 
-test('the scroller of Gate shows a person and a tamper mark, and the legend hides a source', async ({
+test('the scroller of Gate shows a person and a tamper mark, and the legend hides a kind', async ({
   page,
 }) => {
   await page.goto('./#/live/gate');
-  const person = page.getByRole('button', { name: /^Person, Camera analytics,/ });
-  const tamper = page.getByRole('button', { name: /^Tamper, Camera alarms,/ });
+  const person = page.getByRole('button', { name: /^Person, Camera,/ });
+  const tamper = page.getByRole('button', { name: /^Tamper, Camera,/ });
   await expect(person).toBeVisible();
   await expect(tamper).toBeVisible();
   await fontsReady(page);
@@ -43,22 +43,23 @@ test('the scroller of Gate shows a person and a tamper mark, and the legend hide
   // A mark says what it is; an event with no end is happening now.
   await tamper.click();
   const dialog = page.getByRole('dialog', { name: 'Camera event' });
-  await expect(dialog.getByText('Happening now')).toBeVisible();
-  await expect(dialog.getByText('Camera alarms')).toBeVisible();
+  await expect(dialog.getByText('Ongoing')).toBeVisible();
   await expect(dialog.getByText('Tamper')).toBeVisible();
   await dialog.getByRole('button', { name: 'Play from here' }).click();
   await expect(dialog).toHaveCount(0);
 
-  // The legend: hide Camera analytics and the person mark goes, the alarms stay.
+  // The legend: one group, Camera, saying how its two sources are drawn; hide Person and its
+  // mark goes, the alarms stay.
   await page.getByRole('button', { name: 'Event marks' }).click();
   const legend = page.getByRole('dialog', { name: 'Event marks' });
-  await legend.getByRole('checkbox', { name: 'Show Camera analytics' }).uncheck();
-  await expect(page.getByRole('button', { name: /^Person, Camera analytics,/ })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /^Tamper, Camera alarms,/ })).toBeVisible();
+  await expect(legend.getByText('Filled: analytics')).toBeVisible();
+  await legend.getByRole('checkbox', { name: 'Person', exact: true }).uncheck();
+  await expect(page.getByRole('button', { name: /^Person, Camera,/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Tamper, Camera,/ })).toBeVisible();
   // The button says that something is hidden, in a number.
   await expect(page.getByRole('button', { name: 'Event marks, 1 hidden' })).toBeVisible();
-  await legend.getByRole('checkbox', { name: 'Show Camera analytics' }).check();
-  await expect(page.getByRole('button', { name: /^Person, Camera analytics,/ })).toBeVisible();
+  await legend.getByRole('checkbox', { name: 'Person', exact: true }).check();
+  await expect(page.getByRole('button', { name: /^Person, Camera,/ })).toBeVisible();
 });
 
 test('Play from here plays each event from five seconds before it, wherever its popover opens', async ({
@@ -67,7 +68,7 @@ test('Play from here plays each event from five seconds before it, wherever its 
   // A press on the popover's button reached the scale behind it through the portal, and played
   // the time under the button: a quarter of an hour early for a popover below its mark.
   const atOf = () => Number(new URL(page.url()).hash.split('at=')[1]);
-  for (const name of [/^Motion, Camera alarms,/, /^Person, Camera analytics,/, /^Tamper,/]) {
+  for (const name of [/^Motion, Camera,/, /^Person, Camera,/, /^Tamper,/]) {
     await page.goto('./#/live/gate');
     const mark = page.getByRole('button', { name });
     await mark.click();
@@ -81,10 +82,10 @@ test('Play from here plays each event from five seconds before it, wherever its 
 
 test('an event said over the events socket adds a mark without a reload', async ({ page }) => {
   await page.goto('./#/live/gate');
-  await expect(page.getByRole('button', { name: /^Person, Camera analytics,/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Person, Camera,/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /^Audio alarm,/ })).toHaveCount(0);
   await sayAudioAlarm(page);
-  await expect(page.getByRole('button', { name: /^Audio alarm, Camera alarms,/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Audio alarm, Camera,/ })).toBeVisible();
 });
 
 test('the marks keep their 44 px targets and the page does not scroll sideways at 360 px', async ({
@@ -101,9 +102,7 @@ test('the marks keep their 44 px targets and the page does not scroll sideways a
     expect(box.width).toBeGreaterThanOrEqual(43.5);
     expect(box.height).toBeGreaterThanOrEqual(43.5);
   }
-  await expect(
-    page.getByRole('button', { name: /^2 events: 1 Camera alarms \(Motion\)/ }),
-  ).toBeVisible();
+  await expect(page.getByRole('button', { name: /^2 events: Motion/ })).toBeVisible();
   await expectNoSidewaysScroll(page, '#/live/gate');
 
   // The legend is a sheet on the phone, inside the screen.
@@ -115,7 +114,7 @@ test('the marks keep their 44 px targets and the page does not scroll sideways a
   expect(sheetBox.x + sheetBox.width).toBeLessThanOrEqual(360.5);
 });
 
-test('the Events tab filters by source and kind, in the address', async ({ page }) => {
+test('the Events tab filters by group and kind, in the address', async ({ page }) => {
   await page.goto('./#/logs');
   const table = page.getByRole('table', { name: 'Events' });
   await expect(table).toBeVisible();
@@ -129,28 +128,35 @@ test('the Events tab filters by source and kind, in the address', async ({ page 
   ]);
   const all = await table.locator('tbody tr').count();
 
-  await page.getByRole('checkbox', { name: /^Camera analytics \(/ }).check();
-  await expect(page).toHaveURL(/#\/logs\?source=onvif_profile_m$/);
-  await expect(table.locator('tbody tr')).toHaveCount(2);
+  // The Event type tree of Search: the camera's status reports are a group of their own.
+  const tree = page.getByRole('group', { name: 'Event type' });
+  const status = tree.getByRole('checkbox', { name: /^Camera status \(/ });
+  await status.check();
+  await expect(page).toHaveURL(/#\/logs\?group=camera-status$/);
+  await expect(table.locator('tbody tr')).toHaveCount(4);
   for (const row of await table.locator('tbody tr').all()) {
-    await expect(row.getByRole('cell', { name: 'Camera analytics' })).toBeVisible();
+    await expect(row.getByRole('cell', { name: 'Camera status', exact: true })).toBeVisible();
   }
 
-  await page.getByRole('checkbox', { name: /^Person \(/ }).check();
+  // Cleared, then one kind of it.
+  await status.uncheck();
+  await tree.getByRole('button', { name: 'Unfold Camera status' }).click();
+  await tree.getByRole('checkbox', { name: /^Restart \(/ }).check();
   await expect(table.locator('tbody tr')).toHaveCount(1);
-  await expect(page).toHaveURL(/#\/logs\?source=onvif_profile_m&kind=onvif_profile_m\.person$/);
+  await expect(page).toHaveURL(
+    /#\/logs\?kind=onvif_profile_t\.vendor\.Monitoring%2FOperatingTime%2FLastReboot$/,
+  );
 
   await page.getByRole('button', { name: 'Clear filters' }).click();
   await expect(table.locator('tbody tr')).toHaveCount(all);
 });
 
-test('plain motion is off in the matrix until it is turned on, under the camera alarms', async ({
+test('plain motion is off in the matrix until it is turned on, under Camera alarms', async ({
   page,
 }) => {
   await page.goto('./#/settings/notifications');
-  await expect(page.getByRole('heading', { name: 'Camera alarms' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Camera analytics' })).toBeVisible();
-  await expect(page.getByText("From the camera's basic alarms")).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Camera alarms', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Server', exact: true })).toBeVisible();
   await expect(page.getByText('Off by default: motion is frequent.')).toBeVisible();
   const motion = page.getByRole('button', { name: 'E-mail for Motion' });
   await expect(motion).toHaveAttribute('aria-pressed', 'false');

@@ -23,3 +23,12 @@ export const BALANCE_INFO =
 
 export const AGE_LIMIT_INFO =
   'Footage older than this is deleted even when there is room for it. For privacy rules that limit how long recordings may be kept. Off, only the space decides.';
+
+/** The server's bounds for the log rows (`SettingLimits` in the settings validator). */
+export const EVENT_LOG_MIN_DAYS = 7;
+export const AUDIT_LOG_MIN_DAYS = 30;
+export const LOG_MAX_DAYS = 3650;
+
+export const EVENT_LOG_DAYS_INFO = `Events older than this many days are deleted from the event log. ${EVENT_LOG_MIN_DAYS} to ${LOG_MAX_DAYS} days.`;
+
+export const AUDIT_LOG_DAYS_INFO = `Entries older than this many days are deleted from the audit log, the record of who did what. ${AUDIT_LOG_MIN_DAYS} to ${LOG_MAX_DAYS} days.`;

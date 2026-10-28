@@ -58,8 +58,10 @@ export interface ProblemDetails {
   changed?: boolean;
   /** Extension member of `PROBLEM_CAMERA_NO_STREAM` and `PROBLEM_CAMERA_LOGIN_IN_ADDRESS`: each profile left out, and why. */
   profiles?: ProblemProfile[];
-  /** Extension member of `PROBLEM_PTZ_BUSY`: who holds the camera's PTZ, `person`, `rule` or `system`. */
+  /** Extension member of `PROBLEM_PTZ_BUSY`: who holds the camera's PTZ, `person`, `rule`, `test` (a PTZ test), `action` (another action of the box) or `system`. */
   heldBy?: string;
+  /** Extension member of `PROBLEM_PTZ_BUSY`: true when the holder is the same user (in another tab, or their own test). */
+  sameUser?: boolean;
   /** Extension member of `PROBLEM_PTZ_BUSY`: the longest to wait, in seconds. */
   retryAfterSeconds?: number;
   /** Extension member of `PROBLEM_PTZ_PRESET_IN_USE`: what uses the preset. */
@@ -188,9 +190,13 @@ export const PROBLEM_TOO_MANY_CHANGES = 'urn:bullseye:problem:too-many-changes';
 export const PROBLEM_STREAM_BUSY = 'urn:bullseye:problem:stream-busy';
 /**
  * 409: someone else, or a rule of higher priority, has this camera's PTZ now (the PTZ lock), or another PTZ
- * action runs on it. `heldBy` is `person`, `rule` or `system`; `retryAfterSeconds` is the longest to wait.
+ * action runs on it. `heldBy` is `person`, `rule`, `test`, `action` or `system`; `retryAfterSeconds` is the longest to wait.
  */
 export const PROBLEM_PTZ_BUSY = 'urn:bullseye:problem:ptz-busy';
+/** 409: a PTZ action that a stop or a newer action of the same person took over before it finished (an action route answers it as 200 `superseded`). */
+export const PROBLEM_PTZ_STOPPED = 'urn:bullseye:problem:ptz-stopped';
+/** 503: the camera's PTZ loop is being made again; try again in a moment. */
+export const PROBLEM_PTZ_UNAVAILABLE = 'urn:bullseye:problem:ptz-unavailable';
 /** 422: the camera has no PTZ, or does not do what was asked (remove a preset, go home, take a position). The words say which. */
 export const PROBLEM_PTZ_UNSUPPORTED = 'urn:bullseye:problem:ptz-unsupported';
 /** 422: the camera cannot be asked to save a preset: its PTZ test has not passed that, or it refused. The words say which. */
@@ -616,6 +622,8 @@ export interface PtzCapabilities {
   offer: PtzOffer;
   node: PtzNode | null;
   home: PtzHome;
+  /** The move modes the camera supports for click to move (`ptz.move_mode`): `generic`, `fov`, `absolute`; `auto` always. Older boxes leave it out. */
+  moveModes?: string[];
 }
 
 /** The self-test's result: the capabilities now, and notes for the person (a test preset left behind, a camera that could not be put back). */
@@ -928,7 +936,11 @@ export type SettingData = SettingScalar | SettingItem[];
  *   is what is inherited, which is null for an optional setting that nothing sets.
  */
 export interface SettingValue {
-  /** The setting's path in the catalog, such as `retention.total_days`. */
+  /**
+   * The setting's path in the catalog, such as `retention.total_days`, or a path of the
+   * event-recording family, `events.record.<source>.<kind>`: one per camera event kind the server
+   * lists (the kinds the camera has sent, and any kind a layer switches on or off).
+   */
   path: string;
   value: SettingData | null;
   source: SettingSource;
@@ -1005,6 +1017,8 @@ export const ALERT_KINDS = [
   'camera-clock-drift',
   'camera-clock-refused',
   'camera-events-failing',
+  'camera-offline',
+  'camera-reconnecting',
   'disk-too-slow',
   'storage-failing',
   'stream-stopped',
@@ -1020,6 +1034,7 @@ export const ALERT_KINDS = [
   'configuration-not-saved',
   'write-queue-budget-too-small',
   'index-incomplete',
+  'analysis-feed-unavailable',
   'retention-short-history',
   'camera-clock-rate-corrected',
   'mail-failing',
@@ -1239,9 +1254,17 @@ export interface EventQuery {
   before?: string;
   limit?: number;
 }
+/**
+ * An alarm is something happening in the scene or to the camera's integrity (motion, tamper, a
+ * line crossed, an input); a status report is monitoring telemetry (processor load, a restart, a
+ * clock sync). The server's own events are status. The server decides (`EventClasses`).
+ */
+export const EVENT_CLASSES = ['alarm', 'status'] as const;
+export type EventClass = (typeof EVENT_CLASSES)[number];
 export interface EventKind {
   source: string;
   kind: string;
+  class: EventClass;
 }
 
 export const AUDIT_ACTIONS = [
@@ -1252,6 +1275,7 @@ export const AUDIT_ACTIONS = [
   'live_viewed',
   'playback_viewed',
   'case_downloaded',
+  'clip_downloaded',
   'share_created',
   'share_revoked',
   'share_opened',
@@ -1307,6 +1331,16 @@ export interface NotificationRule {
   emailAvailable: boolean;
   /** Says in plain words why a channel is unavailable. */
   unavailableReason: string | null;
+  /** True for a camera-event row whose type no camera the user may see detects: it makes no event, so it cannot notify. */
+  recordedOff: boolean;
+  /** True for a camera-event row whose type is detected but not an Alert (`events.counted`) on every camera the user may see: it never notifies. False when `recordedOff` is. */
+  alertOff: boolean;
+  /** How many cameras the user may see (0 for a row that is not a camera event). */
+  cameras: number;
+  /** Of those, how many do not detect the type. */
+  recordedOffCameras: number;
+  /** Of those, how many detect the type but do not make it an Alert. */
+  alertOffCameras: number;
 }
 export interface NotificationRules {
   rules: NotificationRule[];
@@ -2101,6 +2135,9 @@ export interface EventHit {
   event: BoxEventModel;
   details: EventDetails;
   footage: FootageState;
+  /** The camera's effective pre-roll and post-roll in ms: the clip window round the event. Absent for no camera. */
+  preRollMs?: number;
+  postRollMs?: number;
 }
 export interface EventSearchResponse {
   items: EventHit[];
@@ -2300,6 +2337,8 @@ export const MEDIA_ROUTES = [
   // Phase 1b: the events socket, the case archive, and the shared case's footage and archive.
   'GET events/stream',
   'GET cases/{caseId}/download',
+  // The event player's Download: a span of footage as one MP4 (query `from`, `to`, optional `stream`).
+  'GET devices/{id}/clip',
   'GET shared/clips/{clipId}/recordings/{start}',
   'GET shared/download',
   // Phase 1c: a JPEG made from the keyframe at or before `at` (query `at` in ms, `stream`).

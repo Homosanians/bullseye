@@ -280,6 +280,50 @@ public sealed class PushChannelTests
         using JsonDocument json = JsonDocument.Parse(PushChannel.PayloadFor(NoticeOf()));
 
         Assert.Equal("No video since 08:00.", json.RootElement.GetProperty("body").GetString());
+        Assert.False(json.RootElement.TryGetProperty("image", out _), "A notice with no picture says nothing of one.");
+    }
+
+    [Fact]
+    public void A_notice_with_a_picture_carries_its_address_relative_to_the_app()
+    {
+        Notice notice = NoticeOf() with { Image = NoticeTexts.StillPath("gate", 1_792_836_002_000) };
+
+        using JsonDocument json = JsonDocument.Parse(PushChannel.PayloadFor(notice));
+
+        Assert.Equal("api/v1/devices/gate/footage/still?at=1792836002000&stream=sub", json.RootElement.GetProperty("image").GetString());
+        Assert.Equal("No video since 08:00.", json.RootElement.GetProperty("body").GetString());
+    }
+
+    [Fact]
+    public void A_long_body_with_a_picture_loses_the_picture_before_any_word_and_still_fits()
+    {
+        Notice notice = NoticeOf() with { Image = NoticeTexts.StillPath("gate", 1_792_836_002_000) };
+        string fits = new('B', 3000);
+        while (HasImage(PushChannel.PayloadFor(notice with { Body = fits + "B" })))
+        {
+            fits += "B";
+        }
+
+        // The longest body that fits with the picture keeps it; one more letter drops the picture and keeps every word.
+        using JsonDocument kept = JsonDocument.Parse(PushChannel.PayloadFor(notice with { Body = fits }));
+        Assert.True(kept.RootElement.TryGetProperty("image", out _));
+        byte[] longer = PushChannel.PayloadFor(notice with { Body = fits + "B" });
+        Assert.True(longer.Length <= WebPushCrypto.MaxPlaintextBytes);
+        using JsonDocument dropped = JsonDocument.Parse(longer);
+        Assert.False(dropped.RootElement.TryGetProperty("image", out _));
+        Assert.Equal(fits + "B", dropped.RootElement.GetProperty("body").GetString());
+
+        // Far too long: no picture, the body cut, and never over the limit.
+        byte[] cut = PushChannel.PayloadFor(notice with { Body = new string('B', 9000), Title = new string('T', 9000) });
+        Assert.True(cut.Length <= WebPushCrypto.MaxPlaintextBytes);
+        using JsonDocument last = JsonDocument.Parse(cut);
+        Assert.False(last.RootElement.TryGetProperty("image", out _));
+    }
+
+    private static bool HasImage(byte[] payload)
+    {
+        using JsonDocument json = JsonDocument.Parse(payload);
+        return json.RootElement.TryGetProperty("image", out _);
     }
 
     private sealed class FakePushSender : IPushSender

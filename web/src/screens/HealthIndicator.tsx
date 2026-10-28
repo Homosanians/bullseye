@@ -17,11 +17,24 @@ const TONE: Record<Health['status'], StatusTone> = {
 const gigabytes = (bytes: number) => `${Math.round(bytes / 1e9)} GB`;
 
 /** The words beside the dot: none when all is well, its short label for one problem, a count for more. */
-function shortReason(health: Health | null): string {
+function shortReason(health: Health | null, names: ReadonlyMap<string, string>): string {
   if (health === null) return 'unknown';
   // An info alert is worth knowing and is no problem: it is in the details and not in the top bar.
-  const [first, ...more] = health.alerts.filter((alert) => alert.severity !== 'info');
+  const problems = health.alerts.filter((alert) => alert.severity !== 'info');
+  const [first, ...more] = problems;
   if (first === undefined) return 'all good';
+  // A camera that stopped sending is named, or counted when they are many. Same words as the Devices page's states.
+  for (const [kind, word] of [
+    ['camera-offline', 'offline'],
+    ['camera-reconnecting', 'reconnecting'],
+  ] as const) {
+    const same = problems.filter((alert) => alert.kind === kind);
+    if (same.length === problems.length) {
+      const name = same.length === 1 && same[0]?.cameraId ? names.get(same[0].cameraId) : undefined;
+      if (name !== undefined) return `${name}: ${word}`;
+      return `${same.length} camera${same.length === 1 ? '' : 's'} ${word}`;
+    }
+  }
   return more.length === 0 ? healthLabel(first.kind) : `${more.length + 1} problems`;
 }
 
@@ -61,7 +74,13 @@ export function HealthIndicator({ pollMs = 15_000 }: { pollMs?: number }) {
   }, [api, pollMs]);
 
   // An alert names its camera by id; the details show the name the user gave it.
-  const needsNames = open && (health?.alerts.some((alert) => alert.cameraId !== null) ?? false);
+  // The top bar names a camera that dropped too, without the panel open.
+  const needsNames =
+    health?.alerts.some(
+      (alert) =>
+        alert.cameraId !== null &&
+        (open || alert.kind === 'camera-offline' || alert.kind === 'camera-reconnecting'),
+    ) ?? false;
   useEffect(() => {
     if (!needsNames) return;
     let current = true;
@@ -83,7 +102,7 @@ export function HealthIndicator({ pollMs = 15_000 }: { pollMs?: number }) {
   useDismiss(open, root, close);
 
   const storage = health?.storage ?? null;
-  const reason = shortReason(health);
+  const reason = shortReason(health, names);
   const quiet = health !== null && health.alerts.every((alert) => alert.severity === 'info');
   const tone = health === null ? 'warning' : TONE[health.status];
 
@@ -115,7 +134,7 @@ export function HealthIndicator({ pollMs = 15_000 }: { pollMs?: number }) {
       </button>
       {open && (
         <section id={panelId} aria-label="System health" className={styles.popup}>
-          {health === null && <p>The health of the box could not be read.</p>}
+          {health === null && <p>The health of the server could not be read.</p>}
           {health !== null && health.alerts.length === 0 && <p>Everything is working.</p>}
           {health !== null && health.alerts.length > 0 && (
             <ul className={styles.healthList}>

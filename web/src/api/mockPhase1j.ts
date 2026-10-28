@@ -270,7 +270,7 @@ export function createMockPhase1j(env: Phase1jEnv): Phase1j {
       const limit = request.shared
         ? sharedCount() >= LIVE_VIEWS_SHARED_MAX && {
             path: 'name',
-            message: `The box has ${LIVE_VIEWS_SHARED_MAX} shared views. Delete one first.`,
+            message: `The server has ${LIVE_VIEWS_SHARED_MAX} shared views. Delete one first.`,
           }
         : privateCount() >= LIVE_VIEWS_PRIVATE_MAX && {
             path: 'name',

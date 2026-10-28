@@ -1,12 +1,14 @@
 .tree {
   display: flex;
   flex-direction: column;
+  min-width: 0;
 }
 
 /* Rows 28 px apart (the list-row token); a child list indented by a checkbox and its gap. */
 .list {
   display: flex;
   flex-direction: column;
+  min-width: 0;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -15,12 +17,146 @@
 .list li {
   display: flex;
   flex-direction: column;
+  min-width: 0;
 }
 
-.list li > :first-child {
+/* The checkbox takes the row; a fold chevron, when there is one, sits at its right edge. */
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
   min-height: var(--size-list-row);
+}
+
+/* A long label ends in an ellipsis inside the column (its `title` holds it whole), never past it. */
+.box {
+  flex: 1;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.box > span {
+  min-width: 0;
+}
+
+.fold {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-check);
+  height: var(--size-check);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--color-text-tertiary);
+  cursor: pointer;
+}
+
+.fold:hover {
+  color: var(--color-text-primary);
+}
+
+@media (pointer: coarse) {
+  .fold {
+    width: var(--size-list-row);
+    height: var(--size-list-row);
+  }
+}
+
+.chevron {
+  transition: transform 120ms ease;
+}
+
+.chevronOpen {
+  transform: rotate(180deg);
 }
 
 .list .list {
   padding-left: calc(var(--size-check) + var(--space-2) + var(--space-1));
+}
+
+/* ---------- Columns: further boxes at the right of every row ---------- */
+
+/* The fold chevron keeps its place on every row, so the columns line up under their headers. */
+.foldSpace {
+  flex: none;
+  width: var(--size-check);
+}
+
+@media (pointer: coarse) {
+  .foldSpace {
+    width: var(--size-list-row);
+  }
+}
+
+.head {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-1);
+  padding-bottom: var(--space-1);
+  color: var(--color-text-tertiary-small);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}
+
+.headMain {
+  flex: 1;
+  min-width: 0;
+}
+
+.headLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  white-space: nowrap;
+}
+
+/* A column's box on the tree's own row size: dense with a mouse, 44 px on touch (the token grows). */
+.cell {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  width: var(--size-list-row);
+}
+
+.cellBox {
+  justify-content: center;
+  gap: 0;
+  width: var(--size-list-row);
+  min-height: var(--size-list-row);
+}
+
+/* A header wider than its column spills evenly over both sides, centred on the boxes. */
+.head .cell {
+  overflow: visible;
+}
+
+.cellBox > span:empty {
+  display: none;
+}
+
+/* Grouping and spacing: kinds of one group 4 px apart, the groups 20 px apart. */
+.grid > .list {
+  gap: var(--space-group);
+}
+
+.grid .list .list {
+  gap: var(--space-row);
+  margin-top: var(--space-row);
+}
+
+/* With columns, a long label wraps instead of ending in an ellipsis. */
+.gridRow .box {
+  white-space: normal;
+  height: auto;
+  min-height: var(--size-list-row);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chevron {
+    transition: none;
+  }
 }

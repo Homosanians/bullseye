@@ -16,6 +16,7 @@ using Bullseye.Control.Host.Network;
 using Bullseye.Control.Host.Notifications;
 using Bullseye.Control.Host.Ptz;
 using Bullseye.Control.Host.Search;
+using Bullseye.Control.Host.Stills;
 using Bullseye.Control.Host.Store;
 using Bullseye.Control.Host.Time;
 using Bullseye.Control.Onvif;
@@ -142,6 +143,28 @@ public static class ControlApp
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
         builder.Services.AddSingleton(services => new VideoMeasurements(services.GetRequiredService<Meter>()));
         builder.Services.AddSingleton(_ => new RecordingRelayLimit());
+        // Stills for search (Phase 1c Task 5): a picture of a recorded keyframe, made by a short ffmpeg run, kept in a capped folder.
+        builder.Services.AddSingleton(_ => new StillRelayLimit());
+        builder.Services.AddSingleton(services => new StillCache(
+            options.DataDirectory,
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
+        builder.Services.AddSingleton(services => new StillMeasurements(services.GetRequiredService<Meter>(), () => services.GetRequiredService<StillCache>().Bytes));
+        builder.Services.AddSingleton(services => new FfmpegStillEncoder(
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
+        builder.Services.AddSingleton<IStillEncoder>(services => services.GetRequiredService<FfmpegStillEncoder>());
+        builder.Services.AddSingleton(services => new StillService(
+            services.GetRequiredService<IMediaCore>(),
+            services.GetRequiredService<MediaTickets>(),
+            services.GetRequiredService<IStillEncoder>(),
+            services.GetRequiredService<StillCache>(),
+            services.GetRequiredService<StillMeasurements>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
+        // A camera event's notice asks whether its still can be made before it carries the picture's address.
+        builder.Services.AddSingleton<IStillReadiness>(services => services.GetRequiredService<StillService>());
+        builder.Services.AddHostedService<StillSweeper>();
         // What the open live sockets have done, and the box's own CPU, for the stats overlay (task 88).
         builder.Services.AddSingleton(services => new RelayRegistry(services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new CpuMeter(services.GetRequiredService<TimeProvider>()));
@@ -167,6 +190,7 @@ public static class ControlApp
             services.GetRequiredService<CameraClockWatch>(),
             services.GetRequiredService<CaseStore>(),
             services.GetRequiredService<CameraEventPaths>(),
+            services.GetRequiredService<CameraStates>(),
             services.GetRequiredService<MailFailureAlerts>()));
 
         // Cases (Phase 1b, Task 18): the cases and clips, and the reader that copies their segments into the archive.
@@ -275,8 +299,16 @@ public static class ControlApp
                 try
                 {
                     var client = new OnvifClient(http, target.DeviceService, clock, factory.CreateLogger<OnvifClient>());
+
+                    // The clock is read every time: a login signed with an old offset is refused once either clock was stepped.
                     await client.SyncClockAsync(token).ConfigureAwait(false);
                     client.SetCredentials(target.UserName, target.Password);
+                    if (target.Reuse is { } plan)
+                    {
+                        // Opened before (PTZ round 2): the service, the profile and the node are not asked again; the first command shows whether they hold.
+                        return new OpenedPtz(client.UsePtz(plan.Service, plan.ProfileToken, plan.Node), http) { Plan = plan };
+                    }
+
                     OnvifPtz? opened = await client.OpenPtzAsync(target.ProfileToken, token).ConfigureAwait(false);
                     if (opened is null)
                     {
@@ -284,7 +316,7 @@ public static class ControlApp
                         return null;
                     }
 
-                    return new OpenedPtz(opened, http);
+                    return new OpenedPtz(opened, http) { Plan = new PtzPlan(opened.Service, opened.ProfileToken, opened.Node) };
                 }
                 catch
                 {
@@ -333,6 +365,7 @@ public static class ControlApp
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
         builder.Services.AddSingleton(services => new EventStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new AuditStore(services.GetRequiredService<LogDatabase>()));
+        builder.Services.AddSingleton(services => new SeenKindStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
 
         // Search (Phase 1c, Task 2): it only reads. The footage state of a result is asked of the media core once per camera in 30 s.
         builder.Services.AddSingleton(services => new EventSearchStore(services.GetRequiredService<LogDatabase>()));
@@ -378,7 +411,9 @@ public static class ControlApp
             services.GetRequiredService<CameraEventOptions>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>(),
-            services.GetRequiredService<Meter>()));
+            services.GetRequiredService<Meter>(),
+            services.GetRequiredService<SettingsStore>(),
+            services.GetRequiredService<SeenKindStore>()));
         builder.Services.AddSingleton(services => new EventLogPurge(
             services.GetRequiredService<EventStore>(),
             services.GetRequiredService<SettingsStore>(),
@@ -395,6 +430,7 @@ public static class ControlApp
         // The notification core (Phase 1b, Task 15). The channels (e-mail, push) register themselves as INotificationChannel; the
         // dispatcher is started with the logs' services, after the audit writer and before the system event watch.
         builder.Services.AddSingleton(services => new NotificationStore(services.GetRequiredService<ControlDatabase>()));
+        builder.Services.AddSingleton(services => new LiveViewStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new PushSubscriptionStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new NotificationDispatcher(
             services.GetRequiredService<IEventBus>(),
@@ -406,7 +442,8 @@ public static class ControlApp
             services.GetServices<INotificationChannel>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>(),
-            services.GetRequiredService<Meter>()));
+            services.GetRequiredService<Meter>(),
+            services.GetRequiredService<IStillReadiness>()));
         builder.Services.AddHostedService<LogServices>();
 
         // Task 22: the network page. One named client for the connectivity check: 15 s to connect, 60 s a request, no redirect, no cookie.
@@ -513,6 +550,20 @@ public static class ControlApp
                             ["application/json"] = new() { Schema = await context.GetOrCreateSchemaAsync(body.Type, null, cancellation).ConfigureAwait(false) },
                         },
                     };
+                }
+
+                // A request header a route reads itself (the PTZ client of round 2), documented as an optional parameter.
+                foreach (OptionalHeaderMetadata header in context.Description.ActionDescriptor.EndpointMetadata.OfType<OptionalHeaderMetadata>())
+                {
+                    operation.Parameters ??= [];
+                    operation.Parameters.Add(new Microsoft.OpenApi.OpenApiParameter
+                    {
+                        Name = header.Name,
+                        In = Microsoft.OpenApi.ParameterLocation.Header,
+                        Required = false,
+                        Description = header.Description,
+                        Schema = new Microsoft.OpenApi.OpenApiSchema { Type = Microsoft.OpenApi.JsonSchemaType.String },
+                    });
                 }
             });
         });
@@ -621,6 +672,7 @@ public static class ControlApp
         NetworkApi.Map(api);
         SearchApi.Map(api);
         CasesApi.Map(api);
+        ClipApi.Map(api);
         TimeApi.Map(api);
 
         // Whatever under api/ matches no route is a problem in JSON, never the web app's page;
@@ -701,7 +753,7 @@ public static class ControlApp
         X509Certificate2 certificate = serving.Certificate;
         string thumbprint = certificate.Thumbprint;
         DateTime notAfter = certificate.NotAfter.ToUniversalTime();
-        ControlLog.Certificate(logger, thumbprint, serving.Supplied ? "from BULLSEYE_TLS_CERT" : $"made by the box, {TlsSetup.FileName} in the key directory", notAfter);
+        ControlLog.Certificate(logger, thumbprint, serving.Supplied ? "from BULLSEYE_TLS_CERT" : $"made by the server, {TlsSetup.FileName} in the key directory", notAfter);
         if (serving.Supplied && TlsSetup.NeedsRenewal(certificate, app.Services.GetRequiredService<TimeProvider>().GetUtcNow()))
         {
             ControlLog.CertificateEndsSoon(logger, thumbprint, notAfter);

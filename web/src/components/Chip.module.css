@@ -6,8 +6,16 @@
   padding: 0 var(--space-1) 0 var(--space-0-5);
   border-radius: var(--radius-control);
   background: var(--color-surface-chip);
+  max-width: 100%;
   color: var(--color-text-secondary);
   white-space: nowrap;
+}
+
+/* One line: a label longer than the room ends in an ellipsis, whole in its tooltip. */
+.label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Only the chip with an avatar was measured; without one the text gets the 4 px inset on both sides. */

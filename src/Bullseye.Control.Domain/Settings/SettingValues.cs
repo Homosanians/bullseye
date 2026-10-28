@@ -48,6 +48,24 @@ public enum EventSource
     ServerAnalytics,
 }
 
+/// <summary>The names events carry for each <see cref="EventSource"/>, as the settings write them.</summary>
+public static class EventSourceNames
+{
+    /// <summary>The source of a name events carry; false for one the counted list cannot name (<c>system</c>).</summary>
+    public static bool TryParse(string? name, out EventSource source)
+    {
+        (bool known, source) = name switch
+        {
+            "onvif_profile_t" => (true, EventSource.OnvifProfileT),
+            "onvif_profile_m" => (true, EventSource.OnvifProfileM),
+            "server_motion" => (true, EventSource.ServerMotion),
+            "server_analytics" => (true, EventSource.ServerAnalytics),
+            _ => (false, default),
+        };
+        return known;
+    }
+}
+
 /// <summary>
 /// One entry of the counted-events list: a source, and one kind from it or all of them.
 /// The list is a union: an event counts when any entry matches it, so an "any kind"
@@ -265,6 +283,25 @@ public enum PtzPad
 
     /// <summary>Up, down, left, right, zoom and home buttons.</summary>
     Buttons,
+}
+
+/// <summary>
+/// How a click on the picture (click to move) and a tap of a pad button move a PTZ camera (PTZ round 2, as another recorder has them). The joystick and a held
+/// button are always a continuous move in the generic velocity space; these are for moves by an amount, which autotracking will use too.
+/// </summary>
+public enum PtzMoveMode
+{
+    /// <summary>The best the camera has: a move by a share of the view where it has the field-of-view space, else a relative move, else a short velocity move.</summary>
+    Auto,
+
+    /// <summary>A short continuous move in the generic velocity space, towards the point, for a time that grows with the distance.</summary>
+    Generic,
+
+    /// <summary>A relative move in the field-of-view space (a share of the picture). Refused by a camera that has none.</summary>
+    Fov,
+
+    /// <summary>An absolute move to the position worked out from where the camera points now. Needs a camera that reports its position and takes absolute moves.</summary>
+    Absolute,
 }
 
 /// <summary>How a picture fills a tile whose shape differs from the picture's (Task 63).</summary>

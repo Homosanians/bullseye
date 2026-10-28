@@ -339,6 +339,43 @@
   color: var(--color-accent);
 }
 
+.ptzPresetsButton:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* Click to move (PTZ round 2): a ring where the picture was clicked, for a moment. Above the picture, below the controls; never takes the pointer. */
+.ptzTarget {
+  position: absolute;
+  z-index: 2;
+  width: 44px;
+  height: 44px;
+  margin: -22px 0 0 -22px;
+  border: 2px solid var(--color-accent);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-surface-inverse) 60%, transparent);
+  pointer-events: none;
+  animation: ptz-target 900ms ease-out forwards;
+}
+
+@keyframes ptz-target {
+  from {
+    opacity: 1;
+    transform: scale(1.4);
+  }
+
+  to {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ptzTarget {
+    animation: none;
+  }
+}
+
 /* ---------- the presets ---------- */
 
 .ptzPanel {
@@ -621,23 +658,28 @@
   gap: var(--space-2);
 }
 
-/* "Controls go the wrong way?": the tests and the three switches, under the presets. */
+/*
+ * "Controls go the wrong way?": the tests and the three switches, under the presets. It is a named
+ * section, so its divider has --space-group above it; the presets' stack gives --space-2 of that.
+ * Inside, Groups and Group set the space (Grouping and spacing).
+ */
 .ptzDirections {
-  margin-top: var(--space-3);
+  margin-top: calc(var(--space-group) - var(--space-2));
 }
 
+/* The test buttons: one group, so a wrapped button sits --space-row under the first. */
 .ptzDirectionTests {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
-  margin: var(--space-2) 0;
+  gap: var(--space-row) var(--space-2);
 }
 
+/* Each switch with its note is a group: the switches are --space-group apart. */
 .ptzAxisList {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  margin: 0 0 var(--space-2);
+  gap: var(--space-group);
+  margin: 0;
   padding: 0;
   list-style: none;
 }
@@ -646,5 +688,5 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: var(--space-1);
+  gap: var(--space-row);
 }

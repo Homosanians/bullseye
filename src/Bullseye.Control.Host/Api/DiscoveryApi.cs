@@ -261,16 +261,16 @@ public static class DiscoveryApi
                 StatusCodes.Status422UnprocessableEntity,
                 Problems.CameraCertificateUntrusted,
                 seen.Verdict == CertificateVerdict.Changed ? "The camera presents another certificate than the one you trusted" : "Check the camera's certificate",
-                "The camera answers over HTTPS with a certificate this box does not know yet. Compare its fingerprint with the one the camera's own web page or label shows; once you trust it, Bullseye accepts only this certificate from the camera.",
+                "The camera answers over HTTPS with a certificate this server does not know yet. Compare its fingerprint with the one the camera's own web page or label shows; once you trust it, Bullseye accepts only this certificate from the camera.",
                 extensions: extensions)
             : Problems.Of(
                 StatusCodes.Status422UnprocessableEntity,
                 Problems.CameraCertificateUntrusted,
                 "The camera's certificate is not trusted",
-                "The camera answers over HTTPS with a certificate from no authority this box trusts, and Settings require a trusted certificate, so it cannot be added this way.",
+                "The camera answers over HTTPS with a certificate from no authority this server trusts, and Settings require a trusted certificate, so it cannot be added this way.",
                 hints:
                 [
-                    "Give the camera a certificate from an authority this box trusts.",
+                    "Give the camera a certificate from an authority this server trusts.",
                     "Or set Certificate trust to \"Trust on first use\" in Settings › Cameras, then check the camera's fingerprint here.",
                     "Or give the camera's plain HTTP ONVIF port, if it has one.",
                 ],
@@ -300,7 +300,7 @@ public static class DiscoveryApi
         [.. tried.Select(answer => new PortTriedModel(answer.Port, answer.DeviceService.Scheme == Uri.UriSchemeHttps, OnvifPorts.WireName(answer.Kind), OnvifPorts.Words(answer)))];
 
     /// <summary>The problem for an address the wizard does not reach. It does not repeat the address.</summary>
-    public static IResult NotLocal(string path) => Problems.Invalid(new FieldError(path, "The box only reaches cameras on your local network: a private address (such as 192.168.x.x or 10.x.x.x) or a name that resolves to one."));
+    public static IResult NotLocal(string path) => Problems.Invalid(new FieldError(path, "The server only reaches cameras on your local network: a private address (such as 192.168.x.x or 10.x.x.x) or a name that resolves to one."));
 
     private static async Task<IResult> ProbeAsync(HttpContext context, OnvifCameraReader reader, OnvifPortCheck check, DiscoveryCache cache, AdoptionService adoptions, CameraCertificates certificates, SettingsStore settings, ILoggerFactory loggers)
     {
@@ -373,8 +373,8 @@ public static class DiscoveryApi
                 "No camera answered at that address",
                 OnvifPorts.Explain(search.Tried),
                 hints: port is null
-                    ? ["Check the address, that ONVIF is switched on in the camera, and that this box can reach it.", "If the camera's ONVIF service is on another port, give that port, or scan this camera's ports."]
-                    : ["Check the address and the port, that ONVIF is switched on in the camera, and that this box can reach it."],
+                    ? ["Check the address, that ONVIF is switched on in the camera, and that this server can reach it.", "If the camera's ONVIF service is on another port, give that port, or scan this camera's ports."]
+                    : ["Check the address and the port, that ONVIF is switched on in the camera, and that this server can reach it."],
                 extensions: new Dictionary<string, object?> { ["tried"] = Tried(search.Tried) });
         }
 
@@ -437,8 +437,8 @@ public static class DiscoveryApi
                     StatusCodes.Status422UnprocessableEntity,
                     Problems.CameraCertificateUntrusted,
                     "The camera's certificate is not trusted",
-                    "Settings require a certificate from an authority this box trusts, so a fingerprint cannot be trusted instead.",
-                    hints: ["Give the camera a certificate the box trusts.", "Or set Certificate trust to \"Trust on first use\" in Settings › Cameras."],
+                    "Settings require a certificate from an authority this server trusts, so a fingerprint cannot be trusted instead.",
+                    hints: ["Give the camera a certificate the server trusts.", "Or set Certificate trust to \"Trust on first use\" in Settings › Cameras."],
                     extensions: new Dictionary<string, object?> { ["cameraId"] = found.Id, ["canTrust"] = false });
             case CertificateTrustResult.NothingOffered:
             case CertificateTrustResult.NotTheOneShown:
@@ -521,7 +521,7 @@ public static class DiscoveryApi
         }
 
         return started is null
-            ? Problems.Of(StatusCodes.Status409Conflict, Problems.ScanRunning, "A scan is running already", "The box runs one scan at a time. Wait for it, or cancel it first.")
+            ? Problems.Of(StatusCodes.Status409Conflict, Problems.ScanRunning, "A scan is running already", "The server runs one scan at a time. Wait for it, or cancel it first.")
             : Results.Json(Model(started), statusCode: StatusCodes.Status202Accepted);
     }
 

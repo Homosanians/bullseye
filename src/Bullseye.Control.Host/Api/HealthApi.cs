@@ -76,7 +76,7 @@ public static class HealthApi
 /// camera's id or null. An alert's <c>since</c> is when the media core says it began, or else when
 /// this report first saw it; an alert that goes away and comes back starts again.
 /// </summary>
-public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsStore settings, ControlDatabase database, TimeProvider time, Ptz.PtzStopAlerts? ptzStops = null, Time.CameraClockWatch? clocks = null, CaseStore? cases = null, Events.CameraEventPaths? eventPaths = null, Notifications.MailFailureAlerts? mailFailures = null)
+public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsStore settings, ControlDatabase database, TimeProvider time, Ptz.PtzStopAlerts? ptzStops = null, Time.CameraClockWatch? clocks = null, CaseStore? cases = null, Events.CameraEventPaths? eventPaths = null, CameraStates? states = null, Notifications.MailFailureAlerts? mailFailures = null)
 {
     private readonly Lock _gate = new();
     private Dictionary<(string Kind, string? Camera), DateTimeOffset> _seen = [];
@@ -174,7 +174,7 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
             bool samePin = changed.Certificate is { } pin && string.Equals(pin.Sha256, changed.OfferedCertificate!.Sha256, StringComparison.Ordinal);
             if (samePin || (changed.Certificate is null && stored.Resolve(changed.Id).Settings.TlsTrust == CameraTlsTrust.RequireTrusted))
             {
-                alerts.Add((AlertKinds.CameraCertificateUntrusted, false, "The setting requires a certificate from an authority this box trusts, and this camera presents another one, so Bullseye does not connect to its ONVIF service. Recording goes on. Give the camera a trusted certificate, or set its certificate trust to \"Trust on first use\" in the camera's settings.", changed.Id, null));
+                alerts.Add((AlertKinds.CameraCertificateUntrusted, false, "The setting requires a certificate from an authority this server trusts, and this camera presents another one, so Bullseye does not connect to its ONVIF service. Recording goes on. Give the camera a trusted certificate, or set its certificate trust to \"Trust on first use\" in the camera's settings.", changed.Id, null));
                 continue;
             }
 
@@ -200,11 +200,11 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
 
             if (clock is { State: ClockState.Drifting, Offset: { } offset })
             {
-                alerts.Add((AlertKinds.CameraClockDrift, false, $"The clock of {camera.Name} is {TimeApi.Describe(offset)} the box's. Set the camera's clock from its panel.", camera.Id, null));
+                alerts.Add((AlertKinds.CameraClockDrift, false, $"The clock of {camera.Name} is {TimeApi.Describe(offset)} the server's. Set the camera's clock from its panel.", camera.Id, null));
             }
             else if (clock.State == ClockState.Refused)
             {
-                alerts.Add((AlertKinds.CameraClockRefused, false, $"The box could not set the clock of {camera.Name}. {clock.Problem}", camera.Id, null));
+                alerts.Add((AlertKinds.CameraClockRefused, false, $"The server could not set the clock of {camera.Name}. {clock.Problem}", camera.Id, null));
             }
         }
 
@@ -212,7 +212,27 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
         {
             if (ids.Contains(cameraId))
             {
-                alerts.Add((AlertKinds.CameraEventsFailing, false, "This camera's events have stopped coming in and the box cannot subscribe again. Recording is not affected. Bullseye keeps trying.", cameraId, since));
+                alerts.Add((AlertKinds.CameraEventsFailing, false, "This camera's events have stopped coming in and the server cannot subscribe again. Recording is not affected. Bullseye keeps trying.", cameraId, since));
+            }
+        }
+
+        // A camera that is not coming through, by the state the Devices page shows (one source): one that was sending and
+        // stopped is a problem at once (a warning, then an error after events.offline_after); one that never connected
+        // is only starting up until that delay passes, then it is offline as well.
+        if (states is not null && status is not null)
+        {
+            HashSet<string> explained = [.. alerts.Where(alert => alert.Kind is AlertKinds.CameraRefused or AlertKinds.CameraNotRecorded or AlertKinds.CameraNeedsLogin && alert.Camera is not null).Select(alert => alert.Camera!)];
+            foreach (CameraRecord camera in all.Where(camera => !explained.Contains(camera.Id)))
+            {
+                DeviceModel device = states.Model(camera, known, stored.Resolve(camera.Id).Settings);
+                if (device.Status == "unreachable")
+                {
+                    alerts.Add((AlertKinds.CameraOffline, true, device.Dropped ? $"{camera.Name} stopped sending video and has not come back." : $"{camera.Name} is not sending video.", camera.Id, null));
+                }
+                else if (device.Dropped)
+                {
+                    alerts.Add((AlertKinds.CameraReconnecting, false, $"{camera.Name} stopped sending video. Bullseye keeps trying to reconnect.", camera.Id, null));
+                }
             }
         }
 

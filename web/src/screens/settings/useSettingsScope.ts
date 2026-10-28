@@ -93,6 +93,16 @@ export interface ScopeOptions {
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
+/**
+ * A path a layer's rows edit: one of `ownPaths`, or a path under an entry that ends in `*`, as
+ * `events.record.*` stands for every path of the event-recording family.
+ */
+export function ownsPath(ownPaths: readonly string[], path: string): boolean {
+  return ownPaths.some((own) =>
+    own.endsWith('*') ? path.startsWith(own.slice(0, -1)) : own === path,
+  );
+}
+
 /** The setting a refusal's path is about: `events.counted[1].kind` is `events.counted`'s. */
 export const settingOf = (path: string) => path.replace(/\[\d+\].*$/, '');
 
@@ -219,7 +229,7 @@ export function useSettingsScope({
           const setting = (entry: FieldError) => settingOf(entry.path);
           const isOwn = (entry: FieldError) =>
             (entry.cameraId ?? null) === null &&
-            ownPaths.includes(setting(entry)) &&
+            ownsPath(ownPaths, setting(entry)) &&
             stored(setting(entry)) !== undefined;
           const own = problem.errors.filter(isOwn);
           const others = problem.errors.filter((entry) => !isOwn(entry));

@@ -53,7 +53,7 @@ public static class StreamAddress
             {
                 Failure = OnvifFailure.StreamAddressHoldsLogin,
                 Check = strayPlaceholder
-                    ? "the stream address contains the text {username} or {password}, which this box keeps for its own placeholders"
+                    ? "the stream address contains the text {username} or {password}, which this server keeps for its own placeholders"
                     : $"the path of the stream address has a password parameter `{StreamAddressShape.FirstSecretName(pathJudged) ?? "?"}` whose value cannot be taken out",
             };
         }

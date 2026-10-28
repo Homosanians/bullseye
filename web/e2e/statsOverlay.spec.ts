@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { openMoreControls } from './layout';
 
 /*
  * The stats overlay (Task 88) in a real browser on the mocked box: Shift+D and the Stats button turn it on and
@@ -28,7 +29,7 @@ test.describe('on a desktop', () => {
     await expect(panel.getByText('Received fps')).toBeVisible();
     await expect(panel.getByText('Send queue')).toBeVisible();
     await expect(panel.getByText('CPU recorder')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Stats' })).toHaveAttribute(
+    await expect(page.getByRole('button', { name: 'Debug' })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
@@ -55,9 +56,9 @@ test.describe('on a desktop', () => {
 
   test('the Stats button of the bar turns it on, in live and in playback', async ({ page }) => {
     await openGate(page);
-    await page.getByRole('button', { name: 'Stats' }).click();
+    await page.getByRole('button', { name: 'Debug' }).click();
     await expect(page.getByTestId('stats-overlay')).toBeVisible();
-    await page.getByRole('button', { name: 'Stats' }).click();
+    await page.getByRole('button', { name: 'Debug' }).click();
     await expect(page.getByTestId('stats-overlay')).toBeHidden();
 
     await openGate(page, `#/live/gate?at=${Date.now() - 3 * 3_600_000}`);
@@ -98,8 +99,10 @@ test.describe('on a phone', () => {
     page,
   }) => {
     await openGate(page);
-    await page.getByRole('button', { name: 'Stats' }).click();
-    const sheet = page.getByRole('dialog', { name: 'Stats' });
+    // On a phone held upright Debug is behind "⋯".
+    await openMoreControls(page.getByRole('toolbar', { name: 'Controls of Gate' }));
+    await page.getByRole('button', { name: 'Debug' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Debug' });
     await expect(sheet).toBeVisible();
     await expect(sheet.getByText('Received fps')).toBeVisible();
     expect(await sideways(page)).toBeLessThanOrEqual(0);

@@ -1013,29 +1013,6 @@ test('the recording mode is saved as chosen', async () => {
   );
 });
 
-test('counted events: a source with only some kinds sends one entry per kind', async () => {
-  const user = userEvent.setup();
-  window.location.hash = '#/settings/recording';
-  const { calls } = renderSettings();
-  const form = await recording();
-  const events = within(form).getByRole('group', { name: 'Events that count' });
-  expect(within(events).getByRole('checkbox', { name: 'Server detections' })).toBeChecked();
-  expect(within(events).getByRole('checkbox', { name: 'Server motion' })).not.toBeChecked();
-
-  const kinds = within(events).getByRole('radiogroup', { name: 'Kinds of Server detections' });
-  await user.click(within(kinds).getByRole('radio', { name: 'Only these kinds' }));
-  expect(saveButton()).toBeDisabled();
-  await user.type(
-    within(events).getByRole('textbox', { name: 'Kinds counted for Server detections' }),
-    'person{Enter}vehicle{Enter}',
-  );
-  await save(user);
-
-  expect(calls).toContain(
-    'PATCH api/v1/settings {"values":{"events.counted":[{"source":"onvif_profile_m"},{"source":"server_analytics","kind":"person"},{"source":"server_analytics","kind":"vehicle"}]},"revision":1}',
-  );
-});
-
 // ---------- General ----------
 
 test('General follows the long list: the theme is kept in this browser, Advanced holds the Labs settings', async () => {
@@ -1178,7 +1155,9 @@ test('in the camera panel an inherited row says nothing; an override says so and
   const { panel, form } = await openCamera(user, 'Gate');
 
   expect(
-    within(panel).getByText(/Rows without a note follow the global settings; none set/),
+    within(panel).getByText(
+      /A dot marks a value set for this camera; the rest follow the global settings. None set/,
+    ),
   ).toBeVisible();
   const days = within(form).getByRole('spinbutton', { name: DAYS });
   expect(days).toHaveAccessibleDescription(
@@ -1401,57 +1380,31 @@ test('the panel summary says none when nothing is set for the camera', async () 
   const { panel } = await openCamera(user, 'Gate');
   expect(
     within(panel).getByText(
-      'Rows without a note follow the global settings; none set for this camera.',
+      'A dot marks a value set for this camera; the rest follow the global settings. None set for this camera.',
     ),
   ).toBeInTheDocument();
 });
 
-test('a refused kind of a counted source is marked at its chip input, which takes the focus', async () => {
-  const user = userEvent.setup();
-  window.location.hash = '#/settings/recording';
-  renderSettings();
-  const form = await recording();
-  const events = within(form).getByRole('group', { name: 'Events that count' });
-  const kinds = within(events).getByRole('radiogroup', { name: 'Kinds of Server detections' });
-  await user.click(within(kinds).getByRole('radio', { name: 'Only these kinds' }));
-  const input = within(events).getByRole('textbox', {
-    name: 'Kinds counted for Server detections',
-  });
-  await user.type(input, 'Person{Enter}');
-
-  await save(user);
-
-  expect(await within(form).findByText('A kind is written in lower case.')).toBeInTheDocument();
-  expect(input).toHaveAttribute('aria-invalid', 'true');
-  expect(input).toHaveAccessibleDescription(
-    expect.stringContaining('A kind is written in lower case.'),
-  );
-  expect(input).toHaveFocus();
-  expect(within(events).getByRole('checkbox', { name: 'Server detections' })).not.toHaveAttribute(
-    'aria-invalid',
-  );
-  expect(alertRegion()).toBeEmptyDOMElement();
-});
-
-test('a refused source of a counted entry is marked at its checkbox', async () => {
+test('a refused Alert list is said under the event types and marks the Alert boxes, the first taking the focus', async () => {
   const user = userEvent.setup();
   window.location.hash = '#/settings/recording';
   renderSettings((method, path) =>
     method === 'PATCH' && path === 'settings'
-      ? refusal('events.counted[1].source', 'Not one of the event sources.')
+      ? refusal('events.counted[1]', 'A kind is written in lower case.')
       : undefined,
   );
-  const events = within(await recording()).getByRole('group', { name: 'Events that count' });
-  await user.click(within(events).getByRole('checkbox', { name: 'Server motion' }));
+  const form = await recording();
+  const events = within(form).getByRole('region', { name: 'Events' });
+  await user.click(await within(events).findByRole('checkbox', { name: 'Alert Motion' }));
 
   await save(user);
 
-  const detections = within(events).getByRole('checkbox', { name: 'Server detections' });
-  await waitFor(() => {
-    expect(detections).toHaveAttribute('aria-invalid', 'true');
-  });
-  expect(detections).toHaveFocus();
-  expect(within(events).getByRole('checkbox', { name: 'Server motion' })).not.toHaveAttribute(
+  expect(await within(events).findByText('A kind is written in lower case.')).toBeInTheDocument();
+  const first = within(events).getByRole('checkbox', { name: 'Alert all Camera alarms' });
+  expect(first).toHaveAttribute('aria-invalid', 'true');
+  expect(first).toHaveFocus();
+  expect(within(events).getByRole('checkbox', { name: 'Detect Motion' })).not.toHaveAttribute(
     'aria-invalid',
   );
+  expect(alertRegion()).toBeEmptyDOMElement();
 });

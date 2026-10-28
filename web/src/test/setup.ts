@@ -2,6 +2,7 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, configure } from '@testing-library/react';
 import { useContext } from 'react';
 import { afterEach, vi } from 'vitest';
+import { forgetRecordedChoices } from '../screens/recordedQuality';
 
 // A screen rendered alone in a test has no shell to say who is signed in. The real hook fails closed;
 // here a screen with no provider above it sees an administrator, so the older tests need no wrapper.
@@ -27,11 +28,14 @@ vi.mock('../api/permissions', async (importOriginal) => {
 
 afterEach(() => {
   cleanup();
+  // The LQ/HQ choice for recordings is kept for the page's life: each test starts with none.
+  forgetRecordedChoices();
 });
 
 // A second, the library's default, is not enough for a screen to appear on a machine that is
-// busy with other work. A passing test does not wait any longer for this.
-configure({ asyncUtilTimeout: 5000 });
+// busy with other work (the slow CI runner needed more than 5 s for a screen). A passing test
+// does not wait any longer for this.
+configure({ asyncUtilTimeout: 15_000 });
 
 // jsdom has no media stack. These stand-ins let components with a <video> mount; nothing plays.
 // (jsdom's own load, play and pause only log "not implemented", and the object addresses of this

@@ -7,7 +7,6 @@ import { PtzCapabilityList, PtzSelfTestDialog } from '../ptz/PtzSelfTest';
 import ptzStyles from '../ptz/ptz.module.css';
 import { PtzControlRows, ReturnHomeSetting } from './sections';
 import { formatDateTime } from '../../time/boxTime';
-import styles from './settings.module.css';
 import type { SettingsScope } from './useSettingsScope';
 
 /** When the self-test last ran, in the person's own clock. */
@@ -37,7 +36,7 @@ export function PtzSettings({ deviceId, scope }: { deviceId: string; scope: Sett
 
   if (caps === null || !caps.hasPtz) return null;
   return (
-    <SettingGroup title="PTZ" className={styles.panelSection}>
+    <SettingGroup title="PTZ">
       <div className={ptzStyles.ptzRecord}>
         <p className={ptzStyles.ptzHint}>{testedText(caps)}</p>
         <PtzCapabilityList caps={caps} />
@@ -52,7 +51,7 @@ export function PtzSettings({ deviceId, scope }: { deviceId: string; scope: Sett
         )}
       </div>
       <ReturnHomeSetting scope={scope} layer="camera" />
-      <PtzControlRows scope={scope} layer="camera" />
+      <PtzControlRows scope={scope} layer="camera" moveModes={caps.moveModes} />
       {testing && (
         <PtzSelfTestDialog
           deviceId={deviceId}

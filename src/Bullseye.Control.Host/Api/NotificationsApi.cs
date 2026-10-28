@@ -1,5 +1,7 @@
 using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Notifications;
+using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Notifications;
 using Bullseye.Control.Host.Store;
@@ -7,10 +9,27 @@ using Bullseye.Control.Host.Store;
 namespace Bullseye.Control.Host.Api;
 
 /// <summary>One row of the signed-in user's matrix as the API gives it.</summary>
-/// <param name="Group"><c>cameras</c> or <c>system</c> (Task 37 adds the camera-event groups).</param>
+/// <param name="Group"><c>system</c>, <c>cameras</c>, <c>onvif_profile_t</c> or <c>onvif_profile_m</c>.</param>
 /// <param name="PushAvailable">False when the user has no way to be pushed to; <paramref name="UnavailableReason"/> says why.</param>
 /// <param name="UnavailableReason">Plain words about what is missing; null when both channels can reach the user.</param>
-public sealed record NotificationRuleModel(string Trigger, string Group, bool Push, bool Email, bool PushAvailable, bool EmailAvailable, string? UnavailableReason);
+/// <param name="RecordedOff">True for a camera-event row whose type is not detected (<c>events.record.*</c>) on any camera the user may see: such a type makes no event, so nothing can be notified about it. With no such camera, the global settings decide. False for every other row.</param>
+/// <param name="AlertOff">True for a camera-event row whose type is detected but is not an Alert (<c>events.counted</c>) on every camera the user may see: its events never notify (<see cref="CameraEventReach"/>, the dispatcher's own check). With no such camera, the global settings decide. False when <paramref name="RecordedOff"/> is true, and for every other row.</param>
+/// <param name="Cameras">How many cameras the user may see: what <paramref name="RecordedOffCameras"/> and <paramref name="AlertOffCameras"/> count out of. 0 for a row that is not a camera event.</param>
+/// <param name="RecordedOffCameras">Of those cameras, how many do not detect the type (their own setting or the global one they follow).</param>
+/// <param name="AlertOffCameras">Of those cameras, how many detect the type but do not make it an Alert.</param>
+public sealed record NotificationRuleModel(
+    string Trigger,
+    string Group,
+    bool Push,
+    bool Email,
+    bool PushAvailable,
+    bool EmailAvailable,
+    string? UnavailableReason,
+    bool RecordedOff,
+    bool AlertOff,
+    int Cameras,
+    int RecordedOffCameras,
+    int AlertOffCameras);
 
 /// <summary>The answer of <c>GET</c> and <c>PUT notifications/rules</c>.</summary>
 public sealed record NotificationRulesModel(IReadOnlyList<NotificationRuleModel> Rules, CameraScopeModel Cameras);
@@ -71,7 +90,7 @@ public static class NotificationsApi
     }
 
     /// <summary>The group a trigger is listed under.</summary>
-    public static string GroupOf(string trigger) => NotificationTriggers.IsAboutACamera(trigger) ? CamerasGroup : SystemGroup;
+    public static string GroupOf(string trigger) => NotificationTriggers.GroupOf(trigger);
 
     private static IResult GetRules(HttpContext context, NotificationStore store)
     {
@@ -111,7 +130,7 @@ public static class NotificationsApi
                 }
                 else if (!NotificationRules.IsListedFor(isAdmin, row.Trigger))
                 {
-                    errors.Add(new FieldError("rules", "Only an admin sets the notifications about the whole box."));
+                    errors.Add(new FieldError("rules", "Only an admin sets the notifications about the whole server."));
                 }
                 else if (!sent.TryAdd(row.Trigger, new RuleSetting(row.Trigger, row.Push.Value, row.Email.Value)))
                 {
@@ -207,21 +226,72 @@ public static class NotificationsApi
         string? pushReason = ReasonOf(channels, "push", user);
         string? emailReason = ReasonOf(channels, "email", user);
         string? reason = pushReason is null && emailReason is null ? null : string.Join(' ', new[] { pushReason, emailReason }.OfType<string>());
+
+        // The settings each camera the user may see follows (its own layer over the global one), resolved once for every row: the
+        // dispatcher asks the same of the event's camera. With no camera to see, the global settings stand in.
+        SettingsStore? settings = context.RequestServices.GetService<SettingsStore>();
+        EffectiveSettings global = settings?.ResolveGlobal().Settings ?? BuiltInDefaults.Settings;
+        EffectiveSettings[] seen = [.. VisibleCameras(context).Select(camera => settings?.Resolve(camera).Settings ?? global)];
+
         return new NotificationRulesModel(
             [
                 .. store.Rules(user.Id, isAdmin)
                     .Where(rule => NotificationRules.IsListedFor(isAdmin, rule.Trigger))
-                    .Select(rule => new NotificationRuleModel(rule.Trigger, GroupOf(rule.Trigger), rule.Push, rule.Email, pushReason is null, emailReason is null, reason)),
+                    .Select(rule =>
+                    {
+                        Reach reach = ReachOf(rule.Trigger, seen, global);
+                        return new NotificationRuleModel(
+                            rule.Trigger, GroupOf(rule.Trigger), rule.Push, rule.Email, pushReason is null, emailReason is null, reason,
+                            reach.RecordedOff, reach.AlertOff, reach.Cameras, reach.RecordedOffCameras, reach.AlertOffCameras);
+                    }),
             ],
             UserWire.ScopeOf(store.Cameras(user.Id)));
     }
+
+    /// <summary>Whether a row can notify, over the cameras the user may see; see <see cref="NotificationRuleModel"/>.</summary>
+    private readonly record struct Reach(bool RecordedOff, bool AlertOff, int Cameras, int RecordedOffCameras, int AlertOffCameras);
+
+    private static Reach ReachOf(string trigger, EffectiveSettings[] cameras, EffectiveSettings global)
+    {
+        if (!NotificationTriggers.IsCameraEvent(trigger))
+        {
+            return default;
+        }
+
+        int dot = trigger.IndexOf('.', StringComparison.Ordinal);
+        string source = trigger[..dot];
+        string kind = trigger[(dot + 1)..];
+        if (cameras.Length == 0)
+        {
+            bool notDetected = !CameraEventReach.IsDetected(global, source, kind);
+            return new Reach(notDetected, !notDetected && !CameraEventReach.MayAlert(global, source, kind), 0, 0, 0);
+        }
+
+        int recordedOff = cameras.Count(camera => !CameraEventReach.IsDetected(camera, source, kind));
+        int alertOff = cameras.Count(camera => CameraEventReach.IsDetected(camera, source, kind) && !CameraEventReach.MayAlert(camera, source, kind));
+        return new Reach(recordedOff == cameras.Length, alertOff == cameras.Length, cameras.Length, recordedOff, alertOff);
+    }
+
+    /// <summary>The cameras whose events the signed-in user may see (<see cref="AccessAction.ViewEvents"/>), as the dispatcher's Q3 check allows.</summary>
+    private static IEnumerable<string> VisibleCameras(HttpContext context)
+    {
+        CameraStore? cameras = context.RequestServices.GetService<CameraStore>();
+        Principal? viewer = context.Principal();
+        if (cameras is null || viewer is null)
+        {
+            return [];
+        }
+
+        return cameras.List().Select(camera => camera.Id).Where(id => AccessControl.Decide(viewer, AccessAction.ViewEvents, id).Allowed);
+    }
+
 
     private static string? ReasonOf(INotificationChannel[] channels, string name, UserRecord user) =>
         channels.FirstOrDefault(channel => channel.Name == name) is { } found ? found.UnavailableReason(user) : NotSetUp(name);
 
     private static string NotSetUp(string channel) => channel == "push"
-        ? "Push notifications are not set up on this box."
-        : "E-mail is not set up on this box.";
+        ? "Push notifications are not set up on this server."
+        : "E-mail is not set up on this server.";
 
     private static IEnumerable<INotificationChannel> Channels(HttpContext context) => context.RequestServices.GetServices<INotificationChannel>();
 

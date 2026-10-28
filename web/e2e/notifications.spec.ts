@@ -36,9 +36,7 @@ test('notifications page at phone width', async ({ page }) => {
     expect(box?.width ?? 0, `target ${at.toString()} is 44 px wide`).toBeGreaterThanOrEqual(43.5);
   }
   // Each row's toggles stay inside the screen at the right.
-  const last = await page
-    .getByRole('button', { name: 'E-mail for Camera goes offline' })
-    .boundingBox();
+  const last = await page.getByRole('button', { name: 'E-mail for Camera offline' }).boundingBox();
   expect((last?.x ?? 0) + (last?.width ?? 0)).toBeLessThanOrEqual(375);
 });
 
@@ -46,14 +44,14 @@ test('a change of the camera filter enables Save, and saving keeps the rule rows
   page,
 }) => {
   await page.goto('./#/settings/notifications');
-  const row = page.getByRole('listitem').filter({ hasText: 'Camera goes offline' }).first();
+  const row = page.getByRole('listitem').filter({ hasText: 'Camera offline' }).first();
   await expect(row).toBeVisible();
   await fontsReady(page);
   const before = await settledBox(row);
   const save = page.getByRole('button', { name: 'Save' }).first();
 
   // The mock box has no push device, so the bell is greyed until one is added; the filter is not.
-  await expect(page.getByRole('button', { name: 'Push for Camera goes offline' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Push for Camera offline' })).toBeDisabled();
   await page.getByRole('radio', { name: 'Only' }).first().check({ force: true });
   await expect(save).toBeEnabled();
   await save.click();
@@ -62,6 +60,25 @@ test('a change of the camera filter enables Save, and saving keeps the rule rows
   // The row keeps its size (scrolling to the button may move it, so only its size is compared).
   const after = await row.boundingBox();
   expect([after?.width, after?.height]).toEqual([before.width, before.height]);
+});
+
+test('a row that cannot notify says why, and its link opens the type in Recording', async ({
+  page,
+}) => {
+  await page.goto('./#/settings/notifications');
+  // Input signal starts not detected; motion is detected but not an Alert.
+  const input = page.getByRole('listitem').filter({ hasText: 'Input signal' });
+  await expect(input).toContainText('Not detected: turn on in Recording › Event types');
+  await expect(page.getByRole('listitem').filter({ hasText: 'Motion' }).first()).toContainText(
+    'Not an alert: turn on Alert in Recording › Event types',
+  );
+  await expect(
+    page.getByRole('button', { name: 'Push for Input signal' }),
+  ).toHaveAccessibleDescription('Not detected: turn on in Recording › Event types');
+
+  await input.getByRole('link', { name: 'Recording › Event types' }).click();
+  await expect(page).toHaveURL(/#\/settings\/recording$/);
+  await expect(page.getByRole('checkbox', { name: 'Detect Input signal' })).toBeFocused();
 });
 
 test('the manifest and the service worker are served by the app', async ({ page }) => {

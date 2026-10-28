@@ -38,6 +38,25 @@ test('the total age is changed and saved from the save bar', async ({ page }) =>
   ).toHaveValue('30');
 });
 
+test('the system page keeps the event log for a set number of days, saved from the save bar', async ({
+  page,
+}) => {
+  await page.goto('./#/settings/system');
+  const form = page.getByRole('form', { name: 'System' });
+  await expect(form.getByRole('spinbutton', { name: 'Keep the audit log for' })).toHaveValue('365');
+  const events = form.getByRole('spinbutton', { name: 'Keep events for' });
+  await expect(events).toHaveValue('90');
+
+  await events.fill('30');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Settings saved')).toBeVisible();
+  await expect(
+    form
+      .locator('[data-setting-path="logs.event_days"]')
+      .getByRole('button', { name: 'Reset Keep events for to default: 90 days' }),
+  ).toBeVisible();
+});
+
 test('the reset appears beside the label when the value changes, takes no room, and goes when used', async ({
   page,
 }) => {
@@ -116,13 +135,16 @@ test('on Recording the rows keep a 48 px rhythm, controls sit on their labels, a
   const form = page.getByRole('form', { name: 'Recording' });
   await expect(form.getByRole('spinbutton', { name: 'Pre-roll' })).toBeVisible();
 
-  const rows = await form
-    .locator('[data-setting-path]')
-    .evaluateAll((elements) =>
-      elements
-        .filter((element) => element.getAttribute('data-setting-path') !== 'events.counted')
-        .map((element) => element.getBoundingClientRect().height),
-    );
+  const rows = await form.locator('[data-setting-path]').evaluateAll((elements) =>
+    elements
+      // A row with a visible note under its control (Motion's help) grows by the note.
+      .filter(
+        (element) =>
+          element.getAttribute('data-setting-path') !== 'events.counted' &&
+          element.querySelector('[id$="-note"]:not(.sr-only)') === null,
+      )
+      .map((element) => element.getBoundingClientRect().height),
+  );
   expect(rows.length).toBeGreaterThan(4);
   for (const height of rows) expect(height).toBeLessThanOrEqual(48);
 

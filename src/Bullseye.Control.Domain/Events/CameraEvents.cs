@@ -30,6 +30,8 @@ public static class CameraEventKinds
     public const string IoInput = "io_input";
     public const string Person = "person";
     public const string Vehicle = "vehicle";
+    public const string Face = "face";
+    public const string Plate = "plate";
     public const string LineCross = "line_cross";
     public const string Intrusion = "intrusion";
 
@@ -44,6 +46,8 @@ public static class CameraEventKinds
         [IoInput] = "input",
         [Person] = "person",
         [Vehicle] = "vehicle",
+        [Face] = "face",
+        [Plate] = "plate",
         [LineCross] = "line crossing",
         [Intrusion] = "intrusion",
     }.ToFrozenDictionary(StringComparer.Ordinal);
@@ -62,6 +66,15 @@ public static class CameraEventData
     public const string ObjectClass = "objectClass";
     public const string Confidence = "confidence";
     public const string TimeSource = "timeSource";
+
+    /// <summary>The ONVIF topic the event was heard on, as the topic map writes it.</summary>
+    public const string Topic = "topic";
+
+    /// <summary>
+    /// While the event is open, the last time the box heard its camera (a pull answered), round-trip ("O") format: an event a restart or a
+    /// dropped subscription leaves open ends at this time, not when the box came back. Kept with the event once it has ended.
+    /// </summary>
+    public const string LastHeard = "lastHeard";
 
     /// <summary>The event's time is the camera's own, corrected by its measured offset.</summary>
     public const string FromCamera = "camera";

@@ -57,6 +57,7 @@ public class SettingsCodecTests
         [SettingPaths.PtzInvertPan] = "true",
         [SettingPaths.PtzInvertTilt] = "true",
         [SettingPaths.PtzPad] = "\"buttons\"",
+        [SettingPaths.PtzMoveMode] = "\"fov\"",
         [SettingPaths.PtzButtonSpeed] = "0.8",
         [SettingPaths.Timestamps] = "\"arrival\"",
         [SettingPaths.OfflineAfter] = "120",
@@ -124,7 +125,9 @@ public class SettingsCodecTests
     {
         string[] properties = [.. typeof(SettingsLayer).GetProperties(BindingFlags.Public | BindingFlags.Instance).Select(property => property.Name)];
         var carried = new List<string>();
-        foreach ((string path, string sample) in Samples)
+
+        // The catalog's settings, and the event-recording family, which has a path per source and kind and so no catalog entry.
+        foreach ((string path, string sample) in Samples.Append(new("events.record.onvif_profile_t.motion", "false")))
         {
             (SettingsLayer layer, List<SettingProblem> problems) = Apply($"{{ \"{path}\": {sample} }}");
             Assert.Empty(problems);
@@ -437,7 +440,7 @@ public class SettingsCodecTests
         Assert.Equal(14L, SettingsCodec.ValueOf(defaults, SettingPaths.UnknownFaceDays));
         Assert.Equal("none", SettingsCodec.ValueOf(defaults, SettingPaths.Jurisdiction));
         Assert.Empty(Assert.IsAssignableFrom<System.Collections.IEnumerable>(SettingsCodec.ValueOf(defaults, SettingPaths.LogRules)));
-        Assert.Equal(2, Assert.IsAssignableFrom<System.Collections.ICollection>(SettingsCodec.ValueOf(defaults, SettingPaths.CountedEvents)).Count);
+        Assert.Equal(3, Assert.IsAssignableFrom<System.Collections.ICollection>(SettingsCodec.ValueOf(defaults, SettingPaths.CountedEvents)).Count);
         Assert.Throws<ArgumentException>(() => SettingsCodec.ValueOf(defaults, "no.such.setting"));
     }
 
@@ -454,7 +457,7 @@ public class SettingsCodecTests
         string json = JsonSerializer.Serialize(SettingsCodec.ValueOf(settings, SettingPaths.LogRules));
         Assert.Equal("""[{"level":"warning","category_prefix":"Bullseye.Media"}]""", json);
         Assert.Equal(
-            """[{"source":"onvif_profile_m"},{"source":"server_analytics"}]""",
+            """[{"source":"onvif_profile_m"},{"source":"server_analytics"},{"source":"onvif_profile_t","kind":"tamper"}]""",
             JsonSerializer.Serialize(SettingsCodec.ValueOf(settings, SettingPaths.CountedEvents)));
     }
 

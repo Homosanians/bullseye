@@ -64,7 +64,7 @@ const CHOICE_WORDS: Record<string, string> = {
   none: 'No preset',
   trust_on_first_use: 'Trust on first use',
   require_trusted: 'Require a trusted certificate',
-  box: 'Sync from the box',
+  box: 'Sync from the server',
   ntp: 'Use NTP server',
   off: 'Off',
   '24h': '24-hour',
@@ -222,6 +222,7 @@ export function ChoiceSetting({
   badge,
   choices,
   look = 'segmented',
+  shownAs,
   after,
   onChoose,
   children,
@@ -232,10 +233,12 @@ export function ChoiceSetting({
   after?: ReactNode;
   /** Asked before a choice is taken; false keeps the old one (the page asks the user, and sets it itself when told to). */
   onChoose?: (next: string) => boolean;
+  /** The choice to show as taken for the value in force (a value this place cannot take is shown as the one the box uses instead). */
+  shownAs?: (value: string) => string;
 }) {
   const stored = scope.stored(path);
   if (!stored) return null;
-  const value = choiceText(current(scope, path));
+  const value = (shownAs ?? ((text: string) => text))(choiceText(current(scope, path)));
   const set = (next: string) => {
     if (onChoose && !onChoose(next)) return;
     scope.setDraft(path, { wire: next, complete: true });
@@ -274,7 +277,7 @@ export function ChoiceSetting({
               />
             );
           return after ? (
-            <div className={styles.inline}>
+            <div className={styles.withInfo}>
               {control}
               {after}
             </div>

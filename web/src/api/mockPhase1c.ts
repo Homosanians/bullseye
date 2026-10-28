@@ -1,7 +1,7 @@
 /*
  * The mock's Phase 1c routes: event search and footage days. The still is a JPEG and the mock
- * serves none: `footageStillUrl` gives the address, and the still loader is handed a fetch that
- * refuses, so a result shows its camera and time only. Kept apart from mock.ts as mockPhase1b.ts
+ * serves none here: `footageStillUrl` gives the address, and the still loader is handed a fetch
+ * that draws a picture in memory (`search/mockStills.ts`). Kept apart from mock.ts as mockPhase1b.ts
  * is. All data is made up, from a fixed seed (no `Math.random`).
  *
  * Failure conventions for tests and the gallery:
@@ -29,7 +29,7 @@ import {
   type FootageState,
   type StreamRole,
 } from './types';
-import { forbidden, invalid, notFound, ok, problem, type Answer } from './mockPhase1b';
+import { forbidden, invalid, mockClassOf, notFound, ok, problem, type Answer } from './mockPhase1b';
 
 export type Phase1cHandlers = {
   [Key in (typeof PHASE_1C_ROUTES)[number]]: (
@@ -123,13 +123,31 @@ function makeEvents(now: number): Stored[] {
     const arrival = random() < 0.1;
     return { startMs, band, systemKind, cameraChoice, open, lengthMs, confidence, arrival };
   });
+  // A camera's status reports, a few a day: kept and searchable, never alarms (EventClasses).
+  const STATUS = [
+    'vendor.Monitoring/ProcessorUsage',
+    'vendor.Monitoring/OperatingTime/LastReboot',
+    'vendor.Device/HardwareFailure/StorageFailure',
+  ];
+  for (let at = 0; at < HISTORY_DAYS * 3; at++) {
+    made.push({
+      startMs: now - 47 * 60_000 - at * 8 * 3_600_000,
+      band: { source: 'onvif_profile_t', kind: STATUS[at % STATUS.length] ?? 'vendor.unnamed' },
+      systemKind: 'storage_problem',
+      cameraChoice: CAMERA_IDS[at % CAMERA_IDS.length] ?? GATE,
+      open: false,
+      lengthMs: 1000,
+      confidence: 0,
+      arrival: false,
+    });
+  }
   made.sort((a, b) => b.startMs - a.startMs);
   return made.map((row, index): Stored => {
     const { band } = row;
     const source = band?.source ?? 'system';
     const kind = band?.kind ?? row.systemKind;
     const cameraId = band === undefined && kind !== 'camera_offline' ? null : row.cameraChoice;
-    const name = cameraId === null ? 'The box' : (SEARCH_CAMERAS[cameraId] ?? cameraId);
+    const name = cameraId === null ? 'The server' : (SEARCH_CAMERAS[cameraId] ?? cameraId);
     const camera = band !== undefined || cameraId !== null;
     return {
       event: {
@@ -162,7 +180,10 @@ const isDate = (date: string) =>
   !Number.isNaN(dateMs(date)) &&
   new Date(dateMs(date)).toISOString().startsWith(date);
 
-export function createMockPhase1c(env: Phase1cEnv): { handlers: Phase1cHandlers } {
+export function createMockPhase1c(env: Phase1cEnv): {
+  handlers: Phase1cHandlers;
+  hold: (event: BoxEventModel) => void;
+} {
   const { now } = env;
   const events = makeEvents(now);
 
@@ -224,8 +245,17 @@ export function createMockPhase1c(env: Phase1cEnv): { handlers: Phase1cHandlers 
       const errors = searchErrors(query);
       if (errors.length > 0) return invalid('The query cannot be used', errors);
       const cameras = new Set(query.getAll('camera'));
-      const sources = new Set(query.getAll('source'));
-      const types = new Set(query.getAll('type'));
+      // Search finds detections only, as the server does (EventClasses.IsSearched): the server's own
+      // events and a camera's status reports are dropped from the ask, and never found.
+      const searched = (source: string, kind: string) =>
+        source !== 'system' && mockClassOf(source, kind) === 'alarm';
+      const sources = new Set(query.getAll('source').filter((source) => source !== 'system'));
+      const types = new Set(
+        query.getAll('type').filter((type) => {
+          const dot = type.indexOf('.');
+          return searched(type.slice(0, dot), type.slice(dot + 1));
+        }),
+      );
       const from = query.get('from');
       const to = query.get('to');
       const before = query.get('before');
@@ -234,8 +264,9 @@ export function createMockPhase1c(env: Phase1cEnv): { handlers: Phase1cHandlers 
       const matching = events.filter(
         ({ event }) =>
           env.maySeeEvent(event) &&
+          searched(event.source, event.kind) &&
           (cameras.size === 0 || (event.cameraId !== null && cameras.has(event.cameraId))) &&
-          // Source and type together are a union: a hit may match either.
+          // Source and type together are a union: a hit may match either. Asked for nothing: every detection.
           (sources.size + types.size === 0 ||
             sources.has(event.source) ||
             types.has(`${event.source}.${event.kind}`)) &&
@@ -252,6 +283,8 @@ export function createMockPhase1c(env: Phase1cEnv): { handlers: Phase1cHandlers 
         event,
         details,
         footage: footageOf(event),
+        // The box's default rolls (`events.pre_roll` 5 s, `events.post_roll` 10 s): the mock keeps no override of them.
+        ...(event.cameraId === null ? {} : { preRollMs: 5_000, postRollMs: 10_000 }),
       }));
       const last = items.at(-1);
       return ok(200, {
@@ -339,5 +372,16 @@ export function createMockPhase1c(env: Phase1cEnv): { handlers: Phase1cHandlers 
     };
   }
 
-  return { handlers };
+  /** An event the ingest took after the start: found by the search from now on, in its place by start. */
+  const hold = (event: BoxEventModel) => {
+    if (events.some((stored) => stored.event.id === event.id)) return;
+    const at = events.findIndex((stored) => stored.event.start < event.start);
+    const stored: Stored = {
+      event,
+      details: { rule: null, objectClass: null, confidence: null, timeSource: 'camera' },
+    };
+    events.splice(at < 0 ? events.length : at, 0, stored);
+  };
+
+  return { handlers, hold };
 }

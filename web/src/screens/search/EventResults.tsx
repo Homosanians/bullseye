@@ -1,7 +1,10 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { Search as SearchIcon } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { EventHit } from '../../api/types';
 import { Button } from '../../components/Button';
+import { Icon } from '../../components/Icon';
 import { Status } from '../../components/Status';
+import { isRouteMissing } from '../coverageServed';
 import { ZoneClock } from '../zoneClock';
 import { ErrorAlert } from '../ErrorAlert';
 import { describeError } from '../errors';
@@ -79,6 +82,36 @@ export function countWords(count: number, more: boolean): string {
   return count === 1 ? '1 result' : `${text} results`;
 }
 
+/** The first result in view, and its top on the screen. */
+interface Anchor {
+  id: string;
+  top: number;
+}
+
+/** The nearest box around the list that scrolls. */
+function scrollerOf(element: HTMLElement): HTMLElement | null {
+  for (let box = element.parentElement; box !== null; box = box.parentElement) {
+    const { overflowY } = getComputedStyle(box);
+    if (overflowY === 'auto' || overflowY === 'scroll') return box;
+  }
+  return null;
+}
+
+const resultsOf = (element: HTMLElement) => [
+  ...element.querySelectorAll<HTMLElement>('[data-event-id]'),
+];
+
+function anchorOf(element: HTMLElement, scroller: HTMLElement): Anchor | null {
+  const edge = scroller.getBoundingClientRect().top;
+  for (const result of resultsOf(element)) {
+    const box = result.getBoundingClientRect();
+    if (box.bottom > edge && result.dataset.eventId !== undefined) {
+      return { id: result.dataset.eventId, top: box.top };
+    }
+  }
+  return null;
+}
+
 export interface EventResultsProps {
   search: EventSearch;
   view: ResultsView;
@@ -86,8 +119,12 @@ export interface EventResultsProps {
   now: number;
   cameraName: (id: string | null) => string;
   onOpen: (hit: EventHit) => void;
-  /** Shown above the count: the banner of new results. */
-  banner?: ReactNode;
+  /** The tag after a result's kind: "Camera status", "Server", or null for the camera's alarms. */
+  tagOf: (hit: EventHit) => string | null;
+  /** Every event type was cleared: say so instead of searching. */
+  noTypes?: boolean;
+  /** Every camera was cleared: say so instead of searching. */
+  noCameras?: boolean;
 }
 
 /** The results of a search: the count, the days, the pages and the words for an empty or failed search. */
@@ -98,11 +135,48 @@ export function EventResults({
   now,
   cameraName,
   onOpen,
-  banner,
+  tagOf,
+  noTypes = false,
+  noCameras = false,
 }: EventResultsProps) {
   const sentinel = useRef<HTMLDivElement>(null);
-  const { more, hasMore, loadingMore, moreError } = search;
-  const loaded = search.items.length;
+  const { more, hasMore, loadingMore, moreError, items } = search;
+  const loaded = items.length;
+
+  // New results go in above what the person is looking at: once scrolled down, the first result
+  // in view stays where it was (the scroll takes up what came in above it). At the top, the new
+  // ones show there. Done here rather than by the browser's scroll anchoring, which not every
+  // browser has.
+  const list = useRef<HTMLDivElement>(null);
+  const anchor = useRef<Anchor | null>(null);
+  // The list is on the page (not one of the states below).
+  const listed = !noTypes && !noCameras && search.status === 'ready';
+  useLayoutEffect(() => {
+    const element = list.current;
+    const scroller = element === null ? null : scrollerOf(element);
+    if (element === null || scroller === null) return;
+    const was = anchor.current;
+    if (was !== null && scroller.scrollTop > 0) {
+      const now = resultsOf(element).find((result) => result.dataset.eventId === was.id);
+      const moved = now === undefined ? 0 : now.getBoundingClientRect().top - was.top;
+      if (moved !== 0) scroller.scrollTop += moved;
+    }
+    anchor.current = anchorOf(element, scroller);
+  }, [items]);
+  useEffect(() => {
+    const element = list.current;
+    const scroller = element === null ? null : scrollerOf(element);
+    if (element === null || scroller === null) return;
+    const mark = () => {
+      anchor.current = anchorOf(element, scroller);
+    };
+    scroller.addEventListener('scroll', mark, { passive: true });
+    window.addEventListener('resize', mark);
+    return () => {
+      scroller.removeEventListener('scroll', mark);
+      window.removeEventListener('resize', mark);
+    };
+  }, [listed]);
 
   // The next page loads when the end of the list comes into view; the button is the fallback.
   useEffect(() => {
@@ -118,11 +192,43 @@ export function EventResults({
     };
   }, [hasMore, loadingMore, moreError, more, loaded]);
 
+  if (noTypes) {
+    // Every event type was cleared: nothing is searched for, which is not the same as everything.
+    return (
+      <div className={styles.state} role="status">
+        <Icon icon={SearchIcon} className={styles.stateIcon} />
+        <p className={styles.stateTitle}>No event type selected</p>
+        <p className={styles.stateText}>Select at least one event type to see results.</p>
+      </div>
+    );
+  }
+  if (noCameras) {
+    // Every camera was cleared: as with the event types, nothing is searched for.
+    return (
+      <div className={styles.state} role="status">
+        <Icon icon={SearchIcon} className={styles.stateIcon} />
+        <p className={styles.stateTitle}>No camera chosen</p>
+        <p className={styles.stateText}>Select at least one camera to see results.</p>
+      </div>
+    );
+  }
+  if (search.status === 'failed' && isRouteMissing(search.error)) {
+    // A server older than the app: nothing failed, the feature is simply not there yet.
+    return (
+      <div className={styles.state} role="status">
+        <Icon icon={SearchIcon} className={styles.stateIcon} />
+        <p className={styles.stateTitle}>Search is not available</p>
+        <p className={styles.stateText}>
+          Update the server to search events. Live view and recordings are not affected.
+        </p>
+      </div>
+    );
+  }
   if (search.status === 'failed') {
     return (
-      <div className={styles.failed}>
-        <ErrorAlert className={`${styles.message} ${styles.messageError}`}>
-          {`The search could not be run. ${describeError(search.error).title}.`}
+      <div className={styles.state}>
+        <ErrorAlert className={styles.stateError}>
+          {`Search failed. ${describeError(search.error).title}.`}
         </ErrorAlert>
         <Button className={styles.touch} onClick={search.reload}>
           Try again
@@ -133,8 +239,10 @@ export function EventResults({
   if (search.status === 'loading') {
     return (
       <>
-        {banner}
-        <Status className={styles.message}>Searching…</Status>
+        {/* In the same place as the empty and failed states, so nothing jumps when one follows. */}
+        <div className={styles.state}>
+          <Status className={styles.stateText}>Searching…</Status>
+        </div>
       </>
     );
   }
@@ -143,13 +251,16 @@ export function EventResults({
   const total = search.total;
   return (
     <>
-      {banner}
-      <div className={search.stale ? styles.stale : undefined} aria-busy={search.stale}>
+      <div ref={list} className={search.stale ? styles.stale : undefined} aria-busy={search.stale}>
         <p className={styles.count}>
           {total === null ? countWords(loaded, hasMore) : countWords(total.count, total.more)}
         </p>
         {loaded === 0 ? (
-          <p className={styles.message}>Nothing matches. Try a longer time or fewer filters.</p>
+          <div className={styles.state}>
+            <Icon icon={SearchIcon} className={styles.stateIcon} />
+            <p className={styles.stateTitle}>No events match</p>
+            <p className={styles.stateText}>Try a longer time range or fewer filters.</p>
+          </div>
         ) : (
           <div className={styles.days}>
             {days.map((day) => (
@@ -163,6 +274,8 @@ export function EventResults({
                         hit={hit}
                         cameraName={cameraName(hit.event.cameraId)}
                         onOpen={onOpen}
+                        tag={tagOf(hit)}
+                        fresh={search.fresh.has(hit.event.id)}
                       />
                     ) : (
                       <ResultRow
@@ -170,6 +283,8 @@ export function EventResults({
                         hit={hit}
                         cameraName={cameraName(hit.event.cameraId)}
                         onOpen={onOpen}
+                        tag={tagOf(hit)}
+                        fresh={search.fresh.has(hit.event.id)}
                       />
                     ),
                   )}
@@ -182,7 +297,7 @@ export function EventResults({
       <div ref={sentinel} className={styles.foot}>
         {moreError !== null && (
           <p role="alert" className={`${styles.message} ${styles.messageError}`}>
-            More could not be loaded. {describeError(moreError).title}.
+            Could not load more results. {describeError(moreError).title}.
           </p>
         )}
         {hasMore && (
@@ -192,7 +307,8 @@ export function EventResults({
         )}
         {search.capped && (
           <p className={styles.message}>
-            {String(KEEP_MAX)} shown. Narrow the time or the filters to see the rest.
+            Showing the first {String(KEEP_MAX)} results. Narrow the time range or filters to see
+            more.
           </p>
         )}
       </div>

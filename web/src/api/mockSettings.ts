@@ -5,6 +5,8 @@
  * (Task 27): each scope lists only the settings that may be set there; a refusal never repeats
  * a submitted value; the order of the checks is stale revision, unreadable layer, validation.
  */
+import { eventRecordDefault, parseEventRecordPath } from './eventRecordPaths';
+import { mockClassOf } from './mockPhase1b';
 import { SETTING_DEFAULTS } from './settingDefaults';
 import type { FieldError, SettingData, Settings, UpdateSettingsRequest } from './types';
 
@@ -83,7 +85,8 @@ function countedProblems(value: SettingData): FieldError[] {
         },
       ];
     }
-    if (typeof kind === 'string' && kind !== kind.toLowerCase()) {
+    // A camera's own topic (`vendor.RuleEngine/CellMotion`) keeps the case the camera gives it.
+    if (typeof kind === 'string' && !kind.startsWith('vendor.') && kind !== kind.toLowerCase()) {
       return [{ path: at, message: 'A kind is written in lower case.' }];
     }
     return [];
@@ -294,7 +297,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['cameras.tls_trust'] ?? null,
     unit: 'trust',
     description:
-      "How a camera's HTTPS certificate is trusted: on first use, after you check its fingerprint, or only when the box trusts it already.",
+      "How a camera's HTTPS certificate is trusted: on first use, after you check its fingerprint, or only when the server trusts it already.",
     check: oneOf(['trust_on_first_use', 'require_trusted']),
   },
   {
@@ -319,7 +322,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['discovery.network_scan_range'] ?? null,
     unit: 'network',
     description:
-      "The private network the scan covers, at most a /16, or several separated by commas; empty means the box's own network.",
+      "The private network the scan covers, at most a /16, or several separated by commas; empty means the server's own network.",
     check: (value) =>
       value === '' || (typeof value === 'string' && isScanRange(value))
         ? null
@@ -331,7 +334,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['retention.strategy'] ?? null,
     unit: 'strategy',
     description:
-      "How footage ages out: automatically by space (the box shares the disk by each camera's bitrate), or after a fixed number of days.",
+      "How footage ages out: automatically by space (the server shares the disk by each camera's bitrate), or after a fixed number of days.",
     check: oneOf(['space', 'days']),
   },
   {
@@ -444,7 +447,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['ptz.swap_axes'] ?? null,
     unit: 'on/off',
     description:
-      'For a PTZ camera whose up and down move it left and right. Pan and tilt trade places. The box applies it before a move is sent.',
+      'For a PTZ camera whose up and down move it left and right. Pan and tilt trade places. The server applies it before a move is sent.',
     check: onOff,
   },
   {
@@ -453,7 +456,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['ptz.invert_pan'] ?? null,
     unit: 'on/off',
     description:
-      'For a PTZ camera that pans the wrong way: left and right trade places. The box applies it before a move is sent.',
+      'For a PTZ camera that pans the wrong way: left and right trade places. The server applies it before a move is sent.',
     check: onOff,
   },
   {
@@ -462,7 +465,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['ptz.invert_tilt'] ?? null,
     unit: 'on/off',
     description:
-      'For a PTZ camera that tilts the wrong way: up and down trade places. The box applies it before a move is sent.',
+      'For a PTZ camera that tilts the wrong way: up and down trade places. The server applies it before a move is sent.',
     check: onOff,
   },
   {
@@ -471,7 +474,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['ptz.pad'] ?? null,
     unit: 'pad',
     description:
-      'The PTZ control: a joystick (drag to move) or buttons (up, down, left, right, zoom and home; hold to move, tap to nudge).',
+      'The PTZ control: a joystick (drag to move) or buttons (up, down, left, right, zoom and home; a button moves the camera while it is held and stops it when let go).',
     check: oneOf(['joystick', 'buttons']),
   },
   {
@@ -485,6 +488,15 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
       typeof value === 'number' && Number.isFinite(value) && value >= 0.1 && value <= 1
         ? null
         : 'Must be a number between 0.1 and 1.',
+  },
+  {
+    path: 'ptz.move_mode',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['ptz.move_mode'] ?? null,
+    unit: 'mode',
+    description:
+      'How a click on the picture moves the camera: auto (the best the camera has), generic (a short velocity move), fov (a move by a share of the view) or absolute (to a computed position). The buttons do not use it: they move the camera from the press to the release. The foundation of autotracking.',
+    check: oneOf(['auto', 'generic', 'fov', 'absolute']),
   },
   {
     path: 'cameras.timestamps',
@@ -509,7 +521,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['network.public_url'] ?? null,
     unit: 'address',
     description:
-      'The address people outside the box open it by; share and invite links are built from it.',
+      'The address people outside your network open Bullseye by; share and invite links are built from it.',
     check: (value) => (isPublicUrl(value) ? null : PUBLIC_URL_RULE),
   },
   {
@@ -534,7 +546,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['clock.sync'] ?? null,
     unit: 'choice',
     description:
-      "How the box keeps a camera's clock right: set it from the box, point it at an NTP server, or leave it alone.",
+      "How the server keeps a camera's clock right: set it from the server, point it at an NTP server, or leave it alone.",
     check: oneOf(['box', 'ntp', 'off']),
   },
   {
@@ -543,7 +555,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['clock.ntp_server'] ?? null,
     unit: 'host name or address',
     description:
-      'The NTP server cameras are pointed at, and the one the box checks its own time against. Unset means the box uses a public pool for its check and points no camera at it.',
+      'The NTP server cameras are pointed at, and the one Bullseye checks its own time against. Unset means Bullseye uses a public pool for its check and points no camera at it.',
     check: (value) => (isHostOrAddress(value) ? null : NTP_SERVER_RULE),
   },
   {
@@ -551,7 +563,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     levels: GLOBAL,
     fallback: SETTING_DEFAULTS['time.zone'] ?? null,
     unit: 'IANA name',
-    description: 'The time zone the box shows times in and sets cameras to.',
+    description: 'The time zone the server shows times in and sets cameras to.',
     check: (value) => (isTimeZone(value) ? null : TIME_ZONE_RULE),
   },
   {
@@ -626,7 +638,7 @@ function isTimeZone(value: SettingData): boolean {
 
 /** The server's words for a scan range it would not scan (`SettingsValidator.NetworkScanRangeRule`). */
 export const NETWORK_SCAN_RANGE_RULE =
-  "Give a private IPv4 network such as 192.168.1.0/24 (at most a /16), or several separated by commas, together at most 65536 addresses; or leave it empty for the box's own network.";
+  "Give a private IPv4 network such as 192.168.1.0/24 (at most a /16), or several separated by commas, together at most 65536 addresses; or leave it empty for the server's own network.";
 
 /** The most addresses a list of ranges covers, and the most ranges in it. */
 export const SCAN_MAX_ADDRESSES = 65536;
@@ -657,7 +669,38 @@ export function isScanRange(text: string): boolean {
   return total <= SCAN_MAX_ADDRESSES;
 }
 
-const known = (path: string) => MOCK_SETTINGS.find((setting) => setting.path === path);
+const known = (path: string) =>
+  MOCK_SETTINGS.find((setting) => setting.path === path) ?? eventRecordSetting(path);
+
+/** The description every path of the event-recording family shares (`SettingCatalog.EventRecord`). */
+export const EVENT_RECORD_DESCRIPTION =
+  "Record the camera's events of this type. Off makes no event, no timeline mark and no notification; video recording goes on.";
+
+/**
+ * A path the server takes as a setting of the family: a camera source and an alarm type. A camera's
+ * status reports are always recorded, so the server never lists them and refuses to switch one off.
+ */
+function isSwitchablePath(path: string): boolean {
+  const pair = parseEventRecordPath(path);
+  return pair !== null && mockClassOf(pair.source, pair.kind) === 'alarm';
+}
+
+/**
+ * A path of the event-recording family as a setting of the catalog, global and per camera: on
+ * unless switched off, except the few types that start off (`eventRecordDefault`).
+ */
+function eventRecordSetting(path: string): MockSetting | undefined {
+  return isSwitchablePath(path)
+    ? {
+        path,
+        levels: BOTH,
+        fallback: eventRecordDefault(path),
+        unit: 'on/off',
+        description: EVENT_RECORD_DESCRIPTION,
+        check: onOff,
+      }
+    : undefined;
+}
 
 type Layer = Map<string, SettingData | null>;
 
@@ -679,6 +722,8 @@ export function createMockSettings(
   hasCamera: (id: string) => boolean,
   /** Built-in defaults that differ from the server's, for a test that starts from another state. */
   defaults: Readonly<Record<string, SettingData | null>> = {},
+  /** The kinds the event log holds of one camera, or of every camera when none is named (`EventStore.Kinds`). */
+  kindsOf: (cameraId?: string) => readonly { source: string; kind: string }[] = () => [],
 ) {
   const global: Scope = { layer: new Map(), revision: 1, unreadable: false };
   const cameras = new Map<string, Scope>();
@@ -709,15 +754,26 @@ export function createMockSettings(
 
   function answer(level: Level, cameraId?: string): Settings {
     const scope = cameraId ? cameraScope(cameraId) : global;
+    // The event-recording family: each kind the camera (any camera, globally) has sent, and each kind a layer here switches.
+    const recorded = [
+      ...new Set([
+        ...kindsOf(cameraId).map(({ source, kind }) => `events.record.${source}.${kind}`),
+        ...global.layer.keys(),
+        ...(cameraId ? scope.layer.keys() : []),
+      ]),
+    ]
+      .filter(isSwitchablePath)
+      .sort();
     return {
-      values: MOCK_SETTINGS.filter((setting) => setting.levels.includes(level)).map(
-        ({ path, unit, description }) => ({
-          path,
-          ...resolve(path, global.layer, cameraId ? scope.layer : undefined),
-          unit,
-          description,
-        }),
-      ),
+      values: [
+        ...MOCK_SETTINGS.filter((setting) => setting.levels.includes(level)),
+        ...recorded.flatMap((path) => eventRecordSetting(path) ?? []),
+      ].map(({ path, unit, description }) => ({
+        path,
+        ...resolve(path, global.layer, cameraId ? scope.layer : undefined),
+        unit,
+        description,
+      })),
       revision: scope.revision,
       unreadable: scope.unreadable,
     };

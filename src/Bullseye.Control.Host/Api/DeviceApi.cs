@@ -136,9 +136,9 @@ public static class DeviceApi
                 return Problems.Of(
                     StatusCodes.Status422UnprocessableEntity,
                     Problems.CameraCertificateUntrusted,
-                    "This camera needs a certificate the box trusts",
-                    "Its certificate trust setting requires a certificate from an authority this box trusts, so a fingerprint cannot be trusted instead.",
-                    hints: ["Give the camera a certificate the box trusts.", "Or set its certificate trust to \"Trust on first use\" in the camera's settings."],
+                    "This camera needs a certificate the server trusts",
+                    "Its certificate trust setting requires a certificate from an authority this server trusts, so a fingerprint cannot be trusted instead.",
+                    hints: ["Give the camera a certificate the server trusts.", "Or set its certificate trust to \"Trust on first use\" in the camera's settings."],
                     extensions: new Dictionary<string, object?> { ["canTrust"] = false });
             case CertificateTrustResult.NothingOffered:
             case CertificateTrustResult.NotTheOneShown:
@@ -193,6 +193,7 @@ public static class DeviceApi
         bool receiving = streams.Any(stream => stream.State == Wire.StreamStatusState.Receiving);
         bool certificateChanged = camera.OfferedCertificate is not null;
         string? reason = null;
+        bool dropped = false;
         string state;
         if (status is null)
         {
@@ -218,6 +219,13 @@ public static class DeviceApi
         {
             // Nothing receives: connecting until it has been so for the offline delay, then unreachable.
             state = input.NotReceivingSince is { } since && input.Now - since >= input.OfflineAfter ? "unreachable" : "connecting";
+            if (input.WasConnected)
+            {
+                dropped = true;
+                reason = state == "unreachable"
+                    ? "This camera was sending video and stopped, and has not come back."
+                    : "This camera was sending video and stopped. Bullseye keeps trying to reconnect.";
+            }
         }
 
         return new DeviceModel(
@@ -233,7 +241,8 @@ public static class DeviceApi
             [.. streams.Select(Stream)],
             CertificateModel.Of(camera.Certificate),
             CertificateModel.Of(camera.OfferedCertificate),
-            reason);
+            reason,
+            dropped);
     }
 
     private static DeviceStreamModel Stream(Wire.StreamStatus stream) => new(
