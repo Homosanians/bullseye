@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 
 /*
@@ -100,7 +100,7 @@ test('the zoom slider changes the span the scale shows', async ({ page }) => {
   await expect(zoom).toHaveAttribute('aria-valuetext', '30 min on the scale');
 
   // The wheel over it zooms with no Ctrl: down is out.
-  await page.mouse.move(...(await centre(page, zoom)));
+  await page.mouse.move(...(await centre(zoom)));
   await page.mouse.wheel(0, 120);
   await expect.poll(() => spanOf(page)).toBeGreaterThan(before);
 
@@ -111,7 +111,7 @@ test('the zoom slider changes the span the scale shows', async ({ page }) => {
   await expect.poll(() => spanOf(page)).toBe(24 * 60 * 60_000);
 });
 
-async function centre(page: Page, locator: ReturnType<Page['locator']>): Promise<[number, number]> {
+async function centre(locator: Locator): Promise<[number, number]> {
   const box = await locator.boundingBox();
   if (!box) throw new Error('no box');
   return [box.x + box.width / 2, box.y + box.height / 2];
@@ -122,7 +122,7 @@ test('the playhead scrolled out of view shows a pill at its edge, and the pill b
 }) => {
   await page.goto('./#/live/gate');
   await expect(page.getByTestId('track').first()).toBeVisible();
-  const [x, y] = await centre(page, scale(page));
+  const [x, y] = await centre(scale(page));
   await page.mouse.move(x, y);
   // Far into the past: the live playhead is above.
   await page.mouse.wheel(0, 2000);
@@ -153,4 +153,20 @@ test('dragging the grid’s handle shows each tile on screen at the dragged mome
   await expect(handle).toContainText(/\d{1,2}:\d{2}/);
   await page.mouse.up();
   await expect(page).toHaveURL(/#\/live\?at=\d+$/);
+});
+
+test('on a scale on its side the off-screen playhead’s pill is at the right edge', async ({
+  page,
+}) => {
+  // An upright tablet: the grid's timeline lies on its side above the pictures.
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await page.goto('./#/live');
+  await expect(tiles(page).first()).toBeVisible();
+  await expect(scale(page)).toHaveAttribute('aria-orientation', 'horizontal');
+  await page.mouse.move(...(await centre(scale(page))));
+  await page.mouse.wheel(0, 2000);
+  const away = page.getByRole('button', { name: /, to the right\. Go to playhead$/ });
+  await expect(away).toBeVisible();
+  await away.click();
+  await expect(away).toHaveCount(0);
 });

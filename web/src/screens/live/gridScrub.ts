@@ -29,8 +29,36 @@ export interface GridScrub {
 
 const NONE: ReadonlyMap<string, string> = new Map();
 
-/** `visible` names the cameras whose tiles are on screen now: only they are asked about. */
-export function useGridScrub(visible: () => readonly string[]): GridScrub {
+/** The ids of the tiles whose box lies (at least partly) within the viewport. */
+export function tilesOnScreen(
+  tiles: readonly {
+    id: string;
+    box: Pick<DOMRect, 'top' | 'bottom' | 'left' | 'right' | 'width'>;
+  }[],
+  viewport: { width: number; height: number },
+): string[] {
+  return tiles
+    .filter(
+      ({ box }) =>
+        box.width > 0 &&
+        box.bottom > 0 &&
+        box.top < viewport.height &&
+        box.right > 0 &&
+        box.left < viewport.width,
+    )
+    .map((tile) => tile.id);
+}
+
+/**
+ * `visible` names the cameras whose tiles are on screen now: only they are asked about.
+ * `footage` is the grid's own answer of whether a camera has footage at a moment (the
+ * thumbnails' and tiles' `footageAt`): a camera known to have none there is not asked, and its
+ * tile shows its own picture (the gap) instead of a stale still.
+ */
+export function useGridScrub(
+  visible: () => readonly string[],
+  footage?: (deviceId: string, atMs: number) => boolean | null,
+): GridScrub {
   const api = useApi();
   const loader = useStillLoader();
   const [stills, setStills] = useState<ReadonlyMap<string, string>>(NONE);
@@ -40,9 +68,9 @@ export function useGridScrub(visible: () => readonly string[]): GridScrub {
   const lastAsked = useRef(-Infinity);
   const asking = useRef<AbortController | null>(null);
   const scrubbing = useRef(false);
-  const latest = useRef({ visible });
+  const latest = useRef({ visible, footage });
   useEffect(() => {
-    latest.current = { visible };
+    latest.current = { visible, footage };
   });
 
   const clearTimers = () => {
@@ -71,6 +99,16 @@ export function useGridScrub(visible: () => readonly string[]): GridScrub {
         }
       };
       for (const id of ids) {
+        if (latest.current.footage?.(id, atMs) === false) {
+          setStills((last) => {
+            if (!last.has(id)) return last;
+            const next = new Map(last);
+            next.delete(id);
+            return next;
+          });
+          landed();
+          continue;
+        }
         void loader.load(api.footageStillUrl(id, atMs), controller.signal).then((result) => {
           if (controller.signal.aborted) return;
           if (result.kind === 'picture') {

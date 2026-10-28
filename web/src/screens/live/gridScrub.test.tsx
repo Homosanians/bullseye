@@ -5,7 +5,7 @@ import { createApiClient } from '../../api/client';
 import { ApiContext } from '../../api/context';
 import { createMockControlPlane } from '../../api/mock';
 import { StillLoaderContext, type StillLoader, type StillResult } from '../../search/stills';
-import { SCRUB_EVERY_MS, SCRUB_HOLD_MS, useGridScrub } from './gridScrub';
+import { SCRUB_EVERY_MS, SCRUB_HOLD_MS, tilesOnScreen, useGridScrub } from './gridScrub';
 
 /*
  * The grid's scrub preview: the dragged moment's pictures of the tiles on screen, through the
@@ -143,4 +143,55 @@ test('a cancelled drag lets go of what is on its way and asks for nothing more',
   });
   expect(asked).toHaveLength(1);
   expect(asked[0]?.signal.aborted).toBe(true);
+});
+
+test('only the tiles within the viewport are on screen', () => {
+  const box = (top: number, left = 0) => ({
+    top,
+    bottom: top + 100,
+    left,
+    right: left + 160,
+    width: 160,
+  });
+  expect(
+    tilesOnScreen(
+      [
+        { id: 'gate', box: box(0) },
+        { id: 'yard', box: box(700) },
+        { id: 'drive', box: box(500, 2000) },
+        { id: 'hidden', box: { ...box(0), width: 0 } },
+      ],
+      { width: 1280, height: 800 },
+    ),
+  ).toEqual(['gate', 'yard']);
+});
+
+test('a camera with no footage at the moment is not asked, and its tile keeps its own picture', () => {
+  const asked: string[] = [];
+  const loader = {
+    load: (url: string) => {
+      asked.push(url);
+      return new Promise<StillResult>(() => undefined);
+    },
+  } as unknown as StillLoader;
+  const api = createApiClient({ fetch: createMockControlPlane(NOW).fetch });
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <ApiContext value={api}>
+      <StillLoaderContext value={loader}>{children}</StillLoaderContext>
+    </ApiContext>
+  );
+  const { result } = renderHook(
+    () =>
+      useGridScrub(
+        () => ['gate', 'yard'],
+        (id) => (id === 'yard' ? false : null),
+      ),
+    { wrapper },
+  );
+  act(() => {
+    result.current.preview(NOW - 60_000);
+    vi.advanceTimersByTime(0);
+  });
+  expect(asked).toHaveLength(1);
+  expect(asked[0]).toContain('devices/gate/');
 });

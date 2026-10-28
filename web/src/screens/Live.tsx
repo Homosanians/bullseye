@@ -55,7 +55,7 @@ import { GridTimelineSheet } from './live/GridTimelineSheet';
 import { LiveHeader } from './live/LiveHeader';
 import { liveLayout } from './live/phoneLayout';
 import { useLivePrefs } from './live/livePrefs';
-import { useGridScrub } from './live/gridScrub';
+import { tilesOnScreen, useGridScrub } from './live/gridScrub';
 
 export { liveHref, openedIn };
 
@@ -621,20 +621,19 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
 
   /** The cameras whose tiles are on screen now: a scrub of the grid's handle asks for their pictures only. */
   const visibleTiles = () => {
-    const list = grid.current;
-    if (!list) return [];
-    const width = window.innerWidth;
-    const height = window.innerHeight;
-    return [...list.querySelectorAll<HTMLElement>('figure[data-device]')].flatMap((figure) => {
-      const box = figure.getBoundingClientRect();
-      const seen =
-        box.width > 0 && box.bottom > 0 && box.top < height && box.right > 0 && box.left < width;
-      const id = figure.dataset.device;
-      return seen && id ? [id] : [];
-    });
+    const figures = [...(grid.current?.querySelectorAll<HTMLElement>('figure[data-device]') ?? [])];
+    return tilesOnScreen(
+      figures.flatMap((figure) =>
+        figure.dataset.device
+          ? [{ id: figure.dataset.device, box: figure.getBoundingClientRect() }]
+          : [],
+      ),
+      { width: window.innerWidth, height: window.innerHeight },
+    );
   };
-  // While the grid's handle is dragged, each tile on screen shows its camera at the dragged moment.
-  const scrub = useGridScrub(visibleTiles);
+  // While the grid's handle is dragged, each tile on screen shows its camera at the dragged
+  // moment; a camera the grid's coverage says has no footage there is not asked.
+  const scrub = useGridScrub(visibleTiles, footageOfCamera);
 
   /** A moment was picked on the grid's scroller or by a step: every tile plays from there. */
   const pickGrid = (atMs: number) => {
