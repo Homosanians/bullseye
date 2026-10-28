@@ -231,10 +231,10 @@ test.describe('at 360 px, a phone held upright', () => {
     await page.goto('./#/live/gate');
     const slider = page.getByRole('slider', { name: 'Time on the scale' });
     await expect(slider).toHaveAttribute('aria-orientation', 'vertical');
-    // Open until the browser shuts them (the layout's default on a phone held upright).
+    // Always open on a phone held upright: its standing scroller has no header row, so no toggle.
     const strip = page.getByRole('group', { name: 'Event pictures' });
     await expect(strip).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Hide event pictures' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /event pictures$/ })).toHaveCount(0);
     await expect(strip.getByTestId('event-thumb').first()).toBeVisible();
     const scale = await boxOf(slider);
     const thumbs = strip.getByTestId('event-thumb');
