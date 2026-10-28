@@ -58,6 +58,11 @@ public static class SettingLimits
 
     public static TimeSpan MaxHoldWindow { get; } = TimeSpan.FromHours(24);
 
+    /// <summary>A camera event is ended by the box after a minute to two hours open.</summary>
+    public static TimeSpan MinEventDuration { get; } = TimeSpan.FromMinutes(1);
+
+    public static TimeSpan MaxEventDuration { get; } = TimeSpan.FromHours(2);
+
     public static TimeSpan MinSegmentLength { get; } = TimeSpan.FromSeconds(2);
 
     public static TimeSpan MaxSegmentLength { get; } = TimeSpan.FromMinutes(10);
@@ -124,6 +129,9 @@ public static class SettingsValidator
 
         check.Level(SettingCatalog.HoldWindow, layer.HoldWindow is not null);
         check.Range(SettingPaths.HoldWindow, layer.HoldWindow, TimeSpan.Zero, SettingLimits.MaxHoldWindow);
+
+        check.Level(SettingCatalog.MaxEventDuration, layer.MaxEventDuration is not null);
+        check.Range(SettingPaths.MaxEventDuration, layer.MaxEventDuration, SettingLimits.MinEventDuration, SettingLimits.MaxEventDuration);
 
         check.Level(SettingCatalog.RetentionTotalDays, layer.RetentionTotalDays is not null);
         check.Days(SettingPaths.RetentionTotalDays, layer.RetentionTotalDays);

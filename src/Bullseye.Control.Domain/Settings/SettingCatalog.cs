@@ -25,6 +25,7 @@ public static class SettingPaths
     public const string PostRoll = "events.post_roll";
     public const string CountedEvents = "events.counted";
     public const string HoldWindow = "events.hold_window";
+    public const string MaxEventDuration = "events.max_duration";
     public const string RetentionTotalDays = "retention.total_days";
     public const string RetentionTiered = "retention.tiered";
     public const string RetentionHighQualityDays = "retention.high_quality_days";
@@ -131,6 +132,9 @@ public static class SettingCatalog
 
     public static SettingInfo HoldWindow { get; } = new(
         SettingPaths.HoldWindow, GlobalAndCamera, "seconds", "How long unprotected segments wait before deletion in Events only.");
+
+    public static SettingInfo MaxEventDuration { get; } = new(
+        SettingPaths.MaxEventDuration, GlobalAndCamera, "seconds", "The longest a camera event stays open; the camera's own end time is used when it comes earlier.");
 
     public static SettingInfo RetentionTotalDays { get; } = new(
         SettingPaths.RetentionTotalDays, GlobalAndCamera, "days", "How long anything recorded is kept.");
@@ -292,6 +296,7 @@ public static class SettingCatalog
         PostRoll,
         CountedEvents,
         HoldWindow,
+        MaxEventDuration,
         RetentionTotalDays,
         RetentionTiered,
         RetentionHighQualityDays,

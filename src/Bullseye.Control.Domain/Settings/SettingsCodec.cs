@@ -46,6 +46,7 @@ public static class SettingsCodec
         new Plain<TimeSpan>(SettingPaths.PostRoll, layer => layer.PostRoll, (layer, value) => layer with { PostRoll = value }, Kinds.Seconds, settings => settings.PostRoll),
         new Reference<IReadOnlyList<CountedEvent>>(SettingPaths.CountedEvents, layer => layer.CountedEvents, (layer, value) => layer with { CountedEvents = value }, Kinds.CountedEvents, settings => settings.CountedEvents),
         new Plain<TimeSpan>(SettingPaths.HoldWindow, layer => layer.HoldWindow, (layer, value) => layer with { HoldWindow = value }, Kinds.Seconds, settings => settings.HoldWindow),
+        new Plain<TimeSpan>(SettingPaths.MaxEventDuration, layer => layer.MaxEventDuration, (layer, value) => layer with { MaxEventDuration = value }, Kinds.Seconds, settings => settings.MaxEventDuration),
         new Plain<int>(SettingPaths.RetentionTotalDays, layer => layer.RetentionTotalDays, (layer, value) => layer with { RetentionTotalDays = value }, Kinds.Int, settings => settings.RetentionTotalDays),
         new Plain<bool>(SettingPaths.RetentionTiered, layer => layer.RetentionTiered, (layer, value) => layer with { RetentionTiered = value }, Kinds.Boolean, settings => settings.RetentionTiered),
         new Plain<int>(SettingPaths.RetentionHighQualityDays, layer => layer.RetentionHighQualityDays, (layer, value) => layer with { RetentionHighQualityDays = value }, Kinds.Int, settings => settings.RetentionHighQualityDays),

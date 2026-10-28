@@ -39,6 +39,9 @@ public sealed record SettingsLayer
 
     public TimeSpan? HoldWindow { get; init; }
 
+    /// <summary><c>events.max_duration</c>: the longest a camera state event stays open before the box ends it.</summary>
+    public TimeSpan? MaxEventDuration { get; init; }
+
     /// <summary><c>retention.total_days</c>: how long anything recorded is kept.</summary>
     public int? RetentionTotalDays { get; init; }
 
@@ -221,6 +224,8 @@ public sealed record EffectiveSettings
 
     public required TimeSpan HoldWindow { get; init; }
 
+    public required TimeSpan MaxEventDuration { get; init; }
+
     public required int RetentionTotalDays { get; init; }
 
     public required bool RetentionTiered { get; init; }
@@ -370,6 +375,7 @@ public sealed record EffectiveSettings
         PostRoll = PostRoll,
         CountedEvents = CountedEvents,
         HoldWindow = HoldWindow,
+        MaxEventDuration = MaxEventDuration,
         RetentionTotalDays = RetentionTotalDays,
         RetentionTiered = RetentionTiered,
         RetentionHighQualityDays = RetentionHighQualityDays,
@@ -456,6 +462,7 @@ public static class BuiltInDefaults
             new CountedEvent(EventSource.OnvifProfileT, Events.CameraEventKinds.Tamper),
         ],
         HoldWindow = TimeSpan.FromMinutes(10),
+        MaxEventDuration = TimeSpan.FromMinutes(10),
         RetentionTotalDays = 30,
         RetentionTiered = false,
         RetentionHighQualityDays = 14,
