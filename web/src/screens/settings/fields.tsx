@@ -1,9 +1,10 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { SettingData } from '../../api/types';
 import { Checkbox } from '../../components/Checkbox';
 import { NumberField } from '../../components/NumberField';
 import { RadioGroup } from '../../components/Radio';
 import { SegmentedControl } from '../../components/SegmentedControl';
+import { Select } from '../../components/Select';
 import { SettingRow, type SettingReset } from '../../components/SettingRow';
 import { Switch } from '../../components/Switch';
 import styles from './settings.module.css';
@@ -415,5 +416,118 @@ export function RevealedNumber({
         />
       )}
     </SettingRow>
+  );
+}
+
+/** The units a duration can be typed in. */
+export const DURATION_UNITS = [
+  { value: 's', label: 'sec', seconds: 1 },
+  { value: 'min', label: 'min', seconds: 60 },
+  { value: 'h', label: 'hours', seconds: 3600 },
+] as const;
+
+export type DurationUnit = (typeof DURATION_UNITS)[number];
+
+/** The largest unit that shows a number of seconds whole: 600 is 10 min, 90 stays 90 sec. */
+export function durationUnitOf(seconds: number): DurationUnit {
+  for (let index = DURATION_UNITS.length - 1; index > 0; index--) {
+    const unit = DURATION_UNITS[index];
+    if (unit && seconds >= unit.seconds && seconds % unit.seconds === 0) return unit;
+  }
+  return DURATION_UNITS[0];
+}
+
+/** Seconds in words, in their largest whole unit: "10 min", "90 sec", "2 hours". */
+export function formatDuration(seconds: number): string {
+  const unit = durationUnitOf(seconds);
+  return `${String(seconds / unit.seconds)} ${unit.label}`;
+}
+
+/**
+ * A duration kept in seconds, typed as a number and a unit (sec, min, hours). The
+ * unit shown is the largest that shows the value whole; while it is being edited the unit picked
+ * stays, and picking another unit keeps the number, so "10" and "sec" is ten seconds.
+ */
+export function DurationSetting({
+  scope,
+  layer,
+  path,
+  label,
+  info,
+  badge,
+  min,
+  max,
+  children,
+}: FieldProps & {
+  /** The shortest and longest the server takes, in seconds. */
+  min: number;
+  max: number;
+}) {
+  const [picked, setPicked] = useState<DurationUnit | null>(null);
+  const stored = scope.stored(path);
+  const edit = scope.draft[path];
+  // Typing keeps the unit picked. A revert drops the edit, and a reset's edit carries the value
+  // it returns to (its text in seconds): either way the unit is the value's own again.
+  const typing = edit !== undefined && edit.inherit !== true;
+  if (!typing && picked !== null) setPicked(null);
+  if (!stored) return null;
+  const shown = edit?.inherit ? edit.wire : stored.value;
+  const seconds = typeof shown === 'number' ? shown : null;
+  const unit =
+    (typing ? picked : null) ?? (seconds === null ? DURATION_UNITS[1] : durationUnitOf(seconds));
+  const text =
+    (typing ? edit.text : undefined) ?? (seconds === null ? '' : String(seconds / unit.seconds));
+  const set = (nextText: string, nextUnit: DurationUnit) => {
+    setPicked(nextUnit);
+    const value = parseNumber(nextText);
+    scope.setDraft(path, {
+      text: nextText,
+      wire: value === null ? null : Math.round(value * nextUnit.seconds * 1000) / 1000,
+      complete: value !== null,
+    });
+  };
+  const format = (value: SettingData | null) =>
+    typeof value === 'number' ? formatDuration(value) : describeValue(value, stored.unit);
+  return (
+    <>
+      <SettingRow
+        label={label}
+        info={info ?? stored.description}
+        badge={badge}
+        path={path}
+        error={scope.errors[path]}
+        {...caption(scope, layer, path, label, format)}
+      >
+        {(ids) => (
+          <div className={styles.duration}>
+            <NumberField
+              id={ids.controlId}
+              label={label}
+              externalLabel
+              min={Math.max(1, Math.ceil(min / unit.seconds))}
+              max={Math.floor(max / unit.seconds)}
+              value={text}
+              invalid={ids.invalid}
+              describedBy={ids.describedBy}
+              onChange={(next) => {
+                set(next, unit);
+              }}
+            />
+            <Select
+              label={`${label} unit`}
+              hideLabel
+              options={DURATION_UNITS}
+              value={unit.value}
+              describedBy={ids.describedBy}
+              onChange={(event) => {
+                const next = DURATION_UNITS.find((one) => one.value === event.target.value);
+                if (next) set(text, next);
+              }}
+            />
+          </div>
+        )}
+      </SettingRow>
+      {children}
+    </>
   );
 }

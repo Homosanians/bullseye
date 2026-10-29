@@ -53,6 +53,7 @@ import {
   ChoiceSetting,
   choiceText,
   current,
+  DurationSetting,
   NumberSetting,
   OnOffSetting,
   parseNumber,
@@ -227,21 +228,19 @@ export function RecordingMainCard({ scope }: SectionProps) {
 }
 
 export const LONGEST_EVENT_INFO =
-  'Some cameras never say an event has ended. An event still open after this long is ended here, and a new one starts only after the camera says it ended.';
+  'Some cameras never say an event has ended, or say it hours late. An event still open after this long is ended here; a new detection after that starts a new event. From 5 seconds to 2 hours.';
 
-/** `events.max_duration`, kept in seconds and shown in minutes. Shared by the global page and a camera's panel. */
+/** `events.max_duration`, kept in seconds and typed in seconds, minutes or hours. Shared by the global page and a camera's panel. */
 export function LongestEventSetting({ scope, layer }: { scope: SettingsScope; layer: Layer }) {
   return (
-    <NumberSetting
+    <DurationSetting
       scope={scope}
       layer={layer}
       path="events.max_duration"
       label="Longest event"
       info={LONGEST_EVENT_INFO}
-      unit="min"
-      scale={60}
-      min={1}
-      max={120}
+      min={5}
+      max={7200}
     />
   );
 }

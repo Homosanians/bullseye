@@ -98,17 +98,18 @@ public class SettingsValidatorTests
     }
 
     [Theory]
-    [InlineData(59)]
+    [InlineData(4)]
     [InlineData((2 * 3600) + 1)]
-    public void The_longest_event_must_be_between_a_minute_and_two_hours(int seconds)
+    public void The_longest_event_must_be_between_five_seconds_and_two_hours(int seconds)
     {
         AssertProblems(new SettingsLayer { MaxEventDuration = Seconds(seconds) }, SettingLayer.Camera, SettingPaths.MaxEventDuration);
     }
 
     [Theory]
-    [InlineData(60)]
+    [InlineData(5)]
+    [InlineData(59)]
     [InlineData(2 * 3600)]
-    public void The_longest_event_may_be_a_minute_or_two_hours(int seconds)
+    public void The_longest_event_may_be_five_seconds_to_two_hours(int seconds)
     {
         Assert.Empty(SettingsValidator.Validate(new SettingsLayer { MaxEventDuration = Seconds(seconds) }, SettingLayer.Camera));
     }
