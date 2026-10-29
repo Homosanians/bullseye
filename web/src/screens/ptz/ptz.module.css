@@ -726,3 +726,11 @@
   filter: drop-shadow(0 0 var(--border-width) var(--color-scrim));
   pointer-events: none;
 }
+
+/* "Calibrate click to move…" and its (i), on one line. */
+.ptzCalibrate {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  padding-bottom: var(--space-2);
+}

@@ -127,7 +127,7 @@ test('choosing Fixed days takes the split away and brings the days, and Save kee
   const form = page.getByRole('form', { name: 'Retention' });
   await expect(form.getByRole('spinbutton', { name: 'Total days' })).toHaveCount(0);
   await expect(
-    form.getByText('Fixed-day settings are kept for when you switch back.'),
+    form.getByRole('button', { name: 'Show fixed-day settings (kept, not in use)' }),
   ).toBeVisible();
 
   await form.getByText('Fixed days', { exact: true }).click();

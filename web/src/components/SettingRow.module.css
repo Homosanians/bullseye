@@ -135,27 +135,91 @@
   color: var(--color-text-primary);
 }
 
-/* Stacked: the label goes over the control (a side panel; and any row at phone width). */
-.stacked {
-  grid-template-columns: minmax(0, 1fr);
+/*
+ * Compact (a side panel such as a camera's settings, and any row below 1024 px): the label on the
+ * left, the control at the right end of the same line, as in another recorder. The note and
+ * the error run the full width under both. A control with no room beside its label (the row
+ * measures it), or a wide one (`wide`: a slider, a table, a list of radios), goes under the label,
+ * from the left: the `.wide` look.
+ */
+.compact {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  column-gap: var(--space-4);
   row-gap: var(--space-1);
 }
 
-.stacked .label {
-  position: relative;
+.compact .label {
+  flex: 1 0 auto;
+  max-width: 100%;
+}
+
+.compact .control {
+  display: contents;
+}
+
+.compact .line {
+  flex: 0 1 auto;
+  width: auto;
+  margin-left: auto;
+  align-items: flex-end;
+}
+
+.compact .error,
+.compact .note {
+  flex-basis: 100%;
+}
+
+.compact.wide .label {
+  flex-basis: 100%;
   min-height: 0;
 }
 
-/* Phone and tablet width: the label goes over the control (beside the settings menu a row has
-   too little room for a 300 px label column). */
+.compact.wide .line {
+  flex-basis: 100%;
+  margin-left: 0;
+  align-items: flex-start;
+}
+
 @media (max-width: 1023px) {
   .row {
-    grid-template-columns: minmax(0, 1fr);
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: var(--space-4);
     row-gap: var(--space-1);
   }
 
   .label {
+    flex: 1 0 auto;
+    max-width: 100%;
+  }
+
+  .control {
+    display: contents;
+  }
+
+  .line {
+    flex: 0 1 auto;
+    width: auto;
+    margin-left: auto;
+    align-items: flex-end;
+  }
+
+  .error,
+  .note {
+    flex-basis: 100%;
+  }
+
+  .wide .label {
+    flex-basis: 100%;
     min-height: 0;
+  }
+
+  .wide .line {
+    flex-basis: 100%;
+    margin-left: 0;
+    align-items: flex-start;
   }
 }
 
@@ -189,6 +253,11 @@
   color: var(--color-text-primary);
 }
 
+/* The (i) after a group's title sits as close as a label's: --space-1-5, not the head's gap. */
+.headInfo {
+  margin-left: calc(var(--space-1-5) - var(--space-4));
+}
+
 .groupAction {
   display: flex;
   align-items: center;
@@ -202,6 +271,9 @@
 }
 
 .subheading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
   margin: var(--space-6) 0 var(--space-2);
   font-size: var(--font-size-md);
   font-weight: var(--font-weight-bold);

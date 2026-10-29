@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useApi } from '../../api/context';
 import type { PtzCapabilities } from '../../api/types';
 import { Button } from '../../components/Button';
+import { InfoTip } from '../../components/InfoTip';
 import { SettingGroup } from '../../components/SettingRow';
 import { PtzCapabilityList, PtzSelfTestDialog } from '../ptz/PtzSelfTest';
 import ptzStyles from '../ptz/ptz.module.css';
@@ -64,7 +65,7 @@ export function PtzSettings({ deviceId, scope }: { deviceId: string; scope: Sett
         calibrate={
           // It measures what the Absolute move mode aims with: offered only where the camera has that mode.
           caps.moveModes?.includes('absolute') === true && (
-            <div className={ptzStyles.ptzRecord}>
+            <div className={ptzStyles.ptzCalibrate}>
               <Button
                 onClick={() => {
                   navigate(calibrateHref(deviceId));
@@ -72,7 +73,9 @@ export function PtzSettings({ deviceId, scope }: { deviceId: string; scope: Sett
               >
                 Calibrate click to move…
               </Button>
-              <p className={ptzStyles.ptzHint}>{CALIBRATE_HINT}</p>
+              <InfoTip about="Calibrate click to move" placement="bottom" align="start">
+                {CALIBRATE_HINT}
+              </InfoTip>
             </div>
           )
         }
