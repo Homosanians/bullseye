@@ -3,6 +3,7 @@
     <InternalsVisibleTo Include="Bullseye.Tests.Unit" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\Bullseye.Media.Audio\Bullseye.Media.Audio.csproj" />
     <ProjectReference Include="..\Bullseye.Media.Domain\Bullseye.Media.Domain.csproj" />
     <ProjectReference Include="..\Bullseye.Media.Mp4\Bullseye.Media.Mp4.csproj" />
     <ProjectReference Include="..\Bullseye.Media.Storage\Bullseye.Media.Storage.csproj" />

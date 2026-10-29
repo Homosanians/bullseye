@@ -24,8 +24,8 @@ public sealed record SettingChange(string Path, ChangeImpact Impact, IReadOnlyLi
 /// <list type="bullet">
 /// <item>Recorded streams: a stream that starts or stops being recorded has its
 /// session restarted; the other stream's session is untouched.</item>
-/// <item>Audio: the audio track is negotiated when a session is set up, so the
-/// sessions of the recorded streams restart.</item>
+/// <item>Audio (<c>recording.audio</c>): live (D3). Every session receives the camera's audio
+/// already, for live listeners; the recorder starts or stops writing it at its next segment.</item>
 /// <item>Everything else applies live, including the segment length (from the next
 /// segment) and the silence timeouts (the watchdog reads them on each check).</item>
 /// </list>
@@ -47,11 +47,8 @@ public static class SettingsComparison
             Restart(SettingPaths.Streams, role => before.Streams.Includes(role) != after.Streams.Includes(role));
         }
 
-        if (before.Audio != after.Audio)
-        {
-            Restart(SettingPaths.Audio, role => after.Streams.Includes(role));
-        }
-
+        // D3: the recorder reads it when its next segment opens; the session already receives the audio for live listeners.
+        Live(SettingPaths.Audio, before.Audio == after.Audio);
         Live(SettingPaths.AutoAac, before.AutoAac == after.AutoAac);
 
         Live(SettingPaths.SegmentLength, before.SegmentLength == after.SegmentLength);

@@ -235,6 +235,10 @@ message StreamSettings {
   // Whose timestamps the frames get. Absent or unspecified: AUTO. A change reaches a running
   // stream without a new session.
   TimestampPolicy timestamps = 6;
+  // True: a recorded stream writes the camera's audio into its segments as a second track
+  // (recording.audio, D3). Read when a segment opens: a change reaches a running stream from its
+  // next segment, without a new session. False or absent: video only, as before.
+  bool record_audio = 7;
 }
 
 // One camera the media core is to run. Holds a camera login.

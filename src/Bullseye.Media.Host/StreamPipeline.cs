@@ -69,7 +69,9 @@ public sealed class StreamPipelineServices
 /// One stream of one camera, end to end: the RTSP receiver, the GOP cache a live viewer will read
 /// from, and the recorder behind its feed. Video goes to the cache and, for a stream that is
 /// recorded, to the recorder. Audio is mapped to <see cref="AudioUnit"/>s (<see cref="ToAudioUnit"/>), counted and given to
-/// the live listeners' <see cref="AudioHub"/>, and its format goes to the status; it reaches no file yet.
+/// the live listeners' <see cref="AudioHub"/>, and its format goes to the status. A recorded stream whose recorder wants audio
+/// (<see cref="StreamRecorder.WantsAudio"/>: <c>recording.audio</c> on, or a segment with audio open) also hands each frame
+/// to its feed, behind the video and under the same lock.
 /// <para>
 /// A stream fails alone. Whatever ends its receiver (a rejected login, a bug) is logged and leaves
 /// every other stream as it was; a failing store costs segments and never ends the stream.
@@ -160,7 +162,11 @@ public sealed class StreamPipeline
             services.Store,
             new StreamRecorderOptions { SegmentLength = services.SegmentLength, Time = services.Time },
             services.Loggers.CreateLogger("Bullseye.Media.Recording"),
-            services.Events);
+            services.Events)
+        {
+            RecordAudio = stream.RecordAudio,
+        };
+
         // The recorder sees on the writing thread what the camera really sends; a session it cannot follow is ended and read again.
         // Handed off: cancelling the session runs its teardown inline, and the writing thread must never run that.
         Recorder.SessionRestartWanted = () =>
@@ -335,6 +341,9 @@ public sealed class StreamPipeline
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(stream.SilenceTimeout, TimeSpan.Zero, nameof(stream));
         Interlocked.Exchange(ref _silenceTicks, stream.SilenceTimeout.Ticks);
         _timelines.Policy = stream.Timestamps;
+
+        // Read by the recorder when its next segment opens (D3): the segment open now keeps what it has.
+        Recorder.RecordAudio = stream.RecordAudio;
         lock (_recording)
         {
             if (_closed || _recorded == stream.Recorded)
@@ -351,6 +360,7 @@ public sealed class StreamPipeline
             {
                 // In the middle of a session: the recorder is told of it now, and is given nothing until a keyframe.
                 Feed.BeginSession(codec);
+                Feed.BeginAudio(_sessionAudio);
                 _waitingForKeyframe = true;
             }
         }
@@ -396,6 +406,7 @@ public sealed class StreamPipeline
                     if (_recorded)
                     {
                         Feed.BeginSession(tracks.Video);
+                        Feed.BeginAudio(_sessionAudio);
                     }
 
                     Hub.BeginSession(tracks.Video);
@@ -450,10 +461,24 @@ public sealed class StreamPipeline
             },
             Audio = frame =>
             {
-                // Counted and given to the audio hub, which never waits; the recorder takes audio in a later task. Never logs per frame.
+                // Counted, given to the recorder's feed when it wants audio, and to the audio hub, which never waits. Never logs per frame.
                 if (_sessionAudio is { } format && ToAudioUnit(frame, format) is { Samples: > 0 } unit)
                 {
                     Interlocked.Increment(ref _audioFramesReceived);
+                    lock (_recording)
+                    {
+                        if (_closed)
+                        {
+                            return;
+                        }
+
+                        // Recording first, as for video; a stream turned on mid-session waits for its keyframe for audio too.
+                        if (_recorded && !_waitingForKeyframe && Recorder.WantsAudio)
+                        {
+                            Feed.AppendAudio(unit);
+                        }
+                    }
+
                     AudioHub.Publish(unit);
                 }
             },

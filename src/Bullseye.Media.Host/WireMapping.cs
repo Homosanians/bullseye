@@ -230,6 +230,7 @@ public static class WireMapping
             result.Add(new CoreStream(role, address, silence, stream.Recorded)
             {
                 RestartGeneration = stream.HasRestartGeneration ? stream.RestartGeneration : 0,
+                RecordAudio = stream.RecordAudio,
                 Timestamps = stream.Timestamps switch
                 {
                     Wire.TimestampPolicy.Camera => TimestampPolicy.Camera,

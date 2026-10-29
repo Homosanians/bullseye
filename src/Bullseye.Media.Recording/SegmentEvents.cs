@@ -22,6 +22,20 @@ public readonly record struct SegmentGrowth(long SizeBytes, long DurationTicks, 
     /// </summary>
     public KeyframeEntry Keyframe => new(Saturate(FragmentTimeTicks), Saturate(FragmentOffset));
 
+    /// <summary>
+    /// For a segment with an audio track (D3), the whole track so far: every audio fragment appended up to this growth and
+    /// the spans filled with silence. The whole of it each time, never what was added, so a growth that is left out (see
+    /// <see cref="SegmentEvents"/>) loses nothing the next one does not carry. Null for a segment without audio.
+    /// </summary>
+    public SegmentAudioInfo? Audio { get; init; }
+
+    /// <summary>
+    /// True for the growth of a segment's last audio fragments, appended after its last video fragment when it ends: the size
+    /// and the audio changed, and no keyframe was added (<see cref="FragmentOffset"/>, <see cref="FragmentTimeTicks"/> and
+    /// <see cref="FragmentOrdinal"/> repeat the last video fragment's).
+    /// </summary>
+    public bool AudioOnly { get; init; }
+
     private static uint Saturate(long value) => value <= 0 ? 0 : value >= uint.MaxValue ? uint.MaxValue : (uint)value;
 }
 

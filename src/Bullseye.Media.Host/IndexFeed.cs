@@ -245,7 +245,7 @@ internal sealed class IndexSink
             _feed.Index.Opened(id, growth.SizeBytes);
         }
 
-        _feed.Index.Grown(id, growth.SizeBytes, growth.DurationTicks, growth.Keyframe);
+        _feed.Index.Grown(id, growth.SizeBytes, growth.DurationTicks, growth.AudioOnly ? null : growth.Keyframe, growth.Audio);
     }
 
     /// <summary>Called under the sink's lock.</summary>

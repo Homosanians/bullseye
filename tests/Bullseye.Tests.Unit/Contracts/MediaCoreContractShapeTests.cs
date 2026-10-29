@@ -96,6 +96,7 @@ public partial class MediaCoreContractShapeTests
           4 recorded bool
           5 restart_generation optional uint64
           6 timestamps TimestampPolicy
+          7 record_audio bool
         message CameraSettings
           1 id string
           2 user_name string

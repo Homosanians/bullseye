@@ -35,6 +35,54 @@ public static class SilentFrames
         return frame;
     }
 
+    /// <summary>The samples one silent Opus packet lasts: 20 ms at 48 kHz.</summary>
+    public const int OpusSamples = 960;
+
+    // TOC 0xF8: CELT-only, fullband, 20 ms (config 31), mono, one frame (code 0); 0xFC is the same in stereo. The two bytes
+    // after it are the frame encoders send for digital silence.
+    private static readonly ReadOnlyMemory<byte> OpusMono = new byte[] { 0xF8, 0xFF, 0xFE };
+    private static readonly ReadOnlyMemory<byte> OpusStereo = new byte[] { 0xFC, 0xFF, 0xFE };
+
+    /// <summary>One Opus packet of silence, 20 ms (<see cref="OpusSamples"/> at 48 kHz), for 1 or 2 channels.</summary>
+    public static ReadOnlyMemory<byte> Opus(int channels) => channels switch
+    {
+        1 => OpusMono,
+        2 => OpusStereo,
+        _ => throw new ArgumentOutOfRangeException(nameof(channels), channels, "The silent Opus packet is for 1 or 2 channels."),
+    };
+
+    /// <summary>
+    /// <paramref name="samples"/> G.726 code words of silence at <paramref name="bitsPerSample"/> bits a word (2 to 5: 16 to
+    /// 40 kbit/s), in RFC 3551 packing. At 24, 32 and 40 kbit/s every word is 0, the code of a zero difference, so the
+    /// decoder's prediction decays to silence. 16 kbit/s has no zero code: the words are its two smallest steps, 0 (up)
+    /// and 3 (down), in the run 3, 0, 0, 3, 3, 3, 0 from each frame's start, the one that keeps the decoder's adaptive
+    /// predictor quietest (about -67 dBFS, measured with <see cref="G726Decoder"/>; a plain alternation rings at -22 dBFS).
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">Bits other than 2 to 5, or samples that do not fill whole octets.</exception>
+    public static ReadOnlyMemory<byte> G726(int bitsPerSample, int samples)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(bitsPerSample, 2);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(bitsPerSample, 5);
+        ArgumentOutOfRangeException.ThrowIfNegative(samples);
+        if (samples * bitsPerSample % 8 != 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(samples), samples, "The code words must fill whole octets.");
+        }
+
+        byte[] frame = new byte[samples * bitsPerSample / 8];
+        if (bitsPerSample == 2)
+        {
+            // Four words an octet, the first in the low bits (RFC 3551).
+            ReadOnlySpan<byte> run = [3, 0, 0, 3, 3, 3, 0];
+            for (int i = 0; i < samples; i++)
+            {
+                frame[i / 4] |= (byte)(run[i % run.Length] << (2 * (i % 4)));
+            }
+        }
+
+        return frame;
+    }
+
     private static byte[] BuildAac(int channels)
     {
         // ISO/IEC 14496-3, raw_data_block: SCE (id 0) or CPE (id 1), instance tag 0, then ID_END (7), byte aligned.
