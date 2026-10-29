@@ -173,7 +173,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     unit: 'seconds',
     description:
       "The longest a camera event stays open; the camera's own end time is used when it comes earlier.",
-    check: seconds(60, 7200),
+    check: seconds(5, 7200),
   },
   {
     path: 'retention.total_days',

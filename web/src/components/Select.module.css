@@ -132,3 +132,10 @@
 .option[aria-disabled='true'][data-active] {
   background: transparent;
 }
+
+/* On a touch screen the button reaches over the 1 px border, so the target is the full 44 px. */
+@media (pointer: coarse) {
+  .trigger {
+    margin: calc(-1 * var(--border-width));
+  }
+}

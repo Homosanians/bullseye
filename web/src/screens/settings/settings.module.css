@@ -549,3 +549,12 @@
   align-items: center;
   min-height: var(--size-touch);
 }
+
+/* A duration: the number and its unit on one line, the row gap of one control apart. */
+.duration {
+  --number-field-width: calc(3 * var(--size-control));
+
+  display: flex;
+  align-items: center;
+  gap: var(--space-row);
+}

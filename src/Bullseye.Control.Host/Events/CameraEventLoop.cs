@@ -125,9 +125,10 @@ internal sealed class CameraEventLoop(
     private readonly HashSet<(string Source, string Kind, string Key)> _touched = [];
     private readonly AlternateOccurrences _alternates = new();
 
-    // The state events the longest-event limit ended whose camera has not said off since (by source, kind and event key): their on opens
-    // nothing. Kept by this loop only, so it goes with a camera removed; a restart starts without, and a still-on camera gets a fresh event.
-    private readonly HashSet<(string Source, string Kind, string Key)> _capped = [];
+    // The state events the longest-event limit ended whose camera has not said off since (by source, kind and event key), with the time each
+    // was ended at: their on repeated opens nothing, but an on the camera dates after the cut is a new detection (HandleState). Kept by this
+    // loop only, so it goes with a camera removed; a restart starts without, and a still-on camera gets a fresh event.
+    private readonly Dictionary<(string Source, string Kind, string Key), DateTimeOffset> _capped = [];
 
     // When the next open state event reaches the limit, if any: a pull does not wait past it.
     private DateTimeOffset? _nextLimit;
@@ -762,7 +763,7 @@ internal sealed class CameraEventLoop(
             }
             else if (Cut(open, key, limit))
             {
-                _capped.Add((open.Source, open.Kind, key));
+                _capped[(open.Source, open.Kind, key)] = open.StartUtc + limit;
             }
         }
 
@@ -789,7 +790,7 @@ internal sealed class CameraEventLoop(
     private void ForgetUnconfirmedCuts()
     {
         _alternates.DropUnconfirmed();
-        foreach ((string Source, string Kind, string Key) id in _capped.Where(id => !_touched.Contains(id)).ToList())
+        foreach ((string Source, string Kind, string Key) id in _capped.Keys.Where(id => !_touched.Contains(id)).ToList())
         {
             _capped.Remove(id);
             _alternates.ForgetKey(id.Key);
@@ -838,8 +839,10 @@ internal sealed class CameraEventLoop(
     // an Initialized (the camera says it is on now, not when it began). Off and Deleted end it. The topics of a group of alternates are one
     // event between them (AlternateOccurrences).
     // An event open for events.max_duration is ended by the loop at its start plus that (EndLongEvents) and kept in _capped: the camera's
-    // on that goes on (a Changed to the same value, an Initialized at a new subscription) opens nothing, and its off clears it, so that the
-    // next on is a new event.
+    // on that goes on (an Initialized at a new subscription, or a Changed the camera dates no later than the cut) opens nothing, and its off
+    // clears it, so that the next on is a new event. A Changed to on that the camera dates after the cut (its stamp, with its clock offset
+    // known) is a new detection and opens a new event, so a camera whose state stays on for hours still gives an event
+    // for each thing it sees. With no offset known the box cannot tell new from repeated, and waits for the off as before.
     private bool HandleState(TopicRule rule, CameraNotification notification, string key, DateTimeOffset at, DateTimeOffset arrival, CameraEventTime stamped)
     {
         string? group = rule.Alternates;
@@ -871,7 +874,18 @@ internal sealed class CameraEventLoop(
         }
 
         _touched.Add(id);
-        if ((group is null || _alternates.On(group, key)) && !_capped.Contains(id))
+        // Only the camera's own time can tell a new detection from its old on said again: a time from the arrival is always after the cut.
+        bool retrigger = notification.Operation == PropertyOperation.Changed
+            && stamped.FromCamera
+            && _capped.TryGetValue(id, out DateTimeOffset cutAt)
+            && at > cutAt;
+        if (retrigger)
+        {
+            _capped.Remove(id);
+        }
+
+        bool opens = group is null || _alternates.On(group, key);
+        if ((opens || retrigger) && !_capped.ContainsKey(id))
         {
             // A type switched off makes no event. The alternates still count this topic as on, so that its off finds its pair, and one
             // that was open before the type was switched off still ends when the camera says so.

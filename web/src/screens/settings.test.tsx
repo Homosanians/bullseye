@@ -9,6 +9,7 @@ import { PROBLEM_VALIDATION, type Health } from '../api/types';
 import { getResetButton, resetButton } from '../test/settingReset';
 import { applyThemeChoice } from '../theme';
 import { Settings } from './Settings';
+import { formatDuration } from './settings/fields';
 
 const problem = (status: number, body: object) =>
   new Response(JSON.stringify({ status, title: 'x', ...body }), {
@@ -367,6 +368,37 @@ test('the longest event shows minutes and saves seconds', async () => {
   expect(within(await recording()).getByRole('spinbutton', { name: 'Longest event' })).toHaveValue(
     30,
   );
+});
+
+test('the longest event takes seconds from its unit list, and shows them in their largest whole unit', async () => {
+  const user = userEvent.setup();
+  const { calls } = renderSettings();
+  go('#/settings/recording');
+  const form = await recording();
+  const unit = within(form).getByRole('combobox', { name: 'Longest event unit' });
+  expect(unit).toHaveTextContent('min');
+
+  await type(user, form, 'Longest event', '90');
+  await user.click(unit);
+  await user.click(screen.getByRole('option', { name: 'sec' }));
+  await save(user);
+
+  await screen.findByText('Settings saved');
+  expect(patches(calls)).toEqual([
+    'PATCH api/v1/settings {"values":{"events.max_duration":90},"revision":1}',
+  ]);
+  const after = await recording();
+  expect(within(after).getByRole('spinbutton', { name: 'Longest event' })).toHaveValue(90);
+  expect(within(after).getByRole('combobox', { name: 'Longest event unit' })).toHaveTextContent(
+    'sec',
+  );
+});
+
+test('a duration shows the largest unit that keeps it whole', () => {
+  expect(formatDuration(600)).toBe('10 min');
+  expect(formatDuration(90)).toBe('90 sec');
+  expect(formatDuration(7200)).toBe('2 hours');
+  expect(formatDuration(5400)).toBe('90 min');
 });
 
 test('Discard drops every unsaved change of the layer', async () => {

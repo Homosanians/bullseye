@@ -58,8 +58,8 @@ public static class SettingLimits
 
     public static TimeSpan MaxHoldWindow { get; } = TimeSpan.FromHours(24);
 
-    /// <summary>A camera event is ended by the box after a minute to two hours open.</summary>
-    public static TimeSpan MinEventDuration { get; } = TimeSpan.FromMinutes(1);
+    /// <summary>A camera event is ended by the box after five seconds to two hours open (down to seconds, for a camera whose end time cannot be trusted).</summary>
+    public static TimeSpan MinEventDuration { get; } = TimeSpan.FromSeconds(5);
 
     public static TimeSpan MaxEventDuration { get; } = TimeSpan.FromHours(2);
 

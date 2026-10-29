@@ -323,7 +323,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     key: 'events.max_duration',
     card: 'recording.events',
     label: 'Longest event',
-    help: 'Some cameras never say an event has ended. An event still open after this long is ended here, and a new one starts only after the camera says it ended.',
+    help: 'Some cameras never say an event has ended, or say it hours late. An event still open after this long is ended here; a new detection after that starts a new event. From 5 seconds to 2 hours.',
     keywords: [
       'max duration',
       'event length',
