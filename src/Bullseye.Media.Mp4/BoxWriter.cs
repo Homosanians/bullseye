@@ -31,6 +31,11 @@ internal sealed class BoxWriter
         BinaryPrimitives.WriteInt32BigEndian(_buffer.AsSpan(start), _length - start);
     }
 
+    public void U8(byte value)
+    {
+        Take(1)[0] = value;
+    }
+
     public void U16(ushort value)
     {
         BinaryPrimitives.WriteUInt16BigEndian(Take(2), value);
