@@ -23,7 +23,7 @@
  * browser has `removeSourceBuffer`, so the video is not held at the audio's end. Its owner still
  * hands the tile back to video only (D6) when the tile's sound is no longer on.
  */
-import type { MediaSourceInstance, SourceBufferLike } from '../video/mse';
+import type { MediaSourceInstance, SourceBufferLike, TimeRangesLike } from '../video/mse';
 import { LIVE_KEEP_SECONDS, LIVE_TRIM_SLACK_SECONDS, MAX_LIVE_QUEUE_BYTES } from '../video/mse';
 import type { WebSocketLike } from '../video/liveStream';
 import { audioMime, browserPlays, mseCodec } from './audioSupport';
@@ -50,6 +50,8 @@ export interface AudioFeed {
   attach(mediaSource: AudioMediaSource): void;
   /** Where the audio buffered ends, in seconds of the timeline; null before any audio. */
   readonly bufferedEnd: number | null;
+  /** What the audio buffer holds, in seconds of the timeline; null before it exists. */
+  readonly buffered: TimeRangesLike | null;
   readonly failed: AudioFailure | null;
   /**
    * The player says where its video buffered ends, after each video append. Audio that has fallen
@@ -148,8 +150,14 @@ class LiveAudioFeed implements AudioFeed {
     return socket;
   }
 
+  get buffered(): TimeRangesLike | null {
+    // Once over, the buffer may have been taken out of its source: reading it would throw.
+    if (this.closed) return null;
+    return this.buffer?.buffered ?? null;
+  }
+
   get bufferedEnd(): number | null {
-    const ranges = this.buffer?.buffered;
+    const ranges = this.buffered;
     if (!ranges || ranges.length === 0) return null;
     return ranges.end(ranges.length - 1);
   }

@@ -1,6 +1,7 @@
 /*
  * The speaker button (Task 11). An icon button of the bar: a --size-control square, its
- * --size-icon glyph centred. On a touch screen it is a --size-touch target, never under 44 px.
+ * --size-icon glyph centred. On a touch screen it is 44 px, as --size-control is there, like the
+ * bar's other icon buttons (.stageButton).
  */
 .button {
   display: inline-flex;
@@ -46,9 +47,96 @@
   outline-offset: -2px;
 }
 
-@media (pointer: coarse) {
-  .button {
-    width: var(--size-touch);
-    height: var(--size-touch);
-  }
+/* The button and its slider: the slider is placed against this box. */
+.speaker {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+/*
+ * The volume slider: with a mouse, hovering or focusing the speaker opens it
+ * standing up above the button (below it with no room above), on the popover's surface. The
+ * design system's slider turned upright: a --size-slider-track rounded track, filled in the accent
+ * from the bottom, and a --size-slider-thumb round thumb. Its height (the .volume's and this
+ * padding) is SLIDER_ROOM_PX in SpeakerButton.tsx, with room to spare: change them together.
+ */
+.popover {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  z-index: 5;
+  display: flex;
+  justify-content: center;
+  padding: var(--space-2) 0;
+  width: var(--size-control);
+  transform: translateX(-50%);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-popover);
+}
+
+.popover[data-below] {
+  top: 100%;
+  bottom: auto;
+}
+
+.volume {
+  /* The filled part ends under the thumb's centre, which travels the height minus one thumb. */
+  --fill: calc(var(--size-slider-thumb) / 2 + (100% - var(--size-slider-thumb)) * var(--ratio, 0));
+  appearance: none;
+  /* Upright, with its low end at the bottom: the arrows and the screen reader's value come with it. */
+  writing-mode: vertical-lr;
+  direction: rtl;
+  width: var(--size-slider-thumb);
+  height: calc(6 * var(--size-slider-thumb));
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.volume::-webkit-slider-runnable-track {
+  width: var(--size-slider-track);
+  border-radius: var(--radius-round);
+  background: linear-gradient(
+    to top,
+    var(--color-accent) var(--fill),
+    var(--color-border) var(--fill)
+  );
+}
+
+.volume::-moz-range-track {
+  width: var(--size-slider-track);
+  border-radius: var(--radius-round);
+  background: linear-gradient(
+    to top,
+    var(--color-accent) var(--fill),
+    var(--color-border) var(--fill)
+  );
+}
+
+.volume::-webkit-slider-thumb {
+  appearance: none;
+  width: var(--size-slider-thumb);
+  height: var(--size-slider-thumb);
+  margin-left: calc((var(--size-slider-track) - var(--size-slider-thumb)) / 2);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-round);
+  background: var(--color-text-on-accent);
+  box-shadow: var(--shadow-pill);
+}
+
+.volume::-moz-range-thumb {
+  box-sizing: border-box;
+  width: var(--size-slider-thumb);
+  height: var(--size-slider-thumb);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-round);
+  background: var(--color-text-on-accent);
+  box-shadow: var(--shadow-pill);
+}
+
+.volume:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
 }

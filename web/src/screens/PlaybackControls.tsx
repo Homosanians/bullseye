@@ -1,5 +1,5 @@
 import { Maximize, Minimize, Pause, Play, Scissors } from 'lucide-react';
-import { useMemo, useState, type RefObject } from 'react';
+import { useMemo, useState, type ReactNode, type RefObject } from 'react';
 import { usePermissions } from '../api/permissions';
 import type { StreamRole } from '../api/types';
 import { PHONE_UPRIGHT_QUERY } from '../breakpoints';
@@ -101,6 +101,11 @@ export interface PlaybackControlsProps {
    * and the I and O keys begin one, and its commit bar lies over the picture above this bar.
    */
   range?: RangeSession;
+  /**
+   * The one-camera view's speaker (`SpeakerButton size="bar"`), with the recording's sound: after
+   * play/pause on a wide bar, before full screen in the phone's one row. The grid's bar has none.
+   */
+  speaker?: ReactNode;
 }
 
 /**
@@ -126,6 +131,7 @@ export function PlaybackControls({
   liveButton = false,
   caseCamera,
   range,
+  speaker,
 }: PlaybackControlsProps) {
   const clock = useZoneClock();
   const { has } = usePermissions();
@@ -462,6 +468,7 @@ export function PlaybackControls({
             {phonePlayButton}
             {stepButton('forward')}
             {phoneSpeedButton}
+            {speaker}
             {fullButton}
           </div>
         </>
@@ -474,6 +481,7 @@ export function PlaybackControls({
         >
           {time}
           {playButton}
+          {speaker}
           {stepButton('back')}
           {stepButton('forward')}
           {/* The phone's four speeds on a phone held upright, the grid's bar too. */}

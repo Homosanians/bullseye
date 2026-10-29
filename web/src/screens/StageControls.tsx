@@ -1,5 +1,5 @@
 import { Joystick, Maximize, Minimize, Pause, Play } from 'lucide-react';
-import { type RefObject } from 'react';
+import { type ReactNode, type RefObject } from 'react';
 import type { StreamRole } from '../api/types';
 import { PHONE_UPRIGHT_QUERY } from '../breakpoints';
 import { Icon } from '../components/Icon';
@@ -69,6 +69,11 @@ export interface StageControlsProps {
    * own pick). Without it the step is not offered.
    */
   seekBack?: (stepMs: number) => void;
+  /**
+   * The tile's speaker (`SpeakerButton size="bar"`), the bar's mute (D13): after play/pause on a
+   * wide bar, before full screen in the phone's one row. None for a camera without sound.
+   */
+  speaker?: ReactNode;
 }
 
 /**
@@ -115,8 +120,8 @@ export function holdFrame(
 /**
  * The one-camera view's bottom control bar: the time in its own capsule, play/pause, LQ/HQ
  * and full screen. Pause is offered only while there is a picture to hold, as on the timeline;
- * full screen only where the browser can do it. Mute is left out: no live stream of this
- * version carries audio.
+ * full screen only where the browser can do it. The speaker (`speaker`) is the bar's mute, for a
+ * camera with sound.
  */
 export function StageControls({
   name,
@@ -131,6 +136,7 @@ export function StageControls({
   ptz,
   announce,
   seekBack,
+  speaker,
 }: StageControlsProps) {
   const clock = useZoneClock();
   const now = useNow();
@@ -297,6 +303,7 @@ export function StageControls({
           >
             <span aria-hidden="true">1×</span>
           </button>
+          {speaker}
           {fullscreen && (
             <button
               type="button"
@@ -338,6 +345,7 @@ export function StageControls({
             <Icon icon={paused ? Play : Pause} />
           </button>
         )}
+        {speaker}
         <StageOverflow>
           <StatsButton mode="live" />
           <ShortcutsHelp mode="live" />
