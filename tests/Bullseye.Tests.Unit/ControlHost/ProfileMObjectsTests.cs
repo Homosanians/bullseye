@@ -288,18 +288,25 @@ public sealed class ProfileMObjectsTests : IDisposable
         BoxEvent started = await StartAsync("a", B);
         string State() => string.Join("\n", _harness.Rows("objects").Values.Concat(_harness.Rows("review_items").Values).Order(StringComparer.Ordinal));
 
+        // Each change comes again a while later: a start or an end seen twice changes nothing.
         var after = State();
+        _harness.Time.Advance(TimeSpan.FromSeconds(30));
         await PublishAsync(started, EventPhase.Started);
         Assert.Equal(after, State());
 
+        // An update is the event's sign of life, so one seen again moves the object's last update and nothing else.
         BoxEvent updated = started with { Data = new Dictionary<string, string>(started.Data) { [CameraEventData.Confidence] = "0.8" } };
         await PublishAsync(updated, EventPhase.Updated);
-        after = State();
+        ObjectRow once = _objects.ByEvent(started.Id)!;
+        string items = string.Join("\n", _harness.Rows("review_items").Values);
+        _harness.Time.Advance(TimeSpan.FromSeconds(30));
         await PublishAsync(updated, EventPhase.Updated);
-        Assert.Equal(after, State());
+        Assert.Equal(once with { LastUpdate = once.LastUpdate.AddSeconds(30) }, _objects.ByEvent(started.Id));
+        Assert.Equal(items, string.Join("\n", _harness.Rows("review_items").Values));
 
         BoxEvent ended = await EndAsync("a", B.AddSeconds(30));
         after = State();
+        _harness.Time.Advance(TimeSpan.FromSeconds(30));
         await PublishAsync(ended, EventPhase.Ended);
         _service.CatchUpNow();
         Assert.Equal(after, State());

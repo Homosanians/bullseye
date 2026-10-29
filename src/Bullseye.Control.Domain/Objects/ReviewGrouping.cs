@@ -26,7 +26,7 @@ public static class ReviewGrouping
     /// <summary>
     /// The item an object belongs to, chosen by the object's own times: the item whose span, widened by Join at its
     /// end, holds the object's start within MaxLength; else the next item when it starts within Join after the
-    /// object's end (its start moves back, within MaxLength); else none (a new item).
+    /// object's end (its start moves back, within MaxLength), when that item is closed; else none (a new item).
     /// </summary>
     /// <param name="objectStart">When the object started.</param>
     /// <param name="objectEnd">When it ended; null while it is open, which reaches any item after it.</param>
@@ -46,15 +46,16 @@ public static class ReviewGrouping
             }
         }
 
-        if (itemAfter is { } after)
+        // Only a closed next item is joined from before: an open one's members may run to any time, so moving its start back could
+        // leave them outside the span its bounds then allow. The object opens an item of its own that ends before the open one starts.
+        if (itemAfter is { End: { } afterEnd } after)
         {
             // An open object runs into the next item; an ended one reaches it when the item starts within Join of its end.
             bool reaches = objectEnd is not { } ended || after.Start - ended <= Join;
-            DateTimeOffset far = Latest(after.End ?? after.Start, objectEnd ?? after.Start);
+            DateTimeOffset far = Latest(afterEnd, objectEnd ?? afterEnd);
             if (reaches && far - objectStart <= MaxLength)
             {
-                DateTimeOffset? grown = after.End is { } was ? Latest(was, objectEnd ?? was) : null;
-                return new ReviewChoice.Into(after.Id, objectStart, grown);
+                return new ReviewChoice.Into(after.Id, objectStart, far);
             }
         }
 

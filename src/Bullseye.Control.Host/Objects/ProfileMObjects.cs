@@ -16,7 +16,8 @@ namespace Bullseye.Control.Host.Objects;
 /// and <c>review_items</c>, never an event.
 /// <list type="bullet">
 /// <item>From the bus: a start makes the object, an update raises its score, an end sets its end. Each change is applied by the
-/// event's id, so a change seen twice changes nothing.</item>
+/// event's id, so a start or an end seen twice changes nothing; an update seen twice moves only the object's last update, since
+/// an update is the event's sign of life and the bus gives no way to tell a repeat from a new one.</item>
 /// <item>Every <see cref="SweepEvery"/>, the idle rule ends an open object with no update for <see cref="ReviewGrouping.StaleAfter"/>
 /// at its last update; a later change of its event reopens the same row, or sets its real end.</item>
 /// <item>At start and every <see cref="CatchUpEvery"/>, the catch-up reads the Profile M events of the last <see cref="CatchUpWindow"/>
@@ -30,8 +31,11 @@ namespace Bullseye.Control.Host.Objects;
 /// camera is heard, not when the object changes.
 /// </para>
 /// <para>
-/// The three ways in run on different threads, so each change of an object and its item is made under one lock; every write is
-/// a transaction of its own, and nothing is held across an await.
+/// This service only maps an event to its object's row. Grouping is <see cref="ObjectStore"/>'s: each placement or change of an
+/// object is one transaction of the log database's writer, with its item's neighbours read inside it, so items never overlap
+/// whichever source writes. The three ways in here run on different threads, and each reads an object, decides and writes it, so
+/// they take one lock as well: without it, the catch-up could write back an object it read before the bus ended it. Nothing is held
+/// across an await.
 /// </para>
 /// </summary>
 public sealed class ProfileMObjects(ObjectStore objects, EventStore events, IEventBus bus, TimeProvider time, ILoggerFactory loggers) : IHostedService, IDisposable
@@ -42,7 +46,12 @@ public sealed class ProfileMObjects(ObjectStore objects, EventStore events, IEve
     /// <summary>How often the catch-up runs, after the first at start.</summary>
     public static readonly TimeSpan CatchUpEvery = TimeSpan.FromMinutes(10);
 
-    /// <summary>How far back the catch-up reads the event log.</summary>
+    /// <summary>
+    /// How far back the catch-up reads the event log, by the events' start: an event that started earlier is never repaired. That
+    /// leaves out no lost end in practice: a camera event stays open at most <c>events.max_duration</c> (10 min by default, 2 h at
+    /// most, <c>SettingLimits.MaxEventDuration</c>), after which the box ends it, so an event that started a day ago ended at least
+    /// 22 h ago and every catch-up since has seen its end. Only one whose every catch-up of those hours failed keeps a lost end.
+    /// </summary>
     public static readonly TimeSpan CatchUpWindow = TimeSpan.FromHours(24);
 
     /// <summary>How many events the catch-up reads at a time.</summary>
@@ -114,7 +123,7 @@ public sealed class ProfileMObjects(ObjectStore objects, EventStore events, IEve
                     read++;
                     lock (_gate)
                     {
-                        repaired += Apply(e, live: false) ? 1 : 0;
+                        repaired += Apply(e, null) ? 1 : 0;
                     }
                 }
             }
@@ -140,7 +149,6 @@ public sealed class ProfileMObjects(ObjectStore objects, EventStore events, IEve
                 {
                     ObjectRow idle = open with { End = Latest(open.Start, open.LastUpdate), EndReason = ObjectStore.EndedIdle };
                     objects.Upsert(idle);
-                    Settle(idle.CameraId, idle.ReviewItemId);
                     ended++;
                 }
             }
@@ -188,7 +196,7 @@ public sealed class ProfileMObjects(ObjectStore objects, EventStore events, IEve
         {
             lock (_gate)
             {
-                Apply(change.Event, live: true);
+                Apply(change.Event, change.Phase);
             }
         }
         catch (Exception error) when (error is SqliteException or IOException or InvalidOperationException)
@@ -201,8 +209,8 @@ public sealed class ProfileMObjects(ObjectStore objects, EventStore events, IEve
     }
 
     /// <summary>Makes or changes the object of <paramref name="e"/>; true when a row was written. Called under the lock.</summary>
-    /// <param name="live">A change from the bus, handled now; false for the catch-up, which reads the event as the log has it.</param>
-    private bool Apply(BoxEvent e, bool live)
+    /// <param name="phase">The change from the bus, handled now; null for the catch-up, which reads the event as the log has it.</param>
+    private bool Apply(BoxEvent e, EventPhase? phase)
     {
         if (e.Source != CameraEventSources.ProfileM || e.CameraId is not { } camera || Label(e) is not { } label)
         {
@@ -210,25 +218,36 @@ public sealed class ProfileMObjects(ObjectStore objects, EventStore events, IEve
         }
 
         double? score = Score(e);
-        DateTimeOffset seen = live ? time.GetUtcNow() : e.EndUtc ?? e.StartUtc;
+        DateTimeOffset now = time.GetUtcNow();
         ObjectRow? existing = objects.ByEvent(e.Id);
         if (existing is null)
         {
-            var made = new ObjectRow(GlobalIds.New(e.StartUtc, Random), camera, e.Source, label, null, e.StartUtc, e.EndUtc,
-                e.EndUtc is null ? null : ObjectStore.EndedByEvent, score, null, e.Id, null, Latest(seen, e.StartUtc));
-            Place(made);
+            DateTimeOffset seen = phase is null ? e.EndUtc ?? e.StartUtc : now;
+            objects.Place(new ObjectRow(GlobalIds.New(e.StartUtc, Random), camera, e.Source, label, null, e.StartUtc, e.EndUtc,
+                e.EndUtc is null ? null : ObjectStore.EndedByEvent, score, null, e.Id, null, Latest(seen, e.StartUtc)));
             return true;
         }
 
-        ObjectRow changed = existing with { MaxScore = Highest(existing.MaxScore, score), LastUpdate = Latest(existing.LastUpdate, seen) };
+        ObjectRow changed = existing with { MaxScore = Highest(existing.MaxScore, score) };
         if (e.EndUtc is { } end)
         {
             changed = changed with { End = end, EndReason = ObjectStore.EndedByEvent };
         }
-        else if (live && existing.EndReason == ObjectStore.EndedIdle)
+        else if (phase is not null && existing.EndReason == ObjectStore.EndedIdle)
         {
             // The idle rule is undone by a change of the event: the same row, open again, in the same item.
             changed = changed with { End = null, EndReason = null };
+        }
+
+        // The last update moves with an update, the event's sign of life, and with a change that tells something new. A start or an
+        // end seen again tells nothing, and the catch-up never moves it past the event's own times.
+        if (phase is EventPhase.Updated || (phase is not null && changed != existing))
+        {
+            changed = changed with { LastUpdate = Latest(existing.LastUpdate, now) };
+        }
+        else if (phase is null)
+        {
+            changed = changed with { LastUpdate = Latest(existing.LastUpdate, e.EndUtc ?? e.StartUtc) };
         }
 
         if (changed == existing)
@@ -236,70 +255,9 @@ public sealed class ProfileMObjects(ObjectStore objects, EventStore events, IEve
             return false;
         }
 
+        // The write settles the object's item in the same transaction.
         objects.Upsert(changed);
-        if (changed.End != existing.End)
-        {
-            Settle(changed.CameraId, changed.ReviewItemId);
-        }
-
         return true;
-    }
-
-    /// <summary>Puts a new object in the item its own times choose (<see cref="ReviewGrouping.Choose"/>), then writes it.</summary>
-    private void Place(ObjectRow made)
-    {
-        (ReviewItemRow? before, ReviewItemRow? after) = objects.ItemsAround(made.CameraId, made.Start);
-        string itemId;
-        switch (ReviewGrouping.Choose(made.Start, made.End, Span(before), Span(after)))
-        {
-            case ReviewChoice.Into into:
-                itemId = into.ItemId;
-                ReviewItemRow joined = into.ItemId == before?.Id ? before : after!;
-                objects.Upsert(joined with { Start = into.NewStart, End = into.NewEnd });
-                break;
-            case ReviewChoice.New fresh:
-                itemId = GlobalIds.New(fresh.Start, Random);
-                objects.Upsert(new ReviewItemRow(itemId, made.CameraId, fresh.Start, fresh.End, ObjectStore.Detection));
-                break;
-            default:
-                throw new InvalidOperationException("Not a review choice.");
-        }
-
-        objects.Upsert(made with { ReviewItemId = itemId });
-        Settle(made.CameraId, itemId);
-
-        // The item before now has one after it: an open one closes within its bounds.
-        if (before is not null && before.Id != itemId)
-        {
-            Settle(made.CameraId, before.Id);
-        }
-    }
-
-    /// <summary>
-    /// Sets an item's end from its objects: open while one of them is, else the last of their ends; always within
-    /// <see cref="ReviewGrouping.Bound"/>, so it spans no more than the maximum length and ends before the camera's next item.
-    /// </summary>
-    private void Settle(string cameraId, string? itemId)
-    {
-        if (itemId is null)
-        {
-            return;
-        }
-
-        IReadOnlyList<ObjectRow> members = objects.InItem(itemId);
-        DateTimeOffset? start = members.Count == 0 ? null : members.Min(member => member.Start);
-        (ReviewItemRow? self, ReviewItemRow? next) = start is { } at ? objects.ItemsAround(cameraId, at) : (null, null);
-        if (self is null || self.Id != itemId)
-        {
-            return;
-        }
-
-        DateTimeOffset? end = members.Any(member => member.End is null) ? null : members.Max(member => member.End);
-        DateTimeOffset? bounded = ReviewGrouping.Bound(self.Start, end, Span(next));
-        if (bounded != self.End)
-        {
-            objects.Upsert(self with { End = bounded });
-        }
     }
 
     /// <summary>The object class an event names: its <c>objectClass</c>, or its kind when that is one; null when it names none.</summary>
@@ -315,8 +273,6 @@ public sealed class ProfileMObjects(ObjectStore objects, EventStore events, IEve
         && value is >= 0 and <= 1
             ? value
             : null;
-
-    private static ReviewSpan? Span(ReviewItemRow? row) => row is null ? null : new ReviewSpan(row.Id, row.Start, row.End);
 
     private static double? Highest(double? a, double? b) => a is { } x && b is { } y ? Math.Max(x, y) : a ?? b;
 

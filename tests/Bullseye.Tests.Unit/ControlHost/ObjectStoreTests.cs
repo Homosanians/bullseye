@@ -90,6 +90,77 @@ public sealed class ObjectStoreTests
     }
 
     [Fact]
+    public void A_failure_after_the_item_is_written_leaves_no_orphan_item()
+    {
+        using var harness = new LogsHarness();
+        var store = new ObjectStore(harness.Database, harness.Time);
+        using (SqliteConnection connection = harness.Database.Connect())
+        using (SqliteCommand command = connection.CreateCommand())
+        {
+            command.CommandText = "CREATE TRIGGER fail_objects BEFORE INSERT ON objects BEGIN SELECT RAISE(ABORT, 'injected'); END;";
+            command.ExecuteNonQuery();
+        }
+
+        Assert.Throws<SqliteException>(() => store.Place(Row("o1", T0, T0)));
+
+        Assert.Empty(harness.Rows("review_items"));
+        Assert.Empty(harness.Rows("objects"));
+    }
+
+    [Fact]
+    public async Task Two_writers_placing_objects_for_one_camera_at_once_never_make_overlapping_items()
+    {
+        using var harness = new LogsHarness();
+        var store = new ObjectStore(harness.Database, harness.Time);
+        using var ready = new Barrier(2);
+
+        // Two sources (the camera's and, in 1d, our detector) place objects of one camera at the same moment, in any order.
+        Task Writer(string source, int seed) => Task.Run(() =>
+        {
+            var random = new Random(seed);
+            ready.SignalAndWait();
+            for (int n = 0; n < 150; n++)
+            {
+                DateTimeOffset start = T0.AddSeconds(random.Next(0, 7200));
+                DateTimeOffset? end = random.Next(10) == 0 ? null : start.AddSeconds(random.Next(0, 120));
+                store.Place(new ObjectRow($"{source}{n:D3}", "gate", source, "person", null, start, end, end is null ? null : ObjectStore.EndedByEvent, null, null, null, null, start));
+            }
+        });
+
+        await Task.WhenAll(Writer("onvif_profile_m", 1), Writer("server_analytics", 2));
+
+        using SqliteConnection connection = harness.Database.Connect();
+        var items = new List<(string Id, long Start, long? End)>();
+        using (SqliteCommand command = connection.CreateCommand())
+        {
+            command.CommandText = "SELECT id, start_ms, end_ms FROM review_items WHERE camera_id = 'gate' ORDER BY start_ms;";
+            using SqliteDataReader reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                items.Add((reader.GetString(0), reader.GetInt64(1), reader.IsDBNull(2) ? null : reader.GetInt64(2)));
+            }
+        }
+
+        for (int n = 0; n < items.Count; n++)
+        {
+            Assert.True(items[n].End is null || items[n].End - items[n].Start <= (long)Bullseye.Control.Domain.Objects.ReviewGrouping.MaxLength.TotalMilliseconds);
+            if (n + 1 < items.Count)
+            {
+                Assert.True(items[n].End is { } end && end < items[n + 1].Start, "Two items overlap.");
+            }
+        }
+
+        // Every object is in an item, and starts within its span.
+        using SqliteCommand members = connection.CreateCommand();
+        members.CommandText = """
+            SELECT COUNT(*) FROM objects o LEFT JOIN review_items r ON r.id = o.review_item_id
+            WHERE r.id IS NULL OR o.start_ms < r.start_ms OR (r.end_ms IS NOT NULL AND o.start_ms > r.end_ms);
+            """;
+        Assert.Equal(0L, (long)members.ExecuteScalar()!);
+        Assert.Equal(300, harness.Rows("objects").Count);
+    }
+
+    [Fact]
     public void Stale_open_objects_are_found_by_their_last_update()
     {
         using var harness = new LogsHarness();

@@ -224,8 +224,10 @@ public sealed class EventStoreTests
     {
         string id = EventIds.New(start, System.Security.Cryptography.RandomNumberGenerator.Create());
         harness.Events.Insert(LogsHarness.Event(id, start, end, "gate", "person", ProfileMSource));
-        objects.Upsert(new ReviewItemRow(item, "gate", start, itemOpen ? null : start.AddMinutes(1), ObjectStore.Detection));
         objects.Upsert(new ObjectRow(name, "gate", ProfileMSource, "person", null, start, end, end is null ? null : ObjectStore.EndedByEvent, 0.5, null, id, item, start));
+
+        // The item after its object, so that it keeps the times given here rather than those its object settles.
+        objects.Upsert(new ReviewItemRow(item, "gate", start, itemOpen ? null : start.AddMinutes(1), ObjectStore.Detection));
         return id;
     }
 
@@ -385,7 +387,13 @@ public sealed class EventStoreTests
         }
 
         Assert.Equal(10, harness.Events.Purge(T0.AddDays(1), keepAtMost: 100));
-        Assert.Equal(100_000, harness.Rows("objects").Count);
+        using (Microsoft.Data.Sqlite.SqliteConnection connection = harness.Database.Connect())
+        using (Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand())
+        {
+            command.CommandText = "SELECT COUNT(*) FROM objects;";
+            Assert.Equal(100_000L, (long)command.ExecuteScalar()!);
+        }
+
         Assert.Empty(harness.Rows("review_items"));
 
         // Each object delete reads the rows of its ids through objects_by_event, never the table; the item check, through objects_by_review_item.

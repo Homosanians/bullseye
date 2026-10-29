@@ -64,6 +64,19 @@ public sealed class ReviewGroupingTests
     }
 
     [Fact]
+    public void An_older_object_never_joins_an_open_later_item_and_its_own_item_ends_before_that_one_starts()
+    {
+        // The open item's real extent is unknown (its members may run on), so moving its start back could leave them outside its span.
+        var open = new ReviewSpan("b", At(1800), null);
+
+        ReviewChoice running = ReviewGrouping.Choose(At(0), null, null, open);
+        ReviewChoice touching = ReviewGrouping.Choose(At(1700), At(1790), null, open);
+
+        Assert.Equal(new ReviewChoice.New(At(0), At(1800) - ReviewGrouping.EndBefore), running);
+        Assert.Equal(new ReviewChoice.New(At(1700), At(1790)), touching);
+    }
+
+    [Fact]
     public void An_older_object_far_from_any_item_opens_its_own_item_without_overlap()
     {
         var older = new ReviewSpan("a", At(0), At(10));
