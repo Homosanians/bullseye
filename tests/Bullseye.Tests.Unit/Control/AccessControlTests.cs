@@ -67,6 +67,8 @@ public class AccessControlTests
                 inView ? Allow(AccessReason.InViewScope) : Deny(AccessReason.OutsideViewScope),
             // ControlPtz needs EditDeviceSettings, which a viewer's default set lacks.
             (Role.Viewer, AccessAction.ControlPtz) => Deny(AccessReason.PermissionMissing),
+            // Talk (Phase 1e) is in the editor's default set and not in the viewer's.
+            (Role.Viewer, AccessAction.Talk) => Deny(AccessReason.PermissionMissing),
 
             // Phase 1b: the viewer's default permissions hold none of these, so the permission is what is missing.
             (Role.Viewer, AccessAction.EditCamera or AccessAction.AddCamera or AccessAction.DeleteCamera or AccessAction.DeleteFootage) =>
@@ -75,7 +77,7 @@ public class AccessControlTests
             (Role.Viewer or Role.Editor, AccessAction.UseApp or AccessAction.ManageCases) => Allow(AccessReason.RoleAllows),
             (Role.Editor, AccessAction.DeleteCamera or AccessAction.DeleteFootage) => Deny(AccessReason.PermissionMissing),
 
-            (Role.Editor, AccessAction.ViewLive or AccessAction.ViewRecordings or AccessAction.Export or AccessAction.ViewEvents) =>
+            (Role.Editor, AccessAction.ViewLive or AccessAction.ViewRecordings or AccessAction.Export or AccessAction.ViewEvents or AccessAction.Talk) =>
                 inView ? Allow(AccessReason.InViewScope)
                 : inEdit ? Allow(AccessReason.InEditScope)
                 : Deny(AccessReason.OutsideViewScope),
@@ -154,7 +156,7 @@ public class AccessControlTests
 
     [Theory]
     [InlineData(-1)]
-    [InlineData(16)]
+    [InlineData(17)]
     [InlineData(99)]
     public void An_action_value_outside_the_enum_is_denied_for_every_role_with_or_without_a_camera(int value)
     {
@@ -361,6 +363,7 @@ public class AccessControlTests
             bool expected = action switch
             {
                 AccessAction.ViewLive or AccessAction.ViewRecordings or AccessAction.Export or AccessAction.ViewEvents => ownerViews && inToken,
+                AccessAction.Talk => role != Role.Viewer && ownerViews && inToken,
                 AccessAction.EditCamera or AccessAction.ControlPtz => role != Role.Viewer && ownerEdits && inToken,
                 AccessAction.DeleteCamera or AccessAction.DeleteFootage or AccessAction.TestPtz => role == Role.Admin && inToken,
                 AccessAction.UseApp => true,

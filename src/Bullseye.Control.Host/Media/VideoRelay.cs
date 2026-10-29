@@ -97,6 +97,9 @@ public static class VideoRelay
     public static Task<RelayOutcome> PumpAsync(WebSocket browser, WebSocket upstream, TimeProvider time, CancellationToken aborted, CancellationToken ending, CancellationToken sessionEnded = default) =>
         PumpAsync(browser, upstream, time, null, aborted, ending, sessionEnded);
 
+    /// <summary>The header of a both-tracks recording view (D19): the running count of the file's fragments the browser has, its next <c>after</c>.</summary>
+    public const string FragmentsHeader = "Bullseye-Fragments";
+
     /// <summary>As the other overload, and shows <paramref name="described"/> the stream's description as it passes.</summary>
     /// <param name="described">
     /// Shown the media core's first message, when it is text that fits in one read: a live
@@ -114,8 +117,8 @@ public static class VideoRelay
     /// <summary>
     /// Copies the media core's answer for a segment to the browser: its status, the headers that
     /// matter for video (<c>Content-Type</c>, <c>Content-Length</c>, <c>Content-Range</c>,
-    /// <c>Accept-Ranges</c>, <c>Cache-Control</c>) unchanged, and the body, streamed through one
-    /// buffer at the browser's pace. Nothing else of the media core's answer is passed on.
+    /// <c>Accept-Ranges</c>, <c>Cache-Control</c>, and a both-tracks view's <see cref="FragmentsHeader"/>) unchanged, and
+    /// the body, streamed through one buffer at the browser's pace. Nothing else of the media core's answer is passed on.
     /// </summary>
     /// <param name="relayed">Told, once, however the copy ends, how many bytes of the body were handed to the browser's connection.</param>
     public static async Task<CopyEnd> CopyAsync(HttpResponseMessage upstream, HttpResponse response, CancellationToken cancellation, Action<long>? relayed = null)
@@ -161,6 +164,12 @@ public static class VideoRelay
         if (upstream.Headers.NonValidated.TryGetValues("Accept-Ranges", out HeaderStringValues acceptRanges))
         {
             response.Headers.AcceptRanges = acceptRanges.ToString();
+        }
+
+        // A both-tracks view's running count of fragments (D19): the browser's next request starts after it.
+        if (upstream.Headers.NonValidated.TryGetValues(FragmentsHeader, out HeaderStringValues fragments))
+        {
+            response.Headers[FragmentsHeader] = fragments.ToString();
         }
 
         // The media core says no-store while the segment grows and private, max-age once it is closed.

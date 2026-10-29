@@ -14,6 +14,9 @@ public sealed partial class PtzService
     /// <summary>The priority of the self-test's lease: above a person at the controls, so that nobody moves the camera in the middle of it.</summary>
     private const int SelfTestPriority = 150;
 
+    /// <summary>How far a position must change for the test to take it that the camera moved.</summary>
+    private const double MovedThreshold = 0.005;
+
     /// <summary>
     /// Finds out what the camera really does (spec rule 1), in about ten seconds: nudge it and read the position back; if positions can be
     /// read, go to a position and check it; save a preset into a free slot, read the list back, go to it, remove it; go home and check that too.
@@ -91,7 +94,7 @@ public sealed partial class PtzService
         }
 
         store.SaveCapabilities(id, decided);
-        ControlLog.PtzSelfTested(_logger, id, decided.CanMove, decided.CanReportPosition, decided.CanAbsolute, decided.CanSavePreset, decided.CanRemovePreset, decided.HomeWorks);
+        ControlLog.PtzSelfTested(_logger, id, decided.CanMove, decided.CanReportPosition, decided.CanAbsolute, decided.CanSavePreset, decided.CanRemovePreset, decided.HomeWorks, decided.CanMoveDiagonally);
         return new PtzSelfTestReport(View(camera, true, Effective(camera, decided)), notes);
     }
 
@@ -122,6 +125,60 @@ public sealed partial class PtzService
 
         // 5. Home.
         await HomeStepsAsync(id, ptz, node, facts, notes, token).ConfigureAwait(false);
+
+        // 6. Both axes at once. Last, so that a test that runs out of time loses only this, which then counts as "try diagonal", as before.
+        await DiagonalStepAsync(id, ptz, node, facts, token).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// A continuous move with pan and tilt both, at the nudge's speed and length, each toward the side of its range with room (some cameras take
+    /// a diagonal move and does not turn, and moves on one axis alone). Tried only on a camera seen to move that reports where it points; it is put back by the
+    /// clean-up, as after every other step.
+    /// </summary>
+    private async Task DiagonalStepAsync(string id, IPtz ptz, PtzNode node, SelfTestState facts, CancellationToken token)
+    {
+        if (facts.StatusReadable != true || facts.PositionChanged != true || node.ContinuousPan is not { } panRange)
+        {
+            return;
+        }
+
+        PtzRange tiltRange = node.ContinuousTilt ?? panRange;
+
+        // From where the camera is now (the home step may have moved it), not from where the test began.
+        PtzStatus? before = await SettleAsync(id, ptz, token).ConfigureAwait(false);
+        if (before?.Position is not { } from)
+        {
+            return;
+        }
+
+        double pan = Toward(from.Pan, node.AbsolutePan, panRange);
+        double tilt = Toward(from.Tilt, node.AbsoluteTilt, tiltRange);
+        bool accepted = await Try(
+            () => CallAsync(id, PtzOperation.SelfTest, call => ptz.ContinuousMoveAsync(pan, tilt, 0, options.Nudge, call), token),
+            () => facts.MovedOnBothAxes = false).ConfigureAwait(false);
+        if (!accepted)
+        {
+            return;
+        }
+
+        await options.Pause(options.Nudge + options.VerifyPoll, token).ConfigureAwait(false);
+        await Try(() => CallAsync(id, PtzOperation.SelfTest, call => ptz.StopAsync(true, true, call), token), () => { }).ConfigureAwait(false);
+        PtzStatus? after = await SettleAsync(id, ptz, token).ConfigureAwait(false);
+        if (after?.Position is not { } to)
+        {
+            return;
+        }
+
+        // Both must change: a camera that turns on one axis only does not honour a diagonal, and is moved one axis at a time.
+        bool panMoved = Math.Abs((to.Pan ?? 0) - (from.Pan ?? 0)) > MovedThreshold;
+        bool tiltMoved = Math.Abs((to.Tilt ?? 0) - (from.Tilt ?? 0)) > MovedThreshold;
+        facts.MovedOnBothAxes = panMoved && tiltMoved;
+
+        static double Toward(double? at, PtzRange? absolute, PtzRange speed)
+        {
+            bool towardLow = at is { } position && absolute is { } range && position > (range.Min + range.Max) / 2;
+            return towardLow ? speed.Min * 0.4 : speed.Max * 0.4;
+        }
     }
 
     private async Task NudgeAsync(string id, IPtz ptz, PtzNode node, SelfTestState facts, CancellationToken token)
@@ -170,7 +227,7 @@ public sealed partial class PtzService
             if (facts.Start is { } before && after?.Position is { } now)
             {
                 double distance = PtzGeometry.Distance(before, Point(now)) ?? 0;
-                facts.PositionChanged = distance > 0.005;
+                facts.PositionChanged = distance > MovedThreshold;
                 if (facts.PositionChanged == true)
                 {
                     return;
@@ -436,6 +493,8 @@ public sealed partial class PtzService
 
         public bool? PositionChanged { get; set; }
 
+        public bool? MovedOnBothAxes { get; set; }
+
         public bool? AbsoluteAccepted { get; set; }
 
         public bool? AbsoluteReached { get; set; }
@@ -469,6 +528,7 @@ public sealed partial class PtzService
             ContinuousAccepted = ContinuousAccepted,
             StatusReadable = StatusReadable,
             PositionChangedAfterNudge = PositionChanged,
+            MovedOnBothAxes = MovedOnBothAxes,
             AbsoluteAccepted = AbsoluteAccepted,
             AbsoluteReached = AbsoluteReached,
             FreeSlotAvailable = FreeSlotAvailable,

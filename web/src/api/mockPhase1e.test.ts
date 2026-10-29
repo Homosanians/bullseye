@@ -28,10 +28,17 @@ test('the mock gives gate aac on both streams and dune no audio', async () => {
     ['AAC', 16_000],
   ]);
   expect(gate.transcodeTarget).toBeNull();
-  expect(gate.talk).toBeNull();
+  expect(gate.talk).toEqual({
+    supported: true,
+    how: 'onvif_backchannel',
+    vendorApi: null,
+    codec: 'PCMU',
+    sampleRate: 8000,
+  });
   const dune = await client.getCameraAudio('dune');
   expect(dune.hasInput).toBe(false);
   expect(dune.streams.every((stream) => stream.state === 'none')).toBe(true);
+  expect(dune.talk).toEqual({ supported: false });
 });
 
 test('the mock gives yard pcma at 8 khz and porch g726 that is not recordable', async () => {

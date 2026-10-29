@@ -164,6 +164,12 @@ public static class Problems
     /// </summary>
     public const string TooManyRecordings = "urn:bullseye:problem:too-many-recordings";
 
+    /// <summary>
+    /// 415 (Phase 1e, D19): a recording was asked for with its audio in a format the media core cannot make of it: a
+    /// transcode it does not have yet, or <c>pass</c> of a codec no browser plays (G.726).
+    /// </summary>
+    public const string AudioFormatUnavailable = "urn:bullseye:problem:audio-format-unavailable";
+
     /// <summary>422: a test mail was asked for and no mail server is set up.</summary>
     public const string MailNotConfigured = "urn:bullseye:problem:mail-not-configured";
 

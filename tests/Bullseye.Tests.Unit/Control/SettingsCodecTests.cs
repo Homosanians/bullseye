@@ -356,6 +356,18 @@ public class SettingsCodecTests
     }
 
     [Fact]
+    public void A_stored_generic_move_mode_is_read_as_no_value_and_a_change_to_it_is_a_problem()
+    {
+        (SettingsLayer stored, List<SettingProblem> storedProblems) = Parse("""{ "ptz.move_mode": "generic", "retention.total_days": 14 }""");
+        (SettingsLayer changed, List<SettingProblem> changeProblems) = Apply("""{ "ptz.move_mode": "generic" }""");
+
+        Assert.Empty(storedProblems);
+        Assert.Equal(new SettingsLayer { RetentionTotalDays = 14 }, stored);
+        Assert.Equal("ptz.move_mode", Assert.Single(changeProblems).Path);
+        Assert.Null(changed.PtzMoveMode);
+    }
+
+    [Fact]
     public void A_key_that_appears_twice_is_a_problem()
     {
         (SettingsLayer layer, List<SettingProblem> problems) = Parse("""{ "retention.total_days": 14, "retention.total_days": 7 }""");

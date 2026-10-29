@@ -12,6 +12,7 @@ public sealed partial class UsersApiTests
     private const string Password = "a-long-enough-password";
 
     private static readonly string[] LivePlaybackDownload = ["live", "playbackDownload"];
+    private static readonly string[] TalkAlone = ["talk"];
     private static readonly string[] PlaybackDownloadOnly = ["playbackDownload"];
     private static readonly string[] LiveAndEditSettings = ["live", "editDeviceSettings"];
     private static readonly string[] GateAndNowhere = ["gate", "nowhere"];
@@ -155,6 +156,24 @@ public sealed partial class UsersApiTests
         JsonElement made = await CreateAsync(host.Client, ViewOnly("Vera"));
 
         Assert.StartsWith("https://nvr.example/#/invite/", made.GetProperty("invite").GetProperty("link").GetString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_custom_set_of_talk_without_live_is_refused_with_a_message_that_names_talk()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await SignInAdminAsync(host);
+
+        (HttpStatusCode status, JsonElement problem) = await ReadAsync(await host.Client.PostAsJsonAsync("api/v1/users", new
+        {
+            name = "Ty",
+            level = "custom",
+            permissions = TalkAlone,
+            viewScope = new { kind = "allExcept", cameras = Array.Empty<string>() },
+        }));
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, status);
+        Assert.Equal("Talk through the camera needs Live.", ErrorMessage(problem, "permissions"));
     }
 
     [Fact]

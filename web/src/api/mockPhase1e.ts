@@ -10,7 +10,10 @@
  * - `porch` has G.726 (`recordable: false`);
  * - half the segments of `gate` carry audio (`segmentAudioOf`).
  *
- * `transcodeTarget` is null everywhere (Task 8 sets it) and `talk` is null (slice 2, Task 17).
+ * - talk: `gate` by its ONVIF backchannel, `yard` by its maker's audio API, `dune` and `porch`
+ *   not supported, and null (never checked) for any other camera.
+ *
+ * `transcodeTarget` is null everywhere (Task 8 sets it).
  * Refusals: an unknown camera is a 404; a camera the user may not watch (the audio facts) or tune
  * (the refresh and the encoder) is a 403.
  */
@@ -25,6 +28,7 @@ import {
   type SegmentAudio,
   type StreamAudio,
   type StreamRole,
+  type TalkFacts,
 } from './types';
 import { forbidden, invalid, notFound, ok, type Answer } from './mockPhase1b';
 
@@ -95,6 +99,20 @@ const SEEDS: Record<string, Seed> = {
   },
 };
 
+/** What the mock's cameras say of talking through them; a camera not named here was never checked. */
+const TALK: Readonly<Record<string, TalkFacts>> = {
+  gate: {
+    supported: true,
+    how: 'onvif_backchannel',
+    vendorApi: null,
+    codec: 'PCMU',
+    sampleRate: 8000,
+  },
+  yard: { supported: true, how: 'vendor', vendorApi: 'dahua', codec: 'PCMA', sampleRate: 8000 },
+  dune: { supported: false },
+  porch: { supported: false },
+};
+
 interface Held {
   /** Null for a camera with no audio input. */
   current: AudioEncoderValues | null;
@@ -151,7 +169,7 @@ export function createMockPhase1e(env: Phase1eEnv): { handlers: Phase1eHandlers 
       streams,
       readAt: heldOf(cameraId, 'main').readAt,
       transcodeTarget: null,
-      talk: null,
+      talk: TALK[cameraId] ?? null,
     };
   };
 

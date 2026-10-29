@@ -432,4 +432,15 @@ public sealed record FootageExtentModel(IReadOnlyList<StreamExtentModel> Streams
 /// <paramref name="DurationMs"/> and <paramref name="SizeBytes"/> are as of its last whole
 /// fragment, and grow. The file is <c>devices/{id}/recordings/{stream}/{start in Unix ms}.mp4</c>.
 /// </summary>
-public sealed record RecordedSegmentModel(DateTimeOffset Start, long DurationMs, long SizeBytes, bool Open);
+/// <remarks>
+/// <paramref name="Audio"/>: the segment's recorded audio (Phase 1e, D3), or null when it has none. A share link's
+/// listing says null for every segment: a share serves the video only.
+/// </remarks>
+public sealed record RecordedSegmentModel(DateTimeOffset Start, long DurationMs, long SizeBytes, bool Open, SegmentAudioModel? Audio);
+
+/// <summary>
+/// The audio a segment recorded: the codec as the camera sent it (<c>PCMA</c>, <c>PCMU</c>, <c>AAC</c>, <c>OPUS</c>,
+/// <c>G726-32</c> …), its rate in hertz and channels. <paramref name="Expired"/>: the audio was removed by its own
+/// retention (D18) and the segment plays without sound.
+/// </summary>
+public sealed record SegmentAudioModel(string Codec, int SampleRate, int Channels, bool Expired);

@@ -150,6 +150,12 @@ public interface IMediaCore
     Task<HttpResponseMessage> GetSegmentAsync(string camera, string stream, long startMs, string ticket, string? range, CancellationToken cancellation);
 
     /// <summary>
+    /// The same in one of D19's views (Phase 1e, Task 7); a null view is the default, the one of
+    /// <see cref="GetSegmentAsync(string, string, long, string, string?, CancellationToken)"/>.
+    /// </summary>
+    Task<HttpResponseMessage> GetSegmentAsync(string camera, string stream, long startMs, string ticket, string? range, RecordingView? view, CancellationToken cancellation);
+
+    /// <summary>
     /// The media core's answer for the bytes of a still at a moment (Unix milliseconds): with <paramref name="head"/> the place only
     /// (the time of the keyframe in <c>X-Bullseye-Still-At</c>, no body), otherwise the init segment and the fragment of that keyframe.
     /// Headers read, body not yet; the status is the media core's as it is, 401 included. The caller disposes it.

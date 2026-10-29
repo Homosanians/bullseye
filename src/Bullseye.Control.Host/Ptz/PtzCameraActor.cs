@@ -1204,7 +1204,7 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
         long now = Now;
         if (!_wantedStopped && now <= _until)
         {
-            // The last tick before a timed move's time is up wakes the loop at that time (the PTZ timeout brief, 2026-10-29): a pulse longer than a tick is stopped
+            // The last tick before a timed move's time is up wakes the loop at that time (the PTZ timeout brief, 2026-10-29): a tap longer than a tick is stopped
             // at its length, not at the next tick up to a quarter second later. The camera was told a timeout rounded up to whole seconds, so this stop is
             // what ends the move.
             if (!_lastSentHeld)

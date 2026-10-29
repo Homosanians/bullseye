@@ -344,13 +344,14 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
       canAbsolute: canReportPosition,
       canSavePreset,
       canRemovePreset,
+      canMoveDiagonally: true,
       homeWorks,
       reasons,
       leftoverTestPreset: tested && !full ? '9' : null,
       offer,
       node: { ...NODE, absolute: full },
       home: { supported: offer.goHome, settable: offer.setHome },
-      moveModes: full ? ['generic', 'fov', 'absolute'] : ['generic', 'fov'],
+      moveModes: full ? ['fov', 'absolute'] : ['fov'],
     };
   }
 
@@ -435,6 +436,7 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
             canAbsolute: false,
             canSavePreset: false,
             canRemovePreset: false,
+            canMoveDiagonally: true,
             homeWorks: false,
             reasons: {},
             leftoverTestPreset: null,

@@ -202,12 +202,21 @@ public sealed class GrpcMediaCore : IMediaCore, IDisposable
     /// after this returns, is bounded only by the caller's token (a paused player reads nothing for
     /// as long as it likes). The time limit is let go of before this returns, so it never cuts the body.
     /// </remarks>
-    public async Task<HttpResponseMessage> GetSegmentAsync(string camera, string stream, long startMs, string ticket, string? range, CancellationToken cancellation)
+    public Task<HttpResponseMessage> GetSegmentAsync(string camera, string stream, long startMs, string ticket, string? range, CancellationToken cancellation) =>
+        GetSegmentAsync(camera, stream, startMs, ticket, range, view: null, cancellation);
+
+    /// <inheritdoc cref="GetSegmentAsync(string, string, long, string, string?, CancellationToken)"/>
+    public async Task<HttpResponseMessage> GetSegmentAsync(string camera, string stream, long startMs, string ticket, string? range, RecordingView? view, CancellationToken cancellation)
     {
         RequireId(camera, nameof(camera));
         RequireStream(stream);
         ArgumentNullException.ThrowIfNull(ticket);
         string path = string.Create(CultureInfo.InvariantCulture, $"/recordings/{Uri.EscapeDataString(camera)}/{Uri.EscapeDataString(stream)}/{startMs}");
+        if (view is not null)
+        {
+            path += "?" + view.Query;
+        }
+
         using var request = new HttpRequestMessage(HttpMethod.Get, path);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ticket);
         if (range is not null)

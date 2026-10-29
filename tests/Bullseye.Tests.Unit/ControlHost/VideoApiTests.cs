@@ -129,7 +129,7 @@ public class VideoApiTests
             """{"streams":[{"role":"main","ranges":[{"start":"2026-10-13T08:00:00.000Z","end":"2026-10-13T08:00:05.000Z"},{"start":"2026-10-13T08:00:09.000Z","end":"2026-10-13T08:01:00.000Z"}]},{"role":"sub","ranges":[{"start":"2026-10-13T08:00:00.000Z","end":"2026-10-13T08:01:30.000Z"}]}],"drops":[{"role":"main","start":"2026-10-13T08:00:05.000Z","end":"2026-10-13T08:00:09.000Z","cause":"writerBehind"},{"role":"sub","start":"2026-10-13T08:00:01.000Z","end":"2026-10-13T08:00:01.250Z","cause":"loneKeyframe"},{"role":"main","start":"2026-10-13T08:01:10.000Z","end":"2026-10-13T08:01:11.000Z","cause":"writerBehind"}]}""",
             coverage.GetRawText());
         Assert.Equal(
-            """{"items":[{"start":"2026-10-13T08:00:00.250Z","durationMs":60000,"sizeBytes":4000000,"open":false},{"start":"2026-10-13T08:01:00.250Z","durationMs":12000,"sizeBytes":800000,"open":true}]}""",
+            """{"items":[{"start":"2026-10-13T08:00:00.250Z","durationMs":60000,"sizeBytes":4000000,"open":false,"audio":null},{"start":"2026-10-13T08:01:00.250Z","durationMs":12000,"sizeBytes":800000,"open":true,"audio":null}]}""",
             segments.GetRawText());
     }
 
