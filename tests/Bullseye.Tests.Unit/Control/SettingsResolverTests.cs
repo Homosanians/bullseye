@@ -82,6 +82,8 @@ public class SettingsResolverTests
         new(SettingCatalog.PtzInvertTilt, (l, n) => l with { PtzInvertTilt = n != 2 }, s => s.PtzInvertTilt, n => n != 2),
         new(SettingCatalog.PtzPad, (l, n) => l with { PtzPad = Pads[n - 1] }, s => s.PtzPad, n => Pads[n - 1]),
         new(SettingCatalog.PtzMoveMode, (l, n) => l with { PtzMoveMode = MoveModes[n - 1] }, s => s.PtzMoveMode, n => MoveModes[n - 1]),
+        new(SettingCatalog.PtzViewPanShare, (l, n) => l with { PtzViewPanShare = 0.1 * n }, s => s.PtzViewPanShare, n => 0.1 * n),
+        new(SettingCatalog.PtzViewTiltShare, (l, n) => l with { PtzViewTiltShare = 0.05 * n }, s => s.PtzViewTiltShare, n => 0.05 * n),
         new(SettingCatalog.PtzButtonSpeed, (l, n) => l with { PtzButtonSpeed = 0.2 + (n / 10.0) }, s => s.PtzButtonSpeed, n => 0.2 + (n / 10.0)),
         new(SettingCatalog.Timestamps, (l, n) => l with { Timestamps = Stamps[n - 1] }, s => s.Timestamps, n => Stamps[n - 1]),
         new(SettingCatalog.OfflineAfter, (l, n) => l with { OfflineAfter = TimeSpan.FromSeconds(10 * n + 5) }, s => s.OfflineAfter, n => TimeSpan.FromSeconds(10 * n + 5)),
@@ -211,6 +213,10 @@ public class SettingsResolverTests
         Assert.Equal(PtzPad.Joystick, d.PtzPad);
         Assert.Equal(PtzMoveMode.Auto, d.PtzMoveMode);
         Assert.Equal(0.5, d.PtzButtonSpeed);
+
+        // The PTZ view shares are unset until a camera is calibrated: the absolute move then takes the rough ones.
+        Assert.Null(d.PtzViewPanShare);
+        Assert.Null(d.PtzViewTiltShare);
         Assert.Equal(CameraTimestamps.Auto, d.Timestamps);
 
         // Task 63 and Task 79: labels on hover, no dimming, stretched pictures.

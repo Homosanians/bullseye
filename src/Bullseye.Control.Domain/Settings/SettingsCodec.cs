@@ -85,6 +85,8 @@ public static class SettingsCodec
         new Plain<PtzPad>(SettingPaths.PtzPad, layer => layer.PtzPad, (layer, value) => layer with { PtzPad = value }, Kinds.PtzPad, settings => settings.PtzPad),
         new Plain<double>(SettingPaths.PtzButtonSpeed, layer => layer.PtzButtonSpeed, (layer, value) => layer with { PtzButtonSpeed = value }, Kinds.Number, settings => settings.PtzButtonSpeed),
         new Plain<PtzMoveMode>(SettingPaths.PtzMoveMode, layer => layer.PtzMoveMode, (layer, value) => layer with { PtzMoveMode = value }, Kinds.PtzMoveMode, settings => settings.PtzMoveMode),
+        new Plain<double>(SettingPaths.PtzViewPanShare, layer => layer.PtzViewPanShare, (layer, value) => layer with { PtzViewPanShare = value }, Kinds.Number, settings => settings.PtzViewPanShare),
+        new Plain<double>(SettingPaths.PtzViewTiltShare, layer => layer.PtzViewTiltShare, (layer, value) => layer with { PtzViewTiltShare = value }, Kinds.Number, settings => settings.PtzViewTiltShare),
         new Plain<CameraTimestamps>(SettingPaths.Timestamps, layer => layer.Timestamps, (layer, value) => layer with { Timestamps = value }, Kinds.Timestamps, settings => settings.Timestamps),
         new Plain<TimeSpan>(SettingPaths.OfflineAfter, layer => layer.OfflineAfter, (layer, value) => layer with { OfflineAfter = value }, Kinds.Seconds, settings => settings.OfflineAfter),
         new Reference<string>(SettingPaths.PublicUrl, layer => layer.PublicUrl, (layer, value) => layer with { PublicUrl = value }, Kinds.PublicUrl, settings => settings.PublicUrl is null ? null : PublicUrlText(settings.PublicUrl)),
@@ -795,7 +797,7 @@ public static class SettingsCodec
         Func<SettingsLayer, T?> get,
         Func<SettingsLayer, T?, SettingsLayer> set,
         Codec<T> codec,
-        Func<EffectiveSettings, T> effective) : Binding(path)
+        Func<EffectiveSettings, T?> effective) : Binding(path)
         where T : struct
     {
         public override SettingsLayer? Read(SettingsLayer layer, JsonElement element, ICollection<SettingProblem> problems) =>
@@ -814,7 +816,8 @@ public static class SettingsCodec
             }
         }
 
-        public override object? Effective(EffectiveSettings settings) => codec.Show(effective(settings));
+        // Null only for a setting with no default (the PTZ view shares, unset until a camera is calibrated).
+        public override object? Effective(EffectiveSettings settings) => effective(settings) is T value ? codec.Show(value) : null;
     }
 
     /// <summary>One path of the event-recording family (<see cref="EventRecordPaths"/>): an entry of <see cref="SettingsLayer.EventRecording"/>.</summary>

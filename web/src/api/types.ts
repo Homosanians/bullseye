@@ -66,6 +66,12 @@ export interface ProblemDetails {
   retryAfterSeconds?: number;
   /** Extension member of `PROBLEM_PTZ_PRESET_IN_USE`: what uses the preset. */
   uses?: { kind: string; description: string }[];
+  /** Extension member of `PROBLEM_PTZ_CALIBRATION_INVERTED`: the setting to turn on, `ptz.invert_pan` or `ptz.invert_tilt`. */
+  setting?: string;
+  /** Extension member of `PROBLEM_PTZ_CALIBRATION_INVERTED`: true to turn `setting` on, false to turn it off. */
+  turnOn?: boolean;
+  /** A calibration step is still turning the camera: the 409 leaves the session going. */
+  moving?: boolean;
 }
 
 /**
@@ -205,6 +211,13 @@ export const PROBLEM_PTZ_CANNOT_SAVE_PRESETS = 'urn:bullseye:problem:ptz-cannot-
 export const PROBLEM_PTZ_CAMERA_REFUSED = 'urn:bullseye:problem:ptz-camera-refused';
 /** 409 on `DELETE …/ptz/presets/{key}`: something uses the preset (`uses`); ask again with `force=true` to go on. */
 export const PROBLEM_PTZ_PRESET_IN_USE = 'urn:bullseye:problem:ptz-preset-in-use';
+/** 409 on a calibration step, point or end: no calibration of this camera was started, or it has ended. */
+export const PROBLEM_PTZ_CALIBRATION_NOT_STARTED =
+  'urn:bullseye:problem:ptz-calibration-not-started';
+/** 422 on a calibration point: the camera turned the other way. The detail says which Invert setting to turn on. */
+export const PROBLEM_PTZ_CALIBRATION_INVERTED = 'urn:bullseye:problem:ptz-calibration-inverted';
+/** 422 on a calibration point: the click cannot be measured. The detail says why; click again, or turn less. */
+export const PROBLEM_PTZ_CALIBRATION_UNCLEAR = 'urn:bullseye:problem:ptz-calibration-unclear';
 /** 404: the device, adoption or recording asked for does not exist. */
 export const PROBLEM_NOT_FOUND = 'urn:bullseye:problem:not-found';
 /** 403: the session may not do this. */
@@ -494,6 +507,43 @@ export interface PtzCenterRequest {
   x: number;
   y: number;
   zoomStep?: number;
+}
+
+/** The axis a click-to-move calibration measures. */
+export type PtzCalibrationAxis = 'pan' | 'tilt';
+
+/**
+ * The start of a click-to-move calibration: the shares the camera uses now (`ptz.view_pan_share` and `ptz.view_tilt_share`:
+ * the share of the absolute pan or tilt range its widest picture spans), and whether each was measured or is the built-in one.
+ */
+export interface PtzCalibrationStart {
+  panShare: number;
+  tiltShare: number;
+  panCalibrated: boolean;
+  tiltCalibrated: boolean;
+}
+
+/** Turns the camera from the start so that the old middle lands about a quarter of the picture away. `scale` is 1, halved after each "I can't find it", never below 0.1. */
+export interface PtzCalibrationStepRequest {
+  axis: PtzCalibrationAxis;
+  scale?: number;
+}
+
+export interface PtzCalibrationStep {
+  axis: PtzCalibrationAxis;
+}
+
+/** Where the old middle of the picture is now: `x` and `y` in 0..1 from the top left, as for click-to-center. */
+export interface PtzCalibrationPointRequest {
+  axis: PtzCalibrationAxis;
+  x: number;
+  y: number;
+}
+
+/** The share measured and stored for the camera; the camera is back at the start. */
+export interface PtzCalibrationPoint {
+  axis: PtzCalibrationAxis;
+  share: number;
 }
 
 /** The name of a preset to save, or to give it. 1 to 80 characters. */
@@ -1892,6 +1942,17 @@ export interface ApiRoutes {
   'POST devices/{id}/ptz/home/set': Route<undefined, PtzAction>;
   /** Admin only. Moves the camera and writes a test preset to it; 422 `PROBLEM_VALIDATION` (path `consent`) without consent. About ten seconds. */
   'POST devices/{id}/ptz/self-test': Route<PtzSelfTestRequest, PtzSelfTest>;
+  /** Starts a click-to-move calibration of the camera (the absolute move mode); 422 `PROBLEM_PTZ_UNSUPPORTED` when it cannot go to a position. */
+  'POST devices/{id}/ptz/calibration/start': Route<undefined, PtzCalibrationStart>;
+  /** Turns the camera from the start along one axis; 409 `PROBLEM_PTZ_CALIBRATION_NOT_STARTED`. */
+  'POST devices/{id}/ptz/calibration/step': Route<PtzCalibrationStepRequest, PtzCalibrationStep>;
+  /**
+   * Where the old middle went: stores the measured share in the camera's setting and returns the camera to the start.
+   * 422 `PROBLEM_PTZ_CALIBRATION_INVERTED` or `PROBLEM_PTZ_CALIBRATION_UNCLEAR` (the detail says what to do); 409 not started.
+   */
+  'POST devices/{id}/ptz/calibration/point': Route<PtzCalibrationPointRequest, PtzCalibrationPoint>;
+  /** Returns the camera to the start and lets go (204). */
+  'POST devices/{id}/ptz/calibration/end': Route<undefined, undefined>;
 
   // ---------- Phase 1b ----------
 
@@ -2246,6 +2307,10 @@ const PHASE_1_ROUTES = [
   'POST devices/{id}/ptz/home/go',
   'POST devices/{id}/ptz/home/set',
   'POST devices/{id}/ptz/self-test',
+  'POST devices/{id}/ptz/calibration/start',
+  'POST devices/{id}/ptz/calibration/step',
+  'POST devices/{id}/ptz/calibration/point',
+  'POST devices/{id}/ptz/calibration/end',
 ] as const satisfies readonly RouteKey[];
 
 /** The routes Phase 1b adds. */

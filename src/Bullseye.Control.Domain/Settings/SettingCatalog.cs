@@ -64,6 +64,8 @@ public static class SettingPaths
     public const string PtzPad = "ptz.pad";
     public const string PtzButtonSpeed = "ptz.button_speed";
     public const string PtzMoveMode = "ptz.move_mode";
+    public const string PtzViewPanShare = "ptz.view_pan_share";
+    public const string PtzViewTiltShare = "ptz.view_tilt_share";
     public const string Timestamps = "cameras.timestamps";
     public const string OfflineAfter = "events.offline_after";
     public const string PublicUrl = "network.public_url";
@@ -235,6 +237,12 @@ public static class SettingCatalog
     public static SettingInfo PtzMoveMode { get; } = new(
         SettingPaths.PtzMoveMode, CameraOnly, "mode", "Set per camera only, since it depends on the camera. How a click on the picture moves the camera: auto (the best the camera has), generic (a short velocity move), fov (a move by a share of the view) or absolute (to a computed position). The buttons do not use it: they move the camera from the press to the release. The foundation of autotracking.");
 
+    public static SettingInfo PtzViewPanShare { get; } = new(
+        SettingPaths.PtzViewPanShare, CameraOnly, "share", "Set per camera only, by the calibration in its PTZ settings. The share of the camera's absolute pan range its widest picture spans, 0.01 to 1. Only the absolute move mode uses it; the fov and relative modes do not. Unset: a rough 0.25.");
+
+    public static SettingInfo PtzViewTiltShare { get; } = new(
+        SettingPaths.PtzViewTiltShare, CameraOnly, "share", "Set per camera only, by the calibration in its PTZ settings. The share of the camera's absolute tilt range its widest picture spans, 0.01 to 1. Only the absolute move mode uses it; the fov and relative modes do not. Unset: a rough 0.15.");
+
     public static SettingInfo RetentionStrategy { get; } = new(
         SettingPaths.RetentionStrategy, GlobalOnly, "strategy", "How footage ages out: automatically by space (the server shares the disk by each camera's bitrate), or after a fixed number of days.");
 
@@ -336,6 +344,8 @@ public static class SettingCatalog
         PtzPad,
         PtzButtonSpeed,
         PtzMoveMode,
+        PtzViewPanShare,
+        PtzViewTiltShare,
         Timestamps,
         OfflineAfter,
         PublicUrl,

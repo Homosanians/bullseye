@@ -527,9 +527,10 @@ public sealed partial class PtzService(
             throw PtzProblemException.Unsupported("This camera can't move to a worked-out position", "It does not say where it points, so the absolute move mode has nothing to start from. Choose another move mode.");
         }
 
-        double? zoomLevel = position.Zoom is { } zoom && node.AbsoluteZoom is { Width: > 0 } zoomRange ? (zoom - zoomRange.Min) / zoomRange.Width : null;
+        double? zoomLevel = AbsoluteZoomLevel(node, position);
         (double right, double up) = AxesOf(cameraId).Apply(x - 0.5, 0.5 - y);
-        PtzPoint target = PtzGeometry.Absolute(0.5 + right, 0.5 - up, Point(position), new PtzSpan(panRange.Min, panRange.Max), new PtzSpan(tiltRange.Min, tiltRange.Max), zoomLevel)
+        (double panShare, double tiltShare) = ViewShares(cameraId);
+        PtzPoint target = PtzGeometry.Absolute(0.5 + right, 0.5 - up, Point(position), new PtzSpan(panRange.Min, panRange.Max), new PtzSpan(tiltRange.Min, tiltRange.Max), zoomLevel, panShare, tiltShare)
             ?? throw PtzProblemException.Unsupported("This camera can't move to a worked-out position", "It does not report its pan and tilt.");
         ControlLog.PtzStepSent(_logger, cameraId, "absolute", target.Pan, target.Tilt, null, node.AbsolutePanTiltSpace ?? PtzMessages.PanTiltPositionGeneric);
         await CallAsync(cameraId, PtzOperation.Center, call => ptz.AbsoluteMoveAsync(new PtzPosition(target.Pan, target.Tilt, null), call), cancellationToken).ConfigureAwait(false);
@@ -1272,6 +1273,11 @@ public sealed partial class PtzService(
     public async Task CameraDeletingAsync(string cameraId)
     {
         _deleting[cameraId] = 0;
+        _calibrations.TryRemove(cameraId, out _);
+        if (_calibrationTimers.TryRemove(cameraId, out ITimer? calibrationTimer))
+        {
+            calibrationTimer.Dispose();
+        }
         if (_actors.TryRemove(cameraId, out PtzCameraActor? actor))
         {
             await actor.DisposeAsync().ConfigureAwait(false);
@@ -1317,6 +1323,12 @@ public sealed partial class PtzService(
     public async Task ShutdownAsync()
     {
         Volatile.Write(ref _closed, 1);
+        foreach (ITimer calibrationTimer in _calibrationTimers.Values)
+        {
+            calibrationTimer.Dispose();
+        }
+
+        _calibrationTimers.Clear();
         PtzCameraActor[] all = [.. _actors.Values];
         _actors.Clear();
         if (all.Length == 0)
@@ -1399,7 +1411,12 @@ public sealed partial class PtzService(
             return result.Lease!;
         }
 
-        PtzLease held = result.Held!;
+        throw Busy(result.Held!, holder);
+    }
+
+    /// <summary>The 409 <c>ptz-busy</c> for <paramref name="holder"/> while <paramref name="held"/> has the camera, saying who has it in words that are true.</summary>
+    private PtzProblemException Busy(PtzLease held, PtzHolder holder)
+    {
         int seconds = Math.Max(1, (int)Math.Ceiling((held.ExpiresAt - time.GetUtcNow()).TotalSeconds));
         // Who holds it, in words that are true (PTZ round 2): "another user" only for another person; the person's own PTZ test is said as such.
         bool test = held.Holder is { Kind: PtzHolderKind.Session, Client: PtzHolder.TestClient };
@@ -1417,7 +1434,7 @@ public sealed partial class PtzService(
             "rule" => "A rule is controlling this camera",
             _ => "The server is moving this camera",
         };
-        throw new PtzProblemException(
+        return new PtzProblemException(
             StatusCodes.Status409Conflict,
             Problems.PtzBusy,
             title,

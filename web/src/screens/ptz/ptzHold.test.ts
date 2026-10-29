@@ -501,3 +501,21 @@ test('the slow start never goes below the slowest button speed, and the joystick
   );
   stick.release({ now: true });
 });
+
+test('muted for a calibration, a release sends no Stop, and unmuted it does again', async () => {
+  const { api } = sender();
+  const hold = new PtzHold(api);
+  hold.update({ pan: 0.5 });
+  await vi.advanceTimersByTimeAsync(MIN_MOVE_MS);
+  hold.mute(true);
+  hold.release({ now: true });
+  await vi.advanceTimersByTimeAsync(MIN_MOVE_MS);
+  expect(api.stop).not.toHaveBeenCalled();
+
+  hold.mute(false);
+  hold.update({ pan: 0.5 });
+  await vi.advanceTimersByTimeAsync(MIN_MOVE_MS);
+  hold.release({ now: true });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(api.stop).toHaveBeenCalledTimes(1);
+});

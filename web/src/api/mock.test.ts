@@ -625,6 +625,11 @@ test('each scope lists only what may be set there, and a camera inherits until i
   // The move mode depends on the camera, so it is a camera's setting only.
   expect(paths(global)).not.toContain('ptz.move_mode');
   expect(paths(camera)).toContain('ptz.move_mode');
+  // So do the shares its click-to-move calibration measures.
+  for (const path of ['ptz.view_pan_share', 'ptz.view_tilt_share']) {
+    expect(paths(global)).not.toContain(path);
+    expect(paths(camera)).toContain(path);
+  }
   // Task 89: the PTZ control, the speed of its buttons and the axis corrections are a box's setting a camera can override.
   for (const path of [
     'ptz.pad',
