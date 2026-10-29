@@ -19,6 +19,8 @@
     <None Include="..\..\web\src\search\stillMoment.vectors.json" Link="Control\stillMoment.vectors.json" CopyToOutputDirectory="PreserveNewest" />
     <!-- G.726 tones made once with CameraSim's ffmpeg; Audio/Fixtures/README.md has the command. -->
     <None Include="Audio\Fixtures\*.g726" CopyToOutputDirectory="PreserveNewest" />
+    <!-- A segment recorded before audio could be recorded (Phase 1e, Task 6): with recording.audio off the recorder still writes it byte for byte. -->
+    <None Include="Recording\Fixtures\*.mp4" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Bullseye.Ai.Domain\Bullseye.Ai.Domain.csproj" />
