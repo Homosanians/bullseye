@@ -15,6 +15,7 @@ using Bullseye.Control.Host.Events;
 using Bullseye.Control.Host.Media;
 using Bullseye.Control.Host.Network;
 using Bullseye.Control.Host.Notifications;
+using Bullseye.Control.Host.Objects;
 using Bullseye.Control.Host.Ptz;
 using Bullseye.Control.Host.Search;
 using Bullseye.Control.Host.Sharing;
@@ -405,6 +406,15 @@ public static class ControlApp
         builder.Services.AddSingleton(services => new EventBus(services.GetRequiredService<ILoggerFactory>(), services.GetRequiredService<Meter>()));
         builder.Services.AddSingleton<IEventBus>(services => services.GetRequiredService<EventBus>());
         builder.Services.AddSingleton(services => new OpenEvents(
+            services.GetRequiredService<EventStore>(),
+            services.GetRequiredService<IEventBus>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>()));
+
+        // Task 14: an object and a review item for each Profile M event that names an object class. Started with the logs' services.
+        builder.Services.AddSingleton(services => new ObjectStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(services => new ProfileMObjects(
+            services.GetRequiredService<ObjectStore>(),
             services.GetRequiredService<EventStore>(),
             services.GetRequiredService<IEventBus>(),
             services.GetRequiredService<TimeProvider>(),

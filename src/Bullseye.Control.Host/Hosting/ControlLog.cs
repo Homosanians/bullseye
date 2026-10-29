@@ -689,6 +689,23 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Debug, Message = "The footage days of {Camera} were answered: {Days} days in {Milliseconds} ms")]
     public static partial void FootageDaysServed(ILogger logger, string camera, int days, long milliseconds);
 
+    // Phase 1c Task 14 (block 4450-4459): the objects and review items made from Profile M events. Counts and timings only, never
+    // an event, an object, a camera or a time.
+    [LoggerMessage(Message = "Objects: the catch-up read {Events} Profile M events and repaired {Repaired} objects in {Milliseconds} ms")]
+    public static partial void ObjectsCaughtUp(ILogger logger, LogLevel level, int events, int repaired, long milliseconds);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Objects: the catch-up stopped after {Events} events ({ErrorType}); it runs again at its next turn")]
+    public static partial void ObjectsNotCaughtUp(ILogger logger, int events, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Objects: {Count} objects with no update for {Minutes} min were ended at their last update")]
+    public static partial void ObjectsEndedIdle(ILogger logger, int count, int minutes);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Objects: the idle rule could not run ({ErrorType}); it runs again at its next turn")]
+    public static partial void ObjectsNotSwept(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Objects: an event change was not applied to its object ({ErrorType}); the next catch-up repairs it")]
+    public static partial void ObjectChangeNotApplied(ILogger logger, string errorType);
+
     // The event player's clip download. The camera by its id; never the span asked for.
     [LoggerMessage(Level = LogLevel.Information, Message = "User {UserId} started the download of a clip of {Camera} ({Stream}): {Segments} segments")]
     public static partial void ClipDownloadStarted(ILogger logger, string userId, string camera, string stream, int segments);
