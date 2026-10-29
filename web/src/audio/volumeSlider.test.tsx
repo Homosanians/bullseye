@@ -87,6 +87,22 @@ test('the keyboard opens the slider by focusing the speaker, and its arrows are 
   expect(slider).toHaveFocus();
 });
 
+test('a focus the browser does not show, a tap on a touch screen laptop, opens no slider', () => {
+  const matches = Object.getOwnPropertyDescriptor(Element.prototype, 'matches')?.value as (
+    this: Element,
+    selector: string,
+  ) => boolean;
+  vi.spyOn(Element.prototype, 'matches').mockImplementation(function (this: Element, selector) {
+    return selector === ':focus-visible' ? false : matches.call(this, selector);
+  });
+  render(<Speaker />);
+  act(() => {
+    screen.getByRole('button', { name: 'Turn sound on' }).focus();
+  });
+  expect(screen.queryByRole('slider', { name: 'Volume' })).toBeNull();
+  vi.restoreAllMocks();
+});
+
 test('the slider stands up: the style sheet turns the range and fills it from the bottom in the accent', () => {
   const css = readFileSync(join(__dirname, 'SpeakerButton.module.css'), 'utf8');
   expect(css).toMatch(/\.volume \{[^}]*writing-mode: vertical-lr;[^}]*direction: rtl;/);

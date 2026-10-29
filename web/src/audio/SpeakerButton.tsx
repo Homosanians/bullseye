@@ -10,8 +10,21 @@ import styles from './SpeakerButton.module.css';
 /** A precise pointer (a mouse): the speaker has its volume slider. A touch screen has none. */
 export const FINE_POINTER_QUERY = '(pointer: fine)';
 
-/** The slider's own height with its padding: under this much room above the button, it opens below. */
+/**
+ * The slider's own height with its padding, and room to spare: under this much room above the
+ * button, it opens below. It is `.popover` in SpeakerButton.module.css, 6 × --size-slider-thumb
+ * (96 px) plus 2 × --space-2 (112 px), and a --space-4 (16 px) of room: change them together.
+ */
 const SLIDER_ROOM_PX = 128;
+
+/** Whether the browser shows this focus (`:focus-visible`); taken as shown where it cannot say. */
+function focusShown(element: Element): boolean {
+  try {
+    return element.matches(':focus-visible');
+  } catch {
+    return true;
+  }
+}
 
 interface SpeakerButtonProps {
   sound: TileSound;
@@ -103,7 +116,14 @@ export function SpeakerButton({
           : undefined
       }
       onPointerLeave={slider ? closeSoon : undefined}
-      onFocus={slider ? keepOpen : undefined}
+      onFocus={
+        slider
+          ? (event) => {
+              // A focus the browser shows (the keyboard's), not a tap's on a touch screen laptop.
+              if (focusShown(event.target)) keepOpen();
+            }
+          : undefined
+      }
       onBlur={
         slider
           ? (event) => {

@@ -1,6 +1,7 @@
 /*
  * The speaker button (Task 11). An icon button of the bar: a --size-control square, its
- * --size-icon glyph centred. On a touch screen it is a --size-touch target, never under 44 px.
+ * --size-icon glyph centred. On a touch screen it is 44 px, as --size-control is there, like the
+ * bar's other icon buttons (.stageButton).
  */
 .button {
   display: inline-flex;
@@ -46,13 +47,6 @@
   outline-offset: -2px;
 }
 
-@media (pointer: coarse) {
-  .button {
-    width: var(--size-touch);
-    height: var(--size-touch);
-  }
-}
-
 /* The button and its slider: the slider is placed against this box. */
 .speaker {
   position: relative;
@@ -64,7 +58,8 @@
  * The volume slider: with a mouse, hovering or focusing the speaker opens it
  * standing up above the button (below it with no room above), on the popover's surface. The
  * design system's slider turned upright: a --size-slider-track rounded track, filled in the accent
- * from the bottom, and a --size-slider-thumb round thumb.
+ * from the bottom, and a --size-slider-thumb round thumb. Its height (the .volume's and this
+ * padding) is SLIDER_ROOM_PX in SpeakerButton.tsx, with room to spare: change them together.
  */
 .popover {
   position: absolute;
