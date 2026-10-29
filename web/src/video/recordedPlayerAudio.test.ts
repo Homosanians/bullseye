@@ -1,0 +1,388 @@
+import { afterEach, beforeEach, expect, test, vi, type MockInstance } from 'vitest';
+import type { RecordedSegment, SegmentAudio } from '../api/types';
+import { FakeVideo, fakeSourceClass, pieceSpan, recordedFile } from './fakes';
+import { fragmentTrack } from './fragment';
+import {
+  RecordedPlayer,
+  RecordingFetchError,
+  TICK_MS,
+  fetchWhole,
+  type ByteStream,
+  type FetchBytesInit,
+  type RecordedPlayerOptions,
+} from './recordedPlayer';
+
+const T0 = Date.parse('2026-10-13T08:00:00.000Z');
+const SECOND = 1000;
+const AAC: SegmentAudio = { codec: 'AAC', sampleRate: 16000, channels: 1, expired: false };
+
+const segment = (
+  offsetSeconds: number,
+  seconds = 60,
+  open = false,
+  audio: SegmentAudio | null = null,
+): RecordedSegment => ({
+  start: new Date(T0 + offsetSeconds * SECOND).toISOString(),
+  durationMs: seconds * SECOND,
+  sizeBytes: 1000,
+  open,
+  audio,
+});
+
+/** A recorded file of `seconds`, a keyframe every `gop` s; from `from` on without its init, for a tail. */
+function file(seconds: number, gop = 2, from = 0, withInit = true): ArrayBuffer {
+  const starts: number[] = [];
+  for (let at = from; at < seconds - 1e-9; at += gop) starts.push(at);
+  return recordedFile(starts, { withInit, endSeconds: seconds });
+}
+
+function box(type: string, ...parts: number[][]): number[] {
+  const body = parts.flat();
+  return [...u32(body.length + 8), ...Array.from(type, (letter) => letter.charCodeAt(0)), ...body];
+}
+
+function u32(value: number): number[] {
+  return [(value >>> 24) & 255, (value >>> 16) & 255, (value >>> 8) & 255, value & 255];
+}
+
+const RATE = 16_000;
+
+/** One audio fragment of track 2, timed at the sample rate, as the recorder writes one. */
+function audioFragment(seconds: number, length: number): number[] {
+  const trun = [
+    ...u32(0x701),
+    ...u32(1),
+    ...u32(100),
+    ...u32(Math.round(length * RATE)),
+    ...u32(5),
+    ...u32(0x02000000),
+  ];
+  return [
+    ...box(
+      'moof',
+      box('mfhd', u32(0), u32(1)),
+      box(
+        'traf',
+        box('tfhd', u32(0x020000), u32(2)),
+        box('tfdt', u32(0x01000000), u32(0), u32(Math.round(seconds * RATE))),
+        box('trun', trun),
+      ),
+    ),
+    ...box('mdat', [0, 0, 0, 1, 0x21]),
+  ];
+}
+
+/**
+ * The both-tracks view of a recorded file (D19): an init with the video's track (1) and the
+ * audio's (2), then for every group of pictures its video fragment and an audio fragment of the
+ * same stretch.
+ */
+function bothTracks(seconds: number, gop = 2, from = 0, withInit = true): ArrayBuffer {
+  const init = [
+    ...box('ftyp', [105, 115, 111, 54]),
+    ...box(
+      'moov',
+      box(
+        'trak',
+        box('tkhd', u32(0), u32(0), u32(0), u32(1)),
+        box(
+          'mdia',
+          box('mdhd', u32(0), u32(0), u32(0), u32(90_000), u32(0), u32(0)),
+          box(
+            'minf',
+            box(
+              'stbl',
+              box(
+                'stsd',
+                u32(0),
+                u32(1),
+                box('avc1', new Array<number>(78).fill(0), box('avcC', [1, 0x64, 0, 0x1f, 0xff])),
+              ),
+            ),
+          ),
+        ),
+      ),
+      box(
+        'trak',
+        box('tkhd', u32(0), u32(0), u32(0), u32(2)),
+        box('mdia', box('mdhd', u32(0), u32(0), u32(0), u32(RATE), u32(0), u32(0))),
+      ),
+    ),
+  ];
+  const fragments: number[] = [];
+  for (let at = from; at < seconds - 1e-9; at += gop) {
+    const until = Math.min(at + gop, seconds);
+    const video = recordedFile([at], { withInit: false, endSeconds: until });
+    fragments.push(...new Uint8Array(video), ...audioFragment(at, until - at));
+  }
+  return new Uint8Array([...(withInit ? init : []), ...fragments]).buffer;
+}
+
+/** The stretch a piece covers, the audio's in its own timescale. */
+const spanOf = (bytes: ArrayBuffer) =>
+  pieceSpan(bytes, fragmentTrack(bytes) === 2 ? RATE : undefined);
+
+let attach: MockInstance<typeof URL.createObjectURL>;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(T0 + 3_600_000);
+  attach = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:recording');
+  vi.spyOn(URL, 'revokeObjectURL').mockReturnValue(undefined);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+type Answer = ArrayBuffer | ByteStream | RecordingFetchError;
+
+/** A player whose `url` names a segment by its start and the view asked for, as `recordingUrl` does. */
+function setup(
+  footage: RecordedSegment[],
+  answer: (start: number, url: string, init: FetchBytesInit) => Answer,
+  overrides: Partial<RecordedPlayerOptions> = {},
+) {
+  const video = new FakeVideo();
+  const { Source, made } = fakeSourceClass();
+  const fetched: { url: string; from: number | undefined }[] = [];
+  /** How many arguments every call of `url` had. */
+  const urlArity: number[] = [];
+  const player = new RecordedPlayer({
+    video,
+    mediaSource: Source,
+    segments: (fromMs, toMs) =>
+      Promise.resolve(
+        footage.filter(
+          (item) =>
+            Date.parse(item.start) < toMs && Date.parse(item.start) + item.durationMs > fromMs,
+        ),
+      ),
+    url: (...args: unknown[]) => {
+      urlArity.push(args.length);
+      const [item, view] = args as [
+        RecordedSegment,
+        { tracks: string; audio: string; after?: number } | undefined,
+      ];
+      const start = String((Date.parse(item.start) - T0) / SECOND);
+      if (view === undefined) return start;
+      const after = view.after === undefined ? '' : `&after=${String(view.after)}`;
+      return `${start}?tracks=${view.tracks}&audio=${view.audio}${after}`;
+    },
+    fetchBytes: (url, init) => {
+      fetched.push({ url, from: init.from });
+      const result = answer(T0 + Number(url.split('?')[0]) * SECOND, url, init);
+      if (result instanceof Error) return Promise.reject(result);
+      return Promise.resolve(result);
+    },
+    onState: () => undefined,
+    onTime: () => undefined,
+    ...overrides,
+  });
+
+  async function settle() {
+    for (let round = 0; round < 1000; round++) {
+      await vi.advanceTimersByTimeAsync(0);
+      let moved = false;
+      for (const each of made) {
+        const attached = attach.mock.calls.some(([object]) => object === (each as unknown));
+        if (each.readyState === 'closed' && attached) {
+          each.open();
+          moved = true;
+        }
+        if (each.buffer.complete(spanOf)) moved = true;
+      }
+      if (!moved) {
+        await vi.advanceTimersByTimeAsync(0);
+        if (!made.some((each) => each.buffer.updating)) return;
+      }
+    }
+  }
+
+  async function playFor(seconds: number) {
+    for (let done = 0; done < seconds; done += TICK_MS / SECOND) {
+      if (!video.paused) video.playTo(video.currentTime + TICK_MS / SECOND);
+      await vi.advanceTimersByTimeAsync(TICK_MS);
+      await settle();
+    }
+  }
+
+  return { player, video, made, fetched, urlArity, settle, playFor };
+}
+
+/** Footage whose second segment is being written, and grows once; then a seek far back. */
+async function followAndSeek(overrides: Partial<RecordedPlayerOptions> = {}) {
+  vi.setSystemTime(T0 + 75 * SECOND);
+  const head = file(12);
+  const tail = file(20, 2, 12, false);
+  const open = { ...segment(60, 12, true, AAC), sizeBytes: head.byteLength };
+  const footage = [segment(0, 60, false, AAC), open];
+  const box = setup(
+    footage,
+    (start, _url, init) => {
+      if (start === T0) return file(60);
+      return (init.from ?? 0) === 0 ? head : tail;
+    },
+    overrides,
+  );
+  void box.player.seek(T0 + 50 * SECOND);
+  await box.settle();
+  await box.playFor(23);
+  Object.assign(open, { durationMs: 20 * SECOND, sizeBytes: head.byteLength + tail.byteLength });
+  await box.playFor(3);
+  void box.player.seek(T0 + 10 * SECOND);
+  await box.settle();
+  return box;
+}
+
+test('a muted recorded player makes exactly today’s requests', async () => {
+  const box = await followAndSeek();
+  // Recorded from main before the players took audio.
+  expect(box.fetched).toEqual([
+    { url: '0', from: undefined },
+    { url: '60', from: undefined },
+    { url: '60', from: 877 },
+    { url: '0', from: undefined },
+  ]);
+  expect(new Set(box.urlArity)).toEqual(new Set([1]));
+});
+
+const TRANSCODED = { audio: 'aac@16000/1', mime: 'audio/mp4; codecs="mp4a.40.2"' };
+const BOTH = 'video/mp4; codecs="avc1.64001F, mp4a.40.2"';
+
+test('an unmuted recorded player asks every segment of the run for the same audio format', async () => {
+  // Sound in the first segment, none in the second, expired in the third: one format for all.
+  const footage = [
+    segment(0, 60, false, AAC),
+    segment(60, 60, false, null),
+    segment(120, 60, false, { ...AAC, expired: true }),
+  ];
+  const box = setup(footage, () => bothTracks(60), { audio: TRANSCODED });
+
+  void box.player.seek(T0 + 50 * SECOND);
+  await box.settle();
+  expect(box.video.currentTime).toBe(50);
+  await box.playFor(80);
+
+  expect(box.fetched).toEqual([
+    { url: '0?tracks=all&audio=aac@16000/1', from: undefined },
+    { url: '60?tracks=all&audio=aac@16000/1', from: undefined },
+    { url: '120?tracks=all&audio=aac@16000/1', from: undefined },
+  ]);
+  // One SourceBuffer for both tracks, made once for the run.
+  expect(box.made).toHaveLength(1);
+  expect(box.made[0]?.mimes).toEqual([BOTH]);
+  // Audio fragments are not keyframes of the picture: the playhead went where it was asked.
+  expect(box.video.seeks).toEqual([50]);
+});
+
+test('a non pass view is followed by after and never by a byte range', async () => {
+  vi.setSystemTime(T0 + 75 * SECOND);
+  const head = bothTracks(12);
+  const tail = bothTracks(20, 2, 12, false);
+  const open = { ...segment(60, 12, true, AAC), sizeBytes: 100 };
+  const footage = [segment(0, 60, false, AAC), open];
+  const box = setup(
+    footage,
+    (start, url) => {
+      if (start === T0) return bothTracks(60);
+      if (!url.includes('after=')) {
+        // The server counts what it served: six groups of pictures, each a video and an audio fragment.
+        const whole = new Uint8Array(head);
+        let given = false;
+        return {
+          fragments: 12,
+          read: () => {
+            const chunk = given ? null : whole;
+            given = true;
+            return Promise.resolve(chunk);
+          },
+        };
+      }
+      return tail;
+    },
+    { audio: TRANSCODED },
+  );
+
+  void box.player.seek(T0 + 50 * SECOND);
+  await box.settle();
+  await box.playFor(23);
+  expect(box.fetched.filter((item) => item.url.startsWith('60'))).toHaveLength(1);
+
+  // The listing says the file grew (the view's bytes are not the file's): the fragments after
+  // those had, without a range.
+  Object.assign(open, { durationMs: 20 * SECOND, sizeBytes: 200 });
+  await box.playFor(3);
+
+  expect(box.fetched).toEqual([
+    { url: '0?tracks=all&audio=aac@16000/1', from: undefined },
+    { url: '60?tracks=all&audio=aac@16000/1', from: undefined },
+    { url: '60?tracks=all&audio=aac@16000/1&after=12', from: undefined },
+  ]);
+  expect(box.made[0]?.buffer.ranges.at(-1)?.[1]).toBe(80);
+});
+
+test('a pass view of a growing file is followed by range, as the file itself is', async () => {
+  vi.setSystemTime(T0 + 75 * SECOND);
+  const head = bothTracks(12);
+  const tail = bothTracks(20, 2, 12, false);
+  const open = { ...segment(60, 12, true, AAC), sizeBytes: head.byteLength };
+  const footage = [segment(0, 60, false, AAC), open];
+  const box = setup(
+    footage,
+    (start, _url, init) => {
+      if (start === T0) return bothTracks(60);
+      return (init.from ?? 0) === 0 ? head : tail;
+    },
+    { audio: { audio: 'pass', mime: 'audio/mp4; codecs="mp4a.40.2"' } },
+  );
+
+  void box.player.seek(T0 + 50 * SECOND);
+  await box.settle();
+  await box.playFor(23);
+  Object.assign(open, { durationMs: 20 * SECOND, sizeBytes: head.byteLength + tail.byteLength });
+  await box.playFor(3);
+
+  expect(box.fetched).toEqual([
+    { url: '0?tracks=all&audio=pass', from: undefined },
+    { url: '60?tracks=all&audio=pass', from: undefined },
+    { url: '60?tracks=all&audio=pass', from: head.byteLength },
+  ]);
+});
+
+test('the browser fetch passes on how many fragments the server says it served', async () => {
+  const fetchMock = vi.fn<typeof fetch>();
+  vi.stubGlobal('fetch', fetchMock);
+  const signal = new AbortController().signal;
+  fetchMock.mockResolvedValueOnce(
+    new Response(new Uint8Array([1]), { status: 200, headers: { 'Bullseye-Fragments': '7' } }),
+  );
+  fetchMock.mockResolvedValueOnce(new Response(new Uint8Array([1]), { status: 200 }));
+
+  expect((await fetchWhole('a.mp4?tracks=all&audio=opus@8000/1', { signal })).fragments).toBe(7);
+  expect((await fetchWhole('a.mp4', { signal })).fragments).toBeUndefined();
+  vi.unstubAllGlobals();
+});
+
+test('seeking in unmuted playback keeps the run’s format', async () => {
+  const footage = Array.from({ length: 10 }, (_, index) => segment(index * 60, 60, false, AAC));
+  const box = setup(footage, () => bothTracks(60), { audio: TRANSCODED });
+
+  void box.player.seek(T0 + 50 * SECOND);
+  await box.settle();
+  void box.player.seek(T0 + 400 * SECOND);
+  await box.settle();
+  void box.player.seek(T0 + 10 * SECOND);
+  await box.settle();
+
+  expect(box.fetched.map((item) => item.url)).toEqual([
+    '0?tracks=all&audio=aac@16000/1',
+    // Read ahead: the next file of the first run.
+    '60?tracks=all&audio=aac@16000/1',
+    '360?tracks=all&audio=aac@16000/1',
+    '0?tracks=all&audio=aac@16000/1',
+  ]);
+  expect(box.made.map((source) => source.mimes)).toEqual([[BOTH], [BOTH], [BOTH]]);
+  expect(box.video.currentTime).toBe(10);
+});

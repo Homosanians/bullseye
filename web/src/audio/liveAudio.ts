@@ -15,9 +15,10 @@
  * sound again opens a new pair through its hand-over. It gives up (`failed`) when:
  * - 'unsupported': the box refused the codec, or this browser does not play what came;
  * - 'socket': the connection ended for any other reason;
- * - 'behind': its buffered end fell BEHIND_GIVE_UP_SECONDS behind the video's (see `keepUp`). A
- *   hole in an audio buffer stalls the video in every browser (the spike, V2), so sound that
- *   cannot keep up is dropped and the picture plays on.
+ * - 'behind': its buffered end stayed BEHIND_GIVE_UP_SECONDS behind the video's for as long again
+ *   (see `keepUp`). A hole in an audio buffer stalls the video in every browser (the spike, V2),
+ *   so sound that cannot keep up is dropped and the picture plays on. The second of grace is for
+ *   the start: the video's burst goes into its buffer before the audio socket has answered.
  * On giving up it closes the socket and takes its SourceBuffer out of the MediaSource, where the
  * browser has `removeSourceBuffer`, so the video is not held at the audio's end. Its owner still
  * hands the tile back to video only (D6) when the tile's sound is no longer on.
@@ -27,7 +28,10 @@ import { LIVE_KEEP_SECONDS, LIVE_TRIM_SLACK_SECONDS, MAX_LIVE_QUEUE_BYTES } from
 import type { WebSocketLike } from '../video/liveStream';
 import { audioMime, browserPlays, mseCodec } from './audioSupport';
 
-/** Audio whose buffer ends this far or more behind the video's is given up. */
+/**
+ * Audio whose buffer ends this far or more behind the video's, and still does this long after (in
+ * seconds of real time), is given up.
+ */
 export const BEHIND_GIVE_UP_SECONDS = 1;
 /** The stream has no audio. */
 export const CLOSE_NO_AUDIO = 4004;
@@ -49,9 +53,17 @@ export interface AudioFeed {
   readonly failed: AudioFailure | null;
   /**
    * The player says where its video buffered ends, after each video append. Audio that has fallen
-   * BEHIND_GIVE_UP_SECONDS behind it, or never came while the video moved on that far, is given up.
+   * BEHIND_GIVE_UP_SECONDS behind it, or never came while the video moved on that far, and is
+   * still that far behind BEHIND_GIVE_UP_SECONDS later, is given up.
    */
   keepUp(videoBufferedEnd: number): void;
+  /**
+   * The video's timeline was anchored again (the server's `shift`): the feed's socket is replaced
+   * by one at `url`, whose own timeline starts at `offsetSeconds` of the buffer's. The buffer stays:
+   * MSE takes no new one once the video has metadata. What the old socket sent and was not
+   * appended yet is dropped.
+   */
+  reopen(url: string, offsetSeconds: number): void;
   close(): void;
 }
 
@@ -74,19 +86,26 @@ export function openLiveAudio(
   return new LiveAudioFeed(url, socketFactory, options);
 }
 
+/** A new timeline origin for what follows in the queue (`reopen`). */
+interface Offset {
+  offset: number;
+}
+
 class LiveAudioFeed implements AudioFeed {
   failed: AudioFailure | null = null;
-  private readonly socket: WebSocketLike;
+  private socket: WebSocketLike;
   private readonly support: (mime: string) => boolean;
   private mime: string | null = null;
   private source: AudioMediaSource | null = null;
   private buffer: SourceBufferLike | null = null;
-  private queue: ArrayBuffer[] = [];
+  private queue: (ArrayBuffer | Offset)[] = [];
   private queuedBytes = 0;
   private removing = false;
   private closed = false;
   /** The video's end when the player first asked and no audio was buffered: where audio was due. */
   private dueFrom: number | null = null;
+  /** Since when (Date.now()) the audio has been BEHIND_GIVE_UP_SECONDS behind; null while it is not. */
+  private behindSince: number | null = null;
   private readonly onUpdateEnd = () => {
     this.removing = false;
     this.pump();
@@ -101,17 +120,21 @@ class LiveAudioFeed implements AudioFeed {
 
   constructor(
     url: string,
-    socketFactory: (url: string) => WebSocketLike,
+    private readonly socketFactory: (url: string) => WebSocketLike,
     private readonly options: LiveAudioOptions,
   ) {
     this.support = options.support ?? browserPlays;
     if (options.expectedCodec !== undefined) this.takeCodec(options.expectedCodec);
-    this.socket = socketFactory(url);
-    this.socket.binaryType = 'arraybuffer';
-    this.socket.onmessage = (event) => {
+    this.socket = this.connect(url);
+  }
+
+  private connect(url: string): WebSocketLike {
+    const socket = this.socketFactory(url);
+    socket.binaryType = 'arraybuffer';
+    socket.onmessage = (event) => {
       this.receive(event.data);
     };
-    this.socket.onclose = (event) => {
+    socket.onclose = (event) => {
       if (this.closed) return;
       this.fail(
         event.code === CLOSE_NO_AUDIO || event.code === CLOSE_CODEC_REFUSED
@@ -119,6 +142,7 @@ class LiveAudioFeed implements AudioFeed {
           : 'socket',
       );
     };
+    return socket;
   }
 
   get bufferedEnd(): number | null {
@@ -141,7 +165,25 @@ class LiveAudioFeed implements AudioFeed {
       this.dueFrom ??= videoBufferedEnd;
       audioEnd = this.dueFrom;
     }
-    if (videoBufferedEnd - audioEnd >= BEHIND_GIVE_UP_SECONDS) this.fail('behind');
+    if (videoBufferedEnd - audioEnd < BEHIND_GIVE_UP_SECONDS) {
+      this.behindSince = null;
+      return;
+    }
+    const now = Date.now();
+    this.behindSince ??= now;
+    if (now - this.behindSince >= BEHIND_GIVE_UP_SECONDS * 1000) this.fail('behind');
+  }
+
+  reopen(url: string, offsetSeconds: number): void {
+    if (this.closed) return;
+    const old = this.socket;
+    old.onmessage = null;
+    old.onclose = null;
+    old.close();
+    this.queue = [{ offset: offsetSeconds }];
+    this.queuedBytes = 0;
+    this.socket = this.connect(url);
+    this.pump();
   }
 
   close(): void {
@@ -216,7 +258,16 @@ class LiveAudioFeed implements AudioFeed {
     const buffer = this.buffer;
     if (this.closed || buffer === null || buffer.updating) return;
     if (this.trim(buffer)) return;
-    const next = this.queue.shift();
+    let next = this.queue.shift();
+    while (next !== undefined && !(next instanceof ArrayBuffer)) {
+      try {
+        buffer.timestampOffset = next.offset;
+      } catch {
+        this.fail('unsupported');
+        return;
+      }
+      next = this.queue.shift();
+    }
     if (!next) return;
     this.queuedBytes -= next.byteLength;
     try {
