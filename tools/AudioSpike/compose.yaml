@@ -1,0 +1,47 @@
+# The 1e audio spike as one-off containers of the bullseye-dev project (build machine only; never part of a release).
+# AUDIOSPIKE_WORK is the git-ignored folder with inputs/, media/ and results/ (mounted at /work).
+#
+#   docker compose -p bullseye-dev -f tools/AudioSpike/compose.yaml run --rm ffmpeg /spike/inputs.sh
+#   docker compose -p bullseye-dev -f tools/AudioSpike/compose.yaml run --rm ffmpeg /spike/probe.sh
+#   docker compose -p bullseye-dev -f tools/AudioSpike/compose.yaml up -d --build audiospike
+#   docker compose -p bullseye-dev -f tools/AudioSpike/compose.yaml run --rm browsers
+#   docker compose -p bullseye-dev -f tools/AudioSpike/compose.yaml run --rm audiospike bench
+#   docker compose -p bullseye-dev -f tools/AudioSpike/compose.yaml down
+#
+# The check page is published on 127.0.0.1 only; AUDIOSPIKE_BIND=0.0.0.0 lets the LAN in (the owner's phones).
+name: bullseye-dev
+services:
+  # CameraSim's ffmpeg (V6 and the encoding of the inputs).
+  ffmpeg:
+    image: bluenviron/mediamtx:1.21.2-ffmpeg
+    entrypoint: ["/bin/sh"]
+    volumes:
+      - ./:/spike:ro
+      - ${AUDIOSPIKE_WORK:-../../.superpowers/spike-1e}:/work
+
+  # The tool: the check page and its sockets (serve), and the bench with BtbN's ffmpeg (V4).
+  audiospike:
+    image: bullseye-dev/audiospike:${AUDIOSPIKE_TAG:-dev}
+    build:
+      context: ../..
+      dockerfile: tools/AudioSpike/Dockerfile
+    command: ["serve", "--lan", "--port", "18640", "--media", "/work/media", "--inputs", "/work/inputs", "--results", "/work/results"]
+    ports:
+      - "${AUDIOSPIKE_BIND:-127.0.0.1}:${AUDIOSPIKE_PORT:-18640}:18640"
+      - "${AUDIOSPIKE_BIND:-127.0.0.1}:${AUDIOSPIKE_HTTPS_PORT:-18641}:18641"
+    volumes:
+      - ${AUDIOSPIKE_WORK:-../../.superpowers/spike-1e}:/work
+      # The page from the checkout, so that a change to it needs no new image.
+      - ./wwwroot:/app/audiospike/wwwroot:ro
+
+  # Playwright's bundled Chromium and Firefox, headless, the version web/package.json pins. The runner uses the
+  # playwright-core of web/node_modules (npm ci in web/ first); nothing is installed in the container.
+  browsers:
+    image: mcr.microsoft.com/playwright:v1.64.0-noble
+    working_dir: /runner
+    command: ["node", "/runner/headless/run.mjs", "http://audiospike:18640"]
+    ipc: host
+    volumes:
+      - ./headless:/runner/headless:ro
+      - ${AUDIOSPIKE_PLAYWRIGHT:-../../web/node_modules/playwright-core}:/runner/node_modules/playwright-core:ro
+      - ${AUDIOSPIKE_WORK:-../../.superpowers/spike-1e}:/work
