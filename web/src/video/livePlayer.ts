@@ -688,8 +688,15 @@ export class LivePlayer {
           startMs: init.startMs + (offsets[1] ?? 0),
           segments: attached.segments,
           offsetMs: offsets[1] ?? 0,
-          // With sound, only where both are buffered: the sound comes after the video's burst.
-          playable: audio === null ? undefined : () => overlap(player.buffered, audio.buffered),
+          // With sound, only where both are buffered: the sound comes after the video's burst. A
+          // sound that failed was taken out of the source: the hand-over ends as a picture alone.
+          playable:
+            audio === null
+              ? undefined
+              : () =>
+                  audio.failed === null
+                    ? overlap(player.buffered, audio.buffered)
+                    : player.buffered,
         },
         committed: line === this.shown || this.committed,
         // A reconnect: the connection before it is over. A switch: the stream on screen plays on.

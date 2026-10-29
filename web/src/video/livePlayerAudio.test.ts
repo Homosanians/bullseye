@@ -492,6 +492,43 @@ test('a pair with sound is sent to the picture’s moment only once it has its m
   expect(Math.max(...tile.videos[1].seeks)).toBeLessThanOrEqual(2);
 });
 
+test('a pair whose sound fails before it is lined up is handed over to as a picture alone', () => {
+  const tile = withSound({ audio: undefined });
+  tile.player.start();
+  const sub = tile.describe(0, 1_000_000);
+  tile.feed(sub, 250);
+  tile.videos[0].present(9.48);
+  tile.videos[0].present(9.52);
+
+  tile.player.setAudio(tile.audio);
+  const paired = tile.describe(1, 1_008_000);
+  tile.feed(paired, 50);
+  const socket = tile.audioSockets()[0];
+  if (!socket) throw new Error('no audio socket');
+  const sound = bufferOf(paired.source, 'audio');
+  socket.text({ type: 'audio-init', codec: 'mp4a.40.2' });
+  socket.binary([1]);
+  sound.finish([]);
+  tile.videos[1].readyState = 1;
+  tile.videos[1].emit('loadedmetadata');
+  vi.advanceTimersByTime(200);
+  expect(tile.videos[1].seeks).toEqual([]);
+
+  // The sound gives up while nothing of it is buffered: its buffer is taken out of the source,
+  // and reading it would throw in Chrome. The video alone is what the element plays now.
+  Object.defineProperty(sound, 'buffered', {
+    get: () => {
+      throw new Error('InvalidStateError: removed from its source');
+    },
+  });
+  socket.serverCloses(1011);
+  expect(tile.failures).toEqual(['socket']);
+  tile.feed(sub, 5, 250);
+  tile.videos[0].present(9.56);
+  expect(() => vi.advanceTimersByTime(200)).not.toThrow();
+  expect(tile.videos[1].seeks.length).toBeGreaterThan(0);
+});
+
 test('the same sound set again, as a new object, opens no new pair', () => {
   const tile = withSound();
   tile.player.start();

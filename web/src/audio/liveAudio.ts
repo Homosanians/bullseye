@@ -151,11 +151,13 @@ class LiveAudioFeed implements AudioFeed {
   }
 
   get buffered(): TimeRangesLike | null {
+    // Once over, the buffer may have been taken out of its source: reading it would throw.
+    if (this.closed) return null;
     return this.buffer?.buffered ?? null;
   }
 
   get bufferedEnd(): number | null {
-    const ranges = this.buffer?.buffered;
+    const ranges = this.buffered;
     if (!ranges || ranges.length === 0) return null;
     return ranges.end(ranges.length - 1);
   }
