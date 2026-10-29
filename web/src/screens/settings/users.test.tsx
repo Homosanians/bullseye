@@ -132,6 +132,7 @@ test('choosing view only or live only never gives talk, and full does', async ()
   for (const [level, talks] of [
     ['View only', false],
     ['Live only', false],
+    ['Full', true],
   ] as const) {
     await user.click(within(form).getByRole('radio', { name: level }));
     await user.click(within(form).getByRole('radio', { name: 'Custom' }));
