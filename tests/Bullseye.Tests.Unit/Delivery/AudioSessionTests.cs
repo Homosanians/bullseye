@@ -4,6 +4,7 @@ using Bullseye.Media.Audio;
 using Bullseye.Media.Delivery;
 using Bullseye.Media.Domain;
 using Bullseye.Media.Mp4;
+using Bullseye.Tests.Unit.Media;
 using static Bullseye.Tests.Unit.Delivery.AudioHubTests;
 
 namespace Bullseye.Tests.Unit.Delivery;
@@ -23,9 +24,94 @@ public class AudioSessionTests
         return hub;
     }
 
-    private static Task<LiveSessionOutcome> Run(LiveViewer viewer, AudioSubscription subscription) =>
-        AudioSession.RunAsync(viewer.Server, subscription, new PassThroughAudioPipe(subscription.Format), TimeProvider.System, CancellationToken.None)
+    /// <summary>The session on a clock only the test moves: nothing is filled or flushed by time unless the test says.</summary>
+    private static Task<LiveSessionOutcome> Run(LiveViewer viewer, AudioSubscription subscription, ManualTimeProvider? time = null) =>
+        AudioSession.RunAsync(viewer.Server, subscription, new PassThroughAudioPipe(subscription.Format), time ?? new ManualTimeProvider(Start.ToUtc()), CancellationToken.None)
             .WaitAsync(LiveViewer.Patience, CancellationToken.None);
+
+    /// <summary>Moves the session's clock on in steps of 100 ms, each once the session waits on the clock again.</summary>
+    private static async Task PassAsync(ManualTimeProvider time, TimeSpan span)
+    {
+        for (TimeSpan passed = TimeSpan.Zero; passed < span; passed += TimeSpan.FromMilliseconds(100))
+        {
+            await time.UntilAsync(clock => clock.ActiveTimers > 0);
+            time.Advance(TimeSpan.FromMilliseconds(100));
+        }
+
+        await time.UntilAsync(clock => clock.ActiveTimers > 0);
+    }
+
+    [Fact]
+    public async Task Silence_covers_a_camera_whose_audio_stops_for_five_seconds_without_waiting_for_its_next_frame()
+    {
+        AudioHub hub = Started([.. Enumerable.Range(0, 5).Select(i => Frame(i))]);
+        var time = new ManualTimeProvider(Start.ToUtc());
+        await using LiveViewer viewer = await LiveViewer.ConnectAsync();
+        Task<LiveSessionOutcome> session = Run(viewer, hub.Subscribe(Start.ToUtc())!, time);
+        await UntilHeardAsync(viewer, Start, Frame(4).Time);
+
+        // The camera sends nothing for 5 s; the session's clock goes on.
+        await PassAsync(time, TimeSpan.FromSeconds(5));
+        MediaTime now = Frame(4).Time.Add(TimeSpan.FromSeconds(5));
+        List<AudioUnit> units = await UntilHeardAsync(viewer, Start, new MediaTime(now.Ticks - (5 * AacFrameTicks)));
+
+        AssertContinuous(units);
+        byte[] silent = SilentFrames.AacLc(1).ToArray();
+        Assert.All(units.Skip(5), unit => Assert.Equal(silent, unit.Data.ToArray()));
+        Assert.True(units.Count - 5 >= 70, $"{units.Count - 5} silent frames for 5 s");
+
+        // In the fragments' cadence, not at once: many fragments of silence.
+        Assert.True(viewer.Fragments.Count > 20, $"{viewer.Fragments.Count} fragments");
+        Assert.DoesNotContain(viewer.Messages, message => message.IsText && message.Text.Contains("audio-gap", StringComparison.Ordinal));
+
+        // The camera comes back where its clock stands: frames inside the time already filled are dropped, the rest go
+        // on after the silence with no overlap.
+        int back = (int)((now.Ticks - Start.Ticks) / AacFrameTicks) - 3;
+        for (int i = back; i < back + 10; i++)
+        {
+            hub.Publish(Frame(i, bytes: 99));
+        }
+
+        units = await UntilHeardAsync(viewer, Start, Frame(back + 9).Time, time);
+        hub.Close();
+        await session;
+
+        for (int i = 1; i < units.Count; i++)
+        {
+            Assert.True(units[i].Time > units[i - 1].Time, $"Unit {i} does not follow the one before.");
+            Assert.True(units[i].Time.Ticks - units[i - 1].Time.Ticks <= 2 * AacFrameTicks, $"A hole before unit {i}.");
+        }
+
+        Assert.Contains(units, unit => unit.Data.Length == 99);
+        Assert.Contains(units, unit => unit.Time == Frame(back + 9).Time);
+        Assert.True(units.Count(unit => unit.Data.Length == 99) < 10, "No frame inside the filled time was dropped.");
+    }
+
+    [Fact]
+    public async Task Past_30_seconds_of_fill_the_listener_is_told_once_and_the_audio_starts_again_at_the_next_frame()
+    {
+        AudioHub hub = Started(Frame(0), Frame(1));
+        var time = new ManualTimeProvider(Start.ToUtc());
+        await using LiveViewer viewer = await LiveViewer.ConnectAsync();
+        Task<LiveSessionOutcome> session = Run(viewer, hub.Subscribe(Start.ToUtc())!, time);
+        await UntilHeardAsync(viewer, Start, Frame(1).Time);
+
+        await PassAsync(time, TimeSpan.FromSeconds(40));
+        int later = (int)(40 * MediaTime.ClockRate / AacFrameTicks);
+        hub.Publish(Frame(later));
+        hub.Publish(Frame(later + 1));
+        List<AudioUnit> units = await UntilHeardAsync(viewer, Start, Frame(later + 1).Time);
+        hub.Close();
+        await session;
+
+        Assert.Single(viewer.Messages, message => message.IsText && message.Text == "{\"type\":\"audio-gap\"}");
+        List<AudioUnit> silence = [.. units.Skip(2).TakeWhile(unit => unit.Data.Length != 100)];
+        TimeSpan filled = EndOf(silence[^1]).Since(Frame(2).Time);
+        Assert.InRange(filled, TimeSpan.FromSeconds(29.9), TimeSpan.FromSeconds(30));
+        Assert.Equal([Frame(later).Time, Frame(later + 1).Time], units.Skip(2 + silence.Count).Select(unit => unit.Time));
+    }
+
+    private static MediaTime EndOf(AudioUnit unit) => new(unit.Time.Ticks + AacFrameTicks);
 
     private static List<AudioUnit> Units(LiveViewer viewer, MediaTime origin)
     {
@@ -40,7 +126,8 @@ public class AudioSessionTests
     }
 
     /// <summary>Waits until the listener has been sent audio up to <paramref name="until"/>, and gives every unit it holds.</summary>
-    private static async Task<List<AudioUnit>> UntilHeardAsync(LiveViewer viewer, MediaTime origin, MediaTime until)
+    /// <param name="time">When given, moved on by 20 ms whenever the session waits on it, so a part-filled fragment goes out.</param>
+    private static async Task<List<AudioUnit>> UntilHeardAsync(LiveViewer viewer, MediaTime origin, MediaTime until, ManualTimeProvider? time = null)
     {
         var waited = Stopwatch.StartNew();
         while (true)
@@ -53,6 +140,10 @@ public class AudioSessionTests
 
             Assert.True(waited.Elapsed < LiveViewer.Patience, $"The listener heard {units.Count} units, none at {until}.");
             await Task.Delay(10);
+            if (time is { ActiveTimers: > 0 })
+            {
+                time.Advance(TimeSpan.FromMilliseconds(20));
+            }
         }
     }
 
@@ -70,13 +161,14 @@ public class AudioSessionTests
     {
         AudioHub hub = Started(Frame(0), Frame(1), Frame(2));
         await using LiveViewer viewer = await LiveViewer.ConnectAsync();
-        Task<LiveSessionOutcome> session = Run(viewer, hub.Subscribe(Start.ToUtc())!);
+        var time = new ManualTimeProvider(Start.ToUtc());
+        Task<LiveSessionOutcome> session = Run(viewer, hub.Subscribe(Start.ToUtc())!, time);
         for (int i = 3; i < 10; i++)
         {
             hub.Publish(Frame(i));
         }
 
-        List<AudioUnit> units = await UntilHeardAsync(viewer, Start, Frame(9).Time);
+        List<AudioUnit> units = await UntilHeardAsync(viewer, Start, Frame(9).Time, time);
         hub.Close();
 
         Assert.Equal(WebSocketCloseStatus.EndpointUnavailable, await viewer.ClosedAsync());
@@ -84,11 +176,11 @@ public class AudioSessionTests
         IReadOnlyList<ReceivedMessage> messages = viewer.Messages;
         Assert.Equal("{\"type\":\"audio-init\",\"codec\":\"mp4a.40.2\"}", messages[0].Text);
         Assert.Equal(["ftyp", "moov"], Mp4.Mp4Box.Parse(messages[1].Payload).Select(box => box.Type));
-        Assert.Equal(Enumerable.Range(0, 10).Select(i => Frame(i).Time), units.Select(unit => unit.Time));
+        Assert.Equal(Enumerable.Range(0, 10).Select(i => Frame(i).Time), units.Take(10).Select(unit => unit.Time));
 
         // About 100 ms each: two AAC frames of 64 ms, never one alone but for a fragment flushed by the clock.
         Assert.All(viewer.Fragments.Take(1), fragment => Assert.Equal(["moof", "mdat"], Mp4.Mp4Box.Parse(fragment.Payload).Select(box => box.Type)));
-        Assert.InRange(viewer.Fragments.Count, 4, 10);
+        Assert.InRange(viewer.Fragments.Count, 4, 30);
     }
 
     [Fact]
