@@ -225,6 +225,25 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "Tuning stream {Role} of {Kind} {Id} for {User} did not go through: {Failure}")]
     public static partial void StreamTuneRefused(ILogger logger, string role, string kind, string id, string user, Bullseye.Control.Host.Adoption.TuneFailure failure);
 
+    // A camera's audio over ONVIF (Phase 1e, Task 9). Encodings, states and counts only, never a camera's words.
+    [LoggerMessage(Level = LogLevel.Information, Message = "The audio of camera {Camera} was read: input {HasInput}; {Streams}")]
+    public static partial void AudioRead(ILogger logger, string camera, bool hasInput, string streams);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The audio of camera {Camera} could not be read: {Failure}")]
+    public static partial void AudioReadFailed(ILogger logger, string camera, Bullseye.Control.Host.Adoption.TuneFailure failure);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The {Role} stream audio of camera {Camera} was switched to AAC automatically; {Differences} not taken as asked; restart expected: {Restart}")]
+    public static partial void AudioSwitchedToAac(ILogger logger, string camera, string role, int differences, bool restart);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Switching the {Role} stream audio of camera {Camera} to AAC automatically did not go through: {Failure}")]
+    public static partial void AudioSwitchRefused(ILogger logger, string camera, string role, Bullseye.Control.Host.Adoption.TuneFailure failure);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The {Role} stream audio of camera {Camera} was set by {User}: {Changes}; {Differences} not taken as asked; restart expected: {Restart}")]
+    public static partial void AudioEncoderSet(ILogger logger, string camera, string role, string user, string changes, int differences, bool restart);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Setting the {Role} stream audio of camera {Camera} for {User} did not go through: {Failure}")]
+    public static partial void AudioEncoderRefused(ILogger logger, string camera, string role, string user, Bullseye.Control.Host.Adoption.TuneFailure failure);
+
     // The adoption wizard (Task 26). No line takes a name, an address, a user name or a body: names and
     // addresses are free text people paste into, and an address may hold what works like a password.
     public const string AdoptionCategory = "Bullseye.Control.Adoption";

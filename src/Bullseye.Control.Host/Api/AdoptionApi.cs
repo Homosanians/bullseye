@@ -1,6 +1,7 @@
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Cameras;
 using Bullseye.Control.Host.Adoption;
+using Bullseye.Control.Host.Audio;
 using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Media;
@@ -375,7 +376,7 @@ public static class AdoptionApi
             outcome.Passed));
     }
 
-    private static async Task<IResult> ConfirmAsync(string id, HttpContext context, AdoptionService adoptions, SettingsStore settings, MediaLink link, CameraStates states, CameraCertificateWatch watch)
+    private static async Task<IResult> ConfirmAsync(string id, HttpContext context, AdoptionService adoptions, SettingsStore settings, MediaLink link, CameraStates states, CameraCertificateWatch watch, AutoAac audio)
     {
         // The body is optional: without one the camera keeps the name it gave itself.
         string? chosenName = null;
@@ -429,6 +430,10 @@ public static class AdoptionApi
 
         CameraRecord camera = outcome.Camera!;
         context.Record(AuditActions.DeviceAdded, $"{context.SignedInUser()?.Name ?? "-"} added {camera.Name}.", camera.Id);
+
+        // The camera's audio is read once it is stored, with its id and its streams fixed, and switched to AAC when audio.auto_aac asks.
+        // Bounded, and never a reason for the adoption to fail: a camera that cannot be read is adopted all the same.
+        await audio.AdoptedAsync(camera.Id, context.RequestAborted).ConfigureAwait(false);
         MediaLinkSnapshot known = link.Snapshot;
 
         // An HTTPS camera has its certificate looked at from now on.

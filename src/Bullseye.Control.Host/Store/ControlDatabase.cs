@@ -55,7 +55,7 @@ namespace Bullseye.Control.Host.Store;
 public sealed class ControlDatabase : IDisposable
 {
     public const string FileName = "control.sqlite";
-    public const int SchemaVersion = 7;
+    public const int SchemaVersion = 8;
 
     private const string SiteIdKey = "site_id";
     private const string SchemaVersionKey = "schema_version";
@@ -320,6 +320,15 @@ public sealed class ControlDatabase : IDisposable
             DELETE FROM live_views WHERE owner_id = OLD.id AND shared = 0;
             UPDATE live_views SET owner_id = NULL WHERE owner_id = OLD.id;
         END;
+        """,
+
+        // 8: Phase 1e (Task 9). What each camera said of its audio over ONVIF when it was last read, as JSON. Goes with the camera.
+        """
+        CREATE TABLE camera_audio (
+            camera_id TEXT PRIMARY KEY REFERENCES cameras (id) ON DELETE CASCADE,
+            facts_json TEXT NOT NULL,
+            read_ms INTEGER NOT NULL
+        ) WITHOUT ROWID;
         """,
     ];
 

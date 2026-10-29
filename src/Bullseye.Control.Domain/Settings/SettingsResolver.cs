@@ -53,6 +53,7 @@ public static class SettingsResolver
             Mode = pass.Value(SettingCatalog.Mode, layer => layer.Mode, defaults.Mode),
             Streams = pass.Value(SettingCatalog.Streams, layer => layer.Streams, defaults.Streams),
             Audio = pass.Value(SettingCatalog.Audio, layer => layer.Audio, defaults.Audio),
+            AutoAac = pass.Value(SettingCatalog.AutoAac, layer => layer.AutoAac, defaults.AutoAac),
             SegmentLength = pass.Value(SettingCatalog.SegmentLength, layer => layer.SegmentLength, defaults.SegmentLength),
             PreRoll = pass.Value(SettingCatalog.PreRoll, layer => layer.PreRoll, defaults.PreRoll),
             PostRoll = pass.Value(SettingCatalog.PostRoll, layer => layer.PostRoll, defaults.PostRoll),
