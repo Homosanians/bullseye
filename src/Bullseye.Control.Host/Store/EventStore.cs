@@ -249,21 +249,26 @@ public sealed class EventStore(LogDatabase database, TimeProvider time)
     /// </summary>
     /// <param name="kept">Events whose footage is still protected; none when null or empty.</param>
     /// <returns>How many rows went.</returns>
+    /// <remarks>
+    /// The objects of exactly the events removed go in the same transaction (Phase 1c Task 14), found by their event ids through
+    /// <c>objects_by_event</c>, and then the closed review items those objects leave empty: the work is proportional to the rows
+    /// removed, and the <c>objects</c> table is never scanned.
+    /// </remarks>
     public int Purge(DateTimeOffset olderThan, int keepAtMost, IReadOnlyCollection<KeptEvents>? kept = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(keepAtMost);
         kept ??= [];
         return database.Write((connection, transaction) =>
         {
-            int removed;
+            var removed = new List<string>();
             using (SqliteCommand byAge = connection.CreateCommand())
             {
                 byAge.Transaction = transaction;
 
                 // Ids begin with the start time, so "started before" is a range of the primary key and reads no other row.
-                byAge.CommandText = $"{KeptTable(byAge, kept)}DELETE FROM events WHERE id < $before AND end_ms IS NOT NULL{NotKept(kept)};";
+                byAge.CommandText = $"{KeptTable(byAge, kept)}DELETE FROM events WHERE id < $before AND end_ms IS NOT NULL{NotKept(kept)} RETURNING id;";
                 byAge.Parameters.AddWithValue("$before", EventIds.Prefix(olderThan));
-                removed = byAge.ExecuteNonQuery();
+                ReadIds(byAge, removed);
             }
 
             using SqliteCommand byCount = connection.CreateCommand();
@@ -274,11 +279,84 @@ public sealed class EventStore(LogDatabase database, TimeProvider time)
             byCount.CommandText = $"""
                 {KeptTable(byCount, kept)}DELETE FROM events WHERE end_ms IS NOT NULL{notKept} AND id IN (
                     SELECT id FROM events WHERE end_ms IS NOT NULL{notKept} ORDER BY id DESC
-                    LIMIT -1 OFFSET MAX(0, $keep - (SELECT COUNT(*) FROM events WHERE end_ms IS NULL{isKept})));
+                    LIMIT -1 OFFSET MAX(0, $keep - (SELECT COUNT(*) FROM events WHERE end_ms IS NULL{isKept})))
+                RETURNING id;
                 """;
             byCount.Parameters.AddWithValue("$keep", keepAtMost);
-            return removed + byCount.ExecuteNonQuery();
+            ReadIds(byCount, removed);
+            PurgeObjects(connection, transaction, removed);
+            return removed.Count;
         });
+    }
+
+    /// <summary>How many ids one statement of the objects purge names.</summary>
+    internal const int ObjectBatch = 500;
+
+    /// <summary>
+    /// Removes the objects of the events <paramref name="eventIds"/>, in batches through <c>objects_by_event</c>, then those of the
+    /// review items they belonged to that are closed and hold no object any more. Runs in the purge's own transaction.
+    /// </summary>
+    private static void PurgeObjects(SqliteConnection connection, SqliteTransaction transaction, List<string> eventIds)
+    {
+        var items = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        for (int at = 0; at < eventIds.Count; at += ObjectBatch)
+        {
+            int count = Math.Min(ObjectBatch, eventIds.Count - at);
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = ObjectsDelete(count);
+            for (int n = 0; n < count; n++)
+            {
+                command.Parameters.AddWithValue($"$e{n}", eventIds[at + n]);
+            }
+
+            using SqliteDataReader reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                if (!reader.IsDBNull(0) && seen.Add(reader.GetString(0)))
+                {
+                    items.Add(reader.GetString(0));
+                }
+            }
+        }
+
+        for (int at = 0; at < items.Count; at += ObjectBatch)
+        {
+            int count = Math.Min(ObjectBatch, items.Count - at);
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = ItemsDelete(count);
+            for (int n = 0; n < count; n++)
+            {
+                command.Parameters.AddWithValue($"$i{n}", items[at + n]);
+            }
+
+            command.ExecuteNonQuery();
+        }
+    }
+
+    /// <summary>The statement that removes the objects of <paramref name="count"/> events, <c>$e0</c> on, and returns their review items.</summary>
+    internal static string ObjectsDelete(int count) =>
+        $"DELETE FROM objects WHERE event_id IN ({Names("$e", count)}) RETURNING review_item_id;";
+
+    /// <summary>The statement that removes those of <paramref name="count"/> review items, <c>$i0</c> on, that are closed and hold no object.</summary>
+    internal static string ItemsDelete(int count)
+    {
+        string names = Names("$i", count);
+        return $"DELETE FROM review_items WHERE id IN ({names}) AND end_ms IS NOT NULL"
+            + $" AND id NOT IN (SELECT review_item_id FROM objects WHERE review_item_id IN ({names}));";
+    }
+
+    private static string Names(string prefix, int count) => string.Join(", ", Enumerable.Range(0, count).Select(n => prefix + n.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+
+    private static void ReadIds(SqliteCommand command, List<string> ids)
+    {
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            ids.Add(reader.GetString(0));
+        }
     }
 
     /// <summary>The <c>WITH</c> clause that lists <paramref name="kept"/> as a table, with its parameters; empty when there are none.</summary>

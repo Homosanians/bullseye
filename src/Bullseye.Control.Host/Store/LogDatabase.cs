@@ -90,7 +90,7 @@ public sealed class LogDatabase : IDisposable
 
         // Search (Phase 1c, Task 2): the two indexes a search lane reads through, and the tables of a project decision (D18, D19).
         // Task 14 fills objects and review_items; object_links is made empty and first filled in 1d.
-        // Times are unix milliseconds, as in events. Object and review-item ids are made like event ids (EventIds), so they begin with the start time.
+        // Times are unix milliseconds, as in events. Object and review-item ids are global ids (GlobalIds), so they begin with the start time like event ids.
         // box_path and ground_point_path stay empty in 1c; their format is fixed in 1d. zones_entered is a JSON array of zone ids.
         // object_links keeps object_id_a < object_id_b (ordinal), so a pair has one row. end_reason is 'event' when the event ended,
         // 'idle' when the idle rule ended the object (D19) and null while it is open. No foreign keys: objects go with their events,
