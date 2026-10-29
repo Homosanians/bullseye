@@ -426,7 +426,8 @@ export class LivePlayer {
             // shift is: on the old one the new socket would carry the old timeline on.
             const feed = fed.audio;
             if (before !== null && line.audio !== null && feed !== null) {
-              const at = Math.min(feed.bufferedEnd ?? 0, edge);
+              // No audio yet: from the edge, as the video goes on (an empty buffer has no hole).
+              const at = Math.min(feed.bufferedEnd ?? edge, edge);
               feed.reopen(audioFrom(line.audio.url, startMs + at * 1000), at);
             }
           });

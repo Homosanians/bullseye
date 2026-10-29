@@ -313,6 +313,19 @@ test('a shift with the audio short of the picture starts the new socket where th
   expect(audio.timestampOffset).toBe(1.5);
 });
 
+test('a shift with nothing in the audio buffer yet starts the new socket at the video’s edge', () => {
+  const tile = withSound();
+  tile.player.start();
+  const connection = tile.describe(0, 1_000_000);
+  tile.feed(connection, 50);
+
+  connection.socket.text({ type: 'shift', startMs: 1_000_500 });
+  tile.feed(connection, 1, 50);
+
+  expect(tile.audioSockets()[0]?.closed).toBe(true);
+  expect(tile.audioSockets()[1]?.url).toBe(`${AUDIO}&from=1002500`);
+});
+
 test('a hole in the audio that the playhead has still to cross gives the sound up', () => {
   const tile = withSound();
   tile.player.start();
