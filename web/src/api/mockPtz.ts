@@ -924,7 +924,7 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
               422,
               PROBLEM_PTZ_CALIBRATION_UNCLEAR,
               'The click is too near the middle',
-              'Click where the thing that was under the cross is now. If you cannot find it, press “I can’t find it”.',
+              'Click the same thing again where it is now. If you cannot find it, press “I can’t find it”.',
             );
           }
           if (offset < 0) {
@@ -947,7 +947,7 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
               422,
               PROBLEM_PTZ_CALIBRATION_UNCLEAR,
               'The click does not fit the turn',
-              'Click where the thing that was under the cross is now, or press “I can’t find it”.',
+              'Click the same thing again where it is now, or press “I can’t find it”.',
             );
           }
           state.shares[step.axis] = share;

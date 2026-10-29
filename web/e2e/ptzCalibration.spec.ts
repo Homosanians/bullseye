@@ -3,8 +3,9 @@ import { expect, test } from './fixtures';
 
 /*
  * The click-to-move calibration, in a real browser on the mocked box: from the camera's PTZ settings to its large picture in Live,
- * two clicks where the old middle went, and the result. The mocked Yard's widest picture spans 41% of its pan range and 27% of its
- * tilt range; never calibrated, the box turns it by the built-in shares (0.25 and 0.15), so the old middle lands at these points.
+ * each turn measured by hand (the mocked box has no picture to measure from, so each turn falls back to two clicks on one thing),
+ * and the result. The mocked Yard's widest picture spans 41% of its pan range and 27% of its tilt range; never calibrated, the box
+ * turns it by the built-in shares (0.25 and 0.15), so a thing marked at the middle lands at these points.
  */
 const PAN_LANDING = { x: 0.5 - (0.25 * 0.25) / 0.41, y: 0.5 };
 const TILT_LANDING = { x: 0.5, y: 0.5 + (0.25 * 0.15) / 0.27 };
@@ -19,6 +20,19 @@ async function clickAt(picture: Locator, at: { x: number; y: number }) {
   await picture.click({ position: { x: box.width * at.x, y: box.height * at.y } });
 }
 
+/** Turns the camera for one axis by hand: the picture can't be read, so a click on something (the middle here), then the turn. */
+async function turnByHand(page: Page, guide: Locator, picture: Locator) {
+  await guide.getByRole('button', { name: 'Turn the camera' }).click();
+  await expect(guide).toContainText(
+    'Couldn’t measure it from the picture: the picture can’t be read.',
+  );
+  await expect(guide).toContainText('Click something easy to recognise.');
+  await clickAt(picture, { x: 0.5, y: 0.5 });
+  await expect(page.getByTestId('ptz-calibration-mark')).toBeVisible();
+  await guide.getByRole('button', { name: 'Turn the camera' }).click();
+  await expect(guide).toContainText('Click the same thing again.');
+}
+
 test('Calibrate click to move, from the camera’s PTZ settings to the result in Live', async ({
   page,
 }) => {
@@ -29,18 +43,17 @@ test('Calibrate click to move, from the camera’s PTZ settings to the result in
   await camera.getByRole('button', { name: 'Calibrate click to move…' }).click();
 
   const guide = page.getByRole('complementary', { name: 'Calibrate click to move' });
-  await expect(guide).toContainText('Note what is under the cross');
+  await expect(guide).toContainText(
+    'Bullseye turns the camera and measures the turn from the picture.',
+  );
   await expect(page).toHaveURL(/#\/live\/yard$/);
-  await expect(page.getByTestId('ptz-calibration-cross')).toBeVisible();
   const picture = page.getByRole('group', { name: /^Picture of Yard/ });
 
-  await guide.getByRole('button', { name: 'Turn the camera' }).click();
-  await expect(guide).toContainText('Click where that thing is now.');
+  await turnByHand(page, guide, picture);
   await clickAt(picture, PAN_LANDING);
 
   await expect(guide).toContainText('2 of 2: up and down');
-  await guide.getByRole('button', { name: 'Turn the camera' }).click();
-  await expect(guide).toContainText('Click where that thing is now.');
+  await turnByHand(page, guide, picture);
   await clickAt(picture, TILT_LANDING);
 
   await expect(guide).toContainText(
@@ -48,7 +61,7 @@ test('Calibrate click to move, from the camera’s PTZ settings to the result in
   );
   await guide.getByRole('button', { name: 'Done' }).click();
   await expect(guide).toHaveCount(0);
-  await expect(page.getByTestId('ptz-calibration-cross')).toHaveCount(0);
+  await expect(page.getByTestId('ptz-calibration-mark')).toHaveCount(0);
 
   const log = await sent(page);
   const calls = log.filter((line) => line.includes('calibration/'));

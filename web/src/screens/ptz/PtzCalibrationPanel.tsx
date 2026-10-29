@@ -1,5 +1,5 @@
 import { X } from 'lucide-react';
-import { useEffect, useId, useRef } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef } from 'react';
 import { Button } from '../../components/Button';
 import { Icon } from '../../components/Icon';
 import { Status } from '../../components/Status';
@@ -8,15 +8,23 @@ import type { PtzCalibration } from './usePtzCalibration';
 
 const percent = (share: number) => `${String(Math.round(share * 100))}%`;
 
-/** The words of a step, short and plain: what to look at, then where to click. */
+/** The words of a step, short and plain: what happens, or where to click. */
 function stepText(phase: PtzCalibration['phase']): string {
   switch (phase.kind) {
     case 'starting':
       return 'Getting the camera ready…';
-    case 'note':
-      return 'Note what is under the cross in the middle of the picture.';
+    case 'ready':
+      return 'Bullseye turns the camera and measures the turn from the picture.';
+    case 'measuring':
+      return 'Measuring the turn from the picture…';
+    case 'returning':
+      return 'Turning the camera back…';
+    case 'mark':
+      return phase.at === null
+        ? 'Click something easy to recognise.'
+        : 'Turn the camera, or click something else.';
     case 'find':
-      return 'Click where that thing is now.';
+      return 'Click the same thing again.';
     case 'done':
       return `The picture spans ${percent(phase.pan)} of the pan range and ${percent(phase.tilt)} of the tilt range.`;
     case 'failed':
@@ -26,13 +34,14 @@ function stepText(phase: PtzCalibration['phase']): string {
 
 /** Which of the two turns this is, under the step. */
 function axisText(phase: PtzCalibration['phase']): string | null {
-  if (phase.kind !== 'note' && phase.kind !== 'find') return null;
+  if (phase.kind === 'starting' || phase.kind === 'done' || phase.kind === 'failed') return null;
   return phase.axis === 'pan' ? '1 of 2: left and right' : '2 of 2: up and down';
 }
 
 /**
  * The guide of the click-to-move calibration, docked along the left edge of the picture where the presets window is (never text
- * over the picture: the cross in its middle is the only mark there). The box's words for a failure are its message line.
+ * over the picture: the mark of the thing the person clicked is the only one there). What a step came to, or the box's words for
+ * a failure, is its message line.
  */
 export function PtzCalibrationPanel({ calibration }: { calibration: PtzCalibration }) {
   const heading = useId();
@@ -43,7 +52,9 @@ export function PtzCalibrationPanel({ calibration }: { calibration: PtzCalibrati
   /** The step whose button had the focus last: a new step moves it on. */
   const focused = useRef<string | null>(null);
   const key =
-    phase.kind === 'note' || phase.kind === 'find' ? `${phase.kind}:${phase.axis}` : phase.kind;
+    phase.kind === 'starting' || phase.kind === 'done' || phase.kind === 'failed'
+      ? phase.kind
+      : `${phase.kind}:${phase.axis}${phase.kind === 'mark' && phase.at !== null ? ':marked' : ''}`;
   // The focus goes to the button of each step as it comes, and back to it when it fell to the page (a button turned pending).
   useEffect(() => {
     const now = document.activeElement;
@@ -86,8 +97,12 @@ export function PtzCalibrationPanel({ calibration }: { calibration: PtzCalibrati
         {axis !== null && <p className={styles.ptzHint}>{axis}</p>}
         <Status className={styles.ptzResult}>{calibration.message}</Status>
         <div ref={actions} className={styles.ptzPresetsActions}>
-          {phase.kind === 'note' && (
-            <Button variant="primary" disabled={pending} onClick={calibration.turn}>
+          {(phase.kind === 'ready' || phase.kind === 'mark') && (
+            <Button
+              variant="primary"
+              disabled={pending || (phase.kind === 'mark' && phase.at === null)}
+              onClick={calibration.turn}
+            >
               Turn the camera
             </Button>
           )}
@@ -116,12 +131,45 @@ export function PtzCalibrationPanel({ calibration }: { calibration: PtzCalibrati
   );
 }
 
-/** The thin cross at the middle of the picture while the calibration runs: a mark, not words, and it never takes the pointer. */
-export function PtzCalibrationCross() {
+/**
+ * The mark on the thing the person clicked to measure on: a thin cross centred on it, not words, and it never takes the pointer.
+ * `at` is the point of the picture (0 to 1); `place` gives where that is drawn in the picture's box, in pixels, and is asked again
+ * whenever the box changes size (a resize, a phone turned), so that the mark stays on the thing.
+ */
+export function PtzCalibrationMark({
+  at,
+  place,
+}: {
+  at: { x: number; y: number };
+  place: (point: { x: number; y: number }) => { x: number; y: number };
+}) {
+  const mark = useRef<HTMLSpanElement>(null);
+  const placeNow = useRef(place);
+  useLayoutEffect(() => {
+    placeNow.current = place;
+  });
+  useLayoutEffect(() => {
+    const element = mark.current;
+    if (!element) return undefined;
+    const put = () => {
+      const spot = placeNow.current(at);
+      element.style.left = `${String(spot.x)}px`;
+      element.style.top = `${String(spot.y)}px`;
+    };
+    put();
+    const box = element.parentElement;
+    if (!box || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(put);
+    observer.observe(box);
+    return () => {
+      observer.disconnect();
+    };
+  }, [at]);
   return (
     <span
-      className={styles.ptzCalibrationCross}
-      data-testid="ptz-calibration-cross"
+      ref={mark}
+      className={styles.ptzCalibrationMark}
+      data-testid="ptz-calibration-mark"
       aria-hidden="true"
     />
   );

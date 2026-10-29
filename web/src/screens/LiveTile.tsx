@@ -18,7 +18,7 @@ import { Button } from '../components/Button';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { StatusDot, type StatusTone } from '../components/StatusDot';
 import { canPlay, codecName, mediaSourceClass } from '../video/codecs';
-import { LiveGridContext, LiveSocketContext } from '../video/context';
+import { LiveGridContext, LiveSocketContext, PictureFrameContext } from '../video/context';
 import { Lingering, OFFLINE_RETRY_MS, type ConnectionSlots, type Place } from '../video/liveGrid';
 import { LivePlayer, type SwitchFailure } from '../video/livePlayer';
 import { NetworkTally } from '../video/statsProbe';
@@ -43,7 +43,7 @@ import { pictureLabel, useStageZoom, useZoomedIn } from './useStageZoom';
 import { FILL_WORDS } from './holeFill';
 import { ZoomBadge, ZoomMinimap } from './ZoomControl';
 import { liveHref } from './liveAddress';
-import { PtzCalibrationCross, PtzCalibrationPanel } from './ptz/PtzCalibrationPanel';
+import { PtzCalibrationMark, PtzCalibrationPanel } from './ptz/PtzCalibrationPanel';
 import { PtzLayer } from './ptz/PtzLayer';
 import { usePtz } from './ptz/usePtz';
 import { usePtzCalibration } from './ptz/usePtzCalibration';
@@ -605,6 +605,13 @@ export function LiveTile({
   /** PTZ click to move: a single click or tap of the picture centres the camera (PTZ round 2). */
   const singleClick = useRef(false);
   const ptz = usePtz(deviceId, staged && !recording);
+  /** The video in front (of the two a hand-over plays), read again each time: the snapshot copies it, the calibration measures on it. */
+  const frontVideo = useCallback(
+    () =>
+      [first.current, second.current].find((video) => video?.hasAttribute('data-front')) ?? null,
+    [],
+  );
+  const readPicture = useContext(PictureFrameContext);
   // The click-to-move calibration the camera's PTZ settings asked for. Once it has started, the address drops the ask, with no
   // new history entry but with the hashchange that Live reads its path from (as going back to live does).
   const calibration = usePtzCalibration(deviceId, staged && !recording, stage?.calibrate === true, {
@@ -612,6 +619,7 @@ export function LiveTile({
       window.location.replace(liveHref(deviceId));
     },
     onFinished: ptz.reload,
+    readFrame: () => readPicture(frontVideo()),
   });
   const calibrating = calibration.active;
   // A Stop (an unmount, a blur, the tab hidden) would cut the box's lease and end the calibration: none is sent while it runs.
@@ -658,7 +666,7 @@ export function LiveTile({
   useEffect(() => {
     zoomStore.reset();
   }, [zoomStore, staged, deviceId, stagedRecording, gridRecording]);
-  // The calibration measures on the whole picture, with the cross on its middle: it holds the view at 1x (no wheel, pinch or keys).
+  // The calibration measures on the whole picture, and its clicks and mark are points of it: it holds the view at 1x (no wheel, pinch or keys).
   useEffect(() => {
     zoomStore.lock(calibrating);
   }, [zoomStore, calibrating]);
@@ -1235,9 +1243,7 @@ export function LiveTile({
         // The large picture is a region of its own: it takes the zoom (wheel, touch, keys).
         data-zoomable={staged || zoomable ? '' : undefined}
         // PTZ click to move: the pointer says that a click moves the camera.
-        style={
-          ptz.clickToMove || calibration.phase.kind === 'find' ? { cursor: 'crosshair' } : undefined
-        }
+        style={ptz.clickToMove || calibration.picking ? { cursor: 'crosshair' } : undefined}
         data-click-to-move={ptz.clickToMove ? '' : undefined}
         // A pan takes the pointer from the button, which then never sees it lift: the press ends here.
         onPointerUp={endPress}
@@ -1298,9 +1304,9 @@ export function LiveTile({
               aria-hidden="true"
             />
           )}
-          {calibrating &&
-            calibration.phase.kind !== 'done' &&
-            calibration.phase.kind !== 'failed' && <PtzCalibrationCross />}
+          {calibrating && calibration.mark !== null && (
+            <PtzCalibrationMark at={calibration.mark} place={(point) => zoomStore.boxAt(point)} />
+          )}
         </div>
         {onOpen && !staged && (
           <button
@@ -1461,10 +1467,7 @@ export function LiveTile({
           name={name}
           figure={figure}
           fullscreen={fullscreen}
-          frontVideo={() =>
-            [first.current, second.current].find((video) => video?.hasAttribute('data-front')) ??
-            null
-          }
+          frontVideo={frontVideo}
           picture={state === 'playing'}
           hold={holdCanvas}
           zoom={zoomStore}
