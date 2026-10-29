@@ -291,6 +291,92 @@ test('after the video’s timeline is anchored again the audio socket starts ove
   expect(tile.failures).toEqual([]);
 });
 
+test('a shift with the audio short of the picture starts the new socket where the audio ends, leaving no hole', () => {
+  const tile = withSound();
+  tile.player.start();
+  const connection = tile.describe(0, 1_000_000);
+  const first = tile.audioSockets()[0];
+  const audio = bufferOf(connection.source, 'audio');
+  if (!first) throw new Error('no audio socket');
+  tile.sound(first, audio, 1.5);
+  tile.feed(connection, 50);
+
+  connection.socket.text({ type: 'shift', startMs: 1_000_500 });
+  tile.feed(connection, 1, 50);
+
+  // The audio ended at 1.5 s, the video at 2 s: from 1.5 s, on the new time zero.
+  const second = tile.audioSockets()[1];
+  expect(second?.url).toBe(`${AUDIO}&from=1002000`);
+  if (!second) throw new Error('no second audio socket');
+  second.text({ type: 'audio-init', codec: 'mp4a.40.2' });
+  second.binary([1]);
+  expect(audio.timestampOffset).toBe(1.5);
+});
+
+test('a hole in the audio that the playhead has still to cross gives the sound up', () => {
+  const tile = withSound();
+  tile.player.start();
+  const connection = tile.describe(0, 1_000_000);
+  const audioSocket = tile.audioSockets()[0];
+  const audio = bufferOf(connection.source, 'audio');
+  if (!audioSocket) throw new Error('no audio socket');
+  tile.sound(audioSocket, audio, 3);
+  tile.feed(connection, 10);
+
+  // A hole behind the playhead is crossed already: nothing to fear.
+  audio.ranges = [
+    [0, 0.2],
+    [0.3, 3],
+  ];
+  tile.videos[0].playTo(0.35);
+  tile.feed(connection, 1, 10);
+  expect(tile.failures).toEqual([]);
+
+  // One ahead of it would stall the picture: the sound is given up, its buffer taken out.
+  audio.ranges = [
+    [0, 1],
+    [1.5, 3],
+  ];
+  tile.feed(connection, 1, 11);
+  expect(tile.failures).toEqual(['behind']);
+  expect(connection.source.removedBuffers).toEqual([audio]);
+});
+
+test('a picture whose stream is stopped for a switch stops its sound too', () => {
+  const tile = withSound();
+  tile.player.start();
+  const sub = tile.describe(0, 1_000_000);
+  tile.sound(tile.audioSockets()[0] as FakeSocket, bufferOf(sub.source, 'audio'), 1);
+  tile.feed(sub, 25);
+  tile.player.switchTo(MAIN);
+
+  // The sub stream reconnects while main is coming: it is stopped, its last picture stays.
+  sub.socket.serverCloses(4002);
+  vi.advanceTimersByTime(500);
+  const again = tile.videoSockets()[2];
+  if (!again) throw new Error('no reconnect');
+  again.open();
+  again.text({ ...INIT, startMs: 1_001_000 });
+
+  expect(tile.audioSockets()[0]?.closed).toBe(true);
+});
+
+test('sound set while a stream is prepared lets the prepared one go', () => {
+  const tile = withSound({ audio: undefined });
+  tile.player.start();
+  const sub = tile.describe(0, 1_000_000);
+  tile.feed(sub, 25);
+  tile.videos[0].present(0.5);
+  tile.player.prepare(MAIN);
+  const prepared = tile.videoSockets()[1];
+  expect(prepared?.url).toBe(`${MAIN}?keyframe=1`);
+
+  tile.player.setAudio(tile.audio);
+
+  expect(prepared?.closed).toBe(true);
+  expect(tile.videoSockets()[2]?.url).toBe(`${SUB}?keyframe=1`);
+});
+
 test('a server that does not say its time zero gets no audio socket, and the sound fails', () => {
   const tile = withSound();
   tile.player.start();

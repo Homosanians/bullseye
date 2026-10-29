@@ -143,9 +143,10 @@ function setup(
   footage: RecordedSegment[],
   answer: (start: number, url: string, init: FetchBytesInit) => Answer,
   overrides: Partial<RecordedPlayerOptions> = {},
+  supported?: (type: string) => boolean,
 ) {
   const video = new FakeVideo();
-  const { Source, made } = fakeSourceClass();
+  const { Source, made } = fakeSourceClass(supported);
   const fetched: { url: string; from: number | undefined }[] = [];
   /** How many arguments every call of `url` had. */
   const urlArity: number[] = [];
@@ -363,6 +364,24 @@ test('the browser fetch passes on how many fragments the server says it served',
   expect((await fetchWhole('a.mp4?tracks=all&audio=opus@8000/1', { signal })).fragments).toBe(7);
   expect((await fetchWhole('a.mp4', { signal })).fragments).toBeUndefined();
   vi.unstubAllGlobals();
+});
+
+test('a browser that does not take picture and sound in one buffer plays muted, and says the sound is unsupported', async () => {
+  const failures: string[] = [];
+  const box = setup(
+    [segment(0, 60, false, AAC)],
+    (_start, url) => (url.includes('?') ? bothTracks(60) : file(60)),
+    { audio: TRANSCODED, onAudioFailed: (failure) => failures.push(failure) },
+    (type) => !type.includes(','),
+  );
+
+  void box.player.seek(T0 + 50 * SECOND);
+  await box.settle();
+
+  expect(failures).toEqual(['unsupported']);
+  expect(box.fetched.map((item) => item.url)).toEqual(['0?tracks=all&audio=aac@16000/1', '0']);
+  expect(box.made.map((source) => source.mimes)).toEqual([['video/mp4; codecs="avc1.64001F"']]);
+  expect(box.video.currentTime).toBe(50);
 });
 
 test('seeking in unmuted playback keeps the run’s format', async () => {

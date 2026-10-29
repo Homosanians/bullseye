@@ -54,12 +54,15 @@ export interface AudioFeed {
   /**
    * The player says where its video buffered ends, after each video append. Audio that has fallen
    * BEHIND_GIVE_UP_SECONDS behind it, or never came while the video moved on that far, and is
-   * still that far behind BEHIND_GIVE_UP_SECONDS later, is given up.
+   * still that far behind BEHIND_GIVE_UP_SECONDS later, is given up. So is audio whose buffer has
+   * a hole after `playhead` (the video's current time; any hole when it is not given): the picture
+   * would stall at it.
    */
-  keepUp(videoBufferedEnd: number): void;
+  keepUp(videoBufferedEnd: number, playhead?: number): void;
   /**
    * The video's timeline was anchored again (the server's `shift`): the feed's socket is replaced
-   * by one at `url`, whose own timeline starts at `offsetSeconds` of the buffer's. The buffer stays:
+   * by one at `url`, whose own timeline starts at `offsetSeconds` of the buffer's: at most where
+   * the buffer ends, so that no hole is left. The buffer stays:
    * MSE takes no new one once the video has metadata. What the old socket sent and was not
    * appended yet is dropped.
    */
@@ -158,8 +161,12 @@ class LiveAudioFeed implements AudioFeed {
     else mediaSource.addEventListener('sourceopen', this.onSourceOpen);
   }
 
-  keepUp(videoBufferedEnd: number): void {
+  keepUp(videoBufferedEnd: number, playhead = Number.NEGATIVE_INFINITY): void {
     if (this.closed) return;
+    if (this.holeAhead(playhead)) {
+      this.fail('behind');
+      return;
+    }
     let audioEnd = this.bufferedEnd;
     if (audioEnd === null) {
       this.dueFrom ??= videoBufferedEnd;
@@ -172,6 +179,21 @@ class LiveAudioFeed implements AudioFeed {
     const now = Date.now();
     this.behindSince ??= now;
     if (now - this.behindSince >= BEHIND_GIVE_UP_SECONDS * 1000) this.fail('behind');
+  }
+
+  /**
+   * A hole in the audio buffer that the playhead has still to cross: the picture would stall
+   * there, whatever made it. The browser has joined what is close enough to play across already.
+   */
+  private holeAhead(playhead: number): boolean {
+    const ranges = this.buffer?.buffered;
+    if (!ranges) return false;
+    for (let index = 1; index < ranges.length; index++) {
+      if (ranges.start(index) > ranges.end(index - 1) && ranges.start(index) > playhead) {
+        return true;
+      }
+    }
+    return false;
   }
 
   reopen(url: string, offsetSeconds: number): void {

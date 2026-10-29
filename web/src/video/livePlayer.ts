@@ -371,6 +371,8 @@ export class LivePlayer {
       this.start();
       return;
     }
+    // A stream prepared and not asked for is let go: it was made with the sound as it was, and
+    // the new pair takes the element behind (`begin` drops it).
     const target = this.incoming !== null && this.committed ? this.incoming : this.shown;
     // Compared by value: a tile may build the setting anew at every render.
     if (target.audio?.url === audio?.url && target.audio?.expectedCodec === audio?.expectedCodec) {
@@ -417,10 +419,15 @@ export class LivePlayer {
             fed.startMs = startMs;
             if (before !== null) fed.segments.push({ from: edge, startMs });
             if (fed.segments.length > MAX_SEGMENTS) fed.segments.shift();
-            // The audio socket's time zero was the old one: a new socket from the shift on,
-            // placed where the video's buffer ends.
-            if (before !== null && line.audio !== null) {
-              fed.audio?.reopen(audioFrom(line.audio.url, startMs + edge * 1000), edge);
+            // The audio socket's time zero was the old one: a new socket on the new one. It goes on
+            // from where the audio's buffer ends, if that is short of the video's (what the old
+            // socket sent and was not appended is dropped), so that it leaves no hole, which would
+            // stall the picture. Its moment is taken on the new time zero, as every frame after the
+            // shift is: on the old one the new socket would carry the old timeline on.
+            const feed = fed.audio;
+            if (before !== null && line.audio !== null && feed !== null) {
+              const at = Math.min(feed.bufferedEnd ?? 0, edge);
+              feed.reopen(audioFrom(line.audio.url, startMs + at * 1000), at);
             }
           });
         },
@@ -595,7 +602,7 @@ export class LivePlayer {
       // After every video append: audio that cannot keep up with the picture is given up before
       // a hole in its buffer stalls the picture.
       onAppended: (edge) => {
-        attached.audio?.keepUp(edge);
+        attached.audio?.keepUp(edge, video.currentTime);
       },
     });
     const attached: Attached = {
@@ -782,6 +789,9 @@ export class LivePlayer {
     if (this.shown === null || this.shownHalted) return;
     this.shownHalted = true;
     this.shown.stream.stop();
+    // Its sound stops with it: a stopped picture takes no more audio. A stream that comes back
+    // reconnects with a feed of its own.
+    if (this.current?.line === this.shown) this.current.audio?.close();
     if (this.next !== null && this.next.line === this.incoming) this.next.handOver?.frontStopped();
   }
 

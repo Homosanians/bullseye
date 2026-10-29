@@ -177,6 +177,11 @@ export interface RecordedPlayerOptions {
    * `after`. Without it, the requests are exactly those of a player without sound.
    */
   audio?: { audio: string; mime: string };
+  /**
+   * The browser does not take the picture's codec and the sound's in one SourceBuffer: the player
+   * plays on muted, every file through its plain view, as a player without `audio`.
+   */
+  onAudioFailed?: (failure: 'unsupported') => void;
   fetchBytes?: FetchBytes;
   onState: (state: PlaybackState, detail?: string) => void;
   /** The wall-clock time of the picture on screen, a few times a second while there is one. */
@@ -303,9 +308,10 @@ export async function fetchWhole(url: string, init: FetchBytesInit): Promise<Byt
   };
 }
 
-/** The codec an MSE type names (`audio/mp4; codecs="mp4a.40.2"` gives `mp4a.40.2`), or null. */
-function audioCodecOf(mime: string): string | null {
-  return /codecs="([^"]+)"/.exec(mime)?.[1] ?? null;
+/** The type of one SourceBuffer for a picture of `videoCodec` and the sound of `audioMime`. */
+function bothTracks(videoCodec: string, audioMime: string): string {
+  const audio = /codecs="([^"]+)"/.exec(audioMime)?.[1];
+  return mimeType(audio === undefined ? videoCodec : `${videoCodec}, ${audio}`);
 }
 
 function asStream(file: ArrayBuffer | ByteStream): ByteStream {
@@ -444,6 +450,8 @@ export class RecordedPlayer {
   /** The moment the last preview asked for. */
   private lastPreviewMs: number | null = null;
   private rate = 1;
+  /** The browser turned down picture and sound in one buffer: the player plays muted from then on. */
+  private muted = false;
 
   constructor(private readonly options: RecordedPlayerOptions) {
     this.previewHeld = options.holdingPicture === true;
@@ -453,9 +461,14 @@ export class RecordedPlayer {
     return this.options.limits?.bufferBytes ?? BUFFER_BUDGET_BYTES;
   }
 
+  /** The sound asked for, unless this browser turned it down (`onAudioFailed`). */
+  private get sound(): { audio: string; mime: string } | undefined {
+    return this.muted ? undefined : this.options.audio;
+  }
+
   /** The run's view has no Range (D19): a growing file is followed by `after`. */
   private byAfter(): boolean {
-    const sound = this.options.audio;
+    const sound = this.sound;
     return sound !== undefined && sound.audio !== 'pass';
   }
 
@@ -984,7 +997,7 @@ export class RecordedPlayer {
     }
 
     const asked = typeof performance === 'undefined' ? Date.now() : performance.now();
-    const sound = this.options.audio;
+    const sound = this.sound;
     // A view other than `pass` has no Range: the rest of a growing file is the fragments after
     // those had.
     const byAfter = this.byAfter();
@@ -1037,6 +1050,14 @@ export class RecordedPlayer {
             this.options.onState('unsupported', codec ?? undefined);
             run.settle();
             throw new Finished();
+          }
+          if (sound !== undefined && !run.source.isTypeSupported(bothTracks(codec, sound.mime))) {
+            // This browser plays the picture and the sound, but not the two in one buffer: the
+            // run plays muted, from this file on without the sound's view, and the sound is said
+            // to be unavailable. Nothing of this answer is kept, and the file is asked again.
+            this.muted = true;
+            this.options.onAudioFailed?.('unsupported');
+            return 'read';
           }
           file.timescale = fileTimescale(bytes);
           if (sound !== undefined) file.tracks = fileTracks(bytes);
@@ -1135,8 +1156,9 @@ export class RecordedPlayer {
     if (piece.init) {
       const codec = codecOfInit(piece.bytes);
       // With sound, one SourceBuffer takes both tracks: its type names both codecs.
-      const sound = this.options.audio === undefined ? null : audioCodecOf(this.options.audio.mime);
-      const mime = mimeType(sound === null ? (codec ?? '') : `${codec ?? ''}, ${sound}`);
+      const sound = this.sound;
+      const mime =
+        sound === undefined ? mimeType(codec ?? '') : bothTracks(codec ?? '', sound.mime);
       if (this.mime === null) {
         void mse.start(mime);
       } else if (this.mime !== mime) {
