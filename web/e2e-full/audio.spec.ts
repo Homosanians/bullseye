@@ -14,8 +14,8 @@ import { expect, test, type Page } from '@playwright/test';
  *   no transcoder yet (Task 8): its speaker is there, disabled, "Sound unavailable in this browser".
  * - No audio input: 8583 ("secure", cam1's sub stream, which carries no audio).
  *
- * Not run in the mocked e2e: the mocked box sends no sound. Playback with sound needs the box's
- * both-tracks view (Task 7); it is not tested here yet.
+ * Not run in the mocked e2e: the mocked box sends no sound. Playback with sound plays the box's
+ * both-tracks view of the recording (Task 7).
  */
 
 const HEVC_CAMERA = process.env.BULLSEYE_E2E_HEVC_AAC_CAMERA ?? 'camera:8582';
@@ -258,6 +258,49 @@ test('the picture keeps playing after the audio feed gives up', async ({ page })
   await expectPlaying(page);
   await expect(page.locator('figure[data-mode][data-state="playing"]')).toHaveCount(1);
   await expectPlaying(page);
+});
+
+test('playback with sound decodes the recorded sound while the recording plays', async ({
+  page,
+}) => {
+  await signIn(page);
+  // The segment being written holds the last seconds: played from 20 s back.
+  await page.goto(`./#/live/${cameras.aac}?at=${String(Date.now() - 20_000)}`);
+  const bar = page.getByRole('toolbar', { name: /^Controls of / });
+  const speaker = bar.getByRole('button', { name: 'Turn sound on' });
+  await expect(speaker).toBeEnabled({ timeout: 30_000 });
+  const recorded = () =>
+    page.evaluate(() => {
+      const video = document.querySelector<HTMLVideoElement>(
+        'figure[data-mode] video[aria-label^="Recording of"]',
+      );
+      if (!video) return null;
+      const counts = video as HTMLVideoElement & { webkitAudioDecodedByteCount?: number };
+      return {
+        currentTime: video.currentTime,
+        muted: video.muted,
+        audioBytes: counts.webkitAudioDecodedByteCount ?? 0,
+      };
+    });
+  // Muted playback decodes no sound.
+  await expect.poll(async () => (await recorded())?.currentTime ?? 0).toBeGreaterThan(0);
+  expect((await recorded())?.audioBytes).toBe(0);
+
+  await speaker.click();
+
+  await expect(bar.getByRole('button', { name: 'Turn sound off' })).toBeVisible();
+  await expect
+    .poll(async () => (await recorded())?.audioBytes ?? 0, {
+      timeout: 20_000,
+      message: 'the browser decodes the recorded sound',
+    })
+    .toBeGreaterThan(0);
+  const before = await recorded();
+  await page.waitForTimeout(WATCH_MS);
+  const after = await recorded();
+  expect(after?.currentTime ?? 0).toBeGreaterThan((before?.currentTime ?? 0) + 1);
+  expect(after?.audioBytes ?? 0).toBeGreaterThan(before?.audioBytes ?? 0);
+  expect(after?.muted).toBe(false);
 });
 
 test('a camera without audio has no speaker', async ({ page }) => {
