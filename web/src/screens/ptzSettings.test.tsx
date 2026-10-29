@@ -268,7 +268,7 @@ test('the shares and the calibration show only for the modes that aim with them,
     within(section).getByRole('button', { name: 'Calibrate click to move…' }),
   ).toBeInTheDocument();
 
-  await user.click(within(section).getByRole('radio', { name: 'Generic' }));
+  await user.click(within(section).getByRole('radio', { name: 'FOV' }));
   expect(within(section).queryByRole('button', { name: 'Calibrate click to move…' })).toBeNull();
   expect(
     within(section).queryByRole('spinbutton', { name: 'Picture width, share of pan' }),

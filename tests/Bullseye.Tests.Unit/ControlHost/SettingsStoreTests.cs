@@ -220,12 +220,40 @@ public sealed class SettingsStoreTests : IDisposable
     {
         AddCamera("gate");
 
-        SettingsSaveResult global = _store.UpdateGlobal(Changes("""{"ptz.move_mode":"generic"}"""));
-        SettingsSaveResult camera = _store.UpdateCamera("gate", Changes("""{"ptz.move_mode":"generic"}"""));
+        SettingsSaveResult global = _store.UpdateGlobal(Changes("""{"ptz.move_mode":"fov"}"""));
+        SettingsSaveResult camera = _store.UpdateCamera("gate", Changes("""{"ptz.move_mode":"fov"}"""));
 
         Assert.Equal(SettingPaths.PtzMoveMode, Assert.Single(global.Problems).Problem.Path);
         Assert.True(camera.IsSaved);
-        Assert.Equal(PtzMoveMode.Generic, _store.Camera("gate").PtzMoveMode);
+        Assert.Equal(PtzMoveMode.Fov, _store.Camera("gate").PtzMoveMode);
+    }
+
+    [Fact]
+    public void A_camera_stored_with_the_removed_generic_move_mode_reads_as_no_value_with_nothing_unreadable_and_loses_it_at_the_next_save()
+    {
+        AddCamera("gate");
+        Run("INSERT INTO settings (scope, json, updated_ms) VALUES ('camera:gate', '{\"ptz.move_mode\":\"generic\",\"retention.total_days\":14}', 0);");
+
+        Assert.Null(_store.Camera("gate").PtzMoveMode);
+        Assert.Equal(14, _store.Camera("gate").RetentionTotalDays);
+        Assert.Empty(_store.Snapshot().Unreadable);
+
+        SettingsSaveResult saved = _store.UpdateCamera("gate", Changes("""{"retention.total_days":10}"""));
+
+        Assert.True(saved.IsSaved);
+        Assert.Equal("""{"retention.total_days":10}""", StoredJson("camera:gate"));
+    }
+
+    [Fact]
+    public void A_new_save_of_the_removed_generic_move_mode_is_refused()
+    {
+        AddCamera("gate");
+
+        SettingsSaveResult camera = _store.UpdateCamera("gate", Changes("""{"ptz.move_mode":"generic"}"""));
+
+        Assert.False(camera.IsSaved);
+        Assert.Equal(SettingPaths.PtzMoveMode, Assert.Single(camera.Problems).Problem.Path);
+        Assert.Null(_store.Camera("gate").PtzMoveMode);
     }
 
     [Fact]

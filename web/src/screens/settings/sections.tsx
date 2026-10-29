@@ -1264,7 +1264,7 @@ export const PTZ_PAD_CHOICES = [
 ];
 
 export const PTZ_MOVE_MODE_INFO =
-  'How a click on the picture (click to move) moves the camera. The PTZ buttons do not use it: they move the camera from the moment one is pressed until it is let go. Auto takes the best the camera has. Generic is a short move at a speed towards the point; FOV moves by a share of the view, for a camera that has that space; Absolute goes to a position worked out from where the camera points; once Calibrate click to move has measured the camera, Auto takes Absolute. It is set per camera, since it depends on the camera; a mode the camera lacks is refused.';
+  'How a click on the picture (click to move) moves the camera. The PTZ buttons do not use it: they move the camera from the moment one is pressed until it is let go. Auto takes the best the camera has. FOV moves by a share of the view, for a camera that has that space; Absolute goes to a position worked out from where the camera points; once Calibrate click to move has measured the camera, Auto takes Absolute. It is set per camera, since it depends on the camera; a mode the camera lacks is refused.';
 
 export const PTZ_PAN_SHARE_INFO =
   'The share of the pan range the camera’s widest picture spans, 0.01 to 1. The Absolute move mode uses it to aim a click, and so does Auto once both shares are set. Empty: the built-in 0.25. Calibrate click to move measures it.';

@@ -674,7 +674,7 @@ export interface PtzCapabilities {
   offer: PtzOffer;
   node: PtzNode | null;
   home: PtzHome;
-  /** The move modes the camera supports for click to move (`ptz.move_mode`): `generic`, `fov`, `absolute`; `auto` always. Older boxes leave it out. */
+  /** The move modes the camera supports for click to move (`ptz.move_mode`): `fov`, `absolute`; `auto` always. Older boxes leave it out. */
   moveModes?: string[];
 }
 

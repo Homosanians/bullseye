@@ -239,7 +239,7 @@ public static class SettingCatalog
         SettingPaths.PtzButtonSpeed, GlobalAndCamera, "speed", "How fast a held PTZ button moves the camera, 0.1 to 1; the joystick does not use it.");
 
     public static SettingInfo PtzMoveMode { get; } = new(
-        SettingPaths.PtzMoveMode, CameraOnly, "mode", "Set per camera only, since it depends on the camera. How a click on the picture moves the camera: auto (the best the camera has; absolute once both view shares are measured by the calibration), generic (a short velocity move), fov (a move by a share of the view) or absolute (to a computed position). The buttons do not use it: they move the camera from the press to the release. The foundation of autotracking.");
+        SettingPaths.PtzMoveMode, CameraOnly, "mode", "Set per camera only, since it depends on the camera. How a click on the picture moves the camera: auto (the best the camera has; absolute once both view shares are measured by the calibration), fov (a move by a share of the view) or absolute (to a computed position). A camera with only continuous moves has no click to move; its pad still works. The buttons do not use it: they move the camera from the press to the release. The foundation of autotracking.");
 
     public static SettingInfo PtzViewPanShare { get; } = new(
         SettingPaths.PtzViewPanShare, CameraOnly, "share", "Set per camera only, by the calibration in its PTZ settings. The share of the camera's absolute pan range its widest picture spans, 0.01 to 1. The absolute move mode uses it, and auto uses the absolute move once both shares are measured; the fov and relative modes do not. Unset: a rough 0.25.");
