@@ -10,6 +10,7 @@ using Bullseye.Control.Host.Store;
 using Bullseye.Control.Onvif;
 using Bullseye.Security;
 using Bullseye.Tests.Unit.CameraSim;
+using Bullseye.Tests.Unit.Media;
 using Bullseye.Tools.CameraSim.Onvif;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -28,15 +29,15 @@ public sealed partial class PtzSlowCameraTests(Xunit.Abstractions.ITestOutputHel
     private sealed record Sent(string Name, string Body, TimeSpan At);
 
     /// <summary>Holds every request up by <paramref name="delay"/> before the camera sees it, as a slow camera's answer is, and keeps what was sent.</summary>
-    private sealed class Slow(HttpMessageHandler inner, TimeSpan delay, ConcurrentQueue<Sent> sent, long origin) : DelegatingHandler(inner)
+    private sealed class Slow(HttpMessageHandler inner, TimeSpan delay, ConcurrentQueue<Sent> sent, TimeProvider time, long origin) : DelegatingHandler(inner)
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             string body = request.Content is null ? string.Empty : await request.Content.ReadAsStringAsync(cancellationToken);
             int start = body.IndexOf("<s:Body>", StringComparison.Ordinal) + "<s:Body>".Length;
             int end = body.IndexOfAny([' ', '>', '/'], start + 1);
-            sent.Enqueue(new Sent(body[(start + 1)..end], body, Stopwatch.GetElapsedTime(origin)));
-            await Task.Delay(delay, cancellationToken);
+            sent.Enqueue(new Sent(body[(start + 1)..end], body, time.GetElapsedTime(origin)));
+            await Task.Delay(delay, time, cancellationToken);
             return await base.SendAsync(request, cancellationToken);
         }
     }
@@ -48,40 +49,41 @@ public sealed partial class PtzSlowCameraTests(Xunit.Abstractions.ITestOutputHel
         private readonly Meter _meter = new("Bullseye.Tests.PtzSlowCamera");
         private readonly PtzSessions _sessions;
 
-        public Rig(SimulatedCamera camera, TimeSpan delay)
+        public Rig(SimulatedCamera camera, TimeSpan delay, TimeProvider? clock = null)
         {
-            long origin = Stopwatch.GetTimestamp();
-            var responder = new OnvifResponder(camera, TimeProvider.System);
+            TimeProvider time = clock ?? TimeProvider.System;
+            long origin = time.GetTimestamp();
+            var responder = new OnvifResponder(camera, time);
             Directory.CreateDirectory(_directory);
             _database = ControlDatabase.Open(Path.Combine(_directory, "control.sqlite"));
             var cameras = new CameraStore(_database, new SecretBox(new byte[32], SecretPurposes.CameraCredential));
             cameras.Add(
-                new CameraRecord("ptz", "Ptz", camera.Manufacturer, camera.Model, "192.0.2.10", new Uri("http://192.0.2.10:8581/onvif/device_service"), "main", "sub", DateTimeOffset.UtcNow),
+                new CameraRecord("ptz", "Ptz", camera.Manufacturer, camera.Model, "192.0.2.10", new Uri("http://192.0.2.10:8581/onvif/device_service"), "main", "sub", time.GetUtcNow()),
                 new CameraSecret("viewer", "sim-password", new Uri("rtsp://192.0.2.10/main"), null));
-            Settings = new SettingsStore(_database, TimeProvider.System, _meter);
+            Settings = new SettingsStore(_database, time, _meter);
             var options = new PtzOptions { IdleHomeTimer = false };
             _sessions = new PtzSessions(
                 async (target, token) =>
                 {
-                    var http = new HttpClient(new Slow(new SimulatedCameraHandler(responder), delay, Requests, origin));
-                    var client = new OnvifClient(http, target.DeviceService, TimeProvider.System, NullLogger<OnvifClient>.Instance);
+                    var http = new HttpClient(new Slow(new SimulatedCameraHandler(responder), delay, Requests, time, origin));
+                    var client = new OnvifClient(http, target.DeviceService, time, NullLogger<OnvifClient>.Instance);
                     await client.SyncClockAsync(token);
                     client.SetCredentials(target.UserName, target.Password);
                     OnvifPtz? ptz = await client.OpenPtzAsync(target.ProfileToken, token);
                     return ptz is null ? null : new OpenedPtz(ptz, http);
                 },
-                TimeProvider.System,
+                time,
                 options);
             Service = new PtzService(
                 cameras,
                 new PtzStore(_database),
                 _sessions,
-                new PtzLeases(TimeProvider.System),
-                new PtzReadGate(TimeProvider.System, new PtzOptions { ReadInterval = TimeSpan.Zero }),
+                new PtzLeases(time),
+                new PtzReadGate(time, new PtzOptions { ReadInterval = TimeSpan.Zero }),
                 [],
                 new NoPtzQuirkProfiles(),
                 options,
-                TimeProvider.System,
+                time,
                 NullLoggerFactory.Instance,
                 settings: Settings);
         }
@@ -191,33 +193,60 @@ public sealed partial class PtzSlowCameraTests(Xunit.Abstractions.ITestOutputHel
         Assert.Equal(expectedTilt * 0.5, sentTilt, 0.0001);
     }
 
+    /// <summary>Moves the manual clock on by <paramref name="span"/> in small steps, letting the work the box and the camera do between the steps run (real time only paces the steps; the clock decides what happens).</summary>
+    private static async Task RunClockAsync(ManualTimeProvider time, TimeSpan span)
+    {
+        for (TimeSpan done = TimeSpan.Zero; done < span; done += ClockStep)
+        {
+            time.Advance(ClockStep);
+            await Task.Delay(1);
+        }
+    }
+
+    /// <summary>Runs the manual clock until <paramref name="task"/> ends (a bounded number of steps: a task that never ends fails the test instead of hanging it).</summary>
+    private static async Task<T> RunClockUntilAsync<T>(ManualTimeProvider time, Task<T> task)
+    {
+        for (int step = 0; !task.IsCompleted; step++)
+        {
+            Assert.True(step < 1200, "the task did not end in a minute of the clock's time");
+            await RunClockAsync(time, ClockStep);
+        }
+
+        return await task;
+    }
+
+    private static readonly TimeSpan ClockStep = TimeSpan.FromMilliseconds(50);
+
     [Fact]
     public async Task A_press_held_for_six_seconds_on_a_camera_that_takes_a_second_and_a_half_a_request_is_one_move_it_never_runs_out_of_until_the_stop()
     {
+        // On the clock the test moves by hand: a busy machine that starves the page's loop for a second and a quarter would let the box's watchdog stop the camera,
+        // as it should, and that is not what is measured here.
+        var time = new ManualTimeProvider(new DateTimeOffset(2026, 10, 27, 8, 0, 0, TimeSpan.Zero));
         TimeSpan answer = TimeSpan.FromMilliseconds(1500);
-        await using var rig = new Rig(SimulatedCamera.PtzFull, answer);
+        await using var rig = new Rig(SimulatedCamera.PtzFull, answer, time);
         // The session is opened first: what is measured is the hold, not the opening.
-        await rig.Service.MoveAsync("ptz", Person, -0.5, 0, 0, TimeSpan.FromSeconds(1), CancellationToken.None);
-        await rig.Service.StopAsync("ptz", Person, CancellationToken.None);
+        await RunClockUntilAsync(time, rig.Service.MoveAsync("ptz", Person, -0.5, 0, 0, TimeSpan.FromSeconds(1), CancellationToken.None));
+        await RunClockUntilAsync(time, rig.Service.StopAsync("ptz", Person, CancellationToken.None));
         rig.Requests.Clear();
 
         // The page: the move at once, resent every 300 ms with one in flight at most, each given up on after a second (as AbortSignal.timeout does).
-        var held = Stopwatch.StartNew();
+        long heldFrom = time.GetTimestamp();
         Task? inFlight = null;
-        while (held.Elapsed < TimeSpan.FromSeconds(6))
+        while (time.GetElapsedTime(heldFrom) < TimeSpan.FromSeconds(6))
         {
             if (inFlight is null || inFlight.IsCompleted)
             {
-                var abort = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+                var abort = new CancellationTokenSource(TimeSpan.FromSeconds(1), time);
                 inFlight = rig.Service.MoveAsync("ptz", Person, -0.5, 0, 0, TimeSpan.FromSeconds(1), abort.Token)
                     .ContinueWith(_ => abort.Dispose(), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
             }
 
-            await Task.Delay(300);
+            await RunClockAsync(time, TimeSpan.FromMilliseconds(300));
         }
 
         Sent[] beforeRelease = [.. rig.Requests];
-        await rig.Service.StopAsync("ptz", Person, letGo: true, CancellationToken.None);
+        await RunClockUntilAsync(time, rig.Service.StopAsync("ptz", Person, letGo: true, CancellationToken.None));
 
         Sent[] moves = [.. beforeRelease.Where(request => request.Name == "ContinuousMove")];
         output.WriteLine(string.Join(Environment.NewLine, beforeRelease.Select(request => $"{request.At.TotalMilliseconds:F0} {request.Name} {(request.Name == "ContinuousMove" ? Velocity(request.Body).Timeout : string.Empty)}")));
