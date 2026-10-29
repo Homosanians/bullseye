@@ -63,6 +63,12 @@ expect "cam1/sub video" "h264,640,360" "$(probe camera v:0 $local/cam1/sub)"
 expect "cam2/main video" "hevc,1280,720" "$(probe camera v:0 $local/cam2/main)"
 expect "cam2/main audio" "aac,16000" "$(probe camera a:0 $local/cam2/main)"
 expect "cam2/sub video" "hevc,640,360" "$(probe camera v:0 $local/cam2/sub)"
+expect "audio726/main video" "h264,640,360" "$(probe camera v:0 $local/audio726/main)"
+expect "audio726/main audio" "adpcm_g726le,8000" "$(probe camera a:0 $local/audio726/main)"
+expect "opus/main video" "hevc,1280,720" "$(probe camera v:0 $local/opus/main)"
+expect "opus/main audio" "opus,48000" "$(probe camera a:0 $local/opus/main)"
+expect "mute/main video" "hevc,640,360" "$(probe camera v:0 $local/mute/main)"
+expect "mute/main audio" "" "$(probe camera a:0 $local/mute/main)"
 # Played by the ONVIF simulator, which starts after the camera is healthy: their publishers
 # connect a few seconds later, and a probe may wait up to 15 s for a keyframe.
 published() {

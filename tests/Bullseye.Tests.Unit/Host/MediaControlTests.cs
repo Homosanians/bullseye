@@ -78,7 +78,10 @@ public sealed class MediaControlTests : IAsyncDisposable
             await Task.Delay(Timeout.InfiniteTimeSpan, cancellation);
         }
 
-        callbacks.Tracks(new RtspStreamTracks(VideoCodec.H264, null));
+        // A path that ends in "opus" has stereo Opus audio beside its video.
+        callbacks.Tracks(new RtspStreamTracks(
+            VideoCodec.H264,
+            options.Address.AbsolutePath.EndsWith("opus", StringComparison.Ordinal) ? new RtspAudioTrack("OPUS", 48000, OpusDepacketizer.Head(2)) { Channels = 2 } : null));
         for (int frame = 0; frame < 100; frame++)
         {
             callbacks.Video(frame % 25 == 0 ? Key(frame * F) : Delta(frame * F));
@@ -117,6 +120,18 @@ public sealed class MediaControlTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task The_status_reports_the_audio_a_stream_carries()
+    {
+        Start();
+
+        await _control.ApplyAsync(Desired(1, Camera("porch", path: "opus")));
+        UntilSessions(1);
+
+        Wire.StreamStatus stream = Assert.Single(_control.Status().Streams);
+        Assert.Equal(("OPUS", 48000, 2, 0L), (stream.AudioCodec, stream.AudioSampleRate, stream.AudioChannels, stream.AudioFramesDropped));
+    }
+
+    [Fact]
     public async Task Applying_starts_the_cameras_saves_what_runs_and_the_status_reports_them()
     {
         Start();
@@ -139,6 +154,7 @@ public sealed class MediaControlTests : IAsyncDisposable
         Assert.True(stream.FramesReceived > 0);
         Assert.True(stream.FramesWritten <= stream.FramesReceived);
         Assert.Equal(At(99 * F).ToUtc().ToUnixTimeMilliseconds(), stream.LastFrameUnixMs);
+        Assert.Equal((string.Empty, 0, 0, 0L), (stream.AudioCodec, stream.AudioSampleRate, stream.AudioChannels, stream.AudioFramesDropped));
         Wire.CameraState camera = Assert.Single(status.Cameras);
         Assert.Equal(("gate", 4L, string.Empty), (camera.CameraId, camera.RunsVersion, camera.RefusedReason));
         Assert.Empty(status.Alerts);

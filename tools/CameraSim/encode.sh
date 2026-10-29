@@ -30,6 +30,22 @@ encode() {
 encode /media/main265.mkv 1280x720 2M -map 1:a -c:a aac -ar 16000 -ac 1 -b:a 32k
 encode /media/sub265.mkv 640x360 300k
 
+# The Opus camera (opus): the video of main265.mkv, copied, with a 440 Hz tone in Opus at 48 kHz, one channel,
+# 20 ms a packet, timed as main265.mkv's AAC is (0.1 s after the video, 0.2 s before its end) for the same reason.
+opus() {
+  out="$1"
+  if [ -s "$out" ]; then
+    return
+  fi
+
+  ffmpeg -hide_banner -loglevel warning -y -i /media/main265.mkv \
+    -itsoffset 0.1 -f lavfi -i "sine=frequency=440:sample_rate=48000:duration=19.7" \
+    -t 20 -map 0:v -c:v copy -map 1:a -c:a libopus -ar 48000 -ac 1 -b:a 32k -frame_duration 20 \
+    -f matroska "$out.part"
+  mv "$out.part" "$out"
+}
+opus /media/opus265.mkv
+
 # The smart-codec camera (smart): H.264 whose frames come in short bursts with 2 to 3.6 s of nothing
 # between them, as a camera with H.264+ or a variable frame rate sends a still picture. Seven bursts of
 # ten frames in 18.4 s, each starting at the second named below, with a keyframe at the start of the 1st,

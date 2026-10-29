@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using Bullseye.Media.Domain;
+using Bullseye.Media.Host;
 using Bullseye.Media.Ingest.Rtsp;
 using Xunit.Abstractions;
 
@@ -23,6 +24,12 @@ public class ReceivedStreamTests(ITestOutputHelper results)
 {
     private const string H264Path = "cam1/main";
     private const string H265Path = "cam2/main";
+    private const string G726Path = "audio726/main";
+    private const string OpusPath = "opus/main";
+    private const string MutePath = "mute/main";
+
+    /// <summary>An Opus packet of the simulator: 20 ms (encode.sh).</summary>
+    private static readonly TimeSpan OpusFrame = TimeSpan.FromMilliseconds(20);
     private const double FramesPerSecond = 25;
 
     /// <summary>How many frames each stream is received for: 251 frames are 250 intervals, ten seconds of camera time at 25 a second.</summary>
@@ -328,6 +335,71 @@ public class ReceivedStreamTests(ITestOutputHelper results)
         Assert.True(odd.Length <= 1, what);
         Assert.All(odd, step => Assert.True(step > AacFrame && OffWholeFrames(step) > SlewAllowance, what));
         AssertAudioIsAnchoredToTheClock(recording);
+    }
+
+    [SimulatorFact]
+    public async Task G726_audio_arrives_beside_h264_video()
+    {
+        Recording recording = await RecordingOf(G726Path);
+
+        RtspAudioTrack? track = Assert.Single(recording.Tracks).Audio;
+        Assert.NotNull(track);
+        Assert.Equal(("G726-32", 8000, 1), (track.Codec, track.ClockRate, track.Channels));
+        Assert.True(track.Configuration.IsEmpty);
+        Assert.All(recording.Audio, arrival => Assert.Equal(("G726-32", 8000), (arrival.Item.Codec, arrival.Item.ClockRate)));
+
+        // G.726 at 32 kbit/s is four bits a sample, 4,000 bytes a second: each packet's time is the one before plus the
+        // samples that one held, which a lost, doubled or merged packet breaks.
+        Arrival<AudioFrame>[] audio = [.. recording.Audio];
+        Assert.True(audio.Length >= 2, $"Only {audio.Length} audio packets beside {Frames} video frames.");
+        double seconds = audio[^1].Item.Time.Since(audio[0].Item.Time).TotalSeconds;
+        results.WriteLine($"{audio.Length} audio packets of {string.Join(", ", audio.Select(a => a.Item.Data.Length).Distinct())} bytes over {seconds:F4} s");
+        Assert.True(seconds >= Span.TotalSeconds / 2, $"Only {seconds:F1} s of audio beside {Span.TotalSeconds:F0} s of video.");
+        AssertAudioFollowsItsOwnClock(recording, bytesPerSecond: 4000);
+    }
+
+    [SimulatorFact]
+    public async Task Opus_audio_arrives_beside_h265_video()
+    {
+        Recording recording = await RecordingOf(OpusPath);
+
+        RtspAudioTrack? track = Assert.Single(recording.Tracks).Audio;
+        Assert.NotNull(track);
+        Assert.Equal(("OPUS", 48000, 1), (track.Codec, track.ClockRate, track.Channels));
+        Assert.Equal(OpusDepacketizer.Head(1), track.Configuration.ToArray());
+        Assert.All(recording.Audio, arrival => Assert.Equal(("OPUS", 48000), (arrival.Item.Codec, arrival.Item.ClockRate)));
+
+        // One Opus packet a frame, each as long as its first byte says (20 ms here), and the next one that much later.
+        // One step may be longer: the clip's audio starts after its video and ends before it (encode.sh), so where the
+        // clip starts over the camera itself sends no audio for a while, as with the AAC of cam2/main.
+        Arrival<AudioFrame>[] audio = [.. recording.Audio];
+        Assert.True(audio.Length >= 2, $"Only {audio.Length} audio frames beside {Frames} video frames.");
+        Assert.All(audio, arrival => Assert.Equal(960, OpusDepacketizer.SamplesIn(arrival.Item.Data.Span)));
+        List<TimeSpan> steps = Steps(audio.Select(arrival => arrival.Item.Time));
+        TimeSpan spanned = audio[^1].Item.Time.Since(audio[0].Item.Time);
+        string what = $"{audio.Length} audio frames over {spanned.TotalSeconds:F3} s; steps: " +
+            string.Join(", ", steps.GroupBy(step => step.TotalMilliseconds).OrderBy(group => group.Key).Select(group => $"{group.Count()} of {group.Key:F2} ms"));
+        results.WriteLine(what);
+        Assert.True(spanned.TotalSeconds >= Span.TotalSeconds / 2, $"Only {spanned.TotalSeconds:F1} s of audio beside {Span.TotalSeconds:F0} s of video.");
+        TimeSpan[] odd = [.. steps.Where(step => (step - OpusFrame).Duration() > TimeSpan.FromMilliseconds(0.1))];
+        Assert.True(odd.Length <= 1, what);
+        Assert.All(odd, step => Assert.True(step > OpusFrame, what));
+        AssertAudioIsAnchoredToTheClock(recording);
+    }
+
+    [SimulatorFact]
+    public async Task A_stream_with_no_audio_reports_none_in_its_status()
+    {
+        var mute = new SimulatedStream("mute", StreamRole.Main, MutePath, "hevc", 640, 360);
+        await using RecordingRun run = RecordingRun.Start([mute], TimeSpan.FromSeconds(10));
+        await run.UntilAsync(r => r.Core.Streams.All(RecordingRun.HasFrames), TimeSpan.FromSeconds(30), "the first frame");
+        await run.UntilMoreFramesAsync(50, "two seconds of video");
+
+        StreamPipeline pipeline = Assert.Single(run.Core.Streams);
+        StreamStatus status = Assert.Single(run.Core.Status());
+        Assert.Equal((string.Empty, 0, 0), (status.AudioCodec, status.AudioSampleRate, status.AudioChannels));
+        Assert.Equal(0, pipeline.AudioFramesReceived);
+        Assert.True(status.FramesReceived > 0);
     }
 
     /// <summary>How far a step is from the nearest whole number of AAC frames.</summary>

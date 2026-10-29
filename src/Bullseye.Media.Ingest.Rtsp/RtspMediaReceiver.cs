@@ -47,7 +47,9 @@ public sealed class RtspMediaReceiver : IDisposable
     private readonly VideoDepacketizer _depacketizer;
     private readonly VideoAccessUnitBuilder _builder;
 
+    private readonly string? _unsupportedAudio;
     private AacDepacketizer? _aac;
+    private int _g726Bits;
     private StreamTimeline? _audioTimeline;
     private int _videoData;
     private int _videoControl = 1;
@@ -67,7 +69,7 @@ public sealed class RtspMediaReceiver : IDisposable
     private LineLimit _audioJumpLine;
 
     /// <param name="video">The video track the camera described.</param>
-    /// <param name="audio">The audio track to receive, or null for none.</param>
+    /// <param name="audio">The audio track to receive, or null for none. One the driver cannot read is not received; its name goes to <see cref="RtspStreamTracks.UnsupportedAudio"/>.</param>
     /// <param name="timelines">The stream's timelines, already restarted for this session.</param>
     /// <param name="callbacks">Where frames and reports go.</param>
     /// <param name="watchdog">Told about every video frame delivered to the caller, and about nothing else.</param>
@@ -91,6 +93,12 @@ public sealed class RtspMediaReceiver : IDisposable
         ArgumentNullException.ThrowIfNull(time);
         ArgumentNullException.ThrowIfNull(logger);
         Video = video;
+        if (audio is { IsSupported: false })
+        {
+            _unsupportedAudio = audio.Codec;
+            audio = null;
+        }
+
         Audio = audio;
         _timelines = timelines;
         _callbacks = callbacks;
@@ -186,15 +194,17 @@ public sealed class RtspMediaReceiver : IDisposable
             return !_failed;
         }
 
+        RtspAudioTrack? audioTrack = null;
         if (Audio is { } audio)
         {
             _aac = audio.Codec == "AAC" ? new AacDepacketizer() : null;
+            _g726Bits = G726Depacketizer.BitsPerSample(audio.Codec);
             _audioTimeline = _timelines.Audio(audio.ClockRate);
+            byte[] configuration = audio.Codec == "OPUS" ? OpusDepacketizer.Head(audio.Channels) : Convert.FromHexString(audio.AacConfiguration);
+            audioTrack = new RtspAudioTrack(audio.Codec, audio.ClockRate, configuration) { Channels = audio.Channels };
         }
 
-        var tracks = new RtspStreamTracks(
-            Video.Codec,
-            Audio is null ? null : new RtspAudioTrack(Audio.Codec, Audio.ClockRate, Convert.FromHexString(Audio.AacConfiguration)));
+        var tracks = new RtspStreamTracks(Video.Codec, audioTrack) { UnsupportedAudio = _unsupportedAudio };
         _started = Deliver(_callbacks.Tracks, tracks, nameof(RtspStreamCallbacks.Tracks));
         if (_started && Video.HasDecodingOrderNumbers)
         {
@@ -426,10 +436,21 @@ public sealed class RtspMediaReceiver : IDisposable
             return;
         }
 
-        // G.711 is the payload as it is: one packet, one frame. AAC packets hold whole frames or a piece of one.
-        IReadOnlyList<byte[]> frames = _aac is { } aac
-            ? aac.Read(packet.Payload, packet.Marker)
-            : packet.Payload.IsEmpty ? [] : [packet.Payload.ToArray()];
+        // G.711 and G.726 are the payload as it is, Opus one packet: one RTP packet, one frame. AAC packets
+        // hold whole frames or a piece of one. A payload that cannot be is dropped here, without a line.
+        IReadOnlyList<byte[]> frames;
+        if (_aac is { } aac)
+        {
+            frames = aac.Read(packet.Payload, packet.Marker);
+        }
+        else
+        {
+            byte[]? frame = description.Codec == "OPUS" ? OpusDepacketizer.Read(packet.Payload)
+                : _g726Bits > 0 ? G726Depacketizer.Read(_g726Bits, packet.Payload)
+                : packet.Payload.IsEmpty ? null : packet.Payload.ToArray();
+            frames = frame is null ? [] : [frame];
+        }
+
         uint rtpTimestamp = packet.Timestamp;
         foreach (byte[] payload in frames)
         {
@@ -444,7 +465,8 @@ public sealed class RtspMediaReceiver : IDisposable
 
             ReportClock(RtspTrackKind.Audio, timeline, ref _timelines.AudioCorrectionLine, sample.Retimed);
             _audioFrames++;
-            if (!Deliver(_callbacks.Audio, new AudioFrame(sample.Time, description.Codec, description.ClockRate, payload), nameof(RtspStreamCallbacks.Audio)))
+            var frame = new AudioFrame(sample.Time, description.Codec, description.ClockRate, payload) { TimelineBroke = sample.Jumped || sample.Retimed };
+            if (!Deliver(_callbacks.Audio, frame, nameof(RtspStreamCallbacks.Audio)))
             {
                 return;
             }

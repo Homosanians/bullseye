@@ -419,6 +419,15 @@ message StreamStatus {
   // How many live viewers were ended since the stream was started because they did not take
   // their frames fast enough.
   int64 live_viewers_too_slow = 22;
+  // The audio the stream carries: PCMA | PCMU | AAC | OPUS | G726-16 … G726-40 | unsupported:<encoding>
+  // (a track the camera described and the media core cannot read, which is not received) | "" (none).
+  string audio_codec = 23;
+  // The audio's sample rate in hertz (48000 for Opus); 0 when there is none that is received.
+  int32 audio_sample_rate = 24;
+  // The audio's channels; 0 when there is none that is received.
+  int32 audio_channels = 25;
+  // Audio frames dropped before the disk (D5).
+  int64 audio_frames_dropped = 26;
 }
 
 // How bad an alert is.

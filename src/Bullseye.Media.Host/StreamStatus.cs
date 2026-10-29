@@ -49,6 +49,21 @@ public sealed record StreamStatus(
 
     /// <summary>How many live viewers were ended as too slow since the stream was started.</summary>
     public long LiveViewersTooSlow { get; init; }
+
+    /// <summary>
+    /// The audio the session receives (<c>PCMA</c>, <c>PCMU</c>, <c>AAC</c>, <c>OPUS</c>, <c>G726-16</c> to <c>G726-40</c>),
+    /// <c>unsupported:</c> and the encoding for a track the camera described and the driver cannot read, or empty for none.
+    /// </summary>
+    public string AudioCodec { get; init; } = string.Empty;
+
+    /// <summary>The audio's sample rate in hertz; 0 when no audio is received.</summary>
+    public int AudioSampleRate { get; init; }
+
+    /// <summary>The audio's channels; 0 when no audio is received.</summary>
+    public int AudioChannels { get; init; }
+
+    /// <summary>Audio frames dropped before the disk; 0 until audio is recorded.</summary>
+    public long AudioFramesDropped { get; init; }
 }
 
 /// <summary>

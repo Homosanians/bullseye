@@ -1,4 +1,4 @@
-# Cameras on port 8554. Anyone may read cam1, cam2, gop15, deaf15, smart, stall, leap, slow, fast and walker; secure/ needs the test user,
+# Cameras on port 8554. Anyone may read cam1, cam2, gop15, deaf15, smart, stall, leap, slow, fast, walker, audio726, opus and mute; secure/ needs the test user,
 # asked for with digest authentication. Publishing is for the ffmpeg processes below only.
 rtspAuthMethods: [digest]
 authMethod: internal
@@ -12,7 +12,7 @@ authInternalUsers:
   - user: any
     permissions:
       - action: read
-        path: '~^((cam[0-9]+|wide|gop15|deaf15|smart|stall|leap|slow|fast|walker)/|cam/realmonitor$)'
+        path: '~^((cam[0-9]+|wide|gop15|deaf15|smart|stall|leap|slow|fast|walker|audio726|opus|mute)/|cam/realmonitor$)'
   - user: viewer
     pass: sim-password
     permissions:
@@ -164,6 +164,34 @@ paths:
     runOnInit: >-
       ffmpeg -hide_banner -loglevel warning -re -stream_loop -1 -i /media/walkersub264.mkv
       -map 0 -c copy -f rtsp -rtsp_transport tcp rtsp://localhost:8554/walker/sub
+    runOnInitRestart: yes
+
+  # audio726/main: H.264 at 640x360, 25 fps, a keyframe every second, with a 1 kHz tone in G.726 at 32 kbit/s, 8 kHz,
+  # one channel, in the RFC 3551 packing (ffmpeg's g726le, which describes it as G726-32; its g726 sends AAL2-G726-32).
+  audio726/main:
+    runOnInit: >-
+      ffmpeg -hide_banner -loglevel warning -re
+      -f lavfi -i testsrc2=size=640x360:rate=25
+      -f lavfi -i sine=frequency=1000:sample_rate=8000
+      -map 0:v -c:v libx264 -preset veryfast -tune zerolatency -pix_fmt yuv420p
+      -bf 0 -g 25 -keyint_min 25 -sc_threshold 0 -b:v 300k
+      -map 1:a -c:a g726le -ar 8000 -ac 1 -b:a 32k
+      -f rtsp -rtsp_transport tcp rtsp://localhost:8554/audio726/main
+    runOnInitRestart: yes
+
+  # opus/main: the H.265 video of cam2/main with an Opus tone at 48 kHz in place of its AAC (see encode.sh), looped
+  # without re-encoding.
+  opus/main:
+    runOnInit: >-
+      ffmpeg -hide_banner -loglevel warning -re -stream_loop -1 -i /media/opus265.mkv
+      -map 0 -c copy -f rtsp -rtsp_transport tcp rtsp://localhost:8554/opus/main
+    runOnInitRestart: yes
+
+  # mute/main: a camera with no audio track at all, the H.265 video of cam2/sub alone, looped without re-encoding.
+  mute/main:
+    runOnInit: >-
+      ffmpeg -hide_banner -loglevel warning -re -stream_loop -1 -i /media/sub265.mkv
+      -map 0:v -c copy -f rtsp -rtsp_transport tcp rtsp://localhost:8554/mute/main
     runOnInitRestart: yes
 
   # cam1/sub again, behind a login.
