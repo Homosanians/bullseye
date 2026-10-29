@@ -91,7 +91,8 @@ function region(): HTMLElement {
 const layer = () => region().firstElementChild as HTMLElement;
 const transform = () => layer().style.transform;
 const scaleOf = () => Number(/scale\(([\d.]+)\)/.exec(transform())?.[1] ?? 1);
-const levelOf = () => screen.getByRole('button', { name: 'Zoom' }).getAttribute('title');
+// The picture's zoom button, by its title (its level); a phone held upright also has the time scale's own zoom.
+const levelOf = () => screen.getByTitle(/^(Digital zoom|Zoom), /).getAttribute('title');
 
 const wheelIn = (clientX = 400, clientY = 225, deltaY = -500) => {
   fireEvent.wheel(region(), { deltaY, clientX, clientY });
@@ -566,12 +567,13 @@ function windowOf(width: number, height: number, coarse: boolean) {
   });
 }
 
-test('the zoom works in the stacked phone view, with the time scroller on its side', async () => {
+test('the zoom works on a phone held upright, with the time scroller standing under the picture', async () => {
   windowOf(390, 844, true);
   await renderZoom();
+  // No timeline lies on its side on a phone held upright.
   expect(screen.getByRole('slider', { name: 'Time on the scale' })).toHaveAttribute(
     'aria-orientation',
-    'horizontal',
+    'vertical',
   );
 
   wheelIn(500, 300);

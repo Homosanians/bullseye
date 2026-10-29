@@ -14,6 +14,7 @@ import { FetchBytesContext, LiveSocketContext } from '../video/context';
 import { fakeSockets, fakeSourceClass } from '../video/fakes';
 import { RecordingsUnavailable } from '../video/recordedPlayer';
 import { Live, liveHref } from './Live';
+import { RAMP_START } from './ptz/ptzHold';
 import { UNREACHABLE_LABEL } from './ptz/ptzText';
 import { BUSY_NOTICE } from './ptz/usePtz';
 
@@ -53,6 +54,11 @@ afterEach(() => {
 
 vi.setConfig({ testTimeout: 15_000 });
 const LATE = { timeout: 5000 };
+
+// A button or a key starts slow (`RAMP_START` of its speed): a tap is a small step.
+function startsAt(value: number | undefined, speed: number): boolean {
+  return value !== undefined && Math.abs(value - speed * RAMP_START) < 1e-9;
+}
 
 interface Rendered {
   client: ApiClient;
@@ -199,9 +205,10 @@ test('a tap on a button is one move, sent as the button goes down, and one Stop:
   const up = dirButton('Move up');
 
   fireEvent.pointerDown(up, { pointerId: 1, button: 0 });
-  // At once, not on the release nor after a wait to tell a tap from a hold.
+  // At once, not on the release nor after a wait to tell a tap from a hold; a button starts slow, so a tap is a small step.
   expect(move).toHaveBeenCalledTimes(1);
-  expect(move.mock.calls[0]?.[1]).toMatchObject({ pan: 0, tilt: 0.5, zoom: 0 });
+  expect(move.mock.calls[0]?.[1]).toMatchObject({ pan: 0, zoom: 0 });
+  expect(move.mock.calls[0]?.[1].tilt).toBeCloseTo(0.5 * RAMP_START);
   fireEvent.pointerUp(up, { pointerId: 1 });
 
   // A press shorter than the shortest move still makes it: the Stop follows it, as a let-go.
@@ -223,10 +230,12 @@ test('a press held moves the camera at the speed set for it, and letting go send
 
   fireEvent.pointerDown(left, { pointerId: 1, button: 0 });
   expect(move).toHaveBeenCalledTimes(1);
-  expect(move.mock.calls[0]?.[1]).toMatchObject({ pan: -0.8, tilt: 0, zoom: 0, timeoutMs: 1000 });
-  // Held: the move is resent, and no Stop comes before the release.
+  // It starts slow, at a share of the speed set.
+  expect(move.mock.calls[0]?.[1]).toMatchObject({ tilt: 0, zoom: 0, timeoutMs: 1000 });
+  expect(move.mock.calls[0]?.[1].pan).toBeCloseTo(-0.8 * RAMP_START);
+  // Held: the move is resent at the speed set, and no Stop comes before the release.
   await waitFor(() => {
-    expect(move.mock.calls.length).toBeGreaterThan(1);
+    expect(move.mock.calls.slice(1).some((call) => call[1].pan === -0.8)).toBe(true);
   }, LATE);
   expect(stop).not.toHaveBeenCalled();
   fireEvent.pointerUp(left, { pointerId: 1 });
@@ -337,7 +346,9 @@ test('the arrow keys press the buttons while the pad has the focus, and plus and
   });
 
   await user.keyboard('{ArrowRight>}');
-  expect(move.mock.calls.some((call) => call[1].pan === 0.5 && call[1].tilt === 0)).toBe(true);
+  expect(move.mock.calls.some((call) => startsAt(call[1].pan, 0.5) && call[1].tilt === 0)).toBe(
+    true,
+  );
   expect(stop).not.toHaveBeenCalled();
   await user.keyboard('{/ArrowRight}');
   // A press shorter than the shortest move still makes it: the Stop follows it.
@@ -346,7 +357,9 @@ test('the arrow keys press the buttons while the pad has the focus, and plus and
   }, LATE);
 
   await user.keyboard('{ArrowUp>}');
-  expect(move.mock.calls.some((call) => call[1].tilt === 0.5 && call[1].pan === 0)).toBe(true);
+  expect(move.mock.calls.some((call) => startsAt(call[1].tilt, 0.5) && call[1].pan === 0)).toBe(
+    true,
+  );
   await user.keyboard('{/ArrowUp}');
   await waitFor(() => {
     expect(stop).toHaveBeenCalledTimes(2);
@@ -354,14 +367,14 @@ test('the arrow keys press the buttons while the pad has the focus, and plus and
 
   await user.keyboard('{+}');
   await waitFor(() => {
-    expect(move.mock.calls.some((call) => call[1].zoom === 0.5)).toBe(true);
+    expect(move.mock.calls.some((call) => startsAt(call[1].zoom, 0.5))).toBe(true);
   }, LATE);
   await waitFor(() => {
     expect(stop).toHaveBeenCalledTimes(3);
   }, LATE);
   await user.keyboard('{-}');
   await waitFor(() => {
-    expect(move.mock.calls.some((call) => call[1].zoom === -0.5)).toBe(true);
+    expect(move.mock.calls.some((call) => startsAt(call[1].zoom, -0.5))).toBe(true);
   }, LATE);
   await waitFor(() => {
     expect(stop).toHaveBeenCalledTimes(4);
@@ -383,7 +396,7 @@ test('the zoom buttons of the pad move the lens from the press to the release', 
   });
 
   fireEvent.pointerDown(zoomIn, { pointerId: 1, button: 0 });
-  expect(move.mock.calls.some((call) => call[1].zoom === 0.5)).toBe(true);
+  expect(move.mock.calls.some((call) => startsAt(call[1].zoom, 0.5))).toBe(true);
   fireEvent.pointerUp(zoomIn, { pointerId: 1 });
   await waitFor(() => {
     expect(stop).toHaveBeenCalledTimes(1);
