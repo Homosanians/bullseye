@@ -1462,3 +1462,20 @@ test('a refused Alert list is said under the event types and marks the Alert box
   );
   expect(alertRegion()).toBeEmptyDOMElement();
 });
+
+test('resetting a camera’s own longest event shows the global value in its own unit', async () => {
+  const user = userEvent.setup();
+  window.location.hash = '#/settings/cameras';
+  renderSettings();
+  const { panel, form } = await openCamera(user, 'Gate');
+
+  await type(user, form, 'Longest event', '2');
+  await user.click(within(panel).getByRole('button', { name: 'Save' }));
+  await within(panel).findByText(/Saved/);
+  await user.click(getResetButton(form, 'Longest event'));
+
+  expect(within(form).getByRole('spinbutton', { name: 'Longest event' })).toHaveValue(10);
+  expect(within(form).getByRole('combobox', { name: 'Longest event unit' })).toHaveTextContent(
+    'min',
+  );
+});

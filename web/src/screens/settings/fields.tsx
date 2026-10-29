@@ -466,13 +466,17 @@ export function DurationSetting({
   const [picked, setPicked] = useState<DurationUnit | null>(null);
   const stored = scope.stored(path);
   const edit = scope.draft[path];
-  // A reset or a revert drops the edit: the unit is the value's own again.
-  if (!edit && picked !== null) setPicked(null);
+  // Typing keeps the unit picked. A revert drops the edit, and a reset's edit carries the value
+  // it returns to (its text in seconds): either way the unit is the value's own again.
+  const typing = edit !== undefined && edit.inherit !== true;
+  if (!typing && picked !== null) setPicked(null);
   if (!stored) return null;
-  const seconds = typeof stored.value === 'number' ? stored.value : null;
+  const shown = edit?.inherit ? edit.wire : stored.value;
+  const seconds = typeof shown === 'number' ? shown : null;
   const unit =
-    (edit ? picked : null) ?? (seconds === null ? DURATION_UNITS[1] : durationUnitOf(seconds));
-  const text = edit?.text ?? (seconds === null ? '' : String(seconds / unit.seconds));
+    (typing ? picked : null) ?? (seconds === null ? DURATION_UNITS[1] : durationUnitOf(seconds));
+  const text =
+    (typing ? edit.text : undefined) ?? (seconds === null ? '' : String(seconds / unit.seconds));
   const set = (nextText: string, nextUnit: DurationUnit) => {
     setPicked(nextUnit);
     const value = parseNumber(nextText);

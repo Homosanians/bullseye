@@ -780,8 +780,8 @@ internal sealed class CameraEventLoop(
         }
 
         string words = CameraEventKinds.PlainWords(open.Kind);
-        int minutes = (int)Math.Round(limit.TotalMinutes);
-        ControlLog.CameraEventCapped(logger, camera.Id, words, minutes);
+        int seconds = (int)Math.Round(limit.TotalSeconds);
+        ControlLog.CameraEventCapped(logger, camera.Id, words, seconds);
         return true;
     }
 
