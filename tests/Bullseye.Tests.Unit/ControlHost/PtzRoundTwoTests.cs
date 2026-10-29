@@ -397,6 +397,40 @@ public class PtzRoundTwoTests(Xunit.Abstractions.ITestOutputHelper output)
     }
 
     [Fact]
+    public async Task A_generic_click_a_camera_takes_without_turning_says_so()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzIgnoresContinuous);
+        await PostAsync(rig, "self-test", new { consent = true });
+        // Its test could not see it move; it reports where it points, as the Dahua's test found.
+        PtzStore store = rig.Host.Services.GetRequiredService<PtzStore>();
+        store.SaveCapabilities("gate", store.Capabilities("gate")! with { CanReportPosition = true });
+        SetCamera(rig, "ptz.move_mode", "\"generic\"");
+
+        JsonElement centred = await PostAsync(rig, "center", new { x = 0.9, y = 0.5 });
+
+        Assert.Equal("pulse", centred.GetProperty("method").GetString());
+        Assert.False(centred.GetProperty("ok").GetBoolean());
+        Assert.Contains("did not turn", centred.GetProperty("note").GetString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_generic_click_a_camera_that_reports_its_position_turns_on_is_seen_to_turn()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzWholeSecondTimeouts);
+        await PostAsync(rig, "self-test", new { consent = true });
+        SetCamera(rig, "ptz.move_mode", "\"generic\"");
+
+        Task<JsonElement> centring = PostAsync(rig, "center", new { x = 0.9, y = 0.5 });
+        // The camera moves on the wall clock until the box's stop, which comes on the host's clock the test moves.
+        await Task.Delay(300);
+        rig.Host.Time.Advance(TimeSpan.FromSeconds(2));
+        JsonElement centred = await centring;
+
+        Assert.True(centred.GetProperty("ok").GetBoolean());
+        Assert.True(centred.GetProperty("verified").GetBoolean());
+    }
+
+    [Fact]
     public async Task A_tap_moves_a_camera_that_takes_only_whole_seconds_with_a_whole_second_timeout()
     {
         await using Rig rig = await RigAsync(SimulatedCamera.PtzWholeSecondTimeouts);

@@ -15,6 +15,9 @@ public sealed record SimulatedPtz
     /// <summary>True: a ContinuousMove whose Timeout is not a whole number of seconds is refused, as a tested camera seems to do.</summary>
     public bool WholeSecondTimeoutsOnly { get; init; }
 
+    /// <summary>True: a ContinuousMove is answered as taken and does nothing, as a tested camera does with a generic click-to-move pulse.</summary>
+    public bool IgnoresContinuousMoves { get; init; }
+
     /// <summary>True: a camera with fixed slots. A name given to SetPreset is dropped and the slot is listed as <c>Preset00N</c>.</summary>
     public bool DropsPresetNames { get; init; }
 

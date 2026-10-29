@@ -91,6 +91,11 @@ public sealed partial class OnvifResponder
                         return Fault("ter:InvalidArgVal", "The timeout must be whole seconds");
                     }
 
+                    if (behaviour.IgnoresContinuousMoves)
+                    {
+                        return Ok("<tptz:ContinuousMoveResponse/>");
+                    }
+
                     (double vx, double vy) = PanTiltOf(velocity, behaviour);
                     state.MoveContinuous(new SimulatedPosition(vx, vy, Axis(velocity, "Zoom", "x")), timeout);
                     return Ok("<tptz:ContinuousMoveResponse/>");
