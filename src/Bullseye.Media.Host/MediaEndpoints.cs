@@ -54,6 +54,7 @@ public static class MediaEndpoints
         app.MapGet("/preview/{camera}/{stream}", context => LiveAsync(context, preview: true));
         app.MapGet("/recordings/{camera}/{stream}/{startMs}", RecordingAsync);
         StillEndpoint.Map(app);
+        AudioEndpoints.Map(app);
     }
 
     private static async Task LiveAsync(HttpContext context, bool preview)
@@ -150,13 +151,13 @@ public static class MediaEndpoints
         return subscription is null ? (null, "no keyframe to start from yet, or every place is taken") : (subscription, null);
     }
 
-    /// <summary>Closes with 4004 and waits a little for the answer. A viewer that has gone already is let be.</summary>
-    private static async Task TurnAwayAsync(WebSocket socket)
+    /// <summary>Closes with <paramref name="code"/> (4004 unless told otherwise) and waits a little for the answer. A viewer that has gone already is let be.</summary>
+    internal static async Task TurnAwayAsync(WebSocket socket, int code = LiveSession.CloseNoStream)
     {
         using var timeout = new CancellationTokenSource(CloseTimeout);
         try
         {
-            await socket.CloseAsync((WebSocketCloseStatus)LiveSession.CloseNoStream, statusDescription: null, timeout.Token).ConfigureAwait(false);
+            await socket.CloseAsync((WebSocketCloseStatus)code, statusDescription: null, timeout.Token).ConfigureAwait(false);
         }
         catch (Exception error) when (error is OperationCanceledException or WebSocketException or IOException or ObjectDisposedException)
         {
@@ -358,7 +359,7 @@ public static class MediaEndpoints
         return (from, to);
     }
 
-    private static bool TryRole(string name, out StreamRole role)
+    internal static bool TryRole(string name, out StreamRole role)
     {
         role = name == "sub" ? StreamRole.Sub : StreamRole.Main;
         return name is "main" or "sub";
@@ -405,7 +406,7 @@ public sealed class VideoMetrics
     {
         ArgumentNullException.ThrowIfNull(meter);
         _stills = meter.CreateCounter<long>("bullseye.search.stills.core_responses", unit: "{response}", description: "Answers to requests for the bytes of a still that carried a good ticket, by status.");
-        _live = meter.CreateCounter<long>("bullseye.video.live.sessions", unit: "{session}", description: "Live viewers that ended or were turned away, by kind (camera or preview) and close code (4004: turned away).");
+        _live = meter.CreateCounter<long>("bullseye.video.live.sessions", unit: "{session}", description: "Live viewers that ended or were turned away, by kind (camera, preview or audio) and close code (4004: turned away; 4005: an audio codec not served).");
         _files = meter.CreateCounter<long>("bullseye.video.recordings.responses", unit: "{response}", description: "Answers to requests for segment files that carried a good ticket, by status.");
     }
 

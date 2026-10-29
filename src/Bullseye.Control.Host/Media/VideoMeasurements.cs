@@ -4,7 +4,7 @@ namespace Bullseye.Control.Host.Media;
 
 /// <summary>
 /// The video relay's instruments on the process's <c>Bullseye.Control</c> meter. Tags are the
-/// kind (<c>live</c>, <c>preview</c>, <c>recording</c>), the stream, a camera id for live and
+/// kind (<c>live</c>, <c>preview</c>, <c>audio</c>, <c>recording</c>), the stream, a camera id for live and
 /// recordings (a preview's id is not a camera's, so previews carry none), and fixed reasons;
 /// never an address, a user or anything the browser sent.
 /// </summary>

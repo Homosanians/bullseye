@@ -328,7 +328,7 @@ public static class LiveSession
         return -1;
     }
 
-    private static async Task SendAsync(WebSocket socket, IReadOnlyList<LiveMessage> messages, TimeSpan sendLimit, CancellationToken leaving)
+    internal static async Task SendAsync(WebSocket socket, IReadOnlyList<LiveMessage> messages, TimeSpan sendLimit, CancellationToken leaving)
     {
         foreach (LiveMessage message in messages)
         {
@@ -347,7 +347,7 @@ public static class LiveSession
     /// The viewer sends nothing but its close. Reading is the only way to learn of it, and of a
     /// connection that broke. Whatever else the viewer sends is read and dropped. Never throws.
     /// </summary>
-    private static async Task WatchForCloseAsync(WebSocket socket, CancellationTokenSource leaving, CancellationToken watching)
+    internal static async Task WatchForCloseAsync(WebSocket socket, CancellationTokenSource leaving, CancellationToken watching)
     {
         byte[] buffer = new byte[256];
         try
@@ -375,7 +375,7 @@ public static class LiveSession
     /// Says the close with its code and waits a little for the viewer's answer, which the watcher
     /// reads. A socket that is no longer open is left as it is.
     /// </summary>
-    private static async Task CloseAsync(WebSocket socket, WebSocketCloseStatus code, Task viewerLeft)
+    internal static async Task CloseAsync(WebSocket socket, WebSocketCloseStatus code, Task viewerLeft)
     {
         if (socket.State is not (WebSocketState.Open or WebSocketState.CloseReceived))
         {

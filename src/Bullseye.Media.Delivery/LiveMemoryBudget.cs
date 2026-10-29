@@ -127,4 +127,26 @@ public sealed class LiveMemoryBudget
     }
 
     internal void Release(long bytes) => Interlocked.Add(ref _used, -bytes);
+
+    /// <summary>
+    /// Charges <paramref name="bytes"/> an audio hub holds (Phase 1e, D10) when they fit, and ends nobody when they do not:
+    /// audio gives way to live video, so the hub keeps less audio instead. Not counted in <see cref="Refusals"/>, which is
+    /// the viewers'. Given back with <see cref="Release"/>.
+    /// </summary>
+    internal bool TryReserve(long bytes)
+    {
+        while (true)
+        {
+            long used = Interlocked.Read(ref _used);
+            if (used + bytes > TotalBytes)
+            {
+                return false;
+            }
+
+            if (Interlocked.CompareExchange(ref _used, used + bytes, used) == used)
+            {
+                return true;
+            }
+        }
+    }
 }

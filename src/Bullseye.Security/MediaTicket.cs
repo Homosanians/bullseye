@@ -21,6 +21,20 @@ public sealed record MediaTicket(string CameraId, string Stream, string Use, Dat
     /// spelled like a configured camera's id, so a ticket of this use never opens a camera, and a live ticket never a preview.
     /// </summary>
     public const string UsePreview = "preview";
+
+    /// <summary>The part of a route after the stream that serves the stream's audio (Phase 1e, D12).</summary>
+    public const string AudioRoute = "/audio";
+
+    /// <summary>
+    /// What a ticket for the audio of <paramref name="stream"/> names as its stream: the stream with the route's
+    /// <c>/audio</c> part (D12). The use stays the video's (<see cref="UseLive"/>, <see cref="UseRecordings"/>), and a
+    /// ticket for the picture opens no audio, nor one for the audio the picture.
+    /// </summary>
+    public static string AudioOf(string stream)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(stream);
+        return stream + AudioRoute;
+    }
 }
 
 /// <summary>
