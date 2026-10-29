@@ -129,3 +129,9 @@ test('the live audio url is a socket on this origin with the codec and the start
   expect(url.searchParams.get('codec')).toBe('aac');
   expect(url.searchParams.get('from')).toBe(String(START));
 });
+
+test('the live audio url without a start leaves the start to the player', () => {
+  const url = new URL(plain.liveAudioUrl('gate', 'main', 'pass'));
+  expect(url.searchParams.get('codec')).toBe('pass');
+  expect(url.searchParams.has('from')).toBe(false);
+});

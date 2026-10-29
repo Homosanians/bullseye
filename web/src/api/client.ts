@@ -343,8 +343,11 @@ export interface ApiClient {
     role: StreamRole,
     values: AudioEncoderValues,
   ): Promise<AudioEncoderApplied>;
-  /** The WebSocket address of a stream's live audio from `fromMs` (Unix ms); `codec` is `pass`, `opus`, `flac` or `aac`. */
-  liveAudioUrl(deviceId: string, role: StreamRole, codec: string, fromMs: number): string;
+  /**
+   * The WebSocket address of a stream's live audio from `fromMs` (Unix ms); `codec` is `pass`, `opus`,
+   * `flac` or `aac`. Without `fromMs` the address has no `from`: the live player adds its own.
+   */
+  liveAudioUrl(deviceId: string, role: StreamRole, codec: string, fromMs?: number): string;
   /**
    * D19: with no view, the address of today's recording (video only). `{ tracks: 'all', audio }` is the
    * both-tracks view: `audio` is `pass` or `<codec>@<rate>/<channels>`, and `after` (the last
@@ -1029,7 +1032,9 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
       );
     },
     liveAudioUrl(deviceId, role, codec, fromMs) {
-      const query = new URLSearchParams({ codec, from: String(fromMs) }).toString();
+      const query = new URLSearchParams(
+        fromMs === undefined ? { codec } : { codec, from: String(fromMs) },
+      ).toString();
       return socketUrl(
         `${baseUrl}/devices/${encodeURIComponent(deviceId)}/live/${role}/audio?${query}`,
       );
