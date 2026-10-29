@@ -93,31 +93,28 @@ public sealed class ProfileMObjects(ObjectStore objects, EventStore events, IEve
         try
         {
             // Oldest first, a slice at a time (the log lists newest first): an object is placed after those that came before it,
-            // so an end the bus lost closes an item before a later object would join it while it looked open.
+            // so an end the bus lost closes an item before a later object would join it while it looked open. Each kind of the source
+            // is read on its own, down events_by_type from the slice's end (ids begin with the start time), and stops at the first
+            // event older than the slice: no read walks the rest of the log. The last slice also takes an event a camera's clock put
+            // after now.
             DateTimeOffset now = time.GetUtcNow();
+            string[] kinds = [.. events.Kinds().Where(k => k.Source == CameraEventSources.ProfileM).Select(k => k.Kind).Distinct(StringComparer.Ordinal)];
             for (DateTimeOffset from = now - CatchUpWindow; from < now; from += CatchUpSlice)
             {
-                DateTimeOffset to = from + CatchUpSlice < now ? from + CatchUpSlice : now;
+                string? end = from + CatchUpSlice >= now ? null : EventIds.Prefix(from + CatchUpSlice);
                 var slice = new List<BoxEvent>();
-                string? below = null;
-                while (true)
+                foreach (string kind in kinds)
                 {
-                    IReadOnlyList<BoxEvent> page = events.List(new EventQuery(from, to, CameraEventSources.ProfileM, null, null, below, CatchUpPage));
-                    slice.AddRange(page);
-                    if (page.Count < CatchUpPage)
-                    {
-                        break;
-                    }
-
-                    below = page[^1].Id;
+                    ReadSlice(kind, from, end, slice);
                 }
 
-                for (int n = slice.Count - 1; n >= 0; n--)
+                slice.Sort((a, b) => string.CompareOrdinal(a.Id, b.Id));
+                foreach (BoxEvent e in slice)
                 {
                     read++;
                     lock (_gate)
                     {
-                        repaired += Apply(slice[n], live: false) ? 1 : 0;
+                        repaired += Apply(e, live: false) ? 1 : 0;
                     }
                 }
             }
@@ -156,6 +153,32 @@ public sealed class ProfileMObjects(ObjectStore objects, EventStore events, IEve
         catch (Exception error) when (error is SqliteException or IOException or InvalidOperationException)
         {
             ControlLog.ObjectsNotSwept(_logger, error.GetType().Name);
+        }
+    }
+
+    /// <summary>Adds the Profile M events of <paramref name="kind"/> that started at or after <paramref name="from"/> and have ids below <paramref name="end"/> (every one when null).</summary>
+    private void ReadSlice(string kind, DateTimeOffset from, string? end, List<BoxEvent> slice)
+    {
+        string? below = end;
+        while (true)
+        {
+            IReadOnlyList<BoxEvent> page = events.List(new EventQuery(null, null, CameraEventSources.ProfileM, kind, null, below, CatchUpPage));
+            foreach (BoxEvent e in page)
+            {
+                if (e.StartUtc < from)
+                {
+                    return;
+                }
+
+                slice.Add(e);
+            }
+
+            if (page.Count < CatchUpPage)
+            {
+                return;
+            }
+
+            below = page[^1].Id;
         }
     }
 
