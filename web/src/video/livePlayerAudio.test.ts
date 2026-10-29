@@ -460,11 +460,36 @@ test('a pair with sound is sent to the picture’s moment only once it has its m
   expect(tile.videos[1].seeks).toEqual([]);
 
   // The sound's init is in: the element has its metadata, and the hand-over goes on.
+  const socket = tile.audioSockets()[0];
+  if (!socket) throw new Error('no audio socket');
+  const sound = bufferOf(paired.source, 'audio');
+  socket.text({ type: 'audio-init', codec: 'mp4a.40.2' });
+  socket.binary([1]);
+  sound.finish([]);
   tile.videos[1].readyState = 1;
   tile.videos[1].emit('loadedmetadata');
   tile.feed(sub, 5, 255);
   tile.videos[0].present(9.6);
+  vi.advanceTimersByTime(200);
+  // Only once the sound has media at the picture's moment: before, Chrome drops the seek (the
+  // e2e again: `loadedmetadata` came between the sound's init and its first fragment).
+  expect(tile.videos[1].seeks).toEqual([]);
+
+  socket.binary([2]);
+  sound.finish([0, 1]);
+  tile.feed(sub, 2, 260);
+  tile.videos[0].present(9.64);
+  vi.advanceTimersByTime(200);
+  expect(tile.videos[1].seeks).toEqual([]);
+
+  socket.binary([3]);
+  sound.finish([0, 3]);
+  tile.feed(sub, 2, 262);
+  tile.videos[0].present(9.68);
+  vi.advanceTimersByTime(200);
   expect(tile.videos[1].seeks.length).toBeGreaterThan(0);
+  // Never past where both are buffered: Chrome would clamp it, and the frame lined up would not be the one shown.
+  expect(Math.max(...tile.videos[1].seeks)).toBeLessThanOrEqual(2);
 });
 
 test('the same sound set again, as a new object, opens no new pair', () => {

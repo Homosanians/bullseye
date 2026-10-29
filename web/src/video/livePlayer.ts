@@ -37,7 +37,7 @@ import { canPlay, mimeType } from './codecs';
 import { DeliveryLead } from './deliveryLead';
 import { HandOver, type FramedVideo, type TimeSegment } from './handOver';
 import { LiveStream, type LiveInit, type LiveState, type WebSocketLike } from './liveStream';
-import { LIVE_EDGE_SECONDS, MsePlayer, type MediaSourceClass } from './mse';
+import { LIVE_EDGE_SECONDS, MsePlayer, type MediaSourceClass, type TimeRangesLike } from './mse';
 import type { NetworkTally } from './statsProbe';
 
 /**
@@ -112,6 +112,24 @@ export interface LiveAudio {
   onFailed?: (failure: AudioFailure) => void;
   /** Whether this browser plays a type; the browser's own answer by default. For tests. */
   support?: (mime: string) => boolean;
+}
+
+/** Where both of two buffers hold media, as the element sees it; empty while either is. */
+function overlap(a: TimeRangesLike | null, b: TimeRangesLike | null): TimeRangesLike {
+  const spans: [number, number][] = [];
+  for (let i = 0; a !== null && b !== null && i < a.length; i++) {
+    for (let j = 0; j < b.length; j++) {
+      const start = Math.max(a.start(i), b.start(j));
+      const end = Math.min(a.end(i), b.end(j));
+      if (end > start) spans.push([start, end]);
+    }
+  }
+  spans.sort((x, y) => x[0] - y[0]);
+  return {
+    length: spans.length,
+    start: (index) => spans[index]?.[0] ?? 0,
+    end: (index) => spans[index]?.[1] ?? 0,
+  };
 }
 
 /** `url` with its `from`, in Unix milliseconds. */
@@ -648,6 +666,7 @@ export class LivePlayer {
     };
     const lineUp = (current: Attached) => {
       if (current.startMs === null || init.startMs === null) return;
+      const audio = attached.audio;
       // On the camera's clock where both know it and agree; on the server's otherwise.
       const offsets =
         current.cameraOffsetMs !== null &&
@@ -669,6 +688,8 @@ export class LivePlayer {
           startMs: init.startMs + (offsets[1] ?? 0),
           segments: attached.segments,
           offsetMs: offsets[1] ?? 0,
+          // With sound, only where both are buffered: the sound comes after the video's burst.
+          playable: audio === null ? undefined : () => overlap(player.buffered, audio.buffered),
         },
         committed: line === this.shown || this.committed,
         // A reconnect: the connection before it is over. A switch: the stream on screen plays on.
@@ -690,7 +711,10 @@ export class LivePlayer {
     };
     // With sound the element has its metadata only once the sound's init is in too, which comes
     // after the video has buffered; Chrome drops a seek of an element without metadata and says
-    // no `seeked`, and the hand-over would wait for ever. It starts once the element has it.
+    // no `seeked`, and the hand-over would wait for ever. It starts once the element has it, and
+    // sends it only where the sound is buffered too (`playable`): Chrome clamps a seek to that,
+    // and drops one while the sound has nothing yet (the init is in a moment before the first
+    // fragment, and `loadedmetadata` can come in between).
     if (attached.audio === null || video.readyState >= HAVE_METADATA) {
       lineUp(current);
     } else {
