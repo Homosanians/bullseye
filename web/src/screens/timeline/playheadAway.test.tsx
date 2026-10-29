@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createApiClient } from '../../api/client';
 import { ApiContext } from '../../api/context';
@@ -106,4 +106,53 @@ test('on a scale on its side the playhead lies right or left', async () => {
   const away = await screen.findByTestId('playhead-away');
   expect(away).toHaveAttribute('data-side', 'right');
   expect(away).toHaveAccessibleName(/, to the right\. Go to playhead$/);
+});
+
+test('the pill brings a live playhead back even when now ticks while the view glides to it', async () => {
+  // The glide as a person sees it (no reduced motion), its frames run by hand, and the page's
+  // clock that ticks now each second.
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+  vi.setSystemTime(NOW);
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: false,
+    media: query,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
+  let frames = new Map<number, FrameRequestCallback>();
+  let next = 1;
+  let clock = 0;
+  vi.stubGlobal('requestAnimationFrame', (work: FrameRequestCallback) => {
+    frames.set(next, work);
+    return next++;
+  });
+  vi.stubGlobal('cancelAnimationFrame', (handle: number) => {
+    frames.delete(handle);
+  });
+  vi.spyOn(performance, 'now').mockImplementation(() => clock);
+  /** Runs the frames asked for, `ms` later. */
+  const frame = (ms: number) => {
+    clock += ms;
+    const due = frames;
+    frames = new Map();
+    act(() => {
+      for (const work of due.values()) work(clock);
+    });
+  };
+
+  const scale = scroller();
+  fireEvent.wheel(scale, { deltaY: 1248 });
+  for (let step = 0; step < 10; step++) frame(50);
+  const away = await screen.findByTestId('playhead-away');
+  expect(away).toHaveAttribute('data-side', 'above');
+
+  fireEvent.click(away);
+  frame(100);
+  // Now ticks while the view is on its way to it.
+  act(() => {
+    vi.advanceTimersByTime(1000);
+  });
+  for (let step = 0; step < 10; step++) frame(50);
+  expect(pill()).toBeNull();
+  expect(screen.getByTestId('playhead')).toBeInTheDocument();
 });

@@ -100,18 +100,22 @@ internal sealed class ScriptedFeedServer : IAsyncDisposable
             }
             finally
             {
-                // The pump is not waited for: the client never ends its side, and the call's end stops the pump.
+                // The client never ends its side, so the pump is stopped here and waited for: a read still pending on the request
+                // stream when the handler returns can meet the next call on the same pooled stream ("Reading is already in progress").
+                call.StopReading();
+                await reading;
                 call.Closed.TrySetResult();
-                _ = reading;
+                call.Dispose();
             }
         }
     }
 }
 
 /// <summary>One feed call on the scripted server.</summary>
-internal sealed class ScriptedCall(IServerStreamWriter<Wire.FeedBatch> responses, ServerCallContext context)
+internal sealed class ScriptedCall(IServerStreamWriter<Wire.FeedBatch> responses, ServerCallContext context) : IDisposable
 {
     private readonly TaskCompletionSource _end = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly CancellationTokenSource _stopReading = new();
 
     /// <summary>The AI host's controls, as they come.</summary>
     public Channel<Wire.FeedControl> Controls { get; } = Channel.CreateUnbounded<Wire.FeedControl>();
@@ -149,16 +153,22 @@ internal sealed class ScriptedCall(IServerStreamWriter<Wire.FeedBatch> responses
         return added;
     }
 
+    /// <summary>Stops the pump's pending read.</summary>
+    internal void StopReading() => _stopReading.Cancel();
+
+    public void Dispose() => _stopReading.Dispose();
+
     internal async Task PumpAsync(IAsyncStreamReader<Wire.FeedControl> requests)
     {
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(context.CancellationToken, _stopReading.Token);
         try
         {
-            while (await requests.MoveNext(context.CancellationToken))
+            while (await requests.MoveNext(stop.Token))
             {
                 Controls.Writer.TryWrite(requests.Current);
             }
         }
-        catch (Exception error) when (error is OperationCanceledException or IOException or InvalidOperationException)
+        catch (Exception error) when (error is OperationCanceledException or IOException or InvalidOperationException or ObjectDisposedException)
         {
             // The call ended.
         }
