@@ -635,6 +635,69 @@ public sealed class FileSegmentStoreSafetyTests : IDisposable
     }
 
     [Fact]
+    public void An_hour_that_goes_between_making_it_and_checking_it_is_made_again_and_the_segment_begins()
+    {
+        // On Linux mkdir answers EEXIST for the hour, Delete's tidy removes it, and .NET, finding no directory when it
+        // checks, reports the hour as an existing file (errno 17).
+        var earlier = new SegmentId("gate", StreamRole.Sub, Id.StartUtc.AddMilliseconds(-1));
+        FileSegmentStore retention = StoreWith(earlier);
+        int answered = 0;
+        var store = new FileSegmentStore(Root)
+        {
+            MakingDirectory = directory =>
+            {
+                if (directory == HourDirectory && answered++ == 0)
+                {
+                    retention.Delete(earlier);
+                    throw ExistsAlready(directory);
+                }
+            },
+        };
+
+        using (ISegmentWriter writer = store.Begin(Id, Header))
+        {
+            writer.Append(new byte[] { 5 });
+            writer.Complete();
+        }
+
+        Assert.Equal(2, answered);
+        Assert.Equal([1, 2, 3, 4, 5], File.ReadAllBytes(SegmentFile));
+        Assert.Equal([new SegmentEntry(Id, Header.Length + 1)], store.List());
+    }
+
+    [Fact]
+    public void An_hour_that_keeps_going_as_it_is_made_fails_the_segment_without_leaving_a_file()
+    {
+        var store = new FileSegmentStore(Root)
+        {
+            MakingDirectory = directory => throw ExistsAlready(directory),
+        };
+
+        SegmentStoreException error = Assert.Throws<SegmentStoreException>(() => store.Begin(Id, Header));
+
+        Assert.Equal(SegmentStoreFailure.Io, error.Failure);
+        Assert.False(store.IsWriting(Id));
+        Assert.False(File.Exists(SegmentFile));
+        Assert.False(File.Exists(SegmentFile + FileSegmentStore.PartialSuffix));
+    }
+
+    [Fact]
+    public void A_file_where_the_hour_directory_belongs_fails_the_segment_and_stays_as_it_is()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(HourDirectory)!);
+        File.WriteAllBytes(HourDirectory, [42]);
+        var store = new FileSegmentStore(Root);
+
+        Assert.Throws<SegmentStoreException>(() => store.Begin(Id, Header));
+
+        Assert.False(store.IsWriting(Id));
+        Assert.Equal([42], File.ReadAllBytes(HourDirectory));
+        Assert.Empty(store.List());
+    }
+
+    private static IOException ExistsAlready(string path) => new($"The file '{path}' already exists.", 17);
+
+    [Fact]
     public void The_last_other_segment_of_the_hour_deleted_before_the_move_or_the_reopen_leaves_the_directories_for_the_new_one()
     {
         // Between closing the header and opening the file again the hour holds the partial file, then the final one,

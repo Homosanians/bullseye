@@ -77,6 +77,9 @@ public sealed class FileSegmentStore : ISegmentStore
     /// <summary>Test seam: called with a directory's path each time it is about to be read; what it throws counts as the read's error.</summary>
     internal Action<string>? ReadingDirectory { get; init; }
 
+    /// <summary>Test seam: called with the segment's directory each time it is about to be made; what it throws counts as the make's error.</summary>
+    internal Action<string>? MakingDirectory { get; init; }
+
     /// <summary>
     /// Segments (by relative name) that have a live writer: added by <see cref="Begin"/>, removed when the
     /// writer completes, fails or is disposed. A concurrent dictionary because streams begin and finish
@@ -132,7 +135,12 @@ public sealed class FileSegmentStore : ISegmentStore
                         throw new SegmentStoreException(SegmentStoreFailure.Refused, $"Beginning segment {name} refused: {reason}.");
                     }
 
-                    Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                    if (!MakeDirectory(Path.GetDirectoryName(path)!, last: attempt >= DirectoryRaceRetries))
+                    {
+                        BackOff(attempt);
+                        continue;
+                    }
+
                     if (File.Exists(path))
                     {
                         throw new SegmentStoreException(SegmentStoreFailure.Io, $"Beginning segment {name} failed (Io): the file exists already.");
@@ -488,6 +496,37 @@ public sealed class FileSegmentStore : ISegmentStore
         path = directory;
         return PathState.Missing;
     }
+
+    /// <summary>
+    /// Makes the segment's directories. False, to be tried again, when the directory was there as <c>mkdir</c> was
+    /// asked for it and gone a moment later: on Linux and macOS .NET then reports the directory as an existing file
+    /// (EEXIST, an <see cref="IOException"/> with the errno as its HResult), for it asks whether the name is a
+    /// directory only after <c>mkdir</c> answered, and <see cref="Delete"/> may remove the emptied hour in between.
+    /// Windows takes a directory that goes at that moment as made, and the file that follows answers "not found".
+    /// A file that really is in the way is still there when asked, and is thrown at once; so is every error on the
+    /// last attempt.
+    /// </summary>
+    private bool MakeDirectory(string directory, bool last)
+    {
+        try
+        {
+            MakingDirectory?.Invoke(directory);
+            Directory.CreateDirectory(directory);
+            return true;
+        }
+        catch (IOException error) when (!last && IsExistsAndGone(error, directory))
+        {
+            return false;
+        }
+    }
+
+    /// <summary>EEXIST (17 on Linux and macOS) for a name that is neither a directory nor a file once asked again.</summary>
+    /// <remarks>Windows reports its errors as HRESULTs (0x8007....), so a plain 17 is never one of its own.</remarks>
+    private static bool IsExistsAndGone(IOException error, string directory) =>
+        error.GetType() == typeof(IOException)
+        && error.HResult == 17
+        && !Directory.Exists(directory)
+        && !File.Exists(directory);
 
     /// <summary>Gives the thread that is removing a directory a moment: a yield first, a millisecond once that has not been enough.</summary>
     private static void BackOff(int attempt)
