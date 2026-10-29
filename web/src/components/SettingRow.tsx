@@ -89,6 +89,7 @@ function useWrapped(
   enabled: boolean,
 ): boolean {
   const [wrapped, setWrapped] = useState(false);
+  const remeasure = useRef<(() => void) | null>(null);
   useLayoutEffect(() => {
     const box = row.current;
     const head = label.current;
@@ -104,14 +105,23 @@ function useWrapped(
       setWrapped(next);
     };
     measure();
+    remeasure.current = measure;
     if (typeof ResizeObserver === 'undefined') return;
+    // The row's width, and the control's own size: stacked, the line is full width and does not
+    // change when what is in it shrinks, so its children are watched too.
     const observer = new ResizeObserver(measure);
     observer.observe(box);
     observer.observe(control);
+    for (const child of control.children) observer.observe(child);
     return () => {
+      remeasure.current = null;
       observer.disconnect();
     };
   }, [row, label, line, enabled]);
+  // A render can change the label or swap the control: measured again after each.
+  useLayoutEffect(() => {
+    remeasure.current?.();
+  });
   return enabled && wrapped;
 }
 
@@ -309,14 +319,15 @@ export function SettingGroup({
  */
 export function SettingSubheading({ children, info }: { children: string; info?: ReactNode }) {
   return (
-    <h3 className={styles.subheading}>
-      {children}
+    // The tip is beside the heading, not in it, so the heading's name stays its words.
+    <div className={styles.subheading} data-subheading="">
+      <h3 className={styles.subheadingTitle}>{children}</h3>
       {info !== undefined && (
         <InfoTip about={children} placement="bottom" align="start">
           {info}
         </InfoTip>
       )}
-    </h3>
+    </div>
   );
 }
 
