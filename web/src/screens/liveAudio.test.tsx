@@ -7,6 +7,7 @@ import { createMockControlPlane } from '../api/mock';
 import { FakeAudioSource } from '../audio/fakeAudioSource';
 import { resetVolumeForTests } from '../audio/volume';
 import { LiveSocketContext } from '../video/context';
+import { SWITCH_START_MS } from '../video/livePlayer';
 import { fakeSockets, initSegment, keyframe, type FakeSocket } from '../video/fakes';
 import { LiveTile, type TileStage } from './LiveTile';
 
@@ -116,6 +117,23 @@ test('turning sound on opens one audio socket and the picture never blanks', asy
     `${LIVE}/gate/live/main/audio?codec=pass&from=1008000`,
   ]);
   expect(screen.getByRole('button', { name: 'Turn sound off' })).toBeInTheDocument();
+});
+
+test('a hand-over to the sound that is only slow keeps the sound on', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const { videoSocket } = renderTile();
+  play(await videoSocket(`${LIVE}/gate/live/sub`), 1_000_000);
+  await userEvent.click(await screen.findByRole('button', { name: 'Turn sound on' }));
+  const paired = await videoSocket(`${LIVE}/gate/live/sub?keyframe=1`);
+
+  // The new pair says nothing for longer than a switch should take: the player calls it slow.
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(SWITCH_START_MS + 100);
+  });
+
+  expect(paired.closed).toBe(false);
+  expect(screen.getByRole('button', { name: 'Turn sound off' })).toBeInTheDocument();
+  vi.useRealTimers();
 });
 
 test('a tile that shows another camera is muted again', async () => {

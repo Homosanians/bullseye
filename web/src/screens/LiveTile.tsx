@@ -1059,6 +1059,8 @@ export function LiveTile({
       onSwitchFailed: (at, reason, detail) => {
         // A switch of stream is not asked while one for the sound is under way: this is its failure.
         if (soundSwitch.current !== null) {
+          // Slow is no failure: the hand-over goes on, and the picture on screen meanwhile.
+          if (reason === 'slow') return;
           // The new pair with the sound did not take over: the picture plays on as it was, muted.
           soundSwitch.current = null;
           feedFailed.current('socket');
