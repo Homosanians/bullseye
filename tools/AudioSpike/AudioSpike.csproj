@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <!-- Block 1e, Task 1: a throwaway spike. Its code is not reused; its findings are the 1e spike notes. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Bullseye.Tools.AudioSpike</RootNamespace>
+    <AssemblyName>audiospike</AssemblyName>
+    <!-- A spike: the style rules that ask for logging, localisation and sealed-ness of throwaway code are off. -->
+    <NoWarn>$(NoWarn);CA1303;CA1848;CA1849;CA2007;CA1305;CA1031;CA1307;CA1308;CA1812;CA1822;CA2000;CA1859;CA1861;CA1819;CA5394;CS8981;IDE0058</NoWarn>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Concentus" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Update="wwwroot\**" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="headless\**;*.sh;compose.yaml;Dockerfile" />
+  </ItemGroup>
+</Project>
