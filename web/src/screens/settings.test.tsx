@@ -1479,3 +1479,25 @@ test('resetting a camera’s own longest event shows the global value in its own
     'min',
   );
 });
+
+test('the longest event steps from 1 min down to 59 sec and from 59 sec up to 1 min', async () => {
+  const user = userEvent.setup();
+  renderSettings();
+  go('#/settings/recording');
+  const form = await recording();
+  await type(user, form, 'Longest event', '1');
+  const down = within(form).getByRole('button', { name: 'Decrease Longest event' });
+  expect(down).toBeEnabled();
+
+  await user.click(down);
+  expect(within(form).getByRole('spinbutton', { name: 'Longest event' })).toHaveValue(59);
+  expect(within(form).getByRole('combobox', { name: 'Longest event unit' })).toHaveTextContent(
+    'sec',
+  );
+
+  await user.click(within(form).getByRole('button', { name: 'Increase Longest event' }));
+  expect(within(form).getByRole('spinbutton', { name: 'Longest event' })).toHaveValue(1);
+  expect(within(form).getByRole('combobox', { name: 'Longest event unit' })).toHaveTextContent(
+    'min',
+  );
+});

@@ -14,13 +14,13 @@ import type {
 } from '../api/types';
 import { Button } from '../components/Button';
 import { Callout } from '../components/Callout';
-import { Card } from '../components/Card';
-import { InfoTip } from '../components/InfoTip';
 import { Modal } from '../components/Modal';
 import { NumberField } from '../components/NumberField';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { Select } from '../components/Select';
+import { CompactRows, SettingGroup, SettingNote, SettingRow } from '../components/SettingRow';
 import { Status } from '../components/Status';
+import { formatClock } from '../time/boxTime';
 import { canPlay, codecWords } from '../video/codecs';
 import { ErrorAlert } from './ErrorAlert';
 import { describeError } from './errors';
@@ -303,16 +303,46 @@ export interface Tuner {
   /** Sets the change and reads it back. The answer, or null when it did not go through (`failure` says why). */
   apply: () => Promise<EncoderApplied | null>;
   revert: () => void;
+  /** When the camera was last read (ms since the epoch), or null before the first reading. */
+  readAt: number | null;
+  /** Reads the camera again now, dropping the kept reading and any unapplied change. */
+  refresh: () => void;
 }
 
-/** One stream's encoder: read once, edited as a draft, applied and read back. */
+/**
+ * How long a stream's reading from the camera is used again (reading over ONVIF
+ * takes long). Kept in this tab only; Refresh reads it again at once.
+ */
+export const ENCODER_READ_FOR_MS = 10 * 60_000;
+
+interface Reading {
+  encoder: StreamEncoder;
+  at: number;
+}
+
+// One cache per API client, so a test's fresh client starts empty.
+const readings = new WeakMap<object, Map<string, Reading>>();
+
+function readingsOf(api: object): Map<string, Reading> {
+  let cache = readings.get(api);
+  if (!cache) {
+    cache = new Map();
+    readings.set(api, cache);
+  }
+  return cache;
+}
+
+/** One stream's encoder: read once (or taken from the last ten minutes' reading), edited as a draft, applied and read back. */
 export function useStreamEncoder(owner: EncoderOwner, role: StreamRole, enabled = true): Tuner {
   const api = useApi();
   const ownerKey = 'device' in owner ? `device:${owner.device}` : `adoption:${owner.adoption}`;
+  const cacheKey = `${ownerKey}:${role}`;
   const ownerRef = useRef(owner);
   useEffect(() => {
     ownerRef.current = owner;
   });
+  const [reads, setReads] = useState(0);
+  const [readAt, setReadAt] = useState<number | null>(null);
   const [load, setLoad] = useState<Load>({ status: 'loading' });
   const [base, setBase] = useState<EncoderValues>({});
   const [draft, setDraft] = useState<Draft>(toDraft({}));
@@ -325,13 +355,25 @@ export function useStreamEncoder(owner: EncoderOwner, role: StreamRole, enabled 
   useEffect(() => {
     if (!enabled) return;
     let current = true;
+    const cache = readingsOf(api);
+    const show = (reading: Reading) => {
+      const values = reading.encoder.current ?? {};
+      setBase(values);
+      setDraft(toDraft(values));
+      setReadAt(reading.at);
+      setLoad({ status: 'ready', encoder: reading.encoder });
+    };
+    const kept = cache.get(cacheKey);
+    if (kept && Date.now() - kept.at < ENCODER_READ_FOR_MS) {
+      show(kept);
+      return;
+    }
     api.getStreamEncoder(ownerRef.current, role).then(
       (encoder) => {
         if (!current) return;
-        const values = encoder.current ?? {};
-        setBase(values);
-        setDraft(toDraft(values));
-        setLoad({ status: 'ready', encoder });
+        const reading = { encoder, at: Date.now() };
+        cache.set(cacheKey, reading);
+        show(reading);
       },
       (error: unknown) => {
         if (!current) return;
@@ -349,7 +391,17 @@ export function useStreamEncoder(owner: EncoderOwner, role: StreamRole, enabled 
     return () => {
       current = false;
     };
-  }, [api, ownerKey, role, enabled]);
+  }, [api, cacheKey, role, enabled, reads]);
+
+  const refresh = useCallback(() => {
+    readingsOf(api).delete(cacheKey);
+    setLoad({ status: 'loading' });
+    setResult(null);
+    setFailure(null);
+    setAdjusted([]);
+    setServerProblems({});
+    setReads((count) => count + 1);
+  }, [api, cacheKey]);
 
   const encoder = load.status === 'ready' ? load.encoder : null;
   const codec = encoder ? codecOf(encoder, draft) : undefined;
@@ -392,6 +444,10 @@ export function useStreamEncoder(owner: EncoderOwner, role: StreamRole, enabled 
       };
       setBase(held);
       setDraft(toDraft(held));
+      // What the camera holds now is the reading kept for next time.
+      const kept = readingsOf(api).get(cacheKey);
+      if (kept)
+        readingsOf(api).set(cacheKey, { ...kept, encoder: { ...kept.encoder, current: held } });
       return answer;
     } catch (error) {
       const message = describeError(error);
@@ -408,7 +464,7 @@ export function useStreamEncoder(owner: EncoderOwner, role: StreamRole, enabled 
     } finally {
       setApplying(false);
     }
-  }, [api, role, change, base]);
+  }, [api, role, change, base, cacheKey]);
 
   const revert = useCallback(() => {
     setDraft(toDraft(base));
@@ -434,6 +490,8 @@ export function useStreamEncoder(owner: EncoderOwner, role: StreamRole, enabled 
     canApply: hasChange(change) && Object.keys(problems).length === 0 && !applying,
     apply,
     revert,
+    readAt,
+    refresh,
   };
 }
 
@@ -476,26 +534,26 @@ export function StreamTuneCard({ tuner, measured, buttons }: CardProps) {
   if (load.status === 'absent') return null;
   if (load.status === 'loading') {
     return (
-      <Card title={title}>
+      <SettingGroup title={title}>
         <Status>{`Reading the ${title.toLowerCase()} from the camera…`}</Status>
-      </Card>
+      </SettingGroup>
     );
   }
   if (load.status === 'failed') {
     return (
-      <Card title={title}>
+      <SettingGroup title={title}>
         <Callout tone="warning">{load.message}</Callout>
-      </Card>
+      </SettingGroup>
     );
   }
   const { encoder } = load;
   if (!encoder.adjustable) {
     return (
-      <Card title={title}>
+      <SettingGroup title={title}>
         <Callout tone="info">
           {encoder.notes[0] ?? 'This stream cannot be adjusted over ONVIF.'}
         </Callout>
-      </Card>
+      </SettingGroup>
     );
   }
 
@@ -549,33 +607,37 @@ export function StreamTuneCard({ tuner, measured, buttons }: CardProps) {
   const gov = numberOf(draft.govLength);
   const govFact =
     gov !== null && fps !== null && fps > 0
-      ? `A keyframe every ${String(seconds(gov, fps))} s at ${String(fps)} fps. A short interval (about 1 s) makes a tile start faster; a long one saves space.`
-      : 'A short interval (about 1 s) makes a tile start faster; a long one saves space.';
+      ? `A keyframe every ${String(seconds(gov, fps))} s at ${String(fps)} fps.`
+      : null;
   const measuredLine = measured ? measuredText(measured) : null;
   const fieldProblem = (field: Field) => serverProblems[field] ?? problems[field];
 
+  // A note under a control: what the camera holds instead (a warning), or a short fact.
+  const differ = (field: Field) =>
+    differs[field] ? <span className={styles.differs}>{differs[field]}</span> : undefined;
+  const sizeNote =
+    differs.size ??
+    (draft.size !== '' && sizes.length <= 1
+      ? `The camera lists no other sizes for ${codecLabel(draft.encoding || codec?.encoding || 'H264')}.`
+      : undefined);
+
   return (
-    <Card title={title}>
-      <div className={styles.card}>
-        {measuredLine && <p className={styles.measured}>Measured now: {measuredLine}.</p>}
-        {encoder.shared && (
-          <p className={styles.fact}>
-            {`This setting is shared with the ${tuner.role === 'main' ? 'sub' : 'main'} stream on this camera: a change here changes both.`}
-          </p>
-        )}
-        <div className={styles.fields}>
-          <div className={styles.field}>
-            <Select
-              label={`${title} codec`}
-              options={encodings}
-              value={draft.encoding}
-              onChange={(event) => {
-                tuner.switchCodec(event.target.value);
-              }}
-              invalid={Boolean(fieldProblem('encoding'))}
-            />
-            <p className={styles.fact}>{codecFact(draft.encoding || codec?.encoding || 'H264')}</p>
-            {differs.encoding && <p className={styles.differs}>{differs.encoding}</p>}
+    <SettingGroup title={title}>
+      {measuredLine && <SettingNote>Measured now: {measuredLine}.</SettingNote>}
+      {encoder.shared && (
+        <SettingNote>
+          {`This setting is shared with the ${tuner.role === 'main' ? 'sub' : 'main'} stream on this camera: a change here changes both.`}
+        </SettingNote>
+      )}
+      <SettingRow
+        label="Codec"
+        labelFor="group"
+        info="The codec is your choice. A browser that cannot play it gets the stream transcoded by the server, which costs processor time."
+        error={fieldProblem('encoding')}
+        note={
+          <>
+            <span>{codecFact(draft.encoding || codec?.encoding || 'H264')}</span>
+            {differ('encoding')}
             {tuner.adjusted.length > 0 && (
               <ul className={styles.notes} aria-label="Changed with the codec">
                 {tuner.adjusted.map((note) => (
@@ -583,176 +645,214 @@ export function StreamTuneCard({ tuner, measured, buttons }: CardProps) {
                 ))}
               </ul>
             )}
-          </div>
+          </>
+        }
+      >
+        <Select
+          label={`${title} codec`}
+          hideLabel
+          options={encodings}
+          value={draft.encoding}
+          onChange={(event) => {
+            tuner.switchCodec(event.target.value);
+          }}
+          invalid={Boolean(fieldProblem('encoding'))}
+        />
+      </SettingRow>
 
-          <div className={styles.field}>
-            <Select
-              label={`${title} resolution`}
-              options={sizes}
-              value={draft.size}
-              onChange={(event) => {
-                set('size', event.target.value);
-              }}
-              invalid={Boolean(fieldProblem('size'))}
-            />
-            {fieldProblem('size') && <p className={styles.error}>{fieldProblem('size')}</p>}
-            {draft.size !== '' && sizes.length <= 1 && (
-              <p className={styles.fact}>
-                {`The camera lists no other sizes for ${codecLabel(draft.encoding || codec?.encoding || 'H264')}.`}
-              </p>
-            )}
-            {differs.size && <p className={styles.differs}>{differs.size}</p>}
-          </div>
+      <SettingRow
+        label="Resolution"
+        labelFor="group"
+        error={fieldProblem('size')}
+        note={
+          sizeNote && <span className={differs.size ? styles.differs : undefined}>{sizeNote}</span>
+        }
+      >
+        <Select
+          label={`${title} resolution`}
+          hideLabel
+          options={sizes}
+          value={draft.size}
+          onChange={(event) => {
+            set('size', event.target.value);
+          }}
+          invalid={Boolean(fieldProblem('size'))}
+        />
+      </SettingRow>
 
-          <div className={styles.field}>
-            {rates ? (
-              <Select
-                label={`${title} frame rate`}
-                options={rates}
-                value={draft.frameRate}
-                onChange={(event) => {
-                  set('frameRate', event.target.value);
-                }}
-                invalid={Boolean(fieldProblem('frameRate'))}
-              />
-            ) : (
-              <NumberField
-                label={`${title} frame rate`}
-                unit="fps"
-                value={draft.frameRate}
-                min={codec?.frameRateRange?.min}
-                max={codec?.frameRateRange?.max}
-                step="any"
-                error={fieldProblem('frameRate')}
-                onChange={(value) => {
-                  set('frameRate', value);
-                }}
-              />
-            )}
-            {rates && fieldProblem('frameRate') && (
-              <p className={styles.error}>{fieldProblem('frameRate')}</p>
-            )}
-            {differs.frameRate && <p className={styles.differs}>{differs.frameRate}</p>}
-          </div>
+      <SettingRow
+        label="Frame rate"
+        labelFor="group"
+        error={fieldProblem('frameRate')}
+        note={differ('frameRate')}
+      >
+        {rates ? (
+          <Select
+            label={`${title} frame rate`}
+            hideLabel
+            options={rates}
+            value={draft.frameRate}
+            onChange={(event) => {
+              set('frameRate', event.target.value);
+            }}
+            invalid={Boolean(fieldProblem('frameRate'))}
+          />
+        ) : (
+          <NumberField
+            label={`${title} frame rate`}
+            hideLabel
+            unit="fps"
+            value={draft.frameRate}
+            min={codec?.frameRateRange?.min}
+            max={codec?.frameRateRange?.max}
+            step="any"
+            invalid={Boolean(fieldProblem('frameRate'))}
+            onChange={(value) => {
+              set('frameRate', value);
+            }}
+          />
+        )}
+      </SettingRow>
 
-          <div className={styles.field}>
-            <NumberField
-              label={`${title} keyframe interval`}
-              unit="frames"
-              value={draft.govLength}
-              min={codec?.govLengthRange?.min}
-              max={codec?.govLengthRange?.max}
-              error={fieldProblem('govLength')}
-              onChange={(value) => {
-                set('govLength', value);
-              }}
-            />
-            <p className={styles.fact}>
-              {govFact}{' '}
-              <InfoTip about="the keyframe interval">
-                The keyframe interval (GOP) is the number of frames between full pictures. Playback
-                can only start at one, and the server can only cut footage at one.
-              </InfoTip>
-            </p>
-            {differs.govLength && <p className={styles.differs}>{differs.govLength}</p>}
-          </div>
+      <SettingRow
+        label="Keyframe interval"
+        labelFor="group"
+        info="The keyframe interval (GOP) is the number of frames between full pictures. Playback can only start at one, and the server can only cut footage at one. A short interval (about 1 s) makes a tile start faster; a long one saves space."
+        error={fieldProblem('govLength')}
+        note={
+          <>
+            {govFact && <span>{govFact}</span>}
+            {differ('govLength')}
+          </>
+        }
+      >
+        <NumberField
+          label={`${title} keyframe interval`}
+          hideLabel
+          unit="frames"
+          value={draft.govLength}
+          min={codec?.govLengthRange?.min}
+          max={codec?.govLengthRange?.max}
+          invalid={Boolean(fieldProblem('govLength'))}
+          onChange={(value) => {
+            set('govLength', value);
+          }}
+        />
+      </SettingRow>
 
-          <div className={styles.field}>
-            <NumberField
-              label={`${title} bitrate`}
-              unit="kbit/s"
-              value={draft.bitrateKbps}
-              min={codec?.bitrateRangeKbps?.min}
-              max={codec?.bitrateRangeKbps?.max}
-              error={fieldProblem('bitrateKbps')}
-              onChange={(value) => {
-                set('bitrateKbps', value);
-              }}
-            />
-            {differs.bitrateKbps && <p className={styles.differs}>{differs.bitrateKbps}</p>}
-          </div>
+      <SettingRow
+        label="Bitrate"
+        labelFor="group"
+        error={fieldProblem('bitrateKbps')}
+        note={differ('bitrateKbps')}
+      >
+        <NumberField
+          label={`${title} bitrate`}
+          hideLabel
+          unit="kbit/s"
+          value={draft.bitrateKbps}
+          min={codec?.bitrateRangeKbps?.min}
+          max={codec?.bitrateRangeKbps?.max}
+          invalid={Boolean(fieldProblem('bitrateKbps'))}
+          onChange={(value) => {
+            set('bitrateKbps', value);
+          }}
+        />
+      </SettingRow>
 
-          {modes.length > 1 && (
-            <div className={styles.field}>
-              <span className={styles.fieldLabel}>Rate control</span>
-              <SegmentedControl
-                label={`${title} rate control`}
-                value={(draft.rateControl || modes[0]) as RateControl}
-                options={modes.map((mode) => ({ value: mode, label: mode.toUpperCase() }))}
-                onChange={(value) => {
-                  set('rateControl', value);
-                }}
-              />
-              {differs.rateControl && <p className={styles.differs}>{differs.rateControl}</p>}
-            </div>
-          )}
+      {modes.length > 1 && (
+        <SettingRow
+          label="Rate control"
+          labelFor="group"
+          info="VBR lets the bitrate follow the scene and keeps the quality even; CBR holds the bitrate steady."
+          note={differ('rateControl')}
+        >
+          <SegmentedControl
+            label={`${title} rate control`}
+            variant="track"
+            value={(draft.rateControl || modes[0]) as RateControl}
+            options={modes.map((mode) => ({ value: mode, label: mode.toUpperCase() }))}
+            onChange={(value) => {
+              set('rateControl', value);
+            }}
+          />
+        </SettingRow>
+      )}
 
-          {codec?.qualityRange && draft.quality !== '' && (
-            <div className={styles.field}>
-              <NumberField
-                label={`${title} quality`}
-                value={draft.quality}
-                min={codec.qualityRange.min}
-                max={codec.qualityRange.max}
-                step="any"
-                error={fieldProblem('quality')}
-                onChange={(value) => {
-                  set('quality', value);
-                }}
-              />
-              {differs.quality && <p className={styles.differs}>{differs.quality}</p>}
-            </div>
-          )}
+      {codec?.qualityRange && draft.quality !== '' && (
+        <SettingRow
+          label="Quality"
+          labelFor="group"
+          error={fieldProblem('quality')}
+          note={differ('quality')}
+        >
+          <NumberField
+            label={`${title} quality`}
+            hideLabel
+            value={draft.quality}
+            min={codec.qualityRange.min}
+            max={codec.qualityRange.max}
+            step="any"
+            invalid={Boolean(fieldProblem('quality'))}
+            onChange={(value) => {
+              set('quality', value);
+            }}
+          />
+        </SettingRow>
+      )}
 
-          {profiles && (
-            <div className={styles.field}>
-              <Select
-                label={`${title} profile`}
-                options={profiles}
-                value={draft.profile}
-                onChange={(event) => {
-                  set('profile', event.target.value);
-                }}
-              />
-              {differs.profile && <p className={styles.differs}>{differs.profile}</p>}
-            </div>
-          )}
-        </div>
+      {profiles && (
+        <SettingRow label="Profile" labelFor="group" note={differ('profile')}>
+          <Select
+            label={`${title} profile`}
+            hideLabel
+            options={profiles}
+            value={draft.profile}
+            onChange={(event) => {
+              set('profile', event.target.value);
+            }}
+          />
+        </SettingRow>
+      )}
 
-        <dl className={styles.readOnly}>
-          <div className={styles.readOnlyRow}>
-            <dt>Smart codec (H.265+)</dt>
-            <dd>Not adjustable over ONVIF. It is set in the camera&apos;s own web page.</dd>
-          </div>
-        </dl>
-        {encoder.notes.length > 0 && (
-          <ul className={styles.notes}>
+      <SettingRow
+        label="Smart codec (H.265+)"
+        labelFor="group"
+        info={
+          <>
+            <span className={styles.tipLine}>
+              Not adjustable over ONVIF. It is set in the camera’s own web page.
+            </span>
             {encoder.notes.map((note) => (
-              <li key={note}>{note}</li>
+              <span key={note} className={styles.tipLine}>
+                {note}
+              </span>
             ))}
-          </ul>
-        )}
+          </>
+        }
+      >
+        <span className={styles.fixedValue}>Set on the camera</span>
+      </SettingRow>
 
-        <Status className={styles.message}>{appliedMessage(result)}</Status>
-        <ErrorAlert className={styles.error}>{tuner.failure}</ErrorAlert>
-        {buttons && (
-          <div className={styles.actions}>
-            <Button
-              variant="primary"
-              disabled={!tuner.canApply}
-              onClick={() => {
-                void tuner.apply();
-              }}
-            >
-              {tuner.applying ? 'Applying…' : 'Apply'}
-            </Button>
-            <Button disabled={!hasChange(tuner.change) || tuner.applying} onClick={tuner.revert}>
-              Revert
-            </Button>
-          </div>
-        )}
-      </div>
-    </Card>
+      <Status className={styles.message}>{appliedMessage(result)}</Status>
+      <ErrorAlert className={styles.error}>{tuner.failure}</ErrorAlert>
+      {buttons && (
+        <div className={styles.actions}>
+          <Button
+            variant="primary"
+            disabled={!tuner.canApply}
+            onClick={() => {
+              void tuner.apply();
+            }}
+          >
+            {tuner.applying ? 'Applying…' : 'Apply'}
+          </Button>
+          <Button disabled={!hasChange(tuner.change) || tuner.applying} onClick={tuner.revert}>
+            Revert
+          </Button>
+        </div>
+      )}
+    </SettingGroup>
   );
 }
 
@@ -825,17 +925,42 @@ export function StreamTunePanel({ owner, roles, measured }: StreamTunePanelProps
   const main = useStreamEncoder(owner, 'main');
   const sub = useStreamEncoder(owner, 'sub', roles.includes('sub'));
   const tuners = roles.includes('sub') ? [main, sub] : [main];
+  const loading = tuners.some((tuner) => tuner.load.status === 'loading');
+  const busy = tuners.some((tuner) => tuner.applying);
+  // The oldest reading shown: what Refresh brings up to date.
+  const times = tuners.map((tuner) => tuner.readAt).filter((at): at is number => at !== null);
+  const readAt = times.length > 0 ? Math.min(...times) : null;
   return (
-    <div className={styles.cards}>
-      {tuners.map((tuner) => (
-        <StreamTuneCard
-          key={tuner.role}
-          tuner={tuner}
-          measured={measured?.find((stream) => stream.role === tuner.role)}
-          buttons
-        />
-      ))}
-    </div>
+    <CompactRows value>
+      <div className={styles.cards}>
+        <div className={styles.readLine}>
+          <SettingNote>
+            {loading
+              ? 'Reading the camera…'
+              : readAt === null
+                ? 'Not read from the camera.'
+                : `Read from the camera at ${formatClock(readAt)}.`}
+          </SettingNote>
+          <Button
+            variant="link"
+            disabled={loading || busy}
+            onClick={() => {
+              for (const tuner of tuners) tuner.refresh();
+            }}
+          >
+            Refresh
+          </Button>
+        </div>
+        {tuners.map((tuner) => (
+          <StreamTuneCard
+            key={tuner.role}
+            tuner={tuner}
+            measured={measured?.find((stream) => stream.role === tuner.role)}
+            buttons
+          />
+        ))}
+      </div>
+    </CompactRows>
   );
 }
 
@@ -883,11 +1008,13 @@ export function StreamTuneStep({ owner, roles, onSkip, onDone }: StreamTuneStepP
         These are the settings the camera offers for its streams. Change them here, or skip: they
         can be changed later in the camera&apos;s settings.
       </p>
-      <div className={styles.cards}>
-        {tuners.map((tuner) => (
-          <StreamTuneCard key={tuner.role} tuner={tuner} buttons={false} />
-        ))}
-      </div>
+      <CompactRows value>
+        <div className={styles.cards}>
+          {tuners.map((tuner) => (
+            <StreamTuneCard key={tuner.role} tuner={tuner} buttons={false} />
+          ))}
+        </div>
+      </CompactRows>
       <div className={styles.actions}>
         {applied ? (
           <Button variant="primary" onClick={onDone}>
