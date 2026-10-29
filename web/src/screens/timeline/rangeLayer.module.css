@@ -137,6 +137,14 @@
   right: calc(var(--space-1) + var(--scroller-events) + var(--space-0-5) + var(--space-1-5));
 }
 
+/*
+ * A phone held upright: the standing scale is as narrow as its labels (`--size-phone-scale`) and
+ * the grip's time has seconds, so the grip starts at the scale's edge and ends before the bar.
+ */
+[data-phone] .layer:not([data-horizontal]) .handle {
+  padding-left: 0;
+}
+
 .handle[data-edge='end'] {
   bottom: 0;
   align-items: flex-end;

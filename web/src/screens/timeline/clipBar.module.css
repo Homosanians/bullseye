@@ -113,6 +113,26 @@
     justify-content: space-between;
   }
 
+  /*
+   * The second row never wraps, so the bar keeps its height whatever the length says: at 360 px
+   * the three actions with a wide font took two lines, and a shorter length gave one back. The
+   * actions keep their words, a little closer; the length gives way, cut with an ellipsis.
+   */
+  .actions {
+    flex: none;
+    flex-wrap: nowrap;
+  }
+
+  .actions .action {
+    padding: 0 var(--space-3);
+  }
+
+  .length {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
   .note {
     left: var(--space-2);
     max-width: calc(100% - 2 * var(--space-2));

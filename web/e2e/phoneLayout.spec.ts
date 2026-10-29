@@ -312,6 +312,22 @@ for (const size of SIZES) {
       await expectNoSidewaysScroll(page, 'one camera, the speed menu');
     });
 
+    test('a tap on LQ in "⋯" chooses it and leaves the tray open', async ({ page }) => {
+      // A tap moves the focus late (with the compatibility mousedown, after the touch ends): the
+      // tray takes it, so it is not shut before the tap chooses (once it went to the grid).
+      await page.goto('./#/live/gate');
+      const more = page
+        .getByRole('toolbar', { name: 'Controls of Gate' })
+        .getByRole('button', { name: 'More controls' });
+      await more.tap();
+      await expect(more).toHaveAttribute('aria-expanded', 'true');
+      const low = page.getByRole('radio', { name: /^Low quality/ });
+      await expect(low).not.toBeChecked();
+      await page.locator('label', { has: low }).tap();
+      await expect(low).toBeChecked();
+      await expect(more).toHaveAttribute('aria-expanded', 'true');
+    });
+
     test('no label lies over the picture; live and not yet live, the name row says the state in words', async ({
       page,
     }) => {
@@ -322,7 +338,9 @@ for (const size of SIZES) {
       const picture = await box(page, 'figure[data-device="gate"] [role="group"][aria-label]');
       const caption = figure.locator('figcaption');
       await expect(caption).toHaveAttribute('data-words', '');
-      const words = caption.getByText('Connecting…');
+      // A browser with no H.265 (the CI's Chromium on Linux) says "Cannot play" for the gate's
+      // stream instead: also a state in words on the name row, laid out the same.
+      const words = caption.getByText(/^(Connecting…|Cannot play)$/);
       await expect(words).toBeVisible();
       const name = page.getByRole('heading', { level: 2, name: 'Gate' });
       const nameBox = await name.boundingBox();

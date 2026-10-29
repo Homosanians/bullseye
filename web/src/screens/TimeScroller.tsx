@@ -455,6 +455,11 @@ class Glide {
   startedAt = 0;
   /** The scale followed now when the glide began: it follows it again if it reaches now. */
   followsNow = false;
+  /**
+   * The target was now when it was set: reached, the scale follows now even if now has ticked on
+   * meanwhile (a glide of 240 ms crosses a tick of the 1 s clock a quarter of the time).
+   */
+  toNow = false;
   /** Cancels the next frame, while one is asked for. */
   stop: (() => void) | null = null;
 
@@ -1321,6 +1326,7 @@ export function TimeScroller({
       target,
       startedAt: frameClock(),
       followsNow,
+      toNow: followsNow && target >= latest.current.now,
     });
     glide.current = moving;
     if (moving.stop !== null) return;
@@ -1328,8 +1334,10 @@ export function TimeScroller({
       moving.set({ stop: null });
       if (glide.current !== moving) return;
       const top = easeLevel(moving.from, moving.target, frameClock() - moving.startedAt, duration);
-      settleTop(top, moving.followsNow);
-      if (top === moving.target) {
+      const reached = top === moving.target;
+      if (reached && moving.toNow) setTop(null);
+      else settleTop(top, moving.followsNow);
+      if (reached) {
         glide.current = null;
         return;
       }
