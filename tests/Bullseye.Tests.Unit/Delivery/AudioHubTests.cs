@@ -152,6 +152,50 @@ public class AudioHubTests
     }
 
     [Fact]
+    public void A_budget_full_of_audio_still_lets_a_video_viewer_in_without_ending_anyone()
+    {
+        var budget = new LiveMemoryBudget(2000);
+        AudioHub hub = Started(budget);
+        using AudioSubscription listener = hub.Subscribe(Start.ToUtc())!;
+        for (int i = 0; i < 20; i++)
+        {
+            hub.Publish(Frame(i));
+        }
+
+        Assert.Equal(budget.TotalBytes, budget.UsedBytes);
+        var video = new LiveHub(1024 * 1024, budget: budget);
+        video.BeginSession(VideoCodec.H264);
+        video.Publish(Recording.RecorderHarness.Key(0));
+        using LiveSubscription viewer = video.Subscribe()!;
+        for (int i = 1; i < 10; i++)
+        {
+            video.Publish(Recording.RecorderHarness.Delta(i * Recording.RecorderHarness.F));
+        }
+
+        Assert.Equal(LiveEnd.None, viewer.End);
+        Assert.Equal(0, budget.ViewersEnded);
+        Assert.Equal(0, video.SlowViewersEnded);
+        Assert.True(hub.GaveWay > 0);
+        Assert.Equal(LiveEnd.None, listener.End);
+        Assert.True(listener.Frames.TryRead(out _));
+    }
+
+    [Fact]
+    public void A_listener_that_left_is_not_counted_as_cut()
+    {
+        AudioHub hub = Started();
+        AudioSubscription leaving = hub.Subscribe(Start.ToUtc())!;
+        leaving.Dispose();
+        using AudioSubscription slow = hub.Subscribe(Start.ToUtc())!;
+        for (int i = 0; i < 40; i++)
+        {
+            hub.Publish(Frame(i));
+        }
+
+        Assert.Equal(1, hub.SlowListenersEnded);
+    }
+
+    [Fact]
     public void Audio_gives_way_when_the_budget_is_spent_and_ends_no_video_viewer()
     {
         var budget = new LiveMemoryBudget(1000);

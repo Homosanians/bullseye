@@ -68,9 +68,13 @@ public sealed class AudioSubscription : IDisposable
 
     public void Dispose() => _hub.Remove(this);
 
-    /// <summary>Called by the hub under its lock. False when the listener was cut for falling behind.</summary>
-    internal bool Offer(AudioUnit unit, long length, long maxBehind)
+    /// <summary>
+    /// Called by the hub under its lock. False when the listener is to leave the hub's list: it had ended already, or it
+    /// was cut now for falling behind, which <paramref name="cut"/> says.
+    /// </summary>
+    internal bool Offer(AudioUnit unit, long length, long maxBehind, out bool cut)
     {
+        cut = false;
         if (End != LiveEnd.None)
         {
             return false;
@@ -85,6 +89,7 @@ public sealed class AudioSubscription : IDisposable
         if (Interlocked.Read(ref _waitingTicks) + length > maxBehind)
         {
             Finish(LiveEnd.TooSlow);
+            cut = true;
             return false;
         }
 
@@ -116,7 +121,8 @@ public sealed class AudioSubscription : IDisposable
 /// </para>
 /// <para>
 /// Memory: the frames kept are charged to the <see cref="LiveMemoryBudget"/> every live viewer shares. Audio gives way: a
-/// frame that does not fit makes the hub keep less, never ends a video viewer. A listener's frames not taken are frames
+/// frame that does not fit makes the hub keep less, never ends a video viewer, and a video frame that does not fit has the
+/// hub give back all it keeps before any viewer is ended (<see cref="GiveBack"/>). A listener's frames not taken are frames
 /// the hub keeps too, as long as it is less than <see cref="MaxBehind"/> behind and the hub keeps 10 s.
 /// </para>
 /// </summary>
@@ -160,6 +166,7 @@ public sealed class AudioHub
     private long _overflows;
     private long _faults;
     private long _notKept;
+    private long _gaveWay;
 
     /// <param name="budget">The memory the live viewers of the process share; null for none beyond <paramref name="maxBytes"/>.</param>
     /// <param name="maxBytes">The most bytes of frames the hub keeps.</param>
@@ -171,6 +178,43 @@ public sealed class AudioHub
         _budget = budget;
         _maxBytes = maxBytes;
         _maxListeners = maxListeners;
+        budget?.Register(this);
+    }
+
+    /// <summary>How many times the hub gave back the audio it kept so that a video frame fitted the budget.</summary>
+    public long GaveWay => Interlocked.Read(ref _gaveWay);
+
+    /// <summary>
+    /// The budget has no room for a video frame: what the hub keeps is let go of (video always wins; the listeners that
+    /// run keep what they were given). Called from whichever thread charges video; never waits, so a hub whose lock is
+    /// held gives nothing this time. Returns the bytes given back.
+    /// </summary>
+    internal long GiveBack()
+    {
+        if (!_gate.TryEnter())
+        {
+            return 0;
+        }
+
+        long given;
+        try
+        {
+            given = _keptBytes;
+            Forget();
+        }
+        finally
+        {
+            _gate.Exit();
+        }
+
+        if (given > 0)
+        {
+            Interlocked.Increment(ref _gaveWay);
+        }
+
+        // What the receive thread brought meanwhile is not applied here, where it would take back the room just given: the
+        // next frame, or the next thread that takes the lock, applies it.
+        return given;
     }
 
     /// <summary>The audio format of the ingest session that runs; null when it has no audio, or none runs.</summary>
@@ -318,6 +362,7 @@ public sealed class AudioHub
             _closed = true;
             EndAll(LiveEnd.Closed);
             Forget();
+            _budget?.Unregister(this);
         }
         finally
         {
@@ -441,10 +486,13 @@ public sealed class AudioHub
         long length = (long)unit.Samples * MediaTime.ClockRate / format.SampleRate;
         for (int i = _listeners.Count - 1; i >= 0; i--)
         {
-            if (!_listeners[i].Offer(unit, length, MaxBehindTicks))
+            if (!_listeners[i].Offer(unit, length, MaxBehindTicks, out bool cut))
             {
                 _listeners.RemoveAt(i);
-                _slowListenersEnded++;
+                if (cut)
+                {
+                    _slowListenersEnded++;
+                }
             }
         }
     }

@@ -42,6 +42,30 @@ public class AudioSessionTests
     }
 
     [Fact]
+    public async Task A_burst_of_frames_that_comes_200_ms_late_is_passed_whole_with_no_silence_and_nothing_dropped()
+    {
+        AudioHub hub = Started([.. Enumerable.Range(0, 5).Select(i => Frame(i))]);
+        var time = new ManualTimeProvider(Start.ToUtc());
+        await using LiveViewer viewer = await LiveViewer.ConnectAsync();
+        Task<LiveSessionOutcome> session = Run(viewer, hub.Subscribe(Start.ToUtc())!, time);
+        await UntilHeardAsync(viewer, Start, Frame(4).Time);
+
+        // Nothing for 200 ms past when frame 5 was due (a jittery link, or several frames to a packet), then all at once.
+        await PassAsync(time, TimeSpan.FromMilliseconds(264));
+        for (int i = 5; i < 12; i++)
+        {
+            hub.Publish(Frame(i));
+        }
+
+        List<AudioUnit> units = await UntilHeardAsync(viewer, Start, Frame(11).Time, time);
+        hub.Close();
+        await session;
+
+        Assert.Equal(Enumerable.Range(0, 12).Select(i => Frame(i).Time), units.Take(12).Select(unit => unit.Time));
+        Assert.All(units.Take(12), unit => Assert.Equal(100, unit.Data.Length));
+    }
+
+    [Fact]
     public async Task Silence_covers_a_camera_whose_audio_stops_for_five_seconds_without_waiting_for_its_next_frame()
     {
         AudioHub hub = Started([.. Enumerable.Range(0, 5).Select(i => Frame(i))]);
@@ -53,12 +77,12 @@ public class AudioSessionTests
         // The camera sends nothing for 5 s; the session's clock goes on.
         await PassAsync(time, TimeSpan.FromSeconds(5));
         MediaTime now = Frame(4).Time.Add(TimeSpan.FromSeconds(5));
-        List<AudioUnit> units = await UntilHeardAsync(viewer, Start, new MediaTime(now.Ticks - (5 * AacFrameTicks)));
+        List<AudioUnit> units = await UntilHeardAsync(viewer, Start, new MediaTime(now.Ticks - (8 * AacFrameTicks)));
 
         AssertContinuous(units);
         byte[] silent = SilentFrames.AacLc(1).ToArray();
         Assert.All(units.Skip(5), unit => Assert.Equal(silent, unit.Data.ToArray()));
-        Assert.True(units.Count - 5 >= 70, $"{units.Count - 5} silent frames for 5 s");
+        Assert.True(units.Count - 5 >= 65, $"{units.Count - 5} silent frames for 5 s");
 
         // In the fragments' cadence, not at once: many fragments of silence.
         Assert.True(viewer.Fragments.Count > 20, $"{viewer.Fragments.Count} fragments");
@@ -66,7 +90,7 @@ public class AudioSessionTests
 
         // The camera comes back where its clock stands: frames inside the time already filled are dropped, the rest go
         // on after the silence with no overlap.
-        int back = (int)((now.Ticks - Start.Ticks) / AacFrameTicks) - 3;
+        int back = (int)((now.Ticks - Start.Ticks) / AacFrameTicks) - 8;
         for (int i = back; i < back + 10; i++)
         {
             hub.Publish(Frame(i, bytes: 99));
