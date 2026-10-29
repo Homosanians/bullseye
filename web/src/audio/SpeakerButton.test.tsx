@@ -1,0 +1,50 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { expect, test, vi } from 'vitest';
+import { SpeakerButton } from './SpeakerButton';
+
+test('the button says what a press does', async () => {
+  const user = userEvent.setup();
+  const onToggle = vi.fn();
+  const { rerender } = render(<SpeakerButton sound="muted" reason={null} onToggle={onToggle} />);
+  await user.click(screen.getByRole('button', { name: 'Turn sound on' }));
+  expect(onToggle).toHaveBeenCalledOnce();
+  rerender(<SpeakerButton sound="on" reason={null} onToggle={onToggle} size="bar" />);
+  expect(screen.getByRole('button', { name: 'Turn sound off' })).toBeEnabled();
+});
+
+test('unavailable sound is a disabled button that tells why', () => {
+  render(
+    <SpeakerButton
+      sound="unavailable"
+      reason="Sound unavailable in this browser"
+      onToggle={() => undefined}
+    />,
+  );
+  const button = screen.getByRole('button', { name: 'Turn sound on' });
+  expect(button).toBeDisabled();
+  expect(button).toHaveAccessibleDescription('Sound unavailable in this browser');
+  expect(button).toHaveAttribute('title', 'Sound unavailable in this browser');
+});
+
+test('a camera without sound has no button', () => {
+  const { container } = render(
+    <SpeakerButton sound="none" reason={null} onToggle={() => undefined} />,
+  );
+  expect(container).toBeEmptyDOMElement();
+});
+
+test('the button is at least 44 px on a phone', () => {
+  render(<SpeakerButton sound="muted" reason={null} onToggle={() => undefined} />);
+  expect(screen.getByRole('button')).toHaveClass('button');
+  // jsdom lays nothing out: a touch screen gives the button the touch size, in the style sheet.
+  const css = readFileSync(join(__dirname, 'SpeakerButton.module.css'), 'utf8');
+  expect(css).toMatch(
+    /@media \(pointer: coarse\) \{\s*\.button \{[^}]*width: var\(--size-touch\);[^}]*height: var\(--size-touch\);/,
+  );
+  const tokens = readFileSync(join(__dirname, '..', 'styles', 'tokens.css'), 'utf8');
+  const touch = /--size-touch:\s*(\d+)px/.exec(tokens)?.[1];
+  expect(Number(touch)).toBeGreaterThanOrEqual(44);
+});

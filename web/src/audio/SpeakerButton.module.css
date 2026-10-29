@@ -1,0 +1,48 @@
+/*
+ * The speaker button (Task 11). An icon button of the bar: a --size-control square, its
+ * --size-icon glyph centred. On a touch screen it is a --size-touch target, never under 44 px.
+ */
+.button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-control);
+  height: var(--size-control);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-on-inverse);
+  cursor: pointer;
+}
+
+/* Over the picture: on the tiles' translucent overlay, so it reads on any video. The tile places it. */
+.tile {
+  background: var(--color-thumb-overlay);
+}
+
+.button:hover:not(:disabled) {
+  background: var(--color-surface-inverse-soft);
+}
+
+.button[data-on] {
+  color: var(--color-accent);
+}
+
+.button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.button:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
+@media (pointer: coarse) {
+  .button {
+    width: var(--size-touch);
+    height: var(--size-touch);
+  }
+}
