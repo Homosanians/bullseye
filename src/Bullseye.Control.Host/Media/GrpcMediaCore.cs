@@ -171,7 +171,22 @@ public sealed class GrpcMediaCore : IMediaCore, IDisposable
         RequireId(camera, nameof(camera));
         RequireStream(stream);
         ArgumentNullException.ThrowIfNull(ticket);
-        return OpenSocketAsync("live", camera, stream, ticket, keyframeAsked ? "keyframe=asked" : null, cancellation);
+        return OpenSocketAsync("live", camera, stream, ticket, keyframeAsked ? "keyframe=asked" : null, string.Empty, cancellation);
+    }
+
+    public Task<WebSocket> OpenLiveAudioAsync(string camera, string stream, string codec, decimal fromMs, string ticket, CancellationToken cancellation)
+    {
+        RequireId(camera, nameof(camera));
+        RequireStream(stream);
+        ArgumentNullException.ThrowIfNull(ticket);
+        if (codec is not ("pass" or "opus" or "flac" or "aac"))
+        {
+            throw new ArgumentException("A listener's codec is pass, opus, flac or aac.", nameof(codec));
+        }
+
+        ArgumentOutOfRangeException.ThrowIfNegative(fromMs);
+        string query = string.Create(CultureInfo.InvariantCulture, $"codec={codec}&from={fromMs:0.###}");
+        return OpenSocketAsync("live", camera, stream, ticket, query, "/audio", cancellation);
     }
 
     public Task<WebSocket> OpenPreviewAsync(string previewId, string stream, string ticket, CancellationToken cancellation)
@@ -179,7 +194,7 @@ public sealed class GrpcMediaCore : IMediaCore, IDisposable
         RequireId(previewId, nameof(previewId));
         RequireStream(stream);
         ArgumentNullException.ThrowIfNull(ticket);
-        return OpenSocketAsync("preview", previewId, stream, ticket, query: null, cancellation);
+        return OpenSocketAsync("preview", previewId, stream, ticket, query: null, string.Empty, cancellation);
     }
 
     /// <remarks>
@@ -285,14 +300,14 @@ public sealed class GrpcMediaCore : IMediaCore, IDisposable
     /// and the same check of the server as the control calls. Nothing of the browser's request
     /// (its cookies, its <c>Origin</c>, any <c>X-Forwarded-*</c>) is in it: this request is made here.
     /// </summary>
-    private async Task<WebSocket> OpenSocketAsync(string route, string id, string stream, string ticket, string? query, CancellationToken cancellation)
+    private async Task<WebSocket> OpenSocketAsync(string route, string id, string stream, string ticket, string? query, string tail, CancellationToken cancellation)
     {
         var socket = new ClientWebSocket();
         socket.Options.HttpVersion = HttpVersion.Version11;
         socket.Options.HttpVersionPolicy = HttpVersionPolicy.RequestVersionExact;
         socket.Options.CollectHttpResponseDetails = true;
         socket.Options.SetRequestHeader("Authorization", "Bearer " + ticket);
-        var address = new UriBuilder(_address) { Scheme = "wss", Path = $"/{route}/{Uri.EscapeDataString(id)}/{Uri.EscapeDataString(stream)}", Query = query ?? string.Empty }.Uri;
+        var address = new UriBuilder(_address) { Scheme = "wss", Path = $"/{route}/{Uri.EscapeDataString(id)}/{Uri.EscapeDataString(stream)}{tail}", Query = query ?? string.Empty }.Uri;
         using var timeout = new CancellationTokenSource(CallTimeout, _time);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation, timeout.Token);
         try

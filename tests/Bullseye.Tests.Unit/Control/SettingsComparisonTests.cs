@@ -49,6 +49,7 @@ public class SettingsComparisonTests
         [SettingPaths.ThumbnailsFollowPlayback] = s => s with { ThumbnailsFollowPlayback = false },
         [SettingPaths.LiveFit] = s => s with { LiveFit = PictureFit.Cover },
         [SettingPaths.PtzReturnHomeAfter] = s => s with { PtzReturnHomeAfter = TimeSpan.FromSeconds(42) },
+        [SettingPaths.AutoAac] = s => s with { AutoAac = true },
         [SettingPaths.PtzSwapAxes] = s => s with { PtzSwapAxes = true },
         [SettingPaths.PtzInvertPan] = s => s with { PtzInvertPan = true },
         [SettingPaths.PtzInvertTilt] = s => s with { PtzInvertTilt = true },

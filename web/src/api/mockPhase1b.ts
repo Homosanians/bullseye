@@ -1499,6 +1499,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
           durationMs: MINUTE_MS,
           sizeBytes: 3_000_000,
           open: false,
+          audio: null,
         });
       }
       return ok(200, { items });

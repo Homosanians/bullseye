@@ -13,6 +13,7 @@ import { createMockPhase1b } from './mockPhase1b';
 import { createMockPhase1j } from './mockPhase1j';
 import { createMockPhase1c } from './mockPhase1c';
 import { createMockPhase1d } from './mockPhase1d';
+import { createMockPhase1e, segmentAudioOf } from './mockPhase1e';
 import { createMockPtz, type MockHolder, type PtzOutcome } from './mockPtz';
 import { allocateBudgets } from './retentionShare';
 import { createMockSettings, type MockSettingsAnswer } from './mockSettings';
@@ -694,6 +695,14 @@ export function createMockControlPlane(
     hasCamera: (cameraId) => findDevice(cameraId) !== undefined,
   });
 
+  /** The Phase 1e routes: what a camera's streams carry as audio, and the audio encoder. */
+  const phase1e = createMockPhase1e({
+    now,
+    hasCamera: (cameraId) => findDevice(cameraId) !== undefined,
+    mayWatch: (cameraId) => phase1b.mayWatch(cameraId),
+    mayEditDevice: (cameraId) => phase1b.mayEditDevice(cameraId),
+  });
+
   /** When each device just adopted was added: it stays connecting for CONNECTING_MS. */
   const connectingSince = new Map<string, number>();
   /** Device id to the id of the simulated camera it was adopted from. */
@@ -991,6 +1000,7 @@ export function createMockControlPlane(
     ...phase1j.handlers,
     ...phase1c.handlers,
     ...phase1d.handlers,
+    ...phase1e.handlers,
 
     'GET session': () => ok(200, session()),
 
@@ -1192,6 +1202,7 @@ export function createMockControlPlane(
             durationMs: Math.min(SEGMENT_MS, end - at),
             sizeBytes: role === 'main' ? 45_000_000 : 3_750_000,
             open,
+            audio: segmentAudioOf(id, at),
           });
         }
       }

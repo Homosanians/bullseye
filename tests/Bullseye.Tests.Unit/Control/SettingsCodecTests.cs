@@ -16,6 +16,7 @@ public class SettingsCodecTests
         [SettingPaths.Mode] = "\"never\"",
         [SettingPaths.Streams] = "\"main\"",
         [SettingPaths.Audio] = "true",
+        [SettingPaths.AutoAac] = "true",
         [SettingPaths.SegmentLength] = "30",
         [SettingPaths.PreRoll] = "5.5",
         [SettingPaths.PostRoll] = "10",

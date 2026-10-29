@@ -533,9 +533,9 @@ public sealed class ControlDatabaseTests : IDisposable
     }
 
     [Fact]
-    public void A_database_of_the_previous_version_gains_the_live_view_tables_and_keeps_everything_else()
+    public void A_database_of_version_6_gains_the_live_view_tables_and_keeps_everything_else()
     {
-        using (ControlDatabase old = ControlDatabase.Open(DatabasePath, [.. ControlDatabase.Migrations.Take(ControlDatabase.Migrations.Count - 1)]))
+        using (ControlDatabase old = ControlDatabase.Open(DatabasePath, [.. ControlDatabase.Migrations.Take(6)]))
         {
             Run(old, "INSERT INTO users (id, name, name_key, password_hash, role, created_ms) VALUES ('u1', 'Ann', 'ANN', 'x', 'Admin', 7);");
             Run(old, "INSERT INTO cameras (id, name, manufacturer, model, host, secret, created_ms) VALUES ('c1', 'Door', 'M', 'X', '192.0.2.1', x'00', 9);");
@@ -551,5 +551,24 @@ public sealed class ControlDatabaseTests : IDisposable
         Assert.Equal("Ann|Admin|7", Scalar(database, "SELECT name || '|' || role || '|' || created_ms FROM users WHERE id = 'u1';"));
         Assert.Equal("Door|192.0.2.1|9", Scalar(database, "SELECT name || '|' || host || '|' || created_ms FROM cameras WHERE id = 'c1';"));
         Assert.Equal("{}|5", Scalar(database, "SELECT json || '|' || updated_ms FROM settings WHERE scope = 'global';"));
+    }
+
+    [Fact]
+    public void A_database_of_version_7_gains_the_camera_audio_table_whose_rows_go_with_their_camera()
+    {
+        using (ControlDatabase old = ControlDatabase.Open(DatabasePath, [.. ControlDatabase.Migrations.Take(7)]))
+        {
+            Run(old, "INSERT INTO cameras (id, name, manufacturer, model, host, secret, created_ms) VALUES ('c1', 'Door', 'M', 'X', '192.0.2.1', x'00', 9);");
+            Assert.Equal("0", Scalar(old, "SELECT COUNT(*) FROM sqlite_master WHERE name = 'camera_audio';"));
+        }
+
+        using ControlDatabase database = ControlDatabase.Open(DatabasePath);
+        Run(database, "INSERT INTO camera_audio (camera_id, facts_json, read_ms) VALUES ('c1', '{}', 11);");
+
+        Assert.Equal("8", Scalar(database, "SELECT value FROM meta WHERE key = 'schema_version';"));
+        Assert.Equal("Door|9", Scalar(database, "SELECT name || '|' || created_ms FROM cameras WHERE id = 'c1';"));
+        Assert.Equal("{}|11", Scalar(database, "SELECT facts_json || '|' || read_ms FROM camera_audio WHERE camera_id = 'c1';"));
+        Run(database, "DELETE FROM cameras WHERE id = 'c1';");
+        Assert.Equal("0", Scalar(database, "SELECT COUNT(*) FROM camera_audio;"));
     }
 }

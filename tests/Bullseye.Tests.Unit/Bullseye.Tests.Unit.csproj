@@ -38,6 +38,7 @@
     <ProjectReference Include="..\..\src\Bullseye.Diagnostics\Bullseye.Diagnostics.csproj" />
     <ProjectReference Include="..\..\src\Bullseye.Control.Onvif\Bullseye.Control.Onvif.csproj" />
     <ProjectReference Include="..\..\tools\CameraProbe\CameraProbe.csproj" />
+    <ProjectReference Include="..\..\tools\AudioSpike\AudioSpike.csproj" />
     <!-- The spike's packages carry native libraries for every platform (640 MB); the test only reads the assembly. -->
     <ProjectReference Include="..\..\tools\AiSpike\AiSpike.csproj" ExcludeAssets="all" />
     <ProjectReference Include="..\..\src\Bullseye.Security\Bullseye.Security.csproj" />

@@ -32,6 +32,7 @@ const segment = (offsetSeconds: number, seconds = 60, open = false): RecordedSeg
   durationMs: seconds * SECOND,
   sizeBytes: 1000,
   open,
+  audio: null,
 });
 
 /**

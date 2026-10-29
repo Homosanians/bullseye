@@ -32,6 +32,7 @@ public sealed class LiveMemoryBudget
     public const long DefaultBytes = 256L * 1024 * 1024;
 
     private readonly ConcurrentDictionary<LiveSubscription, byte> _viewers = new();
+    private readonly ConcurrentDictionary<AudioHub, byte> _audio = new();
     private long _used;
     private long _refusals;
     private long _ended;
@@ -57,6 +58,10 @@ public sealed class LiveMemoryBudget
 
     internal void Unregister(LiveSubscription viewer) => _viewers.TryRemove(viewer, out _);
 
+    internal void Register(AudioHub hub) => _audio.TryAdd(hub, 0);
+
+    internal void Unregister(AudioHub hub) => _audio.TryRemove(hub, out _);
+
     /// <summary>
     /// Charges <paramref name="bytes"/> offered to <paramref name="viewer"/>. When they do not fit, the viewer that holds
     /// more than this one is ended and the bytes are charged all the same; false, and nothing charged, when none does.
@@ -64,6 +69,7 @@ public sealed class LiveMemoryBudget
     internal bool TryCharge(LiveSubscription viewer, long bytes)
     {
         bool refused = false;
+        bool audioAsked = false;
         while (true)
         {
             long used = Interlocked.Read(ref _used);
@@ -81,6 +87,16 @@ public sealed class LiveMemoryBudget
             {
                 refused = true;
                 Interlocked.Increment(ref _refusals);
+            }
+
+            // Video always wins: the audio the hubs keep for listeners to come is given back before any subscriber is ended.
+            if (!audioAsked)
+            {
+                audioAsked = true;
+                if (GiveBackAudio())
+                {
+                    continue;
+                }
             }
 
             // Subscribers are ended, the largest first, until the frame fits: each gives back what it held at once, and
@@ -127,4 +143,38 @@ public sealed class LiveMemoryBudget
     }
 
     internal void Release(long bytes) => Interlocked.Add(ref _used, -bytes);
+
+    /// <summary>Has every audio hub give back what it keeps; true when any gave back something.</summary>
+    private bool GiveBackAudio()
+    {
+        bool gave = false;
+        foreach (AudioHub hub in _audio.Keys)
+        {
+            gave |= hub.GiveBack() > 0;
+        }
+
+        return gave;
+    }
+
+    /// <summary>
+    /// Charges <paramref name="bytes"/> an audio hub holds (Phase 1e, D10) when they fit, and ends nobody when they do not:
+    /// audio gives way to live video, so the hub keeps less audio instead. Not counted in <see cref="Refusals"/>, which is
+    /// the viewers'. Given back with <see cref="Release"/>.
+    /// </summary>
+    internal bool TryReserve(long bytes)
+    {
+        while (true)
+        {
+            long used = Interlocked.Read(ref _used);
+            if (used + bytes > TotalBytes)
+            {
+                return false;
+            }
+
+            if (Interlocked.CompareExchange(ref _used, used + bytes, used) == used)
+            {
+                return true;
+            }
+        }
+    }
 }

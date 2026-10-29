@@ -119,6 +119,7 @@ public static class SettingsValidator
         check.Defined(SettingPaths.Streams, layer.Streams);
 
         check.Level(SettingCatalog.Audio, layer.Audio is not null);
+        check.Level(SettingCatalog.AutoAac, layer.AutoAac is not null);
 
         check.Level(SettingCatalog.SegmentLength, layer.SegmentLength is not null);
         check.Range(SettingPaths.SegmentLength, layer.SegmentLength, SettingLimits.MinSegmentLength, SettingLimits.MaxSegmentLength);

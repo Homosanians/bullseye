@@ -20,6 +20,7 @@ public static class SettingPaths
     public const string Mode = "recording.mode";
     public const string Streams = "recording.streams";
     public const string Audio = "recording.audio";
+    public const string AutoAac = "audio.auto_aac";
     public const string SegmentLength = "recording.segment_length";
     public const string PreRoll = "events.pre_roll";
     public const string PostRoll = "events.post_roll";
@@ -120,6 +121,9 @@ public static class SettingCatalog
 
     public static SettingInfo Audio { get; } = new(
         SettingPaths.Audio, GlobalAndCamera, "on/off", "Record audio.");
+
+    public static SettingInfo AutoAac { get; } = new(
+        SettingPaths.AutoAac, GlobalAndCamera, "on/off", "Switch a stream whose audio is on to AAC when the camera offers it, at adoption and at each refresh of its audio. It never turns audio on.");
 
     public static SettingInfo SegmentLength { get; } = new(
         SettingPaths.SegmentLength, GlobalOnly, "seconds", "Seconds per segment file.");
@@ -300,6 +304,7 @@ public static class SettingCatalog
         Mode,
         Streams,
         Audio,
+        AutoAac,
         SegmentLength,
         PreRoll,
         PostRoll,

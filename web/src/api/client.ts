@@ -32,6 +32,9 @@ import {
   isUserCreated,
   isUserSummary,
   withMe,
+  isAudioEncoder,
+  isAudioEncoderApplied,
+  isCameraAudio,
   isCoverage,
   isDevice,
   isDiscoveredCamera,
@@ -113,6 +116,10 @@ import type {
   ConfirmAdoptionRequest,
   ApiRoutes,
   AssignRolesRequest,
+  AudioEncoder,
+  AudioEncoderApplied,
+  AudioEncoderValues,
+  CameraAudio,
   Coverage,
   Credentials,
   Device,
@@ -322,6 +329,34 @@ export interface ApiClient {
   /** The address of one segment file, relative like every API path. `start` is the segment's start. */
   segmentUrl(deviceId: string, stream: StreamRole, start: string): string;
 
+  // ---------- Phase 1e: audio ----------
+
+  /** What a camera's streams carry as audio (`ViewLive`). */
+  getCameraAudio(deviceId: string): Promise<CameraAudio>;
+  /** Reads the camera's audio again (`EditCamera`). */
+  refreshCameraAudio(deviceId: string): Promise<CameraAudio>;
+  /** What a stream's audio encoder holds and offers, over ONVIF (`TuneStream`). */
+  getAudioEncoder(deviceId: string, role: StreamRole): Promise<AudioEncoder>;
+  /** Sets the audio encoder and reads it back; only the members that change are sent. */
+  putAudioEncoder(
+    deviceId: string,
+    role: StreamRole,
+    values: AudioEncoderValues,
+  ): Promise<AudioEncoderApplied>;
+  /** The WebSocket address of a stream's live audio from `fromMs` (Unix ms); `codec` is `pass`, `opus`, `flac` or `aac`. */
+  liveAudioUrl(deviceId: string, role: StreamRole, codec: string, fromMs: number): string;
+  /**
+   * D19: with no view, the address of today's recording (video only). `{ tracks: 'all', audio }` is the
+   * both-tracks view: `audio` is `pass` or `<codec>@<rate>/<channels>`, and `after` (the last
+   * fragment received) is carried only when given.
+   */
+  recordingUrl(
+    deviceId: string,
+    role: StreamRole,
+    startMs: number,
+    view?: { tracks: 'all'; audio: string; after?: number },
+  ): string;
+
   // ---------- Phase 1b ----------
 
   /** Changes the signed-in user's own password. */
@@ -485,6 +520,10 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'POST devices/{id}/certificate': isDevice,
   'GET devices/{id}/coverage': isCoverage,
   'GET devices/{id}/segments': isListOf(isRecordedSegment),
+  'GET devices/{id}/audio': isCameraAudio,
+  'POST devices/{id}/audio/refresh': isCameraAudio,
+  'GET devices/{id}/streams/{role}/audio-encoder': isAudioEncoder,
+  'PUT devices/{id}/streams/{role}/audio-encoder': isAudioEncoderApplied,
   'GET devices/{id}/footage/next': isListOf(isTimeRange),
   'GET devices/{id}/footage/previous': isListOf(isTimeRange),
   'GET devices/{id}/footage/extent': isFootageExtent,
@@ -705,6 +744,11 @@ function createCaller(
 }
 
 /** A segment's address, `start` as Unix milliseconds; a start that is no time is a programming error. */
+/** A segment answer from before Phase 1e Task 7 has no `audio` key: it reads as no audio. */
+function withAudio(segment: RecordedSegment): RecordedSegment {
+  return { ...segment, audio: segment.audio ?? null };
+}
+
 function segmentFile(start: string): string {
   const at = Date.parse(start);
   if (Number.isNaN(at)) throw new RangeError('A segment start must be an ISO 8601 time');
@@ -723,7 +767,8 @@ export function createShareClient(token: string, options: ApiClientOptions = {})
       return call('GET shared', null, undefined);
     },
     async listSharedSegments(clipId) {
-      return (await call('GET shared/clips/{clipId}/segments', clipId, undefined)).items;
+      const answer = await call('GET shared/clips/{clipId}/segments', clipId, undefined);
+      return answer.items.map(withAudio);
     },
     sharedSegmentUrl(clipId, start) {
       return `${baseUrl}/shared/clips/${encodeURIComponent(clipId)}/recordings/${segmentFile(start)}`;
@@ -784,7 +829,8 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
       return call('GET devices/{id}/footage/extent', deviceId, undefined);
     },
     async listSegments(deviceId, query) {
-      return (await call('GET devices/{id}/segments', deviceId, undefined, query)).items;
+      const answer = await call('GET devices/{id}/segments', deviceId, undefined, query);
+      return answer.items.map(withAudio);
     },
     async listDiscoveredCameras() {
       return (await call('GET discovery/cameras', null, undefined)).items;
@@ -957,6 +1003,47 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     segmentUrl(deviceId, stream, start) {
       return `${baseUrl}/devices/${encodeURIComponent(deviceId)}/recordings/${stream}/${segmentFile(start)}`;
+    },
+    getCameraAudio(deviceId) {
+      return call('GET devices/{id}/audio', deviceId, undefined);
+    },
+    refreshCameraAudio(deviceId) {
+      return call('POST devices/{id}/audio/refresh', deviceId, undefined);
+    },
+    getAudioEncoder(deviceId, role) {
+      return call(
+        'GET devices/{id}/streams/{role}/audio-encoder',
+        deviceId,
+        undefined,
+        undefined,
+        role,
+      );
+    },
+    putAudioEncoder(deviceId, role, values) {
+      return call(
+        'PUT devices/{id}/streams/{role}/audio-encoder',
+        deviceId,
+        values,
+        undefined,
+        role,
+      );
+    },
+    liveAudioUrl(deviceId, role, codec, fromMs) {
+      const query = new URLSearchParams({ codec, from: String(fromMs) }).toString();
+      return socketUrl(
+        `${baseUrl}/devices/${encodeURIComponent(deviceId)}/live/${role}/audio?${query}`,
+      );
+    },
+    recordingUrl(deviceId, role, startMs, view) {
+      // Without a view this is today's address, built by `segmentUrl` itself.
+      const plain = `${baseUrl}/devices/${encodeURIComponent(deviceId)}/recordings/${role}/${segmentFile(new Date(startMs).toISOString())}`;
+      if (view === undefined) return plain;
+      const query = new URLSearchParams({
+        tracks: view.tracks,
+        audio: view.audio,
+        ...(view.after === undefined ? {} : { after: String(view.after) }),
+      });
+      return `${plain}?${query.toString()}`;
     },
 
     changePassword(currentPassword, newPassword) {

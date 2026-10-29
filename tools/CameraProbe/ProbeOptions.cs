@@ -15,7 +15,7 @@ public sealed record ProbeOptions(
     IReadOnlyList<string> Addresses,
     string? Problem)
 {
-    public const string Usage = "usage: cameraprobe [events|encoders] [--verbose] [--show-hosts] [--debug-camera <index|host>] [address ...]";
+    public const string Usage = "usage: cameraprobe [events|encoders] [--audio] [--talk-read] [--verbose] [--show-hosts] [--debug-camera <index|host>] [address ...]";
 
     /// <summary>An IP address, a name with a dot, or a URL. A bare word is a mistyped mode, not a host.</summary>
     private static bool LooksLikeAddress(string argument) => argument.AsSpan().IndexOfAny('.', ':', '/') >= 0;
@@ -26,10 +26,22 @@ public sealed record ProbeOptions(
     /// </summary>
     public bool Events { get; init; }
 
+    /// <summary>
+    /// True for <c>--audio</c> (Phase 1e, V8): instead of watching streams, print each camera's ONVIF audio sources, audio encoder
+    /// configurations and options, audio outputs, and each stream's SDP audio lines. Encodings and counts only.
+    /// </summary>
+    public bool Audio { get; init; }
+
+    /// <summary>
+    /// True for <c>--talk-read</c> (Phase 1e, V10): instead of watching streams, read a Dahua camera's
+    /// <c>devAudioOutput.cgi?action=getCollect</c> and print the status code and the reply's numeric fields. Nothing is played.
+    /// </summary>
+    public bool TalkRead { get; init; }
+
     public static ProbeOptions Parse(IReadOnlyList<string> arguments)
     {
         ArgumentNullException.ThrowIfNull(arguments);
-        bool verbose = false, showHosts = false, help = false, encoders = false, events = false;
+        bool verbose = false, showHosts = false, help = false, encoders = false, events = false, audio = false, talkRead = false;
         var debugCameras = new List<string>();
         var addresses = new List<string>();
         string? problem = null;
@@ -47,6 +59,12 @@ public sealed record ProbeOptions(
                     break;
                 case "--show-hosts":
                     showHosts = true;
+                    break;
+                case "--audio":
+                    audio = true;
+                    break;
+                case "--talk-read":
+                    talkRead = true;
                     break;
                 case "encoders" when i == 0:
                     encoders = true;
@@ -79,6 +97,11 @@ public sealed record ProbeOptions(
             }
         }
 
-        return new ProbeOptions(verbose, showHosts, help, encoders, debugCameras, addresses, problem) { Events = events };
+        if (audio && talkRead)
+        {
+            problem ??= "--audio and --talk-read are two runs; give one of them.";
+        }
+
+        return new ProbeOptions(verbose, showHosts, help, encoders, debugCameras, addresses, problem) { Events = events, Audio = audio, TalkRead = talkRead };
     }
 }
