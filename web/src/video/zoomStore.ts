@@ -179,6 +179,12 @@ export class ZoomStore {
     return normalizedAt(this.view, point, frame);
   }
 
+  /** Where a part of the picture (0 to 1) is drawn in the unzoomed box, in pixels: the inverse of `pictureAt` at 1x. */
+  boxAt(point: Point): Point {
+    const frame = frameRect(this.geometry.fit(), this.geometry.box(), this.geometry.media());
+    return { x: frame.x + point.x * frame.width, y: frame.y + point.y * frame.height };
+  }
+
   toggleAt(point: Point): void {
     if (this.ready()) this.set(toggleAt(this.view, point, this.geometry.box(), this.content()));
   }

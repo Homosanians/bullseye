@@ -706,15 +706,13 @@
 }
 
 /*
- * The cross at the middle of the picture while calibrating: two thin accent lines, a --size-control square, the click ring's
- * 2 px line, and a --border-width edge in --color-scrim for a bright picture. In the zoom layer, so it stays on the picture's middle;
- * never takes the pointer.
+ * The mark on the thing the person clicked while calibrating by hand: two thin accent lines, a --size-control square centred on
+ * the click (left and top set inline), the click ring's 2 px line, and a --border-width edge in --color-scrim for a bright
+ * picture. In the zoom layer (held at 1x while calibrating); never takes the pointer.
  */
-.ptzCalibrationCross {
+.ptzCalibrationMark {
   position: absolute;
   z-index: 2;
-  top: 50%;
-  left: 50%;
   width: var(--size-control);
   height: var(--size-control);
   margin: calc(var(--size-control) / -2) 0 0 calc(var(--size-control) / -2);
