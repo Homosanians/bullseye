@@ -230,11 +230,12 @@ test('turning sound on grows the audio buffer and keeps the picture playing', as
 });
 
 test('the picture keeps playing after the audio feed gives up', async ({ page }) => {
-  // The audio socket is passed through to the box, and cut by the "server" after a few seconds.
+  // The audio socket is passed through to the box, and the page is told the server closed it
+  // after a few seconds (a close of the page's side, as the box's would be).
   await page.routeWebSocket(/\/audio\?/, (socket) => {
-    const server = socket.connectToServer();
+    socket.connectToServer();
     setTimeout(() => {
-      void server.close({ code: 1011, reason: 'test cut' });
+      void socket.close({ code: 1011, reason: 'test cut' });
     }, 4000);
   });
   await signIn(page);
