@@ -389,6 +389,15 @@ internal sealed class FakeMediaCore : IMediaCore
         return Live(camera, stream, ticket);
     }));
 
+    /// <summary>What a live audio socket opens: the camera, the stream, the codec, the start in Unix ms and the ticket. Refused as the media core is down unless set.</summary>
+    public Func<string, string, string, decimal, string, WebSocket> LiveAudio { get; set; } = static (_, _, _, _, _) => throw new MediaUnavailableException();
+
+    public Task<WebSocket> OpenLiveAudioAsync(string camera, string stream, string codec, decimal fromMs, string ticket, CancellationToken cancellation) => Task.FromResult(Up(() =>
+    {
+        LastTicket = ticket;
+        return LiveAudio(camera, stream, codec, fromMs, ticket);
+    }));
+
     /// <summary>What a preview socket opens: the preview id, the stream and the ticket. Refused as the media core is down unless set.</summary>
     public Func<string, string, string, WebSocket> PreviewLive { get; set; } = static (_, _, _) => throw new MediaUnavailableException();
 

@@ -68,8 +68,8 @@ public sealed class StreamPipelineServices
 /// <summary>
 /// One stream of one camera, end to end: the RTSP receiver, the GOP cache a live viewer will read
 /// from, and the recorder behind its feed. Video goes to the cache and, for a stream that is
-/// recorded, to the recorder. Audio is mapped to <see cref="AudioUnit"/>s (<see cref="ToAudioUnit"/>) and counted, and its
-/// format goes to the status; it reaches no viewer and no file yet.
+/// recorded, to the recorder. Audio is mapped to <see cref="AudioUnit"/>s (<see cref="ToAudioUnit"/>), counted and given to
+/// the live listeners' <see cref="AudioHub"/>, and its format goes to the status; it reaches no file yet.
 /// <para>
 /// A stream fails alone. Whatever ends its receiver (a rejected login, a bug) is logged and leaves
 /// every other stream as it was; a failing store costs segments and never ends the stream.
@@ -153,6 +153,7 @@ public sealed class StreamPipeline
         };
 
         Hub = new LiveHub(services.GopCacheBytes, budget: services.LiveBudget);
+        AudioHub = new AudioHub(services.LiveBudget);
         Recorder = new StreamRecorder(
             camera.Id,
             stream.Role,
@@ -193,6 +194,9 @@ public sealed class StreamPipeline
     /// same, and so does every frame the write queue drops: live view does not depend on recording.
     /// </summary>
     public LiveHub Hub { get; }
+
+    /// <summary>The stream's audio for live listeners (D10): every audio frame of a session with audio, recorded or not.</summary>
+    public AudioHub AudioHub { get; }
 
     /// <summary>
     /// The last complete group of pictures and the one in progress of the current stretch of frames that join up. Read it
@@ -395,6 +399,16 @@ public sealed class StreamPipeline
                     }
 
                     Hub.BeginSession(tracks.Video);
+
+                    // The listeners of the session before are ended either way: what comes now does not join up with what they have.
+                    if (_sessionAudio is { } sessionAudio)
+                    {
+                        AudioHub.BeginSession(sessionAudio);
+                    }
+                    else
+                    {
+                        AudioHub.EndSession();
+                    }
                 }
             },
             Video = unit =>
@@ -436,10 +450,11 @@ public sealed class StreamPipeline
             },
             Audio = frame =>
             {
-                // Counted only: the live hub and the recorder take audio in later tasks. Never waits, never logs per frame.
-                if (_sessionAudio is { } format && ToAudioUnit(frame, format).Samples > 0)
+                // Counted and given to the audio hub, which never waits; the recorder takes audio in a later task. Never logs per frame.
+                if (_sessionAudio is { } format && ToAudioUnit(frame, format) is { Samples: > 0 } unit)
                 {
                     Interlocked.Increment(ref _audioFramesReceived);
+                    AudioHub.Publish(unit);
                 }
             },
             SenderReport = report =>
@@ -479,6 +494,7 @@ public sealed class StreamPipeline
 
                     // Without this, viewers would freeze on the last picture, and a new one would be given it as live.
                     Hub.EndSession();
+                    AudioHub.EndSession();
                 }
             },
         };
@@ -596,6 +612,8 @@ public sealed class StreamPipeline
             // hub is closed for good.
             Hub.EndSession();
             Hub.Close();
+            AudioHub.EndSession();
+            AudioHub.Close();
         }
     }
 }
