@@ -66,11 +66,13 @@ async function addCamera(page: Page, address: string): Promise<string> {
   const roles = page.getByRole('dialog', { name: 'Assign streams' });
   const tune = page.getByRole('dialog', { name: 'Tune streams' });
   const testStep = page.getByRole('dialog', { name: 'Test streams' });
+  // Each step is left only once it has gone, so that a step on its way out is not taken twice.
   for (let step = 0; step < 3; step += 1) {
     await expect(roles.or(tune).or(testStep)).toBeVisible({ timeout: 60_000 });
     if (await testStep.isVisible()) break;
-    if (await roles.isVisible()) await roles.getByRole('button', { name: 'Continue' }).click();
-    else await tune.getByRole('button', { name: 'Skip' }).click();
+    const current = (await roles.isVisible()) ? roles : tune;
+    await current.getByRole('button', { name: current === roles ? 'Continue' : 'Skip' }).click();
+    await expect(current).toBeHidden({ timeout: 60_000 });
   }
   await testStep.getByRole('button', { name: 'Start recording' }).click({ timeout: 60_000 });
   let id = '';
@@ -113,7 +115,7 @@ function cameraAudio(
 /** What the picture in front has: its time, its buffered end and what it decoded. */
 function sample(page: Page) {
   return page.evaluate(() => {
-    const video = document.querySelector<HTMLVideoElement>('figure video[data-front]');
+    const video = document.querySelector<HTMLVideoElement>('figure[data-mode] video[data-front]');
     if (!video) return null;
     const counts = video as HTMLVideoElement & {
       webkitAudioDecodedByteCount?: number;
@@ -145,6 +147,8 @@ async function expectPlaying(page: Page) {
 }
 
 test.beforeAll(async ({ browser }) => {
+  // Three cameras through the wizard, each to online, and the sound heard: longer than one test.
+  test.setTimeout(600_000);
   const page = await browser.newPage();
   await signIn(page);
   // H.265 where this browser plays it; else the H.264 camera with its sound set to AAC.
@@ -198,7 +202,9 @@ test('turning sound on grows the audio buffer and keeps the picture playing', as
   const bar = page.getByRole('toolbar', { name: /^Controls of / });
   const speaker = bar.getByRole('button', { name: 'Turn sound on' });
   await expect(speaker).toBeEnabled({ timeout: 30_000 });
-  await expect(page.locator('figure[data-state="playing"]')).toHaveCount(1, { timeout: 30_000 });
+  await expect(page.locator('figure[data-mode][data-state="playing"]')).toHaveCount(1, {
+    timeout: 30_000,
+  });
   // Muted: no audio socket, and the picture plays.
   expect(sockets.filter((url) => url.includes('/audio'))).toEqual([]);
   await expectPlaying(page);
@@ -237,7 +243,9 @@ test('the picture keeps playing after the audio feed gives up', async ({ page })
   await expect(bar.getByRole('button', { name: 'Turn sound on' })).toBeEnabled({
     timeout: 30_000,
   });
-  await expect(page.locator('figure[data-state="playing"]')).toHaveCount(1, { timeout: 30_000 });
+  await expect(page.locator('figure[data-mode][data-state="playing"]')).toHaveCount(1, {
+    timeout: 30_000,
+  });
   await bar.getByRole('button', { name: 'Turn sound on' }).click();
   await expect
     .poll(async () => (await sample(page))?.audioBytes ?? 0, { timeout: 20_000 })
@@ -248,14 +256,16 @@ test('the picture keeps playing after the audio feed gives up', async ({ page })
     timeout: 15_000,
   });
   await expectPlaying(page);
-  await expect(page.locator('figure[data-state="playing"]')).toHaveCount(1);
+  await expect(page.locator('figure[data-mode][data-state="playing"]')).toHaveCount(1);
   await expectPlaying(page);
 });
 
 test('a camera without audio has no speaker', async ({ page }) => {
   await signIn(page);
   await page.goto(`./#/live/${cameras.silent}`);
-  await expect(page.locator('figure[data-state="playing"]')).toHaveCount(1, { timeout: 30_000 });
+  await expect(page.locator('figure[data-mode][data-state="playing"]')).toHaveCount(1, {
+    timeout: 30_000,
+  });
   const audio = await cameraAudio(page, cameras.silent);
   expect(audio.hasInput).toBe(false);
   await expect(page.getByRole('button', { name: /^Turn sound/ })).toHaveCount(0);
