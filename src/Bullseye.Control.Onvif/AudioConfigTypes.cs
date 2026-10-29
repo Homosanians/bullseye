@@ -3,6 +3,12 @@ namespace Bullseye.Control.Onvif;
 /// <summary>One audio input of a camera (a microphone or a line in): its ONVIF token and how many channels it has.</summary>
 public sealed record AudioSourceInfo(string Token, int Channels);
 
+/// <summary>One audio output of a camera (a speaker or a line out), by its ONVIF token: what talk plays on.</summary>
+public sealed record AudioOutputInfo(string Token);
+
+/// <summary>One audio decoder configuration of a camera (what talk's sound is decoded with), by its ONVIF token and name.</summary>
+public sealed record AudioDecoderInfo(string Token, string Name);
+
 /// <summary>
 /// What an audio encoder is set to, or what is asked of it. <paramref name="Encoding"/> is <c>AAC</c>, <c>G711</c>,
 /// <c>G726</c> or <c>OPUS</c> (the second media service's names are mapped: MP4A-LATM and MPEG4-GENERIC to AAC, PCMU

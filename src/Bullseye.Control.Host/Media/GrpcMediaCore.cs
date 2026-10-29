@@ -166,6 +166,15 @@ public sealed class GrpcMediaCore : IMediaCore, IDisposable
         await CallAsync(options => _client.StopPreviewAsync(new Wire.StopPreviewRequest { PreviewId = previewId }, options), CallTimeout, cancellation).ConfigureAwait(false);
     }
 
+    /// <summary>The longest a backchannel probe may take: the call, and the media core's handshake with the camera, a login included.</summary>
+    public static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(20);
+
+    public Task<Wire.BackchannelProbeReply> ProbeBackchannelAsync(Wire.BackchannelProbeRequest request, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return CallAsync(options => _client.ProbeBackchannelAsync(request, options), ProbeTimeout, cancellation);
+    }
+
     public Task<WebSocket> OpenLiveAsync(string camera, string stream, string ticket, bool keyframeAsked, CancellationToken cancellation)
     {
         RequireId(camera, nameof(camera));

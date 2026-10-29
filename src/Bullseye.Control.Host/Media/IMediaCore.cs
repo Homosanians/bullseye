@@ -122,6 +122,12 @@ public interface IMediaCore
     Task StopPreviewAsync(string previewId, CancellationToken cancellation);
 
     /// <summary>
+    /// Whether a stream address offers an ONVIF audio backchannel (Phase 1e, talk): the media core's own short session, DESCRIBE only.
+    /// A camera that was not reached is <c>answered</c> false. An older media core throws <see cref="MediaUnavailableException"/>.
+    /// </summary>
+    Task<Wire.BackchannelProbeReply> ProbeBackchannelAsync(Wire.BackchannelProbeRequest request, CancellationToken cancellation);
+
+    /// <summary>
     /// A connected WebSocket to a configured camera's live stream (ticket use <c>live</c>). The caller disposes it.
     /// <paramref name="keyframeAsked"/>: the camera was just asked for a keyframe for this viewer, which the media core
     /// may wait a moment for (<see cref="KeyframeRequests"/>).

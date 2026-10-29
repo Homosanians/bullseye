@@ -13,6 +13,33 @@ public sealed partial class OnvifClient
     public Task<string> GetAudioSourceConfigurationsReplyAsync(Uri media2Service, CancellationToken cancellationToken) =>
         PostAsync(media2Service, $"<GetAudioSourceConfigurations xmlns=\"{Media2Namespace}\"/>", signed: true, cancellationToken);
 
+    /// <summary>
+    /// The camera's audio outputs, from the first media service's <c>GetAudioOutputs</c>: empty when it has none. A camera that does not
+    /// know the call answers a fault (<see cref="OnvifException"/>), which says nothing of whether it has one.
+    /// </summary>
+    public async Task<IReadOnlyList<AudioOutputInfo>> GetAudioOutputsAsync(Uri mediaService, CancellationToken cancellationToken)
+    {
+        string reply = await PostAsync(mediaService, $"<GetAudioOutputs xmlns=\"{MediaNamespace}\"/>", signed: true, cancellationToken).ConfigureAwait(false);
+        return [.. TokensOf(reply, "AudioOutputs").Select(element => new AudioOutputInfo(element.Attribute("token")!.Value))];
+    }
+
+    /// <summary>
+    /// The camera's audio decoder configurations, from the first media service's <c>GetAudioDecoderConfigurations</c>: empty when it
+    /// has none. A camera that does not know the call answers a fault (<see cref="OnvifException"/>).
+    /// </summary>
+    public async Task<IReadOnlyList<AudioDecoderInfo>> GetAudioDecoderConfigurationsAsync(Uri mediaService, CancellationToken cancellationToken)
+    {
+        string reply = await PostAsync(mediaService, $"<GetAudioDecoderConfigurations xmlns=\"{MediaNamespace}\"/>", signed: true, cancellationToken).ConfigureAwait(false);
+        return [.. TokensOf(reply, "Configurations").Select(element => new AudioDecoderInfo(
+            element.Attribute("token")!.Value,
+            element.Elements().FirstOrDefault(child => child.Name.LocalName == "Name")?.Value ?? string.Empty))];
+    }
+
+    /// <summary>The elements of a reply named <paramref name="localName"/> that carry a token.</summary>
+    private static IEnumerable<XElement> TokensOf(string reply, string localName) =>
+        (OnvifMessages.TryParse(reply)?.Descendants() ?? [])
+            .Where(element => element.Name.LocalName == localName && element.Attribute("token")?.Value is { Length: > 0 });
+
     /// <summary>What a profile's audio encoder can be set to, as the camera wrote it.</summary>
     public Task<string> GetAudioEncoderOptionsReplyAsync(Uri service, bool media2, string profileToken, CancellationToken cancellationToken) =>
         PostAsync(

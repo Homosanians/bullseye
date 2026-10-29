@@ -27,6 +27,15 @@ public sealed record StreamAudioFacts(string Role, string State, AudioEncoderSet
 /// <summary>What a camera said of its audio over ONVIF when it was last read: whether it has an input, and each stream's facts.</summary>
 public sealed record CameraAudioFacts(bool HasInput, IReadOnlyList<StreamAudioFacts> Streams, DateTimeOffset ReadAt)
 {
+    /// <summary>How many audio outputs the camera lists over ONVIF (<c>GetAudioOutputs</c>); null when it did not say (a fault, or never read).</summary>
+    public int? AudioOutputs { get; init; }
+
+    /// <summary>How many audio decoder configurations the camera lists over ONVIF; null when it did not say.</summary>
+    public int? AudioDecoders { get; init; }
+
+    /// <summary>Whether and how the camera takes the voice (Phase 1e, talk), as the check at adoption found it; null until it has been checked.</summary>
+    public Talk.TalkFacts? Talk { get; init; }
+
     public StreamAudioFacts? For(string role) => Streams.FirstOrDefault(stream => stream.Role == role);
 
     /// <summary>These facts with one stream's replaced.</summary>
@@ -79,7 +88,7 @@ public sealed class AudioFactsReader(OnvifConnector connect, TimeProvider time, 
             using HttpClient http = CameraNetwork.Client(connect(deviceService));
             using var limit = new CancellationTokenSource(CallLimit, time);
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(limit.Token, cancellation);
-            IAudioConfig config = await OpenAsync(http, deviceService, userName, password, linked.Token).ConfigureAwait(false);
+            (OnvifClient client, Uri media, IAudioConfig config) = await OpenSessionAsync(http, deviceService, userName, password, linked.Token).ConfigureAwait(false);
             bool hasInput = (await config.GetSourcesAsync(linked.Token).ConfigureAwait(false)).Count > 0;
             var streams = new List<StreamAudioFacts>();
             foreach ((string role, string profile) in roles.Each())
@@ -87,7 +96,10 @@ public sealed class AudioFactsReader(OnvifConnector connect, TimeProvider time, 
                 streams.Add(await ReadStreamAsync(config, role, profile, hasInput, linked.Token).ConfigureAwait(false));
             }
 
-            return new CameraAudioFacts(hasInput, streams, time.GetUtcNow());
+            // What the camera has to play talk on (Phase 1e): a camera that does not know the calls says nothing, which is not "none".
+            int? outputs = await CountOrNullAsync(() => client.GetAudioOutputsAsync(media, linked.Token), cancellation).ConfigureAwait(false);
+            int? decoders = await CountOrNullAsync(() => client.GetAudioDecoderConfigurationsAsync(media, linked.Token), cancellation).ConfigureAwait(false);
+            return new CameraAudioFacts(hasInput, streams, time.GetUtcNow()) { AudioOutputs = outputs, AudioDecoders = decoders };
         }
         catch (OnvifException error)
         {
@@ -217,7 +229,32 @@ public sealed class AudioFactsReader(OnvifConnector connect, TimeProvider time, 
             : new StreamAudioFacts(role, AudioStates.On, current, offered.Encodings, true);
     }
 
-    private async Task<IAudioConfig> OpenAsync(HttpClient http, Uri deviceService, string userName, string password, CancellationToken cancellation)
+    /// <summary>
+    /// How many items an optional read gave; null when it failed in any way short of the caller's own cancellation. The login and the
+    /// camera were proven by the calls before it, so a refusal or a time-out here says something of this call alone (a viewer account
+    /// may be refused it), and must not cost the audio facts read already.
+    /// </summary>
+    private static async Task<int?> CountOrNullAsync<T>(Func<Task<IReadOnlyList<T>>> read, CancellationToken cancellation)
+    {
+        try
+        {
+            return (await read().ConfigureAwait(false)).Count;
+        }
+        catch (OnvifException)
+        {
+            return null;
+        }
+        catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
+        {
+            return null;
+        }
+    }
+
+    private async Task<IAudioConfig> OpenAsync(HttpClient http, Uri deviceService, string userName, string password, CancellationToken cancellation) =>
+        (await OpenSessionAsync(http, deviceService, userName, password, cancellation).ConfigureAwait(false)).Config;
+
+    /// <summary>One ONVIF session: the client, the first media service (or what stands in for it) and the audio configuration over it.</summary>
+    private async Task<(OnvifClient Client, Uri Media, IAudioConfig Config)> OpenSessionAsync(HttpClient http, Uri deviceService, string userName, string password, CancellationToken cancellation)
     {
         var client = new OnvifClient(http, deviceService, time, loggers.CreateLogger<OnvifClient>());
         await client.SyncClockAsync(cancellation).ConfigureAwait(false);
@@ -233,7 +270,7 @@ public sealed class AudioFactsReader(OnvifConnector connect, TimeProvider time, 
         }
 
         Uri? second = await client.GetMedia2ServiceAsync(cancellation).ConfigureAwait(false);
-        return new AudioConfig(client, first ?? second ?? deviceService, second, time);
+        return (client, first ?? deviceService, new AudioConfig(client, first ?? second ?? deviceService, second, time));
     }
 
     private static StreamTuneException Invalid(IReadOnlyList<EncoderFieldError> errors) =>

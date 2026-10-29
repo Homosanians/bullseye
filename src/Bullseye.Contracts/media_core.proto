@@ -114,6 +114,12 @@ service MediaCoreControl {
   // set across its own restarts and reports its digest in StatusReply.event_footage_digest. A set that
   // cannot be used is refused whole with INVALID_ARGUMENT, and the set held before stays.
   rpc SetEventFootage(EventFootage) returns (EventFootageReply);
+
+  // Whether a camera's stream offers an ONVIF audio backchannel (Phase 1e, talk): one RTSP session of
+  // its own, which sends DESCRIBE with "Require: www.onvif.org/ver20/backchannel", reads the description
+  // and closes. It never sends SETUP or PLAY, so the camera plays nothing, and it never touches a stream
+  // session that runs. The address is judged by the rule every stream connect is.
+  rpc ProbeBackchannel(BackchannelProbeRequest) returns (BackchannelProbeReply);
 }
 
 // Which of a camera's two streams.
@@ -937,4 +943,34 @@ message CameraEventFootage {
 
 // The set was taken. Nothing more is said: the status's digest tells which set the media core holds.
 message EventFootageReply {
+}
+
+// One stream address to ask for a backchannel (Phase 1e, talk).
+message BackchannelProbeRequest {
+  // rtsp:// only (the probe does not speak RTSP over TLS; rtsps:// is refused), never with a login in
+  // it. Absent is refused.
+  string address = 1;
+  // The user name the stream is dialled with, as in CameraSettings. Absent or empty: no login,
+  // and `password` is not read.
+  string user_name = 2 [debug_redact = true];
+  // The password the stream is dialled with. May be empty with a user name set.
+  string password = 3 [debug_redact = true];
+}
+
+// What the camera's description said of a backchannel.
+message BackchannelProbeReply {
+  // True: the camera answered the DESCRIBE, with a description or with 551, 400 or 501 (it does not
+  // take the backchannel's header, so it has none).
+  // False: nothing is known of a backchannel, and `problem` says why; the caller keeps what it knew.
+  bool answered = 1;
+  // True: the description has an audio track the camera takes (a=sendonly, as the camera writes it).
+  bool has_backchannel = 2;
+  // That track's encoding as the driver names audio (PCMA, PCMU, G726-32, AAC, OPUS), or its own
+  // rtpmap name for another. Empty without a backchannel.
+  string codec = 3;
+  // That track's sample rate in hertz, as audio_sample_rate is everywhere. 0 without a backchannel.
+  int32 audio_sample_rate = 4;
+  // Why the camera did not answer, in words for the user that hold no address and no login. Empty
+  // when it answered.
+  string problem = 5;
 }
