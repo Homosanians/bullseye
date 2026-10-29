@@ -91,6 +91,10 @@ public sealed class RecordingViewsRelayTests
     [InlineData("?tracks=all&audio=aac@16000/1&after=-1")]
     [InlineData("?tracks=all&audio=aac%2016000/1")]
     [InlineData("?tracks=all&audio=../../x@1/1")]
+    [InlineData("?tracks=all&audio=aac@0/1")]
+    [InlineData("?tracks=all&audio=aac@16000/9")]
+    [InlineData("?tracks=all&audio=aac@16000/0")]
+    [InlineData("?tracks=all&audio=aac@999999/1")]
     public async Task A_view_that_cannot_be_one_is_a_validation_problem_before_the_media_core_is_asked(string query)
     {
         await using ControlHostFixture host = await HostAsync();

@@ -30,7 +30,7 @@ Beside the camera directories, `index.sqlite` (with `index.sqlite-wal`, `index.s
 
 ## What is in a file
 
-- **Video only.** The camera's H.264 or H.265 video, exactly as the camera encoded it. Audio is not recorded yet.
+- **The video, and the sound when it is recorded.** The camera's H.264 or H.265 video, exactly as the camera encoded it. With `recording.audio` on, the camera's audio is a second track of the same file, as the camera sent it; a file opened when it was off has no audio track. The player gets the video alone unless sound is asked for.
 - **One fragment per group of pictures.** Every fragment starts with a keyframe.
 - **About `segmentSeconds` of video,** 60 by default. A file ends at the first keyframe at or after that length, so it is a little longer than the number, by up to one keyframe interval.
 

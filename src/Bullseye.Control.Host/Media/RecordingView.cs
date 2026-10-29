@@ -31,7 +31,7 @@ public sealed partial record RecordingView(string Audio, int? After)
             return audio is null && after is null;
         }
 
-        if (tracks != "all" || audio is null || (audio != "pass" && !Format().IsMatch(audio)))
+        if (tracks != "all" || audio is null || (audio != "pass" && !IsFormat(audio)))
         {
             return false;
         }
@@ -51,6 +51,15 @@ public sealed partial record RecordingView(string Audio, int? After)
         return true;
     }
 
-    [GeneratedRegex("^[A-Za-z0-9.-]{1,16}@[0-9]{1,6}/[0-9]$", RegexOptions.CultureInvariant)]
+    /// <summary>The media core's bounds: a rate of 1 Hz to 384 kHz and 1 to 8 channels, so what passes here is never its 400.</summary>
+    private static bool IsFormat(string audio)
+    {
+        Match match = Format().Match(audio);
+        return match.Success
+            && int.TryParse(match.Groups["rate"].ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture, out int rate)
+            && rate is >= 1 and <= 384_000;
+    }
+
+    [GeneratedRegex("^[A-Za-z0-9.-]{1,16}@(?<rate>[0-9]{1,6})/[1-8]$", RegexOptions.CultureInvariant)]
     private static partial Regex Format();
 }
