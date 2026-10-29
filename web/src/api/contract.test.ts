@@ -55,8 +55,6 @@ const NOT_YET_SERVED: readonly string[] = [
   'GET intelligence',
   'GET objects/{id}/best-frame',
   'GET devices/{id}/snapshot',
-  // Phase 1e, Task 5: the live audio socket (a media route).
-  'GET devices/{id}/live/{stream}/audio',
   // Phase 1j, Task 3: live views and the order of All cameras.
   'GET live-views',
   'POST live-views',

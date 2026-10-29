@@ -690,3 +690,39 @@
   align-items: flex-start;
   gap: var(--space-row);
 }
+
+/* ---------- the click-to-move calibration ---------- */
+
+/* The guide is the presets window (.ptzPanel) but only as tall as its words: the old middle may land anywhere on the picture, and below it stays free. */
+.ptzCalibrationPanel {
+  bottom: auto;
+}
+
+/* The step of the guide: the one sentence to act on, in body text; the panel is the presets window's (.ptzPanel). */
+.ptzCalibrationStep {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-md);
+}
+
+/*
+ * The cross at the middle of the picture while calibrating: two thin accent lines, a --size-control square, the click ring's
+ * 2 px line, and a --border-width edge in --color-scrim for a bright picture. In the zoom layer, so it stays on the picture's middle;
+ * never takes the pointer.
+ */
+.ptzCalibrationCross {
+  position: absolute;
+  z-index: 2;
+  top: 50%;
+  left: 50%;
+  width: var(--size-control);
+  height: var(--size-control);
+  margin: calc(var(--size-control) / -2) 0 0 calc(var(--size-control) / -2);
+  background:
+    linear-gradient(var(--color-accent), var(--color-accent)) center / calc(var(--border-width) * 2)
+      100% no-repeat,
+    linear-gradient(var(--color-accent), var(--color-accent)) center / 100%
+      calc(var(--border-width) * 2) no-repeat;
+  filter: drop-shadow(0 0 var(--border-width) var(--color-scrim));
+  pointer-events: none;
+}

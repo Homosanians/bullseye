@@ -98,6 +98,8 @@ public static class SettingsComparison
         Live(SettingPaths.PtzPad, before.PtzPad == after.PtzPad);
         Live(SettingPaths.PtzButtonSpeed, before.PtzButtonSpeed == after.PtzButtonSpeed);
         Live(SettingPaths.PtzMoveMode, before.PtzMoveMode == after.PtzMoveMode);
+        Live(SettingPaths.PtzViewPanShare, before.PtzViewPanShare == after.PtzViewPanShare);
+        Live(SettingPaths.PtzViewTiltShare, before.PtzViewTiltShare == after.PtzViewTiltShare);
         Live(SettingPaths.Timestamps, before.Timestamps == after.Timestamps);
         Live(SettingPaths.OfflineAfter, before.OfflineAfter == after.OfflineAfter);
         Live(SettingPaths.PublicUrl, before.PublicUrl == after.PublicUrl);

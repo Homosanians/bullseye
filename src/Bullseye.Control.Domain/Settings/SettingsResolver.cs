@@ -98,6 +98,8 @@ public static class SettingsResolver
             PtzPad = pass.Value(SettingCatalog.PtzPad, layer => layer.PtzPad, defaults.PtzPad),
             PtzButtonSpeed = pass.Value(SettingCatalog.PtzButtonSpeed, layer => layer.PtzButtonSpeed, defaults.PtzButtonSpeed),
             PtzMoveMode = pass.Value(SettingCatalog.PtzMoveMode, layer => layer.PtzMoveMode, defaults.PtzMoveMode),
+            PtzViewPanShare = pass.Given(SettingCatalog.PtzViewPanShare, layer => layer.PtzViewPanShare, defaults.PtzViewPanShare),
+            PtzViewTiltShare = pass.Given(SettingCatalog.PtzViewTiltShare, layer => layer.PtzViewTiltShare, defaults.PtzViewTiltShare),
             Timestamps = pass.Value(SettingCatalog.Timestamps, layer => layer.Timestamps, defaults.Timestamps),
             OfflineAfter = pass.Value(SettingCatalog.OfflineAfter, layer => layer.OfflineAfter, defaults.OfflineAfter),
             PublicUrl = PublicUrlOf(pass.Reference(SettingCatalog.PublicUrl, layer => layer.PublicUrl, null)) ?? defaults.PublicUrl,
@@ -132,6 +134,23 @@ public static class SettingsResolver
 
         /// <summary>A setting that always has a value.</summary>
         public T Value<T>(SettingInfo info, Func<SettingsLayer, T?> read, T fallback)
+            where T : struct
+        {
+            foreach ((SettingLayer level, SettingsLayer? values) in _layers)
+            {
+                if (values is not null && info.AllowedAt(level) && read(values) is T found)
+                {
+                    Sources[info.Path] = new SettingSource(level, info.Path);
+                    return found;
+                }
+            }
+
+            Sources[info.Path] = new SettingSource(SettingLayer.Default, info.Path);
+            return fallback;
+        }
+
+        /// <summary>A setting with no value until a layer gives one (the PTZ view shares): a layer can set it or leave it out, never say "unset here".</summary>
+        public T? Given<T>(SettingInfo info, Func<SettingsLayer, T?> read, T? fallback)
             where T : struct
         {
             foreach ((SettingLayer level, SettingsLayer? values) in _layers)

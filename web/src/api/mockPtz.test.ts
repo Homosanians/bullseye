@@ -1,9 +1,12 @@
 import { expect, test } from 'vitest';
 import { ApiError, createApiClient } from './client';
 import { createMockControlPlane } from './mock';
-import { applyAxes } from './mockPtz';
+import { BUILT_IN_SHARES, MOCK_TRUE_SHARES, applyAxes, calibrationLanding } from './mockPtz';
 import {
   PROBLEM_PTZ_BUSY,
+  PROBLEM_PTZ_CALIBRATION_INVERTED,
+  PROBLEM_PTZ_CALIBRATION_NOT_STARTED,
+  PROBLEM_PTZ_CALIBRATION_UNCLEAR,
   PROBLEM_PTZ_CANNOT_SAVE_PRESETS,
   PROBLEM_PTZ_UNSUPPORTED,
   PROBLEM_VALIDATION,
@@ -247,4 +250,85 @@ test('the camera follows the axis settings saved for it, and goes back to a plai
     { pan: 0, tilt: -1, zoom: 0, kind: 'move' },
     { pan: 1, tilt: 0, zoom: 0, kind: 'move' },
   ]);
+});
+
+test('a calibration turns the camera, measures each share from the click and stores it in the camera’s setting', async () => {
+  const { client } = box();
+
+  expect(await client.startPtzCalibration('yard')).toEqual({
+    panShare: BUILT_IN_SHARES.pan,
+    tiltShare: BUILT_IN_SHARES.tilt,
+    panCalibrated: false,
+    tiltCalibrated: false,
+  });
+  expect(await client.stepPtzCalibration('yard', 'pan')).toEqual({ axis: 'pan' });
+  const pan = await client.pointPtzCalibration(
+    'yard',
+    'pan',
+    calibrationLanding('pan', BUILT_IN_SHARES.pan),
+  );
+  expect(pan).toEqual({ axis: 'pan', share: MOCK_TRUE_SHARES.pan });
+
+  // "I can't find it": half the turn, and the old middle lands half as far.
+  await client.stepPtzCalibration('yard', 'tilt', 0.5);
+  const tilt = await client.pointPtzCalibration(
+    'yard',
+    'tilt',
+    calibrationLanding('tilt', BUILT_IN_SHARES.tilt, 0.5),
+  );
+  expect(tilt).toEqual({ axis: 'tilt', share: MOCK_TRUE_SHARES.tilt });
+  await client.endPtzCalibration('yard');
+
+  const settings = await client.getCameraSettings('yard');
+  const value = (path: string) => settings.values.find((entry) => entry.path === path);
+  expect(value('ptz.view_pan_share')).toMatchObject({ value: 0.41, source: 'camera' });
+  expect(value('ptz.view_tilt_share')).toMatchObject({ value: 0.27, source: 'camera' });
+  // The next start says what was measured.
+  expect(await client.startPtzCalibration('yard')).toEqual({
+    panShare: 0.41,
+    tiltShare: 0.27,
+    panCalibrated: true,
+    tiltCalibrated: true,
+  });
+});
+
+test('a click on the wrong side says which Invert setting to turn on, and a click at the middle is unclear', async () => {
+  const { client } = box();
+  await client.startPtzCalibration('yard');
+  await client.stepPtzCalibration('yard', 'pan');
+
+  const inverted = await problemOf(client.pointPtzCalibration('yard', 'pan', { x: 0.7, y: 0.5 }));
+  expect(inverted).toMatchObject({ status: 422, type: PROBLEM_PTZ_CALIBRATION_INVERTED });
+  expect(inverted.detail).toContain('Turn on Invert left and right');
+  expect(inverted).toMatchObject({ setting: 'ptz.invert_pan', turnOn: true });
+
+  const unclear = await problemOf(client.pointPtzCalibration('yard', 'pan', { x: 0.49, y: 0.5 }));
+  expect(unclear).toMatchObject({ status: 422, type: PROBLEM_PTZ_CALIBRATION_UNCLEAR });
+});
+
+test('a step or a point without a started calibration is a 409, and a camera that cannot go to a position cannot start one', async () => {
+  const { client } = box();
+
+  expect(await problemOf(client.stepPtzCalibration('yard', 'pan'))).toMatchObject({
+    status: 409,
+    type: PROBLEM_PTZ_CALIBRATION_NOT_STARTED,
+  });
+  await client.startPtzCalibration('yard');
+  await client.endPtzCalibration('yard');
+  expect(
+    await problemOf(client.pointPtzCalibration('yard', 'pan', { x: 0.3, y: 0.5 })),
+  ).toMatchObject({ status: 409, type: PROBLEM_PTZ_CALIBRATION_NOT_STARTED });
+  expect(await problemOf(client.startPtzCalibration('orchard'))).toMatchObject({
+    status: 422,
+    type: PROBLEM_PTZ_UNSUPPORTED,
+  });
+});
+
+test('a turn smaller than a tenth of the first is refused', async () => {
+  const { client } = box();
+  await client.startPtzCalibration('yard');
+  expect(await problemOf(client.stepPtzCalibration('yard', 'pan', 0.05))).toMatchObject({
+    status: 422,
+    type: PROBLEM_VALIDATION,
+  });
 });

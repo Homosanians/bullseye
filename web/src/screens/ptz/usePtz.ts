@@ -190,6 +190,8 @@ export interface PtzControl {
   fail: (error: unknown) => void;
   /** The device this is for. */
   deviceId: string;
+  /** While on (a click-to-move calibration holds the camera), no Stop or let-go is sent, whatever closes or blurs. */
+  setCalibrating: (on: boolean) => void;
 }
 
 /**
@@ -471,5 +473,8 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
     },
     fail,
     deviceId,
+    setCalibrating: (on: boolean) => {
+      hold.mute(on);
+    },
   };
 }

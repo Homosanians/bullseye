@@ -324,4 +324,13 @@ internal static partial class HostLog
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "A call on the {Endpoint} was refused: {Reason}")]
     public static partial void FeedIdentityRefused(ILogger logger, string endpoint, string reason);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "A live listener of {Camera} {Stream} was not started: {Reason}")]
+    public static partial void AudioNotStarted(ILogger logger, string camera, string stream, string reason);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "A live listener of {Camera} {Stream} ended with close code {Code}; the listener left first: {ListenerGone}")]
+    public static partial void AudioEnded(ILogger logger, string camera, string stream, int code, bool listenerGone);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "A live listener of {Camera} {Stream} ended with close code {Code} because its session failed")]
+    public static partial void AudioFailed(ILogger logger, Exception error, string camera, string stream, int code);
 }

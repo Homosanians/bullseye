@@ -1630,6 +1630,13 @@ export function createMockControlPlane(
           if (path === 'ptz.invert_tilt') axes.invertTilt = false;
         }
         if (Object.keys(axes).length > 0) ptz.setAxes(id, axes);
+        // The click-to-move shares the camera's calibration measures (unset: the built-in ones).
+        for (const axis of ['pan', 'tilt'] as const) {
+          const path = `ptz.view_${axis}_share`;
+          const share = request.values?.[path];
+          if (typeof share === 'number') ptz.setShares(id, { [axis]: share });
+          if (request.inherit?.includes(path) === true) ptz.setShares(id, { [axis]: null });
+        }
       }
       return settingsAnswer(result);
     },
@@ -1709,6 +1716,30 @@ export function createMockControlPlane(
 
     'POST devices/{id}/ptz/self-test': (request, id) =>
       findDevice(id) ? ptzAnswer(ptz.selfTest(id, request.consent)) : deviceMissing(),
+
+    'POST devices/{id}/ptz/calibration/start': (_request, id) =>
+      findDevice(id) ? ptzAnswer(ptz.calibrationStart(id)) : deviceMissing(),
+
+    'POST devices/{id}/ptz/calibration/step': (request, id) =>
+      findDevice(id) ? ptzAnswer(ptz.calibrationStep(id, request)) : deviceMissing(),
+
+    'POST devices/{id}/ptz/calibration/point': (request, id) => {
+      if (!findDevice(id)) return deviceMissing();
+      const outcome = ptz.calibrationPoint(id, request);
+      // The box stores what it measured in the camera's own setting, which Settings then shows.
+      if (outcome.kind === 'ok') {
+        settingsStore.updateCamera(id, {
+          values: { [`ptz.view_${outcome.body.axis}_share`]: outcome.body.share },
+        });
+      }
+      return ptzAnswer(outcome);
+    },
+
+    'POST devices/{id}/ptz/calibration/end': (_request, id) => {
+      if (!findDevice(id)) return deviceMissing();
+      const outcome = ptz.calibrationEnd(id);
+      return outcome.kind === 'ok' ? noContent : ptzAnswer(outcome);
+    },
 
     'GET health': () =>
       ok(200, {

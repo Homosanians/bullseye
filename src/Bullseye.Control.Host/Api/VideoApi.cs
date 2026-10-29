@@ -3,6 +3,7 @@ using System.Net.WebSockets;
 using System.Text.Json;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Host.Adoption;
+using Bullseye.Control.Host.Audio;
 using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Media;
@@ -97,6 +98,7 @@ public static class VideoApi
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
         MapSocket(api, "devices/{id}/live/{stream}", LiveAsync, "WatchLive", AccessAction.ViewLive);
+        MapSocket(api, "devices/{id}/live/{stream}/audio", AudioRelay.LiveAsync, "ListenLive", AccessAction.ViewLive);
 
         // The preview of a camera that is being adopted: its id is an adoption's, not a camera's, so
         // the decision is the one for adding a camera, never ViewLive (which would read it as a camera id).
@@ -373,7 +375,7 @@ public static class VideoApi
         });
     }
 
-    private static async Task<IResult> RelayAsync(HttpContext context, SocketRelay relay, MediaTickets tickets, VideoMeasurements measurements, TimeProvider time, ILoggerFactory loggers, CancellationToken ending)
+    internal static async Task<IResult> RelayAsync(HttpContext context, SocketRelay relay, MediaTickets tickets, VideoMeasurements measurements, TimeProvider time, ILoggerFactory loggers, CancellationToken ending)
     {
         ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
         WebSocket upstream;
@@ -446,11 +448,11 @@ public static class VideoApi
     {
         try
         {
-            return await relay.Open(tickets.Issue(relay.Target, relay.Stream, relay.Use), cancellation).ConfigureAwait(false);
+            return await relay.Open(tickets.Issue(relay.Target, relay.TicketStream, relay.Use), cancellation).ConfigureAwait(false);
         }
         catch (MediaStreamRefusedException refused) when (refused.Status == StatusCodes.Status401Unauthorized && Reload(tickets, measurements))
         {
-            return await relay.Open(tickets.Issue(relay.Target, relay.Stream, relay.Use), cancellation).ConfigureAwait(false);
+            return await relay.Open(tickets.Issue(relay.Target, relay.TicketStream, relay.Use), cancellation).ConfigureAwait(false);
         }
     }
 
@@ -466,10 +468,10 @@ public static class VideoApi
         return outcome.Changed;
     }
 
-    private static IResult NotASocket() =>
+    internal static IResult NotASocket() =>
         Problems.Of(StatusCodes.Status400BadRequest, Problems.Validation, "This address is a WebSocket");
 
-    private static bool IsDevice(string id, CameraStore cameras) => CameraIds.IsCanonical(id) && cameras.Find(id) is not null;
+    internal static bool IsDevice(string id, CameraStore cameras) => CameraIds.IsCanonical(id) && cameras.Find(id) is not null;
 
     private static bool TryMoment(string? value, string field, out DateTimeOffset at, out IResult problem)
     {
@@ -549,10 +551,13 @@ public static class VideoApi
     /// One socket to relay: its kind, the camera it is tagged with (none for a preview), the
     /// media core's id and stream for the ticket, and how its side is opened with a ticket.
     /// </summary>
-    private sealed record SocketRelay(string Kind, string? Camera, string Logged, string Stream, string Use, Func<string, CancellationToken, Task<WebSocket>> Open)
+    internal sealed record SocketRelay(string Kind, string? Camera, string Logged, string Stream, string Use, Func<string, CancellationToken, Task<WebSocket>> Open)
     {
         /// <summary>The id the ticket names: the camera's, or the preview's.</summary>
         public string Target { get; init; } = Camera ?? string.Empty;
+
+        /// <summary>The stream the ticket names: the stream, or for its audio the stream with the route's <c>/audio</c> part (D12).</summary>
+        public string TicketStream { get; init; } = Stream;
 
         /// <summary>Shown the media core's first text message, the stream's description, as it passes; null to look at nothing.</summary>
         public VideoRelay.Described? Described { get; init; }

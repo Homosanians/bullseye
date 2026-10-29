@@ -54,6 +54,9 @@ import {
   isPtzDeleted,
   isPtzPresets,
   isPtzSelfTest,
+  isPtzCalibrationPoint,
+  isPtzCalibrationStart,
+  isPtzCalibrationStep,
   isRecordedSegment,
   isSession,
   isSettings,
@@ -137,6 +140,10 @@ import type {
   PtzPresets,
   PtzSelfTest,
   PtzZoomRequest,
+  PtzCalibrationAxis,
+  PtzCalibrationPoint,
+  PtzCalibrationStart,
+  PtzCalibrationStep,
   Scan,
   ScanNetworks,
   StartScanRequest,
@@ -299,6 +306,22 @@ export interface ApiClient {
   setPtzHome(deviceId: string, force?: boolean): Promise<PtzAction>;
   /** The PTZ self-test (admin): moves the camera and saves a test preset on it. Needs `consent: true`. */
   testPtz(deviceId: string, consent: boolean): Promise<PtzSelfTest>;
+  /** Starts a click-to-move calibration (the absolute move mode): the shares the camera uses now. */
+  startPtzCalibration(deviceId: string): Promise<PtzCalibrationStart>;
+  /** Turns the camera from the start along one axis; `scale` 1, halved after each "I can't find it". */
+  stepPtzCalibration(
+    deviceId: string,
+    axis: PtzCalibrationAxis,
+    scale?: number,
+  ): Promise<PtzCalibrationStep>;
+  /** Where the old middle went (0..1 from the top left): the box stores the share and returns the camera to the start. */
+  pointPtzCalibration(
+    deviceId: string,
+    axis: PtzCalibrationAxis,
+    point: { x: number; y: number },
+  ): Promise<PtzCalibrationPoint>;
+  /** Returns the camera to the start and lets go: on Done, on Cancel and when the view is left half-way. */
+  endPtzCalibration(deviceId: string): Promise<void>;
   /** The WebSocket address of a device's live stream, on this page's origin. */
   liveUrl(deviceId: string, stream: StreamRole): string;
   /** The WebSocket address of an adoption's preview while its test is open. */
@@ -536,6 +559,10 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'POST devices/{id}/ptz/home/go': isPtzAction,
   'POST devices/{id}/ptz/home/set': isPtzAction,
   'POST devices/{id}/ptz/self-test': isPtzSelfTest,
+  'POST devices/{id}/ptz/calibration/start': isPtzCalibrationStart,
+  'POST devices/{id}/ptz/calibration/step': isPtzCalibrationStep,
+  'POST devices/{id}/ptz/calibration/point': isPtzCalibrationPoint,
+  'POST devices/{id}/ptz/calibration/end': null,
   'PUT session/password': null,
   'GET users': isListOf(isUserSummary),
   'POST users': isUserCreated,
@@ -947,6 +974,26 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     testPtz(deviceId, consent) {
       return call('POST devices/{id}/ptz/self-test', deviceId, { consent });
+    },
+    startPtzCalibration(deviceId) {
+      return call('POST devices/{id}/ptz/calibration/start', deviceId, undefined);
+    },
+    stepPtzCalibration(deviceId, axis, scale) {
+      return call(
+        'POST devices/{id}/ptz/calibration/step',
+        deviceId,
+        scale === undefined ? { axis } : { axis, scale },
+      );
+    },
+    pointPtzCalibration(deviceId, axis, point) {
+      return call('POST devices/{id}/ptz/calibration/point', deviceId, {
+        axis,
+        x: point.x,
+        y: point.y,
+      });
+    },
+    async endPtzCalibration(deviceId) {
+      await call('POST devices/{id}/ptz/calibration/end', deviceId, undefined);
     },
     liveUrl(deviceId, stream) {
       return socketUrl(`${baseUrl}/devices/${encodeURIComponent(deviceId)}/live/${stream}`);

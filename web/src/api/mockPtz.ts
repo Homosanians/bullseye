@@ -10,12 +10,21 @@
  */
 import {
   PROBLEM_PTZ_BUSY,
+  PROBLEM_PTZ_CALIBRATION_INVERTED,
+  PROBLEM_PTZ_CALIBRATION_NOT_STARTED,
+  PROBLEM_PTZ_CALIBRATION_UNCLEAR,
   PROBLEM_PTZ_CANNOT_SAVE_PRESETS,
   PROBLEM_PTZ_PRESET_IN_USE,
   PROBLEM_PTZ_UNSUPPORTED,
   PROBLEM_VALIDATION,
   type FieldError,
   type PtzAction,
+  type PtzCalibrationAxis,
+  type PtzCalibrationPoint,
+  type PtzCalibrationPointRequest,
+  type PtzCalibrationStart,
+  type PtzCalibrationStep,
+  type PtzCalibrationStepRequest,
   type PtzCapabilities,
   type PtzCenterRequest,
   type PtzDeleted,
@@ -85,6 +94,45 @@ interface State {
   axes: MockAxes;
   /** Every move or nudge the camera was told, after the corrections, for a test to read. */
   told: { pan: number; tilt: number; zoom: number; kind: 'move' | 'nudge' }[];
+  /** The shares saved for the camera (`ptz.view_pan_share`, `ptz.view_tilt_share`); null is the built-in one. */
+  shares: Record<PtzCalibrationAxis, number | null>;
+  /** The click-to-move calibration under way: where the camera started, and the turn of the last step. */
+  calibration: {
+    start: State['position'];
+    step: { axis: PtzCalibrationAxis; turn: number } | null;
+  } | null;
+}
+
+/** The shares the box assumes for a camera never calibrated: its widest picture spans this much of the absolute range. */
+export const BUILT_IN_SHARES: Readonly<Record<PtzCalibrationAxis, number>> = {
+  pan: 0.25,
+  tilt: 0.15,
+};
+
+/**
+ * What the mocked `yard` really sees: its widest picture spans 41% of its pan range and 27% of its tilt range, so a click with
+ * the built-in shares misses until it is calibrated. Both ranges are -1..1.
+ */
+export const MOCK_TRUE_SHARES: Readonly<Record<PtzCalibrationAxis, number>> = {
+  pan: 0.41,
+  tilt: 0.27,
+};
+
+/** The width of the mocked cameras' absolute pan and tilt ranges (-1..1). */
+const RANGE = 2;
+
+/**
+ * Where the old middle of the picture lands after a calibration step, for a test: the camera turns by `0.25 × share × scale` of
+ * its range with the share it assumes, and the picture moves the other way (a pan right moves what was seen left, a tilt up moves
+ * it down) by the turn over the true share.
+ */
+export function calibrationLanding(
+  axis: PtzCalibrationAxis,
+  assumed: number,
+  scale = 1,
+): { x: number; y: number } {
+  const offset = (0.25 * assumed * scale) / MOCK_TRUE_SHARES[axis];
+  return axis === 'pan' ? { x: 0.5 - offset, y: 0.5 } : { x: 0.5, y: 0.5 + offset };
 }
 
 export interface MockAxes {
@@ -150,6 +198,8 @@ function seed(behaviour: Behaviour): State {
     returnHomeAfter: 0,
     axes: { swap: false, invertPan: false, invertTilt: false },
     told: [],
+    shares: { pan: null, tilt: null },
+    calibration: null,
   };
 }
 
@@ -192,6 +242,19 @@ export interface MockPtz {
   goHome: (deviceId: string) => PtzOutcome<PtzAction>;
   setHome: (deviceId: string, force: boolean) => PtzOutcome<PtzAction>;
   selfTest: (deviceId: string, consent: unknown) => PtzOutcome<PtzSelfTest>;
+  /** Sets the shares saved for the camera, as the settings would (null: the built-in one). */
+  setShares: (deviceId: string, shares: Partial<Record<PtzCalibrationAxis, number | null>>) => void;
+  calibrationStart: (deviceId: string) => PtzOutcome<PtzCalibrationStart>;
+  calibrationStep: (
+    deviceId: string,
+    request: PtzCalibrationStepRequest,
+  ) => PtzOutcome<PtzCalibrationStep>;
+  /** Measures the share from the click; the router saves it in the camera's setting. */
+  calibrationPoint: (
+    deviceId: string,
+    request: PtzCalibrationPointRequest,
+  ) => PtzOutcome<PtzCalibrationPoint>;
+  calibrationEnd: (deviceId: string) => PtzOutcome<undefined>;
 }
 
 /** The ids of the mock cameras that have a PTZ, and how each behaves. */
@@ -230,6 +293,14 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
     );
 
   const reports = (state: State) => state.behaviour === 'positions';
+
+  const notStarted = () =>
+    refuse(
+      409,
+      PROBLEM_PTZ_CALIBRATION_NOT_STARTED,
+      'No calibration was started',
+      'Start the calibration again from the camera’s PTZ settings.',
+    );
 
   /** What passed the test, for the capabilities and for what is offered. */
   function caps(state: State): PtzCapabilities {
@@ -757,5 +828,138 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
         },
         true,
       ),
+    setShares: (deviceId, shares) => {
+      const state = cameras.get(deviceId);
+      if (state) state.shares = { ...state.shares, ...shares };
+    },
+    calibrationStart: (deviceId) =>
+      withCamera(
+        deviceId,
+        (state) => {
+          if (state.behaviour !== 'positions') {
+            return refuse(
+              422,
+              PROBLEM_PTZ_UNSUPPORTED,
+              'This camera cannot be calibrated',
+              'Calibration needs a camera that goes to a position (the Absolute move mode).',
+            );
+          }
+          // A start while one is open keeps the first start position, as the box does.
+          state.calibration = {
+            start: state.calibration?.start ?? { ...state.position },
+            step: null,
+          };
+          return done({
+            panShare: state.shares.pan ?? BUILT_IN_SHARES.pan,
+            tiltShare: state.shares.tilt ?? BUILT_IN_SHARES.tilt,
+            panCalibrated: state.shares.pan !== null,
+            tiltCalibrated: state.shares.tilt !== null,
+          });
+        },
+        true,
+      ),
+    calibrationStep: (deviceId, request) =>
+      withCamera(
+        deviceId,
+        (state) => {
+          if (state.calibration === null) return notStarted();
+          const errors: FieldError[] = [];
+          // The body is JSON from the page: the axis is checked, whatever the type says.
+          const asked: unknown = request.axis;
+          if (asked !== 'pan' && asked !== 'tilt') {
+            errors.push({ path: 'axis', message: 'The axis is pan or tilt.' });
+          }
+          const scale = request.scale ?? 1;
+          if (!(scale >= 0.1 && scale <= 1)) {
+            errors.push({ path: 'scale', message: 'The scale is 0.1 to 1.' });
+          }
+          if (errors.length > 0) return invalidFields(errors);
+          const axis = request.axis;
+          const turn = 0.25 * (state.shares[axis] ?? BUILT_IN_SHARES[axis]) * scale * RANGE;
+          const start = state.calibration.start;
+          state.position = {
+            ...start,
+            [axis]: clamp(start[axis] + turn, -1, 1),
+          };
+          state.calibration.step = { axis, turn };
+          return done({ axis });
+        },
+        true,
+      ),
+    calibrationPoint: (deviceId, request) =>
+      withCamera(
+        deviceId,
+        (state) => {
+          const calibration = state.calibration;
+          if (calibration === null) return notStarted();
+          const step = calibration.step;
+          if (step === null || step.axis !== request.axis) {
+            return refuse(
+              409,
+              PROBLEM_PTZ_CALIBRATION_NOT_STARTED,
+              'The camera was not turned for this axis',
+              'Turn the camera first, then click where the middle went.',
+            );
+          }
+          const errors: FieldError[] = [];
+          if (!(request.x >= 0 && request.x <= 1)) {
+            errors.push({
+              path: 'x',
+              message: 'x is a point of the picture, 0 to 1 from the left.',
+            });
+          }
+          if (!(request.y >= 0 && request.y <= 1)) {
+            errors.push({
+              path: 'y',
+              message: 'y is a point of the picture, 0 to 1 from the top.',
+            });
+          }
+          if (errors.length > 0) return invalidFields(errors);
+          // The way the old middle should have gone: left after a pan right, down after a tilt up.
+          const offset = step.axis === 'pan' ? 0.5 - request.x : request.y - 0.5;
+          if (Math.abs(offset) < 0.03) {
+            return refuse(
+              422,
+              PROBLEM_PTZ_CALIBRATION_UNCLEAR,
+              'The click is too near the middle',
+              'Click where the thing that was under the cross is now. If you cannot find it, press “I can’t find it”.',
+            );
+          }
+          if (offset < 0) {
+            const inverted = step.axis === 'pan' ? state.axes.invertPan : state.axes.invertTilt;
+            const name = step.axis === 'pan' ? 'Invert left and right' : 'Invert up and down';
+            return refuse(
+              422,
+              PROBLEM_PTZ_CALIBRATION_INVERTED,
+              'The camera turned the other way',
+              `Turn ${inverted ? 'off' : 'on'} ${name} in this camera’s PTZ settings, then calibrate again.`,
+              {
+                setting: step.axis === 'pan' ? 'ptz.invert_pan' : 'ptz.invert_tilt',
+                turnOn: !inverted,
+              },
+            );
+          }
+          const share = Math.round((step.turn / RANGE / offset) * 1000) / 1000;
+          if (share < 0.01 || share > 1) {
+            return refuse(
+              422,
+              PROBLEM_PTZ_CALIBRATION_UNCLEAR,
+              'The click does not fit the turn',
+              'Click where the thing that was under the cross is now, or press “I can’t find it”.',
+            );
+          }
+          state.shares[step.axis] = share;
+          state.position = { ...calibration.start };
+          calibration.step = null;
+          return done({ axis: step.axis, share });
+        },
+        true,
+      ),
+    calibrationEnd: (deviceId) =>
+      withCamera(deviceId, (state) => {
+        if (state.calibration !== null) state.position = { ...state.calibration.start };
+        state.calibration = null;
+        return done(undefined);
+      }),
   };
 }
