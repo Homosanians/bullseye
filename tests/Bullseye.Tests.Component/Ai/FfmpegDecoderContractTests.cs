@@ -283,24 +283,57 @@ public sealed class SoftwareDecoderContractTests(ITestOutputHelper output)
         HubUnits units = HubUnits.Read(HubUnits.H264);
         using FfmpegDecoder decoder = Make();
         decoder.Open(units.Format, DecoderContract.AnalysisWidth);
+        DecodedFrame? last = null;
         foreach (EncodedUnit unit in units.Units[..100])
         {
-            _ = decoder.Decode(unit);
+            last = decoder.Decode(unit) ?? last;
         }
 
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        int frames = 0;
-        foreach (EncodedUnit unit in units.Units[100..400])
+        // What the frame object itself costs: built here the way the decoder builds it, on this thread, so the bound follows the
+        // type rather than a constant that goes stale with it.
+        DecodedFrame shape = last!;
+        long objectBytes = long.MaxValue;
+        for (int pass = 0; pass < 3; pass++)
         {
-            frames += decoder.Decode(unit) is null ? 0 : 1;
+            long made = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 1000; i++)
+            {
+                Sink = new DecodedFrame(shape.At, shape.Width, shape.Height, shape.Bgr, shape.Grey);
+            }
+
+            objectBytes = Math.Min(objectBytes, (GC.GetAllocatedBytesForCurrentThread() - made) / 1000);
         }
 
-        long perFrame = (GC.GetAllocatedBytesForCurrentThread() - before) / frames;
-        output.WriteLine($"{perFrame} bytes allocated per frame");
+        // The runtime's own work on this thread (tiering up the loops, stubs) can land in a measured run on a busy machine, and
+        // CI measured 154 bytes a frame against 80 for the object. That work happens once; an allocation per frame happens in
+        // every round. So the stream is measured in rounds and the smallest round counts: noise must hit all of them to pass.
+        const int Rounds = 6;
+        const int UnitsPerRound = 50;
+        long best = long.MaxValue;
+        int next = 100;
+        for (int round = 0; round < Rounds; round++)
+        {
+            int frames = 0;
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            foreach (EncodedUnit unit in units.Units[next..(next + UnitsPerRound)])
+            {
+                frames += decoder.Decode(unit) is null ? 0 : 1;
+            }
 
-        // The DecodedFrame object (the shared type is immutable); the pixel buffers are reused.
-        Assert.InRange(perFrame, 0, 128);
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            next += UnitsPerRound;
+            Assert.True(frames > 0, "a round decoded no frame");
+            best = Math.Min(best, allocated / frames);
+        }
+
+        output.WriteLine($"{best} bytes allocated per frame in the best of {Rounds} rounds; the frame object is {objectBytes}");
+
+        // The DecodedFrame object (the shared type is immutable); the pixel buffers are reused. The smallest object is 24 bytes, so
+        // any second allocation per frame fails this.
+        Assert.InRange(best, 0, objectBytes + 16);
     }
+
+    private static DecodedFrame? Sink { get; set; }
 
     [FfmpegFact]
     public void A_decoded_frame_encodes_as_a_jpeg()
