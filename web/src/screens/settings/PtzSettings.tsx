@@ -2,8 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useApi } from '../../api/context';
 import type { PtzCapabilities } from '../../api/types';
 import { Button } from '../../components/Button';
-import { InfoTip } from '../../components/InfoTip';
-import { SettingGroup } from '../../components/SettingRow';
+import { SettingGroup, SettingRow } from '../../components/SettingRow';
 import { PtzCapabilityList, PtzSelfTestDialog } from '../ptz/PtzSelfTest';
 import ptzStyles from '../ptz/ptz.module.css';
 import { navigate } from '../../navigation';
@@ -18,9 +17,9 @@ const testedText = (caps: PtzCapabilities) =>
     ? `Tested ${formatDateTime(caps.testedAt)}.`
     : 'Not tested yet.';
 
-/** Under "Calibrate click to move…". */
-export const CALIBRATE_HINT =
-  'Measures how much of the pan and tilt range the picture spans. The Absolute move mode uses these values. Calibrate at the tilt you usually watch at.';
+/** The (i) of the calibration row. */
+export const CALIBRATE_INFO =
+  'Measures how much of the pan and tilt range the picture spans, in the camera’s Live picture: the camera turns a little, and you click where the middle of the picture went, once for left and right and once for up and down. The Absolute move mode uses the result, and so does Auto once both are measured. Calibrate at the tilt you usually watch at.';
 
 /**
  * The PTZ section of a camera's Settings: what the camera does (the capability record, as the box tested it), the
@@ -63,21 +62,16 @@ export function PtzSettings({ deviceId, scope }: { deviceId: string; scope: Sett
         layer="camera"
         moveModes={caps.moveModes}
         calibrate={
-          // It measures what the Absolute move mode aims with: offered only where the camera has that mode.
-          caps.moveModes?.includes('absolute') === true && (
-            <div className={ptzStyles.ptzCalibrate}>
-              <Button
-                onClick={() => {
-                  navigate(calibrateHref(deviceId));
-                }}
-              >
-                Calibrate click to move…
-              </Button>
-              <InfoTip about="Calibrate click to move" placement="bottom" align="start">
-                {CALIBRATE_HINT}
-              </InfoTip>
-            </div>
-          )
+          // A row like the others: its words behind the (i), the button as its control.
+          <SettingRow label="Calibration" info={CALIBRATE_INFO} labelFor="group">
+            <Button
+              onClick={() => {
+                navigate(calibrateHref(deviceId));
+              }}
+            >
+              Calibrate click to move…
+            </Button>
+          </SettingRow>
         }
       />
       {testing && (

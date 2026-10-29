@@ -1265,13 +1265,13 @@ export const PTZ_PAD_CHOICES = [
 ];
 
 export const PTZ_MOVE_MODE_INFO =
-  'How a click on the picture (click to move) moves the camera. The PTZ buttons do not use it: they move the camera from the moment one is pressed until it is let go. Auto takes the best the camera has. Generic is a short move at a speed towards the point; FOV moves by a share of the view, for a camera that has that space; Absolute goes to a position worked out from where the camera points. It is set per camera, since it depends on the camera; a mode the camera lacks is refused.';
+  'How a click on the picture (click to move) moves the camera. The PTZ buttons do not use it: they move the camera from the moment one is pressed until it is let go. Auto takes the best the camera has. Generic is a short move at a speed towards the point; FOV moves by a share of the view, for a camera that has that space; Absolute goes to a position worked out from where the camera points; once Calibrate click to move has measured the camera, Auto takes Absolute. It is set per camera, since it depends on the camera; a mode the camera lacks is refused.';
 
 export const PTZ_PAN_SHARE_INFO =
-  'The share of the pan range the camera’s widest picture spans, 0.01 to 1. The Absolute move mode uses it to aim a click. Empty: the built-in 0.25. Calibrate click to move measures it.';
+  'The share of the pan range the camera’s widest picture spans, 0.01 to 1. The Absolute move mode uses it to aim a click, and so does Auto once both shares are set. Empty: the built-in 0.25. Calibrate click to move measures it.';
 
 export const PTZ_TILT_SHARE_INFO =
-  'The share of the tilt range the camera’s widest picture spans, 0.01 to 1. The Absolute move mode uses it to aim a click. Empty: the built-in 0.15. Calibrate click to move measures it.';
+  'The share of the tilt range the camera’s widest picture spans, 0.01 to 1. The Absolute move mode uses it to aim a click, and so does Auto once both shares are set. Empty: the built-in 0.15. Calibrate click to move measures it.';
 
 export const PTZ_BUTTON_SPEED_INFO =
   '0.1 to 1: how fast a held PTZ button moves the camera, 1 being the fastest. The joystick goes faster the further you drag it and does not use this.';
@@ -1284,6 +1284,11 @@ export const PTZ_INVERT_PAN_INFO =
 
 export const PTZ_INVERT_TILT_INFO =
   'For a camera that tilts the wrong way: up and down trade places. The server applies this before it sends a move.';
+
+/** True where the measured shares aim a click: the camera has Absolute, and its move mode is Absolute or Auto (unset is Auto). */
+const aimsWithShares = (moveModes: readonly string[] | undefined, mode: string) =>
+  moveModes?.includes('absolute') === true &&
+  (mode === '' || mode === 'auto' || mode === 'absolute');
 
 /** The rows that make a PTZ camera's controls fit the camera and the person: the pad, the speed of its buttons, and the axes. */
 export function PtzControlRows({
@@ -1331,36 +1336,39 @@ export function PtzControlRows({
           look="radios"
         />
       )}
-      {/* Per camera only, as the move mode: what the camera's widest picture spans, measured by its calibration. */}
-      {layer === 'camera' && (
-        <>
-          <NumberSetting
-            scope={scope}
-            layer={layer}
-            path="ptz.view_pan_share"
-            label="Picture width, share of pan"
-            info={PTZ_PAN_SHARE_INFO}
-            unit="0.01 to 1"
-            min={0.01}
-            max={1}
-            step={0.01}
-            placeholder="0.25, built in"
-          />
-          <NumberSetting
-            scope={scope}
-            layer={layer}
-            path="ptz.view_tilt_share"
-            label="Picture height, share of tilt"
-            info={PTZ_TILT_SHARE_INFO}
-            unit="0.01 to 1"
-            min={0.01}
-            max={1}
-            step={0.01}
-            placeholder="0.15, built in"
-          />
-          {calibrate}
-        </>
-      )}
+      {/* Per camera only, as the move mode: what the widest picture spans, measured by the calibration. Shown only for the
+          modes that aim with it, Absolute and Auto (which takes Absolute once both are measured), on a camera that has Absolute
+         . */}
+      {layer === 'camera' &&
+        aimsWithShares(moveModes, choiceText(current(scope, 'ptz.move_mode'))) && (
+          <>
+            <NumberSetting
+              scope={scope}
+              layer={layer}
+              path="ptz.view_pan_share"
+              label="Picture width, share of pan"
+              info={PTZ_PAN_SHARE_INFO}
+              unit="0.01 to 1"
+              min={0.01}
+              max={1}
+              step={0.01}
+              placeholder="0.25, built in"
+            />
+            <NumberSetting
+              scope={scope}
+              layer={layer}
+              path="ptz.view_tilt_share"
+              label="Picture height, share of tilt"
+              info={PTZ_TILT_SHARE_INFO}
+              unit="0.01 to 1"
+              min={0.01}
+              max={1}
+              step={0.01}
+              placeholder="0.15, built in"
+            />
+            {calibrate}
+          </>
+        )}
       <OnOffSetting
         scope={scope}
         layer={layer}

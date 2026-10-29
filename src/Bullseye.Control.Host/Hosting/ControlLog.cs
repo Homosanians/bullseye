@@ -206,8 +206,9 @@ internal static partial class ControlLog
     // The PTZ tap brief (2026-10-27): with the kind of request (a held move or a pulse) and the camera's timeout, at Information, so that a camera that still jumps on
     // the generic move mode shows what it was sent without turning on debug logging. PR 246 review: at Information only for the first send of a move and a turn (a
     // joystick sends several a second, a hold refreshes every two seconds); the same move again is at Debug.
-    [LoggerMessage(Message = "PTZ ContinuousMove ({Kind}) for device {Id}: pan {Pan} tilt {Tilt} zoom {Zoom} in {Space}, timeout {TimeoutMs} ms")]
-    public static partial void PtzVelocitySent(ILogger logger, LogLevel level, string kind, string id, double pan, double tilt, double zoom, string space, long timeoutMs);
+    // The PTZ timeout brief (2026-10-29): the length asked (when the box stops it) and the timeout the camera was told, which is rounded up to whole seconds.
+    [LoggerMessage(Message = "PTZ ContinuousMove ({Kind}) for device {Id}: pan {Pan} tilt {Tilt} zoom {Zoom} in {Space}, for {LengthMs} ms, camera timeout {TimeoutMs} ms")]
+    public static partial void PtzVelocitySent(ILogger logger, LogLevel level, string kind, string id, double pan, double tilt, double zoom, string space, long lengthMs, long timeoutMs);
 
     // PTZ round 2 review: the same for a relative or an absolute move (a step, a click to move): the translation or position sent and its space. At Information
     // (click to move misses on a Dahua): one line a click, so a click shows the mode it went by without turning on debug logging.

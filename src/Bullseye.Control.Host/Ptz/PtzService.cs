@@ -448,7 +448,7 @@ public sealed partial class PtzService(
         PtzLease lease = await LeaseAsync(cameraId, holder, PtzLeases.ManualPriority, cancellationToken).ConfigureAwait(false);
         IPtz opened = await OpenAsync(camera, PtzOperation.Center, cancellationToken).ConfigureAwait(false);
         PtzMoveMode mode = MoveMode(cameraId);
-        PtzStepKind kind = PtzStepChoice.Choose(mode, StepSpaces(opened.Node, caps));
+        PtzStepKind kind = PtzStepChoice.Choose(mode, StepSpaces(cameraId, opened.Node, caps));
         switch (kind)
         {
             case PtzStepKind.Unsupported:
@@ -552,13 +552,18 @@ public sealed partial class PtzService(
 
     /// <summary>
     /// What the camera has for moves by an amount, from its node's spaces. Absolute counts only where the camera can say where it points (the test found so, or
-    /// it has not been tested: the move then says what it found).
+    /// it has not been tested: the move then says what it found). Calibrated when both of the camera's view shares are set, which auto then aims by.
     /// </summary>
-    private static PtzStepSpaces StepSpaces(PtzNode node, PtzCapabilities caps) => new(
-        Fov: node.HasFovPanTilt,
-        Relative: node.RelativePan is not null && node.RelativeTilt is not null,
-        Continuous: node.ContinuousPan is not null,
-        Absolute: node.CanAbsolute && (caps.CanReportPosition || !caps.Tested));
+    private PtzStepSpaces StepSpaces(string cameraId, PtzNode node, PtzCapabilities caps)
+    {
+        EffectiveSettings? resolved = settings?.Resolve(cameraId).Settings;
+        return new(
+            Fov: node.HasFovPanTilt,
+            Relative: node.RelativePan is not null && node.RelativeTilt is not null,
+            Continuous: node.ContinuousPan is not null,
+            Absolute: node.CanAbsolute && (caps.CanReportPosition || !caps.Tested),
+            Calibrated: resolved?.PtzViewPanShare is not null && resolved.PtzViewTiltShare is not null);
+    }
 
     /// <summary>
     /// The mode a move by an amount uses on this camera: its own choice, or auto. The setting is per camera only, so a mode the camera lacks
@@ -1204,7 +1209,8 @@ public sealed partial class PtzService(
         (PtzVelocity, bool) move = (velocity, held);
         bool again = _lastMoveLogged.TryGetValue(cameraId, out (PtzVelocity, bool) last) && last == move;
         _lastMoveLogged[cameraId] = move;
-        ControlLog.PtzVelocitySent(_logger, again ? LogLevel.Debug : LogLevel.Information, held ? "held" : "pulse", cameraId, pan, tilt, zoom, node.ContinuousPanTiltSpace ?? "-", (long)timeout.TotalMilliseconds);
+        long cameraTimeoutMs = (long)PtzMessages.CameraTimeout(timeout).TotalMilliseconds;
+        ControlLog.PtzVelocitySent(_logger, again ? LogLevel.Debug : LogLevel.Information, held ? "held" : "pulse", cameraId, pan, tilt, zoom, node.ContinuousPanTiltSpace ?? "-", (long)timeout.TotalMilliseconds, cameraTimeoutMs);
         await CallAsync(cameraId, PtzOperation.Move, call => ptz.ContinuousMoveAsync(pan, tilt, zoom, timeout, call), cancellationToken).ConfigureAwait(false);
     }
 

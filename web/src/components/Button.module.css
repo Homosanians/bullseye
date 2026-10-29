@@ -42,6 +42,8 @@
 .secondary {
   background: var(--color-surface-bar);
   color: var(--color-text-primary);
+  /* A visible edge: its fill alone is nearly the card's in both themes. Inset, so it adds no size. */
+  box-shadow: inset 0 0 0 var(--border-width) var(--color-border-control);
 }
 
 .secondary:hover:not(:disabled) {

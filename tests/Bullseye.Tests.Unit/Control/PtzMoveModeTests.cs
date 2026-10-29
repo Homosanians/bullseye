@@ -26,6 +26,33 @@ public class PtzMoveModeTests
     }
 
     [Fact]
+    public void Auto_takes_the_absolute_move_first_on_a_calibrated_camera_that_has_one()
+    {
+        Assert.Equal(PtzStepKind.Absolute, PtzStepChoice.Choose(PtzMoveMode.Auto, Everything with { Calibrated = true }));
+        Assert.Equal(PtzStepKind.Absolute, PtzStepChoice.Choose(PtzMoveMode.Auto, Everything with { Fov = false, Calibrated = true }));
+    }
+
+    [Fact]
+    public void Auto_keeps_the_old_order_on_a_camera_that_is_not_calibrated_or_has_no_absolute_move()
+    {
+        // Half calibrated (one share measured) is not calibrated: the service sets the flag only for both.
+        Assert.Equal(PtzStepKind.Fov, PtzStepChoice.Choose(PtzMoveMode.Auto, Everything));
+        Assert.Equal(PtzStepKind.Relative, PtzStepChoice.Choose(PtzMoveMode.Auto, Everything with { Fov = false }));
+        Assert.Equal(PtzStepKind.Fov, PtzStepChoice.Choose(PtzMoveMode.Auto, Everything with { Absolute = false, Calibrated = true }));
+        Assert.Equal(PtzStepKind.Relative, PtzStepChoice.Choose(PtzMoveMode.Auto, Everything with { Fov = false, Absolute = false, Calibrated = true }));
+    }
+
+    [Theory]
+    [InlineData(PtzMoveMode.Generic, PtzStepKind.Pulse)]
+    [InlineData(PtzMoveMode.Fov, PtzStepKind.Fov)]
+    [InlineData(PtzMoveMode.Absolute, PtzStepKind.Absolute)]
+    public void A_calibrated_camera_still_moves_in_the_mode_chosen_for_it_and_offers_the_same_modes(PtzMoveMode mode, PtzStepKind expected)
+    {
+        Assert.Equal(expected, PtzStepChoice.Choose(mode, Everything with { Calibrated = true }));
+        Assert.Equal(Everything.Modes, (Everything with { Calibrated = true }).Modes);
+    }
+
+    [Fact]
     public void A_mode_the_camera_does_not_have_is_unsupported_and_not_another_mode()
     {
         Assert.Equal(PtzStepKind.Unsupported, PtzStepChoice.Choose(PtzMoveMode.Fov, Everything with { Fov = false }));
