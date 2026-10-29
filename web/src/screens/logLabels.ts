@@ -33,6 +33,8 @@ export const AUDIT_ACTION_LABEL: Record<(typeof AUDIT_ACTIONS)[number], string> 
   media_replaced: 'Replaced recorder settings',
   mail_settings_changed: 'Changed the mail server',
   access_refused: 'Access refused',
+  talk_session: 'Talked through a camera',
+  talk_refused: 'Talk refused',
 };
 
 export const SEVERITY_LABEL: Record<EventSeverity, string> = {

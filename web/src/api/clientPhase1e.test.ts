@@ -135,3 +135,27 @@ test('the live audio url without a start leaves the start to the player', () => 
   expect(url.searchParams.get('codec')).toBe('pass');
   expect(url.searchParams.has('from')).toBe(false);
 });
+
+test('the talk url is a socket on this origin for the camera', () => {
+  const url = new URL(plain.talkUrl('front door'));
+  expect(url.protocol).toMatch(/^wss?:$/);
+  expect(url.pathname).toBe('/api/v1/devices/front%20door/talk');
+  expect(url.search).toBe('');
+});
+
+test('the guards take talk facts that are supported or not, and refuse half of them', () => {
+  const backchannel = {
+    supported: true,
+    how: 'onvif_backchannel',
+    vendorApi: null,
+    codec: 'PCMU',
+    sampleRate: 8000,
+  };
+  const vendor = { ...backchannel, how: 'vendor', vendorApi: 'dahua' };
+  expect(isCameraAudio({ ...NONE, talk: backchannel })).toBe(true);
+  expect(isCameraAudio({ ...NONE, talk: vendor })).toBe(true);
+  expect(isCameraAudio({ ...NONE, talk: { supported: false } })).toBe(true);
+  expect(isCameraAudio({ ...NONE, talk: { ...backchannel, how: 'smoke' } })).toBe(false);
+  expect(isCameraAudio({ ...NONE, talk: { supported: true } })).toBe(false);
+  expect(isCameraAudio({ ...NONE, talk: { ...backchannel, sampleRate: '8000' } })).toBe(false);
+});

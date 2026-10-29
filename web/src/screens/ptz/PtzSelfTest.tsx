@@ -17,10 +17,14 @@ type CheckKey =
   | 'canAbsolute'
   | 'canSavePreset'
   | 'canRemovePreset'
+  | 'canMoveDiagonally'
   | 'homeWorks';
 
-export const PTZ_CHECKS: readonly { key: CheckKey; label: string }[] = [
+/** `no`: the words for a check that did not pass, where that takes nothing away ("not offered" otherwise). */
+export const PTZ_CHECKS: readonly { key: CheckKey; label: string; no?: string }[] = [
   { key: 'canMove', label: 'Moves when told to' },
+  // The Dahua moves left or right, or up or down, never both at once. Moving is still offered: Bullseye takes one axis after the other.
+  { key: 'canMoveDiagonally', label: 'Moves diagonally', no: 'one axis at a time' },
   { key: 'canReportPosition', label: 'Says where it points' },
   { key: 'canAbsolute', label: 'Goes to a position' },
   { key: 'canSavePreset', label: 'Saves presets' },
@@ -44,13 +48,14 @@ export function PtzCapabilityList({ caps }: { caps: PtzCapabilities }) {
   return (
     <ul className={styles.ptzChecks}>
       {PTZ_CHECKS.map((check) => {
-        const passed = caps[check.key];
+        // A record from an older box has no diagonal check: diagonal is what it always sent.
+        const passed = caps[check.key] ?? true;
         const reason = caps.reasons[check.key];
         return (
           <li key={check.key} className={styles.ptzCheck} data-passed={passed ? '' : undefined}>
             <Icon icon={passed ? Check : X} size="sm" />
             <span>
-              {check.label}: <strong>{passed ? 'passed' : 'not offered'}</strong>
+              {check.label}: <strong>{passed ? 'passed' : (check.no ?? 'not offered')}</strong>
               {!passed && reason ? <span className={styles.ptzReason}> {reason}</span> : null}
             </span>
           </li>

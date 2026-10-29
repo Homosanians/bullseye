@@ -137,7 +137,7 @@ public static class SharedApi
         try
         {
             IReadOnlyList<Wire.Segment> listed = await InWindowAsync(found, cameras, segments, context.RequestAborted).ConfigureAwait(false);
-            return Results.Ok(new ListModel<RecordedSegmentModel>([.. listed.Select(segment => new RecordedSegmentModel(DateTimeOffset.FromUnixTimeMilliseconds(segment.StartUnixMs), segment.DurationMs, segment.SizeBytes, segment.Open))]));
+            return Results.Ok(new ListModel<RecordedSegmentModel>([.. listed.Select(segment => new RecordedSegmentModel(DateTimeOffset.FromUnixTimeMilliseconds(segment.StartUnixMs), segment.DurationMs, segment.SizeBytes, segment.Open, Audio: null))]));
         }
         catch (Exception error) when (error is MediaUnavailableException or MediaRefusedException)
         {

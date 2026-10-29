@@ -231,6 +231,45 @@ public static class PtzGeometry
         return new PtzPulse(right / length * PulseSpeed, up / length * PulseSpeed, TimeSpan.FromMilliseconds(milliseconds));
     }
 
+    /// <summary>The share of a pulse below which its leg on one axis is left out when the pulse is split for a camera that moves on one axis at a time.</summary>
+    public const double ShortestLegShare = 0.15;
+
+    /// <summary>
+    /// A move for a camera that moves on one axis at a time (<see cref="PtzCapabilities.CanMoveDiagonally"/> false): the larger of <paramref name="pan"/> and
+    /// <paramref name="tilt"/> is kept and the other made zero, so the person's main direction wins. A tie goes to pan.
+    /// </summary>
+    public static (double Pan, double Tilt) OneAxis(double pan, double tilt) =>
+        pan == 0 || tilt == 0 ? (pan, tilt) : Math.Abs(tilt) > Math.Abs(pan) ? (0, tilt) : (pan, 0);
+
+    /// <summary>
+    /// A diagonal pulse as one leg per axis, pan first, for a camera that moves on one axis at a time. Each leg goes at the pulse's speed for the pulse's length
+    /// times its axis's share of that speed, so that each axis goes as far as it would have on the diagonal. A leg whose share is below
+    /// <see cref="ShortestLegShare"/> is left out; any other lasts at least <paramref name="shortest"/>. A pulse on one axis is itself.
+    /// </summary>
+    public static IReadOnlyList<PtzPulse> OneAxisAtATime(PtzPulse pulse, TimeSpan shortest)
+    {
+        double speed = Math.Sqrt((pulse.Pan * pulse.Pan) + (pulse.Tilt * pulse.Tilt));
+        if (pulse.Pan == 0 || pulse.Tilt == 0 || speed == 0)
+        {
+            return [pulse];
+        }
+
+        var legs = new List<PtzPulse>(2);
+        foreach ((double pan, double tilt) in new[] { (pulse.Pan, 0.0), (0.0, pulse.Tilt) })
+        {
+            double share = Math.Abs(pan + tilt) / speed;
+            if (share < ShortestLegShare)
+            {
+                continue;
+            }
+
+            TimeSpan length = pulse.Length * share;
+            legs.Add(new PtzPulse(Math.Sign(pan) * speed, Math.Sign(tilt) * speed, length < shortest ? shortest : length));
+        }
+
+        return legs;
+    }
+
     /// <summary>
     /// Click to move in the absolute mode: the position that puts the point in the middle, from where the camera points now (<paramref name="now"/>) and its
     /// absolute ranges. <paramref name="panShare"/> and <paramref name="tiltShare"/> are the shares of the ranges the widest picture spans: the camera's

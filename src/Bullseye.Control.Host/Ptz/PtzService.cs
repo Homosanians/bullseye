@@ -90,6 +90,9 @@ public sealed partial class PtzService(
 
     /// <summary>The last move each camera was sent since its last stop, so that only the first send of a move and a turn are logged at Information.</summary>
     private readonly ConcurrentDictionary<string, (PtzVelocity Velocity, bool Held)> _lastMoveLogged = new(StringComparer.Ordinal);
+
+    /// <summary>The direction of the last held move each camera had sent on one axis since its last stop, so that only the first of a direction is logged at Information.</summary>
+    private readonly ConcurrentDictionary<string, (int Pan, int Tilt, bool PanKept)> _lastOneAxisLogged = new(StringComparer.Ordinal);
     private int _closed;
     private readonly ILogger _logger = loggers.CreateLogger(ControlLog.ApiCategory);
 
@@ -333,12 +336,35 @@ public sealed partial class PtzService(
             throw PtzProblemException.Unsupported("This camera doesn't zoom on request", "It takes no continuous zoom.");
         }
 
+        // A camera that moves on one axis at a time is sent the person's main direction only (a tie is pan), before the axis corrections, which only swap and
+        // turn round and so keep the larger the larger.
+        (double askedPan, double askedTilt) = OneAxisIfNeeded(cameraId, caps, pan, tilt);
+
         // The one place the person's axis corrections are applied: every client, and every later plugin, asks for "up" and gets it.
-        (double sentPan, double sentTilt) = AxesOf(cameraId).Apply(pan, tilt);
+        (double sentPan, double sentTilt) = AxesOf(cameraId).Apply(askedPan, askedTilt);
         TimeSpan prepare = time.GetElapsedTime(begun);
         (bool sent, PtzSendTiming timing) = await ThroughActorAsync(WithActorAsync(cameraId, actor => actor.MoveTimedAsync(new PtzVelocity(sentPan, sentTilt, zoom), timeout, lease.Epoch, cancellationToken)), PtzOperation.Move).ConfigureAwait(false);
         ControlLog.PtzMoveTimed(_logger, cameraId, (long)prepare.TotalMilliseconds, (long)timing.Queue.TotalMilliseconds, (long)timing.Send.TotalMilliseconds, sent);
         return new PtzActionResult(true, false, sent ? "The camera was told to move. It stops by itself when the commands stop." : "A newer move took the place of this one.", Superseded: !sent, Timing: new PtzTiming(prepare, timing.Queue, timing.Send));
+    }
+
+    /// <summary>
+    /// A held move as the camera takes it: as asked, unless its test found it moves on one axis at a time (<see cref="PtzCapabilities.CanMoveDiagonally"/>), when
+    /// only the larger of pan and tilt is kept (<see cref="PtzGeometry.OneAxis"/>). Zoom is not touched.
+    /// </summary>
+    private (double Pan, double Tilt) OneAxisIfNeeded(string cameraId, PtzCapabilities caps, double pan, double tilt)
+    {
+        if (!caps.Tested || caps.CanMoveDiagonally || pan == 0 || tilt == 0)
+        {
+            return (pan, tilt);
+        }
+
+        (double keptPan, double keptTilt) = PtzGeometry.OneAxis(pan, tilt);
+        (int, int, bool) direction = (Math.Sign(pan), Math.Sign(tilt), keptPan != 0);
+        bool again = _lastOneAxisLogged.TryGetValue(cameraId, out (int, int, bool) last) && last == direction;
+        _lastOneAxisLogged[cameraId] = direction;
+        ControlLog.PtzMoveOneAxis(_logger, again ? LogLevel.Debug : LogLevel.Information, cameraId, pan, tilt, keptPan, keptTilt);
+        return (keptPan, keptTilt);
     }
 
     /// <summary>A stop that goes at once (an exit, a tab closing).</summary>
@@ -391,6 +417,10 @@ public sealed partial class PtzService(
         (double sentPan, double sentTilt) = AxesOf(cameraId).Apply(pan, tilt);
         if (kind == PtzNudgeKind.Timed)
         {
+            // A tap comes from a button on one axis; one on both is sent on its larger, as a held move is, to a camera that moves on one axis at a time.
+            (double tapPan, double tapTilt) = caps.Tested && !caps.CanMoveDiagonally ? PtzGeometry.OneAxis(pan, tilt) : (pan, tilt);
+            (sentPan, sentTilt) = AxesOf(cameraId).Apply(tapPan, tapTilt);
+
             // Ended by the camera's own timeout and, a moment later, by the stop of the camera's loop, which counts from the camera's answer.
             TimeSpan prepared = time.GetElapsedTime(begun);
             (bool timedSent, PtzSendTiming timed) = await ThroughActorAsync(
@@ -456,7 +486,7 @@ public sealed partial class PtzService(
                     "This camera can't move that way",
                     mode == PtzMoveMode.Auto ? "It has no relative, continuous or absolute move for pan and tilt." : "It does not support the move mode chosen for it. Choose another in its PTZ settings, or auto.");
             case PtzStepKind.Pulse:
-                return await PulseAsync(cameraId, x, y, lease, cancellationToken).ConfigureAwait(false);
+                return await PulseAsync(cameraId, opened, caps, x, y, lease, cancellationToken).ConfigureAwait(false);
             case PtzStepKind.Absolute:
                 return await AbsoluteStepAsync(cameraId, camera, x, y, cancellationToken).ConfigureAwait(false);
             default:
@@ -494,17 +524,54 @@ public sealed partial class PtzService(
     }
 
     /// <summary>A click to move as a short continuous move towards the point (the generic mode, or a camera with no relative move): through the camera's loop, as a nudge.</summary>
-    private async Task<PtzActionResult> PulseAsync(string cameraId, double x, double y, PtzLease lease, CancellationToken cancellationToken)
+    private async Task<PtzActionResult> PulseAsync(string cameraId, IPtz ptz, PtzCapabilities caps, double x, double y, PtzLease lease, CancellationToken cancellationToken)
     {
         if (PtzGeometry.Pulse(x, y) is not { } pulse)
         {
             return new PtzActionResult(true, true, "That point is already the middle of the picture.", Method: "pulse");
         }
 
+        // A camera that says where it points is looked at before and after, so a pulse it takes and does not act on is said, not passed over (owner,
+        // 2026-10-29: the Dahua took every generic pulse without a fault and did not turn, and the page said nothing).
+        PtzStatus? before = caps.CanReportPosition ? await TryStatusAsync(cameraId, ptz, cancellationToken).ConfigureAwait(false) : null;
         (double pan, double tilt) = AxesOf(cameraId).Apply(pulse.Pan, pulse.Tilt);
-        (bool sent, PtzSendTiming timing) = await ThroughActorAsync(
-            WithActorAsync(cameraId, actor => actor.MoveTimedAsync(new PtzVelocity(pan, tilt, 0), pulse.Length, lease.Epoch, cancellationToken, TimeSpan.Zero)),
-            PtzOperation.Center).ConfigureAwait(false);
+        var whole = new PtzPulse(pan, tilt, pulse.Length);
+
+        // A camera that moves on one axis at a time (its test found it) is sent a leg on pan and then one on tilt, in the camera's own axes, each as far as the
+        // diagonal would have gone on it (the one-axis brief).
+        IReadOnlyList<PtzPulse> legs = caps.Tested && !caps.CanMoveDiagonally ? PtzGeometry.OneAxisAtATime(whole, options.MinMove) : [whole];
+        if (pan != 0 && tilt != 0 && !caps.CanMoveDiagonally && caps.Tested)
+        {
+            PtzPulse panLeg = legs.FirstOrDefault(leg => leg.Pan != 0);
+            PtzPulse tiltLeg = legs.FirstOrDefault(leg => leg.Tilt != 0);
+            ControlLog.PtzPulseSplit(_logger, cameraId, panLeg.Pan, (long)panLeg.Length.TotalMilliseconds, tiltLeg.Tilt, (long)tiltLeg.Length.TotalMilliseconds);
+        }
+
+        (bool sent, PtzSendTiming timing) = await SendLegsAsync(cameraId, legs, lease, cancellationToken).ConfigureAwait(false);
+        if (sent && before?.Position is { } start)
+        {
+            await options.Pause(legs[^1].Length, cancellationToken).ConfigureAwait(false);
+            PtzStatus? after = await SettleAsync(cameraId, ptz, cancellationToken).ConfigureAwait(false);
+            if (after?.Position is { } end)
+            {
+                (double panTilt, double zoom) = Tolerance(caps.Node);
+                bool turned = !PtzGeometry.Within(Point(start), Point(end), panTilt, zoom);
+                ControlLog.PtzPulseSeen(_logger, cameraId, start.Pan, start.Tilt, end.Pan, end.Tilt, turned);
+                if (!turned)
+                {
+                    return new PtzActionResult(
+                        false,
+                        true,
+                        "The camera took the move but did not turn. Generic does not work on this camera; use Auto or Absolute.",
+                        Position: Point(end),
+                        Method: "pulse",
+                        Timing: new PtzTiming(TimeSpan.Zero, timing.Queue, timing.Send));
+                }
+
+                return new PtzActionResult(true, true, "The camera turned towards the point; how far it goes varies by camera.", Position: Point(end), Method: "pulse", Timing: new PtzTiming(TimeSpan.Zero, timing.Queue, timing.Send));
+            }
+        }
+
         return new PtzActionResult(
             true,
             false,
@@ -512,6 +579,53 @@ public sealed partial class PtzService(
             Superseded: !sent,
             Method: "pulse",
             Timing: new PtzTiming(TimeSpan.Zero, timing.Queue, timing.Send));
+    }
+
+    /// <summary>
+    /// Sends the legs of a pulse through the camera's loop one after the other, each when the one before has run its length. True when every leg went out; false
+    /// when a newer move, a stop or a script took the place of one, and then no later leg is sent. The timing is the first leg's.
+    /// </summary>
+    private async Task<(bool Sent, PtzSendTiming Timing)> SendLegsAsync(string cameraId, IReadOnlyList<PtzPulse> legs, PtzLease lease, CancellationToken cancellationToken)
+    {
+        PtzSendTiming first = default;
+        PtzCameraActor? used = null;
+        long expected = 0;
+        for (int i = 0; i < legs.Count; i++)
+        {
+            PtzPulse leg = legs[i];
+            if (i > 0)
+            {
+                await options.Pause(legs[i - 1].Length, cancellationToken).ConfigureAwait(false);
+
+                // Anything posted to the camera's loop since the last leg (a click, a joystick move, a stop) is newer than this pulse, which ends here.
+                if (used is null || used.IsDead || used.Orders != expected)
+                {
+                    return (false, first);
+                }
+            }
+
+            (bool sent, PtzSendTiming timing) = await ThroughActorAsync(
+                WithActorAsync(cameraId, async actor =>
+                {
+                    long orders = actor.Orders;
+                    (bool, PtzSendTiming) result = await actor.MoveTimedAsync(new PtzVelocity(leg.Pan, leg.Tilt, 0), leg.Length, lease.Epoch, cancellationToken, TimeSpan.Zero).ConfigureAwait(false);
+                    used = actor;
+                    expected = orders + 1;
+                    return result;
+                }),
+                PtzOperation.Center).ConfigureAwait(false);
+            if (i == 0)
+            {
+                first = timing;
+            }
+
+            if (!sent)
+            {
+                return (false, first);
+            }
+        }
+
+        return (true, first);
     }
 
     /// <summary>A click to move as an absolute move (the absolute mode): where the camera points now, plus the calibrated offset, in its absolute space.</summary>
@@ -1223,6 +1337,7 @@ public sealed partial class PtzService(
     {
         // The next move after a stop is a new one, logged at Information.
         _lastMoveLogged.TryRemove(cameraId, out _);
+        _lastOneAxisLogged.TryRemove(cameraId, out _);
         IPtz ptz = await OpenAsync(Camera(cameraId), PtzOperation.Stop, cancellationToken).ConfigureAwait(false);
         await CallAsync(cameraId, PtzOperation.Stop, call => ptz.StopAsync(true, true, call), cancellationToken).ConfigureAwait(false);
     }

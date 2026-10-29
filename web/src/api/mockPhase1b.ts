@@ -188,6 +188,7 @@ const PERMISSION_NAMES: Readonly<Record<Permission, string>> = {
   deleteFootage: 'Delete footage',
   editDeviceSettings: 'Edit device settings',
   removeDevice: 'Remove device',
+  talk: 'Talk through the camera',
 };
 /** Each permission and the one it needs (D1). */
 const NEEDS: Readonly<Partial<Record<Permission, Permission>>> = {
@@ -196,6 +197,7 @@ const NEEDS: Readonly<Partial<Record<Permission, Permission>>> = {
   deleteFootage: 'playback',
   editDeviceSettings: 'live',
   removeDevice: 'editDeviceSettings',
+  talk: 'live',
 };
 const ALL_CAMERAS: CameraScopeModel = { kind: 'allExcept', cameras: [] };
 const NO_CAMERAS: CameraScopeModel = { kind: 'noneExcept', cameras: [] };
@@ -601,7 +603,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
       count,
     });
   };
-  // Twenty-four rows over two days, newest first: the log has twenty-two kinds of action and each shows at least once.
+  // Twenty-six rows over two days, newest first: each kind of action shows at least once.
   addAudit(5, 'live_viewed', 'user', 'Ann', 'gate', 'Ann watched Gate, main stream.');
   addAudit(
     12,
@@ -654,6 +656,23 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     'Admin',
     null,
     'Admin made a share link for Shed break-in.',
+  );
+  addAudit(
+    100,
+    'talk_session',
+    'user',
+    'Ann',
+    'gate',
+    'Ann talked through Gate for 8 s, over its ONVIF backchannel.',
+  );
+  addAudit(
+    110,
+    'talk_refused',
+    'user',
+    'Ben',
+    'gate',
+    'Ben was refused talking through Gate (no talk permission).',
+    'refused',
   );
   addAudit(120, 'share_revoked', 'user', 'Admin', null, 'Admin revoked a share link of Parcel.');
   addAudit(180, 'settings_changed', 'user', 'Admin', null, 'Admin changed the retention settings.');

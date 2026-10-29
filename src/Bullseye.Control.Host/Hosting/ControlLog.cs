@@ -167,11 +167,15 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "PTZ {Action} on device {Id} by {User}: {Outcome}")]
     public static partial void PtzAction(ILogger logger, string action, string id, string user, string outcome);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "PTZ test of device {Id}: move {CanMove}, position {CanReportPosition}, absolute {CanAbsolute}, save {CanSave}, remove {CanRemove}, home {HomeWorks}")]
-    public static partial void PtzSelfTested(ILogger logger, string id, bool canMove, bool canReportPosition, bool canAbsolute, bool canSave, bool canRemove, bool homeWorks);
+    [LoggerMessage(Level = LogLevel.Information, Message = "PTZ test of device {Id}: move {CanMove}, position {CanReportPosition}, absolute {CanAbsolute}, save {CanSave}, remove {CanRemove}, home {HomeWorks}, diagonal {CanMoveDiagonally}")]
+    public static partial void PtzSelfTested(ILogger logger, string id, bool canMove, bool canReportPosition, bool canAbsolute, bool canSave, bool canRemove, bool homeWorks, bool canMoveDiagonally);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "PTZ device {Id} not seen arriving: sent to pan {Pan} tilt {Tilt} zoom {Zoom}, last seen at pan {NowPan} tilt {NowTilt} zoom {NowZoom}, moving {Moving}")]
     public static partial void PtzNotArrived(ILogger logger, string id, double? pan, double? tilt, double? zoom, double? nowPan, double? nowTilt, double? nowZoom, bool moving);
+
+    // A generic pulse the Dahua took without a fault and did not act on. Each looked-at pulse says where the camera was and is.
+    [LoggerMessage(Level = LogLevel.Information, Message = "PTZ pulse of device {Id}: from pan {Pan} tilt {Tilt} to pan {NowPan} tilt {NowTilt}, turned {Turned}")]
+    public static partial void PtzPulseSeen(ILogger logger, string id, double? pan, double? tilt, double? nowPan, double? nowTilt, bool turned);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "PTZ test of device {Id}: the camera refused a call: {Refusal}")]
     public static partial void PtzSelfTestRefused(ILogger logger, string id, string refusal);
@@ -209,6 +213,16 @@ internal static partial class ControlLog
     // The PTZ timeout brief (2026-10-29): the length asked (when the box stops it) and the timeout the camera was told, which is rounded up to whole seconds.
     [LoggerMessage(Message = "PTZ ContinuousMove ({Kind}) for device {Id}: pan {Pan} tilt {Tilt} zoom {Zoom} in {Space}, for {LengthMs} ms, camera timeout {TimeoutMs} ms")]
     public static partial void PtzVelocitySent(ILogger logger, LogLevel level, string kind, string id, double pan, double tilt, double zoom, string space, long lengthMs, long timeoutMs);
+
+    // The one-axis brief (some cameras do not turn on a diagonal move): a click-to-move pulse split into a pan leg and a tilt leg, with each
+    // leg's velocity and length (a leg left out is zero for zero ms). One line a click.
+    [LoggerMessage(Level = LogLevel.Information, Message = "PTZ pulse for device {Id} split for a camera that moves on one axis at a time: pan {Pan} for {PanMs} ms, then tilt {Tilt} for {TiltMs} ms")]
+    public static partial void PtzPulseSplit(ILogger logger, string id, double pan, long panMs, double tilt, long tiltMs);
+
+    // The same brief: a held move with pan and tilt both, sent on its larger axis only. At Information for the first of a direction, at Debug again (a joystick
+    // sends several a second), as PtzVelocitySent.
+    [LoggerMessage(Message = "PTZ held move for device {Id} sent on one axis, as the camera moves on one axis at a time: pan {Pan} tilt {Tilt} asked, pan {SentPan} tilt {SentTilt} sent")]
+    public static partial void PtzMoveOneAxis(ILogger logger, LogLevel level, string id, double pan, double tilt, double sentPan, double sentTilt);
 
     // PTZ round 2 review: the same for a relative or an absolute move (a step, a click to move): the translation or position sent and its space. At Information
     // (click to move misses on a Dahua): one line a click, so a click shows the mode it went by without turning on debug logging.

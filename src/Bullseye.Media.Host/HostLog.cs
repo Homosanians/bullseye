@@ -336,4 +336,7 @@ internal static partial class HostLog
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "A live listener of {Camera} {Stream} ended with close code {Code} because its session failed")]
     public static partial void AudioFailed(ILogger logger, Exception error, string camera, string stream, int code);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Segment {Start} of {Camera} {Stream} was not served with its audio as asked: {Reason}")]
+    public static partial void RecordedAudioRefused(ILogger logger, string camera, string stream, long start, string reason);
 }

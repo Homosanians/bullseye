@@ -407,9 +407,16 @@ internal sealed class FakeMediaCore : IMediaCore
         return PreviewLive(previewId, stream, ticket);
     }));
 
-    public Task<HttpResponseMessage> GetSegmentAsync(string camera, string stream, long startMs, string ticket, string? range, CancellationToken cancellation) => Task.FromResult(Up(() =>
+    public Task<HttpResponseMessage> GetSegmentAsync(string camera, string stream, long startMs, string ticket, string? range, CancellationToken cancellation) =>
+        GetSegmentAsync(camera, stream, startMs, ticket, range, view: null, cancellation);
+
+    /// <summary>The view the last segment request asked the media core for (null: the default).</summary>
+    public RecordingView? LastSegmentView { get; private set; }
+
+    public Task<HttpResponseMessage> GetSegmentAsync(string camera, string stream, long startMs, string ticket, string? range, RecordingView? view, CancellationToken cancellation) => Task.FromResult(Up(() =>
     {
         LastTicket = ticket;
+        LastSegmentView = view;
         return Segment(camera, stream, startMs, range);
     }));
 

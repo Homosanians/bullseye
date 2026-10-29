@@ -499,6 +499,12 @@ public sealed record SimulatedCamera(
     /// <summary>A camera that refuses a move whose timeout is not whole seconds, as a tested camera seems to: a held button works, a shorter move does not. In-process only: no port.</summary>
     public static SimulatedCamera PtzWholeSecondTimeouts { get; } = Cam1 with { Name = "Sim ptz whole second timeouts", Model = "H264 PTZ WholeSeconds", Ptz = new SimulatedPtz { WholeSecondTimeoutsOnly = true } };
 
+    /// <summary>A camera that answers every ContinuousMove as taken and does not turn (a tested camera with a generic pulse). In-process only: no port.</summary>
+    public static SimulatedCamera PtzIgnoresContinuous { get; } = Cam1 with { Name = "Sim ptz ignores continuous", Model = "H264 PTZ IgnoresContinuous", Ptz = new SimulatedPtz { IgnoresContinuousMoves = true } };
+
+    /// <summary>A camera that moves on one axis at a time: a diagonal ContinuousMove is taken and does nothing (a tested camera). In-process only: no port.</summary>
+    public static SimulatedCamera PtzNoDiagonal { get; } = Cam1 with { Name = "Sim ptz no diagonal", Model = "H264 PTZ NoDiagonal", Ptz = new SimulatedPtz { NoDiagonalMoves = true } };
+
     /// <summary>A camera that takes a move at once and answers it two seconds later (PTZ round 2, the latency spikes). In-process only: no port.</summary>
     public static SimulatedCamera PtzSlowMoves { get; } = Cam1 with { Name = "Sim ptz slow moves", Model = "H264 PTZ SlowMoves", Ptz = new SimulatedPtz { MoveReplyDelay = TimeSpan.FromSeconds(2) } };
 

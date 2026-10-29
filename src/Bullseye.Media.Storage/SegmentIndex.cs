@@ -452,6 +452,56 @@ public sealed class SegmentIndex : IDisposable
         }
     }
 
+    /// <summary>
+    /// The audio of each segment of one stream that touches [from, to) and has any, by the segment's start: its format and
+    /// when it was expired, without the fragment places. One read for a whole listing, where <see cref="AudioOf(SegmentId)"/>
+    /// is one per segment. A segment being written has its audio here as soon as a growth reported it.
+    /// </summary>
+    public IReadOnlyDictionary<DateTimeOffset, SegmentAudioSummary> AudioIn(string cameraId, StreamRole stream, DateTimeOffset from, DateTimeOffset to)
+    {
+        ArgumentNullException.ThrowIfNull(cameraId);
+        var found = new Dictionary<DateTimeOffset, SegmentAudioSummary>();
+        if (to <= from)
+        {
+            return found;
+        }
+
+        SqliteConnection connection = RentReader();
+        try
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.CommandText = SegmentIndexSql.AudioRange;
+            command.Parameters.AddWithValue("$camera", cameraId);
+            command.Parameters.AddWithValue("$stream", StreamNumber(stream));
+            command.Parameters.AddWithValue("$low", from.ToUnixTimeMilliseconds() - MaxSegmentMs);
+            command.Parameters.AddWithValue("$high", to.ToUnixTimeMilliseconds());
+            using SqliteDataReader reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                var format = new AudioFormat(reader.GetString(1), reader.GetInt32(2), reader.GetInt32(3), (byte[])reader.GetValue(4));
+                DateTimeOffset? expired = reader.IsDBNull(5) ? null : DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(5));
+                found[DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(0))] = new SegmentAudioSummary(format, expired);
+            }
+        }
+        finally
+        {
+            ReturnReader(connection);
+        }
+
+        lock (_openGate)
+        {
+            foreach ((SegmentId id, OpenSegment open) in _open)
+            {
+                if (open.Audio is { } audio && id.Stream == stream && string.Equals(id.CameraId, cameraId, StringComparison.Ordinal))
+                {
+                    found[id.StartUtc] = new SegmentAudioSummary(audio.Format, audio.ExpiredAt);
+                }
+            }
+        }
+
+        return found;
+    }
+
     /// <summary>The audio of a segment, for whoever has a camera, stream and start in Unix milliseconds.</summary>
     public SegmentAudioInfo? AudioOf(string cameraId, StreamRole stream, long startMs) =>
         AudioOf(new SegmentId(cameraId, stream, DateTimeOffset.FromUnixTimeMilliseconds(startMs)));
