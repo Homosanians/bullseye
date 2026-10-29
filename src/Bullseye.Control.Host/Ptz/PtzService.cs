@@ -456,7 +456,7 @@ public sealed partial class PtzService(
                     "This camera can't move that way",
                     mode == PtzMoveMode.Auto ? "It has no relative, continuous or absolute move for pan and tilt." : "It does not support the move mode chosen for it. Choose another in its PTZ settings, or auto.");
             case PtzStepKind.Pulse:
-                return await PulseAsync(cameraId, x, y, lease, cancellationToken).ConfigureAwait(false);
+                return await PulseAsync(cameraId, opened, caps, x, y, lease, cancellationToken).ConfigureAwait(false);
             case PtzStepKind.Absolute:
                 return await AbsoluteStepAsync(cameraId, camera, x, y, cancellationToken).ConfigureAwait(false);
             default:
@@ -494,17 +494,44 @@ public sealed partial class PtzService(
     }
 
     /// <summary>A click to move as a short continuous move towards the point (the generic mode, or a camera with no relative move): through the camera's loop, as a nudge.</summary>
-    private async Task<PtzActionResult> PulseAsync(string cameraId, double x, double y, PtzLease lease, CancellationToken cancellationToken)
+    private async Task<PtzActionResult> PulseAsync(string cameraId, IPtz ptz, PtzCapabilities caps, double x, double y, PtzLease lease, CancellationToken cancellationToken)
     {
         if (PtzGeometry.Pulse(x, y) is not { } pulse)
         {
             return new PtzActionResult(true, true, "That point is already the middle of the picture.", Method: "pulse");
         }
 
+        // A camera that says where it points is looked at before and after, so a pulse it takes and does not act on is said, not passed over (owner,
+        // 2026-10-29: the Dahua took every generic pulse without a fault and did not turn, and the page said nothing).
+        PtzStatus? before = caps.CanReportPosition ? await TryStatusAsync(cameraId, ptz, cancellationToken).ConfigureAwait(false) : null;
         (double pan, double tilt) = AxesOf(cameraId).Apply(pulse.Pan, pulse.Tilt);
         (bool sent, PtzSendTiming timing) = await ThroughActorAsync(
             WithActorAsync(cameraId, actor => actor.MoveTimedAsync(new PtzVelocity(pan, tilt, 0), pulse.Length, lease.Epoch, cancellationToken, TimeSpan.Zero)),
             PtzOperation.Center).ConfigureAwait(false);
+        if (sent && before?.Position is { } start)
+        {
+            await options.Pause(pulse.Length, cancellationToken).ConfigureAwait(false);
+            PtzStatus? after = await SettleAsync(cameraId, ptz, cancellationToken).ConfigureAwait(false);
+            if (after?.Position is { } end)
+            {
+                (double panTilt, double zoom) = Tolerance(caps.Node);
+                bool turned = !PtzGeometry.Within(Point(start), Point(end), panTilt, zoom);
+                ControlLog.PtzPulseSeen(_logger, cameraId, start.Pan, start.Tilt, end.Pan, end.Tilt, turned);
+                if (!turned)
+                {
+                    return new PtzActionResult(
+                        false,
+                        true,
+                        "The camera took the move but did not turn. Generic does not work on this camera; use Auto or Absolute.",
+                        Position: Point(end),
+                        Method: "pulse",
+                        Timing: new PtzTiming(TimeSpan.Zero, timing.Queue, timing.Send));
+                }
+
+                return new PtzActionResult(true, true, "The camera turned towards the point; how far it goes varies by camera.", Position: Point(end), Method: "pulse", Timing: new PtzTiming(TimeSpan.Zero, timing.Queue, timing.Send));
+            }
+        }
+
         return new PtzActionResult(
             true,
             false,

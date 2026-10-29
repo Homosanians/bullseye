@@ -173,6 +173,10 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "PTZ device {Id} not seen arriving: sent to pan {Pan} tilt {Tilt} zoom {Zoom}, last seen at pan {NowPan} tilt {NowTilt} zoom {NowZoom}, moving {Moving}")]
     public static partial void PtzNotArrived(ILogger logger, string id, double? pan, double? tilt, double? zoom, double? nowPan, double? nowTilt, double? nowZoom, bool moving);
 
+    // A generic pulse the Dahua took without a fault and did not act on. Each looked-at pulse says where the camera was and is.
+    [LoggerMessage(Level = LogLevel.Information, Message = "PTZ pulse of device {Id}: from pan {Pan} tilt {Tilt} to pan {NowPan} tilt {NowTilt}, turned {Turned}")]
+    public static partial void PtzPulseSeen(ILogger logger, string id, double? pan, double? tilt, double? nowPan, double? nowTilt, bool turned);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "PTZ test of device {Id}: the camera refused a call: {Refusal}")]
     public static partial void PtzSelfTestRefused(ILogger logger, string id, string refusal);
 
