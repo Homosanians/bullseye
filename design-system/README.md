@@ -557,12 +557,14 @@ All values are CSS px. "Raw" is the screenshot measurement. States not listed (h
 |---|---|---|---|---|---|---|
 | Primary | 32 (raw 30) | 0 16 | 4 | `#006fff` | 14 px regular, white | 1 "Create" (raw 68.5 wide), 8 |
 | Primary, disabled | 32 | 0 16 | 4 | `#cce2ff` | white | 6 "Proceed" |
-| Secondary | 32 | 0 16 | 4 | `#fbfbfb` | secondary | 6 "Cancel" |
+| Secondary | 32 | 0 16 | 4 | `--color-surface-bar` with an inset `--border-width` edge in `--color-border-control` | primary | 6 "Cancel"; the edge: ("barely visible" on a card, in both themes) |
 | Ghost (text) | 32 | 0 16 | 4 | none | tertiary | 8 "Cancel" (raw 23.5 from the primary button to its label = 8 gap + 16 padding) |
 | Link with icon | 32 | 0 8 | - | none | accent; 20 px icon, 4 px gap | 3 "Sensor Settings", "Create Alarm" |
 | Text link | - | - | - | none | accent, 14 px | 1 "Select All", "Add Action" |
 
 Buttons in a modal share the width equally with an 8 px gap (shot 6, raw 137 each).
+
+A secondary button always shows its edge (an inset `box-shadow`, so it adds no size): its fill alone is nearly the card's colour in both themes.
 
 ### Text input and search field (`.input`)
 
@@ -756,6 +758,7 @@ Rules for the settings screens (fix round 1, after the design review):
 - **Save model.** One sticky save bar per settings layer, shown only while something is unsaved: "N unsaved changes", a text-link Discard and the primary Save, starting at the control column. Save sends every edited setting of the layer with the revision, whatever section it is on. A refusal of a row on another page is listed in the bar as a link that goes there and focuses the field; a refused control of any kind is marked and takes the focus; a closed Advanced section with a refused row opens. In the camera panel the footer is the same bar. Leaving the settings area, closing a camera panel with edits, or choosing another camera asks first ("Discard changes?", Cancel focused).
 - **Captions.** Nothing visible for a default (global) or an inherited value (camera); it is read out with the control ("Default value.", "Follows the global setting: 30 days."). The reset is a small rotate-ccw icon button (`reset={{text, onReset}}`) on the label line, after the (i) tip, with a 44 px touch target and no change to the row's height. Globally it shows only when the value differs from the built-in default ("Reset to default: 30 days"); on a camera it shows whenever the camera has its own value, even one equal to the global value ("Use the global value: 30 days"), with an accent mark by the label and one summary line at the top of the panel's settings ("Rows without a note follow the global settings; N set for this camera."). Rows are back to 48 px.
 - **Reset** is an edit like any other: the field shows what it returns to, the bar counts it, and Save sends `inherit`. The default in the link comes from `web/src/api/settingDefaults.ts`, a hand copy of the server's `BuiltInDefaults` that the mock also reads.
+- **A row's explanation is behind its (i), never text under the control**. That holds for a row whose control is a button, such as PTZ "Calibration": a `SettingRow` with `info` and `labelFor="group"`, the button as its control. `note` is for a short live value or a refusal, not for help text.
 - **Not yet available** choices are shown disabled with an (i) saying when they come (Recording mode "Events only", decision D24).
 - A choice that reveals rows (Recording mode → hold window; the high/low quality switch → high-quality days; Event footage "Its own number of days" → event days; Space limit "Fixed size" → size in GB) renders the dependent rows right under it.
 - A choice that reveals rows (Recording mode → hold window; the high/low quality switch → high-quality days; Event footage "Its own number of days" → event days; Space limit "Fixed size" → size in GB) renders the dependent rows right under it.

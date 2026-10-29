@@ -272,6 +272,35 @@ public class PtzCalibrationApiTests
     }
 
     [Fact]
+    public async Task A_click_to_move_in_auto_on_a_camera_with_both_shares_is_an_absolute_move_by_the_shares_kept()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
+        SetCamera(rig, "ptz.view_pan_share", "0.4");
+        SetCamera(rig, "ptz.view_tilt_share", "0.3");
+        PtzPosition start = await PositionAsync(rig.Responder);
+
+        JsonElement centred = await PostAsync(rig, "center", new { x = 0.75, y = 0.25 });
+        PtzPosition after = await PositionAsync(rig.Responder);
+
+        // The camera has a field-of-view space, which auto took before it was calibrated.
+        Assert.Equal("absolute", centred.GetProperty("method").GetString());
+        PtzPoint expected = PtzGeometry.Absolute(0.75, 0.25, new PtzPoint(start.Pan, start.Tilt, start.Zoom), Range, Range, 0, 0.4, 0.3)!.Value;
+        Assert.Equal(expected.Pan!.Value, after.Pan!.Value, 3);
+        Assert.Equal(expected.Tilt!.Value, after.Tilt!.Value, 3);
+    }
+
+    [Fact]
+    public async Task A_click_to_move_in_auto_on_a_camera_with_one_share_keeps_the_old_order()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
+        SetCamera(rig, "ptz.view_pan_share", "0.4");
+
+        JsonElement centred = await PostAsync(rig, "center", new { x = 0.75, y = 0.5 });
+
+        Assert.Equal("fov", centred.GetProperty("method").GetString());
+    }
+
+    [Fact]
     public async Task A_tilt_calibration_keeps_a_positive_share_in_the_tilt_setting()
     {
         await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);

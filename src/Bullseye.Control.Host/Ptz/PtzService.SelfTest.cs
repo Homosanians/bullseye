@@ -156,7 +156,7 @@ public sealed partial class PtzService
             }
 
             bool accepted = await Try(
-                () => CallAsync(id, PtzOperation.SelfTest, call => ptz.ContinuousMoveAsync(pan, tilt, 0, WholeSeconds(options.Nudge), call), token),
+                () => CallAsync(id, PtzOperation.SelfTest, call => ptz.ContinuousMoveAsync(pan, tilt, 0, options.Nudge, call), token),
                 () => facts.ContinuousAccepted = false).ConfigureAwait(false);
             if (!accepted)
             {
@@ -348,7 +348,7 @@ public sealed partial class PtzService
         else if (node.ContinuousPan is { } speed)
         {
             double velocity = (at.Pan ?? 0) > 0 ? speed.Min * 0.5 : speed.Max * 0.5;
-            await Try(() => CallAsync(id, PtzOperation.SelfTest, call => ptz.ContinuousMoveAsync(velocity, 0, 0, WholeSeconds(options.Nudge), call), token), () => { }).ConfigureAwait(false);
+            await Try(() => CallAsync(id, PtzOperation.SelfTest, call => ptz.ContinuousMoveAsync(velocity, 0, 0, options.Nudge, call), token), () => { }).ConfigureAwait(false);
             await options.Pause(options.Nudge + options.VerifyPoll, token).ConfigureAwait(false);
             await Try(() => CallAsync(id, PtzOperation.SelfTest, call => ptz.StopAsync(true, true, call), token), () => { }).ConfigureAwait(false);
         }
@@ -406,12 +406,6 @@ public sealed partial class PtzService
             notes.Add("The camera could not be put back, because it stopped answering.");
         }
     }
-
-    /// <summary>
-    /// A test move's timeout, rounded up to whole seconds; the stop that follows each test move still ends it at its length. Some cameras (Dahua) refuse a
-    /// timeout that is not whole seconds, it seems (a tested camera failed the test while its held buttons, which send whole seconds, worked); a test that asked for one would hide controls that work.
-    /// </summary>
-    private static TimeSpan WholeSeconds(TimeSpan length) => TimeSpan.FromSeconds(Math.Max(1, Math.Ceiling(length.TotalSeconds)));
 
     /// <summary>Runs a step; a refusal by the camera is a result, not an error. Login and reachability failures stop the whole test.</summary>
     private static async Task<bool> Try(Func<Task> step, Action refused)
