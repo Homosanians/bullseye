@@ -36,6 +36,15 @@ test('a camera without sound has no button', () => {
   expect(container).toBeEmptyDOMElement();
 });
 
+test("the bar's button takes the bar's colour and only the tile's is light over the picture", () => {
+  render(<SpeakerButton sound="muted" reason={null} onToggle={() => undefined} size="bar" />);
+  expect(screen.getByRole('button')).toHaveClass('button', 'bar');
+  const css = readFileSync(join(__dirname, 'SpeakerButton.module.css'), 'utf8');
+  expect(css).toMatch(/\.button \{[^}]*color: inherit;/);
+  expect(css).toMatch(/\.bar \{[^}]*color: inherit;/);
+  expect(css).toMatch(/\.tile \{[^}]*color: var\(--color-text-on-inverse\);/);
+});
+
 test('the button is at least 44 px on a phone', () => {
   render(<SpeakerButton sound="muted" reason={null} onToggle={() => undefined} />);
   expect(screen.getByRole('button')).toHaveClass('button');

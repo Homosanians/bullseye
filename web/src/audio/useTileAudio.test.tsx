@@ -80,6 +80,18 @@ test('unmuting a tile mutes the one that was playing', async () => {
   expect(screen.getAllByRole('button', { name: 'Turn sound on' })).toHaveLength(2);
 });
 
+test('a tile is muted when its camera changes', async () => {
+  const user = userEvent.setup();
+  const { rerender } = render(<Tile id="a" audio={camera('AAC')} />);
+  await user.click(screen.getByRole('button', { name: 'Turn sound on' }));
+  expect(screen.getByRole('button')).toHaveAccessibleName('Turn sound off');
+  rerender(<Tile id="a" audio={camera('AAC', { deviceId: 'cam-2' })} />);
+  expect(screen.getByRole('button')).toHaveAccessibleName('Turn sound on');
+  // The turn was given up: going back to the first camera does not bring its sound back.
+  rerender(<Tile id="a" audio={camera('AAC')} />);
+  expect(screen.getByRole('button')).toHaveAccessibleName('Turn sound on');
+});
+
 test('a camera with no audio input has no speaker button', () => {
   render(
     <>

@@ -28,14 +28,26 @@ export interface TileAudio {
   feedFailed: (failure: AudioFailure) => void;
 }
 
-/** The one unmuted tile, if any. */
-let unmuted: string | null = null;
+/**
+ * The one unmuted tile, if any, and the camera it was unmuted on: a tile that shows another camera
+ * under the same id is muted (its sound was that camera's).
+ */
+interface Unmuted {
+  tileId: string;
+  deviceId: string;
+}
+let unmuted: Unmuted | null = null;
 const listeners = new Set<() => void>();
 
-function setUnmuted(tileId: string | null) {
-  if (unmuted === tileId) return;
-  unmuted = tileId;
+function setUnmuted(next: Unmuted | null) {
+  if (unmuted === next) return;
+  unmuted = next;
   for (const listener of listeners) listener();
+}
+
+/** Mutes the tile if it is the unmuted one, whatever camera it was on. */
+function release(tileId: string) {
+  if (unmuted?.tileId === tileId) setUnmuted(null);
 }
 
 function subscribe(listener: () => void) {
@@ -77,6 +89,9 @@ function availability(
  * The sound of one tile. `audio` is the camera's (`GET devices/{id}/audio`); `recorded`, given for
  * playback, is the audio of the segment under the playhead (null: none was recorded). Live uses
  * the first stream whose audio is on. A camera without an audio input has no sound at all.
+ *
+ * `tileId` must be unique across every view mounted at once (the Live grid, the one-camera view,
+ * Playback): two hooks with one id share one turn, and the first to unmount mutes the other.
  */
 export function useTileAudio(
   tileId: string,
@@ -91,26 +106,30 @@ export function useTileAudio(
   const failure = failed?.key === key ? failed.reason : null;
   const base = availability(audio, recorded, support);
   const playable = base.sound === 'muted';
+  const deviceId = audio?.deviceId ?? '';
+  const on = current?.tileId === tileId && current.deviceId === deviceId;
+  const staleTurn = current?.tileId === tileId && current.deviceId !== deviceId;
 
-  // A tile that goes away, or can no longer play, gives up its turn.
+  // A tile that goes away, can no longer play, or now shows another camera gives up its turn.
   useEffect(() => {
-    if (!playable && unmuted === tileId) setUnmuted(null);
-  }, [playable, tileId]);
+    if (!playable || staleTurn) release(tileId);
+  }, [playable, staleTurn, tileId]);
   useEffect(
     () => () => {
-      if (unmuted === tileId) setUnmuted(null);
+      release(tileId);
     },
     [tileId],
   );
 
   const toggle = useCallback(() => {
     if (!playable) return;
-    setUnmuted(unmuted === tileId ? null : tileId);
-  }, [playable, tileId]);
+    const mine = unmuted?.tileId === tileId && unmuted.deviceId === deviceId;
+    setUnmuted(mine ? null : { tileId, deviceId });
+  }, [playable, tileId, deviceId]);
 
   const feedFailed = useCallback(
     (reason: AudioFailure) => {
-      if (unmuted === tileId) setUnmuted(null);
+      release(tileId);
       if (reason !== 'socket') setFailed({ key, reason });
     },
     [tileId, key],
@@ -130,6 +149,5 @@ export function useTileAudio(
       feedFailed,
     };
   }
-  const on = current === tileId;
   return { sound: on ? 'on' : 'muted', reason: null, toggle, codec: base.codec, feedFailed };
 }
