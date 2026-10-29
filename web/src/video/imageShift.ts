@@ -15,10 +15,12 @@ export interface GrayFrame {
 
 /**
  * The size the live picture is read at: the whole picture, stretched to it, so that a shift in pixels over this size is a shift
- * as a share of the picture (what a click's coordinates are). Small enough to measure in a few milliseconds.
+ * as a share of the picture (what a click's coordinates are). Twice the 256 × 128 it was, so that a pixel is 0.4% of the picture
+ * high, not 0.8%; a measurement still takes some tens of
+ * milliseconds.
  */
-export const FRAME_WIDTH = 256;
-export const FRAME_HEIGHT = 128;
+export const FRAME_WIDTH = 512;
+export const FRAME_HEIGHT = 256;
 
 export interface ShiftEstimate {
   /** How far what was seen in the first frame moved to the right in the second, as a share of the picture's width. */
@@ -33,9 +35,10 @@ export interface ShiftEstimate {
 }
 
 /**
- * The confidence below which a shift is not believed. Measured on the synthetic pictures of imageShift.test.ts: unrelated noise
- * and unrelated scenes stay at 1.2 to 1.35 (38 pairs); two views of one textured scene 12% to 43% of the picture apart, with noise
- * on both, give 4 to 14. 2.5 sits between them with room on both sides.
+ * The confidence below which a shift is not believed. Measured on the synthetic pictures of imageShift.test.ts at 512 × 256:
+ * unrelated noise and unrelated scenes stay at 1.0 to 1.35 (38 pairs); two views of one textured scene 12% to 43% of the picture
+ * apart, with noise on both, give 11 to 32 (at 256 × 128 they gave 4 to 14: twice the pixels make the true peak sharper, while
+ * the unrelated ones stay where they were). 2.5 still sits between them with room on both sides, so it is kept.
  */
 export const MIN_CONFIDENCE = 2.5;
 
@@ -47,13 +50,21 @@ export const MIN_SHIFT = 0.02;
  * picture (half the usual turn), so a stored share up to almost three times the true one still lands under this.
  */
 export const MAX_SHIFT = 0.35;
+/**
+ * The same for the fine turn, which aims at 30% of the picture by the share the first turn just measured: that share is known to
+ * within about a quarter, so the picture moves at most about 40%, short of the wrap at half.
+ */
+export const FINE_MAX_SHIFT = 0.45;
 /** A move across the axis measured larger than this share of the move along it: something else moved, or the camera went diagonal. */
 export const MAX_CROSS_RATIO = 0.5;
 
-/** The correlation's peaks this close to no shift at all (pixels) are left out: a time stamp or a logo drawn on the picture never moves. */
-const STILL_ZONE = 2;
+/**
+ * The correlation's peaks this close to no shift at all (pixels) are left out: a time stamp or a logo drawn on the picture never moves.
+ * This and `NEIGHBOURHOOD` doubled with the frame (2 and 4 at 256 × 128), so that they cover the same share of the picture.
+ */
+const STILL_ZONE = 4;
 /** The runner-up peak is looked for this far (pixels) from the best one, so that the best peak's own shoulders do not count. */
-const NEIGHBOURHOOD = 4;
+const NEIGHBOURHOOD = 8;
 /** A frame whose brightness varies less than this (standard deviation, 0..1) has nothing to measure on. */
 const MIN_CONTRAST = 0.004;
 
@@ -264,13 +275,30 @@ export function estimateShift(a: GrayFrame, b: GrayFrame): ShiftEstimate {
   };
 }
 
-/** The mean absolute difference of two frames of one size, 0 (the same) to 1. */
+/**
+ * The mean absolute difference of two frames of one size, 0 (the same) to 1, over blocks of 2 × 2 pixels: the frames are read at
+ * 512 × 256 for the shift, but each pixel then averages a quarter of the source pixels it did at 256 × 128, so a still picture's
+ * noise would double; averaged over the blocks, `STILL_DIFFERENCE` keeps the meaning it had at the smaller size.
+ */
 export function frameDifference(a: GrayFrame, b: GrayFrame): number {
-  const count = Math.min(a.data.length, b.data.length);
-  if (count === 0) return 0;
+  const width = Math.min(a.width, b.width);
+  const height = Math.min(a.height, b.height);
+  const columns = width >> 1;
+  const rows = height >> 1;
+  if (columns === 0 || rows === 0) return 0;
   let sum = 0;
-  for (let i = 0; i < count; i++) sum += Math.abs((a.data[i] ?? 0) - (b.data[i] ?? 0));
-  return sum / count;
+  for (let row = 0; row < rows; row++) {
+    for (let column = 0; column < columns; column++) {
+      let block = 0;
+      for (let y = row * 2; y < row * 2 + 2; y++) {
+        for (let x = column * 2; x < column * 2 + 2; x++) {
+          block += (a.data[y * a.width + x] ?? 0) - (b.data[y * b.width + x] ?? 0);
+        }
+      }
+      sum += Math.abs(block) / 4;
+    }
+  }
+  return sum / (columns * rows);
 }
 
 /** Two frames this close (mean absolute difference) are the same picture: it has stopped moving. */
@@ -312,13 +340,186 @@ export type AxisMeasurement =
 /**
  * Whether a shift measured over a turn on one axis can be used. `pan` turns left and right, so the picture moves across; a tilt
  * moves it up and down. The direction is not judged here: the box knows which way it turned and says when an axis is inverted.
+ * `maxShift` is `MAX_SHIFT` for the first turn and `FINE_MAX_SHIFT` for the fine one.
  */
-export function judgeShift(estimate: ShiftEstimate, axis: 'pan' | 'tilt'): AxisMeasurement {
+export function judgeShift(
+  estimate: ShiftEstimate,
+  axis: 'pan' | 'tilt',
+  maxShift = MAX_SHIFT,
+): AxisMeasurement {
   if (!(estimate.confidence >= MIN_CONFIDENCE)) return { ok: false, reason: 'unclear' };
   const along = Math.abs(axis === 'pan' ? estimate.dx : estimate.dy);
   const across = Math.abs(axis === 'pan' ? estimate.dy : estimate.dx);
-  if (along > MAX_SHIFT) return { ok: false, reason: 'far' };
+  if (along > maxShift) return { ok: false, reason: 'far' };
   if (along < MIN_SHIFT) return { ok: false, reason: 'small' };
   if (across > MAX_CROSS_RATIO * along) return { ok: false, reason: 'across' };
   return { ok: true, dx: estimate.dx, dy: estimate.dy };
+}
+
+/**
+ * The centre patch, as a share of the frame each way. Where the old middle went is what the box measures by (a click, and the
+ * share it works out, are both about the middle); a wide lens's barrel distortion moves the edges of the picture less than its
+ * middle, and the whole-frame correlation, which weighs all of it, then reads the turn short (the automatic tilt
+ * "goes lower than it needs"). So the shift it gives is only where to look: the patch at the middle of the frame before the turn is
+ * found again in the frame after it.
+ */
+export const PATCH_SHARE = 0.2;
+/** How far around the whole-frame shift the patch is looked for, as a share of the frame each way. */
+export const PATCH_SEARCH = 0.08;
+/**
+ * The normalized cross-correlation the patch must reach where it is found. Measured on the synthetic pictures of
+ * imageShift.test.ts: a true match with noise on both frames gives 0.85 to 0.95 within 20% of the middle, falling to about 0.6
+ * at 30% through a strongly distorting lens (the patch is squeezed out there); the best place in an unrelated picture stays at
+ * or under 0.47 (48 tries). 0.6 sits between them.
+ */
+export const MIN_PATCH_MATCH = 0.6;
+
+export type PatchMatch =
+  | {
+      ok: true;
+      /** Where the old middle went, as a share of the picture: right and down. */
+      dx: number;
+      dy: number;
+      /** The normalized cross-correlation where the patch was found, -1 to 1. */
+      match: number;
+    }
+  /** The patch has nothing to find (no contrast), matched nowhere well enough, or matched only at the edge of where it was looked for. */
+  | { ok: false; match: number };
+
+/**
+ * Finds the patch at the middle of `before` (`PATCH_SHARE` of it each way) in `after`, within `PATCH_SEARCH` of the shift `coarse`
+ * (from `estimateShift`) and inside the frame, by normalized cross-correlation, refined to a fraction of a pixel by a parabola
+ * through the best place and its neighbours. Refused when the best match is under `MIN_PATCH_MATCH` or lies on the edge of the
+ * search: the true place may then be outside it.
+ */
+export function matchCentre(
+  before: GrayFrame,
+  after: GrayFrame,
+  coarse: { dx: number; dy: number },
+): PatchMatch {
+  const { width, height } = before;
+  if (after.width !== width || after.height !== height)
+    throw new Error('The frames differ in size.');
+  const pw = Math.max(4, Math.round((width * PATCH_SHARE) / 2) * 2);
+  const ph = Math.max(4, Math.round((height * PATCH_SHARE) / 2) * 2);
+  const left = (width - pw) / 2;
+  const top = (height - ph) / 2;
+  const count = pw * ph;
+
+  // The patch less its mean, and its spread.
+  const patch = new Float64Array(count);
+  let mean = 0;
+  for (let y = 0; y < ph; y++) {
+    for (let x = 0; x < pw; x++) mean += before.data[(top + y) * width + left + x] ?? 0;
+  }
+  mean /= count;
+  let spread = 0;
+  for (let y = 0; y < ph; y++) {
+    for (let x = 0; x < pw; x++) {
+      const value = (before.data[(top + y) * width + left + x] ?? 0) - mean;
+      patch[y * pw + x] = value;
+      spread += value * value;
+    }
+  }
+  if (!(Math.sqrt(spread / count) >= MIN_CONTRAST)) return { ok: false, match: 0 };
+
+  // Sums and sums of squares of `after` from the top left, so that each window's mean and spread take four reads.
+  const stride = width + 1;
+  const sums = new Float64Array(stride * (height + 1));
+  const squares = new Float64Array(stride * (height + 1));
+  for (let y = 0; y < height; y++) {
+    let row = 0;
+    let rowSquares = 0;
+    for (let x = 0; x < width; x++) {
+      const value = after.data[y * width + x] ?? 0;
+      row += value;
+      rowSquares += value * value;
+      sums[(y + 1) * stride + x + 1] = (sums[y * stride + x + 1] ?? 0) + row;
+      squares[(y + 1) * stride + x + 1] = (squares[y * stride + x + 1] ?? 0) + rowSquares;
+    }
+  }
+  const box = (table: Float64Array, x: number, y: number) =>
+    (table[(y + ph) * stride + x + pw] ?? 0) -
+    (table[y * stride + x + pw] ?? 0) -
+    (table[(y + ph) * stride + x] ?? 0) +
+    (table[y * stride + x] ?? 0);
+
+  // The windows looked at: around the coarse shift, inside the frame. Their top left in `after`.
+  const reachX = Math.round(width * PATCH_SEARCH);
+  const reachY = Math.round(height * PATCH_SEARCH);
+  const aimX = left + Math.round(coarse.dx * width);
+  const aimY = top + Math.round(coarse.dy * height);
+  const fromX = Math.max(0, aimX - reachX);
+  const toX = Math.min(width - pw, aimX + reachX);
+  const fromY = Math.max(0, aimY - reachY);
+  const toY = Math.min(height - ph, aimY + reachY);
+  if (fromX > toX || fromY > toY) return { ok: false, match: 0 };
+  const columns = toX - fromX + 1;
+  // NaN until worked out: the search looks at every other place first, then at every place around the best of those.
+  const scores = new Float64Array(columns * (toY - fromY + 1)).fill(Number.NaN);
+  const norm = Math.sqrt(spread);
+  const scoreAt = (wx: number, wy: number): number => {
+    const index = (wy - fromY) * columns + (wx - fromX);
+    const known = scores[index] ?? 0;
+    if (!Number.isNaN(known)) return known;
+    const windowSum = box(sums, wx, wy);
+    const windowSpread = box(squares, wx, wy) - (windowSum * windowSum) / count;
+    let score = 0;
+    if (windowSpread > 1e-12) {
+      // The patch's mean is 0, so the window's mean drops out of the product.
+      let product = 0;
+      for (let y = 0; y < ph; y++) {
+        const from = (wy + y) * width + wx;
+        const at = y * pw;
+        for (let x = 0; x < pw; x++) product += (patch[at + x] ?? 0) * (after.data[from + x] ?? 0);
+      }
+      score = product / (norm * Math.sqrt(windowSpread));
+    }
+    scores[index] = score;
+    return score;
+  };
+  let best = -Infinity;
+  let bestX = fromX;
+  let bestY = fromY;
+  const consider = (wx: number, wy: number) => {
+    const score = scoreAt(wx, wy);
+    if (score > best) {
+      best = score;
+      bestX = wx;
+      bestY = wy;
+    }
+  };
+  // Every other place (the match of a textured patch is a few pixels wide), the far edges included.
+  for (const wy of everyOther(fromY, toY)) {
+    for (const wx of everyOther(fromX, toX)) consider(wx, wy);
+  }
+  // Then every place around the best of those.
+  const coarseX = bestX;
+  const coarseY = bestY;
+  for (let wy = Math.max(fromY, coarseY - 2); wy <= Math.min(toY, coarseY + 2); wy++) {
+    for (let wx = Math.max(fromX, coarseX - 2); wx <= Math.min(toX, coarseX + 2); wx++) {
+      consider(wx, wy);
+    }
+  }
+  if (!(best >= MIN_PATCH_MATCH)) return { ok: false, match: Math.max(0, best) };
+  // On the edge of the search (or of the frame), the true place may lie beyond it.
+  if (bestX === fromX || bestX === toX || bestY === fromY || bestY === toY) {
+    return { ok: false, match: best };
+  }
+  const fineX = vertex(scoreAt(bestX - 1, bestY), best, scoreAt(bestX + 1, bestY));
+  const fineY = vertex(scoreAt(bestX, bestY - 1), best, scoreAt(bestX, bestY + 1));
+  return {
+    ok: true,
+    dx: (bestX + fineX - left) / width,
+    dy: (bestY + fineY - top) / height,
+    match: best,
+  };
+}
+
+/** Every other whole number from `from` to `to`, both included. */
+function everyOther(from: number, to: number): number[] {
+  const out: number[] = [];
+  for (let at = from; at < to; at += 2) out.push(at);
+  out.push(to);
+  return out;
 }

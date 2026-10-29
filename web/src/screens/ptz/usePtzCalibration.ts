@@ -8,6 +8,11 @@
  * cannot be trusted, the person measures it by hand on anything easy to recognise (owner: "if auto fails (or bad quality) then
  * manual any point"): a click on it before the turn, a click on it after.
  *
+ * Each axis is measured twice. The first measurement, from the picture or by hand, gives a share; a second, larger turn
+ * sized from it (the old middle about 30% of the picture away) is then measured from the picture and kept instead. When that one
+ * fails, the first is kept; it never falls back to clicks a second time. Each measurement refused is told to the box with the next
+ * `step` or `end`, as a code from a fixed list, for its log.
+ *
  * The session is the box's: whatever way it ends here (Done, Cancel, the view closing or changing camera), `end` is sent, which
  * puts the camera back where it started and lets go of it.
  */
@@ -26,14 +31,20 @@ import {
   PROBLEM_PTZ_BUSY,
   PROBLEM_PTZ_CALIBRATION_NOT_STARTED,
   type PtzCalibrationAxis,
+  type PtzCalibrationRefusal,
+  type PtzCalibrationRefused,
 } from '../../api/types';
 import {
+  FINE_MAX_SHIFT,
+  MAX_SHIFT,
   caughtUp,
   estimateShift,
   holdsStill,
   judgeShift,
+  matchCentre,
   type AxisMeasurement,
   type GrayFrame,
+  type ShiftEstimate,
 } from '../../video/imageShift';
 import { describeError } from '../errors';
 
@@ -60,6 +71,14 @@ export const CalibrationTimingContext = createContext<CalibrationTiming>({
  * stored far too large still moves the picture less than `MAX_SHIFT`, short of where the correlation wraps round.
  */
 export const AUTO_SCALE = 0.5;
+/**
+ * The share of the usual turn the fine measurement asks for: by the share the first measurement just stored, the old middle lands
+ * 30% of the picture away (a quarter times 1.2). That share is known to within about a quarter, so the picture moves at most about
+ * 40%, under `FINE_MAX_SHIFT`.
+ */
+export const FINE_SCALE = 1.2;
+/** Two measurements of one axis further apart than this share of the first are said to disagree; the second is kept all the same. */
+export const DISAGREEMENT = 0.35;
 
 export interface PicturePoint {
   x: number;
@@ -71,8 +90,11 @@ export type CalibrationPhase =
   | { kind: 'starting' }
   /** Ready to turn the camera and measure the turn from the picture. */
   | { kind: 'ready'; axis: PtzCalibrationAxis }
-  /** The camera turns and the turn is measured from the picture: only Cancel is left. */
-  | { kind: 'measuring'; axis: PtzCalibrationAxis }
+  /**
+   * The camera turns and the turn is measured from the picture: only Cancel is left. `stage` 1 is the first measurement, 2 the
+   * fine one that follows it.
+   */
+  | { kind: 'measuring'; axis: PtzCalibrationAxis; stage: 1 | 2 }
   /** The picture could not measure it: the camera goes back to the start for the person to measure it by hand. */
   | { kind: 'returning'; axis: PtzCalibrationAxis }
   /** By hand: the person clicks something easy to recognise (`at`, null until then), then turns the camera. */
@@ -120,11 +142,12 @@ const errorText = (error: unknown) => {
   return text.detail ? `${text.title}. ${text.detail}` : text.title;
 };
 
+/** Why the picture could not measure a turn. */
+type Rejection =
+  Exclude<AxisMeasurement, { ok: true }>['reason'] | 'unreadable' | 'moving' | 'refused' | 'patch';
+
 /** Why the picture could not measure a turn, after "Couldn't measure it from the picture: ". */
-const REJECTED: Record<
-  Exclude<AxisMeasurement, { ok: true }>['reason'] | 'unreadable' | 'moving' | 'refused',
-  string
-> = {
+const REJECTED: Record<Rejection, string> = {
   unreadable: 'the picture can’t be read',
   moving: 'the picture didn’t hold still',
   refused: 'Bullseye couldn’t use what it measured',
@@ -132,12 +155,72 @@ const REJECTED: Record<
   small: 'the picture hardly moved',
   across: 'the picture moved the wrong way, or something else moved',
   far: 'the picture moved too far',
+  patch: 'the middle of the picture couldn’t be found again',
 };
 
-const rejected = (reason: keyof typeof REJECTED) =>
+/** The code the box logs for each, from its fixed list. */
+const REFUSAL_CODES: Record<Rejection, PtzCalibrationRefusal> = {
+  unreadable: 'unreadable',
+  moving: 'not_still',
+  refused: 'refused_point',
+  unclear: 'low_confidence',
+  small: 'too_small',
+  across: 'crosswise',
+  far: 'too_large',
+  patch: 'patch_weak',
+};
+
+const rejected = (reason: Rejection) =>
   `Couldn’t measure it from the picture: ${REJECTED[reason]}.`;
 
+/** The fine measurement failed: the first one stays. */
+const keptFirst = (reason: Rejection) => `Kept the first measurement: ${REJECTED[reason]}.`;
+
+const percent = (share: number) => `${String(Math.round(share * 100))}%`;
+
+/** The fine measurement differs from the first by more than `DISAGREEMENT`: it is kept, the person is told. */
+const disagreed = (first: number, second: number) =>
+  `The two measurements disagreed (${percent(first)}, then ${percent(second)}). Kept the second, the more precise one.`;
+
 export const MEASURED = 'Measured from the picture.';
+
+/** A confidence as the box takes it: 0 to 1000 (a shift with no runner-up at all is infinitely clear, which JSON can't say). */
+const sentConfidence = (confidence: number) =>
+  Number.isNaN(confidence) ? 0 : Math.min(1000, Math.max(0, confidence));
+
+/** A shift as the box takes it: -1 to 1 of the picture. */
+const sentShift = (shift: number) =>
+  Number.isFinite(shift) ? Math.min(1, Math.max(-1, shift)) : 0;
+
+/** A refusal for the box's log; the numbers when the measurement got that far. */
+function refusalOf(
+  reason: Rejection,
+  axis: PtzCalibrationAxis,
+  stage: 1 | 2,
+  estimate?: ShiftEstimate,
+): PtzCalibrationRefused {
+  return {
+    reason: REFUSAL_CODES[reason],
+    axis,
+    stage,
+    ...(estimate
+      ? {
+          confidence: sentConfidence(estimate.confidence),
+          dx: sentShift(estimate.dx),
+          dy: sentShift(estimate.dy),
+        }
+      : {}),
+  };
+}
+
+/** What a measurement from the picture came to. */
+type AutoResult =
+  /** Measured, and the share the box stored; `after` is the picture after the turn. */
+  | { kind: 'measured'; share: number; after: GrayFrame }
+  /** Refused by the page (or the box would not use it); `stepped` when the camera was turned for it and is not back yet. */
+  | { kind: 'refused'; reason: Rejection; stepped: boolean; refusal: PtzCalibrationRefused }
+  /** A step or point failed with the box's answer. */
+  | { kind: 'failed'; error: unknown };
 
 /** True when an error means the box's session is gone: someone else took the camera, or its lease ran out. */
 const sessionGone = (error: unknown) => {
@@ -218,6 +301,8 @@ export function usePtzCalibration(
   /** The last start sent, so that StrictMode's second effect does not send it again. */
   const sent = useRef(0);
   const pan = useRef<number | null>(null);
+  /** A refusal of a measurement from the picture not yet told to the box: it goes with the next `step` or `end`. */
+  const waiting = useRef<PtzCalibrationRefused | null>(null);
   /** False once the view has gone: a start that answers after it is ended at once. */
   const alive = useRef(true);
   const callbacks = useRef({ onStarted, onFinished, readFrame, timing });
@@ -239,7 +324,11 @@ export function usePtzCalibration(
     setMessage(null);
     if (open !== null) {
       // The camera goes back and is let go of; a failure has nobody left to tell (the box returns it when its lease runs out).
-      api.endPtzCalibration(open).catch(() => undefined);
+      const refused = waiting.current;
+      waiting.current = null;
+      (refused === null ? api.endPtzCalibration(open) : api.endPtzCalibration(open, refused)).catch(
+        () => undefined,
+      );
     }
   }, [api, settle]);
 
@@ -275,6 +364,7 @@ export function usePtzCalibration(
     const mine = ++attempt.current;
     working.current = true;
     pan.current = null;
+    waiting.current = null;
     api.startPtzCalibration(camera).then(
       () => {
         if (!alive.current || attempt.current !== mine) {
@@ -350,43 +440,48 @@ export function usePtzCalibration(
   }, []);
 
   /**
-   * The measurement from the picture was refused: the person measures the axis by hand. The first click must be on the picture
-   * from the start, but the camera is turned, and the box only turns it back on `end` (a second `start` keeps the start position
-   * but does not move the camera; see PtzService.StartCalibrationAsync and EndCalibrationAsync). So the session is ended, which
-   * returns the camera, and started again from there: the same start position, the share already measured kept. Meanwhile no
-   * session is held here, so a Cancel sends nothing more, and a start that answers after it is ended at once.
+   * Turns the camera back to the start, telling the box `refused` for its log, when a measurement from the picture left it turned:
+   * the box only turns it back on `end` (a second `start` keeps the start position but does not move the camera; see
+   * PtzService.StartCalibrationAsync and EndCalibrationAsync). So the session is ended, which returns the camera, and started again
+   * from there: the same start position, the shares already measured kept. Meanwhile no session is held here, so a Cancel sends
+   * nothing more, and a start that answers after it is ended at once. False when it could not (the guide then says so) or the
+   * measurement was left meanwhile.
    */
-  const fallBack = useCallback(
-    async (open: string, axis: PtzCalibrationAxis, mine: number, text: string) => {
+  const goBack = useCallback(
+    async (
+      open: string,
+      axis: PtzCalibrationAxis,
+      mine: number,
+      refused: PtzCalibrationRefused,
+    ): Promise<boolean> => {
       const current = () => alive.current && attempt.current === mine;
       session.current = null;
-      setMessage(text);
       setPhase({ kind: 'returning', axis });
       try {
-        await api.endPtzCalibration(open);
+        await api.endPtzCalibration(open, refused);
       } catch (error) {
-        if (!current()) return;
+        if (!current()) return false;
         // The box could not move the camera back and kept the session: Close ends it again.
         session.current = open;
         setMessage(errorText(error));
         setPhase({ kind: 'failed', restart: false });
-        return;
+        return false;
       }
-      if (!current()) return;
+      if (!current()) return false;
       try {
         await api.startPtzCalibration(open);
       } catch (error) {
-        if (!current()) return;
+        if (!current()) return false;
         setMessage(errorText(error));
         setPhase({ kind: 'failed', restart: false });
-        return;
+        return false;
       }
       if (!current()) {
         api.endPtzCalibration(open).catch(() => undefined);
-        return;
+        return false;
       }
       session.current = open;
-      setPhase({ kind: 'mark', axis, at: null });
+      return true;
     },
     [api],
   );
@@ -420,11 +515,144 @@ export function usePtzCalibration(
     [],
   );
 
+  /** Sends a step, with the refusal waiting to be told to the box, if there is one. */
+  const sendStep = useCallback(
+    (open: string, axis: PtzCalibrationAxis, scale: number | undefined) => {
+      const refused = waiting.current;
+      waiting.current = null;
+      return refused === null
+        ? api.stepPtzCalibration(open, axis, scale)
+        : api.stepPtzCalibration(open, axis, scale, refused);
+    },
+    [api],
+  );
+
   /**
-   * Turns the camera and measures the turn from the picture. The frame before the turn is taken once the picture holds still (it
-   * may still show the camera coming back from the last axis, the live picture lagging); one that can't be read, or never holds
-   * still, sends nothing: the camera is still at the start, ready for the person's first click. After the turn, a picture that
-   * never catches up is measured by hand too.
+   * Turns the camera by `scale` (`AUTO_SCALE` for the first measurement, `FINE_SCALE` for the fine one) and measures the turn from
+   * the picture: the whole picture's shift, then where the patch at its middle went (src/video/imageShift.ts), which is the old
+   * middle's new place and is sent as the point. The frame before the turn is taken once the picture holds still (it may still show
+   * the camera coming back from the last turn, the live picture lagging): after `turned`, the picture of that last turn, once it is
+   * no longer that one. A frame that can't be read or never holds still sends no turn. Null when the measurement was left meanwhile.
+   */
+  const autoMeasure = useCallback(
+    async (
+      open: string,
+      axis: PtzCalibrationAxis,
+      stage: 1 | 2,
+      current: () => boolean,
+      turned: GrayFrame | null,
+    ): Promise<AutoResult | null> => {
+      const refuse = (
+        reason: Rejection,
+        stepped: boolean,
+        estimate?: ShiftEstimate,
+      ): AutoResult => ({
+        kind: 'refused',
+        reason,
+        stepped,
+        refusal: refusalOf(reason, axis, stage, estimate),
+      });
+      const before = await settledFrame(
+        turned === null ? holdsStill : (frames) => caughtUp(turned, frames),
+        current,
+      );
+      if (before === null) return null;
+      if (before === 'unreadable' || before === 'moving') return refuse(before, false);
+      try {
+        await sendStep(open, axis, stage === 1 ? AUTO_SCALE : FINE_SCALE);
+      } catch (error) {
+        return current() ? { kind: 'failed', error } : null;
+      }
+      if (!current()) return null;
+      const after = await settledFrame((frames) => caughtUp(before, frames), current);
+      if (after === null || !current()) return null;
+      if (after === 'unreadable' || after === 'moving') return refuse(after, true);
+      const estimate = estimateShift(before, after);
+      const verdict = judgeShift(estimate, axis, stage === 1 ? MAX_SHIFT : FINE_MAX_SHIFT);
+      if (!verdict.ok) return refuse(verdict.reason, true, estimate);
+      const middle = matchCentre(before, after, estimate);
+      if (!middle.ok) return refuse('patch', true, estimate);
+      // Where the old middle went: what was at the middle moved by the patch's shift.
+      const point = {
+        x: Math.min(1, Math.max(0, 0.5 + middle.dx)),
+        y: Math.min(1, Math.max(0, 0.5 + middle.dy)),
+      };
+      try {
+        const answer = await api.pointPtzCalibration(open, axis, point, {
+          confidence: sentConfidence(estimate.confidence),
+          dx: sentShift(middle.dx),
+          dy: sentShift(middle.dy),
+          stage,
+          coarseDx: sentShift(estimate.dx),
+          coarseDy: sentShift(estimate.dy),
+        });
+        return current() ? { kind: 'measured', share: answer.share, after } : null;
+      } catch (error) {
+        if (!current()) return null;
+        if (sessionGone(error)) return { kind: 'failed', error };
+        // Inverted or unclear. From the picture that is no verdict: a shift past half the picture folds round to one the other
+        // way, which the box calls an inverted axis. The camera is still turned.
+        return refuse('refused', true, { ...estimate, dx: middle.dx, dy: middle.dy });
+      }
+    },
+    [api, sendStep, settledFrame],
+  );
+
+  /**
+   * The fine measurement of an axis whose first measurement stored `first`: a larger turn sized from it, measured from the picture
+   * and kept instead. `turned` is the picture of the first turn (null when it could not be read). When it fails the first share
+   * stays and the person is told why; it never falls back to clicks. Runs inside the request that measured the first.
+   */
+  const refine = useCallback(
+    async (
+      open: string,
+      axis: PtzCalibrationAxis,
+      mine: number,
+      first: number,
+      turned: GrayFrame | 'unreadable',
+    ) => {
+      const current = () => alive.current && attempt.current === mine && session.current === open;
+      const keep = (reason: Rejection) => {
+        setMessage(keptFirst(reason));
+        measured(axis, first);
+      };
+      if (turned === 'unreadable') {
+        waiting.current = refusalOf('unreadable', axis, 2);
+        keep('unreadable');
+        return;
+      }
+      setMessage(null);
+      setPhase({ kind: 'measuring', axis, stage: 2 });
+      const fine = await autoMeasure(open, axis, 2, current, turned);
+      if (fine === null) return;
+      if (fine.kind === 'failed') {
+        failed(fine.error);
+        if (!sessionGone(fine.error)) measured(axis, first);
+        return;
+      }
+      if (fine.kind === 'refused') {
+        if (fine.stepped) {
+          setMessage(keptFirst(fine.reason));
+          if (!(await goBack(open, axis, mine, fine.refusal))) return;
+        } else {
+          waiting.current = fine.refusal;
+        }
+        keep(fine.reason);
+        return;
+      }
+      setMessage(
+        Math.abs(fine.share - first) > DISAGREEMENT * first
+          ? disagreed(first, fine.share)
+          : MEASURED,
+      );
+      measured(axis, fine.share);
+    },
+    [autoMeasure, failed, goBack, measured],
+  );
+
+  /**
+   * Measures an axis from the picture, first by `AUTO_SCALE`, then finely (`refine`). When the first measurement fails the person
+   * measures it by hand on anything easy to recognise, from the start: a camera turned for it is turned back first (`goBack`).
    */
   const measure = useCallback(
     (axis: PtzCalibrationAxis) => {
@@ -434,57 +662,31 @@ export function usePtzCalibration(
         const mine = attempt.current;
         const current = () => alive.current && attempt.current === mine && session.current === open;
         setMessage(null);
-        setPhase({ kind: 'measuring', axis });
-        const before = await settledFrame(holdsStill, current);
-        if (before === null) return;
-        if (before === 'unreadable' || before === 'moving') {
-          setMessage(rejected(before));
-          setPhase({ kind: 'mark', axis, at: null });
+        setPhase({ kind: 'measuring', axis, stage: 1 });
+        const first = await autoMeasure(open, axis, 1, current, null);
+        if (first === null) return;
+        if (first.kind === 'failed') {
+          failed(first.error);
+          if (!sessionGone(first.error)) setPhase({ kind: 'ready', axis });
           return;
         }
-        try {
-          await api.stepPtzCalibration(open, axis, AUTO_SCALE);
-        } catch (error) {
-          if (!current()) return;
-          failed(error);
-          if (!sessionGone(error)) setPhase({ kind: 'ready', axis });
-          return;
-        }
-        if (!current()) return;
-        const after = await settledFrame((frames) => caughtUp(before, frames), current);
-        if (after === null || !current()) return;
-        const verdict: AxisMeasurement | { ok: false; reason: 'unreadable' | 'moving' } =
-          after === 'unreadable' || after === 'moving'
-            ? { ok: false, reason: after }
-            : judgeShift(estimateShift(before, after), axis);
-        if (!verdict.ok) {
-          await fallBack(open, axis, mine, rejected(verdict.reason));
-          return;
-        }
-        // Where the old middle went: what was there moved by the shift.
-        const point = {
-          x: Math.min(1, Math.max(0, 0.5 + verdict.dx)),
-          y: Math.min(1, Math.max(0, 0.5 + verdict.dy)),
-        };
-        try {
-          const answer = await api.pointPtzCalibration(open, axis, point);
-          if (!current()) return;
-          setMessage(MEASURED);
-          measured(axis, answer.share);
-        } catch (error) {
-          if (!current()) return;
-          if (sessionGone(error)) {
-            failed(error);
+        if (first.kind === 'refused') {
+          setMessage(rejected(first.reason));
+          if (!first.stepped) {
+            // Nothing was turned: the camera is at the start, ready for the person's first click. The box hears of it with the turn.
+            waiting.current = first.refusal;
+            setPhase({ kind: 'mark', axis, at: null });
             return;
           }
-          // Inverted or unclear. From the picture that is no verdict: a shift past half the picture folds round to one the other
-          // way, which the box calls an inverted axis. The person measures it by hand, and the box's answer to their clicks is
-          // shown as it is.
-          await fallBack(open, axis, mine, rejected('refused'));
+          if (await goBack(open, axis, mine, first.refusal)) {
+            setPhase({ kind: 'mark', axis, at: null });
+          }
+          return;
         }
+        await refine(open, axis, mine, first.share, first.after);
       });
     },
-    [api, settledFrame, failed, fallBack, measured, run],
+    [autoMeasure, failed, goBack, refine, run],
   );
 
   /** Turns the camera by hand's measure (`nextScale` of the usual turn), with the thing marked at `at`. */
@@ -494,7 +696,7 @@ export function usePtzCalibration(
       if (open === null) return;
       run(async () => {
         try {
-          await api.stepPtzCalibration(open, axis, nextScale === 1 ? undefined : nextScale);
+          await sendStep(open, axis, nextScale === 1 ? undefined : nextScale);
           if (session.current !== open) return;
           setScale(nextScale);
           setMessage(null);
@@ -504,7 +706,7 @@ export function usePtzCalibration(
         }
       });
     },
-    [api, failed, run],
+    [failed, run, sendStep],
   );
 
   const turn = useCallback(() => {
@@ -549,17 +751,21 @@ export function usePtzCalibration(
         return;
       }
       run(async () => {
+        const mine = attempt.current;
+        // The picture of the turn, for the fine measurement that follows: it waits for the picture to be no longer this one.
+        const turned = callbacks.current.readFrame?.() ?? null;
+        let share: number;
         try {
-          const answer = await api.pointPtzCalibration(open, axis, middle);
-          if (session.current !== open) return;
-          setMessage(null);
-          measured(axis, answer.share);
+          share = (await api.pointPtzCalibration(open, axis, middle)).share;
         } catch (error) {
           if (session.current === open) failed(error);
+          return;
         }
+        if (session.current !== open) return;
+        await refine(open, axis, mine, share, turned ?? 'unreadable');
       });
     },
-    [api, failed, measured, run],
+    [api, failed, refine, run],
   );
 
   const finish = useCallback(() => {

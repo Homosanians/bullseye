@@ -209,7 +209,7 @@ export const PROBLEM_PTZ_UNSUPPORTED = 'urn:bullseye:problem:ptz-unsupported';
 export const PROBLEM_PTZ_CANNOT_SAVE_PRESETS = 'urn:bullseye:problem:ptz-cannot-save-presets';
 /** 422: the camera answered a PTZ request with a fault or in a form this box cannot read. The words are the box's own. */
 export const PROBLEM_PTZ_CAMERA_REFUSED = 'urn:bullseye:problem:ptz-camera-refused';
-/** 409 on `DELETE …/ptz/presets/{key}`: something uses the preset (`uses`); ask again with `force=true` to go on. */
+/** 409 on `DELETE â¦/ptz/presets/{key}`: something uses the preset (`uses`); ask again with `force=true` to go on. */
 export const PROBLEM_PTZ_PRESET_IN_USE = 'urn:bullseye:problem:ptz-preset-in-use';
 /** 409 on a calibration step, point or end: no calibration of this camera was started, or it has ended. */
 export const PROBLEM_PTZ_CALIBRATION_NOT_STARTED =
@@ -382,7 +382,7 @@ export const RATE_CONTROLS = ['cbr', 'vbr'] as const;
 export type RateControl = (typeof RATE_CONTROLS)[number];
 
 /**
- * What a stream's video encoder is set to, and the body of a change (`PUT …/encoder`), where a member
+ * What a stream's video encoder is set to, and the body of a change (`PUT â¦/encoder`), where a member
  * that is absent or null is left as it is. A member the camera does not carry is null in an answer.
  */
 export interface EncoderValues {
@@ -523,10 +523,57 @@ export interface PtzCalibrationStart {
   tiltCalibrated: boolean;
 }
 
-/** Turns the camera from the start so that the old middle lands about a quarter of the picture away. `scale` is 1, halved after each "I can't find it", never below 0.1. */
+/**
+ * Turns the camera from the start so that the old middle lands a quarter of the picture away, times `scale` (0.1 to 1.5): 1 by hand,
+ * halved after each "I can’t find it"; 0.5 for the first measurement from the picture and 1.2 for the fine one. `refused`: why the
+ * page refused its last measurement from the picture, only logged.
+ */
 export interface PtzCalibrationStepRequest {
   axis: PtzCalibrationAxis;
   scale?: number;
+  refused?: PtzCalibrationRefused;
+}
+
+/** Why the page refused a measurement from the picture, as the box logs it: a code from a fixed list, never words. */
+export type PtzCalibrationRefusal =
+  | 'low_confidence'
+  | 'too_small'
+  | 'too_large'
+  | 'crosswise'
+  | 'not_still'
+  | 'unreadable'
+  | 'refused_point'
+  | 'patch_weak';
+
+/**
+ * A measurement from the picture the page refused, for the box’s log: the code, the axis, the stage (1 the first turn, 2 the fine
+ * one), and what it measured when it got that far (`confidence` 0 to 1000, `dx` and `dy` shares of the picture, -1 to 1).
+ */
+export interface PtzCalibrationRefused {
+  reason: PtzCalibrationRefusal;
+  axis: PtzCalibrationAxis;
+  stage: 1 | 2;
+  confidence?: number;
+  dx?: number;
+  dy?: number;
+}
+
+/**
+ * What the page measured from the picture for a point, for the box’s log: `dx` and `dy` where the old middle went (the centre
+ * patch), `coarseDx` and `coarseDy` the whole picture’s shift, `confidence` 0 to 1000, and the stage.
+ */
+export interface PtzCalibrationMeasured {
+  confidence: number;
+  dx: number;
+  dy: number;
+  stage: 1 | 2;
+  coarseDx?: number;
+  coarseDy?: number;
+}
+
+/** The end of a calibration: why the last measurement from the picture was refused, if one was, for the log. */
+export interface PtzCalibrationEndRequest {
+  refused?: PtzCalibrationRefused;
 }
 
 export interface PtzCalibrationStep {
@@ -538,6 +585,7 @@ export interface PtzCalibrationPointRequest {
   axis: PtzCalibrationAxis;
   x: number;
   y: number;
+  measured?: PtzCalibrationMeasured;
 }
 
 /** The share measured and stored for the camera; the camera is back at the start. */
@@ -780,7 +828,7 @@ export interface ScanNetworks {
   /** True in a container, where the box cannot see the host's network. */
   inContainer: boolean;
   /**
-   * Settings › Finding cameras: false when multicast discovery is off, so the wizard
+   * Settings âº Finding cameras: false when multicast discovery is off, so the wizard
    * asks for no discovery. Absent counts as true.
    */
   multicast?: boolean;
@@ -985,7 +1033,7 @@ export type TalkHow = (typeof TALK_HOWS)[number];
 
 /**
  * What the talk (speaker) side of a camera offers, found at adoption (Task 16). Supported: how, the
- * maker's API when `how` is `vendor` (`dahua`, …), and the codec and rate the camera takes. The
+ * maker's API when `how` is `vendor` (`dahua`, â¦), and the codec and rate the camera takes. The
  * browser always sends 16 kHz mono PCM (D15); the box converts.
  */
 export type TalkFacts =
@@ -1638,7 +1686,7 @@ export interface SharedCase {
   expiresAt: string;
   clips: SharedClip[];
 }
-/** A same-origin path, `api/v1/shared/download?ticket=…`, valid 60 s and once. */
+/** A same-origin path, `api/v1/shared/download?ticket=â¦`, valid 60 s and once. */
 export interface SharedDownload {
   url: string;
 }
@@ -1734,7 +1782,7 @@ interface Route<Request, Response> {
 
 /* Phase 1j: live view layouts (the plan's "The 1j API contract"). */
 
-/** Columns × rows, then the one-large presets (1j D2, D3). */
+/** Columns Ã rows, then the one-large presets (1j D2, D3). */
 export const LIVE_VIEW_PRESETS = [
   '1x1',
   '2x1',
@@ -1778,7 +1826,7 @@ export interface LiveView {
   mayEdit: boolean;
   layout: LiveViewLayout;
   /**
-   * Fixed: exactly pages × slots-of-preset entries, a camera id or null. Null is an empty slot, or
+   * Fixed: exactly pages Ã slots-of-preset entries, a camera id or null. Null is an empty slot, or
    * a camera the caller may not see: the two are the same. Auto: the cameras in order, no null.
    */
   slots: (string | null)[];
@@ -2052,8 +2100,8 @@ export interface ApiRoutes {
    * 422 `PROBLEM_PTZ_CALIBRATION_INVERTED` or `PROBLEM_PTZ_CALIBRATION_UNCLEAR` (the detail says what to do); 409 not started.
    */
   'POST devices/{id}/ptz/calibration/point': Route<PtzCalibrationPointRequest, PtzCalibrationPoint>;
-  /** Returns the camera to the start and lets go (204). */
-  'POST devices/{id}/ptz/calibration/end': Route<undefined, undefined>;
+  /** Returns the camera to the start and lets go (204). The body is optional: why the last measurement from the picture was refused, for the log. */
+  'POST devices/{id}/ptz/calibration/end': Route<PtzCalibrationEndRequest | undefined, undefined>;
 
   // ---------- Phase 1b ----------
 
