@@ -47,7 +47,7 @@ test('the session carries the admin, who holds all six permissions', async () =>
   const { me } = await client.getSession();
 
   expect(me).toMatchObject({ id: 'you', name: 'Admin', isAdmin: true, mustChangePassword: false });
-  expect(me?.permissions).toHaveLength(6);
+  expect(me?.permissions).toHaveLength(7);
 });
 
 test('the live switch signs the box in as ben, who is live only and sees one camera', async () => {

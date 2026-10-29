@@ -18,6 +18,7 @@ export const PRESETS: Readonly<Record<Exclude<AccessLevel, 'custom'>, readonly P
     'deleteFootage',
     'editDeviceSettings',
     'removeDevice',
+    'talk',
   ],
   viewOnly: ['live', 'playback', 'playbackDownload'],
   liveOnly: ['live'],
@@ -55,6 +56,7 @@ const ITEMS: readonly CheckboxTreeItem[] = [
         label: 'Edit device settings',
         children: [{ id: 'removeDevice', label: 'Remove device' }],
       },
+      { id: 'talk', label: 'Talk through the camera' },
     ],
   },
 ];

@@ -346,6 +346,11 @@ export interface ApiClient {
   /** The WebSocket address of a stream's live audio from `fromMs` (Unix ms); `codec` is `pass`, `opus`, `flac` or `aac`. */
   liveAudioUrl(deviceId: string, role: StreamRole, codec: string, fromMs: number): string;
   /**
+   * The WebSocket address that talks through a camera (D15): the browser sends binary messages of 20 ms of
+   * 16 kHz mono 16-bit little-endian PCM (640 bytes). Needs the `talk` permission.
+   */
+  talkUrl(deviceId: string): string;
+  /**
    * D19: with no view, the address of today's recording (video only). `{ tracks: 'all', audio }` is the
    * both-tracks view: `audio` is `pass` or `<codec>@<rate>/<channels>`, and `after` (the last
    * fragment received) is carried only when given.
@@ -1033,6 +1038,9 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
       return socketUrl(
         `${baseUrl}/devices/${encodeURIComponent(deviceId)}/live/${role}/audio?${query}`,
       );
+    },
+    talkUrl(deviceId) {
+      return socketUrl(`${baseUrl}/devices/${encodeURIComponent(deviceId)}/talk`);
     },
     recordingUrl(deviceId, role, startMs, view) {
       // Without a view this is today's address, built by `segmentUrl` itself.

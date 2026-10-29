@@ -20,6 +20,7 @@ using Bullseye.Control.Host.Search;
 using Bullseye.Control.Host.Sharing;
 using Bullseye.Control.Host.Stills;
 using Bullseye.Control.Host.Store;
+using Bullseye.Control.Host.Talk;
 using Bullseye.Control.Host.Time;
 using Bullseye.Control.Onvif;
 using Bullseye.Diagnostics;
@@ -758,6 +759,9 @@ public static class ControlApp
             // Built now, not at the first request: it hashes once and checks Unicode normalisation.
             AccountStore accounts = app.Services.GetRequiredService<AccountStore>();
             app.Services.GetRequiredService<SignInService>();
+
+            // Phase 1e: existing Full and editor sets gain Talk, once, each with an audit note (queued until the writer starts).
+            TalkAudit.GrantToExistingUsers(accounts, app.Services.GetRequiredService<IAuditLog>());
             MakeFirstAdmin(logger, accounts, options);
             DescribeListeners(logger, app, options);
         }

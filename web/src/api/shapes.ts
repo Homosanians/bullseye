@@ -124,6 +124,8 @@ import {
   type RecordedSegment,
   type SegmentAudio,
   type StreamAudio,
+  TALK_HOWS,
+  type TalkFacts,
   type Scan,
   type ScanNetworks,
   type Session,
@@ -863,6 +865,18 @@ function isStreamAudio(value: unknown): value is StreamAudio {
   );
 }
 
+export function isTalkFacts(value: unknown): value is TalkFacts {
+  if (!isRecord(value)) return false;
+  if (value.supported === false) return true;
+  return (
+    value.supported === true &&
+    isOneOf(TALK_HOWS, value.how) &&
+    isNullable(isString)(value.vendorApi) &&
+    isString(value.codec) &&
+    isNumber(value.sampleRate)
+  );
+}
+
 export function isCameraAudio(value: unknown): value is CameraAudio {
   return (
     isRecord(value) &&
@@ -872,8 +886,7 @@ export function isCameraAudio(value: unknown): value is CameraAudio {
     value.streams.every(isStreamAudio) &&
     isNullable(isIso)(value.readAt) &&
     isNullable(isString)(value.transcodeTarget) &&
-    // Slice 2 (Task 17) defines the talk facts; until then the server sends null.
-    value.talk === null
+    isNullable(isTalkFacts)(value.talk)
   );
 }
 

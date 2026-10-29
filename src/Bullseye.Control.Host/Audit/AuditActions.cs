@@ -31,11 +31,17 @@ public static class AuditActions
     public const string MailSettingsChanged = "mail_settings_changed";
     public const string AccessRefused = "access_refused";
 
+    /// <summary>One talk session through a camera's speaker: who, which camera, how (backchannel or vendor API) and how many seconds.</summary>
+    public const string TalkSession = "talk_session";
+
+    /// <summary>A talk ticket refused: the user lacks Talk, or the camera is outside their scope.</summary>
+    public const string TalkRefused = "talk_refused";
+
     /// <summary>Every name above, in the contract's order.</summary>
     public static IReadOnlyList<string> All { get; } =
     [
         SignIn, SignInRefused, SignOut, PasswordChanged, LiveViewed, PlaybackViewed, CaseDownloaded, ClipDownloaded, ShareCreated,
         ShareRevoked, ShareOpened, ShareRefused, UserCreated, UserChanged, UserDeleted, InviteAccepted, InviteSent, SettingsChanged,
-        DeviceAdded, DeviceChanged, DeviceDeleted, MediaReplaced, MailSettingsChanged, AccessRefused,
+        DeviceAdded, DeviceChanged, DeviceDeleted, MediaReplaced, MailSettingsChanged, AccessRefused, TalkSession, TalkRefused,
     ];
 }
