@@ -86,6 +86,35 @@ public class MediaCoreStatusTests
         Assert.Equal(0, core.RecordedBitsPerSecond());
     }
 
+    public static TheoryData<string, RtspStreamTracks, string, int, int> AudioTracks => new()
+    {
+        { "none", new RtspStreamTracks(VideoCodec.H264, null), string.Empty, 0, 0 },
+        { "aac", new RtspStreamTracks(VideoCodec.H264, new RtspAudioTrack("AAC", 16000, new byte[] { 0x14, 0x08 })), "AAC", 16000, 1 },
+        { "opus", new RtspStreamTracks(VideoCodec.H265, new RtspAudioTrack("OPUS", 48000, OpusDepacketizer.Head(2)) { Channels = 2 }), "OPUS", 48000, 2 },
+        { "g726", new RtspStreamTracks(VideoCodec.H264, new RtspAudioTrack("G726-32", 8000, ReadOnlyMemory<byte>.Empty)), "G726-32", 8000, 1 },
+        { "unsupported", new RtspStreamTracks(VideoCodec.H264, null) { UnsupportedAudio = "unsupported:G729" }, "unsupported:G729", 0, 0 },
+    };
+
+    [Theory]
+    [MemberData(nameof(AudioTracks))]
+    public async Task A_stream_reports_its_audio_codec_rate_and_channels(string name, RtspStreamTracks tracks, string codec, int rate, int channels)
+    {
+        await using MediaCore core = Core(
+            Config(),
+            async (callbacks, cancellation) =>
+            {
+                callbacks.Tracks(tracks);
+                Interlocked.Increment(ref _delivered);
+                return await Waiting(cancellation);
+            });
+        core.Start();
+        Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref _delivered) == 1, Soon), name);
+
+        StreamStatus status = Assert.Single(core.Status());
+
+        Assert.Equal((codec, rate, channels, 0L), (status.AudioCodec, status.AudioSampleRate, status.AudioChannels, status.AudioFramesDropped));
+    }
+
     [Fact]
     public async Task A_stream_that_is_not_recorded_is_measured_and_not_counted_in_what_a_day_of_footage_costs()
     {

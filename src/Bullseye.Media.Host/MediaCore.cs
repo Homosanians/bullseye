@@ -307,6 +307,7 @@ public sealed class MediaCore : IAsyncDisposable
         {
             (string Codec, int Width, int Height)? picture = stream.Picture;
             RecorderCounters counters = stream.Recorder.Counters;
+            (string Codec, AudioFormat? Format) audio = stream.Audio;
             return new StreamStatus(
                 stream.CameraId,
                 stream.Role,
@@ -329,6 +330,9 @@ public sealed class MediaCore : IAsyncDisposable
                 LiveViewers = stream.Hub.Viewers,
                 LiveWaitingBytes = stream.Hub.MaxViewerWaitingBytes,
                 LiveViewersTooSlow = stream.Hub.SlowViewersEnded,
+                AudioCodec = audio.Codec,
+                AudioSampleRate = audio.Format?.SampleRate ?? 0,
+                AudioChannels = audio.Format?.Channels ?? 0,
             };
         }),
     ];

@@ -15,16 +15,28 @@ public sealed record VideoTrackDescription(
     bool HasDecodingOrderNumbers);
 
 /// <summary>
-/// The audio track a camera described. <paramref name="Codec"/> is <c>PCMA</c>,
-/// <c>PCMU</c> or <c>AAC</c>; <paramref name="AacConfiguration"/> is the hex
-/// AudioSpecificConfig for AAC and empty otherwise.
+/// The audio track a camera described. <paramref name="Codec"/> is <c>PCMA</c>, <c>PCMU</c>,
+/// <c>AAC</c>, <c>OPUS</c> or <c>G726-16</c> to <c>G726-40</c>, or <c>unsupported:</c> and the
+/// encoding's name for a track the driver cannot read, which is never set up.
+/// <paramref name="AacConfiguration"/> is the hex AudioSpecificConfig for AAC and empty otherwise.
 /// </summary>
-public sealed record AudioTrackDescription(string Codec, int PayloadType, int ClockRate, Uri Control, string AacConfiguration);
+public sealed record AudioTrackDescription(string Codec, int PayloadType, int ClockRate, Uri Control, string AacConfiguration)
+{
+    /// <summary>What <see cref="Codec"/> starts with for a track the driver cannot read.</summary>
+    public const string UnsupportedPrefix = "unsupported:";
+
+    /// <summary>How many channels the track carries; 0 for one the driver cannot read.</summary>
+    public int Channels { get; init; } = 1;
+
+    /// <summary>False for a track the driver cannot read: the status names it, and it is not set up.</summary>
+    public bool IsSupported => !Codec.StartsWith(UnsupportedPrefix, StringComparison.Ordinal);
+}
 
 /// <summary>
 /// What the driver takes from a camera's description (SDP): where to send session
-/// requests, the first H.264 or H.265 video track, and the first G.711 or AAC audio
-/// track. <paramref name="Skipped"/> names the tracks it cannot use, for the log.
+/// requests, the first H.264 or H.265 video track, and the first audio track it can
+/// read, else the first one it cannot (<see cref="AudioTrackDescription.IsSupported"/>).
+/// <paramref name="Skipped"/> names the tracks it cannot use, for the log.
 /// </summary>
 public sealed record StreamDescription(
     Uri SessionControl,
@@ -76,12 +88,18 @@ public sealed record StreamDescription(
                     skipped.Add("video " + NameOf(media));
                 }
             }
-            else if (media.MediaType == SdpMedia.MediaTypes.audio && audio is null)
+            else if (media.MediaType == SdpMedia.MediaTypes.audio && audio is not { IsSupported: true })
             {
-                audio = ReadAudio(media, sessionControl);
-                if (audio is null)
+                // A track that cannot be read is kept only for its name, until one that can is found.
+                AudioTrackDescription read = ReadAudio(media, sessionControl);
+                if (!read.IsSupported)
                 {
                     skipped.Add("audio " + NameOf(media));
+                }
+
+                if (audio is null || read.IsSupported)
+                {
+                    audio = read;
                 }
             }
         }
@@ -157,23 +175,26 @@ public sealed record StreamDescription(
         return null;
     }
 
-    private static AudioTrackDescription? ReadAudio(SdpMedia media, Uri sessionControl)
+    private static AudioTrackDescription ReadAudio(SdpMedia media, Uri sessionControl)
     {
         Uri control = ResolveControl(sessionControl, ControlOf(media.Attributs));
         AttributRtpMap? map = media.Attributs.OfType<AttributRtpMap>().FirstOrDefault();
         int clockRate = int.TryParse(map?.ClockRate, NumberStyles.Integer, CultureInfo.InvariantCulture, out int rate) && rate > 0
             ? rate
             : 8000;
+        int channels = int.TryParse(map?.EncodingParameters, NumberStyles.Integer, CultureInfo.InvariantCulture, out int count) && count > 0
+            ? count
+            : 1;
 
         // Payload types 0 and 8 are fixed by the RTP profile and need no rtpmap line.
         if (media.PayloadType == 0 || string.Equals(map?.EncodingName, "PCMU", StringComparison.OrdinalIgnoreCase))
         {
-            return new AudioTrackDescription("PCMU", map?.PayloadNumber ?? 0, clockRate, control, string.Empty);
+            return new AudioTrackDescription("PCMU", map?.PayloadNumber ?? 0, clockRate, control, string.Empty) { Channels = channels };
         }
 
         if (media.PayloadType == 8 || string.Equals(map?.EncodingName, "PCMA", StringComparison.OrdinalIgnoreCase))
         {
-            return new AudioTrackDescription("PCMA", map?.PayloadNumber ?? 8, clockRate, control, string.Empty);
+            return new AudioTrackDescription("PCMA", map?.PayloadNumber ?? 8, clockRate, control, string.Empty) { Channels = channels };
         }
 
         if (map is not null && string.Equals(map.EncodingName, "MPEG4-GENERIC", StringComparison.OrdinalIgnoreCase))
@@ -183,12 +204,86 @@ public sealed record StreamDescription(
             bool highBitRate = string.Equals(format?["mode"], "AAC-hbr", StringComparison.OrdinalIgnoreCase);
             if (highBitRate && configuration.Length >= 4 && configuration.Length % 2 == 0 && configuration.All(Uri.IsHexDigit))
             {
-                return new AudioTrackDescription("AAC", map.PayloadNumber, clockRate, control, configuration);
+                return new AudioTrackDescription("AAC", map.PayloadNumber, clockRate, control, configuration)
+                {
+                    Channels = AacChannels(Convert.FromHexString(configuration)) ?? channels,
+                };
             }
         }
 
-        return null;
+        if (map is not null && string.Equals(map.EncodingName, "opus", StringComparison.OrdinalIgnoreCase))
+        {
+            // RFC 7587: the rtpmap always says opus/48000/2, whatever the camera sends. Whether it sends
+            // stereo is sprop-stereo, which is 0 (mono) when it is not given.
+            AttributFmtp? format = FormatParametersFor(media, map.PayloadNumber);
+            int opusChannels = format?["sprop-stereo"]?.Trim() == "1" ? 2 : 1;
+            return new AudioTrackDescription("OPUS", map.PayloadNumber, OpusDepacketizer.SampleRate, control, string.Empty) { Channels = opusChannels };
+        }
+
+        if (map?.EncodingName is { } encodingName && G726Depacketizer.BitsPerSample(encodingName) is > 0 and int bits)
+        {
+            return new AudioTrackDescription("G726-" + (bits * 8).ToString(CultureInfo.InvariantCulture), map.PayloadNumber, G726Depacketizer.SampleRate, control, string.Empty);
+        }
+
+        string name = map?.EncodingName is { Length: > 0 } encoding ? encoding : StaticPayloadName(media.PayloadType);
+        return new AudioTrackDescription(AudioTrackDescription.UnsupportedPrefix + name, map?.PayloadNumber ?? media.PayloadType, clockRate, control, string.Empty)
+        {
+            Channels = 0,
+        };
     }
+
+    /// <summary>The channel configuration of an AudioSpecificConfig (ISO 14496-3 1.6.2.1); null when it does not say (0) or cannot be read.</summary>
+    private static int? AacChannels(ReadOnlySpan<byte> configuration)
+    {
+        // 5 bits of object type (31: 6 more), 4 bits of frequency index (15: 24 bits of frequency), 4 bits of channels.
+        int bit = 5;
+        if (configuration.Length >= 1 && configuration[0] >> 3 == 31)
+        {
+            bit += 6;
+        }
+
+        bit += ReadBits(configuration, bit, 4) == 15 ? 4 + 24 : 4;
+        return ReadBits(configuration, bit, 4) switch
+        {
+            int channels and >= 1 and <= 6 => channels,
+            7 => 8,
+            _ => null,
+        };
+    }
+
+    /// <summary>Reads <paramref name="count"/> bits, high bit first, from <paramref name="at"/>; -1 when they run past the end.</summary>
+    private static int ReadBits(ReadOnlySpan<byte> data, int at, int count)
+    {
+        if (at + count > data.Length * 8)
+        {
+            return -1;
+        }
+
+        int value = 0;
+        for (int i = at; i < at + count; i++)
+        {
+            value = (value << 1) | ((data[i / 8] >> (7 - (i % 8))) & 1);
+        }
+
+        return value;
+    }
+
+    /// <summary>The name RFC 3551 gives a static audio payload type, for a track with no rtpmap line.</summary>
+    private static string StaticPayloadName(int payloadType) => payloadType switch
+    {
+        3 => "GSM",
+        4 => "G723",
+        5 or 6 or 16 or 17 => "DVI4",
+        7 => "LPC",
+        9 => "G722",
+        10 or 11 => "L16",
+        12 => "QCELP",
+        13 => "CN",
+        14 => "MPA",
+        15 => "G728",
+        18 => "G729",
+        _ => "payload-type-" + payloadType.ToString(CultureInfo.InvariantCulture),
+    };
 
     private static AttributFmtp? FormatParametersFor(SdpMedia media, int payloadType)
     {

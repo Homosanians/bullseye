@@ -158,13 +158,13 @@ public class StreamDescriptionTests
     [Theory]
     [InlineData("m=audio 0 RTP/AVP 97\r\na=rtpmap:97 MPEG4-GENERIC/16000/1\r\na=fmtp:97 mode=AAC-hbr; config=14x8\r\n")] // not hex
     [InlineData("m=audio 0 RTP/AVP 97\r\na=rtpmap:97 MPEG4-GENERIC/16000/1\r\na=fmtp:97 mode=AAC-lbr; config=1408\r\n")]
-    [InlineData("m=audio 0 RTP/AVP 98\r\na=rtpmap:98 G726-32/8000\r\n")]
+    [InlineData("m=audio 0 RTP/AVP 98\r\na=rtpmap:98 G723/8000\r\n")]
     public void Audio_the_driver_cannot_pass_through_is_skipped(string media)
     {
         StreamDescription description = Read(H264Video + media);
 
         Assert.NotNull(description.Video);
-        Assert.Null(description.Audio);
+        Assert.False(description.Audio?.IsSupported ?? true);
         Assert.Single(description.Skipped);
     }
 

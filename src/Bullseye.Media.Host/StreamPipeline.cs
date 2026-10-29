@@ -68,7 +68,8 @@ public sealed class StreamPipelineServices
 /// <summary>
 /// One stream of one camera, end to end: the RTSP receiver, the GOP cache a live viewer will read
 /// from, and the recorder behind its feed. Video goes to the cache and, for a stream that is
-/// recorded, to the recorder. Audio is received by the driver and ignored here: the MP4 writer has no audio track yet.
+/// recorded, to the recorder. Audio is mapped to <see cref="AudioUnit"/>s (<see cref="ToAudioUnit"/>) and counted, and its
+/// format goes to the status; it reaches no viewer and no file yet.
 /// <para>
 /// A stream fails alone. Whatever ends its receiver (a rejected login, a bug) is logged and leaves
 /// every other stream as it was; a failing store costs segments and never ends the stream.
@@ -105,7 +106,12 @@ public sealed class StreamPipeline
     private int _pictureFailures;
     private VideoCodec _codec;
     private (string Codec, int Width, int Height)? _picture;
+    private (string Codec, AudioFormat? Format) _audio = (string.Empty, null);
+
+    // The audio format of the session that runs; the receive thread's alone.
+    private AudioFormat? _sessionAudio;
     private string? _stoppedReason;
+    private long _audioFramesReceived;
 
     // Keyframes of the session that runs, counted up to two; the receive thread's alone.
     private int _sessionKeyframes;
@@ -235,6 +241,51 @@ public sealed class StreamPipeline
         }
     }
 
+    /// <summary>
+    /// The audio of the session that runs, or of the last one: its codec (<c>unsupported:</c> and the encoding for a track
+    /// the driver cannot read, empty for none) and, for audio that is received, its format.
+    /// </summary>
+    public (string Codec, AudioFormat? Format) Audio
+    {
+        get
+        {
+            lock (_pictureGate)
+            {
+                return _audio;
+            }
+        }
+    }
+
+    /// <summary>Audio frames received from the camera since the stream was started.</summary>
+    public long AudioFramesReceived => Interlocked.Read(ref _audioFramesReceived);
+
+    /// <summary>The protocol-free format of an audio track the driver set up.</summary>
+    public static AudioFormat ToAudioFormat(RtspAudioTrack track)
+    {
+        ArgumentNullException.ThrowIfNull(track);
+        return new AudioFormat(track.Codec, track.ClockRate, track.Channels, track.Configuration);
+    }
+
+    /// <summary>
+    /// The protocol-free form of an audio frame the driver delivered: its time, its data as it came, and its length in
+    /// samples at the format's rate, which is 0 for a frame whose length cannot be told (a payload of G.711 that is not
+    /// a whole number of samples across the channels, an Opus packet whose first byte describes none).
+    /// </summary>
+    public static AudioUnit ToAudioUnit(AudioFrame frame, AudioFormat format)
+    {
+        ArgumentNullException.ThrowIfNull(frame);
+        ArgumentNullException.ThrowIfNull(format);
+        int channels = Math.Max(1, format.Channels);
+        int samples = frame.Codec switch
+        {
+            "PCMA" or "PCMU" => frame.Data.Length % channels == 0 ? frame.Data.Length / channels : 0,
+            "AAC" => StreamDescription.AacFrameTicks,
+            "OPUS" => OpusDepacketizer.SamplesIn(frame.Data.Span),
+            _ => G726Depacketizer.SamplesIn(G726Depacketizer.BitsPerSample(frame.Codec), frame.Data.Length),
+        };
+        return new AudioUnit(frame.Time, samples, frame.Data) { TimelineBroke = frame.TimelineBroke };
+    }
+
     /// <summary>False for a stream that is received for live view only: its frames reach the cache and never the recorder.</summary>
     public bool Recorded
     {
@@ -329,6 +380,8 @@ public sealed class StreamPipeline
                         _codec = tracks.Video;
                         _picture = null;
                         _pictureFailures = 0;
+                        _sessionAudio = tracks.Audio is { } audio ? ToAudioFormat(audio) : null;
+                        _audio = (tracks.Audio?.Codec ?? tracks.UnsupportedAudio ?? string.Empty, _sessionAudio);
                     }
 
                     Meter.Reset();
@@ -379,6 +432,14 @@ public sealed class StreamPipeline
                             _measured.TrySetResult();
                         }
                     }
+                }
+            },
+            Audio = frame =>
+            {
+                // Counted only: the live hub and the recorder take audio in later tasks. Never waits, never logs per frame.
+                if (_sessionAudio is { } format && ToAudioUnit(frame, format).Samples > 0)
+                {
+                    Interlocked.Increment(ref _audioFramesReceived);
                 }
             },
             SenderReport = report =>

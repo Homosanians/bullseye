@@ -659,6 +659,10 @@ public sealed class MediaControl
             LiveViewers = stream.LiveViewers,
             LiveWaitingBytes = stream.LiveWaitingBytes,
             LiveViewersTooSlow = stream.LiveViewersTooSlow,
+            AudioCodec = stream.AudioCodec,
+            AudioSampleRate = stream.AudioSampleRate,
+            AudioChannels = stream.AudioChannels,
+            AudioFramesDropped = stream.AudioFramesDropped,
         };
         if (stream.ClockDriftMilliseconds is { } drift)
         {

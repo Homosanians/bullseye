@@ -11,19 +11,36 @@ public enum RtspTrackKind
 
 /// <summary>
 /// One encoded audio frame, exactly as the camera sent it. <paramref name="Codec"/> is
-/// <c>PCMA</c>, <c>PCMU</c> or <c>AAC</c>; <paramref name="ClockRate"/> is the RTP clock
-/// rate of the track. Nothing is decoded.
+/// <c>PCMA</c>, <c>PCMU</c>, <c>AAC</c>, <c>OPUS</c> or <c>G726-16</c> to <c>G726-40</c>;
+/// <paramref name="ClockRate"/> is the RTP clock rate of the track. Nothing is decoded: an
+/// Opus frame is one Opus packet, a G.726 frame the code words of one RTP packet as packed there.
 /// </summary>
-public sealed record AudioFrame(MediaTime Time, string Codec, int ClockRate, ReadOnlyMemory<byte> Data);
+public sealed record AudioFrame(MediaTime Time, string Codec, int ClockRate, ReadOnlyMemory<byte> Data)
+{
+    /// <summary>True when the timeline set this frame's time from the clock, as <see cref="AccessUnit.TimelineBroke"/>.</summary>
+    public bool TimelineBroke { get; init; }
+}
 
 /// <summary>
 /// The audio track a session set up. <paramref name="Configuration"/> is the AAC
-/// AudioSpecificConfig from the description; it is empty for G.711.
+/// AudioSpecificConfig from the description, or the Opus head the driver made for an Opus
+/// track (<see cref="OpusDepacketizer.Head"/>); it is empty for G.711 and G.726.
 /// </summary>
-public sealed record RtspAudioTrack(string Codec, int ClockRate, ReadOnlyMemory<byte> Configuration);
+public sealed record RtspAudioTrack(string Codec, int ClockRate, ReadOnlyMemory<byte> Configuration)
+{
+    /// <summary>How many channels the track carries.</summary>
+    public int Channels { get; init; } = 1;
+}
 
 /// <summary>What a session is about to deliver, known once the camera has described the stream.</summary>
-public sealed record RtspStreamTracks(VideoCodec Video, RtspAudioTrack? Audio);
+public sealed record RtspStreamTracks(VideoCodec Video, RtspAudioTrack? Audio)
+{
+    /// <summary>
+    /// <c>unsupported:</c> and the encoding's name when the camera described an audio track the driver
+    /// cannot read, which is then not received; null otherwise.
+    /// </summary>
+    public string? UnsupportedAudio { get; init; }
+}
 
 /// <summary>
 /// An RTCP sender report: the camera's own wall clock (<paramref name="NtpTime"/>) for one
