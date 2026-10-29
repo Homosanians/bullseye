@@ -30,6 +30,8 @@ afterEach(() => {
   cleanup();
   // The LQ/HQ choice for recordings is kept for the page's life: each test starts with none.
   forgetRecordedChoices();
+  // What a screen keeps for the tab (a camera's PTZ capabilities, `ptz/capsCache`) is one test's: the next starts with none.
+  window.sessionStorage.clear();
 });
 
 // A second, the library's default, is not enough for a screen to appear on a machine that is

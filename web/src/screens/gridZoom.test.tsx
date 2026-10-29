@@ -262,12 +262,13 @@ test('a zoom in the large view does not follow to another camera', async () => {
   expect(screen.queryByTestId('zoom-minimap')).toBeNull();
 });
 
-// Every key and value a storage holds, as one string.
+// Every key and value a storage holds, as one string. A camera's PTZ capabilities are kept for the tab (`ptz/capsCache`) and
+// say whether its lens zooms: that is the camera's, not the picture's zoom, so they are left out.
 function stored(storage: Storage): string {
-  return Array.from({ length: storage.length }, (_, i) => {
-    const key = storage.key(i) ?? '';
-    return `${key}=${storage.getItem(key) ?? ''}`;
-  }).join('\n');
+  return Array.from({ length: storage.length }, (_, i) => storage.key(i) ?? '')
+    .filter((key) => !key.startsWith('bullseye.ptz.caps.'))
+    .map((key) => `${key}=${storage.getItem(key) ?? ''}`)
+    .join('\n');
 }
 
 test('a zoom is not stored: a new page starts at 1x', async () => {
