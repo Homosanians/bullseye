@@ -135,6 +135,14 @@ public static class DesiredConfigurationBuilder
         return Build(version, stored, new StoredSettings(global, cameraLayers, [], new Dictionary<string, long>()));
     }
 
+    /// <summary>
+    /// False until the playback views of a recorded segment (D19) can serve a segment with audio as video only: the player
+    /// of today is handed the file as it is, and a muxed one may be refused. Until then no stream is told to record audio,
+    /// whatever <c>recording.audio</c> resolves to; the media core records it when told, and is tested so.
+    /// </summary>
+    // Phase 1e Task 7 removes this guard.
+    internal const bool RecordedAudioServable = false;
+
     private static Wire.StreamSettings Stream(Wire.StreamRole role, Uri address, TimeSpan silence, bool recorded, ulong generation, CameraTimestamps timestamps, bool audio)
     {
         var stream = new Wire.StreamSettings { Role = role, Address = address.OriginalString, SilenceSeconds = (int)Math.Round(silence.TotalSeconds), Recorded = recorded };
@@ -146,7 +154,7 @@ public static class DesiredConfigurationBuilder
 
         // recording.audio, resolved for the camera; only a recorded stream writes audio. Off is "absent", as before (D3).
         // G.726 is recorded as the camera sends it (ms\0E), so D4's fallback never turns it off here.
-        stream.RecordAudio = recorded && audio;
+        stream.RecordAudio = RecordedAudioServable && recorded && audio;
 
         // Auto is "absent" too: a camera that keeps the default sends what it always sent.
         if (timestamps != CameraTimestamps.Auto)

@@ -293,6 +293,49 @@ public class SegmentAudioMuxTests
     }
 
     [Fact]
+    public void An_audio_writer_that_throws_something_unforeseen_leaves_the_video_recording_untouched()
+    {
+        var run = new AudioRun(options: new StreamRecorderOptions { SegmentLength = TimeSpan.FromSeconds(5) });
+
+        // A frame whose bytes cannot be read: the audio writer throws an InvalidOperationException, no ArgumentException.
+        run.Feed(0, (10 * S) - RecorderHarness.F, audio: ticks => ticks is >= (2 * S) and < (2 * S) + 5760 ? new AudioUnit(RecorderHarness.At(ticks), 1024, new Unreadable(4).Memory) : run.Unit(ticks));
+        run.Recorder.Complete();
+
+        IReadOnlyList<RecordedSegment> segments = run.Harness.Segments;
+        Assert.Equal([0.0, 5.0], run.Harness.Starts);
+        Assert.All(segments, segment => Assert.True(segment.Completed));
+        Assert.Equal(0, run.Recorder.Counters.FramesDropped);
+        Assert.Equal(250, segments.Sum(segment => segment.Fragments.Where(fragment => fragment.TrackId == 1).Sum(fragment => fragment.SampleCount)));
+        Assert.True(run.Recorder.AudioCounters.FramesDropped > 0);
+
+        // The segment it happened in keeps the audio written before it; the next one records audio again.
+        Assert.Contains(segments[0].Fragments, fragment => fragment.TrackId == 2);
+        Assert.True(segments[0].Fragments.Where(fragment => fragment.TrackId == 2).Sum(fragment => fragment.Duration) < 3 * 16000);
+        // Within two frames: the camera's frames do not fall on the segment's start, and holes under the fill rule's are left.
+        Assert.Equal(5 * 16000, segments[1].Fragments.Where(fragment => fragment.TrackId == 2).Sum(fragment => fragment.Duration), tolerance: 2048);
+        LoggedLine said = Assert.Single(run.Harness.Log.Lines, line => line.Message.Contains("records no more audio", StringComparison.Ordinal));
+        Assert.Equal("gate", said.Properties["Camera"]);
+    }
+
+    /// <summary>Bytes that throw when read, as a bug in the audio path would.</summary>
+    private sealed class Unreadable(int length) : System.Buffers.MemoryManager<byte>
+    {
+        public override Span<byte> GetSpan() => throw new InvalidOperationException("unreadable");
+
+        public override System.Buffers.MemoryHandle Pin(int elementIndex = 0) => throw new InvalidOperationException("unreadable");
+
+        public override void Unpin()
+        {
+        }
+
+        public override Memory<byte> Memory => CreateMemory(length);
+
+        protected override void Dispose(bool disposing)
+        {
+        }
+    }
+
+    [Fact]
     public void Switching_recording_audio_on_takes_effect_at_the_next_segment_without_restarting_the_stream()
     {
         var run = new AudioRun(recordAudio: false, options: new StreamRecorderOptions { SegmentLength = TimeSpan.FromSeconds(4) });

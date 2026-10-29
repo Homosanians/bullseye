@@ -311,6 +311,10 @@ public sealed class StreamRecorder
     {
         _audioFormat = format;
         _audioWaiting.Clear();
+
+        // A new session's timeline: the last segment's span says nothing of its frames.
+        _lateFrom = 0;
+        _lateBefore = 0;
     }
 
     /// <summary>
@@ -999,7 +1003,20 @@ public sealed class StreamRecorder
         }
 
         long filledBefore = mux.FramesFilled;
-        IReadOnlyList<MuxedAudioFragment> fragments = mux.Take(until, out int dropped);
+        IReadOnlyList<MuxedAudioFragment> fragments;
+        int dropped;
+        try
+        {
+            fragments = mux.Take(until, out dropped);
+        }
+#pragma warning disable CA1031 // Audio never costs video: any fault of the audio code costs the segment's audio, and nothing else.
+        catch (Exception error) when (error is not SegmentStoreException)
+#pragma warning restore CA1031
+        {
+            GiveUpAudio(mux, error);
+            return false;
+        }
+
         if (dropped > 0)
         {
             AudioDropped(dropped);
@@ -1037,6 +1054,7 @@ public sealed class StreamRecorder
     {
         if (_mux is null)
         {
+            ReleaseAudio();
             return;
         }
 
@@ -1066,6 +1084,9 @@ public sealed class StreamRecorder
     /// <summary>The segment's audio track is done with; frames held past it wait for the next segment.</summary>
     private void ReleaseAudio()
     {
+        _audioPlaces.Clear();
+        _audioInfo = null;
+        Volatile.Write(ref _audioSegmentOpen, 0);
         if (_mux is not { } mux)
         {
             return;
@@ -1075,9 +1096,18 @@ public sealed class StreamRecorder
         _lateFrom = _segmentOrigin.Ticks;
         _lateBefore = mux.WrittenTo;
         _audioWaiting = mux.Release();
-        _audioPlaces.Clear();
-        _audioInfo = null;
-        Volatile.Write(ref _audioSegmentOpen, 0);
+    }
+
+    /// <summary>
+    /// The audio code failed in a way nobody foresaw: the segment goes on with its video, and with the audio fragments
+    /// already written, and records no more audio. The frames it held are counted as dropped, and it is said once.
+    /// </summary>
+    private void GiveUpAudio(SegmentAudioMux mux, Exception error)
+    {
+        _mux = null;
+        int held = mux.Release().Count;
+        AudioDropped(Math.Max(1, held));
+        RecorderLog.AudioFailed(_logger, error, CameraId, _streamName, _segmentStartUtc);
     }
 
     private void AudioDropped(int frames)
