@@ -34,7 +34,7 @@ import { DEVICE_KIND, isUnreachable, statusDot, statusWord } from './deviceLook'
 import {
   DEFAULT_SORT,
   EMPTY_FILTERS,
-  RESOLUTION_LABEL,
+  resolutionLabel,
   alertsByCamera,
   applyFilters,
   cameraHealth,
@@ -198,7 +198,7 @@ function buildColumns(
         return size === 'unknown' ? (
           <span aria-label="Not measured yet">–</span>
         ) : (
-          RESOLUTION_LABEL[size]
+          resolutionLabel(size)
         );
       },
     },

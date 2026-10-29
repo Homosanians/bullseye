@@ -50,7 +50,7 @@ test('the device table renders every column and device', async ({ page }) => {
     '192.168.1.21',
     '–',
     'Always',
-    '4K',
+    '8MP',
   ]);
   // The type icon and the status dot are drawn, not only named.
   await expect(gate.locator('td').nth(1).locator('svg')).toBeVisible();

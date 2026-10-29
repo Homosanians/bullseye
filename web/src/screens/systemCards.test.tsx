@@ -89,7 +89,7 @@ test('with everything served: the clock, storage, the oldest recording, cameras 
     within(chips)
       .getAllByRole('listitem')
       .map((chip) => chip.textContent),
-  ).toEqual(['HD×0: 0', '2K×0: 0', '4K×10: 10', '5K×0: 0']);
+  ).toEqual(['8MP×10: 10']);
   // There is no software version to show: the box does not serve one.
   expect(within(cards).queryByText(/version/i)).not.toBeInTheDocument();
 });
@@ -361,7 +361,7 @@ const camera = (status: Device['status'], height: number | null): Device => ({
       role: 'main',
       state: 'receiving',
       codec: null,
-      width: null,
+      width: height === null ? null : Math.round((height * 16) / 9),
       height,
       frameRate: null,
       gopSeconds: null,
@@ -474,12 +474,12 @@ test('cameras by state, and by the class of their main stream', () => {
     alerts: 0,
   });
   expect(resolutionCounts(devices)).toEqual({
+    // Only the sizes the box has, smallest first: 853×480, 1920×1080, 3840×2160, 5333×3000.
     classes: [
-      { name: 'SD', count: 1 },
-      { name: 'HD', count: 1 },
-      { name: '2K', count: 0 },
-      { name: '4K', count: 1 },
-      { name: '5K', count: 1 },
+      { name: '0.4MP', count: 1 },
+      { name: '2MP', count: 1 },
+      { name: '8MP', count: 1 },
+      { name: '16MP', count: 1 },
     ],
     unknown: 1,
   });
