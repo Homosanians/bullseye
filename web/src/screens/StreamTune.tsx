@@ -444,9 +444,11 @@ export function useStreamEncoder(owner: EncoderOwner, role: StreamRole, enabled 
       };
       setBase(held);
       setDraft(toDraft(held));
-      // What the camera holds now is the reading kept for next time.
+      // What the camera holds now is the reading kept for next time. A camera that could not be
+      // read back is read again next time, rather than kept as what was asked.
       const kept = readingsOf(api).get(cacheKey);
-      if (kept)
+      if (answer.readBack === null) readingsOf(api).delete(cacheKey);
+      else if (kept)
         readingsOf(api).set(cacheKey, { ...kept, encoder: { ...kept.encoder, current: held } });
       return answer;
     } catch (error) {
