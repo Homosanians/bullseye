@@ -70,10 +70,28 @@ public class PtzCalibrationTests
     }
 
     [Fact]
+    public void The_fine_step_scales_up_to_one_and_a_half_still_goes_toward_the_room_and_a_larger_scale_is_held_there()
+    {
+        PtzCalibrationStep fine = PtzGeometry.CalibrationStepOf(0.3, Range, 0.25, 1.2, 0);
+        PtzCalibrationStep widest = PtzGeometry.CalibrationStepOf(0, Range, 1, 1.5, 0);
+        PtzCalibrationStep beyond = PtzGeometry.CalibrationStepOf(0, Range, 1, 3, 0);
+        PtzCalibrationStep pastTheEnd = PtzGeometry.CalibrationStepOf(1.2, Range, 1, 1.5, null);
+
+        Assert.Equal(-0.15, fine.Sent, 9);
+        Assert.Equal(0.75, widest.Sent, 9);
+        Assert.Equal(widest.Sent, beyond.Sent, 9);
+
+        // Toward the room from past the end: 1.2 − 0.75 = 0.45, inside the range, and that amount is the one measured by.
+        Assert.Equal(0.45, pastTheEnd.Target, 9);
+        Assert.Equal(-0.75, pastTheEnd.Sent, 9);
+    }
+
+    [Fact]
     public void A_step_clamped_at_the_end_of_the_range_is_measured_by_the_amount_actually_sent()
     {
-        // Toward the side with more room a step of at most a quarter of the range always fits, so the clamp bites on a camera that reports a position past the
-        // end of the range its node lists: here 1.2 of [-1, 1]. The step of 0.125 toward the room lands at 1.075, which is clamped to 1: 0.2 was sent.
+        // Toward the side with more room a step of at most 0.375 of the range (a share of 1 at the largest scale, 1.5) always fits, so the clamp bites on a camera
+        // that reports a position past the end of the range its node lists: here 1.2 of [-1, 1]. The step of 0.125 toward the room lands at 1.075, which is
+        // clamped to 1: 0.2 was sent.
         PtzCalibrationStep step = PtzGeometry.CalibrationStepOf(1.2, Range, 0.25, 1, null);
 
         Assert.Equal(1, step.Target, 9);
