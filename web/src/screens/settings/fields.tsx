@@ -273,6 +273,7 @@ export function ChoiceSetting({
         badge={badge}
         path={path}
         error={scope.errors[path]}
+        wide={look === 'radios'}
         {...caption(scope, layer, path, label)}
       >
         {(ids) => {

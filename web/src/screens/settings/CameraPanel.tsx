@@ -4,7 +4,8 @@ import { useApi } from '../../api/context';
 import type { Device } from '../../api/types';
 import { Button } from '../../components/Button';
 import { Collapsible } from '../../components/Collapsible';
-import { SettingGroup, SettingNote, StackedRows } from '../../components/SettingRow';
+import { InfoTip } from '../../components/InfoTip';
+import { CompactRows, SettingGroup, SettingNote } from '../../components/SettingRow';
 import { SidePanel } from '../../components/SidePanel';
 import { formatClock } from '../../time/boxTime';
 import { CameraSettingsContext } from '../devices/CameraClockCard';
@@ -168,11 +169,13 @@ export function CameraPanel({
       ) : scope.settings === null ? (
         <ScopeLoading scope={scope} />
       ) : (
-        <StackedRows value>
+        <CompactRows value>
           <div className={styles.stack}>
             <SettingNote>
-              A dot marks a value set for this camera; the rest follow the global settings.{' '}
-              {overrides === 0 ? 'None' : overrides} set for this camera.
+              {overrides === 0 ? 'None' : overrides} set for this camera.{' '}
+              <InfoTip about="Set for this camera" placement="bottom" align="start">
+                A dot marks a value set for this camera; the rest follow the global settings.
+              </InfoTip>
             </SettingNote>
             {hidden.length > 0 && (
               <SettingNote>
@@ -263,7 +266,7 @@ export function CameraPanel({
               </div>
             </SectionForm>
           </div>
-        </StackedRows>
+        </CompactRows>
       )}
     </SidePanel>
   );

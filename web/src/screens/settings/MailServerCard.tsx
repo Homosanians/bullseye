@@ -149,7 +149,7 @@ export function MailServerCard() {
   return (
     <SettingGroup
       title="Mail server"
-      description="Bullseye sends e-mail notices and invites through this mail server."
+      info="Bullseye sends e-mail notices and invites through this mail server."
     >
       {/* The fields are drawn while the box answers, shut, so the card does not jump. */}
       <fieldset className={styles.plainSet} disabled={saved === null}>
