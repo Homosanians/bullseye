@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using Bullseye.Media.Domain;
 using Bullseye.Media.Host;
@@ -118,6 +119,43 @@ public sealed class BackchannelProbeTests : IAsyncDisposable
         await Assert.ThrowsAsync<ArgumentException>(() => _control.ProbeBackchannelAsync(new Wire.BackchannelProbeRequest { Address = "http://127.0.0.1/" }, CancellationToken.None));
 
         Assert.Equal(0, _camera.Connections);
+    }
+
+    [Theory]
+    [InlineData(400, "Bad Request")]
+    [InlineData(501, "Not Implemented")]
+    [InlineData(551, "Option not supported")]
+    public async Task A_camera_that_does_not_take_the_require_header_has_answered_and_has_no_backchannel(int code, string reason)
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        Task<string> answering = AnswerOnceAsync(listener, $"RTSP/1.0 {code} {reason}\r\nCSeq: 1\r\n\r\n");
+
+        Wire.BackchannelProbeReply reply = await _control.ProbeBackchannelAsync(
+            new Wire.BackchannelProbeRequest { Address = $"rtsp://127.0.0.1:{port}/cam1/main" }, CancellationToken.None);
+
+        Assert.Equal((true, false, string.Empty), (reply.Answered, reply.HasBackchannel, reply.Problem));
+        Assert.StartsWith("DESCRIBE ", await answering.WaitAsync(Soon), StringComparison.Ordinal);
+    }
+
+    /// <summary>Takes one connection, reads one request and answers it as given; the request's head.</summary>
+    private static async Task<string> AnswerOnceAsync(TcpListener listener, string answer)
+    {
+        using TcpClient client = await listener.AcceptTcpClientAsync();
+        NetworkStream stream = client.GetStream();
+        var head = new StringBuilder();
+        byte[] one = new byte[1];
+        while (!head.ToString().EndsWith("\r\n\r\n", StringComparison.Ordinal))
+        {
+            await stream.ReadExactlyAsync(one);
+            head.Append((char)one[0]);
+        }
+
+        string cseq = head.ToString().Split("\r\n").First(line => line.StartsWith("CSeq:", StringComparison.OrdinalIgnoreCase))["CSeq:".Length..].Trim();
+        await stream.WriteAsync(Encoding.ASCII.GetBytes(answer.Replace("CSeq: 1", "CSeq: " + cseq, StringComparison.Ordinal)));
+        await stream.FlushAsync();
+        return head.ToString();
     }
 
     [Fact]

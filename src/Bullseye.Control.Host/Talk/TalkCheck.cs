@@ -73,6 +73,16 @@ public sealed class TalkCheck(BackchannelProber probe, OnvifConnector connect, T
     /// <summary>The longest one talk profile's output read may take.</summary>
     public static readonly TimeSpan ReadLimit = TimeSpan.FromSeconds(5);
 
+    /// <summary>
+    /// The longest one stream's backchannel probe may take, the login's second DESCRIBE included. SettingCatalog has no talk or probe
+    /// setting, and the stream handshake timeout (10 s) is a recording session's: a camera answers a DESCRIBE well within this, and a
+    /// stream that hangs must not take the time the other stream and the talk profile's read need.
+    /// </summary>
+    public static readonly TimeSpan ProbeLimit = TimeSpan.FromSeconds(3);
+
+    /// <summary>The longest the whole check may take: a probe of each of two streams, then one talk profile's read.</summary>
+    public static TimeSpan Budget => (2 * ProbeLimit) + ReadLimit;
+
     private readonly ILogger _log = loggers.CreateLogger(ControlLog.AdoptionCategory);
 
     public TalkProfiles Profiles => profiles;
@@ -99,15 +109,20 @@ public sealed class TalkCheck(BackchannelProber probe, OnvifConnector connect, T
         return everythingAnswered ? TalkFacts.NotSupported : null;
     }
 
-    /// <summary>Checks a camera. Null when it could not be settled (see <see cref="Decide"/>). Never throws but for the caller's cancellation.</summary>
+    /// <summary>
+    /// Checks a camera, within <see cref="Budget"/>. Null when it could not be settled (see <see cref="Decide"/>), its own budget running
+    /// out included. Never throws but for the caller's cancellation.
+    /// </summary>
     public async Task<TalkFacts?> CheckAsync(string cameraId, TalkTarget target, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(cameraId);
         ArgumentNullException.ThrowIfNull(target);
+        using var budget = new CancellationTokenSource(Budget, time);
+        using var within = CancellationTokenSource.CreateLinkedTokenSource(budget.Token, cancellation);
         var probes = new List<BackchannelAnswer>();
         foreach (Uri address in target.StreamAddresses.Distinct())
         {
-            BackchannelAnswer answer = await ProbeAsync(address, target, cancellation).ConfigureAwait(false);
+            BackchannelAnswer answer = await ProbeAsync(address, target, within.Token, cancellation).ConfigureAwait(false);
             probes.Add(answer);
             if (answer.HasBackchannel)
             {
@@ -120,7 +135,7 @@ public sealed class TalkCheck(BackchannelProber probe, OnvifConnector connect, T
         {
             foreach (TalkProfile profile in profiles.For(target.Manufacturer))
             {
-                var read = new VendorRead(profile, await ReadOutputsAsync(profile, deviceService, target, cancellation).ConfigureAwait(false));
+                var read = new VendorRead(profile, await ReadOutputsAsync(profile, deviceService, target, within.Token, cancellation).ConfigureAwait(false));
                 reads.Add(read);
                 if (read.Outputs > 0)
                 {
@@ -139,13 +154,16 @@ public sealed class TalkCheck(BackchannelProber probe, OnvifConnector connect, T
         return facts;
     }
 
-    private async Task<BackchannelAnswer> ProbeAsync(Uri address, TalkTarget target, CancellationToken cancellation)
+    /// <summary>One stream's probe, bounded by <see cref="ProbeLimit"/> and the check's budget (<paramref name="within"/>).</summary>
+    private async Task<BackchannelAnswer> ProbeAsync(Uri address, TalkTarget target, CancellationToken within, CancellationToken cancellation)
     {
+        using var limit = new CancellationTokenSource(ProbeLimit, time);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(limit.Token, within);
         try
         {
             Wire.BackchannelProbeReply reply = await probe(
                 new Wire.BackchannelProbeRequest { Address = address.ToString(), UserName = target.UserName, Password = target.Password },
-                cancellation).ConfigureAwait(false);
+                linked.Token).ConfigureAwait(false);
             return !reply.Answered ? new BackchannelAnswer(false)
                 : reply.HasBackchannel && reply.Codec.Length > 0 ? new BackchannelAnswer(true, reply.Codec, reply.AudioSampleRate)
                 : new BackchannelAnswer(true);
@@ -155,6 +173,11 @@ public sealed class TalkCheck(BackchannelProber probe, OnvifConnector connect, T
             // The media core is away, older (it has no probe), or refused the address: nothing is known of a backchannel.
             return new BackchannelAnswer(false);
         }
+        catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
+        {
+            // The stream did not answer within its limit, or the check's budget ran out: nothing is known of its backchannel.
+            return new BackchannelAnswer(false);
+        }
     }
 
     /// <summary>
@@ -162,7 +185,7 @@ public sealed class TalkCheck(BackchannelProber probe, OnvifConnector connect, T
     /// port of its device service), through the connector that judges its certificate and its address, with the login as HTTP digest only
     /// (never basic). Null when it could not be read. The answer is never logged.
     /// </summary>
-    private async Task<int?> ReadOutputsAsync(TalkProfile profile, Uri deviceService, TalkTarget target, CancellationToken cancellation)
+    private async Task<int?> ReadOutputsAsync(TalkProfile profile, Uri deviceService, TalkTarget target, CancellationToken within, CancellationToken cancellation)
     {
         Uri address = new(new Uri(deviceService.GetLeftPart(UriPartial.Authority)), profile.OutputRead.Path);
         HttpMessageHandler handler = connect(deviceService);
@@ -173,7 +196,7 @@ public sealed class TalkCheck(BackchannelProber probe, OnvifConnector connect, T
 
         using HttpClient http = CameraNetwork.Client(handler);
         using var limit = new CancellationTokenSource(ReadLimit, time);
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(limit.Token, cancellation);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(limit.Token, within);
         try
         {
             using HttpResponseMessage answer = await http.GetAsync(address, linked.Token).ConfigureAwait(false);

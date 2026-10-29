@@ -1,8 +1,10 @@
 using System.Text.Json;
 using Bullseye.Control.Host.Audio;
+using Bullseye.Control.Host.Store;
 using Bullseye.Control.Host.Talk;
 using Bullseye.Tests.Unit.CameraSim;
 using Bullseye.Tools.CameraSim.Onvif;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Wire = Bullseye.Contracts.Media;
 
@@ -82,6 +84,45 @@ public sealed class TalkCheckTests : IDisposable
         using var silent = new TalkApiHandler(new HttpTalkResponder(SimulatedCamera.DahuaTalk with { AudioOutputs = 0 }));
         var check = new TalkCheck(_media.ProbeBackchannelAsync, _ => silent, TalkProfiles.Builtin(), TimeProvider.System, NullLoggerFactory.Instance);
         Assert.Equal(TalkFacts.NotSupported, await check.CheckAsync("yard", Target("Dahua"), CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task A_hung_main_stream_probe_is_cut_at_its_limit_and_the_dahua_api_is_still_read()
+    {
+        var time = new Media.ManualTimeProvider(new DateTimeOffset(2026, 10, 30, 9, 0, 0, TimeSpan.Zero));
+        _media.HungProbes.Add(Main.ToString());
+        var check = new TalkCheck(_media.ProbeBackchannelAsync, _ => _api, TalkProfiles.Builtin(), time, NullLoggerFactory.Instance);
+
+        Task<TalkFacts?> checking = check.CheckAsync("yard", Target("Dahua"), CancellationToken.None);
+        Assert.True(SpinWait.SpinUntil(() => _media.ProbeCount == 1, TimeSpan.FromSeconds(10)), "the main stream was never probed");
+        time.Advance(TalkCheck.ProbeLimit);
+
+        Assert.Equal(new TalkFacts(true, "vendor", "dahua", "PCMA", 8000), await checking.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal(1, _api.Requests);
+    }
+
+    [Fact]
+    public async Task A_hung_backchannel_probe_leaves_talk_unchecked_and_still_saves_the_audio_facts()
+    {
+        await using AudioEncoderApiTests.Rig rig = await AudioEncoderApiTests.HostAsync(SimulatedCamera.Cam1);
+        ControlHostFixture host = rig.Host;
+        host.Media.HungProbes.Add("rtsp://192.0.2.10/main");
+        host.Media.HungProbes.Add("rtsp://192.0.2.10/sub");
+        AutoAac audio = host.Services.GetRequiredService<AutoAac>();
+
+        Task adopted = audio.AdoptedAsync("gate", CancellationToken.None);
+        Assert.True(SpinWait.SpinUntil(() => host.Media.ProbeCount == 1, TimeSpan.FromSeconds(10)), "the main stream was never probed");
+        host.Time.Advance(TalkCheck.ProbeLimit);
+        Assert.True(SpinWait.SpinUntil(() => host.Media.ProbeCount == 2, TimeSpan.FromSeconds(10)), "a hung main stream kept the sub stream from being probed");
+        host.Time.Advance(AutoAac.AdoptionLimit);
+        await adopted.WaitAsync(TimeSpan.FromSeconds(10));
+
+        CameraAudioFacts facts = host.Services.GetRequiredService<CameraStore>().AudioFacts("gate")!;
+        Assert.True(facts.HasInput);
+        Assert.Equal("on", facts.For("main")!.State);
+        Assert.Null(facts.Talk);
+        Assert.DoesNotContain("could not be read", host.Logs.Text, StringComparison.Ordinal);
+        Assert.Contains("talk check of camera gate was cut short", host.Logs.Text, StringComparison.Ordinal);
     }
 
     [Fact]

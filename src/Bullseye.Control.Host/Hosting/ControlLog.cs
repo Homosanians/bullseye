@@ -265,6 +265,9 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "The talk check of camera {Camera}: {Answered} of {Probes} stream probes answered, {Reads} talk profile reads; {Result}")]
     public static partial void TalkChecked(ILogger logger, string camera, int answered, int probes, int reads, string result);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "The talk check of camera {Camera} was cut short; its audio was read, and talk stays as it was until the next refresh")]
+    public static partial void TalkCheckCut(ILogger logger, string camera);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "The {Role} stream audio of camera {Camera} was switched to AAC automatically; {Differences} not taken as asked; restart expected: {Restart}")]
     public static partial void AudioSwitchedToAac(ILogger logger, string camera, string role, int differences, bool restart);
 

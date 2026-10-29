@@ -947,7 +947,8 @@ message EventFootageReply {
 
 // One stream address to ask for a backchannel (Phase 1e, talk).
 message BackchannelProbeRequest {
-  // rtsp:// or rtsps://, as in StreamSettings: never with a login in it. Absent is refused.
+  // rtsp:// only (the probe does not speak RTSP over TLS; rtsps:// is refused), never with a login in
+  // it. Absent is refused.
   string address = 1;
   // The user name the stream is dialled with, as in CameraSettings. Absent or empty: no login,
   // and `password` is not read.
@@ -958,7 +959,8 @@ message BackchannelProbeRequest {
 
 // What the camera's description said of a backchannel.
 message BackchannelProbeReply {
-  // True: the camera answered the DESCRIBE, with a description or with 551 (it knows no backchannel).
+  // True: the camera answered the DESCRIBE, with a description or with 551, 400 or 501 (it does not
+  // take the backchannel's header, so it has none).
   // False: nothing is known of a backchannel, and `problem` says why; the caller keeps what it knew.
   bool answered = 1;
   // True: the description has an audio track the camera takes (a=sendonly, as the camera writes it).

@@ -78,9 +78,18 @@ public sealed class AutoAac(CameraStore cameras, SettingsStore settings, AudioFa
             {
                 Uri[] addresses = secret.SubAddress is { } sub ? [secret.MainAddress, sub] : [secret.MainAddress];
                 var target = new TalkTarget(camera.Manufacturer, deviceService, secret.UserName, secret.Password, addresses);
-                if (await talk.CheckAsync(cameraId, target, cancellation).ConfigureAwait(false) is { } found)
+                try
                 {
-                    facts = facts with { Talk = found };
+                    // The check keeps to its own budget (TalkCheck.Budget); the read's limit cutting it short leaves talk as it was.
+                    if (await talk.CheckAsync(cameraId, target, cancellation).ConfigureAwait(false) is { } found)
+                    {
+                        facts = facts with { Talk = found };
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    // The audio was read: it is kept below, and talk stays as it was (not checked) until the next refresh.
+                    ControlLog.TalkCheckCut(_log, cameraId);
                 }
             }
         }

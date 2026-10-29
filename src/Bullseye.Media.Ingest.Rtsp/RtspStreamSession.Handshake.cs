@@ -219,14 +219,15 @@ internal sealed partial class RtspStreamSession
 
     /// <summary>
     /// The answer to the only request of a session that asks for the description alone: kept, and the session ends. 551 (Option not
-    /// supported) is an answer too: the camera knows no such option, so its description has none of what was asked for.
+    /// supported), 400 (Bad Request) and 501 (Not Implemented) are answers too: a camera that does not know the <c>Require</c> header
+    /// answers one of them, so its description has none of what was asked for.
     /// </summary>
     private void HandleDescribeOnly(RtspResponse response)
     {
-        if (response.ReturnCode == 551)
+        if (response.ReturnCode is 551 or 400 or 501)
         {
             Description = ReadOnlyMemory<byte>.Empty;
-            End(RtspEndReason.Described, "the camera does not know the option asked for (551)");
+            End(RtspEndReason.Described, $"the camera does not take the option asked for ({response.ReturnCode})");
         }
         else if (!response.IsOk)
         {
