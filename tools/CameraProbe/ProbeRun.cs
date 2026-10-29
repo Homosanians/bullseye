@@ -35,6 +35,14 @@ public interface ICameraSession : IDisposable
     /// <summary>The encoder configuration of each profile as the camera answers for it (the <c>encoders</c> mode).</summary>
     Task<IReadOnlyList<ProfileEncoderReport>> ReadEncodersAsync(CancellationToken cancellation) =>
         Task.FromResult<IReadOnlyList<ProfileEncoderReport>>([]);
+
+    /// <summary>The camera's audio, as encodings and counts (<c>--audio</c>).</summary>
+    Task<AudioReading> ReadAudioAsync(CancellationToken cancellation) =>
+        Task.FromResult(new AudioReading(null, [], [], null, [], ["this camera session cannot read audio"]));
+
+    /// <summary>A Dahua camera's talk collection, read only (<c>--talk-read</c>).</summary>
+    Task<TalkReading> ReadTalkAsync(CancellationToken cancellation) =>
+        Task.FromResult(new TalkReading(null, [], "this camera session cannot read the talk path"));
 }
 
 /// <summary>Everything the probe does to the world outside its process, apart from printing.</summary>
@@ -206,8 +214,20 @@ public sealed class ProbeRun
                 return await ProbeEventsAsync(roster, login, cancellation).ConfigureAwait(false);
             }
 
-            IStreamWatcher watcher = seams.WatchStreams(loggers);
             bool failed = false;
+            if (options.Audio || options.TalkRead)
+            {
+                output.WriteLine(options.Audio ? AudioProbe.Header : AudioProbe.TalkHeader);
+                output.WriteLine(options.Audio ? AudioProbe.Rule : AudioProbe.TalkRule);
+                foreach (RosterCamera camera in roster.Cameras)
+                {
+                    failed |= !await ProbeAudioAsync(camera, login, options.Audio, cancellation).ConfigureAwait(false);
+                }
+
+                return failed ? 1 : 0;
+            }
+
+            IStreamWatcher watcher = seams.WatchStreams(loggers);
             if (options.Encoders)
             {
                 output.WriteLine(EncoderProbe.Header);
@@ -320,6 +340,61 @@ public sealed class ProbeRun
             }
 
             rules.Current = new LogRuleSet(level, debug);
+        }
+
+        /// <summary>
+        /// <c>--audio</c> or <c>--talk-read</c> for one camera: its rows, named by make, model and index. Every value in a row is an
+        /// encoding, a count or a status code, and still goes through the field cleaner. False when the camera could not be read.
+        /// </summary>
+        private async Task<bool> ProbeAudioAsync(RosterCamera camera, ProbeLogin login, bool audio, CancellationToken cancellation)
+        {
+            using IDisposable? scope = _log.BeginScope(new Dictionary<string, object?>(StringComparer.Ordinal) { ["Camera"] = camera.ScopeValue });
+            string label = $"{Field(camera.Device.Name)} {Field(camera.Device.Hardware)}".Trim();
+            try
+            {
+                using ICameraSession session = seams.OpenCamera(camera.Device, login, loggers);
+                error.WriteLine($"[{camera.Name}] logging in...");
+                DeviceInformation info = await session.LogInAsync(cancellation).ConfigureAwait(false);
+                label = $"{Field(info.Manufacturer)} {Field(info.Model)}".Trim();
+                string name = string.Create(CultureInfo.InvariantCulture, $"{(label.Length == 0 ? UnknownCamera : label)} ({camera.Name})");
+                if (audio)
+                {
+                    AudioReading reading = await session.ReadAudioAsync(cancellation).ConfigureAwait(false);
+                    var clean = new AudioReading(
+                        reading.Sources,
+                        [.. reading.EncoderConfigurations.Select(Field)],
+                        [.. reading.EncoderOptions.Select(Field)],
+                        reading.Outputs,
+                        [.. reading.Streams.Select(s => s with { Profile = Field(s.Profile), Encoding = s.Encoding is null ? null : Field(s.Encoding), FmtpMode = s.FmtpMode is null ? null : Field(s.FmtpMode) })],
+                        reading.Notes);
+                    foreach (string row in AudioProbe.Rows(name, clean))
+                    {
+                        output.WriteLine(row);
+                    }
+
+                    foreach (string note in reading.Notes)
+                    {
+                        error.WriteLine($"[{camera.Name}] {Field(note)}.");
+                    }
+                }
+                else
+                {
+                    TalkReading reading = await session.ReadTalkAsync(cancellation).ConfigureAwait(false);
+                    output.WriteLine(AudioProbe.TalkRow(name, reading with { Fields = [.. reading.Fields.Select(Field)], Note = reading.Note is null ? null : Field(reading.Note) }));
+                }
+
+                return true;
+            }
+            catch (OnvifException refused)
+            {
+                ProbeLog.CameraFailed(_log, label.Length == 0 ? UnknownCamera : label, InWords(refused));
+                return false;
+            }
+            catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
+            {
+                error.WriteLine($"[{camera.Name}] the camera did not answer in time");
+                return false;
+            }
         }
 
         /// <summary>The <c>encoders</c> mode for one camera: its rows, named by make, model and index. False when it could not be read.</summary>

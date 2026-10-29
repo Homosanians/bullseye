@@ -52,6 +52,8 @@ public static class SettingsComparison
             Restart(SettingPaths.Audio, role => after.Streams.Includes(role));
         }
 
+        Live(SettingPaths.AutoAac, before.AutoAac == after.AutoAac);
+
         Live(SettingPaths.SegmentLength, before.SegmentLength == after.SegmentLength);
         Live(SettingPaths.PreRoll, before.PreRoll == after.PreRoll);
         Live(SettingPaths.PostRoll, before.PostRoll == after.PostRoll);

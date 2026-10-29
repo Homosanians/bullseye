@@ -25,8 +25,9 @@
 #   capabilities, services, profiles, stream addresses, encoder options, keyframe request.
 #   Except where noted the login is "viewer" / "sim-password" as a WS-Security digest; a wrong
 #   or missing one gets a SOAP fault. Same address as RTSP, like a real camera.
-#     8581  cam1       main and sub, H.264
-#     8582  cam2       main and sub, H.265
+#     8581  cam1       main and sub, H.264; main's audio encoder holds G.711 and offers AAC, sub has none (audio off).
+#                      Set to AAC, main's stream address names cam1/main-aac (the same video, its tone in AAC)
+#     8582  cam2       main and sub, H.265; main's audio encoder holds AAC
 #     8583  secure     one H.264 profile; its RTSP path asks for the login too
 #     8584  no-name    calls its manufacturer "H264"; two H.265 profiles and a JPEG snapshot profile
 #     8585  open       no login asked; no second media service (an older camera)

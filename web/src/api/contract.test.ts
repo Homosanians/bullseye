@@ -55,11 +55,6 @@ const NOT_YET_SERVED: readonly string[] = [
   'GET intelligence',
   'GET objects/{id}/best-frame',
   'GET devices/{id}/snapshot',
-  // Phase 1e, Tasks 7 and 9: the audio facts and the audio encoder.
-  'GET devices/{id}/audio',
-  'POST devices/{id}/audio/refresh',
-  'GET devices/{id}/streams/{role}/audio-encoder',
-  'PUT devices/{id}/streams/{role}/audio-encoder',
   // Phase 1j, Task 3: live views and the order of All cameras.
   'GET live-views',
   'POST live-views',

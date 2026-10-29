@@ -8,6 +8,7 @@ using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Ptz;
 using Bullseye.Control.Host.Adoption;
 using Bullseye.Control.Host.Api;
+using Bullseye.Control.Host.Audio;
 using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Cases;
 using Bullseye.Control.Host.Events;
@@ -293,6 +294,20 @@ public static class ControlApp
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>()));
         builder.Services.AddSingleton(services => new StreamTuneLimit(services.GetRequiredService<TimeProvider>()));
+
+        // A camera's audio over ONVIF (Phase 1e, Task 9): read at adoption and at each refresh, and the audio encoder of each stream.
+        builder.Services.AddSingleton(services => new AudioFactsReader(
+            services.GetRequiredService<OnvifConnector>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>()));
+        builder.Services.AddSingleton(services => new AutoAac(
+            services.GetRequiredService<CameraStore>(),
+            services.GetRequiredService<SettingsStore>(),
+            services.GetRequiredService<AudioFactsReader>(),
+            services.GetRequiredService<MediaLink>(),
+            services.GetRequiredService<IAuditLog>(),
+            services.GetRequiredService<ILoggerFactory>(),
+            services.GetRequiredService<TimeProvider>()));
 
         // PTZ (Task 65): leases, one open session per camera driven, moves held to ten a second, the self-test and the presets.
         builder.Services.AddSingleton(new PtzOptions());
@@ -687,6 +702,7 @@ public static class ControlApp
         DiscoveryApi.Map(api);
         AdoptionApi.Map(api);
         StreamTuneApi.Map(api);
+        AudioEncoderApi.Map(api);
         PtzApi.Map(api);
         SettingsApi.Map(api);
         VideoApi.Map(api);
