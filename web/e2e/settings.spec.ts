@@ -271,7 +271,7 @@ test('a camera gets its own total age in the docked panel, beside the table, and
   await expect(page).toHaveURL(/#\/settings\/cameras$/);
 });
 
-test('at phone width the menu is a page of its own, the rows stack, and nothing scrolls sideways', async ({
+test('at phone width the menu is a page of its own, a field sits right of its label, and nothing scrolls sideways', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 375, height: 812 });
@@ -287,7 +287,14 @@ test('at phone width the menu is a page of its own, the rows stack, and nothing 
   const label = page.getByText(DAYS, { exact: true });
   const fieldBox = await days.boundingBox();
   const labelBox = await label.boundingBox();
-  expect(fieldBox && labelBox && fieldBox.y > labelBox.y + labelBox.height - 1).toBe(true);
+  // Label left, control right: a number field fits beside its label at 375 px.
+  expect(fieldBox && labelBox && fieldBox.x >= labelBox.x + labelBox.width).toBe(true);
+  expect(
+    fieldBox &&
+      labelBox &&
+      fieldBox.y < labelBox.y + labelBox.height &&
+      labelBox.y < fieldBox.y + fieldBox.height,
+  ).toBe(true);
   await expectNoSidewaysScroll(page);
 
   await page.goto('./#/settings/general');

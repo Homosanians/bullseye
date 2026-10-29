@@ -84,7 +84,7 @@ test('the fixed-day settings are in a disclosure while the retention is automati
   const form = await retention();
 
   await user.click(
-    within(form).getByRole('button', { name: 'Show fixed-day settings (not in use)' }),
+    within(form).getByRole('button', { name: 'Show fixed-day settings (kept, not in use)' }),
   );
 
   expect(within(form).getByRole('spinbutton', { name: 'Total days' })).toBeDisabled();

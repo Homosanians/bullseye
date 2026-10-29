@@ -373,11 +373,7 @@ function FixedDaysDisclosure({ scope, layer }: { scope: SettingsScope; layer: La
   const highlight = useContext(RowHighlightContext);
   const searched = FIXED_DAYS_PATHS.some((path) => highlight?.rows.has(path));
   return (
-    <Collapsible
-      title="Show fixed-day settings (not in use)"
-      description="Fixed-day settings are kept for when you switch back."
-      forceOpen={searched}
-    >
+    <Collapsible title="Show fixed-day settings (kept, not in use)" forceOpen={searched}>
       <fieldset disabled className={styles.notApplied}>
         <legend className="sr-only">Fixed days, not used while the retention is automatic</legend>
         <FixedDaysRows scope={scope} layer={layer} />
@@ -430,6 +426,7 @@ function FixedDaysRows({ scope, layer }: { scope: SettingsScope; layer: Layer })
             label="Event footage"
             labelFor="group"
             info="Footage around counted events can be kept longer (or shorter) than everything else. It stays in high quality."
+            wide
             path="retention.event_days"
             error={ownDays ? undefined : scope.errors['retention.event_days']}
             {...caption(scope, layer, 'retention.event_days', 'Event footage', (value) =>
@@ -663,6 +660,7 @@ function WriteQueueBudget({ scope }: { scope: SettingsScope }) {
         label="Write queue memory"
         labelFor="group"
         info="Memory shared by the queues that hold footage while the disk catches up. Automatic is 1/16 of the memory, at least 64 MiB."
+        wide
         path={path}
         error={fixed ? undefined : scope.errors[path]}
         {...caption(scope, 'global', path, 'Write queue memory', (bytes) =>
@@ -904,6 +902,7 @@ function UnknownFaces({ scope, layer }: { scope: SettingsScope; layer: Layer }) 
         label="Faces of unknown people"
         labelFor="group"
         info="How long faces nobody has named are kept. 0 days discards them at once."
+        wide
         badge={<Badge icon={FlaskConical}>Labs</Badge>}
         path={path}
         error={days ? undefined : scope.errors[path]}
@@ -1042,6 +1041,7 @@ export function ThemeCard() {
         label="Theme"
         labelFor="group"
         info="Kept in this browser only. The switch at the top right flips between light and dark."
+        wide
       >
         <RadioGroup
           label="Theme"

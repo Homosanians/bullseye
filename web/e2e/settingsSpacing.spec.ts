@@ -104,7 +104,8 @@ for (const [name, size] of [
     const heading = card.getByRole('heading', { name: 'Event types', exact: true });
     await expect(heading).toBeVisible();
     const above = await heading.evaluate((element) => {
-      const row = element.previousElementSibling;
+      // The heading sits in its sub-heading box, beside its (i).
+      const row = (element.closest('[data-subheading]') ?? element).previousElementSibling;
       const box = row?.getBoundingClientRect();
       return { text: row?.textContent ?? '', bottom: box?.bottom ?? 0 };
     });

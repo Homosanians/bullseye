@@ -369,7 +369,7 @@ test('a settings section opens as its own screen with a back arrow', async ({ pa
   await expect(menu).toBeHidden();
   await expect(page.getByRole('heading', { name: 'Recording' })).toBeVisible();
   await expectNoSidewaysScroll(page, 'a settings section');
-  // A setting row stacks its label above its control.
+  // Label left, control right: the Pre-roll field fits beside its label.
   const rows = await page.evaluate(() => {
     const label = [...document.querySelectorAll('label')].find((one) =>
       one.textContent.trim().startsWith('Pre-roll'),
@@ -377,10 +377,20 @@ test('a settings section opens as its own screen with a back arrow', async ({ pa
     const field = label?.htmlFor ? document.getElementById(label.htmlFor) : null;
     const a = label?.getBoundingClientRect();
     const b = field?.getBoundingClientRect();
-    return a && b ? { labelBottom: a.bottom, fieldTop: b.top } : null;
+    return a && b
+      ? {
+          labelRight: a.right,
+          fieldLeft: b.left,
+          labelMiddle: (a.top + a.bottom) / 2,
+          fieldTop: b.top,
+          fieldBottom: b.bottom,
+        }
+      : null;
   });
   expect(rows).not.toBeNull();
-  expect(rows?.fieldTop).toBeGreaterThanOrEqual((rows?.labelBottom ?? 0) - 2);
+  expect(rows?.fieldLeft).toBeGreaterThanOrEqual(rows?.labelRight ?? Infinity);
+  expect(rows?.labelMiddle).toBeGreaterThan(rows?.fieldTop ?? Infinity);
+  expect(rows?.labelMiddle).toBeLessThan(rows?.fieldBottom ?? -Infinity);
 
   await page.getByRole('link', { name: 'All settings' }).tap();
   await expect(menu).toBeVisible();
@@ -402,7 +412,7 @@ test('the reset of a setting stays on the label line, takes no height, and is a 
 
   const label = await boxOf(row.locator('label'));
   const mark = await boxOf(reset);
-  // On the label line (stacked layout), not under the control.
+  // On the label line, not under the control.
   expect(Math.abs(mark.y + mark.height / 2 - (label.y + label.height / 2))).toBeLessThan(8);
   const hit = await reset.evaluate((button) => {
     const box = button.getBoundingClientRect();
