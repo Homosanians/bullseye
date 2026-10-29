@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { fontsReady, settledBox } from './boxes';
 import { expect, test } from './fixtures';
-import { expectNoSidewaysScroll } from './layout';
+import { expectNoSidewaysScroll, openMoreControls } from './layout';
 
 /*
  * Camera events on the mocked box (Task 39): the marks on the one-camera view's scroller with
@@ -93,19 +93,37 @@ test('the marks keep their 44 px targets and the page does not scroll sideways a
 }) => {
   await page.setViewportSize({ width: 360, height: 780 });
   await page.goto('./#/live/gate');
-  // On a phone the scale lies on its side and is short: marks that crowd fold into one with a count.
+  // On a phone held upright the scale stands in the rest of the height (9ed3b11f): at its first
+  // zoom the mock's three marks are apart, each its own 44 px target.
   const marks = page.getByTestId('event-mark');
-  await expect(marks).toHaveCount(2);
+  await expect(marks).toHaveCount(3);
   await fontsReady(page);
-  for (const one of await marks.all()) {
-    const box = await settledBox(one);
-    expect(box.width).toBeGreaterThanOrEqual(43.5);
-    expect(box.height).toBeGreaterThanOrEqual(43.5);
-  }
-  await expect(page.getByRole('button', { name: /^2 events: Motion/ })).toBeVisible();
+  const targets = async () => {
+    for (const one of await marks.all()) {
+      const box = await settledBox(one);
+      expect(box.width).toBeGreaterThanOrEqual(43.5);
+      expect(box.height).toBeGreaterThanOrEqual(43.5);
+    }
+  };
+  await targets();
   await expectNoSidewaysScroll(page, '#/live/gate');
 
-  // The legend is a sheet on the phone, inside the screen.
+  // Zoomed out to the coarsest level, the marks crowd and fold into one with a count, which keeps
+  // its 44 px target.
+  const time = page.getByRole('region', { name: 'Time' });
+  await time.getByRole('button', { name: 'Zoom', exact: true }).click();
+  await time.getByRole('slider', { name: 'Zoom level' }).focus();
+  await page.keyboard.press('Home');
+  // (A day on the scale also brings in older events of the mock, folded on their own.)
+  await expect(
+    page.getByRole('button', { name: /^\d+ events: Motion, Person, Tamper/ }),
+  ).toBeVisible();
+  await targets();
+  await expectNoSidewaysScroll(page, '#/live/gate, zoomed out');
+
+  // The legend is a sheet on the phone, inside the screen; its button is in the bar's "More
+  // controls" (9ed3b11f).
+  await openMoreControls(page.getByRole('toolbar', { name: 'Controls of Gate' }));
   await page.getByRole('button', { name: 'Event marks' }).click();
   const sheet = page.getByRole('dialog', { name: 'Event marks' });
   await expect(sheet).toBeVisible();

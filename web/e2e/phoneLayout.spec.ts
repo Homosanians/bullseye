@@ -322,7 +322,9 @@ for (const size of SIZES) {
       const picture = await box(page, 'figure[data-device="gate"] [role="group"][aria-label]');
       const caption = figure.locator('figcaption');
       await expect(caption).toHaveAttribute('data-words', '');
-      const words = caption.getByText('Connecting…');
+      // A browser with no H.265 (the CI's Chromium on Linux) says "Cannot play" for the gate's
+      // stream instead: also a state in words on the name row, laid out the same.
+      const words = caption.getByText(/^(Connecting…|Cannot play)$/);
       await expect(words).toBeVisible();
       const name = page.getByRole('heading', { level: 2, name: 'Gate' });
       const nameBox = await name.boundingBox();

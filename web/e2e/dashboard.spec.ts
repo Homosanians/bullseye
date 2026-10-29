@@ -116,6 +116,19 @@ for (const width of [1280, 375]) {
     await expect(page.getByRole('heading', { level: 2, name: 'Gate' })).toBeVisible();
     await expectNoSidewaysScroll(page);
     const list = page.getByRole('list', { name: 'Cameras', exact: true });
+    if (width === 375) {
+      // On a phone held upright the strip of the other cameras is left out (
+      // 9ed3b11f) unless View options' "Other cameras strip" shows it: with it on, the strip is
+      // the one thing that scrolls sideways.
+      await expect(page.getByRole('button', { name: 'Show Hall large' })).toBeHidden();
+      await page.evaluate(() => {
+        window.localStorage.setItem('bullseye.liveOtherStrip', '1');
+      });
+      await page.reload();
+      await expect(page.getByRole('heading', { level: 2, name: 'Gate' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Show Hall large' })).toBeVisible();
+      await expectNoSidewaysScroll(page);
+    }
     // On a phone the thumbnail list itself is a strip that scrolls sideways, the only sideways
     // scroll; what is around it does not. Read until it is so: the strip is laid out after the heading.
     await expect
@@ -292,7 +305,7 @@ test('Tab goes as the screen reads: the thumbnails, the time scroller, then the 
   // Each thumbnail is one target: no name link of its own (only the large picture's heading).
   await expect(list.getByRole('link')).toHaveCount(1);
   const order: string[] = [];
-  for (let step = 0; step < 13; step++) {
+  for (let step = 0; step < 15; step++) {
     await page.keyboard.press('Tab');
     order.push(
       await page.evaluate(() => {
@@ -304,10 +317,14 @@ test('Tab goes as the screen reads: the thumbnails, the time scroller, then the 
   expect(order).toEqual([
     'Choose a day',
     'Zoom out',
+    // The zoom bar between minus and plus is a slider (ce85253e).
+    'Zoom level',
     'Zoom in',
     'LIVE',
     // The legend and filter of the camera's event marks, beside LIVE.
     'Event marks',
+    // The event pictures' switch, after the marks' legend.
+    'Show event pictures',
     'Time on the scale',
     // The picture is a stop of its own (it takes the zoom keys), before its caption.
     'Picture of Hall. Use plus and minus to zoom, arrows to move',

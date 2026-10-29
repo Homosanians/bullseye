@@ -67,6 +67,17 @@ async function expectControlsInside(scope: Locator, where: string) {
 }
 
 async function expectFits(page: Page, scope: Locator, where: string) {
+  // The boxes at rest: a result under the pointer (left there by the last click, as after
+  // renameGate) grows its picture over its neighbours on purpose (87d76eb1), and that is no flaw.
+  await page.mouse.move(0, 0);
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((animation) => animation.effect?.getTiming().iterations !== Infinity)
+        .map((animation) => animation.finished.catch(() => undefined)),
+    ),
+  );
   await fontsReady(page);
   await expectControlsInside(scope, where);
   await expectNoSidewaysScroll(page, where);

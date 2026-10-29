@@ -14,6 +14,9 @@ export interface Flaw {
 /** `--size-list-row` in tokens.css with a mouse: a CheckboxTree column's width. */
 const LIST_ROW_PX = 28;
 
+/** `--size-touch` in tokens.css: a row of a phone's one-camera view (the name row, the bar). */
+const TOUCH_ROW_PX = 48;
+
 /**
  * Intended exceptions to the sweep, each with its reason. Prefer `data-overlay` on the element
  * in the source (it covers the element and everything inside it); an entry here is for a thing
@@ -46,6 +49,17 @@ export const SWEEP_ALLOW: readonly {
     match: /^button\.\S*mark\S* .* in div\.\S*layer\S* /,
     maxPx: MARK_TARGET_PX / 2,
     why: 'A timeline mark at the scale’s end is centred on the edge on purpose (EventMarks.tsx).',
+  },
+  {
+    // 9ed3b11f: on a phone held upright the camera's actions (PTZ, zoom, "⋯") are at the right end
+    // of the name row, over the control bar (design-system README, "The name row"). They belong
+    // to the bar (its keys, its tray) and are drawn one row up, `bottom: 100%`: exactly one
+    // `--size-touch` row (48 px) out of it. A `data-overlay` would also drop the overlap check of
+    // their text against the name and its state words, which share that row; this entry keeps it.
+    check: 'escape',
+    match: /^div\.\S*stageActions\S* .* in div\.\S*stageBar\S*\[toolbar\] /,
+    maxPx: TOUCH_ROW_PX,
+    why: 'A phone’s camera actions lie on the name row above their bar on purpose (StageControls.tsx).',
   },
 ];
 
