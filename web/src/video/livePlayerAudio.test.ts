@@ -417,6 +417,9 @@ test('sound on and off are each a new pair handed over to, and a muted tile open
   const pairedSocket = tile.audioSockets()[0];
   if (!pairedSocket) throw new Error('no audio socket');
   tile.sound(pairedSocket, bufferOf(paired.source, 'audio'), 3);
+  // Both inits are in: the element has its metadata, and takes the hand-over's seek.
+  tile.videos[1].readyState = 1;
+  tile.videos[1].emit('loadedmetadata');
   tile.feed(paired, 50);
   tile.feed(sub, 5, 250);
   tile.videos[1].seeked(1.64);
@@ -436,6 +439,32 @@ test('sound on and off are each a new pair handed over to, and a muted tile open
   tile.videos[1].present(1.6);
   expect(tile.fronts).toEqual([0, 1, 0]);
   expect(pairedSocket.closed).toBe(true);
+});
+
+test('a pair with sound is sent to the picture’s moment only once it has its metadata', () => {
+  // Chrome drops a seek of an element with no metadata yet and says no `seeked`: with sound the
+  // element has it only once the sound's init is in too, after the video has buffered (Task 13's
+  // e2e: the hand-over waited for ever, and the sound never came on screen).
+  const tile = withSound({ audio: undefined });
+  tile.player.start();
+  const sub = tile.describe(0, 1_000_000);
+  tile.feed(sub, 250);
+  tile.videos[0].present(9.48);
+  tile.videos[0].present(9.52);
+
+  tile.player.setAudio(tile.audio);
+  const paired = tile.describe(1, 1_008_000);
+  tile.feed(paired, 50);
+  tile.feed(sub, 5, 250);
+  tile.videos[0].present(9.56);
+  expect(tile.videos[1].seeks).toEqual([]);
+
+  // The sound's init is in: the element has its metadata, and the hand-over goes on.
+  tile.videos[1].readyState = 1;
+  tile.videos[1].emit('loadedmetadata');
+  tile.feed(sub, 5, 255);
+  tile.videos[0].present(9.6);
+  expect(tile.videos[1].seeks.length).toBeGreaterThan(0);
 });
 
 test('the same sound set again, as a new object, opens no new pair', () => {

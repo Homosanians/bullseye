@@ -51,6 +51,9 @@ export const SWITCH_START_MS = 3000;
  * asked for main is for main (owner ruling 2026-10-16): about 30 s.
  */
 export const SWITCH_LIMIT_MS = 30_000;
+
+/** `HTMLMediaElement.HAVE_METADATA`: the element knows its tracks and takes a seek. */
+const HAVE_METADATA = 1;
 /**
  * Two streams whose offsets from the camera's clock differ by more than this are not taken to
  * share one clock (a camera that sends no time, or a wrong one, in its sender reports): they
@@ -643,7 +646,8 @@ export class LivePlayer {
       video.removeEventListener('loadeddata', onLoaded);
       attached.forget = null;
     };
-    if (current.startMs !== null && init.startMs !== null) {
+    const lineUp = (current: Attached) => {
+      if (current.startMs === null || init.startMs === null) return;
       // On the camera's clock where both know it and agree; on the server's otherwise.
       const offsets =
         current.cameraOffsetMs !== null &&
@@ -683,6 +687,25 @@ export class LivePlayer {
           }
         },
       });
+    };
+    // With sound the element has its metadata only once the sound's init is in too, which comes
+    // after the video has buffered; Chrome drops a seek of an element without metadata and says
+    // no `seeked`, and the hand-over would wait for ever. It starts once the element has it.
+    if (attached.audio === null || video.readyState >= HAVE_METADATA) {
+      lineUp(current);
+    } else {
+      const onMetadata = () => {
+        video.removeEventListener('loadedmetadata', onMetadata);
+        // Still the stream behind the picture on screen: line it up with that picture.
+        const front = this.current;
+        if (this.next === attached && front !== null && front !== attached) lineUp(front);
+      };
+      video.addEventListener('loadedmetadata', onMetadata);
+      attached.forget = () => {
+        video.removeEventListener('loadeddata', onLoaded);
+        video.removeEventListener('loadedmetadata', onMetadata);
+        attached.forget = null;
+      };
     }
     return true;
   }
