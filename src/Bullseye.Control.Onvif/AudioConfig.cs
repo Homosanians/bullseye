@@ -8,8 +8,11 @@ namespace Bullseye.Control.Onvif;
 /// encoder options, the first otherwise; the choice is made once per profile and kept, so options, reads and sets go to the same
 /// service. Built for one request: it holds the client, which holds the login.
 /// </summary>
-public sealed class AudioConfig(OnvifClient client, Uri mediaService, Uri? media2Service) : IAudioConfig
+public sealed class AudioConfig(OnvifClient client, Uri mediaService, Uri? media2Service, TimeProvider? time = null) : IAudioConfig
 {
+    /// <summary>The longest the read-back after a set may take; it runs whatever the caller's cancellation says.</summary>
+    public static readonly TimeSpan ReadBackLimit = TimeSpan.FromSeconds(10);
+
     private readonly Dictionary<string, Chosen> _chosen = new(StringComparer.Ordinal);
 
     /// <summary>The media service a profile's audio is read and set on, what it offers, and the camera's own names for the encodings.</summary>
@@ -64,18 +67,40 @@ public sealed class AudioConfig(OnvifClient client, Uri mediaService, Uri? media
             throw OnvifClient.NoAudioEncoder();
         }
 
-        string? raw = wanted.Encoding is { } encoding && chosen.RawNames.TryGetValue(encoding, out string? named) ? named : wanted.Encoding;
-        await client.SetAudioEncoderConfigurationAsync(chosen.Service, chosen.Media2, AudioXml.Patch(configuration, wanted, raw), cancellationToken).ConfigureAwait(false);
+        string? raw = AudioXml.RawEncoding(configuration, wanted.Encoding, chosen.RawNames);
+        bool cancelledInSet = false;
         try
         {
-            XElement? after = await client.GetAudioEncoderConfigurationAsync(chosen.Service, chosen.Media2, profileToken, cancellationToken).ConfigureAwait(false);
-            return after is null ? null : AudioXml.Read(after);
+            await client.SetAudioEncoderConfigurationAsync(chosen.Service, chosen.Media2, AudioXml.Patch(configuration, wanted, raw), cancellationToken).ConfigureAwait(false);
         }
-        catch (OnvifException) when (!cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            // The set went through. What the camera holds now is not known, and the caller says so.
-            return null;
+            // Cancelled once the set was sent: the camera may have taken it, and the read-back below says whether it did.
+            cancelledInSet = true;
         }
+
+        // The set was sent: the read-back no longer follows the caller's cancellation, so that a change the camera took is always
+        // known (and audited) by the caller. It has a bound of its own.
+        AudioEncoderSettings before = AudioXml.Read(configuration);
+        using var bound = new CancellationTokenSource(ReadBackLimit, time ?? TimeProvider.System);
+        AudioEncoderSettings? held = null;
+        try
+        {
+            XElement? after = await client.GetAudioEncoderConfigurationAsync(chosen.Service, chosen.Media2, profileToken, bound.Token).ConfigureAwait(false);
+            held = after is null ? null : AudioXml.Read(after);
+        }
+        catch (Exception error) when (error is OnvifException or OperationCanceledException)
+        {
+            // What the camera holds now is not known, and the caller says so.
+        }
+
+        // A cancelled set the camera did not take (or that cannot be told) is a cancelled call, and nothing changed as far as is known.
+        if (cancelledInSet && (held is null || held == before))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+
+        return held;
     }
 
     public async Task<bool> TurnOnAsync(string profileToken, CancellationToken cancellationToken)
@@ -271,6 +296,29 @@ public static class AudioXml
         }
 
         return patched;
+    }
+
+    /// <summary>
+    /// The camera's own name to write for <paramref name="wanted"/>: the name the configuration holds when it is that encoding already (so a
+    /// G.711 stream keeps its law, PCMA or PCMU, whatever the options list first), otherwise the name the options gave it. Null when the
+    /// encoding is not to change.
+    /// </summary>
+    public static string? RawEncoding(XElement configuration, string? wanted, IReadOnlyDictionary<string, string> offered)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        ArgumentNullException.ThrowIfNull(offered);
+        if (wanted is null)
+        {
+            return null;
+        }
+
+        string? held = Text(configuration, "Encoding");
+        if (held is not null && string.Equals(Name(held), wanted, StringComparison.OrdinalIgnoreCase))
+        {
+            return held;
+        }
+
+        return offered.TryGetValue(wanted, out string? named) ? named : wanted;
     }
 
     /// <summary>The members asked for that the camera does not hold as asked.</summary>

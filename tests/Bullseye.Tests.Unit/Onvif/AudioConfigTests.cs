@@ -117,6 +117,21 @@ public class AudioConfigTests
     }
 
     [Fact]
+    public void A_g711_write_keeps_the_law_the_camera_uses_and_a_switch_to_g711_takes_the_first_offered()
+    {
+        IReadOnlyDictionary<string, string> offered = AudioXml.ParseOptions(Media2Options).Raw;
+        XElement alaw = XElement.Parse(Media2Configuration.Replace("MP4A-LATM", "PCMA", StringComparison.Ordinal));
+        XElement aac = XElement.Parse(Media2Configuration);
+
+        Assert.Equal("PCMU", offered["G711"]);
+        Assert.Equal("PCMA", AudioXml.RawEncoding(alaw, "G711", offered));
+        Assert.Equal("PCMU", AudioXml.RawEncoding(aac, "G711", offered));
+        Assert.Equal("MP4A-LATM", AudioXml.RawEncoding(alaw, "AAC", offered));
+        Assert.Null(AudioXml.RawEncoding(alaw, null, offered));
+        Assert.Equal("PCMA", AudioXml.Patch(alaw, new AudioEncoderSettings("G711", 8, 64), AudioXml.RawEncoding(alaw, "G711", offered)).Elements().Single(element => element.Name.LocalName == "Encoding").Value);
+    }
+
+    [Fact]
     public void A_new_encoding_takes_its_first_rate_where_the_old_one_is_not_offered_and_a_named_rate_off_the_list_is_an_error()
     {
         AudioEncoderOptions offered = AudioXml.ParseOptions(Media2Options).Options;

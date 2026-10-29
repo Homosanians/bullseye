@@ -55,24 +55,38 @@ public sealed class AutoAac(CameraStore cameras, SettingsStore settings, AudioFa
         string streams = string.Join(", ", facts.Streams.Select(stream => $"{stream.Role} {stream.State}{(stream.Current?.Encoding is { } encoding ? " " + encoding : string.Empty)}"));
         ControlLog.AudioRead(_log, cameraId, facts.HasInput, streams);
 
-        if (settings.Resolve(cameraId).Settings.AutoAac)
+        try
         {
-            foreach ((string role, string profile) in roles.Each())
+            if (settings.Resolve(cameraId).Settings.AutoAac)
             {
-                if (facts.For(role) is not { } stream || Plan(stream) is not { } wanted)
+                foreach ((string role, string profile) in roles.Each())
                 {
-                    continue;
-                }
+                    if (facts.For(role) is not { } stream || Plan(stream) is not { } wanted)
+                    {
+                        continue;
+                    }
 
-                facts = facts.With(await SwitchAsync(camera, new TuneTarget(deviceService, secret.UserName, secret.Password, profile), stream, wanted, cancellation).ConfigureAwait(false));
+                    facts = facts.With(await SwitchAsync(camera, new TuneTarget(deviceService, secret.UserName, secret.Password, profile), stream, wanted, cancellation).ConfigureAwait(false));
+                }
             }
         }
+        finally
+        {
+            // Kept even when a later switch is cancelled, so that one that went through is in the facts.
+            cameras.SaveAudioFacts(cameraId, facts);
+        }
 
-        cameras.SaveAudioFacts(cameraId, facts);
         return facts;
     }
 
-    /// <summary>The read after a camera was adopted, bounded by <see cref="AdoptionLimit"/>. A camera that cannot be read is adopted all the same; the log says why.</summary>
+    /// <summary>
+    /// Starts the read after a camera was adopted, in the background: the adoption's answer never waits for it, and its request's
+    /// cancellation does not reach it. Bounded by <see cref="AdoptionLimit"/> and <paramref name="stopping"/> (the server stopping).
+    /// </summary>
+    public Task StartAdopted(string cameraId, CancellationToken stopping) =>
+        Task.Run(() => AdoptedAsync(cameraId, stopping), CancellationToken.None);
+
+    /// <summary>The read after a camera was adopted, bounded by <see cref="AdoptionLimit"/>. A camera that cannot be read is adopted all the same; the log says why. Never throws.</summary>
     public async Task AdoptedAsync(string cameraId, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(cameraId);
@@ -86,9 +100,15 @@ public sealed class AutoAac(CameraStore cameras, SettingsStore settings, AudioFa
         {
             ControlLog.AudioReadFailed(_log, cameraId, error.Failure);
         }
-        catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
+        catch (OperationCanceledException)
         {
             ControlLog.AudioReadFailed(_log, cameraId, TuneFailure.Unreachable);
+        }
+#pragma warning disable CA1031 // A background read after an adoption has no one to throw to; the log says it failed.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            ControlLog.AudioReadFailed(_log, cameraId, TuneFailure.Unreadable);
         }
     }
 
@@ -118,7 +138,9 @@ public sealed class AutoAac(CameraStore cameras, SettingsStore settings, AudioFa
     {
         try
         {
-            AudioApplied applied = await reader.ApplyAsync(target, wanted, cancellation).ConfigureAwait(false);
+            // Never turns audio on. Once the set is sent, the read-back runs on its own bound (AudioConfig), and the audit, the restart
+            // counter and the facts below take no cancellation: a change the camera took is always recorded.
+            AudioApplied applied = await reader.ApplyAsync(target, wanted, cancellation, allowTurnOn: false).ConfigureAwait(false);
             ControlLog.AudioSwitchedToAac(_log, camera.Id, stream.Role, applied.Differences.Count, applied.RestartExpected);
             audit.Write(new AuditEntry(
                 AuditActions.DeviceChanged,

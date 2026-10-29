@@ -29,13 +29,13 @@ public class AudioEncoderApiTests
         public ValueTask DisposeAsync() => host.DisposeAsync();
     }
 
-    internal static async Task<Rig> HostAsync(SimulatedCamera camera, bool withSub = true)
+    internal static async Task<Rig> HostAsync(SimulatedCamera camera, bool withSub = true, Func<HttpMessageHandler, HttpMessageHandler>? wrap = null)
     {
         var responder = new OnvifResponder(camera, TimeProvider.System);
         ControlHostFixture host = await ControlHostFixture.StartAsync(services =>
         {
             services.RemoveAll<OnvifConnector>();
-            services.AddSingleton<OnvifConnector>(_ => _ => new SimulatedCameraHandler(responder));
+            services.AddSingleton<OnvifConnector>(_ => _ => wrap is null ? new SimulatedCameraHandler(responder) : wrap(new SimulatedCameraHandler(responder)));
         });
         await host.SignInAsync();
         host.Services.GetRequiredService<CameraStore>().Add(

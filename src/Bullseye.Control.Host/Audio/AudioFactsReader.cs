@@ -129,7 +129,7 @@ public sealed class AudioFactsReader(OnvifConnector connect, TimeProvider time, 
     /// is written nothing if the request is not on offer.
     /// </summary>
     /// <exception cref="StreamTuneException">The camera has no audio input, the request is not on offer, or the camera refused it or could not be reached.</exception>
-    public async Task<AudioApplied> ApplyAsync(TuneTarget target, AudioEncoderSettings wanted, CancellationToken cancellation)
+    public async Task<AudioApplied> ApplyAsync(TuneTarget target, AudioEncoderSettings wanted, CancellationToken cancellation, bool allowTurnOn = true)
     {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(wanted);
@@ -148,6 +148,12 @@ public sealed class AudioFactsReader(OnvifConnector connect, TimeProvider time, 
             AudioEncoderSettings? before = await config.GetCurrentAsync(profile, linked.Token).ConfigureAwait(false);
             AudioEncoderOptions offered = await config.GetOptionsAsync(profile, linked.Token).ConfigureAwait(false);
             bool turnedOn = false;
+            if (before is null && !allowTurnOn)
+            {
+                // The automatic switch never turns audio on: a stream that lost its encoder since it was read is left as it is.
+                throw new StreamTuneException("The stream has no audio encoder, and audio is not turned on here.") { Failure = TuneFailure.Refused };
+            }
+
             if (before is null)
             {
                 // Judged first where the options are known, so that a request that is not on offer turns nothing on.
@@ -227,7 +233,7 @@ public sealed class AudioFactsReader(OnvifConnector connect, TimeProvider time, 
         }
 
         Uri? second = await client.GetMedia2ServiceAsync(cancellation).ConfigureAwait(false);
-        return new AudioConfig(client, first ?? second ?? deviceService, second);
+        return new AudioConfig(client, first ?? second ?? deviceService, second, time);
     }
 
     private static StreamTuneException Invalid(IReadOnlyList<EncoderFieldError> errors) =>

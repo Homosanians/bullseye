@@ -1,4 +1,5 @@
 using System.Net;
+using Bullseye.Control.Host.Adoption;
 using Bullseye.Control.Host.Audio;
 using Bullseye.Control.Host.Store;
 using Bullseye.Control.Onvif;
@@ -97,6 +98,71 @@ public class AutoAacTests
         Assert.Equal(new SimulatedAudioSetting("AAC", 16, 32), aac.Responder.AudioOf("main", out _));
         Assert.Equal(new SimulatedAudioSetting("G726", 8, 32), g726.Responder.AudioOf("main", out _));
         Assert.Equal((0UL, 0UL), g726.Host.Services.GetRequiredService<CameraStore>().RestartGenerations()["gate"]);
+    }
+
+    [Fact]
+    public async Task An_encoder_gone_between_the_read_and_the_switch_is_not_turned_on_and_nothing_is_written()
+    {
+        await using AudioEncoderApiTests.Rig rig = await AudioEncoderApiTests.HostAsync(SimulatedCamera.Cam1);
+        AudioFactsReader reader = rig.Host.Services.GetRequiredService<AudioFactsReader>();
+
+        // The sub stream has no audio encoder: as one whose encoder went after it was read as on.
+        StreamTuneException refused = await Assert.ThrowsAsync<StreamTuneException>(() => reader.ApplyAsync(
+            new TuneTarget(new Uri("http://192.0.2.10:8581/onvif/device_service"), "viewer", "sim-password", "sub"),
+            new AudioEncoderSettings("AAC", null, null),
+            CancellationToken.None,
+            allowTurnOn: false));
+
+        Assert.Equal(TuneFailure.Refused, refused.Failure);
+        Assert.Equal(new SimulatedAudioSetting("G711", 8, 64), rig.Responder.AudioOf("sub", out bool attached));
+        Assert.False(attached);
+    }
+
+    [Fact]
+    public async Task A_switch_cancelled_right_after_the_set_is_still_audited_counted_and_kept()
+    {
+        using var cancel = new CancellationTokenSource();
+        await using AudioEncoderApiTests.Rig rig = await AudioEncoderApiTests.HostAsync(SimulatedCamera.Cam1, wrap: inner => new CancelAfterSet(inner, cancel));
+        await AuditHooksTests.StartAuditAsync(rig.Host);
+        AutoAacGlobally(rig.Host, on: true);
+        CameraStore cameras = rig.Host.Services.GetRequiredService<CameraStore>();
+
+        await rig.Host.Services.GetRequiredService<AutoAac>().RefreshAsync("gate", cancel.Token);
+
+        Assert.True(cancel.IsCancellationRequested);
+        Assert.Equal(new SimulatedAudioSetting("AAC", 16, 32), rig.Responder.AudioOf("main", out _));
+        Assert.Equal((1UL, 0UL), cameras.RestartGenerations()["gate"]);
+        Assert.Equal(new AudioEncoderSettings("AAC", 16, 32), cameras.AudioFacts("gate")!.For("main")!.Current);
+        StoredAudit row = Assert.Single(await AuditHooksTests.FlushAuditAsync(rig.Host), row => row.Action == "device_changed");
+        Assert.Equal("system", row.ActorKind);
+    }
+
+    [Fact]
+    public async Task The_adoption_read_runs_in_the_background_and_a_failure_never_escapes()
+    {
+        await using AudioEncoderApiTests.Rig rig = await AudioEncoderApiTests.HostAsync(SimulatedCamera.Cam1);
+        AutoAac audio = rig.Host.Services.GetRequiredService<AutoAac>();
+
+        await audio.StartAdopted("gate", CancellationToken.None);
+        await audio.StartAdopted("nowhere", new CancellationToken(canceled: true));
+
+        Assert.NotNull(rig.Host.Services.GetRequiredService<CameraStore>().AudioFacts("gate"));
+    }
+
+    /// <summary>Cancels <paramref name="cancel"/> as soon as the camera has taken an audio encoder set, before its answer reaches the client.</summary>
+    private sealed class CancelAfterSet(HttpMessageHandler inner, CancellationTokenSource cancel) : DelegatingHandler(inner)
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            string body = request.Content is null ? string.Empty : await request.Content.ReadAsStringAsync(cancellationToken);
+            HttpResponseMessage response = await base.SendAsync(request, cancellationToken);
+            if (body.Contains("SetAudioEncoderConfiguration", StringComparison.Ordinal))
+            {
+                await cancel.CancelAsync();
+            }
+
+            return response;
+        }
     }
 
     [Fact]
