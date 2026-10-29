@@ -113,10 +113,10 @@ public class DesiredConfigurationBuilderTests
     }
 
     [Fact]
-    public void Recording_audio_stays_off_until_the_playback_views_exist()
+    public void Recording_audio_on_reaches_the_recorder_of_each_recorded_stream_and_no_other()
     {
-        // Phase 1e Task 7 flips this test: with its video-only view, the recorded streams of a camera with recording.audio on
-        // are sent record_audio = true (gate's sub here), and the others false.
+        // With the video-only view (Task 7), the recorded streams of a camera with recording.audio on are sent
+        // record_audio = true (gate's sub here), and the others false.
         var global = new SettingsLayer { Audio = true };
         var layers = new Dictionary<string, SettingsLayer>
         {
@@ -128,10 +128,12 @@ public class DesiredConfigurationBuilderTests
         Wire.DesiredConfiguration plain = Build(cameras: "gate");
         Wire.DesiredConfiguration set = Build(global, layers, cameras: ["gate", "door", "yard"]);
 
-        Assert.False(DesiredConfigurationBuilder.RecordedAudioServable);
         Assert.All(plain.Cameras[0].Streams, stream => Assert.False(stream.RecordAudio));
-        Assert.All(set.Cameras.SelectMany(camera => camera.Streams), stream => Assert.False(stream.RecordAudio));
+        Assert.Equal(
+            [("gate", false), ("gate", true), ("door", false), ("door", false), ("yard", false), ("yard", false)],
+            set.Cameras.SelectMany(camera => camera.Streams.Select(stream => (camera.Id, stream.RecordAudio))));
         Assert.True(set.Cameras[0].Streams[1].Recorded);
+        Assert.False(set.Cameras[0].Streams[0].Recorded);
     }
 
     [Fact]

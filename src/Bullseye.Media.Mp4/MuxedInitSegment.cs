@@ -112,6 +112,82 @@ public static class MuxedInitSegment
         return sawMoov ? w.ToArray() : throw new InvalidDataException("The init segment has no moov.");
     }
 
+    /// <summary>
+    /// The init with its track 2 replaced by (or, for a video-only init, given) <paramref name="audio"/>: the both-tracks
+    /// view of a segment whose audio is delivered in another format, or filled with silence (D19). For an init made by
+    /// <see cref="Create"/> from the same video it is byte for byte what <see cref="Create"/> writes for this audio.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The bytes are not a sequence of whole boxes with one moov.</exception>
+    public static byte[] WithAudio(ReadOnlySpan<byte> init, AudioTrackConfiguration audio)
+    {
+        ArgumentNullException.ThrowIfNull(audio);
+        byte[] videoOnly = WithoutAudio(init);
+        ReadOnlySpan<byte> plain = videoOnly;
+        var w = new BoxWriter();
+        foreach ((int start, int size, string type) in Boxes(plain))
+        {
+            ReadOnlySpan<byte> box = plain.Slice(start, size);
+            if (type != "moov")
+            {
+                w.Bytes(box);
+                continue;
+            }
+
+            w.Begin("moov");
+            List<(int Start, int Size, string Type)> children = Boxes(box[8..]);
+            int lastTrak = children.FindLastIndex(child => child.Type == "trak");
+            for (int i = 0; i < children.Count; i++)
+            {
+                (int childStart, int childSize, string childType) = children[i];
+                ReadOnlySpan<byte> child = box.Slice(8 + childStart, childSize);
+                switch (childType)
+                {
+                    case "mvhd" when child.Length >= 12 && child[8] == 0:
+                        w.Bytes(child[..^4]);
+                        w.U32(AudioTrackId + 1); // next track id: the one after the audio
+                        break;
+                    case "mvex":
+                        w.Begin("mvex");
+                        foreach ((int entryStart, int entrySize, string _) in Boxes(child[8..]))
+                        {
+                            w.Bytes(child.Slice(8 + entryStart, entrySize));
+                        }
+
+                        InitSegment.WriteTrex(w, AudioTrackId);
+                        w.End();
+                        break;
+                    default:
+                        w.Bytes(child);
+                        break;
+                }
+
+                if (i == lastTrak)
+                {
+                    WriteAudioTrak(w, audio, AudioTrackId);
+                }
+            }
+
+            w.End();
+        }
+
+        return w.ToArray();
+    }
+
+    /// <summary>Whether an init (the boxes before a segment's first moof) has a track 2: the segment carries audio.</summary>
+    /// <exception cref="InvalidDataException">The bytes are not a sequence of whole boxes.</exception>
+    public static bool HasAudio(ReadOnlySpan<byte> init)
+    {
+        foreach ((int start, int size, string type) in Boxes(init))
+        {
+            if (type == "moov" && HasTrack(init.Slice(start, size), AudioTrackId))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     internal static void WriteAudioTrak(BoxWriter w, AudioTrackConfiguration audio, uint trackId)
     {
         w.Begin("trak");

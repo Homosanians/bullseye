@@ -525,13 +525,30 @@ public sealed class MediaControl
         }
 
         var reply = new Wire.SegmentsReply();
-        reply.Segments.AddRange(index.Segments(request.CameraId, role, from, to).Select(segment => new Wire.Segment
+        IReadOnlyDictionary<DateTimeOffset, SegmentAudioSummary> audio = index.AudioIn(request.CameraId, role, from, to);
+        foreach (IndexedSegment segment in index.Segments(request.CameraId, role, from, to))
         {
-            StartUnixMs = segment.Id.StartUtc.ToUnixTimeMilliseconds(),
-            DurationMs = segment.DurationTicks / 90,
-            SizeBytes = segment.SizeBytes,
-            Open = segment.Open,
-        }));
+            var listed = new Wire.Segment
+            {
+                StartUnixMs = segment.Id.StartUtc.ToUnixTimeMilliseconds(),
+                DurationMs = segment.DurationTicks / 90,
+                SizeBytes = segment.SizeBytes,
+                Open = segment.Open,
+            };
+            if (audio.TryGetValue(segment.Id.StartUtc, out SegmentAudioSummary? sound))
+            {
+                listed.AudioCodec = sound.Format.Codec;
+                listed.AudioSampleRate = sound.Format.SampleRate;
+                listed.AudioChannels = sound.Format.Channels;
+                if (sound.ExpiredAt is { } expired)
+                {
+                    listed.AudioExpiredUnixMs = expired.ToUnixTimeMilliseconds();
+                }
+            }
+
+            reply.Segments.Add(listed);
+        }
+
         return reply;
     }
 

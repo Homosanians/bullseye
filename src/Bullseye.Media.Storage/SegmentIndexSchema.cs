@@ -532,6 +532,12 @@ internal static class SegmentIndexSql
         WHERE camera = $camera AND stream = $stream AND start_ms = $start;
         """;
 
+    /// <summary>The audio formats of one stream's segments that start in [$low, $high], without their packed arrays.</summary>
+    public const string AudioRange = """
+        SELECT start_ms, codec, sample_rate, channels, configuration, expired_ms FROM audio
+        WHERE camera = $camera AND stream = $stream AND start_ms >= $low AND start_ms <= $high;
+        """;
+
     public const string UpsertAudio = """
         INSERT INTO audio (camera, stream, start_ms, codec, sample_rate, channels, configuration, expired_ms, fragments, filled)
         VALUES ($camera, $stream, $start, $codec, $rate, $channels, $configuration, $expired, $fragments, $filled)

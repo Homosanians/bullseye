@@ -7490,6 +7490,27 @@
               "type": "integer",
               "format": "int64"
             }
+          },
+          {
+            "name": "tracks",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "audio",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -7524,6 +7545,26 @@
           },
           "404": {
             "description": "Not Found",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
             "content": {
               "application/problem\u002Bjson": {
                 "schema": {
@@ -13502,7 +13543,8 @@
           "start",
           "durationMs",
           "sizeBytes",
-          "open"
+          "open",
+          "audio"
         ],
         "type": "object",
         "properties": {
@@ -13528,6 +13570,16 @@
           },
           "open": {
             "type": "boolean"
+          },
+          "audio": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SegmentAudioModel"
+              }
+            ]
           }
         }
       },
@@ -13679,6 +13731,39 @@
             "format": "int32"
           },
           "more": {
+            "type": "boolean"
+          }
+        }
+      },
+      "SegmentAudioModel": {
+        "required": [
+          "codec",
+          "sampleRate",
+          "channels",
+          "expired"
+        ],
+        "type": "object",
+        "properties": {
+          "codec": {
+            "type": "string"
+          },
+          "sampleRate": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "channels": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "expired": {
             "type": "boolean"
           }
         }

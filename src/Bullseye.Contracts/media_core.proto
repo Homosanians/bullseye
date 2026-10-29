@@ -716,6 +716,15 @@ message Segment {
   int64 size_bytes = 3;
   // True: the segment is still being written, and its duration and size grow.
   bool open = 4;
+  // The segment's audio track, when one was recorded (track 2, Phase 1e D3): PCMA | PCMU | AAC |
+  // OPUS | G726-16 … G726-40. Empty otherwise.
+  string audio_codec = 5;
+  // The audio's sample rate in hertz; 0 without audio.
+  int32 audio_sample_rate = 6;
+  // The audio's channels; 0 without audio.
+  int32 audio_channels = 7;
+  // Set when the audio was expired in place (D18); absent otherwise.
+  optional int64 audio_expired_unix_ms = 8;
 }
 
 // The segments that overlap the range asked about.
