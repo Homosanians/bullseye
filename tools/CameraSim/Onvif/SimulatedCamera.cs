@@ -144,17 +144,41 @@ public sealed record SimulatedCamera(
     /// <summary>How the camera's PTZ behaves; null for a camera that has no PTZ service at all.</summary>
     public SimulatedPtz? Ptz { get; init; }
 
+    /// <summary>The camera's audio input and audio encoders; null for a camera with no audio source.</summary>
+    public SimulatedAudio? Audio { get; init; }
+
     public static SimulatedCamera Cam1 { get; } = new("Sim cam1", "CameraSim", "H264 Dual", User, Secret,
     [
         new SimulatedProfile("main", "Main stream", "H264", 1280, 720, 25, "cam1/main"),
         new SimulatedProfile("sub", "Sub stream", "H264", 640, 360, 25, "cam1/sub"),
-    ]);
+    ])
+    {
+        Audio = SimulatedAudio.Cam1,
+    };
 
     public static SimulatedCamera Cam2 { get; } = new("Sim cam2", "CameraSim", "H265 Dual", User, Secret,
     [
         new SimulatedProfile("main", "Main stream", "H265", 1280, 720, 25, "cam2/main"),
         new SimulatedProfile("sub", "Sub stream", "H265", 640, 360, 25, "cam2/sub"),
+    ])
+    {
+        Audio = SimulatedAudio.Cam2,
+    };
+
+    /// <summary>A camera with no audio source at all: the H.265 stream of mute/main.</summary>
+    public static SimulatedCamera Mute { get; } = new("Sim mute", "CameraSim", "H265 Mute", User, Secret,
+    [
+        new SimulatedProfile("main", "Main stream", "H265", 640, 360, 25, "mute/main"),
     ]);
+
+    /// <summary>A camera that offers G.726 audio only: the H.264 stream of audio726/main, with G.726 at 32 kbit/s.</summary>
+    public static SimulatedCamera Porch { get; } = new("Sim porch", "CameraSim", "H264 G726", User, Secret,
+    [
+        new SimulatedProfile("main", "Main stream", "H264", 640, 360, 25, "audio726/main"),
+    ])
+    {
+        Audio = SimulatedAudio.Porch,
+    };
 
     /// <summary>One profile only, and its RTSP path asks for the same login.</summary>
     public static SimulatedCamera Secure { get; } = new("Sim secure", "CameraSim", "H264 Single", User, Secret,

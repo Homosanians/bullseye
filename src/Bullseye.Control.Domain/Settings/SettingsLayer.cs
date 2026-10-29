@@ -24,6 +24,9 @@ public sealed record SettingsLayer
 
     public bool? Audio { get; init; }
 
+    /// <summary><c>audio.auto_aac</c>: switch a stream whose audio is on to AAC when the camera offers it.</summary>
+    public bool? AutoAac { get; init; }
+
     /// <summary>Seconds per segment file. Global only.</summary>
     public TimeSpan? SegmentLength { get; init; }
 
@@ -214,6 +217,8 @@ public sealed record EffectiveSettings
 
     public required bool Audio { get; init; }
 
+    public required bool AutoAac { get; init; }
+
     public required TimeSpan SegmentLength { get; init; }
 
     public required TimeSpan PreRoll { get; init; }
@@ -370,6 +375,7 @@ public sealed record EffectiveSettings
         Mode = Mode,
         Streams = Streams,
         Audio = Audio,
+        AutoAac = AutoAac,
         SegmentLength = SegmentLength,
         PreRoll = PreRoll,
         PostRoll = PostRoll,
@@ -450,6 +456,7 @@ public static class BuiltInDefaults
         Mode = RecordingMode.Always,
         Streams = RecordedStreams.Both,
         Audio = false,
+        AutoAac = false,
         SegmentLength = TimeSpan.FromSeconds(60),
         PreRoll = TimeSpan.FromSeconds(5),
         PostRoll = TimeSpan.FromSeconds(10),

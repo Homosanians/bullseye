@@ -41,6 +41,7 @@ public static class SettingsCodec
         new Plain<RecordingMode>(SettingPaths.Mode, layer => layer.Mode, (layer, value) => layer with { Mode = value }, Kinds.Mode, settings => settings.Mode),
         new Plain<RecordedStreams>(SettingPaths.Streams, layer => layer.Streams, (layer, value) => layer with { Streams = value }, Kinds.Streams, settings => settings.Streams),
         new Plain<bool>(SettingPaths.Audio, layer => layer.Audio, (layer, value) => layer with { Audio = value }, Kinds.Boolean, settings => settings.Audio),
+        new Plain<bool>(SettingPaths.AutoAac, layer => layer.AutoAac, (layer, value) => layer with { AutoAac = value }, Kinds.Boolean, settings => settings.AutoAac),
         new Plain<TimeSpan>(SettingPaths.SegmentLength, layer => layer.SegmentLength, (layer, value) => layer with { SegmentLength = value }, Kinds.Seconds, settings => settings.SegmentLength),
         new Plain<TimeSpan>(SettingPaths.PreRoll, layer => layer.PreRoll, (layer, value) => layer with { PreRoll = value }, Kinds.Seconds, settings => settings.PreRoll),
         new Plain<TimeSpan>(SettingPaths.PostRoll, layer => layer.PostRoll, (layer, value) => layer with { PostRoll = value }, Kinds.Seconds, settings => settings.PostRoll),

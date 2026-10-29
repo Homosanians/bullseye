@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Host.Audio;
 using Bullseye.Security;
 using Microsoft.Data.Sqlite;
 
@@ -186,6 +187,8 @@ public sealed class CameraStore(ControlDatabase database, SecretBox box, TimePro
 
     /// <summary>The scope a camera's settings layer is stored under; it goes when the camera goes.</summary>
     private const string SettingsScopePrefix = SettingsStore.CameraScopePrefix;
+
+    private static readonly JsonSerializerOptions AudioJson = new() { PropertyNameCaseInsensitive = true };
 
     private readonly TimeProvider _time = time ?? TimeProvider.System;
 
@@ -630,6 +633,51 @@ public sealed class CameraStore(ControlDatabase database, SecretBox box, TimePro
                 write.ExecuteNonQuery();
                 return new CertificateTrustOutcome(CertificateTrustResult.Trusted, offered);
             }
+        });
+    }
+
+    /// <summary>What the camera said of its audio when it was last read; null when it has not been read, or what was stored cannot be read.</summary>
+    public CameraAudioFacts? AudioFacts(string id)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT facts_json FROM camera_audio WHERE camera_id = $id;";
+        command.Parameters.AddWithValue("$id", id);
+        if (command.ExecuteScalar() is not string text)
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<CameraAudioFacts>(text, AudioJson);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Keeps what the camera said of its audio, in place of what was kept.</summary>
+    /// <returns>False when there is no such camera.</returns>
+    public bool SaveAudioFacts(string id, CameraAudioFacts facts)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        ArgumentNullException.ThrowIfNull(facts);
+        return database.Write((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                INSERT INTO camera_audio (camera_id, facts_json, read_ms)
+                SELECT $id, $json, $read WHERE EXISTS (SELECT 1 FROM cameras WHERE id = $id)
+                ON CONFLICT (camera_id) DO UPDATE SET facts_json = excluded.facts_json, read_ms = excluded.read_ms;
+                """;
+            command.Parameters.AddWithValue("$id", id);
+            command.Parameters.AddWithValue("$json", JsonSerializer.Serialize(facts, AudioJson));
+            command.Parameters.AddWithValue("$read", facts.ReadAt.ToUnixTimeMilliseconds());
+            return command.ExecuteNonQuery() > 0;
         });
     }
 
