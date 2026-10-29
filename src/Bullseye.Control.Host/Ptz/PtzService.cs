@@ -286,9 +286,8 @@ public sealed partial class PtzService(
     private static bool RemovalIsKnownNo(PtzCapabilities caps) =>
         caps.Tested ? !caps.CanRemovePreset : caps.Reasons.ContainsKey("canRemovePreset");
 
-    private static PtzCapabilitiesView View(CameraRecord camera, bool hasPtz, PtzCapabilities caps)
+    private PtzCapabilitiesView View(CameraRecord camera, bool hasPtz, PtzCapabilities caps)
     {
-        _ = camera;
         PtzNodeFacts node = caps.Node ?? new PtzNodeFacts();
         // The controls follow what the camera says it can do. The test's verdict on moving is shown in its results and never takes them away:
         // a test can fail on a camera whose buttons work.
@@ -304,7 +303,8 @@ public sealed partial class PtzService(
             SavePreset: hasPtz && storage is not null,
             SaveStorage: hasPtz ? storage : null,
             RemovePreset: hasPtz && !RemovalIsKnownNo(caps),
-            GoHome: hasPtz && home is not null,
+            // The Home button shows only where going home works: the camera's own home passed the test, or a home Bullseye keeps is set.
+            GoHome: hasPtz && (home == "camera" || (home == "stored" && store.Find(camera.Id, PtzKeys.Home) is { Position: not null })),
             SetHome: hasPtz && home is not null && !(home == "camera" && node.HomeFixed),
             HomeKind: hasPtz ? home : null,
             SelfTest: hasPtz,

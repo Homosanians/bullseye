@@ -838,7 +838,7 @@ public class PtzApiTests
     }
 
     [Fact]
-    public async Task A_camera_that_says_it_has_a_home_and_does_nothing_has_none_and_home_becomes_a_position_bullseye_keeps()
+    public async Task A_camera_that_says_it_has_a_home_and_does_nothing_has_none_and_home_becomes_a_position_bullseye_keeps_with_its_button_once_set()
     {
         await using Rig rig = await RigAsync(SimulatedCamera.PtzHomeLies);
         JsonElement tested = await PostAsync(rig, "self-test", new { consent = true });
@@ -846,12 +846,14 @@ public class PtzApiTests
         Assert.False(caps.GetProperty("homeWorks").GetBoolean());
         Assert.Equal("The camera says it went home but did not move.", caps.GetProperty("reasons").GetProperty("homeWorks").GetString());
         Assert.Equal("stored", caps.GetProperty("offer").GetProperty("homeKind").GetString());
+        Assert.False(caps.GetProperty("offer").GetProperty("goHome").GetBoolean());
         Assert.True(caps.GetProperty("node").GetProperty("homeClaimed").GetBoolean());
 
         // No home yet: the stored one is set where the camera points now, then gone to from elsewhere.
         JsonElement none = await PostAsync(rig, "home/go", null, HttpStatusCode.UnprocessableEntity);
         await PostAsync(rig, "center", new { x = 0.5, y = 0.5 });
         JsonElement set = await PostAsync(rig, "home/set");
+        JsonElement afterSet = await JsonAsync(await rig.Client.GetAsync(Base + "capabilities"));
         PtzPosition home = await PositionAsync(rig.Responder);
         await PostAsync(rig, "move", new { pan = 1, timeoutMs = 500 });
         await Task.Delay(400);
@@ -861,6 +863,7 @@ public class PtzApiTests
 
         Assert.Equal("urn:bullseye:problem:ptz-unsupported", none.GetProperty("type").GetString());
         Assert.True(set.GetProperty("verified").GetBoolean());
+        Assert.True(afterSet.GetProperty("offer").GetProperty("goHome").GetBoolean());
         Assert.Contains("Nothing was written to the camera", set.GetProperty("note").GetString(), StringComparison.Ordinal);
         Assert.True(went.GetProperty("verified").GetBoolean());
         Assert.Equal(home.Pan!.Value, after.Pan!.Value, 2);
