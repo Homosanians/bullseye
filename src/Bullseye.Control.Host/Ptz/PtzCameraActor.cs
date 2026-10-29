@@ -117,6 +117,7 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
     private readonly Lock _scriptGate = new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<ScriptCommand, byte> _pendingScripts = new();
     private int _tickQueued;
+    private long _orders;
     private int _disposed;
     private int _dead;
     private ScriptCommand? _runningScript;
@@ -207,6 +208,12 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
 
     /// <summary>True while the last thing sent to the camera may have left it moving. For tests.</summary>
     public bool MayBeMoving => Volatile.Read(ref _mayBeMoving);
+
+    /// <summary>
+    /// How many moves, stops, scripts and lease ends have been posted: what changes what the camera is told (the loop's own ticks do not count). A step made of
+    /// several moves (a split click-to-move pulse) reads it to see that something newer came between them.
+    /// </summary>
+    public long Orders => Interlocked.Read(ref _orders);
 
     /// <summary>True once the loop has ended: nothing posted to the actor is taken any more.</summary>
     public bool IsDead => Volatile.Read(ref _dead) != 0;
@@ -409,6 +416,11 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
         if (Volatile.Read(ref _dead) != 0 || !_channel.Writer.TryWrite(command))
         {
             throw new PtzActorDeadException();
+        }
+
+        if (command is MotionCommand or StopCommand or ScriptCommand or LeaseExpiredCommand or DisposeCommand)
+        {
+            Interlocked.Increment(ref _orders);
         }
 
         // A person's stop for a camera that is not moving yet is the end of a tap: the tap's move, waiting for the session or the gap, is let go out first.

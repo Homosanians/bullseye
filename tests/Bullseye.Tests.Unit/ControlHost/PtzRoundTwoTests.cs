@@ -523,4 +523,95 @@ public class PtzRoundTwoTests(Xunit.Abstractions.ITestOutputHelper output)
         Assert.Equal(["generic", "fov", "absolute"], fullModes.EnumerateArray().Select(mode => mode.GetString() ?? string.Empty).ToArray());
         Assert.Equal(["generic", "absolute"], crossedModes.EnumerateArray().Select(mode => mode.GetString() ?? string.Empty).ToArray());
     }
+
+    // ---- The one-axis brief: a camera that does not turn on a diagonal move
+
+    private static string[] ContinuousMoves(Rig rig) => [.. rig.Bodies.Where(body => body.Contains("<ContinuousMove", StringComparison.Ordinal))];
+
+    /// <summary>Waits for a request while moving the host's clock along with the wall clock, so the box's stops come at their time.</summary>
+    private static async Task<JsonElement> WithClockAsync(Rig rig, Task<JsonElement> request)
+    {
+        for (int i = 0; i < 400 && !request.IsCompleted; i++)
+        {
+            await Task.Delay(25);
+            rig.Host.Time.Advance(TimeSpan.FromMilliseconds(25));
+        }
+
+        return await request;
+    }
+
+    [Fact]
+    public async Task The_self_test_finds_that_a_camera_that_moves_on_one_axis_at_a_time_cannot_move_diagonally_and_says_why()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzNoDiagonal);
+
+        JsonElement tested = await PostAsync(rig, "self-test", new { consent = true });
+
+        JsonElement caps = tested.GetProperty("capabilities");
+        Assert.True(caps.GetProperty("canMove").GetBoolean());
+        Assert.False(caps.GetProperty("canMoveDiagonally").GetBoolean());
+        Assert.Contains("one axis at a time", caps.GetProperty("reasons").GetProperty("canMoveDiagonally").GetString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_self_test_finds_that_a_camera_that_turns_on_both_axes_at_once_can_move_diagonally()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
+
+        JsonElement tested = await PostAsync(rig, "self-test", new { consent = true });
+
+        JsonElement caps = tested.GetProperty("capabilities");
+        Assert.True(caps.GetProperty("canMoveDiagonally").GetBoolean());
+        Assert.False(caps.GetProperty("reasons").TryGetProperty("canMoveDiagonally", out _));
+    }
+
+    [Fact]
+    public async Task A_generic_diagonal_click_moves_a_camera_that_moves_on_one_axis_at_a_time_on_pan_and_then_on_tilt()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzNoDiagonal);
+        await PostAsync(rig, "self-test", new { consent = true });
+        SetCamera(rig, "ptz.move_mode", "\"generic\"");
+        PtzPosition start = await PositionAsync(rig.Responder);
+        rig.Bodies.Clear();
+
+        JsonElement centred = await WithClockAsync(rig, PostAsync(rig, "center", new { x = 0.9, y = 0.1 }));
+        PtzPosition after = await PositionAsync(rig.Responder);
+
+        Assert.Equal("pulse", centred.GetProperty("method").GetString());
+        Assert.True(centred.GetProperty("ok").GetBoolean(), centred.ToString());
+        string[] moves = ContinuousMoves(rig);
+        Assert.Equal(2, moves.Length);
+        Assert.Contains($"x=\"{PtzGeometry.PulseSpeed}\" y=\"0\"", moves[0], StringComparison.Ordinal);
+        Assert.Contains($"x=\"0\" y=\"{PtzGeometry.PulseSpeed}\"", moves[1], StringComparison.Ordinal);
+        Assert.True(after.Pan > start.Pan + 0.01, $"the click did not move the camera right: {start} -> {after}");
+        Assert.True(after.Tilt > start.Tilt + 0.01, $"the click did not move the camera up: {start} -> {after}");
+    }
+
+    [Fact]
+    public async Task A_diagonal_joystick_move_on_a_camera_that_moves_on_one_axis_at_a_time_goes_on_its_larger_axis_only()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzNoDiagonal);
+        await PostAsync(rig, "self-test", new { consent = true });
+        rig.Bodies.Clear();
+
+        await PostAsync(rig, "move", new { pan = 0.3, tilt = -0.8, timeoutMs = 1000 });
+        await PostAsync(rig, "stop");
+
+        string move = Assert.Single(ContinuousMoves(rig));
+        Assert.Contains("x=\"0\" y=\"-0.8\"", move, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_diagonal_joystick_move_on_a_camera_that_turns_on_both_axes_is_sent_as_asked()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
+        await PostAsync(rig, "self-test", new { consent = true });
+        rig.Bodies.Clear();
+
+        await PostAsync(rig, "move", new { pan = 0.3, tilt = -0.8, timeoutMs = 1000 });
+        await PostAsync(rig, "stop");
+
+        string move = Assert.Single(ContinuousMoves(rig));
+        Assert.Contains("x=\"0.3\" y=\"-0.8\"", move, StringComparison.Ordinal);
+    }
 }
