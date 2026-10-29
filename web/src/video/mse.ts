@@ -224,6 +224,11 @@ export interface MsePlayerOptions {
   /** Called once, when the player gives up. Its owner shows why and starts over. */
   onFailed?: (reason: string) => void;
   /**
+   * Called after every append that is in the buffer, with where the buffer ends then; not while
+   * nothing is buffered (the init segment alone). A live tile's audio feed keeps up by it.
+   */
+  onAppended?: (edge: number) => void;
+  /**
    * For recordings: the latest keyframe at or before a time, or null. When the buffer is full a
    * player of recordings makes room only up to such a keyframe (a removal that ends between two
    * keyframes is extended to the next one, which may be the picture being shown).
@@ -328,6 +333,11 @@ export class MsePlayer {
 
   get catchingUp(): boolean {
     return this.catching && !this.quiet;
+  }
+
+  /** The player's own media source, for a buffer beside its own (a tile's audio, added before the first append). */
+  get mediaSource(): MediaSourceInstance {
+    return this.source;
   }
 
   /** Whether the owner moves the playhead. */
@@ -589,6 +599,10 @@ export class MsePlayer {
       }
     }
     if (done !== null && done !== 'room' && done.kind === 'remove') done.done?.();
+    if (done !== null && done !== 'room' && done.kind === 'append') {
+      const edge = this.edge();
+      if (edge !== null) this.options.onAppended?.(edge);
+    }
     if (this.options.live && this.steps.length === 0) this.followEdge();
     this.pump();
   };

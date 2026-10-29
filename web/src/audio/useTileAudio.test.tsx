@@ -1,6 +1,6 @@
 import { act, render, renderHook, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import type { CameraAudio, SegmentAudio, StreamAudio } from '../api/types';
 import { fakeSockets } from '../video/fakes';
 import { audioMime } from './audioSupport';
@@ -177,8 +177,14 @@ test('audio that falls a second behind the picture is given up and the picture k
   feed.keepUp(1.2);
   expect(feed.failed).toBeNull();
 
-  // The audio stops coming; the picture buffers on to a second past it.
+  // The audio stops coming; the picture buffers on to a second past it, and is still past it a
+  // second later.
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(10_000);
   feed.keepUp(1.5);
+  expect(feed.failed).toBeNull();
+  clock.mockReturnValue(11_000);
+  feed.keepUp(2.5);
+  clock.mockRestore();
   expect(feed.failed).toBe('behind');
   expect(socket.closed).toBe(true);
   // Its buffer is taken out, so the video is not held at the audio's end.
@@ -194,10 +200,16 @@ test('audio that never comes is given up once the picture is a second on', () =>
   const source = new FakeAudioSource();
   source.open();
   feed.attach(source);
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(10_000);
   feed.keepUp(3);
   feed.keepUp(3.9);
   expect(feed.failed).toBeNull();
   feed.keepUp(4);
+  // A second's grace: the video's burst may go in before the audio socket has answered.
+  expect(feed.failed).toBeNull();
+  clock.mockReturnValue(11_000);
+  feed.keepUp(5);
+  clock.mockRestore();
   expect(feed.failed).toBe('behind');
 });
 

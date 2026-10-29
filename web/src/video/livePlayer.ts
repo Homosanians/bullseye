@@ -32,6 +32,7 @@
  * `leadIn` (the camera's sub stream) is shown first then, and the stream asked for takes over
  * from it by the hand-over.
  */
+import { openLiveAudio, type AudioFailure, type AudioFeed } from '../audio/liveAudio';
 import { canPlay, mimeType } from './codecs';
 import { DeliveryLead } from './deliveryLead';
 import { HandOver, type FramedVideo, type TimeSegment } from './handOver';
@@ -87,6 +88,34 @@ export type SwitchFailure =
 /** How many stretches with their own time zero a stream keeps: shifts are rare and the buffer is a few seconds. */
 const MAX_SEGMENTS = 8;
 
+/**
+ * A tile's sound (D6): every connection the tile opens while it is set gets an audio socket of
+ * its own beside the video's, into a second SourceBuffer of the connection's fresh MediaSource.
+ * The player adds `from`, the start of the video backlog the connection asked for (D10), so that
+ * the two buffers begin together; and opens the socket again with a new `from` after the video's
+ * timeline is anchored again (`shift`), whose time zero the audio socket's timeline would no
+ * longer share.
+ */
+export interface LiveAudio {
+  /** The audio socket's address with its codec (`…/live/main/audio?codec=aac`), without `from`. */
+  url: string;
+  /**
+   * The codec the socket will send, in MSE's spelling (`mp4a.40.2`, `opus`, …): the audio buffer
+   * is added with it before the video's first append, as it can no longer be once the video has
+   * its metadata.
+   */
+  expectedCodec: string;
+  /** A feed gave up (once per connection); its buffer is out and the picture plays on. */
+  onFailed?: (failure: AudioFailure) => void;
+  /** Whether this browser plays a type; the browser's own answer by default. For tests. */
+  support?: (mime: string) => boolean;
+}
+
+/** `url` with its `from`, in Unix milliseconds. */
+function audioFrom(url: string, fromMs: number): string {
+  return `${url}${url.includes('?') ? '&' : '?'}from=${String(Math.round(fromMs))}`;
+}
+
 export interface LivePlayerOptions {
   /** The WebSocket address of the stream to start with. */
   url: string;
@@ -130,6 +159,12 @@ export interface LivePlayerOptions {
    * moment, and shown again (false). Without it the element stays as it is.
    */
   onHidden?: (index: 0 | 1, hidden: boolean) => void;
+  /**
+   * The tile's sound, for every connection opened from now on (`setAudio` changes it with a
+   * hand-over). Without it the player opens no audio socket and appends exactly what it did
+   * before there was audio. The elements stay as they are: unmuting the one in front is the tile's.
+   */
+  audio?: LiveAudio;
 }
 
 /**
@@ -154,6 +189,8 @@ interface Line {
   stream: LiveStream;
   /** The last state it said. */
   state: [LiveState, string | undefined] | null;
+  /** Its sound, as it was set when the line was made: its reconnects keep it. */
+  audio: LiveAudio | null;
 }
 
 interface Attached {
@@ -180,6 +217,8 @@ interface Attached {
   caughtUp: boolean;
   /** Its element is hidden (`onHidden`). */
   hidden: boolean;
+  /** Its audio feed, in its media source beside the video; null without sound. */
+  audio: AudioFeed | null;
 }
 
 export class LivePlayer {
@@ -317,11 +356,40 @@ export class LivePlayer {
     if (this.incoming !== null && !this.committed) this.dropIncoming();
   }
 
+  /**
+   * Turns the tile's sound on (an audio feed beside every connection from now on) or off (null).
+   * MSE takes no new SourceBuffer once the element has metadata, so the change is a new pair of
+   * the stream on screen, or of the one being switched to, handed over to as a quality change is
+   * (D6): the picture on screen plays on until the new pair is lined up with it. A hand-over that
+   * fails says so by `onSwitchFailed` with that stream's address, and the picture stays as it was.
+   */
+  setAudio(audio: LiveAudio | null): void {
+    this.options.audio = audio ?? undefined;
+    if (this.shown === null) return;
+    if (this.current === null) {
+      // Nothing on screen yet: start over with the sound as it is now.
+      this.start();
+      return;
+    }
+    // A stream prepared and not asked for is let go: it was made with the sound as it was, and
+    // the new pair takes the element behind (`begin` drops it).
+    const target = this.incoming !== null && this.committed ? this.incoming : this.shown;
+    // Compared by value: a tile may build the setting anew at every render.
+    if (target.audio?.url === audio?.url && target.audio?.expectedCodec === audio?.expectedCodec) {
+      return;
+    }
+    // A lead-in hands over to the stream asked for, which is made with the sound as set now.
+    if (this.leadingTo !== null) return;
+    const codec = target.url === this.options.url ? (this.options.codec ?? null) : null;
+    this.begin(target.url, codec, true);
+  }
+
   /** A stream to connect to; `ask`: with the camera asked for a keyframe (`KEYFRAME_QUERY`). */
   private line(url: string, ask: boolean): Line {
     const line: Line = {
       url,
       state: null,
+      audio: this.options.audio ?? null,
       stream: new LiveStream({
         url: ask ? askingKeyframe(url) : url,
         tally: this.options.tally,
@@ -351,6 +419,17 @@ export class LivePlayer {
             fed.startMs = startMs;
             if (before !== null) fed.segments.push({ from: edge, startMs });
             if (fed.segments.length > MAX_SEGMENTS) fed.segments.shift();
+            // The audio socket's time zero was the old one: a new socket on the new one. It goes on
+            // from where the audio's buffer ends, if that is short of the video's (what the old
+            // socket sent and was not appended is dropped), so that it leaves no hole, which would
+            // stall the picture. Its moment is taken on the new time zero, as every frame after the
+            // shift is: on the old one the new socket would carry the old timeline on.
+            const feed = fed.audio;
+            if (before !== null && line.audio !== null && feed !== null) {
+              // No audio yet: from the edge, as the video goes on (an empty buffer has no hole).
+              const at = Math.min(feed.bufferedEnd ?? edge, edge);
+              feed.reopen(audioFrom(line.audio.url, startMs + at * 1000), at);
+            }
           });
         },
         isPlaying: () => this.moved(line),
@@ -517,8 +596,14 @@ export class LivePlayer {
         }
       },
       onFailed: (reason) => {
+        attached.audio?.close();
         // Only the player being fed can fail the stream; an old picture left standing cannot.
         if (this.fed(line)?.player === player) line.stream.fail(reason);
+      },
+      // After every video append: audio that cannot keep up with the picture is given up before
+      // a hole in its buffer stalls the picture.
+      onAppended: (edge) => {
+        attached.audio?.keepUp(edge, video.currentTime);
       },
     });
     const attached: Attached = {
@@ -535,6 +620,7 @@ export class LivePlayer {
       catchingUp: startAt !== undefined,
       caughtUp: false,
       hidden: false,
+      audio: this.openAudio(line.audio, init, player),
     };
     this.marks.set(line, 0);
     void player.start(mimeType(init.codec));
@@ -602,6 +688,27 @@ export class LivePlayer {
   }
 
   /**
+   * A connection's audio feed, attached to its player's media source before the player starts, so
+   * that the audio buffer is there before the video's first append. Its socket starts at the
+   * connection's time zero (`startMs`, where its video backlog starts), as its timeline does. A
+   * server that does not say `startMs` cannot be lined up with: no feed, and the sound fails.
+   */
+  private openAudio(audio: LiveAudio | null, init: LiveInit, player: MsePlayer): AudioFeed | null {
+    if (audio === null) return null;
+    if (init.startMs === null) {
+      audio.onFailed?.('unsupported');
+      return null;
+    }
+    const feed = openLiveAudio(audioFrom(audio.url, init.startMs), this.options.createSocket, {
+      expectedCodec: audio.expectedCodec,
+      support: audio.support,
+      onFailed: audio.onFailed,
+    });
+    feed.attach(player.mediaSource);
+    return feed;
+  }
+
+  /**
    * Until the first picture is decoded at the live moment the element is hidden (`onHidden`):
    * Chrome now and then draws the burst's keyframe while it decodes towards that moment (seen
    * in 1 of 144 tiles of nine opening together at a 15 s GOP). Then a lead-in hands over to the
@@ -660,6 +767,8 @@ export class LivePlayer {
       attached.caughtUp = false;
     }
     this.options.onFront(attached.index);
+    // The sound goes with the picture's change of places; the old picture lingers out of sight.
+    old?.audio?.close();
     if (old) this.retire(old.player);
     if (attached.line === this.incoming) {
       this.clearTimers();
@@ -681,6 +790,9 @@ export class LivePlayer {
     if (this.shown === null || this.shownHalted) return;
     this.shownHalted = true;
     this.shown.stream.stop();
+    // Its sound stops with it: a stopped picture takes no more audio. A stream that comes back
+    // reconnects with a feed of its own.
+    if (this.current?.line === this.shown) this.current.audio?.close();
     if (this.next !== null && this.next.line === this.incoming) this.next.handOver?.frontStopped();
   }
 
@@ -737,6 +849,7 @@ export class LivePlayer {
     if (next === null) return;
     next.forget?.();
     next.handOver?.cancel();
+    next.audio?.close();
     next.player.stop();
     this.next = null;
   }
@@ -750,6 +863,7 @@ export class LivePlayer {
     this.stopRetired();
     this.dropNext();
     this.current?.unwatch?.();
+    this.current?.audio?.close();
     this.current?.player.stop();
     this.current = null;
   }
