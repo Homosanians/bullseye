@@ -342,6 +342,8 @@ export function PtzPresets({ control }: { control: PtzControl }) {
       setDialog(null);
       setMessage(answer.result.note !== '' ? answer.result.note : `Deleted “${preset.name}”.`);
       read();
+      // Deleting the home Bullseye keeps takes the Home button away.
+      control.reload();
     } catch (error) {
       const uses = inUse(error);
       if (uses !== null && !force) {
@@ -370,6 +372,8 @@ export function PtzPresets({ control }: { control: PtzControl }) {
           : result.note || 'Sent to the camera. This server could not see home change.',
       );
       read();
+      // The first home Bullseye keeps brings the Home button.
+      control.reload();
     } catch (error) {
       const uses = inUse(error);
       if (uses !== null && !force) {
