@@ -553,7 +553,9 @@ public static class UsersApi
         Permissions.PlaybackDownload => "Playback download",
         Permissions.DeleteFootage => "Delete footage",
         Permissions.EditDeviceSettings => "Edit device settings",
-        _ => "Remove device",
+        Permissions.RemoveDevice => "Remove device",
+        Permissions.Talk => "Talk through the camera",
+        _ => throw new ArgumentOutOfRangeException(nameof(permission), permission, "Not a single permission."),
     };
 
     /// <summary>A scope from the wire, or null (with an error) when its kind is unknown or it names a camera that does not exist.</summary>

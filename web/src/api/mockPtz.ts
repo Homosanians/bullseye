@@ -351,7 +351,7 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
       offer,
       node: { ...NODE, absolute: full },
       home: { supported: offer.goHome, settable: offer.setHome },
-      moveModes: full ? ['generic', 'fov', 'absolute'] : ['generic', 'fov'],
+      moveModes: full ? ['fov', 'absolute'] : ['fov'],
     };
   }
 

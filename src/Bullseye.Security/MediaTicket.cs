@@ -22,6 +22,15 @@ public sealed record MediaTicket(string CameraId, string Stream, string Use, Dat
     /// </summary>
     public const string UsePreview = "preview";
 
+    /// <summary>
+    /// Talk through a camera's speaker (Phase 1e, D15): the media core's <c>/talk/{camera}</c> socket. A ticket of this use opens
+    /// nothing else, and no live, recordings or preview ticket opens talk.
+    /// </summary>
+    public const string UseTalk = "talk";
+
+    /// <summary>What a talk ticket names as its stream: talk has one way out per camera, not a stream of its own.</summary>
+    public const string TalkStream = "talk";
+
     /// <summary>The part of a route after the stream that serves the stream's audio (Phase 1e, D12).</summary>
     public const string AudioRoute = "/audio";
 

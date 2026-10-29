@@ -15,11 +15,13 @@ using Bullseye.Control.Host.Events;
 using Bullseye.Control.Host.Media;
 using Bullseye.Control.Host.Network;
 using Bullseye.Control.Host.Notifications;
+using Bullseye.Control.Host.Objects;
 using Bullseye.Control.Host.Ptz;
 using Bullseye.Control.Host.Search;
 using Bullseye.Control.Host.Sharing;
 using Bullseye.Control.Host.Stills;
 using Bullseye.Control.Host.Store;
+using Bullseye.Control.Host.Talk;
 using Bullseye.Control.Host.Time;
 using Bullseye.Control.Onvif;
 using Bullseye.Diagnostics;
@@ -409,6 +411,15 @@ public static class ControlApp
             services.GetRequiredService<IEventBus>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>()));
+
+        // Task 14: an object and a review item for each Profile M event that names an object class. Started with the logs' services.
+        builder.Services.AddSingleton(services => new ObjectStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(services => new ProfileMObjects(
+            services.GetRequiredService<ObjectStore>(),
+            services.GetRequiredService<EventStore>(),
+            services.GetRequiredService<IEventBus>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>()));
         builder.Services.AddSingleton(services => new SystemEventWatch(
             services.GetRequiredService<MediaLink>(),
             services.GetRequiredService<CameraStore>(),
@@ -758,6 +769,9 @@ public static class ControlApp
             // Built now, not at the first request: it hashes once and checks Unicode normalisation.
             AccountStore accounts = app.Services.GetRequiredService<AccountStore>();
             app.Services.GetRequiredService<SignInService>();
+
+            // Phase 1e: existing Full and editor sets gain Talk, once, each with an audit note (queued until the writer starts).
+            TalkAudit.GrantToExistingUsers(accounts, app.Services.GetRequiredService<IAuditLog>());
             MakeFirstAdmin(logger, accounts, options);
             DescribeListeners(logger, app, options);
         }

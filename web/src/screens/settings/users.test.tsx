@@ -108,6 +108,39 @@ test('choosing custom reveals the permission tree, and ticking playback download
   ).toBeVisible();
 });
 
+test('the permission tree shows talk under live and ticking it ticks live', async () => {
+  renderUsers();
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Ann');
+  await user.click(within(form).getByRole('radio', { name: 'Custom' }));
+  const tree = within(form).getByRole('group', { name: 'Permissions' });
+  await user.click(box(tree, 'Live'));
+  expect(box(tree, 'Live').checked).toBe(false);
+  expect(box(tree, 'Talk through the camera').checked).toBe(false);
+
+  await user.click(box(tree, 'Talk through the camera'));
+  expect(box(tree, 'Talk through the camera').checked).toBe(true);
+  expect(box(tree, 'Live').checked).toBe(true);
+  expect(box(tree, 'Playback').checked).toBe(false);
+  expect(box(tree, 'Edit device settings').checked).toBe(false);
+});
+
+test('choosing view only or live only never gives talk, and full does', async () => {
+  renderUsers();
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Ann');
+  for (const [level, talks] of [
+    ['View only', false],
+    ['Live only', false],
+    ['Full', true],
+  ] as const) {
+    await user.click(within(form).getByRole('radio', { name: level }));
+    await user.click(within(form).getByRole('radio', { name: 'Custom' }));
+    const tree = within(form).getByRole('group', { name: 'Permissions' });
+    expect(box(tree, 'Talk through the camera').checked, level).toBe(talks);
+  }
+});
+
 test('clearing live clears every permission under it', async () => {
   renderUsers();
   const user = userEvent.setup();
@@ -126,6 +159,7 @@ test('clearing live clears every permission under it', async () => {
     'Delete footage',
     'Edit device settings',
     'Remove device',
+    'Talk through the camera',
   ]) {
     expect(box(tree, name).checked, name).toBe(false);
   }

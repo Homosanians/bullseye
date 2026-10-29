@@ -24,7 +24,7 @@ public class SettingsResolverTests
     private static readonly LiveQuality[] Qualities = [LiveQuality.High, LiveQuality.Low, LiveQuality.High];
     private static readonly LiveLabels[] LabelChoices = [LiveLabels.Always, LiveLabels.Off, LiveLabels.Always];
     private static readonly PtzPad[] Pads = [PtzPad.Buttons, PtzPad.Joystick, PtzPad.Buttons];
-    private static readonly PtzMoveMode[] MoveModes = [PtzMoveMode.Fov, PtzMoveMode.Generic, PtzMoveMode.Absolute];
+    private static readonly PtzMoveMode[] MoveModes = [PtzMoveMode.Fov, PtzMoveMode.Absolute, PtzMoveMode.Fov];
     private static readonly PictureFit[] Fits = [PictureFit.Cover, PictureFit.Stretch, PictureFit.Cover];
     private static readonly CameraTimestamps[] Stamps = [CameraTimestamps.Camera, CameraTimestamps.Arrival, CameraTimestamps.Camera];
     private static readonly CameraTlsTrust[] Trusts = [CameraTlsTrust.RequireTrusted, CameraTlsTrust.TrustOnFirstUse, CameraTlsTrust.RequireTrusted];

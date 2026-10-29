@@ -477,6 +477,22 @@ public class PtzApiTests
     }
 
     [Fact]
+    public async Task A_camera_with_only_continuous_moves_keeps_its_pad_and_taps_and_is_not_offered_click_to_move()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull with { Ptz = new SimulatedPtz { NoRelativeMove = true, SupportsAbsolute = false } });
+
+        JsonElement caps = await JsonAsync(await rig.Client.GetAsync(Base + "capabilities"));
+        JsonElement refused = await PostAsync(rig, "center", new { x = 0.9, y = 0.5 }, HttpStatusCode.UnprocessableEntity);
+
+        JsonElement offer = caps.GetProperty("offer");
+        Assert.True(offer.GetProperty("move").GetBoolean());
+        Assert.True(offer.GetProperty("nudge").GetBoolean());
+        Assert.False(offer.GetProperty("center").GetBoolean());
+        Assert.Empty(caps.GetProperty("moveModes").EnumerateArray());
+        Assert.Equal("urn:bullseye:problem:ptz-unsupported", refused.GetProperty("type").GetString());
+    }
+
+    [Fact]
     public async Task A_nudge_on_the_camera_that_only_takes_steps_works_and_a_move_is_refused()
     {
         await using Rig rig = await RigAsync(SimulatedCamera.PtzRelativeOnly);

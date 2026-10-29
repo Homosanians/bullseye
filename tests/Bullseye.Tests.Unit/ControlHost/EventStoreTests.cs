@@ -216,4 +216,192 @@ public sealed class EventStoreTests
         harness.Time.Advance(TimeSpan.FromSeconds(2));
         Assert.Equal(2, harness.Events.Kinds().Count);
     }
+
+    private const string ProfileMSource = "onvif_profile_m";
+
+    /// <summary>An ended Profile M person of gate at <paramref name="start"/>, with its object in the review item <paramref name="item"/> (closed unless said).</summary>
+    private static string Seed(LogsHarness harness, ObjectStore objects, string name, DateTimeOffset start, DateTimeOffset? end, string item, bool itemOpen = false)
+    {
+        string id = EventIds.New(start, System.Security.Cryptography.RandomNumberGenerator.Create());
+        harness.Events.Insert(LogsHarness.Event(id, start, end, "gate", "person", ProfileMSource));
+        objects.Upsert(new ObjectRow(name, "gate", ProfileMSource, "person", null, start, end, end is null ? null : ObjectStore.EndedByEvent, 0.5, null, id, item, start));
+
+        // The item after its object, so that it keeps the times given here rather than those its object settles.
+        objects.Upsert(new ReviewItemRow(item, "gate", start, itemOpen ? null : start.AddMinutes(1), ObjectStore.Detection));
+        return id;
+    }
+
+    private static List<string> Plan(LogsHarness harness, string sql, string prefix, int count)
+    {
+        using Microsoft.Data.Sqlite.SqliteConnection connection = harness.Database.Connect();
+        using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "EXPLAIN QUERY PLAN " + sql;
+        for (int n = 0; n < count; n++)
+        {
+            command.Parameters.AddWithValue(prefix + n.ToString(System.Globalization.CultureInfo.InvariantCulture), "x");
+        }
+
+        using Microsoft.Data.Sqlite.SqliteDataReader reader = command.ExecuteReader();
+        var plan = new List<string>();
+        while (reader.Read())
+        {
+            plan.Add(reader.GetString(3));
+        }
+
+        return plan;
+    }
+
+    [Fact]
+    public void Purging_events_by_age_and_by_the_row_cap_removes_their_objects_in_the_same_transaction()
+    {
+        using var harness = new LogsHarness();
+        var objects = new ObjectStore(harness.Database, harness.Time);
+        for (int n = 0; n < 10; n++)
+        {
+            Seed(harness, objects, $"o{n}", T0.AddDays(n), T0.AddDays(n).AddMinutes(1), $"r{n}");
+        }
+
+        // A failure after the event deletes undoes all of it: the events, their objects and their items stay.
+        using (Microsoft.Data.Sqlite.SqliteConnection connection = harness.Database.Connect())
+        using (Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand())
+        {
+            command.CommandText = "CREATE TRIGGER fail_objects BEFORE DELETE ON objects BEGIN SELECT RAISE(ABORT, 'injected'); END;";
+            command.ExecuteNonQuery();
+        }
+
+        Assert.Throws<Microsoft.Data.Sqlite.SqliteException>(() => harness.Events.Purge(T0.AddDays(3), keepAtMost: 100));
+        Assert.Equal(10, harness.Events.List(All()).Count);
+        Assert.Equal(10, harness.Rows("objects").Count);
+        Assert.Equal(10, harness.Rows("review_items").Count);
+
+        using (Microsoft.Data.Sqlite.SqliteConnection connection = harness.Database.Connect())
+        using (Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand())
+        {
+            command.CommandText = "DROP TRIGGER fail_objects;";
+            command.ExecuteNonQuery();
+        }
+
+        // By age: the first three days go, with their objects and items.
+        Assert.Equal(3, harness.Events.Purge(T0.AddDays(3), keepAtMost: 100));
+        Assert.Equal(["o3", "o4", "o5", "o6", "o7", "o8", "o9"], harness.Rows("objects").Keys.Order());
+        Assert.Equal(["r3", "r4", "r5", "r6", "r7", "r8", "r9"], harness.Rows("review_items").Keys.Order());
+
+        // By the cap: of the seven, the oldest three go, with theirs.
+        Assert.Equal(3, harness.Events.Purge(T0, keepAtMost: 4));
+        Assert.Equal(["o6", "o7", "o8", "o9"], harness.Rows("objects").Keys.Order());
+        Assert.Equal(["r6", "r7", "r8", "r9"], harness.Rows("review_items").Keys.Order());
+        Assert.Equal(harness.Events.List(All()).Select(e => e.Id).Order(), harness.Events.List(All()).Select(e => objects.ByEvent(e.Id)!.EventId!).Order());
+    }
+
+    [Fact]
+    public void A_review_item_left_with_no_object_goes_with_the_purge()
+    {
+        using var harness = new LogsHarness();
+        var objects = new ObjectStore(harness.Database, harness.Time);
+
+        // Two objects in one closed item: the item stays while one of them does.
+        Seed(harness, objects, "older", T0, T0.AddMinutes(1), "shared");
+        string newer = Seed(harness, objects, "newer", T0.AddDays(2), T0.AddDays(2).AddMinutes(1), "other");
+        objects.Upsert(objects.ByEvent(newer)! with { ReviewItemId = "shared" });
+
+        // An open item is never removed, even with no object left.
+        Seed(harness, objects, "in_open", T0.AddMinutes(5), T0.AddMinutes(6), "open", itemOpen: true);
+
+        harness.Events.Purge(T0.AddDays(1), keepAtMost: 100);
+        Assert.Equal(["newer"], harness.Rows("objects").Keys);
+        Assert.Equal(["open", "other", "shared"], harness.Rows("review_items").Keys.Order());
+
+        harness.Events.Purge(T0.AddDays(3), keepAtMost: 100);
+        Assert.Empty(harness.Rows("objects"));
+
+        // "other" held no object of a purged event, so it is not looked at: only the items of the removed objects are.
+        Assert.Equal(["open", "other"], harness.Rows("review_items").Keys.Order());
+    }
+
+    [Fact]
+    public void The_purge_never_touches_objects_of_surviving_events()
+    {
+        using var harness = new LogsHarness();
+        var objects = new ObjectStore(harness.Database, harness.Time);
+        Seed(harness, objects, "gone", T0, T0.AddMinutes(1), "r_gone");
+
+        // An open event older than the age limit, an event inside the cap, an event a rule keeps, and our detector's object with no event.
+        Seed(harness, objects, "open", T0.AddMinutes(10), null, "r_open", itemOpen: true);
+        Seed(harness, objects, "recent", T0.AddDays(30), T0.AddDays(30).AddMinutes(1), "r_recent");
+        Seed(harness, objects, "kept", T0.AddMinutes(20), T0.AddMinutes(21), "r_kept");
+        objects.Upsert(new ReviewItemRow("r_detector", "gate", T0.AddMinutes(40), T0.AddMinutes(41), ObjectStore.Detection));
+        objects.Upsert(new ObjectRow("detector", "gate", "server_analytics", "person", null, T0.AddMinutes(40), T0.AddMinutes(41), ObjectStore.EndedByEvent, 0.9, "t1", null, "r_detector", T0.AddMinutes(41)));
+
+        Dictionary<string, string> objectsBefore = harness.Rows("objects");
+        Dictionary<string, string> itemsBefore = harness.Rows("review_items");
+
+        int removed = harness.Events.Purge(T0.AddDays(1), keepAtMost: 3, [new KeptEvents("gate", ProfileMSource, "person", T0.AddMinutes(21))]);
+
+        Assert.Equal(1, removed);
+        objectsBefore.Remove("gone");
+        itemsBefore.Remove("r_gone");
+        Assert.Equal(objectsBefore, harness.Rows("objects"));
+        Assert.Equal(itemsBefore, harness.Rows("review_items"));
+    }
+
+    [Fact]
+    public void The_purge_reads_only_the_objects_of_the_events_it_removes()
+    {
+        using var harness = new LogsHarness();
+        var objects = new ObjectStore(harness.Database, harness.Time);
+
+        // RETURNING needs SQLite 3.35 or later.
+        using (Microsoft.Data.Sqlite.SqliteConnection connection = harness.Database.Connect())
+        using (Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand())
+        {
+            command.CommandText = "SELECT sqlite_version();";
+            Assert.True(Version.Parse((string)command.ExecuteScalar()!) >= new Version(3, 35));
+        }
+
+        harness.Database.Write((connection, transaction) =>
+        {
+            using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                INSERT INTO objects (id, camera_id, source, label, start_ms, event_id, review_item_id, updated_ms)
+                VALUES ($id, 'yard', 'onvif_profile_m', 'person', 0, $event, $item, 0);
+                """;
+            Microsoft.Data.Sqlite.SqliteParameter id = command.Parameters.Add("$id", Microsoft.Data.Sqlite.SqliteType.Text);
+            Microsoft.Data.Sqlite.SqliteParameter eventId = command.Parameters.Add("$event", Microsoft.Data.Sqlite.SqliteType.Text);
+            Microsoft.Data.Sqlite.SqliteParameter item = command.Parameters.Add("$item", Microsoft.Data.Sqlite.SqliteType.Text);
+            command.Prepare();
+            for (int n = 0; n < 100_000; n++)
+            {
+                id.Value = $"seeded{n:D6}";
+                eventId.Value = $"x{n:D6}";
+                item.Value = $"ri{n / 10:D5}";
+                command.ExecuteNonQuery();
+            }
+
+            return 0;
+        });
+
+        for (int n = 0; n < 10; n++)
+        {
+            Seed(harness, objects, $"o{n}", T0.AddMinutes(n), T0.AddMinutes(n).AddSeconds(30), $"r{n}");
+        }
+
+        Assert.Equal(10, harness.Events.Purge(T0.AddDays(1), keepAtMost: 100));
+        using (Microsoft.Data.Sqlite.SqliteConnection connection = harness.Database.Connect())
+        using (Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand())
+        {
+            command.CommandText = "SELECT COUNT(*) FROM objects;";
+            Assert.Equal(100_000L, (long)command.ExecuteScalar()!);
+        }
+
+        Assert.Empty(harness.Rows("review_items"));
+
+        // Each object delete reads the rows of its ids through objects_by_event, never the table; the item check, through objects_by_review_item.
+        List<string> objectPlan = Plan(harness, EventStore.ObjectsDelete(10), "$e", 10);
+        Assert.Contains(objectPlan, step => step.Contains("SEARCH objects USING INDEX objects_by_event", StringComparison.Ordinal));
+        Assert.DoesNotContain(objectPlan, step => step.StartsWith("SCAN", StringComparison.Ordinal));
+        List<string> itemPlan = Plan(harness, EventStore.ItemsDelete(10), "$i", 10);
+        Assert.Contains(itemPlan, step => step.Contains("objects_by_review_item", StringComparison.Ordinal));
+        Assert.DoesNotContain(itemPlan, step => step.StartsWith("SCAN", StringComparison.Ordinal));
+    }
 }

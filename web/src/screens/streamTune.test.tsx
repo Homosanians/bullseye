@@ -584,3 +584,48 @@ test('a change that went through and could not be read back says so and keeps wh
   expect(bitrate).toHaveValue(2000);
   expect(mainApply()).toBeDisabled();
 });
+
+test('the camera is read once for ten minutes, and Refresh reads it again', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    const { client, calls } = setUp();
+    const [device] = await client.listDevices();
+    if (!device) throw new Error('The mock has no device');
+    const encoderReads = () =>
+      calls.filter((call) => call.method === 'GET' && call.path.includes('/encoder')).length;
+    const panel = () => (
+      <ApiContext value={client}>
+        <StreamTunePanel owner={{ device: device.id }} roles={['main', 'sub']} />
+      </ApiContext>
+    );
+
+    const first = render(panel());
+    expect(await screen.findByRole('combobox', { name: 'Sub stream codec' })).toBeInTheDocument();
+    expect(encoderReads()).toBe(2);
+    expect(screen.getByText(/^Read from the camera at /)).toBeInTheDocument();
+    first.unmount();
+
+    // Opened again within ten minutes: the reading is kept, the camera is not asked.
+    vi.setSystemTime(Date.now() + 9 * 60_000);
+    const second = render(panel());
+    expect(screen.getByRole('combobox', { name: 'Main stream codec' })).toBeInTheDocument();
+    expect(encoderReads()).toBe(2);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByRole('combobox', { name: 'Sub stream codec' })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(encoderReads()).toBe(4);
+    });
+    second.unmount();
+
+    // Past ten minutes the camera is read again.
+    vi.setSystemTime(Date.now() + 11 * 60_000);
+    render(panel());
+    expect(await screen.findByRole('combobox', { name: 'Sub stream codec' })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(encoderReads()).toBe(6);
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+});

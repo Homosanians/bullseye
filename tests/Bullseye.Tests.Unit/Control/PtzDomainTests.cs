@@ -349,36 +349,6 @@ public class PtzDomainTests
     }
 
     [Fact]
-    public void A_diagonal_pulse_splits_into_a_pan_leg_then_a_tilt_leg_that_go_as_far_on_each_axis()
-    {
-        var pulse = new PtzPulse(0.3, -0.4, TimeSpan.FromMilliseconds(1000));
-
-        IReadOnlyList<PtzPulse> legs = PtzGeometry.OneAxisAtATime(pulse, TimeSpan.FromMilliseconds(100));
-
-        Assert.Equal(2, legs.Count);
-        Assert.Equal(0.5, legs[0].Pan, 6);
-        Assert.Equal(0, legs[0].Tilt);
-        Assert.Equal(600, legs[0].Length.TotalMilliseconds, 1);
-        Assert.Equal(0, legs[1].Pan);
-        Assert.Equal(-0.5, legs[1].Tilt, 6);
-        Assert.Equal(800, legs[1].Length.TotalMilliseconds, 1);
-    }
-
-    [Fact]
-    public void A_pulse_split_drops_a_leg_under_its_share_and_lengthens_a_short_one_to_the_shortest_move()
-    {
-        // Tilt is a tenth of the speed: left out. A short pulse's pan leg is lengthened to the shortest move.
-        IReadOnlyList<PtzPulse> nearlyLevel = PtzGeometry.OneAxisAtATime(new PtzPulse(0.497, 0.05, TimeSpan.FromMilliseconds(1000)), TimeSpan.FromMilliseconds(100));
-        IReadOnlyList<PtzPulse> brief = PtzGeometry.OneAxisAtATime(new PtzPulse(0.1, 0.49, TimeSpan.FromMilliseconds(300)), TimeSpan.FromMilliseconds(100));
-
-        PtzPulse only = Assert.Single(nearlyLevel);
-        Assert.Equal(0, only.Tilt);
-        Assert.True(only.Pan > 0);
-        Assert.Equal(TimeSpan.FromMilliseconds(100), brief[0].Length);
-        Assert.Equal(0, brief[1].Pan);
-    }
-
-    [Fact]
     public void A_camera_that_says_it_has_a_home_and_does_not_go_there_has_none_and_falls_back_to_a_stored_position()
     {
         PtzCapabilities result = PtzSelfTestDecision.Decide(Everything() with { HomeReached = false }, Now);
