@@ -51,10 +51,12 @@ public sealed class AudioFragmentWriter
     /// cares whether it is shared or per track, or has gaps).
     /// </param>
     /// <param name="origin">
-    /// The time that tfdt 0 stands for: inside a segment, the time of its first video unit. The default, the
-    /// epoch, makes tfdt the time on the unified clock itself.
+    /// The time that tfdt 0 stands for, required so the audio track can never drift off the video's clock unseen.
+    /// Inside a segment it is the time of the segment's first video unit, which is where
+    /// <see cref="FragmentedMp4Writer"/> counts the video's tfdt from. For the live audio socket (track 1 alone) it is
+    /// the session's own origin, the time the player's timeline starts at. Units before it are refused.
     /// </param>
-    public AudioFragmentWriter(AudioTrackConfiguration configuration, uint trackId, Func<uint> nextSequence, MediaTime origin = default)
+    public AudioFragmentWriter(AudioTrackConfiguration configuration, uint trackId, Func<uint> nextSequence, MediaTime origin)
     {
         ArgumentNullException.ThrowIfNull(configuration);
         ArgumentNullException.ThrowIfNull(nextSequence);

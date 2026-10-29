@@ -1,10 +1,74 @@
+using System.Runtime.InteropServices;
+using Bullseye.Media.Audio;
 using Bullseye.Media.Domain;
 using Bullseye.Media.Mp4;
+using Bullseye.Tests.Unit.Audio;
 
 namespace Bullseye.Tests.Unit.Mp4;
 
 public class AudioFragmentWriterTests
 {
+    /// <summary>
+    /// Pins the big-endian bit order of stored G.726 against a decoder that is not ours: Task 3's 1 kHz tone, in
+    /// RFC 3551 packing as a camera sends it, goes through the writer, and ffmpeg's decoder must give the tone back
+    /// at the source's level. The wrong packing also decodes without an error, but some 3 dB low (Task 1, V6).
+    /// </summary>
+    [MediaToolsFact]
+    public void Ffmpeg_decodes_a_g726_track_to_the_same_tone()
+    {
+        const double SourceAmplitude = 32767 / 8.0;
+        string directory = Directory.CreateTempSubdirectory("bullseye-g726-").FullName;
+        try
+        {
+            AudioTrackConfiguration audio = AudioSamples.Configuration("G726-32");
+            var origin = new MediaTime(AudioSamples.Start);
+            byte[] packed = File.ReadAllBytes(AudioRig.Fixture("tone-1khz-32.g726"));
+            // 20 ms frames: 160 code words of 4 bits, 80 bytes each.
+            List<AudioUnit> units = [.. packed.Chunk(80).Select((frame, i) => new AudioUnit(new MediaTime(origin.Ticks + (i * 1800L)), 160, frame))];
+            uint sequence = 0;
+            var writer = new AudioFragmentWriter(audio, 1, () => ++sequence, origin);
+            string file = Path.Combine(directory, "g726.mp4");
+            using (FileStream output = File.Create(file))
+            {
+                output.Write(MuxedInitSegment.AudioOnly(audio));
+                foreach (AudioUnit[] fragment in units.Chunk(25))
+                {
+                    output.Write(writer.WriteFragment(fragment).Span);
+                }
+            }
+
+            string raw = Path.Combine(directory, "decoded.s16");
+            (int exitCode, _, string errors) = MediaTools.Run("ffmpeg", "-v", "error", "-i", file, "-f", "s16le", "-ac", "1", "-ar", "8000", "-y", raw);
+            Assert.True(exitCode == 0 && errors.Length == 0, errors);
+            short[] pcm = MemoryMarshal.Cast<byte, short>(File.ReadAllBytes(raw)).ToArray();
+            Assert.Equal(8000, pcm.Length);
+
+            // Past the decoder's first 100 ms, whole cycles of the tone.
+            ReadOnlySpan<short> steady = pcm.AsSpan(800, 7200);
+            double level = 10 * Math.Log10(Goertzel.Power(steady, 8000, 1000) / (SourceAmplitude * SourceAmplitude / 2));
+            Assert.True(Math.Abs(level) < 1, $"The tone is {level:F2} dB from the source's level.");
+            Assert.True(AudioRig.SignalToNoise(steady, 8000, 1000) > 25, "The decoded tone is buried in noise.");
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void An_audio_fragment_without_a_data_offset_is_refused_by_the_reader()
+    {
+        AudioTrackConfiguration audio = AudioSamples.Configuration("PCMA");
+        var origin = new MediaTime(AudioSamples.Start);
+        byte[] fragment = new AudioFragmentWriter(audio, 1, () => 1, origin).WriteFragment(AudioSamples.Units(audio, origin.Ticks, 2)).ToArray();
+        int trun = fragment.AsSpan().IndexOf("trun"u8);
+        fragment[trun + 7] &= 0xFE; // clear data-offset-present
+
+        IEnumerable<AudioUnit> units = AudioFragmentReader.Read(new MemoryStream([.. MuxedInitSegment.AudioOnly(audio), .. fragment]), origin).Units;
+
+        Assert.Throws<InvalidDataException>(() => units.ToList());
+    }
+
     [Fact]
     public void An_audio_fragment_has_one_traf_with_default_base_is_moof_and_its_own_tfdt()
     {
@@ -151,14 +215,14 @@ public class AudioFragmentWriterTests
     public void G726_code_words_are_stored_in_big_endian_bit_order(string codec, string rfc3551, string stored)
     {
         AudioTrackConfiguration audio = AudioSamples.Configuration(codec);
-        var writer = new AudioFragmentWriter(audio, 1, () => 1);
+        var writer = new AudioFragmentWriter(audio, 1, () => 1, new MediaTime(AudioSamples.Start));
         byte[] data = Convert.FromHexString(rfc3551);
         int samples = data.Length * 8 / AudioSamples.G726Bits(codec);
 
         byte[] fragment = writer.WriteFragment([new AudioUnit(new MediaTime(AudioSamples.Start), samples, data)]).ToArray();
 
         Assert.Equal(stored, Convert.ToHexString(Mp4Box.Parse(fragment)[1].Body));
-        AudioUnit back = Assert.Single(AudioFragmentReader.Read(new MemoryStream([.. MuxedInitSegment.AudioOnly(audio), .. fragment])).Units);
+        AudioUnit back = Assert.Single(AudioFragmentReader.Read(new MemoryStream([.. MuxedInitSegment.AudioOnly(audio), .. fragment]), new MediaTime(AudioSamples.Start)).Units);
         Assert.Equal(rfc3551, Convert.ToHexString(back.Data.Span));
     }
 }

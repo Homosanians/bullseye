@@ -30,16 +30,25 @@ public static class AudioFragmentReader
     /// <summary>The init's audio format (track 2, or track 1 of an audio-only file), then every unit of every whole audio fragment, on the unified timeline. Free boxes are skipped.</summary>
     /// <param name="stream">A seekable stream over the file, which may still be growing.</param>
     /// <param name="origin">
-    /// The time tfdt 0 stands for, as the writer was given it: inside a segment, the time of its first video unit.
+    /// The time tfdt 0 stands for, the same value the <see cref="AudioFragmentWriter"/> was given: inside a segment,
+    /// the time of its first video unit (the segment's start); for an audio-only file, the session's origin. The
+    /// file does not record it, so a wrong origin shifts every unit by the same amount.
     /// </param>
     /// <returns>
     /// The format, read now; and the units, read as they are enumerated. A unit's time is the origin plus its
-    /// place in the track, rounded to the nearest 90 kHz tick. The first unit of a fragment that does not start
-    /// where the one before it ended has <see cref="AudioUnit.TimelineBroke"/> set. G.726 comes back in RFC 3551
-    /// packing, as ingest made it.
+    /// place in the track, rounded to the nearest 90 kHz tick. G.726 comes back in RFC 3551 packing, as ingest
+    /// made it.
+    /// <para>
+    /// <see cref="AudioUnit.TimelineBroke"/> is set on the first unit of a fragment that does not start where the
+    /// one before it ended. It is not recovered when the writer's break landed exactly at a fragment boundary with
+    /// no jump in time: nothing in the file tells that from a plain continuation.
+    /// </para>
     /// </returns>
-    /// <exception cref="InvalidDataException">The file has no whole moov, or the moov has no audio track this reader knows.</exception>
-    public static (AudioFormat Format, IEnumerable<AudioUnit> Units) Read(Stream stream, MediaTime origin = default)
+    /// <exception cref="InvalidDataException">
+    /// The file has no whole moov, the moov has no audio track this reader knows, or an audio fragment has a layout
+    /// this project never writes (an explicit base data offset, or a trun without a data offset).
+    /// </exception>
+    public static (AudioFormat Format, IEnumerable<AudioUnit> Units) Read(Stream stream, MediaTime origin)
     {
         ArgumentNullException.ThrowIfNull(stream);
         TopLevelBox moovBox = TopLevelBoxes.Walk(stream).FirstOrDefault(box => box.Type == TopLevelBoxes.Moov);
@@ -131,9 +140,14 @@ public static class AudioFragmentReader
                         break;
                     case "trun":
                         uint count = reader.U32();
-                        // Offsets count from the moof's first byte (default-base-is-moof); without one, the data
-                        // starts right after the mdat's header.
-                        long at = (flags & DataOffsetPresent) != 0 ? (int)reader.U32() : moof.Length + 8;
+                        // Offsets count from the moof's first byte (default-base-is-moof). Without one, where the
+                        // data starts depends on trafs and runs before it; this project always writes one.
+                        if ((flags & DataOffsetPresent) == 0)
+                        {
+                            throw new InvalidDataException("An audio trun without a data offset is not one this project writes.");
+                        }
+
+                        long at = (int)reader.U32();
                         reader.SkipIf(flags & FirstSampleFlagsPresent, 4);
                         for (uint i = 0; i < count; i++)
                         {

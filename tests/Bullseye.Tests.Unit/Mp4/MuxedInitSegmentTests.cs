@@ -25,7 +25,7 @@ public class MuxedInitSegmentTests
         Assert.Contains("05021408", Convert.ToHexString(entry.Child("esds", skip: 28).Body), StringComparison.Ordinal);
         Assert.Equal("mp4a.40.2", audio.CodecString);
 
-        (AudioFormat format, _) = AudioFragmentReader.Read(new MemoryStream(init));
+        (AudioFormat format, _) = AudioFragmentReader.Read(new MemoryStream(init), new MediaTime(AudioSamples.Start));
         Assert.Equal(("AAC", 16_000, 1), (format.Codec, format.SampleRate, format.Channels));
         Assert.Equal("1408", Convert.ToHexString(format.Configuration.Span));
     }
@@ -81,7 +81,7 @@ public class MuxedInitSegmentTests
         Assert.Equal(1u, trak.Child("tkhd").U32(12));
         Assert.Equal(2u, boxes[1].Child("mvhd").U32(96));
         Assert.Equal(1u, boxes[1].Descendant("mvex", "trex").U32(4));
-        (AudioFormat format, _) = AudioFragmentReader.Read(new MemoryStream(init));
+        (AudioFormat format, _) = AudioFragmentReader.Read(new MemoryStream(init), new MediaTime(AudioSamples.Start));
         Assert.Equal("OPUS", format.Codec);
     }
 
@@ -105,7 +105,7 @@ public class MuxedInitSegmentTests
         Assert.Equal(entryType, entry.Type);
         Assert.Equal(sampleSize, BinaryPrimitives.ReadUInt16BigEndian(entry.Body.AsSpan(18)));
         Assert.Equal(codecString, audio.CodecString);
-        (AudioFormat format, _) = AudioFragmentReader.Read(new MemoryStream(init));
+        (AudioFormat format, _) = AudioFragmentReader.Read(new MemoryStream(init), new MediaTime(AudioSamples.Start));
         Assert.Equal((audio.Format.Codec, audio.Format.SampleRate, audio.Format.Channels), (format.Codec, format.SampleRate, format.Channels));
         Assert.Equal(Convert.ToHexString(audio.Format.Configuration.Span), Convert.ToHexString(format.Configuration.Span));
     }
