@@ -245,13 +245,38 @@ test('a camera with the Absolute move mode shows its two measured shares, unset 
   expect(pan).toHaveValue(null);
   expect(pan).toHaveAttribute('placeholder', '0.25, built in');
   expect(tilt).toHaveAttribute('placeholder', '0.15, built in');
+  // Its words are behind the row's (i), not under the button.
   expect(
-    within(section).getByText(/Calibrate at the tilt you usually watch at/),
-  ).toBeInTheDocument();
+    within(section).getByRole('button', { name: 'More about Calibration' }),
+  ).toHaveAccessibleDescription(/Calibrate at the tilt you usually watch at/);
+  expect(
+    within(section).queryByText(/Calibrate at the tilt you usually watch at/, {
+      ignore: '[role="tooltip"]',
+    }),
+  ).toBeNull();
 
   // The calibration runs on the camera's large picture in Live, started by the address.
   await user.click(within(section).getByRole('button', { name: 'Calibrate click to move…' }));
   expect(window.location.hash).toBe('#/live/yard?calibrate=ptz');
+});
+
+test('the shares and the calibration show only for the modes that aim with them, Auto and Absolute', async () => {
+  const { user, form } = await openCamera('Yard');
+  const section = await within(form).findByRole('region', { name: 'PTZ' });
+  expect(
+    within(section).getByRole('button', { name: 'Calibrate click to move…' }),
+  ).toBeInTheDocument();
+
+  await user.click(within(section).getByRole('radio', { name: 'Generic' }));
+  expect(within(section).queryByRole('button', { name: 'Calibrate click to move…' })).toBeNull();
+  expect(
+    within(section).queryByRole('spinbutton', { name: 'Picture width, share of pan' }),
+  ).toBeNull();
+
+  await user.click(within(section).getByRole('radio', { name: 'Absolute' }));
+  expect(
+    within(section).getByRole('button', { name: 'Calibrate click to move…' }),
+  ).toBeInTheDocument();
 });
 
 test('a camera without the Absolute move mode has no calibration, and the global PTZ card has no shares', async () => {

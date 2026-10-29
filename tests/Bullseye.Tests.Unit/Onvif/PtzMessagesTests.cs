@@ -193,6 +193,16 @@ public class PtzMessagesTests
         Assert.Contains("<Timeout>PT0.8S</Timeout>", request, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(400, 1)]
+    [InlineData(864, 1)]
+    [InlineData(1000, 1)]
+    [InlineData(1200, 2)]
+    [InlineData(5000, 5)]
+    public void The_timeout_a_camera_is_told_is_whole_seconds_rounded_up_and_at_least_one(int milliseconds, int seconds) =>
+        Assert.Equal(TimeSpan.FromSeconds(seconds), PtzMessages.CameraTimeout(TimeSpan.FromMilliseconds(milliseconds)));
+
     [Fact]
     public void A_continuous_move_with_the_nodes_spaces_names_them_and_signs_are_kept()
     {

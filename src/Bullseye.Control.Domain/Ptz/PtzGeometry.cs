@@ -76,8 +76,11 @@ public enum PtzStepKind
     Unsupported,
 }
 
-/// <summary>What a camera's node offers for moves by an amount, read from its spaces: the move modes it supports.</summary>
-public readonly record struct PtzStepSpaces(bool Fov, bool Relative, bool Continuous, bool Absolute)
+/// <summary>
+/// What a camera's node offers for moves by an amount, read from its spaces: the move modes it supports. <paramref name="Calibrated"/>: both of the camera's view
+/// shares (<c>ptz.view_pan_share</c>, <c>ptz.view_tilt_share</c>) are measured, so an absolute move aims by the camera's own figures, not the rough ones.
+/// </summary>
+public readonly record struct PtzStepSpaces(bool Fov, bool Relative, bool Continuous, bool Absolute, bool Calibrated = false)
 {
     /// <summary>The modes the camera supports, by their setting names (<c>generic</c>, <c>fov</c>, <c>absolute</c>): what the settings offer.</summary>
     public IReadOnlyList<string> Modes => [.. new[] { Continuous ? "generic" : null, Fov ? "fov" : null, Absolute ? "absolute" : null }.OfType<string>()];
@@ -90,15 +93,18 @@ public readonly record struct PtzStepSpaces(bool Fov, bool Relative, bool Contin
 public static class PtzStepChoice
 {
     /// <summary>
-    /// How to send a move by an amount in <paramref name="mode"/>. Auto takes the field-of-view space, else the generic relative move, else a pulse, else an
-    /// absolute move. A mode the camera does not have is <see cref="PtzStepKind.Unsupported"/>, never quietly another.
+    /// How to send a move by an amount in <paramref name="mode"/>. Auto takes the absolute move first on a calibrated camera that has one (a tested camera went
+    /// the wrong way by its relative move, and the calibration is what it was measured for); otherwise the field-of-view space, else the generic relative move,
+    /// else a pulse, else an absolute move. A camera with one share measured is not calibrated. A mode the camera does not have is
+    /// <see cref="PtzStepKind.Unsupported"/>, never quietly another.
     /// </summary>
     public static PtzStepKind Choose(Settings.PtzMoveMode mode, PtzStepSpaces spaces) => mode switch
     {
         Settings.PtzMoveMode.Generic => spaces.Continuous ? PtzStepKind.Pulse : PtzStepKind.Unsupported,
         Settings.PtzMoveMode.Fov => spaces.Fov ? PtzStepKind.Fov : PtzStepKind.Unsupported,
         Settings.PtzMoveMode.Absolute => spaces.Absolute ? PtzStepKind.Absolute : PtzStepKind.Unsupported,
-        _ => spaces.Fov ? PtzStepKind.Fov
+        _ => spaces.Calibrated && spaces.Absolute ? PtzStepKind.Absolute
+            : spaces.Fov ? PtzStepKind.Fov
             : spaces.Relative ? PtzStepKind.Relative
             : spaces.Continuous ? PtzStepKind.Pulse
             : spaces.Absolute ? PtzStepKind.Absolute

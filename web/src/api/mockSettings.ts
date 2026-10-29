@@ -511,7 +511,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['ptz.move_mode'] ?? null,
     unit: 'mode',
     description:
-      'Set per camera only, since it depends on the camera. How a click on the picture moves the camera: auto (the best the camera has), generic (a short velocity move), fov (a move by a share of the view) or absolute (to a computed position). The buttons do not use it: they move the camera from the press to the release. The foundation of autotracking.',
+      'Set per camera only, since it depends on the camera. How a click on the picture moves the camera: auto (the best the camera has; absolute once both view shares are measured by the calibration), generic (a short velocity move), fov (a move by a share of the view) or absolute (to a computed position). The buttons do not use it: they move the camera from the press to the release. The foundation of autotracking.',
     check: oneOf(['auto', 'generic', 'fov', 'absolute']),
   },
   {
@@ -520,7 +520,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['ptz.view_pan_share'] ?? null,
     unit: 'share',
     description:
-      'Set per camera only, by the click-to-move calibration. The share of the absolute pan range the widest picture spans, 0.01 to 1; unset is the built-in 0.25. Used by the absolute move mode only.',
+      'Set per camera only, by the click-to-move calibration. The share of the absolute pan range the widest picture spans, 0.01 to 1; unset is the built-in 0.25. The absolute move mode uses it, and auto uses the absolute move once both shares are measured.',
     optional: true,
     check: share,
   },
@@ -530,7 +530,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['ptz.view_tilt_share'] ?? null,
     unit: 'share',
     description:
-      'Set per camera only, by the click-to-move calibration. The share of the absolute tilt range the widest picture spans, 0.01 to 1; unset is the built-in 0.15. Used by the absolute move mode only.',
+      'Set per camera only, by the click-to-move calibration. The share of the absolute tilt range the widest picture spans, 0.01 to 1; unset is the built-in 0.15. The absolute move mode uses it, and auto uses the absolute move once both shares are measured.',
     optional: true,
     check: share,
   },
