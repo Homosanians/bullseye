@@ -165,6 +165,17 @@ test.beforeAll(async ({ browser }) => {
       });
     }, cameras.aac);
   }
+  // Recording the sound is off by default (`recording.audio`): on for this camera, for playback with
+  // sound. A segment takes it from the next one that opens with the camera's sound heard.
+  const recordSound = await page.evaluate(async (id) => {
+    const answer = await fetch(`api/v1/devices/${id}/settings`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ values: { 'recording.audio': true } }),
+    });
+    return answer.status;
+  }, cameras.aac);
+  expect(recordSound).toBe(200);
   test.info().annotations.push({
     type: 'aac camera',
     description: hevc ? `${HEVC_CAMERA} (H.265 and AAC)` : `${H264_CAMERA} set to AAC`,
@@ -265,15 +276,42 @@ test('playback with sound decodes the recorded sound while the recording plays',
   page,
 }) => {
   await signIn(page);
-  // The segment being written holds the last seconds: played from 20 s back.
-  await page.goto(`./#/live/${cameras.aac}?at=${String(Date.now() - 20_000)}`);
+  // The first segment of the main stream with sound recorded, once it holds a few seconds (one
+  // opens every segment length, 60 s by default, after the sound was set to be recorded).
+  let from = 0;
+  await expect
+    .poll(
+      async () => {
+        from = await page.evaluate(async (id) => {
+          const range = `from=${new Date(Date.now() - 600_000).toISOString()}&to=${new Date(Date.now() + 60_000).toISOString()}`;
+          const answer = await fetch(`api/v1/devices/${id}/segments?stream=main&${range}`);
+          const body = (await answer.json()) as { items?: { start: string; audio: unknown }[] };
+          const heard = body.items?.find((segment) => segment.audio !== null);
+          return heard ? Date.parse(heard.start) : 0;
+        }, cameras.aac);
+        return from > 0 && Date.now() - from > 8000;
+      },
+      { timeout: 120_000, message: 'a segment with the sound recorded holds a few seconds' },
+    )
+    .toBe(true);
+  // The grid plays every camera's recording: the one of this camera is told by its name.
+  const name = await page.evaluate(async (id) => {
+    const answer = await fetch('api/v1/devices');
+    const body = (await answer.json()) as { items?: { id: string; name: string }[] };
+    return body.items?.find((device) => device.id === id)?.name ?? '';
+  }, cameras.aac);
+  expect(name).not.toBe('');
+  // From a second into it, or 20 s back where it holds more: what plays on is recorded.
+  await page.goto(
+    `./#/live/${cameras.aac}?at=${String(Math.max(from + 1000, Date.now() - 20_000))}`,
+  );
   const bar = page.getByRole('toolbar', { name: /^Controls of / });
   const speaker = bar.getByRole('button', { name: 'Turn sound on' });
   await expect(speaker).toBeEnabled({ timeout: 30_000 });
   const recorded = () =>
-    page.evaluate(() => {
+    page.evaluate((label) => {
       const video = document.querySelector<HTMLVideoElement>(
-        'figure[data-mode] video[aria-label^="Recording of"]',
+        `figure[data-mode] video[aria-label=${JSON.stringify(label)}]`,
       );
       if (!video) return null;
       const counts = video as HTMLVideoElement & { webkitAudioDecodedByteCount?: number };
@@ -282,7 +320,7 @@ test('playback with sound decodes the recorded sound while the recording plays',
         muted: video.muted,
         audioBytes: counts.webkitAudioDecodedByteCount ?? 0,
       };
-    });
+    }, `Recording of ${name}`);
   // Muted playback decodes no sound.
   await expect.poll(async () => (await recorded())?.currentTime ?? 0).toBeGreaterThan(0);
   expect((await recorded())?.audioBytes).toBe(0);
