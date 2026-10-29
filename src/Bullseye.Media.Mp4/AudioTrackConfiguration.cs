@@ -83,6 +83,32 @@ public sealed record AudioTrackConfiguration(AudioFormat Format)
         w.End();
     }
 
+    /// <summary>
+    /// The AudioSpecificConfig of AAC-LC (object type 2) at a sample rate and channel count (1 to 7): two bytes for a rate
+    /// of the standard table, five with the rate written out (frequency index 15) for any other.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">A rate below 1 or above 2^24 - 1 Hz, or channels other than 1 to 7.</exception>
+    public static byte[] AacLowComplexity(int sampleRate, int channels)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(sampleRate, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(sampleRate, 0xFFFFFF);
+        ArgumentOutOfRangeException.ThrowIfLessThan(channels, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(channels, 7);
+        int index = Array.IndexOf(AacRates, sampleRate);
+        if (index >= 0)
+        {
+            // 5 bits object type, 4 bits frequency index, 4 bits channel configuration, 3 bits of GASpecificConfig (0).
+            int bits = (2 << 11) | (index << 7) | (channels << 3);
+            return [(byte)(bits >> 8), (byte)bits];
+        }
+
+        // 5 + 4 + 24 + 4 + 3 = 40 bits.
+        long wide = (2L << 35) | (0xFL << 31) | ((long)sampleRate << 7) | ((long)channels << 3);
+        return [(byte)(wide >> 32), (byte)(wide >> 24), (byte)(wide >> 16), (byte)(wide >> 8), (byte)wide];
+    }
+
+    private static readonly int[] AacRates = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
+
     /// <summary>An OpusHead (RFC 7845 section 5.1) with the given fields, as Task 2's ingest builds it.</summary>
     internal static byte[] OpusHead(int channels, ushort preSkip, short gain)
     {

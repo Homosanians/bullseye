@@ -250,6 +250,10 @@ public partial class MediaCoreContractShapeTests
           2 duration_ms int64
           3 size_bytes int64
           4 open bool
+          5 audio_codec string
+          6 audio_sample_rate int32
+          7 audio_channels int32
+          8 audio_expired_unix_ms optional int64
         message SegmentsReply
           1 segments repeated Segment
         message PreviewRequest

@@ -10,6 +10,9 @@ namespace Bullseye.Media.Storage;
 /// </summary>
 public readonly record struct AudioFragmentPlace(long Offset, int Size, int StartMs, int DurationMs);
 
+/// <summary>What a segment listing says of a segment's audio (D3): its format, and when it was expired (D18), if it was.</summary>
+public sealed record SegmentAudioSummary(AudioFormat Format, DateTimeOffset? ExpiredAt);
+
 /// <summary>
 /// The audio track a segment holds (D3): its format, each of its fragments, the spans filled with silence because the camera
 /// sent nothing there (D9), and when the audio was expired (Task 6b), if it was. A segment without audio has none.
