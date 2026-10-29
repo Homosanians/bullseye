@@ -188,6 +188,19 @@ public class AudioEncoderApiTests
     }
 
     [Fact]
+    public async Task A_camera_that_refuses_the_audio_output_calls_still_has_its_audio_read()
+    {
+        await using Rig rig = await HostAsync(SimulatedCamera.Cam1 with { RefusesAudioOutputs = true });
+
+        using HttpResponseMessage refreshed = await rig.Host.Client.PostAsync(Audio + "/refresh", null);
+        JsonElement after = await JsonAsync(refreshed);
+
+        Assert.Equal(HttpStatusCode.OK, refreshed.StatusCode);
+        Assert.True(after.GetProperty("hasInput").GetBoolean());
+        Assert.Equal("on", after.GetProperty("streams")[0].GetProperty("state").GetString());
+    }
+
+    [Fact]
     public async Task A_codec_the_media_core_cannot_read_is_not_recordable()
     {
         await using Rig rig = await HostAsync(SimulatedCamera.Cam1);

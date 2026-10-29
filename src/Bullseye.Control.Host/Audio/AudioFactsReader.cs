@@ -97,8 +97,8 @@ public sealed class AudioFactsReader(OnvifConnector connect, TimeProvider time, 
             }
 
             // What the camera has to play talk on (Phase 1e): a camera that does not know the calls says nothing, which is not "none".
-            int? outputs = await CountOrNullAsync(() => client.GetAudioOutputsAsync(media, linked.Token)).ConfigureAwait(false);
-            int? decoders = await CountOrNullAsync(() => client.GetAudioDecoderConfigurationsAsync(media, linked.Token)).ConfigureAwait(false);
+            int? outputs = await CountOrNullAsync(() => client.GetAudioOutputsAsync(media, linked.Token), cancellation).ConfigureAwait(false);
+            int? decoders = await CountOrNullAsync(() => client.GetAudioDecoderConfigurationsAsync(media, linked.Token), cancellation).ConfigureAwait(false);
             return new CameraAudioFacts(hasInput, streams, time.GetUtcNow()) { AudioOutputs = outputs, AudioDecoders = decoders };
         }
         catch (OnvifException error)
@@ -229,14 +229,22 @@ public sealed class AudioFactsReader(OnvifConnector connect, TimeProvider time, 
             : new StreamAudioFacts(role, AudioStates.On, current, offered.Encodings, true);
     }
 
-    /// <summary>How many items a read gave; null when the camera answered it with a fault or a reply this box cannot read (not a refused login, not an unreachable camera).</summary>
-    private static async Task<int?> CountOrNullAsync<T>(Func<Task<IReadOnlyList<T>>> read)
+    /// <summary>
+    /// How many items an optional read gave; null when it failed in any way short of the caller's own cancellation. The login and the
+    /// camera were proven by the calls before it, so a refusal or a time-out here says something of this call alone (a viewer account
+    /// may be refused it), and must not cost the audio facts read already.
+    /// </summary>
+    private static async Task<int?> CountOrNullAsync<T>(Func<Task<IReadOnlyList<T>>> read, CancellationToken cancellation)
     {
         try
         {
             return (await read().ConfigureAwait(false)).Count;
         }
-        catch (OnvifException error) when (!error.IsLoginRefused && error.Failure != OnvifFailure.Unreachable)
+        catch (OnvifException)
+        {
+            return null;
+        }
+        catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
         {
             return null;
         }

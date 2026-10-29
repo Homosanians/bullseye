@@ -150,6 +150,9 @@ public sealed record SimulatedCamera(
     /// <summary>How many audio outputs (speakers) the camera lists over ONVIF (<c>GetAudioOutputs</c>), each with a G.711 decoder configuration.</summary>
     public int AudioOutputs { get; init; }
 
+    /// <summary>True: GetAudioOutputs and GetAudioDecoderConfigurations answer a NotAuthorized fault, as a viewer account may be refused them.</summary>
+    public bool RefusesAudioOutputs { get; init; }
+
     /// <summary>
     /// The name of the talk variant this camera is (Phase 1e, talk): <c>talk</c> for the ONVIF backchannel, or the simulator name of a
     /// talk profile in the control host's <c>talk-profiles.json</c> (<c>dahua-talk</c>). Null for a camera that takes no voice.

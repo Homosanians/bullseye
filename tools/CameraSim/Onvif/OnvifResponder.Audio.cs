@@ -74,6 +74,11 @@ public sealed partial class OnvifResponder
         string prefix = media2 ? "tr2" : "trt";
 
         // The talk side (Phase 1e): the outputs a camera can play on, and a G.711 decoder for each.
+        if (name is "GetAudioOutputs" or "GetAudioDecoderConfigurations" && camera.RefusesAudioOutputs)
+        {
+            return Fault("ter:NotAuthorized", "Sender not authorized");
+        }
+
         if (name == "GetAudioOutputs")
         {
             return Ok("<trt:GetAudioOutputsResponse>"
