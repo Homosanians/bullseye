@@ -222,7 +222,8 @@ public class PtzApiTests
         await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
         RouteEndpoint[] routes = [.. rig.Host.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>().Where(endpoint => (endpoint.RoutePattern.RawText ?? string.Empty).Contains("/ptz/", StringComparison.Ordinal))];
 
-        Assert.Equal(14, routes.Length);
+        // Fourteen, and the four of the view calibration (start, step, point, end).
+        Assert.Equal(18, routes.Length);
         foreach (RouteEndpoint route in routes)
         {
             AccessAction action = route.Metadata.GetMetadata<Access.ActionMetadata>()!.Action;

@@ -24,6 +24,18 @@ public class SettingsValidatorTests
     }
 
     [Fact]
+    public void The_ptz_view_shares_are_taken_from_one_hundredth_to_one_on_a_camera_only()
+    {
+        Assert.Empty(SettingsValidator.Validate(new SettingsLayer { PtzViewPanShare = 0.01, PtzViewTiltShare = 1 }, SettingLayer.Camera));
+
+        Assert.Equal(
+            [SettingPaths.PtzViewPanShare, SettingPaths.PtzViewTiltShare],
+            SettingsValidator.Validate(new SettingsLayer { PtzViewPanShare = 0.009, PtzViewTiltShare = double.NaN }, SettingLayer.Camera).Select(problem => problem.Path));
+        Assert.Equal(SettingPaths.PtzViewPanShare, Assert.Single(SettingsValidator.Validate(new SettingsLayer { PtzViewPanShare = 1.01 }, SettingLayer.Camera)).Path);
+        Assert.Equal(SettingPaths.PtzViewTiltShare, Assert.Single(SettingsValidator.Validate(new SettingsLayer { PtzViewTiltShare = 0.2 }, SettingLayer.Global)).Path);
+    }
+
+    [Fact]
     public void A_global_layer_with_every_setting_at_a_limit_is_valid()
     {
         var layer = new SettingsLayer

@@ -112,6 +112,10 @@ import {
   type PtzPreset,
   type PtzPresets,
   type PtzSelfTest,
+  type PtzCalibrationAxis,
+  type PtzCalibrationPoint,
+  type PtzCalibrationStart,
+  type PtzCalibrationStep,
   AUDIO_ENCODINGS,
   type AudioEncoder,
   type AudioEncoderApplied,
@@ -529,6 +533,9 @@ export function toProblem(value: unknown, status: number): ProblemDetails {
   if (isString(body.heldBy)) problem.heldBy = body.heldBy;
   if (isNumber(body.retryAfterSeconds)) problem.retryAfterSeconds = body.retryAfterSeconds;
   if (typeof body.sameUser === 'boolean') problem.sameUser = body.sameUser;
+  if (isString(body.setting)) problem.setting = body.setting;
+  if (typeof body.turnOn === 'boolean') problem.turnOn = body.turnOn;
+  if (typeof body.moving === 'boolean') problem.moving = body.moving;
   if (
     Array.isArray(body.uses) &&
     body.uses.every((use) => isRecord(use) && isString(use.kind) && isString(use.description))
@@ -790,6 +797,27 @@ export function isPtzCapabilities(value: unknown): value is PtzCapabilities {
     (value.moveModes === undefined ||
       (Array.isArray(value.moveModes) && value.moveModes.every(isString)))
   );
+}
+
+const isPtzCalibrationAxis = (value: unknown): value is PtzCalibrationAxis =>
+  value === 'pan' || value === 'tilt';
+
+export function isPtzCalibrationStart(value: unknown): value is PtzCalibrationStart {
+  return (
+    isRecord(value) &&
+    isNumber(value.panShare) &&
+    isNumber(value.tiltShare) &&
+    isBoolean(value.panCalibrated) &&
+    isBoolean(value.tiltCalibrated)
+  );
+}
+
+export function isPtzCalibrationStep(value: unknown): value is PtzCalibrationStep {
+  return isRecord(value) && isPtzCalibrationAxis(value.axis);
+}
+
+export function isPtzCalibrationPoint(value: unknown): value is PtzCalibrationPoint {
+  return isRecord(value) && isPtzCalibrationAxis(value.axis) && isNumber(value.share);
 }
 
 export function isPtzSelfTest(value: unknown): value is PtzSelfTest {

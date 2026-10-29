@@ -25,7 +25,7 @@ import type { ScreenProps } from './areas';
 import { describeError } from './errors';
 import { focusIsFree } from './focusFree';
 import { rememberCamera } from './lastCamera';
-import { atIn, liveHref, openedIn } from './liveAddress';
+import { atIn, calibrateIn, liveHref, openedIn } from './liveAddress';
 import { usePermissions } from '../api/permissions';
 import { preparesMain, streamFor, useLiveSettings } from './liveQuality';
 import { LiveTile } from './LiveTile';
@@ -195,6 +195,8 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   // Without Playback the address's `?at=` is ignored: the view is live, with no scroller and no playback bar.
   const canPlay = usePermissions().has('playback');
   const pathAt = canPlay ? atIn(path) : null;
+  /** The address asks for the PTZ calibration of the camera it opens (`?calibrate=ptz`). */
+  const calibrating = opened !== null && calibrateIn(path);
   /**
    * The moment the view plays from, or null while it is live. It follows the address, and moves
    * a step ahead of it when this screen writes the address itself (the event comes after).
@@ -1535,6 +1537,8 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                             ? {
                                 focusHeading: pickedId !== device.id,
                                 recordedRef,
+                                // The camera's PTZ settings opened this view to calibrate click to move (live only).
+                                calibrate: calibrating && addressAt === null,
                                 // Zoomed in past 1.5× on auto: the main stream, the point of
                                 // zooming. A hand-over like the LQ/HQ button's, once; low keeps sub.
                                 onZoomedIn: () => {
