@@ -74,7 +74,7 @@ test('the filter column is a named region with a heading per group and counts', 
   expect(within(region).getByRole('checkbox', { name: 'Unreachable (1)' })).toBeInTheDocument();
   expect(within(region).getByRole('checkbox', { name: 'Dome 2K (2)' })).toBeInTheDocument();
   expect(within(region).getByRole('checkbox', { name: 'Never (2)' })).toBeInTheDocument();
-  expect(within(region).getByRole('checkbox', { name: '4K (10)' })).toBeInTheDocument();
+  expect(within(region).getByRole('checkbox', { name: '8MP (10)' })).toBeInTheDocument();
 });
 
 test('a filter narrows the table and is written to the address, without a history entry', async () => {

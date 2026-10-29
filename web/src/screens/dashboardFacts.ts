@@ -9,6 +9,7 @@ import {
   EMPTY_FILTERS,
   devicesHref,
   alertsByCamera,
+  largestFirst,
   resolutionClass,
   type DeviceFilters,
   type ResolutionClass,
@@ -92,17 +93,13 @@ export function stateHrefs(): Record<keyof CameraStates, string> {
   };
 }
 
-/** The classes the capacity line lists, smallest first (Devices lists them largest first). */
-export const CARD_CLASSES = ['SD', 'HD', '2K', '4K', '5K'] as const;
-export type CardClass = (typeof CARD_CLASSES)[number] & ResolutionClass;
-
 /**
- * How many cameras there are of each class, smallest first. HD, 2K, 4K and 5K are always
- * listed, as a capacity line reads; SD only when there is one. Cameras not measured yet are
- * counted apart (`unknown`), never put in a class. The classes are Devices' (deviceFilters.ts).
+ * How many cameras there are of each size the box has, in megapixels, smallest first (Devices
+ * lists them largest first). Cameras not measured yet are counted apart (`unknown`), never put
+ * in a class. The classes are Devices' (deviceFilters.ts).
  */
 export function resolutionCounts(devices: readonly Device[]): {
-  classes: { name: CardClass; count: number }[];
+  classes: { name: ResolutionClass; count: number }[];
   unknown: number;
 } {
   const counts = new Map<ResolutionClass, number>();
@@ -110,10 +107,10 @@ export function resolutionCounts(devices: readonly Device[]): {
     const name = resolutionClass(device);
     counts.set(name, (counts.get(name) ?? 0) + 1);
   }
-  const classes = CARD_CLASSES.filter((name) => name !== 'SD' || counts.has('SD')).map((name) => ({
-    name,
-    count: counts.get(name) ?? 0,
-  }));
+  const classes = [...counts.keys()]
+    .filter((name) => name !== 'unknown')
+    .sort((a, b) => largestFirst(b, a))
+    .map((name) => ({ name, count: counts.get(name) ?? 0 }));
   return { classes, unknown: counts.get('unknown') ?? 0 };
 }
 

@@ -22,7 +22,7 @@ import {
   stateHrefs,
   storageLine,
 } from './dashboardFacts';
-import { RESOLUTION_LABEL } from './devices/deviceFilters';
+import { resolutionLabel } from './devices/deviceFilters';
 import { STATUS_LABEL } from './format';
 import { coverageFailed, coverageServed } from './coverageServed';
 import styles from './screens.module.css';
@@ -315,7 +315,7 @@ export function SystemCards({
               </h3>
               <ul className={styles.cardChips} aria-labelledby={`${columnId}-resolution`}>
                 {resolutions.classes.map(({ name, count }) => (
-                  <li key={name} className={styles.cardChip} data-empty={count === 0 || undefined}>
+                  <li key={name} className={styles.cardChip}>
                     <span className={styles.cardChipName}>{name}</span>
                     <span aria-hidden="true">×{count}</span>
                     <span className="sr-only">: {count}</span>
@@ -323,7 +323,7 @@ export function SystemCards({
                 ))}
                 {resolutions.unknown > 0 && (
                   <li className={styles.cardChip}>
-                    <span className={styles.cardChipName}>{RESOLUTION_LABEL.unknown}</span>
+                    <span className={styles.cardChipName}>{resolutionLabel('unknown')}</span>
                     <span aria-hidden="true">×{resolutions.unknown}</span>
                     <span className="sr-only">: {resolutions.unknown}</span>
                   </li>

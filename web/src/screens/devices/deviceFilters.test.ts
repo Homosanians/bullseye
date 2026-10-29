@@ -72,7 +72,7 @@ test('every filter, the view, the sort and the open camera survive a trip throug
       status: ['online', 'unreachable'],
       model: ['Dome 2K', 'Odd, 50% + more'],
       mode: ['never'],
-      resolution: ['4K'],
+      resolution: ['8MP'],
       needsLogin: true,
       alerts: true,
     },
@@ -113,10 +113,11 @@ test('the address holds only what differs from the plain list, in a fixed order'
 
 test('values the app does not know are left out of what is read, not trusted', () => {
   const read = parseDevicesPath(
-    '?status=online&status=melted&mode=sometimes&view=wall&sort=colour&dir=up',
+    '?status=online&status=melted&mode=sometimes&resolution=4K&resolution=3MP&resolution=0MP&view=wall&sort=colour&dir=up',
   );
   expect(read.filters.status).toEqual(['online']);
   expect(read.filters.mode).toEqual([]);
+  expect(read.filters.resolution).toEqual(['3MP']);
   expect(read.view).toBe('list');
   expect(read.sort).toBeNull();
 });
@@ -137,7 +138,7 @@ test('values of one group widen the list, and groups narrow it', () => {
   expect(shown({ status: ['online', 'unreachable'] })).toEqual(['gate', 'yard', 'hall']);
   expect(shown({ status: ['online', 'unreachable'], model: ['Turret HD'] })).toEqual(['hall']);
   expect(shown({ mode: ['never'] })).toEqual(['hall']);
-  expect(shown({ resolution: ['4K', 'unknown'] })).toEqual(['gate', 'cellar']);
+  expect(shown({ resolution: ['8MP', 'unknown'] })).toEqual(['gate', 'cellar']);
 });
 
 test('"needs its login" keeps the cameras whose login cannot be opened', () => {
@@ -179,12 +180,20 @@ test('a checked value stays listed when nothing has it any more, so it can be un
   });
 });
 
-test('the resolution class comes from the main stream, and is unknown until measured', () => {
-  expect(resolutionClass(GATE)).toBe('4K');
-  expect(resolutionClass(YARD)).toBe('2K');
-  expect(resolutionClass(device('a', { streams: [stream('main', 1920, 1080)] }))).toBe('HD');
-  expect(resolutionClass(device('a', { streams: [stream('main', 640, 480)] }))).toBe('SD');
-  expect(resolutionClass(device('a', { streams: [stream('main', 5120, 2880)] }))).toBe('5K');
+test('the resolution class is the main stream in megapixels, and is unknown until measured', () => {
+  const size = (width: number, height: number) =>
+    resolutionClass(device('a', { streams: [stream('main', width, height)] }));
+  expect(resolutionClass(GATE)).toBe('8MP');
+  expect(resolutionClass(YARD)).toBe('4MP');
+  expect(size(1920, 1080)).toBe('2MP');
+  expect(size(2304, 1296)).toBe('3MP');
+  expect(size(2592, 1944)).toBe('5MP');
+  expect(size(4000, 3000)).toBe('12MP');
+  expect(size(1280, 720)).toBe('1MP');
+  // Under half a megapixel keeps one decimal, never 0MP.
+  expect(size(640, 480)).toBe('0.3MP');
+  expect(size(16, 16)).toBe('0.1MP');
+  expect(resolutionClass(device('a', { streams: [stream('main', 1920, null)] }))).toBe('unknown');
   expect(resolutionClass(CELLAR)).toBe('unknown');
   expect(resolutionClass(device('a', { streams: [] }))).toBe('unknown');
 });

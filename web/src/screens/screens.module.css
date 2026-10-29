@@ -1608,10 +1608,6 @@ a.cardStorage:hover {
   font-variant-numeric: tabular-nums;
 }
 
-.cardChip[data-empty] {
-  color: var(--color-text-tertiary-small);
-}
-
 .cardChipName {
   color: var(--color-text-primary);
   font-weight: var(--font-weight-bold);

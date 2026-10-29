@@ -16,18 +16,27 @@ import type { SortState } from '../../components/Table';
 import { areaHref } from '../areas';
 import { RECORDING_MODE_LABEL, statusLabel } from '../format';
 
-/** Picture size classes of a main stream, largest first; `unknown` until it was measured. */
-export const RESOLUTION_CLASSES = ['5K', '4K', '2K', 'HD', 'SD', 'unknown'] as const;
-export type ResolutionClass = (typeof RESOLUTION_CLASSES)[number];
+/**
+ * The picture size class of a main stream: its megapixels, as cameras are sold (`2MP`, `4MP`,
+ * `8MP`), or `unknown` until it was measured.
+ */
+export type ResolutionClass = `${number}MP` | 'unknown';
 
-export const RESOLUTION_LABEL: Record<ResolutionClass, string> = {
-  '5K': '5K',
-  '4K': '4K',
-  '2K': '2K',
-  HD: 'HD',
-  SD: 'SD',
-  unknown: 'Not measured',
-};
+const RESOLUTION_VALUE = /^(?:[1-9]\d*|0\.[1-9])MP$/;
+
+function isResolutionClass(value: string): value is ResolutionClass {
+  return value === 'unknown' || RESOLUTION_VALUE.test(value);
+}
+
+export function resolutionLabel(size: ResolutionClass): string {
+  return size === 'unknown' ? 'Not measured' : size;
+}
+
+/** Orders two classes largest first, `unknown` last. */
+export function largestFirst(a: ResolutionClass, b: ResolutionClass): number {
+  const megapixels = (size: ResolutionClass) => (size === 'unknown' ? -1 : parseFloat(size));
+  return megapixels(b) - megapixels(a);
+}
 
 export interface DeviceFilters {
   /** Looked for in the name, the model and the address. */
@@ -99,7 +108,7 @@ export function parseDevicesPath(path: string): DevicesAddress {
       // Models are the cameras' own words: any value is taken, and matches or not.
       model: params.getAll('model').filter((model) => model !== ''),
       mode: only(RECORDING_MODES, params.getAll('mode')),
-      resolution: only(RESOLUTION_CLASSES, params.getAll('resolution')),
+      resolution: params.getAll('resolution').filter(isResolutionClass),
       needsLogin: params.get('login') === 'needs',
       alerts: params.get('alerts') === 'with',
     },
@@ -139,16 +148,16 @@ export function devicesHref({ filters, view, sort, openId }: DevicesAddress): st
   return `${areaHref('devices')}${camera}${query === '' ? '' : `?${query}`}`;
 }
 
-/** The picture size class of the camera's main stream, from its height. */
+/**
+ * The picture size class of the camera's main stream: its megapixels, rounded (1920×1080 is
+ * 2MP, 2560×1440 is 4MP, 3840×2160 is 8MP). Under half a megapixel a whole number would read
+ * 0MP, so those keep one decimal (640×480 is 0.3MP).
+ */
 export function resolutionClass(device: Device): ResolutionClass {
-  const main = device.streams.find((stream) => stream.role === 'main');
-  const height = main?.height ?? null;
-  if (height === null || height <= 0) return 'unknown';
-  if (height >= 2880) return '5K';
-  if (height >= 2160) return '4K';
-  if (height >= 1440) return '2K';
-  if (height >= 720) return 'HD';
-  return 'SD';
+  const megapixels = pixels(device) / 1_000_000;
+  if (!(megapixels > 0)) return 'unknown';
+  if (megapixels >= 0.5) return `${Math.round(megapixels)}MP`;
+  return `${Math.max(0.1, Math.round(megapixels * 10) / 10)}MP`;
 }
 
 function matchesQuery(device: Device, query: string): boolean {
@@ -282,10 +291,10 @@ export function facets(
     ),
     resolution: group(
       'resolution',
-      present(RESOLUTION_CLASSES, filters.resolution, resolutionClass),
+      [...new Set([...devices.map(resolutionClass), ...filters.resolution])].sort(largestFirst),
       filters.resolution,
       resolutionClass,
-      (value) => RESOLUTION_LABEL[value],
+      resolutionLabel,
     ),
     needsLogin: {
       count: loginKept.filter((device) => needsLogin.has(device.id)).length,
