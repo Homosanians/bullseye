@@ -50,6 +50,7 @@ public class SettingsComparisonTests
         [SettingPaths.LiveFit] = s => s with { LiveFit = PictureFit.Cover },
         [SettingPaths.PtzReturnHomeAfter] = s => s with { PtzReturnHomeAfter = TimeSpan.FromSeconds(42) },
         [SettingPaths.AutoAac] = s => s with { AutoAac = true },
+        [SettingPaths.Audio] = s => s with { Audio = !s.Audio },
         [SettingPaths.PtzSwapAxes] = s => s with { PtzSwapAxes = true },
         [SettingPaths.PtzInvertPan] = s => s with { PtzInvertPan = true },
         [SettingPaths.PtzInvertTilt] = s => s with { PtzInvertTilt = true },
@@ -89,7 +90,7 @@ public class SettingsComparisonTests
     [Fact]
     public void Every_setting_is_classified()
     {
-        IEnumerable<string> classified = LiveEdits.Keys.Append(SettingPaths.Streams).Append(SettingPaths.Audio);
+        IEnumerable<string> classified = LiveEdits.Keys.Append(SettingPaths.Streams);
         IEnumerable<string> all = SettingCatalog.All.Select(info => info.Path);
 
         Assert.Equal(all.Order(StringComparer.Ordinal), classified.Order(StringComparer.Ordinal));
@@ -166,15 +167,17 @@ public class SettingsComparisonTests
     [InlineData(RecordedStreams.Both, new[] { StreamRole.Main, StreamRole.Sub })]
     [InlineData(RecordedStreams.Main, new[] { StreamRole.Main })]
     [InlineData(RecordedStreams.Sub, new[] { StreamRole.Sub })]
-    public void An_audio_change_restarts_the_recorded_streams(RecordedStreams streams, StreamRole[] restarted)
+    public void An_audio_change_restarts_no_stream_and_takes_effect_at_the_next_segment(RecordedStreams streams, StreamRole[] recorded)
     {
+        // D3: the recorder reads recording.audio when its next segment opens; every session already receives the audio.
         EffectiveSettings before = Base with { Streams = streams, Audio = false };
 
         SettingChange change = Assert.Single(SettingsComparison.Compare(before, before with { Audio = true }));
 
         Assert.Equal(SettingPaths.Audio, change.Path);
-        Assert.Equal(ChangeImpact.RestartsSession, change.Impact);
-        Assert.Equal(restarted, change.RestartStreams);
+        Assert.Equal(ChangeImpact.Live, change.Impact);
+        Assert.Empty(change.RestartStreams);
+        Assert.NotEmpty(recorded);
     }
 
     [Fact]
@@ -188,7 +191,7 @@ public class SettingsComparisonTests
         Assert.Equal(
             [SettingPaths.PreRoll, SettingPaths.Audio, SettingPaths.Streams],
             changes.Select(change => change.Path).Order(StringComparer.Ordinal));
-        Assert.Equal([StreamRole.Main, StreamRole.Sub], SettingsComparison.StreamsToRestart(changes));
+        Assert.Equal([StreamRole.Sub], SettingsComparison.StreamsToRestart(changes));
     }
 
     [Fact]

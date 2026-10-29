@@ -78,10 +78,10 @@ public static class DesiredConfigurationBuilder
             bool records = own.Mode != RecordingMode.Never;
             var camera = new Wire.CameraSettings { Id = stored.Camera.Id, UserName = login.StreamUserName, Password = login.StreamPassword, Retention = Retention(own) };
             (ulong mainGeneration, ulong subGeneration) = generations is not null && generations.TryGetValue(stored.Camera.Id, out (ulong Main, ulong Sub) found) ? found : (0UL, 0UL);
-            camera.Streams.Add(Stream(Wire.StreamRole.Main, login.MainAddress, own.MainSilenceTimeout, records && own.Streams.Includes(StreamRole.Main), mainGeneration, own.Timestamps));
+            camera.Streams.Add(Stream(Wire.StreamRole.Main, login.MainAddress, own.MainSilenceTimeout, records && own.Streams.Includes(StreamRole.Main), mainGeneration, own.Timestamps, own.Audio));
             if (login.SubAddress is { } sub)
             {
-                camera.Streams.Add(Stream(Wire.StreamRole.Sub, sub, own.SubSilenceTimeout, records && own.Streams.Includes(StreamRole.Sub), subGeneration, own.Timestamps));
+                camera.Streams.Add(Stream(Wire.StreamRole.Sub, sub, own.SubSilenceTimeout, records && own.Streams.Includes(StreamRole.Sub), subGeneration, own.Timestamps, own.Audio));
             }
 
             desired.Cameras.Add(camera);
@@ -135,7 +135,7 @@ public static class DesiredConfigurationBuilder
         return Build(version, stored, new StoredSettings(global, cameraLayers, [], new Dictionary<string, long>()));
     }
 
-    private static Wire.StreamSettings Stream(Wire.StreamRole role, Uri address, TimeSpan silence, bool recorded, ulong generation, CameraTimestamps timestamps)
+    private static Wire.StreamSettings Stream(Wire.StreamRole role, Uri address, TimeSpan silence, bool recorded, ulong generation, CameraTimestamps timestamps, bool audio)
     {
         var stream = new Wire.StreamSettings { Role = role, Address = address.OriginalString, SilenceSeconds = (int)Math.Round(silence.TotalSeconds), Recorded = recorded };
         if (generation > 0)
@@ -143,6 +143,10 @@ public static class DesiredConfigurationBuilder
             // Zero is "absent": a camera never tuned sends what it always sent.
             stream.RestartGeneration = generation;
         }
+
+        // recording.audio, resolved for the camera; only a recorded stream writes audio. Off is "absent", as before (D3).
+        // G.726 is recorded as the camera sends it (ms\0E), so D4's fallback never turns it off here.
+        stream.RecordAudio = recorded && audio;
 
         // Auto is "absent" too: a camera that keeps the default sends what it always sent.
         if (timestamps != CameraTimestamps.Auto)

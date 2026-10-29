@@ -333,6 +333,7 @@ public sealed class MediaCore : IAsyncDisposable
                 AudioCodec = audio.Codec,
                 AudioSampleRate = audio.Format?.SampleRate ?? 0,
                 AudioChannels = audio.Format?.Channels ?? 0,
+                AudioFramesDropped = stream.Feed.AudioFramesDropped + stream.Recorder.AudioCounters.FramesDropped,
             };
         }),
     ];
@@ -427,6 +428,11 @@ public sealed class MediaCore : IAsyncDisposable
             }),
             unit: "{frame}",
             description: "Frames a stream dropped before they reached its recorder, by cause: disk_too_slow (the write queues were full), budget_too_small (a frame larger than the budget can hold), writer_stopped.");
+        _meter.CreateObservableCounter(
+            "bullseye.recorder.audio.dropped",
+            () => Streams.Select(stream => new Measurement<long>(stream.Feed.AudioFramesDropped + stream.Recorder.AudioCounters.FramesDropped, Tags(stream.CameraId, stream.Role))),
+            unit: "{frame}",
+            description: "Audio frames a recorded stream received and wrote to no file (D5): refused by the write queues, which give audio up before any video, dropped with a dropped group of pictures, or refused by the audio writer. The holes they leave in written video are filled with silence.");
     }
 
     /// <summary>
@@ -1362,6 +1368,13 @@ public sealed class MediaCore : IAsyncDisposable
                 ? "its silence timeout changed and it is recorded from the next keyframe"
                 : "its silence timeout changed and it is no longer recorded, and its segment is completed",
         };
+        if (running.RecordAudio != wanted.RecordAudio)
+        {
+            // Read when the next segment opens: no new session.
+            string audio = wanted.RecordAudio ? "its audio is recorded from the next segment" : "its audio is no longer recorded from the next segment";
+            change = change is null ? audio : change + ", and " + audio;
+        }
+
         if (running.Timestamps == wanted.Timestamps)
         {
             return change;

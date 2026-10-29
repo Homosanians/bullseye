@@ -22,7 +22,8 @@ namespace Bullseye.Control.Host.Cases;
 /// <para>
 /// A segment whose init differs from the first (the camera's resolution or codec changed) ends the file there; the segments
 /// from it on are given back, for another file. A fragment whose mdat is not whole (the end of a segment still being written) is
-/// left out. Only the video track is written: the other tracks of an init (audio) are left out until the audio phase, and the result says how many.
+/// left out. Only the video track is written: the other tracks of an init (a segment's audio) are left out, their fragments
+/// passed over, and the result says how many tracks were left out.
 /// </para>
 /// </summary>
 public static class ClipMp4Writer
@@ -228,6 +229,17 @@ public static class ClipMp4Writer
                 if (await ReadHeaderAsync(body, header, cancellation).ConfigureAwait(false) is not { } mdat || mdat.Type != Mdat || mdat.PayloadSize is not { } mdatSize || mdatSize > MaxMdatBytes)
                 {
                     return Outcome.More;
+                }
+
+                if (Fragment.TrackOf(moof) is { } other && other != _track.Id)
+                {
+                    // Another track's fragment (a segment's audio, D3): it is not written, and the video goes on after it.
+                    if (!await TrySkipAsync(body, mdatSize, cancellation).ConfigureAwait(false))
+                    {
+                        return Outcome.More;
+                    }
+
+                    continue;
                 }
 
                 if (!Fragment.TryParse(moof, _track, out Fragment fragment)
@@ -860,6 +872,20 @@ public static class ClipMp4Writer
         /// Reads the one traf's tfhd, tfdt and one trun. False for a moof this writer does not know how to carry: more than one
         /// traf or trun, another track, or a base data offset of its own (the recorder's count from the moof).
         /// </summary>
+        /// <summary>The track of a moof's one traf (its tfhd's track id); null for a moof with no traf, several, or no tfhd.</summary>
+        public static uint? TrackOf(byte[] moof)
+        {
+            ReadOnlySpan<byte> data = moof;
+            if (Children(data, 8, data.Length).FindAll(child => child.Type == FourCc("traf")) is not [var traf])
+            {
+                return null;
+            }
+
+            return Children(data, traf.Start + traf.HeaderSize, traf.Start + traf.Length).Find(child => child.Type == FourCc("tfhd")) is { Length: >= 16 } tfhd
+                ? BinaryPrimitives.ReadUInt32BigEndian(data[(tfhd.Start + 12)..])
+                : null;
+        }
+
         public static bool TryParse(byte[] moof, Track track, out Fragment fragment)
         {
             fragment = default;

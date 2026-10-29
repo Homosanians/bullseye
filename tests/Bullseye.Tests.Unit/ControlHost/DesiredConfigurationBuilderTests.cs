@@ -113,6 +113,26 @@ public class DesiredConfigurationBuilderTests
     }
 
     [Fact]
+    public void Recording_audio_is_sent_for_the_recorded_streams_of_a_camera_that_has_it_on_and_for_no_other()
+    {
+        var global = new SettingsLayer { Audio = true };
+        var layers = new Dictionary<string, SettingsLayer>
+        {
+            ["gate"] = new() { Streams = RecordedStreams.Sub },
+            ["door"] = new() { Audio = false },
+            ["yard"] = new() { Mode = RecordingMode.Never },
+        };
+
+        Wire.DesiredConfiguration plain = Build(cameras: "gate");
+        Wire.DesiredConfiguration set = Build(global, layers, cameras: ["gate", "door", "yard"]);
+
+        Assert.All(plain.Cameras[0].Streams, stream => Assert.False(stream.RecordAudio));
+        Assert.Equal([false, true], set.Cameras[0].Streams.Select(stream => stream.RecordAudio));
+        Assert.All(set.Cameras[1].Streams, stream => Assert.False(stream.RecordAudio));
+        Assert.All(set.Cameras[2].Streams, stream => Assert.False(stream.RecordAudio));
+    }
+
+    [Fact]
     public void A_camera_that_is_set_never_to_record_is_still_received_for_live_view()
     {
         var layers = new Dictionary<string, SettingsLayer> { ["gate"] = new() { Mode = RecordingMode.Never } };

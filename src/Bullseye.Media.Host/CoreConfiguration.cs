@@ -17,9 +17,12 @@ public sealed record CoreStream(StreamRole Role, Uri Address, TimeSpan SilenceTi
     /// <summary>Whose timestamps the stream's frames get (<c>cameras.timestamps</c>). Changes without a new session.</summary>
     public TimestampPolicy Timestamps { get; init; } = TimestampPolicy.Auto;
 
+    /// <summary>Whether a recorded stream writes the camera's audio into its segments (<c>recording.audio</c>). Changes from the next segment, without a new session.</summary>
+    public bool RecordAudio { get; init; }
+
     /// <summary>With the address as a log may show it: without a user name or password, wherever in it they are.</summary>
     public override string ToString() =>
-        $"CoreStream {{ Role = {Role}, Address = {SecretRedactor.RedactAddress(Address)}, SilenceTimeout = {SilenceTimeout}, Recorded = {Recorded}, RestartGeneration = {RestartGeneration}, Timestamps = {Timestamps} }}";
+        $"CoreStream {{ Role = {Role}, Address = {SecretRedactor.RedactAddress(Address)}, SilenceTimeout = {SilenceTimeout}, Recorded = {Recorded}, RestartGeneration = {RestartGeneration}, Timestamps = {Timestamps}, RecordAudio = {RecordAudio} }}";
 }
 #pragma warning restore CA1711
 

@@ -98,5 +98,13 @@ public readonly record struct RecorderCounters(
     long StorageFailures,
     long BytesWritten);
 
+/// <summary>
+/// What a recorder did with audio since it was made (D3, D5, D9). <paramref name="FramesWritten"/>: frames in a file, the
+/// silent ones included. <paramref name="FramesFilled"/>: of those, the silent frames written where the camera sent none.
+/// <paramref name="FramesDropped"/>: frames of the camera's the recorder took and wrote to no file (late past what was
+/// written, or refused by the writer); what the write queue refused is the feed's count.
+/// </summary>
+public readonly record struct AudioRecorderCounters(long FramesWritten, long FramesFilled, long FramesDropped);
+
 /// <summary>A stall of a stream as the recorder marked it: when it began (stream time, UTC) and how long it lasted.</summary>
 public sealed record StallMark(DateTimeOffset Start, TimeSpan Length);
