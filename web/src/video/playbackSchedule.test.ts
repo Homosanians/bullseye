@@ -19,6 +19,7 @@ const segment = (offsetSeconds: number, seconds = 60, open = false): RecordedSeg
   durationMs: seconds * 1000,
   sizeBytes: 1000,
   open,
+  audio: null,
 });
 
 // Three minutes, a hole of five, then one more and the segment being written.

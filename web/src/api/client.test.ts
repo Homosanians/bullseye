@@ -616,12 +616,20 @@ test('a stream test that is not the promised shape is refused', async () => {
 });
 
 test('a segment that is not the promised shape is refused', async () => {
-  const good = { start: '2026-10-13T08:00:00.000Z', durationMs: 60000, sizeBytes: 1, open: false };
+  const good = {
+    start: '2026-10-13T08:00:00.000Z',
+    durationMs: 60000,
+    sizeBytes: 1,
+    open: false,
+    audio: null,
+  };
   const bad = [
     { ...good, start: 'noon' },
     { ...good, open: 'no' },
     { ...good, durationMs: null },
     { ...good, sizeBytes: undefined },
+    { ...good, audio: undefined },
+    { ...good, audio: { codec: 'mp4a.40.2' } },
   ];
   const query = { stream: 'main', ...RANGE } as const;
 

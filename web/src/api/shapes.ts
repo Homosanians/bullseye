@@ -112,7 +112,14 @@ import {
   type PtzPreset,
   type PtzPresets,
   type PtzSelfTest,
+  AUDIO_ENCODINGS,
+  type AudioEncoder,
+  type AudioEncoderApplied,
+  type AudioEncoderValues,
+  type CameraAudio,
   type RecordedSegment,
+  type SegmentAudio,
+  type StreamAudio,
   type Scan,
   type ScanNetworks,
   type Session,
@@ -377,7 +384,18 @@ export function isRecordedSegment(value: unknown): value is RecordedSegment {
     isIso(value.start) &&
     isNumber(value.durationMs) &&
     isNumber(value.sizeBytes) &&
-    typeof value.open === 'boolean'
+    typeof value.open === 'boolean' &&
+    isNullable(isSegmentAudio)(value.audio)
+  );
+}
+
+function isSegmentAudio(value: unknown): value is SegmentAudio {
+  return (
+    isRecord(value) &&
+    isString(value.codec) &&
+    isNumber(value.sampleRate) &&
+    isNumber(value.channels) &&
+    typeof value.expired === 'boolean'
   );
 }
 
@@ -797,6 +815,82 @@ export function isEncoderApplied(value: unknown): value is EncoderApplied {
         isString(difference.actual),
     ) &&
     typeof value.restartExpected === 'boolean'
+  );
+}
+
+// ---------- Phase 1e ----------
+
+const AUDIO_STATES = ['none', 'off', 'on'] as const;
+
+function isStreamAudio(value: unknown): value is StreamAudio {
+  return (
+    isRecord(value) &&
+    isOneOf(STREAM_ROLES, value.role) &&
+    isOneOf(AUDIO_STATES, value.state) &&
+    isNullable(isString)(value.codec) &&
+    isNullable(isNumber)(value.sampleRate) &&
+    isNullable(isNumber)(value.channels) &&
+    typeof value.recordable === 'boolean'
+  );
+}
+
+export function isCameraAudio(value: unknown): value is CameraAudio {
+  return (
+    isRecord(value) &&
+    isString(value.deviceId) &&
+    typeof value.hasInput === 'boolean' &&
+    Array.isArray(value.streams) &&
+    value.streams.every(isStreamAudio) &&
+    isNullable(isIso)(value.readAt) &&
+    isNullable(isString)(value.transcodeTarget) &&
+    // Slice 2 (Task 17) defines the talk facts; until then the server sends null.
+    value.talk === null
+  );
+}
+
+function isAudioEncoderValues(value: unknown): value is AudioEncoderValues {
+  return (
+    isRecord(value) &&
+    (value.encoding === undefined || isOneOf(AUDIO_ENCODINGS, value.encoding)) &&
+    isOptionalNumber(value.sampleRateKhz) &&
+    isOptionalNumber(value.bitrateKbps)
+  );
+}
+
+export function isAudioEncoder(value: unknown): value is AudioEncoder {
+  return (
+    isRecord(value) &&
+    isOneOf(STREAM_ROLES, value.role) &&
+    isOneOf(AUDIO_STATES, value.state) &&
+    isNullable(isAudioEncoderValues)(value.current) &&
+    Array.isArray(value.options) &&
+    value.options.every(
+      (option) =>
+        isRecord(option) &&
+        isString(option.encoding) &&
+        Array.isArray(option.sampleRatesKhz) &&
+        option.sampleRatesKhz.every(isNumber) &&
+        Array.isArray(option.bitratesKbps) &&
+        option.bitratesKbps.every(isNumber),
+    ) &&
+    typeof value.canTurnOn === 'boolean' &&
+    typeof value.recommendAac === 'boolean' &&
+    isStringArray(value.notes)
+  );
+}
+
+export function isAudioEncoderApplied(value: unknown): value is AudioEncoderApplied {
+  return (
+    isRecord(value) &&
+    isNullable(isAudioEncoderValues)(value.applied) &&
+    Array.isArray(value.differences) &&
+    value.differences.every(
+      (difference) =>
+        isRecord(difference) &&
+        isString(difference.field) &&
+        isString(difference.wanted) &&
+        isString(difference.actual),
+    )
   );
 }
 

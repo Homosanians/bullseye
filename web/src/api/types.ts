@@ -907,6 +907,81 @@ export interface RecordedSegment {
   sizeBytes: number;
   /** True for the segment still being written: it grows, so ask again for more. */
   open: boolean;
+  /** Phase 1e: the audio the file holds; null when it holds none. */
+  audio: SegmentAudio | null;
+}
+
+// ---------- Phase 1e: audio ----------
+
+/** What a stream carries: none (the camera has no input), off (the camera sends none) or on. */
+export type AudioState = 'none' | 'off' | 'on';
+
+export interface StreamAudio {
+  role: StreamRole;
+  state: AudioState;
+  /** As the stream carries it: 'PCMA', 'AAC', and so on, or 'unsupported:<x>'. */
+  codec: string | null;
+  sampleRate: number | null;
+  channels: number | null;
+  /** False for G.726 (D4). */
+  recordable: boolean;
+}
+
+/**
+ * What the talk (speaker) side of a camera offers. Slice 2 (Task 17) defines it; until then the
+ * server and the mock send null.
+ */
+export type TalkFacts = Record<string, never>;
+
+export interface CameraAudio {
+  deviceId: string;
+  /** False: no speaker button anywhere. */
+  hasInput: boolean;
+  streams: StreamAudio[];
+  readAt: string | null;
+  /** The box's MSE codec string for G.711 and G.726 ('opus', 'flac' or 'mp4a.40.2'); null until Task 8. */
+  transcodeTarget: string | null;
+  /** Slice 2; null until Task 17. */
+  talk: TalkFacts | null;
+}
+
+export const AUDIO_ENCODINGS = ['AAC', 'G711', 'G726', 'OPUS'] as const;
+export type AudioEncoding = (typeof AUDIO_ENCODINGS)[number];
+
+/** Only the members that change are sent. */
+export interface AudioEncoderValues {
+  encoding?: AudioEncoding;
+  sampleRateKhz?: number;
+  bitrateKbps?: number;
+}
+
+export interface AudioEncoderOption {
+  encoding: string;
+  sampleRatesKhz: number[];
+  bitratesKbps: number[];
+}
+
+export interface AudioEncoder {
+  role: StreamRole;
+  state: AudioState;
+  current: AudioEncoderValues | null;
+  options: AudioEncoderOption[];
+  canTurnOn: boolean;
+  /** The current encoding is not AAC and AAC is offered. */
+  recommendAac: boolean;
+  notes: string[];
+}
+
+export interface AudioEncoderApplied {
+  applied: AudioEncoderValues | null;
+  differences: { field: string; wanted: string; actual: string }[];
+}
+
+export interface SegmentAudio {
+  codec: string;
+  sampleRate: number;
+  channels: number;
+  expired: boolean;
 }
 
 // ---------- Settings ----------
@@ -1806,6 +1881,14 @@ export interface ApiRoutes {
    * Every segment that overlaps the range, oldest first.
    */
   'GET devices/{id}/segments': Route<undefined, ListResponse<RecordedSegment>>;
+  /** Phase 1e. Needs 'ViewLive'. 404. */
+  'GET devices/{id}/audio': Route<undefined, CameraAudio>;
+  /** Phase 1e. Reads the camera again ('EditCamera'). 404. */
+  'POST devices/{id}/audio/refresh': Route<undefined, CameraAudio>;
+  /** Phase 1e. Needs 'TuneStream'. 404. */
+  'GET devices/{id}/streams/{role}/audio-encoder': Route<undefined, AudioEncoder>;
+  /** Phase 1e. Sends only the members that change; reads back ('TuneStream'). 404; 422 'PROBLEM_VALIDATION'. */
+  'PUT devices/{id}/streams/{role}/audio-encoder': Route<AudioEncoderValues, AudioEncoderApplied>;
   'GET discovery/cameras': Route<undefined, ListResponse<DiscoveredCamera>>;
   /**
    * 422 `PROBLEM_CAMERA_UNREACHABLE`; 409 `PROBLEM_CAMERA_EXISTS` when the camera at that
@@ -2325,11 +2408,20 @@ export const PHASE_1J_ROUTES = [
   'PUT live-views/order',
 ] as const satisfies readonly RouteKey[];
 
+/** The routes Phase 1e adds (the audio socket is a media route, below). */
+export const PHASE_1E_ROUTES = [
+  'GET devices/{id}/audio',
+  'POST devices/{id}/audio/refresh',
+  'GET devices/{id}/streams/{role}/audio-encoder',
+  'PUT devices/{id}/streams/{role}/audio-encoder',
+] as const satisfies readonly RouteKey[];
+
 export const ROUTES = [
   ...PHASE_1_ROUTES,
   ...PHASE_1B_ROUTES,
   ...PHASE_1C_ROUTES,
   ...PHASE_1D_ROUTES,
+  ...PHASE_1E_ROUTES,
   ...PHASE_1J_ROUTES,
 ] as const satisfies readonly RouteKey[];
 
@@ -2357,6 +2449,8 @@ export const MEDIA_ROUTES = [
   'GET devices/{id}/live/{stream}',
   'GET adoptions/{id}/preview/{stream}',
   'GET devices/{id}/recordings/{stream}/{start}',
+  // Phase 1e: the live audio socket (query 'codec', 'from'), and the recording's both-tracks view (query 'tracks', 'audio', 'after').
+  'GET devices/{id}/live/{stream}/audio',
   // Phase 1b: the events socket, the case archive, and the shared case's footage and archive.
   'GET events/stream',
   'GET cases/{caseId}/download',
