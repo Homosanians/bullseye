@@ -486,6 +486,27 @@ export function DurationSetting({
       complete: value !== null,
     });
   };
+  // The steppers and arrow keys roll into the next unit: 1 min down is 59 sec,
+  // 1 hour down is 59 min, and 59 up is 1 of the larger unit. Typing never rolls.
+  const index = DURATION_UNITS.indexOf(unit);
+  const rollTo = (direction: 1 | -1): { text: string; unit: DurationUnit } | null => {
+    const value = parseNumber(text);
+    const smaller = DURATION_UNITS[index - 1];
+    const larger = DURATION_UNITS[index + 1];
+    if (direction === -1 && value === 1 && smaller) {
+      const next = unit.seconds / smaller.seconds - 1;
+      return next * smaller.seconds >= min ? { text: String(next), unit: smaller } : null;
+    }
+    if (direction === 1 && larger && value === larger.seconds / unit.seconds - 1) {
+      return larger.seconds <= max ? { text: '1', unit: larger } : null;
+    }
+    return null;
+  };
+  const roll = (direction: 1 | -1) => {
+    const next = rollTo(direction);
+    if (next) set(next.text, next.unit);
+    return next !== null;
+  };
   const format = (value: SettingData | null) =>
     typeof value === 'number' ? formatDuration(value) : describeValue(value, stored.unit);
   return (
@@ -506,6 +527,8 @@ export function DurationSetting({
               externalLabel
               min={Math.max(1, Math.ceil(min / unit.seconds))}
               max={Math.floor(max / unit.seconds)}
+              onStep={roll}
+              canStep={(direction) => rollTo(direction) !== null}
               value={text}
               invalid={ids.invalid}
               describedBy={ids.describedBy}
