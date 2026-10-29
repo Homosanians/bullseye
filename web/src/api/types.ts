@@ -979,11 +979,24 @@ export interface StreamAudio {
   recordable: boolean;
 }
 
+/** How a camera takes the voice: its ONVIF backchannel, or its maker's audio API. */
+export const TALK_HOWS = ['onvif_backchannel', 'vendor'] as const;
+export type TalkHow = (typeof TALK_HOWS)[number];
+
 /**
- * What the talk (speaker) side of a camera offers. Slice 2 (Task 17) defines it; until then the
- * server and the mock send null.
+ * What the talk (speaker) side of a camera offers, found at adoption (Task 16). Supported: how, the
+ * maker's API when `how` is `vendor` (`dahua`, …), and the codec and rate the camera takes. The
+ * browser always sends 16 kHz mono PCM (D15); the box converts.
  */
-export type TalkFacts = Record<string, never>;
+export type TalkFacts =
+  | {
+      supported: true;
+      how: TalkHow;
+      vendorApi: string | null;
+      codec: string;
+      sampleRate: number;
+    }
+  | { supported: false };
 
 export interface CameraAudio {
   deviceId: string;
@@ -993,7 +1006,7 @@ export interface CameraAudio {
   readAt: string | null;
   /** The box's MSE codec string for G.711 and G.726 ('opus', 'flac' or 'mp4a.40.2'); null until Task 8. */
   transcodeTarget: string | null;
-  /** Slice 2; null until Task 17. */
+  /** Whether and how the camera can be talked through; null until the camera has been checked. */
   talk: TalkFacts | null;
 }
 
@@ -1238,6 +1251,7 @@ export const PERMISSIONS = [
   'deleteFootage',
   'editDeviceSettings',
   'removeDevice',
+  'talk',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 export const ACCESS_LEVELS = ['full', 'viewOnly', 'liveOnly', 'custom'] as const;
@@ -1431,6 +1445,8 @@ export const AUDIT_ACTIONS = [
   'media_replaced',
   'mail_settings_changed',
   'access_refused',
+  'talk_session',
+  'talk_refused',
 ] as const;
 /** `description` is one plain sentence naming who and what; `count` is above 1 for refusals folded within a minute. */
 export interface AuditEntryModel {

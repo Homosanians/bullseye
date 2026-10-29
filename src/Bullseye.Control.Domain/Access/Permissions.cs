@@ -14,7 +14,10 @@ public enum Permissions
     DeleteFootage = 8,
     EditDeviceSettings = 16,
     RemoveDevice = 32,
-    All = Live | Playback | PlaybackDownload | DeleteFootage | EditDeviceSettings | RemoveDevice,
+
+    /// <summary>Talk through a camera's speaker (Phase 1e, slice 2). Needs Live.</summary>
+    Talk = 64,
+    All = Live | Playback | PlaybackDownload | DeleteFootage | EditDeviceSettings | RemoveDevice | Talk,
 }
 
 /// <summary>The presets the user picks, and Custom for any other set.</summary>
@@ -37,6 +40,7 @@ public static class PermissionRules
         Permissions.DeleteFootage,
         Permissions.EditDeviceSettings,
         Permissions.RemoveDevice,
+        Permissions.Talk,
     ];
 
     private static readonly string[] Names =
@@ -47,6 +51,7 @@ public static class PermissionRules
         "deleteFootage",
         "editDeviceSettings",
         "removeDevice",
+        "talk",
     ];
 
     /// <summary>The one permission a single permission needs, or None for Live.</summary>
@@ -57,6 +62,7 @@ public static class PermissionRules
         Permissions.DeleteFootage => Permissions.Playback,
         Permissions.EditDeviceSettings => Permissions.Live,
         Permissions.RemoveDevice => Permissions.EditDeviceSettings,
+        Permissions.Talk => Permissions.Live,
         _ => Permissions.None,
     };
 
@@ -92,7 +98,7 @@ public static class PermissionRules
         return true;
     }
 
-    /// <summary>Full: All. ViewOnly: Live | Playback | PlaybackDownload. LiveOnly: Live. Custom: ArgumentException.</summary>
+    /// <summary>Full: All, Talk included. ViewOnly and LiveOnly never hold Talk. ViewOnly: Live | Playback | PlaybackDownload. LiveOnly: Live. Custom: ArgumentException.</summary>
     public static Permissions Preset(AccessLevel level) => level switch
     {
         AccessLevel.Full => Permissions.All,
@@ -101,11 +107,19 @@ public static class PermissionRules
         _ => throw new ArgumentException("Custom has no preset set.", nameof(level)),
     };
 
-    /// <summary>What a user of a role holds when nobody states a set: Phase 1's rights.</summary>
+    /// <summary>Every permission before Phase 1e added <see cref="Permissions.Talk"/>: what a stored Full set was then.</summary>
+    public const Permissions AllBeforeTalk =
+        Permissions.Live | Permissions.Playback | Permissions.PlaybackDownload | Permissions.DeleteFootage | Permissions.EditDeviceSettings | Permissions.RemoveDevice;
+
+    /// <summary>What an editor held by default before Phase 1e added <see cref="Permissions.Talk"/>.</summary>
+    public const Permissions EditorBeforeTalk =
+        Permissions.Live | Permissions.Playback | Permissions.PlaybackDownload | Permissions.EditDeviceSettings;
+
+    /// <summary>What a user of a role holds when nobody states a set: Phase 1's rights, and Talk for admins and editors (Q3).</summary>
     public static Permissions DefaultFor(Role role) => role switch
     {
         Role.Admin => Permissions.All,
-        Role.Editor => Permissions.Live | Permissions.Playback | Permissions.PlaybackDownload | Permissions.EditDeviceSettings,
+        Role.Editor => EditorBeforeTalk | Permissions.Talk,
         Role.Viewer => Preset(AccessLevel.ViewOnly),
         _ => Permissions.None,
     };
@@ -133,7 +147,7 @@ public static class PermissionRules
         return set == Preset(AccessLevel.LiveOnly) ? AccessLevel.LiveOnly : AccessLevel.Custom;
     }
 
-    /// <summary>The wire names: "live", "playback", "playbackDownload", "deleteFootage", "editDeviceSettings", "removeDevice".</summary>
+    /// <summary>The wire names: "live", "playback", "playbackDownload", "deleteFootage", "editDeviceSettings", "removeDevice", "talk".</summary>
     public static string WireName(Permissions permission)
     {
         int i = Array.IndexOf(Singles, permission);
