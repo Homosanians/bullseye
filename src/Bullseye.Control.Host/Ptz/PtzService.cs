@@ -290,7 +290,9 @@ public sealed partial class PtzService(
     {
         _ = camera;
         PtzNodeFacts node = caps.Node ?? new PtzNodeFacts();
-        bool move = hasPtz && caps.CanMove;
+        // The controls follow what the camera says it can do. The test's verdict on moving is shown in its results and never takes them away:
+        // a test can fail on a camera whose buttons work.
+        bool move = hasPtz;
         string? storage = caps.CanKeepPositions ? "position" : caps.CanSavePreset ? "camera" : null;
         string? home = caps.HomeWorks ? "camera" : caps.CanKeepPositions ? "stored" : null;
         var offer = new PtzOffer(
@@ -306,8 +308,8 @@ public sealed partial class PtzService(
             SetHome: hasPtz && home is not null && !(home == "camera" && node.HomeFixed),
             HomeKind: hasPtz ? home : null,
             SelfTest: hasPtz,
-            // A tap is a relative step on a camera that has one and was not found to move (or has not been tested, or takes steps only), else a short continuous move.
-            Nudge: hasPtz && ((move && (node.ContinuousPanTilt || node.ContinuousZoom)) || (node.RelativePanTilt && (!caps.Tested || !node.ContinuousPanTilt))));
+            // A tap is a short continuous move, or a relative step on a camera that takes steps only (PtzNudge.Choose).
+            Nudge: hasPtz && (node.ContinuousPanTilt || node.ContinuousZoom || node.RelativePanTilt));
         return new PtzCapabilitiesView(hasPtz, caps.Tested, caps, offer);
     }
 
@@ -318,7 +320,6 @@ public sealed partial class PtzService(
         long begun = time.GetTimestamp();
         CameraRecord camera = Camera(cameraId);
         PtzCapabilities caps = Effective(camera, store.Capabilities(cameraId) ?? PtzCapabilities.Untested);
-        RequireCanMove(caps);
         PtzLease lease = await LeaseAsync(cameraId, holder, PtzLeases.ManualPriority, cancellationToken).ConfigureAwait(false);
         IPtz ptz = await OpenAsync(camera, PtzOperation.Move, cancellationToken).ConfigureAwait(false);
         PtzNode node = ptz.Node;
@@ -377,8 +378,8 @@ public sealed partial class PtzService(
         PtzNudgeKind kind = PtzNudge.Choose(
             node.CanRelativePanTilt,
             node.RelativeZoom is not null || node.FovZoom is not null,
-            node.ContinuousPan is not null && caps.CanMove,
-            node.ContinuousZoom is not null && caps.CanMove,
+            node.ContinuousPan is not null,
+            node.ContinuousZoom is not null,
             pan,
             tilt,
             zoom);
@@ -423,7 +424,6 @@ public sealed partial class PtzService(
             return new PtzActionResult(true, false, "The zoom was told to stop.");
         }
 
-        RequireCanMove(Effective(camera, store.Capabilities(cameraId) ?? PtzCapabilities.Untested));
         PtzLease lease = await LeaseAsync(cameraId, holder, PtzLeases.ManualPriority, cancellationToken).ConfigureAwait(false);
         IPtz ptz = await OpenAsync(camera, PtzOperation.Zoom, cancellationToken).ConfigureAwait(false);
         if (ptz.Node.ContinuousZoom is null)
@@ -445,7 +445,6 @@ public sealed partial class PtzService(
     {
         CameraRecord camera = Camera(cameraId);
         PtzCapabilities caps = Effective(camera, store.Capabilities(cameraId) ?? PtzCapabilities.Untested);
-        RequireCanMove(caps);
         PtzLease lease = await LeaseAsync(cameraId, holder, PtzLeases.ManualPriority, cancellationToken).ConfigureAwait(false);
         IPtz opened = await OpenAsync(camera, PtzOperation.Center, cancellationToken).ConfigureAwait(false);
         PtzMoveMode mode = MoveMode(cameraId);
@@ -905,6 +904,11 @@ public sealed partial class PtzService(
 
         (double panTilt, double zoom) = Tolerance(store.Capabilities(cameraId)?.Node);
         bool there = PtzGeometry.Within(now, target, panTilt, zoom);
+        if (!there)
+        {
+            ControlLog.PtzNotArrived(_logger, cameraId, target.Pan, target.Tilt, target.Zoom, now.Pan, now.Tilt, now.Zoom, status.Moving);
+        }
+
         return new PtzActionResult(true, there, there ? $"{went} and is there." : $"The camera took the command but is not at the place it was sent to{(status.Moving ? " (it is still moving)" : string.Empty)}.", Position: now);
     }
 
@@ -1471,14 +1475,6 @@ public sealed partial class PtzService(
             }
 
             throw new PtzSupersededException();
-        }
-    }
-
-    private static void RequireCanMove(PtzCapabilities caps)
-    {
-        if (!caps.CanMove)
-        {
-            throw PtzProblemException.Unsupported("This camera doesn't move on request", caps.Reasons.GetValueOrDefault("canMove") ?? "It did not pass the PTZ test.");
         }
     }
 

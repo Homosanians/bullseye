@@ -161,8 +161,8 @@ public sealed class PtzOptions
     /// <summary>How long the self-test's nudge runs.</summary>
     public TimeSpan Nudge { get; init; } = TimeSpan.FromMilliseconds(600);
 
-    /// <summary>The most the self-test takes. It usually takes under ten seconds.</summary>
-    public TimeSpan SelfTestBudget { get; init; } = TimeSpan.FromSeconds(30);
+    /// <summary>The most the self-test takes. It usually takes under ten seconds; a slow camera (a tested camera ran past 30) takes longer.</summary>
+    public TimeSpan SelfTestBudget { get; init; } = TimeSpan.FromSeconds(60);
 
     /// <summary>Waits for the camera. Wall-clock by default.</summary>
     public Func<TimeSpan, CancellationToken, Task> Pause { get; init; } = (span, token) => Task.Delay(span, TimeProvider.System, token);

@@ -27,7 +27,8 @@ public sealed partial class PtzService
     {
         CameraRecord camera = Camera(cameraId);
         PtzHolder holder = PtzHolder.Test(userId);
-        await LeaseAsync(cameraId, holder, SelfTestPriority, cancellationToken, TimeSpan.FromSeconds(60)).ConfigureAwait(false);
+        // Outlasts the test and its script limit, so the lease never runs out while the camera is being put back.
+        await LeaseAsync(cameraId, holder, SelfTestPriority, cancellationToken, options.SelfTestBudget + TimeSpan.FromSeconds(10)).ConfigureAwait(false);
         try
         {
             using PtzScriptHandle script = await ScriptAsync(cameraId, cancellationToken, options.SelfTestBudget + TimeSpan.FromSeconds(5)).ConfigureAwait(false);
@@ -256,6 +257,10 @@ public sealed partial class PtzService
             facts.GotoPresetReached = arrived?.Position is { } now && expected is { } want
                 ? PtzGeometry.Within(Point(now), want, Tolerance(NodeFacts(node)).PanTilt, Tolerance(NodeFacts(node)).Zoom)
                 : null;
+            if (facts.GotoPresetReached == false && arrived?.Position is { } seen && expected is { } sent)
+            {
+                ControlLog.PtzNotArrived(_logger, id, sent.Pan, sent.Tilt, sent.Zoom, seen.Pan, seen.Tilt, seen.Zoom, arrived.Moving);
+            }
         }
 
         // Remove only what this test made.

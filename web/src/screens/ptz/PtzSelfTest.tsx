@@ -30,7 +30,7 @@ export const PTZ_CHECKS: readonly { key: CheckKey; label: string }[] = [
 
 /** The consent the test needs (spec rule 1): it moves the camera and writes to it. */
 export const SELF_TEST_CONSENT =
-  'The test moves the camera, and saves a test preset on it to check that presets work. It takes about ten seconds, and the camera is put back where it was. If the camera cannot remove a preset, one test preset stays on it.';
+  'The test moves the camera, and saves a test preset on it to check that presets work. It takes about ten seconds, up to a minute on a slow camera, and the camera is put back where it was. If the camera cannot remove a preset, one test preset stays on it.';
 
 /** The record of what the camera did, as a list of passes and fails with the reason for each fail. */
 export function PtzCapabilityList({ caps }: { caps: PtzCapabilities }) {
@@ -137,7 +137,7 @@ export function PtzSelfTestDialog({
     return (
       <Modal title="Testing PTZ" onClose={() => undefined} initialFocus="title" compact>
         <Status className={styles.ptzProgress}>
-          Testing the camera. This takes about ten seconds…
+          Testing the camera. This takes about ten seconds, up to a minute on a slow camera…
         </Status>
         <p className={styles.ptzHint}>Moving the camera, saving and removing a test preset.</p>
       </Modal>

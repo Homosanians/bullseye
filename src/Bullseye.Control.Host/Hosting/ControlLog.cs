@@ -170,6 +170,9 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "PTZ test of device {Id}: move {CanMove}, position {CanReportPosition}, absolute {CanAbsolute}, save {CanSave}, remove {CanRemove}, home {HomeWorks}")]
     public static partial void PtzSelfTested(ILogger logger, string id, bool canMove, bool canReportPosition, bool canAbsolute, bool canSave, bool canRemove, bool homeWorks);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "PTZ device {Id} not seen arriving: sent to pan {Pan} tilt {Tilt} zoom {Zoom}, last seen at pan {NowPan} tilt {NowTilt} zoom {NowZoom}, moving {Moving}")]
+    public static partial void PtzNotArrived(ILogger logger, string id, double? pan, double? tilt, double? zoom, double? nowPan, double? nowTilt, double? nowZoom, bool moving);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "PTZ test of device {Id}: the camera refused a call: {Refusal}")]
     public static partial void PtzSelfTestRefused(ILogger logger, string id, string refusal);
 
