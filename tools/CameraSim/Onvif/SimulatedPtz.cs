@@ -15,9 +15,6 @@ public sealed record SimulatedPtz
     /// <summary>True: a ContinuousMove whose Timeout is not a whole number of seconds is refused, as a tested camera seems to do.</summary>
     public bool WholeSecondTimeoutsOnly { get; init; }
 
-    /// <summary>True: a ContinuousMove is answered as taken and does nothing, as a tested camera does with a generic click-to-move pulse.</summary>
-    public bool IgnoresContinuousMoves { get; init; }
-
     /// <summary>True: a ContinuousMove with both pan and tilt non-zero is answered as taken and does nothing; one on a single axis works (a tested camera).</summary>
     public bool NoDiagonalMoves { get; init; }
 

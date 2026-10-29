@@ -28,7 +28,8 @@ namespace Bullseye.Control.Domain.Settings;
 /// This checks kinds only (a number where a number belongs). Ranges and the rules between settings
 /// are <see cref="SettingsValidator"/>'s, which the caller runs on the result. Nothing in the
 /// layer's JSON is ever dropped without a word: a key that is not a setting, a value of the wrong
-/// kind and a key that appears twice are each a <see cref="SettingProblem"/> with the path.
+/// kind and a key that appears twice are each a <see cref="SettingProblem"/> with the path. The one exception is a value an older release
+/// wrote and this one retired (<see cref="Retired"/>), which a stored layer leaves out so the setting is inherited.
 /// Settings hold no secrets, and nothing here treats them as if they did.
 /// </para>
 /// </summary>
@@ -215,6 +216,11 @@ public static class SettingsCodec
                 {
                     problems.Add(new SettingProblem(property.Name, $"{property.Name} appears twice."));
                 }
+                else if (IsRetired(property))
+                {
+                    // A value this product wrote and has since retired: left out, so the setting is inherited, and gone from the text at the next save.
+                    continue;
+                }
                 else
                 {
                     layer = MergeOne(layer, property.Name, property.Value, problems) ?? layer;
@@ -235,6 +241,20 @@ public static class SettingsCodec
     /// caller that has no use for the reasons; <see cref="Parse"/> gives them.
     /// </summary>
     public static SettingsLayer FromJson(string? json) => Parse(json, new List<SettingProblem>());
+
+    /// <summary>
+    /// Values an older release wrote that this one no longer has: <see cref="Parse"/> (stored layers, imports) leaves them out without a problem, so the setting
+    /// is inherited, and <see cref="Apply"/> (a save) refuses them like any unknown value. <c>ptz.move_mode</c> <c>generic</c>: the owner removed the generic
+    /// move mode on 2026-10-29 (absolute does its job on a camera that cannot move diagonally); the setting is camera-only and inherits auto.
+    /// </summary>
+    private static readonly (string Path, string Value)[] Retired =
+    [
+        (SettingPaths.PtzMoveMode, "generic"),
+    ];
+
+    private static bool IsRetired(JsonProperty property) =>
+        property.Value.ValueKind == JsonValueKind.String
+        && Array.Exists(Retired, retired => retired.Path == property.Name && retired.Value == property.Value.GetString());
 
     /// <summary>
     /// The effective value of a setting as the API shows it, in the shape the layer writes it in: a
@@ -403,7 +423,6 @@ public static class SettingsCodec
 
         public static readonly Codec<PtzMoveMode> PtzMoveMode = Names(
             ("auto", Settings.PtzMoveMode.Auto),
-            ("generic", Settings.PtzMoveMode.Generic),
             ("fov", Settings.PtzMoveMode.Fov),
             ("absolute", Settings.PtzMoveMode.Absolute));
 
