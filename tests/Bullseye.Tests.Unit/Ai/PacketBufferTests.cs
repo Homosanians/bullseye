@@ -14,6 +14,15 @@ public sealed class PacketBufferTests
         return new EncodedUnit(sequence, Start.AddMilliseconds(40 * (double)sequence), keyframe, broke, bytes);
     }
 
+    /// <summary>
+    /// Nothing allocated per packet: less than one byte a packet over the run. The smallest object is 24 bytes, so one
+    /// allocation per packet, or per a few dozen packets, fails it. A few kilobytes once in a run do not: the runtime's own
+    /// work on the test's thread (moving the loops to faster code, which a machine busy with the other tests in parallel
+    /// can delay into the measured run) once put 6.5 KB there on the CI runner, a size none of the buffer's own
+    /// allocations (a block of 64 KB or more, a grown list) has.
+    /// </summary>
+    private static void AssertNothingPerPacket(long allocated, int packets) => Assert.InRange(allocated, 0, packets - 1);
+
     /// <summary>Groups of <paramref name="group"/> packets, a keyframe first, numbered from 1.</summary>
     private static void Feed(PacketBuffer buffer, int groups, int group, int size = 100, ulong from = 1)
     {
@@ -132,7 +141,7 @@ public sealed class PacketBufferTests
         }
 
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-        Assert.Equal(0, allocated);
+        AssertNothingPerPacket(allocated, 200 * units.Length);
     }
 
     [Fact]
@@ -160,7 +169,7 @@ public sealed class PacketBufferTests
             Round();
         }
 
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        AssertNothingPerPacket(GC.GetAllocatedBytesForCurrentThread() - before, 200 * units.Length);
     }
 
     [Fact]
@@ -199,7 +208,7 @@ public sealed class PacketBufferTests
             Group(g);
         }
 
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        AssertNothingPerPacket(GC.GetAllocatedBytesForCurrentThread() - before, 40 * 200);
         Assert.True(buffer.Bytes <= PacketBuffer.MaxBytes);
     }
 
