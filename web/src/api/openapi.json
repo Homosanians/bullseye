@@ -11178,7 +11178,16 @@
               "string"
             ]
           },
-          "talk": {}
+          "talk": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TalkFactsModel"
+              }
+            ]
+          }
         }
       },
       "CameraClockModel": {
@@ -14739,6 +14748,7 @@
           }
         }
       },
+      "TalkFactsModel": {},
       "TestNotificationModel": {
         "required": [
           "sent",

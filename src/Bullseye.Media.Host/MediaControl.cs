@@ -620,6 +620,83 @@ public sealed class MediaControl
 
     public Task StopPreviewAsync(string previewId) => _previews.StopAsync(previewId ?? string.Empty);
 
+    /// <summary>
+    /// How the backchannel probe runs: <see cref="RtspDescribeProbe.ProbeBackchannelAsync(RtspStreamOptions, TimeProvider, ILogger, CancellationToken)"/>
+    /// unless a test stands in for it.
+    /// </summary>
+    internal Func<RtspStreamOptions, CancellationToken, Task<BackchannelFinding>>? Prober { get; init; }
+
+    /// <summary>
+    /// Whether a stream address offers an ONVIF audio backchannel (Phase 1e, talk): a session of its own that only asks for the description,
+    /// never the recording session, and never SETUP or PLAY. The address is dialled under the rule every stream connect is
+    /// (<see cref="StreamPipelineServices.MayConnectTo"/>). A camera that was not reached answers <c>answered</c> false, not an error.
+    /// </summary>
+    /// <exception cref="ArgumentException">The address is missing, is not rtsp://, or holds a login.</exception>
+    public async Task<Wire.BackchannelProbeReply> ProbeBackchannelAsync(Wire.BackchannelProbeRequest request, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (!Uri.TryCreate(request.Address, UriKind.Absolute, out Uri? address)
+            || !string.Equals(address.Scheme, "rtsp", StringComparison.OrdinalIgnoreCase)
+            || string.IsNullOrEmpty(address.Host)
+            || !string.IsNullOrEmpty(address.UserInfo))
+        {
+            throw new ArgumentException("The address is missing, is not an rtsp:// address, or holds a login.");
+        }
+
+        bool login = request.UserName.Length > 0;
+        StreamPipelineServices services = _core.Services();
+        var options = new RtspStreamOptions
+        {
+            CameraId = "backchannel-probe",
+            Role = StreamRole.Main,
+            Address = address,
+            UserName = login ? request.UserName : null,
+            Password = login ? request.Password : null,
+            ReceiveAudio = false,
+            MayConnectTo = services.MayConnectTo,
+        };
+        BackchannelFinding found = Prober is { } prober
+            ? await prober(options, cancellation).ConfigureAwait(false)
+            : await RtspDescribeProbe.ProbeBackchannelAsync(options, _time, _logger, cancellation).ConfigureAwait(false);
+        if (_logger.IsEnabled(LogLevel.Information))
+        {
+            string ended = found.Ended.ToString();
+            HostLog.BackchannelProbed(_logger, found.Answered, found.Track is not null, found.Track?.Codec ?? "none", found.Track?.ClockRate ?? 0, ended);
+        }
+
+        return ReplyOf(found);
+    }
+
+    /// <summary>The contract's answer to what a backchannel probe found.</summary>
+    public static Wire.BackchannelProbeReply ReplyOf(BackchannelFinding found)
+    {
+        ArgumentNullException.ThrowIfNull(found);
+        if (!found.Answered)
+        {
+            return new Wire.BackchannelProbeReply { Answered = false, Problem = ExplainProbe(found.Ended) };
+        }
+
+        return found.Track is { } track
+            ? new Wire.BackchannelProbeReply
+            {
+                Answered = true,
+                HasBackchannel = true,
+                Codec = track.IsSupported ? track.Codec : track.Codec[AudioTrackDescription.UnsupportedPrefix.Length..],
+                AudioSampleRate = track.ClockRate,
+            }
+            : new Wire.BackchannelProbeReply { Answered = true };
+    }
+
+    /// <summary>Why a backchannel probe learnt nothing, in words for the user that hold no address and no login.</summary>
+    private static string ExplainProbe(RtspEndReason reason) => reason switch
+    {
+        RtspEndReason.AuthenticationFailed => "The camera refused the login for this stream.",
+        RtspEndReason.Timeout => "The camera did not answer in time.",
+        RtspEndReason.Unusable => "The camera's description of the stream could not be used.",
+        RtspEndReason.Canceled => "The check was stopped.",
+        _ => "The stream could not be opened.",
+    };
+
     /// <summary>Saves what runs now. Read inside the lock: of two callers, whichever comes second saves the newer.</summary>
     private void Save()
     {

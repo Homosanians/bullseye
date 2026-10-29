@@ -339,4 +339,7 @@ internal static partial class HostLog
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Segment {Start} of {Camera} {Stream} was not served with its audio as asked: {Reason}")]
     public static partial void RecordedAudioRefused(ILogger logger, string camera, string stream, long start, string reason);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "A backchannel probe ended {Ended}: answered {Answered}, backchannel {Backchannel} ({Codec} at {SampleRate} Hz)")]
+    public static partial void BackchannelProbed(ILogger logger, bool answered, bool backchannel, string codec, int sampleRate, string ended);
 }

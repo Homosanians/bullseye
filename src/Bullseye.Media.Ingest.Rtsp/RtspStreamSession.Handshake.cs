@@ -94,6 +94,12 @@ internal sealed partial class RtspStreamSession
         }
 
         _loginsInARow = 0;
+        if (DescribeRequire is not null && request is RtspRequestDescribe)
+        {
+            HandleDescribeOnly(response);
+            return;
+        }
+
         if (!response.IsOk)
         {
             if (isKeepAlive)
@@ -126,9 +132,7 @@ internal sealed partial class RtspStreamSession
             case RtspRequestOptions:
                 _keepAliveByGetParameter = RTSPHeaderUtils.ParsePublicHeader(response)
                     .Contains("GET_PARAMETER", StringComparer.OrdinalIgnoreCase);
-                var describe = new RtspRequestDescribe { RtspUri = _address };
-                describe.Headers["Accept"] = "application/sdp";
-                Send(describe);
+                SendDescribe();
                 break;
             case RtspRequestDescribe:
                 HandleDescription(response);
@@ -198,6 +202,41 @@ internal sealed partial class RtspStreamSession
 
         again.ContextData = request.ContextData;
         Send(again);
+    }
+
+    /// <summary>Asks for the description; a session that only asks for one sends its <c>Require</c> header with it.</summary>
+    private void SendDescribe()
+    {
+        var describe = new RtspRequestDescribe { RtspUri = _address };
+        describe.Headers["Accept"] = "application/sdp";
+        if (DescribeRequire is { } require)
+        {
+            describe.Headers["Require"] = require;
+        }
+
+        Send(describe);
+    }
+
+    /// <summary>
+    /// The answer to the only request of a session that asks for the description alone: kept, and the session ends. 551 (Option not
+    /// supported) is an answer too: the camera knows no such option, so its description has none of what was asked for.
+    /// </summary>
+    private void HandleDescribeOnly(RtspResponse response)
+    {
+        if (response.ReturnCode == 551)
+        {
+            Description = ReadOnlyMemory<byte>.Empty;
+            End(RtspEndReason.Described, "the camera does not know the option asked for (551)");
+        }
+        else if (!response.IsOk)
+        {
+            End(RtspEndReason.Refused, $"{MethodOf(response)} answered {response.ReturnCode} {response.ReturnMessage}");
+        }
+        else
+        {
+            Description = response.Data.ToArray();
+            End(RtspEndReason.Described, "described");
+        }
     }
 
     private void HandleDescription(RtspResponse response)

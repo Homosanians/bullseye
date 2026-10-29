@@ -308,7 +308,17 @@ public static class ControlApp
             services.GetRequiredService<MediaLink>(),
             services.GetRequiredService<IAuditLog>(),
             services.GetRequiredService<ILoggerFactory>(),
-            services.GetRequiredService<TimeProvider>()));
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<TalkCheck>()));
+
+        // Talk (Phase 1e, Task 16): the check at adoption, by the backchannel probe and the built-in talk profiles.
+        builder.Services.AddSingleton(_ => TalkProfiles.Builtin());
+        builder.Services.AddSingleton(services => new TalkCheck(
+            services.GetRequiredService<IMediaCore>().ProbeBackchannelAsync,
+            services.GetRequiredService<OnvifConnector>(),
+            services.GetRequiredService<TalkProfiles>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>()));
 
         // PTZ (Task 65): leases, one open session per camera driven, moves held to ten a second, the self-test and the presets.
         builder.Services.AddSingleton(new PtzOptions());

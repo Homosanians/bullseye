@@ -32,6 +32,7 @@ public partial class MediaCoreContractShapeTests
           rpc GetFootageDays(FootageDaysRequest) returns (FootageDaysReply)
           rpc OpenAnalysisFeed(stream FeedControl) returns (stream FeedBatch)
           rpc SetEventFootage(EventFootage) returns (EventFootageReply)
+          rpc ProbeBackchannel(BackchannelProbeRequest) returns (BackchannelProbeReply)
         enum StreamRole
           0 STREAM_ROLE_UNSPECIFIED
           1 STREAM_ROLE_MAIN
@@ -330,6 +331,16 @@ public partial class MediaCoreContractShapeTests
           3 end_unix_ms repeated int64
           4 open_from_unix_ms optional int64
         message EventFootageReply
+        message BackchannelProbeRequest
+          1 address string
+          2 user_name string
+          3 password string
+        message BackchannelProbeReply
+          1 answered bool
+          2 has_backchannel bool
+          3 codec string
+          4 audio_sample_rate int32
+          5 problem string
         """;
 
     [Fact]

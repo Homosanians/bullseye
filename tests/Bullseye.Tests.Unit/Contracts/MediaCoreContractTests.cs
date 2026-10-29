@@ -194,6 +194,8 @@ public class MediaCoreContractTests
 
         Assert.Equal(
             [
+                "bullseye.media.v1.BackchannelProbeRequest.password",
+                "bullseye.media.v1.BackchannelProbeRequest.user_name",
                 "bullseye.media.v1.CameraSettings.password",
                 "bullseye.media.v1.CameraSettings.user_name",
                 "bullseye.media.v1.PreviewRequest.password",

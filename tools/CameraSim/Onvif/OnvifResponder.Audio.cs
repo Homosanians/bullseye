@@ -27,6 +27,8 @@ public sealed partial class OnvifResponder
         "AddAudioSourceConfiguration",
         "AddAudioEncoderConfiguration",
         "AddConfiguration",
+        "GetAudioOutputs",
+        "GetAudioDecoderConfigurations",
     };
 
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, HeldAudio> _audio = new(StringComparer.Ordinal);
@@ -70,6 +72,22 @@ public sealed partial class OnvifResponder
     private OnvifReply HandleAudio(string name, XElement call, bool media2, string? token)
     {
         string prefix = media2 ? "tr2" : "trt";
+
+        // The talk side (Phase 1e): the outputs a camera can play on, and a G.711 decoder for each.
+        if (name == "GetAudioOutputs")
+        {
+            return Ok("<trt:GetAudioOutputsResponse>"
+                + string.Concat(Enumerable.Range(0, camera.AudioOutputs).Select(index => $"<trt:AudioOutputs token=\"audio_out_{Number(index)}\"/>"))
+                + "</trt:GetAudioOutputsResponse>");
+        }
+
+        if (name == "GetAudioDecoderConfigurations")
+        {
+            return Ok("<trt:GetAudioDecoderConfigurationsResponse>"
+                + string.Concat(Enumerable.Range(0, camera.AudioOutputs).Select(index => $"<trt:Configurations token=\"adec_{Number(index)}\"><tt:Name>G711</tt:Name><tt:UseCount>1</tt:UseCount></trt:Configurations>"))
+                + "</trt:GetAudioDecoderConfigurationsResponse>");
+        }
+
         if (camera.Audio is not { } audio)
         {
             return name switch
