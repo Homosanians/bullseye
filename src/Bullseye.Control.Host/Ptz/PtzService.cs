@@ -448,7 +448,7 @@ public sealed partial class PtzService(
         PtzLease lease = await LeaseAsync(cameraId, holder, PtzLeases.ManualPriority, cancellationToken).ConfigureAwait(false);
         IPtz opened = await OpenAsync(camera, PtzOperation.Center, cancellationToken).ConfigureAwait(false);
         PtzMoveMode mode = MoveMode(cameraId);
-        PtzStepKind kind = PtzStepChoice.Choose(mode, StepSpaces(opened.Node, caps));
+        PtzStepKind kind = PtzStepChoice.Choose(mode, StepSpaces(cameraId, opened.Node, caps));
         switch (kind)
         {
             case PtzStepKind.Unsupported:
@@ -527,9 +527,10 @@ public sealed partial class PtzService(
             throw PtzProblemException.Unsupported("This camera can't move to a worked-out position", "It does not say where it points, so the absolute move mode has nothing to start from. Choose another move mode.");
         }
 
-        double? zoomLevel = position.Zoom is { } zoom && node.AbsoluteZoom is { Width: > 0 } zoomRange ? (zoom - zoomRange.Min) / zoomRange.Width : null;
+        double? zoomLevel = AbsoluteZoomLevel(node, position);
         (double right, double up) = AxesOf(cameraId).Apply(x - 0.5, 0.5 - y);
-        PtzPoint target = PtzGeometry.Absolute(0.5 + right, 0.5 - up, Point(position), new PtzSpan(panRange.Min, panRange.Max), new PtzSpan(tiltRange.Min, tiltRange.Max), zoomLevel)
+        (double panShare, double tiltShare) = ViewShares(cameraId);
+        PtzPoint target = PtzGeometry.Absolute(0.5 + right, 0.5 - up, Point(position), new PtzSpan(panRange.Min, panRange.Max), new PtzSpan(tiltRange.Min, tiltRange.Max), zoomLevel, panShare, tiltShare)
             ?? throw PtzProblemException.Unsupported("This camera can't move to a worked-out position", "It does not report its pan and tilt.");
         ControlLog.PtzStepSent(_logger, cameraId, "absolute", target.Pan, target.Tilt, null, node.AbsolutePanTiltSpace ?? PtzMessages.PanTiltPositionGeneric);
         await CallAsync(cameraId, PtzOperation.Center, call => ptz.AbsoluteMoveAsync(new PtzPosition(target.Pan, target.Tilt, null), call), cancellationToken).ConfigureAwait(false);
@@ -551,13 +552,18 @@ public sealed partial class PtzService(
 
     /// <summary>
     /// What the camera has for moves by an amount, from its node's spaces. Absolute counts only where the camera can say where it points (the test found so, or
-    /// it has not been tested: the move then says what it found).
+    /// it has not been tested: the move then says what it found). Calibrated when both of the camera's view shares are set, which auto then aims by.
     /// </summary>
-    private static PtzStepSpaces StepSpaces(PtzNode node, PtzCapabilities caps) => new(
-        Fov: node.HasFovPanTilt,
-        Relative: node.RelativePan is not null && node.RelativeTilt is not null,
-        Continuous: node.ContinuousPan is not null,
-        Absolute: node.CanAbsolute && (caps.CanReportPosition || !caps.Tested));
+    private PtzStepSpaces StepSpaces(string cameraId, PtzNode node, PtzCapabilities caps)
+    {
+        EffectiveSettings? resolved = settings?.Resolve(cameraId).Settings;
+        return new(
+            Fov: node.HasFovPanTilt,
+            Relative: node.RelativePan is not null && node.RelativeTilt is not null,
+            Continuous: node.ContinuousPan is not null,
+            Absolute: node.CanAbsolute && (caps.CanReportPosition || !caps.Tested),
+            Calibrated: resolved?.PtzViewPanShare is not null && resolved.PtzViewTiltShare is not null);
+    }
 
     /// <summary>
     /// The mode a move by an amount uses on this camera: its own choice, or auto. The setting is per camera only, so a mode the camera lacks
@@ -1203,7 +1209,8 @@ public sealed partial class PtzService(
         (PtzVelocity, bool) move = (velocity, held);
         bool again = _lastMoveLogged.TryGetValue(cameraId, out (PtzVelocity, bool) last) && last == move;
         _lastMoveLogged[cameraId] = move;
-        ControlLog.PtzVelocitySent(_logger, again ? LogLevel.Debug : LogLevel.Information, held ? "held" : "pulse", cameraId, pan, tilt, zoom, node.ContinuousPanTiltSpace ?? "-", (long)timeout.TotalMilliseconds);
+        long cameraTimeoutMs = (long)PtzMessages.CameraTimeout(timeout).TotalMilliseconds;
+        ControlLog.PtzVelocitySent(_logger, again ? LogLevel.Debug : LogLevel.Information, held ? "held" : "pulse", cameraId, pan, tilt, zoom, node.ContinuousPanTiltSpace ?? "-", (long)timeout.TotalMilliseconds, cameraTimeoutMs);
         await CallAsync(cameraId, PtzOperation.Move, call => ptz.ContinuousMoveAsync(pan, tilt, zoom, timeout, call), cancellationToken).ConfigureAwait(false);
     }
 
@@ -1272,6 +1279,11 @@ public sealed partial class PtzService(
     public async Task CameraDeletingAsync(string cameraId)
     {
         _deleting[cameraId] = 0;
+        _calibrations.TryRemove(cameraId, out _);
+        if (_calibrationTimers.TryRemove(cameraId, out ITimer? calibrationTimer))
+        {
+            calibrationTimer.Dispose();
+        }
         if (_actors.TryRemove(cameraId, out PtzCameraActor? actor))
         {
             await actor.DisposeAsync().ConfigureAwait(false);
@@ -1317,6 +1329,12 @@ public sealed partial class PtzService(
     public async Task ShutdownAsync()
     {
         Volatile.Write(ref _closed, 1);
+        foreach (ITimer calibrationTimer in _calibrationTimers.Values)
+        {
+            calibrationTimer.Dispose();
+        }
+
+        _calibrationTimers.Clear();
         PtzCameraActor[] all = [.. _actors.Values];
         _actors.Clear();
         if (all.Length == 0)
@@ -1399,7 +1417,12 @@ public sealed partial class PtzService(
             return result.Lease!;
         }
 
-        PtzLease held = result.Held!;
+        throw Busy(result.Held!, holder);
+    }
+
+    /// <summary>The 409 <c>ptz-busy</c> for <paramref name="holder"/> while <paramref name="held"/> has the camera, saying who has it in words that are true.</summary>
+    private PtzProblemException Busy(PtzLease held, PtzHolder holder)
+    {
         int seconds = Math.Max(1, (int)Math.Ceiling((held.ExpiresAt - time.GetUtcNow()).TotalSeconds));
         // Who holds it, in words that are true (PTZ round 2): "another user" only for another person; the person's own PTZ test is said as such.
         bool test = held.Holder is { Kind: PtzHolderKind.Session, Client: PtzHolder.TestClient };
@@ -1417,7 +1440,7 @@ public sealed partial class PtzService(
             "rule" => "A rule is controlling this camera",
             _ => "The server is moving this camera",
         };
-        throw new PtzProblemException(
+        return new PtzProblemException(
             StatusCodes.Status409Conflict,
             Problems.PtzBusy,
             title,

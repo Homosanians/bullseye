@@ -151,7 +151,7 @@ export function SettingsGallery() {
               />
             </SettingRow>
             {schedule === 'custom' && (
-              <SettingRow label="Who" labelFor="group">
+              <SettingRow label="Who" labelFor="group" wide>
                 <RadioGroup
                   label="Who"
                   options={[
@@ -170,6 +170,7 @@ export function SettingsGallery() {
             <SettingRow
               label="Detection sensitivity"
               badge={<Badge icon={FlaskConical}>Beta</Badge>}
+              wide
             >
               <Slider
                 label="Detection sensitivity"

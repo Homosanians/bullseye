@@ -67,6 +67,18 @@ public static class Problems
     /// </summary>
     public const string PtzPresetInUse = "urn:bullseye:problem:ptz-preset-in-use";
 
+    /// <summary>
+    /// 409: no PTZ view calibration of this holder runs on the camera (never started, ended, or its lease ran out or was taken), or the axis clicked was not
+    /// stepped first. The words say which.
+    /// </summary>
+    public const string PtzCalibrationNotStarted = "urn:bullseye:problem:ptz-calibration-not-started";
+
+    /// <summary>422: the old middle of the picture moved the same way as the camera, so the axis is inverted; the words name the setting to turn on. Nothing is kept.</summary>
+    public const string PtzCalibrationInverted = "urn:bullseye:problem:ptz-calibration-inverted";
+
+    /// <summary>422: the calibration click was too near the middle, or the share it gives is out of range. Nothing is kept.</summary>
+    public const string PtzCalibrationUnclear = "urn:bullseye:problem:ptz-calibration-unclear";
+
     /// <summary>409 (Task 9): the change would leave the box without an active admin (a demotion, a disabling or a deletion of the last one).</summary>
     public const string LastAdmin = "urn:bullseye:problem:last-admin";
 

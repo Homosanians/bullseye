@@ -38,6 +38,25 @@ public sealed record PtzCenterPlan(bool Fov, double Pan, double Tilt, double? Zo
 /// <summary>A click-to-move pulse: a continuous move at <paramref name="Pan"/> and <paramref name="Tilt"/> (-1..1) for <paramref name="Length"/>, then a stop.</summary>
 public readonly record struct PtzPulse(double Pan, double Tilt, TimeSpan Length);
 
+/// <summary>A calibration step on one axis: the position sent (<paramref name="Target"/>) and how far that is from the start after clamping (<paramref name="Sent"/>).</summary>
+public readonly record struct PtzCalibrationStep(double Target, double Sent);
+
+/// <summary>Why a calibration click measured nothing.</summary>
+public enum PtzCalibrationFault
+{
+    /// <summary>It measured the share.</summary>
+    None,
+
+    /// <summary>The old middle moved the same way as the camera: the axis is inverted.</summary>
+    Inverted,
+
+    /// <summary>The click was too near the middle, or the share it gives is out of range.</summary>
+    Unclear,
+}
+
+/// <summary>What a calibration click measured: the widest picture's share of the range, or why not.</summary>
+public readonly record struct PtzCalibrationReading(double? Share, PtzCalibrationFault Fault);
+
 /// <summary>How one move by an amount (a click to move, a tap) is sent.</summary>
 public enum PtzStepKind
 {
@@ -57,8 +76,11 @@ public enum PtzStepKind
     Unsupported,
 }
 
-/// <summary>What a camera's node offers for moves by an amount, read from its spaces: the move modes it supports.</summary>
-public readonly record struct PtzStepSpaces(bool Fov, bool Relative, bool Continuous, bool Absolute)
+/// <summary>
+/// What a camera's node offers for moves by an amount, read from its spaces: the move modes it supports. <paramref name="Calibrated"/>: both of the camera's view
+/// shares (<c>ptz.view_pan_share</c>, <c>ptz.view_tilt_share</c>) are measured, so an absolute move aims by the camera's own figures, not the rough ones.
+/// </summary>
+public readonly record struct PtzStepSpaces(bool Fov, bool Relative, bool Continuous, bool Absolute, bool Calibrated = false)
 {
     /// <summary>The modes the camera supports, by their setting names (<c>generic</c>, <c>fov</c>, <c>absolute</c>): what the settings offer.</summary>
     public IReadOnlyList<string> Modes => [.. new[] { Continuous ? "generic" : null, Fov ? "fov" : null, Absolute ? "absolute" : null }.OfType<string>()];
@@ -71,15 +93,18 @@ public readonly record struct PtzStepSpaces(bool Fov, bool Relative, bool Contin
 public static class PtzStepChoice
 {
     /// <summary>
-    /// How to send a move by an amount in <paramref name="mode"/>. Auto takes the field-of-view space, else the generic relative move, else a pulse, else an
-    /// absolute move. A mode the camera does not have is <see cref="PtzStepKind.Unsupported"/>, never quietly another.
+    /// How to send a move by an amount in <paramref name="mode"/>. Auto takes the absolute move first on a calibrated camera that has one (a tested camera went
+    /// the wrong way by its relative move, and the calibration is what it was measured for); otherwise the field-of-view space, else the generic relative move,
+    /// else a pulse, else an absolute move. A camera with one share measured is not calibrated. A mode the camera does not have is
+    /// <see cref="PtzStepKind.Unsupported"/>, never quietly another.
     /// </summary>
     public static PtzStepKind Choose(Settings.PtzMoveMode mode, PtzStepSpaces spaces) => mode switch
     {
         Settings.PtzMoveMode.Generic => spaces.Continuous ? PtzStepKind.Pulse : PtzStepKind.Unsupported,
         Settings.PtzMoveMode.Fov => spaces.Fov ? PtzStepKind.Fov : PtzStepKind.Unsupported,
         Settings.PtzMoveMode.Absolute => spaces.Absolute ? PtzStepKind.Absolute : PtzStepKind.Unsupported,
-        _ => spaces.Fov ? PtzStepKind.Fov
+        _ => spaces.Calibrated && spaces.Absolute ? PtzStepKind.Absolute
+            : spaces.Fov ? PtzStepKind.Fov
             : spaces.Relative ? PtzStepKind.Relative
             : spaces.Continuous ? PtzStepKind.Pulse
             : spaces.Absolute ? PtzStepKind.Absolute
@@ -208,19 +233,73 @@ public static class PtzGeometry
 
     /// <summary>
     /// Click to move in the absolute mode: the position that puts the point in the middle, from where the camera points now (<paramref name="now"/>) and its
-    /// absolute ranges, by the same calibration as the proportional move. Null when the camera does not report pan and tilt.
+    /// absolute ranges. <paramref name="panShare"/> and <paramref name="tiltShare"/> are the shares of the ranges the widest picture spans: the camera's
+    /// calibration (<c>ptz.view_pan_share</c>, <c>ptz.view_tilt_share</c>), or the rough ones of the proportional move. Null when the camera does not report
+    /// pan and tilt.
     /// </summary>
-    public static PtzPoint? Absolute(double x, double y, PtzPoint now, PtzSpan pan, PtzSpan tilt, double? zoomLevel)
+    public static PtzPoint? Absolute(double x, double y, PtzPoint now, PtzSpan pan, PtzSpan tilt, double? zoomLevel, double panShare = WidePanShare, double tiltShare = WideTiltShare)
     {
         if (now.Pan is not { } atPan || now.Tilt is not { } atTilt || !double.IsFinite(x) || !double.IsFinite(y) || x < 0 || x > 1 || y < 0 || y > 1)
         {
             return null;
         }
 
-        double narrowing = 1 + (ZoomGain * Math.Clamp(zoomLevel ?? 0, 0, 1));
-        double toPan = atPan + ((x - 0.5) * WidePanShare * pan.Width / narrowing);
-        double toTilt = atTilt + ((0.5 - y) * WideTiltShare * tilt.Width / narrowing);
+        double narrowing = Narrowing(zoomLevel);
+        double toPan = atPan + ((x - 0.5) * panShare * pan.Width / narrowing);
+        double toTilt = atTilt + ((0.5 - y) * tiltShare * tilt.Width / narrowing);
         return new PtzPoint(pan.Clamp(toPan), tilt.Clamp(toTilt), now.Zoom);
+    }
+
+    /// <summary>How many times narrower the picture is at <paramref name="zoomLevel"/> (0..1, null taken as zoomed out) than at its widest.</summary>
+    public static double Narrowing(double? zoomLevel) => 1 + (ZoomGain * Math.Clamp(zoomLevel ?? 0, 0, 1));
+
+    /// <summary>How far a calibration step moves the old middle of the picture, before its scale: a quarter of the picture.</summary>
+    public const double CalibrationStep = 0.25;
+
+    /// <summary>The smallest scale of a calibration step (the largest is 1).</summary>
+    public const double MinCalibrationScale = 0.1;
+
+    /// <summary>A calibration click this close to the middle of the picture on the axis measured says nothing about it.</summary>
+    public const double CalibrationDeadZone = 0.02;
+
+    /// <summary>
+    /// The calibration step on one axis of the camera, from <paramref name="start"/> in its absolute <paramref name="range"/>: by <paramref name="share"/> (the
+    /// share in use now), the old middle of the picture lands <see cref="CalibrationStep"/> of the picture away, times <paramref name="scale"/>, narrowed by the
+    /// zoom as <see cref="Absolute"/> narrows. It goes toward the end of the range with more room and is clamped to the range; the step says the amount
+    /// actually sent, which the measurement must use.
+    /// </summary>
+    public static PtzCalibrationStep CalibrationStepOf(double start, PtzSpan range, double share, double scale, double? zoomLevel)
+    {
+        double amount = CalibrationStep * Math.Clamp(scale, MinCalibrationScale, 1) * share * range.Width / Narrowing(zoomLevel);
+        double direction = range.Max - start >= start - range.Min ? 1 : -1;
+        double target = range.Clamp(start + (direction * amount));
+        return new PtzCalibrationStep(target, target - start);
+    }
+
+    /// <summary>
+    /// The inverse of <see cref="Absolute"/> on one axis: the share of the range the widest picture spans, from a move of <paramref name="sent"/> (range units,
+    /// in a range <paramref name="width"/> wide) and where the old middle of the picture shows after it, <paramref name="offset"/> from the middle (a share of
+    /// the picture, after the axis corrections, as a click is: right and up positive). A camera turned right shows the old middle to the left, so the offset
+    /// has the opposite sign of the move; the same sign is <see cref="PtzCalibrationFault.Inverted"/>. A click within <see cref="CalibrationDeadZone"/> of the
+    /// middle, a move of nothing, or a share outside the setting's range is <see cref="PtzCalibrationFault.Unclear"/>.
+    /// </summary>
+    public static PtzCalibrationReading CalibratedShare(double sent, double width, double offset, double? zoomLevel)
+    {
+        if (!double.IsFinite(sent) || !double.IsFinite(width) || !double.IsFinite(offset) || sent == 0 || width <= 0 || Math.Abs(offset) < CalibrationDeadZone)
+        {
+            return new PtzCalibrationReading(null, PtzCalibrationFault.Unclear);
+        }
+
+        double share = -sent * Narrowing(zoomLevel) / (offset * width);
+        if (share < 0)
+        {
+            return new PtzCalibrationReading(null, PtzCalibrationFault.Inverted);
+        }
+
+        // Written so that NaN, which fails every comparison, is unclear too.
+        return share >= Settings.SettingLimits.MinPtzViewShare && share <= Settings.SettingLimits.MaxPtzViewShare
+            ? new PtzCalibrationReading(share, PtzCalibrationFault.None)
+            : new PtzCalibrationReading(null, PtzCalibrationFault.Unclear);
     }
 
     /// <summary>

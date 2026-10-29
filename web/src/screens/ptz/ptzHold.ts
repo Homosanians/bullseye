@@ -239,9 +239,18 @@ export class PtzHold {
 
   /** `letGo`: the person let go of a control (the box then keeps a tap's shortest move too); otherwise an exit, which stops at once. */
   private sendStop(quiet = false, letGo = false): void {
+    if (this.muted) return;
     this.sender.stop(letGo).catch((error: unknown) => {
       if (!quiet) this.onError(error, 'stop');
     });
+  }
+
+  /** True while a click-to-move calibration holds the camera: a Stop would cut the box's lease and end it. */
+  private muted = false;
+
+  /** Sends no Stop (nor a let-go) while on, whatever releases the hold: an unmount, a blur, the tab hidden. */
+  mute(on: boolean): void {
+    this.muted = on;
   }
 
   private clear(): void {

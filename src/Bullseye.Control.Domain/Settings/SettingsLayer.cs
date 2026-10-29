@@ -167,6 +167,12 @@ public sealed record SettingsLayer
     /// <summary><c>ptz.move_mode</c>: how a click to move moves the camera (the buttons hold a move from the press to the release whatever it is).</summary>
     public PtzMoveMode? PtzMoveMode { get; init; }
 
+    /// <summary><c>ptz.view_pan_share</c>: the share of the absolute pan range the camera's widest picture spans, from its calibration. Per camera only.</summary>
+    public double? PtzViewPanShare { get; init; }
+
+    /// <summary><c>ptz.view_tilt_share</c>: the same for tilt.</summary>
+    public double? PtzViewTiltShare { get; init; }
+
     /// <summary><c>cameras.timestamps</c>: whose timestamps the footage gets.</summary>
     public CameraTimestamps? Timestamps { get; init; }
 
@@ -312,6 +318,13 @@ public sealed record EffectiveSettings
     public required PtzPad PtzPad { get; init; }
     public required double PtzButtonSpeed { get; init; }
     public required PtzMoveMode PtzMoveMode { get; init; }
+
+    /// <summary>Null until the camera is calibrated: the absolute move then takes <see cref="Ptz.PtzGeometry.WidePanShare"/>.</summary>
+    public double? PtzViewPanShare { get; init; }
+
+    /// <summary>Null until the camera is calibrated: the absolute move then takes <see cref="Ptz.PtzGeometry.WideTiltShare"/>.</summary>
+    public double? PtzViewTiltShare { get; init; }
+
     public required CameraTimestamps Timestamps { get; init; }
 
     public required TimeSpan OfflineAfter { get; init; }
@@ -422,6 +435,8 @@ public sealed record EffectiveSettings
         PtzPad = PtzPad,
         PtzButtonSpeed = PtzButtonSpeed,
         PtzMoveMode = PtzMoveMode,
+        PtzViewPanShare = PtzViewPanShare,
+        PtzViewTiltShare = PtzViewTiltShare,
         Timestamps = Timestamps,
         OfflineAfter = OfflineAfter,
         PublicUrl = PublicUrl is null ? null : SettingsCodec.PublicUrlText(PublicUrl),

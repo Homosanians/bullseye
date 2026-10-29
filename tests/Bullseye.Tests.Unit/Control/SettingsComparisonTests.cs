@@ -56,6 +56,8 @@ public class SettingsComparisonTests
         [SettingPaths.PtzInvertTilt] = s => s with { PtzInvertTilt = true },
         [SettingPaths.PtzPad] = s => s with { PtzPad = PtzPad.Buttons },
         [SettingPaths.PtzMoveMode] = s => s with { PtzMoveMode = PtzMoveMode.Fov },
+        [SettingPaths.PtzViewPanShare] = s => s with { PtzViewPanShare = 0.3 },
+        [SettingPaths.PtzViewTiltShare] = s => s with { PtzViewTiltShare = 0.2 },
         [SettingPaths.PtzButtonSpeed] = s => s with { PtzButtonSpeed = 0.8 },
         [SettingPaths.Timestamps] = s => s with { Timestamps = CameraTimestamps.Camera },
         [SettingPaths.OfflineAfter] = s => s with { OfflineAfter = TimeSpan.FromSeconds(120) },

@@ -67,3 +67,20 @@ test('a resize keeps the middle of what was in view', () => {
   expect(seen.y + seen.height / 2).toBeCloseTo(0.3, 3);
   expect(store.get().scale).toBe(4);
 });
+
+test('locked (a PTZ calibration), the view goes to 1x and the wheel, keys and toggles change nothing until unlocked', () => {
+  const store = storeIn({ width: 800, height: 450 });
+  store.zoomBy(2);
+  expect(store.get().scale).toBeGreaterThan(1);
+
+  store.lock(true);
+  expect(store.get().scale).toBe(1);
+  store.zoomBy(2);
+  store.step(true);
+  store.toggleAt({ x: 400, y: 225 });
+  expect(store.get().scale).toBe(1);
+
+  store.lock(false);
+  store.zoomBy(2);
+  expect(store.get().scale).toBeGreaterThan(1);
+});

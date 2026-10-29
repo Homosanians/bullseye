@@ -167,6 +167,7 @@ export function NumberSetting({
   max,
   step = 1,
   scale = 1,
+  placeholder,
   children,
 }: FieldProps & {
   unit: string;
@@ -175,6 +176,8 @@ export function NumberSetting({
   step?: number | 'any';
   /** Stored units per shown unit: 60 shows a value kept in seconds as minutes (`min`, `max` and `unit` are the shown ones). */
   scale?: number;
+  /** What an unset (optional) value stands for, in the empty field: "0.25, built in". */
+  placeholder?: string;
 }) {
   const stored = scope.stored(path);
   if (!stored) return null;
@@ -207,6 +210,7 @@ export function NumberSetting({
             max={max}
             step={step}
             value={text}
+            placeholder={placeholder}
             invalid={ids.invalid}
             describedBy={ids.describedBy}
             onChange={(next) => {
@@ -269,6 +273,7 @@ export function ChoiceSetting({
         badge={badge}
         path={path}
         error={scope.errors[path]}
+        wide={look === 'radios'}
         {...caption(scope, layer, path, label)}
       >
         {(ids) => {

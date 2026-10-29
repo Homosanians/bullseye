@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -234,4 +234,68 @@ test('the global PTZ card holds the same rows, with a button speed between 0.1 a
   await user.type(speed, '3');
   await user.click(screen.getByRole('button', { name: 'Save' }));
   expect(await screen.findByText('Must be a number between 0.1 and 1.')).toBeInTheDocument();
+});
+
+test('a camera with the Absolute move mode shows its two measured shares, unset as the built-in ones, and offers the calibration', async () => {
+  const { user, form } = await openCamera('Yard');
+  const section = await within(form).findByRole('region', { name: 'PTZ' });
+
+  const pan = within(section).getByRole('spinbutton', { name: 'Picture width, share of pan' });
+  const tilt = within(section).getByRole('spinbutton', { name: 'Picture height, share of tilt' });
+  expect(pan).toHaveValue(null);
+  expect(pan).toHaveAttribute('placeholder', '0.25, built in');
+  expect(tilt).toHaveAttribute('placeholder', '0.15, built in');
+  // Its words are behind the row's (i), not under the button.
+  expect(
+    within(section).getByRole('button', { name: 'More about Calibration' }),
+  ).toHaveAccessibleDescription(/Calibrate at the tilt you usually watch at/);
+  expect(
+    within(section).queryByText(/Calibrate at the tilt you usually watch at/, {
+      ignore: '[role="tooltip"]',
+    }),
+  ).toBeNull();
+
+  // The calibration runs on the camera's large picture in Live, started by the address.
+  await user.click(within(section).getByRole('button', { name: 'Calibrate click to move…' }));
+  expect(window.location.hash).toBe('#/live/yard?calibrate=ptz');
+});
+
+test('the shares and the calibration show only for the modes that aim with them, Auto and Absolute', async () => {
+  const { user, form } = await openCamera('Yard');
+  const section = await within(form).findByRole('region', { name: 'PTZ' });
+  expect(
+    within(section).getByRole('button', { name: 'Calibrate click to move…' }),
+  ).toBeInTheDocument();
+
+  await user.click(within(section).getByRole('radio', { name: 'Generic' }));
+  expect(within(section).queryByRole('button', { name: 'Calibrate click to move…' })).toBeNull();
+  expect(
+    within(section).queryByRole('spinbutton', { name: 'Picture width, share of pan' }),
+  ).toBeNull();
+
+  await user.click(within(section).getByRole('radio', { name: 'Absolute' }));
+  expect(
+    within(section).getByRole('button', { name: 'Calibrate click to move…' }),
+  ).toBeInTheDocument();
+});
+
+test('a camera without the Absolute move mode has no calibration, and the global PTZ card has no shares', async () => {
+  const { form } = await openCamera('Orchard');
+  const section = await within(form).findByRole('region', { name: 'PTZ' });
+  expect(within(section).getByRole('radio', { name: 'Joystick' })).toBeInTheDocument();
+  expect(within(section).queryByRole('button', { name: 'Calibrate click to move…' })).toBeNull();
+  cleanup();
+
+  window.location.hash = '#/settings/cameras';
+  const box = createMockControlPlane();
+  render(
+    <ApiContext value={createApiClient({ fetch: box.fetch })}>
+      <Routed />
+    </ApiContext>,
+  );
+  const card = await screen.findByRole('region', { name: 'PTZ' });
+  expect(within(card).getByRole('radio', { name: 'Joystick' })).toBeInTheDocument();
+  expect(
+    within(card).queryByRole('spinbutton', { name: 'Picture width, share of pan' }),
+  ).toBeNull();
 });

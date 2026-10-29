@@ -4,7 +4,7 @@ import { usePermissions } from '../../api/permissions';
 import type { CameraClock } from '../../api/types';
 import { Button } from '../../components/Button';
 import { Callout } from '../../components/Callout';
-import { StackedRows } from '../../components/SettingRow';
+import { CompactRows } from '../../components/SettingRow';
 import { Status } from '../../components/Status';
 import { KeyValueList, type KeyValueItem } from '../../components/SidePanel';
 import { formatDateTime } from '../../time/boxTime';
@@ -143,7 +143,7 @@ export function CameraClockCard({ cameraId }: { cameraId: string }) {
       <Status>{done ?? ''}</Status>
       {failure && <Problem message={failure} />}
       {scope !== null && canEdit && (
-        <StackedRows value>
+        <CompactRows value>
           <ChoiceSetting
             scope={scope}
             layer="camera"
@@ -153,7 +153,7 @@ export function CameraClockCard({ cameraId }: { cameraId: string }) {
             look="radios"
             choices={CLOCK_SYNC_CHOICES}
           />
-        </StackedRows>
+        </CompactRows>
       )}
     </section>
   );

@@ -42,8 +42,11 @@ import { useZoneClock } from './useZoneClock';
 import { pictureLabel, useStageZoom, useZoomedIn } from './useStageZoom';
 import { FILL_WORDS } from './holeFill';
 import { ZoomBadge, ZoomMinimap } from './ZoomControl';
+import { liveHref } from './liveAddress';
+import { PtzCalibrationCross, PtzCalibrationPanel } from './ptz/PtzCalibrationPanel';
 import { PtzLayer } from './ptz/PtzLayer';
 import { usePtz } from './ptz/usePtz';
+import { usePtzCalibration } from './ptz/usePtzCalibration';
 import { DEFAULT_LABELS, isEngaged, labelView, useEngagement, type LabelMode } from './tileLabels';
 import type { RangeSession } from './timeline/useRangeSelect';
 
@@ -199,6 +202,8 @@ export interface TileStage {
    * again only when the zoom crosses that level anew, so a later LQ stays).
    */
   onZoomedIn?: () => void;
+  /** The address asks for the camera's click-to-move calibration (`?calibrate=ptz`, from its PTZ settings). */
+  calibrate?: boolean;
 }
 
 /** What a tile can be doing: the stream's states, or not playing because of where the tile is. */
@@ -600,7 +605,25 @@ export function LiveTile({
   /** PTZ click to move: a single click or tap of the picture centres the camera (PTZ round 2). */
   const singleClick = useRef(false);
   const ptz = usePtz(deviceId, staged && !recording);
+  // The click-to-move calibration the camera's PTZ settings asked for. Once it has started, the address drops the ask, with no
+  // new history entry but with the hashchange that Live reads its path from (as going back to live does).
+  const calibration = usePtzCalibration(deviceId, staged && !recording, stage?.calibrate === true, {
+    onStarted: () => {
+      window.location.replace(liveHref(deviceId));
+    },
+    onFinished: ptz.reload,
+  });
+  const calibrating = calibration.active;
+  // A Stop (an unmount, a blur, the tab hidden) would cut the box's lease and end the calibration: none is sent while it runs.
+  // Set in render, so that it is in force before any cleanup of this render runs.
+  ptz.setCalibrating(calibrating);
   useEffect(() => {
+    if (calibrating) {
+      // While calibrating, a click of the picture (single or double) is the calibration's only: never a move, never a zoom.
+      centering.current = calibration.pick;
+      singleClick.current = true;
+      return;
+    }
     // Not while someone else has the camera: a click would only be refused again.
     centering.current = ptz.shown && ptz.offer?.center && !ptz.blocked ? ptz.centerAt : null;
     singleClick.current = ptz.clickToMove;
@@ -635,6 +658,10 @@ export function LiveTile({
   useEffect(() => {
     zoomStore.reset();
   }, [zoomStore, staged, deviceId, stagedRecording, gridRecording]);
+  // The calibration measures on the whole picture, with the cross on its middle: it holds the view at 1x (no wheel, pinch or keys).
+  useEffect(() => {
+    zoomStore.lock(calibrating);
+  }, [zoomStore, calibrating]);
   const zoomedIn = useZoomedIn(zoomStore);
   const zoomed = useSyncExternalStore(zoomStore.subscribe, () => isZoomed(zoomStore.get()));
   /** The switch to main for a zoom was made (once per zoom): a later LQ is the viewer's. */
@@ -1208,7 +1235,9 @@ export function LiveTile({
         // The large picture is a region of its own: it takes the zoom (wheel, touch, keys).
         data-zoomable={staged || zoomable ? '' : undefined}
         // PTZ click to move: the pointer says that a click moves the camera.
-        style={ptz.clickToMove ? { cursor: 'crosshair' } : undefined}
+        style={
+          ptz.clickToMove || calibration.phase.kind === 'find' ? { cursor: 'crosshair' } : undefined
+        }
         data-click-to-move={ptz.clickToMove ? '' : undefined}
         // A pan takes the pointer from the button, which then never sees it lift: the press ends here.
         onPointerUp={endPress}
@@ -1269,6 +1298,9 @@ export function LiveTile({
               aria-hidden="true"
             />
           )}
+          {calibrating &&
+            calibration.phase.kind !== 'done' &&
+            calibration.phase.kind !== 'failed' && <PtzCalibrationCross />}
         </div>
         {onOpen && !staged && (
           <button
@@ -1329,7 +1361,14 @@ export function LiveTile({
           LQ
         </span>
       )}
-      {staged && !recording && <PtzLayer control={ptz} />}
+      {/* While calibrating, its guide takes the place of the PTZ controls and the presets: nothing else moves the camera. */}
+      {staged &&
+        !recording &&
+        (calibrating ? (
+          <PtzCalibrationPanel calibration={calibration} />
+        ) : (
+          <PtzLayer control={ptz} />
+        ))}
       <figcaption
         className={staged ? `${styles.tileCaption} ${styles.stageCaption}` : styles.tileCaption}
         // Faded, never removed: the text stays in the page for a screen reader (liveview.labels).
@@ -1432,7 +1471,7 @@ export function LiveTile({
           pause={stage.pause}
           quality={stage.quality}
           ptz={
-            ptz.offer === null
+            ptz.offer === null || calibrating
               ? undefined
               : { shown: ptz.shown, onChange: ptz.setShown, lens: ptz.offer.zoom, control: ptz }
           }

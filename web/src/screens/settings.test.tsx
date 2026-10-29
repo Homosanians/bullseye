@@ -1174,11 +1174,12 @@ test('in the camera panel an inherited row says nothing; an override says so and
   const { calls } = renderSettings();
   const { panel, form } = await openCamera(user, 'Gate');
 
+  expect(within(panel).getByText(/None set for this camera\./)).toBeVisible();
   expect(
-    within(panel).getByText(
-      /A dot marks a value set for this camera; the rest follow the global settings. None set/,
-    ),
-  ).toBeVisible();
+    within(panel).getByRole('button', { name: 'More about Set for this camera' }),
+  ).toHaveAccessibleDescription(
+    'A dot marks a value set for this camera; the rest follow the global settings.',
+  );
   const days = within(form).getByRole('spinbutton', { name: DAYS });
   expect(days).toHaveAccessibleDescription(
     expect.stringContaining('Follows the global setting: 30 days.'),
@@ -1400,9 +1401,10 @@ test('the panel summary says none when nothing is set for the camera', async () 
   const { panel } = await openCamera(user, 'Gate');
   expect(
     within(panel).getByText(
-      'A dot marks a value set for this camera; the rest follow the global settings. None set for this camera.',
+      'A dot marks a value set for this camera; the rest follow the global settings.',
     ),
   ).toBeInTheDocument();
+  expect(within(panel).getByText(/None set for this camera\./)).toBeInTheDocument();
 });
 
 test('a refused Alert list is said under the event types and marks the Alert boxes, the first taking the focus', async () => {

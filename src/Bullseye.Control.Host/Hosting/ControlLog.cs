@@ -206,13 +206,28 @@ internal static partial class ControlLog
     // The PTZ tap brief (2026-10-27): with the kind of request (a held move or a pulse) and the camera's timeout, at Information, so that a camera that still jumps on
     // the generic move mode shows what it was sent without turning on debug logging. PR 246 review: at Information only for the first send of a move and a turn (a
     // joystick sends several a second, a hold refreshes every two seconds); the same move again is at Debug.
-    [LoggerMessage(Message = "PTZ ContinuousMove ({Kind}) for device {Id}: pan {Pan} tilt {Tilt} zoom {Zoom} in {Space}, timeout {TimeoutMs} ms")]
-    public static partial void PtzVelocitySent(ILogger logger, LogLevel level, string kind, string id, double pan, double tilt, double zoom, string space, long timeoutMs);
+    // The PTZ timeout brief (2026-10-29): the length asked (when the box stops it) and the timeout the camera was told, which is rounded up to whole seconds.
+    [LoggerMessage(Message = "PTZ ContinuousMove ({Kind}) for device {Id}: pan {Pan} tilt {Tilt} zoom {Zoom} in {Space}, for {LengthMs} ms, camera timeout {TimeoutMs} ms")]
+    public static partial void PtzVelocitySent(ILogger logger, LogLevel level, string kind, string id, double pan, double tilt, double zoom, string space, long lengthMs, long timeoutMs);
 
     // PTZ round 2 review: the same for a relative or an absolute move (a step, a click to move): the translation or position sent and its space. At Information
     // (click to move misses on a Dahua): one line a click, so a click shows the mode it went by without turning on debug logging.
     [LoggerMessage(Level = LogLevel.Information, Message = "PTZ {Kind} move for device {Id}: pan {Pan} tilt {Tilt} zoom {Zoom} in {Space}")]
     public static partial void PtzStepSent(ILogger logger, string id, string kind, double? pan, double? tilt, double? zoom, string space);
+
+    // The PTZ view calibration: the step sent on one axis (the position and the amount after clamping), and the share measured and kept.
+    [LoggerMessage(Level = LogLevel.Information, Message = "PTZ calibration step for device {Id}: {Axis} to {Target}, sent {Amount}")]
+    public static partial void PtzCalibrationStepSent(ILogger logger, string id, string axis, double target, double amount);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "PTZ calibration step for device {Id}: {Axis} commanded {Commanded}, reached {Reached} (reported by the camera: {Reported})")]
+    public static partial void PtzCalibrationStepReached(ILogger logger, string id, string axis, double commanded, double reached, bool reported);
+
+    // The calibration's lease ran out with no end (the page was closed): the camera is put back at the start, or why not.
+    [LoggerMessage(Level = LogLevel.Information, Message = "PTZ calibration of device {Id} ran out: camera {Outcome}")]
+    public static partial void PtzCalibrationReturned(ILogger logger, string id, string outcome);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "PTZ calibration of device {Id}: {Axis} share {Share}")]
+    public static partial void PtzCalibrated(ILogger logger, string id, string axis, double share);
 
     // PTZ round 2: where the time of one move went, from the request to the camera's answer.
     [LoggerMessage(Level = LogLevel.Debug, Message = "PTZ move of device {Id}: prepare {Prepare} ms, queue {Queue} ms, send {Send} ms, sent {Sent}")]

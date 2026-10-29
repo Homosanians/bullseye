@@ -15,6 +15,20 @@ export function liveHref(deviceId?: string, atMs?: number): string {
   return atMs === undefined ? base : `${base}?at=${Math.round(atMs)}`;
 }
 
+/**
+ * The address of a camera's one-camera view, live, with its click-to-move calibration started (`?calibrate=ptz`): the camera's
+ * PTZ settings open it. The view drops the query once it has started, so a reload does not start it again.
+ */
+export function calibrateHref(deviceId: string): string {
+  return `${liveHref(deviceId)}?calibrate=ptz`;
+}
+
+/** Whether a path asks for the PTZ calibration (`?calibrate=ptz`). */
+export function calibrateIn(path: string): boolean {
+  const at = path.indexOf('?');
+  return at >= 0 && new URLSearchParams(path.slice(at + 1)).get('calibrate') === 'ptz';
+}
+
 /** The path of a route without its query. */
 function withoutQuery(path: string): string {
   const at = path.indexOf('?');

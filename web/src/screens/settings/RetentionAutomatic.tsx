@@ -146,6 +146,7 @@ function BalanceSetting({
       label="History or quality"
       labelFor="group"
       info={BALANCE_INFO}
+      wide
       path={SHARE_PATH}
       error={scope.errors[SHARE_PATH]}
       {...caption(scope, layer, SHARE_PATH, 'History or quality', (shown) =>
@@ -208,6 +209,7 @@ function AgeLimit({ scope, layer }: { scope: SettingsScope; layer: Layer }) {
         <div className={styles.inline}>
           <Switch
             label="Never keep footage longer than"
+            hideLabel
             checked={on}
             invalid={ids.invalid}
             describedBy={ids.describedBy}

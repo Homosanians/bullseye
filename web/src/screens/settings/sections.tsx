@@ -1,5 +1,5 @@
 import { Info, Search } from 'lucide-react';
-import { useContext, useEffect, useMemo, useState } from 'react';
+import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useApi } from '../../api/context';
 import inputStyles from '../../components/TextInput.module.css';
 import type { Health, HealthAlert, RetentionStrategy } from '../../api/types';
@@ -373,11 +373,7 @@ function FixedDaysDisclosure({ scope, layer }: { scope: SettingsScope; layer: La
   const highlight = useContext(RowHighlightContext);
   const searched = FIXED_DAYS_PATHS.some((path) => highlight?.rows.has(path));
   return (
-    <Collapsible
-      title="Show fixed-day settings (not in use)"
-      description="Fixed-day settings are kept for when you switch back."
-      forceOpen={searched}
-    >
+    <Collapsible title="Show fixed-day settings (kept, not in use)" forceOpen={searched}>
       <fieldset disabled className={styles.notApplied}>
         <legend className="sr-only">Fixed days, not used while the retention is automatic</legend>
         <FixedDaysRows scope={scope} layer={layer} />
@@ -430,6 +426,7 @@ function FixedDaysRows({ scope, layer }: { scope: SettingsScope; layer: Layer })
             label="Event footage"
             labelFor="group"
             info="Footage around counted events can be kept longer (or shorter) than everything else. It stays in high quality."
+            wide
             path="retention.event_days"
             error={ownDays ? undefined : scope.errors['retention.event_days']}
             {...caption(scope, layer, 'retention.event_days', 'Event footage', (value) =>
@@ -663,6 +660,7 @@ function WriteQueueBudget({ scope }: { scope: SettingsScope }) {
         label="Write queue memory"
         labelFor="group"
         info="Memory shared by the queues that hold footage while the disk catches up. Automatic is 1/16 of the memory, at least 64 MiB."
+        wide
         path={path}
         error={fixed ? undefined : scope.errors[path]}
         {...caption(scope, 'global', path, 'Write queue memory', (bytes) =>
@@ -904,6 +902,7 @@ function UnknownFaces({ scope, layer }: { scope: SettingsScope; layer: Layer }) 
         label="Faces of unknown people"
         labelFor="group"
         info="How long faces nobody has named are kept. 0 days discards them at once."
+        wide
         badge={<Badge icon={FlaskConical}>Labs</Badge>}
         path={path}
         error={days ? undefined : scope.errors[path]}
@@ -1042,6 +1041,7 @@ export function ThemeCard() {
         label="Theme"
         labelFor="group"
         info="Kept in this browser only. The switch at the top right flips between light and dark."
+        wide
       >
         <RadioGroup
           label="Theme"
@@ -1265,7 +1265,13 @@ export const PTZ_PAD_CHOICES = [
 ];
 
 export const PTZ_MOVE_MODE_INFO =
-  'How a click on the picture (click to move) moves the camera. The PTZ buttons do not use it: they move the camera from the moment one is pressed until it is let go. Auto takes the best the camera has. Generic is a short move at a speed towards the point; FOV moves by a share of the view, for a camera that has that space; Absolute goes to a position worked out from where the camera points. It is set per camera, since it depends on the camera; a mode the camera lacks is refused.';
+  'How a click on the picture (click to move) moves the camera. The PTZ buttons do not use it: they move the camera from the moment one is pressed until it is let go. Auto takes the best the camera has. Generic is a short move at a speed towards the point; FOV moves by a share of the view, for a camera that has that space; Absolute goes to a position worked out from where the camera points; once Calibrate click to move has measured the camera, Auto takes Absolute. It is set per camera, since it depends on the camera; a mode the camera lacks is refused.';
+
+export const PTZ_PAN_SHARE_INFO =
+  'The share of the pan range the camera’s widest picture spans, 0.01 to 1. The Absolute move mode uses it to aim a click, and so does Auto once both shares are set. Empty: the built-in 0.25. Calibrate click to move measures it.';
+
+export const PTZ_TILT_SHARE_INFO =
+  'The share of the tilt range the camera’s widest picture spans, 0.01 to 1. The Absolute move mode uses it to aim a click, and so does Auto once both shares are set. Empty: the built-in 0.15. Calibrate click to move measures it.';
 
 export const PTZ_BUTTON_SPEED_INFO =
   '0.1 to 1: how fast a held PTZ button moves the camera, 1 being the fastest. The joystick goes faster the further you drag it and does not use this.';
@@ -1279,15 +1285,23 @@ export const PTZ_INVERT_PAN_INFO =
 export const PTZ_INVERT_TILT_INFO =
   'For a camera that tilts the wrong way: up and down trade places. The server applies this before it sends a move.';
 
+/** True where the measured shares aim a click: the camera has Absolute, and its move mode is Absolute or Auto (unset is Auto). */
+const aimsWithShares = (moveModes: readonly string[] | undefined, mode: string) =>
+  moveModes?.includes('absolute') === true &&
+  (mode === '' || mode === 'auto' || mode === 'absolute');
+
 /** The rows that make a PTZ camera's controls fit the camera and the person: the pad, the speed of its buttons, and the axes. */
 export function PtzControlRows({
   scope,
   layer,
   moveModes,
+  calibrate,
 }: SectionProps & {
   layer: Layer;
   /** The move modes this camera supports (its capabilities' `moveModes`); undefined from an older box. */
   moveModes?: readonly string[];
+  /** A camera's "Calibrate click to move…", under the two shares it measures. */
+  calibrate?: ReactNode;
 }) {
   return (
     <>
@@ -1322,6 +1336,39 @@ export function PtzControlRows({
           look="radios"
         />
       )}
+      {/* Per camera only, as the move mode: what the widest picture spans, measured by the calibration. Shown only for the
+          modes that aim with it, Absolute and Auto (which takes Absolute once both are measured), on a camera that has Absolute
+         . */}
+      {layer === 'camera' &&
+        aimsWithShares(moveModes, choiceText(current(scope, 'ptz.move_mode'))) && (
+          <>
+            <NumberSetting
+              scope={scope}
+              layer={layer}
+              path="ptz.view_pan_share"
+              label="Picture width, share of pan"
+              info={PTZ_PAN_SHARE_INFO}
+              unit="0.01 to 1"
+              min={0.01}
+              max={1}
+              step={0.01}
+              placeholder="0.25, built in"
+            />
+            <NumberSetting
+              scope={scope}
+              layer={layer}
+              path="ptz.view_tilt_share"
+              label="Picture height, share of tilt"
+              info={PTZ_TILT_SHARE_INFO}
+              unit="0.01 to 1"
+              min={0.01}
+              max={1}
+              step={0.01}
+              placeholder="0.15, built in"
+            />
+            {calibrate}
+          </>
+        )}
       <OnOffSetting
         scope={scope}
         layer={layer}

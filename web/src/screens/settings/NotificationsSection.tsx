@@ -490,7 +490,7 @@ export function NotificationMatrixCard({ scope }: { scope?: SettingsScope }) {
   return (
     <SettingGroup
       title="What to notify"
-      description="Choose how each kind of event reaches you: the bell is push, the envelope is e-mail."
+      info="Choose how each kind of event reaches you: the bell is push, the envelope is e-mail."
     >
       {saved === null && error === null && <p className={styles.empty}>Loading…</p>}
       {SECTIONS.map((section) => {

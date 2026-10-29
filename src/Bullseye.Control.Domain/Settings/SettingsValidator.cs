@@ -79,6 +79,11 @@ public static class SettingLimits
     public const double MinPtzButtonSpeed = 0.1;
 
     public const double MaxPtzButtonSpeed = 1;
+
+    /// <summary>A PTZ camera's widest picture spans 0.01 to 1 of its absolute pan or tilt range (<c>ptz.view_pan_share</c>, <c>ptz.view_tilt_share</c>).</summary>
+    public const double MinPtzViewShare = 0.01;
+
+    public const double MaxPtzViewShare = 1;
 }
 
 /// <summary>
@@ -218,6 +223,10 @@ public static class SettingsValidator
         check.ButtonSpeed(layer.PtzButtonSpeed);
         check.Level(SettingCatalog.PtzMoveMode, layer.PtzMoveMode is not null);
         check.Defined(SettingPaths.PtzMoveMode, layer.PtzMoveMode);
+        check.Level(SettingCatalog.PtzViewPanShare, layer.PtzViewPanShare is not null);
+        check.ViewShare(SettingPaths.PtzViewPanShare, layer.PtzViewPanShare);
+        check.Level(SettingCatalog.PtzViewTiltShare, layer.PtzViewTiltShare is not null);
+        check.ViewShare(SettingPaths.PtzViewTiltShare, layer.PtzViewTiltShare);
 
         check.Level(SettingCatalog.LiveLabels, layer.LiveLabels is not null);
         check.Defined(SettingPaths.LiveLabels, layer.LiveLabels);
@@ -544,6 +553,18 @@ public static class SettingsValidator
                 Add(SettingPaths.PtzButtonSpeed, string.Create(
                     CultureInfo.InvariantCulture,
                     $"Must be a number between {SettingLimits.MinPtzButtonSpeed} and {SettingLimits.MaxPtzButtonSpeed}."));
+            }
+        }
+
+        /// <summary><c>ptz.view_pan_share</c>, <c>ptz.view_tilt_share</c>: 0.01 to 1.</summary>
+        public void ViewShare(string path, double? value)
+        {
+            // Written so that NaN, which fails every comparison, is a problem too.
+            if (value is double given && !(given >= SettingLimits.MinPtzViewShare && given <= SettingLimits.MaxPtzViewShare))
+            {
+                Add(path, string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Must be a number between {SettingLimits.MinPtzViewShare} and {SettingLimits.MaxPtzViewShare}."));
             }
         }
 
