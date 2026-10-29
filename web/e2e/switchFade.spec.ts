@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { openMoreControls } from './layout';
 
 /*
  * A switch between HQ and LQ never leaves the tile without a picture element showing (the
@@ -35,10 +36,19 @@ function showing(tile: Locator) {
   });
 }
 
-/** Presses a quality in the tile's bar, then samples the tile for `steps` steps of 20 ms of the page's clock. */
+/**
+ * Presses a quality in the tile's bar, then samples the tile for `steps` steps of 20 ms of the
+ * page's clock. On a phone held upright LQ/HQ is behind the bar's "More controls" (9ed3b11f): the
+ * tray is opened first, each time, as a person would.
+ */
 async function switchAndSample(page: Page, tile: Locator, quality: RegExp, steps = 15) {
   const seen: boolean[] = [];
-  await tile.getByRole('radio', { name: quality }).check({ force: true });
+  await openMoreControls(page.getByRole('toolbar', { name: 'Controls of Gate' }));
+  // The radio is visually hidden inside its segment: the segment is what a person presses.
+  await tile.locator('label', { has: page.getByRole('radio', { name: quality }) }).click();
+  // The choice took: a press on a segment in the phone's tray once shut the tray before it chose
+  // (the focus went to the grid around it; useDismiss).
+  await expect(tile.getByRole('radio', { name: quality })).toBeChecked();
   seen.push(await showing(tile));
   for (let step = 0; step < steps; step++) {
     await page.clock.runFor(20);
