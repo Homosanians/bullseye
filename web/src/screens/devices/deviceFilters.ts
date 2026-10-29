@@ -108,7 +108,7 @@ export function parseDevicesPath(path: string): DevicesAddress {
       // Models are the cameras' own words: any value is taken, and matches or not.
       model: params.getAll('model').filter((model) => model !== ''),
       mode: only(RECORDING_MODES, params.getAll('mode')),
-      resolution: params.getAll('resolution').filter(isResolutionClass),
+      resolution: [...new Set(params.getAll('resolution').filter(isResolutionClass))],
       needsLogin: params.get('login') === 'needs',
       alerts: params.get('alerts') === 'with',
     },
