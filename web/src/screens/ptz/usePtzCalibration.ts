@@ -11,7 +11,15 @@
  * The session is the box's: whatever way it ends here (Done, Cancel, the view closing or changing camera), `end` is sent, which
  * puts the camera back where it started and lets go of it.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { useApi } from '../../api/context';
 import { ApiError } from '../../api/client';
 import {
@@ -35,6 +43,18 @@ export const MIN_SCALE = 0.1;
 export const CATCH_UP_EVERY_MS = 300;
 /** How long the live picture is waited for, before a turn or after it; past it the person measures by hand. */
 export const CATCH_UP_LIMIT_MS = 6000;
+
+/** How often the live picture is read while it is waited for, and for how long at most (milliseconds). */
+export interface CalibrationTiming {
+  everyMs: number;
+  limitMs: number;
+}
+
+/** The waits of the measurement from the picture: `CATCH_UP_EVERY_MS` and `CATCH_UP_LIMIT_MS`, shorter in a test. */
+export const CalibrationTimingContext = createContext<CalibrationTiming>({
+  everyMs: CATCH_UP_EVERY_MS,
+  limitMs: CATCH_UP_LIMIT_MS,
+});
 /**
  * The share of the usual turn the automatic measurement asks for: about 12% of the picture rather than a quarter, so that a share
  * stored far too large still moves the picture less than `MAX_SHIFT`, short of where the correlation wraps round.
@@ -154,6 +174,7 @@ export function usePtzCalibration(
   } = {},
 ): PtzCalibration {
   const api = useApi();
+  const timing = useContext(CalibrationTimingContext);
   /** The camera the guide is open for; null when it is shut. Set in render when a request comes, so the guide holds from that render on. */
   const [openFor, setOpenFor] = useState<string | null>(null);
   const [phase, setPhase] = useState<CalibrationPhase>({ kind: 'starting' });
@@ -199,9 +220,9 @@ export function usePtzCalibration(
   const pan = useRef<number | null>(null);
   /** False once the view has gone: a start that answers after it is ended at once. */
   const alive = useRef(true);
-  const callbacks = useRef({ onStarted, onFinished, readFrame });
+  const callbacks = useRef({ onStarted, onFinished, readFrame, timing });
   useEffect(() => {
-    callbacks.current = { onStarted, onFinished, readFrame };
+    callbacks.current = { onStarted, onFinished, readFrame, timing };
   });
 
   const settle = useCallback(() => {
@@ -371,8 +392,8 @@ export function usePtzCalibration(
   );
 
   /**
-   * Reads the live picture every `CATCH_UP_EVERY_MS` until `settled` holds for the frames read so far (oldest first), for at most
-   * `CATCH_UP_LIMIT_MS`. The frame it settled on; 'unreadable' when the picture can't be read, 'moving' when it never settled,
+   * Reads the live picture every `everyMs` of the timing until `settled` holds for the frames read so far (oldest first), for at
+   * most its `limitMs`. The frame it settled on; 'unreadable' when the picture can't be read, 'moving' when it never settled,
    * and null when the measurement was left meanwhile (Cancel, the view gone).
    */
   const settledFrame = useCallback(
@@ -384,8 +405,9 @@ export function usePtzCalibration(
       const first = read();
       if (first === null) return 'unreadable';
       const frames = [first];
-      for (let waited = 0; waited < CATCH_UP_LIMIT_MS; waited += CATCH_UP_EVERY_MS) {
-        await wait(CATCH_UP_EVERY_MS);
+      const { everyMs, limitMs } = callbacks.current.timing;
+      for (let waited = 0; waited < limitMs; waited += everyMs) {
+        await wait(everyMs);
         if (!current()) return null;
         const latest = read();
         if (latest === null) return 'unreadable';
@@ -496,16 +518,28 @@ export function usePtzCalibration(
     step(phase.axis, Math.max(MIN_SCALE, Math.round((scale / 2) * 1000) / 1000), phase.at);
   }, [phase, scale, step]);
 
+  /**
+   * The phase on screen, for a click of the picture: the picture holds on to `pick` until its own effect runs, which may be after a
+   * click on the new step, so `pick` reads the phase here rather than from its closure.
+   */
+  const shown = useRef(phase);
+  useLayoutEffect(() => {
+    shown.current = phase;
+  });
+
   const pick = useCallback(
     (point: PicturePoint) => {
       const open = session.current;
+      const now = shown.current;
       if (open === null || working.current) return;
-      if (phase.kind === 'mark') {
-        setPhase({ kind: 'mark', axis: phase.axis, at: point });
+      if (now.kind === 'mark') {
+        const marked: CalibrationPhase = { kind: 'mark', axis: now.axis, at: point };
+        shown.current = marked;
+        setPhase(marked);
         return;
       }
-      if (phase.kind !== 'find') return;
-      const { axis, at } = phase;
+      if (now.kind !== 'find') return;
+      const { axis, at } = now;
       // The box is told where the old middle went: the middle moved as the marked thing did.
       const middle = { x: 0.5 + (point.x - at.x), y: 0.5 + (point.y - at.y) };
       if (middle.x < 0 || middle.x > 1 || middle.y < 0 || middle.y > 1) {
@@ -525,7 +559,7 @@ export function usePtzCalibration(
         }
       });
     },
-    [api, failed, measured, phase, run],
+    [api, failed, measured, run],
   );
 
   const finish = useCallback(() => {

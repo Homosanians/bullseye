@@ -15,7 +15,11 @@ import { noiseFrame, texturedScene, viewOf } from '../test/scene';
 import { fakeSockets, fakeSourceClass } from '../video/fakes';
 import { RecordingsUnavailable } from '../video/recordedPlayer';
 import { Live } from './Live';
-import { AUTO_SCALE, CATCH_UP_LIMIT_MS } from './ptz/usePtzCalibration';
+import {
+  AUTO_SCALE,
+  CalibrationTimingContext,
+  type CalibrationTiming,
+} from './ptz/usePtzCalibration';
 import { calibrateHref, liveHref } from './liveAddress';
 
 /*
@@ -53,13 +57,22 @@ afterEach(() => {
   window.location.hash = '';
 });
 
-// The measurement from the picture waits in real time (the picture holding still, up to its 6 s bound).
-vi.setConfig({ testTimeout: 30_000 });
+vi.setConfig({ testTimeout: 15_000 });
 const LATE = { timeout: 5000 };
+
+/**
+ * The waits of the measurement from the picture in these tests: a read every 5 ms, a bound of 200 ms, so that no test waits in real
+ * time on the picture (the frames are synthetic and answer at once).
+ */
+const QUICK: CalibrationTiming = { everyMs: 5, limitMs: 200 };
+
+/** The textured scene the synthetic camera looks at, made once for the file. */
+const SCENE = texturedScene(11);
 
 /** Opens Yard's large view with the calibration asked for, and spies on the client first. */
 async function renderCalibration(
   frames?: (spies: ReturnType<typeof spyOn>) => () => GrayFrame | null,
+  timing: CalibrationTiming = QUICK,
 ) {
   window.location.hash = calibrateHref('yard');
   const box = createMockControlPlane();
@@ -68,17 +81,19 @@ async function renderCalibration(
   vi.stubGlobal('MediaSource', fakeSourceClass().Source);
   const read = frames?.(spies);
   render(
-    <PictureFrameContext value={read ? () => read() : () => null}>
-      <ApiContext value={client}>
-        <LiveSocketContext value={fakeSockets().create}>
-          <FetchBytesContext
-            value={() => Promise.reject(new RecordingsUnavailable('The demo has no recordings.'))}
-          >
-            <LiveRoute />
-          </FetchBytesContext>
-        </LiveSocketContext>
-      </ApiContext>
-    </PictureFrameContext>,
+    <CalibrationTimingContext value={timing}>
+      <PictureFrameContext value={read ? () => read() : () => null}>
+        <ApiContext value={client}>
+          <LiveSocketContext value={fakeSockets().create}>
+            <FetchBytesContext
+              value={() => Promise.reject(new RecordingsUnavailable('The demo has no recordings.'))}
+            >
+              <LiveRoute />
+            </FetchBytesContext>
+          </LiveSocketContext>
+        </ApiContext>
+      </PictureFrameContext>
+    </CalibrationTimingContext>,
   );
   const guide = await screen.findByRole('complementary', { name: 'Calibrate click to move' }, LATE);
   await within(guide).findByText(READY, {}, LATE);
@@ -157,14 +172,13 @@ function cameraFrames(
   ) => GrayFrame | null,
   resting?: (read: number, start: GrayFrame) => GrayFrame | null,
 ): (spies: ReturnType<typeof spyOn>) => () => GrayFrame | null {
-  const scene = texturedScene(11);
-  const start = viewOf(scene, 300, 200, { noise: 0.01, seed: 1 });
+  const start = viewOf(SCENE, 300, 200, { noise: 0.01, seed: 1 });
   const pan = calibrationLanding('pan', BUILT_IN_SHARES.pan, AUTO_SCALE);
   const tilt = calibrationLanding('tilt', BUILT_IN_SHARES.tilt, AUTO_SCALE);
   // What was at the middle moved by (landing − 0.5) of the picture: the camera looks the other way by as much.
   const views = {
-    pan: viewOf(scene, 300 - (pan.x - 0.5) * FRAME_WIDTH, 200, { noise: 0.01, seed: 2 }),
-    tilt: viewOf(scene, 300, 200 - (tilt.y - 0.5) * FRAME_HEIGHT, { noise: 0.01, seed: 3 }),
+    pan: viewOf(SCENE, 300 - (pan.x - 0.5) * FRAME_WIDTH, 200, { noise: 0.01, seed: 2 }),
+    tilt: viewOf(SCENE, 300, 200 - (tilt.y - 0.5) * FRAME_HEIGHT, { noise: 0.01, seed: 3 }),
   };
   return (spies) => {
     let reads = 0;
@@ -263,8 +277,14 @@ test('a picture that can’t be read sends no turn: the person measures by hand 
 });
 
 test('Cancel while the turn is measured ends the calibration and sends no point', async () => {
-  // The picture never catches up with the turn.
-  const { spies, guide } = await renderCalibration(cameraFrames((_, start) => start));
+  // The picture never catches up with the turn, and the wait has no bound to run out within the test.
+  const { spies, guide } = await renderCalibration(
+    cameraFrames((_, start) => start),
+    {
+      everyMs: 5,
+      limitMs: 60_000,
+    },
+  );
   fireEvent.click(within(guide).getByRole('button', { name: 'Turn the camera' }));
   await within(guide).findByText('Measuring the turn from the picture…');
   // Once the camera has turned (the picture before it held still at once).
@@ -275,8 +295,8 @@ test('Cancel while the turn is measured ends the calibration and sends no point'
   await waitFor(() => {
     expect(spies.end).toHaveBeenCalledTimes(1);
   });
-  // Long enough for the measurement to have looked at the picture again.
-  await new Promise((resolve) => setTimeout(resolve, 1000));
+  // Long enough for the measurement to have looked at the picture again, many times.
+  await new Promise((resolve) => setTimeout(resolve, 200));
   expect(spies.order()).toEqual(['start', 'step', 'end']);
   expect(screen.queryByRole('complementary', { name: 'Calibrate click to move' })).toBeNull();
 });
@@ -343,9 +363,8 @@ test('a click on the wrong side shows which Invert setting to turn on, and "I ca
 
 test('an inverted answer to a measurement from the picture is no verdict: the person measures by hand', async () => {
   // The picture moved the way an inverted pan moves it (or as a shift past half the picture folds round): the middle went right.
-  const scene = texturedScene(11);
   const { spies, guide, region } = await renderCalibration(
-    cameraFrames(() => viewOf(scene, 300 - 30, 200, { noise: 0.01, seed: 2 })),
+    cameraFrames(() => viewOf(SCENE, 300 - 30, 200, { noise: 0.01, seed: 2 })),
   );
   fireEvent.click(within(guide).getByRole('button', { name: 'Turn the camera' }));
   await within(guide).findByText(MARK, {}, LATE);
@@ -368,11 +387,10 @@ test('an inverted answer to a measurement from the picture is no verdict: the pe
 
 test('the picture before the turn is taken once it holds still', async () => {
   // The first reads still show the camera coming back from somewhere else: a frame taken then would measure a wrong turn.
-  const scene = texturedScene(11);
   let readsBeforeStep = 0;
   const { spies, guide } = await renderCalibration((spied) => {
     const read = cameraFrames(undefined, (count, start) =>
-      count <= 4 ? viewOf(scene, 300 + (count % 2 === 0 ? 20 : 40), 200, { noise: 0.01 }) : start,
+      count <= 4 ? viewOf(SCENE, 300 + (count % 2 === 0 ? 20 : 40), 200, { noise: 0.01 }) : start,
     )(spied);
     return () => {
       if (spied.step.mock.calls.length === 0) readsBeforeStep += 1;
@@ -391,7 +409,7 @@ test('a picture that never catches up with the turn is measured by hand', async 
   // After the turn the picture still shows the start, for longer than the wait's bound.
   const { spies, guide } = await renderCalibration(cameraFrames((_, start) => start));
   fireEvent.click(within(guide).getByRole('button', { name: 'Turn the camera' }));
-  await within(guide).findByText(MARK, {}, { timeout: CATCH_UP_LIMIT_MS + 3000 });
+  await within(guide).findByText(MARK, {}, LATE);
   expect(
     await within(guide).findByText(
       'Couldn’t measure it from the picture: the picture didn’t hold still.',
