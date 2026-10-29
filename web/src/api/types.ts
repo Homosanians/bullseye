@@ -666,6 +666,8 @@ export interface PtzCapabilities {
   canAbsolute: boolean;
   canSavePreset: boolean;
   canRemovePreset: boolean;
+  /** False: the camera moves on one axis at a time, and Bullseye moves it left or right, then up or down. Absent from an older box: true. */
+  canMoveDiagonally?: boolean;
   homeWorks: boolean;
   reasons: Record<string, string>;
   leftoverTestPreset: string | null;

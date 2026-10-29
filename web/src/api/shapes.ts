@@ -787,6 +787,7 @@ export function isPtzCapabilities(value: unknown): value is PtzCapabilities {
     isBoolean(value.canAbsolute) &&
     isBoolean(value.canSavePreset) &&
     isBoolean(value.canRemovePreset) &&
+    (value.canMoveDiagonally === undefined || isBoolean(value.canMoveDiagonally)) &&
     isBoolean(value.homeWorks) &&
     isRecord(value.reasons) &&
     Object.values(value.reasons).every(isString) &&

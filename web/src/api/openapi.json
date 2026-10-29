@@ -13083,6 +13083,7 @@
           "canSavePreset",
           "canRemovePreset",
           "homeWorks",
+          "canMoveDiagonally",
           "reasons",
           "leftoverTestPreset",
           "offer",
@@ -13121,6 +13122,9 @@
             "type": "boolean"
           },
           "homeWorks": {
+            "type": "boolean"
+          },
+          "canMoveDiagonally": {
             "type": "boolean"
           },
           "reasons": {

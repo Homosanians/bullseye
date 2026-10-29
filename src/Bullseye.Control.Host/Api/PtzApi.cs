@@ -103,6 +103,7 @@ public sealed record PtzNodeModel(bool ContinuousPanTilt, bool ContinuousZoom, b
 /// A camera's PTZ. <paramref name="HasPtz"/> false is "No PTZ". <paramref name="Tested"/> false: nobody has run the self-test, and only moves
 /// and the camera's own presets are offered. <paramref name="Reasons"/> says why each thing that did not pass did not (keys such as <c>canSavePreset</c>).
 /// <paramref name="LeftoverTestPreset"/> is the token of a test preset the camera would not remove.
+/// <paramref name="CanMoveDiagonally"/> false: the camera moves on one axis at a time, and Bullseye moves it so (true for an untested camera).
 /// <paramref name="MoveModes"/> are the move modes the camera supports (PTZ round 2): <c>generic</c>, <c>fov</c>, <c>absolute</c>; <c>auto</c> is always there.
 /// </summary>
 public sealed record PtzCapabilitiesModel(
@@ -115,6 +116,7 @@ public sealed record PtzCapabilitiesModel(
     bool CanSavePreset,
     bool CanRemovePreset,
     bool HomeWorks,
+    bool CanMoveDiagonally,
     IReadOnlyDictionary<string, string> Reasons,
     string? LeftoverTestPreset,
     PtzOfferModel Offer,
@@ -711,6 +713,7 @@ public static class PtzApi
             caps.CanSavePreset,
             caps.CanRemovePreset,
             caps.HomeWorks,
+            caps.CanMoveDiagonally,
             caps.Reasons,
             caps.LeftoverTestPreset,
             new PtzOfferModel(offer.Move, offer.Zoom, offer.Center, offer.Presets, offer.SavePreset, offer.SaveStorage, offer.RemovePreset, offer.GoHome, offer.SetHome, offer.HomeKind, offer.SelfTest, offer.Nudge),

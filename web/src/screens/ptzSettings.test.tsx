@@ -5,7 +5,8 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ApiError, createApiClient, type Fetch } from '../api/client';
 import { ApiContext } from '../api/context';
 import { createMockControlPlane } from '../api/mock';
-import { PROBLEM_FORBIDDEN, type PtzSelfTest } from '../api/types';
+import { PROBLEM_FORBIDDEN, type PtzCapabilities, type PtzSelfTest } from '../api/types';
+import { PtzCapabilityList } from './ptz/PtzSelfTest';
 import { Settings } from './Settings';
 
 /*
@@ -298,4 +299,39 @@ test('a camera without the Absolute move mode has no calibration, and the global
   expect(
     within(card).queryByRole('spinbutton', { name: 'Picture width, share of pan' }),
   ).toBeNull();
+});
+
+test('a camera that moves one axis at a time says so in its test record, without calling it not offered', () => {
+  const caps = {
+    tested: true,
+    testedAt: '2026-10-29T10:00:00Z',
+    canMove: true,
+    canReportPosition: true,
+    canAbsolute: true,
+    canSavePreset: true,
+    canRemovePreset: true,
+    canMoveDiagonally: false,
+    homeWorks: true,
+    reasons: { canMoveDiagonally: 'The camera moves on one axis at a time.' },
+  } as unknown as PtzCapabilities;
+  render(<PtzCapabilityList caps={caps} />);
+  const diagonal = screen.getByText(/Moves diagonally/);
+  expect(diagonal).toHaveTextContent('one axis at a time');
+  expect(diagonal).not.toHaveTextContent('not offered');
+});
+
+test('a test record from an older box, with no diagonal check, counts diagonal as passed', () => {
+  const caps = {
+    tested: true,
+    testedAt: '2026-10-29T10:00:00Z',
+    canMove: true,
+    canReportPosition: true,
+    canAbsolute: true,
+    canSavePreset: true,
+    canRemovePreset: true,
+    homeWorks: true,
+    reasons: {},
+  } as unknown as PtzCapabilities;
+  render(<PtzCapabilityList caps={caps} />);
+  expect(screen.getByText(/Moves diagonally/)).toHaveTextContent('passed');
 });
