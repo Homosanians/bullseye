@@ -385,7 +385,8 @@ export function isRecordedSegment(value: unknown): value is RecordedSegment {
     isNumber(value.durationMs) &&
     isNumber(value.sizeBytes) &&
     typeof value.open === 'boolean' &&
-    isNullable(isSegmentAudio)(value.audio)
+    // The server sends `audio` from Phase 1e Task 7; until then a missing key is no audio.
+    (value.audio === undefined || isNullable(isSegmentAudio)(value.audio))
   );
 }
 

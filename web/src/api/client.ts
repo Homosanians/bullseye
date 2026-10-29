@@ -717,6 +717,11 @@ function createCaller(
 }
 
 /** A segment's address, `start` as Unix milliseconds; a start that is no time is a programming error. */
+/** A segment answer from before Phase 1e Task 7 has no `audio` key: it reads as no audio. */
+function withAudio(segment: RecordedSegment): RecordedSegment {
+  return { ...segment, audio: segment.audio ?? null };
+}
+
 function segmentFile(start: string): string {
   const at = Date.parse(start);
   if (Number.isNaN(at)) throw new RangeError('A segment start must be an ISO 8601 time');
@@ -735,7 +740,8 @@ export function createShareClient(token: string, options: ApiClientOptions = {})
       return call('GET shared', null, undefined);
     },
     async listSharedSegments(clipId) {
-      return (await call('GET shared/clips/{clipId}/segments', clipId, undefined)).items;
+      const answer = await call('GET shared/clips/{clipId}/segments', clipId, undefined);
+      return answer.items.map(withAudio);
     },
     sharedSegmentUrl(clipId, start) {
       return `${baseUrl}/shared/clips/${encodeURIComponent(clipId)}/recordings/${segmentFile(start)}`;
@@ -796,7 +802,8 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
       return call('GET devices/{id}/footage/extent', deviceId, undefined);
     },
     async listSegments(deviceId, query) {
-      return (await call('GET devices/{id}/segments', deviceId, undefined, query)).items;
+      const answer = await call('GET devices/{id}/segments', deviceId, undefined, query);
+      return answer.items.map(withAudio);
     },
     async listDiscoveredCameras() {
       return (await call('GET discovery/cameras', null, undefined)).items;

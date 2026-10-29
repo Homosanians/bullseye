@@ -61,7 +61,12 @@ export function segmentAudioOf(cameraId: string, startMs: number): SegmentAudio 
 const NO_AUDIO_NOTE = 'The camera has no audio input.';
 
 /** How an encoder's encoding is named on the stream that carries it. */
-const CODEC_OF: Record<string, string> = { AAC: 'AAC', G711: 'PCMA', G726: 'G726', OPUS: 'OPUS' };
+const CODEC_OF = new Map([
+  ['AAC', 'AAC'],
+  ['G711', 'PCMA'],
+  ['G726', 'G726'],
+  ['OPUS', 'OPUS'],
+]);
 
 const AAC: AudioEncoderOption = {
   encoding: 'AAC',
@@ -127,7 +132,7 @@ export function createMockPhase1e(env: Phase1eEnv): { handlers: Phase1eHandlers 
         recordable: true,
       };
     }
-    const codec = CODEC_OF[current.encoding ?? ''] ?? null;
+    const codec = CODEC_OF.get(current.encoding ?? '') ?? null;
     return {
       role,
       state: 'on',
