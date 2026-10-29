@@ -154,6 +154,10 @@ public partial class MediaCoreContractShapeTests
           20 live_viewers int32
           21 live_waiting_bytes int64
           22 live_viewers_too_slow int64
+          23 audio_codec string
+          24 audio_sample_rate int32
+          25 audio_channels int32
+          26 audio_frames_dropped int64
         message Alert
           1 kind string
           2 severity AlertSeverity
@@ -367,9 +371,11 @@ public partial class MediaCoreContractShapeTests
         [
             "version", "applied_version", "runs_version", "streams_started", "streams_stopped", "streams_restarted", "contract_revision",
             "reconnects", "frames_dropped", "frames_received", "frames_written", "live_viewers", "live_viewers_too_slow", "storage_failures", "segments", "width", "height", "delete_failures", "count", "holes",
+            "audio_channels", "audio_frames_dropped",
         ];
         // The analysis feed's packet times are microseconds (the file's UNITS rule): "unix_us" and "*_unix_us".
-        string[] units = ["_unix_ms", "_ms", "_seconds", "_days", "_bytes", "_percent", "_per_second", "unix_us"];
+        // A sample rate is always in hertz, the one unit it has (Phase 1e names it audio_sample_rate in every message).
+        string[] units = ["_unix_ms", "_ms", "_seconds", "_days", "_bytes", "_percent", "_per_second", "unix_us", "_sample_rate"];
 
         string[] unclear =
         [
