@@ -3169,6 +3169,11 @@ a.cardStorage:hover {
   display: none;
 }
 
+/* It takes the focus of a press in it only to keep it (StageOverflow): it is not a control. */
+.stageTray:focus {
+  outline: none;
+}
+
 /*
  * The Live grid on a phone held upright: no scroller in sight. It stays mounted
  * (the grid's Playback reads its footage), off the screen and inert (GridTimelineDock).

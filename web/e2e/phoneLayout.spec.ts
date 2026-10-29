@@ -312,6 +312,22 @@ for (const size of SIZES) {
       await expectNoSidewaysScroll(page, 'one camera, the speed menu');
     });
 
+    test('a tap on LQ in "⋯" chooses it and leaves the tray open', async ({ page }) => {
+      // A tap moves the focus late (with the compatibility mousedown, after the touch ends): the
+      // tray takes it, so it is not shut before the tap chooses (once it went to the grid).
+      await page.goto('./#/live/gate');
+      const more = page
+        .getByRole('toolbar', { name: 'Controls of Gate' })
+        .getByRole('button', { name: 'More controls' });
+      await more.tap();
+      await expect(more).toHaveAttribute('aria-expanded', 'true');
+      const low = page.getByRole('radio', { name: /^Low quality/ });
+      await expect(low).not.toBeChecked();
+      await page.locator('label', { has: low }).tap();
+      await expect(low).toBeChecked();
+      await expect(more).toHaveAttribute('aria-expanded', 'true');
+    });
+
     test('no label lies over the picture; live and not yet live, the name row says the state in words', async ({
       page,
     }) => {

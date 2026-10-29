@@ -61,6 +61,11 @@ export function StageOverflow({
         role="group"
         aria-label="More controls"
         hidden={!open}
+        // A press on something in it that takes no focus (a segment's label, its padding) puts
+        // the focus here, inside the tray, and not on the camera grid around it, which would shut
+        // the tray before the press chose anything (on a touch tap the focus moves late, with the
+        // compatibility mousedown).
+        tabIndex={-1}
       >
         {children}
         {menuSlot && setSlot && <span ref={setSlot} className={styles.stageMenuSlot} />}

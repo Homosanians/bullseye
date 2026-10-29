@@ -47,7 +47,7 @@ async function switchAndSample(page: Page, tile: Locator, quality: RegExp, steps
   // The radio is visually hidden inside its segment: the segment is what a person presses.
   await tile.locator('label', { has: page.getByRole('radio', { name: quality }) }).click();
   // The choice took: a press on a segment in the phone's tray once shut the tray before it chose
-  // (the focus went to the grid around it; useDismiss).
+  // (the focus went to the grid around it; the tray now takes it, StageOverflow).
   await expect(tile.getByRole('radio', { name: quality })).toBeChecked();
   seen.push(await showing(tile));
   for (let step = 0; step < steps; step++) {
