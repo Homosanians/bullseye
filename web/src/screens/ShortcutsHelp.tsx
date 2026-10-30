@@ -1,4 +1,6 @@
+import { Layers2 } from 'lucide-react';
 import { useCallback, useId, useRef, useState } from 'react';
+import { Icon } from '../components/Icon';
 import type { StageMode } from './stageKeys';
 import styles from './screens.module.css';
 import { useDismiss } from './useDismiss';
@@ -63,7 +65,8 @@ export function ShortcutsHelp({ mode }: { mode: StageMode }) {
           setOpen((was) => !was);
         }}
       >
-        <span aria-hidden="true">?</span>
+        {/* Two overlapping rounded sheets, as the owner asked (2026-10-30, like the Shortcuts app's mark), not a "?". */}
+        <Icon icon={Layers2} />
       </button>
       {open && (
         <section
