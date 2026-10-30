@@ -123,6 +123,35 @@ public class PtzDriverTests
     }
 
     [Fact]
+    public async Task A_new_token_is_taken_as_a_new_slot_and_the_camera_never_picks_a_number_already_used()
+    {
+        using OnvifPtz ptz = (await OpenAsync(SimulatedCamera.PtzFull))!;
+
+        string? given = await ptz.SetPresetAsync("Porch", "3", CancellationToken.None);
+        string? picked = await ptz.SetPresetAsync("Shed", null, CancellationToken.None);
+
+        IReadOnlyList<PtzPreset> listed = await ptz.GetPresetsAsync(CancellationToken.None);
+        Assert.Equal("3", given);
+        Assert.Equal("4", picked);
+        Assert.Equal(("Porch", "Shed"), (listed.Single(preset => preset.Token == "3").Name, listed.Single(preset => preset.Token == "4").Name));
+    }
+
+    [Fact]
+    public async Task A_camera_that_refuses_new_slot_tokens_answers_with_a_fault_and_still_takes_one_it_picks()
+    {
+        using OnvifPtz ptz = (await OpenAsync(SimulatedCamera.PtzFull with { Ptz = new SimulatedPtz { RefusesNewSlotTokens = true } }))!;
+
+        OnvifException refused = await Assert.ThrowsAsync<OnvifException>(() => ptz.SetPresetAsync("Porch", "7", CancellationToken.None));
+        string? picked = await ptz.SetPresetAsync("Porch", null, CancellationToken.None);
+        string? over = await ptz.SetPresetAsync("Door", "1", CancellationToken.None);
+
+        Assert.Equal(OnvifFailure.Fault, refused.Failure);
+        Assert.Equal("3", picked);
+        Assert.Equal("1", over);
+        Assert.DoesNotContain(await ptz.GetPresetsAsync(CancellationToken.None), preset => preset.Token == "7");
+    }
+
+    [Fact]
     public async Task A_camera_that_reports_no_position_gives_none_and_refuses_an_absolute_move()
     {
         using OnvifPtz ptz = (await OpenAsync(SimulatedCamera.PtzBlind))!;

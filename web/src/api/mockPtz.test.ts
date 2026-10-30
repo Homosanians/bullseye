@@ -9,6 +9,8 @@ import {
   PROBLEM_PTZ_CALIBRATION_NO_ROOM,
   PROBLEM_PTZ_CALIBRATION_UNCLEAR,
   PROBLEM_PTZ_CANNOT_SAVE_PRESETS,
+  PROBLEM_PTZ_PRESET_IN_USE,
+  PROBLEM_PTZ_SLOT_TAKEN,
   PROBLEM_PTZ_UNSUPPORTED,
   PROBLEM_VALIDATION,
 } from './types';
@@ -121,6 +123,48 @@ test('a camera with fixed slots keeps the name given in Bullseye and shows the o
       type: PROBLEM_PTZ_UNSUPPORTED,
     },
   );
+});
+
+test('a slot camera saves in the slot asked, refuses one it lists, and picks the next free one when none is asked', async () => {
+  const { client } = box();
+  await client.testPtz('orchard', true);
+
+  const asked = await client.savePtzPreset('orchard', 'Porch', '7');
+  expect(asked.preset).toMatchObject({ key: 'slot:7', token: '7', name: 'Porch' });
+
+  const taken = await problemOf(client.savePtzPreset('orchard', 'Again', '7'));
+  expect(taken).toMatchObject({ status: 409, type: PROBLEM_PTZ_SLOT_TAKEN });
+  expect(taken.title).toContain('Porch');
+
+  // Slots 1 and 2 are seeded: the camera picks 3, then 4.
+  const picked = await client.savePtzPreset('orchard', 'Gate');
+  expect(picked.preset?.token).toBe('3');
+  const empty = await client.savePtzPreset('orchard', 'Shed', '');
+  expect(empty.preset?.token).toBe('4');
+  const tokens = (await client.listPtzPresets('orchard')).presets.map((preset) => preset.token);
+  expect(tokens).toEqual(['1', '2', '7', '3', '4']);
+});
+
+test('a rewrite saves the current view over a preset, and one that something uses needs force', async () => {
+  const { client } = box();
+  await client.testPtz('yard', true);
+
+  await client.nudgePtz('yard', { pan: 1 });
+  const rewritten = await client.rewritePtzPreset('yard', 'slot:1');
+  expect(rewritten.result).toMatchObject({ ok: true, verified: true });
+  expect(rewritten.result.preset).toMatchObject({ key: 'slot:1', name: 'Door' });
+  const door = (await client.listPtzPresets('yard')).presets.find(
+    (preset) => preset.key === 'slot:1',
+  );
+  expect(door?.position).toEqual(rewritten.result.position);
+
+  await client.setPtzHome('yard');
+  const used = await problemOf(client.rewritePtzPreset('yard', 'pos:home'));
+  expect(used).toMatchObject({ status: 409, type: PROBLEM_PTZ_PRESET_IN_USE });
+  expect(used.uses?.length).toBeGreaterThan(0);
+  const forced = await client.rewritePtzPreset('yard', 'pos:home', true);
+  expect(forced.result.ok).toBe(true);
+  expect(forced.uses.length).toBeGreaterThan(0);
 });
 
 test('home on a camera that reports its position is set and gone to, and a camera that cannot has none', async () => {

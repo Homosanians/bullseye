@@ -53,6 +53,7 @@ import {
   isPtzCapabilities,
   isPtzDeleted,
   isPtzPresets,
+  isPtzRewritten,
   isPtzSelfTest,
   isPtzCalibrationPoint,
   isPtzCalibrationStart,
@@ -138,6 +139,7 @@ import type {
   PtzMoveRequest,
   PtzNudgeRequest,
   PtzPresets,
+  PtzRewritten,
   PtzSelfTest,
   PtzZoomRequest,
   PtzCalibrationAxis,
@@ -297,12 +299,17 @@ export interface ApiClient {
   nudgePtz(deviceId: string, request: PtzNudgeRequest): Promise<PtzAction>;
   /** Reads the camera's presets now: ask when the panel opens. */
   listPtzPresets(deviceId: string): Promise<PtzPresets>;
-  /** Saves a preset where the camera's capabilities say (`offer.saveStorage`). */
-  savePtzPreset(deviceId: string, name: string): Promise<PtzAction>;
+  /**
+   * Saves a preset where the camera's capabilities say (`offer.saveStorage`). `slot` names the camera's slot (empty or absent: the camera
+   * picks); a slot the camera already lists is a 409 `PROBLEM_PTZ_SLOT_TAKEN`. The answer's `preset.token` is the slot really used.
+   */
+  savePtzPreset(deviceId: string, name: string, slot?: string): Promise<PtzAction>;
   /** Renames in Bullseye; nothing is written to the camera. */
   renamePtzPreset(deviceId: string, key: string, name: string): Promise<PtzPresets>;
   /** Deletes; without `force`, a preset that something uses is a 409 `PROBLEM_PTZ_PRESET_IN_USE` that lists the uses. */
   deletePtzPreset(deviceId: string, key: string, force?: boolean): Promise<PtzDeleted>;
+  /** Saves the current view over the preset; without `force`, a preset that something uses is a 409 `PROBLEM_PTZ_PRESET_IN_USE` that lists the uses. */
+  rewritePtzPreset(deviceId: string, key: string, force?: boolean): Promise<PtzRewritten>;
   goToPtzPreset(deviceId: string, key: string): Promise<PtzAction>;
   goPtzHome(deviceId: string): Promise<PtzAction>;
   /** Sets home where the camera points; replacing a home that something uses (the move home after idle time) is a 409 `PROBLEM_PTZ_PRESET_IN_USE` unless `force`. */
@@ -581,6 +588,7 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'PATCH devices/{id}/ptz/presets/{key}': isPtzPresets,
   'DELETE devices/{id}/ptz/presets/{key}': isPtzDeleted,
   'POST devices/{id}/ptz/presets/{key}/go': isPtzAction,
+  'POST devices/{id}/ptz/presets/{key}/rewrite': isPtzRewritten,
   'POST devices/{id}/ptz/home/go': isPtzAction,
   'POST devices/{id}/ptz/home/set': isPtzAction,
   'POST devices/{id}/ptz/self-test': isPtzSelfTest,
@@ -968,8 +976,12 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     listPtzPresets(deviceId) {
       return call('GET devices/{id}/ptz/presets', deviceId, undefined);
     },
-    savePtzPreset(deviceId, name) {
-      return call('POST devices/{id}/ptz/presets', deviceId, { name });
+    savePtzPreset(deviceId, name, slot) {
+      return call(
+        'POST devices/{id}/ptz/presets',
+        deviceId,
+        slot === undefined || slot === '' ? { name } : { name, slot },
+      );
     },
     renamePtzPreset(deviceId, key, name) {
       return call('PATCH devices/{id}/ptz/presets/{key}', deviceId, { name }, undefined, key);
@@ -977,6 +989,15 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     deletePtzPreset(deviceId, key, force = false) {
       return call(
         'DELETE devices/{id}/ptz/presets/{key}',
+        deviceId,
+        undefined,
+        force ? { force: 'true' } : undefined,
+        key,
+      );
+    },
+    rewritePtzPreset(deviceId, key, force = false) {
+      return call(
+        'POST devices/{id}/ptz/presets/{key}/rewrite',
         deviceId,
         undefined,
         force ? { force: 'true' } : undefined,

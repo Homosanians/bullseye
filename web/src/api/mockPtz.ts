@@ -16,6 +16,7 @@ import {
   PROBLEM_PTZ_CALIBRATION_UNCLEAR,
   PROBLEM_PTZ_CANNOT_SAVE_PRESETS,
   PROBLEM_PTZ_PRESET_IN_USE,
+  PROBLEM_PTZ_SLOT_TAKEN,
   PROBLEM_PTZ_UNSUPPORTED,
   PROBLEM_VALIDATION,
   type FieldError,
@@ -36,6 +37,7 @@ import {
   type PtzPoint,
   type PtzPreset,
   type PtzPresets,
+  type PtzRewritten,
   type PtzSelfTest,
   type PtzZoomRequest,
 } from './types';
@@ -249,9 +251,12 @@ export interface MockPtz {
   zoom: (deviceId: string, request: PtzZoomRequest) => PtzOutcome<PtzAction>;
   nudge: (deviceId: string, request: PtzNudgeRequest) => PtzOutcome<PtzAction>;
   presets: (deviceId: string) => PtzOutcome<PtzPresets>;
-  save: (deviceId: string, name: string) => PtzOutcome<PtzAction>;
+  /** Saves; on a slot camera in `slot` when given (a slot it lists is a 409), else in the next free one. */
+  save: (deviceId: string, name: string, slot?: string | null) => PtzOutcome<PtzAction>;
   rename: (deviceId: string, key: string, name: string) => PtzOutcome<PtzPresets>;
   remove: (deviceId: string, key: string, force: boolean) => PtzOutcome<PtzDeleted>;
+  /** Saves where the camera points over the preset; a preset that something uses is a 409 unless `force`. */
+  rewrite: (deviceId: string, key: string, force: boolean) => PtzOutcome<PtzRewritten>;
   go: (deviceId: string, key: string) => PtzOutcome<PtzAction>;
   goHome: (deviceId: string) => PtzOutcome<PtzAction>;
   setHome: (deviceId: string, force: boolean) => PtzOutcome<PtzAction>;
@@ -591,7 +596,7 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
           vanished: [],
         }),
       ),
-    save: (deviceId, name) =>
+    save: (deviceId, name, wanted) =>
       withCamera(
         deviceId,
         (state) => {
@@ -629,16 +634,33 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
               }),
             );
           }
-          const token = String(state.nextToken++);
+          // A slot the camera lists is taken; a preset it no longer lists leaves its slot free.
+          const holder = (token: string) =>
+            state.presets.find((preset) => preset.token === token && !preset.missing);
+          const asked = typeof wanted === 'string' ? wanted.trim() : '';
+          const taken = asked === '' ? undefined : holder(asked);
+          if (taken) {
+            return refuse(
+              409,
+              PROBLEM_PTZ_SLOT_TAKEN,
+              `Slot ${asked} already holds “${taken.name}”`,
+              'Rewrite that preset to save this view over it, or pick a free slot.',
+            );
+          }
+          let token = asked;
+          if (token === '') {
+            while (holder(String(state.nextToken))) state.nextToken += 1;
+            token = String(state.nextToken++);
+          }
           const saved: PtzPreset = {
             ...slot(token, clean, null, false),
             cameraName: `Preset${token.padStart(3, '0')}`,
           };
-          state.presets.push(saved);
+          state.presets = [...state.presets.filter((preset) => preset.token !== token), saved];
           return done(
             action({
               verified: true,
-              note: `Saved in slot ${token} of the camera and found in its list. The camera took the command. It does not report where it points, so arrival can't be confirmed. The camera calls it '${saved.cameraName}'; Bullseye shows '${clean}'.`,
+              note: `The camera calls it '${saved.cameraName ?? ''}'; Bullseye shows '${clean}'.`,
               preset: saved,
             }),
           );
@@ -709,6 +731,73 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
                 preset.kind === 'position'
                   ? 'Removed from Bullseye. The camera held nothing.'
                   : 'Removed from the camera, and gone from its list.',
+            }),
+            uses: using,
+          });
+        },
+        true,
+      ),
+    rewrite: (deviceId, key, force) =>
+      withCamera(
+        deviceId,
+        (state) => {
+          // The home Bullseye keeps is the position `pos:home`: what uses it is asked about first, as for a delete.
+          if (key === 'pos:home' && state.home !== null) {
+            const using = uses(state, key);
+            if (using.length > 0 && !force) {
+              return refuse(
+                409,
+                PROBLEM_PTZ_PRESET_IN_USE,
+                'Something uses this preset',
+                'Rewrite it anyway only if you mean to; the things listed will then go to the new view.',
+                { uses: using },
+              );
+            }
+            state.home = point(state.position, true);
+            return done({
+              result: action({ verified: true, position: state.home }),
+              uses: using,
+            });
+          }
+          const preset = state.presets.find((candidate) => candidate.key === key);
+          if (!preset)
+            return refuse(404, 'urn:bullseye:problem:not-found', 'The preset was not found');
+          if (!state.tested) {
+            return refuse(
+              422,
+              PROBLEM_PTZ_CANNOT_SAVE_PRESETS,
+              "This camera doesn't allow saving presets",
+              'Run the PTZ test first. It finds out whether this camera can save presets, and presets are saved only on cameras that passed.',
+            );
+          }
+          if (preset.missing) {
+            return refuse(
+              422,
+              PROBLEM_PTZ_UNSUPPORTED,
+              'The camera no longer has this preset',
+              'Add a new preset instead.',
+            );
+          }
+          const using = uses(state, key);
+          if (using.length > 0 && !force) {
+            return refuse(
+              409,
+              PROBLEM_PTZ_PRESET_IN_USE,
+              'Something uses this preset',
+              'Rewrite it anyway only if you mean to; the things listed will then go to the new view.',
+              { uses: using },
+            );
+          }
+          const positions = reports(state);
+          if (positions) preset.position = point(state.position, true);
+          return done({
+            result: action({
+              verified: true,
+              note: positions
+                ? ''
+                : "The camera does not report where it points, so the new view can't be checked.",
+              preset: { ...preset },
+              position: preset.position,
             }),
             uses: using,
           });

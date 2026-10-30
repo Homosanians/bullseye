@@ -601,6 +601,20 @@
   color: var(--color-text-primary);
 }
 
+/*
+ * Slot first, then the name: the camera's slot leads the row in a column as wide as the
+ * longest slot of the list (--ptz-slot-width, set on the list, at most 10ch), muted and in tabular figures.
+ */
+.ptzPresetSlot {
+  flex: 0 0 var(--ptz-slot-width, 2ch);
+  overflow: hidden;
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .ptzPresetName {
   min-width: 0;
   overflow: hidden;
@@ -724,6 +738,24 @@
 .ptzDeleteOff {
   opacity: 0.4;
   cursor: not-allowed;
+}
+
+/* Slot and Name on one line: the slot a short field, the name the rest. Wrapped under each other when there is no room. */
+.ptzAddFields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-row) var(--space-2);
+}
+
+.ptzAddSlot {
+  flex: 0 0 calc(var(--size-control) * 2.5);
+  min-width: 0;
+}
+
+.ptzAddName {
+  flex: 1 1 6rem;
+  min-width: 0;
 }
 
 .ptzAddForm {

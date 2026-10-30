@@ -68,6 +68,12 @@ public static class Problems
     public const string PtzPresetInUse = "urn:bullseye:problem:ptz-preset-in-use";
 
     /// <summary>
+    /// 409: a new preset was asked for in a slot of the camera that already holds one. Nothing was written; saving this view over that preset is
+    /// the preset's own Rewrite.
+    /// </summary>
+    public const string PtzSlotTaken = "urn:bullseye:problem:ptz-slot-taken";
+
+    /// <summary>
     /// 409: no PTZ view calibration of this holder runs on the camera (never started, ended, or its lease ran out or was taken), or the axis clicked was not
     /// stepped first. The words say which.
     /// </summary>

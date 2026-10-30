@@ -33,8 +33,15 @@ public sealed record PtzNudgeRequest(double Pan = 0, double Tilt = 0, double Zoo
 /// </summary>
 public sealed record PtzCenterRequest(double X, double Y, double? ZoomStep = null);
 
-/// <summary>The name of a preset to save or to give it.</summary>
+/// <summary>The name to give a preset.</summary>
 public sealed record PtzNameRequest(string Name);
+
+/// <summary>
+/// A new preset: its name in Bullseye, and optionally the camera's slot (its preset token) to save it in. Without a slot the camera picks one. A slot
+/// the camera already lists is refused (409 <c>ptz-slot-taken</c>); one the camera will not take is replaced by one it picks, and the note says so.
+/// A slot is refused for a camera whose presets are positions Bullseye keeps.
+/// </summary>
+public sealed record PtzSaveRequest(string Name, string? Slot = null);
 
 /// <summary>The self-test moves the camera and writes a test preset to it. It runs only with <paramref name="Consent"/> true.</summary>
 public sealed record PtzSelfTestRequest(bool Consent = false);
@@ -110,6 +117,9 @@ public sealed record PtzUseModel(string Kind, string Description);
 
 /// <summary>The answer to a delete: what was done, and what used the preset (listed when <c>force=true</c> let the delete go on).</summary>
 public sealed record PtzDeletedModel(PtzActionModel Result, IReadOnlyList<PtzUseModel> Uses);
+
+/// <summary>The answer to a rewrite: what was done, and what used the preset (listed when <c>force=true</c> let the rewrite go on).</summary>
+public sealed record PtzRewrittenModel(PtzActionModel Result, IReadOnlyList<PtzUseModel> Uses);
 
 /// <summary>What the PTZ panel may offer. Only what passed the self-test is offered, apart from the read-only basics.</summary>
 public sealed record PtzOfferModel(
@@ -210,7 +220,7 @@ public static class PtzApi
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
-        Write(api.MapPost("devices/{id}/ptz/presets", SaveAsync), "SaveDevicePtzPreset").TakesJson<PtzNameRequest>();
+        Write(api.MapPost("devices/{id}/ptz/presets", SaveAsync), "SaveDevicePtzPreset").TakesJson<PtzSaveRequest>();
 
         api.MapPatch("devices/{id}/ptz/presets/{key}", RenameAsync)
             .WithName("RenameDevicePtzPreset").WithTags("PTZ")
@@ -232,6 +242,8 @@ public static class PtzApi
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
+        // Saves this view over a preset, keeping its key and name. In use: 409 ptz-preset-in-use with its uses, as a delete.
+        Write<PtzRewrittenModel>(api.MapPost("devices/{id}/ptz/presets/{key}/rewrite", RewriteAsync), "RewriteDevicePtzPreset");
         Write(api.MapPost("devices/{id}/ptz/presets/{key}/go", GoToPresetAsync), "GoToDevicePtzPreset");
         Write(api.MapPost("devices/{id}/ptz/home/go", GoHomeAsync), "GoDevicePtzHome");
         Write(api.MapPost("devices/{id}/ptz/home/set", SetHomeAsync), "SetDevicePtzHome");
@@ -370,6 +382,7 @@ public static class PtzApi
             "save-preset" => $"saved a PTZ preset on {camera}",
             "rename-preset" => $"renamed a PTZ preset on {camera}",
             "delete-preset" => $"deleted a PTZ preset on {camera}",
+            "rewrite-preset" => $"rewrote a PTZ preset on {camera}",
             "go-to-preset" => $"moved {camera} to a PTZ preset",
             "go-home" => $"moved {camera} to its home position",
             "set-home" => $"set the home position of {camera}",
@@ -529,7 +542,7 @@ public static class PtzApi
 
     private static async Task<IResult> SaveAsync(string id, HttpContext context, PtzService service)
     {
-        JsonBody.Read<PtzNameRequest> body = await JsonBody.ReadAsync<PtzNameRequest>(context, MaxBodyBytes).ConfigureAwait(false);
+        JsonBody.Read<PtzSaveRequest> body = await JsonBody.ReadAsync<PtzSaveRequest>(context, MaxBodyBytes).ConfigureAwait(false);
         if (body.Problem is not null)
         {
             return body.Problem;
@@ -537,7 +550,7 @@ public static class PtzApi
 
         return await RunAction(async () =>
         {
-            PtzActionResult result = await service.SavePresetAsync(id, Holder(context), body.Value!.Name, context.RequestAborted).ConfigureAwait(false);
+            PtzActionResult result = await service.SavePresetAsync(id, Holder(context), body.Value!.Name, body.Value.Slot, context.RequestAborted).ConfigureAwait(false);
             Audit(context, "save-preset", id, Outcome(result));
             return Results.Ok(Model(result));
         }).ConfigureAwait(false);
@@ -578,6 +591,23 @@ public static class PtzApi
 
         Audit(context, "delete-preset", id, Outcome(result.Done));
         return Results.Ok(new PtzDeletedModel(Model(result.Done), [.. result.Uses.Select(use => new PtzUseModel(use.Kind, use.Description))]));
+    });
+
+    private static Task<IResult> RewriteAsync(string id, string key, bool? force, HttpContext context, PtzService service) => Run(async () =>
+    {
+        PtzDeleteResult result = await service.RewritePresetAsync(id, Holder(context), key, force == true, context.RequestAborted).ConfigureAwait(false);
+        if (result.Done is null)
+        {
+            return Problems.Of(
+                StatusCodes.Status409Conflict,
+                Problems.PtzPresetInUse,
+                "Something uses this preset",
+                "Save over it anyway only if you mean to; the things listed will then go to this view.",
+                extensions: new Dictionary<string, object?> { ["uses"] = result.Uses.Select(use => new PtzUseModel(use.Kind, use.Description)).ToList() });
+        }
+
+        Audit(context, "rewrite-preset", id, Outcome(result.Done));
+        return Results.Ok(new PtzRewrittenModel(Model(result.Done), [.. result.Uses.Select(use => new PtzUseModel(use.Kind, use.Description))]));
     });
 
     private static Task<IResult> GoToPresetAsync(string id, string key, HttpContext context, PtzService service) => RunAction(async () =>

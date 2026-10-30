@@ -13,6 +13,7 @@ import {
   PROBLEM_FORBIDDEN,
   PROBLEM_PTZ_BUSY,
   PROBLEM_PTZ_PRESET_IN_USE,
+  PROBLEM_PTZ_SLOT_TAKEN,
   type PtzCapabilities,
   type PtzHome,
   type PtzOffer,
@@ -577,7 +578,7 @@ test('Add preset offers the next free "Preset N" and saves the position under it
   const { user, panel, form } = await openAdd();
   // The list is inline, not a dialog; the mock camera has no preset called "Preset 1".
   expect(screen.queryByRole('dialog')).toBeNull();
-  expect(within(form).getByLabelText('Preset name')).toHaveValue('Preset 1');
+  expect(within(form).getByLabelText('Name')).toHaveValue('Preset 1');
   await user.click(within(form).getByRole('button', { name: 'Save' }));
   await within(panel).findByRole('button', { name: /^Preset 1/ });
   expect(save).toHaveBeenCalledWith('yard', 'Preset 1');
@@ -586,7 +587,7 @@ test('Add preset offers the next free "Preset N" and saves the position under it
   // The number moves on: the next one is Preset 2.
   await user.click(within(panel).getByRole('button', { name: 'Add preset' }));
   const again = await within(panel).findByRole('form', { name: 'Add preset' });
-  expect(within(again).getByLabelText('Preset name')).toHaveValue('Preset 2');
+  expect(within(again).getByLabelText('Name')).toHaveValue('Preset 2');
 });
 
 test('Add preset keeps a name the person types', async () => {
@@ -595,7 +596,7 @@ test('Add preset keeps a name the person types', async () => {
   });
   const save = vi.spyOn(client, 'savePtzPreset');
   const { user, panel, form } = await openAdd();
-  const field = within(form).getByLabelText('Preset name');
+  const field = within(form).getByLabelText('Name');
   await user.clear(field);
   await user.type(field, 'Front gate');
   await user.click(within(form).getByRole('button', { name: 'Save' }));
@@ -609,7 +610,7 @@ test('Add preset can be cancelled, and a blank name cannot be saved', async () =
   });
   const save = vi.spyOn(client, 'savePtzPreset');
   const { user, panel, form } = await openAdd();
-  await user.clear(within(form).getByLabelText('Preset name'));
+  await user.clear(within(form).getByLabelText('Name'));
   expect(within(form).getByRole('button', { name: 'Save' })).toBeDisabled();
   await user.click(within(form).getByRole('button', { name: 'Cancel' }));
   expect(within(panel).queryByRole('form', { name: 'Add preset' })).toBeNull();
@@ -689,7 +690,7 @@ test('a name that a preset has already, in any case, is refused at the field and
   });
   const save = vi.spyOn(client, 'savePtzPreset');
   const { user, form } = await openAdd();
-  const field = within(form).getByLabelText('Preset name');
+  const field = within(form).getByLabelText('Name');
   await user.clear(field);
   await user.type(field, 'dOOr');
   await user.click(within(form).getByRole('button', { name: 'Save' }));
@@ -706,7 +707,195 @@ test('the name field takes 80 characters, as the server does', async () => {
     await c.testPtz('yard', true);
   });
   const { form } = await openAdd();
-  expect(within(form).getByLabelText('Preset name')).toHaveAttribute('maxlength', '80');
+  expect(within(form).getByLabelText('Name')).toHaveAttribute('maxlength', '80');
+});
+
+// ---------- slot first, then the name ----------
+
+test('a camera that keeps presets in its slots asks the slot first, filled with the next free one, then the name', async () => {
+  const { client } = await renderPtz('orchard', async (c) => {
+    await c.testPtz('orchard', true);
+  });
+  const save = vi.spyOn(client, 'savePtzPreset');
+  const { user, panel, form } = await openAdd();
+  const fields = within(form).getAllByRole('textbox');
+  expect(fields.map((field) => field.getAttribute('id'))).toEqual([
+    within(form).getByLabelText('Slot').getAttribute('id'),
+    within(form).getByLabelText('Name').getAttribute('id'),
+  ]);
+  // The camera lists slots 1 and 2: 3 is suggested, and focused first.
+  expect(within(form).getByLabelText('Slot')).toHaveValue('3');
+  expect(within(form).getByLabelText('Slot')).toHaveFocus();
+  expect(within(form).getByLabelText('Name')).toHaveValue('Preset 1');
+  await user.click(within(form).getByRole('button', { name: 'Save' }));
+  await within(panel).findByRole('button', { name: /^Preset 1/ });
+  expect(save).toHaveBeenCalledWith('orchard', 'Preset 1', '3');
+  // The message names the slot the camera really used, read back by the server.
+  expect(within(panel).getByRole('status')).toHaveTextContent(/^Saved “Preset 1” in slot 3\./);
+});
+
+test('the message names the slot the server used, not the one typed', async () => {
+  const { client } = await renderPtz('orchard', async (c) => {
+    await c.testPtz('orchard', true);
+  });
+  const saved: PtzPreset = {
+    key: 'slot:7',
+    name: 'Porch',
+    kind: 'camera',
+    token: '7',
+    missing: false,
+    cameraName: null,
+    position: null,
+    lastSeen: null,
+    isHome: false,
+  };
+  vi.spyOn(client, 'savePtzPreset').mockResolvedValue({
+    ok: true,
+    verified: true,
+    note: 'The camera used slot 7, not 5.',
+    preset: saved,
+    position: null,
+    superseded: false,
+    method: null,
+  });
+  const { user, panel, form } = await openAdd();
+  const slot = within(form).getByLabelText('Slot');
+  await user.clear(slot);
+  await user.type(slot, '5');
+  await user.clear(within(form).getByLabelText('Name'));
+  await user.type(within(form).getByLabelText('Name'), 'Porch');
+  await user.click(within(form).getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(within(panel).getByRole('status')).toHaveTextContent(
+      'Saved “Porch” in slot 7. The camera used slot 7, not 5.',
+    );
+  });
+});
+
+test('an empty slot lets the camera pick, and says so', async () => {
+  const { client } = await renderPtz('orchard', async (c) => {
+    await c.testPtz('orchard', true);
+  });
+  const save = vi.spyOn(client, 'savePtzPreset');
+  const { user, panel, form } = await openAdd();
+  await user.clear(within(form).getByLabelText('Slot'));
+  expect(within(form).getByText('Leave empty to let the camera pick a slot.')).toBeInTheDocument();
+  await user.click(within(form).getByRole('button', { name: 'Save' }));
+  await within(panel).findByRole('button', { name: /^Preset 1/ });
+  expect(save).toHaveBeenCalledWith('orchard', 'Preset 1', '');
+});
+
+test('a slot that holds a preset already is refused at the form and not sent', async () => {
+  const { client } = await renderPtz('orchard', async (c) => {
+    await c.testPtz('orchard', true);
+  });
+  const save = vi.spyOn(client, 'savePtzPreset');
+  const { user, form } = await openAdd();
+  const slot = within(form).getByLabelText('Slot');
+  await user.clear(slot);
+  await user.type(slot, '2');
+  await user.click(within(form).getByRole('button', { name: 'Save' }));
+  expect(await within(form).findByRole('alert')).toHaveTextContent(
+    'Slot 2 already holds “Preset002”. Use Rewrite on it.',
+  );
+  expect(save).not.toHaveBeenCalled();
+});
+
+test('a slot the server finds taken shows its words at the form, and the form stays', async () => {
+  const { client } = await renderPtz('orchard', async (c) => {
+    await c.testPtz('orchard', true);
+  });
+  vi.spyOn(client, 'savePtzPreset').mockRejectedValue(
+    problem(PROBLEM_PTZ_SLOT_TAKEN, 409, {
+      title: 'Slot 3 already holds “Gate”',
+      detail: 'Rewrite that preset to save this view over it, or pick a free slot.',
+    }),
+  );
+  const { user, panel, form } = await openAdd();
+  await user.click(within(form).getByRole('button', { name: 'Save' }));
+  expect(await within(form).findByRole('alert')).toHaveTextContent('Slot 3 already holds “Gate”');
+  expect(within(panel).getByRole('form', { name: 'Add preset' })).toBeInTheDocument();
+});
+
+test('a camera that keeps positions asks no slot, and a position has an empty slot beside slots', async () => {
+  await renderPtz('yard', async (c) => {
+    await c.testPtz('yard', true);
+    await c.savePtzPreset('yard', 'Spot');
+  });
+  const { panel, form } = await openAdd();
+  expect(within(form).queryByLabelText('Slot')).toBeNull();
+  // Door and Gate are slots of the camera, Spot is a position: the column is there, empty for Spot.
+  const spot = await within(panel).findByRole('button', { name: /^Spot/ });
+  expect(spot.querySelector('[aria-hidden="true"]')?.textContent).toBe('');
+  const door = within(panel).getByRole('button', { name: /^Door/ });
+  expect(door.querySelector('[aria-hidden="true"]')?.textContent).toBe('1');
+  expect(door).toHaveAccessibleName(/^Door.*slot ?1/);
+});
+
+test('Rewrite asks first, saves the current view over the preset, and says so', async () => {
+  const { client } = await renderPtz('orchard', async (c) => {
+    await c.testPtz('orchard', true);
+  });
+  const user = await showPtz();
+  const rewrite = vi.spyOn(client, 'rewritePtzPreset');
+  const panel = await screen.findByTestId('ptz-panel');
+  const group = await within(panel).findByRole('group', { name: 'Actions for Preset001' });
+  const buttons = within(group).getAllByRole('button');
+  expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual([
+    'Rename Preset001',
+    'Rewrite Preset001',
+    'Delete preset Preset001',
+  ]);
+  await user.click(within(group).getByRole('button', { name: 'Rewrite Preset001' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Rewrite preset' });
+  expect(dialog).toHaveTextContent('Save the current view over “Preset001” (slot 1)?');
+  expect(rewrite).not.toHaveBeenCalled();
+  await user.click(within(dialog).getByRole('button', { name: 'Rewrite' }));
+  await waitFor(() => {
+    expect(rewrite).toHaveBeenCalledWith('orchard', 'slot:1', false);
+  });
+  await waitFor(() => {
+    expect(within(panel).getByRole('status')).toHaveTextContent(
+      /^Saved this view over “Preset001”\./,
+    );
+  });
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+test('a preset in use lists its uses before a rewrite, and force is sent only on Rewrite anyway', async () => {
+  const { client } = await renderPtz('yard', async (c) => {
+    await c.testPtz('yard', true);
+  });
+  const user = await showPtz();
+  const rewrite = vi.spyOn(client, 'rewritePtzPreset');
+  rewrite.mockRejectedValueOnce(
+    problem(PROBLEM_PTZ_PRESET_IN_USE, 409, {
+      uses: [{ kind: 'return-home', description: 'The camera goes home after 60 seconds.' }],
+    }),
+  );
+  const panel = await screen.findByTestId('ptz-panel');
+  await user.click(await within(panel).findByRole('button', { name: 'Rewrite Gate' }));
+  await user.click(
+    within(await screen.findByRole('dialog', { name: 'Rewrite preset' })).getByRole('button', {
+      name: 'Rewrite',
+    }),
+  );
+  const inUse = await screen.findByRole('dialog', { name: 'This preset is in use' });
+  expect(within(inUse).getByText('The camera goes home after 60 seconds.')).toBeInTheDocument();
+  expect(rewrite).toHaveBeenCalledTimes(1);
+  expect(rewrite.mock.calls[0]?.[2]).toBe(false);
+  await user.click(within(inUse).getByRole('button', { name: 'Rewrite anyway' }));
+  await waitFor(() => {
+    expect(rewrite).toHaveBeenLastCalledWith('yard', 'slot:2', true);
+  });
+});
+
+test('Rewrite is not offered on a camera that may not save presets', async () => {
+  await renderPtz('yard');
+  await showPtz();
+  const panel = await screen.findByTestId('ptz-panel');
+  await within(panel).findByRole('button', { name: 'Rename Door' });
+  expect(within(panel).queryByRole('button', { name: 'Rewrite Door' })).toBeNull();
 });
 
 test('Add while someone else holds the camera closes the form and blocks the pad', async () => {
@@ -1397,7 +1586,7 @@ test('resting the pointer on Presets opens a menu above it that lists the preset
   const list = await within(panel).findByRole('list', { name: 'Presets' });
   const inWindow = within(list)
     .getAllByRole('button', { name: /^(Door|Gate)/ })
-    .map((button) => button.querySelector('span')?.textContent);
+    .map((button) => button.querySelector('[data-preset-name]')?.textContent);
   await user.hover(presetsButton());
   const menu = await screen.findByRole('menu', { name: 'Presets' }, LATE);
   expect(menu).toHaveAttribute('data-side', 'above');
@@ -1405,9 +1594,11 @@ test('resting the pointer on Presets opens a menu above it that lists the preset
     expect(
       within(menu)
         .getAllByRole('menuitem')
-        .map((item) => item.textContent),
+        .map((item) => item.getAttribute('title')),
     ).toEqual(inWindow);
   });
+  // Slot first, then the name, as in the window.
+  expect(within(menu).getAllByRole('menuitem')[0]).toHaveTextContent(/^1Door$/);
   expect(within(menu).queryByRole('menuitem', { name: 'All presets…' })).toBeNull();
 });
 
