@@ -34,8 +34,9 @@ public sealed class SegmentAudioMux
     private uint _sequence;
     private long _cursor;
 
-    // Where the fragments last handed out end: a Take that throws leaves _cursor past what was written.
+    // Where the fragments last handed out end, and the silent frames counted by then: a Take that throws leaves both past what was written.
     private long _committed;
+    private long _committedFilled;
 
     // The track so far ends in silence that stopped short of a moment (the end of a Take): the hole goes on, so the rest of
     // it is filled up to the camera's next frame however short it is.
@@ -114,6 +115,7 @@ public sealed class SegmentAudioMux
         _pending.Clear();
         SilenceOnly = true;
         _cursor = _committed;
+        FramesFilled = _committedFilled;
         _inHole = true;
         long written = _committed - _origin;
         for (int i = _filled.Count - 1; i >= 0; i--)
@@ -231,6 +233,7 @@ public sealed class SegmentAudioMux
         }
 
         _committed = _cursor;
+        _committedFilled = FramesFilled;
         return fragments;
     }
 
