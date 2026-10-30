@@ -473,6 +473,7 @@ public static class ServeHost
                 new ServeStart(services.GetRequiredService<SavedAtStart>().Unreadable, services.GetRequiredService<OpenedVolume>().SetAside))
             {
                 FeedProblem = () => feedHealth.Problem,
+                Journal = services.GetRequiredService<RunJournalService>(),
             };
         });
         builder.Services.AddSingleton(services =>

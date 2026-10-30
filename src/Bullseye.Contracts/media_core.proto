@@ -115,6 +115,11 @@ service MediaCoreControl {
   // cannot be used is refused whole with INVALID_ARGUMENT, and the set held before stays.
   rpc SetEventFootage(EventFootage) returns (EventFootageReply);
 
+  // Drops the outages with these ids from StatusReply.outages, for good, once the control plane has them.
+  // An id the media core does not hold is ignored, so the call may be repeated safely. A media core older
+  // than this method answers UNIMPLEMENTED; it never offered any outage, so none is acknowledged.
+  rpc AcknowledgeOutages(AcknowledgeOutagesRequest) returns (AcknowledgeOutagesReply);
+
   // Whether a camera's stream offers an ONVIF audio backchannel (Phase 1e, talk): one RTSP session of
   // its own, which sends DESCRIBE with "Require: www.onvif.org/ver20/backchannel", reads the description
   // and closes. It never sends SETUP or PLAY, so the camera plays nothing, and it never touches a stream
@@ -582,6 +587,9 @@ message StatusReply {
   // The digest of the event footage set the media core holds, as EventFootage.digest brought it. Empty:
   // it holds none, or it is older than revision 3 and keeps no event footage.
   bytes event_footage_digest = 13;
+  // The outages worked out when this media core started that the control plane has not acknowledged yet,
+  // oldest first (AcknowledgeOutages). Absent: none, or a media core older than this field.
+  repeated Outage outages = 14;
 }
 
 // A stretch of time: from start, up to and not including end.
@@ -973,4 +981,44 @@ message BackchannelProbeReply {
   // Why the camera did not answer, in words for the user that hold no address and no login. Empty
   // when it answered.
   string problem = 5;
+}
+
+// Why this media core was not running.
+enum OutageReason {
+  // Not said, or a reason a newer media core knows and this reader does not.
+  OUTAGE_REASON_UNSPECIFIED = 0;
+  // It was stopped cleanly.
+  OUTAGE_REASON_STOPPED = 1;
+  // It was stopped to run another version (from_version, to_version).
+  OUTAGE_REASON_UPDATED = 2;
+  // The machine lost power or was reset: the system started again since the last heartbeat.
+  OUTAGE_REASON_LOST_POWER = 3;
+  // The process ended without stopping cleanly, and the system did not start again.
+  OUTAGE_REASON_STOPPED_UNEXPECTEDLY = 4;
+}
+
+// A stretch when this media core was not running, worked out when it started. Kept until acknowledged.
+message Outage {
+  // 16 lower-case hex characters; the same outage keeps its id until acknowledged.
+  string id = 1;
+  // The last moment the media core is known to have run.
+  int64 start_unix_ms = 2;
+  // When the media core started again.
+  int64 end_unix_ms = 3;
+  // Why it was not running. Absent: UNSPECIFIED.
+  OutageReason reason = 4;
+  // The version that ran before, for UPDATED. Empty otherwise.
+  string from_version = 5;
+  // The version that runs now, for UPDATED. Empty otherwise.
+  string to_version = 6;
+}
+
+// The outages the control plane has taken.
+message AcknowledgeOutagesRequest {
+  // The ids of Outage. Unknown ids are ignored. Absent: none.
+  repeated string ids = 1;
+}
+
+// The outages were dropped. Nothing more is said.
+message AcknowledgeOutagesReply {
 }

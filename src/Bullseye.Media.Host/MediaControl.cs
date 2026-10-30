@@ -108,6 +108,9 @@ public sealed class MediaControl
     /// <summary>Why the analysis feed cannot be had now (its socket, the AI host's key), for the status's alert; null when it can, or for no feed.</summary>
     internal Func<string?>? FeedProblem { get; init; }
 
+    /// <summary>The run journal whose pending outages the status offers and AcknowledgeOutages drops; null where none is kept.</summary>
+    internal RunJournalService? Journal { get; init; }
+
     /// <summary>
     /// Where the analysis feed (Phase 1d Task 7) finds a camera's stream: whether the configuration that runs has the camera
     /// and the stream, and the hub of the pipeline that runs it now. A stream that is started again is a new pipeline with
@@ -249,6 +252,14 @@ public sealed class MediaControl
         }
     }
 
+    /// <summary>Drops the outages with these ids from the status for good; an id that is not held is ignored.</summary>
+    public Wire.AcknowledgeOutagesReply AcknowledgeOutages(Wire.AcknowledgeOutagesRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        Journal?.Acknowledge([.. request.Ids]);
+        return new Wire.AcknowledgeOutagesReply();
+    }
+
     /// <summary>What runs, every stream's state and measurements, the storage figures and what is wrong now.</summary>
     public Wire.StatusReply Status()
     {
@@ -261,6 +272,29 @@ public sealed class MediaControl
             StartedUnixMs = _core.StartedAt.ToUnixTimeMilliseconds(),
             EventFootageDigest = Google.Protobuf.ByteString.CopyFrom(_core.EventFootage.Digest),
         };
+        if (Journal is { } journal)
+        {
+            foreach (Outage outage in journal.Pending)
+            {
+                reply.Outages.Add(new Wire.Outage
+                {
+                    Id = outage.Id,
+                    StartUnixMs = outage.StartUtc.ToUnixTimeMilliseconds(),
+                    EndUnixMs = outage.EndUtc.ToUnixTimeMilliseconds(),
+                    Reason = outage.Reason switch
+                    {
+                        OutageReason.Stopped => Wire.OutageReason.Stopped,
+                        OutageReason.Updated => Wire.OutageReason.Updated,
+                        OutageReason.LostPower => Wire.OutageReason.LostPower,
+                        OutageReason.StoppedUnexpectedly => Wire.OutageReason.StoppedUnexpectedly,
+                        _ => Wire.OutageReason.Unspecified,
+                    },
+                    FromVersion = outage.FromVersion ?? string.Empty,
+                    ToVersion = outage.ToVersion ?? string.Empty,
+                });
+            }
+        }
+
         (double? processCpu, double? systemCpu) = _cpu.Read();
         if (processCpu is { } process)
         {

@@ -61,6 +61,8 @@ public sealed class MediaControlService(MediaControl control, AnalysisFeeds? fee
 
     public override Task<Wire.EventFootageReply> SetEventFootage(Wire.EventFootage request, ServerCallContext context) => Guarded(() => Task.FromResult(control.SetEventFootage(request)));
 
+    public override Task<Wire.AcknowledgeOutagesReply> AcknowledgeOutages(Wire.AcknowledgeOutagesRequest request, ServerCallContext context) => Guarded(() => Task.FromResult(control.AcknowledgeOutages(request)));
+
     public override Task<Wire.BackchannelProbeReply> ProbeBackchannel(Wire.BackchannelProbeRequest request, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
