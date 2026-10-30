@@ -13849,12 +13849,16 @@
       },
       "PushKeyModel": {
         "required": [
-          "publicKey"
+          "publicKey",
+          "contactSet"
         ],
         "type": "object",
         "properties": {
           "publicKey": {
             "type": "string"
+          },
+          "contactSet": {
+            "type": "boolean"
           }
         }
       },

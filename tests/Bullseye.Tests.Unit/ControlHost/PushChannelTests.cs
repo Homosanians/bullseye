@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using System.Text.Json;
 using Bullseye.Control.Host.Notifications;
 using Bullseye.Control.Host.Store;
@@ -12,11 +13,13 @@ public sealed class PushChannelTests
 {
     private static readonly DateTimeOffset Now = new(2026, 10, 13, 8, 0, 0, TimeSpan.Zero);
 
-    private static async Task<(ControlHostFixture Host, FakePushSender Sender, UserRecord Admin)> HostAsync()
+    private static async Task<(ControlHostFixture Host, FakePushSender Sender, UserRecord Admin)> HostAsync(string? contact = "admin@example.com")
     {
         var sender = new FakePushSender();
         ControlHostFixture host = await ControlHostFixture.StartAsync(services =>
         {
+            services.RemoveAll<PushContact>();
+            services.AddSingleton(new PushContact(() => contact));
             services.RemoveAll<IPushSender>();
             services.AddSingleton<IPushSender>(sender);
             services.AddSingleton<INotificationChannel>(provider => new PushChannel(
@@ -39,6 +42,38 @@ public sealed class PushChannelTests
     {
         using var device = new PushTestDevice();
         return host.Services.GetRequiredService<PushSubscriptionStore>().Add(user.Id, $"https://fcm.googleapis.com/fcm/send/{path}", device.P256dh, device.Auth, label).Id;
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("admin@example.com", false)]
+    public async Task A_refused_test_says_apple_wants_an_address_only_when_the_box_has_none(string? contact, bool hinted)
+    {
+        (ControlHostFixture host, FakePushSender sender, UserRecord admin) = await HostAsync(contact);
+        await using ControlHostFixture fixture = host;
+        Add(host, admin, "a");
+        sender.Answer = _ => new PushSendResult(PushOutcome.Failed, null, 403);
+        await UsersApiTests.SignInAdminAsync(host);
+
+        (_, JsonElement answer) = await UsersApiTests.ReadAsync(await host.Client.PostAsJsonAsync("api/v1/notifications/test", new { channel = "push" }));
+
+        string problem = answer.GetProperty("problem").GetString()!;
+        Assert.StartsWith("The push service refused the notification.", problem, StringComparison.Ordinal);
+        Assert.Equal(hinted, problem.Contains(PushContact.MissingHint, StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("admin@example.com", true)]
+    public async Task The_push_key_says_whether_the_box_has_a_contact(string? contact, bool expected)
+    {
+        (ControlHostFixture host, _, _) = await HostAsync(contact);
+        await using ControlHostFixture fixture = host;
+        await UsersApiTests.SignInAdminAsync(host);
+
+        (_, JsonElement key) = await UsersApiTests.ReadAsync(await host.Client.GetAsync("api/v1/notifications/push/key"));
+
+        Assert.Equal(expected, key.GetProperty("contactSet").GetBoolean());
     }
 
     [Fact]

@@ -494,6 +494,22 @@ test('removing a device the box already removed takes it off the list without an
   expect(screen.getByRole('alert')).toBeEmptyDOMElement();
 });
 
+test('the push card warns when the box has no e-mail address for Apple, and only then', async () => {
+  const harness = setup();
+  show(<PushDevicesCard />, harness);
+  expect(await screen.findByText('No device gets push yet.')).toBeVisible();
+  expect(screen.queryByText(/get no push until an admin has an e-mail address/)).toBeNull();
+
+  await harness.api.updateUser('you', { email: null });
+  show(<PushDevicesCard />, harness);
+
+  expect(
+    await screen.findByText(
+      'iPhones, iPads and Macs get no push until an admin has an e-mail address.',
+    ),
+  ).toBeVisible();
+});
+
 function subscribe(onChange: () => void) {
   window.addEventListener('hashchange', onChange);
   return () => {

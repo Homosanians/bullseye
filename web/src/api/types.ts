@@ -2215,7 +2215,7 @@ export interface ApiRoutes {
   'PUT notifications/rules': Route<PutNotificationRulesRequest, NotificationRules>;
   'POST notifications/test': Route<{ channel: NotificationChannel }, NotificationTestResult>;
   /** The box's public key for Web Push, base64url. */
-  'GET notifications/push/key': Route<undefined, { publicKey: string }>;
+  'GET notifications/push/key': Route<undefined, { publicKey: string; contactSet: boolean }>;
   'GET notifications/push/subscriptions': Route<undefined, ListResponse<PushDevice>>;
   /** 201; 422 `PROBLEM_PUSH_ENDPOINT_REFUSED`. */
   'POST notifications/push/subscriptions': Route<PushSubscriptionRequest, PushDevice>;

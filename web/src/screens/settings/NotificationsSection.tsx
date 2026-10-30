@@ -15,6 +15,7 @@ import { areaHref } from '../areas';
 import { InfoTip } from '../../components/InfoTip';
 import { Icon } from '../../components/Icon';
 import { SettingGroup, SettingNote, SettingRow } from '../../components/SettingRow';
+import { Callout } from '../../components/Callout';
 import { Status } from '../../components/Status';
 import {
   deviceLabel,
@@ -68,12 +69,20 @@ export function PushDevicesCard() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<string | null>(null);
+  const [contactSet, setContactSet] = useState(true);
 
   useEffect(() => {
     let current = true;
     void pushState().then((next) => {
       if (current) setState(next);
     });
+    // Only a warning: when it cannot be read, nothing is said.
+    api.pushContactSet().then(
+      (set) => {
+        if (current) setContactSet(set);
+      },
+      () => undefined,
+    );
     api.listPushDevices().then(
       (list) => {
         if (current) setDevices(list);
@@ -147,6 +156,11 @@ export function PushDevicesCard() {
   return (
     <>
       <SettingGroup title="This device">
+        {!contactSet && (
+          <Callout tone="warning">
+            iPhones, iPads and Macs get no push until an admin has an e-mail address.
+          </Callout>
+        )}
         <SettingRow label="Push on this device" labelFor="group">
           <div className={styles.body} style={{ padding: 0 }}>
             {state === null && <p className={styles.words}>Checking this browser…</p>}

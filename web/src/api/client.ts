@@ -407,6 +407,8 @@ export interface ApiClient {
   testNotification(channel: NotificationChannel): Promise<NotificationTestResult>;
   /** The box's public key for Web Push, base64url. */
   getPushKey(): Promise<string>;
+  /** Whether the box has a contact address for the push services: Apple refuses push without one. */
+  pushContactSet(): Promise<boolean>;
   listPushDevices(): Promise<PushDevice[]>;
   addPushDevice(subscription: PushSubscriptionRequest): Promise<PushDevice>;
   removePushDevice(subscriptionId: string): Promise<void>;
@@ -1128,6 +1130,9 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     async getPushKey() {
       return (await call('GET notifications/push/key', null, undefined)).publicKey;
+    },
+    async pushContactSet() {
+      return (await call('GET notifications/push/key', null, undefined)).contactSet;
     },
     async listPushDevices() {
       return (await call('GET notifications/push/subscriptions', null, undefined)).items;
