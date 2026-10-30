@@ -248,12 +248,6 @@
 }
 
 /* The panel's own save result, above its save row. */
-.panelStatus {
-  margin: 0;
-  font-size: var(--font-size-sm);
-  line-height: var(--line-height-sm);
-  color: var(--color-text-success);
-}
 
 /* The plain value of a setting that cannot be changed here. */
 .fixedValue {

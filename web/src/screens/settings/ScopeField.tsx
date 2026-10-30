@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import type { CameraScopeModel } from '../../api/types';
 import { Chip } from '../../components/Chip';
+import { InfoTip } from '../../components/InfoTip';
 import { Select } from '../../components/Select';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import styles from './users.module.css';
@@ -34,6 +35,8 @@ export interface ScopeFieldProps {
   onChange: (scope: CameraScopeModel) => void;
   /** Every camera the box holds, by id and name. */
   cameras: ReadonlyMap<string, string>;
+  /** What the field is for, behind an (i) after its label. */
+  info?: string;
   /** A note under the field, such as what an empty "Only" means. */
   emptyOnlyNote?: string;
 }
@@ -43,7 +46,14 @@ export interface ScopeFieldProps {
  * chosen cameras are chips with a remove button, and a list adds another. "All except" with no
  * camera chosen is the same as "All", so the choice is kept here until a camera is picked.
  */
-export function ScopeField({ label, value, onChange, cameras, emptyOnlyNote }: ScopeFieldProps) {
+export function ScopeField({
+  label,
+  value,
+  onChange,
+  cameras,
+  emptyOnlyNote,
+  info,
+}: ScopeFieldProps) {
   const id = useId();
   const [mode, setMode] = useState<Mode>(() => modeOf(value));
   const chosen = value.cameras;
@@ -62,8 +72,11 @@ export function ScopeField({ label, value, onChange, cameras, emptyOnlyNote }: S
 
   return (
     <div role="group" aria-labelledby={`${id}-label`} className={styles.scope}>
-      <span id={`${id}-label`} className={styles.fieldLabel}>
-        {label}
+      <span className={styles.fieldLabelLine}>
+        <span id={`${id}-label`} className={styles.fieldLabel}>
+          {label}
+        </span>
+        {info !== undefined && <InfoTip about={label}>{info}</InfoTip>}
       </span>
       <SegmentedControl
         label={`${label}: which cameras`}

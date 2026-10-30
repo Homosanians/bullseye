@@ -86,7 +86,9 @@ test('a soft shadow is a shadow token; only rings and inset edges are written ou
     if (d.property !== 'box-shadow' || d.value.includes('var(--shadow-')) return false;
     // Each shadow of the list: a blur (the third length) above 0 makes it a soft shadow.
     return d.value.split(/,(?![^(]*\))/).some((shadow) => {
-      const lengths = shadow.replace(/var\([^)]*\)|color-mix\([^)]*\)/g, '').match(/-?\d*\.?\d+px|\b0\b/g);
+      const lengths = shadow
+        .replace(/var\([^)]*\)|color-mix\([^)]*\)/g, '')
+        .match(/-?\d*\.?\d+px|\b0\b/g);
       return lengths !== null && lengths.length >= 3 && !/^0(px)?$/.test(lengths[2] ?? '0');
     });
   });

@@ -1,4 +1,6 @@
-# Bullseye design system
+# Reference measurements (history)
+
+> **Record only, not maintained.** This was the design system's README until 2026-10-31. Its rules now live in the routed files (`../README.md`); its token values in `../tokens.css` win over any value below (the light palette was replaced by our own, DS10). Read it only to see where a first value was measured.
 
 This is the visual specification for the Bullseye web UI. It was measured from eleven reference screenshots of an existing NVR web UI that the owner supplied ("shot 1" to "shot 11" below). The screenshots are not in the repository.
 

@@ -233,3 +233,40 @@ li:has(> span > .treeNote) > span {
     line-height: var(--size-touch);
   }
 }
+
+/* A field label with its (i) after it. */
+.fieldLabelLine {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-bottom: var(--space-1-5);
+}
+
+.fieldLabelLine > .fieldLabel {
+  margin-bottom: 0;
+}
+
+/* The list's head, as Devices: its name, the count, the (i) and the one primary action at the right. */
+.listHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--size-control);
+}
+
+.listTitle {
+  margin: 0;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-md);
+  color: var(--color-text-primary);
+}
+
+.listCount {
+  color: var(--color-text-tertiary-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.listEnd {
+  margin-left: auto;
+}

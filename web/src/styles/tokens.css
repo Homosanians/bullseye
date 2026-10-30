@@ -7,72 +7,72 @@
 :root {
   /* ---------- Colour: surfaces ---------- */
   --color-surface-page: #ffffff;          /* page, rail, cards, table, modal */
-  --color-surface-bar: #f4f4f7;           /* top bar, settings nav selected row, segmented track, title pill */
-  --color-surface-control: #f6f6f6;       /* filled inputs, search fields, select, note box */
-  --color-surface-chip: #f2f2f2;          /* chip with remove */
-  --color-surface-hover: #fbfbfb;         /* table row under the pointer, ghost button fill */
-  --color-surface-header: #eef0f2;        /* toast title bar */
-  --color-surface-selected: #e6f0ff;      /* selected table row = accent at 10 % on white */
+  --color-surface-bar: #f3f5f8;           /* top bar, settings nav selected row, segmented track, title pill */
+  --color-surface-control: #eff1f5;       /* filled inputs, search fields, select, note box */
+  --color-surface-chip: #e9ecf1;          /* chip with remove */
+  --color-surface-hover: #f7f8fa;         /* table row under the pointer, ghost button fill */
+  --color-surface-header: #e8ebf0;        /* toast title bar */
+  --color-surface-selected: #e7effd;      /* selected table row = accent at 10 % on white */
   --color-surface-inverse: #2b2c2d;       /* map label, thumbnail overlay base */
   --color-surface-inverse-soft: #52565b;  /* map cluster */
   --color-surface-raised: #ffffff;        /* setting group card, side panel, popover, usage popover */
   --color-surface-menu: #ffffff;          /* settings menu column */
   --color-surface-pill: #ffffff;          /* the selected pill of a segmented track or a capsule tab bar */
-  --color-surface-menu-active: #f4f4f7;   /* the current item of the settings menu */
+  --color-surface-menu-active: #eef1f6;   /* the current item of the settings menu */
   --color-text-on-accent-disabled: #ffffff; /* text of a disabled primary button */
-  --color-surface-warning: #fff4e0;       /* warning callout */
-  --color-surface-danger: #fdecec;        /* danger callout */
+  --color-surface-warning: #fdf3e1;       /* warning callout */
+  --color-surface-danger: #fcebeb;        /* danger callout */
   --color-surface-offline: #e9ebee;       /* a timeline band where Bullseye or a camera was offline */
 
   /* ---------- Colour: borders ---------- */
-  --color-border: #eeeeee;                /* card, tile, table row, divider, rail edge */
-  --color-border-control: #c0c0c0;        /* unchecked checkbox and radio outline */
+  --color-border: #e2e6ec;                /* card, tile, table row, divider, rail edge */
+  --color-border-control: #868d99;        /* unchecked checkbox and radio outline */
   --color-skeleton: #eeeeee;              /* a placeholder shape while data is on its way (Skeleton); neutral, never the accent */
   --color-skeleton-sheen: #f8f8f8;        /* the lighter band that sweeps across a skeleton; none under reduced motion */
 
   /* ---------- Colour: text ---------- */
-  --color-text-primary: #212327;          /* titles, typed input text, selected row */
-  --color-text-secondary: #50545a;        /* table cells, labels, tile captions */
-  --color-text-tertiary: #808388;         /* field labels, helper text, counts, idle icons */
-  --color-text-placeholder: #bdbdc0;      /* placeholder, disabled text */
+  --color-text-primary: #191c22;          /* titles, typed input text, selected row */
+  --color-text-secondary: #3f4550;        /* table cells, labels, tile captions */
+  --color-text-tertiary: #646b77;         /* field labels, helper text, counts, idle icons */
+  --color-text-placeholder: #666d79;      /* placeholder, disabled text */
   /* Text variants. The colours above stay for dots, icons, fills and borders. Small text in the
      tertiary grey or a status colour uses these; each passes 4.5:1 on white and on the bar grey. */
-  --color-text-tertiary-small: #686b70;
-  --color-text-success: #2a7a3f;
-  --color-text-warning: #946000;
-  --color-text-danger: #c42b2d;
+  --color-text-tertiary-small: #5c636e;
+  --color-text-success: #1f7340;
+  --color-text-warning: #8a5600;
+  --color-text-danger: #b42628;
   --color-text-on-accent: #ffffff;
   --color-text-on-inverse: #ffffff;
   /* Link and selected-item text: the accent darkened to pass 4.5:1 on white, the bar grey and the
      accent tint (5.5, 5.0, 4.8). The accent itself stays for fills, borders, icons and dots. */
-  --color-text-accent: #0062e0;
+  --color-text-accent: #1756c4;
 
   /* ---------- Colour: accent blue and its states ---------- */
-  --color-accent: #006fff;                /* primary button, links, checked controls, active icon */
+  --color-accent: #1d62d8;                /* primary button, links, checked controls, active icon */
   --color-accent-fill: var(--color-accent); /* the primary button's fill; dark darkens it so white text passes 4.5:1 */
-  --color-accent-hover: #0062e0;          /* estimate: accent + 12 % black */
-  --color-accent-pressed: #0056c7;        /* estimate: accent + 22 % black */
-  --color-accent-disabled: #cce2ff;       /* accent at 20 % on white (disabled primary button) */
-  --color-accent-subtle: #e6f0ff;         /* accent at 10 % on white (selected row, New badge) */
-  --color-accent-line: #99c5ff;           /* accent at 40 % on white (timeline line) */
-  --color-focus-ring: #006fff;            /* 1 px accent outline on focused card */
+  --color-accent-hover: #1756c4;          /* estimate: accent + 12 % black */
+  --color-accent-pressed: #134aab;        /* estimate: accent + 22 % black */
+  --color-accent-disabled: #c9d9f6;       /* accent at 20 % on white (disabled primary button) */
+  --color-accent-subtle: #e7effd;         /* accent at 10 % on white (selected row, New badge) */
+  --color-accent-line: #8fb0ec;           /* accent at 40 % on white (timeline line) */
+  --color-focus-ring: #1d62d8;            /* 1 px accent outline on focused card */
 
   /* ---------- Colour: status ---------- */
-  --color-status-success: #3bcc66;
-  --color-status-danger: #f03c3e;
-  --color-status-warning: #f5a623;
-  --color-status-neutral: #c0c0c0;        /* idle dot: nothing there, not checked */
-  --color-status-info: #006fff;           /* a camera connecting: in progress, nothing wrong */
-  --color-danger-fill: #c42b2d;           /* destructive confirm button; white text passes 5.6:1 */
+  --color-status-success: #2a9d58;
+  --color-status-danger: #d93a3c;
+  --color-status-warning: #c98510;
+  --color-status-neutral: #8b919c;        /* idle dot: nothing there, not checked */
+  --color-status-info: #1d62d8;           /* a camera connecting: in progress, nothing wrong */
+  --color-danger-fill: #b42628;           /* destructive confirm button; white text passes 5.6:1 */
 
   /* ---------- Colour: chart series ---------- */
-  --color-series-1: #006fff;
-  --color-series-2: #a151e0;
-  --color-series-3: #46c7ff;
-  --color-series-4: #aed124;
-  --color-series-5: #c5ab16;
-  --color-chart-grid: #eeeeee;
-  --color-chart-axis-text: #808388;
+  --color-series-1: #1d62d8;
+  --color-series-2: #8e4fd0;
+  --color-series-3: #1c94c9;
+  --color-series-4: #6f9a1a;
+  --color-series-5: #b38a0c;
+  --color-chart-grid: #e2e6ec;
+  --color-chart-axis-text: #646b77;
 
   /* ---------- Colour: overlay ---------- */
   --color-scrim: rgba(0, 0, 0, 0.64);
@@ -235,7 +235,6 @@
   --line-height-nav: 14px;
   --font-size-readout: 20px;              /* a large figure read at a glance: a count on a dashboard card, a clock */
   --line-height-readout: 28px;
-  --font-feature-numbers: "tnum" 1;       /* figures that change in place (times, counts, sizes) keep their width */
   --font-tracking: -0.2px;                /* compensates Lato being about 3 % wider than the reference face */
 
   --font-size-page-title: var(--font-size-md);
@@ -308,6 +307,17 @@
     --color-focus-ring: #4d9bff;
     --color-status-neutral: #70747b;
     --color-status-info: #4d9bff;
+    /* Fills dark keeps from before the own light palette (DS10): tested on the dark surfaces. */
+    --color-accent: #006fff;
+    --color-status-success: #3bcc66;
+    --color-status-danger: #f03c3e;
+    --color-status-warning: #f5a623;
+    --color-danger-fill: #c42b2d;
+    --color-series-1: #006fff;
+    --color-series-2: #a151e0;
+    --color-series-3: #46c7ff;
+    --color-series-4: #aed124;
+    --color-series-5: #c5ab16;
     --color-chart-grid: #2a2c30;
     --color-chart-axis-text: #8e9196;
     --color-scrim: rgba(0, 0, 0, 0.72);
@@ -363,6 +373,17 @@
   --color-focus-ring: #4d9bff;
   --color-status-neutral: #70747b;
   --color-status-info: #4d9bff;
+  /* Fills dark keeps from before the own light palette (DS10): tested on the dark surfaces. */
+  --color-accent: #006fff;
+  --color-status-success: #3bcc66;
+  --color-status-danger: #f03c3e;
+  --color-status-warning: #f5a623;
+  --color-danger-fill: #c42b2d;
+  --color-series-1: #006fff;
+  --color-series-2: #a151e0;
+  --color-series-3: #46c7ff;
+  --color-series-4: #aed124;
+  --color-series-5: #c5ab16;
   --color-chart-grid: #2a2c30;
   --color-chart-axis-text: #8e9196;
   --color-scrim: rgba(0, 0, 0, 0.72);

@@ -1,0 +1,52 @@
+# Bullseye design system
+
+Sleek, dense, quiet: a dark-first NVR interface in the manner of the reference, with our own tokens, components and icons. Light matches dark.
+
+**Read this page, then only the one file your change needs.** Values live only in `tokens.css`; these pages say which token to use and why, never its value. The in-app gallery (`#/gallery`, `#/gallery/settings`, dev builds) shows every component live in both themes.
+
+## Where to look
+
+| You are changing | Read |
+|---|---|
+| Any colour, type, spacing, size, radius, shadow, blur, motion, layer, icon | [foundations.md](foundations.md) |
+| Anything that must work on a phone, tablet, laptop, desktop or TV | [layout.md](layout.md) |
+| Which component to use, or adding one | [components.md](components.md) |
+| Settings, forms, dialogs, side panels, grouping | [patterns/settings.md](patterns/settings.md) |
+| Saving, toasts, loading, skeletons, empty and error states | [patterns/feedback.md](patterns/feedback.md) |
+| Live, Playback, the timeline, the stage bar, PTZ, phone Live | [patterns/live-timeline.md](patterns/live-timeline.md) (long: search it for the rule you need) |
+| Devices, the camera panel, dense tables | [patterns/devices.md](patterns/devices.md) |
+| Words on screen: labels, buttons, messages | [writing.md](writing.md) |
+| Where a value was measured from | [history/reference-measurements.md](history/reference-measurements.md) (record only; not maintained) |
+
+## The rules that are never broken
+
+1. **Tokens only.** No colour, font size, weight, duration, soft shadow, layer or radius is written out in a style sheet; `designSystem.test.ts` refuses it. A value without a token gets a token first (in `tokens.css`, with a comment saying what it is for), then `npm run tokens:sync` in `web/`.
+2. **Components first.** Use the component in `web/src/components` before writing markup. Never restyle one from outside; extend it with a prop.
+3. **Space says what belongs together.** `--space-row` inside a group, `--space-group` between groups; screens set no margins between controls ([patterns/settings.md](patterns/settings.md)).
+4. **Two sizes, two weights.** Body 14, small 12; regular and bold. `--font-size-lg` only for a section or panel title, `--font-size-readout` only for a figure read at a glance.
+5. **Label left, control right.** At every width, until it cannot fit.
+6. **Explanations go behind an (i) tip,** never as text under a control. Visible text is a value, a state or a warning, one short line.
+7. **Feedback where the action was, and quiet.** Saving is shown by the button and the save bar, never by a lingering "Saved." line ([patterns/feedback.md](patterns/feedback.md)).
+8. **Colour carries meaning, always with a word.** Accent for the one primary action, the selection and links; status colours only for status.
+9. **Popups never leave the screen:** `Popover` / `InfoTip` (Floating UI, portal), never `position: absolute` from a button.
+10. **Touch gets 44 px.** On a coarse pointer every control and row grows (the tokens do it); never fix a height in px.
+11. **Motion is short and optional.** Every animation has a reduced-motion form; hover feedback scales, never pulses.
+12. **Both themes, AA contrast.** Text 4.5:1, control edges and dots 3:1; check light and dark.
+13. **Owner rulings win.** A dated "(owner, …)" rule in a pattern file overrides anything general here.
+
+## Checks before a UI change is done
+
+- `npx vitest run src/styles` (tokens in sync, the guard, contrast) and the touched components' tests.
+- Look at it in both themes at 360, 768, 1280 and 1920 px wide (layout.md); nothing scrolls sideways but strips and tables.
+- Keyboard: every control reachable, a visible focus ring, Escape closes the innermost layer.
+- Review against the list in [components.md](components.md#review-checklist).
+
+## Keeping this up to date
+
+- When the owner states a UI rule that is not a one-off, add it to the pattern file of its area, dated and quoted, with its token or component, in the same PR.
+- One rule lives in one place. Link to it; do not copy it.
+- Keep these pages short: a rule is a line, its reason a clause. Measurements and history go in `history/`.
+
+## Files
+
+`tokens.css` (the source; the app's `web/src/styles/tokens.css` is a copy), `components.css` and `specimen.html` (the plain-HTML specimen of the first design), `verification/` (renders behind the history), `history/`.
