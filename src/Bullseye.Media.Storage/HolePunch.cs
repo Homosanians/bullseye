@@ -13,8 +13,12 @@ public static class HolePunch
     /// <summary><c>FALLOC_FL_KEEP_SIZE | FALLOC_FL_PUNCH_HOLE</c>, from linux/falloc.h.</summary>
     private const int PunchHoleKeepSize = 0x01 | 0x02;
 
-    /// <summary>Whether this system can punch holes at all: Linux only. A filesystem may still refuse.</summary>
-    public static bool Possible => OperatingSystem.IsLinux();
+    /// <summary>
+    /// Whether this system can punch holes at all: 64-bit Linux only, where <c>off_t</c> is 64 bits as the P/Invoke passes it.
+    /// A 32-bit system (arm32 glibc has a 32-bit <c>off_t</c> for <c>fallocate</c>) is not asked, and the zeros are written. A
+    /// filesystem may still refuse.
+    /// </summary>
+    public static bool Possible => OperatingSystem.IsLinux() && IntPtr.Size == 8;
 
     /// <summary>
     /// Punches the range out of the file. True when the filesystem took it: the range reads as zeros and its whole blocks

@@ -196,6 +196,9 @@ public sealed class RetentionExecutor : IDisposable
     /// <summary>The segments whose audio could not be expired, and when; each is tried again after <see cref="RetentionExecutorOptions.RetryFailedAfter"/>.</summary>
     private readonly Dictionary<SegmentId, DateTimeOffset> _audioFailedAt = [];
 
+    /// <summary>The segments whose refused audio expiry was logged as an error already: repeats are said at debug level.</summary>
+    private readonly HashSet<SegmentId> _audioRefusedSaid = [];
+
     /// <summary>Whether the last audio expiry punched its bodies out; null while none ran. Said once each time it turns false.</summary>
     private bool? _audioSpaceFreed;
 
@@ -773,7 +776,18 @@ public sealed class RetentionExecutor : IDisposable
             {
                 owner._audioFailedAt[id] = now;
                 string cause = failure is SegmentStoreException refused ? CauseOf(refused.Failure) : "other";
-                HostLog.RetentionAudioExpiryFailed(owner._logger, failure, id.CameraId, StreamName(id.Stream), SegmentPath.For(id), cause);
+                string streamName = StreamName(id.Stream);
+                string path = SegmentPath.For(id);
+
+                // A segment that is always refused is said once as an error for the process's life, then at debug level.
+                if (owner._audioRefusedSaid.Add(id))
+                {
+                    HostLog.RetentionAudioExpiryFailed(owner._logger, failure, id.CameraId, streamName, path, cause);
+                }
+                else
+                {
+                    HostLog.RetentionAudioExpiryFailedAgain(owner._logger, failure, id.CameraId, streamName, path, cause);
+                }
                 return false;
             }
 

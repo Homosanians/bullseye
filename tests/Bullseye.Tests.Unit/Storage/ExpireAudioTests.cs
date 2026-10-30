@@ -225,6 +225,43 @@ public sealed class ExpireAudioTests : IDisposable
     }
 
     [Fact]
+    public void Recovery_after_a_crash_before_the_bodies_were_zeroed_leaves_the_segment_for_the_job()
+    {
+        List<AudioFragmentPlace> audio = AudioOf(_recorded);
+        var time = new ManualTimeProvider(Now);
+
+        // Every header is written, and the process stops before any body is zeroed: the old sound is inside the free boxes.
+        Assert.Throws<InvalidOperationException>(() => Store(afterHeader: count =>
+        {
+            if (count == audio.Count)
+            {
+                throw new InvalidOperationException("The process stops before the bodies.");
+            }
+        }).ExpireAudio(Id, audio));
+        using (var stream = new MemoryStream(OnDisk()))
+        {
+            Assert.DoesNotContain(TopLevelBoxes.Walk(stream), box => box.TrackId == MuxedInitSegment.AudioTrackId);
+        }
+
+        using (SegmentIndex index = SegmentIndex.OpenOrRebuild(IndexPath, Store(), time, out _))
+        {
+            SegmentAudioInfo rebuilt = index.AudioOf(Id)!;
+            Assert.Null(rebuilt.ExpiredAt);
+            Assert.Equal(audio.Select(place => (place.Offset, place.Size)), rebuilt.Fragments.Select(place => (place.Offset, place.Size)));
+            Assert.Equal([Id], index.AudioToExpire(Id.CameraId, Id.Stream, Now, 10).Select(row => row.Id));
+
+            // The job runs again on the places the row lists, and zeros the bodies.
+            Store().ExpireAudio(Id, rebuilt.Fragments);
+        }
+
+        byte[] done = OnDisk();
+        foreach (AudioFragmentPlace place in audio)
+        {
+            AssertFreeAndZero(done, place);
+        }
+    }
+
+    [Fact]
     public async Task Hole_punching_is_skipped_where_the_filesystem_refuses_it_and_storage_says_so()
     {
         List<AudioFragmentPlace> audio = AudioOf(_recorded);

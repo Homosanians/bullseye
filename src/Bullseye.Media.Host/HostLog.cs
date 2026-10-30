@@ -194,6 +194,9 @@ internal static partial class HostLog
     [LoggerMessage(Level = LogLevel.Error, Message = "The audio of segment {Segment} of {Camera}/{Stream} could not be expired ({Cause}). The segment keeps its audio and is tried again later")]
     public static partial void RetentionAudioExpiryFailed(ILogger logger, Exception error, string camera, string stream, string segment, string cause);
 
+    [LoggerMessage(Level = LogLevel.Debug, Message = "The audio of segment {Segment} of {Camera}/{Stream} could not be expired again ({Cause}); it was said once already")]
+    public static partial void RetentionAudioExpiryFailedAgain(ILogger logger, Exception error, string camera, string stream, string segment, string cause);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "The audio of segment {Segment} was removed from its file but the index could not mark it expired; the next pass marks it")]
     public static partial void RetentionAudioNotMarked(ILogger logger, Exception error, string segment);
 
