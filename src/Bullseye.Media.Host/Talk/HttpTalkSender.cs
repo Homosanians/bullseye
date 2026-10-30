@@ -15,7 +15,11 @@ namespace Bullseye.Media.Host.Talk;
 /// </summary>
 public sealed class HttpTalkSender : IBackchannelSender
 {
-    /// <summary>How many frames may wait for the camera; more, and the oldest is dropped (a slow camera must not grow memory).</summary>
+    /// <summary>
+    /// How many frames may wait for the camera's connection; a send beyond them waits, so a slow camera backs up into the talk socket's
+    /// queue (which drops the oldest) and never grows memory here. Nothing is dropped here, so the speech held while the post opened
+    /// goes out whole.
+    /// </summary>
     public const int QueuedFrames = 8;
 
     private readonly HttpClient _http;
@@ -40,9 +44,6 @@ public sealed class HttpTalkSender : IBackchannelSender
 
     /// <summary>How long opening may take, and how long the camera has to answer once the body is over.</summary>
     public static readonly TimeSpan AnswerTimeout = TimeSpan.FromSeconds(10);
-
-    /// <summary>How many frames were dropped because the camera did not take them in time.</summary>
-    public long Dropped => _body.Dropped;
 
     /// <summary>
     /// The handler a post goes through: no proxy, no redirect, the login as digest only for the camera's own address, and, when
@@ -153,17 +154,32 @@ public sealed class HttpTalkSender : IBackchannelSender
         return new HttpTalkSender(http, body, posting, stop, time, logger, camera);
     }
 
-    /// <summary>Queues <paramref name="encoded"/> for the body; when <see cref="QueuedFrames"/> wait already, the oldest is dropped.</summary>
+    /// <summary>Queues <paramref name="encoded"/> for the body; when <see cref="QueuedFrames"/> wait already, it waits for room.</summary>
     /// <exception cref="IOException">The post is over: the camera ended it, or the connection broke.</exception>
-    public ValueTask SendAsync(ReadOnlyMemory<byte> encoded, CancellationToken cancellationToken)
+    public async ValueTask SendAsync(ReadOnlyMemory<byte> encoded, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (Volatile.Read(ref _disposed) != 0 || _posting.IsCompleted || !_body.Write(encoded.ToArray()))
+        if (Volatile.Read(ref _disposed) == 0 && !_posting.IsCompleted)
         {
-            throw new IOException("The camera's audio API no longer takes the voice.");
+            Task writing = _body.WriteAsync(encoded.ToArray(), cancellationToken).AsTask();
+            if (await Task.WhenAny(writing, _posting).ConfigureAwait(false) != writing)
+            {
+                // The post ended while the frame waited for room: nothing reads the body any more, so the wait is ended with it.
+                _body.Complete();
+            }
+
+            try
+            {
+                await writing.ConfigureAwait(false);
+                return;
+            }
+            catch (System.Threading.Channels.ChannelClosedException)
+            {
+                // Fall through: the post is over.
+            }
         }
 
-        return ValueTask.CompletedTask;
+        throw new IOException("The camera's audio API no longer takes the voice.");
     }
 
     /// <summary>Ends the body, waits for the camera's answer within <see cref="AnswerTimeout"/>, and closes the connection.</summary>
@@ -186,7 +202,7 @@ public sealed class HttpTalkSender : IBackchannelSender
             ended = error.GetType().Name;
         }
 
-        HostLog.TalkPostEnded(_logger, _camera, ended, _body.Dropped);
+        HostLog.TalkPostEnded(_logger, _camera, ended);
         await AbandonAsync(_http, _body, _posting, _stop).ConfigureAwait(false);
     }
 
@@ -215,20 +231,14 @@ public sealed class HttpTalkSender : IBackchannelSender
     {
         private readonly Channel<byte[]> _frames;
         private readonly TaskCompletionSource _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private long _droppedCount;
-
         public FrameContent()
         {
-            _frames = Channel.CreateBounded<byte[]>(
-                new BoundedChannelOptions(QueuedFrames) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true },
-                _ => Interlocked.Increment(ref _droppedCount));
+            _frames = Channel.CreateBounded<byte[]>(new BoundedChannelOptions(QueuedFrames) { FullMode = BoundedChannelFullMode.Wait, SingleReader = true });
         }
 
         public Task Started => _started.Task;
 
-        public long Dropped => Interlocked.Read(ref _droppedCount);
-
-        public bool Write(byte[] frame) => _frames.Writer.TryWrite(frame);
+        public ValueTask WriteAsync(byte[] frame, CancellationToken cancellation) => _frames.Writer.WriteAsync(frame, cancellation);
 
         public void Complete() => _frames.Writer.TryComplete();
 

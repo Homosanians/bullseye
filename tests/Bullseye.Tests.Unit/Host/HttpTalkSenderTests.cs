@@ -71,7 +71,6 @@ public sealed class HttpTalkSenderTests : IAsyncLifetime
         }
 
         SpeakerReading heard = _camera.Speaker.Read();
-        Assert.Equal(0, sender.Dropped);
         Assert.Equal(sent, heard.Samples);
         Assert.InRange(heard.Power1k, 0.8 * TalkTone.Power, 1.2 * TalkTone.Power);
     }

@@ -346,8 +346,8 @@ internal static partial class HostLog
     [LoggerMessage(Level = LogLevel.Information, Message = "{Camera}: the audio API refused the voice ({Refusal})")]
     public static partial void TalkPostRefused(ILogger logger, string camera, string refusal);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "{Camera}: the post to the audio API ended ({Ended}); {Dropped} frame(s) were dropped")]
-    public static partial void TalkPostEnded(ILogger logger, string camera, string ended, long dropped);
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Camera}: the post to the audio API ended ({Ended})")]
+    public static partial void TalkPostEnded(ILogger logger, string camera, string ended);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "{Camera}: a talk was turned away with close code {Code}: {Reason}")]
     public static partial void TalkRefused(ILogger logger, string camera, int code, string reason);

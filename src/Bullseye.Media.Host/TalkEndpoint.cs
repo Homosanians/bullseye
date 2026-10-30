@@ -21,8 +21,9 @@ namespace Bullseye.Media.Host;
 /// sample rate, or a frame that is not 640 bytes of binary; a normal close (1000) after <see cref="Idle"/> with no frame, or when the
 /// browser closes. 1001 when the media core stops.</item>
 /// </list>
-/// Between the socket and the camera wait at most <see cref="QueuedFrames"/> frames; a camera that takes them more slowly has the oldest
-/// dropped, so a slow camera never grows memory.
+/// While the way to the camera's speaker opens, up to <see cref="OpeningFrames"/> frames (1 s) are held and then sent in order. Once it is
+/// open, at most <see cref="QueuedFrames"/> frames wait; a camera that takes them more slowly has the oldest dropped, so a slow camera
+/// never grows memory.
 /// </summary>
 public static class TalkEndpoint
 {
@@ -41,8 +42,15 @@ public static class TalkEndpoint
     /// <summary>A message the talk socket does not take: a first message that is not the sample rate, or a frame not 640 bytes of binary.</summary>
     public const int CloseNotAFrame = (int)WebSocketCloseStatus.InvalidPayloadData;
 
-    /// <summary>How many frames may wait between the socket and the camera before the oldest is dropped.</summary>
+    /// <summary>How many frames may wait between the socket and the camera, once its speaker is open and taking them, before the oldest is dropped.</summary>
     public const int QueuedFrames = 8;
+
+    /// <summary>
+    /// How many frames are held while the way to the speaker opens (a backchannel's RTSP handshake, or the audio API's digest round
+    /// trip): 1 s, 50 frames of 640 bytes, 32 KB. A press after the 5 s linger opens it again, and without this the first syllable of
+    /// every such press was dropped. A speaker slower than this to open has the oldest beyond it dropped.
+    /// </summary>
+    public const int OpeningFrames = 50;
 
     /// <summary>A talk ends after this long with no frame (D15: 2 s). No setting holds it (SettingCatalog has no talk setting).</summary>
     public static readonly TimeSpan Idle = TimeSpan.FromSeconds(2);
@@ -119,13 +127,15 @@ public static class TalkEndpoint
         private readonly byte[] _buffer = new byte[TalkEncoder.FrameBytes + 1];
         private Channel<byte[]> _frames = null!;
         private Task<(WebSocketMessageType Type, int Length)?>? _reading;
+        private long _openedAfter = -1;
+        private long _taken;
         private long _received;
         private long _dropped;
 
         public async Task RunAsync(CancellationToken stopping)
         {
             _frames = Channel.CreateBounded<byte[]>(
-                new BoundedChannelOptions(QueuedFrames) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true, SingleWriter = true },
+                new BoundedChannelOptions(OpeningFrames) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = false, SingleWriter = true },
                 _ => Interlocked.Increment(ref _dropped));
             using var pumping = CancellationTokenSource.CreateLinkedTokenSource(stopping);
             Task<string?> pump = PumpAsync(pumping.Token);
@@ -217,6 +227,32 @@ public static class TalkEndpoint
                 {
                     return CloseSpeakerLost;
                 }
+
+                Trim();
+            }
+        }
+
+        /// <summary>
+        /// Once the speaker is open, keeps at most <see cref="QueuedFrames"/> waiting beyond what was held while it opened (which is sent in
+        /// order); the oldest go first. While it opens, the queue itself holds up to <see cref="OpeningFrames"/>.
+        /// </summary>
+        private void Trim()
+        {
+            if (!line.IsOpen)
+            {
+                return;
+            }
+
+            if (_openedAfter < 0)
+            {
+                // Every frame before this one came while the speaker opened.
+                _openedAfter = _received - 1;
+            }
+
+            long held = Math.Max(0, _openedAfter - Interlocked.Read(ref _taken));
+            while (_frames.Reader.Count > QueuedFrames + held && _frames.Reader.TryRead(out _))
+            {
+                Interlocked.Increment(ref _dropped);
             }
         }
 
@@ -251,6 +287,7 @@ public static class TalkEndpoint
             {
                 await foreach (byte[] frame in _frames.Reader.ReadAllAsync(stopping).ConfigureAwait(false))
                 {
+                    Interlocked.Increment(ref _taken);
                     await line.SendAsync(talk, encoder.Encode(frame), stopping).ConfigureAwait(false);
                 }
 

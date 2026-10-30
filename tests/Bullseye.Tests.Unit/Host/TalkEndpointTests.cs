@@ -76,15 +76,25 @@ public sealed class TalkEndpointTests : IAsyncDisposable
         _owned.Add(new Disposing(directory.Dispose));
     }
 
-    private Task<IBackchannelSender> Fake(string camera, CoreTalk talk, CancellationToken cancellation)
+    /// <summary>What the fake's opening waits for; null: it opens at once.</summary>
+    private TaskCompletionSource? _speakerOpens;
+    private int _openings;
+
+    private async Task<IBackchannelSender> Fake(string camera, CoreTalk talk, CancellationToken cancellation)
     {
+        Interlocked.Increment(ref _openings);
+        if (_speakerOpens is { } opens)
+        {
+            await opens.Task.WaitAsync(cancellation);
+        }
+
         var sender = new FakeSender(() => _cameraTakes?.Task ?? Task.CompletedTask);
         lock (_senders)
         {
             _senders.Add(sender);
         }
 
-        return Task.FromResult<IBackchannelSender>(sender);
+        return sender;
     }
 
     private FakeSender[] Senders()
@@ -243,7 +253,12 @@ public sealed class TalkEndpointTests : IAsyncDisposable
         _cameraTakes = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using WebSocket socket = await ConnectAsync();
         await SendAsync(socket, SampleRate, WebSocketMessageType.Text);
-        for (int i = 0; i < 40; i++)
+
+        // The speaker opens on the first frame, and then takes nothing more for a while.
+        await SendAsync(socket, new byte[TalkEncoder.FrameBytes]);
+        TalkLine line = _app.Services.GetRequiredService<TalkLines>().Find("porch")!;
+        Until(() => line.IsOpen, "the speaker did not open");
+        for (int i = 1; i < 40; i++)
         {
             await SendAsync(socket, new byte[TalkEncoder.FrameBytes]);
         }
@@ -256,10 +271,56 @@ public sealed class TalkEndpointTests : IAsyncDisposable
 
         Until(() => _log.Lines.Any(line => line.Message.Contains("a talk ended", StringComparison.Ordinal)), "the talk did not end");
         int taken = Assert.Single(Senders()).Frames.Count;
-        Assert.InRange(taken, TalkEndpoint.QueuedFrames, TalkEndpoint.QueuedFrames + 1);
+        Assert.Equal(1 + TalkEndpoint.QueuedFrames, taken);
         LoggedLine ended = _log.Lines.Single(line => line.Message.Contains("a talk ended", StringComparison.Ordinal));
         Assert.Equal(40L, ended.Properties["Frames"]);
         Assert.Equal(40L - taken, ended.Properties["Dropped"]);
+    }
+
+    [Theory]
+    [InlineData(30, 0)]
+    [InlineData(1 + TalkEndpoint.OpeningFrames + 10, 10)]
+    public async Task Speech_sent_while_the_speaker_opens_is_held_and_sent_in_order(int count, int dropped)
+    {
+        await StartAsync(Backchannel(), _time);
+        _speakerOpens = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using WebSocket socket = await ConnectAsync();
+        await SendAsync(socket, SampleRate, WebSocketMessageType.Text);
+        byte[][] frames = [.. Enumerable.Range(0, count).Select(Level)];
+
+        // The first frame starts the opening; the rest come while it is under way, up to 1 s of them held.
+        await SendAsync(socket, frames[0]);
+        Until(() => Volatile.Read(ref _openings) == 1, "the speaker did not start to open");
+        foreach (byte[] frame in frames.Skip(1))
+        {
+            await SendAsync(socket, frame);
+        }
+
+        await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, CancellationToken.None).WaitAsync(Soon);
+        Until(() => _log.Lines.Any(line => line.Message.Contains($"read to its end after {count} frame(s)", StringComparison.Ordinal)), "the socket was not read to its end");
+        _speakerOpens.SetResult();
+
+        Until(() => _log.Lines.Any(line => line.Message.Contains("a talk ended", StringComparison.Ordinal)), "the talk did not end");
+
+        // The frames kept are the newest, in the order they were spoken: each frame's level is in its last code word.
+        var encoder = new TalkEncoder("PCMA", 8000);
+        byte[] codes = [.. frames.Select(frame => encoder.Encode(frame)[^1])];
+        byte[] expected = [codes[0], .. codes.Skip(1 + dropped)];
+        Assert.Equal(expected, Assert.Single(Senders()).Last);
+        Assert.Equal((long)dropped, _log.Lines.Single(line => line.Message.Contains("a talk ended", StringComparison.Ordinal)).Properties["Dropped"]);
+    }
+
+    /// <summary>A frame of one level, which the frame's number sets.</summary>
+    private static byte[] Level(int frame)
+    {
+        byte[] pcm = new byte[TalkEncoder.FrameBytes];
+        short level = (short)((frame % 60) * 500);
+        for (int i = 0; i < TalkEncoder.FrameSamples; i++)
+        {
+            System.Buffers.Binary.BinaryPrimitives.WriteInt16LittleEndian(pcm.AsSpan(2 * i), level);
+        }
+
+        return pcm;
     }
 
     [Fact]
@@ -312,7 +373,20 @@ public sealed class TalkEndpointTests : IAsyncDisposable
     private sealed class FakeSender(Func<Task> cameraTakes) : IBackchannelSender
     {
         private readonly List<int> _frames = [];
+        private readonly List<byte> _last = [];
         private int _disposed;
+
+        /// <summary>The last code word of each frame it took, in order.</summary>
+        public byte[] Last
+        {
+            get
+            {
+                lock (_frames)
+                {
+                    return [.. _last];
+                }
+            }
+        }
 
         public IReadOnlyList<int> Frames
         {
@@ -333,6 +407,7 @@ public sealed class TalkEndpointTests : IAsyncDisposable
             lock (_frames)
             {
                 _frames.Add(encoded.Length);
+                _last.Add(encoded.Span[^1]);
             }
         }
 
