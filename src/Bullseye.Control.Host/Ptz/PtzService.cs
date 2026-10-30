@@ -43,7 +43,7 @@ public sealed record PtzOffer(
 
 public sealed record PtzCapabilitiesView(bool HasPtz, bool Tested, PtzCapabilities Capabilities, PtzOffer Offer);
 
-/// <summary>What deleting a preset came to: done, or held back because something uses it.</summary>
+/// <summary>What deleting or rewriting a preset came to: done, or held back because something uses it.</summary>
 public sealed record PtzDeleteResult(PtzActionResult? Done, IReadOnlyList<PtzPresetUse> Uses);
 
 /// <summary>The part of a model's PTZ that is known without testing. Empty to begin with: profiles are added as test cameras show the need (spec rule 5).</summary>
@@ -295,7 +295,8 @@ public sealed partial class PtzService(
         // The controls follow what the camera says it can do. The test's verdict on moving is shown in its results and never takes them away:
         // a test can fail on a camera whose buttons work.
         bool move = hasPtz;
-        string? storage = caps.CanKeepPositions ? "position" : caps.CanSavePreset ? "camera" : null;
+        // A camera's slot whenever it can save one; a position Bullseye keeps only as the fallback.
+        string? storage = caps.CanSavePreset ? "camera" : caps.CanKeepPositions ? "position" : null;
         string? home = caps.HomeWorks ? "camera" : caps.CanKeepPositions ? "stored" : null;
         var offer = new PtzOffer(
             Move: move && node.ContinuousPanTilt,
@@ -597,9 +598,15 @@ public sealed partial class PtzService(
         return new PtzPresetList([.. merge.Presets.Select(View)], merge.Imported, merge.Vanished);
     }
 
-    public async Task<PtzActionResult> SavePresetAsync(string cameraId, PtzHolder holder, string name, CancellationToken cancellationToken)
+    /// <summary>
+    /// Saves where the camera points as a new preset: in a slot of the camera wherever it can save one, and as a position Bullseye keeps only on a
+    /// camera that cannot. <paramref name="slot"/>: optionally, the camera's preset token to save in, which must be free; none
+    /// lets the camera choose. A slot asked of a camera whose presets are positions is refused.
+    /// </summary>
+    public async Task<PtzActionResult> SavePresetAsync(string cameraId, PtzHolder holder, string name, string? slot, CancellationToken cancellationToken)
     {
         string clean = CleanName(name);
+        string? asked = CleanSlot(slot);
         CameraRecord camera = Camera(cameraId);
         PtzCapabilities caps = Effective(camera, store.Capabilities(cameraId) ?? PtzCapabilities.Untested);
         if (!caps.CanSave)
@@ -607,14 +614,19 @@ public sealed partial class PtzService(
             throw NotSaveable(caps);
         }
 
+        if (asked is not null && !caps.CanSavePreset)
+        {
+            throw PtzProblemException.Invalid("slot", "This camera can't save presets in its slots, so its presets are positions Bullseye keeps. Leave the slot empty.");
+        }
+
         await LeaseAsync(cameraId, holder, PtzLeases.ManualPriority, cancellationToken).ConfigureAwait(false);
         using PtzScriptHandle script = await ScriptAsync(cameraId, cancellationToken).ConfigureAwait(false);
         cancellationToken = script.Token;
         reads.Invalidate(cameraId);
         IPtz ptz = await OpenAsync(camera, PtzOperation.SavePreset, cancellationToken).ConfigureAwait(false);
-        return caps.CanKeepPositions
-            ? await SavePositionAsync(cameraId, ptz, clean, cancellationToken).ConfigureAwait(false)
-            : await SaveSlotAsync(cameraId, ptz, script, clean, cancellationToken).ConfigureAwait(false);
+        return caps.CanSavePreset
+            ? await SaveSlotAsync(cameraId, ptz, script, clean, asked, cancellationToken).ConfigureAwait(false)
+            : await SavePositionAsync(cameraId, ptz, clean, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<PtzActionResult> SavePositionAsync(string cameraId, IPtz ptz, string name, CancellationToken cancellationToken)
@@ -632,16 +644,33 @@ public sealed partial class PtzService(
         return new PtzActionResult(kept, kept, kept ? "Saved as a position in Bullseye. Nothing was written to the camera." : "The preset could not be read back from Bullseye's store.", View(preset), Point(again));
     }
 
-    private async Task<PtzActionResult> SaveSlotAsync(string cameraId, IPtz ptz, PtzScriptHandle script, string name, CancellationToken cancellationToken)
+    private async Task<PtzActionResult> SaveSlotAsync(string cameraId, IPtz ptz, PtzScriptHandle script, string name, string? asked, CancellationToken cancellationToken)
     {
         IReadOnlyList<PtzPreset> before = await CallAsync(cameraId, PtzOperation.ReadPresets, ptz.GetPresetsAsync, cancellationToken).ConfigureAwait(false);
+        if (asked is not null && before.Any(preset => preset.Token == asked))
+        {
+            // A token the camera lists means "overwrite" to it: a new preset never goes there. Saving over one is the preset's own Rewrite.
+            throw SlotTaken(asked);
+        }
+
         if (ptz.Node.MaxPresets > 0 && before.Count >= ptz.Node.MaxPresets)
         {
             throw NoFreeSlot();
         }
 
         PtzStatus? status = await SettleAsync(cameraId, ptz, cancellationToken).ConfigureAwait(false);
-        string? returned = await CallAsync(cameraId, PtzOperation.SavePreset, token => ptz.SetPresetAsync(name, null, token), cancellationToken).ConfigureAwait(false);
+        string? returned;
+        try
+        {
+            returned = await CallAsync(cameraId, PtzOperation.SavePreset, token => ptz.SetPresetAsync(name, asked, token), cancellationToken).ConfigureAwait(false);
+        }
+        catch (PtzProblemException refused) when (asked is not null && refused.Type is not (Problems.CameraLoginRefused or Problems.CameraUnreachable))
+        {
+            // Many cameras take a token only for a slot they already list, as ONVIF reads it. Once more without one: the camera picks the slot,
+            // and the answer says which.
+            returned = await CallAsync(cameraId, PtzOperation.SavePreset, token => ptz.SetPresetAsync(name, null, token), cancellationToken).ConfigureAwait(false);
+        }
+
         IReadOnlyList<PtzPreset> after = await CallAsync(cameraId, PtzOperation.ReadPresets, ptz.GetPresetsAsync, cancellationToken).ConfigureAwait(false);
 
         var known = before.Select(preset => preset.Token).ToHashSet(StringComparer.Ordinal);
@@ -651,7 +680,10 @@ public sealed partial class PtzService(
             return new PtzActionResult(false, false, $"The camera saved over the preset it calls '{NameOf(before, returned)}' instead of using a free slot. That preset now points here. Bullseye did not keep this one.");
         }
 
-        PtzPreset? created = returned is not null ? added.FirstOrDefault(preset => preset.Token == returned) : added.Length == 1 ? added[0] : null;
+        // A camera that answers no token is taken at the slot asked, or at the one new slot in its list.
+        PtzPreset? created = returned is not null
+            ? added.FirstOrDefault(preset => preset.Token == returned)
+            : added.FirstOrDefault(preset => preset.Token == asked) ?? (added.Length == 1 ? added[0] : null);
         if (created is null)
         {
             return new PtzActionResult(false, false, "The camera said it saved the preset, but nothing new is in its list, so nothing was kept. Presets can be saved by position where the camera reports where it points.");
@@ -663,9 +695,10 @@ public sealed partial class PtzService(
         // Go to it and look: a preset that does not take the camera back is not a preset that works.
         PtzActionResult arrived = await ArriveAtSlotAsync(cameraId, ptz, script, created.Token, stored.Position, cancellationToken).ConfigureAwait(false);
         string kept = PtzPresetMerge.CameraKeptAnotherName(name, created.Name) ? $" The camera calls it '{created.Name}'; Bullseye shows '{name}'." : string.Empty;
+        string elsewhere = asked is not null && created.Token != asked ? $" The camera would not use slot {asked}, so it saved in slot {created.Token}." : string.Empty;
         // The save is confirmed by the list. Only a camera that goes back to somewhere else than where it was saved makes it unconfirmed.
         bool wentWrong = stored.Position is not null && arrived.Position is not null && !arrived.Verified;
-        return new PtzActionResult(true, !wentWrong, $"Saved in slot {created.Token} of the camera and found in its list. {arrived.Note}{kept}", View(stored), stored.Position);
+        return new PtzActionResult(true, !wentWrong, $"Saved in slot {created.Token} of the camera and found in its list.{elsewhere} {arrived.Note}{kept}", View(stored), stored.Position);
     }
 
     public bool RenamePreset(string cameraId, string key, string name)
@@ -717,6 +750,114 @@ public sealed partial class PtzService(
 
         store.Delete(cameraId, key);
         return new PtzDeleteResult(new PtzActionResult(true, true, "Removed from the camera, and gone from its list."), uses);
+    }
+
+    /// <summary>
+    /// Saves where the camera points over an existing preset, which keeps its key and its name in Bullseye. Something that uses
+    /// it needs <paramref name="force"/> (spec rule 6): without it the uses are answered and nothing is touched. A slot is written under the camera's own
+    /// name for it, never Bullseye's (spec rule 2), and the save is checked in the camera's list (spec rule 4). Home has its own Set home.
+    /// </summary>
+    public async Task<PtzDeleteResult> RewritePresetAsync(string cameraId, PtzHolder holder, string key, bool force, CancellationToken cancellationToken)
+    {
+        CameraRecord camera = Camera(cameraId);
+        RequireKey(key);
+        if (key == PtzKeys.Home)
+        {
+            throw PtzProblemException.Unsupported("Home is not rewritten as a preset", "Use Set home to make this view the home position.");
+        }
+
+        StoredPreset preset = store.Find(cameraId, key) ?? throw PtzProblemException.Missing("The preset");
+        if (preset.Missing)
+        {
+            throw NoLongerListed();
+        }
+
+        PtzCapabilities caps = Effective(camera, store.Capabilities(cameraId) ?? PtzCapabilities.Untested);
+        if (preset.Kind == PtzPresetKind.Camera && !caps.CanSavePreset)
+        {
+            throw NotSaveable(caps);
+        }
+
+        if (preset.Kind == PtzPresetKind.Position && !caps.CanKeepPositions)
+        {
+            throw PtzProblemException.Unsupported("This camera can't keep a position", "It does not report where it points or take a move to a position, so this view can't be kept as one.");
+        }
+
+        PtzPresetUse[] uses = [.. presetUsers.SelectMany(source => source.UsesOf(cameraId, key))];
+        if (uses.Length > 0 && !force)
+        {
+            return new PtzDeleteResult(null, uses);
+        }
+
+        await LeaseAsync(cameraId, holder, PtzLeases.ManualPriority, cancellationToken).ConfigureAwait(false);
+        using PtzScriptHandle script = await ScriptAsync(cameraId, cancellationToken).ConfigureAwait(false);
+        cancellationToken = script.Token;
+        reads.Invalidate(cameraId);
+        IPtz ptz = await OpenAsync(camera, PtzOperation.SavePreset, cancellationToken).ConfigureAwait(false);
+        PtzActionResult done = preset.Kind == PtzPresetKind.Camera
+            ? await RewriteSlotAsync(cameraId, ptz, script, preset, cancellationToken).ConfigureAwait(false)
+            : await RewritePositionAsync(cameraId, ptz, preset, cancellationToken).ConfigureAwait(false);
+        return new PtzDeleteResult(done, uses);
+    }
+
+    private async Task<PtzActionResult> RewriteSlotAsync(string cameraId, IPtz ptz, PtzScriptHandle script, StoredPreset preset, CancellationToken cancellationToken)
+    {
+        string token = PtzKeys.TokenOf(preset.Key)!;
+
+        // Read first: a camera that takes a token it does not list would make the slot again, which is not a rewrite.
+        IReadOnlyList<PtzPreset> before = await CallAsync(cameraId, PtzOperation.ReadPresets, ptz.GetPresetsAsync, cancellationToken).ConfigureAwait(false);
+        PtzPreset listedBefore = before.FirstOrDefault(item => item.Token == token) ?? throw NoLongerListed();
+
+        PtzStatus? status = await SettleAsync(cameraId, ptz, cancellationToken).ConfigureAwait(false);
+        // The camera's own name for the slot, as it lists it: the name in Bullseye is never written to the camera (spec rule 2).
+        string? cameraName = listedBefore.Name ?? preset.CameraName;
+        string? returned = await CallAsync(cameraId, PtzOperation.SavePreset, call => ptz.SetPresetAsync(cameraName, token, call), cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<PtzPreset> after = await CallAsync(cameraId, PtzOperation.ReadPresets, ptz.GetPresetsAsync, cancellationToken).ConfigureAwait(false);
+        if (returned is not null && returned != token)
+        {
+            return new PtzActionResult(false, false, $"The camera saved this view in slot {returned} instead of over slot {token}, so Bullseye changed nothing. Reload the list to see the new slot.");
+        }
+
+        PtzPreset? listed = after.FirstOrDefault(item => item.Token == token);
+        if (listed is null)
+        {
+            return new PtzActionResult(false, false, $"The camera said it saved over slot {token}, but the slot is no longer in its list, so Bullseye changed nothing. Reload the list.");
+        }
+
+        PtzPoint? here = status?.Position is { } now ? Point(now) : null;
+        StoredPreset updated = preset with
+        {
+            Position = listed.Position is { } at ? Point(at) : here ?? preset.Position,
+            CameraName = PtzPresetMerge.CleanName(listed.Name) ?? $"Preset {token}",
+            LastSeen = time.GetUtcNow(),
+            Missing = false,
+        };
+        store.Save(cameraId, [updated]);
+
+        // A camera that lists the slot somewhere else than where it points did not take the save, however it answered.
+        (double panTilt, double zoom) = Tolerance(store.Capabilities(cameraId)?.Node);
+        bool listedElsewhere = listed.Position is { } shown && here is { } point && !PtzGeometry.Within(Point(shown), point, panTilt, zoom);
+        PtzActionResult arrived = await ArriveAtSlotAsync(cameraId, ptz, script, token, updated.Position, cancellationToken).ConfigureAwait(false);
+        bool wentWrong = listedElsewhere || (updated.Position is not null && arrived.Position is not null && !arrived.Verified);
+        string note = listedElsewhere
+            ? $"Saved this view over slot {token}, but the camera lists that slot at another place than where it points, so the save may not have taken. {arrived.Note}"
+            : $"Saved this view over slot {token} and found it in the camera's list. {arrived.Note}";
+        return new PtzActionResult(true, !wentWrong, note, View(updated), updated.Position);
+    }
+
+    private async Task<PtzActionResult> RewritePositionAsync(string cameraId, IPtz ptz, StoredPreset preset, CancellationToken cancellationToken)
+    {
+        PtzStatus? first = await SettleAsync(cameraId, ptz, cancellationToken).ConfigureAwait(false);
+        PtzStatus? second = first is null ? null : await TryStatusAsync(cameraId, ptz, cancellationToken).ConfigureAwait(false);
+        if (first?.Position is not { } here || second?.Position is not { } again || !PtzGeometry.Within(Point(here), Point(again), 0.01, 0.01))
+        {
+            return new PtzActionResult(false, false, "The camera did not hold still long enough to read where it points, so nothing was changed. Try again once it has stopped.");
+        }
+
+        StoredPreset updated = preset with { Position = Point(again) };
+        store.Save(cameraId, [updated]);
+        bool kept = store.Find(cameraId, preset.Key) is { } read && read.Position == updated.Position && read.Name == preset.Name;
+        return new PtzActionResult(kept, kept, kept ? "Saved this view over the position in Bullseye. Nothing was written to the camera." : "The position could not be read back from Bullseye's store.", View(updated), updated.Position);
     }
 
     public async Task<PtzActionResult> GoToPresetAsync(string cameraId, PtzHolder holder, string key, CancellationToken cancellationToken)
@@ -1515,6 +1656,33 @@ public sealed partial class PtzService(
         caps.Tested
             ? caps.Reasons.GetValueOrDefault("canSavePreset") ?? "It did not pass the PTZ test for saving."
             : "Run the PTZ test first. It finds out whether this camera can save presets, and presets are saved only on cameras that passed.");
+
+    private static PtzProblemException SlotTaken(string token) => new(
+        StatusCodes.Status409Conflict,
+        Problems.PtzSlotTaken,
+        $"Slot {token} already holds a preset",
+        "Use Rewrite on that preset to save this view over it.");
+
+    private static PtzProblemException NoLongerListed() => PtzProblemException.Unsupported(
+        "The camera no longer has this preset",
+        "It may have been removed on the camera. Reload the list, then save this view as a new preset.");
+
+    /// <summary>The slot asked for a new preset, trimmed; null when none was. A token this box would not keep is refused.</summary>
+    private static string? CleanSlot(string? slot)
+    {
+        string clean = (slot ?? string.Empty).Trim();
+        if (clean.Length == 0)
+        {
+            return null;
+        }
+
+        if (!PtzKeys.IsKeepable(clean))
+        {
+            throw PtzProblemException.Invalid("slot", $"The slot is the camera's preset token: 1 to {PtzKeys.MaxLength - 5} characters, with no control characters.");
+        }
+
+        return clean;
+    }
 
     private static void RequireKey(string key)
     {

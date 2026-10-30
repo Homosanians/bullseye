@@ -67,6 +67,23 @@
   text-overflow: ellipsis;
 }
 
+/* A lead before the label (a preset's slot): muted, tabular, and the label takes the rest of the row. */
+.optionLead {
+  flex: 0 0 auto;
+  min-width: 2ch;
+  max-width: 10ch;
+  overflow: hidden;
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.optionLead + .optionText {
+  flex: 1 1 auto;
+}
+
 .option[data-active] {
   background: var(--color-surface-menu-active);
 }
