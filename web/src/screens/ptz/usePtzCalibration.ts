@@ -73,10 +73,11 @@ export const CalibrationTimingContext = createContext<CalibrationTiming>({
 export const AUTO_SCALE = 0.5;
 /**
  * The share of the usual turn the fine measurement asks for: by the share the first measurement just stored, the old middle lands
- * 30% of the picture away (a quarter times 1.2). That share is known to within about a quarter, so the picture moves at most about
- * 40%, under `FINE_MAX_SHIFT`; the centre patch is found up to about 39% (see `FINE_MAX_SHIFT`).
+ * 27.5% of the picture away (a quarter times 1.1). The centre patch is found only up to about 39%, and a first measurement can be a
+ * third too high (the Dahua's tilt: 0.88 against about 0.67), which still lands near 36%. Aiming at 30% put that case on the edge,
+ * and this is nearly as precise.
  */
-export const FINE_SCALE = 1.2;
+export const FINE_SCALE = 1.1;
 /** Two measurements of one axis further apart than this share of the first are said to disagree; the second is kept all the same. */
 export const DISAGREEMENT = 0.35;
 

@@ -232,10 +232,10 @@ test('each turn is measured from the picture twice, the second finely, and the o
   expect(panPoint.x).toBeLessThan(0.5);
   expect(Math.abs(panPoint.x - pan.x)).toBeLessThan(0.005);
   expect(Math.abs(panPoint.y - 0.5)).toBeLessThan(0.005);
-  // The fine turn, sized from the share the first stored: the old middle lands 30% of the picture away.
+  // The fine turn, sized from the share the first stored: the old middle lands a quarter times FINE_SCALE of the picture away.
   const fine = sentPoint(spies, 1);
   expect(fine.axis).toBe('pan');
-  expect(Math.abs(fine.point.x - 0.2)).toBeLessThan(0.005);
+  expect(Math.abs(fine.point.x - (0.5 - 0.25 * FINE_SCALE))).toBeLessThan(0.005);
   expect(spies.point.mock.calls[0]?.[3]).toMatchObject({ stage: 1 });
   expect(spies.point.mock.calls[1]?.[3]).toMatchObject({ stage: 2 });
 
@@ -250,7 +250,7 @@ test('each turn is measured from the picture twice, the second finely, and the o
   expect(tiltAxis).toBe('tilt');
   expect(Math.abs(tiltPoint.y - tilt.y)).toBeLessThan(0.005);
   expect(Math.abs(tiltPoint.x - 0.5)).toBeLessThan(0.005);
-  expect(Math.abs(sentPoint(spies, 3).point.y - 0.8)).toBeLessThan(0.005);
+  expect(Math.abs(sentPoint(spies, 3).point.y - (0.5 + 0.25 * FINE_SCALE))).toBeLessThan(0.005);
   expect([0, 1, 2, 3].map((n) => sentScale(spies, n))).toEqual([
     AUTO_SCALE,
     FINE_SCALE,
@@ -307,7 +307,7 @@ test('a first measurement by hand is followed by a fine one from the picture', a
   // The click's point carries no measurement; the fine one's does.
   expect(spies.point.mock.calls[0]).toHaveLength(3);
   expect(spies.point.mock.calls[1]?.[3]).toMatchObject({ stage: 2 });
-  expect(Math.abs(sentPoint(spies, 1).point.x - 0.2)).toBeLessThan(0.005);
+  expect(Math.abs(sentPoint(spies, 1).point.x - (0.5 - 0.25 * FINE_SCALE))).toBeLessThan(0.005);
 });
 
 test('a fine measurement that disagrees with the first is kept, and the person is told', async () => {
