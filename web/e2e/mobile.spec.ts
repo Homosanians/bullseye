@@ -173,8 +173,9 @@ test('the live grid is one column on a phone', async ({ page }) => {
   const second = await tiles.nth(1).boundingBox();
   expect(first && second && Math.abs(first.x - second.x)).toBeLessThan(2);
   expect(first?.width).toBeGreaterThan(340);
-  // The system cards are folded: one button opens them.
-  await expect(page.getByRole('button', { name: /System status/ })).toBeVisible();
+  // The system cards are in the header's "⋯": no row of their own.
+  await expect(page.getByRole('button', { name: /System status/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'More Live options' })).toBeVisible();
 });
 
 test('the Devices list is cards, and Sort & filter is a sheet', async ({ page }) => {
@@ -519,6 +520,9 @@ test('on a touch screen every button, link and field on the main screens is at l
         const reach = target.getBoundingClientRect();
         // Text links that sit in a sentence are as tall as their line: not a control.
         if (element instanceof HTMLAnchorElement && !element.closest('nav, li, button')) continue;
+        // A grid tile's name on a phone is one line of its label: the whole
+        // tile is the target that opens the camera.
+        if (element instanceof HTMLAnchorElement && element.closest('figcaption')) continue;
         if (reach.height < 43.5 || (reach.width < 43.5 && element.textContent === '')) {
           found.push(
             `${element.tagName.toLowerCase()} "${(element.getAttribute('aria-label') ?? element.textContent).trim().slice(0, 30)}" ${Math.round(reach.width)}x${Math.round(reach.height)}`,

@@ -666,8 +666,11 @@ for (const size of SIZES) {
       const label = page.getByRole('heading', { level: 2, name: /^Cameras \d+$/ });
       await expect(label).toHaveText(`Cameras ${String(await tiles.count())}`);
 
-      // Without the timeline "System status" is still over the grid, behind its own button.
-      await expect(page.getByRole('button', { name: 'System status', exact: true })).toBeVisible();
+      // The chips are in the top bar, and "System status" is in its "⋯".
+      await expect(
+        page.getByRole('banner').getByRole('group', { name: 'Alert types' }),
+      ).toBeVisible();
+      await expect(page.getByRole('button', { name: 'System status', exact: true })).toHaveCount(0);
       // Top to bottom: the chips, the strip, the label, the cameras.
       const top = async (locator: ReturnType<typeof page.locator>) =>
         (await locator.first().boundingBox())?.y ?? Number.NaN;

@@ -109,7 +109,7 @@ test('on a desktop view options and full screen are in the top bar and there is 
   expect(within(bar).queryByRole('button', { name: 'More Live options' })).toBeNull();
 });
 
-test('below 600 pixels view options and full screen are in the overflow menu', async () => {
+test('below 600 pixels system status, view options and full screen are in the overflow menu', async () => {
   phone(true);
   mockFullscreen();
   const user = userEvent.setup();
@@ -125,7 +125,7 @@ test('below 600 pixels view options and full screen are in the overflow menu', a
     within(menu)
       .getAllByRole('listitem')
       .map((row) => row.textContent),
-  ).toEqual(['View options', 'Full screen']);
+  ).toEqual(['System status', 'View options', 'Full screen']);
   await user.click(within(menu).getByRole('button', { name: 'View options' }));
   const sheet = await screen.findByRole('dialog', { name: 'View options' });
   expect(screen.getByTestId('sheet-scrim')).toContainElement(sheet);
