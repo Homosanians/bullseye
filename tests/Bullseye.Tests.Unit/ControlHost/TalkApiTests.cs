@@ -97,6 +97,32 @@ public sealed class TalkApiTests
         Assert.DoesNotContain(await RowsAsync(host), row => row.Action == AuditActions.TalkSession);
     }
 
+    [Theory]
+    [InlineData(4009)]
+    [InlineData(4004)]
+    public async Task A_second_talker_who_sends_frames_before_being_refused_leaves_no_session_row(int code)
+    {
+        await using ControlHostFixture host = await HostAsync();
+        (WebSocket forRelay, WebSocket core) = Pair();
+        using WebSocket coreEnd = core;
+        host.Media.Talk = (_, _) => forRelay;
+
+        // A browser sends at once; the frames reach the media core while it turns the talker away.
+        using WebSocket browser = await SocketAsync(host, host.Cookies, "devices/gate/talk");
+        await browser.SendAsync("{\"sampleRate\":16000}"u8.ToArray(), WebSocketMessageType.Text, true, CancellationToken.None);
+        await browser.SendAsync(new byte[640], WebSocketMessageType.Binary, true, CancellationToken.None);
+        byte[] buffer = new byte[1024];
+        await core.ReceiveAsync(buffer, CancellationToken.None).WaitAsync(Soon);
+        await core.ReceiveAsync(buffer, CancellationToken.None).WaitAsync(Soon);
+        await core.CloseOutputAsync((WebSocketCloseStatus)code, null, CancellationToken.None);
+        WebSocketReceiveResult close = await browser.ReceiveAsync(buffer, CancellationToken.None).WaitAsync(Soon);
+        await browser.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, CancellationToken.None);
+        Assert.True(SpinWait.SpinUntil(() => host.Logs.Text.Contains("talk of gate/talk ended", StringComparison.Ordinal), Soon), "the relay did not end");
+
+        Assert.Equal((WebSocketCloseStatus)code, close.CloseStatus);
+        Assert.DoesNotContain(await RowsAsync(host), row => row.Action == AuditActions.TalkSession);
+    }
+
     [Fact]
     public async Task A_talk_that_sent_its_voice_is_relayed_with_a_talk_ticket_and_leaves_one_session_row()
     {

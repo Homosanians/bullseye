@@ -31,6 +31,29 @@ public sealed class TalkProfilesTests
         Assert.Contains("acme profile has no simulator variant", problem, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("//192.0.2.99/cgi/talk")]
+    [InlineData("http://192.0.2.99/cgi/talk")]
+    [InlineData("/cgi/talk?next=http://192.0.2.99/")]
+    [InlineData("/\\192.0.2.99/cgi/talk")]
+    [InlineData("cgi/talk")]
+    public void A_talk_path_that_is_not_a_plain_path_on_the_cameras_own_address_fails_the_build_check(string path)
+    {
+        TalkProfiles profiles = Read($$"""
+            { "profiles": [ {
+                "api": "dahua", "label": "Dahua audio API", "manufacturers": ["dahua"],
+                "outputRead": { "path": "/cgi/out", "countPattern": "outputs=(\\d+)" },
+                "talk": { "path": "{{path.Replace("\\", "\\\\", StringComparison.Ordinal)}}", "contentType": "audio/basic" },
+                "codec": "PCMA", "sampleRate": 8000, "simulator": "dahua-talk" } ] }
+            """);
+
+        string problem = Assert.Single(profiles.Problems(Variants));
+
+        Assert.Contains("not a plain path", problem, StringComparison.Ordinal);
+        Assert.False(TalkProfile.IsPlainPath(path));
+        Assert.True(TalkProfile.IsPlainPath("/cgi-bin/audio.cgi?action=postAudio&httptype=singlepart&channel=1"));
+    }
+
     [Fact]
     public void A_talk_profile_with_a_missing_field_or_a_pattern_without_a_group_fails_the_build_check()
     {

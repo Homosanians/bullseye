@@ -112,8 +112,10 @@ public static class TalkApi
             }
             finally
             {
-                // Only a talk that sent the camera its voice is a talk session; the first message is the sample rate alone.
-                if (counted.BinaryMessages > 0)
+                // Only a talk the media core took and that sent the camera its voice is a talk session; the first message is the sample
+                // rate alone. A talker the core turned away (4009: someone talks already; 4004: no talk) may have had frames relayed
+                // while the core closed, and is not a session. It is not audited either: talk_refused is for access refused.
+                if (counted.BinaryMessages > 0 && !TurnedAway(outcome))
                 {
                     audit.Write(TalkAudit.Session(user, camera, how, time.GetElapsedTime(started), source));
                 }
@@ -124,6 +126,13 @@ public static class TalkApi
 
         return Results.Empty;
     }
+
+    /// <summary>The media core's close of a talk it did not take: 4009, someone talks on the camera already; 4004, no talk on it.</summary>
+    internal const int CoreBusy = 4009;
+
+    internal const int CoreNoTalk = 4004;
+
+    private static bool TurnedAway(RelayOutcome outcome) => outcome.End == RelayEnd.Core && outcome.Code is CoreBusy or CoreNoTalk;
 
     /// <summary>The media core's side of the relay, counting the frames handed to it. Everything else passes through as it is.</summary>
     private sealed class CountingSocket(WebSocket inner) : WebSocket

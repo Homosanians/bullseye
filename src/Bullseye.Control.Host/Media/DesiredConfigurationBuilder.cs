@@ -160,7 +160,8 @@ public static class DesiredConfigurationBuilder
     /// <item>A maker's API: the talk profile's path on the camera's own web address, which must be plain http (no certificate pin reaches
     /// the media core), in the profile's codec and rate.</item>
     /// </list>
-    /// The login is the camera's ONVIF login, which the check used.
+    /// The login is the camera's ONVIF login, which the check used, and it goes only to the host of the camera's device service: a
+    /// camera without one, a stream address on another host, or a profile path that would leave the camera's address has no target.
     /// </summary>
     public static Wire.TalkTarget? TalkTarget(CameraRecord camera, CameraSecret login, TalkFacts facts, TalkProfiles? profiles)
     {
@@ -172,11 +173,18 @@ public static class DesiredConfigurationBuilder
             return null;
         }
 
+        // The ONVIF login goes only to the camera's own address, the host of its device service: a stream address is what the camera
+        // reports, and one naming another host never gets the login.
+        if (camera.DeviceService is not { } own)
+        {
+            return null;
+        }
+
         var target = new Wire.TalkTarget { UserName = login.UserName, Password = login.Password };
         if (facts.How == TalkHows.OnvifBackchannel)
         {
             Uri address = facts.Stream == "sub" && login.SubAddress is { } sub ? sub : login.MainAddress;
-            if (!string.Equals(address.Scheme, "rtsp", StringComparison.OrdinalIgnoreCase) || !TalkCodec(facts.Codec, out string codec))
+            if (!string.Equals(address.Scheme, "rtsp", StringComparison.OrdinalIgnoreCase) || !SameHost(address, own) || !TalkCodec(facts.Codec, out string codec))
             {
                 return null;
             }
@@ -190,12 +198,16 @@ public static class DesiredConfigurationBuilder
 
         if (facts.How == TalkHows.Vendor
             && profiles?.Named(facts.VendorApi) is { } profile
-            && camera.DeviceService is { } service
-            && string.Equals(service.Scheme, "http", StringComparison.OrdinalIgnoreCase)
-            && TalkCodec(profile.Codec, out string vendorCodec))
+            && string.Equals(own.Scheme, "http", StringComparison.OrdinalIgnoreCase)
+            && TalkProfile.IsPlainPath(profile.Talk.Path)
+            && TalkCodec(profile.Codec, out string vendorCodec)
+            && new Uri(new Uri(own.GetLeftPart(UriPartial.Authority)), profile.Talk.Path) is { } posted
+            && SameHost(posted, own)
+            && posted.Port == own.Port
+            && string.Equals(posted.Scheme, own.Scheme, StringComparison.OrdinalIgnoreCase))
         {
             target.Method = Wire.TalkMethod.HttpPost;
-            target.Address = new Uri(new Uri(service.GetLeftPart(UriPartial.Authority)), profile.Talk.Path).ToString();
+            target.Address = posted.ToString();
             target.ContentType = profile.Talk.ContentType;
             target.Codec = vendorCodec;
             target.AudioSampleRate = profile.SampleRate;
@@ -204,6 +216,9 @@ public static class DesiredConfigurationBuilder
 
         return null;
     }
+
+    private static bool SameHost(Uri address, Uri own) =>
+        string.Equals(address.IdnHost, own.IdnHost, StringComparison.OrdinalIgnoreCase);
 
     private static bool TalkCodec(string? codec, out string name)
     {

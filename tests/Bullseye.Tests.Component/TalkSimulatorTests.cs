@@ -125,9 +125,10 @@ public sealed class TalkSimulatorTests : IDisposable
             await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, null, cancellation);
         }
 
-        // The voice goes out as it comes; the speaker has the last of it a moment after the socket closed.
+        // The voice goes out as it comes; the speaker has the last of it a moment after the socket closed. A cold start may open the
+        // camera's session slowly enough that the oldest frames waiting are dropped (by design): most of the second is enough.
         Heard? heard = null;
-        while (heard is not { Samples: >= 7900 })
+        while (heard is not { Samples: >= 7000 })
         {
             await Task.Delay(TimeSpan.FromMilliseconds(100), cancellation);
             heard = await _http.GetFromJsonAsync<Heard>(new Uri(speaker, "/camerasim/talk/heard"), cancellation);
