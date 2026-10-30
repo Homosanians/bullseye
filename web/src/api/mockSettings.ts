@@ -127,6 +127,15 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     check: onOff,
   },
   {
+    path: 'audio.auto_aac',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['audio.auto_aac'] ?? null,
+    unit: 'on/off',
+    description:
+      'Switch a stream whose audio is on to AAC when the camera offers it, at adoption and at each refresh of its audio. It never turns audio on.',
+    check: onOff,
+  },
+  {
     path: 'recording.segment_length',
     levels: GLOBAL,
     fallback: SETTING_DEFAULTS['recording.segment_length'] ?? null,

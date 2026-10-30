@@ -8,6 +8,9 @@
  * - `yard` has PCMA at 8 kHz, with AAC offered (so the encoder recommends AAC);
  * - `dune` has no audio input, and neither has any camera not named here;
  * - `porch` has G.726 (`recordable: false`);
+ * - `orchard` has PCMA on its main stream, offers AAC and keeps PCMA whatever is asked (a refused
+ *   switch), and its sub stream is off with audio that can be turned on;
+ * - `gantry` has an input and both streams off, and does not let ONVIF turn audio on;
  * - half the segments of `gate` carry audio (`segmentAudioOf`).
  *
  * - talk: `gate` by its ONVIF backchannel, `yard` by its maker's audio API, `dune` and `porch`
@@ -22,15 +25,17 @@ import {
   type ApiRoutes,
   type AudioEncoder,
   type AudioEncoderOption,
+  type AudioEncoding,
   type AudioEncoderValues,
   type CameraAudio,
   type PHASE_1E_ROUTES,
+  PROBLEM_CAMERA_SETTINGS_REFUSED,
   type SegmentAudio,
   type StreamAudio,
   type StreamRole,
   type TalkFacts,
 } from './types';
-import { forbidden, invalid, notFound, ok, type Answer } from './mockPhase1b';
+import { forbidden, invalid, notFound, ok, problem, type Answer } from './mockPhase1b';
 
 export type Phase1eHandlers = {
   [Key in (typeof PHASE_1E_ROUTES)[number]]: (
@@ -84,19 +89,43 @@ const G726: AudioEncoderOption = {
   bitratesKbps: [16, 24, 32, 40],
 };
 
-interface Seed {
-  /** What the streams hold now. */
-  current: AudioEncoderValues;
+interface StreamSeed {
+  /** What the stream holds now; null for a stream whose audio is off. */
+  current: AudioEncoderValues | null;
   options: AudioEncoderOption[];
+  /** Whether ONVIF may turn the audio on (true unless said). */
+  canTurnOn?: boolean;
+  /** An encoding the camera keeps whatever is asked: a change to another is listed as a difference. */
+  keeps?: AudioEncoding;
 }
 
+/** A camera's streams: `sub` is as `main` unless given. */
+interface Seed {
+  main: StreamSeed;
+  sub?: StreamSeed;
+}
+
+const G711_ON: AudioEncoderValues = { encoding: 'G711', sampleRateKhz: 8, bitrateKbps: 64 };
+
 const SEEDS: Record<string, Seed> = {
-  gate: { current: { encoding: 'AAC', sampleRateKhz: 16, bitrateKbps: 64 }, options: [AAC, G711] },
-  yard: { current: { encoding: 'G711', sampleRateKhz: 8, bitrateKbps: 64 }, options: [G711, AAC] },
-  porch: {
-    current: { encoding: 'G726', sampleRateKhz: 8, bitrateKbps: 32 },
-    options: [G726, G711],
+  gate: {
+    main: {
+      current: { encoding: 'AAC', sampleRateKhz: 16, bitrateKbps: 64 },
+      options: [AAC, G711],
+    },
   },
+  yard: { main: { current: G711_ON, options: [G711, AAC] } },
+  porch: {
+    main: {
+      current: { encoding: 'G726', sampleRateKhz: 8, bitrateKbps: 32 },
+      options: [G726, G711],
+    },
+  },
+  orchard: {
+    main: { current: G711_ON, options: [G711, AAC], keeps: 'G711' },
+    sub: { current: null, options: [G711, AAC] },
+  },
+  gantry: { main: { current: null, options: [G711], canTurnOn: false } },
 };
 
 /** What the mock's cameras say of talking through them; a camera not named here was never checked. */
@@ -114,11 +143,18 @@ const TALK: Readonly<Record<string, TalkFacts>> = {
 };
 
 interface Held {
-  /** Null for a camera with no audio input. */
+  /** False for a camera with no audio input. */
+  input: boolean;
+  /** Null for a stream whose audio is off (or a camera with no input). */
   current: AudioEncoderValues | null;
   options: AudioEncoderOption[];
+  canTurnOn: boolean;
+  keeps: AudioEncoding | null;
   readAt: string | null;
 }
+
+const OFF_NOTE = 'This stream carries no audio. Turn it on to add the camera’s audio to it.';
+const NO_TURN_ON_NOTE = 'This stream carries no audio, and the camera does not let ONVIF add it.';
 
 export function createMockPhase1e(env: Phase1eEnv): { handlers: Phase1eHandlers } {
   /** Per camera and stream, what the encoder holds; made on first use. */
@@ -127,10 +163,14 @@ export function createMockPhase1e(env: Phase1eEnv): { handlers: Phase1eHandlers 
     const key = `${cameraId}/${role}`;
     let one = held.get(key);
     if (!one) {
-      const seed = SEEDS[cameraId];
+      const camera = SEEDS[cameraId];
+      const seed = camera ? (role === 'sub' ? (camera.sub ?? camera.main) : camera.main) : null;
       one = {
-        current: seed ? { ...seed.current } : null,
+        input: seed !== null,
+        current: seed?.current ? { ...seed.current } : null,
         options: seed ? structuredClone(seed.options) : [],
+        canTurnOn: seed !== null && seed.canTurnOn !== false,
+        keeps: seed?.keeps ?? null,
         readAt: seed ? new Date(env.now).toISOString() : null,
       };
       held.set(key, one);
@@ -139,11 +179,11 @@ export function createMockPhase1e(env: Phase1eEnv): { handlers: Phase1eHandlers 
   };
 
   const streamOf = (cameraId: string, role: StreamRole): StreamAudio => {
-    const { current } = heldOf(cameraId, role);
+    const { input, current } = heldOf(cameraId, role);
     if (!current) {
       return {
         role,
-        state: 'none',
+        state: input ? 'off' : 'none',
         codec: null,
         sampleRate: null,
         channels: null,
@@ -174,7 +214,18 @@ export function createMockPhase1e(env: Phase1eEnv): { handlers: Phase1eHandlers 
   };
 
   const encoderOf = (cameraId: string, role: StreamRole): AudioEncoder => {
-    const { current, options } = heldOf(cameraId, role);
+    const { input, current, options, canTurnOn } = heldOf(cameraId, role);
+    if (input && !current) {
+      return {
+        role,
+        state: 'off',
+        current: null,
+        options: structuredClone(options),
+        canTurnOn,
+        recommendAac: false,
+        notes: [canTurnOn ? OFF_NOTE : NO_TURN_ON_NOTE],
+      };
+    }
     if (!current) {
       return {
         role,
@@ -237,12 +288,27 @@ export function createMockPhase1e(env: Phase1eEnv): { handlers: Phase1eHandlers 
         const role = roleOf(query);
         if (!role) return notFound('The stream was not found');
         const one = heldOf(id, role);
-        if (!one.current) {
+        if (!one.input) {
           return invalid('The camera has no audio input', [
             { path: 'encoding', message: NO_AUDIO_NOTE },
           ]);
         }
-        const wanted = request.encoding ?? one.current.encoding;
+        if (!one.current && !one.canTurnOn) {
+          return problem(422, 'The camera did not take these audio settings', {
+            type: PROBLEM_CAMERA_SETTINGS_REFUSED,
+            detail: 'The camera does not let ONVIF add audio to this stream.',
+          });
+        }
+        // A stream that is off is turned on first: it takes the first encoding it offers.
+        const [first] = one.options;
+        const before: AudioEncoderValues = one.current ?? {
+          encoding: first?.encoding as AudioEncoderValues['encoding'],
+          sampleRateKhz: first?.sampleRatesKhz[0],
+          bitrateKbps: first?.bitratesKbps[0],
+        };
+        const asked = request.encoding ?? before.encoding;
+        // A camera that keeps its encoding stays on it, whatever is asked.
+        const wanted = one.keeps ?? asked;
         const offered = one.options.find((option) => option.encoding === wanted);
         if (!offered) {
           return invalid('The camera does not offer that encoding', [
@@ -252,11 +318,9 @@ export function createMockPhase1e(env: Phase1eEnv): { handlers: Phase1eHandlers 
         // Only the members that change come in; the rest stay as they are, unless a new encoding
         // does not take them, then its first choice stands. A member the camera does not take as
         // asked is listed among the differences.
-        const sameEncoding =
-          request.encoding === undefined || request.encoding === one.current.encoding;
-        const rate =
-          request.sampleRateKhz ?? (sameEncoding ? one.current.sampleRateKhz : undefined);
-        const bitrate = request.bitrateKbps ?? (sameEncoding ? one.current.bitrateKbps : undefined);
+        const sameEncoding = wanted === before.encoding;
+        const rate = request.sampleRateKhz ?? (sameEncoding ? before.sampleRateKhz : undefined);
+        const bitrate = request.bitrateKbps ?? (sameEncoding ? before.bitrateKbps : undefined);
         const next: AudioEncoderValues = {
           encoding: offered.encoding as AudioEncoderValues['encoding'],
           sampleRateKhz:
@@ -269,6 +333,13 @@ export function createMockPhase1e(env: Phase1eEnv): { handlers: Phase1eHandlers 
               : offered.bitratesKbps[0],
         };
         const differences: { field: string; wanted: string; actual: string }[] = [];
+        if (request.encoding !== undefined && request.encoding !== next.encoding) {
+          differences.push({
+            field: 'encoding',
+            wanted: request.encoding,
+            actual: String(next.encoding),
+          });
+        }
         if (request.sampleRateKhz !== undefined && request.sampleRateKhz !== next.sampleRateKhz) {
           differences.push({
             field: 'sampleRateKhz',
