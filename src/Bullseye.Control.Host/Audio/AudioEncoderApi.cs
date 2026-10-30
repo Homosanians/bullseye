@@ -24,7 +24,8 @@ public sealed record StreamAudioModel(string Role, string State, string? Codec, 
 /// <summary>
 /// What a camera's streams carry as audio (web <c>CameraAudio</c>). <paramref name="HasInput"/> false: the camera has no audio input, and no
 /// speaker button is shown. <paramref name="ReadAt"/> is when the camera was last asked over ONVIF; null when it never was.
-/// <paramref name="TranscodeTarget"/> is null until a later task fills it. <paramref name="Talk"/> is null until the camera's talk has been checked.
+/// <paramref name="TranscodeTarget"/> is the MSE codec string of what the box transcodes a camera's G.711 or G.726 to for a browser that cannot
+/// play it: <c>opus</c> (Phase 1e, Task 8). <paramref name="Talk"/> is null until the camera's talk has been checked.
 /// </summary>
 public sealed record CameraAudioModel(string DeviceId, bool HasInput, IReadOnlyList<StreamAudioModel> Streams, DateTimeOffset? ReadAt, string? TranscodeTarget, TalkFactsModel? Talk);
 
@@ -113,6 +114,12 @@ public static class AudioEncoderApi
     /// <summary>The largest body of a change.</summary>
     public const int MaxBodyBytes = 1024;
 
+    /// <summary>
+    /// What the media core transcodes G.711 and G.726 to, in MSE's spelling: Opus (Task 1's pick). A browser that plays the
+    /// camera's own codec (G.711 on an iPhone) is sent that instead.
+    /// </summary>
+    public const string TranscodeTarget = "opus";
+
     private const string NoOnvif = "This camera was added by its stream addresses, so there is no ONVIF to set its audio with.";
 
     public static void Map(RouteGroupBuilder api)
@@ -184,7 +191,7 @@ public static class AudioEncoderApi
         }
 
         bool hasInput = (facts?.HasInput ?? false) || streams.Any(stream => stream.State != AudioStates.None);
-        return new CameraAudioModel(camera.Id, hasInput, streams, facts?.ReadAt, null, TalkFactsModel.Of(facts?.Talk));
+        return new CameraAudioModel(camera.Id, hasInput, streams, facts?.ReadAt, TranscodeTarget, TalkFactsModel.Of(facts?.Talk));
     }
 
     private static async Task<IResult> ReadAudioAsync(string id, CameraStore cameras, IMediaCore media, CancellationToken cancellation)

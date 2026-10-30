@@ -255,7 +255,7 @@ public sealed class SegmentViewsTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void A_format_that_needs_an_encoder_is_refused_before_any_byte()
+    public async Task Audio_that_cannot_be_brought_to_the_format_is_silence_and_a_format_without_silence_is_refused()
     {
         Recorded pcma = Record(audio: true, format: AudioRun.Pcma);
         Recorded plain = Record(audio: false);
@@ -263,11 +263,71 @@ public sealed class SegmentViewsTests(ITestOutputHelper output)
         using var silent = new MemoryStream(plain.Bytes);
         var flac = new AudioFormat("FLAC", 16000, 1, ReadOnlyMemory<byte>.Empty);
 
-        Assert.Throws<NotSupportedException>(() => SegmentViews.BothTracks(muxed, Aac16, source => PassOnly(Aac16, source), null, audioExpired: false));
+        BothTracksView view = SegmentViews.BothTracks(muxed, Aac16, source => PassOnly(Aac16, source), null, audioExpired: false);
+        Assert.True(view.Silent);
+        Assert.Equal((await BothAsync(pcma.Bytes, Aac16, expired: true)).Bytes, (await BothAsync(pcma.Bytes, Aac16)).Bytes);
         Assert.Throws<NotSupportedException>(() => SegmentViews.BothTracks(silent, flac, source => PassOnly(flac, source), null, audioExpired: false));
+    }
 
-        // A transcoding pipe is Task 8's: a pipe that changes the format is refused here, not served wrong.
-        Assert.Throws<NotSupportedException>(() => SegmentViews.BothTracks(muxed, Aac16, _ => new PassThroughAudioPipe(new AudioFormat("AAC", 16000, 1, new byte[] { 0x14, 0x08 })), null, audioExpired: false));
+    private static readonly AudioFormat Opus = new("OPUS", 48000, 1, ReadOnlyMemory<byte>.Empty);
+
+    private static async Task<(byte[] Bytes, int Fragments)> TranscodedAsync(byte[] file, int? after = null)
+    {
+        using var bounded = new BoundedReadStream(new MemoryStream(file), file.Length);
+        BothTracksView view = SegmentViews.BothTracks(bounded, Opus, source => new TranscodingPipe(source, AudioTranscodes.NewOpusEncoder), after, audioExpired: false);
+        using var copy = new MemoryStream();
+        await foreach (ReadOnlyMemory<byte> piece in view.ReadAsync(CancellationToken.None))
+        {
+            copy.Write(piece.Span);
+        }
+
+        return (copy.ToArray(), view.Fragments);
+    }
+
+    [Fact]
+    public async Task A_recorded_pcma_segment_is_transcoded_fragment_for_fragment_in_the_files_count()
+    {
+        byte[] file = Record(audio: true, format: AudioRun.Pcma).Bytes;
+        (byte[] whole, int fragments) = await TranscodedAsync(file);
+
+        using var read = new MemoryStream(whole);
+        (AudioFormat format, IEnumerable<AudioUnit> units) = AudioFragmentReader.Read(read, new MediaTime(0));
+        List<AudioUnit> audio = [.. units];
+        Assert.Equal(("OPUS", 48000, 1), (format.Codec, format.SampleRate, format.Channels));
+        using var original = new MemoryStream(file);
+        List<TopLevelBox> boxes = [.. TopLevelBoxes.Walk(original).Where(box => box.Type == TopLevelBoxes.Moof)];
+        Assert.Equal(boxes.Count, fragments);
+        using var served = new MemoryStream(whole);
+        Assert.Equal(boxes.Select(box => box.TrackId), TopLevelBoxes.Walk(served).Where(box => box.Type == TopLevelBoxes.Moof).Select(box => box.TrackId));
+
+        // 20 ms frames back to back from the segment's first audio, over all of it (the last padded out).
+        (_, IEnumerable<AudioUnit> camera) = AudioFragmentReader.Read(new MemoryStream(file), new MediaTime(0));
+        List<AudioUnit> source = [.. camera];
+        Assert.Equal(source[0].Time, audio[0].Time);
+        for (int i = 1; i < audio.Count; i++)
+        {
+            Assert.Equal(1800, audio[i].Time.Ticks - audio[i - 1].Time.Ticks);
+        }
+
+        long sourceEnd = source[^1].Time.Ticks + ((long)source[^1].Samples * MediaTime.ClockRate / 8000);
+        Assert.InRange(audio[^1].Time.Ticks + 1800 - sourceEnd, 0, 1799);
+    }
+
+    [Fact]
+    public async Task A_transcoded_view_asked_after_n_carries_on_where_the_whole_view_has_its_n_th_fragment()
+    {
+        byte[] file = Record(audio: true, format: AudioRun.Pcma).Bytes;
+        (byte[] whole, _) = await TranscodedAsync(file);
+        (byte[] rest, _) = await TranscodedAsync(file, after: 6);
+        byte[] init = InitOf(whole);
+
+        List<AudioUnit> all = [.. AudioFragmentReader.Read(new MemoryStream(whole), new MediaTime(0)).Units];
+        List<AudioUnit> later = [.. AudioFragmentReader.Read(new MemoryStream([.. init, .. rest]), new MediaTime(0)).Units];
+
+        // The later response starts at a camera frame the whole one also covered: no gap, and an overlap of less than a frame.
+        AudioUnit first = later[0];
+        Assert.Contains(all, unit => unit.Time == first.Time);
+        Assert.Equal(all[^1].Time, later[^1].Time);
     }
 
     [Fact]
