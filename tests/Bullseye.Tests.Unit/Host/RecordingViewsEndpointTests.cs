@@ -216,6 +216,33 @@ public sealed class RecordingViewsEndpointTests : IAsyncLifetime, IAsyncDisposab
     }
 
     [Fact]
+    public async Task Every_segment_of_a_run_with_sound_brings_an_audio_track_in_the_format_view_and_not_as_pass()
+    {
+        // The owner's report: an older recording with the speaker on, "The browser could not decode the video." The run
+        // asked pass, and a segment recorded before its sound was came video-only into a both-tracks SourceBuffer, which
+        // Chrome refuses ("Initialization segment misses expected aac track"). The player now asks the run's format.
+        byte[] heard = SegmentViewsTests.Record(audio: true).Bytes;
+        long older = Stored(SegmentViewsTests.Record(audio: false).Bytes);
+        long expired = Stored(SegmentViewsTests.Expire(heard), expired: _time.GetUtcNow());
+        long newer = Stored(heard);
+
+        foreach (long startMs in new[] { older, expired, newer })
+        {
+            using HttpResponseMessage pass = await GetAsync(startMs, "?tracks=all&audio=pass");
+            using HttpResponseMessage format = await GetAsync(startMs, "?tracks=all&audio=aac@16000/1");
+            Assert.Equal(HttpStatusCode.OK, format.StatusCode);
+            Assert.True(MuxedInitSegment.HasAudio(InitOf(await format.Content.ReadAsByteArrayAsync())), $"The format view of {startMs} has no audio track.");
+            Assert.Equal(startMs == newer, MuxedInitSegment.HasAudio(InitOf(await pass.Content.ReadAsByteArrayAsync())));
+        }
+    }
+
+    private static byte[] InitOf(byte[] file)
+    {
+        using var stream = new MemoryStream(file);
+        return SegmentViews.ReadInit(stream)!;
+    }
+
+    [Fact]
     public async Task A_segment_whose_audio_has_expired_is_served_video_only_even_when_asked_for_both()
     {
         byte[] file = SegmentViewsTests.Record(audio: true).Bytes;

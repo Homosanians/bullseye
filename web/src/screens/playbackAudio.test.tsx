@@ -168,7 +168,11 @@ test('muted playback fetches no audio, and the sound on fetches the run with its
   await userEvent.click(speaker);
 
   await waitFor(() => {
-    expect(fetched.some((url) => url.includes('tracks=all&audio=pass'))).toBe(true);
+    // The run's own format, never pass: Gate's segments without audio need a silent track too.
+    expect(fetched.some((url) => url.includes('tracks=all&audio=aac'))).toBe(true);
+  });
+  await waitFor(() => {
+    expect(fetched.some((url) => url.includes('audio=pass'))).toBe(false);
   });
   expect(within(bar).getByRole('button', { name: 'Turn sound off' })).toBeInTheDocument();
 });
