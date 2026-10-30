@@ -26,8 +26,17 @@ public sealed record TalkFacts(bool Supported, string? How = null, string? Vendo
     /// <summary>The camera has no backchannel and no talk profile says it has an audio output.</summary>
     public static TalkFacts NotSupported { get; } = new(false);
 
-    /// <summary>The camera takes the voice on its ONVIF backchannel, in <paramref name="codec"/> at <paramref name="sampleRate"/> Hz.</summary>
-    public static TalkFacts Backchannel(string codec, int sampleRate) => new(true, TalkHows.OnvifBackchannel, null, codec, sampleRate);
+    /// <summary>
+    /// For the backchannel, the stream whose address offered it (<c>main</c> or <c>sub</c>): the backchannel session dials that one (D14).
+    /// Null otherwise, and in facts kept before Task 18, which read as <c>main</c>. Not shown to the web.
+    /// </summary>
+    public string? Stream { get; init; }
+
+    /// <summary>
+    /// The camera takes the voice on its ONVIF backchannel, in <paramref name="codec"/> at <paramref name="sampleRate"/> Hz, offered by the
+    /// address of <paramref name="stream"/>.
+    /// </summary>
+    public static TalkFacts Backchannel(string codec, int sampleRate, string stream = "main") => new(true, TalkHows.OnvifBackchannel, null, codec, sampleRate) { Stream = stream };
 
     /// <summary>The camera takes the voice by its maker's API, as <paramref name="profile"/> says.</summary>
     public static TalkFacts Vendor(TalkProfile profile)
@@ -52,6 +61,9 @@ public delegate Task<Wire.BackchannelProbeReply> BackchannelProber(Wire.Backchan
 /// <summary>What the probe of one stream address said: <paramref name="Answered"/> false when nothing was learnt; <paramref name="Codec"/> null when the camera answered without a backchannel.</summary>
 public sealed record BackchannelAnswer(bool Answered, string? Codec = null, int SampleRate = 0)
 {
+    /// <summary>Which stream's address was asked (<c>main</c> or <c>sub</c>).</summary>
+    public string Stream { get; init; } = "main";
+
     public bool HasBackchannel => Answered && Codec is not null;
 }
 
@@ -97,7 +109,7 @@ public sealed class TalkCheck(BackchannelProber probe, OnvifConnector connect, T
         ArgumentNullException.ThrowIfNull(reads);
         if (probes.FirstOrDefault(probe => probe.HasBackchannel) is { } backchannel)
         {
-            return TalkFacts.Backchannel(backchannel.Codec!, backchannel.SampleRate);
+            return TalkFacts.Backchannel(backchannel.Codec!, backchannel.SampleRate, backchannel.Stream);
         }
 
         if (reads.FirstOrDefault(read => read.Outputs > 0) is { } vendor)
@@ -120,9 +132,9 @@ public sealed class TalkCheck(BackchannelProber probe, OnvifConnector connect, T
         using var budget = new CancellationTokenSource(Budget, time);
         using var within = CancellationTokenSource.CreateLinkedTokenSource(budget.Token, cancellation);
         var probes = new List<BackchannelAnswer>();
-        foreach (Uri address in target.StreamAddresses.Distinct())
+        foreach ((Uri address, int index) in target.StreamAddresses.Select((address, index) => (address, index)).DistinctBy(pair => pair.address))
         {
-            BackchannelAnswer answer = await ProbeAsync(address, target, within.Token, cancellation).ConfigureAwait(false);
+            BackchannelAnswer answer = await ProbeAsync(address, target, within.Token, cancellation).ConfigureAwait(false) with { Stream = index == 0 ? "main" : "sub" };
             probes.Add(answer);
             if (answer.HasBackchannel)
             {

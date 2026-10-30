@@ -727,6 +727,7 @@ public static class ControlApp
         PtzApi.Map(api);
         SettingsApi.Map(api);
         VideoApi.Map(api);
+        Talk.TalkApi.Map(api);
         FootageSearchApi.Map(api);
         StreamStatsApi.Map(api);
         EventsApi.Map(api);

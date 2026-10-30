@@ -40,7 +40,7 @@ public static class MediaEndpoints
     public static readonly TimeSpan StaleAfter = TimeSpan.FromSeconds(5);
 
     /// <summary>How long a viewer that is turned away is given to answer the close.</summary>
-    private static readonly TimeSpan CloseTimeout = TimeSpan.FromSeconds(2);
+    internal static readonly TimeSpan CloseTimeout = TimeSpan.FromSeconds(2);
 
     private const int CopyBufferBytes = 64 * 1024;
 
@@ -55,6 +55,7 @@ public static class MediaEndpoints
         app.MapGet("/recordings/{camera}/{stream}/{startMs}", AudioEndpoints.RecordingAsync);
         StillEndpoint.Map(app);
         AudioEndpoints.Map(app);
+        TalkEndpoint.Map(app);
     }
 
     private static async Task LiveAsync(HttpContext context, bool preview)

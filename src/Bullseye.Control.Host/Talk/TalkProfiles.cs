@@ -53,6 +53,20 @@ public sealed record TalkProfile(
 
     /// <summary>The most of an answer to the output read that is looked at.</summary>
     public const int MaxAnswerChars = 4096;
+
+    /// <summary>
+    /// True for a plain absolute path, with its query, on the camera's own address: it starts with one '/', and holds no scheme, no
+    /// authority (<c>//host</c>) and no backslash, so that put after the camera's address it can never name another host.
+    /// </summary>
+    public static bool IsPlainPath(string? path) =>
+        !string.IsNullOrEmpty(path)
+        && path[0] == '/'
+        && !path.StartsWith("//", StringComparison.Ordinal)
+        && !path.Contains('\\', StringComparison.Ordinal)
+        && !path.Contains("://", StringComparison.Ordinal)
+        && !path.Any(char.IsControl)
+        && Uri.TryCreate(new Uri("http://192.0.2.1"), path, out Uri? joined)
+        && joined.Host == "192.0.2.1";
 }
 
 /// <summary>
@@ -123,9 +137,9 @@ public sealed class TalkProfiles(IReadOnlyList<TalkProfile> profiles)
                 continue;
             }
 
-            if (!profile.OutputRead.Path.StartsWith('/') || !profile.Talk.Path.StartsWith('/'))
+            if (!TalkProfile.IsPlainPath(profile.OutputRead.Path) || !TalkProfile.IsPlainPath(profile.Talk.Path))
             {
-                problems.Add($"{name}: a path does not start with '/'.");
+                problems.Add($"{name}: a path is not a plain path on the camera's own address (one '/' first, no scheme, no '//host').");
             }
 
             try

@@ -2594,6 +2594,8 @@ export const MEDIA_ROUTES = [
   'GET devices/{id}/recordings/{stream}/{start}',
   // Phase 1e: the live audio socket (query 'codec', 'from'), and the recording's both-tracks view (query 'tracks', 'audio', 'after').
   'GET devices/{id}/live/{stream}/audio',
+  // Phase 1e: the talk socket (D15): first the text {"sampleRate":16000}, then 640-byte frames of 16 kHz PCM. 4004: no talk; 4009: someone talks already; 4010: the speaker was lost.
+  'GET devices/{id}/talk',
   // Phase 1b: the events socket, the case archive, and the shared case's footage and archive.
   'GET events/stream',
   'GET cases/{caseId}/download',

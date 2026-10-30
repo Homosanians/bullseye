@@ -662,7 +662,10 @@ public sealed class CameraStore(ControlDatabase database, SecretBox box, TimePro
         }
     }
 
-    /// <summary>Keeps what the camera said of its audio, in place of what was kept.</summary>
+    /// <summary>
+    /// Keeps what the camera said of its audio, in place of what was kept. When what it says of talk changed, the configuration version
+    /// moves on in the same transaction: the media core's talk target comes from it (Phase 1e, Task 18).
+    /// </summary>
     /// <returns>False when there is no such camera.</returns>
     public bool SaveAudioFacts(string id, CameraAudioFacts facts)
     {
@@ -670,6 +673,15 @@ public sealed class CameraStore(ControlDatabase database, SecretBox box, TimePro
         ArgumentNullException.ThrowIfNull(facts);
         return database.Write((connection, transaction) =>
         {
+            Talk.TalkFacts? before;
+            using (SqliteCommand read = connection.CreateCommand())
+            {
+                read.Transaction = transaction;
+                read.CommandText = "SELECT facts_json FROM camera_audio WHERE camera_id = $id;";
+                read.Parameters.AddWithValue("$id", id);
+                before = read.ExecuteScalar() is string text ? ReadAudioFacts(text)?.Talk : null;
+            }
+
             using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = """
@@ -680,8 +692,45 @@ public sealed class CameraStore(ControlDatabase database, SecretBox box, TimePro
             command.Parameters.AddWithValue("$id", id);
             command.Parameters.AddWithValue("$json", JsonSerializer.Serialize(facts, AudioJson));
             command.Parameters.AddWithValue("$read", facts.ReadAt.ToUnixTimeMilliseconds());
-            return command.ExecuteNonQuery() > 0;
+            bool saved = command.ExecuteNonQuery() > 0;
+            if (saved && !Equals(before, facts.Talk))
+            {
+                database.NextConfigVersion(connection, transaction);
+            }
+
+            return saved;
         });
+    }
+
+    /// <summary>What every camera's check found of talk (Phase 1e): a camera never checked, or whose facts cannot be read, is not listed.</summary>
+    public IReadOnlyDictionary<string, Talk.TalkFacts> AllTalkFacts()
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT camera_id, facts_json FROM camera_audio;";
+        using SqliteDataReader reader = command.ExecuteReader();
+        var found = new Dictionary<string, Talk.TalkFacts>(StringComparer.Ordinal);
+        while (reader.Read())
+        {
+            if (!reader.IsDBNull(1) && ReadAudioFacts(reader.GetString(1))?.Talk is { } talk)
+            {
+                found[reader.GetString(0)] = talk;
+            }
+        }
+
+        return found;
+    }
+
+    private static CameraAudioFacts? ReadAudioFacts(string text)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<CameraAudioFacts>(text, AudioJson);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     /// <summary>

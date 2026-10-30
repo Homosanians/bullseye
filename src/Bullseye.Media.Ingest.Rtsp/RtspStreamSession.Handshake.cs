@@ -45,8 +45,9 @@ internal sealed partial class RtspStreamSession
 
     private void OnMessage(object? sender, RtspChunkEventArgs e)
     {
-        // Once the stream plays, only video keeps the session alive; an answer to a keep-alive must not.
-        if (!_isPlaying)
+        // Once the stream plays, only video keeps the session alive; an answer to a keep-alive must not. A backchannel receives no
+        // video: every answer of the camera's keeps it alive, as every packet sent to it does.
+        if (!_isPlaying || Backchannel)
         {
             _watchdog?.PacketReceived();
         }
@@ -97,6 +98,12 @@ internal sealed partial class RtspStreamSession
         if (DescribeRequire is not null && request is RtspRequestDescribe)
         {
             HandleDescribeOnly(response);
+            return;
+        }
+
+        if (Backchannel)
+        {
+            HandleBackchannel(response, request, isKeepAlive);
             return;
         }
 

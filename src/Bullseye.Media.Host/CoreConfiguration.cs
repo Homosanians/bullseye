@@ -43,7 +43,61 @@ public sealed class CoreCamera(string id, string? userName, string? password, IR
 
     public CameraRetention Retention { get; } = retention ?? throw new ArgumentNullException(nameof(retention));
 
-    public override string ToString() => $"CoreCamera {{ Id = {Id}, Streams = {Streams.Count} }}";
+    /// <summary>How the voice of a talk reaches the camera (Phase 1e, talk); null when it takes none. A change of it alone restarts no stream.</summary>
+    public CoreTalk? Talk { get; init; }
+
+    public override string ToString() => $"CoreCamera {{ Id = {Id}, Streams = {Streams.Count}, Talk = {Talk?.Method.ToString() ?? "none"} }}";
+}
+
+/// <summary>How a camera takes the voice of a talk.</summary>
+public enum CoreTalkMethod
+{
+    /// <summary>Its ONVIF backchannel, on an RTSP session of its own (D14).</summary>
+    Backchannel,
+
+    /// <summary>Its maker's HTTP audio API: one POST whose body is the voice (D16).</summary>
+    HttpPost,
+}
+
+/// <summary>
+/// How the voice of a talk reaches one camera (Phase 1e, talk): the way, the address (an rtsp:// stream address, or the http:// address
+/// posted to; never with a login), what the camera takes (<see cref="Codec"/>: PCMA, PCMU or L16, at <see cref="SampleRate"/> Hz), and
+/// the login it signs in with. Not a record: a record prints every member, and this holds a password.
+/// </summary>
+public sealed class CoreTalk(CoreTalkMethod method, Uri address, string codec, int sampleRate, string? contentType, string? userName, string? password)
+{
+    /// <summary>The codecs a talk is encoded in: G.711 A-law and µ-law, and 16-bit linear PCM.</summary>
+    public static IReadOnlyList<string> Codecs { get; } = ["PCMA", "PCMU", "L16"];
+
+    public CoreTalkMethod Method { get; } = method;
+
+    public Uri Address { get; } = address ?? throw new ArgumentNullException(nameof(address));
+
+    public string Codec { get; } = codec ?? throw new ArgumentNullException(nameof(codec));
+
+    public int SampleRate { get; } = sampleRate;
+
+    /// <summary>The body's content type of an HTTP post; null for a backchannel.</summary>
+    public string? ContentType { get; } = contentType;
+
+    /// <summary>Null for a camera that asks for no login.</summary>
+    public string? UserName { get; } = userName;
+
+    public string? Password { get; } = password;
+
+    /// <summary>True when <paramref name="other"/> says the same in every member: a way to the speaker opened for one serves the other.</summary>
+    public bool SameAs(CoreTalk? other) =>
+        other is not null
+        && Method == other.Method
+        && string.Equals(Address.OriginalString, other.Address.OriginalString, StringComparison.Ordinal)
+        && string.Equals(Codec, other.Codec, StringComparison.Ordinal)
+        && SampleRate == other.SampleRate
+        && string.Equals(ContentType, other.ContentType, StringComparison.Ordinal)
+        && string.Equals(UserName, other.UserName, StringComparison.Ordinal)
+        && string.Equals(Password, other.Password, StringComparison.Ordinal);
+
+    /// <summary>Holds no address and no login.</summary>
+    public override string ToString() => $"CoreTalk {{ Method = {Method}, Codec = {Codec}, SampleRate = {SampleRate} }}";
 }
 
 /// <summary>

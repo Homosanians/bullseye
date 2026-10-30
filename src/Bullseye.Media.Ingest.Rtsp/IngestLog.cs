@@ -107,4 +107,13 @@ internal static partial class IngestLog
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Closing the session failed: {Reason}")]
     public static partial void CloseFailed(ILogger logger, string reason);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Camera}: the backchannel plays, {Codec} at {SampleRate} Hz")]
+    public static partial void BackchannelPlaying(ILogger logger, string camera, string codec, int sampleRate);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Camera}: the backchannel did not open ({Reason}): {Detail}")]
+    public static partial void BackchannelRefused(ILogger logger, string camera, RtspEndReason reason, string detail);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Camera}: the backchannel ended ({Reason}) after {Packets} packet(s)")]
+    public static partial void BackchannelEnded(ILogger logger, string camera, RtspEndReason reason, long packets);
 }

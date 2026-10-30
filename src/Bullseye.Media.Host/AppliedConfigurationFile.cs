@@ -76,7 +76,8 @@ public sealed class AppliedConfigurationFile
                 camera.UserName,
                 camera.Password,
                 [.. camera.Streams.Select(stream => new StreamModel(stream.Role, stream.Address.OriginalString, stream.SilenceTimeout.Ticks, stream.Recorded, stream.Timestamps, stream.RecordAudio ? true : null))],
-                RetentionModel.Of(camera.Retention)))],
+                RetentionModel.Of(camera.Retention),
+                TalkModel.Of(camera.Talk)))],
             [.. cameras.Select(camera => new CameraStateModel(camera.CameraId, camera.RunsVersion, camera.RefusedReason))],
             configuration.RetentionStrategy,
             configuration.CameraSharing,
@@ -240,7 +241,11 @@ public sealed class AppliedConfigurationFile
                 camera.UserName,
                 camera.Password,
                 [.. camera.Streams.Select(stream => new CoreStream(stream.Role, new Uri(stream.Address, UriKind.Absolute), TimeSpan.FromTicks(stream.SilenceTicks), stream.Recorded) { Timestamps = stream.Timestamps ?? TimestampPolicy.Auto, RecordAudio = stream.RecordAudio ?? false })],
-                camera.Retention.ToRetention()))])
+                camera.Retention.ToRetention())
+            {
+                // A file saved before talk existed has none: the camera takes no talk until the control plane says otherwise.
+                Talk = camera.Talk?.ToTalk(),
+            })])
         {
             // A file saved before the strategy existed has none: it was deleting by days.
             RetentionStrategy = model.Strategy ?? RetentionStrategy.Days,
@@ -271,7 +276,19 @@ public sealed class AppliedConfigurationFile
 
     private sealed record CameraStateModel(string Id, long? RunsVersion, string? Reason);
 
-    private sealed record CameraModel(string Id, string? UserName, string? Password, List<StreamModel> Streams, RetentionModel Retention);
+    private sealed record CameraModel(string Id, string? UserName, string? Password, List<StreamModel> Streams, RetentionModel Retention, TalkModel? Talk = null);
+
+    /// <summary>A camera's talk target as saved, login included: the file is sealed. One that does not read back is dropped, never the camera.</summary>
+    private sealed record TalkModel(CoreTalkMethod Method, string Address, string Codec, int SampleRate, string? ContentType, string? UserName, string? Password)
+    {
+        public static TalkModel? Of(CoreTalk? talk) =>
+            talk is null ? null : new(talk.Method, talk.Address.OriginalString, talk.Codec, talk.SampleRate, talk.ContentType, talk.UserName, talk.Password);
+
+        public CoreTalk? ToTalk() =>
+            Enum.IsDefined(Method) && Uri.TryCreate(Address, UriKind.Absolute, out Uri? address) && CoreTalk.Codecs.Contains(Codec) && SampleRate > 0
+                ? new CoreTalk(Method, address, Codec, SampleRate, ContentType, UserName, Password)
+                : null;
+    }
 
     /// <summary>
     /// A camera's retention as saved. The members added after the first format are nullable: a file that lacks them loads with the
