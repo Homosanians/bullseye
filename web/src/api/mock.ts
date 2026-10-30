@@ -1716,7 +1716,7 @@ export function createMockControlPlane(
       findDevice(id) ? ptzAnswer(ptz.presets(id)) : deviceMissing(),
 
     'POST devices/{id}/ptz/presets': (request, id) =>
-      findDevice(id) ? ptzAnswer(ptz.save(id, request.name)) : deviceMissing(),
+      findDevice(id) ? ptzAnswer(ptz.save(id, request.name, request.slot)) : deviceMissing(),
 
     'PATCH devices/{id}/ptz/presets/{key}': (request, id, query) =>
       findDevice(id)
@@ -1726,6 +1726,11 @@ export function createMockControlPlane(
     'DELETE devices/{id}/ptz/presets/{key}': (_request, id, query) =>
       findDevice(id)
         ? ptzAnswer(ptz.remove(id, query.get('key') ?? '', query.get('force') === 'true'))
+        : deviceMissing(),
+
+    'POST devices/{id}/ptz/presets/{key}/rewrite': (_request, id, query) =>
+      findDevice(id)
+        ? ptzAnswer(ptz.rewrite(id, query.get('key') ?? '', query.get('force') === 'true'))
         : deviceMissing(),
 
     'POST devices/{id}/ptz/presets/{key}/go': (_request, id, query) =>

@@ -54,7 +54,7 @@ public class PtzApiTests
         SessionIdle = TimeSpan.FromSeconds(5),
     };
 
-    private static async Task<Rig> RigAsync(SimulatedCamera camera, bool withDeviceService = true, IPtzQuirkProfiles? quirks = null)
+    private static async Task<Rig> RigAsync(SimulatedCamera camera, bool withDeviceService = true, IPtzQuirkProfiles? quirks = null, IPtzPresetUsers? users = null)
     {
         var responder = new OnvifResponder(camera, TimeProvider.System);
         ControlHostFixture host = await ControlHostFixture.StartAsync(services =>
@@ -67,6 +67,11 @@ public class PtzApiTests
             {
                 services.RemoveAll<IPtzQuirkProfiles>();
                 services.AddSingleton(quirks);
+            }
+
+            if (users is not null)
+            {
+                services.AddSingleton(users);
             }
         });
         await host.SignInAsync();
@@ -222,8 +227,8 @@ public class PtzApiTests
         await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
         RouteEndpoint[] routes = [.. rig.Host.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>().Where(endpoint => (endpoint.RoutePattern.RawText ?? string.Empty).Contains("/ptz/", StringComparison.Ordinal))];
 
-        // Fourteen, and the four of the view calibration (start, step, point, end).
-        Assert.Equal(18, routes.Length);
+        // Fifteen (with the preset rewrite), and the four of the view calibration (start, step, point, end).
+        Assert.Equal(19, routes.Length);
         foreach (RouteEndpoint route in routes)
         {
             AccessAction action = route.Metadata.GetMetadata<Access.ActionMetadata>()!.Action;
@@ -797,7 +802,8 @@ public class PtzApiTests
         Assert.Empty(caps.GetProperty("reasons").EnumerateObject());
         Assert.Equal(JsonValueKind.Null, caps.GetProperty("leftoverTestPreset").ValueKind);
         Assert.Equal(0, result.GetProperty("notes").GetArrayLength());
-        Assert.Equal("position", caps.GetProperty("offer").GetProperty("saveStorage").GetString());
+        // A camera that can save slots saves its presets there, though it could keep positions.
+        Assert.Equal("camera", caps.GetProperty("offer").GetProperty("saveStorage").GetString());
         Assert.Equal("camera", caps.GetProperty("offer").GetProperty("homeKind").GetString());
         using OnvifPtz direct = await DriverAsync(rig.Responder);
         Assert.Equal(["Door", "Gate"], (await direct.GetPresetsAsync(CancellationToken.None)).Select(preset => preset.Name).Order(StringComparer.Ordinal));
@@ -814,14 +820,15 @@ public class PtzApiTests
         JsonElement tested = await PostAsync(rig, "self-test", new { consent = true });
         Assert.True(tested.GetProperty("capabilities").GetProperty("canSavePreset").GetBoolean());
 
-        // Positions are preferred where the camera reports them, so the slot path is taken on a camera that cannot be sent to a position.
+        // A camera that can save slots saves there, though it reports positions too; the camera keeps its own name for the slot.
         JsonElement saved = await PostAsync(rig, "presets", new { name = "Front gate" });
         JsonElement list = await JsonAsync(await rig.Client.GetAsync(Base + "presets"));
 
         Assert.True(saved.GetProperty("ok").GetBoolean());
         Assert.True(saved.GetProperty("verified").GetBoolean());
         JsonElement front = list.GetProperty("presets").EnumerateArray().First(preset => preset.GetProperty("name").GetString() == "Front gate");
-        Assert.Equal("position", front.GetProperty("kind").GetString());
+        Assert.Equal("camera", front.GetProperty("kind").GetString());
+        Assert.Matches("^Preset\\d{3}$", front.GetProperty("cameraName").GetString());
         using OnvifPtz direct = await DriverAsync(rig.Responder);
         Assert.DoesNotContain(await direct.GetPresetsAsync(CancellationToken.None), preset => preset.Name == "Front gate");
     }
@@ -1078,9 +1085,9 @@ public class PtzApiTests
     // ---- presets after the test
 
     [Fact]
-    public async Task A_position_preset_is_saved_in_bullseye_with_no_slot_used_and_gone_to_and_checked()
+    public async Task A_camera_that_cannot_save_slots_but_reports_positions_saves_a_position_in_bullseye_and_goes_to_it_and_checks()
     {
-        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzReadOnly);
         await SelfTestAsync(rig);
         await PostAsync(rig, "center", new { x = 1.0, y = 0.5 });
         PtzPosition at = await PositionAsync(rig.Responder);
@@ -1107,9 +1114,7 @@ public class PtzApiTests
         await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
         await SelfTestAsync(rig);
 
-        // A camera that cannot report a position keeps presets in its slots; this one is made to by the stored capability.
         PtzStore store = rig.Host.Services.GetRequiredService<PtzStore>();
-        store.SaveCapabilities("gate", store.Capabilities("gate")! with { CanReportPosition = false });
         JsonElement saved = await PostAsync(rig, "presets", new { name = "Porch" });
         string key = saved.GetProperty("preset").GetProperty("key").GetString()!;
 
@@ -1128,6 +1133,202 @@ public class PtzApiTests
         Assert.True(body.GetProperty("result").GetProperty("verified").GetBoolean());
         Assert.DoesNotContain(await after.GetPresetsAsync(CancellationToken.None), preset => preset.Token == key[5..]);
         Assert.Null(store.Find("gate", key));
+    }
+
+    // ---- slots asked for, and saving a view over a preset
+
+    /// <summary>Something that uses one preset, as a patrol or a rule will.</summary>
+    private sealed class OneUse(string key) : IPtzPresetUsers
+    {
+        public IReadOnlyList<PtzPresetUse> UsesOf(string cameraId, string presetKey) => presetKey == key ? [new PtzPresetUse("patrol", "A patrol stops here.")] : [];
+    }
+
+    private static async Task<JsonElement> RewriteAsync(Rig rig, string key, HttpStatusCode expected = HttpStatusCode.OK, bool force = false)
+    {
+        using HttpResponseMessage response = await rig.Client.PostAsync(Base + $"presets/{key}/rewrite" + (force ? "?force=true" : string.Empty), content: null);
+        Assert.Equal(expected, response.StatusCode);
+        return await JsonAsync(response);
+    }
+
+    private static async Task<PtzPreset> SlotAsync(Rig rig, string token)
+    {
+        using OnvifPtz direct = await DriverAsync(rig.Responder);
+        return (await direct.GetPresetsAsync(CancellationToken.None)).Single(preset => preset.Token == token);
+    }
+
+    [Fact]
+    public async Task A_new_preset_on_a_camera_that_can_save_slots_and_report_positions_goes_into_a_slot()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
+        await SelfTestAsync(rig);
+
+        JsonElement caps = await JsonAsync(await rig.Client.GetAsync(Base + "capabilities"));
+        JsonElement saved = await PostAsync(rig, "presets", new { name = "Porch" });
+
+        Assert.Equal("camera", caps.GetProperty("offer").GetProperty("saveStorage").GetString());
+        Assert.Equal("camera", saved.GetProperty("preset").GetProperty("kind").GetString());
+        Assert.StartsWith("slot:", saved.GetProperty("preset").GetProperty("key").GetString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_preset_saved_in_a_free_slot_the_person_names_uses_that_slot_and_reports_it()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
+        await SelfTestAsync(rig);
+
+        JsonElement saved = await PostAsync(rig, "presets", new { name = "Porch", slot = " 7 " });
+
+        JsonElement preset = saved.GetProperty("preset");
+        Assert.True(saved.GetProperty("ok").GetBoolean() && saved.GetProperty("verified").GetBoolean());
+        Assert.Equal("slot:7", preset.GetProperty("key").GetString());
+        Assert.Equal("7", preset.GetProperty("token").GetString());
+        Assert.Contains("Saved in slot 7", saved.GetProperty("note").GetString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("would not use", saved.GetProperty("note").GetString(), StringComparison.Ordinal);
+        Assert.Equal("Porch", (await SlotAsync(rig, "7")).Name);
+    }
+
+    [Fact]
+    public async Task A_new_preset_asked_for_in_a_slot_that_holds_one_is_refused_and_the_camera_is_untouched()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
+        await SelfTestAsync(rig);
+        PtzPreset door = await SlotAsync(rig, "1");
+        await PostAsync(rig, "center", new { x = 1.0, y = 0.5 });
+
+        JsonElement refused = await PostAsync(rig, "presets", new { name = "Porch", slot = "1" }, HttpStatusCode.Conflict);
+
+        Assert.Equal("urn:bullseye:problem:ptz-slot-taken", refused.GetProperty("type").GetString());
+        Assert.Equal("Slot 1 already holds a preset", refused.GetProperty("title").GetString());
+        Assert.Equal("Use Rewrite on that preset to save this view over it.", refused.GetProperty("detail").GetString());
+        PtzPreset after = await SlotAsync(rig, "1");
+        Assert.Equal(door.Name, after.Name);
+        Assert.Equal(door.Position!.Value.Pan!.Value, after.Position!.Value.Pan!.Value, 3);
+    }
+
+    [Fact]
+    public async Task A_camera_that_will_not_take_a_new_slot_token_saves_in_a_slot_it_picks_and_the_note_names_both()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull with { Ptz = new SimulatedPtz { RefusesNewSlotTokens = true } });
+        await SelfTestAsync(rig);
+
+        JsonElement saved = await PostAsync(rig, "presets", new { name = "Porch", slot = "7" });
+
+        string token = saved.GetProperty("preset").GetProperty("token").GetString()!;
+        Assert.True(saved.GetProperty("ok").GetBoolean() && saved.GetProperty("verified").GetBoolean());
+        Assert.NotEqual("7", token);
+        Assert.Contains($"The camera would not use slot 7, so it saved in slot {token}.", saved.GetProperty("note").GetString(), StringComparison.Ordinal);
+        Assert.Equal("Porch", (await SlotAsync(rig, token)).Name);
+    }
+
+    [Fact]
+    public async Task A_slot_asked_of_a_camera_whose_presets_are_positions_is_refused_as_a_bad_request()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzReadOnly);
+        await SelfTestAsync(rig);
+
+        JsonElement refused = await PostAsync(rig, "presets", new { name = "Porch", slot = "3" }, HttpStatusCode.UnprocessableEntity);
+        JsonElement bad = await PostAsync(rig, "presets", new { name = "Porch", slot = new string('9', 120) }, HttpStatusCode.UnprocessableEntity);
+
+        Assert.Contains("\"slot\"", refused.ToString(), StringComparison.Ordinal);
+        Assert.Contains("\"slot\"", bad.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Rewriting_a_slot_preset_keeps_its_key_and_name_sends_the_cameras_own_name_and_checks_the_list()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
+        await SelfTestAsync(rig);
+        await rig.Client.GetAsync(Base + "presets");
+        using (HttpResponseMessage renamed = await rig.Client.PatchAsJsonAsync(Base + "presets/slot:1", new { name = "Front door" }))
+        {
+            Assert.Equal(HttpStatusCode.OK, renamed.StatusCode);
+        }
+
+        await PostAsync(rig, "center", new { x = 0.0, y = 0.5 });
+        PtzPosition at = await PositionAsync(rig.Responder);
+
+        JsonElement body = await RewriteAsync(rig, "slot:1");
+
+        JsonElement result = body.GetProperty("result");
+        Assert.True(result.GetProperty("ok").GetBoolean() && result.GetProperty("verified").GetBoolean());
+        Assert.Contains("Saved this view over slot 1 and found it in the camera's list.", result.GetProperty("note").GetString(), StringComparison.Ordinal);
+        Assert.Equal("slot:1", result.GetProperty("preset").GetProperty("key").GetString());
+        Assert.Equal("Front door", result.GetProperty("preset").GetProperty("name").GetString());
+        Assert.Equal(0, body.GetProperty("uses").GetArrayLength());
+        PtzPreset slot = await SlotAsync(rig, "1");
+        Assert.Equal("Door", slot.Name);
+        Assert.Equal(at.Pan!.Value, slot.Position!.Value.Pan!.Value, 2);
+        StoredPreset stored = rig.Host.Services.GetRequiredService<PtzStore>().Find("gate", "slot:1")!;
+        Assert.Equal(("Front door", "Door"), (stored.Name, stored.CameraName));
+        Assert.Equal(at.Pan!.Value, stored.Position!.Value.Pan!.Value, 2);
+    }
+
+    [Fact]
+    public async Task Rewriting_a_preset_something_uses_lists_the_uses_and_touches_nothing_until_forced()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull, users: new OneUse("slot:1"));
+        await SelfTestAsync(rig);
+        await rig.Client.GetAsync(Base + "presets");
+        PtzPreset door = await SlotAsync(rig, "1");
+        await PostAsync(rig, "center", new { x = 0.0, y = 0.5 });
+
+        JsonElement refused = await RewriteAsync(rig, "slot:1", HttpStatusCode.Conflict);
+        PtzPreset untouched = await SlotAsync(rig, "1");
+        JsonElement forced = await RewriteAsync(rig, "slot:1", force: true);
+
+        Assert.Equal("urn:bullseye:problem:ptz-preset-in-use", refused.GetProperty("type").GetString());
+        Assert.Equal(["patrol"], refused.GetProperty("uses").EnumerateArray().Select(use => use.GetProperty("kind").GetString()));
+        Assert.Equal(door.Position!.Value.Pan!.Value, untouched.Position!.Value.Pan!.Value, 3);
+        Assert.True(forced.GetProperty("result").GetProperty("ok").GetBoolean());
+        Assert.Equal(["patrol"], forced.GetProperty("uses").EnumerateArray().Select(use => use.GetProperty("kind").GetString()));
+        Assert.NotEqual(door.Position!.Value.Pan!.Value, (await SlotAsync(rig, "1")).Position!.Value.Pan!.Value, 2);
+    }
+
+    [Fact]
+    public async Task Rewriting_home_or_a_preset_the_camera_dropped_is_refused_in_plain_words()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzHomeLies);
+        await SelfTestAsync(rig);
+        await PostAsync(rig, "home/set");
+        await rig.Client.GetAsync(Base + "presets");
+        using (OnvifPtz direct = await DriverAsync(rig.Responder))
+        {
+            await direct.RemovePresetAsync("1", CancellationToken.None);
+        }
+
+        await rig.Client.GetAsync(Base + "presets");
+
+        JsonElement home = await RewriteAsync(rig, "pos:home", HttpStatusCode.UnprocessableEntity);
+        JsonElement dropped = await RewriteAsync(rig, "slot:1", HttpStatusCode.UnprocessableEntity);
+
+        Assert.Equal("urn:bullseye:problem:ptz-unsupported", home.GetProperty("type").GetString());
+        Assert.Contains("Set home", home.GetProperty("detail").GetString(), StringComparison.Ordinal);
+        Assert.Equal("The camera no longer has this preset", dropped.GetProperty("title").GetString());
+        using OnvifPtz after = await DriverAsync(rig.Responder);
+        Assert.DoesNotContain(await after.GetPresetsAsync(CancellationToken.None), preset => preset.Token == "1");
+    }
+
+    [Fact]
+    public async Task Rewriting_a_position_preset_moves_its_position_in_bullseye_and_writes_nothing_to_the_camera()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzReadOnly);
+        await SelfTestAsync(rig);
+        JsonElement saved = await PostAsync(rig, "presets", new { name = "Porch" });
+        string key = saved.GetProperty("preset").GetProperty("key").GetString()!;
+        await PostAsync(rig, "center", new { x = 1.0, y = 0.5 });
+        PtzPosition at = await PositionAsync(rig.Responder);
+
+        JsonElement body = await RewriteAsync(rig, key);
+
+        JsonElement result = body.GetProperty("result");
+        Assert.StartsWith("pos:", key, StringComparison.Ordinal);
+        Assert.True(result.GetProperty("ok").GetBoolean() && result.GetProperty("verified").GetBoolean());
+        Assert.Contains("Nothing was written to the camera", result.GetProperty("note").GetString(), StringComparison.Ordinal);
+        Assert.Equal((key, "Porch"), (result.GetProperty("preset").GetProperty("key").GetString(), result.GetProperty("preset").GetProperty("name").GetString()));
+        StoredPreset stored = rig.Host.Services.GetRequiredService<PtzStore>().Find("gate", key)!;
+        Assert.Equal(at.Pan!.Value, stored.Position!.Value.Pan!.Value, 2);
+        using OnvifPtz direct = await DriverAsync(rig.Responder);
+        Assert.Equal(2, (await direct.GetPresetsAsync(CancellationToken.None)).Count);
     }
 
     [Fact]

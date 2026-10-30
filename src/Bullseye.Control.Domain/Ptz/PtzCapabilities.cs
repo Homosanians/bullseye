@@ -49,7 +49,8 @@ public sealed record PtzCapabilities
 
     /// <summary>
     /// Presets can be kept as coordinates in Bullseye: the camera reports where it points and goes to a position.
-    /// Spec rule 3. Preferred over a camera's slot, because no slot of the camera, shared with other clients, is used.
+    /// Spec rule 3. Since the owner's ruling of 2026-10-31 ("always use camera slots") a new preset goes into a slot of the camera wherever
+    /// <see cref="CanSavePreset"/> holds; a position is kept only for a camera that cannot save slots.
     /// </summary>
     public bool CanKeepPositions => CanReportPosition && CanAbsolute;
 

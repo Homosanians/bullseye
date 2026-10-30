@@ -213,6 +213,8 @@ export const PROBLEM_PTZ_CANNOT_SAVE_PRESETS = 'urn:bullseye:problem:ptz-cannot-
 export const PROBLEM_PTZ_CAMERA_REFUSED = 'urn:bullseye:problem:ptz-camera-refused';
 /** 409 on `DELETE â¦/ptz/presets/{key}`: something uses the preset (`uses`); ask again with `force=true` to go on. */
 export const PROBLEM_PTZ_PRESET_IN_USE = 'urn:bullseye:problem:ptz-preset-in-use';
+/** 409 on `POST …/ptz/presets` with a `slot`: the camera already lists a preset in that slot. Rewrite that one instead. */
+export const PROBLEM_PTZ_SLOT_TAKEN = 'urn:bullseye:problem:ptz-slot-taken';
 /** 409 on a calibration step, point or end: no calibration of this camera was started, or it has ended. */
 export const PROBLEM_PTZ_CALIBRATION_NOT_STARTED =
   'urn:bullseye:problem:ptz-calibration-not-started';
@@ -626,6 +628,12 @@ export interface PtzNameRequest {
   name: string;
 }
 
+/** A preset to save: its name, and the camera's slot to save it in. An empty or absent `slot` lets the camera pick. */
+export interface PtzSaveRequest {
+  name: string;
+  slot?: string | null;
+}
+
 /** The self-test moves the camera and saves a test preset on it: it runs only with `consent: true`. */
 export interface PtzSelfTestRequest {
   consent: boolean;
@@ -678,6 +686,12 @@ export interface PtzUse {
 
 /** The answer to a delete; `uses` lists what used the preset (a delete that was forced). */
 export interface PtzDeleted {
+  result: PtzAction;
+  uses: PtzUse[];
+}
+
+/** The answer to a rewrite (the current view saved over a preset); `uses` lists what used the preset (a rewrite that was forced). */
+export interface PtzRewritten {
   result: PtzAction;
   uses: PtzUse[];
 }
@@ -2157,8 +2171,12 @@ export interface ApiRoutes {
   'POST devices/{id}/ptz/nudge': Route<PtzNudgeRequest, PtzAction>;
   /** Reads the camera's presets now and merges them with Bullseye's names: ask when the panel opens. */
   'GET devices/{id}/ptz/presets': Route<undefined, PtzPresets>;
-  /** Saves a preset (as a position in Bullseye or in a slot of the camera, see `PtzOffer.saveStorage`); 422 `PROBLEM_PTZ_CANNOT_SAVE_PRESETS`. */
-  'POST devices/{id}/ptz/presets': Route<PtzNameRequest, PtzAction>;
+  /**
+   * Saves a preset (as a position in Bullseye or in a slot of the camera, see `PtzOffer.saveStorage`); 422 `PROBLEM_PTZ_CANNOT_SAVE_PRESETS`.
+   * `slot` names the camera's slot (empty: the camera picks); the answer's `preset.token` is the slot really used, and `note` says when it
+   * is not the one asked. A slot the camera already lists: 409 `PROBLEM_PTZ_SLOT_TAKEN`.
+   */
+  'POST devices/{id}/ptz/presets': Route<PtzSaveRequest, PtzAction>;
   /** Renames in Bullseye; nothing is written to the camera. Answers the list. 404; 422. */
   'PATCH devices/{id}/ptz/presets/{key}': Route<PtzNameRequest, PtzPresets>;
   /**
@@ -2167,6 +2185,11 @@ export interface ApiRoutes {
    */
   'DELETE devices/{id}/ptz/presets/{key}': Route<undefined, PtzDeleted>;
   'POST devices/{id}/ptz/presets/{key}/go': Route<undefined, PtzAction>;
+  /**
+   * Saves the current view over the preset, in its slot or as its position. Query `force=true` to go on when something uses the preset;
+   * without it 409 `PROBLEM_PTZ_PRESET_IN_USE` lists the uses.
+   */
+  'POST devices/{id}/ptz/presets/{key}/rewrite': Route<undefined, PtzRewritten>;
   'POST devices/{id}/ptz/home/go': Route<undefined, PtzAction>;
   /** Sets home where the camera points. Query `force=true` to replace a home that something uses; without it 409 `PROBLEM_PTZ_PRESET_IN_USE` lists the uses. */
   'POST devices/{id}/ptz/home/set': Route<undefined, PtzAction>;
@@ -2534,6 +2557,7 @@ const PHASE_1_ROUTES = [
   'PATCH devices/{id}/ptz/presets/{key}',
   'DELETE devices/{id}/ptz/presets/{key}',
   'POST devices/{id}/ptz/presets/{key}/go',
+  'POST devices/{id}/ptz/presets/{key}/rewrite',
   'POST devices/{id}/ptz/home/go',
   'POST devices/{id}/ptz/home/set',
   'POST devices/{id}/ptz/self-test',
