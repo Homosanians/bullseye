@@ -8,10 +8,16 @@ const chrome = (mime: string) => ['mp4a.40.2', 'opus', 'flac'].map(audioMime).in
 const aac: SegmentAudio = { codec: 'mp4a.40.2', sampleRate: 16_000, channels: 1, expired: false };
 const alaw: SegmentAudio = { codec: 'alaw', sampleRate: 8000, channels: 1, expired: false };
 
-test('a run the browser plays is passed through in its own codec', () => {
-  expect(recordedFormatFor([{ audio: aac }], null, chrome)).toEqual({
-    audio: 'pass',
+test('a run the browser plays is asked for in its own format, never as pass', () => {
+  // pass would serve a segment without audio video-only, which a both-tracks buffer refuses.
+  expect(recordedFormatFor([{ audio: null }, { audio: aac }], null, chrome)).toEqual({
+    audio: 'aac@16000/1',
     mime: 'audio/mp4; codecs="mp4a.40.2"',
+  });
+  const iphone = (mime: string) => ['mp4a.40.2', 'alaw', 'ulaw'].map(audioMime).includes(mime);
+  expect(recordedFormatFor([{ audio: alaw }], null, iphone)).toEqual({
+    audio: 'alaw@8000/1',
+    mime: 'audio/mp4; codecs="alaw"',
   });
 });
 
