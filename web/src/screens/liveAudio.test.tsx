@@ -9,7 +9,7 @@ import { resetVolumeForTests } from '../audio/volume';
 import { LiveSocketContext } from '../video/context';
 import { SWITCH_START_MS } from '../video/livePlayer';
 import { fakeSockets, initSegment, keyframe, type FakeSocket } from '../video/fakes';
-import { LiveTile, type TileStage } from './LiveTile';
+import { LiveTile, soundSwitchAfter, type TileStage } from './LiveTile';
 
 /*
  * The speaker on a live tile (Task 13, D6 and D13), on the mocked box: Gate's camera sends AAC on
@@ -117,6 +117,18 @@ test('turning sound on opens one audio socket and the picture never blanks', asy
     `${LIVE}/gate/live/main/audio?codec=pass&from=1008000`,
   ]);
   expect(screen.getByRole('button', { name: 'Turn sound off' })).toBeInTheDocument();
+});
+
+test('a switch that fails after sound set during a lead-in is the picture’s, not the sound’s', () => {
+  const sound = `${LIVE}/gate/live/main/audio?codec=pass`;
+  // During the sub→main lead-in `setAudio` begins no hand-over: nothing is the sound's, so a
+  // failed switch to main says its note instead of muting the tile.
+  expect(soundSwitchAfter(false, null, sound)).toBeNull();
+  expect(soundSwitchAfter(false, 'off', sound)).toBeNull();
+  // A hand-over begun is tracked; the same sound again leaves it tracked.
+  expect(soundSwitchAfter(true, null, sound)).toBe(sound);
+  expect(soundSwitchAfter(false, sound, sound)).toBe(sound);
+  expect(soundSwitchAfter(true, sound, 'off')).toBe('off');
 });
 
 test('a hand-over to the sound that is only slow keeps the sound on', async () => {

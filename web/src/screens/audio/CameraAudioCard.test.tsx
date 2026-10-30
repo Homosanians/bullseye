@@ -9,7 +9,7 @@ import { CameraAudioCard } from './CameraAudioCard';
 
 /*
  * The camera's audio facts in its panel Overview (Phase 1e, Task 14): `gate` carries AAC at 16 kHz,
- * `porch` G.726 that the box reports not recordable, `orchard` G.711 on main and nothing on sub, and
+ * `porch` G.726 (recorded, as every codec the box knows), `orchard` G.711 on main and nothing on sub, and
  * `dune` has no audio input.
  */
 
@@ -57,7 +57,7 @@ test('a camera carrying aac says its codec and rate', async () => {
 test('a stream that carries no audio says none', async () => {
   renderCard('orchard');
   const card = await screen.findByRole('region', { name: 'Audio' });
-  expect(within(card).getByText('G.711, 8 kHz')).toBeInTheDocument();
+  expect(within(card).getByText('G.711 A-law, 8 kHz')).toBeInTheDocument();
   expect(within(card).getByText('Sub stream audio')).toBeInTheDocument();
   expect(within(card).getByText('none')).toBeInTheDocument();
 });
@@ -72,24 +72,20 @@ test('a camera with no audio input shows no audio card', async () => {
   expect(screen.queryByRole('region', { name: 'Audio' })).toBeNull();
 });
 
-test('a g726 camera says its audio cannot be stored only when the box reports it not recordable', async () => {
+test('a g726 camera is recorded and carries no warning', async () => {
   renderCard('porch');
   const card = await screen.findByRole('region', { name: 'Audio' });
   expect(within(card).getByText('G.726, 8 kHz')).toBeInTheDocument();
-  expect(
-    within(card).getByText(
-      'The server cannot record G.726 audio, so this camera’s footage has no sound.',
-    ),
-  ).toBeInTheDocument();
+  expect(within(card).queryByText(/cannot record/)).toBeNull();
 });
 
-test('a g726 stream the box reports recordable carries no warning', async () => {
+test('a stream the box reports not recordable says its audio cannot be stored', async () => {
   const stream = {
     state: 'on' as const,
-    codec: 'G726',
+    codec: 'unsupported:G729',
     sampleRate: 8000,
     channels: 1,
-    recordable: true,
+    recordable: false,
   };
   renderCard('porch', {
     override: {
@@ -105,13 +101,17 @@ test('a g726 stream the box reports recordable carries no warning', async () => 
     },
   });
   const card = await screen.findByRole('region', { name: 'Audio' });
-  expect(within(card).getByText('G.726, 8 kHz')).toBeInTheDocument();
-  expect(within(card).queryByText(/cannot record/)).toBeNull();
+  expect(within(card).getByText('G729, 8 kHz')).toBeInTheDocument();
+  expect(
+    within(card).getByText(
+      'The server cannot record G729 audio, so this camera’s footage has no sound.',
+    ),
+  ).toBeInTheDocument();
 });
 
 test('a viewer sees the facts and no buttons', async () => {
   renderCard('yard', { viewer: true });
   const card = await screen.findByRole('region', { name: 'Audio' });
-  expect(within(card).getByText('G.711, 8 kHz')).toBeInTheDocument();
+  expect(within(card).getByText('G.711 A-law, 8 kHz')).toBeInTheDocument();
   expect(within(card).queryAllByRole('button')).toEqual([]);
 });

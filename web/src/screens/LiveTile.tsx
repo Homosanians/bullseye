@@ -399,6 +399,21 @@ export function switchNote(
 }
 
 /**
+ * The sound's hand-over the tile tracks after `setAudio` (`began`: it began one for `wanted`, the
+ * new sound's address or 'off'). Only a hand-over begun for the sound is the sound's: during a
+ * sub→main lead-in none is, and a failed switch to main then is the picture's, said as one. The
+ * same sound again (a new object) begins none and leaves the one under way for it tracked.
+ */
+export function soundSwitchAfter(
+  began: boolean,
+  tracked: string | null,
+  wanted: string,
+): string | null {
+  if (began) return wanted;
+  return tracked === wanted ? tracked : null;
+}
+
+/**
  * Whether the element is on screen in a tab that is showing: null until that is known, then
  * true after a short wait on screen and false after a longer one off it (see `Lingering`).
  * A suspended tile counts as off screen.
@@ -1109,8 +1124,11 @@ export function LiveTile({
     const player = playerRef.current;
     // No player: the next one starts with the sound as it is then.
     if (!player) return;
-    soundSwitch.current = liveAudio?.url ?? 'off';
-    player.setAudio(liveAudio);
+    soundSwitch.current = soundSwitchAfter(
+      player.setAudio(liveAudio),
+      soundSwitch.current,
+      liveAudio?.url ?? 'off',
+    );
   }, [liveAudio]);
   // The elements: the one in front plays the sound while it is on, at the volume of this browser;
   // every other one is muted. Muting is at once, without waiting for the hand-over.

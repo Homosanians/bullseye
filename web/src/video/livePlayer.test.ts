@@ -906,6 +906,25 @@ test('a camera opened on main shows its sub stream first, and main takes over fr
   expect(made.fronts).toEqual([0]);
 });
 
+test('sound set during a lead-in begins no hand-over of its own, and says so', () => {
+  // The tile tells a failed switch to main from a failed sound hand-over by this answer.
+  const made = tile({ url: MAIN, leadIn: { url: SUB, codec: null } });
+  made.player.start();
+  const sub = describesBurst(made, 0, 1_000);
+  feed(sub, 30, 50);
+
+  // The sub picture is not there yet: main, opened after it, is made with the sound as set now.
+  const began = made.player.setAudio({
+    url: 'ws://box/api/v1/devices/gate/live/main/audio?codec=aac',
+    expectedCodec: 'mp4a.40.2',
+    support: () => true,
+    onFailed: () => undefined,
+  });
+
+  expect(began).toBe(false);
+  expect(made.opened.map((socket) => socket.url)).toEqual([SUB]);
+});
+
 test('a lead-in without a picture is given up, and the stream asked for starts by itself', () => {
   const made = tile({ url: MAIN, leadIn: { url: SUB, codec: null } });
   made.player.start();

@@ -87,15 +87,6 @@ test('put audio encoder sends only the members that change', async () => {
   expect(requests[0]?.body).toEqual({ encoding: 'AAC' });
 });
 
-test('refresh camera audio posts and reads the answer', async () => {
-  const { api, requests } = clientWithAnswers({ 'POST devices/{id}/audio/refresh': NONE });
-  expect(await api.refreshCameraAudio('dune')).toEqual(NONE);
-  expect(requests[0]).toMatchObject({
-    method: 'POST',
-    url: '/api/v1/devices/dune/audio/refresh',
-  });
-});
-
 const plain = createApiClient({ baseUrl: '/api/v1' });
 
 test("a recording url without a view is exactly today's", () => {

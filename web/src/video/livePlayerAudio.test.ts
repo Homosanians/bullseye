@@ -410,7 +410,7 @@ test('sound on and off are each a new pair handed over to, and a muted tile open
   expect(tile.audioSockets()).toEqual([]);
 
   // On: the same stream again, with its sound, lined up with the picture on screen.
-  tile.player.setAudio(tile.audio);
+  expect(tile.player.setAudio(tile.audio)).toBe(true);
   expect(tile.videoSockets().map((socket) => socket.url)).toEqual([SUB, `${SUB}?keyframe=1`]);
   const paired = tile.describe(1, 1_008_000);
   expect(tile.audioSockets().map((socket) => socket.url)).toEqual([`${AUDIO}&from=1008000`]);
@@ -536,7 +536,7 @@ test('the same sound set again, as a new object, opens no new pair', () => {
   tile.feed(connection, 10);
   tile.videos[0].present(0.2);
 
-  tile.player.setAudio({ ...tile.audio });
+  expect(tile.player.setAudio({ ...tile.audio })).toBe(false);
 
   expect(tile.videoSockets()).toHaveLength(1);
   expect(tile.audioSockets()).toHaveLength(1);

@@ -13,7 +13,7 @@ function mockAudioStats(audio: StreamAudio, seconds: number): StreamAudioStats |
     framesReceived: seconds * 50,
     framesFilled: 0,
     framesDropped: 0,
-    recorded: audio.recordable,
+    recorded: !audio.codec.startsWith('unsupported:'),
     listeners: g711 ? 0 : 1,
     transcodes: g711
       ? [

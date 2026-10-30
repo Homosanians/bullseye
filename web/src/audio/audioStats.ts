@@ -13,12 +13,8 @@ import type {
 } from '../api/types';
 import type { LiveSoundReading } from '../video/livePlayer';
 import { mseCodec } from './audioSupport';
-import {
-  FELL_BEHIND,
-  NO_AUDIO_RECORDED,
-  UNAVAILABLE_IN_BROWSER,
-  type TileSound,
-} from './useTileAudio';
+import { audioCodecWords, kilobitsPerSecond, kilohertz } from './audioWords';
+import { UNAVAILABLE_IN_BROWSER, type TileSound } from './useTileAudio';
 
 /** The tile's sound as the overlay reads it, a few times a second while it is open. */
 export interface SoundReading {
@@ -42,33 +38,6 @@ export interface SoundReading {
   silentFiles: { silent: number; fetched: number } | null;
 }
 
-/** A codec in words, from any of its spellings (the camera's, MSE's, a view's query name). */
-export function codecName(codec: string): string {
-  if (codec.startsWith('unsupported:'))
-    return `unsupported (${codec.slice('unsupported:'.length)})`;
-  const g726 = /^G726(?:-(\d+))?$/i.exec(codec);
-  if (g726) return g726[1] === undefined ? 'G.726' : `G.726 ${g726[1]} kbit/s`;
-  switch (mseCodec(codec)) {
-    case 'alaw':
-      return 'G.711 A-law';
-    case 'ulaw':
-      return 'G.711 µ-law';
-    case 'opus':
-      return 'Opus';
-    case 'flac':
-      return 'FLAC';
-    case null:
-      return codec;
-    default:
-      return 'AAC';
-  }
-}
-
-/** '16 kHz' from 16000, '44.1 kHz' from 44100. */
-function kilohertz(rate: number): string {
-  return `${String(Math.round(rate / 100) / 10)} kHz`;
-}
-
 function channelsName(channels: number): string {
   return channels === 1 ? 'mono' : channels === 2 ? 'stereo' : `${String(channels)} channels`;
 }
@@ -76,7 +45,7 @@ function channelsName(channels: number): string {
 /** 'AAC 16 kHz mono'; what is not known is left out. */
 export function formatName(codec: string, rate: number | null, channels: number | null): string {
   return [
-    codecName(codec),
+    audioCodecWords(codec),
     rate === null || rate <= 0 ? null : kilohertz(rate),
     channels === null || channels <= 0 ? null : channelsName(channels),
   ]
@@ -93,7 +62,10 @@ function cameraName(stream: StreamAudio | null): string | null {
   return stream?.codec ? formatName(stream.codec, stream.sampleRate, stream.channels) : null;
 }
 
-/** What the speaker says, for the overlay: plain words. */
+/**
+ * What the speaker says, for the overlay. Unavailable, it is the speaker's own reason
+ * (`UNAVAILABLE_IN_BROWSER`, `FELL_BEHIND`, `NO_AUDIO_RECORDED`): one wording per event.
+ */
 export function soundWords(reading: Pick<SoundReading, 'sound' | 'reason'>): string {
   switch (reading.sound) {
     case 'on':
@@ -103,13 +75,7 @@ export function soundWords(reading: Pick<SoundReading, 'sound' | 'reason'>): str
     case 'none':
       return 'No audio input';
     default:
-      if (reading.reason === null || reading.reason === UNAVAILABLE_IN_BROWSER) {
-        return 'Unavailable in this browser';
-      }
-      if (reading.reason === NO_AUDIO_RECORDED) return reading.reason;
-      return reading.reason === FELL_BEHIND
-        ? "Failed: the camera's audio fell behind"
-        : `Failed: ${reading.reason}`;
+      return reading.reason ?? UNAVAILABLE_IN_BROWSER;
   }
 }
 
@@ -128,7 +94,7 @@ interface Format {
 function how(delivered: Format, source: Format | null): string {
   if (source === null) return 'passed through';
   if (mseCodec(delivered.codec) !== mseCodec(source.codec)) {
-    return `transcoded from ${codecName(source.codec)}`;
+    return `transcoded from ${audioCodecWords(source.codec)}`;
   }
   const differs = (a: number | null, b: number | null) => a !== null && b !== null && a !== b;
   const changed = [
@@ -253,10 +219,6 @@ export function soundRows(reading: SoundReading): StatRow[] {
   return rows;
 }
 
-function kbps(value: number | null): string {
-  return `${value === null ? dash : String(Math.round(value))} kbit/s`;
-}
-
 /**
  * The server's rows of a stream's audio: what comes from the camera, and what goes to browsers
  * (listeners given it as it came, and each transcode that runs). `role` names the stream when it
@@ -270,7 +232,7 @@ export function serverSoundRows(
   const fromCamera: StatRow[] = [
     [
       `Sound in${of}`,
-      `${formatName(audio.codec, audio.sampleRate, audio.channels)}, ${kbps(audio.bitrateKbps)}`,
+      `${formatName(audio.codec, audio.sampleRate, audio.channels)}, ${kilobitsPerSecond(audio.bitrateKbps)}`,
     ],
     [
       `Sound frames${of}`,
@@ -282,7 +244,7 @@ export function serverSoundRows(
     [`Sound listeners${of}`, `${String(audio.listeners)} passed through`],
     ...audio.transcodes.map((transcode, index): StatRow => [
       `Transcode ${String(index + 1)}${of}`,
-      `${formatName(transcode.target, transcode.sampleRate, transcode.channels)}, ${kbps(transcode.bitrateKbps)}, ${String(transcode.listeners)} ${transcode.listeners === 1 ? 'listener' : 'listeners'}, CPU ${transcode.cpuSecondsPerSecond === null ? dash : transcode.cpuSecondsPerSecond.toFixed(3)} s/s`,
+      `${formatName(transcode.target, transcode.sampleRate, transcode.channels)}, ${kilobitsPerSecond(transcode.bitrateKbps)}, ${String(transcode.listeners)} ${transcode.listeners === 1 ? 'listener' : 'listeners'}, CPU ${transcode.cpuSecondsPerSecond === null ? dash : transcode.cpuSecondsPerSecond.toFixed(3)} s/s`,
     ]),
   ];
   return { fromCamera, toBrowsers };
