@@ -533,11 +533,13 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
   events.sort((a, b) => Date.parse(b.start) - Date.parse(a.start));
 
   /** What the signed-in user may see: system events are for admins; camera events follow Live and the view scope. */
-  // Like the server's `EventsApi.MaySee`: `system.recorder_unreachable` is for everyone, any other
+  // Like the server's `EventsApi.MaySee`: `system.recorder_unreachable` and `system.bullseye_offline` are for everyone, any other
   // event without a camera is for admins. (The server gates camera events on `ViewEvents`; the mock on Live.)
   const maySeeEvent = (event: Pick<BoxEventModel, 'cameraId' | 'source' | 'kind'>) =>
     event.cameraId === null
-      ? (event.source === 'system' && event.kind === 'recorder_unreachable') || isAdmin()
+      ? (event.source === 'system' &&
+          (event.kind === 'recorder_unreachable' || event.kind === 'bullseye_offline')) ||
+        isAdmin()
       : mayWatch(event.cameraId);
   const visibleEvents = () => events.filter(maySeeEvent);
 

@@ -110,6 +110,40 @@ public sealed class OutageRecorderTests
     }
 
     [Fact]
+    public async Task A_worse_reason_that_absorbs_an_update_drops_its_version()
+    {
+        using var rig = new Rig();
+        DateTimeOffset a = Start.AddMinutes(-10);
+        DateTimeOffset end = a.AddMinutes(2);
+        rig.Started(end);
+        rig.Offer("a", a, a.AddMinutes(1), Wire.OutageReason.Updated, from: "1.0.0+aaa", to: "1.0.0+bbb");
+        rig.Offer("b", a.AddSeconds(90), end, Wire.OutageReason.LostPower);
+
+        await rig.PassAsync();
+
+        BoxEvent e = Assert.Single(rig.Outages());
+        Assert.Equal(OutageData.LostPower, e.Data[OutageData.Reason]);
+        Assert.DoesNotContain(OutageData.ToVersion, e.Data.Keys);
+    }
+
+    [Fact]
+    public async Task A_later_update_replaces_the_version_of_the_one_before()
+    {
+        using var rig = new Rig();
+        DateTimeOffset a = Start.AddMinutes(-10);
+        DateTimeOffset end = a.AddMinutes(2);
+        rig.Started(end);
+        rig.Offer("a", a, a.AddMinutes(1), Wire.OutageReason.Updated, from: "1.0.0+aaa", to: "1.0.0+bbb");
+        rig.Offer("b", a.AddSeconds(90), end, Wire.OutageReason.Updated, from: "1.0.0+bbb", to: "1.0.0+ccc");
+
+        await rig.PassAsync();
+
+        BoxEvent e = Assert.Single(rig.Outages());
+        Assert.Equal("1.0.0+ccc", e.Data[OutageData.ToVersion]);
+        Assert.EndsWith("updated to 1.0.0+ccc.", e.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task A_merged_outage_offered_again_after_its_event_settled_records_nothing_more()
     {
         using var rig = new Rig();

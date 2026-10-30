@@ -115,9 +115,9 @@ public static class EventsApi
     {
         ArgumentNullException.ThrowIfNull(viewer);
         ArgumentNullException.ThrowIfNull(e);
-        // Q3: the recorder not answering is the one box-wide event everyone sees, because their live view stops too.
+        // Q3: the recorder not answering, and Bullseye having been down, are the box-wide events everyone sees, because their live view stops too.
         // Every other event about the whole box is for admins; an event about a camera follows the camera.
-        if (e.Source == EventSources.System && e.Kind == SystemEventKinds.RecorderUnreachable)
+        if (e.Source == EventSources.System && e.Kind is SystemEventKinds.RecorderUnreachable or SystemEventKinds.BullseyeOffline)
         {
             return true;
         }
