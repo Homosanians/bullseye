@@ -5133,3 +5133,32 @@ a.cardStorage:hover {
     transition: none;
   }
 }
+
+/*
+ * The log while its first page is on its way: rows shaped like the table's (a phone's like its
+ * cards), each a line of bones in the columns' places, so nothing jumps when the rows come.
+ */
+.logSkeletonRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-height: var(--size-row);
+  padding-block: var(--space-2);
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.logSkeletonRow:last-child {
+  border-bottom: var(--border-width) solid var(--color-border);
+}
+
+.logSkeletonRow[data-phone] {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-1);
+  padding-block: var(--space-3);
+}
+
+.logSkeletonText {
+  flex: 1;
+  min-width: 0;
+}

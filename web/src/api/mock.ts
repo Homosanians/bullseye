@@ -569,6 +569,8 @@ export interface MockOptions {
   cameras?: number;
   /** `live` makes the box sign in as `ben`, a live-only user who sees one camera, to try that experience. */
   as?: 'live';
+  /** How many events the demo holds over its 30 days (1200 unless asked), to try a busy box. */
+  events?: number;
   /**
    * Built-in time settings that differ from the server's, for the demo and the browser tests: the
    * box then shows times the way the browser does until the Time page changes them.
@@ -641,6 +643,7 @@ export function createMockControlPlane(
     },
     recordsGlobally: (source, kind) =>
       settingsStore.globalValue(`events.record.${source}.${kind}`) !== false,
+    ...(options.events !== undefined ? { extraEvents: options.events } : {}),
     cameraIds: () =>
       devices.filter((device) => device.kind === 'camera').map((device) => device.id),
     countsEvent: (cameraId, source, kind) => {
@@ -681,6 +684,7 @@ export function createMockControlPlane(
     now,
     maySeeEvent: (event) => phase1b.maySeeEvent(event),
     mayPlayBack: (cameraId) => phase1b.mayPlayBack(cameraId),
+    ...(options.events !== undefined ? { eventCount: options.events } : {}),
   });
 
   /** The Phase 1d routes: zones, the review feed and intelligence. Their visibility is the 1b mock's own. */

@@ -134,6 +134,8 @@ export interface Phase1bEnv {
   countsEvent?(cameraId: string | null, source: string, kind: string): boolean;
   /** A camera's effective Alert list (`events.counted`, with its override); none when absent. */
   countedOf?(cameraId: string): CountedType[];
+  /** Plain detections added over 30 days on the box's cameras, to try a busy box; none when absent. */
+  extraEvents?: number;
   /** The box's cameras, for the matrix's per-camera counts; none when absent. */
   cameraIds?(): string[];
 }
@@ -527,6 +529,23 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
   addEvent('onvif_profile_t', 'tamper', 'gate', 'warning', -45 * MINUTE_MS, null, 'Gate: tamper');
   addEvent('onvif_profile_m', 'person', 'gate', 'info', -20 * MINUTE_MS, 8000, 'Gate: person');
   addEvent('onvif_profile_t', 'motion', 'gate', 'info', -10 * MINUTE_MS, 14_000, 'Gate: motion');
+  // A busy box (`extraEvents`): plain detections spread over 30 days, on the same cameras each run.
+  if (env.extraEvents !== undefined && env.extraEvents > 0) {
+    const cameras = env.cameraIds?.() ?? [];
+    const kinds = ['motion', 'person', 'vehicle'] as const;
+    let state = 7;
+    const random = () => {
+      state = (Math.imul(state, 1_103_515_245) + 12_345) >>> 0;
+      return state / 4_294_967_296;
+    };
+    for (let made = 0; made < env.extraEvents; made++) {
+      const camera = cameras[Math.floor(random() * cameras.length)] ?? 'gate';
+      const kind = kinds[Math.floor(random() * kinds.length)] ?? 'motion';
+      const offset = -Math.floor(random() * 30 * 24 * HOUR_MS);
+      const length = 5000 + Math.floor(random() * 55_000);
+      addEvent('onvif_profile_m', kind, camera, 'info', offset, length, `${camera}: ${kind}`);
+    }
+  }
   // Newest first, whatever order they were made in.
   events.sort((a, b) => Date.parse(b.start) - Date.parse(a.start));
 

@@ -156,7 +156,8 @@ export interface ClockOptions {
 }
 
 const formats = new Map<string, Intl.DateTimeFormat>();
-function cached(key: string, make: () => Intl.DateTimeFormat): Intl.DateTimeFormat {
+/** The format kept under `key`, made once: making one is slow, and a long list formats every row. */
+export function cached(key: string, make: () => Intl.DateTimeFormat): Intl.DateTimeFormat {
   let format = formats.get(key);
   if (!format) {
     format = make();

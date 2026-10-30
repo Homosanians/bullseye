@@ -46,11 +46,17 @@ async function start() {
       Number(new URLSearchParams(window.location.search).get('cameras') ?? 0) || 0,
     );
     const liveOnly = new URLSearchParams(window.location.search).get('as') === 'live';
+    // ?events=<n> fills the demo's 30 days with n events (up to 100 000), to try a busy box.
+    const eventCount = Math.min(
+      100_000,
+      Number(new URLSearchParams(window.location.search).get('events') ?? 0) || 0,
+    );
     const box = (await import('./api/mock')).createMockControlPlane(Date.now(), {
       ...(fixedDays ? { retentionStrategy: 'days' as const } : {}),
       ...(liveOnly ? { as: 'live' as const } : {}),
       // ?cameras=<n> adds cameras to the demo box, up to n in all, for a grid taller than the screen.
       ...(cameraCount > 0 ? { cameras: cameraCount } : {}),
+      ...(eventCount > 0 ? { events: eventCount } : {}),
       // The demo box starts with times the way this browser shows them (its zone, a 12-hour clock,
       // month first); the Time page changes them, and the settings and the drawn times agree.
       timeDefaults: { zone: browserZone(), clockFormat: '12h', dateFormat: 'mdy' },
@@ -106,6 +112,34 @@ async function start() {
       } finally {
         segmentLog.open -= 1;
       }
+    };
+    // ?eventsDelay=<ms> makes the event lists and searches slow, to see their skeletons.
+    const eventsDelay = Number(new URLSearchParams(window.location.search).get('eventsDelay') ?? 0);
+    // ?eventsLog=1 keeps each such request, how long it took and how many rows came back
+    // (`window.__eventsLog`), to tell waiting from drawing on a busy box.
+    const eventsLogged = new URLSearchParams(window.location.search).get('eventsLog') === '1';
+    const eventsLog: { url: string; ms: number; rows: number }[] = [];
+    (window as unknown as { __eventsLog: typeof eventsLog }).__eventsLog = eventsLog;
+    const eventsAnswering = mockFetch;
+    mockFetch = async (input, init) => {
+      if (!/\/(events|search\/events|logs\/audit)(\?|$)/.test(input)) {
+        return eventsAnswering(input, init);
+      }
+      const startMs = performance.now();
+      if (eventsDelay > 0) await new Promise((resolve) => setTimeout(resolve, eventsDelay));
+      const answer = await eventsAnswering(input, init);
+      if (!eventsLogged) return answer;
+      const body: unknown = await answer
+        .clone()
+        .json()
+        .catch(() => null);
+      const items = (body as { items?: unknown[] } | null)?.items;
+      eventsLog.push({
+        url: input,
+        ms: Math.round(performance.now() - startMs),
+        rows: Array.isArray(items) ? items.length : 0,
+      });
+      return answer;
     };
     // ?coverageFail=<n> makes the first n coverage calls answer 503, for a browser test of the retry.
     let coverageFailures = Number(

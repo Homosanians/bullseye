@@ -454,6 +454,7 @@ Classes in `components.css`: `.groups` > `.section` (with `.section__title`) > `
 | `--scale-result-grow` | 1.5 | How much a Search result's picture in the grid grows on hover or focus. Less than the timeline's, because a card is already large. A row's small picture grows by `--scale-picture-grow`. Either one stays inside the results' visible box: it grows away from the edge it is near, and grows less when the box has no room for the full size. |
 | `--motion-sheet` | 200 ms | A phone sheet that slides up from the bottom edge and back down, with an `ease` (the Live grid's Timeline sheet used it until phone layout v2, 2026-10-28; kept for the next sheet). Under `prefers-reduced-motion` it appears and goes in one step. Not measured from references. |
 | `--motion-playhead-away` | 150 ms | Owner's request (2026-10-27): when the playhead is scrolled out of the visible part of the timeline, a compact pill in its colour, with a chevron its way and the playing time, fades and slides in at the edge it lies beyond (top or bottom, or right or left on a scale on its side). A press glides the view back. Under `prefers-reduced-motion` it fades without the slide. Its own token, not `--motion-switch-fade`, which is for pictures. Not measured from references. |
+| `--motion-skeleton` | 1400 ms | Proposed (2026-10-30) with the Skeleton the owner asked for, pending his read: the duration and the sweep are not his. A skeleton stands where event data is on its way. Its lighter band sweeps left to right once in this time, linear, and again while it waits. Under `prefers-reduced-motion` it is a still block. Not measured from references. |
 
 ### Owner's rules: timeline marks
 
@@ -661,6 +662,24 @@ A secondary button always shows its edge (an inset `box-shadow`, so it adds no s
 
 - 6 px circle. Green `#3bcc66` (online), red `#f03c3e`, amber `#f5a623`. Shots 2, 3, 4, 10.
 
+### Skeleton (`.skeleton`, `Skeleton`, `SkeletonGroup`)
+
+"Can skeletons be done for it? Skeletons should be in the design system too." A skeleton stands where event data is on its way, in the shape of what will come, so the screen does not jump when it comes. Not measured from references (the reference shows no loading states).
+
+- **A bone** (`Skeleton`, in `web/src/components/Skeleton.tsx`) is a block in `--color-skeleton` with `--radius-control`. A lighter band in `--color-skeleton-sheen` sweeps across it from left to right every `--motion-skeleton`. The shapes:
+  - `line` stands for a line of text. It is as tall as 14 px type (`--font-size-md`), centred on its 20 px line, and as wide as it is given.
+  - `block` stands for a picture or a box, at the size it is given.
+  - `round` stands for a pill or a dot, with `--radius-round`.
+- **Neutral, never the accent.** A skeleton can't be taken for footage, a mark or a selection. The time scroller's coverage skeleton follows the same rule.
+- **Reduced motion:** under `prefers-reduced-motion` a bone is a still block in `--color-skeleton`, with no sweep.
+- **A group** (`SkeletonGroup`) holds the bones of one place: a table, a list, a grid of cards. It is `aria-busy`, its bones are hidden from screen readers, and a polite status says what is loading ("Loading events…", "Searching…"). The words a screen used to show while loading move into that status.
+- **Laid out as the content.** The bones sit in the rows, cards or lanes of what will come, at their sizes, and about a screen's worth of them (8 rows or cards):
+  - The Logs table and its phone cards.
+  - The Search results, as rows or as cards depending on the view.
+  - The timeline's marks: a lane `--size-mark-pill-width` wide (`--size-mark-pill` high on a scale on its side), in the marks' place, over the part of the view whose events have not come yet.
+  - Only the first load of a list is a skeleton. A new search keeps the last results dimmed and busy, and "Load more" says so on its button.
+- **Not after a failure.** A failed load shows its error and Try again, never a skeleton that waits for ever.
+
 ### Timeline list (`.timeline`)
 
 - Shot 10. A date line in 14 px tertiary. Each entry: time in 14 px bold primary, right aligned in a left column; a 1 px vertical line in a light accent tint; camera name in 14 px bold primary; below it a 212 x 120 thumbnail (raw 200 x 113), radius 4, and 8 px to its right a note box.
@@ -719,6 +738,7 @@ A project decision holds in both themes: dots, icons, fills and borders keep the
 | `--color-danger-fill` (new: destructive confirm button) | `#c42b2d` | `#c42b2d` | white text 5.6 |
 | `--color-surface-warning`, `--color-surface-danger` (new: callouts) | `#fff4e0`, `#fdecec` | `#33270f`, `#3a1a1b` | |
 | `--color-usage-*` (new: usage bar) | recordings = series 1; free `#d9dbde`; beyond `#eeeff1`; marker `#212327` | free `#3a3d42`; beyond `#2c2f33`; marker `#e8e9eb` | |
+| `--color-skeleton`, `--color-skeleton-sheen` (new: Skeleton) | `#eeeeee`, `#f8f8f8` | `#26282c`, `#313338` | |
 
 The accent `#006fff` passes only 4.45:1 as text on white and 4.1:1 on the dark page, so links and the text of selected items moved to `--color-text-accent`; the accent stays for fills (primary button, checked boxes, switches), icons and the focus ring (`#4d9bff` in dark). The ratios were computed with the WCAG formula.
 

@@ -28,6 +28,8 @@
   /* ---------- Colour: borders ---------- */
   --color-border: #eeeeee;                /* card, tile, table row, divider, rail edge */
   --color-border-control: #c0c0c0;        /* unchecked checkbox and radio outline */
+  --color-skeleton: #eeeeee;              /* a placeholder shape while data is on its way (Skeleton); neutral, never the accent */
+  --color-skeleton-sheen: #f8f8f8;        /* the lighter band that sweeps across a skeleton; none under reduced motion */
 
   /* ---------- Colour: text ---------- */
   --color-text-primary: #212327;          /* titles, typed input text, selected row */
@@ -123,6 +125,7 @@
   --motion-hover-grow: 180ms;             /* hover or focus feedback that grows and shrinks back (a scale transition, never a pulse); no transition under reduced motion */
   --motion-sheet: 200ms;                  /* a phone sheet sliding up from the bottom edge, and away; in one step under reduced motion */
   --motion-playhead-away: 150ms;          /* the off-screen playhead pill fading and sliding in at the scale's edge; no slide under reduced motion */
+  --motion-skeleton: 1400ms;              /* one sweep of the sheen across a skeleton, repeated while it waits; none under reduced motion */
   --scale-hover-grow: 1.2;                /* how much a timeline mark's pill grows on hover or focus */
   --scale-picture-grow: 1.8;              /* how much a timeline event picture grows on hover or focus, to look closer */
   --scale-result-grow: 1.5;               /* how much a Search result's picture (a card in the grid) grows on hover or focus; less than the timeline's, the card is already large */
@@ -248,6 +251,8 @@
     --color-surface-danger: #3a1a1b;
     --color-border: #2a2c30;
     --color-border-control: #6a6e75;
+    --color-skeleton: #26282c;
+    --color-skeleton-sheen: #313338;
     --color-text-primary: #e8e9eb;
     --color-text-secondary: #c2c4c8;
     --color-text-tertiary: #8e9196;
@@ -300,6 +305,8 @@
   --color-surface-danger: #3a1a1b;
   --color-border: #2a2c30;
   --color-border-control: #6a6e75;
+  --color-skeleton: #26282c;
+  --color-skeleton-sheen: #313338;
   --color-text-primary: #e8e9eb;
   --color-text-secondary: #c2c4c8;
   --color-text-tertiary: #8e9196;
