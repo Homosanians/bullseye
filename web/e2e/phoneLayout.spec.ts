@@ -319,6 +319,55 @@ for (const size of SIZES) {
       await expectNoSidewaysScroll(page, 'one camera, the speed menu');
     });
 
+    test('live, the one row has "Hold to talk" before the speaker, a 44 px target, and never wraps', async ({
+      page,
+    }) => {
+      // Gate takes the voice (its ONVIF backchannel) and the mocked user is an administrator.
+      await page.goto('./#/live/gate');
+      const controls = page.getByRole('toolbar', { name: 'Controls of Gate' });
+      const talk = controls.getByRole('button', { name: 'Hold to talk' });
+      await expect(talk).toBeVisible();
+      await expect(controls.getByRole('button', { name: 'Turn sound on' })).toBeVisible();
+      const order = await controls.evaluate((toolbar) =>
+        [...toolbar.children]
+          .filter(
+            (child) =>
+              (child as HTMLElement).offsetParent !== null &&
+              !child.className.includes('stageActions') &&
+              !child.className.includes('sr-only'),
+          )
+          .map((child) => {
+            const rect = child.getBoundingClientRect();
+            return {
+              middle: Math.round(rect.top + rect.height / 2),
+              right: rect.right,
+              name:
+                child.getAttribute('aria-label') ??
+                child.querySelector('button')?.getAttribute('aria-label') ??
+                '',
+            };
+          }),
+      );
+      expect(new Set(order.map((each) => each.middle)).size).toBe(1);
+      expect(order.map((each) => each.name)).toEqual([
+        expect.stringMatching(/^Back /),
+        expect.stringMatching(/^(Play|Pause)$/),
+        expect.stringMatching(/^Forward /),
+        'Playback speed, 1×',
+        'Hold to talk',
+        'Turn sound on',
+        'Full screen',
+      ]);
+      for (const each of order) expect(each.right).toBeLessThanOrEqual(size.width);
+      const talkBox = await talk.boundingBox();
+      expect(talkBox?.width).toBeGreaterThanOrEqual(44);
+      expect(talkBox?.height).toBeGreaterThanOrEqual(44);
+      await expectNoSidewaysScroll(page, 'one camera, live, with talk');
+      if (SHOTS) {
+        await page.screenshot({ path: `${SHOTS}/one-camera-talk-${String(size.width)}.png` });
+      }
+    });
+
     test('a tap on LQ in "⋯" chooses it and leaves the tray open', async ({ page }) => {
       // A tap moves the focus late (with the compatibility mousedown, after the touch ends): the
       // tray takes it, so it is not shut before the tap chooses (once it went to the grid).
