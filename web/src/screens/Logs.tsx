@@ -30,6 +30,7 @@ import { Modal, ModalActions } from '../components/Modal';
 import { SearchField } from '../components/SearchField';
 import { Select } from '../components/Select';
 import { Severity } from '../components/Severity';
+import { Skeleton, SkeletonGroup } from '../components/Skeleton';
 import { Status } from '../components/Status';
 import { Truncate } from '../components/Truncate';
 import { Table, type TableColumn } from '../components/Table';
@@ -331,6 +332,38 @@ function SeverityCell({ severity }: { severity: EventSeverity }) {
       <Severity level={SEVERITY_LEVEL[severity]} label={SEVERITY_LABEL[severity]} />
       <span>{SEVERITY_LABEL[severity]}</span>
     </span>
+  );
+}
+
+/** How many rows the log's skeleton draws: about a screen's worth. */
+const SKELETON_ROWS = 8;
+
+/** The log while its first page is on its way: rows in the table's shape, or the phone's cards. */
+function LogSkeleton({ label, phone }: { label: string; phone: boolean }) {
+  const rows = Array.from({ length: SKELETON_ROWS }, (_, row) => row);
+  return (
+    <SkeletonGroup label={label}>
+      {rows.map((row) =>
+        phone ? (
+          <div key={row} className={styles.logSkeletonRow} data-phone="">
+            <Skeleton width="45%" />
+            <Skeleton width={row % 2 === 0 ? '85%' : '65%'} />
+            <Skeleton width="35%" />
+          </div>
+        ) : (
+          <div key={row} className={styles.logSkeletonRow}>
+            <Skeleton shape="round" width={16} height={16} />
+            <Skeleton width={140} />
+            <Skeleton width={110} />
+            <span className={styles.logSkeletonText}>
+              <Skeleton width={row % 2 === 0 ? '80%' : '60%'} />
+            </span>
+            <Skeleton width={90} />
+            <Skeleton width={130} />
+          </div>
+        ),
+      )}
+    </SkeletonGroup>
   );
 }
 
@@ -898,7 +931,9 @@ function LogsView({ path }: ScreenProps) {
   const status = list.state.status;
   const body = (
     <>
-      {status === 'loading' && <p className={styles.message}>Loading {label.toLowerCase()}…</p>}
+      {status === 'loading' && (
+        <LogSkeleton label={`Loading ${label.toLowerCase()}…`} phone={phone} />
+      )}
       {list.state.status === 'failed' && (
         <div role="alert" className={`${styles.message} ${styles.messageError}`}>
           <span>

@@ -3,7 +3,8 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { EventHit } from '../../api/types';
 import { Button } from '../../components/Button';
 import { Icon } from '../../components/Icon';
-import { Status } from '../../components/Status';
+import { Skeleton, SkeletonGroup } from '../../components/Skeleton';
+import { cx } from '../../components/cx';
 import { isRouteMissing } from '../coverageServed';
 import { ZoneClock } from '../zoneClock';
 import { ErrorAlert } from '../ErrorAlert';
@@ -127,6 +128,43 @@ export interface EventResultsProps {
   noCameras?: boolean;
 }
 
+/** How many rows (or cards) the skeleton of a search draws: about a screen's worth. */
+const SKELETON_RESULTS = 8;
+
+/**
+ * The results while the first page is on its way: the count line, a day heading, and rows (or
+ * cards) in the shape of a result, picture and lines, so nothing jumps when they come.
+ */
+function ResultsSkeleton({ view }: { view: ResultsView }) {
+  const results = Array.from({ length: SKELETON_RESULTS }, (_, at) => at);
+  return (
+    <SkeletonGroup label="Searching…">
+      <Skeleton width={90} className={styles.skeletonCount} />
+      <Skeleton width={120} className={styles.skeletonHeading} />
+      <ul className={view === 'grid' ? styles.grid : styles.rows}>
+        {results.map((at) =>
+          view === 'grid' ? (
+            <li key={at} className={styles.card}>
+              <Skeleton shape="block" width="100%" className={styles.skeletonPicture} />
+              <Skeleton width="70%" className={styles.skeletonCardLine} />
+              <Skeleton width="45%" />
+            </li>
+          ) : (
+            <li key={at} className={cx(styles.row, styles.skeletonRow)}>
+              <Skeleton shape="block" width={96} height={54} />
+              <span className={styles.rowText}>
+                <Skeleton width={at % 2 === 0 ? '40%' : '30%'} />
+                <Skeleton width={at % 2 === 0 ? '25%' : '35%'} />
+                <Skeleton width="20%" />
+              </span>
+            </li>
+          ),
+        )}
+      </ul>
+    </SkeletonGroup>
+  );
+}
+
 /** The results of a search: the count, the days, the pages and the words for an empty or failed search. */
 export function EventResults({
   search,
@@ -237,14 +275,7 @@ export function EventResults({
     );
   }
   if (search.status === 'loading') {
-    return (
-      <>
-        {/* In the same place as the empty and failed states, so nothing jumps when one follows. */}
-        <div className={styles.state}>
-          <Status className={styles.stateText}>Searching…</Status>
-        </div>
-      </>
-    );
+    return <ResultsSkeleton view={view} />;
   }
 
   const days = daysOf(search.items, now, zone);

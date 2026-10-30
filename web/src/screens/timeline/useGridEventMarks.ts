@@ -133,7 +133,8 @@ export function useGridEventMarks(
     events: ReadonlyMap<string, BoxEventModel>;
     tooMany: boolean;
     failed: boolean;
-  }>({ key, events: new Map(), tooMany: false, failed: false });
+    loaded: { fromMs: number; toMs: number } | null;
+  }>({ key, events: new Map(), tooMany: false, failed: false, loaded: null });
   const asked = useRef<Asked | null>(null);
   const view = useRef({ fromMs, toMs });
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -143,7 +144,9 @@ export function useGridEventMarks(
   const lastPrune = useRef(0);
   const [attempt, setAttempt] = useState(0);
 
-  if (held.key !== key) setHeld({ key, events: new Map(), tooMany: false, failed: false });
+  if (held.key !== key) {
+    setHeld({ key, events: new Map(), tooMany: false, failed: false, loaded: null });
+  }
 
   useEffect(() => {
     view.current = { fromMs, toMs };
@@ -224,7 +227,13 @@ export function useGridEventMarks(
             next.set(event.id, keepNewer(next.get(event.id), event));
           }
           prune(next, range.fromMs - span, range.toMs + span);
-          return { key, events: next, tooMany, failed: false };
+          return {
+            key,
+            events: next,
+            tooMany,
+            failed: false,
+            loaded: { fromMs: range.fromMs, toMs: range.toMs },
+          };
         });
       },
       () => {
@@ -303,6 +312,13 @@ export function useGridEventMarks(
             .slice(0, MARK_CAP),
     [enabled, held, key, isAlert, classes],
   );
-  if (!enabled || held.key !== key) return { events, tooMany: false, failed: false };
-  return { events, tooMany: held.tooMany, failed: held.failed || countedFailed };
+  if (!enabled || held.key !== key) {
+    return { events, tooMany: false, failed: false, loaded: null };
+  }
+  return {
+    events,
+    tooMany: held.tooMany,
+    failed: held.failed || countedFailed,
+    loaded: held.loaded,
+  };
 }

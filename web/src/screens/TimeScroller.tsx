@@ -1144,7 +1144,16 @@ export function TimeScroller({
     events: cameraEvents,
     tooMany: marksTooMany,
     failed: marksFailed,
+    loaded: marksLoaded,
   } = gridMarksOn ? grid : single;
+  // The part of the view whose events are still on its way: a skeleton in the marks' lane, as the
+  // coverage's. Not after a failed ask (it is asked again with the next change of the view).
+  const marksWaiting = useMemo(
+    () => (marksOn && !marksFailed ? unloadedSpans(view, marksLoaded, now) : []),
+    // `view` is made of `top`, `zoom` and `now`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [marksOn, marksFailed, marksLoaded, top, level, now],
+  );
   const shownEvents = useMemo(
     () => cameraEvents.filter(markFilter.shows),
     [cameraEvents, markFilter.shows],
@@ -2186,6 +2195,7 @@ export function TimeScroller({
           layer={
             <EventMarks
               events={shownEvents}
+              waiting={skeletonBars(marksWaiting, view, height)}
               view={view}
               height={height}
               inset={inset}

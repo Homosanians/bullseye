@@ -54,6 +54,11 @@ export interface EventMarks {
   tooMany: boolean;
   /** The last ask failed; it is made again with the next change of the view. */
   failed: boolean;
+  /**
+   * The time the last answer covered (the view and a span either side), or null before one came:
+   * the part of the view outside it is still on its way, and the scroller draws a skeleton there.
+   */
+  loaded: { fromMs: number; toMs: number } | null;
 }
 
 /**
@@ -76,7 +81,8 @@ export function useEventMarks(
     events: ReadonlyMap<string, BoxEventModel>;
     tooMany: boolean;
     failed: boolean;
-  }>({ deviceId, events: new Map(), tooMany: false, failed: false });
+    loaded: { fromMs: number; toMs: number } | null;
+  }>({ deviceId, events: new Map(), tooMany: false, failed: false, loaded: null });
   const asked = useRef<Asked | null>(null);
   const view = useRef({ fromMs, toMs });
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -89,7 +95,7 @@ export function useEventMarks(
 
   if (held.deviceId !== deviceId) {
     // Another camera: nothing of the last one is kept (the window asked for names its camera).
-    setHeld({ deviceId, events: new Map(), tooMany: false, failed: false });
+    setHeld({ deviceId, events: new Map(), tooMany: false, failed: false, loaded: null });
   }
 
   useEffect(() => {
@@ -136,7 +142,13 @@ export function useEventMarks(
           }
           // Only what is near the view stays: an event that ended long before, or starts long after.
           prune(next, range.fromMs - span, range.toMs + span);
-          return { deviceId, events: next, tooMany, failed: false };
+          return {
+            deviceId,
+            events: next,
+            tooMany,
+            failed: false,
+            loaded: { fromMs: range.fromMs, toMs: range.toMs },
+          };
         });
       },
       () => {
@@ -216,8 +228,10 @@ export function useEventMarks(
       if (isMarkSource(event.source)) note(event.source, event.kind);
     }
   }, [held, note]);
-  if (!enabled || held.deviceId !== deviceId) return { events, tooMany: false, failed: false };
-  return { events, tooMany: held.tooMany, failed: held.failed };
+  if (!enabled || held.deviceId !== deviceId) {
+    return { events, tooMany: false, failed: false, loaded: null };
+  }
+  return { events, tooMany: held.tooMany, failed: held.failed, loaded: held.loaded };
 }
 
 /** What the filter menu hides: a whole source (`onvif_profile_m`), or one of its kinds (`onvif_profile_m|person`). */

@@ -447,3 +447,12 @@ button, input, select { font: inherit; letter-spacing: inherit; color: inherit; 
 .kv > div { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-4); min-height: var(--size-row); padding: var(--space-1-5) 0; }
 .kv dt { color: var(--color-text-tertiary-small); }
 .kv dd { margin: 0; text-align: right; color: var(--color-text-primary); }
+
+/* ---------- Skeleton (README › Skeleton) ---------- */
+.skeleton { display: block; border-radius: var(--radius-control);
+  background: linear-gradient(90deg, var(--color-skeleton) 0 30%, var(--color-skeleton-sheen) 50%, var(--color-skeleton) 70% 100%) 100% 0 / 300% 100% no-repeat;
+  animation: skeleton-sweep var(--motion-skeleton) linear infinite; }
+.skeleton--line { height: var(--font-size-md); margin-block: calc((var(--line-height-md) - var(--font-size-md)) / 2); }
+.skeleton--round { border-radius: var(--radius-round); }
+@keyframes skeleton-sweep { to { background-position: 0 0; } }
+@media (prefers-reduced-motion: reduce) { .skeleton { background: var(--color-skeleton); animation: none; } }
