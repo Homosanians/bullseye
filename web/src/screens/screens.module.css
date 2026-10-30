@@ -3240,11 +3240,18 @@ a.cardStorage:hover {
   font-variant-numeric: tabular-nums;
 }
 
-/* Rows of a fixed height: the chips a control high, the strip a picture and its time. */
+/*
+ * The chips stand in the top bar in the title's place and scroll sideways there,
+ * never widening the bar. 2 px above and below keep a chip's focus ring clear of the scroll's clip.
+ */
 .alertChips {
-  min-height: var(--size-control);
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  padding-block: var(--space-0-5);
 }
 
+/* A row of a fixed height: a picture and its time. */
 .alertStrip,
 .alertsEmpty {
   box-sizing: border-box;
@@ -3308,16 +3315,6 @@ a.cardStorage:hover {
   font-weight: var(--font-weight-regular);
 }
 
-@media (pointer: coarse) {
-  .alertChips {
-    min-height: var(--size-touch);
-  }
-
-  .alertChip {
-    height: var(--size-touch);
-  }
-}
-
 /*
  * The grid's timeline on a phone held upright (View options, or the grid playing a recording;
  * "Bring vertical back"): the cameras on top as a compact block of small tiles,
@@ -3376,6 +3373,21 @@ a.cardStorage:hover {
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
+  }
+
+  /*
+   * A grid tile's label on a phone: the name at the label's top and the state
+   * right under it, in --space-1-5 of padding. The name is no finger-high link here: the whole tile
+   * opens the camera (`.tileOpen`).
+   */
+  .liveGridPage .tile:not(.tileStaged) .tileCaption {
+    gap: var(--space-0-5);
+    padding: var(--space-1-5);
+  }
+
+  .liveGridPage .tile:not(.tileStaged) .tileCaption .tileLink {
+    display: inline;
+    min-height: auto;
   }
 
   /*
