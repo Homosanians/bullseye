@@ -40,7 +40,7 @@ public sealed class TranscodingPipe : IAudioPipe, IDisposable
         }
 
         Input = input;
-        int bits = AudioCodecs.G726Bits(input.Codec);
+        int bits = G726Names.Bits(input.Codec);
         _g726 = bits > 0 ? new G726Decoder(bits) : null;
         int rate = OpusEncoderAdapter.IsInputRate(input.SampleRate) ? input.SampleRate : OpusEncoderAdapter.OpusRate;
         _resampler = rate == input.SampleRate ? null : new Resampler(input.SampleRate, rate);
@@ -71,7 +71,7 @@ public sealed class TranscodingPipe : IAudioPipe, IDisposable
             return input.Channels is 1 or 2;
         }
 
-        return AudioCodecs.G726Bits(input.Codec) > 0 && input.SampleRate == 8000 && input.Channels == 1;
+        return G726Names.Bits(input.Codec) > 0 && input.SampleRate == 8000 && input.Channels == 1;
     }
 
     /// <summary>The MSE codec string an encoder names, as <see cref="AudioFormat.Codec"/> spells it.</summary>

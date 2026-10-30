@@ -142,6 +142,36 @@ public static class TopLevelBoxes
         return new TopLevelBox(at, whole, Moof, trackId);
     }
 
+    /// <summary>
+    /// The boxes that fill <paramref name="data"/>, a run of boxes in memory (an init segment, or a box's children after
+    /// its header): start, size and type of each. Unlike the walk of a file, it takes only whole boxes with a 32-bit size
+    /// of at least their header, filling the run to its last byte; anything else is not one this project writes.
+    /// </summary>
+    /// <exception cref="InvalidDataException">A box is cut short, states less than its header (0 and 1 among them), or bytes too few for a header are left.</exception>
+    internal static List<(int Start, int Size, string Type)> Children(ReadOnlySpan<byte> data)
+    {
+        var boxes = new List<(int, int, string)>();
+        int at = 0;
+        while (at < data.Length)
+        {
+            if (data.Length - at < 8)
+            {
+                throw new InvalidDataException($"A box header at {at} runs past the end.");
+            }
+
+            uint size = BinaryPrimitives.ReadUInt32BigEndian(data[at..]);
+            if (size < 8 || size > data.Length - at)
+            {
+                throw new InvalidDataException($"The box at {at} states {size} bytes of {data.Length - at} left.");
+            }
+
+            boxes.Add((at, (int)size, System.Text.Encoding.ASCII.GetString(data.Slice(at + 4, 4))));
+            at += (int)size;
+        }
+
+        return boxes;
+    }
+
     /// <summary>Reads the header of the box at <paramref name="at"/>; false when the box is not whole in the stream.</summary>
     private static bool TryHeader(Stream stream, long at, out long size, out uint type) =>
         TryReadHeader(stream, at, out size, out type) && size <= stream.Length - at;

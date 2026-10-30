@@ -1,3 +1,4 @@
+using Bullseye.Media.Domain;
 using Bullseye.Media.Ingest.Rtsp;
 
 namespace Bullseye.Tests.Unit.Ingest;
@@ -14,7 +15,7 @@ public class G726DepacketizerTests
     [InlineData("PCMA", 0)]
     public void The_bits_per_sample_follow_from_the_bit_rate(string codec, int bits)
     {
-        Assert.Equal(bits, G726Depacketizer.BitsPerSample(codec));
+        Assert.Equal(bits, G726Names.Parse(codec));
     }
 
     [Theory]

@@ -301,7 +301,7 @@ public sealed class StreamPipeline
             "PCMA" or "PCMU" => frame.Data.Length % channels == 0 ? frame.Data.Length / channels : 0,
             "AAC" => StreamDescription.AacFrameTicks,
             "OPUS" => OpusDepacketizer.SamplesIn(frame.Data.Span),
-            _ => G726Depacketizer.SamplesIn(G726Depacketizer.BitsPerSample(frame.Codec), frame.Data.Length),
+            _ => G726Depacketizer.SamplesIn(G726Names.Parse(frame.Codec), frame.Data.Length),
         };
         return new AudioUnit(frame.Time, samples, frame.Data) { TimelineBroke = frame.TimelineBroke };
     }

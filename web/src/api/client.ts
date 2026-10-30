@@ -352,8 +352,8 @@ export interface ApiClient {
     values: AudioEncoderValues,
   ): Promise<AudioEncoderApplied>;
   /**
-   * The WebSocket address of a stream's live audio from `fromMs` (Unix ms); `codec` is `pass`, `opus`,
-   * `flac` or `aac`. Without `fromMs` the address has no `from`: the live player adds its own.
+   * The WebSocket address of a stream's live audio from `fromMs` (Unix ms); `codec` is `pass` or
+   * `opus`. Without `fromMs` the address has no `from`: the live player adds its own.
    */
   liveAudioUrl(deviceId: string, role: StreamRole, codec: string, fromMs?: number): string;
   /**
