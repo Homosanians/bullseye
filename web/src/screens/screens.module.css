@@ -2316,18 +2316,18 @@ a.cardStorage:hover {
 }
 
 /*
- * A standing panel on a wider screen: room above the date, and the zoom a thin track between the two magnifiers, with no
+ * One camera's standing panel on a wider screen, with its tabs: room above the date, and the zoom a thin track between the two magnifiers, with no
  * span written after it (it is read out).
  */
-.scroller:not([data-horizontal], [data-phone]) {
+.scroller[data-tabs] {
   padding-top: calc(var(--space-3) - var(--border-width));
 }
 
-.scroller:not([data-horizontal], [data-phone]) .scrollerZoomLabel {
+.scroller[data-tabs] .scrollerZoomLabel {
   display: none;
 }
 
-.scroller:not([data-horizontal], [data-phone]) .scrollerZoomTrack {
+.scroller[data-tabs] .scrollerZoomTrack {
   height: calc(var(--size-slider-track) / 2);
 }
 

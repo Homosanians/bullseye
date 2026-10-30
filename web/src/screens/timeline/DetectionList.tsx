@@ -45,7 +45,7 @@ export function DetectionList({
   const note = failed
     ? 'Detections could not be loaded.'
     : tooMany
-      ? 'Too many detections to list; the newest are shown.'
+      ? 'Too many detections to list them all.'
       : null;
   return (
     <div className={styles.list} data-testid="detection-list">

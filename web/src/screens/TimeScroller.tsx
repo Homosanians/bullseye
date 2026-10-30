@@ -1217,6 +1217,11 @@ export function TimeScroller({
       }),
     [dayEvents.events, dayFrom, dayTo],
   );
+  // Waiting while the answer held does not cover the day shown yet (another day was just chosen).
+  const dayLoading =
+    dayEvents.loaded === null ||
+    dayEvents.loaded.fromMs > dayFrom ||
+    dayEvents.loaded.toMs < Math.min(dayTo, now);
   // On a phone the pictures are bigger than the desktop's but no wider than `--size-phone-picture`, so that three or four show at
   // once on the short scale, as in his reference; never wider than the strip but its gutter, nor
   // smaller than the usual size. The overlap merge uses that size.
@@ -2168,6 +2173,7 @@ export function TimeScroller({
       data-horizontal={horizontal ? '' : undefined}
       data-strip={stripOpen ? '' : undefined}
       data-phone={phone ? '' : undefined}
+      data-tabs={tabsOn ? '' : undefined}
       style={{ '--strip-thumb-width': `${String(thumbPx)}px` } as CSSProperties}
       onPointerDownCapture={touch}
       onKeyDownCapture={touch}
@@ -2513,8 +2519,8 @@ export function TimeScroller({
             clock={clock}
             leadInMs={leadInMs}
             onPlay={playEvent}
-            loading={dayEvents.loaded === null}
-            failed={dayEvents.failed}
+            loading={dayLoading}
+            failed={dayEvents.failed && !dayLoading}
             tooMany={dayEvents.tooMany}
           />
         </TabPanel>
