@@ -36,6 +36,8 @@ export function useStill(
     /** Asked and not yet answered, or answered with a picture: nothing to ask again. */
     let asking = false;
     let shown = false;
+    /** Answered with no picture: asked again only when it comes into view. */
+    let missed = false;
     const start = (near: boolean) => {
       if (asking || shown) return;
       if (loader.has(url)) {
@@ -59,7 +61,8 @@ export function useStill(
       void loader.load(url, mine.signal, near, node).then((answer) => {
         asking = false;
         if (mine.signal.aborted || (answer.kind === 'none' && answer.reason === 'aborted')) return;
-        if (answer.kind === 'picture') shown = true;
+        shown = answer.kind === 'picture';
+        missed = !shown;
         setHeld({ url, result: answer });
       });
     };
@@ -78,8 +81,14 @@ export function useStill(
         if (asking) loader.near(url, near);
         else if (shown && loader.has(url)) {
           if (near) loader.near(url, true);
+        } else if (missed) {
+          // No picture last time: asked again only when it comes into view.
+          if (near) {
+            missed = false;
+            start(true);
+          }
         } else {
-          // Never shown, or let go by the loader while away: asked (again).
+          // Never asked, or let go by the loader while away: asked (again).
           shown = false;
           start(near);
         }
@@ -90,6 +99,7 @@ export function useStill(
     return () => {
       observer.disconnect();
       mine.abort();
+      loader.release(url);
     };
   }, [url, element, loader]);
 

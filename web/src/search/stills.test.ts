@@ -316,3 +316,19 @@ test('the turn follows the places on the page, not the order the slots asked in'
   expect(fetches.urls().slice(3)).toEqual(['/s/4', '/s/6', '/s/3', '/s/5', '/s/7']);
   list.remove();
 });
+
+test('pictures fetched ahead for a list that is gone do not hold up the next list', async () => {
+  const fetch = vi.fn<StillFetch>(() => Promise.resolve(jpegAnswer()));
+  const loader = new StillLoader({ fetch });
+  const signal = new AbortController().signal;
+  const first = Array.from({ length: STILLS_AHEAD }, (_, i) =>
+    loader.load(`/old/${String(i)}`, signal, false),
+  );
+  await settle();
+  await Promise.all(first);
+  // A new search: the old results leave the page, and the new ones ask, off the screen.
+  for (let i = 0; i < STILLS_AHEAD; i += 1) loader.release(`/old/${String(i)}`);
+  void loader.load('/new/0', signal, false);
+  await settle();
+  expect(fetch).toHaveBeenLastCalledWith('/new/0', expect.anything());
+});

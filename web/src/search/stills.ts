@@ -239,6 +239,14 @@ export class StillLoader {
     this.soon();
   }
 
+  /**
+   * The slot showing `url` left the page (another search, another view): a picture fetched ahead
+   * for it no longer counts against `STILLS_AHEAD`, so the next list's pictures are not held up.
+   */
+  release(url: string): void {
+    if (this.unseen.delete(url)) this.soon();
+  }
+
   private enqueue(url: string, signal: AbortSignal): Promise<StillResult> {
     return new Promise((resolve) => {
       const waiting: Waiting = { url, signal, resolve };

@@ -926,8 +926,22 @@ button.cardBody:focus-visible .cardPicture:has([data-still='picture']) {
 
 .row:hover,
 .row:focus-within,
+.row:has([aria-expanded='true']),
 .card:hover,
 .card:focus-within,
+.card:has([aria-expanded='true']),
 .fresh {
   content-visibility: visible;
+}
+
+/*
+ * Back to `auto` only after the grown picture has shrunk, as its stacking waits (above), so the
+ * picture is not cut while it shrinks. A menu that is open keeps its result drawn in full.
+ */
+.row,
+.card {
+  transition:
+    z-index 0s linear var(--motion-hover-grow),
+    content-visibility 0s linear var(--motion-hover-grow);
+  transition-behavior: allow-discrete;
 }
