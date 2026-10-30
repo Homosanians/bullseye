@@ -142,7 +142,7 @@ export function PtzCalibrationPanel({ calibration }: { calibration: PtzCalibrati
     <aside
       ref={root}
       tabIndex={-1}
-      className={`${styles.ptzPanel} ${styles.ptzCalibrationPanel}`}
+      className={styles.ptzPanel}
       aria-labelledby={heading}
       data-testid="ptz-calibration"
     >

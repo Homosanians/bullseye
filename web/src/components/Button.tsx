@@ -16,6 +16,11 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   /** Share the row's width equally with the other block buttons (modal button row). */
   block?: boolean;
   /**
+   * An icon alone: a `--size-control` square around one `Icon`. It needs an `aria-label` and a
+   * `title` (its name and its tooltip, design-system/foundations.md › Icons).
+   */
+  icon?: boolean;
+  /**
    * The action just succeeded: the button shows a check and this past-tense word ("Saved") in
    * place of its label for a moment (`useConfirmation`), then its label again. It is the only
    * visible confirmation (design-system/patterns/feedback.md); say it aloud with a `Status`.
@@ -27,6 +32,7 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 export function Button({
   variant = 'secondary',
   block = false,
+  icon = false,
   type = 'button',
   className,
   confirmed = null,
@@ -40,6 +46,7 @@ export function Button({
         styles.button,
         styles[variant],
         block && styles.block,
+        icon && styles.icon,
         confirmed !== null && styles.confirmed,
         className,
       )}
