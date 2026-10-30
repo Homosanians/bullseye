@@ -251,3 +251,45 @@ test('a camera disconnect shows only on its camera', async () => {
     'Camera disconnected',
   );
 });
+
+test('an outage begun days before the view still covers it and is asked for with no start', async () => {
+  const asked: string[] = [];
+  const DAY = 24 * 60 * MINUTE;
+  const fetch: Fetch = (input) => {
+    asked.push(input);
+    return Promise.resolve(
+      json({
+        items: [
+          {
+            ...system('weekend', 'bullseye_offline', null, 'lost_power'),
+            start: new Date(NOW - 3 * DAY).toISOString(),
+            end: new Date(NOW - 5 * MINUTE).toISOString(),
+          },
+          {
+            ...system('long-ago', 'bullseye_offline', null, 'stopped'),
+            start: new Date(NOW - 4 * DAY).toISOString(),
+            end: new Date(NOW - 3.5 * DAY).toISOString(),
+          },
+        ],
+      }),
+    );
+  };
+  const sockets = fakeSockets();
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <ApiContext value={createApiClient({ fetch })}>
+      <LiveSocketContext value={sockets.create}>{children}</LiveSocketContext>
+    </ApiContext>
+  );
+  const grid = renderHook(() => useOfflineBands(null, NOW - 30 * MINUTE, NOW), { wrapper });
+  await waitFor(() => {
+    expect(grid.result.current).toHaveLength(1);
+  });
+  expect(grid.result.current[0]).toMatchObject({
+    id: 'weekend',
+    startMs: NOW - 3 * DAY,
+    endMs: NOW - 5 * MINUTE,
+  });
+  const listing = asked.find((url) => url.includes('bullseye_offline')) ?? '';
+  expect(listing).not.toMatch(/[?&]from=/);
+  expect(listing).toMatch(/[?&]to=/);
+});

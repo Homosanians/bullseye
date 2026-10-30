@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApi } from '../../api/context';
 import type { BoxEventModel } from '../../api/types';
 import { useEventStream } from '../logsData';
-import { EVENT_DELAY_MS, EVENT_LOOKBACK_MS, keepNewer } from './useEventMarks';
+import { EVENT_DELAY_MS, keepNewer } from './useEventMarks';
 
 /**
  * A stretch when Bullseye was down (`system`/`bullseye_offline`, on every camera's timeline and
@@ -127,14 +127,19 @@ interface Asked {
   toMs: number;
 }
 
+/** Whether an event lasts until `fromMs` or past it; one still open does. */
+const reaches = (event: BoxEventModel, fromMs: number) =>
+  event.end === null || !(Date.parse(event.end) < fromMs);
+
 const covers = (asked: Asked | null, deviceId: string | null, fromMs: number, toMs: number) =>
   asked !== null && asked.deviceId === deviceId && asked.fromMs <= fromMs && asked.toMs >= toMs;
 
 /**
  * The offline bands for the time the scale shows: Bullseye's outages, and with a camera that
  * camera's disconnects (`deviceId` null: the outages only, as on the grid). They are asked for as
- * the event marks are (once the view has rested, a span either side, from `EVENT_LOOKBACK_MS`
- * earlier), and the events socket brings new and ended ones. An open one runs to `toMs`.
+ * the event marks are (once the view has rested, a span either side), but with no start bound:
+ * the newest begun before the asked end, kept when they last into the asked span. The events
+ * socket brings new and ended ones. An open one runs to `toMs`.
  */
 export function useOfflineBands(
   deviceId: string | null,
@@ -166,11 +171,10 @@ export function useOfflineBands(
     const range: Asked = { deviceId, fromMs: from - span, toMs: to + span };
     asked.current = range;
     const mine = ++ticket.current;
-    const stretch = {
-      from: new Date(range.fromMs - EVENT_LOOKBACK_MS).toISOString(),
-      to: new Date(range.toMs).toISOString(),
-      limit: LIMIT,
-    };
+    // No lower bound: an outage can have begun long before the view (a weekend's power cut seen
+    // on Sunday). The newest ones begun before the view's end are asked for, and those that end
+    // before it are let go. Outages are rare, so a page of them reaches far back.
+    const stretch = { to: new Date(range.toMs).toISOString(), limit: LIMIT };
     void Promise.all([
       api.listEvents({ source: 'system', kind: 'bullseye_offline', ...stretch }),
       deviceId === null
@@ -188,7 +192,10 @@ export function useOfflineBands(
           if (last.deviceId !== deviceId) return last;
           const next = new Map<string, BoxEventModel>();
           for (const event of [...outages, ...disconnects]) {
-            if (isOutage(event) || isDisconnect(event, deviceId)) {
+            if (
+              (isOutage(event) || isDisconnect(event, deviceId)) &&
+              reaches(event, range.fromMs)
+            ) {
               next.set(event.id, keepNewer(last.events.get(event.id), event));
             }
           }
