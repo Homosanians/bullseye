@@ -96,9 +96,10 @@ test('scrolling along a long band keeps its words in view, once', async ({ page 
     expect(words.bottom).toBeLessThanOrEqual(box.y + box.height + 1);
     const home = bands.find((band) => words.top >= band.top - 1 && words.bottom <= band.bottom + 1);
     expect(home).toBeDefined();
-    // Centred along the band's part on screen (owner); on the scale's side (no pictures here) moved
-    // to the nearest gap between time labels, hiding none; and clear of the playhead's pill (12 px
-    // either side of its line) and the gap's chip (64 px its way), the least way.
+    // Centred along the band's part on screen (owner): one camera's standing scale always has its
+    // pictures, so the words lie on their side, centred. On the scale's side they
+    // are moved to the nearest gap between time labels, hiding none; and clear of the playhead's
+    // pill (12 px either side of its line) and the gap's chip (64 px its way), the least way.
     expect(times.length).toBeGreaterThan(0);
     const hidesNone = times.every(
       (time) => words.bottom <= time.top + 0.5 || words.top >= time.bottom - 0.5,
@@ -113,7 +114,6 @@ test('scrolling along a long band keeps its words in view, once', async ({ page 
       (edge) => Math.abs(words.bottom - edge) <= 2 || Math.abs(words.top - edge) <= 2,
     );
     expect(centred || besideThem || hidesNone).toBe(true);
-    expect(hidesNone).toBe(true);
   }
 });
 

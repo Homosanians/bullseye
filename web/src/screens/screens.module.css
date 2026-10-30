@@ -2245,8 +2245,90 @@ a.cardStorage:hover {
 
 .scrollerDate {
   color: var(--color-text-primary);
-  font-weight: var(--font-weight-bold);
+  font-weight: var(--font-weight-regular);
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/*
+ * The day shown, as the button that opens the calendar:
+ * the date in the regular weight and a small chevron after it.
+ */
+.scrollerDay {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  height: var(--size-chip);
+  padding: 0 var(--space-1);
+  margin-left: calc(-1 * var(--space-1));
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-primary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.scrollerDay:hover {
+  background: var(--color-surface-hover);
+}
+
+.scrollerDay > svg {
+  flex: none;
+  color: var(--color-text-secondary);
+}
+
+/* Timeline and Detections, under the zoom: the capsule tabs at the panel's full width (two classes, to beat the track's own width). */
+.scrollerTabs.scrollerTabs {
+  display: flex;
+  width: 100%;
+}
+
+.scrollerTabs.scrollerTabs > [role='tab'] {
+  flex: 1;
+}
+
+/* The Timeline tab: the LIVE row and the scale, which take the rest of the height. */
+.scrollerTimeline {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: 0;
+}
+
+.scrollerTimeline[hidden] {
+  display: none;
+}
+
+/* Without tabs the scale's row and the LIVE row are the panel's own children. */
+.scrollerContents {
+  display: contents;
+}
+
+.scrollerDetections {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/*
+ * One camera's standing panel on a wider screen, with its tabs: room above the date, and the zoom a thin track between the two magnifiers, with no
+ * span written after it (it is read out).
+ */
+.scroller[data-tabs] {
+  padding-top: calc(var(--space-3) - var(--border-width));
+}
+
+.scroller[data-tabs] .scrollerZoomLabel {
+  display: none;
+}
+
+.scroller[data-tabs] .scrollerZoomTrack {
+  height: calc(var(--size-slider-track) / 2);
 }
 
 /* Coverage that could not be loaded: told in words, never an empty track left to be read as no footage. */

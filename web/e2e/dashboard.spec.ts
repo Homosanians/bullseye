@@ -284,7 +284,9 @@ test('on the grid Tab goes as the screen reads: the cards, the time scroller, th
     order.push(
       await page.evaluate(() => {
         const element = document.activeElement as HTMLElement;
-        return element.getAttribute('aria-label') ?? element.innerText.trim();
+        const name = element.getAttribute('aria-label') ?? element.innerText.trim();
+        // The day button is named by the day shown: "Oct 31, 2026. Choose a day".
+        return name.replace(/^.+[.] Choose a day$/, 'Choose a day');
       }),
     );
   }
@@ -313,7 +315,9 @@ test('Tab goes as the screen reads: the thumbnails, the time scroller, then the 
     order.push(
       await page.evaluate(() => {
         const element = document.activeElement as HTMLElement;
-        return element.getAttribute('aria-label') ?? element.innerText.trim();
+        const name = element.getAttribute('aria-label') ?? element.innerText.trim();
+        // The day button is named by the day shown: "Oct 31, 2026. Choose a day".
+        return name.replace(/^.+[.] Choose a day$/, 'Choose a day');
       }),
     );
   }
@@ -323,11 +327,11 @@ test('Tab goes as the screen reads: the thumbnails, the time scroller, then the 
     // The zoom bar between minus and plus is a slider (ce85253e).
     'Zoom level',
     'Zoom in',
+    // The panel's tabs (one stop, the selected one), over the scale.
+    'Timeline',
     'LIVE',
     // The legend and filter of the camera's event marks, beside LIVE.
     'Event marks',
-    // The event pictures' switch, after the marks' legend.
-    'Show event pictures',
     'Time on the scale',
     // The picture is a stop of its own (it takes the zoom keys), before its caption.
     'Picture of Hall. Use plus and minus to zoom, arrows to move',
