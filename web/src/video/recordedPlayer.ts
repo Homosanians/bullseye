@@ -1009,7 +1009,20 @@ export class RecordedPlayer {
             audio: sound.audio,
             ...(byAfter && had ? { after: had.fragments } : {}),
           });
-    const stream = await this.open(run, url, byAfter ? 0 : (had?.bytes ?? 0));
+    let stream: ByteStream | 'gone';
+    try {
+      stream = await this.open(run, url, byAfter ? 0 : (had?.bytes ?? 0));
+    } catch (error) {
+      if (sound === undefined || !(error instanceof RecordingFetchError) || error.status !== 415) {
+        throw error;
+      }
+      // The picture is never lost over sound: a box that cannot give this file's sound in the run's
+      // format (one from before it served silence in its place) has the run play on muted, and
+      // this file asked again for its picture alone. The sound is said to be unavailable.
+      this.muted = true;
+      this.options.onAudioFailed?.('unsupported');
+      return 'read';
+    }
     current();
     if (stream !== 'gone') {
       const answered = typeof performance === 'undefined' ? Date.now() : performance.now();

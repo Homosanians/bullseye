@@ -148,7 +148,8 @@ public static class AudioEndpoints
     /// <item><c>tracks=all&amp;audio=&lt;codec&gt;@&lt;rate&gt;/&lt;channels&gt;</c>: the video with the audio in that one
     /// format, passed through or silent; no Range, <c>after=n</c> for the fragments after the n-th, and
     /// <c>Bullseye-Fragments</c> the running count. G.711 and G.726 asked for as <c>opus@&lt;rate&gt;/&lt;channels&gt;</c> are transcoded (Task 8), the rate being the
-    /// camera's; 415 for any other format that would need an encoder.</item>
+    /// camera's. A segment whose audio cannot be brought to the format (an older G.711 segment in an AAC run) gets a silent track in it,
+    /// as one without audio or with expired audio does, and <c>Bullseye-Audio: silent</c>; 415 only when no silence can be made in the format.</item>
     /// <item>400 for any other combination of the three.</item>
     /// </list>
     /// </summary>
@@ -313,6 +314,11 @@ public static class AudioEndpoints
         response.ContentType = "video/mp4";
         response.Headers.CacheControl = open ? "no-store" : MediaEndpoints.ClosedCacheControl;
         response.Headers[FragmentsHeader] = view.Fragments.ToString(CultureInfo.InvariantCulture);
+        if (view.Silent)
+        {
+            response.Headers[AudioHeader] = "silent";
+        }
+
         metrics?.Served(StatusCodes.Status200OK);
         CancellationToken aborted = context.RequestAborted;
         IAsyncEnumerator<ReadOnlyMemory<byte>> pieces = view.ReadAsync(aborted).GetAsyncEnumerator(aborted);
@@ -358,6 +364,12 @@ public static class AudioEndpoints
 
     /// <summary>The header of a both-tracks view that says how many of the file's fragments the client has with it: its next <c>after</c>.</summary>
     public const string FragmentsHeader = "Bullseye-Fragments";
+
+    /// <summary>
+    /// <c>silent</c> on a both-tracks view whose audio track is silence: the segment has no audio, it expired, or it cannot
+    /// be brought to the asked format (an older G.711 segment in an AAC run). For the debug window.
+    /// </summary>
+    public const string AudioHeader = "Bullseye-Audio";
 
     /// <summary>Unix milliseconds, to a thousandth at most as the video's <c>startMs</c> says them; none before 1970.</summary>
     internal static bool TryFrom(string text, out DateTimeOffset from)

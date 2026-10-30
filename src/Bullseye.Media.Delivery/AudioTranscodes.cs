@@ -262,11 +262,17 @@ public sealed partial class AudioTranscodes : IDisposable
             }
         }
 
-        public void Stop(string reason)
+        public void Stop(string reason) => Stop(reason, onlyIfIdle: false);
+
+        /// <summary>
+        /// Ends the transcode. With <paramref name="onlyIfIdle"/>, only while no lease holds it: the count is checked and the
+        /// transcode ended under one lock, so a lease taken just before the stop keeps it running, and one taken after finds it ended.
+        /// </summary>
+        private void Stop(string reason, bool onlyIfIdle)
         {
             lock (_gate)
             {
-                if (_ended)
+                if (_ended || (onlyIfIdle && _leases > 0))
                 {
                     return;
                 }
@@ -288,18 +294,7 @@ public sealed partial class AudioTranscodes : IDisposable
             }
         }
 
-        private void StopIfIdle()
-        {
-            lock (_gate)
-            {
-                if (_leases > 0)
-                {
-                    return;
-                }
-            }
-
-            Stop($"no listener for {StopAfterLastListener.TotalSeconds:0} s");
-        }
+        private void StopIfIdle() => Stop($"no listener for {StopAfterLastListener.TotalSeconds:0} s", onlyIfIdle: true);
 
         private async Task RunAsync()
         {

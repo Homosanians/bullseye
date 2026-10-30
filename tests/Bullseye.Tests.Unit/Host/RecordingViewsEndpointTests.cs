@@ -309,14 +309,12 @@ public sealed class RecordingViewsEndpointTests : IAsyncLifetime, IAsyncDisposab
         Assert.Equal(HttpStatusCode.OK, silent.StatusCode);
         Assert.Equal("OPUS", AudioFragmentReader.Read(new MemoryStream(await silent.Content.ReadAsByteArrayAsync()), new MediaTime(0)).Format.Codec);
 
-        // Still no encoder of AAC: 415.
-        using HttpResponseMessage aac = await GetAsync(startMs, "?tracks=all&audio=aac@8000/1");
+        Assert.False(opus.Headers.Contains(AudioEndpoints.AudioHeader));
+        Assert.Equal("silent", silent.Headers.GetValues(AudioEndpoints.AudioHeader).Single());
+
         using HttpResponseMessage pass = await GetAsync(startMs, "?tracks=all&audio=pass");
         using HttpResponseMessage own = await GetAsync(startMs, "?tracks=all&audio=PCMA@8000/1");
         using HttpResponseMessage rest = await GetAsync(startMs, "?tracks=all&audio=pcma@8000/1&after=0");
-
-        Assert.Equal(HttpStatusCode.UnsupportedMediaType, aac.StatusCode);
-        Assert.Equal("application/problem+json", aac.Content.Headers.ContentType!.MediaType);
 
         // iPhone Safari plays G.711 through ManagedMediaSource: the browser says pass, and is given the file.
         Assert.Equal(HttpStatusCode.OK, pass.StatusCode);
@@ -325,6 +323,30 @@ public sealed class RecordingViewsEndpointTests : IAsyncLifetime, IAsyncDisposab
 
         // after=0: the client has the init already, and is given every fragment without it.
         Assert.Equal(file[SegmentViews.ReadInit(new MemoryStream(file))!.Length..], await rest.Content.ReadAsByteArrayAsync());
+    }
+
+    [Fact]
+    public async Task An_older_pcma_segment_in_an_aac_run_is_served_with_silence_not_415()
+    {
+        // The picture is never lost over sound: AAC is not encoded here, so the segment's G.711 is left out and the run's
+        // AAC track is silent over it, as for a segment without audio.
+        byte[] file = SegmentViewsTests.Record(audio: true, format: AudioRun.Pcma).Bytes;
+        long startMs = Stored(file);
+
+        using HttpResponseMessage aac = await GetAsync(startMs, "?tracks=all&audio=aac@16000/1");
+        using HttpResponseMessage flac = await GetAsync(startMs, "?tracks=all&audio=flac@16000/1");
+        byte[] served = await aac.Content.ReadAsByteArrayAsync();
+
+        Assert.Equal(HttpStatusCode.OK, aac.StatusCode);
+        Assert.Equal("silent", aac.Headers.GetValues(AudioEndpoints.AudioHeader).Single());
+        Assert.Equal(Fragments(file).ToString(System.Globalization.CultureInfo.InvariantCulture), aac.Headers.GetValues(AudioEndpoints.FragmentsHeader).Single());
+        AudioFormat format = AudioFragmentReader.Read(new MemoryStream(served), new MediaTime(0)).Format;
+        Assert.Equal(("AAC", 16000), (format.Codec, format.SampleRate));
+        Assert.Equal((await SegmentViewsTests.BothAsync(file, new AudioFormat("AAC", 16000, 1, ReadOnlyMemory<byte>.Empty), expired: true)).Bytes, served);
+
+        // No silent frame of FLAC is known: nothing at all can be made in it.
+        Assert.Equal(HttpStatusCode.UnsupportedMediaType, flac.StatusCode);
+        Assert.Equal("application/problem+json", flac.Content.Headers.ContentType!.MediaType);
     }
 
     [Fact]

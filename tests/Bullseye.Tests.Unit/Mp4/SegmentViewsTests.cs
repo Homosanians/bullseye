@@ -255,7 +255,7 @@ public sealed class SegmentViewsTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void A_format_that_needs_an_encoder_is_refused_before_any_byte()
+    public async Task Audio_that_cannot_be_brought_to_the_format_is_silence_and_a_format_without_silence_is_refused()
     {
         Recorded pcma = Record(audio: true, format: AudioRun.Pcma);
         Recorded plain = Record(audio: false);
@@ -263,7 +263,9 @@ public sealed class SegmentViewsTests(ITestOutputHelper output)
         using var silent = new MemoryStream(plain.Bytes);
         var flac = new AudioFormat("FLAC", 16000, 1, ReadOnlyMemory<byte>.Empty);
 
-        Assert.Throws<NotSupportedException>(() => SegmentViews.BothTracks(muxed, Aac16, source => PassOnly(Aac16, source), null, audioExpired: false));
+        BothTracksView view = SegmentViews.BothTracks(muxed, Aac16, source => PassOnly(Aac16, source), null, audioExpired: false);
+        Assert.True(view.Silent);
+        Assert.Equal((await BothAsync(pcma.Bytes, Aac16, expired: true)).Bytes, (await BothAsync(pcma.Bytes, Aac16)).Bytes);
         Assert.Throws<NotSupportedException>(() => SegmentViews.BothTracks(silent, flac, source => PassOnly(flac, source), null, audioExpired: false));
     }
 

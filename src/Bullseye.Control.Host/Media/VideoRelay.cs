@@ -100,6 +100,9 @@ public static class VideoRelay
     /// <summary>The header of a both-tracks recording view (D19): the running count of the file's fragments the browser has, its next <c>after</c>.</summary>
     public const string FragmentsHeader = "Bullseye-Fragments";
 
+    /// <summary>The header of a both-tracks recording view whose audio is silence (<c>silent</c>), relayed as it comes.</summary>
+    public const string AudioHeader = "Bullseye-Audio";
+
     /// <summary>As the other overload, and shows <paramref name="described"/> the stream's description as it passes.</summary>
     /// <param name="described">
     /// Shown the media core's first message, when it is text that fits in one read: a live
@@ -170,6 +173,11 @@ public static class VideoRelay
         if (upstream.Headers.NonValidated.TryGetValues(FragmentsHeader, out HeaderStringValues fragments))
         {
             response.Headers[FragmentsHeader] = fragments.ToString();
+        }
+
+        if (upstream.Headers.NonValidated.TryGetValues(AudioHeader, out HeaderStringValues audio))
+        {
+            response.Headers[AudioHeader] = audio.ToString();
         }
 
         // The media core says no-store while the segment grows and private, max-age once it is closed.
