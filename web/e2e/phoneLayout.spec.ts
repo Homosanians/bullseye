@@ -970,6 +970,58 @@ for (const size of SIZES) {
       // Full screen is on the row of controls, never in the tray.
       await expect(controls.getByRole('button', { name: 'Full screen' })).toBeVisible();
     });
+
+    test('the help and the stats opened from "⋯" stay inside the screen, and a tap in the help keeps both open', async ({
+      page,
+    }) => {
+      // The owner (2026-10-30): the help ran off the screen's left edge, its text cut.
+      const at = Date.now() - 2 * 3_600_000;
+      await page.goto(`./#/live/gate?at=${String(at)}`);
+      const controls = page.getByRole('toolbar', { name: 'Controls of Gate' });
+      const more = controls.getByRole('button', { name: 'More controls' });
+      await more.tap();
+      const help = controls.getByRole('button', { name: 'Keyboard shortcuts' }).first();
+      await help.tap();
+      const panel = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+      await expect(panel).toBeVisible();
+      const inside = (
+        what: string,
+        found: { x: number; y: number; width: number; height: number } | null,
+        margin = 8,
+      ) => {
+        if (!found) throw new Error(`no box for ${what}`);
+        expect(found.x, `${what}: left edge`).toBeGreaterThanOrEqual(margin);
+        expect(found.x + found.width, `${what}: right edge`).toBeLessThanOrEqual(
+          size.width - margin,
+        );
+        expect(found.y, `${what}: top edge`).toBeGreaterThanOrEqual(0);
+        expect(found.y + found.height, `${what}: bottom edge`).toBeLessThanOrEqual(size.height);
+      };
+      inside('the help', await panel.boundingBox());
+      // Not squeezed to a sliver: on a phone it takes most of the screen's width.
+      expect((await panel.boundingBox())?.width ?? 0).toBeGreaterThan(size.width / 2);
+      // Its longest line wraps inside it, nothing cut.
+      expect(await panel.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
+        true,
+      );
+      await expectNoSidewaysScroll(page, 'one camera, the help open');
+
+      // A tap in the help is inside it and inside the tray: both stay open.
+      await panel.getByRole('heading', { name: 'Keyboard shortcuts' }).tap();
+      await expect(help).toHaveAttribute('aria-expanded', 'true');
+      await expect(more).toHaveAttribute('aria-expanded', 'true');
+      if (SHOTS) {
+        await page.screenshot({ path: `${SHOTS}/one-camera-help-${String(size.width)}.png` });
+      }
+
+      // The stats (Debug): the help shuts on the tap elsewhere. On a phone the stats are a
+      // bottom sheet, edge to edge and inside the screen.
+      await controls.getByRole('button', { name: 'Debug' }).tap();
+      await expect(panel).toHaveCount(0);
+      const stats = page.getByRole('dialog', { name: 'Debug' });
+      await expect(stats).toBeVisible();
+      inside('the stats', await stats.boundingBox(), 0);
+    });
   });
 }
 
