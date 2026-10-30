@@ -38,7 +38,7 @@ async function captionOf(page: Page, id: string) {
  * The grid with its timeline on a phone held upright:
  * the cameras on top as a block of two columns, at most 40% of the height under the header and
  * scrolling inside itself, then the one-camera view's standing scale down to the bottom bar: LIVE
- * and the zoom at its top right, the event pictures right of the bar, the date chip at the foot.
+ * and the zoom at its top right, the event pictures right of the bar, the date chip in the top bar.
  */
 async function expectStandingGrid(
   page: Page,
@@ -97,16 +97,18 @@ async function expectStandingGrid(
   expect(scaleBox.height).toBeGreaterThan(scaleBox.width);
   expect(Math.round(time.width)).toBe(size.width);
 
-  // LIVE and the zoom at the top right; the date chip at the bottom left.
+  // LIVE and the zoom at the top right; the date chip in the top bar, at its left (2026-10-30).
   const live = await scroller.getByText('LIVE', { exact: true }).boundingBox();
   const zoom = await scroller.getByRole('button', { name: 'Zoom', exact: true }).boundingBox();
-  const date = await scroller.getByRole('button', { name: /Choose a day$/ }).boundingBox();
+  await expect(scroller.getByRole('button', { name: /Choose a day$/ })).toHaveCount(0);
+  const date = await page.getByRole('button', { name: /Choose a day$/ }).boundingBox();
   if (!live || !zoom || !date) throw new Error('no chrome');
   expect(live.x + live.width).toBeGreaterThan(size.width * 0.75);
   expect(zoom.x + zoom.width).toBeGreaterThan(size.width * 0.75);
   expect(live.y).toBeLessThan(scaleBox.y + scaleBox.height / 3);
   expect(date.x).toBeLessThan(size.width / 3);
-  expect(date.y).toBeGreaterThan(scaleBox.y + scaleBox.height / 2);
+  expect(date.y).toBeGreaterThanOrEqual(header.y - 1);
+  expect(date.y + date.height).toBeLessThanOrEqual(header.y + header.height + 1);
 
   // The Alerts as pictures right of the bar.
   if (pictures) {
@@ -128,7 +130,7 @@ for (const size of SIZES) {
       await page.setViewportSize(size);
     });
 
-    test('one camera in Playback is the picture, the name row, one row of controls and the standing scroller, with no strip', async ({
+    test('one camera in Playback is the picture, one row of controls and the standing scroller, with no strip', async ({
       page,
     }) => {
       const at = Date.now() - 2 * 3_600_000;
@@ -146,34 +148,34 @@ for (const size of SIZES) {
 
       const figure = await box(page, 'figure[data-device="gate"]');
       const picture = await box(page, 'figure[data-device="gate"] [role="group"][aria-label]');
-      const name = await page.getByRole('heading', { level: 2, name: 'Gate' }).boundingBox();
+      // No name row: the name is read out only, and it has the focus.
+      const name = page.getByRole('heading', { level: 2, name: 'Gate' });
+      await expect(name).toBeFocused();
+      expect((await name.boundingBox())?.width ?? 0).toBeLessThanOrEqual(1);
       const controls = page.getByRole('toolbar', { name: 'Controls of Gate' });
       const more = controls.getByRole('button', { name: 'More controls' });
       const actions = await more.boundingBox();
       const row = await controls.getByRole('button', { name: /^Back / }).boundingBox();
       const time = await box(page, 'section[aria-label="Time"]');
       const nav = await page.getByRole('navigation', { name: 'Main' }).boundingBox();
-      if (!name || !actions || !row || !nav) throw new Error('no boxes');
+      if (!actions || !row || !nav) throw new Error('no boxes');
 
-      // Top to bottom: the picture at the full width, the name row (the name and "⋯" on one
-      // line), the row of controls, then the scroller down to the bottom bar.
+      // Top to bottom: the picture at the full width, the one row of controls with "⋯" at its
+      // end, then the scroller down to the bottom bar.
       expect(figure.width).toBe(size.width);
       expect(Math.round(picture.width)).toBe(size.width);
-      expect(name.y).toBeGreaterThanOrEqual(picture.y + picture.height - 1);
-      expect(Math.abs(name.y + name.height / 2 - (actions.y + actions.height / 2))).toBeLessThan(4);
-      expect(row.y).toBeGreaterThanOrEqual(actions.y + actions.height - 1);
+      expect(row.y).toBeGreaterThanOrEqual(picture.y + picture.height - 1);
+      expect(Math.abs(row.y + row.height / 2 - (actions.y + actions.height / 2))).toBeLessThan(4);
       expect(time.y).toBeGreaterThanOrEqual(row.y + row.height - 1);
       expect(time.y + time.height).toBeLessThanOrEqual(nav.y);
       expect(time.height).toBeGreaterThan(200);
 
-      // One row: back, play, forward and full screen, all on one line, none wrapped.
+      // One row: back, play, forward, the speed, the speaker, full screen and "⋯", none wrapped.
       const order = await controls.evaluate((toolbar) =>
         [...toolbar.children]
           .filter(
             (child) =>
-              (child as HTMLElement).offsetParent !== null &&
-              !child.className.includes('stageActions') &&
-              !child.className.includes('sr-only'),
+              (child as HTMLElement).offsetParent !== null && !child.className.includes('sr-only'),
           )
           .map((child) => {
             const rect = child.getBoundingClientRect();
@@ -194,8 +196,11 @@ for (const size of SIZES) {
       expect(order[3]?.name).toBe('Playback speed, 1×');
       // Gate keeps sound: the speaker stands before full screen (Task 13), a 44 px target.
       expect(order[4]?.name).toBe('Turn sound on');
-      expect(order).toHaveLength(6);
-      expect(order.at(-1)?.name).toBe('Full screen');
+      expect(order).toHaveLength(7);
+      expect(order.at(-2)?.name).toBe('Full screen');
+      expect(order.at(-1)?.name).toBe('More controls');
+      // The picture's zoom button is not shown: a pinch zooms.
+      await expect(controls.getByRole('button', { name: 'Zoom', exact: true })).toBeHidden();
       const speakerBox = await controls
         .getByRole('button', { name: 'Turn sound on' })
         .boundingBox();
@@ -215,17 +220,21 @@ for (const size of SIZES) {
       await page.mouse.click(size.width / 2, time.y + time.height / 2);
       await expect(controls.getByRole('radio', { name: /High quality/ })).toBeHidden();
 
-      // The scroller: the date chip and a round Live button at its foot, under the scale.
+      // The date chip is in the top bar, over the picture; the scale runs to
+      // the scroller's foot, the round Live button over its bottom right.
       const scroller = page.getByRole('region', { name: 'Time' });
-      const date = scroller.getByRole('button', { name: /Choose a day$/ });
+      await expect(scroller.getByRole('button', { name: /Choose a day$/ })).toHaveCount(0);
+      const date = page.locator('header').getByRole('button', { name: /Choose a day$/ });
       const live = scroller.getByRole('button', { name: 'Back to live' });
       const dateBox = await date.boundingBox();
       const liveBox = await live.boundingBox();
       const scaleBox = await scale.boundingBox();
       if (!dateBox || !liveBox || !scaleBox) throw new Error('no boxes');
       expect(dateBox.x).toBeLessThan(size.width / 2);
+      expect(dateBox.y + dateBox.height).toBeLessThanOrEqual(picture.y + 1);
       expect(liveBox.x).toBeGreaterThan(size.width / 2);
-      expect(dateBox.y).toBeGreaterThanOrEqual(scaleBox.y + scaleBox.height - 1);
+      expect(time.y + time.height - (scaleBox.y + scaleBox.height)).toBeLessThan(24);
+      expect(liveBox.y + liveBox.height).toBeLessThanOrEqual(time.y + time.height + 1);
       // The labels and the track keep to the left: the pictures have the rest.
       expect(scaleBox.x + scaleBox.width).toBeLessThan(size.width / 2);
 
@@ -264,7 +273,6 @@ for (const size of SIZES) {
             .filter(
               (child) =>
                 (child as HTMLElement).offsetParent !== null &&
-                !child.className.includes('stageActions') &&
                 !child.className.includes('sr-only'),
             )
             .map((child) => child.getBoundingClientRect())
@@ -319,10 +327,15 @@ for (const size of SIZES) {
       await expectNoSidewaysScroll(page, 'one camera, the speed menu');
     });
 
-    test('live, the one row has "Hold to talk" before the speaker, a 44 px target, and never wraps', async ({
+    test('live, the one row has "Hold to talk" before the speaker and "⋯" last, eight 44 px targets that never wrap', async ({
       page,
     }) => {
-      // Gate takes the voice (its ONVIF backchannel) and the mocked user is an administrator.
+      // Gate takes the voice (its ONVIF backchannel) and the mocked user is an administrator. The
+      // widest steps either way, so the row is at its widest.
+      await page.addInitScript(() => {
+        window.localStorage.setItem('bullseye.playback.step.back', '10m');
+        window.localStorage.setItem('bullseye.playback.step.forward', '10m');
+      });
       await page.goto('./#/live/gate');
       const controls = page.getByRole('toolbar', { name: 'Controls of Gate' });
       const talk = controls.getByRole('button', { name: 'Hold to talk' });
@@ -332,15 +345,14 @@ for (const size of SIZES) {
         [...toolbar.children]
           .filter(
             (child) =>
-              (child as HTMLElement).offsetParent !== null &&
-              !child.className.includes('stageActions') &&
-              !child.className.includes('sr-only'),
+              (child as HTMLElement).offsetParent !== null && !child.className.includes('sr-only'),
           )
           .map((child) => {
             const rect = child.getBoundingClientRect();
             return {
               middle: Math.round(rect.top + rect.height / 2),
               right: rect.right,
+              width: rect.width,
               name:
                 child.getAttribute('aria-label') ??
                 child.querySelector('button')?.getAttribute('aria-label') ??
@@ -357,8 +369,12 @@ for (const size of SIZES) {
         'Hold to talk',
         'Turn sound on',
         'Full screen',
+        'More controls',
       ]);
-      for (const each of order) expect(each.right).toBeLessThanOrEqual(size.width);
+      for (const each of order) {
+        expect(each.right).toBeLessThanOrEqual(size.width);
+        expect(each.width).toBeGreaterThanOrEqual(44);
+      }
       const talkBox = await talk.boundingBox();
       expect(talkBox?.width).toBeGreaterThanOrEqual(44);
       expect(talkBox?.height).toBeGreaterThanOrEqual(44);
@@ -384,7 +400,7 @@ for (const size of SIZES) {
       await expect(more).toHaveAttribute('aria-expanded', 'true');
     });
 
-    test('no label lies over the picture; live and not yet live, the name row says the state in words', async ({
+    test('no name is shown; live and not yet live, a small label at the picture’s top left says the state in words', async ({
       page,
     }) => {
       // The mocked gate describes its stream and sends no picture: live, it stays "Connecting…",
@@ -395,53 +411,37 @@ for (const size of SIZES) {
       const caption = figure.locator('figcaption');
       await expect(caption).toHaveAttribute('data-words', '');
       // A browser with no H.265 (the CI's Chromium on Linux) says "Cannot play" for the gate's
-      // stream instead: also a state in words on the name row, laid out the same.
+      // stream instead: also a state in words, laid out the same.
       const words = caption.getByText(/^(Connecting…|Cannot play)$/);
       await expect(words).toBeVisible();
       const name = page.getByRole('heading', { level: 2, name: 'Gate' });
-      const nameBox = await name.boundingBox();
-      // The heading has the focus (for a screen reader) but no ring: it is not a control.
+      // The heading has the focus (for a screen reader) but no ring: it is not a control. It is
+      // read out, not shown.
       await expect(name).toBeFocused();
       expect(await name.evaluate((node) => getComputedStyle(node).outlineStyle)).toBe('none');
+      expect((await name.boundingBox())?.width ?? 0).toBeLessThanOrEqual(1);
       const wordsBox = await words.boundingBox();
       const captionBox = await caption.boundingBox();
-      if (!nameBox || !wordsBox || !captionBox) throw new Error('no boxes');
-      // The whole caption is the name row under the picture: nothing of it over the picture.
-      expect(captionBox.y).toBeGreaterThanOrEqual(picture.y + picture.height - 1);
-      // On the name's line, after it, clear of the actions at the right end.
-      expect(
-        Math.abs(wordsBox.y + wordsBox.height / 2 - (nameBox.y + nameBox.height / 2)),
-      ).toBeLessThan(4);
-      expect(wordsBox.x).toBeGreaterThan(nameBox.x + nameBox.width - 1);
-      const more = await page
-        .getByRole('toolbar', { name: 'Controls of Gate' })
-        .getByRole('button', { name: 'More controls' })
-        .boundingBox();
-      if (!more) throw new Error('no box');
-      expect(wordsBox.x + wordsBox.width).toBeLessThanOrEqual(more.x);
+      if (!wordsBox || !captionBox) throw new Error('no boxes');
+      // In the picture's top left corner, in its top half, inside the screen.
+      expect(captionBox.x).toBeGreaterThanOrEqual(picture.x);
+      expect(captionBox.y).toBeGreaterThanOrEqual(picture.y);
+      expect(captionBox.y + captionBox.height).toBeLessThanOrEqual(picture.y + picture.height / 2);
+      expect(captionBox.x + captionBox.width).toBeLessThanOrEqual(size.width);
+      expect(wordsBox.width).toBeGreaterThan(10);
       await expectNoSidewaysScroll(page, 'one camera, live, connecting');
       if (SHOTS && size.width === 390) {
         await page.screenshot({ path: `${SHOTS}/live-${String(size.width)}.png` });
       }
 
-      // Playback: the dot and the name only; the timeline has the time.
+      // Playback: nothing over the picture; the timeline has the time.
       await page.goto(`./#/live/gate?at=${String(Date.now() - 2 * 3_600_000)}`);
       await expect(page.getByRole('slider', { name: 'Time on the scale' })).toHaveAttribute(
         'aria-valuetext',
         /^Playback, /,
       );
       await expect(caption).not.toHaveAttribute('data-words');
-      const shown = await caption.evaluate((node) =>
-        [...node.querySelectorAll('span')]
-          .filter((span) => span.children.length === 0 && span.textContent.trim())
-          .filter((span) => span.getBoundingClientRect().width > 1)
-          .map((span) => span.textContent.trim()),
-      );
-      expect(shown.filter((text) => text !== 'Gate')).toEqual([]);
-      const captionPlayback = await caption.boundingBox();
-      const pictureNow = await box(page, 'figure[data-device="gate"] [role="group"][aria-label]');
-      if (!captionPlayback) throw new Error('no box');
-      expect(captionPlayback.y).toBeGreaterThanOrEqual(pictureNow.y + pictureNow.height - 1);
+      expect((await caption.boundingBox())?.width ?? 0).toBeLessThanOrEqual(1);
     });
 
     test('the coverage bar stands beside the time labels and several pictures show right of it, never overlapping', async ({
@@ -922,24 +922,27 @@ for (const size of SIZES) {
       await expectNoSidewaysScroll(page, 'another camera from the strip');
     });
 
-    test('a PTZ camera keeps the PTZ button on the name row, and its Presets in the tray', async ({
+    test('a PTZ camera has its PTZ button and its Presets in the tray, the row still one row', async ({
       page,
     }) => {
       await page.goto('./#/live/yard');
       const controls = page.getByRole('toolbar', { name: 'Controls of Yard' });
       const ptz = controls.getByRole('button', { name: 'PTZ', exact: true });
       const more = controls.getByRole('button', { name: 'More controls' });
+      // Not on the row: a ninth target would not fit at 360 px (one row).
+      await expect(ptz).toBeHidden();
+      await more.tap();
       await ptz.tap();
       await expect(page.getByTestId('ptz-overlay')).toBeVisible();
-      // PTZ, zoom and "⋯" on the name row, on one line.
-      const named = await Promise.all(
-        [ptz, controls.getByRole('button', { name: 'Zoom', exact: true }), more].map((each) =>
-          each.boundingBox(),
-        ),
-      );
-      const middles = named.map((each) => Math.round((each?.y ?? 0) + (each?.height ?? 0) / 2));
-      expect(new Set(middles).size).toBe(1);
+      await expect(controls.getByRole('button', { name: 'Presets', exact: true })).toBeVisible();
+      await more.tap();
       await expect(controls.getByRole('button', { name: 'Presets', exact: true })).toBeHidden();
+      // "⋯" stays on the row's line, at its end.
+      const row = await controls.getByRole('button', { name: /^Back / }).boundingBox();
+      const moreBox = await more.boundingBox();
+      if (!row || !moreBox) throw new Error('no boxes');
+      expect(Math.abs(row.y + row.height / 2 - (moreBox.y + moreBox.height / 2))).toBeLessThan(4);
+      expect(moreBox.x + moreBox.width).toBeLessThanOrEqual(size.width);
       await expectNoSidewaysScroll(page, 'PTZ shown, tray shut');
       await more.tap();
       await expect(controls.getByRole('button', { name: 'Presets', exact: true })).toBeVisible();
@@ -1019,7 +1022,7 @@ test('on the standing scale a finger pans, a flick carries on and two fingers zo
   const area = await scale.boundingBox();
   if (!area) throw new Error('no scale');
   const x = area.x + area.width * 0.15;
-  // Low on the scale, with room above for the finger's way up (the scale is shorter under the name row).
+  // Low on the scale, with room above for the finger's way up.
   const start = area.y + area.height - 20;
   const fingers = await fingersOn(page);
   const before = await windowOf(page);
@@ -1067,4 +1070,30 @@ test('on the standing scale a finger pans, a flick carries on and two fingers zo
   // Nothing was picked.
   await expect(scale).toHaveAttribute('aria-valuetext', /^Live, /);
   await expect(page).toHaveURL(/#\/live\/gate$/);
+});
+
+test('one camera on a phone held upright has no zoom button: two fingers on the picture zoom it', async ({
+  page,
+}) => {
+  await page.goto(`./#/live/gate?at=${String(Date.now() - 2 * 3_600_000)}`);
+  const region = page.locator('figure[data-device="gate"] [data-zoomable]');
+  await expect(region).toBeVisible();
+  await expect(
+    page
+      .getByRole('toolbar', { name: 'Controls of Gate' })
+      .getByRole('button', { name: 'Zoom', exact: true }),
+  ).toBeHidden();
+  const area = await region.boundingBox();
+  if (!area) throw new Error('no picture');
+  const cx = area.x + area.width / 2;
+  const cy = area.y + area.height / 2;
+  const apart = (spread: number) => [
+    { x: cx - spread, y: cy },
+    { x: cx + spread, y: cy },
+  ];
+  const fingers = await fingersOn(page);
+  await fingers.send('touchStart', apart(15));
+  for (const spread of [25, 35, 45, 55]) await fingers.send('touchMove', apart(spread));
+  await fingers.send('touchEnd', []);
+  await expect(region).toHaveAttribute('data-zoomed', '');
 });

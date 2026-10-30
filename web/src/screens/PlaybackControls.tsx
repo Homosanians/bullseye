@@ -419,9 +419,10 @@ export function PlaybackControls({
     </span>
   );
   /**
-   * One camera on a phone held upright: its actions on the name row under the
-   * picture (zoom and "⋯", with clip, case, stats, help and LQ/HQ in its tray), and one row of
-   * controls: back a step, play/pause, forward a step, the speed and full screen, never in "⋯".
+   * One camera on a phone held upright: one row of controls under the picture,
+   * with no name row: back a step, play/pause, forward a step, the speed, full screen (never in
+   * "⋯"), then "⋯" with clip, case, stats, help and LQ/HQ in its tray. The zoom button is not shown
+   * (a pinch zooms) but stays mounted, so that the level is still said.
    */
   const phoneStage = compact && caseCamera !== undefined;
 
@@ -454,15 +455,7 @@ export function PlaybackControls({
             aria-label={`Controls of ${name}`}
             data-overlay=""
           >
-            <div className={styles.stageActions}>
-              {zoomControl}
-              <StageOverflow menuSlot>
-                {caseButtons}
-                {zoom !== undefined && <StatsButton mode="playback" />}
-                <ShortcutsHelp mode="playback" />
-                {qualityControl}
-              </StageOverflow>
-            </div>
+            {zoomControl && <span hidden>{zoomControl}</span>}
             <span className="sr-only">{time}</span>
             {stepButton('back')}
             {phonePlayButton}
@@ -470,6 +463,12 @@ export function PlaybackControls({
             {phoneSpeedButton}
             {speaker}
             {fullButton}
+            <StageOverflow menuSlot>
+              {caseButtons}
+              {zoom !== undefined && <StatsButton mode="playback" />}
+              <ShortcutsHelp mode="playback" />
+              {qualityControl}
+            </StageOverflow>
           </div>
         </>
       ) : (

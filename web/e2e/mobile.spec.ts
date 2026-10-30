@@ -6,6 +6,7 @@ import {
   expectNoSidewaysScroll,
   expectScreenFits,
   openMoreControls,
+  pressPtz,
 } from './layout';
 import { expectBoxKept, expectBoxesKept, fontsReady, settledBox, settledBoxes } from './boxes';
 
@@ -351,9 +352,14 @@ for (const size of [
         chipBox.y >= pill.y + pill.height - 1;
       expect(apart, JSON.stringify({ chipBox, pill })).toBe(true);
     }
-    // The round button is at the scroller's foot (bottom right), off the scale.
+    // The round button lies over the scale's bottom right (the scale runs to
+    // the foot), in the free column, under the chip and clear of it.
     const slot = await scroller.getByRole('button', { name: 'Back to live' }).boundingBox();
-    expect(slot && slot.y >= before.y + before.height - 1).toBe(true);
+    if (!slot) throw new Error('no box');
+    expect(slot.y + slot.height).toBeLessThanOrEqual(before.y + before.height + 1);
+    expect(slot.y + slot.height).toBeGreaterThan(before.y + before.height - 2 * 44);
+    expect(slot.x).toBeGreaterThan(track.x + track.width);
+    expect(slot.y).toBeGreaterThanOrEqual(chipBox.y + chipBox.height - 1);
 
     await chip.tap();
     await expect(scroller.getByTestId('gap-chip')).toHaveCount(0);
@@ -779,7 +785,7 @@ test('PTZ on a phone: a 96 px pad (the stage is short), the presets in a sheet, 
   page,
 }) => {
   await page.goto('./#/live/yard');
-  await page.getByRole('button', { name: 'PTZ', exact: true }).tap();
+  await pressPtz(page.getByRole('toolbar', { name: 'Controls of Yard' }));
   const pad = page.getByRole('application', { name: 'PTZ pad' });
   await expect(pad).toBeVisible();
   const box = await pad.boundingBox();
@@ -818,15 +824,18 @@ for (const [name, width, height, text] of [
     await page.setViewportSize({ width, height });
     await page.goto('./#/live/yard');
     if (text) await page.evaluate((size) => (document.documentElement.style.fontSize = size), text);
-    await page.getByRole('button', { name: 'PTZ', exact: true }).tap();
+    await pressPtz(page.getByRole('toolbar', { name: 'Controls of Yard' }));
     const overlay = page.getByTestId('ptz-overlay');
     await expect(overlay).toBeVisible();
     const heading = await page.getByRole('heading', { level: 2, name: 'Yard' }).boundingBox();
     const box = await overlay.boundingBox();
     if (!heading || !box) throw new Error('no boxes');
-    // Under the name on the picture, or (an upright phone) over the name row under the picture.
-    const apart = box.y >= heading.y + heading.height || box.y + box.height <= heading.y + 1;
-    expect(apart, JSON.stringify({ box, heading })).toBe(true);
+    // Under the name on the picture. An upright phone shows no name: the
+    // heading is read out only, a 1 px box, and there is nothing to cover.
+    if (heading.width > 1) {
+      const apart = box.y >= heading.y + heading.height || box.y + box.height <= heading.y + 1;
+      expect(apart, JSON.stringify({ box, heading })).toBe(true);
+    }
     await expectNoSidewaysScroll(page, `PTZ overlay, ${name}`);
   });
 }

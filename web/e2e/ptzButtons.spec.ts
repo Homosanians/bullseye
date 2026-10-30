@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { pressPtz } from './layout';
 
 /*
  * The PTZ button pad in a real browser on the mocked box (Task 89), on the desktop and, with a touch screen, on a phone:
@@ -18,7 +19,7 @@ async function showButtons(page: Page) {
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByText('Settings saved')).toBeVisible();
   await page.goto('./#/live/yard');
-  await page.getByRole('button', { name: 'PTZ', exact: true }).click();
+  await pressPtz(page.getByRole('toolbar', { name: 'Controls of Yard' }));
   await expect(page.getByRole('group', { name: 'PTZ buttons' })).toBeVisible();
 }
 

@@ -143,3 +143,16 @@ export async function openMoreControls(toolbar: Locator): Promise<void> {
   if (!(await more.isVisible())) return;
   if ((await more.getAttribute('aria-expanded')) !== 'true') await more.click();
 }
+
+/**
+ * Presses the bar's PTZ button. On a phone held upright it is in the tray of "⋯" (owner,
+ * 2026-10-30: one row of controls): the tray is opened for it, then shut again.
+ */
+export async function pressPtz(toolbar: Locator): Promise<void> {
+  await openMoreControls(toolbar);
+  await toolbar.getByRole('button', { name: 'PTZ', exact: true }).click();
+  const more = toolbar.getByRole('button', { name: 'More controls' });
+  if ((await more.isVisible()) && (await more.getAttribute('aria-expanded')) === 'true') {
+    await more.click();
+  }
+}
