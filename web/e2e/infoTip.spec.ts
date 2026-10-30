@@ -46,6 +46,12 @@ async function expectOnScreenAndWide(page: Page) {
   expect(box.y).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
   expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
+  // Drawn over the panel (a modal one on a phone), not under it.
+  const onTop = await page.evaluate(
+    ({ x, y }) => document.elementFromPoint(x, y)?.closest('[role="tooltip"]') !== null,
+    { x: box.x + box.width / 2, y: box.y + box.height / 2 },
+  );
+  expect(onTop).toBe(true);
   // It is the button's description, and Escape closes it.
   await expect(info).toHaveAccessibleDescription(/\S/);
   await info.focus();
