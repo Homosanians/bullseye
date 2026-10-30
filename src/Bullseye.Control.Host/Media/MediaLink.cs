@@ -120,6 +120,9 @@ public sealed class MediaLink : BackgroundService
     /// <summary>How often the media core is asked while it answers.</summary>
     public static readonly TimeSpan Interval = TimeSpan.FromSeconds(5);
 
+    /// <summary>The talk profiles a camera's maker's API is read from, for its talk target (Phase 1e): part of the build, read once.</summary>
+    private static readonly Lazy<Talk.TalkProfiles> BuiltinTalkProfiles = new(Talk.TalkProfiles.Builtin);
+
     /// <summary>The longest wait between two tries while the media core does not answer.</summary>
     public static readonly TimeSpan LongestBackoff = TimeSpan.FromSeconds(30);
 
@@ -477,7 +480,7 @@ public sealed class MediaLink : BackgroundService
             }
 
             Publish(Snapshot with { ReplacementHeld = null });
-            Wire.DesiredConfiguration desired = DesiredConfigurationBuilder.Build(wanted, stored, settings, _cameras.RestartGenerations(), locked);
+            Wire.DesiredConfiguration desired = DesiredConfigurationBuilder.Build(wanted, stored, settings, _cameras.RestartGenerations(), locked, _cameras.AllTalkFacts(), BuiltinTalkProfiles.Value);
             int cameras = desired.Cameras.Count;
             Wire.ContractLog.Configuration(_logger, desired);
             long started = _time.GetTimestamp();

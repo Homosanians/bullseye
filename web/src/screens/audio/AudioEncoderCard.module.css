@@ -1,0 +1,37 @@
+/* A stream's audio encoder card: Settings › Cameras › a camera › Streams, under its video card. */
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+/* "Switch to AAC" and its (i), at the right of the card's heading. */
+.switch {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.message {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  color: var(--color-text-secondary);
+}
+
+.error {
+  color: var(--color-text-danger);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}
+
+/* The camera holds another value than the one asked for. */
+.differs {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  color: var(--color-text-warning);
+  font-weight: var(--font-weight-bold);
+}

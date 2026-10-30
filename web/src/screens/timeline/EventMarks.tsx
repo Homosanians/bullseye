@@ -4,6 +4,7 @@ import { useApi } from '../../api/context';
 import type { BoxEventModel } from '../../api/types';
 import { Button } from '../../components/Button';
 import { Checkbox } from '../../components/Checkbox';
+import { Skeleton } from '../../components/Skeleton';
 import { Truncate } from '../../components/Truncate';
 import { Icon } from '../../components/Icon';
 import { EventGlyph, SourceGlyph } from '../../events/EventGlyph';
@@ -24,10 +25,13 @@ import { nameOf, namesEach, type CameraNaming } from './cameraNaming';
 import styles from './eventMarks.module.css';
 import { foldMarks, type FoldedMark } from './foldMarks';
 import { MARK_TARGET_PX } from './markSize';
+import type { SkeletonBar } from '../scrollerLoading';
 import { ScrollerPopover } from './ScrollerPopover';
 
 /** The hit area of a mark: the least size of a target. */
 const HIT_PX = MARK_TARGET_PX;
+
+const NO_BARS: readonly SkeletonBar[] = [];
 
 /** "Motion, Tamper, Person": the kinds a fold holds, each once. Every mark is the camera's. */
 function foldWords(events: readonly BoxEventModel[]): string {
@@ -77,6 +81,8 @@ function useClockSkew(cameraId: string | null): string | null {
 interface EventMarksProps {
   /** The events to draw: the filter has been applied. */
   events: readonly BoxEventModel[];
+  /** Where on the scale (pixels from its top) the events are still on their way: a skeleton lane. */
+  waiting?: readonly SkeletonBar[];
   view: ScaleView;
   /** The length of the scale, and the room either end of it. */
   height: number;
@@ -105,6 +111,7 @@ interface EventMarksProps {
  */
 export function EventMarks({
   events,
+  waiting = NO_BARS,
   view,
   height,
   inset,
@@ -145,6 +152,19 @@ export function EventMarks({
         data-testid="event-marks"
         data-horizontal={horizontal ? '' : undefined}
       >
+        {waiting.map((bar, index) => (
+          <Skeleton
+            // A bar is a place on the scale: its order is its key.
+            key={`waiting-${String(index)}`}
+            shape="round"
+            className={styles.waiting}
+            style={
+              horizontal
+                ? { right: bar.top + inset, width: bar.height }
+                : { top: bar.top + inset, height: bar.height }
+            }
+          />
+        ))}
         {marks.map((mark) => {
           const first = mark.events[0];
           if (!first) return null;

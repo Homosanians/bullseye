@@ -60,7 +60,7 @@ public static class MuxedInitSegment
     {
         var w = new BoxWriter();
         bool sawMoov = false;
-        foreach ((int start, int size, string type) in Boxes(muxedInit))
+        foreach ((int start, int size, string type) in TopLevelBoxes.Children(muxedInit))
         {
             ReadOnlySpan<byte> box = muxedInit.Slice(start, size);
             if (type != "moov")
@@ -76,7 +76,7 @@ public static class MuxedInitSegment
             }
 
             w.Begin("moov");
-            foreach ((int childStart, int childSize, string childType) in Boxes(box[8..]))
+            foreach ((int childStart, int childSize, string childType) in TopLevelBoxes.Children(box[8..]))
             {
                 ReadOnlySpan<byte> child = box.Slice(8 + childStart, childSize);
                 switch (childType)
@@ -89,7 +89,7 @@ public static class MuxedInitSegment
                         break;
                     case "mvex":
                         w.Begin("mvex");
-                        foreach ((int entryStart, int entrySize, string entryType) in Boxes(child[8..]))
+                        foreach ((int entryStart, int entrySize, string entryType) in TopLevelBoxes.Children(child[8..]))
                         {
                             ReadOnlySpan<byte> entry = child.Slice(8 + entryStart, entrySize);
                             if (entryType != "trex" || entry.Length < 16 || BinaryPrimitives.ReadUInt32BigEndian(entry[12..]) != AudioTrackId)
@@ -124,7 +124,7 @@ public static class MuxedInitSegment
         byte[] videoOnly = WithoutAudio(init);
         ReadOnlySpan<byte> plain = videoOnly;
         var w = new BoxWriter();
-        foreach ((int start, int size, string type) in Boxes(plain))
+        foreach ((int start, int size, string type) in TopLevelBoxes.Children(plain))
         {
             ReadOnlySpan<byte> box = plain.Slice(start, size);
             if (type != "moov")
@@ -134,7 +134,7 @@ public static class MuxedInitSegment
             }
 
             w.Begin("moov");
-            List<(int Start, int Size, string Type)> children = Boxes(box[8..]);
+            List<(int Start, int Size, string Type)> children = TopLevelBoxes.Children(box[8..]);
             int lastTrak = children.FindLastIndex(child => child.Type == "trak");
             for (int i = 0; i < children.Count; i++)
             {
@@ -148,7 +148,7 @@ public static class MuxedInitSegment
                         break;
                     case "mvex":
                         w.Begin("mvex");
-                        foreach ((int entryStart, int entrySize, string _) in Boxes(child[8..]))
+                        foreach ((int entryStart, int entrySize, string _) in TopLevelBoxes.Children(child[8..]))
                         {
                             w.Bytes(child.Slice(8 + entryStart, entrySize));
                         }
@@ -177,7 +177,7 @@ public static class MuxedInitSegment
     /// <exception cref="InvalidDataException">The bytes are not a sequence of whole boxes.</exception>
     public static bool HasAudio(ReadOnlySpan<byte> init)
     {
-        foreach ((int start, int size, string type) in Boxes(init))
+        foreach ((int start, int size, string type) in TopLevelBoxes.Children(init))
         {
             if (type == "moov" && HasTrack(init.Slice(start, size), AudioTrackId))
             {
@@ -241,34 +241,9 @@ public static class MuxedInitSegment
         w.End(); // trak
     }
 
-    /// <summary>The whole boxes that fill <paramref name="data"/>: start, size and type of each.</summary>
-    internal static List<(int Start, int Size, string Type)> Boxes(ReadOnlySpan<byte> data)
-    {
-        var boxes = new List<(int, int, string)>();
-        int at = 0;
-        while (at < data.Length)
-        {
-            if (data.Length - at < 8)
-            {
-                throw new InvalidDataException($"A box header at {at} runs past the end.");
-            }
-
-            uint size = BinaryPrimitives.ReadUInt32BigEndian(data[at..]);
-            if (size < 8 || size > data.Length - at)
-            {
-                throw new InvalidDataException($"The box at {at} states {size} bytes of {data.Length - at} left.");
-            }
-
-            boxes.Add((at, (int)size, System.Text.Encoding.ASCII.GetString(data.Slice(at + 4, 4))));
-            at += (int)size;
-        }
-
-        return boxes;
-    }
-
     private static bool HasTrack(ReadOnlySpan<byte> moov, uint trackId)
     {
-        foreach ((int start, int size, string type) in Boxes(moov[8..]))
+        foreach ((int start, int size, string type) in TopLevelBoxes.Children(moov[8..]))
         {
             if (type == "trak" && TrackIdOfTrak(moov.Slice(8 + start, size)) == trackId)
             {
@@ -282,7 +257,7 @@ public static class MuxedInitSegment
     /// <summary>The track id in a trak's tkhd, or 0 when it has none.</summary>
     internal static uint TrackIdOfTrak(ReadOnlySpan<byte> trak)
     {
-        foreach ((int start, int size, string type) in Boxes(trak[8..]))
+        foreach ((int start, int size, string type) in TopLevelBoxes.Children(trak[8..]))
         {
             if (type == "tkhd")
             {

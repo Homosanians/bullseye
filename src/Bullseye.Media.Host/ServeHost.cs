@@ -1,6 +1,8 @@
 using System.Net.Sockets;
 using System.Security.Cryptography.X509Certificates;
 using Bullseye.Diagnostics;
+using Bullseye.Media.Delivery;
+using Bullseye.Media.Host.Talk;
 using Bullseye.Media.Storage;
 using Bullseye.Security;
 using Microsoft.AspNetCore.Connections;
@@ -454,7 +456,22 @@ public static class ServeHost
             return new MediaTicketSigner(key.Key, services.GetRequiredService<TimeProvider>());
         });
         builder.Services.AddSingleton(services => new VideoMetrics(services.GetRequiredService<MediaCore>().Meter));
+
+        // Live audio for the browsers that cannot play the camera's: one Opus transcode per stream, shared (Phase 1e, Task 8).
+        builder.Services.AddSingleton(services => new AudioTranscodes(
+            AudioTranscodes.NewOpusEncoder,
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILogger<AudioTranscodes>>(),
+            services.GetRequiredService<MediaCore>().Meter));
         builder.Services.AddSingleton(services => new StillReads(services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(services =>
+        {
+            // Talk (Phase 1e): a camera's speaker is dialled under the rule every stream is.
+            TimeProvider time = services.GetRequiredService<TimeProvider>();
+            ILogger talkLog = services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Media.Host");
+            MediaCore core = services.GetRequiredService<MediaCore>();
+            return new TalkLines(TalkLines.Senders(() => core.Services().MayConnectTo, time, talkLog), time, talkLog);
+        });
         builder.Services.AddSingleton(MediaComposition.Retention);
         builder.Services.AddSingleton(services => new PreviewStreams(
             services.GetRequiredService<MediaCore>().Services,
@@ -474,6 +491,7 @@ public static class ServeHost
             {
                 FeedProblem = () => feedHealth.Problem,
                 Journal = services.GetRequiredService<RunJournalService>(),
+                AudioTranscodes = services.GetRequiredService<AudioTranscodes>(),
             };
         });
         builder.Services.AddSingleton(services =>

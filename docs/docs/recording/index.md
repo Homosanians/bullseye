@@ -31,6 +31,7 @@ Beside the camera directories, `index.sqlite` (with `index.sqlite-wal`, `index.s
 ## What is in a file
 
 - **The video, and the sound when it is recorded.** The camera's H.264 or H.265 video, exactly as the camera encoded it. With `recording.audio` on, the camera's audio is a second track of the same file, as the camera sent it; a file opened when it was off has no audio track. The player gets the video alone unless sound is asked for.
+- **Sound kept for fewer days, if you choose.** `recording.audio_retention_days` (global, with a per-camera override; unset keeps the sound as long as the video, and it can never be longer) removes the sound from older footage and keeps its picture. Once a file's end is older than that, each of its audio fragments is overwritten in place by an empty `free` box of the same size: the file keeps its size, its video and its keyframes, and plays as video only. On Linux, where the filesystem allows, the emptied space is given back to the disk (hole punching); elsewhere it is not, and Storage says "Expired audio frees no space on this disk". This removes the sound from the file, not provably from the disk.
 - **One fragment per group of pictures.** Every fragment starts with a keyframe.
 - **About `segmentSeconds` of video,** 60 by default. A file ends at the first keyframe at or after that length, so it is a little longer than the number, by up to one keyframe interval.
 

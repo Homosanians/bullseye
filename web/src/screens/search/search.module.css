@@ -878,3 +878,70 @@ button.cardBody:focus-visible .cardPicture:has([data-still='picture']) {
     min-height: var(--size-touch);
   }
 }
+
+/* The results while the first page is on its way (ResultsSkeleton): the places of the count, a day's heading, and results. */
+.skeletonCount {
+  margin-bottom: var(--space-2);
+}
+
+.skeletonHeading {
+  margin-block: var(--space-2);
+}
+
+.skeletonRow {
+  gap: var(--space-3);
+  min-height: 72px;
+  padding: var(--space-2) 0;
+}
+
+.skeletonPicture {
+  aspect-ratio: 16 / 9;
+}
+
+.skeletonCardLine {
+  margin-top: var(--space-2);
+}
+
+/*
+ * What is on screen is drawn first: a result far off the screen is not laid out
+ * or painted until it nears it, and holds about a result's height meanwhile so the scroll bar
+ * stays true. Its picture still loads, after those on screen (`StillLoader`). A result under the
+ * pointer, with the focus or its menu, or just arrived is drawn in full, so its grown picture,
+ * menu or highlight is never clipped.
+ */
+.row,
+.card {
+  content-visibility: auto;
+}
+
+.row {
+  /* A row is 80 px: three 20 px lines, their two 2 px gaps and 8 px above and below. */
+  contain-intrinsic-block-size: auto 80px;
+}
+
+.card {
+  /* A card is 129 to 152 px at 1280 to 1440 px (its picture follows the width): about the middle. */
+  contain-intrinsic-block-size: auto 140px;
+}
+
+.row:hover,
+.row:focus-within,
+.row:has([aria-expanded='true']),
+.card:hover,
+.card:focus-within,
+.card:has([aria-expanded='true']),
+.fresh {
+  content-visibility: visible;
+}
+
+/*
+ * Back to `auto` only after the grown picture has shrunk, as its stacking waits (above), so the
+ * picture is not cut while it shrinks. A menu that is open keeps its result drawn in full.
+ */
+.row,
+.card {
+  transition:
+    z-index 0s linear var(--motion-hover-grow),
+    content-visibility 0s linear var(--motion-hover-grow);
+  transition-behavior: allow-discrete;
+}

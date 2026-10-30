@@ -62,6 +62,7 @@ public static class HealthApi
                 // Footage facts (what a stream holds, how far back it reaches) are for whoever may play footage back: a row per camera they may,
                 // and the box-wide reach only when they may play back at least one camera. TotalDays is the configured setting and stays.
                 Streams = [.. figures.Streams.Where(stream => MayPlay(stream.CameraId))],
+                DeletedCameras = [.. figures.DeletedCameras.Where(camera => MayPlay(camera.CameraId))],
                 ReachDays = cameraIds.Any(MayPlay) ? figures.ReachDays : null,
             }
             : null;
@@ -262,9 +263,20 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
                     estimate.HasEstimatedDays ? Math.Round(estimate.EstimatedDays, 2) : null,
                     estimate.HasOldestUnixMs ? DateTimeOffset.FromUnixTimeMilliseconds(estimate.OldestUnixMs) : null,
                     estimate.Settled))],
+                DeletedCameras = DeletedWithFootage(space.Estimates),
+                AudioSpaceFreed = space.HasAudioSpaceFreed ? space.AudioSpaceFreed : null,
             }
             : null;
         return new HealthModel(worst, models, storage, database.SiteId());
+    }
+
+    /// <summary>The deleted cameras the media core still reports footage of, with the name each had when it was deleted.</summary>
+    private List<DeletedCameraModel> DeletedWithFootage(IEnumerable<Wire.StreamEstimate> estimates)
+    {
+        var withFootage = new HashSet<string>(estimates.Select(estimate => estimate.CameraId), StringComparer.Ordinal);
+        return withFootage.Count == 0
+            ? []
+            : [.. cameras.RetiredIds().Where(retired => withFootage.Contains(retired.Id)).Select(retired => new DeletedCameraModel(retired.Id, retired.Name, retired.RetiredUtc))];
     }
 
     /// <summary>Cameras that do not run what they were asked to: refused by the media core, or not there at all.</summary>

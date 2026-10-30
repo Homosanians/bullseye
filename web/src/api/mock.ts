@@ -44,6 +44,7 @@ import {
   type CountedType,
   type ApiRoutes,
   type CameraCertificate,
+  type DeletedCamera,
   type Device,
   type DeviceStream,
   type DiscoveredCamera,
@@ -568,6 +569,8 @@ export interface MockOptions {
   cameras?: number;
   /** `live` makes the box sign in as `ben`, a live-only user who sees one camera, to try that experience. */
   as?: 'live';
+  /** How many events the demo holds over its 30 days (1200 unless asked), to try a busy box. */
+  events?: number;
   /**
    * Built-in time settings that differ from the server's, for the demo and the browser tests: the
    * box then shows times the way the browser does until the Time page changes them.
@@ -640,6 +643,7 @@ export function createMockControlPlane(
     },
     recordsGlobally: (source, kind) =>
       settingsStore.globalValue(`events.record.${source}.${kind}`) !== false,
+    ...(options.events !== undefined ? { extraEvents: options.events } : {}),
     cameraIds: () =>
       devices.filter((device) => device.kind === 'camera').map((device) => device.id),
     countsEvent: (cameraId, source, kind) => {
@@ -680,6 +684,7 @@ export function createMockControlPlane(
     now,
     maySeeEvent: (event) => phase1b.maySeeEvent(event),
     mayPlayBack: (cameraId) => phase1b.mayPlayBack(cameraId),
+    ...(options.events !== undefined ? { eventCount: options.events } : {}),
   });
 
   /** The Phase 1d routes: zones, the review feed and intelligence. Their visibility is the 1b mock's own. */
@@ -819,6 +824,24 @@ export function createMockControlPlane(
     return typeof bytes === 'number' ? bytes : (FILESYSTEM_BYTES * share) / 100;
   };
   const limitBytes = () => Math.min(FILESYSTEM_BYTES, configuredLimit());
+
+  // A camera deleted a week ago whose footage has not aged out yet: it records nothing and is named
+  // as it was, so the storage bar says "Bakery (deleted)".
+  const DELETED_CAMERA: DeletedCamera = {
+    cameraId: 'bakery',
+    name: 'Bakery',
+    deletedAt: new Date(now - 7 * 24 * HOUR_MS).toISOString(),
+  };
+  const DELETED_FOOTAGE: StreamEstimate[] = (['main', 'sub'] as const).map((role) => ({
+    cameraId: DELETED_CAMERA.cameraId,
+    stream: role,
+    budgetBytes: 0,
+    usedBytes: role === 'main' ? 4.6e11 : 9e10,
+    bytesPerDay: null,
+    estimatedDays: null,
+    oldest: new Date(now - 12 * 24 * HOUR_MS).toISOString(),
+    settled: true,
+  }));
 
   /**
    * The automatic retention's figures for each stream, as the recorder works them
@@ -1647,7 +1670,7 @@ export function createMockControlPlane(
       const role = roleOf(query);
       const stream = device.streams.find((candidate) => candidate.role === role);
       return stream
-        ? ok(200, mockStreamStats(stream, Date.now()))
+        ? ok(200, mockStreamStats(stream, Date.now(), phase1e.streamAudio(id, stream.role)))
         : notFound('The stream was not found');
     },
 
@@ -1759,7 +1782,11 @@ export function createMockControlPlane(
           limitedByFreeSpace: configuredLimit() > FILESYSTEM_BYTES,
           strategy: settingsStore.globalValue('retention.strategy') === 'days' ? 'days' : 'space',
           streams:
-            settingsStore.globalValue('retention.strategy') === 'days' ? [] : streamEstimates(),
+            settingsStore.globalValue('retention.strategy') === 'days'
+              ? []
+              : [...streamEstimates(), ...DELETED_FOOTAGE],
+          deletedCameras:
+            settingsStore.globalValue('retention.strategy') === 'days' ? [] : [DELETED_CAMERA],
         },
       }),
   };

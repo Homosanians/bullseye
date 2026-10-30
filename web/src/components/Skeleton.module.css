@@ -1,0 +1,47 @@
+/*
+ * A placeholder shape where data is on its way: a neutral block (never the accent, so it cannot
+ * be taken for content or footage) with a lighter band sweeping across it. Under reduced motion
+ * it is a still block. design-system/README.md › Skeleton.
+ */
+.bone {
+  display: block;
+  flex: none;
+  box-sizing: border-box;
+  border-radius: var(--radius-control);
+  background: linear-gradient(
+      90deg,
+      var(--color-skeleton) 0 30%,
+      var(--color-skeleton-sheen) 50%,
+      var(--color-skeleton) 70% 100%
+    )
+    100% 0 / 300% 100% no-repeat;
+  animation: skeleton-sweep var(--motion-skeleton) linear infinite;
+}
+
+/* A line of text: as tall as the text it stands for, 14 px type on its 20 px line, less the leading. */
+.bone[data-shape='line'] {
+  height: var(--font-size-md);
+  margin-block: calc((var(--line-height-md) - var(--font-size-md)) / 2);
+}
+
+.bone[data-shape='round'] {
+  border-radius: var(--radius-round);
+}
+
+@keyframes skeleton-sweep {
+  to {
+    background-position: 0 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bone {
+    background: var(--color-skeleton);
+    animation: none;
+  }
+}
+
+/* The group: its bones are drawn, and the words of what is loading are for a screen reader. */
+.group {
+  position: relative;
+}

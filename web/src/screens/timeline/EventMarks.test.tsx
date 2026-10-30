@@ -58,13 +58,15 @@ function sized(size: number) {
 interface Setup {
   /** What `GET events` answers instead of the mock's. */
   answer?: (url: string) => Response | null;
+  /** `GET events` waits for this before it answers. */
+  hold?: Promise<void>;
   props?: Partial<TimeScrollerProps>;
   /** How long the scale is along, with its room either end. */
   size?: number;
 }
 
 /** An hour on a vertical scale of 624: ten pixels a minute from the top (now), 12 px of room. */
-function scroller({ answer, props = {}, size = 624 }: Setup = {}) {
+function scroller({ answer, hold, props = {}, size = 624 }: Setup = {}) {
   sized(size);
   const onPlayAt = vi.fn();
   const sockets = fakeSockets();
@@ -76,6 +78,7 @@ function scroller({ answer, props = {}, size = 624 }: Setup = {}) {
       asked.push(input);
       const made = answer?.(input);
       if (made) return Promise.resolve(made);
+      if (hold) return hold.then(() => box.fetch(input, init));
     }
     return box.fetch(input, init);
   };
@@ -810,4 +813,27 @@ test('A_click_on_a_picture_of_the_strip_still_plays_its_event', async () => {
   fireEvent.pointerUp(thumb, mouse);
   fireEvent.click(thumb, { detail: 1 });
   expect(onPlayAt).toHaveBeenCalledTimes(1);
+});
+
+test('While_the_events_of_the_view_are_on_their_way_the_marks_lane_is_a_skeleton_and_it_goes_when_they_come', async () => {
+  let release: () => void = () => undefined;
+  const hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  scroller({ hold });
+  const layer = await screen.findByTestId('event-marks');
+
+  // The whole hour shown is waiting: one lane along the scale, from its room at the top.
+  const lane = await within(layer).findByTestId('skeleton-bone');
+  expect(lane).toHaveAttribute('aria-hidden', 'true');
+  expect(lane).toHaveStyle({ top: '12px', height: '600px' });
+
+  await act(async () => {
+    release();
+    await hold;
+  });
+  await marks();
+  await waitFor(() => {
+    expect(within(layer).queryByTestId('skeleton-bone')).toBeNull();
+  });
 });

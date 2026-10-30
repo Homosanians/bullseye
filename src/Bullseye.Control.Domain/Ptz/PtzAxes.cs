@@ -23,6 +23,23 @@ public readonly record struct PtzAxes(bool Swap, bool InvertPan, bool InvertTilt
         double turnedTilt = InvertTilt ? 0 - tilt : tilt;
         return Swap ? (turnedTilt, turnedPan) : (turnedPan, turnedTilt);
     }
+
+    /// <summary>
+    /// True when the camera's own pan (<paramref name="pan"/> true) or tilt is fed by the person's left and right, false when by up and down: with the axes
+    /// swapped, the camera's pan moves the picture up and down.
+    /// </summary>
+    public bool FedByLeftRight(bool pan) => pan != Swap;
+
+    /// <summary>
+    /// The way the camera's own pan or tilt turns for a person's direction on the axis of the picture that feeds it (<see cref="FedByLeftRight"/>): true is
+    /// right or up as the person sees it, and the result true is toward the camera's maximum. The same inversion as <see cref="Apply"/>, so a calibration step
+    /// that turns "left" goes left on the screen whatever the swap and the inversions. It is its own inverse: given the camera's way it gives the person's.
+    /// </summary>
+    public bool CameraWay(bool pan, bool personPositive)
+    {
+        bool inverted = FedByLeftRight(pan) ? InvertPan : InvertTilt;
+        return personPositive != inverted;
+    }
 }
 
 /// <summary>What a nudge (a tap of a pad button) is sent as.</summary>

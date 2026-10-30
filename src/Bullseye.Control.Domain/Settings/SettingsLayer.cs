@@ -27,6 +27,13 @@ public sealed record SettingsLayer
     /// <summary><c>audio.auto_aac</c>: switch a stream whose audio is on to AAC when the camera offers it.</summary>
     public bool? AutoAac { get; init; }
 
+    /// <summary>
+    /// <c>recording.audio_retention_days</c> (D18): past this many days a segment's audio is removed in place. Three states at
+    /// a layer, like <see cref="RetentionMaxDays"/>: left out (inherit), a value, or <see cref="OptionalValue.Unset{T}"/> (the
+    /// video's retention here).
+    /// </summary>
+    public OptionalValue<int>? AudioRetentionDays { get; init; }
+
     /// <summary>Seconds per segment file. Global only.</summary>
     public TimeSpan? SegmentLength { get; init; }
 
@@ -225,6 +232,9 @@ public sealed record EffectiveSettings
 
     public required bool AutoAac { get; init; }
 
+    /// <summary>How long recorded audio is kept (D18); null is the video's retention.</summary>
+    public int? AudioRetentionDays { get; init; }
+
     public required TimeSpan SegmentLength { get; init; }
 
     public required TimeSpan PreRoll { get; init; }
@@ -389,6 +399,7 @@ public sealed record EffectiveSettings
         Streams = Streams,
         Audio = Audio,
         AutoAac = AutoAac,
+        AudioRetentionDays = OptionalValue.From(AudioRetentionDays),
         SegmentLength = SegmentLength,
         PreRoll = PreRoll,
         PostRoll = PostRoll,

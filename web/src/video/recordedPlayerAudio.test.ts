@@ -324,7 +324,9 @@ test('a non pass view is followed by after and never by a byte range', async () 
   expect(box.made[0]?.buffer.ranges.at(-1)?.[1]).toBe(80);
 });
 
-test('a pass view of a growing file is followed by range, as the file itself is', async () => {
+test('a sound run always follows a growing file by after, whatever its format is called', async () => {
+  // `recordedFormatFor` never gives `pass` any more; were a run to carry it, it still pages by
+  // `after`: the both-tracks view has no Range.
   vi.setSystemTime(T0 + 75 * SECOND);
   const head = bothTracks(12);
   const tail = bothTracks(20, 2, 12, false);
@@ -332,9 +334,9 @@ test('a pass view of a growing file is followed by range, as the file itself is'
   const footage = [segment(0, 60, false, AAC), open];
   const box = setup(
     footage,
-    (start, _url, init) => {
+    (start, url) => {
       if (start === T0) return bothTracks(60);
-      return (init.from ?? 0) === 0 ? head : tail;
+      return url.includes('after=') ? tail : head;
     },
     { audio: { audio: 'pass', mime: 'audio/mp4; codecs="mp4a.40.2"' } },
   );
@@ -348,7 +350,7 @@ test('a pass view of a growing file is followed by range, as the file itself is'
   expect(box.fetched).toEqual([
     { url: '0?tracks=all&audio=pass', from: undefined },
     { url: '60?tracks=all&audio=pass', from: undefined },
-    { url: '60?tracks=all&audio=pass', from: head.byteLength },
+    { url: '60?tracks=all&audio=pass&after=12', from: undefined },
   ]);
 });
 
@@ -382,6 +384,158 @@ test('a browser that does not take picture and sound in one buffer plays muted, 
   expect(box.fetched.map((item) => item.url)).toEqual(['0?tracks=all&audio=aac@16000/1', '0']);
   expect(box.made.map((source) => source.mimes)).toEqual([['video/mp4; codecs="avc1.64001F"']]);
   expect(box.video.currentTime).toBe(50);
+});
+
+test('a segment whose sound the box cannot give is asked again for its picture, and the run plays on muted', async () => {
+  // A box from before it served silence there answers 415 for an older G.711 segment in an AAC run.
+  const failures: string[] = [];
+  const box = setup(
+    [segment(0, 60, false, AAC)],
+    (_start, url) => (url.includes('?') ? new RecordingFetchError(415) : file(60)),
+    { audio: TRANSCODED, onAudioFailed: (failure) => failures.push(failure) },
+  );
+
+  void box.player.seek(T0 + 50 * SECOND);
+  await box.settle();
+  await box.playFor(3);
+
+  expect(failures).toEqual(['unsupported']);
+  expect(box.fetched.map((item) => item.url)).toEqual(['0?tracks=all&audio=aac@16000/1', '0']);
+  expect(box.video.currentTime).toBeGreaterThan(50);
+});
+
+test('a 415 in a sound run restarts the run muted at the playhead', async () => {
+  // The first file came with its sound into a both-tracks buffer; the next one's sound the box
+  // cannot give. Chrome takes no picture-only init into that buffer: a fresh one, muted.
+  const failures: string[] = [];
+  const box = setup(
+    [segment(0, 60, false, AAC), segment(60, 60, false, AAC)],
+    (start, url) => {
+      if (!url.includes('?')) return file(60);
+      return start === T0 ? bothTracks(60) : new RecordingFetchError(415);
+    },
+    { audio: TRANSCODED, onAudioFailed: (failure) => failures.push(failure) },
+  );
+
+  void box.player.seek(T0 + 50 * SECOND);
+  await box.settle();
+  await box.playFor(2);
+
+  expect(failures).toEqual(['unsupported']);
+  expect(box.fetched.map((item) => item.url)).toEqual([
+    '0?tracks=all&audio=aac@16000/1',
+    '60?tracks=all&audio=aac@16000/1',
+    '0',
+    '60',
+  ]);
+  expect(box.made.map((source) => source.mimes)).toEqual([
+    [BOTH],
+    ['video/mp4; codecs="avc1.64001F"'],
+  ]);
+  // From where the picture was, not from the run's start.
+  expect(box.video.currentTime).toBeGreaterThanOrEqual(50);
+  expect(box.video.paused).toBe(false);
+  expect(box.player.soundFiles).toBeNull();
+});
+
+/** A sound run whose first file gives its init and no picture yet, and whose next file is a 415. */
+function refusedBeforePicture(overrides: Partial<RecordedPlayerOptions> = {}) {
+  return setup(
+    [segment(0, 60, false, AAC), segment(60, 60, false, AAC)],
+    (start, url) => {
+      if (!url.includes('?')) return file(60);
+      if (start !== T0) return new RecordingFetchError(415);
+      // Its init and a stretch of sound, no picture yet.
+      return new Uint8Array([...new Uint8Array(bothTracks(0)), ...audioFragment(50, 2)]).buffer;
+    },
+    { audio: TRANSCODED, ...overrides },
+  );
+}
+
+test('a 415 before the first picture restarts the run muted at the moment asked for', async () => {
+  const failures: string[] = [];
+  const box = refusedBeforePicture({ onAudioFailed: (failure) => failures.push(failure) });
+
+  void box.player.seek(T0 + 50 * SECOND);
+  await box.settle();
+
+  expect(failures).toEqual(['unsupported']);
+  expect(box.fetched.map((item) => item.url).slice(0, 3)).toEqual([
+    '0?tracks=all&audio=aac@16000/1',
+    '60?tracks=all&audio=aac@16000/1',
+    '0',
+  ]);
+  expect(box.made.at(-1)?.mimes).toEqual(['video/mp4; codecs="avc1.64001F"']);
+  // Not the segment's start, where the playhead stood before any picture.
+  expect(box.video.currentTime).toBe(50);
+});
+
+test('a 415 restart of a paused run stays paused', async () => {
+  const box = setup(
+    [segment(0, 60, false, AAC), segment(60, 60, false, AAC)],
+    (start, url) => {
+      if (!url.includes('?')) return file(60);
+      return start === T0 ? bothTracks(60) : new RecordingFetchError(415);
+    },
+    { audio: TRANSCODED },
+  );
+
+  box.player.pause();
+  void box.player.seek(T0 + 50 * SECOND);
+  await box.settle();
+  await box.playFor(2);
+
+  expect(box.made.map((source) => source.mimes)).toEqual([
+    [BOTH],
+    ['video/mp4; codecs="avc1.64001F"'],
+  ]);
+  expect(box.player.paused).toBe(true);
+  expect(box.video.paused).toBe(true);
+  expect(box.video.currentTime).toBe(50);
+});
+
+test('playback counts the files that came silent', async () => {
+  const footage = [segment(0, 60, false, AAC), segment(60, 60, false, null)];
+  const box = setup(
+    footage,
+    (start) => {
+      const whole = new Uint8Array(bothTracks(60));
+      let given = false;
+      return {
+        // The second file has no sound: the box gives it a silent track and says so.
+        ...(start === T0 ? {} : { silent: true }),
+        read: () => {
+          const chunk = given ? null : whole;
+          given = true;
+          return Promise.resolve(chunk);
+        },
+      };
+    },
+    { audio: TRANSCODED },
+  );
+
+  void box.player.seek(T0 + 50 * SECOND);
+  await box.settle();
+  await box.playFor(2);
+
+  expect(box.fetched).toHaveLength(2);
+  expect(box.player.soundFiles).toEqual({ silent: 1, fetched: 2 });
+});
+
+test('the browser fetch says when the server sent a silent track', async () => {
+  const fetchMock = vi.fn<typeof fetch>();
+  vi.stubGlobal('fetch', fetchMock);
+  const signal = new AbortController().signal;
+  fetchMock.mockResolvedValueOnce(
+    new Response(new Uint8Array([1]), { status: 200, headers: { 'Bullseye-Audio': 'silent' } }),
+  );
+  fetchMock.mockResolvedValueOnce(new Response(new Uint8Array([1]), { status: 200 }));
+
+  expect((await fetchWhole('a.mp4?tracks=all&audio=opus@8000/1', { signal })).silent).toBe(true);
+  expect(
+    (await fetchWhole('a.mp4?tracks=all&audio=opus@8000/1', { signal })).silent,
+  ).toBeUndefined();
+  vi.unstubAllGlobals();
 });
 
 test('seeking in unmuted playback keeps the run’s format', async () => {

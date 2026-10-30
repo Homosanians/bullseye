@@ -21,9 +21,12 @@ import { canPlay, codecName, mediaSourceClass } from '../video/codecs';
 import { LiveGridContext, LiveSocketContext, PictureFrameContext } from '../video/context';
 import { Lingering, OFFLINE_RETRY_MS, type ConnectionSlots, type Place } from '../video/liveGrid';
 import { LivePlayer, type LiveAudio, type SwitchFailure } from '../video/livePlayer';
+import { liveSoundReading, recordedSoundReading } from '../audio/audioStats';
 import { liveSoundOf } from '../audio/liveSound';
 import { recordedFormatFor } from '../audio/recordedFormat';
 import { SpeakerButton } from '../audio/SpeakerButton';
+import { TalkButton } from '../audio/talk/TalkButton';
+import { usePermissions } from '../api/permissions';
 import { useCameraAudio } from '../audio/useCameraAudio';
 import { useTileAudio } from '../audio/useTileAudio';
 import { setVolume, useVolume } from '../audio/volume';
@@ -396,6 +399,21 @@ export function switchNote(
 }
 
 /**
+ * The sound's hand-over the tile tracks after `setAudio` (`began`: it began one for `wanted`, the
+ * new sound's address or 'off'). Only a hand-over begun for the sound is the sound's: during a
+ * sub→main lead-in none is, and a failed switch to main then is the picture's, said as one. The
+ * same sound again (a new object) begins none and leaves the one under way for it tracked.
+ */
+export function soundSwitchAfter(
+  began: boolean,
+  tracked: string | null,
+  wanted: string,
+): string | null {
+  if (began) return wanted;
+  return tracked === wanted ? tracked : null;
+}
+
+/**
  * Whether the element is on screen in a tab that is showing: null until that is known, then
  * true after a short wait on screen and false after a longer one off it (see `Lingering`).
  * A suspended tile counts as off screen.
@@ -633,10 +651,10 @@ export function LiveTile({
     [],
   );
   const readPicture = useContext(PictureFrameContext);
-  // The click-to-move calibration the camera's PTZ settings asked for. Once it has started, the address drops the ask, with no
+  // The click-to-move calibration the camera's PTZ settings asked for. Once its guide is open, the address drops the ask, with no
   // new history entry but with the hashchange that Live reads its path from (as going back to live does).
   const calibration = usePtzCalibration(deviceId, staged && !recording, stage?.calibrate === true, {
-    onStarted: () => {
+    onOpened: () => {
       window.location.replace(liveHref(deviceId));
     },
     onFinished: ptz.reload,
@@ -925,6 +943,12 @@ export function LiveTile({
   );
   const volume = useVolume();
   const soundOn = tileAudio.sound === 'on';
+  // Push-to-talk (Task 19): while "Hold to talk" is held, the camera's own sound is ducked in this
+  // tab (its microphone would hear the voice back), and it comes back as it was at the release.
+  const permissions = usePermissions();
+  const canTalk = camera.audio?.talk?.supported === true && permissions.has('talk');
+  const [talking, setTalking] = useState(false);
+  const heardLive = soundOn && !talking;
   const feedFailed = useRef(tileAudio.feedFailed);
   useEffect(() => {
     feedFailed.current = tileAudio.feedFailed;
@@ -1100,16 +1124,19 @@ export function LiveTile({
     const player = playerRef.current;
     // No player: the next one starts with the sound as it is then.
     if (!player) return;
-    soundSwitch.current = liveAudio?.url ?? 'off';
-    player.setAudio(liveAudio);
+    soundSwitch.current = soundSwitchAfter(
+      player.setAudio(liveAudio),
+      soundSwitch.current,
+      liveAudio?.url ?? 'off',
+    );
   }, [liveAudio]);
   // The elements: the one in front plays the sound while it is on, at the volume of this browser;
   // every other one is muted. Muting is at once, without waiting for the hand-over.
   useEffect(() => {
-    hear(first.current, soundOn && !recording && front === 0, volume);
-    hear(second.current, soundOn && !recording && front === 1, volume);
+    hear(first.current, heardLive && !recording && front === 0, volume);
+    hear(second.current, heardLive && !recording && front === 1, volume);
     hear(recordedVideo?.current ?? null, soundOn && stagedRecording, volume);
-  }, [soundOn, recording, stagedRecording, front, volume, recordedVideo]);
+  }, [soundOn, heardLive, recording, stagedRecording, front, volume, recordedVideo]);
 
   // Another stream: a hand-over in the player that runs, not a new player.
   const codecOf = (role: StreamRole | null) =>
@@ -1580,6 +1607,24 @@ export function LiveTile({
             stagedRecording ? undefined : () => playerRef.current?.liveLatencySeconds() ?? null
           }
           segment={stagedRecording ? () => playback.view.lastFetch?.() ?? null : undefined}
+          sound={() =>
+            stagedRecording
+              ? recordedSoundReading(
+                  camera.audio,
+                  tileAudio.sound,
+                  tileAudio.reason,
+                  recordedSound?.audio ?? null,
+                  heardHere,
+                  playback.view.soundFiles?.() ?? null,
+                )
+              : liveSoundReading(
+                  camera.audio,
+                  tileAudio.sound,
+                  tileAudio.reason,
+                  tileAudio.codec,
+                  playerRef.current?.soundReading() ?? null,
+                )
+          }
           onClose={() => {
             setStatsOn(false);
           }}
@@ -1622,6 +1667,11 @@ export function LiveTile({
           }
           announce={grid?.announce}
           speaker={speaking ? speaker('bar') : undefined}
+          talk={
+            speaking && canTalk ? (
+              <TalkButton deviceId={deviceId} announce={grid?.announce} onTalking={setTalking} />
+            ) : undefined
+          }
           // A step back from live is a seek into Playback, as a moment picked on the scroller is.
           seekBack={
             stage.playback

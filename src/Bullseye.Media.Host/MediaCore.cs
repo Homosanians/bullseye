@@ -300,14 +300,20 @@ public sealed class MediaCore : IAsyncDisposable
         return new WriteQueueStatus(Budget.Snapshot(), configured, feeds.Sum(feed => feed.QueuedBytes), feeds.Count(feed => feed.SlowDisk.Dropping));
     }
 
-    /// <summary>What every stream is doing right now, in the order of <see cref="Streams"/>.</summary>
-    public IReadOnlyList<StreamStatus> Status() =>
+    /// <summary>
+    /// What every stream is doing right now, in the order of <see cref="Streams"/>. With <paramref name="transcodes"/>, each
+    /// stream's live audio transcodes too, and its live audio listeners are those given its audio as it came: every
+    /// transcode listens to the stream's audio hub once, and is not counted as a listener of it.
+    /// </summary>
+    public IReadOnlyList<StreamStatus> Status(AudioTranscodes? transcodes = null) =>
     [
         .. Streams.Select(stream =>
         {
             (string Codec, int Width, int Height)? picture = stream.Picture;
             RecorderCounters counters = stream.Recorder.Counters;
             (string Codec, AudioFormat? Format) audio = stream.Audio;
+            AudioRecorderCounters audioCounters = stream.Recorder.AudioCounters;
+            IReadOnlyList<AudioTranscodeStats> running = transcodes?.Stats(stream.CameraId, stream.Role, stream.AudioHub) ?? [];
             return new StreamStatus(
                 stream.CameraId,
                 stream.Role,
@@ -333,7 +339,13 @@ public sealed class MediaCore : IAsyncDisposable
                 AudioCodec = audio.Codec,
                 AudioSampleRate = audio.Format?.SampleRate ?? 0,
                 AudioChannels = audio.Format?.Channels ?? 0,
-                AudioFramesDropped = stream.Feed.AudioFramesDropped + stream.Recorder.AudioCounters.FramesDropped,
+                AudioFramesDropped = stream.Feed.AudioFramesDropped + audioCounters.FramesDropped + stream.AudioFramesFaulted,
+                AudioFramesReceived = stream.AudioFramesReceived,
+                AudioBitsPerSecond = stream.AudioMeter.Read().BitsPerSecond,
+                AudioFramesFilled = audioCounters.FramesFilled,
+                AudioRecorded = stream.Recorder.RecordsAudio,
+                AudioListeners = Math.Max(0, stream.AudioHub.Listeners - running.Count),
+                AudioTranscodes = running,
             };
         }),
     ];

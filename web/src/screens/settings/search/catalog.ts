@@ -5,6 +5,7 @@ import { choiceText, describeValue } from '../fields';
 import { DIM_INFO, FIT_INFO, FOLLOW_INFO, LABELS_INFO } from '../../liveOptions';
 import {
   AGE_LIMIT_INFO,
+  AUDIO_RETENTION_INFO,
   AUDIT_LOG_DAYS_INFO,
   BALANCE_INFO,
   EVENT_LOG_DAYS_INFO,
@@ -297,8 +298,31 @@ export const CATALOG: readonly CatalogEntry[] = [
     key: 'recording.audio',
     card: 'recording.main',
     label: 'Audio',
+    help: 'Footage recorded before this was switched on has no sound.',
     options: ['Record audio'],
     keywords: ['sound', 'microphone', 'mic', 'mute', 'voice'],
+  },
+  {
+    key: 'recording.audio_retention_days',
+    card: 'recording.main',
+    label: 'Audio retention',
+    help: AUDIO_RETENTION_INFO,
+    options: ['Remove audio sooner than the video'],
+    keywords: [
+      'audio retention',
+      'sound retention',
+      'delete audio',
+      'remove sound',
+      'privacy',
+      'keep audio',
+    ],
+  },
+  {
+    key: 'audio.auto_aac',
+    card: 'recording.main',
+    label: 'Switch audio to AAC automatically',
+    help: "Changes the camera's own setting, which its other apps and recorders also get.",
+    keywords: ['aac', 'audio codec', 'sound codec', 'g711', 'g.711', 'convert audio'],
   },
   {
     key: 'events.pre_roll',

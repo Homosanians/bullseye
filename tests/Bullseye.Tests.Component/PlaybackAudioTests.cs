@@ -27,9 +27,9 @@ public class PlaybackAudioTests(ITestOutputHelper output)
     private static readonly byte[] TicketKey = [.. Enumerable.Range(1, 32).Select(i => (byte)i)];
 
     /// <summary>Records cam2/main (with audio or without) until <paramref name="segments"/> segments have closed after the first.</summary>
-    private static async Task<RecordingRun> RecordAsync(bool audio, int segments)
+    private static async Task<RecordingRun> RecordAsync(bool audio, int segments, SimulatedStream? stream = null)
     {
-        RecordingRun run = RecordingRun.Start([SimulatedStream.Cam2Main], SegmentLength, withIndex: true);
+        RecordingRun run = RecordingRun.Start([stream ?? SimulatedStream.Cam2Main], SegmentLength, withIndex: true);
         StreamPipeline pipeline = Assert.Single(run.Core.Streams);
         pipeline.Recorder.RecordAudio = audio;
         await run.UntilAsync(_ => pipeline.Recorder.Counters.SegmentsCompleted >= segments + 1, TimeSpan.FromSeconds(60), "closed segments");
@@ -53,15 +53,16 @@ public class PlaybackAudioTests(ITestOutputHelper output)
 
     private static async Task<HttpResponseMessage> GetAsync(HttpClient http, MediaTicketSigner tickets, IndexedSegment segment, string query = "", RangeHeaderValue? range = null)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, $"/recordings/cam2/main/{segment.Id.StartUtc.ToUnixTimeMilliseconds()}{query}");
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tickets.Issue("cam2", "main", MediaTicket.UseRecordings, TimeSpan.FromSeconds(60)));
+        string camera = segment.Id.CameraId;
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"/recordings/{camera}/main/{segment.Id.StartUtc.ToUnixTimeMilliseconds()}{query}");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tickets.Issue(camera, "main", MediaTicket.UseRecordings, TimeSpan.FromSeconds(60)));
         request.Headers.Range = range;
         return await http.SendAsync(request);
     }
 
     /// <summary>The closed segments after the first (whose audio flag was set while it ran).</summary>
-    private static List<IndexedSegment> Closed(RecordingRun run) =>
-        [.. run.Core.Index!.Segments("cam2", StreamRole.Main, DateTimeOffset.UnixEpoch, DateTimeOffset.MaxValue).Where(segment => !segment.Open).Skip(1)];
+    private static List<IndexedSegment> Closed(RecordingRun run, string camera = "cam2") =>
+        [.. run.Core.Index!.Segments(camera, StreamRole.Main, DateTimeOffset.UnixEpoch, DateTimeOffset.MaxValue).Where(segment => !segment.Open).Skip(1)];
 
     private static byte[] FileOf(RecordingRun run, IndexedSegment segment)
     {
@@ -126,6 +127,38 @@ public class PlaybackAudioTests(ITestOutputHelper output)
                 Assert.Equal(passed, await format.Content.ReadAsByteArrayAsync());
                 Assert.Contains("aac,audio", await ToolAsync("ffprobe", "-v", "error", "-show_entries", "stream=codec_name,codec_type", "-of", "csv=p=0", both), StringComparison.Ordinal);
                 output.WriteLine($"{segment.Id.StartUtc:O}: {passed.Length} bytes recorded, {new FileInfo(video).Length} in the video-only view; {format.Headers.GetValues("Bullseye-Fragments").Single()} fragments");
+            }
+            finally
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
+    [SimulatorFact]
+    public async Task A_recorded_pcma_segment_is_served_with_its_audio_in_the_target_format()
+    {
+        // cam1/main: H.264 with A-law, 8 kHz. Chrome plays no G.711, and asks for Opus at the camera's rate (Task 8).
+        await using RecordingRun run = await RecordAsync(audio: true, segments: 2, SimulatedStream.Cam1Main);
+        (WebApplication app, HttpClient http, MediaTicketSigner tickets) = await ServeAsync(run);
+        await using (app)
+        using (http)
+        {
+            IndexedSegment segment = Closed(run, "cam1").First();
+            Assert.Equal("PCMA", run.Core.Index!.AudioOf(segment.Id)?.Format.Codec);
+            string directory = Directory.CreateTempSubdirectory("bullseye-playback-").FullName;
+            try
+            {
+                using HttpResponseMessage opus = await GetAsync(http, tickets, segment, "?tracks=all&audio=opus@8000/1");
+                Assert.Equal(HttpStatusCode.OK, opus.StatusCode);
+                string both = Path.Combine(directory, "opus.mp4");
+                await File.WriteAllBytesAsync(both, await opus.Content.ReadAsByteArrayAsync());
+
+                Assert.Equal("h264,video\nopus,audio", (await ToolAsync("ffprobe", "-v", "error", "-show_entries", "stream=codec_name,codec_type", "-of", "csv=p=0", both)).Trim().ReplaceLineEndings("\n"));
+                Assert.Equal(string.Empty, (await ToolAsync("ffmpeg", "-v", "error", "-i", both, "-f", "null", "-")).Trim());
+                string seconds = (await ToolAsync("ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=duration", "-of", "csv=p=0", both)).Trim();
+                Assert.InRange(double.Parse(seconds, System.Globalization.CultureInfo.InvariantCulture), SegmentLength.TotalSeconds - 1, SegmentLength.TotalSeconds + 1);
+                output.WriteLine($"{segment.Id.StartUtc:O}: {opus.Content.Headers.ContentLength} bytes, audio {seconds} s, {opus.Headers.GetValues("Bullseye-Fragments").Single()} fragments");
             }
             finally
             {

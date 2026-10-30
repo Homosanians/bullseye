@@ -88,3 +88,77 @@ function gaussian(random: () => number): number {
   const u = Math.max(1e-12, random());
   return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * random());
 }
+
+/**
+ * As `viewOf`, through a wide lens with barrel distortion: a point `d` pixels from the frame's middle shows what lies
+ * `d · (1 + k · (d / r)²)` from it in the scene, `r` being half the frame's width, so the edges are squeezed. The camera's middle
+ * looks at (`left` + width / 2, `top` + height / 2) of the scene.
+ */
+export function distortedViewOf(
+  scene: (x: number, y: number) => number,
+  left: number,
+  top: number,
+  k: number,
+  { noise = 0, seed = 1, width = FRAME_WIDTH, height = FRAME_HEIGHT } = {},
+): GrayFrame {
+  const random = seeded(seed);
+  const data = new Float32Array(width * height);
+  const cx = width / 2;
+  const cy = height / 2;
+  const r = width / 2;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const dx = x - cx;
+      const dy = y - cy;
+      const stretch = 1 + (k * (dx * dx + dy * dy)) / (r * r);
+      data[y * width + x] =
+        scene(left + cx + dx * stretch, top + cy + dy * stretch) + noise * gaussian(random);
+    }
+  }
+  return { width, height, data };
+}
+
+/**
+ * Where, in pixels from the middle along one axis, a lens of `distortedViewOf` shows a point `along` pixels from the middle in the
+ * scene, on the axis through the middle: the `d` with `d · (1 + k · (d / r)²) = along`.
+ */
+export function distortedPlace(along: number, k: number, r = FRAME_WIDTH / 2): number {
+  let d = along;
+  for (let i = 0; i < 50; i++) {
+    const f = d * (1 + (k * d * d) / (r * r)) - along;
+    const slope = 1 + (3 * k * d * d) / (r * r);
+    d -= f / slope;
+  }
+  return d;
+}
+
+/**
+ * A scene that repeats across: posts of a fence every `period` pixels (a quarter of it wide), over faint texture (`texture` its
+ * strength), with a few unique blobs in the part of the scene the tests look at (x 400 to 1100, y 300 to 556). The whole-picture
+ * correlation finds a peak at every multiple of the period, nearly alike, as a real fence or a row of posts gives (2026-10-30: the
+ * Dahua's pan refused as `low_confidence` though the peak it found was right).
+ */
+export function postsScene(
+  seed: number,
+  { period = 56, texture = 0.04 } = {},
+): (x: number, y: number) => number {
+  const faint = texturedScene(seed);
+  const random = seeded(seed + 1000);
+  const blobs = Array.from({ length: 5 }, () => ({
+    x: 420 + random() * 660,
+    y: 320 + random() * 216,
+    r: 5 + random() * 6,
+    v: random() < 0.5 ? -0.2 : 0.2,
+  }));
+  return (x, y) => {
+    const phase = ((x % period) + period) % period;
+    // A post with soft edges (two pixels each side), so that a fraction of a pixel still means something.
+    const edge = Math.min(phase, period / 4 - phase);
+    const post = phase < period / 4 ? 0.3 * Math.min(1, Math.max(0, edge / 2 + 0.5)) : 0;
+    let value = 0.35 + post + texture * (faint(x, y) - 0.5) * 4;
+    for (const blob of blobs) {
+      if ((x - blob.x) ** 2 + (y - blob.y) ** 2 < blob.r * blob.r) value += blob.v;
+    }
+    return value;
+  };
+}

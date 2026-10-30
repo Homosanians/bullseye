@@ -148,6 +148,13 @@ public interface IMediaCore
     Task<WebSocket> OpenLiveAudioAsync(string camera, string stream, string codec, decimal fromMs, string ticket, CancellationToken cancellation);
 
     /// <summary>
+    /// A connected WebSocket to the talk socket of a configured camera (Phase 1e, talk): the media core's <c>/talk/{camera}</c>, ticket
+    /// use <c>talk</c>. The caller disposes it.
+    /// </summary>
+    /// <exception cref="MediaStreamRefusedException">The media core answered with a status instead (401: the ticket).</exception>
+    Task<WebSocket> OpenTalkAsync(string camera, string ticket, CancellationToken cancellation);
+
+    /// <summary>
     /// A connected WebSocket to a stream of a preview (ticket use <c>preview</c>): the media core's
     /// own route for previews, never the live route, so a preview id spelled like a camera id
     /// reaches only the preview. The caller disposes it.

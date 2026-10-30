@@ -35,8 +35,11 @@ public sealed record PtzRelativeSpaces
 /// </summary>
 public sealed record PtzCenterPlan(bool Fov, double Pan, double Tilt, double? Zoom, string Method, bool ZoomAssumed, bool ZoomIgnored);
 
-/// <summary>A calibration step on one axis: the position sent (<paramref name="Target"/>) and how far that is from the start after clamping (<paramref name="Sent"/>).</summary>
-public readonly record struct PtzCalibrationStep(double Target, double Sent);
+/// <summary>
+/// A calibration step on one axis: the position sent (<paramref name="Target"/>), how far that is from the start after clamping (<paramref name="Sent"/>), and how far it
+/// was asked to go before clamping (<paramref name="Asked"/>, with the same sign as the turn).
+/// </summary>
+public readonly record struct PtzCalibrationStep(double Target, double Sent, double Asked);
 
 /// <summary>Why a calibration click measured nothing.</summary>
 public enum PtzCalibrationFault
@@ -225,8 +228,13 @@ public static class PtzGeometry
     /// <summary>How far a calibration step moves the old middle of the picture, before its scale: a quarter of the picture.</summary>
     public const double CalibrationStep = 0.25;
 
-    /// <summary>The smallest scale of a calibration step (the largest is 1).</summary>
+    /// <summary>The smallest scale of a calibration step.</summary>
     public const double MinCalibrationScale = 0.1;
+
+    /// <summary>
+    /// The largest scale of a calibration step: the fine measurement turns by 1.2 (the old middle lands about 30% of the picture away). Even at a share of 1 a step of 1.5 is 0.375 of the range, which fits on the side with more room.
+    /// </summary>
+    public const double MaxCalibrationScale = 1.5;
 
     /// <summary>A calibration click this close to the middle of the picture on the axis measured says nothing about it.</summary>
     public const double CalibrationDeadZone = 0.02;
@@ -234,16 +242,27 @@ public static class PtzGeometry
     /// <summary>
     /// The calibration step on one axis of the camera, from <paramref name="start"/> in its absolute <paramref name="range"/>: by <paramref name="share"/> (the
     /// share in use now), the old middle of the picture lands <see cref="CalibrationStep"/> of the picture away, times <paramref name="scale"/>, narrowed by the
-    /// zoom as <see cref="Absolute"/> narrows. It goes toward the end of the range with more room and is clamped to the range; the step says the amount
-    /// actually sent, which the measurement must use.
+    /// zoom as <see cref="Absolute"/> narrows. It goes the way <paramref name="positive"/> says, in the camera's own axis (toward the range's maximum when
+    /// true), or, when that is null, toward the end of the range with more room; it is clamped to the range. The step says the amount actually sent, which the
+    /// measurement must use, and the amount asked, which <see cref="LacksRoom"/> weighs it against.
     /// </summary>
-    public static PtzCalibrationStep CalibrationStepOf(double start, PtzSpan range, double share, double scale, double? zoomLevel)
+    public static PtzCalibrationStep CalibrationStepOf(double start, PtzSpan range, double share, double scale, double? zoomLevel, bool? positive = null)
     {
-        double amount = CalibrationStep * Math.Clamp(scale, MinCalibrationScale, 1) * share * range.Width / Narrowing(zoomLevel);
-        double direction = range.Max - start >= start - range.Min ? 1 : -1;
+        double amount = CalibrationStep * Math.Clamp(scale, MinCalibrationScale, MaxCalibrationScale) * share * range.Width / Narrowing(zoomLevel);
+        double direction = (positive ?? range.Max - start >= start - range.Min) ? 1 : -1;
         double target = range.Clamp(start + (direction * amount));
-        return new PtzCalibrationStep(target, target - start);
+        return new PtzCalibrationStep(target, target - start, direction * amount);
     }
+
+    /// <summary>
+    /// A step clamped to under this share of the turn asked is refused: the camera is at the end of its range that way, and a turn that small measures nothing a
+    /// person can click (the calibration turns either way).
+    /// </summary>
+    public const double CalibrationNoRoom = 0.2;
+
+    /// <summary>True when the range clamped the step to under <see cref="CalibrationNoRoom"/> of the turn asked (or nothing was asked).</summary>
+    public static bool LacksRoom(PtzCalibrationStep step) =>
+        !(Math.Abs(step.Asked) > 0) || Math.Abs(step.Sent) < CalibrationNoRoom * Math.Abs(step.Asked);
 
     /// <summary>
     /// The inverse of <see cref="Absolute"/> on one axis: the share of the range the widest picture spans, from a move of <paramref name="sent"/> (range units,

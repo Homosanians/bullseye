@@ -25,16 +25,16 @@ const answer = (status: number, headers: Record<string, string> = {}) =>
     blob: () => Promise.resolve(new Blob(['jpeg'])),
   });
 
-test('the slot shows the camera and the time until the picture is ready and keeps its size', () => {
+test('the slot is a skeleton until the picture is ready and keeps its size', () => {
   const { container } = withLoader(
     () => new Promise(() => undefined),
     <StillImage cameraName="Gate" time="3:05:12 PM" still={{ url: '/s', atMs: 0 }} />,
   );
   const slot = container.querySelector<HTMLElement>('[data-still]');
   expect(slot).not.toBeNull();
-  expect(slot).toHaveAttribute('data-still', 'empty');
-  expect(slot).toHaveTextContent('Gate');
-  expect(slot).toHaveTextContent('3:05:12 PM');
+  expect(slot).toHaveAttribute('data-still', 'loading');
+  expect(slot?.querySelector('[data-testid="skeleton-bone"]')).not.toBeNull();
+  expect(slot).not.toHaveTextContent('Gate');
   // The size is the picture's, set on the element and not by the text inside it.
   expect(slot?.style.aspectRatio).toBe('16 / 9');
   expect(STILL_ASPECT_RATIO).toBe('16 / 9');
@@ -147,4 +147,40 @@ test('a picture from another second than the one asked says when it is from', as
   const chip = words.closest('[data-still-caption]');
   expect(chip).toHaveAttribute('title', 'Picture from t3000');
   expect(chip?.querySelector('[aria-hidden="true"]')).toHaveTextContent(/^t3000$/);
+});
+
+test('a slot with no still to ask shows the camera and the time, not a skeleton', () => {
+  const { container } = withLoader(
+    () => new Promise(() => undefined),
+    <StillImage cameraName="Gate" time="3:05:12 PM" />,
+  );
+  const slot = container.querySelector<HTMLElement>('[data-still]');
+  expect(slot).toHaveAttribute('data-still', 'empty');
+  expect(slot).toHaveTextContent('Gate');
+  expect(slot).toHaveTextContent('3:05:12 PM');
+  expect(slot?.querySelector('[data-testid="skeleton-bone"]')).toBeNull();
+});
+
+test('a result off the screen gets its picture too, without coming into view', async () => {
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      constructor(private readonly callback: (entries: { isIntersecting: boolean }[]) => void) {}
+      observe() {
+        // Reported off the screen, and it never scrolls into view.
+        queueMicrotask(() => {
+          this.callback([{ isIntersecting: false }]);
+        });
+      }
+      disconnect() {}
+    },
+  );
+  withLoader(
+    () => answer(200),
+    <StillImage cameraName="Gate" time="3:05:12 PM" still={{ url: '/far', atMs: 0 }} />,
+  );
+  expect(await screen.findByRole('img', { name: 'Gate at 3:05:12 PM' })).toHaveAttribute(
+    'src',
+    'blob:still',
+  );
 });

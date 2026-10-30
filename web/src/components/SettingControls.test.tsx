@@ -40,24 +40,24 @@ test('an info tip is a button whose description is the tip, shown on focus and h
 
   const button = screen.getByRole('button', { name: 'More about Total days' });
   expect(button).toHaveAccessibleDescription('How long anything recorded is kept.');
-  const tip = screen.getByRole('tooltip', { hidden: true });
-  expect(tip).not.toHaveAttribute('data-open');
+  const tip = () => screen.getByRole('tooltip', { hidden: true });
+  expect(tip()).not.toHaveAttribute('data-open');
 
   await user.tab();
   expect(button).toHaveFocus();
-  expect(tip).toHaveAttribute('data-open');
+  expect(tip()).toHaveAttribute('data-open');
   await user.keyboard('{Escape}');
-  expect(tip).not.toHaveAttribute('data-open');
+  expect(tip()).not.toHaveAttribute('data-open');
 
   await user.tab();
-  expect(tip).not.toHaveAttribute('data-open');
+  expect(tip()).not.toHaveAttribute('data-open');
   await user.hover(button);
-  expect(tip).toHaveAttribute('data-open');
+  expect(tip()).toHaveAttribute('data-open');
   await user.unhover(button);
   // It stays a moment, so the pointer can cross to it, then goes.
-  expect(tip).toHaveAttribute('data-open');
+  expect(tip()).toHaveAttribute('data-open');
   await waitFor(() => {
-    expect(tip).not.toHaveAttribute('data-open');
+    expect(tip()).not.toHaveAttribute('data-open');
   });
 });
 
@@ -65,16 +65,16 @@ test('an open tip can be hovered: the pointer may move from the button onto the 
   const user = userEvent.setup();
   render(<InfoTip about="Days">A long text to read.</InfoTip>);
   const button = screen.getByRole('button', { name: 'More about Days' });
-  const tip = screen.getByRole('tooltip', { hidden: true });
+  const tip = () => screen.getByRole('tooltip', { hidden: true });
 
   await user.hover(button);
   await user.unhover(button);
-  await user.hover(tip);
+  await user.hover(tip());
   await new Promise((resolve) => setTimeout(resolve, TIP_CLOSE_DELAY_MS + 50));
-  expect(tip).toHaveAttribute('data-open');
-  await user.unhover(tip);
+  expect(tip()).toHaveAttribute('data-open');
+  await user.unhover(tip());
   await waitFor(() => {
-    expect(tip).not.toHaveAttribute('data-open');
+    expect(tip()).not.toHaveAttribute('data-open');
   });
 });
 
@@ -87,20 +87,20 @@ test('a click or tap toggles the tip, and a press elsewhere closes it', async ()
     </>,
   );
   const button = screen.getByRole('button', { name: 'More about Days' });
-  const tip = screen.getByRole('tooltip', { hidden: true });
+  const tip = () => screen.getByRole('tooltip', { hidden: true });
 
   // A touch: no hover before the press.
   await user.pointer({ keys: '[TouchA]', target: button });
-  expect(tip).toHaveAttribute('data-open');
+  expect(tip()).toHaveAttribute('data-open');
   await user.pointer({
     keys: '[TouchA]',
     target: screen.getByRole('button', { name: 'Elsewhere' }),
   });
-  expect(tip).not.toHaveAttribute('data-open');
+  expect(tip()).not.toHaveAttribute('data-open');
   await user.pointer({ keys: '[TouchA]', target: button });
-  expect(tip).toHaveAttribute('data-open');
+  expect(tip()).toHaveAttribute('data-open');
   await user.pointer({ keys: '[TouchA]', target: button });
-  expect(tip).not.toHaveAttribute('data-open');
+  expect(tip()).not.toHaveAttribute('data-open');
 });
 
 test('every control kind takes a refusal: marked invalid and described by the error', () => {

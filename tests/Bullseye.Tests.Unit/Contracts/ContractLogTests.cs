@@ -35,7 +35,12 @@ public partial class ContractLogTests
             Cameras =
             {
                 new CameraSettings { Id = "gate", UserName = UserName, Password = Password, Streams = { Stream(StreamRole.Main), Stream(StreamRole.Sub) } },
-                new CameraSettings { Id = "yard", Streams = { Stream(StreamRole.Main) } },
+                new CameraSettings
+                {
+                    Id = "yard",
+                    Streams = { Stream(StreamRole.Main) },
+                    Talk = new TalkTarget { Method = TalkMethod.HttpPost, Address = "http://192.0.2.7/cgi-bin/audio.cgi", Codec = "PCMA", AudioSampleRate = 8000, UserName = UserName, Password = Password },
+                },
             },
         },
         [typeof(PreviewRequest)] = new PreviewRequest { PreviewId = "preview-1", UserName = UserName, Password = Password, WaitSeconds = 20, LifetimeSeconds = 900, Streams = { Stream(StreamRole.Main) } },

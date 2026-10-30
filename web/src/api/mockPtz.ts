@@ -12,6 +12,7 @@ import {
   PROBLEM_PTZ_BUSY,
   PROBLEM_PTZ_CALIBRATION_INVERTED,
   PROBLEM_PTZ_CALIBRATION_NOT_STARTED,
+  PROBLEM_PTZ_CALIBRATION_NO_ROOM,
   PROBLEM_PTZ_CALIBRATION_UNCLEAR,
   PROBLEM_PTZ_CANNOT_SAVE_PRESETS,
   PROBLEM_PTZ_PRESET_IN_USE,
@@ -20,6 +21,7 @@ import {
   type FieldError,
   type PtzAction,
   type PtzCalibrationAxis,
+  type PtzCalibrationDirection,
   type PtzCalibrationPoint,
   type PtzCalibrationPointRequest,
   type PtzCalibrationStart,
@@ -130,9 +132,21 @@ export function calibrationLanding(
   axis: PtzCalibrationAxis,
   assumed: number,
   scale = 1,
+  direction: PtzCalibrationDirection = 'positive',
 ): { x: number; y: number } {
-  const offset = (0.25 * assumed * scale) / MOCK_TRUE_SHARES[axis];
+  const sign = direction === 'positive' ? 1 : -1;
+  const offset = (sign * 0.25 * assumed * scale) / MOCK_TRUE_SHARES[axis];
   return axis === 'pan' ? { x: 0.5 - offset, y: 0.5 } : { x: 0.5, y: 0.5 + offset };
+}
+
+/**
+ * The way the camera's own axis turns for a direction as the person sees it (true: toward its maximum), as the box works it out:
+ * the camera's pan is fed by left and right unless the axes are swapped, and the inversion of the axis that feeds it flips it. Its
+ * own inverse.
+ */
+export function cameraWay(axes: MockAxes, axis: PtzCalibrationAxis, positive: boolean): boolean {
+  const leftRight = (axis === 'pan') !== axes.swap;
+  return positive !== (leftRight ? axes.invertPan : axes.invertTilt);
 }
 
 export interface MockAxes {
@@ -856,6 +870,7 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
             tiltShare: state.shares.tilt ?? BUILT_IN_SHARES.tilt,
             panCalibrated: state.shares.pan !== null,
             tiltCalibrated: state.shares.tilt !== null,
+            swapAxes: state.axes.swap,
           });
         },
         true,
@@ -872,19 +887,40 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
             errors.push({ path: 'axis', message: 'The axis is pan or tilt.' });
           }
           const scale = request.scale ?? 1;
-          if (!(scale >= 0.1 && scale <= 1)) {
-            errors.push({ path: 'scale', message: 'The scale is 0.1 to 1.' });
+          if (!(scale >= 0.1 && scale <= 1.5)) {
+            errors.push({ path: 'scale', message: 'The scale is 0.1 to 1.5.' });
+          }
+          const direction: unknown = request.direction;
+          if (direction !== undefined && direction !== 'positive' && direction !== 'negative') {
+            errors.push({ path: 'direction', message: 'The direction is positive or negative.' });
           }
           if (errors.length > 0) return invalidFields(errors);
           const axis = request.axis;
-          const turn = 0.25 * (state.shares[axis] ?? BUILT_IN_SHARES[axis]) * scale * RANGE;
           const start = state.calibration.start;
-          state.position = {
-            ...start,
-            [axis]: clamp(start[axis] + turn, -1, 1),
-          };
+          // The way asked, through the camera's corrections. Without one the box turns toward the end with more room; the mocked
+          // camera starts near the middle of its range, and turns up it, as it always has here.
+          const up =
+            request.direction === undefined
+              ? true
+              : cameraWay(state.axes, axis, request.direction === 'positive');
+          const amount =
+            (up ? 1 : -1) * 0.25 * (state.shares[axis] ?? BUILT_IN_SHARES[axis]) * scale * RANGE;
+          const turn = clamp(start[axis] + amount, -1, 1) - start[axis];
+          if (request.direction !== undefined && Math.abs(turn) < 0.2 * Math.abs(amount)) {
+            return refuse(
+              422,
+              PROBLEM_PTZ_CALIBRATION_NO_ROOM,
+              'No room to turn this way',
+              'The camera is at the end of its turn this way. Turn the other way.',
+            );
+          }
+          state.position = { ...start, [axis]: start[axis] + turn };
           state.calibration.step = { axis, turn };
-          return done({ axis });
+          return done({
+            axis,
+            direction: cameraWay(state.axes, axis, up) ? 'positive' : 'negative',
+            reached: Math.round((turn / amount) * 10000) / 10000,
+          });
         },
         true,
       ),
@@ -917,7 +953,7 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
             });
           }
           if (errors.length > 0) return invalidFields(errors);
-          // The way the old middle should have gone: left after a pan right, down after a tilt up.
+          // The way the old middle should have gone: left after a pan right, down after a tilt up (the other way after a turn back).
           const offset = step.axis === 'pan' ? 0.5 - request.x : request.y - 0.5;
           if (Math.abs(offset) < 0.03) {
             return refuse(
@@ -927,7 +963,7 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
               'Click the same thing again where it is now. If you cannot find it, press “I can’t find it”.',
             );
           }
-          if (offset < 0) {
+          if (offset * step.turn < 0) {
             const inverted = step.axis === 'pan' ? state.axes.invertPan : state.axes.invertTilt;
             const name = step.axis === 'pan' ? 'Invert left and right' : 'Invert up and down';
             return refuse(
@@ -950,10 +986,15 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
               'Click the same thing again where it is now, or press “I can’t find it”.',
             );
           }
-          state.shares[step.axis] = share;
+          const averageWith = request.averageWith;
+          const kept =
+            averageWith === undefined
+              ? share
+              : Math.round(((share + averageWith) / 2) * 1000) / 1000;
+          state.shares[step.axis] = kept;
           state.position = { ...calibration.start };
           calibration.step = null;
-          return done({ axis: step.axis, share });
+          return done({ axis: step.axis, share: kept, measured: share });
         },
         true,
       ),

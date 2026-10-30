@@ -21,6 +21,19 @@ import { withoutFollow } from './withoutFollow';
  * is fetched through the both-tracks view (D19).
  */
 
+/** How many recorded players the view has built. */
+const players = vi.hoisted(() => ({ made: 0 }));
+vi.mock('../video/recordedPlayer', async (original) => {
+  const actual = await original<typeof import('../video/recordedPlayer')>();
+  class CountedPlayer extends actual.RecordedPlayer {
+    constructor(...args: ConstructorParameters<typeof actual.RecordedPlayer>) {
+      super(...args);
+      players.made += 1;
+    }
+  }
+  return { ...actual, RecordedPlayer: CountedPlayer };
+});
+
 const NOW = Date.parse('2026-10-13T12:00:00Z');
 const HOUR = 3_600_000;
 const AT = NOW - 3 * HOUR;
@@ -168,7 +181,11 @@ test('muted playback fetches no audio, and the sound on fetches the run with its
   await userEvent.click(speaker);
 
   await waitFor(() => {
-    expect(fetched.some((url) => url.includes('tracks=all&audio=pass'))).toBe(true);
+    // The run's own format, never pass: Gate's segments without audio need a silent track too.
+    expect(fetched.some((url) => url.includes('tracks=all&audio=aac'))).toBe(true);
+  });
+  await waitFor(() => {
+    expect(fetched.some((url) => url.includes('audio=pass'))).toBe(false);
   });
   expect(within(bar).getByRole('button', { name: 'Turn sound off' })).toBeInTheDocument();
 });
@@ -188,6 +205,33 @@ test('a recording this browser cannot play with its sound plays on muted and say
     expect(speaker).toBeDisabled();
   });
   expect(speaker).toHaveAccessibleDescription('Sound unavailable in this browser');
+});
+
+test('a run whose sound is refused plays on muted in the same player, with no second one built', async () => {
+  // The player owns the restart (`soundRefused`): the `setSound(null)` the failure brings to the
+  // hook finds the sound already gone and builds no other player.
+  const { fetched } = renderAt('gate', {
+    supported: (type) => !type.includes(','),
+    answer: (url) =>
+      url.includes('tracks=') ? Promise.resolve(withPicture(bothTracksInit())) : pending(),
+  });
+  const bar = await screen.findByRole('toolbar', { name: 'Controls of Gate' });
+  await waitFor(() => {
+    expect(fetched.length).toBeGreaterThan(0);
+  });
+  const before = players.made;
+  await userEvent.click(await within(bar).findByRole('button', { name: 'Turn sound on' }));
+  const speaker = await within(bar).findByRole('button', { name: 'Turn sound on' });
+  await waitFor(() => {
+    expect(speaker).toBeDisabled();
+  });
+  await waitFor(() => {
+    expect(fetched.at(-1)).not.toContain('tracks=');
+  });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+
+  // One player for the sound; the muted run after the refusal is that same player.
+  expect(players.made - before).toBe(1);
 });
 
 test('the audio at the picture is the first that can be heard from its segment on', () => {

@@ -115,6 +115,10 @@ public sealed class StreamPipeline
     private string? _stoppedReason;
     private long _audioFramesReceived;
 
+    // Audio frames the audio path threw on, and whether the session that runs said so already (1).
+    private long _audioFramesFaulted;
+    private int _audioFaultSaid;
+
     // Keyframes of the session that runs, counted up to two; the receive thread's alone.
     private int _sessionKeyframes;
     private readonly TaskCompletionSource _measured = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -230,6 +234,9 @@ public sealed class StreamPipeline
     /// <summary>Frame rate, GOP and bitrate as measured from the frames of the session that runs; reset at every new session.</summary>
     public StreamMeter Meter { get; } = new();
 
+    /// <summary>The bitrate of the session's audio, measured from its frames as <see cref="Meter"/> measures the video; reset with it.</summary>
+    public StreamMeter AudioMeter { get; } = new();
+
     /// <summary>
     /// Completes once a session has delivered its second keyframe, so its GOP is measured and its picture known if it
     /// can be, or once the stream has ended. Never fails. What the wizard's preview waits for.
@@ -269,6 +276,9 @@ public sealed class StreamPipeline
     /// <summary>Audio frames received from the camera since the stream was started.</summary>
     public long AudioFramesReceived => Interlocked.Read(ref _audioFramesReceived);
 
+    /// <summary>Audio frames dropped because the audio path threw on them; counted in the stream's dropped audio frames.</summary>
+    public long AudioFramesFaulted => Interlocked.Read(ref _audioFramesFaulted);
+
     /// <summary>The protocol-free format of an audio track the driver set up.</summary>
     public static AudioFormat ToAudioFormat(RtspAudioTrack track)
     {
@@ -291,7 +301,7 @@ public sealed class StreamPipeline
             "PCMA" or "PCMU" => frame.Data.Length % channels == 0 ? frame.Data.Length / channels : 0,
             "AAC" => StreamDescription.AacFrameTicks,
             "OPUS" => OpusDepacketizer.SamplesIn(frame.Data.Span),
-            _ => G726Depacketizer.SamplesIn(G726Depacketizer.BitsPerSample(frame.Codec), frame.Data.Length),
+            _ => G726Depacketizer.SamplesIn(G726Names.Parse(frame.Codec), frame.Data.Length),
         };
         return new AudioUnit(frame.Time, samples, frame.Data) { TimelineBroke = frame.TimelineBroke };
     }
@@ -399,6 +409,8 @@ public sealed class StreamPipeline
                     }
 
                     Meter.Reset();
+                    AudioMeter.Reset();
+                    Volatile.Write(ref _audioFaultSaid, 0);
                     _sessionKeyframes = 0;
                     _waitingForKeyframe = false;
 
@@ -461,25 +473,21 @@ public sealed class StreamPipeline
             },
             Audio = frame =>
             {
-                // Counted, given to the recorder's feed when it wants audio, and to the audio hub, which never waits. Never logs per frame.
-                if (_sessionAudio is { } format && ToAudioUnit(frame, format) is { Samples: > 0 } unit)
+                // Audio never costs video: a fault anywhere on this path drops the frame and is counted, never thrown into
+                // the receiver, which would end the session, video and all.
+                try
                 {
-                    Interlocked.Increment(ref _audioFramesReceived);
-                    lock (_recording)
+                    ReceiveAudio(frame);
+                }
+#pragma warning disable CA1031 // Any fault of the audio path costs that frame only.
+                catch (Exception error)
+#pragma warning restore CA1031
+                {
+                    Interlocked.Increment(ref _audioFramesFaulted);
+                    if (Interlocked.Exchange(ref _audioFaultSaid, 1) == 0)
                     {
-                        if (_closed)
-                        {
-                            return;
-                        }
-
-                        // Recording first, as for video; a stream turned on mid-session waits for its keyframe for audio too.
-                        if (_recorded && !_waitingForKeyframe && Recorder.WantsAudio)
-                        {
-                            Feed.AppendAudio(unit);
-                        }
+                        HostLog.AudioFrameFaulted(_logger, error, CameraId, StreamName);
                     }
-
-                    AudioHub.Publish(unit);
                 }
             },
             SenderReport = report =>
@@ -549,6 +557,34 @@ public sealed class StreamPipeline
 
         Close();
         return end;
+    }
+
+    /// <summary>
+    /// One audio frame of the camera's, on the receive thread: counted, given to the recorder's feed when it wants audio, and
+    /// to the audio hub, which never waits. Never logs per frame.
+    /// </summary>
+    private void ReceiveAudio(AudioFrame frame)
+    {
+        if (_sessionAudio is { } format && ToAudioUnit(frame, format) is { Samples: > 0 } unit)
+        {
+            Interlocked.Increment(ref _audioFramesReceived);
+            AudioMeter.Add(unit);
+            lock (_recording)
+            {
+                if (_closed)
+                {
+                    return;
+                }
+
+                // Recording first, as for video; a stream turned on mid-session waits for its keyframe for audio too.
+                if (_recorded && !_waitingForKeyframe && Recorder.WantsAudio)
+                {
+                    Feed.AppendAudio(unit);
+                }
+            }
+
+            AudioHub.Publish(unit);
+        }
     }
 
     /// <summary>

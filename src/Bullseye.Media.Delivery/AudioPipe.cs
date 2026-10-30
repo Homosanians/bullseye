@@ -4,7 +4,7 @@ using Bullseye.Media.Domain;
 namespace Bullseye.Media.Delivery;
 
 /// <summary>
-/// What one listener's audio goes through on its way to the browser. Pass-through here; Task 8 adds the transcoding pipe.
+/// What one listener's audio goes through on its way to the browser. <see cref="PassThroughAudioPipe"/>, or <see cref="TranscodingPipe"/> (Task 8).
 /// Live (Task 5) and recorded (Task 7) audio both feed it <see cref="AudioUnit"/>s. One listener's: not safe for use from
 /// more than one thread at a time.
 /// </summary>
@@ -26,16 +26,6 @@ public interface IAudioPipe
 /// </summary>
 public sealed class PassThroughAudioPipe : IAudioPipe
 {
-    /// <summary>A G.711 silent frame lasts 20 ms, as cameras packetize it; the last one of a fill is cut to fit.</summary>
-    private const int G711FrameMilliseconds = 20;
-
-    /// <summary>An Opus CELT silence packet lasts 20 ms at 48 kHz.</summary>
-    private const int OpusFrameSamples = 960;
-
-    // RFC 6716: TOC config 31 (CELT fullband, 20 ms), code 0, then a frame that codes silence; s=1 for stereo.
-    private static readonly byte[] OpusSilenceMono = [0xF8, 0xFF, 0xFE];
-    private static readonly byte[] OpusSilenceStereo = [0xFC, 0xFF, 0xFE];
-
     public PassThroughAudioPipe(AudioFormat format)
     {
         ArgumentNullException.ThrowIfNull(format);
@@ -76,19 +66,15 @@ public sealed class PassThroughAudioPipe : IAudioPipe
         int rate = Output.SampleRate;
         long samples = span * rate / MediaTime.ClockRate;
         int channels = Math.Max(1, Output.Channels);
-        (int frame, ReadOnlyMemory<byte> data) = Output.Codec switch
-        {
-            AudioCodecs.Aac when channels <= 2 => (1024, SilentFrames.AacLc(channels)),
-            AudioCodecs.Opus when channels <= 2 => (OpusFrameSamples, (ReadOnlyMemory<byte>)(channels == 1 ? OpusSilenceMono : OpusSilenceStereo)),
-            AudioCodecs.Pcma or AudioCodecs.Pcmu => (rate * G711FrameMilliseconds / 1000, ReadOnlyMemory<byte>.Empty),
-            _ => (0, ReadOnlyMemory<byte>.Empty),
-        };
-        if (frame <= 0)
+        bool g711 = Output.Codec is AudioCodecs.Pcma or AudioCodecs.Pcmu;
+
+        // AAC-LC's and Opus's silent frames are mono or stereo; G.711's frame (20 ms, as cameras packetize it) has any number of channels.
+        if ((!g711 && channels > 2) || SilentFrames.For(Output.Codec, rate, channels) is not { Samples: > 0 } silent)
         {
             return [];
         }
 
-        bool g711 = Output.Codec is AudioCodecs.Pcma or AudioCodecs.Pcmu;
+        int frame = silent.Samples;
         var units = new List<AudioUnit>();
         long at = 0;
         while (at < samples)
@@ -100,7 +86,7 @@ public sealed class PassThroughAudioPipe : IAudioPipe
                 break;
             }
 
-            ReadOnlyMemory<byte> payload = g711 ? SilentFrames.G711(Output.Codec, length * channels) : data;
+            ReadOnlyMemory<byte> payload = g711 ? SilentFrames.G711(Output.Codec, length * channels) : silent.Data;
             units.Add(new AudioUnit(new MediaTime(start.Ticks + (at * MediaTime.ClockRate / rate)), length, payload));
             at += length;
         }

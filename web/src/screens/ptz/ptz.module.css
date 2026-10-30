@@ -698,11 +698,29 @@
   bottom: auto;
 }
 
-/* The step of the guide: the one sentence to act on, in body text; the panel is the presets window's (.ptzPanel). */
+/*
+ * The step of the guide: the one sentence to act on, in bold body text, so that an instruction reads as one; what the last step
+ * came to is the smaller message line under it. The panel is the presets window's (.ptzPanel).
+ */
 .ptzCalibrationStep {
   margin: 0;
   color: var(--color-text-primary);
   font-size: var(--font-size-md);
+  font-weight: var(--font-weight-bold);
+}
+
+/* The choice of method when the guide opens: each choice a button with its one line under it, the two stacked. */
+.ptzCalibrationChoices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.ptzCalibrationChoice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
 }
 
 /*

@@ -5,12 +5,13 @@
  * - a camera's, as `StreamAudio.codec` carries it: 'PCMA', 'PCMU', 'AAC', 'OPUS', 'G726' or
  *   'unsupported:<x>';
  * - MSE's, as the box's `transcodeTarget`, a segment's `SegmentAudio.codec` and the socket's
- *   `audio-init` give it: 'alaw', 'ulaw', 'mp4a.40.2', 'opus', 'flac';
- * - the box's query names, for `liveAudioUrl` and a recorded view's format: 'pass', 'aac',
- *   'opus', 'flac'.
+ *   `audio-init` give it: 'alaw', 'ulaw', 'mp4a.40.2', 'opus';
+ * - the box's query names: 'pass' or 'opus' for `liveAudioUrl` (the box transcodes only to Opus
+ *   and refuses the rest), and a recorded view's format, which names a camera's own AAC 'aac'.
  *
- * The browser decides what plays: Chrome plays AAC, Opus and FLAC and not G.711; an iPhone plays
- * AAC and G.711 and not Opus or FLAC (the spike, Task 1). G.726 plays nowhere.
+ * The browser decides what plays: Chrome plays AAC and Opus and not G.711; an iPhone plays AAC
+ * and G.711 and not Opus (the spike, Task 1). G.726 plays nowhere. A camera's AAC plays as it
+ * came, with no transcode.
  */
 import { mediaSourceClass } from '../video/codecs';
 
@@ -26,11 +27,10 @@ const CAMERA_TO_MSE: Record<string, string> = {
   FLAC: 'flac',
 };
 
-/** MSE's spelling in the box's query names. */
+/** MSE's spelling in the box's query names: Opus, the one transcode, and AAC, a recorded view's name for a camera's own. */
 const MSE_TO_QUERY: Record<string, string> = {
   'mp4a.40.2': 'aac',
   opus: 'opus',
-  flac: 'flac',
 };
 
 /** A codec in MSE's spelling, from either a camera's or MSE's own; null for one MSE has no name for. */
@@ -47,7 +47,7 @@ export function audioMime(mse: string): string {
   return `audio/mp4; codecs="${mse}"`;
 }
 
-/** A box's transcode target (MSE's spelling) in the box's query names: 'mp4a.40.2' is 'aac'. */
+/** A codec in MSE's spelling in the box's query names: 'opus', and 'aac' for 'mp4a.40.2'; null for any other. */
 export function queryCodec(mse: string): string | null {
   return MSE_TO_QUERY[mse.toLowerCase()] ?? null;
 }
@@ -66,7 +66,7 @@ export function plays(codec: string, support: (mime: string) => boolean = browse
 
 /**
  * The codec to ask the box for: 'pass' when this browser plays the camera's codec, else the box's
- * transcodeTarget (as a query name: 'aac', 'opus' or 'flac') if it plays that, else null.
+ * transcodeTarget (as a query name: 'opus') if it plays that, else null.
  */
 export function audioCodecFor(
   cameraCodec: string,

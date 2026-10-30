@@ -607,7 +607,7 @@ public static class ControlApp
                 {
                     operation.RequestBody = new Microsoft.OpenApi.OpenApiRequestBody
                     {
-                        Required = true,
+                        Required = body.Required,
                         Content = new Dictionary<string, Microsoft.OpenApi.OpenApiMediaType>
                         {
                             ["application/json"] = new() { Schema = await context.GetOrCreateSchemaAsync(body.Type, null, cancellation).ConfigureAwait(false) },
@@ -734,6 +734,7 @@ public static class ControlApp
         PtzApi.Map(api);
         SettingsApi.Map(api);
         VideoApi.Map(api);
+        Talk.TalkApi.Map(api);
         FootageSearchApi.Map(api);
         StreamStatsApi.Map(api);
         EventsApi.Map(api);

@@ -5803,6 +5803,75 @@
                       "string"
                     ],
                     "format": "double"
+                  },
+                  "refused": {
+                    "required": [
+                      "reason",
+                      "axis",
+                      "stage"
+                    ],
+                    "type": "object",
+                    "properties": {
+                      "reason": {
+                        "type": [
+                          "null",
+                          "string"
+                        ]
+                      },
+                      "axis": {
+                        "type": [
+                          "null",
+                          "string"
+                        ]
+                      },
+                      "stage": {
+                        "pattern": "^-?(?:0|[1-9]\\d*)$",
+                        "type": [
+                          "integer",
+                          "string"
+                        ],
+                        "format": "int32"
+                      },
+                      "confidence": {
+                        "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+                        "type": [
+                          "null",
+                          "number",
+                          "string"
+                        ],
+                        "format": "double"
+                      },
+                      "dx": {
+                        "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+                        "type": [
+                          "null",
+                          "number",
+                          "string"
+                        ],
+                        "format": "double"
+                      },
+                      "dy": {
+                        "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+                        "type": [
+                          "null",
+                          "number",
+                          "string"
+                        ],
+                        "format": "double"
+                      },
+                      "direction": {
+                        "type": [
+                          "null",
+                          "string"
+                        ]
+                      }
+                    }
+                  },
+                  "direction": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
                   }
                 }
               }
@@ -5971,6 +6040,82 @@
                       "string"
                     ],
                     "format": "double"
+                  },
+                  "measured": {
+                    "required": [
+                      "confidence",
+                      "dx",
+                      "dy",
+                      "stage"
+                    ],
+                    "type": "object",
+                    "properties": {
+                      "confidence": {
+                        "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+                        "type": [
+                          "number",
+                          "string"
+                        ],
+                        "format": "double"
+                      },
+                      "dx": {
+                        "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+                        "type": [
+                          "number",
+                          "string"
+                        ],
+                        "format": "double"
+                      },
+                      "dy": {
+                        "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+                        "type": [
+                          "number",
+                          "string"
+                        ],
+                        "format": "double"
+                      },
+                      "stage": {
+                        "pattern": "^-?(?:0|[1-9]\\d*)$",
+                        "type": [
+                          "integer",
+                          "string"
+                        ],
+                        "format": "int32"
+                      },
+                      "coarseDx": {
+                        "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+                        "type": [
+                          "null",
+                          "number",
+                          "string"
+                        ],
+                        "format": "double"
+                      },
+                      "coarseDy": {
+                        "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+                        "type": [
+                          "null",
+                          "number",
+                          "string"
+                        ],
+                        "format": "double"
+                      },
+                      "direction": {
+                        "type": [
+                          "null",
+                          "string"
+                        ]
+                      }
+                    }
+                  },
+                  "averageWith": {
+                    "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+                    "type": [
+                      "null",
+                      "number",
+                      "string"
+                    ],
+                    "format": "double"
                   }
                 }
               }
@@ -6107,6 +6252,80 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "refused": {
+                    "required": [
+                      "reason",
+                      "axis",
+                      "stage"
+                    ],
+                    "type": "object",
+                    "properties": {
+                      "reason": {
+                        "type": [
+                          "null",
+                          "string"
+                        ]
+                      },
+                      "axis": {
+                        "type": [
+                          "null",
+                          "string"
+                        ]
+                      },
+                      "stage": {
+                        "pattern": "^-?(?:0|[1-9]\\d*)$",
+                        "type": [
+                          "integer",
+                          "string"
+                        ],
+                        "format": "int32"
+                      },
+                      "confidence": {
+                        "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+                        "type": [
+                          "null",
+                          "number",
+                          "string"
+                        ],
+                        "format": "double"
+                      },
+                      "dx": {
+                        "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+                        "type": [
+                          "null",
+                          "number",
+                          "string"
+                        ],
+                        "format": "double"
+                      },
+                      "dy": {
+                        "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+                        "type": [
+                          "null",
+                          "number",
+                          "string"
+                        ],
+                        "format": "double"
+                      },
+                      "direction": {
+                        "type": [
+                          "null",
+                          "string"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "504": {
             "description": "Gateway Timeout",
@@ -7575,6 +7794,79 @@
           },
           "429": {
             "description": "Too Many Requests",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/devices/{id}/talk": {
+      "get": {
+        "tags": [
+          "Video"
+        ],
+        "operationId": "Talk",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "101": {
+            "description": "Switching Protocols"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
             "content": {
               "application/problem\u002Bjson": {
                 "schema": {
@@ -11675,6 +11967,29 @@
           }
         }
       },
+      "DeletedCameraModel": {
+        "required": [
+          "cameraId",
+          "name",
+          "deletedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "cameraId": {
+            "type": "string"
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "deletedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "DeviceModel": {
         "required": [
           "id",
@@ -13026,7 +13341,8 @@
       "PtzCalibrationPointModel": {
         "required": [
           "axis",
-          "share"
+          "share",
+          "measured"
         ],
         "type": "object",
         "properties": {
@@ -13034,6 +13350,14 @@
             "type": "string"
           },
           "share": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "measured": {
             "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
             "type": [
               "number",
@@ -13048,7 +13372,8 @@
           "panShare",
           "tiltShare",
           "panCalibrated",
-          "tiltCalibrated"
+          "tiltCalibrated",
+          "swapAxes"
         ],
         "type": "object",
         "properties": {
@@ -13073,17 +13398,33 @@
           },
           "tiltCalibrated": {
             "type": "boolean"
+          },
+          "swapAxes": {
+            "type": "boolean"
           }
         }
       },
       "PtzCalibrationStepModel": {
         "required": [
-          "axis"
+          "axis",
+          "direction",
+          "reached"
         ],
         "type": "object",
         "properties": {
           "axis": {
             "type": "string"
+          },
+          "direction": {
+            "type": "string"
+          },
+          "reached": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
           }
         }
       },
@@ -14060,6 +14401,18 @@
             "items": {
               "$ref": "#/components/schemas/StreamEstimateModel"
             }
+          },
+          "deletedCameras": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeletedCameraModel"
+            }
+          },
+          "audioSpaceFreed": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         }
       },
@@ -14106,6 +14459,152 @@
           },
           "recordable": {
             "type": "boolean"
+          }
+        }
+      },
+      "StreamAudioStatsModel": {
+        "required": [
+          "codec",
+          "sampleRate",
+          "channels",
+          "bitrateKbps",
+          "framesReceived",
+          "framesFilled",
+          "framesDropped",
+          "recorded",
+          "listeners",
+          "transcodes"
+        ],
+        "type": "object",
+        "properties": {
+          "codec": {
+            "type": "string"
+          },
+          "sampleRate": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "channels": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "bitrateKbps": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "framesReceived": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "framesFilled": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "framesDropped": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "recorded": {
+            "type": "boolean"
+          },
+          "listeners": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "transcodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StreamAudioTranscodeStatsModel"
+            }
+          }
+        }
+      },
+      "StreamAudioTranscodeStatsModel": {
+        "required": [
+          "target",
+          "sampleRate",
+          "channels",
+          "bitrateKbps",
+          "listeners",
+          "cpuSecondsPerSecond"
+        ],
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string"
+          },
+          "sampleRate": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "channels": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "bitrateKbps": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "listeners": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "cpuSecondsPerSecond": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
           }
         }
       },
@@ -14622,7 +15121,8 @@
           "at",
           "ingest",
           "relay",
-          "box"
+          "box",
+          "audio"
         ],
         "type": "object",
         "properties": {
@@ -14644,6 +15144,16 @@
           },
           "box": {
             "$ref": "#/components/schemas/StreamBoxModel"
+          },
+          "audio": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/StreamAudioStatsModel"
+              }
+            ]
           }
         }
       },

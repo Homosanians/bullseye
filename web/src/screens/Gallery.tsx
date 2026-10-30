@@ -21,6 +21,8 @@ import { SearchField } from '../components/SearchField';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { ListMenu } from '../components/ListMenu';
 import { Select } from '../components/Select';
+import { Skeleton, SkeletonGroup } from '../components/Skeleton';
+import { cx } from '../components/cx';
 import { Slider } from '../components/Slider';
 import { StatusDot } from '../components/StatusDot';
 import { TextInput } from '../components/TextInput';
@@ -237,6 +239,21 @@ function BaseGallery() {
         </Card>
 
         <DatePickerCard />
+
+        <Card title="Skeleton" icon={SlidersHorizontal}>
+          <SkeletonGroup label="Loading the example…">
+            <div className={styles.stack}>
+              <div className={cx(styles.row, styles.stretch)}>
+                <Skeleton shape="block" width={96} height={54} />
+                <span className={styles.logSkeletonText}>
+                  <Skeleton width="60%" />
+                  <Skeleton width="40%" />
+                </span>
+              </div>
+              <Skeleton shape="round" width={32} height={18} />
+            </div>
+          </SkeletonGroup>
+        </Card>
 
         <Toast title="1 clip exported">
           <ToastRow icon={File} done>

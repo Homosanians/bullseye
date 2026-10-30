@@ -28,7 +28,15 @@ public sealed record SegmentAudioInfo(
     /// the format from the init's second track and each track-2 fragment from a walk of the top-level boxes. Which spans were
     /// filled with silence is known only to the recorder, so a recovered row has none. Null for a file without an audio track.
     /// </summary>
-    public static SegmentAudioInfo? Read(Stream file)
+    public static SegmentAudioInfo? Read(Stream file) => Read(file, recoveredAt: null);
+
+    /// <summary>
+    /// As <see cref="Read(Stream)"/>, for recovery (D18): each <c>free</c> box after the init is a fragment whose audio was
+    /// expired in place, or was being expired when the process stopped. It is listed among the fragments (at its place,
+    /// with no span), so the next expiry finishes zeroing it. A file whose audio fragments are all free boxes was
+    /// expired: its audio is marked so, at <paramref name="recoveredAt"/>. A file with no free box reads as before.
+    /// </summary>
+    public static SegmentAudioInfo? Read(Stream file, DateTimeOffset? recoveredAt)
     {
         ArgumentNullException.ThrowIfNull(file);
         FragmentScan scan = FragmentReader.Read(file);
@@ -62,7 +70,59 @@ public sealed record SegmentAudioInfo(
             places.Add(new AudioFragmentPlace(boxes[i].Offset, (int)Math.Min(boxes[i].Size, int.MaxValue), Clamp(startMs), Clamp(durationMs)));
         }
 
-        return new SegmentAudioInfo(format, places, [], null);
+        if (recoveredAt is not { } at)
+        {
+            return new SegmentAudioInfo(format, places, [], null);
+        }
+
+        // The recorder writes no free box of its own: past the init, each one is where an audio fragment was (D18).
+        file.Position = 0;
+        bool pastInit = false;
+        int live = places.Count;
+        foreach (TopLevelBox box in TopLevelBoxes.WalkWithFree(file).ToList())
+        {
+            pastInit |= box.Type == TopLevelBoxes.Moov;
+            if (pastInit && (box.Type == TopLevelBoxes.Free || box.Type == TopLevelBoxes.Skip) && box.Size <= int.MaxValue)
+            {
+                places.Add(new AudioFragmentPlace(box.Offset, (int)box.Size, 0, 0));
+            }
+        }
+
+        if (places.Count == live)
+        {
+            return new SegmentAudioInfo(format, places, [], null);
+        }
+
+        // A crash between the header sync and the body sync leaves the old audio inside a free box: such a segment is left
+        // for the job, which zeros the body again. Only bodies that read as zeros (a punched hole does) count as expired.
+        bool zeroed = live == 0 && places.All(place => BodyIsZero(file, place));
+        places.Sort((one, other) => one.Offset.CompareTo(other.Offset));
+        return new SegmentAudioInfo(format, places, [], zeroed ? at : null);
+    }
+
+    /// <summary>Whether the body of the free box at the place (all after its 8-byte header) reads as zeros, read in chunks.</summary>
+    private static bool BodyIsZero(Stream file, AudioFragmentPlace place)
+    {
+        byte[] chunk = new byte[16 * 1024];
+        file.Position = place.Offset + 8;
+        long left = place.Size - 8L;
+        while (left > 0)
+        {
+            int read = file.Read(chunk, 0, (int)Math.Min(chunk.Length, left));
+            if (read <= 0)
+            {
+                return false;
+            }
+
+            if (chunk.AsSpan(0, read).IndexOfAnyExcept((byte)0) >= 0)
+            {
+                return false;
+            }
+
+            left -= read;
+        }
+
+        return true;
     }
 
     internal static int Clamp(long value) => (int)Math.Clamp(value, 0, int.MaxValue);

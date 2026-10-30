@@ -214,6 +214,19 @@ interface Line {
   audio: LiveAudio | null;
 }
 
+/** The sound of the picture on screen, as `LivePlayer.soundReading` reads it. */
+export interface LiveSoundReading {
+  /** What the socket sent, in MSE's spelling; null before it said. */
+  codec: string | null;
+  /** The rate and channels its init segment says; null before it came. */
+  sampleRate: number | null;
+  channels: number | null;
+  /** Where the audio's own buffer ends, and the video's, in seconds of the player's timeline. */
+  audioEnd: number | null;
+  videoEnd: number | null;
+  playhead: number;
+}
+
 interface Attached {
   player: MsePlayer;
   index: 0 | 1;
@@ -275,6 +288,27 @@ export class LivePlayer {
   /** How far behind real time the picture on screen is, in seconds (Task 73's delivery lead); null while it is not known. For the stats overlay. */
   liveLatencySeconds(): number | null {
     return this.current?.player.liveLatencySeconds() ?? null;
+  }
+
+  /**
+   * The sound of the picture on screen, for the stats overlay: the codec its socket sent (MSE's
+   * spelling), where its own buffer and the video's end, and the playhead, in seconds of the
+   * player's timeline; null without sound. Each buffer is read on its own: the element's
+   * `buffered` is only where the two overlap.
+   */
+  soundReading(): LiveSoundReading | null {
+    const current = this.current;
+    const feed = current?.audio ?? null;
+    if (current === null || feed === null) return null;
+    const video = current.player.buffered;
+    return {
+      codec: feed.codec,
+      sampleRate: feed.format?.sampleRate ?? null,
+      channels: feed.format?.channels ?? null,
+      audioEnd: feed.bufferedEnd,
+      videoEnd: video && video.length > 0 ? video.end(video.length - 1) : null,
+      playhead: this.options.videos[current.index].currentTime,
+    };
   }
 
   start(): void {
@@ -383,26 +417,31 @@ export class LivePlayer {
    * the stream on screen, or of the one being switched to, handed over to as a quality change is
    * (D6): the picture on screen plays on until the new pair is lined up with it. A hand-over that
    * fails says so by `onSwitchFailed` with that stream's address, and the picture stays as it was.
+   *
+   * True when it began such a hand-over; false when none is under way for it (nothing on screen,
+   * the same sound, or a lead-in, whose hand-over to the stream asked for carries the sound), and
+   * then a failed switch is not the sound's.
    */
-  setAudio(audio: LiveAudio | null): void {
+  setAudio(audio: LiveAudio | null): boolean {
     this.options.audio = audio ?? undefined;
-    if (this.shown === null) return;
+    if (this.shown === null) return false;
     if (this.current === null) {
       // Nothing on screen yet: start over with the sound as it is now.
       this.start();
-      return;
+      return false;
     }
     // A stream prepared and not asked for is let go: it was made with the sound as it was, and
     // the new pair takes the element behind (`begin` drops it).
     const target = this.incoming !== null && this.committed ? this.incoming : this.shown;
     // Compared by value: a tile may build the setting anew at every render.
     if (target.audio?.url === audio?.url && target.audio?.expectedCodec === audio?.expectedCodec) {
-      return;
+      return false;
     }
     // A lead-in hands over to the stream asked for, which is made with the sound as set now.
-    if (this.leadingTo !== null) return;
+    if (this.leadingTo !== null) return false;
     const codec = target.url === this.options.url ? (this.options.codec ?? null) : null;
     this.begin(target.url, codec, true);
+    return true;
   }
 
   /** A stream to connect to; `ask`: with the camera asked for a keyframe (`KEYFRAME_QUERY`). */

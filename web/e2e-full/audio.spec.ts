@@ -10,8 +10,8 @@ import { expect, test, type Page } from '@playwright/test';
  * - AAC: cam2 (8582, H.265 with AAC) where this browser plays H.265; else cam1 (8581) with its
  *   main stream's audio encoder set to AAC, which CameraSim serves as cam1/main-aac (H.264 with
  *   AAC). The test says which it used.
- * - G.711 A-law: cam1 again on 8899 (the "moved" camera). Chromium plays no G.711 and the box has
- *   no transcoder yet (Task 8): its speaker is there, disabled, "Sound unavailable in this browser".
+ * - G.711 A-law: cam1 again on 8899 (the "moved" camera). Chromium plays no G.711: the box
+ *   transcodes it to Opus (Task 8), and the sound decodes as Opus.
  * - No audio input: 8583 ("secure", cam1's sub stream, which carries no audio).
  *
  * Not run in the mocked e2e: the mocked box sends no sound. Playback with sound plays the box's
@@ -105,10 +105,14 @@ interface StreamAudio {
 function cameraAudio(
   page: Page,
   id: string,
-): Promise<{ hasInput: boolean; streams: StreamAudio[] }> {
+): Promise<{ hasInput: boolean; streams: StreamAudio[]; transcodeTarget: string | null }> {
   return page.evaluate(async (camera) => {
     const answer = await fetch(`api/v1/devices/${camera}/audio`);
-    return (await answer.json()) as { hasInput: boolean; streams: StreamAudio[] };
+    return (await answer.json()) as {
+      hasInput: boolean;
+      streams: StreamAudio[];
+      transcodeTarget: string | null;
+    };
   }, id);
 }
 
@@ -342,6 +346,60 @@ test('playback with sound decodes the recorded sound while the recording plays',
   expect(after?.muted).toBe(false);
 });
 
+test('an older recording without sound plays on with the speaker on', async ({ page }) => {
+  await signIn(page);
+  // The last segment recorded before the sound was: its speaker takes the sound of the next one
+  // (D19's run), and its view must still bring an audio track to the both-tracks buffer.
+  let from = 0;
+  await expect
+    .poll(
+      async () => {
+        from = await page.evaluate(async (id) => {
+          const range = `from=${new Date(Date.now() - 600_000).toISOString()}&to=${new Date(Date.now() + 60_000).toISOString()}`;
+          const answer = await fetch(`api/v1/devices/${id}/segments?stream=main&${range}`);
+          const body = (await answer.json()) as { items?: { start: string; audio: unknown }[] };
+          const items = (body.items ?? []).sort(
+            (a, b) => Date.parse(a.start) - Date.parse(b.start),
+          );
+          const heard = items.findIndex((segment) => segment.audio !== null);
+          const before = heard > 0 ? items[heard - 1] : undefined;
+          return before && before.audio === null ? Date.parse(before.start) : 0;
+        }, cameras.aac);
+        return from > 0;
+      },
+      { timeout: 120_000, message: 'a segment without sound before one with it' },
+    )
+    .toBe(true);
+  const name = await page.evaluate(async (id) => {
+    const answer = await fetch('api/v1/devices');
+    const body = (await answer.json()) as { items?: { id: string; name: string }[] };
+    return body.items?.find((device) => device.id === id)?.name ?? '';
+  }, cameras.aac);
+  await page.goto(`./#/live/${cameras.aac}?at=${String(from + 1000)}`);
+  const bar = page.getByRole('toolbar', { name: /^Controls of / });
+  const speaker = bar.getByRole('button', { name: 'Turn sound on' });
+  await expect(speaker).toBeEnabled({ timeout: 30_000 });
+  const currentTime = () =>
+    page.evaluate(
+      (label) =>
+        document.querySelector<HTMLVideoElement>(
+          `figure[data-mode] video[aria-label=${JSON.stringify(label)}]`,
+        )?.currentTime ?? 0,
+      `Recording of ${name}`,
+    );
+  await expect.poll(currentTime).toBeGreaterThan(0);
+
+  await speaker.click();
+
+  await expect(bar.getByRole('button', { name: 'Turn sound off' })).toBeVisible();
+  // Before the fix the view was video-only, and Chrome refused it: "The browser could not decode
+  // the video."
+  const before = await currentTime();
+  await page.waitForTimeout(WATCH_MS);
+  expect(await currentTime()).toBeGreaterThan(before + 1);
+  await expect(page.getByText('The browser could not decode the video.')).toHaveCount(0);
+});
+
 test('a camera without audio has no speaker', async ({ page }) => {
   await signIn(page);
   await page.goto(`./#/live/${cameras.silent}`);
@@ -353,14 +411,38 @@ test('a camera without audio has no speaker', async ({ page }) => {
   await expect(page.getByRole('button', { name: /^Turn sound/ })).toHaveCount(0);
 });
 
-test('a camera whose sound this browser cannot play has its speaker, disabled, saying so', async ({
+test('a g.711 camera this browser cannot play is heard through the opus transcode', async ({
   page,
 }) => {
+  const sockets: string[] = [];
+  page.on('websocket', (socket) => sockets.push(socket.url()));
   await signIn(page);
+  expect((await cameraAudio(page, cameras.pcma)).transcodeTarget).toBe('opus');
   await page.goto(`./#/live/${cameras.pcma}`);
   const bar = page.getByRole('toolbar', { name: /^Controls of / });
   const speaker = bar.getByRole('button', { name: 'Turn sound on' });
-  await expect(speaker).toBeVisible({ timeout: 30_000 });
-  await expect(speaker).toBeDisabled();
-  await expect(speaker).toHaveAttribute('title', 'Sound unavailable in this browser');
+  await expect(speaker).toBeEnabled({ timeout: 30_000 });
+  await expect(page.locator('figure[data-mode][data-state="playing"]')).toHaveCount(1, {
+    timeout: 30_000,
+  });
+
+  await speaker.click();
+
+  await expect(bar.getByRole('button', { name: 'Turn sound off' })).toBeVisible();
+  await expect
+    .poll(
+      () => sockets.filter((url) => url.includes('/audio') && url.includes('codec=opus')).length,
+      {
+        message: 'the audio socket asks for opus',
+      },
+    )
+    .toBeGreaterThan(0);
+  await expect
+    .poll(async () => (await sample(page))?.audioBytes ?? 0, {
+      timeout: 20_000,
+      message: 'the browser decodes the transcoded sound',
+    })
+    .toBeGreaterThan(0);
+  const { before, after } = await expectPlaying(page);
+  expect(after?.audioBytes ?? 0).toBeGreaterThan(before?.audioBytes ?? 0);
 });

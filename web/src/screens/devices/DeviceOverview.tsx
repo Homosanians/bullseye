@@ -21,6 +21,7 @@ import { KeyValueList, type KeyValueItem } from '../../components/SidePanel';
 import { TextInput } from '../../components/TextInput';
 import { codecWords } from '../../video/codecs';
 import { Problem } from '../AdoptModal';
+import { CameraAudioCard } from '../audio/CameraAudioCard';
 import { CameraClockCard, CameraSettingsContext } from './CameraClockCard';
 import { CameraEventsCard } from './CameraEventsCard';
 import { CertificateFacts, fingerprintLines } from '../CertificateFacts';
@@ -256,6 +257,7 @@ export function DeviceOverview({
       <KeyValueList items={items} />
       <CameraClockCard cameraId={device.id} />
       <CameraEventsCard cameraId={device.id} />
+      <CameraAudioCard deviceId={device.id} />
       <ActionLinks label={`Actions for ${device.name}`} className={styles.actions}>
         <Button
           variant="link"

@@ -1,6 +1,8 @@
+using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using Bullseye.Media.Domain;
 using Bullseye.Media.Mp4;
+using Microsoft.Win32.SafeHandles;
 
 namespace Bullseye.Media.Storage;
 
@@ -80,9 +82,18 @@ public sealed class FileSegmentStore : ISegmentStore
     /// <summary>Test seam: called with the segment's directory each time it is about to be made; what it throws counts as the make's error.</summary>
     internal Action<string>? MakingDirectory { get; init; }
 
+    /// <summary>Test seam: punches a range out of a file in the place of <see cref="HolePunch.TryPunch"/>; false is a refusal.</summary>
+    internal Func<SafeFileHandle, long, long, bool>? Punch { get; init; }
+
+    /// <summary>Test seam: called with how many free box headers an audio expiry has written so far, after each one; what it throws stops the expiry there.</summary>
+    internal Action<int>? AfterFreeHeader { get; init; }
+
+    private static readonly byte[] Zeros = new byte[64 * 1024];
+
     /// <summary>
     /// Segments (by relative name) that have a live writer: added by <see cref="Begin"/>, removed when the
-    /// writer completes, fails or is disposed. A concurrent dictionary because streams begin and finish
+    /// writer completes, fails or is disposed; and, for as long as it works, a segment whose audio
+    /// <see cref="ExpireAudio"/> overwrites. A concurrent dictionary because streams begin and finish
     /// segments on their own threads while retention deletes and lists on another; every operation on
     /// it is atomic, and no decision depends on more than one key.
     /// </summary>
@@ -416,6 +427,148 @@ public sealed class FileSegmentStore : ISegmentStore
 
             directory = Path.GetDirectoryName(directory);
         }
+    }
+
+    /// <summary>
+    /// Overwrites each audio fragment in place with a <c>free</c> box of its size (D18), in the order that keeps the file
+    /// playable whenever the process stops:
+    /// <list type="number">
+    /// <item>every place is checked first, and nothing is written unless each holds a whole track-2 fragment (moof and
+    /// mdat) of exactly its size, or a free box of exactly its size (an expiry stopped halfway, which this one finishes);</item>
+    /// <item>the 8-byte free header is written at the start of each fragment, sized to the whole range, and the file is
+    /// synced: from here each range is one free box that every reader skips;</item>
+    /// <item>only then are the bodies zeroed: punched out with <see cref="HolePunch"/> where the filesystem allows, else
+    /// written as zeros, and the file is synced again.</item>
+    /// </list>
+    /// The file's size, every video byte and every keyframe offset stay. The segment's path is checked as
+    /// <see cref="Delete"/> checks it, and a segment being written is refused with <see cref="SegmentStoreFailure.InUse"/>.
+    /// </summary>
+    public AudioExpiryOutcome ExpireAudio(SegmentId id, IReadOnlyList<AudioFragmentPlace> fragments)
+    {
+        ArgumentNullException.ThrowIfNull(fragments);
+        string name = SegmentPath.For(id);
+
+        // Marked as open while the expiry works, in one atomic step with the check: Begin cannot take the segment, and
+        // Delete refuses it, until the file is closed again. So this may run on any thread, never the writing one (its
+        // syncs and zeros would hold up every camera's video).
+        if (!_open.TryAdd(name, 0))
+        {
+            throw new SegmentStoreException(SegmentStoreFailure.InUse, $"Expiring the audio of segment {name} refused: the segment is being written.");
+        }
+
+        try
+        {
+            switch (Inspect(name, out string path, out string reason))
+            {
+                case PathState.Missing:
+                    throw new SegmentStoreException(SegmentStoreFailure.Io, $"Expiring the audio of segment {name} failed: the segment is not there.");
+                case PathState.Blocked:
+                    throw new SegmentStoreException(SegmentStoreFailure.Refused, $"Expiring the audio of segment {name} refused: {reason}.");
+                case PathState.Directory:
+                    throw new SegmentStoreException(SegmentStoreFailure.Refused, $"Expiring the audio of segment {name} refused: it is a directory, not a file.");
+                default:
+                    using (var file = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete, bufferSize: 0))
+                    {
+                        return Overwrite(file, name, fragments);
+                    }
+            }
+        }
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
+        {
+            throw new SegmentStoreException(SegmentStoreFailure.Io, $"Expiring the audio of segment {name} failed: the segment is not there.", error);
+        }
+        catch (Exception error) when (SegmentStoreException.IsFileSystemError(error))
+        {
+            throw SegmentStoreException.From(error, $"Expiring the audio of segment {name}");
+        }
+        finally
+        {
+            _open.TryRemove(name, out _);
+        }
+    }
+
+    private AudioExpiryOutcome Overwrite(FileStream file, string name, IReadOnlyList<AudioFragmentPlace> fragments)
+    {
+        List<AudioFragmentPlace> places = [.. fragments.OrderBy(place => place.Offset)];
+        var headed = new bool[places.Count];
+        long length = file.Length;
+        long end = 0;
+        for (int i = 0; i < places.Count; i++)
+        {
+            AudioFragmentPlace place = places[i];
+            if (place.Size < 8 || place.Offset < end || place.Offset > length - place.Size)
+            {
+                throw Refused(place, "is outside the file or overlaps another");
+            }
+
+            TopLevelBox? box;
+            try
+            {
+                box = TopLevelBoxes.BoxAt(file, place.Offset);
+            }
+            catch (InvalidDataException error)
+            {
+                throw new SegmentStoreException(SegmentStoreFailure.Refused, $"Expiring the audio of segment {name} refused: the fragment at {place.Offset} cannot be read.", error);
+            }
+
+            if (box is { } found && found.Size == place.Size && found.Type == TopLevelBoxes.Moof && found.TrackId == MuxedInitSegment.AudioTrackId)
+            {
+                headed[i] = false;
+            }
+            else if (box is { } done && done.Size == place.Size && (done.Type == TopLevelBoxes.Free || done.Type == TopLevelBoxes.Skip))
+            {
+                headed[i] = true;
+            }
+            else
+            {
+                throw Refused(place, "holds no audio fragment and no free box of its size");
+            }
+
+            end = place.Offset + place.Size;
+        }
+
+        // First every header, then a sync: each range is one free box before any of its bytes is zeroed.
+        Span<byte> header = stackalloc byte[8];
+        "free"u8.CopyTo(header[4..]);
+        int written = 0;
+        for (int i = 0; i < places.Count; i++)
+        {
+            if (!headed[i])
+            {
+                BinaryPrimitives.WriteUInt32BigEndian(header, (uint)places[i].Size);
+                file.Seek(places[i].Offset, SeekOrigin.Begin);
+                file.Write(header);
+                AfterFreeHeader?.Invoke(++written);
+            }
+        }
+
+        if (written > 0)
+        {
+            file.Flush(flushToDisk: true);
+        }
+
+        Func<SafeFileHandle, long, long, bool> punch = Punch ?? HolePunch.TryPunch;
+        bool freed = true;
+        foreach (AudioFragmentPlace place in places)
+        {
+            long body = place.Offset + 8;
+            long bodyLength = place.Size - 8;
+            if (bodyLength > 0 && !punch(file.SafeFileHandle, body, bodyLength))
+            {
+                freed = false;
+                file.Seek(body, SeekOrigin.Begin);
+                for (long left = bodyLength; left > 0; left -= Zeros.Length)
+                {
+                    file.Write(Zeros, 0, (int)Math.Min(left, Zeros.Length));
+                }
+            }
+        }
+
+        file.Flush(flushToDisk: true);
+        return new AudioExpiryOutcome(places.Count, freed);
+
+        SegmentStoreException Refused(AudioFragmentPlace place, string what) =>
+            new(SegmentStoreFailure.Refused, $"Expiring the audio of segment {name} refused: the place at {place.Offset} of {place.Size} bytes {what}.");
     }
 
     private enum PathState

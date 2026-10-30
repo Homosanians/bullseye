@@ -41,12 +41,13 @@ jobs:
         run: dotnet format Bullseye.slnx --verify-no-changes --no-restore
       - name: Build
         run: dotnet build Bullseye.slnx --no-restore --configuration Release
+      # Tests marked Category=Measurement time the machine and run by hand on the box, not here.
       # The component tests need CameraSim and run in the job below, the end-to-end test needs the image
       # and CameraSim and runs in its own; here they would only skip.
       - name: Test
         run: >-
           dotnet test Bullseye.slnx --no-build --configuration Release
-          --filter "FullyQualifiedName!~Bullseye.Tests.Component&FullyQualifiedName!~Bullseye.Tests.E2E"
+          --filter "FullyQualifiedName!~Bullseye.Tests.Component&FullyQualifiedName!~Bullseye.Tests.E2E&Category!=Measurement"
           --logger "trx;LogFileName=results.trx" --results-directory TestResults
       - name: Upload test results
         if: failure()

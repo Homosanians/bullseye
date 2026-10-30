@@ -57,7 +57,8 @@ public sealed class AutoAac(CameraStore cameras, SettingsStore settings, AudioFa
         ControlLog.AudioRead(_log, cameraId, facts.HasInput, streams);
 
         // What the talk check found before stays until a check settles it again: one that could not be done is not "not supported".
-        facts = facts with { Talk = cameras.AudioFacts(cameraId)?.Talk };
+        Talk.TalkFacts? talkBefore = cameras.AudioFacts(cameraId)?.Talk;
+        facts = facts with { Talk = talkBefore };
         try
         {
             if (settings.Resolve(cameraId).Settings.AutoAac)
@@ -95,8 +96,12 @@ public sealed class AutoAac(CameraStore cameras, SettingsStore settings, AudioFa
         }
         finally
         {
-            // Kept even when a later switch is cancelled, so that one that went through is in the facts.
-            cameras.SaveAudioFacts(cameraId, facts);
+            // Kept even when a later switch is cancelled, so that one that went through is in the facts. A change of talk reaches the
+            // media core as its talk target (the save moved the configuration version on).
+            if (cameras.SaveAudioFacts(cameraId, facts) && !Equals(talkBefore, facts.Talk))
+            {
+                link.Changed();
+            }
         }
 
         return facts;

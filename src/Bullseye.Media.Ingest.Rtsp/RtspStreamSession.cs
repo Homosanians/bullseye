@@ -140,13 +140,14 @@ internal sealed partial class RtspStreamSession : IDisposable
             Task<RtspEndReason> watching = _watchdog.WaitAsync(() => _transport!.Connected, stop.Token);
             Task keepingAlive = KeepAliveAsync(stop.Token);
             Task reporting = SendReceiverReportsAsync(stop.Token);
-            if (DescribeRequire is null)
+            if (DescribeRequire is null && !Backchannel)
             {
                 Send(new RtspRequestOptions { RtspUri = _address });
             }
             else
             {
-                // A session that only asks for the description starts with it: no OPTIONS, no SETUP, no PLAY.
+                // A session that only asks for the description starts with it: no OPTIONS, no SETUP, no PLAY. A backchannel
+                // session starts with it too, its Require header on.
                 SendDescribe();
             }
 
@@ -361,6 +362,7 @@ internal sealed partial class RtspStreamSession : IDisposable
         {
             try
             {
+                MarkBackchannel(request);
                 Authorize(request);
                 if (!listener.SendMessage(request))
                 {
@@ -482,6 +484,7 @@ internal sealed partial class RtspStreamSession : IDisposable
             }
 
             var teardown = new RtspRequestTeardown { RtspUri = _sessionControl, Session = _sessionId };
+            MarkBackchannel(teardown);
             Authorize(teardown);
             listener.SendMessage(teardown);
         }

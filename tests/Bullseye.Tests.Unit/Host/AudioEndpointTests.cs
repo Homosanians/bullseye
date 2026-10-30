@@ -1,5 +1,6 @@
 using System.Net.WebSockets;
 using System.Text;
+using Bullseye.Media.Delivery;
 using Bullseye.Media.Domain;
 using Bullseye.Media.Host;
 using Bullseye.Media.Ingest.Rtsp;
@@ -57,6 +58,7 @@ public sealed class AudioEndpointTests : IAsyncLifetime, IAsyncDisposable
         builder.Logging.ClearProviders();
         builder.Services.AddSingleton<ILoggerFactory>(new RecordedLogFactory(_log));
         builder.Services.AddSingleton(_core).AddSingleton<ISegmentStore>(_store).AddSingleton(_tickets).AddSingleton(new VideoMetrics(_core.Meter));
+        builder.Services.AddSingleton(services => new AudioTranscodes(AudioTranscodes.NewOpusEncoder, _time, services.GetRequiredService<ILogger<AudioTranscodes>>(), _core.Meter));
         _app = builder.Build();
         _app.UseWebSockets();
         MediaEndpoints.Map(_app);
@@ -182,15 +184,57 @@ public sealed class AudioEndpointTests : IAsyncLifetime, IAsyncDisposable
         Assert.Equal((WebSocketCloseStatus)4004, await ClosedAsync(noCamera));
     }
 
-    [Theory]
-    [InlineData("opus")]
-    [InlineData("flac")]
-    [InlineData("aac")]
-    public async Task A_codec_the_session_cannot_pass_is_refused_with_4005_until_the_transcode_exists(string codec)
+    /// <summary>A-law frames of 20 ms (160 samples at 8 kHz) from <see cref="Start"/>.</summary>
+    private void SendPcma(int from, int count)
+    {
+        for (int i = from; i < from + count; i++)
+        {
+            byte[] codes = new byte[160];
+            Array.Fill(codes, (byte)0xD5);
+            Camera().Audio(new AudioFrame(new MediaTime(Start.Ticks + (i * 20 * 90)), "PCMA", 8000, codes));
+        }
+    }
+
+    [Fact]
+    public async Task A_pcma_stream_asked_for_opus_is_sent_the_transcode()
+    {
+        Camera().Tracks(new RtspStreamTracks(VideoCodec.H264, new RtspAudioTrack("PCMA", 8000, ReadOnlyMemory<byte>.Empty)));
+        SendPcma(0, 10);
+        using WebSocket socket = await ConnectAsync(Audio("opus"), Ticket());
+
+        var text = await ReceiveAsync(socket);
+        var init = await ReceiveAsync(socket);
+        var fragment = await ReceiveAsync(socket);
+
+        Assert.Equal("""{"type":"audio-init","codec":"opus"}""", Encoding.UTF8.GetString(text.Payload));
+        using var file = new MemoryStream([.. init.Payload, .. fragment.Payload]);
+        (AudioFormat format, IEnumerable<AudioUnit> units) = AudioFragmentReader.Read(file, Start);
+        Assert.Equal(("OPUS", 48000, 1), (format.Codec, format.SampleRate, format.Channels));
+        AudioUnit first = units.First();
+        Assert.Equal((Start, 960), (first.Time, first.Samples));
+    }
+
+    [Fact]
+    public async Task Two_listeners_of_a_pcma_stream_share_one_transcode()
+    {
+        Camera().Tracks(new RtspStreamTracks(VideoCodec.H264, new RtspAudioTrack("PCMA", 8000, ReadOnlyMemory<byte>.Empty)));
+        SendPcma(0, 10);
+        using WebSocket one = await ConnectAsync(Audio("opus"), Ticket());
+        using WebSocket two = await ConnectAsync(Audio("opus"), Ticket());
+        await ReceiveAsync(one);
+        await ReceiveAsync(two);
+
+        Assert.Equal(1, _app.Services.GetRequiredService<AudioTranscodes>().Running);
+    }
+
+    [Fact]
+    public async Task A_codec_the_session_cannot_give_is_refused_with_4005()
     {
         SendAudio(0, 2);
-        using WebSocket transcode = await ConnectAsync(Audio(codec), Ticket());
-        Assert.Equal((WebSocketCloseStatus)4005, await ClosedAsync(transcode));
+
+        // AAC is not decoded here: it is not transcoded to Opus.
+        using WebSocket aacToOpus = await ConnectAsync(Audio("opus"), Ticket());
+        Assert.Equal((WebSocketCloseStatus)4005, await ClosedAsync(aacToOpus));
 
         // G.726 as it is: no browser plays it.
         Camera().Tracks(new RtspStreamTracks(VideoCodec.H264, new RtspAudioTrack("G726-32", 8000, ReadOnlyMemory<byte>.Empty)));
@@ -227,6 +271,8 @@ public sealed class AudioEndpointTests : IAsyncLifetime, IAsyncDisposable
     [Theory]
     [InlineData("/live/gate/sub/audio?from=0")]
     [InlineData("/live/gate/sub/audio?codec=mp3&from=0")]
+    [InlineData("/live/gate/sub/audio?codec=flac&from=0")]
+    [InlineData("/live/gate/sub/audio?codec=aac&from=0")]
     [InlineData("/live/gate/sub/audio?codec=pass")]
     [InlineData("/live/gate/sub/audio?codec=pass&from=-5")]
     [InlineData("/live/gate/sub/audio?codec=pass&from=soon")]

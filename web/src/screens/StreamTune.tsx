@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError } from '../api/client';
 import { useApi } from '../api/context';
 import type {
@@ -22,6 +22,8 @@ import { CompactRows, SettingGroup, SettingNote, SettingRow } from '../component
 import { Status } from '../components/Status';
 import { formatClock } from '../time/boxTime';
 import { canPlay, codecWords } from '../video/codecs';
+import { AudioEncoderCard } from './audio/AudioEncoderCard';
+import { ENCODER_READ_FOR_MS } from './encoderReading';
 import { ErrorAlert } from './ErrorAlert';
 import { describeError } from './errors';
 import styles from './StreamTune.module.css';
@@ -309,11 +311,7 @@ export interface Tuner {
   refresh: () => void;
 }
 
-/**
- * How long a stream's reading from the camera is used again (reading over ONVIF
- * takes long). Kept in this tab only; Refresh reads it again at once.
- */
-export const ENCODER_READ_FOR_MS = 10 * 60_000;
+export { ENCODER_READ_FOR_MS };
 
 interface Reading {
   encoder: StreamEncoder;
@@ -926,6 +924,8 @@ export interface StreamTunePanelProps {
 export function StreamTunePanel({ owner, roles, measured }: StreamTunePanelProps) {
   const main = useStreamEncoder(owner, 'main');
   const sub = useStreamEncoder(owner, 'sub', roles.includes('sub'));
+  // Refresh reads the audio encoders again too.
+  const [reads, setReads] = useState(0);
   const tuners = roles.includes('sub') ? [main, sub] : [main];
   const loading = tuners.some((tuner) => tuner.load.status === 'loading');
   const busy = tuners.some((tuner) => tuner.applying);
@@ -948,18 +948,23 @@ export function StreamTunePanel({ owner, roles, measured }: StreamTunePanelProps
             disabled={loading || busy}
             onClick={() => {
               for (const tuner of tuners) tuner.refresh();
+              setReads((count) => count + 1);
             }}
           >
             Refresh
           </Button>
         </div>
         {tuners.map((tuner) => (
-          <StreamTuneCard
-            key={tuner.role}
-            tuner={tuner}
-            measured={measured?.find((stream) => stream.role === tuner.role)}
-            buttons
-          />
+          <Fragment key={tuner.role}>
+            <StreamTuneCard
+              tuner={tuner}
+              measured={measured?.find((stream) => stream.role === tuner.role)}
+              buttons
+            />
+            {'device' in owner && tuner.load.status !== 'absent' && (
+              <AudioEncoderCard deviceId={owner.device} role={tuner.role} reads={reads} />
+            )}
+          </Fragment>
         ))}
       </div>
     </CompactRows>

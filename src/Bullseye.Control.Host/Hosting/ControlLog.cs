@@ -234,6 +234,14 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "PTZ calibration of device {Id}: {Axis} share {Share}")]
     public static partial void PtzCalibrated(ILogger logger, string id, string axis, double share);
 
+    // The page's measurement from the picture, so that a refused one can be told from the box's log (2026-10-30: why a Dahua's pan was refused was not): what it measured for a
+    // click, and why it refused one. Numbers the API checked and a reason from its fixed list only; nothing else the page writes.
+    [LoggerMessage(Level = LogLevel.Information, Message = "PTZ calibration of device {Id} measured from the picture: {Axis} stage {Stage}, middle moved dx {Dx} dy {Dy} (whole picture dx {CoarseDx} dy {CoarseDy}), confidence {Confidence}, turned {Direction}")]
+    public static partial void PtzCalibrationMeasuredFromPicture(ILogger logger, string id, string axis, int stage, string direction, double dx, double dy, double? coarseDx, double? coarseDy, double confidence);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "PTZ calibration of device {Id}: measurement from the picture refused, {Axis} stage {Stage}, {Reason} (dx {Dx} dy {Dy}, confidence {Confidence}, turned {Direction})")]
+    public static partial void PtzCalibrationRefusedFromPicture(ILogger logger, string id, string axis, int stage, string direction, string reason, double? dx, double? dy, double? confidence);
+
     // PTZ round 2: where the time of one move went, from the request to the camera's answer.
     [LoggerMessage(Level = LogLevel.Debug, Message = "PTZ move of device {Id}: prepare {Prepare} ms, queue {Queue} ms, send {Send} ms, sent {Sent}")]
     public static partial void PtzMoveTimed(ILogger logger, string id, long prepare, long queue, long send, bool sent);

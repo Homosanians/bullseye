@@ -134,6 +134,8 @@ import {
   type SettingScalar,
   type Settings,
   type StreamEncoder,
+  type StreamAudioStats,
+  type StreamAudioTranscodeStats,
   type StreamBoxStats,
   type StreamIngestStats,
   type StreamRelayStats,
@@ -469,6 +471,12 @@ const isStreamEstimate = (value: unknown): boolean =>
   isNullable(isIso)(value.oldest) &&
   typeof value.settled === 'boolean';
 
+const isDeletedCamera = (value: unknown): boolean =>
+  isRecord(value) &&
+  isString(value.cameraId) &&
+  isNullable(isString)(value.name) &&
+  isIso(value.deletedAt);
+
 export function isHealth(value: unknown): value is Health {
   if (!isRecord(value)) return false;
   const { storage } = value;
@@ -494,7 +502,9 @@ export function isHealth(value: unknown): value is Health {
         typeof storage.limitedByFreeSpace === 'boolean' &&
         (storage.strategy === 'space' || storage.strategy === 'days') &&
         Array.isArray(storage.streams) &&
-        storage.streams.every(isStreamEstimate)))
+        storage.streams.every(isStreamEstimate) &&
+        Array.isArray(storage.deletedCameras) &&
+        storage.deletedCameras.every(isDeletedCamera)))
   );
 }
 
@@ -668,6 +678,35 @@ function isBoxStats(value: unknown): value is StreamBoxStats {
   );
 }
 
+function isAudioTranscodeStats(value: unknown): value is StreamAudioTranscodeStats {
+  return (
+    isRecord(value) &&
+    isString(value.target) &&
+    isNumber(value.sampleRate) &&
+    isNumber(value.channels) &&
+    isNullable(isNumber)(value.bitrateKbps) &&
+    isNumber(value.listeners) &&
+    isNullable(isNumber)(value.cpuSecondsPerSecond)
+  );
+}
+
+function isAudioStats(value: unknown): value is StreamAudioStats {
+  return (
+    isRecord(value) &&
+    isString(value.codec) &&
+    isNullable(isNumber)(value.sampleRate) &&
+    isNullable(isNumber)(value.channels) &&
+    isNullable(isNumber)(value.bitrateKbps) &&
+    isNumber(value.framesReceived) &&
+    isNumber(value.framesFilled) &&
+    isNumber(value.framesDropped) &&
+    typeof value.recorded === 'boolean' &&
+    isNumber(value.listeners) &&
+    Array.isArray(value.transcodes) &&
+    value.transcodes.every(isAudioTranscodeStats)
+  );
+}
+
 export function isStreamStats(value: unknown): value is StreamStats {
   return (
     isRecord(value) &&
@@ -676,7 +715,8 @@ export function isStreamStats(value: unknown): value is StreamStats {
     isIso(value.at) &&
     isIngestStats(value.ingest) &&
     isRelayStats(value.relay) &&
-    isBoxStats(value.box)
+    isBoxStats(value.box) &&
+    isNullable(isAudioStats)(value.audio)
   );
 }
 
@@ -811,16 +851,27 @@ export function isPtzCalibrationStart(value: unknown): value is PtzCalibrationSt
     isNumber(value.panShare) &&
     isNumber(value.tiltShare) &&
     isBoolean(value.panCalibrated) &&
-    isBoolean(value.tiltCalibrated)
+    isBoolean(value.tiltCalibrated) &&
+    isBoolean(value.swapAxes)
   );
 }
 
 export function isPtzCalibrationStep(value: unknown): value is PtzCalibrationStep {
-  return isRecord(value) && isPtzCalibrationAxis(value.axis);
+  return (
+    isRecord(value) &&
+    isPtzCalibrationAxis(value.axis) &&
+    (value.direction === 'positive' || value.direction === 'negative') &&
+    isNumber(value.reached)
+  );
 }
 
 export function isPtzCalibrationPoint(value: unknown): value is PtzCalibrationPoint {
-  return isRecord(value) && isPtzCalibrationAxis(value.axis) && isNumber(value.share);
+  return (
+    isRecord(value) &&
+    isPtzCalibrationAxis(value.axis) &&
+    isNumber(value.share) &&
+    isNumber(value.measured)
+  );
 }
 
 export function isPtzSelfTest(value: unknown): value is PtzSelfTest {

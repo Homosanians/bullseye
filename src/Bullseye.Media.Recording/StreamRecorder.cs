@@ -297,6 +297,9 @@ public sealed class StreamRecorder
     /// <summary>True while audio frames are of use: <see cref="RecordAudio"/> is on, or the open segment has an audio track. May be read from any thread.</summary>
     public bool WantsAudio => RecordAudio || Volatile.Read(ref _audioSegmentOpen) != 0;
 
+    /// <summary>True while the segment being written has an audio track: what <c>recording.audio</c> does now. May be read from any thread.</summary>
+    public bool RecordsAudio => Volatile.Read(ref _audioSegmentOpen) != 0;
+
     /// <summary>What the recorder did with audio. May be read from any thread.</summary>
     public AudioRecorderCounters AudioCounters => new(
         Volatile.Read(ref _audioFramesWritten),
@@ -1013,8 +1016,23 @@ public sealed class StreamRecorder
         catch (Exception error) when (error is not SegmentStoreException)
 #pragma warning restore CA1031
         {
-            GiveUpAudio(mux, error);
-            return false;
+            if (!GiveUpAudio(mux, error))
+            {
+                return false;
+            }
+
+            // The rest of the segment is silence, from where the last fragment written ended up to this video fragment.
+            try
+            {
+                fragments = mux.Take(until, out dropped);
+            }
+#pragma warning disable CA1031 // As above: even the silence failing costs the audio, and nothing else.
+            catch (Exception again) when (again is not SegmentStoreException)
+#pragma warning restore CA1031
+            {
+                GiveUpAudio(mux, again);
+                return false;
+            }
         }
 
         if (dropped > 0)
@@ -1100,14 +1118,25 @@ public sealed class StreamRecorder
 
     /// <summary>
     /// The audio code failed in a way nobody foresaw: the segment goes on with its video, and with the audio fragments
-    /// already written, and records no more audio. The frames it held are counted as dropped, and it is said once.
+    /// already written, and records no more of the camera's audio. Its track is filled with silence to the end, in step with
+    /// each video fragment, so the pass view has no hole (D9); the next segment records audio again. The frames it held
+    /// are counted as dropped, and it is said once. True while the silence goes on; false when the silence failed too, and
+    /// the segment's track simply ends.
     /// </summary>
-    private void GiveUpAudio(SegmentAudioMux mux, Exception error)
+    private bool GiveUpAudio(SegmentAudioMux mux, Exception error)
     {
-        _mux = null;
-        int held = mux.Release().Count;
+        if (mux.SilenceOnly)
+        {
+            _mux = null;
+            AudioDropped(Math.Max(1, mux.Release().Count));
+            RecorderLog.AudioSilenceFailed(_logger, error, CameraId, _streamName, _segmentStartUtc);
+            return false;
+        }
+
+        int held = mux.FillOnly();
         AudioDropped(Math.Max(1, held));
         RecorderLog.AudioFailed(_logger, error, CameraId, _streamName, _segmentStartUtc);
+        return true;
     }
 
     private void AudioDropped(int frames)

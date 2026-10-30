@@ -3242,11 +3242,18 @@ a.cardStorage:hover {
   font-variant-numeric: tabular-nums;
 }
 
-/* Rows of a fixed height: the chips a control high, the strip a picture and its time. */
+/*
+ * The chips stand in the top bar in the title's place and scroll sideways there,
+ * never widening the bar. 2 px above and below keep a chip's focus ring clear of the scroll's clip.
+ */
 .alertChips {
-  min-height: var(--size-control);
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  padding-block: var(--space-0-5);
 }
 
+/* A row of a fixed height: a picture and its time. */
 .alertStrip,
 .alertsEmpty {
   box-sizing: border-box;
@@ -3310,16 +3317,6 @@ a.cardStorage:hover {
   font-weight: var(--font-weight-regular);
 }
 
-@media (pointer: coarse) {
-  .alertChips {
-    min-height: var(--size-touch);
-  }
-
-  .alertChip {
-    height: var(--size-touch);
-  }
-}
-
 /*
  * The grid's timeline on a phone held upright (View options, or the grid playing a recording;
  * "Bring vertical back"): the cameras on top as a compact block of small tiles,
@@ -3378,6 +3375,21 @@ a.cardStorage:hover {
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
+  }
+
+  /*
+   * A grid tile's label on a phone: the name at the label's top and the state
+   * right under it, in --space-1-5 of padding. The name is no finger-high link here: the whole tile
+   * opens the camera (`.tileOpen`).
+   */
+  .liveGridPage .tile:not(.tileStaged) .tileCaption {
+    gap: var(--space-0-5);
+    padding: var(--space-1-5);
+  }
+
+  .liveGridPage .tile:not(.tileStaged) .tileCaption .tileLink {
+    display: inline;
+    min-height: auto;
   }
 
   /*
@@ -3487,16 +3499,15 @@ a.cardStorage:hover {
 }
 
 /*
- * One camera on a phone held upright, v2: the picture at the top at the full
- * width, then the name row (status dot, name, and the camera's actions: PTZ, zoom, "⋯"), then one
- * row of controls (back a step, play/pause, forward a step, full screen), then the time scroller
- * standing in the rest of the height. The other cameras are left out unless View options show them.
+ * One camera on a phone held upright, v3: the picture at the top at the full width, then one row of controls (back a step,
+ * play/pause, forward a step, the speed, full screen, "⋯"), then the time scroller standing in the
+ * rest of the height. No name row. The other cameras are left out unless View options show them.
  */
 @media (max-width: 599px) and (orientation: portrait) {
   .liveStagedPage,
   .liveStagedPage[data-mode='playback'],
   .liveStagedPage:not([data-mode='playback']) {
-    --stage-bar: calc(2 * var(--size-touch));
+    --stage-bar: var(--size-touch);
   }
 
   .liveStagedPage[data-strip='off'] {
@@ -3521,37 +3532,73 @@ a.cardStorage:hover {
     cursor: default;
   }
 
-  /* The bar is the bottom row; the name row is over it, the camera's actions (in the bar) at its right. */
+  /*
+   * The one row. Live with "Hold to talk" and the speaker it holds eight controls, "⋯" the last,
+   * the steps at their widest ("−10m"): --space-1 at its ends, the room between them spread evenly
+   * (no fixed gap) and the steps' text as small as the speed's keep eight 44 px targets on one row
+   * at 360 px.
+   */
   .liveStagedPage .tileStaged .stageBar {
+    flex-wrap: nowrap;
     justify-content: space-evenly;
+    gap: 0;
     height: var(--size-touch);
+    padding: 0 var(--space-1);
   }
 
+  .liveStagedPage .tileStaged .stageBar .stageStep {
+    min-width: var(--size-control);
+    padding: 0 var(--space-0-5);
+    font-size: var(--font-size-sm);
+  }
+
+  .liveStagedPage .tileStaged .stageBar .stageBarEnd {
+    margin-left: 0;
+  }
+
+  /* The tray of "⋯" opens over the picture from the row's right end, as wide as the screen allows. */
+  .liveStagedPage .tileStaged .stageBar .stageTray {
+    right: var(--space-2);
+    width: max-content;
+    max-width: calc(100vw - 2 * var(--space-2));
+  }
+
+  /*
+   * No name row (the name "can be removed on mobile"): the caption is read out,
+   * not shown; the heading keeps its place in the page and takes the focus when the camera opens.
+   */
   .liveStagedPage .tileStaged .stageCaption {
-    top: auto;
-    right: 0;
-    bottom: var(--size-touch);
-    left: 0;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /*
+   * Live but not plainly live (the label "does show when live ... whether the
+   * camera is live or catching up"): the dot and the state's words in a small label at the
+   * picture's top left, cut with an ellipsis, with "Try again" where the tile offers it. The name
+   * and the notes are read out only. Plain live and Playback show nothing over the picture.
+   */
+  .liveStagedPage .tileStaged .stageCaption[data-words] {
     flex-direction: row;
     align-items: center;
     gap: var(--space-2);
-    max-width: none;
-    height: var(--size-touch);
-    /* Room for the actions at the right end. */
-    padding: 0 calc(3 * var(--size-touch) + var(--space-2)) 0 var(--space-3);
-    border-radius: 0;
-    background: var(--color-surface-inverse);
+    width: auto;
+    max-width: calc(100% - 2 * var(--space-2));
+    height: auto;
+    padding: var(--space-1) var(--space-2);
+    overflow: visible;
+    clip-path: none;
     opacity: 1;
     pointer-events: auto;
   }
 
-  /* The dot before the name; the state's words and notes are read out, the dot shows them. */
-  .liveStagedPage .stageCaption .tileState {
-    order: -1;
-  }
-
-  .liveStagedPage .stageCaption .tileState > span:last-child,
-  .liveStagedPage .stageCaption .tileNote {
+  /* A box of 1 px, as `sr-only` has, whether the label shows or not. */
+  .liveStagedPage .tileStaged .stageCaption .stageHeading,
+  .liveStagedPage .tileStaged .stageCaption .tileNote {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -3560,59 +3607,15 @@ a.cardStorage:hover {
     white-space: nowrap;
   }
 
-  /*
-   * Live but not plainly live (the label over the picture "does show when live
-   * ... whether the camera is live or catching up"): the dot, the name, then the state's words, cut
-   * with an ellipsis before the actions. Plain live and Playback keep the dot and the name only.
-   */
-  .liveStagedPage .tileStaged .stageCaption .stageHeading {
-    min-width: 0;
-  }
-
   .liveStagedPage .tileStaged .stageCaption[data-words] .tileState {
-    display: contents;
-  }
-
-  .liveStagedPage .tileStaged .stageCaption[data-words] .tileState > :first-child {
-    order: -1;
+    min-width: 0;
   }
 
   .liveStagedPage .tileStaged .stageCaption[data-words] .tileState > span:last-child {
-    position: static;
-    order: 1;
-    flex: 0 1 auto;
-    width: auto;
     min-width: 0;
-    height: auto;
     overflow: hidden;
-    clip-path: none;
-    font-size: var(--font-size-sm);
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-
-  .stageActions {
-    position: absolute;
-    z-index: 4;
-    right: 0;
-    bottom: 100%;
-    display: flex;
-    align-items: center;
-    gap: var(--space-row);
-    height: var(--size-touch);
-    padding: 0 var(--space-2);
-    color: var(--color-text-on-inverse);
-  }
-
-  /* The tray opens from the name row's right end, as wide as the screen allows. */
-  .stageActions .stageTray {
-    right: 0;
-    width: max-content;
-    max-width: calc(100vw - 2 * var(--space-2));
-  }
-
-  .stageActions .stageBarEnd {
-    margin-left: 0;
   }
 
   /* The scroller in the rest of the height: full width, no card frame, no header row. */
@@ -3670,8 +3673,9 @@ a.cardStorage:hover {
   /*
    * The chip of a gap on a phone held upright (2026-10-28): in the free column at the right edge,
    * right of the pictures (`--size-phone-picture`), right-aligned with LIVE and level with the
-   * moment, but never higher than under LIVE and the zoom, nor past the scale's foot. It covers no
-   * label, pill or picture: "next" over the time, in the room the column has.
+   * moment, but never higher than under LIVE and the zoom, nor lower than over the round Live
+   * button at the scale's foot. It covers no label, pill or picture: "next" over the time, in the
+   * room the column has.
    */
   .scroller[data-phone]:not([data-horizontal]) .scrollerGapChip,
   .scroller[data-phone]:not([data-horizontal]) .scrollerGapChip[data-flip] {
@@ -3682,7 +3686,7 @@ a.cardStorage:hover {
           var(--size-control) / 2
       ),
       var(--gap-along),
-      calc(100% - var(--size-control) / 2)
+      calc(100% - var(--size-touch) - var(--space-2) - var(--size-control) / 2)
     );
     right: calc(100% - 100vw + 2 * var(--space-2));
     display: flex;
@@ -3723,7 +3727,7 @@ a.cardStorage:hover {
   }
 }
 
-/* The standing scroller's own top and foot on a phone: LIVE and the zoom, the date and Live. */
+/* The standing scroller's own top and foot on a phone: LIVE and the zoom, the date chip and Live. */
 .stageStep {
   display: inline-flex;
   flex: none;
@@ -3814,12 +3818,22 @@ a.cardStorage:hover {
   }
 }
 
+/*
+ * Over the scale's bottom right, in the free column right of the pictures (the
+ * scale shows to its foot): no row of its own under it.
+ */
 .scrollerPhoneFoot {
-  grid-area: foot;
+  position: relative;
+  z-index: 4;
+  grid-area: track;
+  align-self: end;
+  justify-self: end;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
+  pointer-events: none;
+}
+
+.scrollerPhoneFoot > * {
+  pointer-events: auto;
 }
 
 .scrollerDateChip {
@@ -5129,4 +5143,33 @@ a.cardStorage:hover {
   .tileStaged[data-full] .stageCaption {
     transition: none;
   }
+}
+
+/*
+ * The log while its first page is on its way: rows shaped like the table's (a phone's like its
+ * cards), each a line of bones in the columns' places, so nothing jumps when the rows come.
+ */
+.logSkeletonRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-height: var(--size-row);
+  padding-block: var(--space-2);
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.logSkeletonRow:last-child {
+  border-bottom: var(--border-width) solid var(--color-border);
+}
+
+.logSkeletonRow[data-phone] {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-1);
+  padding-block: var(--space-3);
+}
+
+.logSkeletonText {
+  flex: 1;
+  min-width: 0;
 }

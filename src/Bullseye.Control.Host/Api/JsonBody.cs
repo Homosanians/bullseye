@@ -29,8 +29,22 @@ public static class JsonBody
         where T : class =>
         route.WithMetadata(new BodyMetadata(typeof(T)));
 
-    /// <summary>The type of the JSON body a route reads with <see cref="ReadAsync{T}"/>.</summary>
-    public sealed record BodyMetadata(Type Type);
+    /// <summary>
+    /// Says in the OpenAPI document that the route may take a JSON body of <typeparamref name="T"/>, and may be sent with none (<see cref="HasBody"/>).
+    /// </summary>
+    public static RouteHandlerBuilder TakesOptionalJson<T>(this RouteHandlerBuilder route)
+        where T : class =>
+        route.WithMetadata(new BodyMetadata(typeof(T), Required: false));
+
+    /// <summary>True when the request carries a body to read: a JSON content type, or any length. A request with neither is a route's optional body left out.</summary>
+    public static bool HasBody(HttpRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return request.HasJsonContentType() || request.ContentLength is > 0 || request.Headers.TransferEncoding.Count > 0;
+    }
+
+    /// <summary>The type of the JSON body a route reads with <see cref="ReadAsync{T}"/>, and whether the route needs one.</summary>
+    public sealed record BodyMetadata(Type Type, bool Required = true);
 
     /// <summary>The model, or the problem to answer with instead.</summary>
     public readonly record struct Read<T>(T? Value, IResult? Problem)

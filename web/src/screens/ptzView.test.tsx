@@ -102,10 +102,16 @@ async function renderPtz(
 
 const ptzButton = () => screen.queryByRole('button', { name: 'PTZ' });
 
-/** Shows the controls: the PTZ button of the bar, pressed. */
+/**
+ * Shows the controls: the PTZ button of the bar, pressed. On a phone held upright it is in the
+ * tray of "⋯", which is opened first and left open.
+ */
 async function showPtz() {
   const user = userEvent.setup();
-  const button = await screen.findByRole('button', { name: 'PTZ' }, LATE);
+  const button = await screen.findByRole('button', { name: 'PTZ', hidden: true }, LATE);
+  if (button.closest('[data-tray][hidden]') !== null) {
+    await user.click(screen.getByRole('button', { name: 'More controls' }));
+  }
   if (button.getAttribute('aria-pressed') !== 'true') await user.click(button);
   await screen.findByRole('application', { name: 'PTZ pad' });
   return user;
@@ -1227,9 +1233,8 @@ test('on a phone the controls fade after five seconds without use, and the PTZ b
 test('on a phone the presets are a sheet behind the Presets button, not docked', async () => {
   phone();
   await renderPtz('yard');
+  // On a phone held upright PTZ and Presets are in the tray of "⋯" (StageOverflow), left open.
   const user = await showPtz();
-  // On a phone held upright Presets is in the tray of "⋯" (StageOverflow).
-  await user.click(screen.getByRole('button', { name: 'More controls' }));
   expect(screen.queryByTestId('ptz-panel')).toBeNull();
   await user.click(screen.getByRole('button', { name: /^Presets$/ }));
   const sheet = await screen.findByRole('dialog', { name: 'Presets' });
@@ -1480,8 +1485,8 @@ test('a click on Presets still shows and hides the window, and Space does too', 
 test('on a touch screen a tap opens the sheet and a finger held opens no menu', async () => {
   phone();
   await renderPtz('yard');
+  // The tray of "⋯" is open: the PTZ button is in it.
   const user = await showPtz();
-  await user.click(screen.getByRole('button', { name: 'More controls' }));
   const button = presetsButton();
   const touch = { bubbles: true, pointerType: 'touch', isPrimary: true };
   act(() => {

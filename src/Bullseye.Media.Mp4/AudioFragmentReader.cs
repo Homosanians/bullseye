@@ -50,6 +50,16 @@ public static class AudioFragmentReader
     /// </exception>
     public static (AudioFormat Format, IEnumerable<AudioUnit> Units) Read(Stream stream, MediaTime origin)
     {
+        (AudioFormat format, IEnumerable<(long Offset, IReadOnlyList<AudioUnit> Units)> fragments) = ReadByFragment(stream, origin);
+        return (format, fragments.SelectMany(fragment => fragment.Units));
+    }
+
+    /// <summary>
+    /// As <see cref="Read"/>, with the units of each whole audio fragment together, beside the offset of its moof in the
+    /// file: what a view that replaces each audio fragment by another reads (Task 8's transcode of recorded audio).
+    /// </summary>
+    public static (AudioFormat Format, IEnumerable<(long Offset, IReadOnlyList<AudioUnit> Units)> Fragments) ReadByFragment(Stream stream, MediaTime origin)
+    {
         ArgumentNullException.ThrowIfNull(stream);
         TopLevelBox moovBox = TopLevelBoxes.Walk(stream).FirstOrDefault(box => box.Type == TopLevelBoxes.Moov);
         if (moovBox.Size == 0)
@@ -66,12 +76,12 @@ public static class AudioFragmentReader
         stream.Seek(moovBox.Offset, SeekOrigin.Begin);
         stream.ReadExactly(moov);
         Track track = AudioTrackOf(moov);
-        return (track.Format, Units(stream, track, origin.Ticks));
+        return (track.Format, Fragments(stream, track, origin.Ticks));
     }
 
-    private static IEnumerable<AudioUnit> Units(Stream stream, Track track, long origin)
+    private static IEnumerable<(long Offset, IReadOnlyList<AudioUnit> Units)> Fragments(Stream stream, Track track, long origin)
     {
-        int bits = AudioTrackConfiguration.G726BitsOf(track.Format.Codec);
+        int bits = G726Names.Bits(track.Format.Codec);
         long? previousEnd = null;
         foreach (TopLevelBox box in TopLevelBoxes.Walk(stream))
         {
@@ -85,18 +95,20 @@ public static class AudioFragmentReader
             stream.ReadExactly(fragment);
             (long baseTime, List<(long Duration, ReadOnlyMemory<byte> Data)> samples) = ReadFragment(fragment, track);
             long position = baseTime;
+            var units = new List<AudioUnit>(samples.Count);
             for (int i = 0; i < samples.Count; i++)
             {
                 (long duration, ReadOnlyMemory<byte> data) = samples[i];
                 long ticks = origin + AudioFragmentWriter.RoundedScale(position, MediaTime.ClockRate, track.Format.SampleRate);
-                yield return new AudioUnit(new MediaTime(ticks), (int)duration, bits > 0 ? G726Packing.ToLittleEndian(data.Span, bits) : data)
+                units.Add(new AudioUnit(new MediaTime(ticks), (int)duration, bits > 0 ? G726Packing.ToLittleEndian(data.Span, bits) : data)
                 {
                     TimelineBroke = i == 0 && previousEnd is { } end && end != baseTime,
-                };
+                });
                 position += duration;
             }
 
             previousEnd = position;
+            yield return (box.Offset, units);
         }
     }
 
@@ -106,7 +118,7 @@ public static class AudioFragmentReader
         ReadOnlySpan<byte> moof = fragment.AsSpan(0, (int)BinaryPrimitives.ReadUInt32BigEndian(fragment));
         var samples = new List<(long, ReadOnlyMemory<byte>)>();
         long baseTime = 0;
-        foreach ((int trafStart, int trafSize, string trafType) in MuxedInitSegment.Boxes(moof[8..]))
+        foreach ((int trafStart, int trafSize, string trafType) in TopLevelBoxes.Children(moof[8..]))
         {
             if (trafType != "traf")
             {
@@ -116,7 +128,7 @@ public static class AudioFragmentReader
             ReadOnlySpan<byte> traf = moof.Slice(8 + trafStart, trafSize);
             uint defaultDuration = track.DefaultDuration;
             uint defaultSize = track.DefaultSize;
-            foreach ((int start, int size, string type) in MuxedInitSegment.Boxes(traf[8..]))
+            foreach ((int start, int size, string type) in TopLevelBoxes.Children(traf[8..]))
             {
                 ReadOnlySpan<byte> child = traf.Slice(8 + start, size);
                 var reader = new FieldReader(child[8..]);
@@ -178,7 +190,7 @@ public static class AudioFragmentReader
     {
         Track? found = null;
         var defaults = new Dictionary<uint, (uint Duration, uint Size)>();
-        foreach ((int start, int size, string type) in MuxedInitSegment.Boxes(moov[8..]))
+        foreach ((int start, int size, string type) in TopLevelBoxes.Children(moov[8..]))
         {
             ReadOnlySpan<byte> box = moov.Slice(8 + start, size);
             if (type == "trak")
@@ -187,7 +199,7 @@ public static class AudioFragmentReader
             }
             else if (type == "mvex")
             {
-                foreach ((int trexStart, int trexSize, string trexType) in MuxedInitSegment.Boxes(box[8..]))
+                foreach ((int trexStart, int trexSize, string trexType) in TopLevelBoxes.Children(box[8..]))
                 {
                     if (trexType == "trex" && trexSize >= 32)
                     {
@@ -233,10 +245,10 @@ public static class AudioFragmentReader
         {
             "mp4a" => new AudioFormat("AAC", rate, channels, AudioSpecificConfig(Child(boxes, "esds", whole: true))),
             "Opus" => new AudioFormat("OPUS", rate, channels, OpusHeadOf(Child(boxes, "dOps", whole: true))),
-            "fLaC" => new AudioFormat("FLAC", rate, channels, Child(boxes, "dfLa", whole: true)[12..].ToArray()),
+            "fLaC" => new AudioFormat("FLAC", rate, channels, Child(boxes, "dfLa", whole: true)[12..].ToArray()), // The parked FLAC fallback of live audio.
             "alaw" => new AudioFormat("PCMA", rate, channels, ReadOnlyMemory<byte>.Empty),
             "ulaw" => new AudioFormat("PCMU", rate, channels, ReadOnlyMemory<byte>.Empty),
-            AudioTrackConfiguration.G726SampleEntry => new AudioFormat(AudioTrackConfiguration.G726Codec(sampleSize), rate, channels, ReadOnlyMemory<byte>.Empty),
+            AudioTrackConfiguration.G726SampleEntry => new AudioFormat(G726Names.Of(sampleSize), rate, channels, ReadOnlyMemory<byte>.Empty),
             _ => throw new InvalidDataException($"The audio sample entry '{type}' is not one this reader knows."),
         };
         return new Track(id, format, 0, 0);
@@ -297,7 +309,7 @@ public static class AudioFragmentReader
         // Containers handed in here are whole boxes, except the run of boxes after a sample entry's fields.
         int skip = whole ? 0 : 8;
         ReadOnlySpan<byte> body = parent[skip..];
-        foreach ((int start, int size, string childType) in MuxedInitSegment.Boxes(body))
+        foreach ((int start, int size, string childType) in TopLevelBoxes.Children(body))
         {
             if (childType == type)
             {

@@ -361,7 +361,7 @@ public static class VideoApi
 
     /// <summary>
     /// A segment file in one of D19's views: <c>tracks</c>, <c>audio</c> and <c>after</c> are checked here and the media
-    /// core asked with a query built from them; its <c>Bullseye-Fragments</c> comes back with the bytes. Recorded audio is
+    /// core asked with a query built from them; its <c>Bullseye-Fragments</c> (and <c>Bullseye-Audio: silent</c> on a silent track) comes back with the bytes. Recorded audio is
     /// footage like the picture (D12): the route's <c>ViewRecordings</c> covers both.
     /// </summary>
     private static Task<IResult> RecordingAsync(string id, string stream, long start, string? tracks, string? audio, string? after, HttpContext context, CameraStore cameras, ViewAuditThrottle viewed, TimeProvider time)

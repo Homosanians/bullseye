@@ -40,6 +40,7 @@ public class SettingsResolverTests
         new(SettingCatalog.Streams, (l, n) => l with { Streams = StreamChoices[n - 1] }, s => s.Streams, n => StreamChoices[n - 1]),
         new(SettingCatalog.Audio, (l, n) => l with { Audio = n != 2 }, s => s.Audio, n => n != 2),
         new(SettingCatalog.AutoAac, (l, n) => l with { AutoAac = n != 2 }, s => s.AutoAac, n => n != 2),
+        new(SettingCatalog.AudioRetentionDays, (l, n) => l with { AudioRetentionDays = 3 + n }, s => s.AudioRetentionDays, n => 3 + n),
         new(SettingCatalog.SegmentLength, (l, n) => l with { SegmentLength = Seconds(20 + n) }, s => s.SegmentLength, n => Seconds(20 + n)),
         new(SettingCatalog.PreRoll, (l, n) => l with { PreRoll = Seconds(20 + n) }, s => s.PreRoll, n => Seconds(20 + n)),
         new(SettingCatalog.PostRoll, (l, n) => l with { PostRoll = Seconds(30 + n) }, s => s.PostRoll, n => Seconds(30 + n)),
@@ -171,6 +172,7 @@ public class SettingsResolverTests
         Assert.Equal(Seconds(10), d.PostRoll);
         Assert.False(d.Audio);
         Assert.False(d.AutoAac);
+        Assert.Null(d.AudioRetentionDays);
         Assert.Equal(Seconds(60), d.SegmentLength);
         Assert.Equal(SlowDiskPriority.ProtectLowQuality, d.SlowDiskPriority);
         Assert.Null(d.WriteQueueBudgetBytes);

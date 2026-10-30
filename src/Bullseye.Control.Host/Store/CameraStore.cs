@@ -64,8 +64,11 @@ public sealed class StreamCredential(string userName, string password)
     public override string ToString() => nameof(StreamCredential);
 }
 
-/// <summary>The id of a deleted camera whose footage may still be on disk, and when the camera was deleted.</summary>
-public sealed record RetiredCameraId(string Id, DateTimeOffset RetiredUtc);
+/// <summary>
+/// The id of a deleted camera whose footage may still be on disk, when the camera was deleted, and the name it had then.
+/// <paramref name="Name"/> is null for an id retired before names were kept.
+/// </summary>
+public sealed record RetiredCameraId(string Id, DateTimeOffset RetiredUtc, string? Name);
 
 /// <summary>
 /// Everything about a camera that is kept sealed: its login and its stream addresses. The
@@ -268,11 +271,11 @@ public sealed class CameraStore(ControlDatabase database, SecretBox box, TimePro
         var retired = new List<RetiredCameraId>();
         using SqliteConnection connection = database.Connect();
         using SqliteCommand command = connection.CreateCommand();
-        command.CommandText = "SELECT id, retired_ms FROM retired_camera_ids ORDER BY id;";
+        command.CommandText = "SELECT id, retired_ms, name FROM retired_camera_ids ORDER BY id;";
         using SqliteDataReader reader = command.ExecuteReader();
         while (reader.Read())
         {
-            retired.Add(new RetiredCameraId(reader.GetString(0), Time(reader.GetValue(1)) ?? DateTimeOffset.UnixEpoch));
+            retired.Add(new RetiredCameraId(reader.GetString(0), Time(reader.GetValue(1)) ?? DateTimeOffset.UnixEpoch, reader.IsDBNull(2) ? null : reader.GetString(2)));
         }
 
         return retired;
@@ -659,7 +662,10 @@ public sealed class CameraStore(ControlDatabase database, SecretBox box, TimePro
         }
     }
 
-    /// <summary>Keeps what the camera said of its audio, in place of what was kept.</summary>
+    /// <summary>
+    /// Keeps what the camera said of its audio, in place of what was kept. When what it says of talk changed, the configuration version
+    /// moves on in the same transaction: the media core's talk target comes from it (Phase 1e, Task 18).
+    /// </summary>
     /// <returns>False when there is no such camera.</returns>
     public bool SaveAudioFacts(string id, CameraAudioFacts facts)
     {
@@ -667,6 +673,15 @@ public sealed class CameraStore(ControlDatabase database, SecretBox box, TimePro
         ArgumentNullException.ThrowIfNull(facts);
         return database.Write((connection, transaction) =>
         {
+            Talk.TalkFacts? before;
+            using (SqliteCommand read = connection.CreateCommand())
+            {
+                read.Transaction = transaction;
+                read.CommandText = "SELECT facts_json FROM camera_audio WHERE camera_id = $id;";
+                read.Parameters.AddWithValue("$id", id);
+                before = read.ExecuteScalar() is string text ? ReadAudioFacts(text)?.Talk : null;
+            }
+
             using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = """
@@ -677,8 +692,45 @@ public sealed class CameraStore(ControlDatabase database, SecretBox box, TimePro
             command.Parameters.AddWithValue("$id", id);
             command.Parameters.AddWithValue("$json", JsonSerializer.Serialize(facts, AudioJson));
             command.Parameters.AddWithValue("$read", facts.ReadAt.ToUnixTimeMilliseconds());
-            return command.ExecuteNonQuery() > 0;
+            bool saved = command.ExecuteNonQuery() > 0;
+            if (saved && !Equals(before, facts.Talk))
+            {
+                database.NextConfigVersion(connection, transaction);
+            }
+
+            return saved;
         });
+    }
+
+    /// <summary>What every camera's check found of talk (Phase 1e): a camera never checked, or whose facts cannot be read, is not listed.</summary>
+    public IReadOnlyDictionary<string, Talk.TalkFacts> AllTalkFacts()
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT camera_id, facts_json FROM camera_audio;";
+        using SqliteDataReader reader = command.ExecuteReader();
+        var found = new Dictionary<string, Talk.TalkFacts>(StringComparer.Ordinal);
+        while (reader.Read())
+        {
+            if (!reader.IsDBNull(1) && ReadAudioFacts(reader.GetString(1))?.Talk is { } talk)
+            {
+                found[reader.GetString(0)] = talk;
+            }
+        }
+
+        return found;
+    }
+
+    private static CameraAudioFacts? ReadAudioFacts(string text)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<CameraAudioFacts>(text, AudioJson);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     /// <summary>
@@ -691,12 +743,15 @@ public sealed class CameraStore(ControlDatabase database, SecretBox box, TimePro
         ArgumentNullException.ThrowIfNull(id);
         return database.Write<long?>((connection, transaction) =>
         {
+            // The name is kept with the retired id, so the footage left behind is still named (the storage report).
+            object? name;
             using (SqliteCommand command = connection.CreateCommand())
             {
                 command.Transaction = transaction;
-                command.CommandText = "DELETE FROM cameras WHERE id = $id;";
+                command.CommandText = "DELETE FROM cameras WHERE id = $id RETURNING name;";
                 command.Parameters.AddWithValue("$id", id);
-                if (command.ExecuteNonQuery() == 0)
+                name = command.ExecuteScalar();
+                if (name is null)
                 {
                     return null;
                 }
@@ -713,8 +768,12 @@ public sealed class CameraStore(ControlDatabase database, SecretBox box, TimePro
             using (SqliteCommand retire = connection.CreateCommand())
             {
                 retire.Transaction = transaction;
-                retire.CommandText = "INSERT INTO retired_camera_ids (id, retired_ms) VALUES ($id, $retired) ON CONFLICT (id) DO UPDATE SET retired_ms = excluded.retired_ms;";
+                retire.CommandText = """
+                    INSERT INTO retired_camera_ids (id, retired_ms, name) VALUES ($id, $retired, $name)
+                    ON CONFLICT (id) DO UPDATE SET retired_ms = excluded.retired_ms, name = excluded.name;
+                    """;
                 retire.Parameters.AddWithValue("$id", id);
+                retire.Parameters.AddWithValue("$name", name);
                 retire.Parameters.AddWithValue("$retired", _time.GetUtcNow().ToUnixTimeMilliseconds());
                 retire.ExecuteNonQuery();
             }

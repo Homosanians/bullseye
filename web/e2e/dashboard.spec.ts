@@ -90,16 +90,19 @@ test('the column folds, and stays folded after a reload', async ({ page }) => {
   await expect(page.getByRole('complementary', { name: 'System status' })).toBeVisible();
 });
 
-test('on a phone the cards are behind a button above the grid', async ({ page }) => {
+test('on a phone the cards open in a sheet from the menu of the header', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 740 });
   await page.goto('./');
   const cards = page.getByRole('complementary', { name: 'System status' });
   await expect(page.getByRole('list', { name: 'Cameras', exact: true })).toBeVisible();
   await expect(cards).toBeHidden();
-  const toggle = page.getByRole('button', { name: 'System status' });
-  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-  await toggle.click();
-  await expect(cards).toBeVisible();
+  // The first row of the header's "⋯": no row of its own over the grid.
+  await expect(page.getByRole('button', { name: 'System status' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'More Live options' }).click();
+  await page.getByRole('button', { name: 'System status' }).click();
+  await expect(
+    page.getByRole('dialog', { name: 'System status' }).getByRole('complementary'),
+  ).toBeVisible();
   await expectNoSidewaysScroll(page);
 });
 
