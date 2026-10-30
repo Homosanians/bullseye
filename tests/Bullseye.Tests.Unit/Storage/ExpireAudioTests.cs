@@ -8,6 +8,7 @@ using Bullseye.Tests.Unit.Media;
 using Bullseye.Tests.Unit.Mp4;
 using Bullseye.Tests.Unit.Recording;
 using Microsoft.Win32.SafeHandles;
+using Xunit.Abstractions;
 
 namespace Bullseye.Tests.Unit.Storage;
 
@@ -23,8 +24,11 @@ public sealed class ExpireAudioTests : IDisposable
     private readonly TempDirectory _directory = new();
     private readonly byte[] _recorded = SegmentViewsTests.Record(audio: true).Bytes;
 
-    public ExpireAudioTests()
+    private readonly ITestOutputHelper _output;
+
+    public ExpireAudioTests(ITestOutputHelper output)
     {
+        _output = output;
         Root = Path.Combine(_directory.Path, "volume");
         var store = new FileSegmentStore(Root);
         using ISegmentWriter writer = store.Begin(Id, _recorded);
@@ -280,6 +284,7 @@ public sealed class ExpireAudioTests : IDisposable
         List<AudioFragmentPlace> audio = AudioOf(_recorded);
 
         AudioExpiryOutcome outcome = new FileSegmentStore(Root).ExpireAudio(Id, audio);
+        _output.WriteLine($"This filesystem {(outcome.SpaceFreed ? "took the hole punch: the bodies were given back" : "refused the hole punch: the zeros were written")}.");
 
         // Whether this filesystem took the punch is its own business; either way the bodies read as zeros.
         byte[] expired = OnDisk();

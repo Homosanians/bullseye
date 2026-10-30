@@ -350,6 +350,31 @@ test('edits in several sections are one save: the bar counts them all and sends 
   expect(within(await retention()).getByRole('spinbutton', { name: DAYS })).toHaveValue(21);
 });
 
+test('the global audio retention is held to the total days and saves when it fits', async () => {
+  const user = userEvent.setup();
+  const { calls } = renderSettings();
+  go('#/settings/recording');
+  const form = await recording();
+  await user.click(
+    within(form).getByRole('switch', { name: 'Remove audio sooner than the video' }),
+  );
+  const days = within(form).getByRole('spinbutton', { name: 'Audio retention in days' });
+  await user.clear(days);
+  await user.type(days, '45');
+
+  expect(within(form).getByText("At most the video's retention, 30 days.")).toBeInTheDocument();
+
+  await user.clear(days);
+  await user.type(days, '14');
+  expect(within(form).queryByText(/At most the video's retention/)).toBeNull();
+  await save(user);
+
+  await screen.findByText('Settings saved');
+  expect(patches(calls)).toEqual([
+    'PATCH api/v1/settings {"values":{"recording.audio_retention_days":14},"revision":1}',
+  ]);
+});
+
 test('the longest event shows minutes and saves seconds', async () => {
   const user = userEvent.setup();
   const { calls } = renderSettings();
