@@ -242,3 +242,13 @@ test('view options without the grid timeline have no timeline events group', asy
     within(dialog).queryByRole('radiogroup', { name: 'Timeline events' }),
   ).not.toBeInTheDocument();
 });
+
+test('every switch comes after its words, at the right end of its line', async () => {
+  const { dialog } = await open();
+  const switches = within(dialog).getAllByRole('switch');
+  expect(switches.length).toBeGreaterThan(0);
+  for (const control of switches) {
+    // The label and its (i) come first, the switch last, in the DOM as on the screen.
+    expect(control.parentElement?.lastElementChild).toBe(control);
+  }
+});

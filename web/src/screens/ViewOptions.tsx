@@ -98,6 +98,7 @@ function KeepSubOpenRow() {
   return (
     <>
       <Switch
+        labelPlacement="start"
         label={KEEP_SUB_OPEN_LABEL}
         checked={keep}
         describedBy={noteId}
@@ -122,6 +123,7 @@ function PhoneRows() {
     // Two switches of one topic (this phone's layout): one group, --space-row apart.
     <Group>
       <Switch
+        labelPlacement="start"
         label="Timeline in multi-view"
         checked={prefs.gridTimeline}
         onChange={(checked) => {
@@ -129,6 +131,7 @@ function PhoneRows() {
         }}
       />
       <Switch
+        labelPlacement="start"
         label="Other cameras strip"
         checked={prefs.otherStrip}
         onChange={(checked) => {
@@ -440,6 +443,7 @@ function ForEveryone({
       </Row>
       <Group>
         <Switch
+          labelPlacement="start"
           label="Dim the picture while catching up"
           checked={settings.dim}
           disabled={readOnly}
@@ -449,6 +453,7 @@ function ForEveryone({
           after={<Info about="Dim the picture while catching up" text={DIM_INFO} />}
         />
         <Switch
+          labelPlacement="start"
           label="Thumbnails follow the playback time"
           checked={settings.follow}
           disabled={readOnly}
@@ -472,6 +477,7 @@ function ForEveryone({
         <OwnNote count={settings.overrides.fit} />
       </Row>
       <Switch
+        labelPlacement="start"
         label="Seamless tiles"
         checked={settings.seamless}
         disabled={readOnly}

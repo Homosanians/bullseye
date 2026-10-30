@@ -5,6 +5,16 @@
   min-height: var(--size-control);
 }
 
+/* Label on the left, the switch at the right end of the line: as wide as its container. */
+.start {
+  display: flex;
+  width: 100%;
+}
+
+.start .switch {
+  margin-left: auto;
+}
+
 /* 36 x 20 track, a 16 px knob 2 px from the edge. Off: the control-outline grey; on: the accent. */
 .switch {
   --switch-track: var(--color-border-control);
