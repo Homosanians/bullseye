@@ -16,7 +16,7 @@ function stepText(phase: PtzCalibration['phase']): string {
     case 'ready':
       return 'Bullseye turns the camera and measures the turn from the picture.';
     case 'measuring':
-      return 'Measuring the turn from the picture…';
+      return phase.stage === 1 ? 'Measuring the turn from the picture…' : 'Fine measurement…';
     case 'returning':
       return 'Turning the camera back…';
     case 'mark':

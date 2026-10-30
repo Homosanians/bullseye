@@ -83,7 +83,7 @@ public sealed partial class PtzService
 
     /// <summary>
     /// Turns the camera from the start position on one axis only, by an absolute move: by the share in use now, the old middle of the picture lands a quarter of
-    /// the picture away, times <paramref name="scale"/> (0.1 to 1), toward the end of the range with more room. Waits for the camera to settle. The amount kept is
+    /// the picture away, times <paramref name="scale"/> (0.1 to 1.5), toward the end of the range with more room. Waits for the camera to settle. The amount kept is
     /// the move the camera reports it made on that axis; for a camera that does not report one, the amount sent after clamping.
     /// </summary>
     public async Task StepCalibrationAsync(string cameraId, PtzHolder holder, PtzCalibrationAxis axis, double scale, CancellationToken cancellationToken)
@@ -137,8 +137,8 @@ public sealed partial class PtzService
     }
 
     /// <summary>
-    /// Measures the share from where the person clicked the old middle of the picture (<paramref name="x"/>, <paramref name="y"/>: 0..1 from the top left, as a
-    /// click to move), keeps it as the camera's setting through the settings store, and puts the camera back at the start. <paramref name="saved"/> is told the
+    /// Measures the share from where the old middle of the picture went (<paramref name="x"/>, <paramref name="y"/>: 0..1 from the top left, as a
+    /// click to move; the person's click, or the page's measurement from the picture), keeps it as the camera's setting through the settings store, and puts the camera back at the start. <paramref name="saved"/> is told the
     /// setting's path as soon as it is kept, before the camera is moved back, so that a failed move back does not hide the change. A click that measures nothing
     /// (an inverted axis, a click at the middle, a share out of range) keeps nothing and leaves the camera where the step put it, so the person can click again.
     /// </summary>
