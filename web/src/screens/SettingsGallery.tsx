@@ -41,7 +41,7 @@ import styles from './screens.module.css';
 
 /**
  * The settings-area components (Task 42) and the list and panel parts of Devices (Task 43) on one page, at `#/gallery/settings`: a development
- * page next to design-system/specimen.html. It is apart from `#/gallery`, whose names the e2e
+ * page next to design-system/index.html. It is apart from `#/gallery`, whose names the e2e
  * dimension check looks up.
  */
 export function SettingsGallery() {

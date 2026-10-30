@@ -16,6 +16,7 @@
     "test": "vitest run",
     "tokens:sync": "node scripts/sync-tokens.mjs",
     "tokens:check": "vitest run src/styles/tokens.test.ts",
+    "ds:build": "vite build -c vite.design-system.config.ts",
     "build:check": "node scripts/check-bundle.mjs",
     "e2e:build": "tsc --noEmit && vite build --mode e2e",
     "e2e": "playwright test",

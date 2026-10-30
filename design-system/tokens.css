@@ -29,6 +29,8 @@
   --color-border-control: #868d99;        /* unchecked checkbox and radio outline */
   --color-skeleton: #eeeeee;              /* a placeholder shape while data is on its way (Skeleton); neutral, never the accent */
   --color-skeleton-sheen: #f8f8f8;        /* the lighter band that sweeps across a skeleton; none under reduced motion */
+  --color-scrollbar: rgb(0 0 0 / 16%);     /* the scrollbar's thumb: quiet, never the page's strongest line */
+  --color-scrollbar-hover: rgb(0 0 0 / 32%); /* under the pointer or dragged */
 
   /* ---------- Colour: text ---------- */
   --color-text-primary: #191c22;          /* titles, typed input text, selected row */
@@ -219,6 +221,8 @@
   --size-usage-bar: 8px;
   --size-severity-segment: 8px;           /* one of the four segments of the severity glyph */
   --size-tooltip: 280px;                  /* widest info tip */
+  --size-scrollbar: 10px;                 /* the scrollbar's room; its thumb is a 4 px line in it, the full width under the pointer */
+  --size-scrollbar-thumb: 4px;
 
   /* ---------- Typography ---------- */
   --font-family: "Lato", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
@@ -289,6 +293,8 @@
     --color-border-control: #6a6e75;
     --color-skeleton: #26282c;
     --color-skeleton-sheen: #313338;
+    --color-scrollbar: rgb(255 255 255 / 14%);
+    --color-scrollbar-hover: rgb(255 255 255 / 30%);
     --color-text-primary: #e8e9eb;
     --color-text-secondary: #c2c4c8;
     --color-text-tertiary: #8e9196;
@@ -355,6 +361,8 @@
   --color-border-control: #6a6e75;
   --color-skeleton: #26282c;
   --color-skeleton-sheen: #313338;
+  --color-scrollbar: rgb(255 255 255 / 14%);
+  --color-scrollbar-hover: rgb(255 255 255 / 30%);
   --color-text-primary: #e8e9eb;
   --color-text-secondary: #c2c4c8;
   --color-text-tertiary: #8e9196;

@@ -23,13 +23,17 @@
   border-top: var(--border-width) solid var(--color-border);
 }
 
-/* The heading leads its section: nearer its first group (8 px) than the groups are to each other. */
+/*
+ * The heading leads its section: nearer its first group (8 px) than the groups are to each other,
+ * and quieter than the labels under it (12 px bold, muted), so it reads as a heading of a list and
+ * never as one more label (View options, "complete chaos").
+ */
 .sectionTitle {
   margin: 0 0 calc(var(--space-2) - var(--space-group));
   font-size: var(--font-size-sm);
   line-height: var(--line-height-sm);
   font-weight: var(--font-weight-bold);
-  color: var(--color-text-secondary);
+  color: var(--color-text-tertiary-small);
 }
 
 .group {
@@ -39,12 +43,12 @@
   min-width: 0;
 }
 
-/* A group's name over its controls, with its (i) 6 px after it. */
+/* A group's name over its controls, with its (i) 6 px after it: body size, as a switch's words. */
 .groupLabel {
   display: flex;
   align-items: center;
   gap: var(--space-1-5);
-  font-size: var(--font-size-sm);
-  line-height: var(--line-height-sm);
+  font-size: var(--font-size-md);
+  line-height: var(--line-height-md);
   color: var(--color-text-secondary);
 }

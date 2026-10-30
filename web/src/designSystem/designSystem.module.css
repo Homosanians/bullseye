@@ -1,0 +1,361 @@
+/* The design system's own page (design-system/index.html). Tokens only, as everywhere. */
+
+.shell {
+  display: grid;
+  grid-template-columns: var(--size-settings-nav) minmax(0, 1fr);
+  min-height: 100vh;
+  background: var(--color-surface-page);
+}
+
+.nav {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0-5);
+  height: 100vh;
+  overflow-y: auto;
+  padding: var(--space-4) var(--space-2);
+  border-right: var(--border-width) solid var(--color-border);
+  background: var(--color-surface-menu);
+}
+
+.brand {
+  padding: 0 var(--space-2) var(--space-4);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-lg);
+  line-height: var(--line-height-lg);
+  font-weight: var(--font-weight-bold);
+}
+
+.navGroup {
+  padding: var(--space-4) var(--space-2) var(--space-1);
+  color: var(--color-text-tertiary-small);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  font-weight: var(--font-weight-bold);
+}
+
+.navLink {
+  display: flex;
+  align-items: center;
+  min-height: var(--size-control);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-control);
+  color: var(--color-text-secondary);
+}
+
+.navLink:hover {
+  background: var(--color-surface-hover);
+  color: var(--color-text-primary);
+}
+
+.main {
+  min-width: 0;
+  padding: var(--space-6) var(--space-8) var(--space-10);
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+  max-width: var(--size-settings-content);
+  margin-bottom: var(--space-8);
+}
+
+.title {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-readout);
+  line-height: var(--line-height-readout);
+  font-weight: var(--font-weight-bold);
+}
+
+.lead {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+
+.headEnd {
+  margin-left: auto;
+}
+
+.section {
+  max-width: var(--size-settings-content);
+  padding-top: var(--space-8);
+  scroll-margin-top: var(--space-4);
+}
+
+.section + .section {
+  margin-top: var(--space-8);
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.sectionTitle {
+  margin: 0 0 var(--space-1);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-lg);
+  line-height: var(--line-height-lg);
+  font-weight: var(--font-weight-bold);
+}
+
+.rule {
+  margin: 0 0 var(--space-5);
+  color: var(--color-text-tertiary-small);
+}
+
+.sub {
+  margin: var(--space-6) 0 var(--space-2);
+  color: var(--color-text-tertiary-small);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  font-weight: var(--font-weight-bold);
+}
+
+/* A specimen: what is shown, on the raised surface, as a card would hold it. */
+.panel {
+  padding: var(--space-4) var(--space-5);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-raised);
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-group);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--size-filter-sidebar), 1fr));
+  gap: var(--space-2);
+}
+
+.caption {
+  color: var(--color-text-tertiary-small);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}
+
+.mono {
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}
+
+/* ---------- Colour ---------- */
+
+.swatch {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.chip {
+  flex: none;
+  width: var(--size-control);
+  height: var(--size-control);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-control);
+}
+
+.swatchText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.swatchName {
+  overflow: hidden;
+  color: var(--color-text-primary);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- Type, spacing, sizes ---------- */
+
+.typeRow {
+  display: grid;
+  grid-template-columns: var(--size-settings-menu) minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--space-4);
+  padding: var(--space-3) 0;
+  border-bottom: var(--border-width) solid var(--color-border);
+}
+
+.scaleRow {
+  display: grid;
+  grid-template-columns: var(--size-settings-menu) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-4);
+  min-height: var(--size-row);
+}
+
+.bar {
+  height: var(--space-2);
+  border-radius: var(--radius-round);
+  background: var(--color-accent);
+}
+
+.box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: var(--border-width) dashed var(--color-border-control);
+  border-radius: var(--radius-control);
+  color: var(--color-text-tertiary-small);
+  font-size: var(--font-size-sm);
+}
+
+.radius {
+  width: calc(var(--size-control) * 2);
+  height: calc(var(--size-control) * 2);
+  border: var(--border-width) solid var(--color-border-control);
+  background: var(--color-surface-control);
+}
+
+.elevation {
+  display: flex;
+  align-items: flex-end;
+  height: calc(var(--size-control) * 3);
+  padding: var(--space-3);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-raised);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+/* A stand-in picture: the blur and the overlay are shown over it. */
+.picture {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2);
+  height: calc(var(--size-control) * 5);
+  padding: var(--space-3);
+  overflow: hidden;
+  border-radius: var(--radius-card);
+  background:
+    linear-gradient(135deg, var(--color-series-3), transparent 60%),
+    linear-gradient(225deg, var(--color-series-2), var(--color-surface-inverse));
+}
+
+.overlayChrome {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1-5) var(--space-3);
+  border-radius: var(--radius-card);
+  background: var(--color-thumb-overlay);
+  color: var(--color-text-on-overlay);
+  font-size: var(--font-size-sm);
+}
+
+@supports (backdrop-filter: blur(1px)) {
+  .overlayChrome {
+    backdrop-filter: blur(var(--blur-chrome));
+  }
+}
+
+.motionTrack {
+  position: relative;
+  height: var(--size-control);
+  border-radius: var(--radius-round);
+  background: var(--color-surface-bar);
+}
+
+.motionDot {
+  position: absolute;
+  top: var(--space-1);
+  left: var(--space-1);
+  width: var(--size-control-sm);
+  height: var(--size-control-sm);
+  border-radius: var(--radius-round);
+  background: var(--color-accent);
+  transition-property: left;
+  transition-timing-function: var(--ease-standard);
+}
+
+.motionTrack[data-on] .motionDot {
+  left: calc(100% - var(--size-control-sm) - var(--space-1));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .motionDot {
+    transition: none;
+  }
+}
+
+.icons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  color: var(--color-text-tertiary);
+}
+
+/* The options panel specimen: as wide as the View options popover. */
+.optionsPanel {
+  width: min(360px, 100%);
+  padding: var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-popover);
+}
+
+.optionsTitle {
+  margin: 0 0 var(--space-4);
+  color: var(--color-text-primary);
+  font-weight: var(--font-weight-bold);
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.table th,
+.table td {
+  height: var(--size-row);
+  padding: 0 var(--space-2);
+  border-bottom: var(--border-width) solid var(--color-border);
+  text-align: left;
+}
+
+.table th {
+  color: var(--color-text-secondary);
+  font-weight: var(--font-weight-bold);
+}
+
+.empty {
+  margin: 0;
+  color: var(--color-text-tertiary-small);
+}
+
+@media (max-width: 1023px) {
+  .shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .nav {
+    display: none;
+  }
+
+  .main {
+    padding: var(--space-4);
+  }
+}

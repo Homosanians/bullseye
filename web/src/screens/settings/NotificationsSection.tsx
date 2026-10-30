@@ -36,7 +36,7 @@ import {
 import { formatDateTime } from '../../time/boxTime';
 import { describeError, type ErrorMessage } from '../errors';
 import { ErrorAlert } from '../ErrorAlert';
-import { NumberSetting } from './fields';
+import { DurationSetting } from './fields';
 import { MailServerCard } from './MailServerCard';
 import styles from './notifications.module.css';
 import { ScopeField } from './ScopeField';
@@ -516,6 +516,18 @@ export function NotificationMatrixCard({ scope }: { scope?: SettingsScope }) {
     <SettingGroup
       title="What to notify"
       info="Choose how each kind of event reaches you: the bell is push, the envelope is e-mail."
+      footer={
+        saved === null ? undefined : (
+          <Button
+            variant="primary"
+            disabled={busy || !dirty}
+            confirmed={dirty ? null : saving.confirmed}
+            onClick={() => void save()}
+          >
+            Save
+          </Button>
+        )
+      }
     >
       {saved === null && error === null && <p className={styles.empty}>Loading…</p>}
       {SECTIONS.map((section) => {
@@ -609,16 +621,6 @@ export function NotificationMatrixCard({ scope }: { scope?: SettingsScope }) {
               }}
             />
           </div>
-          <div className={styles.saveRow}>
-            <Button
-              variant="primary"
-              disabled={busy || !dirty}
-              confirmed={dirty ? null : saving.confirmed}
-              onClick={() => void save()}
-            >
-              Save
-            </Button>
-          </div>
         </>
       )}
       <Status className="sr-only">{done}</Status>
@@ -633,13 +635,12 @@ export function OfflineAfterCard({ scope }: { scope: SettingsScope }) {
   if (!isAdmin) return null;
   return (
     <SettingGroup title="Offline cameras">
-      <NumberSetting
+      <DurationSetting
         scope={scope}
         layer="global"
         path="events.offline_after"
         label="Camera counts as offline after"
         info="How long a camera sends nothing before it counts as offline, and the offline notice goes out."
-        unit="s"
         min={10}
         max={3600}
       />

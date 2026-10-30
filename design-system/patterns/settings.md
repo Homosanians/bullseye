@@ -42,3 +42,13 @@ Rules for the settings screens (fix round 1, after the design review):
 - Coloured words only where the colour carries meaning; always the word as well.
 
 
+
+## Options panel and card footer
+
+- **An options panel** (of View options: "Spacings and divider lines live their own life. Complete chaos."): a popover `--size-toast`-wide (360 px) on `--color-surface-raised`, `--radius-card`, `--shadow-popover`, `--space-4` inside; its title in bold body text, `--space-4` over the first section. It is built from `Groups` > `Section` > `Group` only:
+  - a section's heading is small, bold and muted (`--font-size-sm`, `--color-text-tertiary-small`), 8 px over its first group; a divider lies only between two sections, `--space-group` above and below it;
+  - every label is body size (`--font-size-md`, secondary), as a switch's words are; a group's label sits `--space-row` over its control, and groups are `--space-group` apart;
+  - choices (segmented controls) come first, switches last as one group (`--space-row` apart), words on the left and the switch at the right end of the line;
+  - nothing inside a section brings its own heading or divider: a camera tree in a group is `CameraFilterGroup plain`.
+- **A card's own actions**: `SettingGroup footer`, a hairline across the card and one row of actions under it, primary first, `--space-4` from the content. No screen builds its own save row.
+- **Every length of time** in a setting is `DurationSetting` (sec, min or hours); no field shows a fixed "s".

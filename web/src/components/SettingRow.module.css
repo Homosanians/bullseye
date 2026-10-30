@@ -324,3 +324,32 @@
 .group .settingNote {
   padding: var(--space-3) 0 var(--space-2);
 }
+
+/*
+ * A card's own actions: a hairline across the card, then one row of actions, primary first,
+ * --space-4 from the content above and the card's edge below. A plain group keeps the spacing
+ * without the line.
+ */
+.groupFooter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  margin: var(--space-4) calc(-1 * var(--space-5)) calc(-1 * var(--space-4));
+  padding: var(--space-3) var(--space-5);
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.plain .groupFooter {
+  margin: var(--space-group) 0 0;
+  padding: 0;
+  border-top: 0;
+}
+
+/* A phone's card is --space-4 all round: its foot follows. */
+@media (max-width: 599px) {
+  .groupFooter {
+    margin-inline: calc(-1 * var(--space-4));
+    padding-inline: var(--space-4);
+  }
+}
