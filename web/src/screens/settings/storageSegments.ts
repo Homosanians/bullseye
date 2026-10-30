@@ -1,4 +1,4 @@
-import type { StorageHealth, StreamEstimate } from '../../api/types';
+import type { DeletedCamera, StorageHealth, StreamEstimate } from '../../api/types';
 import type { UsageSegment } from '../../components/UsageBar';
 
 export type StorageView = 'quality' | 'camera';
@@ -15,7 +15,10 @@ const OTHERS = 'var(--color-usage-others)';
 
 export interface SegmentOptions {
   view: StorageView;
-  /** Camera names by id; an id without a name is shown as the id. */
+  /**
+   * Camera names by id; an id without a name is shown as the id. A deleted camera is named from the
+   * report's `deletedCameras` instead.
+   */
   names: ReadonlyMap<string, string>;
   format: (bytes: number) => string;
   /** The Storage tab's reading: the free space under the limit, and the space the limit keeps free. */
@@ -26,6 +29,25 @@ function sum(streams: readonly StreamEstimate[], stream: 'main' | 'sub'): number
   return streams
     .filter((entry) => entry.stream === stream)
     .reduce((total, entry) => total + entry.usedBytes, 0);
+}
+
+/**
+ * The name of a deleted camera whose footage is still there: the one it had when it was deleted, or
+ * its id when that was not kept. Undefined for a camera that is not deleted.
+ */
+export function deletedName(id: string, deleted: readonly DeletedCamera[]): string | undefined {
+  const found = deleted.find((camera) => camera.cameraId === id);
+  return found && (found.name ?? id);
+}
+
+/** A camera's name for the storage bar: "Bakery", or "Bakery (deleted)" for a deleted one. */
+export function cameraLabel(
+  id: string,
+  names: ReadonlyMap<string, string>,
+  deleted: readonly DeletedCamera[],
+): string {
+  const gone = deletedName(id, deleted);
+  return gone === undefined ? (names.get(id) ?? id) : `${gone} (deleted)`;
 }
 
 /** The colour of a camera: by its place among all the cameras sorted by id, so it never changes with sizes. */
@@ -65,7 +87,7 @@ export function storageSegments(storage: StorageHealth, options: SegmentOptions)
     for (const camera of cameras.slice(0, MAX_NAMED_CAMERAS)) {
       footage.push({
         key: `camera-${camera.id}`,
-        label: options.names.get(camera.id) ?? camera.id,
+        label: cameraLabel(camera.id, options.names, storage.deletedCameras),
         value: camera.bytes,
         color: cameraColor(camera.index),
         detail: `High quality ${options.format(camera.main)}, low quality ${options.format(camera.sub)}`,

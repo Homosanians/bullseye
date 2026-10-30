@@ -565,10 +565,25 @@ public sealed class ControlDatabaseTests : IDisposable
         using ControlDatabase database = ControlDatabase.Open(DatabasePath);
         Run(database, "INSERT INTO camera_audio (camera_id, facts_json, read_ms) VALUES ('c1', '{}', 11);");
 
-        Assert.Equal("8", Scalar(database, "SELECT value FROM meta WHERE key = 'schema_version';"));
+        Assert.Equal(ControlDatabase.SchemaVersion.ToString(System.Globalization.CultureInfo.InvariantCulture), Scalar(database, "SELECT value FROM meta WHERE key = 'schema_version';"));
         Assert.Equal("Door|9", Scalar(database, "SELECT name || '|' || created_ms FROM cameras WHERE id = 'c1';"));
         Assert.Equal("{}|11", Scalar(database, "SELECT facts_json || '|' || read_ms FROM camera_audio WHERE camera_id = 'c1';"));
         Run(database, "DELETE FROM cameras WHERE id = 'c1';");
         Assert.Equal("0", Scalar(database, "SELECT COUNT(*) FROM camera_audio;"));
+    }
+
+    [Fact]
+    public void A_database_of_version_8_keeps_its_retired_ids_with_no_name_and_takes_a_name_for_new_ones()
+    {
+        using (ControlDatabase old = ControlDatabase.Open(DatabasePath, [.. ControlDatabase.Migrations.Take(8)]))
+        {
+            Run(old, "INSERT INTO retired_camera_ids (id, retired_ms) VALUES ('nvt-3', 12);");
+        }
+
+        using ControlDatabase database = ControlDatabase.Open(DatabasePath);
+        Run(database, "INSERT INTO retired_camera_ids (id, retired_ms, name) VALUES ('yard', 13, 'Yard');");
+
+        Assert.Equal("12|1", Scalar(database, "SELECT retired_ms || '|' || (name IS NULL) FROM retired_camera_ids WHERE id = 'nvt-3';"));
+        Assert.Equal("Yard", Scalar(database, "SELECT name FROM retired_camera_ids WHERE id = 'yard';"));
     }
 }

@@ -220,7 +220,16 @@ public sealed record StorageHealthModel(long LimitBytes, long UsedBytes, long? F
 
     /// <summary>Under <c>space</c>: what each stream is given and how long that holds.</summary>
     public IReadOnlyList<StreamEstimateModel> Streams { get; init; } = [];
+
+    /// <summary>The deleted cameras whose footage is in <see cref="Streams"/> until it ages out, by id.</summary>
+    public IReadOnlyList<DeletedCameraModel> DeletedCameras { get; init; } = [];
 }
+
+/// <summary>
+/// A deleted camera whose footage is still on the volume. <paramref name="Name"/> is the name it had when it was deleted,
+/// null for a camera deleted before names were kept.
+/// </summary>
+public sealed record DeletedCameraModel(string CameraId, string? Name, DateTimeOffset DeletedAt);
 
 /// <summary>
 /// The space strategy's figures for one stream. <paramref name="EstimatedDays"/> and

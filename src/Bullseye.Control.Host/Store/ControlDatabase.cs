@@ -55,7 +55,7 @@ namespace Bullseye.Control.Host.Store;
 public sealed class ControlDatabase : IDisposable
 {
     public const string FileName = "control.sqlite";
-    public const int SchemaVersion = 8;
+    public const int SchemaVersion = 9;
 
     private const string SiteIdKey = "site_id";
     private const string SchemaVersionKey = "schema_version";
@@ -329,6 +329,11 @@ public sealed class ControlDatabase : IDisposable
             facts_json TEXT NOT NULL,
             read_ms INTEGER NOT NULL
         ) WITHOUT ROWID;
+        """,
+
+        // 9: The name a deleted camera last had, so its footage is still named until it ages out. Null for ids retired before.
+        """
+        ALTER TABLE retired_camera_ids ADD COLUMN name TEXT;
         """,
     ];
 

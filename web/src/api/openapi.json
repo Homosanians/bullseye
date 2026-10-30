@@ -11855,6 +11855,29 @@
           }
         }
       },
+      "DeletedCameraModel": {
+        "required": [
+          "cameraId",
+          "name",
+          "deletedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "cameraId": {
+            "type": "string"
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "deletedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "DeviceModel": {
         "required": [
           "id",
@@ -14239,6 +14262,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/StreamEstimateModel"
+            }
+          },
+          "deletedCameras": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeletedCameraModel"
             }
           }
         }

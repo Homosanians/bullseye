@@ -616,6 +616,7 @@ test('a warning is shown when the space limit holds fewer days than asked for', 
       limitedByFreeSpace: false,
       strategy: 'days',
       streams: [],
+      deletedCameras: [],
     },
   };
   renderSettings((method, path) =>
@@ -697,6 +698,7 @@ const withHealth = (reachDays: number, totalDays: number) => (method: string, pa
           limitedByFreeSpace: false,
           strategy: 'days',
           streams: [],
+          deletedCameras: [],
         },
       })
     : undefined;
@@ -715,6 +717,7 @@ const withCappedHealth = (alerts: unknown[]) => (method: string, path: string) =
           limitedByFreeSpace: true,
           strategy: 'days',
           streams: [],
+          deletedCameras: [],
         },
       })
     : undefined;
