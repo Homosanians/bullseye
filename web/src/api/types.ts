@@ -220,6 +220,8 @@ export const PROBLEM_PTZ_CALIBRATION_NOT_STARTED =
 export const PROBLEM_PTZ_CALIBRATION_INVERTED = 'urn:bullseye:problem:ptz-calibration-inverted';
 /** 422 on a calibration point: the click cannot be measured. The detail says why; click again, or turn less. */
 export const PROBLEM_PTZ_CALIBRATION_UNCLEAR = 'urn:bullseye:problem:ptz-calibration-unclear';
+/** 422 on a calibration step with a direction: the camera is at the end of its turn that way. Nothing moved; turn the other way. */
+export const PROBLEM_PTZ_CALIBRATION_NO_ROOM = 'urn:bullseye:problem:ptz-calibration-no-room';
 /** 404: the device, adoption or recording asked for does not exist. */
 export const PROBLEM_NOT_FOUND = 'urn:bullseye:problem:not-found';
 /** 403: the session may not do this. */
@@ -515,25 +517,36 @@ export interface PtzCenterRequest {
 export type PtzCalibrationAxis = 'pan' | 'tilt';
 
 /**
+ * The way a calibration step turns the camera, as the person sees it on the axis of the picture that feeds the camera's axis:
+ * `positive` is right or up, `negative` left or down. The camera's pan is fed by left and right, its tilt by up and down, unless
+ * its axes are swapped (`swapAxes`); the box applies the inversions.
+ */
+export type PtzCalibrationDirection = 'positive' | 'negative';
+
+/**
  * The start of a click-to-move calibration: the shares the camera uses now (`ptz.view_pan_share` and `ptz.view_tilt_share`:
- * the share of the absolute pan or tilt range its widest picture spans), and whether each was measured or is the built-in one.
+ * the share of the absolute pan or tilt range its widest picture spans), whether each was measured or is the built-in one, and
+ * whether the camera's axes are swapped (`ptz.swap_axes`: its pan then moves the picture up and down).
  */
 export interface PtzCalibrationStart {
   panShare: number;
   tiltShare: number;
   panCalibrated: boolean;
   tiltCalibrated: boolean;
+  swapAxes: boolean;
 }
 
 /**
  * Turns the camera from the start so that the old middle lands a quarter of the picture away, times `scale` (0.1 to 1.5): 1 by hand,
- * halved after each "I can’t find it"; 0.5 for the first measurement from the picture and 1.2 for the fine one. `refused`: why the
- * page refused its last measurement from the picture, only logged.
+ * halved after each "I can’t find it"; 0.5 for the first measurement from the picture and 1.1 for the fine one. `direction`: the way
+ * to turn; without it, toward the end of the range with more room. `refused`: why the page refused its last measurement from the
+ * picture, only logged.
  */
 export interface PtzCalibrationStepRequest {
   axis: PtzCalibrationAxis;
   scale?: number;
   refused?: PtzCalibrationRefused;
+  direction?: PtzCalibrationDirection;
 }
 
 /** Why the page refused a measurement from the picture, as the box logs it: a code from a fixed list, never words. */
@@ -545,16 +558,19 @@ export type PtzCalibrationRefusal =
   | 'not_still'
   | 'unreadable'
   | 'refused_point'
-  | 'patch_weak';
+  | 'patch_weak'
+  | 'off_prior';
 
 /**
  * A measurement from the picture the page refused, for the box’s log: the code, the axis, the stage (1 the first turn, 2 the fine
- * one), and what it measured when it got that far (`confidence` 0 to 1000, `dx` and `dy` shares of the picture, -1 to 1).
+ * one), the way the step turned, and what it measured when it got that far (`confidence` 0 to 1000, `dx` and `dy` shares of the
+ * picture, -1 to 1).
  */
 export interface PtzCalibrationRefused {
   reason: PtzCalibrationRefusal;
   axis: PtzCalibrationAxis;
   stage: 1 | 2;
+  direction?: PtzCalibrationDirection;
   confidence?: number;
   dx?: number;
   dy?: number;
@@ -562,7 +578,7 @@ export interface PtzCalibrationRefused {
 
 /**
  * What the page measured from the picture for a point, for the box’s log: `dx` and `dy` where the old middle went (the centre
- * patch), `coarseDx` and `coarseDy` the whole picture’s shift, `confidence` 0 to 1000, and the stage.
+ * patch), `coarseDx` and `coarseDy` the whole picture’s shift, `confidence` 0 to 1000, the stage, and the way the step turned.
  */
 export interface PtzCalibrationMeasured {
   confidence: number;
@@ -571,6 +587,7 @@ export interface PtzCalibrationMeasured {
   stage: 1 | 2;
   coarseDx?: number;
   coarseDy?: number;
+  direction?: PtzCalibrationDirection;
 }
 
 /** The end of a calibration: why the last measurement from the picture was refused, if one was, for the log. */
@@ -578,22 +595,30 @@ export interface PtzCalibrationEndRequest {
   refused?: PtzCalibrationRefused;
 }
 
+/** A step made: the way it turned as the person sees it, and the share of the turn asked the camera made (1 the whole way). */
 export interface PtzCalibrationStep {
   axis: PtzCalibrationAxis;
+  direction: PtzCalibrationDirection;
+  reached: number;
 }
 
-/** Where the old middle of the picture is now: `x` and `y` in 0..1 from the top left, as for click-to-center. */
+/**
+ * Where the old middle of the picture is now: `x` and `y` in 0..1 from the top left, as for click-to-center. `averageWith`: the
+ * share the same axis measured turned the other way; the box keeps the mean of the two.
+ */
 export interface PtzCalibrationPointRequest {
   axis: PtzCalibrationAxis;
   x: number;
   y: number;
   measured?: PtzCalibrationMeasured;
+  averageWith?: number;
 }
 
-/** The share measured and stored for the camera; the camera is back at the start. */
+/** The share stored for the camera, and the share this point measured (they differ when averaged); the camera is back at the start. */
 export interface PtzCalibrationPoint {
   axis: PtzCalibrationAxis;
   share: number;
+  measured: number;
 }
 
 /** The name of a preset to save, or to give it. 1 to 80 characters. */

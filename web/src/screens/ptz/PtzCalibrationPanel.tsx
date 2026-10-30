@@ -4,24 +4,27 @@ import { Button } from '../../components/Button';
 import { Icon } from '../../components/Icon';
 import { Status } from '../../components/Status';
 import styles from './ptz.module.css';
-import type { PtzCalibration } from './usePtzCalibration';
+import { movesAcross, wayOf, type PtzCalibration } from './usePtzCalibration';
 
 const percent = (share: number) => `${String(Math.round(share * 100))}%`;
 
-/** Why "Turn the camera" waits, while nothing is marked. */
+/** Why the turns by hand wait, while nothing is marked. */
 const NO_POINT = 'Click a point in the picture first';
 
 /** The words of a step, short and plain: what happens, or where to click. */
-function stepText(phase: PtzCalibration['phase']): string {
+function stepText(phase: PtzCalibration['phase'], swapped: boolean): string {
   switch (phase.kind) {
     case 'choose':
       return 'How should the turns be measured?';
     case 'starting':
       return 'Getting the camera ready…';
     case 'ready':
-      return 'Bullseye turns the camera and measures the turn from the picture.';
+      return 'Bullseye turns the camera and measures the turn from the video.';
     case 'measuring':
-      return phase.stage === 1 ? 'Measuring the turn from the picture…' : 'Fine measurement…';
+      if (phase.stage === 1) return 'Measuring the turn from the video…';
+      return phase.direction === undefined
+        ? 'Fine measurement…'
+        : `Fine measurement, turning ${wayOf(phase.direction, phase.axis, swapped)}…`;
     case 'returning':
       return 'Turning the camera back…';
     case 'mark':
@@ -31,7 +34,7 @@ function stepText(phase: PtzCalibration['phase']): string {
     case 'find':
       return 'Click the same thing again.';
     case 'offer':
-      return `Your clicks measured ${percent(phase.share)}. Refine it with a larger turn, measured from the picture?`;
+      return `Your clicks measured ${percent(phase.share)}. Refine it?`;
     case 'done':
       return `The picture spans ${percent(phase.pan)} of the pan range and ${percent(phase.tilt)} of the tilt range.`;
     case 'failed':
@@ -40,7 +43,7 @@ function stepText(phase: PtzCalibration['phase']): string {
 }
 
 /** Which of the two turns this is, under the step. */
-function axisText(phase: PtzCalibration['phase']): string | null {
+function axisText(phase: PtzCalibration['phase'], swapped: boolean): string | null {
   if (
     phase.kind === 'choose' ||
     phase.kind === 'starting' ||
@@ -49,7 +52,8 @@ function axisText(phase: PtzCalibration['phase']): string | null {
   ) {
     return null;
   }
-  return phase.axis === 'pan' ? '1 of 2: left and right' : '2 of 2: up and down';
+  const order = phase.axis === 'pan' ? '1 of 2' : '2 of 2';
+  return `${order}: ${movesAcross(phase.axis, swapped) ? 'left and right' : 'up and down'}`;
 }
 
 /** The two methods offered when the guide opens, each with its one line. */
@@ -70,7 +74,7 @@ function MethodChoice({ calibration }: { calibration: PtzCalibration }) {
           Automatic
         </Button>
         <p id={autoLine} className={styles.ptzHint}>
-          From the picture, then finely. Clicks if it can’t tell.
+          Bullseye turns the camera and measures the turn from the video.
         </p>
       </div>
       <div className={styles.ptzCalibrationChoice}>
@@ -99,8 +103,10 @@ function MethodChoice({ calibration }: { calibration: PtzCalibration }) {
 export function PtzCalibrationPanel({ calibration }: { calibration: PtzCalibration }) {
   const heading = useId();
   const noPoint = useId();
+  const otherWayLine = useId();
+  const refineLine = useId();
   const { phase, pending } = calibration;
-  const axis = axisText(phase);
+  const axis = axisText(phase, calibration.swapped);
   const root = useRef<HTMLElement>(null);
   /** The step's body: its choices and its buttons. */
   const body = useRef<HTMLDivElement>(null);
@@ -150,7 +156,7 @@ export function PtzCalibrationPanel({ calibration }: { calibration: PtzCalibrati
       </div>
       <div ref={body} className={styles.ptzPresets}>
         <p className={styles.ptzCalibrationStep} aria-live="polite">
-          {stepText(phase)}
+          {stepText(phase, calibration.swapped)}
         </p>
         {axis !== null && <p className={styles.ptzHint}>{axis}</p>}
         <Status className={styles.ptzResult}>{calibration.message}</Status>
@@ -169,12 +175,24 @@ export function PtzCalibrationPanel({ calibration }: { calibration: PtzCalibrati
               aria-describedby={phase.at === null ? noPoint : undefined}
               onClick={calibration.turn}
             >
-              Turn the camera
+              {calibration.turnWay === null
+                ? 'Turn the camera'
+                : `Turn the camera ${calibration.turnWay}`}
+            </Button>
+          )}
+          {phase.kind === 'mark' && (
+            <Button
+              disabled={pending || phase.at === null}
+              title={phase.at === null ? NO_POINT : undefined}
+              aria-describedby={phase.at === null ? noPoint : otherWayLine}
+              onClick={calibration.turnOther}
+            >
+              Turn the other way
             </Button>
           )}
           {phase.kind === 'mark' && calibration.canRetry && (
             <Button disabled={pending} onClick={calibration.retry}>
-              Try from the picture again
+              Try automatic again
             </Button>
           )}
           {phase.kind === 'find' && (
@@ -184,8 +202,13 @@ export function PtzCalibrationPanel({ calibration }: { calibration: PtzCalibrati
           )}
           {phase.kind === 'offer' && (
             <>
-              <Button variant="primary" disabled={pending} onClick={calibration.refine}>
-                Refine from the picture
+              <Button
+                variant="primary"
+                disabled={pending}
+                aria-describedby={refineLine}
+                onClick={calibration.refine}
+              >
+                Refine automatically
               </Button>
               <Button disabled={pending} onClick={calibration.skip}>
                 Skip
@@ -214,6 +237,16 @@ export function PtzCalibrationPanel({ calibration }: { calibration: PtzCalibrati
           <span id={noPoint} hidden>
             {NO_POINT}
           </span>
+        )}
+        {phase.kind === 'mark' && phase.at !== null && (
+          <p id={otherWayLine} className={styles.ptzHint}>
+            The other way, the point may leave the picture.
+          </p>
+        )}
+        {phase.kind === 'offer' && (
+          <p id={refineLine} className={styles.ptzHint}>
+            A bigger turn, measured by Bullseye from the video.
+          </p>
         )}
       </div>
     </aside>

@@ -9,9 +9,12 @@
  * manual any point"): a click on it before the turn, a click on it after.
  *
  * Each axis is measured twice. The first measurement, from the picture or by hand, gives a share; a second, larger turn
- * sized from it (the old middle about 30% of the picture away) is then measured from the picture and kept instead. When that one
- * fails, the first is kept; it never falls back to clicks a second time. Each measurement refused is told to the box with the next
- * `step` or `end`, as a code from a fixed list, for its log.
+ * sized from it (the old middle about 27.5% of the picture away) is then measured from the picture once each way, and the mean is
+ * kept instead (an axis that turns unevenly). When both fail, the first is kept; it never falls back to clicks a
+ * second time. Each measurement refused is told to the box with the next `step` or `end`, as a code from a fixed list, for its log.
+ *
+ * By hand, the turn goes toward the half of the picture the marked point is in, so that the picture slides it toward the middle
+ *; "Turn the other way" turns it the other way.
  *
  * The guide opens on a choice of method: Automatic is the above; By hand measures each axis by
  * two clicks on one thing, then offers the fine measurement from the picture, which the person may skip. Nothing is sent to the box
@@ -36,9 +39,12 @@ import { ApiError } from '../../api/client';
 import {
   PROBLEM_PTZ_BUSY,
   PROBLEM_PTZ_CALIBRATION_NOT_STARTED,
+  PROBLEM_PTZ_CALIBRATION_NO_ROOM,
   type PtzCalibrationAxis,
+  type PtzCalibrationDirection,
   type PtzCalibrationRefusal,
   type PtzCalibrationRefused,
+  type PtzCalibrationStep,
 } from '../../api/types';
 import {
   FINE_MAX_SHIFT,
@@ -51,6 +57,7 @@ import {
   type AxisMeasurement,
   type GrayFrame,
   type ShiftEstimate,
+  type ShiftPrior,
 } from '../../video/imageShift';
 import { describeError } from '../errors';
 
@@ -86,10 +93,70 @@ export const AUTO_SCALE = 0.5;
 export const FINE_SCALE = 1.1;
 /** Two measurements of one axis further apart than this share of the first are said to disagree; the second is kept all the same. */
 export const DISAGREEMENT = 0.35;
+/**
+ * The fine measurement turns both ways and keeps the mean: the two further apart than this share of their mean
+ * are said to disagree (an axis that turns unevenly, or one measurement off); the mean is kept all the same.
+ */
+export const DIRECTIONS_DISAGREE = 0.25;
 
 export interface PicturePoint {
   x: number;
   y: number;
+}
+
+/** A way the camera turns, as the person sees it on the picture. */
+export type ScreenWay = 'left' | 'right' | 'up' | 'down';
+
+const OPPOSITE: Record<ScreenWay, ScreenWay> = {
+  left: 'right',
+  right: 'left',
+  up: 'down',
+  down: 'up',
+};
+
+/** True when the camera's `axis` moves the picture left and right: its pan, unless its axes are swapped (`ptz.swap_axes`). */
+export const movesAcross = (axis: PtzCalibrationAxis, swapped: boolean) =>
+  (axis === 'pan') !== swapped;
+
+/** The box's direction for a way on the picture: right and up are positive. */
+export const directionOf = (way: ScreenWay): PtzCalibrationDirection =>
+  way === 'right' || way === 'up' ? 'positive' : 'negative';
+
+/** The way on the picture of a box's direction on `axis`. */
+export const wayOf = (
+  direction: PtzCalibrationDirection,
+  axis: PtzCalibrationAxis,
+  swapped: boolean,
+): ScreenWay =>
+  movesAcross(axis, swapped)
+    ? direction === 'positive'
+      ? 'right'
+      : 'left'
+    : direction === 'positive'
+      ? 'up'
+      : 'down';
+
+/**
+ * The way to turn for a point marked at `at`: toward the half it is in, so the picture slides it toward the middle and it stays in view.
+ */
+export const wayToward = (
+  axis: PtzCalibrationAxis,
+  swapped: boolean,
+  at: PicturePoint,
+): ScreenWay =>
+  movesAcross(axis, swapped) ? (at.x < 0.5 ? 'left' : 'right') : at.y < 0.5 ? 'up' : 'down';
+
+/**
+ * Where a step should have moved the picture, by the share in use (as a share of it, right and down positive): a quarter of the
+ * picture times `scale` and the part of the turn the camera made, against the way it turned (a turn right slides the picture left,
+ * a turn up slides it down).
+ */
+export function priorOf(step: PtzCalibrationStep, scale: number, swapped: boolean): ShiftPrior {
+  const size = 0.25 * scale * step.reached;
+  const positive = step.direction === 'positive';
+  return movesAcross(step.axis, swapped)
+    ? { dx: positive ? -size : size, dy: 0 }
+    : { dx: 0, dy: positive ? size : -size };
 }
 
 /** How the turns are measured: from the picture (clicks as the fallback), or by the person's clicks. */
@@ -104,15 +171,25 @@ export type CalibrationPhase =
   | { kind: 'ready'; axis: PtzCalibrationAxis }
   /**
    * The camera turns and the turn is measured from the picture: only Cancel is left. `stage` 1 is the first measurement, 2 the
-   * fine one that follows it.
+   * fine one that follows it, once each way (`direction`).
    */
-  | { kind: 'measuring'; axis: PtzCalibrationAxis; stage: 1 | 2 }
+  | {
+      kind: 'measuring';
+      axis: PtzCalibrationAxis;
+      stage: 1 | 2;
+      direction?: PtzCalibrationDirection;
+    }
   /** The picture could not measure it: the camera goes back to the start for the person to measure it by hand. */
   | { kind: 'returning'; axis: PtzCalibrationAxis }
   /** By hand: the person clicks something easy to recognise (`at`, null until then), then turns the camera. */
   | { kind: 'mark'; axis: PtzCalibrationAxis; at: PicturePoint | null }
-  /** By hand: the camera turned, and the person clicks the thing at `at` again where it is now. */
-  | { kind: 'find'; axis: PtzCalibrationAxis; at: PicturePoint }
+  /** By hand: the camera turned (`direction`), and the person clicks the thing at `at` again where it is now. */
+  | {
+      kind: 'find';
+      axis: PtzCalibrationAxis;
+      at: PicturePoint;
+      direction: PtzCalibrationDirection;
+    }
   /** By hand: the clicks stored `share`; the fine measurement from the picture is offered, or skipped. */
   | { kind: 'offer'; axis: PtzCalibrationAxis; share: number }
   /** Both shares are measured and stored. */
@@ -145,12 +222,21 @@ export interface PtzCalibration {
   skip: () => void;
   /** From the result: the session ends (the camera goes back) and the guide shows the choice again. */
   again: () => void;
-  /** True on a step by hand the automatic method fell back to: the measurement from the picture can be tried again. */
+  /** True on a step by hand the automatic method fell back to: the automatic measurement can be tried again. */
   canRetry: boolean;
-  /** From that step: measures the axis from the picture again (the camera is back at the start; earlier axes are kept). */
+  /** From that step: measures the axis automatically again (the camera is back at the start; earlier axes are kept). */
   retry: () => void;
-  /** Turns the camera for the axis being measured. */
+  /** True when the camera's axes are swapped: its pan moves the picture up and down. */
+  swapped: boolean;
+  /**
+   * By hand, once a point is marked: the way "Turn the camera" turns it, toward the half the point is in; null until then (and
+   * on any other step).
+   */
+  turnWay: ScreenWay | null;
+  /** Turns the camera for the axis being measured: automatically, or by hand toward `turnWay`. */
   turn: () => void;
+  /** By hand: turns the camera the other way to `turnWay`, for when that side has no room. */
+  turnOther: () => void;
   /** Turns the camera half as far as the last time, from where it started. */
   turnLess: () => void;
   /** A click of the picture (0 to 1 from its top left, the whole picture). */
@@ -181,6 +267,7 @@ const REJECTED: Record<Rejection, string> = {
   small: 'the picture hardly moved',
   across: 'the picture moved the wrong way, or something else moved',
   far: 'the picture moved too far',
+  offPrior: 'the picture didn’t move as the camera turned',
   patch: 'the middle of the picture couldn’t be found again',
 };
 
@@ -193,14 +280,17 @@ const REFUSAL_CODES: Record<Rejection, PtzCalibrationRefusal> = {
   small: 'too_small',
   across: 'crosswise',
   far: 'too_large',
+  offPrior: 'off_prior',
   patch: 'patch_weak',
 };
 
-const rejected = (reason: Rejection) =>
-  `Couldn’t measure it from the picture: ${REJECTED[reason]}.`;
+const rejected = (reason: Rejection) => `Couldn’t measure it automatically: ${REJECTED[reason]}.`;
 
 /** The fine measurement failed: the first one stays. */
 const keptFirst = (reason: Rejection) => `Kept the first measurement: ${REJECTED[reason]}.`;
+
+/** The camera had no room to turn either way for the fine measurement: the first one stays. */
+export const NO_ROOM_EITHER_WAY = 'Kept the first measurement: the camera had no room to turn.';
 
 const percent = (share: number) => `${String(Math.round(share * 100))}%`;
 
@@ -208,7 +298,11 @@ const percent = (share: number) => `${String(Math.round(share * 100))}%`;
 const disagreed = (first: number, second: number) =>
   `The two measurements disagreed (${percent(first)}, then ${percent(second)}). Kept the second, the more precise one.`;
 
-export const MEASURED = 'Measured from the picture.';
+/** The two ways of the fine measurement differ by more than `DIRECTIONS_DISAGREE`: the mean is kept, the person is told. */
+const waysDisagreed = (one: number, other: number, mean: number) =>
+  `The two directions disagreed (${percent(one)} and ${percent(other)}). Kept the average, ${percent(mean)}.`;
+
+export const MEASURED = 'Measured automatically.';
 
 /** A confidence as the box takes it: 0 to 1000 (a shift with no runner-up at all is infinitely clear, which JSON can't say). */
 const sentConfidence = (confidence: number) =>
@@ -224,11 +318,13 @@ function refusalOf(
   axis: PtzCalibrationAxis,
   stage: 1 | 2,
   estimate?: ShiftEstimate,
+  direction?: PtzCalibrationDirection,
 ): PtzCalibrationRefused {
   return {
     reason: REFUSAL_CODES[reason],
     axis,
     stage,
+    ...(direction ? { direction } : {}),
     ...(estimate
       ? {
           confidence: sentConfidence(estimate.confidence),
@@ -241,12 +337,28 @@ function refusalOf(
 
 /** What a measurement from the picture came to. */
 type AutoResult =
-  /** Measured, and the share the box stored; `after` is the picture after the turn. */
-  | { kind: 'measured'; share: number; after: GrayFrame }
-  /** Refused by the page (or the box would not use it); `stepped` when the camera was turned for it and is not back yet. */
-  | { kind: 'refused'; reason: Rejection; stepped: boolean; refusal: PtzCalibrationRefused }
+  /**
+   * Measured: the share the box stored (`share`, a mean when it was told one to average with) and the one this turn measured
+   * (`measured`); `after` is the picture after the turn.
+   */
+  | { kind: 'measured'; share: number; measured: number; after: GrayFrame }
+  /**
+   * Refused by the page (or the box would not use it); `stepped` when the camera was turned for it and is not back yet, and `after`
+   * the picture of that turn when it could be read.
+   */
+  | {
+      kind: 'refused';
+      reason: Rejection;
+      stepped: boolean;
+      refusal: PtzCalibrationRefused;
+      after?: GrayFrame;
+    }
   /** A step or point failed with the box's answer. */
   | { kind: 'failed'; error: unknown };
+
+/** True when the box refused a step with a direction: the camera is at the end of its turn that way, and nothing moved. */
+const noRoom = (error: unknown) =>
+  error instanceof ApiError && error.problem.type === PROBLEM_PTZ_CALIBRATION_NO_ROOM;
 
 /** True when an error means the box's session is gone: someone else took the camera, or its lease ran out. */
 const sessionGone = (error: unknown) => {
@@ -339,6 +451,13 @@ export function usePtzCalibration(
   const method = useRef<CalibrationMethod>('auto');
   /** By hand: the picture of the turn just measured by clicks, for the fine measurement offered after it. */
   const offered = useRef<GrayFrame | null>(null);
+  /** Whether the camera's axes are swapped, from the box's start: which way of the picture each axis moves (`movesAcross`). */
+  const swapped = useRef(false);
+  const [swap, setSwap] = useState(false);
+  const swappedAxes = useCallback((value: boolean) => {
+    swapped.current = value;
+    setSwap(value);
+  }, []);
   /** The end of the last session, sent by Calibrate again: the next start waits for it, so the camera is back first. */
   const ending = useRef<Promise<unknown> | null>(null);
   /** The last opening whose ask the address dropped. */
@@ -423,7 +542,7 @@ export function usePtzCalibration(
     void before
       .then(async (): Promise<boolean> => {
         if (!alive.current || attempt.current !== mine) return false;
-        await api.startPtzCalibration(camera);
+        swappedAxes((await api.startPtzCalibration(camera)).swapAxes);
         return true;
       })
       .then(
@@ -449,7 +568,7 @@ export function usePtzCalibration(
           setMessage(errorText(error));
         },
       );
-  }, [api, deviceId, settle, starts]);
+  }, [api, deviceId, settle, starts, swappedAxes]);
 
   // Playback, or the camera no longer shown large: the session ends as on Cancel (the guide shut in render).
   useEffect(() => {
@@ -537,7 +656,7 @@ export function usePtzCalibration(
       }
       if (!current()) return false;
       try {
-        await api.startPtzCalibration(open);
+        swappedAxes((await api.startPtzCalibration(open)).swapAxes);
       } catch (error) {
         if (!current()) return false;
         setMessage(errorText(error));
@@ -551,7 +670,7 @@ export function usePtzCalibration(
       session.current = open;
       return true;
     },
-    [api],
+    [api, swappedAxes],
   );
 
   /**
@@ -583,11 +702,19 @@ export function usePtzCalibration(
     [],
   );
 
-  /** Sends a step, with the refusal waiting to be told to the box, if there is one. */
+  /** Sends a step, with the refusal waiting to be told to the box, if there is one; `direction` when the way is chosen here. */
   const sendStep = useCallback(
-    (open: string, axis: PtzCalibrationAxis, scale: number | undefined) => {
+    (
+      open: string,
+      axis: PtzCalibrationAxis,
+      scale: number | undefined,
+      direction?: PtzCalibrationDirection,
+    ) => {
       const refused = waiting.current;
       waiting.current = null;
+      if (direction !== undefined) {
+        return api.stepPtzCalibration(open, axis, scale, refused ?? undefined, direction);
+      }
       return refused === null
         ? api.stepPtzCalibration(open, axis, scale)
         : api.stepPtzCalibration(open, axis, scale, refused);
@@ -596,11 +723,14 @@ export function usePtzCalibration(
   );
 
   /**
-   * Turns the camera by `scale` (`AUTO_SCALE` for the first measurement, `FINE_SCALE` for the fine one) and measures the turn from
-   * the picture: the whole picture's shift, then where the patch at its middle went (src/video/imageShift.ts), which is the old
-   * middle's new place and is sent as the point. The frame before the turn is taken once the picture holds still (it may still show
-   * the camera coming back from the last turn, the live picture lagging): after `turned`, the picture of that last turn, once it is
-   * no longer that one. A frame that can't be read or never holds still sends no turn. Null when the measurement was left meanwhile.
+   * Turns the camera by `scale` (`AUTO_SCALE` for the first measurement, `FINE_SCALE` for the fine one), `direction` when one is
+   * asked (the fine one turns both ways), and measures the turn from the picture: the whole picture's shift, looked for only around
+   * where the step should have moved it (its answer: the way it turned and how much of the turn it made, `priorOf`), then where the
+   * patch at its middle went (src/video/imageShift.ts), which is the old middle's new place and is sent as the point, with
+   * `averageWith` when the other way measured a share first. The frame before the turn is taken once the picture holds still (it may
+   * still show the camera coming back from the last turn, the live picture lagging): after `turned`, the picture of that last turn,
+   * once it is no longer that one. A frame that can't be read or never holds still sends no turn. Null when the measurement was left
+   * meanwhile.
    */
   const autoMeasure = useCallback(
     async (
@@ -609,16 +739,21 @@ export function usePtzCalibration(
       stage: 1 | 2,
       current: () => boolean,
       turned: GrayFrame | null,
+      direction?: PtzCalibrationDirection,
+      averageWith?: number,
     ): Promise<AutoResult | null> => {
+      let way = direction;
       const refuse = (
         reason: Rejection,
         stepped: boolean,
         estimate?: ShiftEstimate,
+        after?: GrayFrame,
       ): AutoResult => ({
         kind: 'refused',
         reason,
         stepped,
-        refusal: refusalOf(reason, axis, stage, estimate),
+        refusal: refusalOf(reason, axis, stage, estimate, way),
+        ...(after ? { after } : {}),
       });
       const before = await settledFrame(
         turned === null ? holdsStill : (frames) => caughtUp(turned, frames),
@@ -626,50 +761,72 @@ export function usePtzCalibration(
       );
       if (before === null) return null;
       if (before === 'unreadable' || before === 'moving') return refuse(before, false);
+      const scale = stage === 1 ? AUTO_SCALE : FINE_SCALE;
+      const maxShift = stage === 1 ? MAX_SHIFT : FINE_MAX_SHIFT;
+      let stepped: PtzCalibrationStep;
       try {
-        await sendStep(open, axis, stage === 1 ? AUTO_SCALE : FINE_SCALE);
+        stepped = await sendStep(open, axis, scale, direction);
       } catch (error) {
         return current() ? { kind: 'failed', error } : null;
       }
+      way = stepped.direction;
       if (!current()) return null;
       const after = await settledFrame((frames) => caughtUp(before, frames), current);
       if (after === null || !current()) return null;
       if (after === 'unreadable' || after === 'moving') return refuse(after, true);
-      const estimate = estimateShift(before, after);
-      const verdict = judgeShift(estimate, axis, stage === 1 ? MAX_SHIFT : FINE_MAX_SHIFT);
-      if (!verdict.ok) return refuse(verdict.reason, true, estimate);
+      const estimate = estimateShift(
+        before,
+        after,
+        priorOf(stepped, scale, swapped.current),
+        maxShift,
+      );
+      const along = movesAcross(axis, swapped.current) ? 'x' : 'y';
+      const verdict = judgeShift(estimate, along, maxShift);
+      if (!verdict.ok) return refuse(verdict.reason, true, estimate, after);
       const middle = matchCentre(before, after, estimate);
-      if (!middle.ok) return refuse('patch', true, estimate);
+      if (!middle.ok) return refuse('patch', true, estimate, after);
       // Where the old middle went: what was at the middle moved by the patch's shift.
       const point = {
         x: Math.min(1, Math.max(0, 0.5 + middle.dx)),
         y: Math.min(1, Math.max(0, 0.5 + middle.dy)),
       };
       try {
-        const answer = await api.pointPtzCalibration(open, axis, point, {
-          confidence: sentConfidence(estimate.confidence),
-          dx: sentShift(middle.dx),
-          dy: sentShift(middle.dy),
-          stage,
-          coarseDx: sentShift(estimate.dx),
-          coarseDy: sentShift(estimate.dy),
-        });
-        return current() ? { kind: 'measured', share: answer.share, after } : null;
+        const answer = await api.pointPtzCalibration(
+          open,
+          axis,
+          point,
+          {
+            confidence: sentConfidence(estimate.confidence),
+            dx: sentShift(middle.dx),
+            dy: sentShift(middle.dy),
+            stage,
+            coarseDx: sentShift(estimate.dx),
+            coarseDy: sentShift(estimate.dy),
+            direction: stepped.direction,
+          },
+          averageWith,
+        );
+        return current()
+          ? { kind: 'measured', share: answer.share, measured: answer.measured, after }
+          : null;
       } catch (error) {
         if (!current()) return null;
         if (sessionGone(error)) return { kind: 'failed', error };
         // Inverted or unclear. From the picture that is no verdict: a shift past half the picture folds round to one the other
         // way, which the box calls an inverted axis. The camera is still turned.
-        return refuse('refused', true, { ...estimate, dx: middle.dx, dy: middle.dy });
+        return refuse('refused', true, { ...estimate, dx: middle.dx, dy: middle.dy }, after);
       }
     },
     [api, sendStep, settledFrame],
   );
 
   /**
-   * The fine measurement of an axis whose first measurement stored `first`: a larger turn sized from it, measured from the picture
-   * and kept instead. `turned` is the picture of the first turn (null when it could not be read). When it fails the first share
-   * stays and the person is told why; it never falls back to clicks. Runs inside the request that measured the first.
+   * The fine measurement of an axis whose first measurement stored `first`: a larger turn sized from it, once each way (owner,
+   * 2026-10-30: an axis that turns unevenly, the Dahua's tilt measuring 0.61 at a small turn and 0.72 at a larger one), the second
+   * sent with the first's share so that the box keeps the mean. A way the box has no room for is skipped, and a way refused from the
+   * picture leaves the other; the one that measured is kept alone. `turned` is the picture of the first turn (null when it could not
+   * be read). When both fail the first share stays and the person is told why; it never falls back to clicks. Runs inside the
+   * request that measured the first.
    */
   const refine = useCallback(
     async (
@@ -680,47 +837,76 @@ export function usePtzCalibration(
       turned: GrayFrame | 'unreadable',
     ) => {
       const current = () => alive.current && attempt.current === mine && session.current === open;
-      const keep = (reason: Rejection) => {
-        setMessage(keptFirst(reason));
-        measured(axis, first);
-      };
       if (turned === 'unreadable') {
         waiting.current = refusalOf('unreadable', axis, 2);
-        keep('unreadable');
+        setMessage(keptFirst('unreadable'));
+        measured(axis, first);
         return;
       }
       setMessage(null);
-      setPhase({ kind: 'measuring', axis, stage: 2 });
-      const fine = await autoMeasure(open, axis, 2, current, turned);
-      if (fine === null) return;
-      if (fine.kind === 'failed') {
-        failed(fine.error);
-        if (!sessionGone(fine.error)) measured(axis, first);
-        return;
-      }
-      if (fine.kind === 'refused') {
-        if (fine.stepped) {
-          setMessage(keptFirst(fine.reason));
-          if (!(await goBack(open, axis, mine, fine.refusal))) return;
-        } else {
-          waiting.current = fine.refusal;
+      let picture: GrayFrame | null = turned;
+      /** What each way measured, in order: the share it measured, and the share the box kept after it. */
+      const ways: { measured: number; kept: number }[] = [];
+      let reason: Rejection | null = null;
+      for (const direction of ['positive', 'negative'] as const) {
+        setPhase({ kind: 'measuring', axis, stage: 2, direction });
+        const fine = await autoMeasure(
+          open,
+          axis,
+          2,
+          current,
+          picture,
+          direction,
+          ways[0]?.measured,
+        );
+        if (fine === null) return;
+        if (fine.kind === 'failed') {
+          // No room that way: nothing moved, and the other way is tried.
+          if (noRoom(fine.error)) continue;
+          failed(fine.error);
+          if (!sessionGone(fine.error)) measured(axis, ways.at(-1)?.kept ?? first);
+          return;
         }
-        keep(fine.reason);
+        if (fine.kind === 'refused') {
+          reason ??= fine.reason;
+          if (fine.stepped) {
+            if (!(await goBack(open, axis, mine, fine.refusal))) return;
+            // The next picture before waits for the camera to be back from this turn.
+            picture = fine.after ?? null;
+          } else {
+            waiting.current = fine.refusal;
+          }
+          continue;
+        }
+        ways.push({ measured: fine.measured, kept: fine.share });
+        picture = fine.after;
+      }
+      const [one, other] = ways;
+      if (one === undefined) {
+        setMessage(reason === null ? NO_ROOM_EITHER_WAY : keptFirst(reason));
+        measured(axis, first);
         return;
       }
-      setMessage(
-        Math.abs(fine.share - first) > DISAGREEMENT * first
-          ? disagreed(first, fine.share)
-          : MEASURED,
-      );
-      measured(axis, fine.share);
+      const kept = (other ?? one).kept;
+      const fineAgainstFirst = Math.abs(kept - first) > DISAGREEMENT * first;
+      if (
+        other !== undefined &&
+        Math.abs(one.measured - other.measured) >
+          DIRECTIONS_DISAGREE * ((one.measured + other.measured) / 2)
+      ) {
+        setMessage(waysDisagreed(one.measured, other.measured, kept));
+      } else {
+        setMessage(fineAgainstFirst ? disagreed(first, kept) : MEASURED);
+      }
+      measured(axis, kept);
     },
     [autoMeasure, failed, goBack, measured],
   );
 
   /**
-   * Measures an axis from the picture, first by `AUTO_SCALE`, then finely (`refine`). When the first measurement fails the person
-   * measures it by hand on anything easy to recognise, from the start: a camera turned for it is turned back first (`goBack`).
+   * Measures an axis automatically, first by `AUTO_SCALE` toward the side with more room, then finely both ways (`refine`). When
+   * the first measurement fails the person measures it by hand on anything easy to recognise, from the start: a camera turned for
+   * it is turned back first (`goBack`).
    */
   const measure = useCallback(
     (axis: PtzCalibrationAxis) => {
@@ -757,18 +943,26 @@ export function usePtzCalibration(
     [autoMeasure, failed, goBack, refine, run],
   );
 
-  /** Turns the camera by hand's measure (`nextScale` of the usual turn), with the thing marked at `at`. */
+  /**
+   * Turns the camera by hand's measure (`nextScale` of the usual turn) the way `direction` says, with the thing marked at `at`. No
+   * room that way leaves the step as it is, with the box's words: "Turn the other way" is the way out.
+   */
   const step = useCallback(
-    (axis: PtzCalibrationAxis, nextScale: number, at: PicturePoint) => {
+    (
+      axis: PtzCalibrationAxis,
+      nextScale: number,
+      at: PicturePoint,
+      direction: PtzCalibrationDirection,
+    ) => {
       const open = session.current;
       if (open === null) return;
       run(async () => {
         try {
-          await sendStep(open, axis, nextScale === 1 ? undefined : nextScale);
+          await sendStep(open, axis, nextScale === 1 ? undefined : nextScale, direction);
           if (session.current !== open) return;
           setScale(nextScale);
           setMessage(null);
-          setPhase({ kind: 'find', axis, at });
+          setPhase({ kind: 'find', axis, at, direction });
         } catch (error) {
           if (session.current === open) failed(error);
         }
@@ -777,15 +971,28 @@ export function usePtzCalibration(
     [failed, run, sendStep],
   );
 
+  /** By hand, once a point is marked: toward the half it is in. */
+  const turnWay =
+    phase.kind === 'mark' && phase.at !== null ? wayToward(phase.axis, swap, phase.at) : null;
+
   const turn = useCallback(() => {
     if (phase.kind === 'ready') measure(phase.axis);
-    else if (phase.kind === 'mark' && phase.at !== null) step(phase.axis, 1, phase.at);
+    else if (phase.kind === 'mark' && phase.at !== null) {
+      const way = wayToward(phase.axis, swapped.current, phase.at);
+      step(phase.axis, 1, phase.at, directionOf(way));
+    }
   }, [measure, phase, step]);
 
+  const turnOther = useCallback(() => {
+    if (phase.kind !== 'mark' || phase.at === null) return;
+    const way = OPPOSITE[wayToward(phase.axis, swapped.current, phase.at)];
+    step(phase.axis, 1, phase.at, directionOf(way));
+  }, [phase, step]);
+
   /**
-   * The automatic method fell back to clicks: the measurement from the picture is tried again for the axis. The fallback already
-   * put the camera back at the start (`end`, then `start`), or never turned it, and a mark only clicked turns nothing; the refusal
-   * still waiting goes with the turn. The axes already measured stay.
+   * The automatic method fell back to clicks: the automatic measurement is tried again for the axis. The fallback already put the
+   * camera back at the start (`end`, then `start`), or never turned it, and a mark only clicked turns nothing; the refusal still
+   * waiting goes with the turn. The axes already measured stay.
    */
   const canRetry = chosen === 'auto' && phase.kind === 'mark';
   const retry = useCallback(() => {
@@ -795,7 +1002,13 @@ export function usePtzCalibration(
   const canTurnLess = phase.kind === 'find' && scale > MIN_SCALE;
   const turnLess = useCallback(() => {
     if (phase.kind !== 'find' || scale <= MIN_SCALE) return;
-    step(phase.axis, Math.max(MIN_SCALE, Math.round((scale / 2) * 1000) / 1000), phase.at);
+    // The same way as the turn before: the other way could push the marked point out of the picture.
+    step(
+      phase.axis,
+      Math.max(MIN_SCALE, Math.round((scale / 2) * 1000) / 1000),
+      phase.at,
+      phase.direction,
+    );
   }, [phase, scale, step]);
 
   /**
@@ -934,7 +1147,10 @@ export function usePtzCalibration(
     again,
     canRetry,
     retry,
+    swapped: swap,
+    turnWay,
     turn,
+    turnOther,
     turnLess,
     pick,
     finish,

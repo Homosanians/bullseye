@@ -6,13 +6,14 @@ import { expect, test } from './fixtures';
  * the choice of method (By hand here: the mocked box has no picture to measure from), each turn measured by two clicks on one
  * thing with the fine measurement skipped, the result, and Calibrate again. The mocked Yard's widest picture spans 41% of its pan
  * range and 27% of its tilt range; never calibrated, the box turns it by the built-in shares (0.25 and 0.15), so a thing marked at
- * the middle lands at these points. Calibrated, it turns by the stored shares, so the second run's points lie a quarter of the
+ * the middle lands at these points (a point at the middle counts as the right half and the lower one, so pan turns right and tilt
+ * down). Calibrated, it turns by the stored shares, so the second run's points lie a quarter of the
  * picture away.
  */
 const PAN_LANDING = { x: 0.5 - (0.25 * 0.25) / 0.41, y: 0.5 };
-const TILT_LANDING = { x: 0.5, y: 0.5 + (0.25 * 0.15) / 0.27 };
+const TILT_LANDING = { x: 0.5, y: 0.5 - (0.25 * 0.15) / 0.27 };
 const PAN_LANDING_CALIBRATED = { x: 0.25, y: 0.5 };
-const TILT_LANDING_CALIBRATED = { x: 0.5, y: 0.75 };
+const TILT_LANDING_CALIBRATED = { x: 0.5, y: 0.25 };
 
 const sent = (page: Page) =>
   page.evaluate(() => (window as unknown as { __ptzLog: string[] }).__ptzLog);
@@ -41,7 +42,8 @@ async function axisByHand(
   );
   await clickAt(picture, { x: 0.5, y: 0.5 });
   await expect(page.getByTestId('ptz-calibration-mark')).toBeVisible();
-  await guide.getByRole('button', { name: 'Turn the camera' }).click();
+  // The turn goes toward the half the point is in, and its label says which way.
+  await guide.getByRole('button', { name: /^Turn the camera (right|down)$/ }).click();
   await expect(guide).toContainText('Click the same thing again.');
   await clickAt(picture, landing);
   await guide.getByRole('button', { name: 'Skip' }).click();

@@ -6,6 +6,7 @@ import {
   PROBLEM_PTZ_BUSY,
   PROBLEM_PTZ_CALIBRATION_INVERTED,
   PROBLEM_PTZ_CALIBRATION_NOT_STARTED,
+  PROBLEM_PTZ_CALIBRATION_NO_ROOM,
   PROBLEM_PTZ_CALIBRATION_UNCLEAR,
   PROBLEM_PTZ_CANNOT_SAVE_PRESETS,
   PROBLEM_PTZ_UNSUPPORTED,
@@ -260,14 +261,19 @@ test('a calibration turns the camera, measures each share from the click and sto
     tiltShare: BUILT_IN_SHARES.tilt,
     panCalibrated: false,
     tiltCalibrated: false,
+    swapAxes: false,
   });
-  expect(await client.stepPtzCalibration('yard', 'pan')).toEqual({ axis: 'pan' });
+  expect(await client.stepPtzCalibration('yard', 'pan')).toEqual({
+    axis: 'pan',
+    direction: 'positive',
+    reached: 1,
+  });
   const pan = await client.pointPtzCalibration(
     'yard',
     'pan',
     calibrationLanding('pan', BUILT_IN_SHARES.pan),
   );
-  expect(pan).toEqual({ axis: 'pan', share: MOCK_TRUE_SHARES.pan });
+  expect(pan).toEqual({ axis: 'pan', share: MOCK_TRUE_SHARES.pan, measured: MOCK_TRUE_SHARES.pan });
 
   // "I can't find it": half the turn, and the old middle lands half as far.
   await client.stepPtzCalibration('yard', 'tilt', 0.5);
@@ -276,7 +282,11 @@ test('a calibration turns the camera, measures each share from the click and sto
     'tilt',
     calibrationLanding('tilt', BUILT_IN_SHARES.tilt, 0.5),
   );
-  expect(tilt).toEqual({ axis: 'tilt', share: MOCK_TRUE_SHARES.tilt });
+  expect(tilt).toEqual({
+    axis: 'tilt',
+    share: MOCK_TRUE_SHARES.tilt,
+    measured: MOCK_TRUE_SHARES.tilt,
+  });
   await client.endPtzCalibration('yard');
 
   const settings = await client.getCameraSettings('yard');
@@ -289,6 +299,7 @@ test('a calibration turns the camera, measures each share from the click and sto
     tiltShare: 0.27,
     panCalibrated: true,
     tiltCalibrated: true,
+    swapAxes: false,
   });
 });
 
@@ -330,5 +341,41 @@ test('a turn smaller than a tenth of the first is refused', async () => {
   expect(await problemOf(client.stepPtzCalibration('yard', 'pan', 0.05))).toMatchObject({
     status: 422,
     type: PROBLEM_VALIDATION,
+  });
+});
+
+test('a step asked one way turns that way, the click is measured either way, and the share the other way is averaged in', async () => {
+  const { client } = box();
+  await client.startPtzCalibration('yard');
+
+  expect(await client.stepPtzCalibration('yard', 'pan', 1, undefined, 'negative')).toEqual({
+    axis: 'pan',
+    direction: 'negative',
+    reached: 1,
+  });
+  const back = await client.pointPtzCalibration(
+    'yard',
+    'pan',
+    calibrationLanding('pan', BUILT_IN_SHARES.pan, 1, 'negative'),
+    undefined,
+    0.45,
+  );
+  expect(back).toEqual({ axis: 'pan', share: 0.43, measured: MOCK_TRUE_SHARES.pan });
+});
+
+test('a step toward an end with no room is refused and the other way still turns', async () => {
+  const { client } = box();
+  for (let i = 0; i < 4; i++) await client.centerPtz('yard', { x: 1, y: 0.5 });
+  await client.startPtzCalibration('yard');
+
+  expect(
+    await problemOf(client.stepPtzCalibration('yard', 'pan', 1, undefined, 'positive')),
+  ).toMatchObject({
+    status: 422,
+    type: PROBLEM_PTZ_CALIBRATION_NO_ROOM,
+    detail: 'The camera is at the end of its turn this way. Turn the other way.',
+  });
+  expect(await client.stepPtzCalibration('yard', 'pan', 1, undefined, 'negative')).toMatchObject({
+    direction: 'negative',
   });
 });

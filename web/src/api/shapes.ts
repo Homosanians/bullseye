@@ -851,16 +851,27 @@ export function isPtzCalibrationStart(value: unknown): value is PtzCalibrationSt
     isNumber(value.panShare) &&
     isNumber(value.tiltShare) &&
     isBoolean(value.panCalibrated) &&
-    isBoolean(value.tiltCalibrated)
+    isBoolean(value.tiltCalibrated) &&
+    isBoolean(value.swapAxes)
   );
 }
 
 export function isPtzCalibrationStep(value: unknown): value is PtzCalibrationStep {
-  return isRecord(value) && isPtzCalibrationAxis(value.axis);
+  return (
+    isRecord(value) &&
+    isPtzCalibrationAxis(value.axis) &&
+    (value.direction === 'positive' || value.direction === 'negative') &&
+    isNumber(value.reached)
+  );
 }
 
 export function isPtzCalibrationPoint(value: unknown): value is PtzCalibrationPoint {
-  return isRecord(value) && isPtzCalibrationAxis(value.axis) && isNumber(value.share);
+  return (
+    isRecord(value) &&
+    isPtzCalibrationAxis(value.axis) &&
+    isNumber(value.share) &&
+    isNumber(value.measured)
+  );
 }
 
 export function isPtzSelfTest(value: unknown): value is PtzSelfTest {
