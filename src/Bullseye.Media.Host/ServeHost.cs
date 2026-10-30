@@ -490,6 +490,7 @@ public static class ServeHost
                 new ServeStart(services.GetRequiredService<SavedAtStart>().Unreadable, services.GetRequiredService<OpenedVolume>().SetAside))
             {
                 FeedProblem = () => feedHealth.Problem,
+                AudioTranscodes = services.GetRequiredService<AudioTranscodes>(),
             };
         });
         builder.Services.AddSingleton(services =>

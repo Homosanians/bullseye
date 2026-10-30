@@ -1,6 +1,7 @@
 using System.Diagnostics.Metrics;
 using System.Globalization;
 using Bullseye.Diagnostics;
+using Bullseye.Media.Delivery;
 using Bullseye.Media.Domain;
 using Bullseye.Media.Ingest.Rtsp;
 using Bullseye.Media.Retention;
@@ -107,6 +108,9 @@ public sealed class MediaControl
 
     /// <summary>Why the analysis feed cannot be had now (its socket, the AI host's key), for the status's alert; null when it can, or for no feed.</summary>
     internal Func<string?>? FeedProblem { get; init; }
+
+    /// <summary>The live audio transcodes, whose figures each stream's status carries; none are listed without them.</summary>
+    internal AudioTranscodes? AudioTranscodes { get; init; }
 
     /// <summary>
     /// Where the analysis feed (Phase 1d Task 7) finds a camera's stream: whether the configuration that runs has the camera
@@ -273,7 +277,7 @@ public sealed class MediaControl
         }
 
         var alerts = new List<(Wire.Alert Alert, DateTimeOffset? Since)>();
-        IReadOnlyList<StreamStatus> streams = _core.Status();
+        IReadOnlyList<StreamStatus> streams = _core.Status(AudioTranscodes);
         Dictionary<(string What, string Camera, StreamRole Role), DateTimeOffset?> growing = Growing(streams, now);
         foreach (StreamStatus stream in streams)
         {
@@ -757,6 +761,10 @@ public sealed class MediaControl
             AudioSampleRate = stream.AudioSampleRate,
             AudioChannels = stream.AudioChannels,
             AudioFramesDropped = stream.AudioFramesDropped,
+            AudioFramesReceived = stream.AudioFramesReceived,
+            AudioFramesFilled = stream.AudioFramesFilled,
+            AudioRecorded = stream.AudioRecorded,
+            AudioListeners = stream.AudioListeners,
         };
         if (stream.ClockDriftMilliseconds is { } drift)
         {
@@ -788,6 +796,30 @@ public sealed class MediaControl
         if (measured.LastFrame is { } last)
         {
             status.LastFrameUnixMs = last.ToUtc().ToUnixTimeMilliseconds();
+        }
+
+        if (stream.AudioBitsPerSecond is { } audioBits)
+        {
+            status.AudioBitsPerSecond = audioBits;
+        }
+
+        foreach (AudioTranscodeStats transcode in stream.AudioTranscodes)
+        {
+            var wired = new Wire.AudioTranscodeStatus
+            {
+                Target = transcode.Target,
+                AudioSampleRate = transcode.SampleRate,
+                AudioChannels = transcode.Channels,
+                Listeners = transcode.Listeners,
+                CpuSeconds = transcode.Cpu.TotalSeconds,
+                RunningMs = (long)transcode.Running.TotalMilliseconds,
+            };
+            if (transcode.BitsPerSecond is { } made)
+            {
+                wired.BitsPerSecond = made;
+            }
+
+            status.AudioTranscodes.Add(wired);
         }
 
         return status;

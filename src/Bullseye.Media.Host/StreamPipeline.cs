@@ -230,6 +230,9 @@ public sealed class StreamPipeline
     /// <summary>Frame rate, GOP and bitrate as measured from the frames of the session that runs; reset at every new session.</summary>
     public StreamMeter Meter { get; } = new();
 
+    /// <summary>The bitrate of the session's audio, measured from its frames as <see cref="Meter"/> measures the video; reset with it.</summary>
+    public StreamMeter AudioMeter { get; } = new();
+
     /// <summary>
     /// Completes once a session has delivered its second keyframe, so its GOP is measured and its picture known if it
     /// can be, or once the stream has ended. Never fails. What the wizard's preview waits for.
@@ -399,6 +402,7 @@ public sealed class StreamPipeline
                     }
 
                     Meter.Reset();
+                    AudioMeter.Reset();
                     _sessionKeyframes = 0;
                     _waitingForKeyframe = false;
 
@@ -465,6 +469,7 @@ public sealed class StreamPipeline
                 if (_sessionAudio is { } format && ToAudioUnit(frame, format) is { Samples: > 0 } unit)
                 {
                     Interlocked.Increment(ref _audioFramesReceived);
+                    AudioMeter.Add(unit);
                     lock (_recording)
                     {
                         if (_closed)

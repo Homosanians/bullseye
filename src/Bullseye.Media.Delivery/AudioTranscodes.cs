@@ -76,6 +76,24 @@ public sealed partial class AudioTranscodes : IDisposable
         }
     }
 
+    /// <summary>
+    /// The transcodes of (camera, stream) that run now on <paramref name="source"/>, for the stats overlay; each listens to
+    /// that hub as one listener of its own. A transcode of a hub the stream has since replaced is not listed.
+    /// </summary>
+    public IReadOnlyList<AudioTranscodeStats> Stats(string camera, StreamRole stream, AudioHub source)
+    {
+        ArgumentNullException.ThrowIfNull(camera);
+        ArgumentNullException.ThrowIfNull(source);
+        List<Transcode> running;
+        lock (_gate)
+        {
+            running = [.. _transcodes.Values.Where(each => each.Key.Camera == camera && each.Key.Stream == stream && ReferenceEquals(each.Source, source))];
+        }
+
+        long now = _time.GetTimestamp();
+        return [.. running.OrderBy(each => each.Key.Target, StringComparer.Ordinal).Select(each => each.Read(now))];
+    }
+
     /// <summary>Whether camera audio in <paramref name="input"/> is transcoded to <paramref name="target"/> (an MSE codec string).</summary>
     public static bool CanTranscode(AudioFormat input, string target)
     {
@@ -202,9 +220,13 @@ public sealed partial class AudioTranscodes : IDisposable
         private readonly Lock _gate = new();
         private Task _run = Task.CompletedTask;
         private ITimer? _idle;
+        private readonly long _startedAt;
         private int _leases;
         private bool _ended;
         private string? _stopReason;
+        private long _encodeTicks;
+        private long _bytesMade;
+        private long _samplesMade;
 
         public Transcode(AudioTranscodes owner, (string Camera, StreamRole Stream, string Target) key, AudioHub source, AudioSubscription feed, TranscodingPipe pipe)
         {
@@ -214,7 +236,31 @@ public sealed partial class AudioTranscodes : IDisposable
             _feed = feed;
             _pipe = pipe;
             Input = feed.Format;
+            _startedAt = owner._time.GetTimestamp();
             _output.BeginSession(pipe.Output);
+        }
+
+        /// <summary>What it made and cost up to <paramref name="now"/> (a timestamp of the owner's clock), and its listeners.</summary>
+        public AudioTranscodeStats Read(long now)
+        {
+            int listeners;
+            lock (_gate)
+            {
+                listeners = _leases;
+            }
+
+            long bytes = Interlocked.Read(ref _bytesMade);
+            long samples = Interlocked.Read(ref _samplesMade);
+            AudioFormat output = Output;
+            double? bitsPerSecond = samples > 0 && output.SampleRate > 0 ? bytes * 8.0 * output.SampleRate / samples : null;
+            return new AudioTranscodeStats(
+                Key.Target,
+                output.SampleRate,
+                output.Channels,
+                bitsPerSecond,
+                listeners,
+                TimeSpan.FromTicks(Interlocked.Read(ref _encodeTicks)),
+                _owner._time.GetElapsedTime(_startedAt, now));
         }
 
         public (string Camera, StreamRole Stream, string Target) Key { get; }
@@ -378,9 +424,13 @@ public sealed partial class AudioTranscodes : IDisposable
         {
             long started = _owner._time.GetTimestamp();
             IReadOnlyList<AudioUnit> units = _pipe.Push(unit);
-            _owner._frameSeconds.Record(_owner._time.GetElapsedTime(started).TotalSeconds);
+            TimeSpan took = _owner._time.GetElapsedTime(started);
+            _owner._frameSeconds.Record(took.TotalSeconds);
+            Interlocked.Add(ref _encodeTicks, took.Ticks);
             foreach (AudioUnit encoded in units)
             {
+                Interlocked.Add(ref _bytesMade, encoded.Data.Length);
+                Interlocked.Add(ref _samplesMade, encoded.Samples);
                 _output.Publish(encoded);
             }
         }
@@ -415,6 +465,13 @@ public sealed partial class AudioTranscodes : IDisposable
         }
     }
 }
+
+/// <summary>
+/// One running transcode, for the stats overlay: its target (an MSE codec string) and the format it makes, the bits per
+/// second it made since it started (null before its first frame), the listeners that hold it (0 while it waits to stop),
+/// the time its encoder took and how long it has run, both since it started.
+/// </summary>
+public sealed record AudioTranscodeStats(string Target, int SampleRate, int Channels, double? BitsPerSecond, int Listeners, TimeSpan Cpu, TimeSpan Running);
 
 /// <summary>
 /// A listener's hold on a shared live transcode (<see cref="AudioTranscodes.Acquire"/>): its place in the transcoded
