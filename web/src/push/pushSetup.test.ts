@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi, type Mock } from 'vitest';
-import type { ApiClient } from '../api/client';
+import { ApiError, type ApiClient } from '../api/client';
 import type { PushDevice } from '../api/types';
-import { deviceLabel, pushState, turnOffPush, turnOnPush } from './pushSetup';
+import { deviceLabel, pushState, removeDevice, turnOffPush, turnOnPush } from './pushSetup';
 
 /*
  * jsdom has no service workers and no push. Each test builds the browser it needs from stand-ins
@@ -240,4 +240,18 @@ test('a device is named from its browser and its system', () => {
     deviceLabel('Mozilla/5.0 (X11; Linux x86_64; rv:131.0) Gecko/20100101 Firefox/131.0'),
   ).toBe('Firefox on Linux');
   expect(deviceLabel('')).toBe('This device');
+});
+
+test('removing a device the box has already removed is not an error', async () => {
+  const gone = new ApiError({ type: 'about:blank', title: 'Not found', status: 404 });
+  const api = { removePushDevice: () => Promise.reject(gone) } as unknown as ApiClient;
+
+  await expect(removeDevice(api, 'push-1')).resolves.toBeUndefined();
+});
+
+test('any other failure to remove a device is still told', async () => {
+  const refused = new ApiError({ type: 'about:blank', title: 'Forbidden', status: 403 });
+  const api = { removePushDevice: () => Promise.reject(refused) } as unknown as ApiClient;
+
+  await expect(removeDevice(api, 'push-1')).rejects.toBe(refused);
 });

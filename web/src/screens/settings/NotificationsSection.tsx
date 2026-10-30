@@ -19,6 +19,7 @@ import { Status } from '../../components/Status';
 import {
   deviceLabel,
   pushState,
+  removeDevice,
   thisDeviceId,
   turnOffPush,
   turnOnPush,
@@ -120,7 +121,7 @@ export function PushDevicesCard() {
         await turnOffPush(api, device);
         setState('off');
       } else {
-        await api.removePushDevice(device.id);
+        await removeDevice(api, device.id);
       }
       setDevices((list) => (list ?? []).filter((one) => one.id !== device.id));
       setResult(`${device.label} was removed.`);
@@ -135,6 +136,11 @@ export function PushDevicesCard() {
             ? `The test reached ${answer.sent.toString()} and failed on ${answer.failed.toString()}.`
             : `The test was sent to ${answer.sent.toString()} ${answer.sent === 1 ? 'device' : 'devices'}.`),
       );
+      // The box removes a device the push service keeps refusing; the list shows what is left.
+      if (answer.failed > 0) {
+        // Only a refresh: when it fails, the old list stays and the test's answer is still told.
+        await api.listPushDevices().then(setDevices, () => undefined);
+      }
     });
 
   const words = state === null ? undefined : PUSH_STATE_WORDS[state];
