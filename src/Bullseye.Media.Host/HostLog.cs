@@ -188,6 +188,21 @@ internal static partial class HostLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "The files of {Count} segment(s) were deleted but the index could not take the removal of their rows; nothing more is deleted in this pass, and the next one removes the rows")]
     public static partial void RetentionRowsNotRemoved(ILogger logger, Exception error, int count);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "The audio of {Count} segment(s) of {Camera}/{Stream} passed its retention and was removed in place; the picture is kept")]
+    public static partial void RetentionAudioExpired(ILogger logger, string camera, string stream, int count);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The audio of segment {Segment} of {Camera}/{Stream} could not be expired ({Cause}). The segment keeps its audio and is tried again later")]
+    public static partial void RetentionAudioExpiryFailed(ILogger logger, Exception error, string camera, string stream, string segment, string cause);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "The audio of segment {Segment} of {Camera}/{Stream} could not be expired again ({Cause}); it was said once already")]
+    public static partial void RetentionAudioExpiryFailedAgain(ILogger logger, Exception error, string camera, string stream, string segment, string cause);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The audio of segment {Segment} was removed from its file but the index could not mark it expired; the next pass marks it")]
+    public static partial void RetentionAudioNotMarked(ILogger logger, Exception error, string segment);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The filesystem of the recordings does not punch holes: expired audio is zeroed in place and frees no space until its segment is deleted")]
+    public static partial void RetentionAudioSpaceNotFreed(ILogger logger);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "Retention could not forget the drops older than the oldest footage; it tries again at the next pass")]
     public static partial void RetentionDropsNotForgotten(ILogger logger, Exception error);
 

@@ -264,6 +264,7 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
                     estimate.HasOldestUnixMs ? DateTimeOffset.FromUnixTimeMilliseconds(estimate.OldestUnixMs) : null,
                     estimate.Settled))],
                 DeletedCameras = DeletedWithFootage(space.Estimates),
+                AudioSpaceFreed = space.HasAudioSpaceFreed ? space.AudioSpaceFreed : null,
             }
             : null;
         return new HealthModel(worst, models, storage, database.SiteId());

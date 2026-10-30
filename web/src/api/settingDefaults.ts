@@ -11,6 +11,7 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   'recording.mode': 'always',
   'recording.streams': 'both',
   'recording.audio': false,
+  'recording.audio_retention_days': null,
   'audio.auto_aac': false,
   'recording.segment_length': 60,
   'events.pre_roll': 5,

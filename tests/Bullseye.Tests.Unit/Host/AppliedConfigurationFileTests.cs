@@ -143,6 +143,18 @@ public sealed class AppliedConfigurationFileTests : IDisposable
     }
 
     [Fact]
+    public void The_audio_retention_survives_a_restart_and_an_older_file_has_none()
+    {
+        AppliedConfigurationFile file = File();
+        file.Save(Sample() with { GlobalRetention = CoreConfiguration.DefaultRetention with { AudioRetentionDays = 7 } });
+
+        Assert.Equal(7, file.Load(out _)!.GlobalRetention.AudioRetentionDays);
+
+        file.Save(Sample());
+        Assert.Null(file.Load(out _)!.GlobalRetention.AudioRetentionDays);
+    }
+
+    [Fact]
     public void A_file_saved_without_a_split_loads_as_a_split_by_space_for_every_camera()
     {
         // Saved by a build that had a strategy but no split: the wire rule for an absent split is space.

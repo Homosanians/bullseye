@@ -223,6 +223,12 @@ public sealed record StorageHealthModel(long LimitBytes, long UsedBytes, long? F
 
     /// <summary>The deleted cameras whose footage is in <see cref="Streams"/> until it ages out, by id.</summary>
     public IReadOnlyList<DeletedCameraModel> DeletedCameras { get; init; } = [];
+
+    /// <summary>
+    /// Whether expiring audio (D18) frees disk space here: false when the filesystem refuses hole punching, so expired audio
+    /// keeps its space until its footage goes. Null while no audio has been expired since the media core started.
+    /// </summary>
+    public bool? AudioSpaceFreed { get; init; }
 }
 
 /// <summary>

@@ -120,6 +120,8 @@ public static class SettingsValidator
 
         check.Level(SettingCatalog.Audio, layer.Audio is not null);
         check.Level(SettingCatalog.AutoAac, layer.AutoAac is not null);
+        check.Level(SettingCatalog.AudioRetentionDays, layer.AudioRetentionDays is not null);
+        check.Days(SettingPaths.AudioRetentionDays, layer.AudioRetentionDays?.Value);
 
         check.Level(SettingCatalog.SegmentLength, layer.SegmentLength is not null);
         check.Range(SettingPaths.SegmentLength, layer.SegmentLength, SettingLimits.MinSegmentLength, SettingLimits.MaxSegmentLength);
@@ -295,8 +297,9 @@ public static class SettingsValidator
     /// the save, for every camera the save touches.
     /// </summary>
     /// <remarks>
-    /// Both rules apply only while the resolved <c>retention.tiered</c> is on (owner
-    /// ruling, 2026-10-13); with tiering off the high-quality days are unused and block nothing.
+    /// <c>recording.audio_retention_days</c>, when set, must not exceed the video's retention (D18): see
+    /// <see cref="AudioRetention"/>. The two rules of tiering apply only while the resolved <c>retention.tiered</c>
+    /// is on (owner ruling, 2026-10-13); with tiering off the high-quality days are unused and block nothing.
     /// <list type="bullet">
     /// <item><c>retention.high_quality_days</c> must not exceed <c>retention.total_days</c>.</item>
     /// <item>The camera must record both main and sub, because tiering keeps each for a
@@ -311,12 +314,13 @@ public static class SettingsValidator
             return [new SettingProblem(string.Empty, "No settings were given.")];
         }
 
+        var problems = new List<SettingProblem>();
+        AudioRetention(resolved, settings, problems);
         if (!settings.RetentionTiered)
         {
-            return [];
+            return problems;
         }
 
-        var problems = new List<SettingProblem>();
         SettingSource tiered = SourceOf(resolved, SettingPaths.RetentionTiered);
 
         if (settings.RetentionHighQualityDays > settings.RetentionTotalDays)
@@ -455,6 +459,30 @@ public static class SettingsValidator
         resolved.Sources is not null && resolved.Sources.TryGetValue(path, out SettingSource source)
             ? source
             : new SettingSource(SettingLayer.Default, path);
+
+    /// <summary>
+    /// <c>recording.audio_retention_days</c> can only be shorter than the video's retention (D18): at most
+    /// <c>retention.total_days</c> under the days strategy, and at most <c>retention.max_days</c> under the space strategy
+    /// when that is set (the space strategy has no other fixed age).
+    /// </summary>
+    private static void AudioRetention(ResolvedSettings resolved, EffectiveSettings settings, List<SettingProblem> problems)
+    {
+        if (settings.AudioRetentionDays is not int audio)
+        {
+            return;
+        }
+
+        (string? videoPath, int? video) = settings.RetentionStrategy == RetentionStrategy.Space
+            ? (SettingPaths.RetentionMaxDays, settings.RetentionMaxDays)
+            : (SettingPaths.RetentionTotalDays, (int?)settings.RetentionTotalDays);
+        if (video is int limit && audio > limit)
+        {
+            SettingSource own = SourceOf(resolved, SettingPaths.AudioRetentionDays);
+            SettingSource other = SourceOf(resolved, videoPath);
+            string message = $"{own.Path} ({Describe(own.Layer)}) must not exceed the video's retention, {other.Path} ({Describe(other.Layer)}).";
+            problems.Add(new SettingProblem(SettingPaths.AudioRetentionDays, message, [own, other]));
+        }
+    }
 
     private static string Describe(SettingLayer layer) => layer switch
     {

@@ -94,6 +94,7 @@ public partial class MediaCoreContractShapeTests
           5 high_quality_percent optional int32
           6 max_days optional int32
           7 quality_split QualitySplit
+          8 audio_retention_days optional int32
         message StreamSettings
           1 role StreamRole
           2 address string
@@ -197,6 +198,7 @@ public partial class MediaCoreContractShapeTests
           9 limit_capped bool
           10 strategy RetentionStrategy
           11 estimates repeated StreamEstimate
+          12 audio_space_freed optional bool
         message StreamEstimate
           1 camera_id string
           2 role StreamRole

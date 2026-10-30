@@ -75,7 +75,25 @@ public interface ISegmentStore
     /// (<see cref="SegmentStoreFailure.Refused"/>).
     /// </exception>
     void Delete(SegmentId id);
+
+    /// <summary>
+    /// Overwrites each audio fragment of a closed segment in place with a <c>free</c> box of the same size (D18), and makes
+    /// the file durable. Every other byte, the file's size and every keyframe offset stay. A store that cannot change a
+    /// segment in place refuses.
+    /// </summary>
+    /// <exception cref="SegmentStoreException">
+    /// Nothing is marked expired: the store cannot do this, the segment is being written or is not there, a fragment's place
+    /// does not hold a whole audio fragment or a free box of its size, or the disk refused.
+    /// </exception>
+    AudioExpiryOutcome ExpireAudio(SegmentId id, IReadOnlyList<AudioFragmentPlace> fragments) =>
+        throw new SegmentStoreException(SegmentStoreFailure.Refused, "This store cannot expire audio in place.");
 }
+
+/// <summary>
+/// What an audio expiry did (D18): how many fragments it overwrote, and whether their bodies were given back to the
+/// filesystem (hole punching). Without that the zeros stay on the disk, and expiry frees no space.
+/// </summary>
+public readonly record struct AudioExpiryOutcome(int Fragments, bool SpaceFreed);
 
 /// <summary>
 /// One segment being written. Disposing without <see cref="Complete"/> abandons the segment:

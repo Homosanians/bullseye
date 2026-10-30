@@ -127,6 +127,16 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     check: onOff,
   },
   {
+    path: 'recording.audio_retention_days',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['recording.audio_retention_days'] ?? null,
+    optional: true,
+    unit: 'days',
+    description:
+      "Removes the sound from older footage and keeps its picture: past this many days a segment's audio is overwritten in place. At most the video's retention; unset means the video's retention.",
+    check: days,
+  },
+  {
     path: 'audio.auto_aac',
     levels: BOTH,
     fallback: SETTING_DEFAULTS['audio.auto_aac'] ?? null,

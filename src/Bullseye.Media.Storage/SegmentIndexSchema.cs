@@ -555,6 +555,23 @@ internal static class SegmentIndexSql
 
     public const string DeleteAudio = "DELETE FROM audio WHERE camera = $camera AND stream = $stream AND start_ms = $start;";
 
+    /// <summary>
+    /// The first $limit segments of one stream, by start, that start before $before and whose audio is still there (D18):
+    /// the candidates of an audio expiry. Which of them has ended before the cutoff is the caller's to say.
+    /// </summary>
+    public const string AudioToExpire = """
+        SELECT s.start_ms, s.duration_ticks, s.size_bytes FROM audio a
+        JOIN segments s ON s.camera = a.camera AND s.stream = a.stream AND s.start_ms = a.start_ms
+        WHERE a.camera = $camera AND a.stream = $stream AND a.start_ms < $before AND a.expired_ms IS NULL
+        ORDER BY a.start_ms LIMIT $limit;
+        """;
+
+    /// <summary>A segment's audio was expired in place (D18). A row expired already keeps its first time.</summary>
+    public const string ExpireAudio = """
+        UPDATE audio SET expired_ms = $expired
+        WHERE camera = $camera AND stream = $stream AND start_ms = $start AND expired_ms IS NULL;
+        """;
+
     public const string UpsertDrop = """
         INSERT INTO drops (camera, start_ms, stream, cause, end_ms)
         VALUES ($camera, $start, $stream, $cause, $end)
