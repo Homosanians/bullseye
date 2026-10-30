@@ -7,68 +7,105 @@ import styles from './offlineBands.module.css';
 export const BAND_LABEL_PX = 16;
 /** The room the words need along a scale on its side before a band is drawn as a thin row. */
 export const BAND_LABEL_ALONG_PX = 48;
+/**
+ * The room a gap's chip takes along a standing scale from the playhead (its margin and up to
+ * three lines of "next" and a time in a narrow column), which a band's words keep out of.
+ */
+export const GAP_CHIP_ROOM_PX = 64;
+/** Half the playhead's time pill across its line (`--size-badge`, with a little room), which the words keep out of too. */
+export const PLAYHEAD_PILL_HALF_PX = 12;
 
-interface Drawn {
+/** A drawn piece of a band, in pixels from the now end of the view. */
+export interface BandLayout {
   band: OfflineBand;
-  /** Pixels from the now end of the view: the drawn part, and the whole band. */
+  /** The drawn part (clipped to the view). */
   top: number;
   size: number;
+  /** The whole piece, on or off the view. */
   wholeTop: number;
   wholeBottom: number;
+  /** The band's words on this piece (its largest on screen), or null. */
+  label: string | null;
 }
 
 /**
- * The gray bands where Bullseye or the camera was offline, under the scale's labels, footage and
- * marks, and never in the way of a press. The footage inside a band is cut out of it. A band's
- * words are drawn once, in the band's part that is on screen (owner: they follow the view and
- * are never repeated), on its largest visible piece where footage cut it.
+ * Where the bands are drawn on a view `height` pixels long: the footage inside them cut out,
+ * and only within `known` (where the coverage was read), so that footage just past the read window
+ * is never covered. Each band's words go on its piece with the most on screen.
  */
-export function OfflineBands({
-  bands,
-  footage,
-  view,
-  height,
-  inset,
-  horizontal,
-}: {
-  bands: readonly OfflineBand[];
-  footage: { startMs: number; endMs: number }[];
-  view: ScaleView;
-  /** The length of the scale's view, in pixels. */
-  height: number;
-  /** The space before the view's now end (the scale's inset). */
-  inset: number;
-  horizontal: boolean;
-}) {
-  if (height <= 0) return null;
-  const bottomMs = view.topMs - spanOf(view);
-  const labelPx = horizontal ? BAND_LABEL_ALONG_PX : BAND_LABEL_PX;
-  const drawn: { piece: Drawn; label: string | null }[] = [];
+export function layoutBands(
+  bands: readonly OfflineBand[],
+  footage: { startMs: number; endMs: number }[],
+  known: { fromMs: number; toMs: number },
+  view: ScaleView,
+  height: number,
+): BandLayout[] {
+  if (height <= 0) return [];
+  const fromMs = Math.max(known.fromMs, view.topMs - spanOf(view));
+  const toMs = Math.min(known.toMs, view.topMs);
+  const out: BandLayout[] = [];
   for (const band of bands) {
-    const pieces: Drawn[] = [];
+    const pieces: BandLayout[] = [];
     for (const piece of clipBands([band], footage)) {
-      if (piece.endMs <= bottomMs || piece.startMs >= view.topMs) continue;
+      const startMs = Math.max(piece.startMs, fromMs);
+      const endMs = Math.min(piece.endMs, toMs);
+      if (endMs <= startMs) continue;
       const wholeTop = positionOf(piece.endMs, view, height);
       const wholeBottom = positionOf(piece.startMs, view, height);
-      const top = Math.max(0, wholeTop);
+      const top = positionOf(endMs, view, height);
       pieces.push({
         band: piece,
         top,
-        size: Math.max(1, Math.min(height, wholeBottom) - top),
+        size: Math.max(1, positionOf(startMs, view, height) - top),
         wholeTop,
         wholeBottom,
+        label: null,
       });
     }
-    // The words go on the piece with the most on screen, whichever piece `clipBands` gave them.
-    let best: Drawn | undefined;
+    let best: BandLayout | undefined;
     for (const piece of pieces) if (best === undefined || piece.size > best.size) best = piece;
-    for (const piece of pieces) drawn.push({ piece, label: piece === best ? band.label : null });
+    if (best !== undefined) best.label = band.label;
+    out.push(...pieces);
   }
+  return out;
+}
+
+/**
+ * Where words `labelPx` long go in the visible part of a band (`visibleTop` to `visibleBottom`)
+ * when they must keep out of `avoid` (a gap's chip): at `at` when clear of it, else just past
+ * the chip or just before it, whichever fits; null when neither does.
+ */
+export function clearOf(
+  at: number,
+  labelPx: number,
+  visibleTop: number,
+  visibleBottom: number,
+  avoid: { from: number; to: number } | null,
+): number | null {
+  if (avoid === null || at + labelPx <= avoid.from || at >= avoid.to) return at;
+  if (avoid.to + labelPx <= visibleBottom) return Math.max(avoid.to, visibleTop);
+  if (avoid.from - labelPx >= visibleTop) return avoid.from - labelPx;
+  return null;
+}
+
+/**
+ * The gray of the bands, across the whole timeline body (the scale, its coverage line, the
+ * marks' column and the pictures), under all of them and never in the way of a press.
+ */
+export function OfflineBandFills({
+  layout,
+  inset,
+  horizontal,
+}: {
+  layout: readonly BandLayout[];
+  /** The scale's room before the view's now end. */
+  inset: number;
+  horizontal: boolean;
+}) {
   return (
     <>
-      {drawn.map(({ piece, label }) => {
-        const row = piece.size < labelPx;
-        const along = labelTop(piece.wholeTop, piece.wholeBottom, 0, height, labelPx) - piece.top;
+      {layout.map((piece) => {
+        const labelPx = horizontal ? BAND_LABEL_ALONG_PX : BAND_LABEL_PX;
         const place: CSSProperties = horizontal
           ? { right: piece.top + inset, width: piece.size }
           : { top: piece.top + inset, height: piece.size };
@@ -79,21 +116,119 @@ export function OfflineBands({
             data-testid="offline-band"
             data-kind={piece.band.kind}
             data-horizontal={horizontal ? '' : undefined}
-            data-row={row ? '' : undefined}
+            data-row={piece.size < labelPx ? '' : undefined}
             style={place}
+          />
+        );
+      })}
+    </>
+  );
+}
+
+/**
+ * The bands' words, once each, beside the coverage line: on the pictures' side while there are
+ * pictures there (`side`), on the scale's side otherwise. They stay in the band's part on screen
+ * as the view moves (`labelTop`), and keep out of a gap's chip (`chip`, the playhead's place and
+ * the side the chip takes) where they share its column.
+ */
+export function OfflineBandLabels({
+  layout,
+  height,
+  inset,
+  horizontal,
+  side,
+  chip,
+}: {
+  layout: readonly BandLayout[];
+  height: number;
+  inset: number;
+  horizontal: boolean;
+  side: 'pictures' | 'scale';
+  /** The playhead on a standing scale, and whether a gap's chip beside it shares the words' column. */
+  chip: { atPx: number; flip: boolean; chip?: boolean } | null;
+}) {
+  const labelPx = horizontal ? BAND_LABEL_ALONG_PX : BAND_LABEL_PX;
+  const avoid =
+    chip === null
+      ? null
+      : chip.chip === false
+        ? { from: chip.atPx - PLAYHEAD_PILL_HALF_PX, to: chip.atPx + PLAYHEAD_PILL_HALF_PX }
+        : chip.flip
+          ? { from: chip.atPx - GAP_CHIP_ROOM_PX, to: chip.atPx + PLAYHEAD_PILL_HALF_PX }
+          : { from: chip.atPx - PLAYHEAD_PILL_HALF_PX, to: chip.atPx + GAP_CHIP_ROOM_PX };
+  return (
+    <>
+      {layout.map((piece) => {
+        if (piece.label === null) return null;
+        const row = piece.size < labelPx;
+        let along = piece.top + piece.size / 2;
+        if (!row) {
+          const clear = clearOf(
+            labelTop(piece.wholeTop, piece.wholeBottom, 0, height, labelPx),
+            labelPx,
+            piece.top,
+            piece.top + piece.size,
+            avoid,
+          );
+          // No room in the band beside the chip or the pill: just past them, still once and in view.
+          along =
+            clear ??
+            (avoid === null || avoid.to + labelPx <= height
+              ? (avoid?.to ?? 0)
+              : avoid.from - labelPx);
+        }
+        return (
+          <span
+            key={piece.band.id}
+            className={styles.offlineBandLabel}
+            data-testid="offline-band-label"
+            data-side={side}
+            data-horizontal={horizontal ? '' : undefined}
+            data-row={row ? '' : undefined}
+            style={horizontal ? { right: along + inset } : { top: along + inset }}
           >
-            {label !== null && (
-              <span
-                className={styles.offlineBandLabel}
-                data-testid="offline-band-label"
-                style={row ? undefined : horizontal ? { right: along } : { top: along }}
-              >
-                {label}
-              </span>
-            )}
+            {piece.label}
           </span>
         );
       })}
+    </>
+  );
+}
+
+/** The fills and the words together, as one scale draws them (and the tests see them). */
+export function OfflineBands({
+  bands,
+  footage,
+  known = { fromMs: -Infinity, toMs: Infinity },
+  view,
+  height,
+  inset,
+  horizontal,
+  side = 'pictures',
+  chip = null,
+}: {
+  bands: readonly OfflineBand[];
+  footage: { startMs: number; endMs: number }[];
+  known?: { fromMs: number; toMs: number };
+  view: ScaleView;
+  height: number;
+  inset: number;
+  horizontal: boolean;
+  side?: 'pictures' | 'scale';
+  chip?: { atPx: number; flip: boolean } | null;
+}) {
+  const layout = layoutBands(bands, footage, known, view, height);
+  return (
+    <>
+      <OfflineBandFills layout={layout} inset={inset} horizontal={horizontal} />
+      <OfflineBandLabels
+        layout={layout}
+        height={height}
+        inset={inset}
+        horizontal={horizontal}
+        side={side}
+        chip={chip}
+      />
     </>
   );
 }

@@ -30,6 +30,20 @@ test('the one-camera timeline shows Stopped and Lost power bands, each with its 
   await expect(stopped).toBeVisible();
   // A press on the band is the scale's: the band takes none of its own.
   await expect(page.getByTestId('offline-band').first()).toHaveCSS('pointer-events', 'none');
+  // The gray spans the whole timeline body: wider than the scale itself, out to the marks' edge.
+  const fill = await boxOf(page.getByTestId('offline-band').first());
+  const scale = await boxOf(scaleOf(page));
+  expect(fill.width).toBeGreaterThanOrEqual(scale.width);
+  // The playhead is in the gap: its chip and the band's words never cover each other.
+  const chip = page.getByTestId('gap-chip');
+  await expect(chip).toBeVisible();
+  const [words, under] = [await boxOf(stopped), await boxOf(chip)];
+  const apart =
+    words.y + words.height <= under.y + 0.5 ||
+    under.y + under.height <= words.y + 0.5 ||
+    words.x + words.width <= under.x + 0.5 ||
+    under.x + under.width <= words.x + 0.5;
+  expect(apart).toBe(true);
 
   await page.goto(`./#/live/gate?at=${String(Date.now() - 7 * HOUR)}`);
   const lost = labelsOf(page).filter({ hasText: 'Lost power' });
@@ -62,16 +76,22 @@ test('scrolling along a long band keeps its words in view, once', async ({ page 
       })
       .toBe(true);
     await expect(lost).toHaveCount(1);
-    // The words and their band, read in one frame.
-    const [words, band] = await lost.evaluate((element) =>
-      [element, element.parentElement].map((one) => {
-        const rect = (one as HTMLElement).getBoundingClientRect();
+    // The words and the band's gray they lie in, read in one frame.
+    const { words, bands } = await lost.evaluate((element) => {
+      const rectOf = (one: Element) => {
+        const rect = one.getBoundingClientRect();
         return { top: rect.top, bottom: rect.bottom };
-      }),
+      };
+      return {
+        words: rectOf(element),
+        bands: [...document.querySelectorAll('[data-testid="offline-band"]')].map(rectOf),
+      };
+    });
+    expect(words.top).toBeGreaterThanOrEqual(box.y - 1);
+    expect(words.bottom).toBeLessThanOrEqual(box.y + box.height + 1);
+    expect(bands.some((band) => words.top >= band.top - 1 && words.bottom <= band.bottom + 1)).toBe(
+      true,
     );
-    if (words === undefined || band === undefined) throw new Error('no band');
-    expect(words.top).toBeGreaterThanOrEqual(Math.max(box.y, band.top) - 1);
-    expect(words.bottom).toBeLessThanOrEqual(Math.min(box.y + box.height, band.bottom) + 1);
   }
 });
 

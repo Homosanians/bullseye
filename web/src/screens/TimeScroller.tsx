@@ -104,7 +104,8 @@ import pictureStyles from './timeline/eventPictures.module.css';
 import { usePreRoll } from './timeline/usePreRoll';
 import { useGridEventMarks } from './timeline/useGridEventMarks';
 import { useOfflineBands } from './timeline/useOfflineBands';
-import { OfflineBands } from './timeline/OfflineBands';
+import { layoutBands, OfflineBandFills, OfflineBandLabels } from './timeline/OfflineBands';
+import offlineStyles from './timeline/offlineBands.module.css';
 import { StageMenuSlotContext } from './timeline/stageMenuSlot';
 import { ZoomSlider } from './timeline/ZoomSlider';
 import { useDismiss } from './useDismiss';
@@ -1694,6 +1695,19 @@ export function TimeScroller({
     playing && drag === null && !rangeOn && neighbours !== null && neighbours.inGap
       ? gapChipWords(clock, neighbours)
       : null;
+  // Where Bullseye or the camera was offline, drawn where the coverage is known. On a standing
+  // scale the words keep out of the playhead's pill, and out of the gap's chip where they share its
+  // column (no pictures beside the scale, off a phone).
+  const bandLayout = known === null ? [] : layoutBands(offline, footageSpans, known, view, height);
+  const bandSide = stripOpen ? 'pictures' : 'scale';
+  const bandChip =
+    onScale && !horizontal && !rangeOn
+      ? {
+          atPx: playheadY,
+          flip: playheadY + inset > (height + 2 * inset) / 2,
+          chip: gap !== null && !phone && bandSide === 'scale',
+        }
+      : null;
   // The hover pill: the time alone (what the track holds there is its thickness and shade). It
   // keeps clear of the playhead's pill by going to the other side of its line.
   const shown = hover !== null && (drag === null || held);
@@ -2187,6 +2201,10 @@ export function TimeScroller({
         </>
       )}
       <div className={styles.scrollerTrackRow} data-strip={stripOpen ? '' : undefined}>
+        {/* The bands' gray, first in the row: the scale, its marks and the pictures lie over it. */}
+        <div className={offlineStyles.offlineBandLayer} aria-hidden="true">
+          <OfflineBandFills layout={bandLayout} inset={inset} horizontal={horizontal} />
+        </div>
         <ScaleHost
           on={marksOn}
           hostRef={host}
@@ -2258,6 +2276,15 @@ export function TimeScroller({
             </>
           }
         >
+          {/* The bands' words, before the scale: the marks and the gap's chip lie over them. */}
+          <OfflineBandLabels
+            layout={bandLayout}
+            height={height}
+            inset={inset}
+            horizontal={horizontal}
+            side={bandSide}
+            chip={bandChip}
+          />
           <div
             ref={scale}
             className={styles.scrollerScale}
@@ -2278,17 +2305,6 @@ export function TimeScroller({
             {...(marksOn ? {} : pointerHandlers)}
             data-panning={panning ? '' : undefined}
           >
-            {/* First, so that the labels, the track, the playhead and the marks lie over the bands. */}
-            {loaded !== null && (
-              <OfflineBands
-                bands={offline}
-                footage={footageSpans}
-                view={view}
-                height={height}
-                inset={inset}
-                horizontal={horizontal}
-              />
-            )}
             {minors.map((tick) => (
               <span
                 key={tick.timeMs}

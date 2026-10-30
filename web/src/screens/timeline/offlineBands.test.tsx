@@ -7,7 +7,7 @@ import type { BoxEventModel } from '../../api/types';
 import { LiveSocketContext } from '../../video/context';
 import { fakeSockets } from '../../video/fakes';
 import { positionOf, spanOf, type ScaleView } from '../timeScale';
-import { OfflineBands } from './OfflineBands';
+import { clearOf, GAP_CHIP_ROOM_PX, layoutBands, OfflineBands } from './OfflineBands';
 import { clipBands, labelTop, useOfflineBands, type OfflineBand } from './useOfflineBands';
 
 const NOW = Date.parse('2026-10-13T13:30:00Z');
@@ -76,15 +76,63 @@ test('the label stays in the visible part of a band', () => {
 
 test('the label of a band that starts above the view is drawn at the view top', () => {
   draw([band(at('12:00'), at('13:10'))]);
+  // All of its top on screen: the words at the band's top (after the scale's inset).
+  const top = positionOf(at('13:10'), VIEW, HEIGHT) + INSET;
+  expect(screen.getByTestId('offline-band').style.top).toBe(`${String(top)}px`);
+  expect(screen.getByTestId('offline-band-label').style.top).toBe(`${String(top)}px`);
+});
+
+test('a band reaching above the view has its fill and its words from the view top', () => {
+  draw([band(at('12:00'), at('13:30'))]);
   const drawn = screen.getByTestId('offline-band');
-  // Clipped to the view: its drawn part starts at the scale's top (after the inset).
-  expect(drawn.style.top).toBe(`${String(positionOf(at('13:10'), VIEW, HEIGHT) + INSET)}px`);
-  expect(screen.getByTestId('offline-band-label').style.top).toBe('0px');
-  // Starting above the view: drawn from the view's top, words there too.
-  draw([{ ...band(at('12:00'), at('13:30')), id: 'outage-2' }]);
-  const [, early] = screen.getAllByTestId('offline-band');
-  expect(early?.style.top).toBe(`${String(INSET)}px`);
-  expect(early?.style.height).toBe(`${String(HEIGHT)}px`);
+  expect(drawn.style.top).toBe(`${String(INSET)}px`);
+  expect(drawn.style.height).toBe(`${String(HEIGHT)}px`);
+  expect(screen.getByTestId('offline-band-label').style.top).toBe(`${String(INSET)}px`);
+});
+
+test('the label keeps out of the gap chip and the chip of the label', () => {
+  // The band from 13:15 (the top) down to 12:50; the playhead and its chip at the band's top.
+  render(
+    <OfflineBands
+      bands={[band(at('12:50'), at('13:20'))]}
+      footage={[]}
+      view={VIEW}
+      height={HEIGHT}
+      inset={INSET}
+      horizontal={false}
+      side="scale"
+      chip={{ atPx: 0, flip: false }}
+    />,
+  );
+  // The chip takes 0 to GAP_CHIP_ROOM_PX: the words go just past it.
+  expect(screen.getByTestId('offline-band-label').style.top).toBe(
+    `${String(GAP_CHIP_ROOM_PX + INSET)}px`,
+  );
+  expect(clearOf(10, 16, 0, 300, { from: 0, to: 64 })).toBe(64);
+  expect(clearOf(250, 16, 0, 300, { from: 240, to: 300 })).toBe(224);
+  expect(clearOf(0, 16, 0, 40, { from: 0, to: 64 })).toBeNull();
+  expect(clearOf(100, 16, 0, 300, { from: 0, to: 64 })).toBe(100);
+});
+
+test('a band is drawn only where the coverage was read', () => {
+  // Coverage read from 13:00 only: footage before it is unknown, so the band stops there.
+  const layout = layoutBands(
+    [band(at('12:40'), at('13:10'))],
+    [],
+    { fromMs: at('13:00'), toMs: at('13:15') },
+    VIEW,
+    HEIGHT,
+  );
+  expect(layout).toHaveLength(1);
+  expect(layout[0]?.top).toBe(positionOf(at('13:10'), VIEW, HEIGHT));
+  expect(layout[0]?.size).toBe(
+    positionOf(at('13:00'), VIEW, HEIGHT) - positionOf(at('13:10'), VIEW, HEIGHT),
+  );
+});
+
+test('the words lie on the pictures side of the coverage line while pictures are open', () => {
+  draw([band(at('13:02'), at('13:08'))]);
+  expect(screen.getByTestId('offline-band-label')).toHaveAttribute('data-side', 'pictures');
 });
 
 test('a band shorter than its label shows a thin labelled row', () => {
