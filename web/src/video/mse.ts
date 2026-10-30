@@ -176,6 +176,8 @@ export interface VideoLike {
   readonly seeking: boolean;
   /** HAVE_METADATA (1) once the init segment is taken in; HAVE_CURRENT_DATA (2) with a picture. */
   readonly readyState: number;
+  /** The browser's MediaError after a failure: its code and, in Chrome and Firefox, a reason. */
+  readonly error?: { readonly code: number; readonly message: string } | null;
   src: string;
   removeAttribute(name: string): void;
   load(): void;
@@ -644,12 +646,32 @@ export class MsePlayer {
   };
 
   private readonly onBufferError = (): void => {
-    this.fail('The browser could not decode the video.');
+    this.failWithDetail('The browser could not decode the video.');
   };
 
   private readonly onVideoError = (): void => {
-    this.fail('The browser could not play the video.');
+    this.failWithDetail('The browser could not play the video.');
   };
+
+  /**
+   * A decode or playback failure. The SourceBuffer's error event says nothing; the element's
+   * MediaError names the browser's reason (Chrome's demuxer message, for one), so it goes to the
+   * console with the type the buffer was given, and its code is added to the message on screen.
+   */
+  private failWithDetail(reason: string): void {
+    if (this.stopped || this.reason !== null) return;
+    const error = this.video.error ?? null;
+    console.error(reason, {
+      mime: this.mime,
+      code: error?.code ?? null,
+      message: error?.message ?? '',
+    });
+    this.fail(
+      error
+        ? `${reason} (media error ${error.code}${error.message ? `: ${error.message}` : ''})`
+        : reason,
+    );
+  }
 
   /** A live player stalled: it ran out of video, or stands in front of a hole. */
   private readonly onWaiting = (): void => {
@@ -826,6 +848,7 @@ export class MsePlayer {
           buffer.timestampOffset = step.seconds;
         } else if (step.kind === 'type') {
           buffer.changeType(step.mime);
+          this.mime = step.mime;
         } else if (step.kind === 'mark') {
           step.done(this.edge() ?? 0);
         } else if (step.kind === 'remove') {
