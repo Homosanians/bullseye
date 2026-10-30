@@ -46,10 +46,13 @@ export interface Phase1cEnv {
   maySeeEvent(event: Pick<BoxEventModel, 'cameraId' | 'source' | 'kind'>): boolean;
   /** Whether the signed-in user may play back this camera's footage. */
   mayPlayBack(cameraId: string): boolean;
+  /** How many events the demo holds over its 30 days (1200 unless asked), to try a busy box. */
+  eventCount?: number;
 }
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
+/** The demo's events, unless the box is asked for more (`Phase1cEnv.eventCount`). */
 const EVENT_COUNT = 1200;
 const HISTORY_DAYS = 30;
 /** The camera ids of the search data: one place, so a rename is one line. */
@@ -108,9 +111,9 @@ interface Stored {
 }
 
 /** The mock's events, newest first. The same on every call. */
-function makeEvents(now: number): Stored[] {
+function makeEvents(now: number, count: number = EVENT_COUNT): Stored[] {
   const random = generator(SEED);
-  const made = Array.from({ length: EVENT_COUNT }, () => {
+  const made = Array.from({ length: count }, () => {
     const startMs = now - Math.floor(random() * HISTORY_DAYS * DAY_MS);
     const pick = random();
     const band = MIX.find(([limit]) => pick < limit)?.[1];
@@ -185,7 +188,7 @@ export function createMockPhase1c(env: Phase1cEnv): {
   hold: (event: BoxEventModel) => void;
 } {
   const { now } = env;
-  const events = makeEvents(now);
+  const events = makeEvents(now, env.eventCount);
 
   /** What the signed-in user may do with a hit's footage. */
   const footageOf = (event: BoxEventModel): FootageState => {
