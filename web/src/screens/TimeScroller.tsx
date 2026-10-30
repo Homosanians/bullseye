@@ -2276,7 +2276,7 @@ export function TimeScroller({
             </>
           }
         >
-          {/* The bands' words, before the scale: the marks and the gap's chip lie over them. */}
+          {/* The bands' words: over the marks and the pictures, under the playhead (z-index 2, later). */}
           <OfflineBandLabels
             layout={bandLayout}
             height={height}

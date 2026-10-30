@@ -28,13 +28,19 @@
 /*
  * The band's words, once, beside the coverage line (the track bar, `scrollerTrackBar`): on the
  * pictures' side while the pictures are open, else on the scale's side, at the start of the
- * band's part on screen. Drawn in the scale's own box, before the scale, so the marks and the
- * gap's chip lie over them.
+ * band's part on screen, on a backing of the band's gray. Drawn in the scale's own box, over the
+ * marks and the pictures (so they never hide the words) and under the playhead and the phone's chip.
  */
 .offlineBandLabel {
   --offline-line-edge: calc(var(--space-1) + var(--scroller-events) + var(--space-0-5));
 
   position: absolute;
+  /* Over the marks' layer and the pictures (1), so that a picture beside a band never hides its
+     only words; under the playhead and the phone's gap chip (2, later). It takes no press. */
+  z-index: 2;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-round);
+  background: var(--color-surface-offline);
   color: var(--color-text-primary);
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-bold);
@@ -54,11 +60,8 @@
   text-overflow: ellipsis;
 }
 
-/* A band shorter than its words: a thin row, its words on a pill of its gray, level with its middle. */
+/* A band shorter than its words: a thin row, its words level with its middle. */
 .offlineBandLabel[data-row] {
-  padding: 0 var(--space-1);
-  border-radius: var(--radius-round);
-  background: var(--color-surface-offline);
   transform: translateY(-50%);
 }
 
