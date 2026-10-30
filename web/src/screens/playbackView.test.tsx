@@ -988,8 +988,8 @@ test('choosing a day plays from the start of that day', async () => {
   const seek = vi.spyOn(RecordedPlayer.prototype, 'seek');
   window.location.hash = '#/live/gate';
   renderRoute();
-  await screen.findByRole('button', { name: 'Choose a day' });
-  fireEvent.click(screen.getByRole('button', { name: 'Choose a day' }));
+  await screen.findByRole('button', { name: /Choose a day$/ });
+  fireEvent.click(screen.getByRole('button', { name: /Choose a day$/ }));
   await screen.findByRole('dialog', { name: 'Choose a day' });
   // Named "no footage" once the extent of the footage is read, which a busy machine may do before this click.
   fireEvent.click(await screen.findByRole('button', { name: /^Sunday, October 11, 2026/ }));
@@ -1029,7 +1029,7 @@ test('Escape in the calendar closes it and the one-camera view stays', async () 
   window.location.hash = '#/live/gate';
   renderRoute();
   await screen.findByRole('heading', { level: 2, name: 'Gate' });
-  const opener = await screen.findByRole('button', { name: 'Choose a day' });
+  const opener = await screen.findByRole('button', { name: /Choose a day$/ });
   await userEvent.click(opener);
   await screen.findByRole('dialog', { name: 'Choose a day' });
 
