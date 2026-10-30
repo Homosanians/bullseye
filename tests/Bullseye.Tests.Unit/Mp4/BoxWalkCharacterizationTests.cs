@@ -5,7 +5,8 @@ namespace Bullseye.Tests.Unit.Mp4;
 
 /// <summary>
 /// Pins how the walk over a run of child boxes in memory (what an init segment, a moov, a moof and a sample entry are
-/// read with) takes the edge cases, from before it moved: only whole boxes of at least their header pass.
+/// read with) takes the edge cases, from before it moved: only whole boxes of at least their header pass. It is reached
+/// through <see cref="MuxedInitSegment.HasAudio"/>, which walks an init with it.
 /// </summary>
 public class BoxWalkCharacterizationTests
 {
@@ -26,35 +27,21 @@ public class BoxWalkCharacterizationTests
     public void A_run_of_boxes_that_is_not_whole_boxes_is_refused(string what, byte[] data)
     {
         _ = what;
-        Assert.Throws<InvalidDataException>(() => WalkTypes(data));
+        Assert.Throws<InvalidDataException>(() => MuxedInitSegment.HasAudio(data));
     }
 
     [Fact]
-    public void An_empty_run_holds_no_box()
+    public void An_empty_run_is_taken()
     {
-        Assert.Empty(WalkTypes([]));
+        Assert.False(MuxedInitSegment.HasAudio([]));
     }
 
     [Fact]
-    public void Whole_boxes_are_walked_in_order()
+    public void A_run_of_whole_boxes_is_taken()
     {
-        Assert.Equal(["ftyp", "free"], WalkTypes([.. Box(12, "ftyp", 12), .. Box(8, "free", 8)]));
-    }
-
-    /// <summary>The walk, through the public reading of an init that rests on it: a run without a moov has no audio.</summary>
-    private static string[] WalkTypes(byte[] data)
-    {
-        Assert.False(MuxedInitSegment.HasAudio(data));
-        var types = new List<string>();
-        int at = 0;
-        while (at < data.Length)
-        {
-            int size = (int)BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(at));
-            types.Add(System.Text.Encoding.ASCII.GetString(data, at + 4, 4));
-            at += size;
-        }
-
-        return [.. types];
+        // The walk reads an init through it; a run without a moov has no audio. The order of the boxes walked is pinned
+        // byte for byte by MuxedInitSegmentTests' WithoutAudio and WithAudio.
+        Assert.False(MuxedInitSegment.HasAudio([.. Box(12, "ftyp", 12), .. Box(8, "free", 8)]));
     }
 
     private static byte[] Box(uint size, string type, int length)
