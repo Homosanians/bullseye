@@ -11,4 +11,9 @@ public sealed class PushContact(Func<string?> read)
 
     /// <summary>The words added to a refused test when the box has no contact.</summary>
     public const string MissingHint = "Apple refuses push until an admin has an e-mail address.";
+
+    /// <summary>Whether a device's endpoint is Apple's push service, the one that refuses push without a contact.</summary>
+    public static bool IsApple(string endpoint) =>
+        Uri.TryCreate(endpoint, UriKind.Absolute, out Uri? address)
+        && address.Host.EndsWith(".push.apple.com", StringComparison.OrdinalIgnoreCase);
 }

@@ -216,7 +216,8 @@ public static class NotificationsApi
         ControlLog.NotificationTested(logger, user.Id, name, sent ? "sent" : "failed");
         string problem = result.Problem ?? "The test notification could not be sent.";
         if (!sent && result.Outcome == DeliveryOutcome.Failed && channel is PushChannel
-            && context.RequestServices.GetService<PushContact>() is { Current: null })
+            && context.RequestServices.GetRequiredService<PushContact>().Current is null
+            && context.RequestServices.GetRequiredService<PushSubscriptionStore>().ForUser(user.Id).Any(device => PushContact.IsApple(device.Endpoint)))
         {
             problem += " " + PushContact.MissingHint;
         }

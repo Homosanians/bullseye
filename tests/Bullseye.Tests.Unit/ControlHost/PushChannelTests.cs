@@ -38,20 +38,21 @@ public sealed class PushChannelTests
     private static Notice NoticeOf(string trigger = "camera_offline", string body = "No video since 08:00.") =>
         new("event1", "start", trigger, "gate", "Gate is offline", body, "#/devices/gate", Now);
 
-    private static string Add(ControlHostFixture host, UserRecord user, string path, string label = "Chrome on Android")
+    private static string Add(ControlHostFixture host, UserRecord user, string path, string label = "Chrome on Android", string service = "https://fcm.googleapis.com/fcm/send/")
     {
         using var device = new PushTestDevice();
-        return host.Services.GetRequiredService<PushSubscriptionStore>().Add(user.Id, $"https://fcm.googleapis.com/fcm/send/{path}", device.P256dh, device.Auth, label).Id;
+        return host.Services.GetRequiredService<PushSubscriptionStore>().Add(user.Id, $"{service}{path}", device.P256dh, device.Auth, label).Id;
     }
 
     [Theory]
-    [InlineData(null, true)]
-    [InlineData("admin@example.com", false)]
-    public async Task A_refused_test_says_apple_wants_an_address_only_when_the_box_has_none(string? contact, bool hinted)
+    [InlineData(null, "https://web.push.apple.com/", true)]
+    [InlineData("admin@example.com", "https://web.push.apple.com/", false)]
+    [InlineData(null, "https://fcm.googleapis.com/fcm/send/", false)]
+    public async Task A_refused_test_says_apple_wants_an_address_only_for_an_apple_device_when_the_box_has_none(string? contact, string service, bool hinted)
     {
         (ControlHostFixture host, FakePushSender sender, UserRecord admin) = await HostAsync(contact);
         await using ControlHostFixture fixture = host;
-        Add(host, admin, "a");
+        Add(host, admin, "a", "Safari on iPhone", service);
         sender.Answer = _ => new PushSendResult(PushOutcome.Failed, null, 403);
         await UsersApiTests.SignInAdminAsync(host);
 
