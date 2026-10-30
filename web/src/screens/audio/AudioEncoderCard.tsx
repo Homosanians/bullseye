@@ -19,7 +19,7 @@ import { SettingGroup, SettingNote, SettingRow } from '../../components/SettingR
 import { Status } from '../../components/Status';
 import { ErrorAlert } from '../ErrorAlert';
 import { describeError } from '../errors';
-import { ENCODER_READ_FOR_MS } from '../StreamTune';
+import { ENCODER_READ_FOR_MS } from '../encoderReading';
 import { audioCodecWords } from './CameraAudioCard';
 import styles from './AudioEncoderCard.module.css';
 
@@ -200,7 +200,10 @@ function useAudioEncoder(deviceId: string, role: StreamRole, enabled: boolean, r
             ...load.encoder,
             state: 'on',
             current: held,
-            recommendAac: held.encoding !== 'AAC' && load.encoder.recommendAac,
+            // The server's rule for what the camera now holds: not AAC, and AAC offered.
+            recommendAac:
+              held.encoding !== 'AAC' &&
+              load.encoder.options.some((option) => option.encoding === 'AAC'),
             notes: [],
           };
           // A camera that could not be read back is read again next time.
@@ -231,7 +234,11 @@ function useAudioEncoder(deviceId: string, role: StreamRole, enabled: boolean, r
     load,
     base,
     draft,
-    setDraft,
+    // An edit makes the last answer old: its notes of what the camera kept go.
+    setDraft: (next: AudioEncoderValues) => {
+      setDraft(next);
+      setResult(null);
+    },
     change,
     applying,
     result,
@@ -240,6 +247,7 @@ function useAudioEncoder(deviceId: string, role: StreamRole, enabled: boolean, r
     send,
     revert: () => {
       setDraft(base);
+      setResult(null);
       setFailure(null);
       setFieldErrors({});
     },
@@ -329,7 +337,11 @@ export function AudioEncoderCard({ deviceId, role, reads = 0 }: AudioEncoderCard
 
   const offered = encoder.options.find((option) => option.encoding === draft.encoding);
   const aacOffered = encoder.options.some((option) => option.encoding === 'AAC');
-  const recommend = aacOffered && base.encoding !== 'AAC';
+  // The server's word (kept up to date after a change); the local rule only when it gives none.
+  const recommend =
+    typeof encoder.recommendAac === 'boolean'
+      ? encoder.recommendAac
+      : aacOffered && base.encoding !== 'AAC';
   const held = result?.applied ?? null;
   // What the camera did not take as asked, per member.
   const differs: Partial<Record<Field, string>> = {};

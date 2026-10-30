@@ -23,6 +23,7 @@ import { Status } from '../components/Status';
 import { formatClock } from '../time/boxTime';
 import { canPlay, codecWords } from '../video/codecs';
 import { AudioEncoderCard } from './audio/AudioEncoderCard';
+import { ENCODER_READ_FOR_MS } from './encoderReading';
 import { ErrorAlert } from './ErrorAlert';
 import { describeError } from './errors';
 import styles from './StreamTune.module.css';
@@ -310,11 +311,7 @@ export interface Tuner {
   refresh: () => void;
 }
 
-/**
- * How long a stream's reading from the camera is used again (reading over ONVIF
- * takes long). Kept in this tab only; Refresh reads it again at once.
- */
-export const ENCODER_READ_FOR_MS = 10 * 60_000;
+export { ENCODER_READ_FOR_MS };
 
 interface Reading {
   encoder: StreamEncoder;

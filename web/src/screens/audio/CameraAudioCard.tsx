@@ -2,7 +2,7 @@ import type { StreamAudio } from '../../api/types';
 import { useCameraAudio } from '../../audio/useCameraAudio';
 import { Callout } from '../../components/Callout';
 import { KeyValueList, type KeyValueItem } from '../../components/SidePanel';
-import timeStyles from '../settings/time.module.css';
+import styles from './CameraAudioCard.module.css';
 
 /** A camera's or an encoder's audio codec in words: 'PCMA' and 'G711' are G.711, 'unsupported:x' is x. */
 export function audioCodecWords(codec: string): string {
@@ -50,7 +50,7 @@ export function CameraAudioCard({ deviceId }: { deviceId: string }) {
   const unrecordable = audio.streams.find((stream) => stream.state === 'on' && !stream.recordable);
 
   return (
-    <section aria-label="Audio" className={timeStyles.clockCard}>
+    <section aria-label="Audio" className={styles.card}>
       <KeyValueList items={items} />
       {unrecordable && (
         <Callout tone="warning">

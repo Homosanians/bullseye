@@ -1,0 +1,7 @@
+/* The camera's audio in its panel Overview: the facts, then a warning when there is one. */
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}

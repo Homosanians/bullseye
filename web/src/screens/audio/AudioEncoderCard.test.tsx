@@ -115,6 +115,54 @@ test('a refused switch shows what the camera kept', async () => {
   ).toHaveTextContent('G.711');
 });
 
+test('the notes of what the camera kept go with the next edit and with revert', async () => {
+  const { user } = renderCard('orchard');
+  const card = await loaded('Main stream audio');
+  const kept = 'The camera holds G.711 for the encoding, not AAC.';
+  const applied = 'Applied. The camera did not take everything as asked; what it holds is shown.';
+
+  await user.click(within(card).getByRole('button', { name: 'Switch to AAC' }));
+  expect(await within(card).findByText(kept)).toBeInTheDocument();
+  await chooseOption('Main stream audio encoding', 'AAC', user);
+  expect(within(card).queryByText(kept)).toBeNull();
+  expect(within(card).queryByText(applied)).toBeNull();
+
+  // Revert goes back to what the camera holds, and the old answer does not come back.
+  await user.click(within(card).getByRole('button', { name: 'Revert' }));
+  expect(
+    within(card).getByRole('combobox', { name: 'Main stream audio encoding' }),
+  ).toHaveTextContent('G.711');
+  expect(within(card).queryByText(kept)).toBeNull();
+  expect(within(card).queryByText(applied)).toBeNull();
+});
+
+test('the server saying aac is not recommended hides switch to aac though the camera offers it', async () => {
+  const box = createMockControlPlane();
+  const fetch: Fetch = async (input, init) => {
+    const answer = await box.fetch(input, init);
+    if (!input.endsWith('devices/yard/streams/main/audio-encoder') || init?.method === 'PUT') {
+      return answer;
+    }
+    const encoder = { ...((await answer.json()) as object), recommendAac: false };
+    return new Response(JSON.stringify(encoder), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+  render(
+    <ApiContext value={createApiClient({ fetch })}>
+      <AsAdmin>
+        <AudioEncoderCard deviceId="yard" role="main" />
+      </AsAdmin>
+    </ApiContext>,
+  );
+  const card = await loaded('Main stream audio');
+  expect(
+    within(card).getByRole('combobox', { name: 'Main stream audio encoding' }),
+  ).toHaveTextContent('G.711');
+  expect(within(card).queryByRole('button', { name: 'Switch to AAC' })).toBeNull();
+});
+
 test('the encoding, sample rate and bitrate are chosen from what the camera offers and applied together', async () => {
   const { calls, user } = renderCard('gate');
   const card = await loaded('Main stream audio');
