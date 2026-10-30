@@ -120,8 +120,8 @@ function KeepSubOpenRow() {
 function PhoneRows() {
   const [prefs, setPrefs] = useLivePrefs();
   return (
-    // Two switches of one topic (this phone's layout): one group, --space-row apart.
-    <Group>
+    // Two switches of this phone's layout: they join the section's group of switches.
+    <>
       <Switch
         labelPlacement="start"
         label="Timeline in multi-view"
@@ -138,9 +138,12 @@ function PhoneRows() {
           setPrefs({ otherStrip: checked });
         }}
       />
-    </Group>
+    </>
   );
 }
+
+/** The popover's width: the same as a toast's, so the longest switch line fits on one line. */
+const OPTIONS_WIDTH_PX = 360;
 
 const COARSE_QUERY = '(pointer: coarse)';
 const viewportWidth = () => window.innerWidth;
@@ -309,6 +312,7 @@ function TimelineEventsRow({ cameras }: { cameras: readonly CameraFilterCamera[]
       />
       {prefs.events === 'alerts' && cameras.length > 1 && (
         <CameraFilterGroup
+          plain
           cameras={cameras}
           chosen={shown.length === all.length ? [] : shown}
           none={shown.length === 0 && all.length > 0}
@@ -401,9 +405,12 @@ function Body({
       <Section title="This browser">
         <ColumnsRow {...columns} />
         {thumbs && <ThumbsRow />}
-        {phoneUpright && <PhoneRows />}
         {timelineCameras && <TimelineEventsRow cameras={timelineCameras} />}
-        <KeepSubOpenRow />
+        {/* The switches last, as one group: --space-row apart. */}
+        <Group>
+          {phoneUpright && <PhoneRows />}
+          <KeepSubOpenRow />
+        </Group>
       </Section>
       <Section title="For everyone">
         <ForEveryone settings={settings} readOnly={readOnly} onChange={onChange} failed={failed} />
@@ -429,6 +436,19 @@ function ForEveryone({
 }: Pick<BodyProps, 'settings' | 'readOnly' | 'onChange' | 'failed'>) {
   return (
     <>
+      <Row label="Live quality">
+        <SegmentedControl
+          label="Live quality"
+          variant="track"
+          fill
+          options={QUALITY_CHOICES.map((choice) => ({ ...choice, disabled: readOnly }))}
+          value={settings.quality}
+          onChange={(next) => {
+            onChange('liveview.quality', next);
+          }}
+        />
+        <OwnNote count={settings.overrides.quality} />
+      </Row>
       <Row label="Labels">
         <SegmentedControl
           label="Labels"
@@ -441,7 +461,30 @@ function ForEveryone({
           }}
         />
       </Row>
+      <Row label="Picture" info={FIT_INFO}>
+        <SegmentedControl
+          label="Picture"
+          variant="track"
+          fill
+          options={FIT_CHOICES.map((choice) => ({ ...choice, disabled: readOnly }))}
+          value={settings.fit}
+          onChange={(next) => {
+            onChange('liveview.fit', next);
+          }}
+        />
+        <OwnNote count={settings.overrides.fit} />
+      </Row>
+      {/* The switches last, as one group: --space-row apart. */}
       <Group>
+        <Switch
+          labelPlacement="start"
+          label="Seamless tiles"
+          checked={settings.seamless}
+          disabled={readOnly}
+          onChange={(next) => {
+            onChange('liveview.seamless_tiles', next);
+          }}
+        />
         <Switch
           labelPlacement="start"
           label="Dim the picture while catching up"
@@ -463,41 +506,6 @@ function ForEveryone({
           after={<Info about="Thumbnails follow the playback time" text={FOLLOW_INFO} />}
         />
       </Group>
-      <Row label="Picture" info={FIT_INFO}>
-        <SegmentedControl
-          label="Picture"
-          variant="track"
-          fill
-          options={FIT_CHOICES.map((choice) => ({ ...choice, disabled: readOnly }))}
-          value={settings.fit}
-          onChange={(next) => {
-            onChange('liveview.fit', next);
-          }}
-        />
-        <OwnNote count={settings.overrides.fit} />
-      </Row>
-      <Switch
-        labelPlacement="start"
-        label="Seamless tiles"
-        checked={settings.seamless}
-        disabled={readOnly}
-        onChange={(next) => {
-          onChange('liveview.seamless_tiles', next);
-        }}
-      />
-      <Row label="Live quality">
-        <SegmentedControl
-          label="Live quality"
-          variant="track"
-          fill
-          options={QUALITY_CHOICES.map((choice) => ({ ...choice, disabled: readOnly }))}
-          value={settings.quality}
-          onChange={(next) => {
-            onChange('liveview.quality', next);
-          }}
-        />
-        <OwnNote count={settings.overrides.quality} />
-      </Row>
       {readOnly && (
         <p className={styles.optionsNote} role="status">
           {READ_ONLY_NOTE}
@@ -543,7 +551,8 @@ function Popover({
       window.removeEventListener('resize', place);
     };
   }, [measure]);
-  const width = Math.min(320, view.width - 16);
+  // Wide enough that every switch's words, its (i) and the switch keep to one line.
+  const width = Math.min(OPTIONS_WIDTH_PX, view.width - 16);
   const left = rect ? Math.max(8, Math.min(rect.left, view.width - width - 8)) : 8;
   // Under the button, but never lower than leaves room for a scrolling panel of 160 px. A button
   // in the lower half (the other cameras on the bottom) opens it upwards, over the button.

@@ -250,12 +250,11 @@ export function RecordingRows({
         }
       >
         {current(scope, 'recording.mode') === 'events_only' && (
-          <NumberSetting
+          <DurationSetting
             scope={scope}
             layer={layer}
             path="events.hold_window"
             label="Hold unprotected footage"
-            unit="s"
             min={0}
             max={86_400}
           />
@@ -386,23 +385,21 @@ export function RecordingAdvancedCard({ scope, open = false }: AdvancedProps) {
       defaultOpen={open}
       forceOpen={refused(scope, ADVANCED_RECORDING) || asked(scope, ADVANCED_RECORDING)}
     >
-      <NumberSetting
+      <DurationSetting
         scope={scope}
         layer="global"
         path="streams.main.silence_timeout"
         label="Main stream silence"
         info="How long the main stream may send nothing before its session is restarted."
-        unit="s"
         min={1}
         max={3600}
       />
-      <NumberSetting
+      <DurationSetting
         scope={scope}
         layer="global"
         path="streams.sub.silence_timeout"
         label="Sub stream silence"
         info="How long the sub stream may send nothing before its session is restarted."
-        unit="s"
         min={1}
         max={3600}
       />
@@ -1356,13 +1353,12 @@ export const RETURN_HOME_INFO =
 /** The return-home row: one global value, which a camera can override. */
 export function ReturnHomeSetting({ scope, layer }: SectionProps & { layer: Layer }) {
   return (
-    <NumberSetting
+    <DurationSetting
       scope={scope}
       layer={layer}
       path="ptz.return_home_after"
       label="Return home after idle"
       info={RETURN_HOME_INFO}
-      unit="s"
       min={0}
       max={3600}
     />

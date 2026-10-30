@@ -270,6 +270,11 @@ export interface SettingGroupProps {
   description?: ReactNode;
   /** At the right of the heading: text links such as "Manage". */
   action?: ReactNode;
+  /**
+   * The card's own actions (Save, Send a test): its foot, under a hairline across the card, the
+   * primary first. Every card with its own Save uses it; no screen builds its own save row.
+   */
+  footer?: ReactNode;
   /** `card` (default): a rounded raised card. `plain`: rows on the page, as a long list. */
   variant?: 'card' | 'plain';
   children: ReactNode;
@@ -282,6 +287,7 @@ export function SettingGroup({
   info,
   description,
   action,
+  footer,
   variant = 'card',
   children,
   className,
@@ -309,6 +315,7 @@ export function SettingGroup({
       )}
       {description && <div className={styles.groupDescription}>{description}</div>}
       {children}
+      {footer !== undefined && <div className={styles.groupFooter}>{footer}</div>}
     </section>
   );
 }

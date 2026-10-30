@@ -155,6 +155,42 @@ export function MailServerCard() {
     <SettingGroup
       title="Mail server"
       info="Bullseye sends e-mail notices and invites through this mail server."
+      footer={
+        <>
+          <Button
+            variant="primary"
+            disabled={busy || !dirty}
+            confirmed={dirty ? null : saving.confirmed}
+            onClick={() => {
+              void save();
+            }}
+          >
+            Save
+          </Button>
+          <Button
+            variant="link"
+            className={styles.action}
+            disabled={busy || dirty || !saved?.configured}
+            onClick={() => {
+              void sendTest();
+            }}
+          >
+            Send a test e-mail
+          </Button>
+          {saved?.configured === true && (
+            <Button
+              variant="linkDanger"
+              className={styles.action}
+              disabled={busy}
+              onClick={() => {
+                setRemoving(true);
+              }}
+            >
+              Remove
+            </Button>
+          )}
+        </>
+      }
     >
       {/* The fields are drawn while the box answers, shut, so the card does not jump. */}
       <fieldset className={styles.plainSet} disabled={saved === null}>
@@ -290,40 +326,6 @@ export function MailServerCard() {
             />
           )}
         </SettingRow>
-        <div className={styles.saveRow}>
-          <Button
-            variant="primary"
-            disabled={busy || !dirty}
-            confirmed={dirty ? null : saving.confirmed}
-            onClick={() => {
-              void save();
-            }}
-          >
-            Save
-          </Button>
-          <Button
-            variant="link"
-            className={styles.action}
-            disabled={busy || dirty || !saved?.configured}
-            onClick={() => {
-              void sendTest();
-            }}
-          >
-            Send a test e-mail
-          </Button>
-          {saved?.configured === true && (
-            <Button
-              variant="linkDanger"
-              className={styles.action}
-              disabled={busy}
-              onClick={() => {
-                setRemoving(true);
-              }}
-            >
-              Remove
-            </Button>
-          )}
-        </div>
       </fieldset>
       <Status className={styles.result}>{result}</Status>
       <Status className="sr-only">{said}</Status>
