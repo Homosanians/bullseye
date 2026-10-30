@@ -44,8 +44,12 @@ function channelsName(channels: number): string {
 
 /** 'AAC 16 kHz mono'; what is not known is left out. */
 export function formatName(codec: string, rate: number | null, channels: number | null): string {
+  // The overlay flags a codec the box does not know; the card says so in its own warning.
+  const words = codec.startsWith('unsupported:')
+    ? `unsupported (${audioCodecWords(codec)})`
+    : audioCodecWords(codec);
   return [
-    audioCodecWords(codec),
+    words,
     rate === null || rate <= 0 ? null : kilohertz(rate),
     channels === null || channels <= 0 ? null : channelsName(channels),
   ]
