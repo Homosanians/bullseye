@@ -111,12 +111,18 @@ public sealed class OutageRecorder
             return true;
         }
 
-        (string reason, EventSeverity severity, string why) = Describe(outage);
-        bool quiet = QuietenUnreachable(start, end);
-
         // The newest outage that began before this one. A From of start minus the grace would miss one that began longer ago and ended within it.
         IReadOnlyList<BoxEvent> before = _store.List(new EventQuery(null, start, EventSources.System, SystemEventKinds.BullseyeOffline, null, null, 1));
         BoxEvent? last = before.Count > 0 ? before[0] : null;
+
+        // An outage folded into that one already has no event of its own: offered again (even after the event settled), it is taken.
+        if (last is { EndUtc: { } coveredTo } && coveredTo >= end)
+        {
+            return true;
+        }
+
+        (string reason, EventSeverity severity, string why) = Describe(outage);
+        bool quiet = QuietenUnreachable(start, end);
         if (last is { EndUtc: { } lastEnd } && lastEnd >= start - SystemEventWatch.RecorderGrace && !last.Data.ContainsKey(OutageData.Notified))
         {
             return Merge(_unsettled.GetValueOrDefault(last.Id) ?? last, end, reason, severity, why, quiet);
@@ -215,7 +221,9 @@ public sealed class OutageRecorder
             await _link.AcknowledgeOutagesAsync(ids, CancellationToken.None).ConfigureAwait(false);
             _acknowledgeFailing = false;
         }
-        catch (Exception error) when (error is MediaUnavailableException or MediaRefusedException)
+#pragma warning disable CA1031 // Whatever the failure, the outages stay offered and are acknowledged at a later pass; the task must not fault unseen.
+        catch (Exception error)
+#pragma warning restore CA1031
         {
             if (!_acknowledgeFailing)
             {

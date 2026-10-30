@@ -109,6 +109,49 @@ public sealed class OutageRecorderTests
     }
 
     [Fact]
+    public async Task A_merged_outage_offered_again_after_its_event_settled_records_nothing_more()
+    {
+        using var rig = new Rig();
+        DateTimeOffset a = Start.AddMinutes(-10);
+        DateTimeOffset end = a.AddMinutes(2);
+        rig.Started(Start);
+        rig.Offer("a", a, a.AddMinutes(1), Wire.OutageReason.Stopped);
+        rig.Offer("b", a.AddSeconds(90), end, Wire.OutageReason.LostPower);
+
+        // The acknowledgements fail until the merged event has settled; then both outages are offered again.
+        await rig.PassFailingAcknowledgementAsync();
+        rig.Advance(Grace);
+        await rig.PassFailingAcknowledgementAsync();
+        Assert.Single(rig.Bus.Changes, change => change.Phase == EventPhase.Ended);
+        rig.Advance(TimeSpan.FromSeconds(5));
+        await rig.PassAsync();
+
+        BoxEvent e = Assert.Single(rig.Outages());
+        Assert.Equal((a, (DateTimeOffset?)end), (e.StartUtc, e.EndUtc));
+        Assert.Equal([EventPhase.Started, EventPhase.Updated, EventPhase.Ended], rig.Bus.Changes.Select(change => change.Phase));
+        Assert.Equal(["a", "b"], rig.Media.OutagesAcknowledged);
+    }
+
+    [Fact]
+    public async Task An_acknowledgement_that_throws_anything_is_logged_and_made_again()
+    {
+        using var rig = new Rig();
+        rig.Started(Start);
+        rig.Offer("a1", Start.AddMinutes(-1), Start, Wire.OutageReason.Stopped);
+        rig.Media.AcknowledgeFailure = new ObjectDisposedException("channel");
+
+        await rig.PassAsync();
+        Assert.True(rig.Recorder.Acknowledging.IsCompletedSuccessfully);
+        Assert.Single(rig.Logs.Logs.Lines, line => line.Message.StartsWith("The recorder's outages could not be acknowledged (ObjectDisposedException)", StringComparison.Ordinal));
+
+        rig.Media.AcknowledgeFailure = null;
+        rig.Advance(TimeSpan.FromSeconds(5));
+        await rig.PassAsync();
+
+        Assert.Equal(["a1"], rig.Media.OutagesAcknowledged);
+    }
+
+    [Fact]
     public async Task An_outage_notifies_once_the_recorder_has_run_for_the_grace()
     {
         using var rig = new Rig();
@@ -351,6 +394,16 @@ public sealed class OutageRecorderTests
             await Link.SyncOnceAsync(CancellationToken.None);
             Watch.Pass();
             await Recorder.Acknowledging;
+        }
+
+        /// <summary>A pass whose acknowledgement finds the media core away.</summary>
+        public async Task PassFailingAcknowledgementAsync()
+        {
+            await Link.SyncOnceAsync(CancellationToken.None);
+            Media.Down = true;
+            Watch.Pass();
+            await Recorder.Acknowledging;
+            Media.Down = false;
         }
 
         public void Dispose()

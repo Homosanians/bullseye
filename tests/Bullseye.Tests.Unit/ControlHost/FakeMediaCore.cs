@@ -282,10 +282,18 @@ internal sealed class FakeMediaCore : IMediaCore
     /// <summary>The ids of every outage acknowledgement that reached the media core, in order.</summary>
     public List<string> OutagesAcknowledged { get; } = [];
 
+    /// <summary>Thrown by every outage acknowledgement while set, as a failure other than the media core being away.</summary>
+    public Exception? AcknowledgeFailure { get; set; }
+
     public Task<Wire.AcknowledgeOutagesReply> AcknowledgeOutagesAsync(Wire.AcknowledgeOutagesRequest request, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(request);
         ThrowWhenDown();
+        if (AcknowledgeFailure is { } failure)
+        {
+            throw failure;
+        }
+
         lock (_gate)
         {
             OutagesAcknowledged.AddRange(request.Ids);
