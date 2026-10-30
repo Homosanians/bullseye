@@ -33,6 +33,7 @@ import {
 } from '../api/types';
 import { DatePickerPopover } from '../components/DatePicker';
 import { Icon } from '../components/Icon';
+import { TopBarSlot } from '../components/TopBarSlots';
 import { coverageFailed, coverageServed } from './coverageServed';
 import { gridCoverageId, unionCoverage } from './gridCoverage';
 import type { LoadedCoverage } from './nextFootage';
@@ -849,9 +850,9 @@ export interface TimeScrollerProps {
   picturesByDefault?: boolean;
   /**
    * A phone held upright: LIVE at the top, one zoom button at the top right
-   * (pinch zooms too), the date a chip at the bottom left that opens the day picker, a round Live
-   * button at the bottom right while not live, the event filter in the bar's "⋯" (`StageMenuSlot`)
-   * and the pictures always open.
+   * (pinch zooms too), the date a chip in the app's top bar that opens the day picker (owner,
+   * 2026-10-30), a round Live button over the scale's bottom right while not live, the event filter
+   * in the bar's "⋯" (`StageMenuSlot`) and the pictures always open.
    */
   phone?: boolean;
   /**
@@ -2022,7 +2023,7 @@ export function TimeScroller({
     />
   );
   // A phone held upright: the event filter is in the bar's "⋯" (its slot), the
-  // zoom behind one small button at the top right, the date a chip at the bottom left.
+  // zoom behind one small button at the top right, the date a chip in the top bar.
   const menuSlot = useContext(StageMenuSlotContext);
   const [zoomOpen, setZoomOpen] = useState(false);
   const zoomRoot = useRef<HTMLDivElement>(null);
@@ -2069,8 +2070,9 @@ export function TimeScroller({
       {filterMenu && menuSlot?.node && createPortal(filterMenu, menuSlot.node)}
     </>
   );
-  const phoneFoot = phone && (
-    <div className={styles.scrollerPhoneFoot}>
+  // The date chip is in the app's top bar, in the title's place; the scale has the rest.
+  const phoneDate = phone && (
+    <TopBarSlot at="start" replaceTitle>
       <button
         ref={dayButton}
         type="button"
@@ -2087,6 +2089,10 @@ export function TimeScroller({
         {formatDateWords(at, { timeZone: clock.timeZone })}
       </button>
       {datePicker}
+    </TopBarSlot>
+  );
+  const phoneFoot = phone && (
+    <div className={styles.scrollerPhoneFoot}>
       {!live && (
         <button
           type="button"
@@ -2405,6 +2411,7 @@ export function TimeScroller({
           />
         )}
       </div>
+      {phoneDate}
       {phoneFoot}
       {marksOn && marksFailed && (
         <p className={styles.scrollerNote} role="status" data-testid="marks-note">

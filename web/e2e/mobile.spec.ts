@@ -6,6 +6,7 @@ import {
   expectNoSidewaysScroll,
   expectScreenFits,
   openMoreControls,
+  pressPtz,
 } from './layout';
 import { expectBoxKept, expectBoxesKept, fontsReady, settledBox, settledBoxes } from './boxes';
 
@@ -775,7 +776,7 @@ test('PTZ on a phone: a 96 px pad (the stage is short), the presets in a sheet, 
   page,
 }) => {
   await page.goto('./#/live/yard');
-  await page.getByRole('button', { name: 'PTZ', exact: true }).tap();
+  await pressPtz(page.getByRole('toolbar', { name: 'Controls of Yard' }));
   const pad = page.getByRole('application', { name: 'PTZ pad' });
   await expect(pad).toBeVisible();
   const box = await pad.boundingBox();
@@ -814,15 +815,18 @@ for (const [name, width, height, text] of [
     await page.setViewportSize({ width, height });
     await page.goto('./#/live/yard');
     if (text) await page.evaluate((size) => (document.documentElement.style.fontSize = size), text);
-    await page.getByRole('button', { name: 'PTZ', exact: true }).tap();
+    await pressPtz(page.getByRole('toolbar', { name: 'Controls of Yard' }));
     const overlay = page.getByTestId('ptz-overlay');
     await expect(overlay).toBeVisible();
     const heading = await page.getByRole('heading', { level: 2, name: 'Yard' }).boundingBox();
     const box = await overlay.boundingBox();
     if (!heading || !box) throw new Error('no boxes');
-    // Under the name on the picture, or (an upright phone) over the name row under the picture.
-    const apart = box.y >= heading.y + heading.height || box.y + box.height <= heading.y + 1;
-    expect(apart, JSON.stringify({ box, heading })).toBe(true);
+    // Under the name on the picture. An upright phone shows no name: the
+    // heading is read out only, a 1 px box, and there is nothing to cover.
+    if (heading.width > 1) {
+      const apart = box.y >= heading.y + heading.height || box.y + box.height <= heading.y + 1;
+      expect(apart, JSON.stringify({ box, heading })).toBe(true);
+    }
     await expectNoSidewaysScroll(page, `PTZ overlay, ${name}`);
   });
 }
