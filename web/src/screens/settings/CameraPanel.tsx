@@ -203,7 +203,7 @@ export function CameraPanel({
                   />
                 </SettingGroup>
                 <SettingGroup title="Recording">
-                  <RecordingRows scope={scope} layer="camera" />
+                  <RecordingRows scope={scope} layer="camera" strategy={strategy} />
                 </SettingGroup>
                 <SettingGroup title="Events">
                   <LongestEventSetting scope={scope} layer="camera" />

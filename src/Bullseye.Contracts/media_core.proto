@@ -168,6 +168,10 @@ message RetentionSettings {
   // Under the space strategy only: what high_quality_percent divides. Unspecified or a value the
   // reader does not know: by space, which is what a sender that predates the field meant.
   QualitySplit quality_split = 7;
+  // recording.audio_retention_days resolved (D18): past this many days a closed segment's audio
+  // is overwritten in place and its picture is kept. Absent: the video's retention, so audio goes
+  // with its segment. 1 to 100000; outside that, no audio is expired early.
+  optional int32 audio_retention_days = 8;
 }
 
 // What retention.high_quality_share divides within a camera.
@@ -510,6 +514,11 @@ message StorageStatus {
   // Under the space strategy: the budget and the estimated history of every stream that has
   // footage, ordered by camera id, main before sub. Empty under days.
   repeated StreamEstimate estimates = 11;
+  // Whether expiring audio in place (recording.audio_retention_days, D18) gave its space back to
+  // the filesystem: true when its last expiry punched the bodies out, false when the filesystem
+  // refused (expired audio then frees no space until its segment goes). Absent: no audio was
+  // expired since the media core started.
+  optional bool audio_space_freed = 12;
 }
 
 // What the space strategy gives one stream, and what follows from it.

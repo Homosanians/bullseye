@@ -83,6 +83,26 @@ public class DesiredConfigurationBuilderTests
     }
 
     [Fact]
+    public void The_audio_retention_is_sent_only_when_it_is_set_with_a_cameras_own_beating_the_global_one()
+    {
+        var global = new SettingsLayer { AudioRetentionDays = 7 };
+        var layers = new Dictionary<string, SettingsLayer>
+        {
+            ["gate"] = new() { AudioRetentionDays = 2 },
+            ["door"] = new() { AudioRetentionDays = OptionalValue.Unset<int>() },
+        };
+
+        Wire.DesiredConfiguration plain = Build(cameras: "gate");
+        Wire.DesiredConfiguration set = Build(global, layers, cameras: ["gate", "door", "yard"]);
+
+        Assert.False(plain.GlobalRetention.HasAudioRetentionDays);
+        Assert.Equal(7, set.GlobalRetention.AudioRetentionDays);
+        Assert.Equal(2, set.Cameras[0].Retention.AudioRetentionDays);
+        Assert.False(set.Cameras[1].Retention.HasAudioRetentionDays);
+        Assert.Equal(7, set.Cameras[2].Retention.AudioRetentionDays);
+    }
+
+    [Fact]
     public void A_cameras_layer_beats_the_global_one_for_that_camera_only()
     {
         var global = new SettingsLayer { RetentionTotalDays = 14, SpaceLimitBytes = 500, SlowDiskPriority = SlowDiskPriority.Equal, SegmentLength = TimeSpan.FromSeconds(30) };

@@ -43,6 +43,7 @@ public static class SettingsCodec
         new Plain<RecordedStreams>(SettingPaths.Streams, layer => layer.Streams, (layer, value) => layer with { Streams = value }, Kinds.Streams, settings => settings.Streams),
         new Plain<bool>(SettingPaths.Audio, layer => layer.Audio, (layer, value) => layer with { Audio = value }, Kinds.Boolean, settings => settings.Audio),
         new Plain<bool>(SettingPaths.AutoAac, layer => layer.AutoAac, (layer, value) => layer with { AutoAac = value }, Kinds.Boolean, settings => settings.AutoAac),
+        new Optional<int>(SettingPaths.AudioRetentionDays, layer => layer.AudioRetentionDays, (layer, value) => layer with { AudioRetentionDays = value }, Kinds.Int, settings => settings.AudioRetentionDays),
         new Plain<TimeSpan>(SettingPaths.SegmentLength, layer => layer.SegmentLength, (layer, value) => layer with { SegmentLength = value }, Kinds.Seconds, settings => settings.SegmentLength),
         new Plain<TimeSpan>(SettingPaths.PreRoll, layer => layer.PreRoll, (layer, value) => layer with { PreRoll = value }, Kinds.Seconds, settings => settings.PreRoll),
         new Plain<TimeSpan>(SettingPaths.PostRoll, layer => layer.PostRoll, (layer, value) => layer with { PostRoll = value }, Kinds.Seconds, settings => settings.PostRoll),
@@ -141,7 +142,8 @@ public static class SettingsCodec
     }
 
     /// <summary>
-    /// True for the four settings that can have no value at all (<c>retention.event_days</c>, <c>retention.max_days</c>,
+    /// True for the settings that can have no value at all (<c>retention.event_days</c>, <c>retention.max_days</c>,
+    /// <c>recording.audio_retention_days</c>,
     /// <c>storage.space_limit_bytes</c>, <c>storage.write_queue_budget_bytes</c>), so that a layer can
     /// say "unset here" with a JSON <c>null</c>. False for every other path, a path that is not a setting included.
     /// </summary>

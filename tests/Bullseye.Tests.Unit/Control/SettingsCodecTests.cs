@@ -17,6 +17,7 @@ public class SettingsCodecTests
         [SettingPaths.Streams] = "\"main\"",
         [SettingPaths.Audio] = "true",
         [SettingPaths.AutoAac] = "true",
+        [SettingPaths.AudioRetentionDays] = "7",
         [SettingPaths.SegmentLength] = "30",
         [SettingPaths.PreRoll] = "5.5",
         [SettingPaths.PostRoll] = "10",
@@ -75,7 +76,7 @@ public class SettingsCodecTests
         [SettingPaths.TimeDateFormat] = "\"mdy\"",
     };
 
-    private static readonly string[] OptionalPaths = [SettingPaths.RetentionEventDays, SettingPaths.RetentionMaxDays, SettingPaths.SpaceLimitBytes, SettingPaths.WriteQueueBudgetBytes];
+    private static readonly string[] OptionalPaths = [SettingPaths.AudioRetentionDays, SettingPaths.RetentionEventDays, SettingPaths.RetentionMaxDays, SettingPaths.SpaceLimitBytes, SettingPaths.WriteQueueBudgetBytes];
 
     public static TheoryData<string, SettingLayer> EverySettingAtEveryLevelItIsAllowedAt()
     {

@@ -41,6 +41,12 @@ public sealed class RetentionExecutorOptions
 
     /// <summary>How long the host waits for a pass to end once it is told to stop, before it stops the media core all the same.</summary>
     public TimeSpan StopTimeout { get; init; } = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// The most segments whose audio one pass expires in place (D18), one at a time on the writing thread; what is left
+    /// is for the next pass. Each costs two syncs of its file.
+    /// </summary>
+    public int MaxAudioExpiries { get; init; } = 256;
 }
 
 /// <summary>
@@ -105,6 +111,15 @@ public sealed record RetentionReport(
 
     /// <summary>How many plans the pass made and carried out.</summary>
     public int Rounds { get; init; }
+
+    /// <summary>How many segments the pass took the audio out of, in place (D18).</summary>
+    public int AudioExpired { get; init; }
+
+    /// <summary>
+    /// Whether the last audio expiry since the start gave its space back to the filesystem (hole punching, D18): false when
+    /// the filesystem refused, so expired audio frees nothing until its segment goes. Null while no audio was expired.
+    /// </summary>
+    public bool? AudioSpaceFreed { get; init; }
 
     /// <summary>How footage ages out under the configuration the pass ran on.</summary>
     public RetentionStrategy Strategy { get; init; }
@@ -177,6 +192,12 @@ public sealed class RetentionExecutor : IDisposable
     /// <summary>The cameras whose low quality history was last said to be short; one leaves it above a day and a half (hysteresis).</summary>
     private readonly HashSet<string> _shortHistory = new(StringComparer.Ordinal);
     private readonly Dictionary<SegmentId, DateTimeOffset> _failedAt = [];
+
+    /// <summary>The segments whose audio could not be expired, and when; each is tried again after <see cref="RetentionExecutorOptions.RetryFailedAfter"/>.</summary>
+    private readonly Dictionary<SegmentId, DateTimeOffset> _audioFailedAt = [];
+
+    /// <summary>Whether the last audio expiry punched its bodies out; null while none ran. Said once each time it turns false.</summary>
+    private bool? _audioSpaceFreed;
 
     private readonly Counter<long> _bytesFreed;
     private readonly Counter<long> _segmentsDeleted;
@@ -355,6 +376,7 @@ public sealed class RetentionExecutor : IDisposable
         var pass = new Pass(this, now, current, policy, marks, cancellation);
         pass.Limits(totals, figures, configured);
         await pass.RunAsync().ConfigureAwait(false);
+        await pass.ExpireAudioAsync().ConfigureAwait(false);
         return pass.Finish();
     }
 
@@ -471,6 +493,7 @@ public sealed class RetentionExecutor : IDisposable
         private int _failures;
         private int _failureLines;
         private int _rounds;
+        private int _audioExpired;
         private HashSet<string> _camerasBefore = [];
 
         /// <summary>The limit footage is kept under this pass: the smaller of the configured one and the filesystem's, each less the margin.</summary>
@@ -646,7 +669,137 @@ public sealed class RetentionExecutor : IDisposable
                 ConfiguredLimitPercent = configuration.SpaceLimitBytes is null ? configuration.SpaceLimitPercent : null,
                 CamerasWithFootage = cameras,
                 Rounds = _rounds,
+                AudioExpired = _audioExpired,
+                AudioSpaceFreed = owner._audioSpaceFreed,
             };
+        }
+
+        /// <summary>
+        /// The audio step (D18), after the video's: each closed segment whose end is past its camera's audio retention, and
+        /// whose audio is still there, has its audio fragments overwritten in place by the store, one segment per piece of
+        /// work on the writing thread; then its row is marked. A segment being written is never touched. A segment the store
+        /// refuses keeps its audio and is tried again after <see cref="RetentionExecutorOptions.RetryFailedAfter"/>.
+        /// </summary>
+        public async Task ExpireAudioAsync()
+        {
+            foreach (SegmentId id in owner._audioFailedAt.Where(entry => now - entry.Value >= owner._options.RetryFailedAfter || now < entry.Value).Select(entry => entry.Key).ToList())
+            {
+                owner._audioFailedAt.Remove(id);
+            }
+
+            int left = owner._options.MaxAudioExpiries;
+            foreach ((string cameraId, StreamRole stream) in owner._index.ClosedStreams())
+            {
+                if (_aborted || left <= 0)
+                {
+                    return;
+                }
+
+                if (AudioExpiry.Cutoff(policy, cameraId, now) is not { } cutoff)
+                {
+                    continue;
+                }
+
+                IReadOnlyList<IndexedSegment> rows = owner._index.AudioToExpire(cameraId, stream, cutoff, left + owner._audioFailedAt.Count);
+                int expired = 0;
+                foreach (SegmentId id in AudioExpiry.Expiring(rows.Select(row => new AudioCandidate(row.Id, row.EndUtc)), policy, now))
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                    if (left <= 0 || owner._audioFailedAt.ContainsKey(id) || owner._store.IsWriting(id))
+                    {
+                        continue;
+                    }
+
+                    if (owner._index.AudioOf(id) is not { ExpiredAt: null } audio)
+                    {
+                        continue;
+                    }
+
+                    left--;
+                    bool? done = await ExpireAsync(id, audio).ConfigureAwait(false);
+                    if (done is null)
+                    {
+                        return;
+                    }
+
+                    if (done.Value)
+                    {
+                        expired++;
+                    }
+                }
+
+                if (expired > 0)
+                {
+                    _audioExpired += expired;
+                    string streamName = StreamName(stream);
+                    HostLog.RetentionAudioExpired(owner._logger, cameraId, streamName, expired);
+                }
+            }
+        }
+
+        /// <summary>One segment: true when its audio was expired and marked, false when it was refused, null when the pass must stop.</summary>
+        private async Task<bool?> ExpireAsync(SegmentId id, SegmentAudioInfo audio)
+        {
+            AudioExpiryOutcome outcome = default;
+            Exception? failure = null;
+            var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            ISegmentStore store = owner._store;
+            bool queued = owner._post(() =>
+            {
+                try
+                {
+                    outcome = store.ExpireAudio(id, audio.Fragments);
+                }
+#pragma warning disable CA1031 // A store that breaks its contract must cost a segment's audio, not the writing thread.
+                catch (Exception error)
+#pragma warning restore CA1031
+                {
+                    failure = error;
+                }
+                finally
+                {
+                    done.TrySetResult();
+                }
+            });
+
+            if (!queued)
+            {
+                _aborted = true;
+                return null;
+            }
+
+            await done.Task.WaitAsync(cancellation).ConfigureAwait(false);
+            if (failure is not null)
+            {
+                owner._audioFailedAt[id] = now;
+                string cause = failure is SegmentStoreException refused ? CauseOf(refused.Failure) : "other";
+                HostLog.RetentionAudioExpiryFailed(owner._logger, failure, id.CameraId, StreamName(id.Stream), SegmentPath.For(id), cause);
+                return false;
+            }
+
+            if (outcome.Fragments > 0)
+            {
+                if (!outcome.SpaceFreed && owner._audioSpaceFreed != false)
+                {
+                    HostLog.RetentionAudioSpaceNotFreed(owner._logger);
+                }
+
+                owner._audioSpaceFreed = outcome.SpaceFreed;
+            }
+
+            try
+            {
+                owner._index.AudioExpired(id, now);
+            }
+            catch (Exception error) when (error is SqliteException or ObjectDisposedException)
+            {
+                // The file holds free boxes now and the row does not say so: the next pass finds every place a free box, and marks it.
+                HostLog.RetentionAudioNotMarked(owner._logger, error, SegmentPath.For(id));
+                _aborted = true;
+                return null;
+            }
+
+            return true;
         }
 
         /// <summary>Drops that ended before the oldest footage kept describe nothing that is still there; nothing else removes them.</summary>

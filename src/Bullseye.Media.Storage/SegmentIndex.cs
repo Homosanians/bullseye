@@ -507,6 +507,59 @@ public sealed class SegmentIndex : IDisposable
         AudioOf(new SegmentId(cameraId, stream, DateTimeOffset.FromUnixTimeMilliseconds(startMs)));
 
     /// <summary>
+    /// The closed segments of one stream whose audio is still there and that start before <paramref name="before"/>,
+    /// oldest first, at most <paramref name="limit"/>: what an audio expiry (D18) looks at. A segment being written is never
+    /// among them. Whether each has ended before its cutoff is for <c>AudioExpiry</c> to say.
+    /// </summary>
+    public IReadOnlyList<IndexedSegment> AudioToExpire(string cameraId, StreamRole stream, DateTimeOffset before, int limit)
+    {
+        ArgumentNullException.ThrowIfNull(cameraId);
+        ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
+        HashSet<SegmentId>? open = OpenIds();
+        var found = new List<IndexedSegment>();
+        SqliteConnection connection = RentReader();
+        try
+        {
+            using SqliteCommand command = Command(connection, SegmentIndexSql.AudioToExpire);
+            command.Parameters.AddWithValue("$camera", cameraId);
+            command.Parameters.AddWithValue("$stream", StreamNumber(stream));
+            command.Parameters.AddWithValue("$before", before.ToUnixTimeMilliseconds());
+            command.Parameters.AddWithValue("$limit", limit);
+            using SqliteDataReader reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                var id = new SegmentId(cameraId, stream, DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(0)));
+                if (open is null || !open.Contains(id))
+                {
+                    found.Add(new IndexedSegment(id, reader.GetInt64(1), reader.GetInt64(2), Open: false));
+                }
+            }
+        }
+        finally
+        {
+            ReturnReader(connection);
+        }
+
+        return found;
+    }
+
+    /// <summary>
+    /// The segment's audio was overwritten in place and the file made durable (D18): its row says so, from
+    /// <paramref name="at"/>. A row expired already keeps its time; a segment without an audio row is skipped.
+    /// </summary>
+    /// <returns>True when the row was marked now.</returns>
+    /// <exception cref="SqliteException">The row could not be written.</exception>
+    public bool AudioExpired(SegmentId id, DateTimeOffset at)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        using Lock.Scope writing = _writeGate.EnterScope();
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        using SqliteCommand command = Command(_writer, SegmentIndexSql.ExpireAudio, Key(id));
+        command.Parameters.AddWithValue("$expired", at.ToUnixTimeMilliseconds());
+        return command.ExecuteNonQuery() > 0;
+    }
+
+    /// <summary>
     /// The segment is finished: it becomes a row, with its keyframes, in one transaction.
     /// <para>
     /// A row that cannot be written (a foreign program holds the database, the disk is full) is not the
@@ -1604,7 +1657,7 @@ public sealed class SegmentIndex : IDisposable
                     if (DurationOf(store, id, out bool hasAudio) is { } durationTicks)
                     {
                         // Only a file whose init has an audio track is read again, for its audio fragments.
-                        pending.Add((new IndexedSegment(id, durationTicks, Math.Max(0, entry.SizeBytes), Open: false), hasAudio ? AudioInFile(store, id) : null));
+                        pending.Add((new IndexedSegment(id, durationTicks, Math.Max(0, entry.SizeBytes), Open: false), hasAudio ? AudioInFile(store, id, _time.GetUtcNow()) : null));
                         if (pending.Count == ScanBatch)
                         {
                             added += InsertMissing(pending, store);
@@ -1821,12 +1874,12 @@ public sealed class SegmentIndex : IDisposable
     /// </para>
     /// </summary>
     /// <summary>The audio track of a segment's file, rebuilt from its boxes (no filled spans); null when it has none or cannot be read.</summary>
-    private static SegmentAudioInfo? AudioInFile(ISegmentStore store, SegmentId id)
+    private static SegmentAudioInfo? AudioInFile(ISegmentStore store, SegmentId id, DateTimeOffset now)
     {
         try
         {
             using Stream? file = store.OpenRead(id);
-            return file is null ? null : SegmentAudioInfo.Read(file);
+            return file is null ? null : SegmentAudioInfo.Read(file, recoveredAt: now);
         }
         catch (Exception error) when (error is SegmentStoreException or IOException or UnauthorizedAccessException or InvalidDataException)
         {

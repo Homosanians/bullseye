@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createApiClient, type Fetch } from '../api/client';
 import { ApiContext } from '../api/context';
 import { createMockControlPlane, type MockControlPlane } from '../api/mock';
-import { PROBLEM_VALIDATION, type Health } from '../api/types';
+import { PROBLEM_VALIDATION, type Health, type StorageHealth } from '../api/types';
 import { getResetButton, resetButton } from '../test/settingReset';
 import { applyThemeChoice } from '../theme';
 import { Settings } from './Settings';
@@ -631,6 +631,53 @@ test('a warning is shown when the space limit holds fewer days than asked for', 
       name: 'Recordings volume: Recordings 900 GB, Free under the limit 100 GB, Space limit 1 TB',
     }),
   ).toBeInTheDocument();
+});
+
+test('storage says when expired audio frees no space on its disk', async () => {
+  window.location.hash = '#/settings/storage';
+  const storage: StorageHealth = {
+    limitBytes: 1e12,
+    usedBytes: 5e11,
+    filesystemBytes: 2e12,
+    reachDays: 40,
+    totalDays: 30,
+    limitedByFreeSpace: false,
+    strategy: 'days',
+    streams: [],
+    deletedCameras: [],
+    audioSpaceFreed: false,
+  };
+  renderSettings((method, path) =>
+    method === 'GET' && path === 'health'
+      ? json({ status: 'ok', alerts: [], storage } satisfies Health)
+      : undefined,
+  );
+
+  expect(await screen.findByText('Expired audio frees no space on this disk.')).toBeInTheDocument();
+});
+
+test('storage says nothing of expired audio where its space is freed', async () => {
+  window.location.hash = '#/settings/storage';
+  const storage: StorageHealth = {
+    limitBytes: 1e12,
+    usedBytes: 5e11,
+    filesystemBytes: 2e12,
+    reachDays: 40,
+    totalDays: 30,
+    limitedByFreeSpace: false,
+    strategy: 'days',
+    streams: [],
+    deletedCameras: [],
+    audioSpaceFreed: true,
+  };
+  renderSettings((method, path) =>
+    method === 'GET' && path === 'health'
+      ? json({ status: 'ok', alerts: [], storage } satisfies Health)
+      : undefined,
+  );
+
+  expect(await screen.findByText('Storage is within its limit')).toBeInTheDocument();
+  expect(screen.queryByText(/Expired audio/)).toBeNull();
 });
 
 test('settings that cannot be loaded are said so, and loading can be tried again', async () => {

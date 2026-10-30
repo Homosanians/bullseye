@@ -14342,6 +14342,12 @@
             "items": {
               "$ref": "#/components/schemas/DeletedCameraModel"
             }
+          },
+          "audioSpaceFreed": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         }
       },

@@ -50,6 +50,7 @@ public class SettingsComparisonTests
         [SettingPaths.LiveFit] = s => s with { LiveFit = PictureFit.Cover },
         [SettingPaths.PtzReturnHomeAfter] = s => s with { PtzReturnHomeAfter = TimeSpan.FromSeconds(42) },
         [SettingPaths.AutoAac] = s => s with { AutoAac = true },
+        [SettingPaths.AudioRetentionDays] = s => s with { AudioRetentionDays = 7 },
         [SettingPaths.Audio] = s => s with { Audio = !s.Audio },
         [SettingPaths.PtzSwapAxes] = s => s with { PtzSwapAxes = true },
         [SettingPaths.PtzInvertPan] = s => s with { PtzInvertPan = true },

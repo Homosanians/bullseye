@@ -51,6 +51,9 @@ public static class SettingsComparison
         Live(SettingPaths.Audio, before.Audio == after.Audio);
         Live(SettingPaths.AutoAac, before.AutoAac == after.AutoAac);
 
+        // D18: the retention executor reads it at its next pass.
+        Live(SettingPaths.AudioRetentionDays, before.AudioRetentionDays == after.AudioRetentionDays);
+
         Live(SettingPaths.SegmentLength, before.SegmentLength == after.SegmentLength);
         Live(SettingPaths.PreRoll, before.PreRoll == after.PreRoll);
         Live(SettingPaths.PostRoll, before.PostRoll == after.PostRoll);

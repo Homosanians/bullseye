@@ -59,52 +59,87 @@ public static class TopLevelBoxes
         return WalkSeekable(stream);
     }
 
-    private static IEnumerable<TopLevelBox> WalkSeekable(Stream stream)
+    private static IEnumerable<TopLevelBox> WalkSeekable(Stream stream, bool withFree = false)
     {
         long at = 0;
-        while (TryHeader(stream, at, out long size, out uint type))
+        while (Read(stream, at) is { } box)
         {
-            if (type == Free || type == Skip)
+            if (withFree || (box.Type != Free && box.Type != Skip))
             {
-                at += size;
-                continue;
+                yield return box;
             }
 
-            if (type != Moof)
-            {
-                yield return new TopLevelBox(at, size, type, null);
-                at += size;
-                continue;
-            }
-
-            if (size > MaxMoofSize)
-            {
-                throw new InvalidDataException($"The moof at {at} states {size} bytes.");
-            }
-
-            byte[] moof = new byte[size];
-            stream.Seek(at, SeekOrigin.Begin);
-            stream.ReadExactly(moof);
-            uint? trackId = SingleTrafTrack(moof);
-            long whole = size;
-            if (!TryReadHeader(stream, at + size, out long dataSize, out uint dataType))
-            {
-                yield break; // what follows the moof is not there yet
-            }
-
-            if (dataType == Mdat)
-            {
-                if (dataSize > stream.Length - (at + size))
-                {
-                    yield break; // the mdat is not all there yet
-                }
-
-                whole += dataSize;
-            }
-
-            yield return new TopLevelBox(at, whole, Moof, trackId);
-            at += whole;
+            at += box.Size;
         }
+    }
+
+    /// <summary>
+    /// Every top-level box of a segment, as <see cref="Walk"/> reports them, and its <c>free</c> and <c>skip</c> boxes
+    /// too: for recovery, which tells expired audio (D18) by the free boxes where its fragments were.
+    /// </summary>
+    /// <exception cref="InvalidDataException">A box states a size smaller than its header.</exception>
+    public static IEnumerable<TopLevelBox> WalkWithFree(Stream stream)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        if (!stream.CanSeek)
+        {
+            throw new ArgumentException("The walk needs a seekable stream.", nameof(stream));
+        }
+
+        return WalkSeekable(stream, withFree: true);
+    }
+
+    /// <summary>
+    /// The one top-level box at <paramref name="at"/>, as <see cref="Walk"/> reports it (a moof with its mdat, a free box
+    /// as itself), or null when it is not whole in the stream. For a caller that checks what is at an offset before it
+    /// writes there.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The box states a size smaller than its header, or a moof states more than 16 MiB.</exception>
+    public static TopLevelBox? BoxAt(Stream stream, long at)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        ArgumentOutOfRangeException.ThrowIfNegative(at);
+        return stream.CanSeek ? Read(stream, at) : throw new ArgumentException("Reading a box needs a seekable stream.", nameof(stream));
+    }
+
+    private static TopLevelBox? Read(Stream stream, long at)
+    {
+        if (!TryHeader(stream, at, out long size, out uint type))
+        {
+            return null;
+        }
+
+        if (type != Moof)
+        {
+            return new TopLevelBox(at, size, type, null);
+        }
+
+        if (size > MaxMoofSize)
+        {
+            throw new InvalidDataException($"The moof at {at} states {size} bytes.");
+        }
+
+        byte[] moof = new byte[size];
+        stream.Seek(at, SeekOrigin.Begin);
+        stream.ReadExactly(moof);
+        uint? trackId = SingleTrafTrack(moof);
+        long whole = size;
+        if (!TryReadHeader(stream, at + size, out long dataSize, out uint dataType))
+        {
+            return null; // what follows the moof is not there yet
+        }
+
+        if (dataType == Mdat)
+        {
+            if (dataSize > stream.Length - (at + size))
+            {
+                return null; // the mdat is not all there yet
+            }
+
+            whole += dataSize;
+        }
+
+        return new TopLevelBox(at, whole, Moof, trackId);
     }
 
     /// <summary>Reads the header of the box at <paramref name="at"/>; false when the box is not whole in the stream.</summary>

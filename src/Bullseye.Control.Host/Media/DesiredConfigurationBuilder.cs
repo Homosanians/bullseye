@@ -275,6 +275,12 @@ public static class DesiredConfigurationBuilder
             retention.EventDays = days;
         }
 
+        // D18: unset is the video's retention, which the media core is told by leaving the field out.
+        if (settings.AudioRetentionDays is { } audio)
+        {
+            retention.AudioRetentionDays = audio;
+        }
+
         return retention;
     }
 }

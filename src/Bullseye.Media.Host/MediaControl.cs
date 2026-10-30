@@ -856,6 +856,11 @@ public sealed class MediaControl
             storage.FilesystemBytes = filesystem;
         }
 
+        if (report.AudioSpaceFreed is { } freed)
+        {
+            storage.AudioSpaceFreed = freed;
+        }
+
         try
         {
             storage.Segments = index?.Totals().Segments ?? 0;

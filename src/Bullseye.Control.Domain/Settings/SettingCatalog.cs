@@ -21,6 +21,7 @@ public static class SettingPaths
     public const string Streams = "recording.streams";
     public const string Audio = "recording.audio";
     public const string AutoAac = "audio.auto_aac";
+    public const string AudioRetentionDays = "recording.audio_retention_days";
     public const string SegmentLength = "recording.segment_length";
     public const string PreRoll = "events.pre_roll";
     public const string PostRoll = "events.post_roll";
@@ -124,6 +125,9 @@ public static class SettingCatalog
 
     public static SettingInfo AutoAac { get; } = new(
         SettingPaths.AutoAac, GlobalAndCamera, "on/off", "Switch a stream whose audio is on to AAC when the camera offers it, at adoption and at each refresh of its audio. It never turns audio on.");
+
+    public static SettingInfo AudioRetentionDays { get; } = new(
+        SettingPaths.AudioRetentionDays, GlobalAndCamera, "days", "Removes the sound from older footage and keeps its picture: past this many days a segment's audio is overwritten in place. At most the video's retention; unset means the video's retention.");
 
     public static SettingInfo SegmentLength { get; } = new(
         SettingPaths.SegmentLength, GlobalOnly, "seconds", "Seconds per segment file.");
@@ -305,6 +309,7 @@ public static class SettingCatalog
         Streams,
         Audio,
         AutoAac,
+        AudioRetentionDays,
         SegmentLength,
         PreRoll,
         PostRoll,

@@ -23,6 +23,9 @@ public class RecorderBoundSettingsTests
         "CameraSettings.password",
         "CameraSettings.streams",
         "CameraSettings.retention",
+
+        // How a talk reaches the camera: from the camera store and what the camera offers, not from a setting.
+        "CameraSettings.talk",
         "StreamSettings.role",
 
         // Raised by the camera store when a camera's encoder was set (Task 58), not by a setting.

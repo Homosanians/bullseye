@@ -21,6 +21,7 @@ import {
   SettingSubheading,
 } from '../../components/SettingRow';
 import { Severity } from '../../components/Severity';
+import { Switch } from '../../components/Switch';
 import { Table, type TableColumn } from '../../components/Table';
 import { TabPanel } from '../../components/Tabs';
 import { FlaskConical } from 'lucide-react';
@@ -32,6 +33,7 @@ import { StorageOverview } from './StorageOverview';
 import { formatBytes as formatSize } from '../dashboardFacts';
 import { footageOlderThan } from './retentionPreview';
 import {
+  AUDIO_RETENTION_INFO,
   AUDIT_LOG_DAYS_INFO,
   AUDIT_LOG_MIN_DAYS,
   EVENT_LOG_DAYS_INFO,
@@ -115,6 +117,7 @@ export const RECORDING_PATHS = [
   'events.hold_window',
   'recording.streams',
   'recording.audio',
+  'recording.audio_retention_days',
   'audio.auto_aac',
   'events.pre_roll',
   'events.post_roll',
@@ -128,8 +131,111 @@ export const RECORDING_PATHS = [
   'cameras.timestamps',
 ] as const;
 
+const AUDIO_RETENTION_PATH = 'recording.audio_retention_days';
+
+/**
+ * The video's retention the audio's may not pass (D18): the total days under fixed days, the age
+ * limit under the automatic retention when one is set, else none.
+ */
+function videoRetentionDays(scope: SettingsScope, strategy: RetentionStrategy): number | null {
+  const days = current(scope, strategy === 'days' ? 'retention.total_days' : 'retention.max_days');
+  return typeof days === 'number' ? days : null;
+}
+
+/**
+ * `recording.audio_retention_days`: off is the video's retention; on, a number of days that is at
+ * most the video's. The row refuses a longer one before it is saved.
+ */
+function AudioRetentionRow({
+  scope,
+  layer,
+  strategy,
+}: {
+  scope: SettingsScope;
+  layer: Layer;
+  strategy: RetentionStrategy;
+}) {
+  const stored = scope.stored(AUDIO_RETENTION_PATH);
+  if (!stored) return null;
+  const value = current(scope, AUDIO_RETENTION_PATH);
+  const edit = scope.draft[AUDIO_RETENTION_PATH];
+  // As the age limit is: an edit decides by its kind (an emptied field stays a field), else what is stored.
+  const on = edit && !edit.inherit ? edit.text !== undefined : value !== null;
+  const text = edit?.text ?? (typeof value === 'number' ? String(value) : '');
+  const video = videoRetentionDays(scope, strategy);
+  const typed = parseNumber(text);
+  const tooLong = on && typed !== null && video !== null && typed > video;
+  const set = (next: string) => {
+    const days = parseNumber(next);
+    scope.setDraft(AUDIO_RETENTION_PATH, {
+      text: next,
+      wire: days,
+      complete: days !== null && (video === null || days <= video),
+    });
+  };
+  return (
+    <SettingRow
+      label="Audio retention"
+      labelFor="group"
+      info={AUDIO_RETENTION_INFO}
+      path={AUDIO_RETENTION_PATH}
+      error={
+        tooLong
+          ? `At most the video's retention, ${String(video)} days.`
+          : scope.errors[AUDIO_RETENTION_PATH]
+      }
+      {...caption(scope, layer, AUDIO_RETENTION_PATH, 'Audio retention', (shown) =>
+        typeof shown === 'number' ? `${String(shown)} days` : 'same as the video',
+      )}
+    >
+      {(ids) => (
+        <div className={styles.inline}>
+          <Switch
+            label="Remove audio sooner than the video"
+            hideLabel
+            checked={on}
+            invalid={ids.invalid}
+            describedBy={ids.describedBy}
+            onChange={(next) => {
+              if (next) {
+                set(String(Math.min(7, video ?? 7)));
+              } else {
+                scope.setDraft(AUDIO_RETENTION_PATH, { wire: null, complete: true });
+              }
+            }}
+          />
+          {on && (
+            <NumberField
+              label="Audio retention in days"
+              hideLabel
+              unit="days"
+              min={1}
+              max={video ?? undefined}
+              value={text}
+              invalid={ids.invalid}
+              describedBy={ids.describedBy}
+              onChange={set}
+            />
+          )}
+        </div>
+      )}
+    </SettingRow>
+  );
+}
+
 /** Recording rows shared by the global page and a camera's panel. */
-export function RecordingRows({ scope, layer }: { scope: SettingsScope; layer: Layer }) {
+export function RecordingRows({
+  scope,
+  layer,
+  strategy,
+}: {
+  scope: SettingsScope;
+  layer: Layer;
+  /** The box's retention strategy, which says what the video's retention is; the scope's own when not given. */
+  strategy?: RetentionStrategy;
+}) {
+  const how: RetentionStrategy =
+    strategy ?? (current(scope, 'retention.strategy') === 'days' ? 'days' : 'space');
   return (
     <>
       <ChoiceSetting
@@ -172,6 +278,7 @@ export function RecordingRows({ scope, layer }: { scope: SettingsScope; layer: L
         look="checkbox"
         checkboxLabel="Record audio"
       />
+      <AudioRetentionRow scope={scope} layer={layer} strategy={how} />
       <OnOffSetting
         scope={scope}
         layer={layer}
@@ -545,6 +652,7 @@ function StorageFigures({ health }: { health: Health | null }) {
         {storage.reachDays !== null && (
           <p>The space limit holds about {Math.round(storage.reachDays)} days of footage.</p>
         )}
+        {storage.audioSpaceFreed === false && <p>Expired audio frees no space on this disk.</p>}
         {short && (
           <p className={styles.warning}>
             That is fewer than the {storage.totalDays} days asked for: when space runs out, the
@@ -1551,6 +1659,7 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   'events.hold_window': { label: 'Hold unprotected footage', ...RECORDING_WHERE },
   'recording.streams': { label: 'Streams recorded', ...RECORDING_WHERE },
   'recording.audio': { label: 'Audio', ...RECORDING_WHERE },
+  'recording.audio_retention_days': { label: 'Audio retention', ...RECORDING_WHERE },
   'audio.auto_aac': { label: 'Switch audio to AAC automatically', ...RECORDING_WHERE },
   'events.pre_roll': { label: 'Pre-roll', ...RECORDING_WHERE },
   'events.post_roll': { label: 'Post-roll', ...RECORDING_WHERE },

@@ -1262,6 +1262,11 @@ export interface StorageHealth {
   streams: StreamEstimate[];
   /** The deleted cameras whose footage is in `streams` until it ages out. */
   deletedCameras: DeletedCamera[];
+  /**
+   * Whether expiring audio in place (`recording.audio_retention_days`) frees disk space: false when
+   * the filesystem refuses hole punching. Null or absent while no audio has been expired.
+   */
+  audioSpaceFreed?: boolean | null;
 }
 
 /** A deleted camera whose footage is still on the volume, with the name it had when it was deleted. */

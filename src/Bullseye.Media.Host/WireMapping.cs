@@ -303,6 +303,7 @@ public static class WireMapping
             EventDays = retention.HasEventDays ? retention.EventDays : null,
             HighQualityShare = retention.HasHighQualityPercent ? retention.HighQualityPercent : RetentionLimits.DefaultHighQualityShare,
             MaxDays = retention.HasMaxDays ? retention.MaxDays : null,
+            AudioRetentionDays = retention.HasAudioRetentionDays ? retention.AudioRetentionDays : null,
 
             // Unspecified, or one this build does not know: by space, as a sender that predates the field meant.
             QualitySplit = retention.QualitySplit == Wire.QualitySplit.Time ? QualitySplit.Time : QualitySplit.Space,

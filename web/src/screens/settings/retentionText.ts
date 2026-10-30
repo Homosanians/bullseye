@@ -21,6 +21,8 @@ export const SPLIT_INFO = `${BY_TIME} ${BY_SPACE}`;
 export const BALANCE_INFO =
   'Within a camera, this decides how its footage is split between the full-quality stream and the small stream. A larger share keeps more days in full quality; a smaller share keeps the older footage longer. The newest hour of the small stream is always kept.';
 
+export const AUDIO_RETENTION_INFO = 'Removes the sound from older footage and keeps its picture.';
+
 export const AGE_LIMIT_INFO =
   'Footage older than this is deleted even when there is room for it. For privacy rules that limit how long recordings may be kept. Off, only the space decides.';
 
