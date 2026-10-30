@@ -125,7 +125,7 @@
 
 .popover {
   position: absolute;
-  z-index: 40;
+  z-index: var(--z-popup);
   top: calc(100% + var(--space-1));
   left: 50%;
   display: flex;
@@ -140,7 +140,7 @@
   transform: translateX(-50%);
   visibility: hidden;
   opacity: 0;
-  transition: opacity 100ms ease;
+  transition: opacity var(--motion-fast) var(--ease-standard);
   pointer-events: none;
 }
 

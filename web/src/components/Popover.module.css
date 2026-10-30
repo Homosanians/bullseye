@@ -4,7 +4,7 @@
  * (`--popover-room`, from Floating UI's size): what does not fit scrolls inside.
  */
 .placedBox {
-  z-index: 200;
+  z-index: var(--z-float);
   box-sizing: border-box;
   max-width: calc(100vw - 2 * var(--space-2));
   max-height: var(--popover-room, none);

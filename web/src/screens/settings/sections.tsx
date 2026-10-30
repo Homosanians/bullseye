@@ -286,21 +286,19 @@ export function RecordingRows({
         label="Switch audio to AAC automatically"
         info="Changes the camera's own setting, which its other apps and recorders also get."
       />
-      <NumberSetting
+      <DurationSetting
         scope={scope}
         layer={layer}
         path="events.pre_roll"
         label="Pre-roll"
-        unit="s"
         min={0}
         max={600}
       />
-      <NumberSetting
+      <DurationSetting
         scope={scope}
         layer={layer}
         path="events.post_roll"
         label="Post-roll"
-        unit="s"
         min={0}
         max={600}
       />
@@ -329,13 +327,12 @@ export function RecordingMainCard({ scope }: SectionProps) {
   return (
     <SettingGroup>
       <RecordingRows scope={scope} layer="global" />
-      <NumberSetting
+      <DurationSetting
         scope={scope}
         layer="global"
         path="recording.segment_length"
         label="Segment length"
         info="Footage is written in files of this length. Shorter files lose less in a power cut; longer ones are fewer files."
-        unit="s"
         min={2}
         max={600}
       />

@@ -26,7 +26,7 @@ test('the search results show the pictures of their events', async ({ page }) =>
   await expect(pictures.first()).toHaveAttribute('alt', / at /);
 });
 
-test('hovering a timeline mark shows its picture, and expanding shows the strip', async ({
+test('hovering a timeline mark shows its picture, and the strip is always open beside the scale', async ({
   page,
 }) => {
   await page.goto('./#/live/gate');
@@ -41,20 +41,11 @@ test('hovering a timeline mark shows its picture, and expanding shows the strip'
   await page.mouse.move(0, 0);
   await expect(preview).toHaveCount(0);
 
-  const scale = page.getByRole('slider', { name: 'Time on the scale' });
-  const before = await scale.boundingBox();
-  await page.getByRole('button', { name: 'Show event pictures' }).click();
+  // One camera's standing scale always has its pictures beside it: no toggle.
   const strip = page.getByRole('group', { name: 'Event pictures' });
   await expect(strip).toBeVisible();
   await expectLoaded(strip.locator('img').first());
-  // The strip lies beside the scale and takes nothing of its length.
-  const after = await scale.boundingBox();
-  expect(after?.height).toBe(before?.height);
-  // Remembered by this browser.
-  await page.reload();
-  await expect(page.getByRole('group', { name: 'Event pictures' })).toBeVisible();
-  await page.getByRole('button', { name: 'Hide event pictures' }).click();
-  await expect(page.getByRole('group', { name: 'Event pictures' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /event pictures$/ })).toHaveCount(0);
 });
 
 type Box = { x: number; y: number; width: number; height: number };
@@ -69,7 +60,6 @@ test('the open strip lies right of the scale, each picture joined to its mark by
 }) => {
   await page.goto('./#/live/gate');
   await expect(page.getByRole('button', { name: /^Person, Camera,/ })).toBeVisible();
-  await page.getByRole('button', { name: 'Show event pictures' }).click();
   const strip = page.getByRole('group', { name: 'Event pictures' });
   const thumbs = strip.getByTestId('event-thumb');
   await expect(thumbs.first()).toBeVisible();
@@ -189,7 +179,6 @@ test('with reduced motion a pill and a picture change size in one step', async (
   const look = await pillLook(person);
   expect(look.transition).toBe('0s');
   expect(look.width).toBeGreaterThan(32 * 1.15);
-  await page.getByRole('button', { name: 'Show event pictures' }).click();
   const thumb = page.getByTestId('event-thumb').first();
   await expect(thumb).toBeVisible();
   expect(await thumb.evaluate((node) => getComputedStyle(node).transitionDuration)).toBe('0s');
@@ -199,7 +188,6 @@ test('hovering a picture in the strip grows it to look closer, away from the sca
   page,
 }) => {
   await page.goto('./#/live/gate');
-  await page.getByRole('button', { name: 'Show event pictures' }).click();
   const thumb = page.getByTestId('event-thumb').first();
   await expect(thumb).toBeVisible();
   const scale = await boxOf(page.getByRole('slider', { name: 'Time on the scale' }));

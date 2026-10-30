@@ -32,7 +32,7 @@
  * `position: fixed`, `top` and `left` come from the component), above every layer.
  */
 .float {
-  z-index: 200;
+  z-index: var(--z-float);
 }
 
 /* A bridge over the 8 px gap between the button and the tip, so the pointer can cross it. */

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useApi } from '../../api/context';
 import { MAIL_SECURITIES, type MailServer } from '../../api/types';
 import { ApiError } from '../../api/client';
-import { Button } from '../../components/Button';
+import { Button, useConfirmation } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { NumberField } from '../../components/NumberField';
 import { SegmentedControl } from '../../components/SegmentedControl';
@@ -47,7 +47,10 @@ export function MailServerCard() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [refused, setRefused] = useState<Record<string, string>>({});
-  const [done, setDone] = useState<string | null>(null);
+  // What a test sent stays in sight; a save or a removal is only said: the button and the card show it.
+  const [result, setResult] = useState<string | null>(null);
+  const [said, setSaid] = useState<string | null>(null);
+  const saving = useConfirmation();
   const [removing, setRemoving] = useState(false);
 
   function take(server: MailServer) {
@@ -95,7 +98,8 @@ export function MailServerCard() {
     setBusy(true);
     setError(null);
     setRefused({});
-    setDone(null);
+    setResult(null);
+    setSaid(null);
     try {
       await action();
     } catch (failure) {
@@ -127,13 +131,14 @@ export function MailServerCard() {
         ...(showPasswordField && password !== '' ? { password } : {}),
       });
       take(server);
-      setDone('Mail server saved.');
+      setSaid('Mail server saved.');
+      saving.confirm('Saved');
     });
 
   const sendTest = () =>
     run(async () => {
       const answer = await api.testNotification('email');
-      setDone(
+      setResult(
         answer.problem ??
           (answer.sent > 0 ? 'A test e-mail was sent to your address.' : 'No e-mail was sent.'),
       );
@@ -143,7 +148,7 @@ export function MailServerCard() {
     run(async () => {
       await api.deleteMailServer();
       take(EMPTY);
-      setDone('The mail server was removed.');
+      setSaid('The mail server was removed.');
     });
 
   return (
@@ -289,6 +294,7 @@ export function MailServerCard() {
           <Button
             variant="primary"
             disabled={busy || !dirty}
+            confirmed={dirty ? null : saving.confirmed}
             onClick={() => {
               void save();
             }}
@@ -319,7 +325,8 @@ export function MailServerCard() {
           )}
         </div>
       </fieldset>
-      <Status>{done}</Status>
+      <Status className={styles.result}>{result}</Status>
+      <Status className="sr-only">{said}</Status>
       <ErrorAlert>{error}</ErrorAlert>
       {removing && (
         <ConfirmDialog

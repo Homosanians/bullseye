@@ -260,7 +260,7 @@ export function SaveBar({
           onKeep={focusFirstField}
         />
       </div>
-      {status !== undefined && <Status className={styles.panelStatus}>{status}</Status>}
+      {status !== undefined && <Status className="sr-only">{status}</Status>}
       {dirty && (
         <div className={styles.saveRow}>
           <span className={styles.count}>{changesText(count)}</span>

@@ -9,12 +9,12 @@ import {
   type NotificationTrigger,
   type PushDevice,
 } from '../../api/types';
-import { Button } from '../../components/Button';
+import { Button, useConfirmation } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { areaHref } from '../areas';
 import { InfoTip } from '../../components/InfoTip';
 import { Icon } from '../../components/Icon';
-import { SettingGroup, SettingNote, SettingRow } from '../../components/SettingRow';
+import { SettingGroup, SettingRow } from '../../components/SettingRow';
 import { Callout } from '../../components/Callout';
 import { Status } from '../../components/Status';
 import {
@@ -449,7 +449,9 @@ export function NotificationMatrixCard({ scope }: { scope?: SettingsScope }) {
   const [names, setNames] = useState<ReadonlyMap<string, string>>(new Map());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Said only: the Save button shows the confirmation (design-system/patterns/feedback.md).
   const [done, setDone] = useState<string | null>(null);
+  const saving = useConfirmation();
 
   useEffect(() => {
     let current = true;
@@ -502,6 +504,7 @@ export function NotificationMatrixCard({ scope }: { scope?: SettingsScope }) {
       setRules(answer.rules);
       setCameras(answer.cameras);
       setDone('Saved.');
+      saving.confirm('Saved');
     } catch (failure) {
       setError(messageOf(failure));
     } finally {
@@ -599,23 +602,26 @@ export function NotificationMatrixCard({ scope }: { scope?: SettingsScope }) {
               value={cameras}
               cameras={names}
               emptyOnlyNote="With no camera chosen, no camera sends you a notice."
+              info="Only cameras you may watch can send you notices, whatever is chosen here."
               onChange={(next) => {
                 setDone(null);
                 setCameras(next);
               }}
             />
           </div>
-          <SettingNote>
-            Only cameras you may watch can send you notices, whatever is chosen here.
-          </SettingNote>
           <div className={styles.saveRow}>
-            <Button variant="primary" disabled={busy || !dirty} onClick={() => void save()}>
+            <Button
+              variant="primary"
+              disabled={busy || !dirty}
+              confirmed={dirty ? null : saving.confirmed}
+              onClick={() => void save()}
+            >
               Save
             </Button>
           </div>
         </>
       )}
-      <Status>{done}</Status>
+      <Status className="sr-only">{done}</Status>
       <ErrorAlert>{error}</ErrorAlert>
     </SettingGroup>
   );

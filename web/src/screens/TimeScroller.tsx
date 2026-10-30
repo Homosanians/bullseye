@@ -4,12 +4,12 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
-  Minus,
-  Plus,
+  ZoomOut,
   ZoomIn,
 } from 'lucide-react';
 import {
   useContext,
+  useId,
   useEffect,
   useMemo,
   useRef,
@@ -32,6 +32,7 @@ import {
   type StreamRole,
 } from '../api/types';
 import { DatePickerPopover } from '../components/DatePicker';
+import { panelId, tabId, TabPanel, Tabs } from '../components/Tabs';
 import { Icon } from '../components/Icon';
 import { coverageFailed, coverageServed } from './coverageServed';
 import { gridCoverageId, unionCoverage } from './gridCoverage';
@@ -99,6 +100,7 @@ import { EventMarks, EventMarksMenu } from './timeline/EventMarks';
 import { RangeLayer } from './timeline/RangeLayer';
 import type { ClipRange, RangeMove } from './timeline/rangeSelect';
 import { useEventMarks, useMarkFilter, type EventMarks as MarkSet } from './timeline/useEventMarks';
+import { DetectionList } from './timeline/DetectionList';
 import { EventStrip, STRIP_THUMB_PX } from './timeline/EventStrip';
 import pictureStyles from './timeline/eventPictures.module.css';
 import { usePreRoll } from './timeline/usePreRoll';
@@ -1187,7 +1189,41 @@ export function TimeScroller({
   // The strip of event pictures beside (or under) the scale, remembered per browser.
   const [stripChosen, setStripChosen] = useState(() => readStripOpen(picturesByDefault));
   // On a phone held upright the pictures are the point of the scale: always open there.
-  const stripOpen = marksOn && (stripChosen || phone);
+  // One camera's standing scale on a wider screen always has them too, beside it (
+  // his reference); elsewhere they stay a choice.
+  const picturesAlways = phone || (singleMarks && !horizontal);
+  const stripOpen = marksOn && (stripChosen || picturesAlways);
+  // One camera's standing panel has two tabs: the scale, and its detections of
+  // the day shown as a list. The list's events are asked for only while it is open.
+  const tabsOn = singleMarks && !phone && !horizontal;
+  const tabsId = useId();
+  const [tab, setTab] = useState<'timeline' | 'detections'>('timeline');
+  const listing = tabsOn && tab === 'detections';
+  const shownDay = clock.dayOfDateValue(clock.dateValue(at));
+  const dayFrom = shownDay?.fromMs ?? at;
+  const dayEvents = useEventMarks(
+    deviceId,
+    listing,
+    dayFrom,
+    Math.max(dayFrom + 1, Math.min(shownDay?.toMs ?? at, now)),
+  );
+  // The answer covers a margin either side of the day: the list keeps to the day itself, and to
+  // the kinds the timeline's event filter shows.
+  const dayTo = shownDay?.toMs ?? at;
+  const showsKind = markFilter.shows;
+  const dayList = useMemo(
+    () =>
+      dayEvents.events.filter((event) => {
+        const start = Date.parse(event.start);
+        return start >= dayFrom && start < dayTo && showsKind(event);
+      }),
+    [dayEvents.events, dayFrom, dayTo, showsKind],
+  );
+  // Waiting while the answer held does not cover the day shown yet (another day was just chosen).
+  const dayLoading =
+    dayEvents.loaded === null ||
+    dayEvents.loaded.fromMs > dayFrom ||
+    dayEvents.loaded.toMs < Math.min(dayTo, now);
   // On a phone the pictures are bigger than the desktop's but no wider than `--size-phone-picture`, so that three or four show at
   // once on the short scale, as in his reference; never wider than the strip but its gutter, nor
   // smaller than the usual size. The overlap merge uses that size.
@@ -2020,7 +2056,7 @@ export function TimeScroller({
           zoomTo(1);
         }}
       >
-        <Icon icon={Minus} size="sm" />
+        <Icon icon={ZoomOut} size="sm" />
       </button>
       <ZoomSlider level={level} onLevel={zoomToLevel} onStep={zoomTo} />
       <button
@@ -2033,7 +2069,7 @@ export function TimeScroller({
           zoomTo(-1);
         }}
       >
-        <Icon icon={Plus} size="sm" />
+        <Icon icon={ZoomIn} size="sm" />
       </button>
     </div>
   );
@@ -2139,6 +2175,7 @@ export function TimeScroller({
       data-horizontal={horizontal ? '' : undefined}
       data-strip={stripOpen ? '' : undefined}
       data-phone={phone ? '' : undefined}
+      data-tabs={tabsOn ? '' : undefined}
       style={{ '--strip-thumb-width': `${String(thumbPx)}px` } as CSSProperties}
       onPointerDownCapture={touch}
       onKeyDownCapture={touch}
@@ -2149,14 +2186,12 @@ export function TimeScroller({
       {!phone && (
         <>
           <div className={styles.scrollerHead}>
-            <p className={styles.scrollerDate}>
-              {formatDateWords(at, { timeZone: clock.timeZone })}
-            </p>
+            {/* The day shown is the button that opens the calendar. */}
             <button
               ref={dayButton}
               type="button"
-              className={styles.scrollerZoomButton}
-              aria-label="Choose a day"
+              className={styles.scrollerDay}
+              aria-label={`${formatDateWords(at, { timeZone: clock.timeZone })}. Choose a day`}
               title="Choose a day"
               aria-haspopup="dialog"
               aria-expanded={choosing}
@@ -2164,11 +2199,37 @@ export function TimeScroller({
                 setChoosing(true);
               }}
             >
-              <Icon icon={CalendarDays} size="sm" />
+              <span className={styles.scrollerDate}>
+                {formatDateWords(at, { timeZone: clock.timeZone })}
+              </span>
+              <Icon icon={ChevronDown} size="sm" />
             </button>
             {datePicker}
           </div>
           {zoomGroup}
+          {tabsOn && (
+            <Tabs
+              label="Time panel"
+              tabs={[
+                { value: 'timeline', label: 'Timeline' },
+                { value: 'detections', label: 'Detections' },
+              ]}
+              value={tab}
+              onChange={setTab}
+              idBase={tabsId}
+              className={styles.scrollerTabs}
+            />
+          )}
+        </>
+      )}
+      <div
+        className={tabsOn ? styles.scrollerTimeline : styles.scrollerContents}
+        role={tabsOn ? 'tabpanel' : undefined}
+        id={tabsOn ? panelId(tabsId, 'timeline') : undefined}
+        aria-labelledby={tabsOn ? tabId(tabsId, 'timeline') : undefined}
+        hidden={listing}
+      >
+        {!phone && (
           <div className={styles.scrollerJumps} data-marks={marksOn ? '' : undefined}>
             {/*
              * The LIVE pill, in the same place in both modes: pressed while live, and in Playback
@@ -2186,7 +2247,8 @@ export function TimeScroller({
               LIVE
             </button>
             {filterMenu}
-            {marksOn && (
+            {/* One camera's standing scale always has its pictures: no toggle there. */}
+            {marksOn && !picturesAlways && (
               <button
                 type="button"
                 className={pictureStyles.pictureToggle}
@@ -2214,241 +2276,257 @@ export function TimeScroller({
               </button>
             )}
           </div>
-        </>
-      )}
-      <div className={styles.scrollerTrackRow} data-strip={stripOpen ? '' : undefined}>
-        {/* The bands' gray, first in the row: the scale, its marks and the pictures lie over it. */}
-        <div className={offlineStyles.offlineBandLayer} aria-hidden="true">
-          <OfflineBandFills layout={bandLayout} inset={inset} horizontal={horizontal} />
-        </div>
-        <ScaleHost
-          on={marksOn}
-          hostRef={host}
-          handlers={pointerHandlers}
-          suppressClickRef={suppressClick}
-          layer={
-            <EventMarks
+        )}
+        <div className={styles.scrollerTrackRow} data-strip={stripOpen ? '' : undefined}>
+          {/* The bands' gray, first in the row: the scale, its marks and the pictures lie over it. */}
+          <div className={offlineStyles.offlineBandLayer} aria-hidden="true">
+            <OfflineBandFills layout={bandLayout} inset={inset} horizontal={horizontal} />
+          </div>
+          <ScaleHost
+            on={marksOn}
+            hostRef={host}
+            handlers={pointerHandlers}
+            suppressClickRef={suppressClick}
+            layer={
+              <EventMarks
+                events={shownEvents}
+                waiting={skeletonBars(marksWaiting, view, height)}
+                view={view}
+                height={height}
+                inset={inset}
+                horizontal={horizontal}
+                now={now}
+                clock={clock}
+                cameraName={naming}
+                closeKey={`${String(zoom)}|${top === null ? 'live' : String(Math.round(top))}`}
+                onPlay={playEvent}
+                leadInMs={leadInMs}
+                scale={scale}
+              />
+            }
+            over={
+              <>
+                {widestLabel !== null && (
+                  <span className={styles.scrollerLabelSizer} aria-hidden="true">
+                    {widestLabel}
+                  </span>
+                )}
+                {gap !== null && onScale && (
+                  <GapChip
+                    words={gap.words}
+                    name={gap.name}
+                    title={`${gap.name} (${clock.full(gap.to)})`}
+                    along={playheadY + inset}
+                    length={height + 2 * inset}
+                    horizontal={horizontal}
+                    marks={marksOn}
+                    onClick={() => {
+                      (onJump ?? onPlayAt)?.(gap.to);
+                    }}
+                  />
+                )}
+                {away !== null && drag === null && !rangeOn && (
+                  <PlayheadPill side={away} time={clock.clock(at)} onGo={goToPlayhead} />
+                )}
+                {range !== null && (
+                  <RangeLayer
+                    range={range.value}
+                    onChange={range.onChange}
+                    view={view}
+                    height={height}
+                    inset={inset}
+                    horizontal={horizontal}
+                    bounds={bounds}
+                    clock={clock}
+                    footage={footageSpans}
+                    known={known}
+                    marks={marksOn}
+                    onScroll={(next) => {
+                      stopMotion();
+                      setTop(next);
+                      setWheeledAt(now);
+                    }}
+                    onPreview={onPreview}
+                    onPreviewCancel={onPreviewCancel}
+                    onPick={pick}
+                  />
+                )}
+              </>
+            }
+          >
+            {/* The bands' words: over the marks and the pictures, under the playhead (z-index 2, later). */}
+            <OfflineBandLabels
+              layout={bandLayout}
+              height={height}
+              inset={inset}
+              horizontal={horizontal}
+              side={bandSide}
+              chip={bandChip}
+              timeLabels={labelYs}
+            />
+            <div
+              ref={scale}
+              className={styles.scrollerScale}
+              role="slider"
+              tabIndex={0}
+              aria-label="Time on the scale"
+              aria-orientation={horizontal ? 'horizontal' : 'vertical'}
+              aria-valuemin={Math.round(view.topMs - span)}
+              aria-valuemax={Math.round(now)}
+              aria-valuenow={Math.round(at)}
+              aria-valuetext={valueText}
+              data-live={live ? '' : undefined}
+              data-playback={playing ? '' : undefined}
+              // The window as it is drawn (its top, and how much time it shows), for a test to read.
+              data-top={Math.round(view.topMs)}
+              data-span={span}
+              onKeyDown={onKeyDown}
+              {...(marksOn ? {} : pointerHandlers)}
+              data-panning={panning ? '' : undefined}
+            >
+              {minors.map((tick) => (
+                <span
+                  key={tick.timeMs}
+                  className={styles.scrollerTick}
+                  data-testid="minor-tick"
+                  style={place(tick.y)}
+                  aria-hidden="true"
+                />
+              ))}
+              {labels.map((label) => (
+                <span
+                  key={label.timeMs}
+                  className={styles.scrollerLabel}
+                  data-day={label.day ? '' : undefined}
+                  data-under={pillCovers(label.y) ? '' : undefined}
+                  style={place(label.y)}
+                  aria-hidden="true"
+                >
+                  {label.text}
+                </span>
+              ))}
+              {skeleton.map((bone, index) => (
+                <span
+                  key={`skeleton-${String(index)}`}
+                  className={styles.scrollerSkeleton}
+                  data-testid="skeleton"
+                  aria-hidden="true"
+                  style={{
+                    ...place(bone.top),
+                    ...(horizontal ? { width: bone.height } : { height: bone.height }),
+                  }}
+                />
+              ))}
+              {bars.map((bar, index) => (
+                <span
+                  // The bars of a shade never overlap, and a bar is a place: its order is its key.
+                  key={index}
+                  className={styles.scrollerTrackBar}
+                  data-testid="track"
+                  data-shade={bar.shade}
+                  data-hover={hovered === bar ? '' : undefined}
+                  style={{
+                    ...place(bar.top),
+                    ...(horizontal ? { width: bar.height } : { height: bar.height }),
+                  }}
+                />
+              ))}
+              {ticks.map((tick) => (
+                <span
+                  key={tick.fromMs}
+                  className={styles.scrollerLost}
+                  data-testid="lost"
+                  data-reason={tick.title}
+                  style={place(tick.top)}
+                />
+              ))}
+              {/* Phase 2: the dots of events, and thumbnails at close zoom, go in this lane. */}
+              <span
+                className={styles.scrollerEvents}
+                data-testid="events-lane"
+                data-events={events?.length ?? 0}
+                aria-hidden="true"
+              />
+              {hover !== null && hoverMs !== null && shown && side !== 'hidden' && (
+                <span
+                  className={styles.scrollerHover}
+                  data-testid="hover-line"
+                  style={place(hover.y)}
+                >
+                  <span
+                    className={styles.scrollerHoverPill}
+                    data-testid="hover-pill"
+                    data-side={side}
+                  >
+                    <span className={styles.scrollerHoverTime}>{clock.clock(hoverMs)}</span>
+                  </span>
+                </span>
+              )}
+              {panning && (
+                <span
+                  className={styles.scrollerPanTip}
+                  data-testid="pan-tip"
+                  style={place(height / 2)}
+                  aria-hidden="true"
+                >
+                  {clock.clock(timeAt(height / 2, view, height))}
+                </span>
+              )}
+              {onScale && (
+                <span
+                  className={styles.scrollerPlayhead}
+                  data-testid="playhead"
+                  style={place(playheadY)}
+                  aria-hidden="true"
+                >
+                  {/* While a range is selected its grips have the times: the playhead is its line. */}
+                  {!rangeOn && (
+                    <span className={styles.scrollerPlayheadPill}>{clock.clock(at)}</span>
+                  )}
+                </span>
+              )}
+            </div>
+          </ScaleHost>
+          {/* After the scale, so the pictures come after it on Tab as they do on screen. */}
+          {stripOpen && (
+            <EventStrip
               events={shownEvents}
-              waiting={skeletonBars(marksWaiting, view, height)}
               view={view}
               height={height}
               inset={inset}
               horizontal={horizontal}
-              now={now}
-              clock={clock}
               cameraName={naming}
-              closeKey={`${String(zoom)}|${top === null ? 'live' : String(Math.round(top))}`}
-              onPlay={playEvent}
+              clock={clock}
               leadInMs={leadInMs}
-              scale={scale}
+              onPlay={playEvent}
+              stripRef={strip}
+              thumbPx={thumbPx}
+              gestures={pointerHandlers}
+              onClickCapture={(event) => {
+                // A drag that began on a picture is a pan: the click that ends it plays nothing.
+                if (!suppressClick.current || event.detail === 0 || !fromPage(event)) return;
+                suppressClick.current = false;
+                event.stopPropagation();
+                event.preventDefault();
+              }}
             />
-          }
-          over={
-            <>
-              {widestLabel !== null && (
-                <span className={styles.scrollerLabelSizer} aria-hidden="true">
-                  {widestLabel}
-                </span>
-              )}
-              {gap !== null && onScale && (
-                <GapChip
-                  words={gap.words}
-                  name={gap.name}
-                  title={`${gap.name} (${clock.full(gap.to)})`}
-                  along={playheadY + inset}
-                  length={height + 2 * inset}
-                  horizontal={horizontal}
-                  marks={marksOn}
-                  onClick={() => {
-                    (onJump ?? onPlayAt)?.(gap.to);
-                  }}
-                />
-              )}
-              {away !== null && drag === null && !rangeOn && (
-                <PlayheadPill side={away} time={clock.clock(at)} onGo={goToPlayhead} />
-              )}
-              {range !== null && (
-                <RangeLayer
-                  range={range.value}
-                  onChange={range.onChange}
-                  view={view}
-                  height={height}
-                  inset={inset}
-                  horizontal={horizontal}
-                  bounds={bounds}
-                  clock={clock}
-                  footage={footageSpans}
-                  known={known}
-                  marks={marksOn}
-                  onScroll={(next) => {
-                    stopMotion();
-                    setTop(next);
-                    setWheeledAt(now);
-                  }}
-                  onPreview={onPreview}
-                  onPreviewCancel={onPreviewCancel}
-                  onPick={pick}
-                />
-              )}
-            </>
-          }
-        >
-          {/* The bands' words: over the marks and the pictures, under the playhead (z-index 2, later). */}
-          <OfflineBandLabels
-            layout={bandLayout}
-            height={height}
-            inset={inset}
-            horizontal={horizontal}
-            side={bandSide}
-            chip={bandChip}
-            timeLabels={labelYs}
-          />
-          <div
-            ref={scale}
-            className={styles.scrollerScale}
-            role="slider"
-            tabIndex={0}
-            aria-label="Time on the scale"
-            aria-orientation={horizontal ? 'horizontal' : 'vertical'}
-            aria-valuemin={Math.round(view.topMs - span)}
-            aria-valuemax={Math.round(now)}
-            aria-valuenow={Math.round(at)}
-            aria-valuetext={valueText}
-            data-live={live ? '' : undefined}
-            data-playback={playing ? '' : undefined}
-            // The window as it is drawn (its top, and how much time it shows), for a test to read.
-            data-top={Math.round(view.topMs)}
-            data-span={span}
-            onKeyDown={onKeyDown}
-            {...(marksOn ? {} : pointerHandlers)}
-            data-panning={panning ? '' : undefined}
-          >
-            {minors.map((tick) => (
-              <span
-                key={tick.timeMs}
-                className={styles.scrollerTick}
-                data-testid="minor-tick"
-                style={place(tick.y)}
-                aria-hidden="true"
-              />
-            ))}
-            {labels.map((label) => (
-              <span
-                key={label.timeMs}
-                className={styles.scrollerLabel}
-                data-day={label.day ? '' : undefined}
-                data-under={pillCovers(label.y) ? '' : undefined}
-                style={place(label.y)}
-                aria-hidden="true"
-              >
-                {label.text}
-              </span>
-            ))}
-            {skeleton.map((bone, index) => (
-              <span
-                key={`skeleton-${String(index)}`}
-                className={styles.scrollerSkeleton}
-                data-testid="skeleton"
-                aria-hidden="true"
-                style={{
-                  ...place(bone.top),
-                  ...(horizontal ? { width: bone.height } : { height: bone.height }),
-                }}
-              />
-            ))}
-            {bars.map((bar, index) => (
-              <span
-                // The bars of a shade never overlap, and a bar is a place: its order is its key.
-                key={index}
-                className={styles.scrollerTrackBar}
-                data-testid="track"
-                data-shade={bar.shade}
-                data-hover={hovered === bar ? '' : undefined}
-                style={{
-                  ...place(bar.top),
-                  ...(horizontal ? { width: bar.height } : { height: bar.height }),
-                }}
-              />
-            ))}
-            {ticks.map((tick) => (
-              <span
-                key={tick.fromMs}
-                className={styles.scrollerLost}
-                data-testid="lost"
-                data-reason={tick.title}
-                style={place(tick.top)}
-              />
-            ))}
-            {/* Phase 2: the dots of events, and thumbnails at close zoom, go in this lane. */}
-            <span
-              className={styles.scrollerEvents}
-              data-testid="events-lane"
-              data-events={events?.length ?? 0}
-              aria-hidden="true"
-            />
-            {hover !== null && hoverMs !== null && shown && side !== 'hidden' && (
-              <span
-                className={styles.scrollerHover}
-                data-testid="hover-line"
-                style={place(hover.y)}
-              >
-                <span
-                  className={styles.scrollerHoverPill}
-                  data-testid="hover-pill"
-                  data-side={side}
-                >
-                  <span className={styles.scrollerHoverTime}>{clock.clock(hoverMs)}</span>
-                </span>
-              </span>
-            )}
-            {panning && (
-              <span
-                className={styles.scrollerPanTip}
-                data-testid="pan-tip"
-                style={place(height / 2)}
-                aria-hidden="true"
-              >
-                {clock.clock(timeAt(height / 2, view, height))}
-              </span>
-            )}
-            {onScale && (
-              <span
-                className={styles.scrollerPlayhead}
-                data-testid="playhead"
-                style={place(playheadY)}
-                aria-hidden="true"
-              >
-                {/* While a range is selected its grips have the times: the playhead is its line. */}
-                {!rangeOn && <span className={styles.scrollerPlayheadPill}>{clock.clock(at)}</span>}
-              </span>
-            )}
-          </div>
-        </ScaleHost>
-        {/* After the scale, so the pictures come after it on Tab as they do on screen. */}
-        {stripOpen && (
-          <EventStrip
-            events={shownEvents}
-            view={view}
-            height={height}
-            inset={inset}
-            horizontal={horizontal}
-            cameraName={naming}
+          )}
+        </div>
+      </div>
+      {listing && (
+        <TabPanel idBase={tabsId} value="detections" className={styles.scrollerDetections}>
+          <DetectionList
+            events={dayList}
+            cameraName={cameraName ?? deviceId}
             clock={clock}
             leadInMs={leadInMs}
             onPlay={playEvent}
-            stripRef={strip}
-            thumbPx={thumbPx}
-            gestures={pointerHandlers}
-            onClickCapture={(event) => {
-              // A drag that began on a picture is a pan: the click that ends it plays nothing.
-              if (!suppressClick.current || event.detail === 0 || !fromPage(event)) return;
-              suppressClick.current = false;
-              event.stopPropagation();
-              event.preventDefault();
-            }}
+            loading={dayLoading}
+            failed={dayEvents.failed && !dayLoading}
+            tooMany={dayEvents.tooMany}
           />
-        )}
-      </div>
+        </TabPanel>
+      )}
       {phoneFoot}
       {marksOn && marksFailed && (
         <p className={styles.scrollerNote} role="status" data-testid="marks-note">

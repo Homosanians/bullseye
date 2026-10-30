@@ -4,7 +4,7 @@
  */
 .menu {
   position: absolute;
-  z-index: 60;
+  z-index: var(--z-menu);
   box-sizing: border-box;
   min-width: 100%;
   max-width: min(20rem, calc(100vw - 2 * var(--space-2)));

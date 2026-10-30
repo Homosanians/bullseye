@@ -52,7 +52,7 @@
   position: fixed;
   right: var(--space-4);
   bottom: calc(var(--space-4) + var(--shell-bottom));
-  z-index: 50;
+  z-index: var(--z-toast);
 }
 
 /* ---------- Adoption modal ---------- */
@@ -429,7 +429,7 @@
   position: absolute;
   top: calc(100% + var(--space-1));
   right: 0;
-  z-index: 40;
+  z-index: var(--z-popup);
   min-width: 160px;
   width: max-content;
   max-width: min(360px, 90vw);
@@ -945,8 +945,8 @@
   border: var(--space-0-5) solid var(--color-border);
   border-top-color: var(--color-text-accent);
   border-radius: var(--radius-round);
-  /* One turn in 0.8 s reads as "working"; slower for people who ask for less motion (below). */
-  animation: spin 0.8s linear infinite;
+  /* One turn in --motion-spin reads as "working"; slower for people who ask for less motion (below). */
+  animation: spin var(--motion-spin) linear infinite;
 }
 
 @keyframes spin {
@@ -957,7 +957,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .spinner {
-    animation-duration: 3s;
+    animation-duration: calc(var(--motion-spin) * 4);
   }
 }
 
@@ -1396,7 +1396,7 @@
   color: var(--color-text-on-inverse);
   opacity: 0;
   pointer-events: auto;
-  transition: opacity 120ms ease;
+  transition: opacity var(--motion-base) var(--ease-standard);
 }
 
 /* The time scroller and the gap after it lie between the column and the grid: the edge is theirs. */
@@ -1528,13 +1528,6 @@ a.cardStorage:hover {
 }
 
 /* A line under a list of counts that overlap: says which count is also in the others. */
-.cardNote {
-  margin: var(--space-row) 0 0;
-  color: var(--color-text-tertiary-small);
-  font-size: var(--font-size-sm);
-  line-height: var(--line-height-sm);
-}
-
 .cardStates {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -1563,9 +1556,9 @@ a.cardStorage:hover {
 
 .cardStateCount {
   color: var(--color-text-primary);
-  font-size: var(--font-size-lg);
+  font-size: var(--font-size-readout);
   font-weight: var(--font-weight-bold);
-  line-height: var(--line-height-lg);
+  line-height: var(--line-height-readout);
   font-variant-numeric: tabular-nums;
 }
 
@@ -2063,7 +2056,7 @@ a.cardStorage:hover {
 }
 
 .zoomBadgeReset:hover {
-  background: rgb(255 255 255 / 15%);
+  background: var(--color-overlay-hover);
 }
 
 .zoomBadgeReset:focus-visible {
@@ -2098,7 +2091,7 @@ a.cardStorage:hover {
 .zoomViewport {
   position: absolute;
   border: 2px solid var(--color-accent);
-  background: rgb(255 255 255 / 15%);
+  background: var(--color-overlay-hover);
   cursor: grab;
   pointer-events: none;
 }
@@ -2245,8 +2238,90 @@ a.cardStorage:hover {
 
 .scrollerDate {
   color: var(--color-text-primary);
-  font-weight: var(--font-weight-bold);
+  font-weight: var(--font-weight-regular);
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/*
+ * The day shown, as the button that opens the calendar:
+ * the date in the regular weight and a small chevron after it.
+ */
+.scrollerDay {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  height: var(--size-chip);
+  padding: 0 var(--space-1);
+  margin-left: calc(-1 * var(--space-1));
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-primary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.scrollerDay:hover {
+  background: var(--color-surface-hover);
+}
+
+.scrollerDay > svg {
+  flex: none;
+  color: var(--color-text-secondary);
+}
+
+/* Timeline and Detections, under the zoom: the capsule tabs at the panel's full width (two classes, to beat the track's own width). */
+.scrollerTabs.scrollerTabs {
+  display: flex;
+  width: 100%;
+}
+
+.scrollerTabs.scrollerTabs > [role='tab'] {
+  flex: 1;
+}
+
+/* The Timeline tab: the LIVE row and the scale, which take the rest of the height. */
+.scrollerTimeline {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: 0;
+}
+
+.scrollerTimeline[hidden] {
+  display: none;
+}
+
+/* Without tabs the scale's row and the LIVE row are the panel's own children. */
+.scrollerContents {
+  display: contents;
+}
+
+.scrollerDetections {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/*
+ * One camera's standing panel on a wider screen, with its tabs: room above the date, and the zoom a thin track between the two magnifiers, with no
+ * span written after it (it is read out).
+ */
+.scroller[data-tabs] {
+  padding-top: calc(var(--space-3) - var(--border-width));
+}
+
+.scroller[data-tabs] .scrollerZoomLabel {
+  display: none;
+}
+
+.scroller[data-tabs] .scrollerZoomTrack {
+  height: calc(var(--size-slider-track) / 2);
 }
 
 /* Coverage that could not be loaded: told in words, never an empty track left to be read as no footage. */
@@ -2619,7 +2694,7 @@ a.cardStorage:hover {
 
 /* Real footage fades in where the skeleton was; there is no motion for anyone who asked for none. */
 .scrollerTrackBar {
-  animation: scroller-fade-in 150ms ease-out;
+  animation: scroller-fade-in var(--motion-base) var(--ease-out);
 }
 
 @keyframes scroller-fade-in {
@@ -2642,7 +2717,7 @@ a.cardStorage:hover {
   border-radius: var(--radius-round);
   background: var(--color-border-control);
   pointer-events: none;
-  animation: scroller-breathe 1.2s ease-in-out infinite;
+  animation: scroller-breathe var(--motion-skeleton) ease-in-out infinite;
 }
 
 @keyframes scroller-breathe {
@@ -3940,7 +4015,7 @@ a.cardStorage:hover {
 
   .liveStagedPage .stageBar,
   .liveStagedPage .scroller {
-    transition: opacity 160ms ease;
+    transition: opacity var(--motion-base) var(--ease-standard);
   }
 
   .liveStagedPage[data-idle] .stageBar,
@@ -4241,7 +4316,7 @@ a.cardStorage:hover {
  * reader. It is laid over the picture, so showing or hiding it never moves the picture.
  */
 .tileCaption {
-  transition: opacity 150ms ease;
+  transition: opacity var(--motion-base) var(--ease-standard);
 }
 
 .tileCaption:not([data-visible]) {
@@ -4447,7 +4522,7 @@ a.cardStorage:hover {
 
 .wallExit {
   position: fixed;
-  z-index: 20;
+  z-index: var(--z-sticky);
   top: var(--space-3);
   right: var(--space-3);
   display: inline-flex;
@@ -4459,9 +4534,9 @@ a.cardStorage:hover {
   border: 0;
   border-radius: var(--radius-control);
   background: var(--color-thumb-overlay);
-  color: #fff;
+  color: var(--color-text-on-overlay);
   cursor: pointer;
-  transition: opacity 150ms ease;
+  transition: opacity var(--motion-base) var(--ease-standard);
 }
 
 .livePage[data-wall-idle] .wallExit {
@@ -4986,7 +5061,7 @@ a.cardStorage:hover {
   padding: var(--space-0-5) var(--space-1);
   border-radius: var(--radius-control);
   background: var(--color-accent-subtle);
-  animation: logFresh 3s ease-out forwards;
+  animation: logFresh var(--motion-attention) ease-out forwards;
 }
 
 @keyframes logFresh {
@@ -5101,7 +5176,7 @@ a.cardStorage:hover {
  */
 .tileStaged[data-full] {
   position: fixed;
-  z-index: 1000;
+  z-index: var(--z-fullscreen);
   inset: 0;
   height: auto;
 }
@@ -5113,7 +5188,7 @@ a.cardStorage:hover {
 .tileStaged[data-full] .stageBar,
 .tileStaged[data-full] .stageCaption {
   background: color-mix(in srgb, var(--color-surface-inverse) 72%, transparent);
-  transition: opacity 160ms ease;
+  transition: opacity var(--motion-base) var(--ease-standard);
 }
 
 .livePage[data-idle] .tileStaged[data-full] .stageBar,
@@ -5156,4 +5231,11 @@ a.cardStorage:hover {
 .logSkeletonText {
   flex: 1;
   min-width: 0;
+}
+
+/* A card's title with its (i) after it. */
+.cardTitleLine {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
 }

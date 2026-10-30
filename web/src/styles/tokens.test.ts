@@ -90,10 +90,12 @@ function darkTokens(opening: string): (name: string) => string {
   };
 }
 
+// The light theme is the base block alone (its 'opening' is the base block itself).
 describe.each([
-  ['system', SYSTEM_DARK],
-  ['explicit', EXPLICIT_DARK],
-])('the %s dark theme contrast', (_which, opening) => {
+  ['light', ':root {'],
+  ['system dark', SYSTEM_DARK],
+  ['explicit dark', EXPLICIT_DARK],
+])('the %s theme contrast', (_which, opening) => {
   const token = darkTokens(opening);
 
   test('placeholder text passes 4.5 to 1 on page, bar, control and selected', () => {
