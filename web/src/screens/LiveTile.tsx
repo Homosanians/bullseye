@@ -633,10 +633,10 @@ export function LiveTile({
     [],
   );
   const readPicture = useContext(PictureFrameContext);
-  // The click-to-move calibration the camera's PTZ settings asked for. Once it has started, the address drops the ask, with no
+  // The click-to-move calibration the camera's PTZ settings asked for. Once its guide is open, the address drops the ask, with no
   // new history entry but with the hashchange that Live reads its path from (as going back to live does).
   const calibration = usePtzCalibration(deviceId, staged && !recording, stage?.calibrate === true, {
-    onStarted: () => {
+    onOpened: () => {
       window.location.replace(liveHref(deviceId));
     },
     onFinished: ptz.reload,
