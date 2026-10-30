@@ -12,6 +12,7 @@ public static class NotificationTriggers
     public const string CameraOffline = "camera_offline";
     public const string CameraOnline = "camera_online";
     public const string RecorderUnreachable = "recorder_unreachable";
+    public const string BullseyeOffline = "bullseye_offline";
     public const string StorageProblem = "storage_problem";
 
     public const string SystemGroup = "system";
@@ -45,6 +46,7 @@ public static class NotificationTriggers
         CameraOffline,
         CameraOnline,
         RecorderUnreachable,
+        BullseyeOffline,
         StorageProblem,
         .. ProfileTKinds.Select(kind => Join(CameraEventSources.ProfileT, kind)),
         .. ProfileMKinds.Select(kind => Join(CameraEventSources.ProfileM, kind)),
@@ -103,6 +105,7 @@ public static class NotificationRules
         new(NotificationTriggers.CameraOffline, Push: true, Email: isAdmin),
         new(NotificationTriggers.CameraOnline, Push: isAdmin, Email: false),
         new(NotificationTriggers.RecorderUnreachable, Push: isAdmin, Email: isAdmin),
+        new(NotificationTriggers.BullseyeOffline, Push: isAdmin, Email: isAdmin),
         new(NotificationTriggers.StorageProblem, Push: isAdmin, Email: isAdmin),
         .. NotificationTriggers.All.Where(NotificationTriggers.IsCameraEvent).Select(trigger => new RuleSetting(trigger, Push: CameraEventPushByDefault(trigger), Email: false)),
     ];
@@ -114,7 +117,7 @@ public static class NotificationRules
 
     /// <summary>
     /// <c>camera_offline</c> Started gives <c>camera_offline</c>; <c>camera_offline</c> Ended gives <c>camera_online</c>;
-    /// <c>recorder_unreachable</c> and <c>storage_problem</c> Started give their own name; anything else (an update, another source,
+    /// <c>recorder_unreachable</c> and <c>storage_problem</c> Started give their own name; <c>bullseye_offline</c> Ended gives its own unless the outage is quiet; anything else (an update, another source,
     /// an event about a camera that names none) gives null.
     /// </summary>
     public static string? TriggerOf(EventChange change)
@@ -138,6 +141,7 @@ public static class NotificationRules
             (SystemEventKinds.CameraOffline, EventPhase.Ended) when e.CameraId is not null => NotificationTriggers.CameraOnline,
             (SystemEventKinds.RecorderUnreachable, EventPhase.Started) => NotificationTriggers.RecorderUnreachable,
             (SystemEventKinds.StorageProblem, EventPhase.Started) => NotificationTriggers.StorageProblem,
+            (SystemEventKinds.BullseyeOffline, EventPhase.Ended) when e.Data.GetValueOrDefault(OutageData.Quiet) != "true" => NotificationTriggers.BullseyeOffline,
             _ => null,
         };
     }
@@ -149,7 +153,7 @@ public static class NotificationRules
     public static bool IsListedFor(bool isAdmin, string trigger)
     {
         ArgumentNullException.ThrowIfNull(trigger);
-        return NotificationTriggers.IsAboutACamera(trigger) || trigger == NotificationTriggers.RecorderUnreachable || isAdmin;
+        return NotificationTriggers.IsAboutACamera(trigger) || trigger is NotificationTriggers.RecorderUnreachable or NotificationTriggers.BullseyeOffline || isAdmin;
     }
 
     /// <summary>
@@ -168,7 +172,7 @@ public static class NotificationRules
 
         return trigger switch
         {
-            NotificationTriggers.RecorderUnreachable => true,
+            NotificationTriggers.RecorderUnreachable or NotificationTriggers.BullseyeOffline => true,
             NotificationTriggers.StorageProblem => user.Role == Role.Admin,
             _ => false,
         };

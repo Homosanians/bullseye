@@ -57,6 +57,7 @@ public sealed class OutageRecorderTests
         Assert.Equal(EventSeverity.Info, e.Severity);
         Assert.Equal(OutageData.Updated, e.Data[OutageData.Reason]);
         Assert.Equal($"Bullseye was down from {rig.Clock(down)} to {rig.Clock(Start)}: updated to 1.0.0+bbb.", e.Message);
+        Assert.Equal("1.0.0+bbb", e.Data[OutageData.ToVersion]);
     }
 
     [Fact]

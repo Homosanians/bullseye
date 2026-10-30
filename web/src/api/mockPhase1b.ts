@@ -255,6 +255,7 @@ const DEFAULT_ON: Readonly<Record<string, { push: boolean; email: boolean }>> = 
   camera_offline: { push: true, email: true },
   camera_online: { push: true, email: false },
   recorder_unreachable: { push: true, email: true },
+  bullseye_offline: { push: true, email: true },
   storage_problem: { push: true, email: true },
   'onvif_profile_t.tamper': { push: true, email: false },
   'onvif_profile_m.person': { push: true, email: false },
@@ -275,7 +276,8 @@ function groupOf(trigger: NotificationTrigger): NotificationRule['group'] {
 /** D7 and D26: admins get the system rows; everyone else gets `camera_offline` by push, plus the camera-event rows. */
 function defaultChoice(trigger: NotificationTrigger, isAdmin: boolean) {
   const on = DEFAULT_ON[trigger] ?? { push: false, email: false };
-  if (!isAdmin && trigger === 'recorder_unreachable') return { push: false, email: false };
+  if (!isAdmin && (trigger === 'recorder_unreachable' || trigger === 'bullseye_offline'))
+    return { push: false, email: false };
   if (isAdmin || groupOf(trigger) !== 'cameras') return { ...on };
   return { push: trigger === 'camera_offline', email: false };
 }

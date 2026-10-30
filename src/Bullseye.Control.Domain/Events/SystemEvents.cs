@@ -36,6 +36,9 @@ public static class OutageData
     /// <summary>"true" once the outage has settled and its <see cref="EventPhase.Ended"/> change was published.</summary>
     public const string Notified = "notified";
 
+    /// <summary>The version an <c>updated</c> outage ended on.</summary>
+    public const string ToVersion = "to_version";
+
     public const string Stopped = "stopped";
     public const string Updated = "updated";
     public const string LostPower = "lost_power";

@@ -123,12 +123,18 @@ public sealed class OutageRecorder
 
         (string reason, EventSeverity severity, string why) = Describe(outage);
         bool quiet = QuietenUnreachable(start, end);
+        string? toVersion = reason == OutageData.Updated && outage.ToVersion.Length > 0 ? outage.ToVersion : null;
         if (last is { EndUtc: { } lastEnd } && lastEnd >= start - SystemEventWatch.RecorderGrace && !last.Data.ContainsKey(OutageData.Notified))
         {
-            return Merge(_unsettled.GetValueOrDefault(last.Id) ?? last, end, reason, severity, why, quiet);
+            return Merge(_unsettled.GetValueOrDefault(last.Id) ?? last, end, reason, severity, why, quiet, toVersion);
         }
 
         var data = new Dictionary<string, string>(StringComparer.Ordinal) { [OpenEvents.KeyName] = outage.Id, [OutageData.Reason] = reason };
+        if (toVersion is not null)
+        {
+            data[OutageData.ToVersion] = toVersion;
+        }
+
         if (quiet)
         {
             data[OutageData.Quiet] = "true";
@@ -148,7 +154,7 @@ public sealed class OutageRecorder
     }
 
     /// <summary>Folds an outage into the one before it. An outage folded already (reported again) changes nothing.</summary>
-    private bool Merge(BoxEvent last, DateTimeOffset end, string reason, EventSeverity severity, string why, bool quiet)
+    private bool Merge(BoxEvent last, DateTimeOffset end, string reason, EventSeverity severity, string why, bool quiet, string? toVersion)
     {
         DateTimeOffset lastEnd = last.EndUtc ?? end;
         bool worse = severity > last.Severity;
@@ -165,7 +171,26 @@ public sealed class OutageRecorder
         EventSeverity keptSeverity = takeThis ? severity : last.Severity;
         DateTimeOffset newEnd = later ? end : lastEnd;
         string keptWhy = takeThis ? why : WhyOf(last.Message);
-        BoxEvent basis = quieter ? last with { Data = new Dictionary<string, string>(last.Data) { [OutageData.Quiet] = "true" } } : last;
+        var basisData = new Dictionary<string, string>(last.Data);
+        if (quieter)
+        {
+            basisData[OutageData.Quiet] = "true";
+        }
+
+        if (takeThis)
+        {
+            // The version belongs to the reason that wins.
+            if (toVersion is not null)
+            {
+                basisData[OutageData.ToVersion] = toVersion;
+            }
+            else
+            {
+                basisData.Remove(OutageData.ToVersion);
+            }
+        }
+
+        BoxEvent basis = last with { Data = basisData };
         BoxEvent extended = _events.Extend(basis, newEnd, keptSeverity, Message(last.StartUtc, newEnd, keptWhy, _time.LocalTimeZone), keptReason);
         _unsettled[extended.Id] = extended;
         return true;

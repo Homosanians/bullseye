@@ -1267,6 +1267,7 @@ export const EVENT_SOURCES = ['system', 'onvif_profile_t', 'onvif_profile_m'] as
 export const SYSTEM_EVENT_KINDS = [
   'camera_offline',
   'recorder_unreachable',
+  'bullseye_offline',
   'storage_problem',
 ] as const;
 /** Kinds with a matrix row (D26); other kinds are free strings, `vendor.<topic>` included. */
@@ -1283,6 +1284,7 @@ export const SYSTEM_TRIGGERS = [
   'camera_offline',
   'camera_online',
   'recorder_unreachable',
+  'bullseye_offline',
   'storage_problem',
 ] as const;
 /** A camera-event trigger is `<source>.<kind>` (D26). */
