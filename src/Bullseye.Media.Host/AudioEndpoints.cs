@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net.WebSockets;
+using Bullseye.Media.Audio;
 using Bullseye.Media.Delivery;
 using Bullseye.Media.Domain;
 using Bullseye.Media.Mp4;
@@ -18,7 +19,8 @@ namespace Bullseye.Media.Host;
 /// a plain request, a codec that is none of <c>pass</c>, <c>opus</c>, <c>flac</c> and <c>aac</c>, or a <c>from</c> that
 /// is not a time in Unix milliseconds.</item>
 /// <item>After it: 4004 when the stream does not run, has no audio now, or has no room; 4005
-/// (<see cref="AudioSession.CloseCannotPass"/>) for a transcode, which comes with Task 8, and for <c>pass</c> of a codec
+/// (<see cref="AudioSession.CloseCannotPass"/>) for a transcode that is not made (only G.711 and G.726 to <c>opus</c> are,
+/// through the stream's one shared transcode, <see cref="AudioTranscodes"/>), and for <c>pass</c> of a codec
 /// no browser plays (G.726).</item>
 /// </list>
 /// </summary>
@@ -72,16 +74,40 @@ public static class AudioEndpoints
         AudioFormat? format = pipeline?.AudioHub.Format;
         string? refusal = pipeline is null ? "no such stream runs" : format is null ? "the stream has no audio now" : null;
         int code = LiveSession.CloseNoStream;
-        if (format is not null && (codec != "pass" || !PassThroughAudioPipe.CanPass(format)))
+        AudioTranscodes? transcodes = services.GetService<AudioTranscodes>();
+        bool passed = codec == "pass" || (codec == AudioTranscodes.Opus && format?.Codec == AudioCodecs.Opus);
+        if (format is not null && passed && !PassThroughAudioPipe.CanPass(format))
         {
-            // Until Task 8 nothing is transcoded, and a codec no browser plays is not sent as it is.
-            refusal = codec != "pass" ? "no transcode is served yet" : "no browser plays the stream's codec as it is";
+            // A codec no browser plays (G.726) is not sent as it is.
+            refusal = "no browser plays the stream's codec as it is";
+            code = AudioSession.CloseCannotPass;
+        }
+        else if (format is not null && !passed && (transcodes is null || !AudioTranscodes.CanTranscode(format, codec)))
+        {
+            refusal = $"{format.Codec} audio is not transcoded to {codec}";
             code = AudioSession.CloseCannotPass;
         }
 
-        AudioSubscription? subscription = refusal is null ? pipeline!.AudioHub.Subscribe(from) : null;
+        // The camera's audio as it is, or the one transcode of this stream to the codec asked for, shared by its listeners.
+        IAudioPipeLease? lease = refusal is null && !passed ? transcodes!.Acquire(camera, role, pipeline!.AudioHub, format!, codec) : null;
+        AudioSubscription? subscription = null;
+        try
+        {
+            if (refusal is null)
+            {
+                subscription = passed ? pipeline!.AudioHub.Subscribe(from) : lease is null ? null : await lease.SubscribeAsync(from, context.RequestAborted).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The listener left while the transcode made the stream's backlog.
+            lease?.Dispose();
+            return;
+        }
+
         if (subscription is null)
         {
+            lease?.Dispose();
             refusal ??= "no audio to start from, or every place is taken";
             HostLog.AudioNotStarted(logger, camera, stream, refusal);
             metrics?.Ended("audio", code);
@@ -92,9 +118,11 @@ public static class AudioEndpoints
         using var stopping = CancellationTokenSource.CreateLinkedTokenSource(
             context.RequestAborted,
             services.GetService<IHostApplicationLifetime>()?.ApplicationStopping ?? CancellationToken.None);
+        using (lease)
         using (subscription)
         {
-            LiveSessionOutcome outcome = await AudioSession.RunAsync(socket, subscription, new PassThroughAudioPipe(subscription.Format), time, stopping.Token, MediaEndpoints.SendTimeout).ConfigureAwait(false);
+            IAudioPipe pipe = lease?.Pipe ?? new PassThroughAudioPipe(subscription.Format);
+            LiveSessionOutcome outcome = await AudioSession.RunAsync(socket, subscription, pipe, time, stopping.Token, MediaEndpoints.SendTimeout).ConfigureAwait(false);
             metrics?.Ended("audio", outcome.CloseCode);
             if (outcome.Fault is { } fault)
             {
@@ -117,7 +145,8 @@ public static class AudioEndpoints
     /// G.711, Opus; whether this browser plays it is the browser's to say). Expired audio: the video-only view. G.726: 415.</item>
     /// <item><c>tracks=all&amp;audio=&lt;codec&gt;@&lt;rate&gt;/&lt;channels&gt;</c>: the video with the audio in that one
     /// format, passed through or silent; no Range, <c>after=n</c> for the fragments after the n-th, and
-    /// <c>Bullseye-Fragments</c> the running count. 415 for a format that would need an encoder (Task 8).</item>
+    /// <c>Bullseye-Fragments</c> the running count. G.711 and G.726 asked for as <c>opus@&lt;rate&gt;/&lt;channels&gt;</c> are transcoded (Task 8), the rate being the
+    /// camera's; 415 for any other format that would need an encoder.</item>
     /// <item>400 for any other combination of the three.</item>
     /// </list>
     /// </summary>
@@ -219,7 +248,7 @@ public static class AudioEndpoints
                     break;
                 default:
                     AudioFormat wanted = view.Wanted!;
-                    both = SegmentViews.BothTracks(bounded, wanted, source => SegmentViews.SameFormat(source, wanted) && PassThroughAudioPipe.CanPass(source) ? new PassThroughAudioPipe(source) : null, view.After, expired);
+                    both = SegmentViews.BothTracks(bounded, wanted, source => PipeFor(source, wanted), view.After, expired);
                     break;
             }
         }
@@ -251,6 +280,22 @@ public static class AudioEndpoints
         }
 
         await ServeBothAsync(context, both, segment.Open, metrics, unreadable).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The pipe from a segment's audio to the run's format: passed through when it is already in it, transcoded when the
+    /// run is Opus and the segment's audio G.711 or G.726 of the same channel count (Task 8), else none (415).
+    /// </summary>
+    internal static IAudioPipe? PipeFor(AudioFormat source, AudioFormat wanted)
+    {
+        if (SegmentViews.SameFormat(source, wanted) && PassThroughAudioPipe.CanPass(source))
+        {
+            return new PassThroughAudioPipe(source);
+        }
+
+        return wanted.Codec == AudioCodecs.Opus && source.Channels == wanted.Channels && AudioTranscodes.CanTranscode(source, AudioTranscodes.Opus)
+            ? new TranscodingPipe(source, AudioTranscodes.NewOpusEncoder)
+            : null;
     }
 
     /// <summary>A both-tracks view: 200, no Range, the running count of fragments in <c>Bullseye-Fragments</c>, copied as the client takes it.</summary>

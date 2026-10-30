@@ -1,6 +1,7 @@
 using System.Net.Sockets;
 using System.Security.Cryptography.X509Certificates;
 using Bullseye.Diagnostics;
+using Bullseye.Media.Delivery;
 using Bullseye.Media.Storage;
 using Bullseye.Security;
 using Microsoft.AspNetCore.Connections;
@@ -454,6 +455,13 @@ public static class ServeHost
             return new MediaTicketSigner(key.Key, services.GetRequiredService<TimeProvider>());
         });
         builder.Services.AddSingleton(services => new VideoMetrics(services.GetRequiredService<MediaCore>().Meter));
+
+        // Live audio for the browsers that cannot play the camera's: one Opus transcode per stream, shared (Phase 1e, Task 8).
+        builder.Services.AddSingleton(services => new AudioTranscodes(
+            AudioTranscodes.NewOpusEncoder,
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILogger<AudioTranscodes>>(),
+            services.GetRequiredService<MediaCore>().Meter));
         builder.Services.AddSingleton(services => new StillReads(services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(MediaComposition.Retention);
         builder.Services.AddSingleton(services => new PreviewStreams(

@@ -264,11 +264,25 @@ public sealed class RecordingViewsEndpointTests : IAsyncLifetime, IAsyncDisposab
     }
 
     [Fact]
-    public async Task A_recorded_pcma_segment_asked_for_another_format_answers_415_until_the_transcode_exists()
+    public async Task A_recorded_pcma_segment_is_served_with_its_audio_in_the_target_format()
     {
         byte[] file = SegmentViewsTests.Record(audio: true, format: AudioRun.Pcma).Bytes;
         long startMs = Stored(file);
+        long silentMs = Stored(SegmentViewsTests.Record(audio: false).Bytes);
 
+        // Chrome asks for Opus at the camera's rate, which names what it is encoded from: Opus is timed at 48 kHz.
+        using HttpResponseMessage opus = await GetAsync(startMs, "?tracks=all&audio=opus@8000/1");
+        using HttpResponseMessage silent = await GetAsync(silentMs, "?tracks=all&audio=opus@8000/1");
+        byte[] transcoded = await opus.Content.ReadAsByteArrayAsync();
+        Assert.Equal(HttpStatusCode.OK, opus.StatusCode);
+        Assert.Equal(Fragments(file).ToString(System.Globalization.CultureInfo.InvariantCulture), opus.Headers.GetValues(AudioEndpoints.FragmentsHeader).Single());
+        (AudioFormat format, IEnumerable<AudioUnit> units) = AudioFragmentReader.Read(new MemoryStream(transcoded), new MediaTime(0));
+        Assert.Equal(("OPUS", 48000, 1), (format.Codec, format.SampleRate, format.Channels));
+        Assert.True(units.Count() > 100);
+        Assert.Equal(HttpStatusCode.OK, silent.StatusCode);
+        Assert.Equal("OPUS", AudioFragmentReader.Read(new MemoryStream(await silent.Content.ReadAsByteArrayAsync()), new MediaTime(0)).Format.Codec);
+
+        // Still no encoder of AAC: 415.
         using HttpResponseMessage aac = await GetAsync(startMs, "?tracks=all&audio=aac@8000/1");
         using HttpResponseMessage pass = await GetAsync(startMs, "?tracks=all&audio=pass");
         using HttpResponseMessage own = await GetAsync(startMs, "?tracks=all&audio=PCMA@8000/1");

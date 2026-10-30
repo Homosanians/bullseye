@@ -28,7 +28,7 @@ namespace Bullseye.Media.Delivery;
 public static class AudioSession
 {
     /// <summary>
-    /// The listener asked for a codec this session cannot give: a transcode (until Task 8), or the camera's own codec
+    /// The listener asked for a codec this session cannot give: a transcode that is not made, or the camera's own codec
     /// when no browser plays it (G.726). Sent by whoever found that, after the upgrade.
     /// </summary>
     public const int CloseCannotPass = 4005;

@@ -4,7 +4,7 @@ using Bullseye.Media.Domain;
 namespace Bullseye.Media.Delivery;
 
 /// <summary>
-/// What one listener's audio goes through on its way to the browser. Pass-through here; Task 8 adds the transcoding pipe.
+/// What one listener's audio goes through on its way to the browser. <see cref="PassThroughAudioPipe"/>, or <see cref="TranscodingPipe"/> (Task 8).
 /// Live (Task 5) and recorded (Task 7) audio both feed it <see cref="AudioUnit"/>s. One listener's: not safe for use from
 /// more than one thread at a time.
 /// </summary>
