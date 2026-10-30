@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { expect, test } from 'vitest';
 import { Skeleton, SkeletonGroup } from './Skeleton';
 
@@ -11,7 +11,7 @@ test('A skeleton shape is hidden from a screen reader and takes the size it is g
   expect(bone).toHaveStyle({ width: '96px', height: '54px' });
 });
 
-test('A skeleton group is busy and says what is loading in a polite status', () => {
+test('A skeleton group is busy and says what is loading in a polite status', async () => {
   render(
     <SkeletonGroup label="Loading events…">
       <Skeleton />
@@ -20,6 +20,8 @@ test('A skeleton group is busy and says what is loading in a polite status', () 
   );
 
   expect(screen.getByTestId('skeleton-group')).toHaveAttribute('aria-busy', 'true');
-  expect(screen.getByRole('status')).toHaveTextContent('Loading events…');
+  await waitFor(() => {
+    expect(screen.getByRole('status')).toHaveTextContent('Loading events…');
+  });
   expect(screen.getAllByTestId('skeleton-bone')).toHaveLength(2);
 });
