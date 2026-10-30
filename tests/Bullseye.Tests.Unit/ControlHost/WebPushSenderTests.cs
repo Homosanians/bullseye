@@ -82,6 +82,45 @@ public sealed class WebPushSenderTests : IDisposable
     }
 
     [Theory]
+    [InlineData("admin@example.com", "box@example.com", "admin@example.com")]
+    [InlineData(null, "box@example.com", "box@example.com")]
+    [InlineData("", " box@example.com ", "box@example.com")]
+    [InlineData(null, null, null)]
+    [InlineData(" ", "", null)]
+    public void The_contact_is_the_admins_address_else_the_mail_servers_sender(string? admin, string? mailFrom, string? expected)
+    {
+        Assert.Equal(expected, WebPushSender.ContactOf(admin, mailFrom));
+    }
+
+    [Fact]
+    public async Task A_refusal_logs_the_services_reason_code()
+    {
+        var handler = new Handler(_ => new HttpResponseMessage(HttpStatusCode.Forbidden) { Content = new StringContent("""{"reason":"BadJwtToken"}""") });
+
+        PushOutcome outcome = await Sender(handler).SendAsync(_device.Subscription(Endpoint), Payload(), TimeSpan.FromHours(1), "normal", CancellationToken.None);
+
+        Assert.Equal(PushOutcome.Failed, outcome);
+        Assert.Contains("answered 403", _logs.Text, StringComparison.Ordinal);
+        Assert.Contains("reason BadJwtToken", _logs.Text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("""{"reason":"see https://192.0.2.7/x"}""")]
+    [InlineData("""{"reason":"SECRETSECRETSECRETSECRETSECRETSECRETSECRET"}""")]
+    [InlineData("<html>SECRET</html>")]
+    public async Task A_reason_that_is_not_a_short_word_is_left_out_of_the_log(string body)
+    {
+        var handler = new Handler(_ => new HttpResponseMessage(HttpStatusCode.Forbidden) { Content = new StringContent(body) });
+
+        await Sender(handler).SendAsync(_device.Subscription(Endpoint), Payload(), TimeSpan.FromHours(1), "normal", CancellationToken.None);
+
+        Assert.Contains("answered 403", _logs.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("reason", _logs.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECRET", _logs.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("192.0.2.7", _logs.Text, StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData(201, PushOutcome.Delivered)]
     [InlineData(202, PushOutcome.Delivered)]
     [InlineData(404, PushOutcome.Gone)]

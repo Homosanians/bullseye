@@ -634,6 +634,9 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "The push service ({Service}) answered {Status} for device {SubscriptionId}")]
     public static partial void PushRefused(ILogger logger, string subscriptionId, string service, int status);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The push service ({Service}) answered {Status} for device {SubscriptionId}, reason {Reason}")]
+    public static partial void PushRefusedWithReason(ILogger logger, string subscriptionId, string service, int status, string reason);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "The push service ({Service}) did not answer for device {SubscriptionId} ({ErrorType})")]
     public static partial void PushUnreachable(ILogger logger, string subscriptionId, string service, string errorType);
 
