@@ -351,9 +351,14 @@ for (const size of [
         chipBox.y >= pill.y + pill.height - 1;
       expect(apart, JSON.stringify({ chipBox, pill })).toBe(true);
     }
-    // The round button is at the scroller's foot (bottom right), off the scale.
+    // The round button lies over the scale's bottom right (the scale runs to
+    // the foot), in the free column, under the chip and clear of it.
     const slot = await scroller.getByRole('button', { name: 'Back to live' }).boundingBox();
-    expect(slot && slot.y >= before.y + before.height - 1).toBe(true);
+    if (!slot) throw new Error('no box');
+    expect(slot.y + slot.height).toBeLessThanOrEqual(before.y + before.height + 1);
+    expect(slot.y + slot.height).toBeGreaterThan(before.y + before.height - 2 * 44);
+    expect(slot.x).toBeGreaterThan(track.x + track.width);
+    expect(slot.y).toBeGreaterThanOrEqual(chipBox.y + chipBox.height - 1);
 
     await chip.tap();
     await expect(scroller.getByTestId('gap-chip')).toHaveCount(0);

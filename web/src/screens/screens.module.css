@@ -3582,7 +3582,8 @@ a.cardStorage:hover {
     pointer-events: auto;
   }
 
-  .liveStagedPage .tileStaged .stageCaption[data-words] .stageHeading,
+  /* A box of 1 px, as `sr-only` has, whether the label shows or not. */
+  .liveStagedPage .tileStaged .stageCaption .stageHeading,
   .liveStagedPage .tileStaged .stageCaption .tileNote {
     position: absolute;
     width: 1px;
