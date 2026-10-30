@@ -4,7 +4,7 @@
  * z-index), and never in the way of a press. Its words lie once in its part on screen, at the
  * track's side (where the band has no footage and no marks), placed by `labelTop`.
  */
-.band {
+.offlineBand {
   position: absolute;
   right: 0;
   left: 0;
@@ -12,7 +12,7 @@
   pointer-events: none;
 }
 
-.label {
+.offlineBandLabel {
   position: absolute;
   right: var(--space-1);
   max-width: calc(100% - var(--space-2));
@@ -27,7 +27,7 @@
 }
 
 /* Shorter than its words: a thin row, its words level with its middle. */
-.band[data-row] .label {
+.offlineBand[data-row] .offlineBandLabel {
   top: 50%;
   border-radius: var(--radius-round);
   background: var(--color-surface-offline);
@@ -35,23 +35,23 @@
 }
 
 /* On its side the band runs across the scale's height, and its words lie at the events lane. */
-.band[data-horizontal] {
+.offlineBand[data-horizontal] {
   top: 0;
   bottom: 0;
   left: auto;
 }
 
-.band[data-horizontal] .label {
+.offlineBand[data-horizontal] .offlineBandLabel {
   right: auto;
   bottom: 0;
   max-width: none;
 }
 
-.band[data-horizontal]:not([data-row]) .label {
+.offlineBand[data-horizontal]:not([data-row]) .offlineBandLabel {
   max-width: 100%;
 }
 
-.band[data-horizontal][data-row] .label {
+.offlineBand[data-horizontal][data-row] .offlineBandLabel {
   top: auto;
   right: 0;
   transform: none;

@@ -75,7 +75,7 @@ export function OfflineBands({
         return (
           <span
             key={piece.band.id}
-            className={styles.band}
+            className={styles.offlineBand}
             data-testid="offline-band"
             data-kind={piece.band.kind}
             data-horizontal={horizontal ? '' : undefined}
@@ -84,7 +84,7 @@ export function OfflineBands({
           >
             {label !== null && (
               <span
-                className={styles.label}
+                className={styles.offlineBandLabel}
                 data-testid="offline-band-label"
                 style={row ? undefined : horizontal ? { right: along } : { top: along }}
               >

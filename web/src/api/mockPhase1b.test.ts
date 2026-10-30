@@ -294,6 +294,7 @@ test('the notification defaults are those of D7 and D26, in their groups', async
     'camera_offline',
     'camera_online',
     'recorder_unreachable',
+    'bullseye_offline',
     'storage_problem',
     'onvif_profile_t.tamper',
     'onvif_profile_m.person',
@@ -314,6 +315,12 @@ test('the notification defaults are those of D7 and D26, in their groups', async
     pushAvailable: false,
     emailAvailable: false,
   });
+  // Task 4: Bullseye being down is a system row, on by push and email for an admin (the server's defaults).
+  expect(rules.find((rule) => rule.trigger === 'bullseye_offline')).toMatchObject({
+    group: 'system',
+    push: true,
+    email: true,
+  });
   expect(cameras).toEqual(ALL);
 });
 
@@ -329,6 +336,11 @@ test('a user who is not an admin gets the recorder row, off, and no storage row'
     email: false,
   });
   expect(rules.find((rule) => rule.trigger === 'camera_offline')).toMatchObject({ push: true });
+  expect(rules.find((rule) => rule.trigger === 'bullseye_offline')).toMatchObject({
+    group: 'system',
+    push: false,
+    email: false,
+  });
 });
 
 test('rules are saved per user, and a device makes push available', async () => {
