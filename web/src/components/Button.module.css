@@ -104,3 +104,29 @@
 .block {
   flex: 1;
 }
+
+/*
+ * Just confirmed (patterns/feedback.md): a check and "Saved" for a moment. A primary button is
+ * usually disabled by then (nothing left to save), but keeps its fill so the word reads as done,
+ * not as unavailable.
+ */
+.confirmed {
+  animation: confirm-in var(--motion-base) var(--ease-out);
+}
+
+.primary.confirmed:disabled {
+  background: var(--color-accent-fill);
+  color: var(--color-text-on-accent);
+}
+
+@keyframes confirm-in {
+  from {
+    opacity: 0.4;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .confirmed {
+    animation: none;
+  }
+}

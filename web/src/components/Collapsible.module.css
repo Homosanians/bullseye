@@ -29,7 +29,7 @@
 
 .chevron {
   color: var(--color-text-tertiary);
-  transition: transform 120ms ease;
+  transition: transform var(--motion-fast) var(--ease-standard);
 }
 
 .open {

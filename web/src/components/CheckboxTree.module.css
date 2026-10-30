@@ -67,7 +67,7 @@
 }
 
 .chevron {
-  transition: transform 120ms ease;
+  transition: transform var(--motion-fast) var(--ease-standard);
 }
 
 .chevronOpen {

@@ -1,0 +1,138 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { expect, test } from 'vitest';
+
+/*
+ * The design system's guard (design-system/README.md, "Checks"). Every style sheet of the app
+ * takes its values from tokens.css: colours, type, motion, shadows, layers and radii. A literal
+ * that has a token is a discrepancy; a literal with a reason goes in ALLOWED with that reason.
+ */
+
+const SRC = join(import.meta.dirname, '..');
+
+function files(dir: string, ending: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return files(path, ending);
+    return entry.name.endsWith(ending) ? [path] : [];
+  });
+}
+
+const sheets = files(SRC, '.css').filter((path) => !path.endsWith('tokens.css'));
+
+interface Declaration {
+  file: string;
+  property: string;
+  value: string;
+}
+
+function declarations(path: string): Declaration[] {
+  const css = readFileSync(path, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const file = relative(SRC, path).replaceAll('\\', '/');
+  return [...css.matchAll(/([a-z-]+)\s*:\s*([^;{}]+);/g)].map((m) => ({
+    file,
+    property: m[1] ?? '',
+    value: (m[2] ?? '').replace(/\s+/g, ' ').trim(),
+  }));
+}
+
+const all = sheets.flatMap(declarations);
+
+/** Literals with a reason. Keep this list short: a new entry needs one. */
+const ALLOWED: { file: string; value: string; why: string }[] = [
+  {
+    file: 'screens/ptz/ptz.module.css',
+    value: 'ptz-target 900ms ease-out forwards',
+    why: 'the click-to-move ring is one shrinking mark, timed to read as a click, not a UI motion',
+  },
+];
+
+function allowed(d: Declaration): boolean {
+  return ALLOWED.some((a) => a.file === d.file && d.value.includes(a.value));
+}
+
+function report(found: Declaration[]): string[] {
+  return found.filter((d) => !allowed(d)).map((d) => `${d.file}: ${d.property}: ${d.value}`);
+}
+
+test('no style sheet writes a colour of its own: colours come from the tokens', () => {
+  const colour = /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklch)\(/i;
+  expect(report(all.filter((d) => !d.property.startsWith('--') && colour.test(d.value)))).toEqual(
+    [],
+  );
+});
+
+test('font sizes, line heights of text and weights come from the type tokens', () => {
+  const found = all.filter(
+    (d) =>
+      (d.property === 'font-size' && /\d(px|rem|pt)\b/.test(d.value)) ||
+      (d.property === 'font-weight' && /^\d+$/.test(d.value)),
+  );
+  expect(report(found)).toEqual([]);
+});
+
+test('every transition and animation takes its duration from a motion token', () => {
+  const found = all.filter(
+    (d) =>
+      /^(transition|animation)(-duration)?$/.test(d.property) &&
+      // A literal length of time other than 0 (a 0s delay is an instant switch, not a motion).
+      /(^|[\s,(])(?!0m?s\b)\d*\.?\d+m?s\b/.test(d.value),
+  );
+  expect(report(found)).toEqual([]);
+});
+
+test('a soft shadow is a shadow token; only rings and inset edges are written out', () => {
+  const found = all.filter((d) => {
+    if (d.property !== 'box-shadow' || d.value.includes('var(--shadow-')) return false;
+    // Each shadow of the list: a blur (the third length) above 0 makes it a soft shadow.
+    return d.value.split(/,(?![^(]*\))/).some((shadow) => {
+      const lengths = shadow
+        .replace(/var\([^)]*\)|color-mix\([^)]*\)/g, '')
+        .match(/-?\d*\.?\d+px|\b0\b/g);
+      return lengths !== null && lengths.length >= 3 && !/^0(px)?$/.test(lengths[2] ?? '0');
+    });
+  });
+  expect(report(found)).toEqual([]);
+});
+
+test('anything that lies over the page takes a layer token; small numbers stay local', () => {
+  const found = all.filter(
+    (d) => d.property === 'z-index' && /^\d+$/.test(d.value) && Number(d.value) >= 20,
+  );
+  expect(report(found)).toEqual([]);
+});
+
+test('a corner radius is a radius token (0, 50 % and hairline 1 to 2 px marks aside)', () => {
+  const found = all.filter(
+    (d) =>
+      d.property.startsWith('border') &&
+      d.property.endsWith('radius') &&
+      d.value.split(' ').some((part) => /^\d+px$/.test(part) && Number.parseInt(part, 10) > 2),
+  );
+  expect(report(found)).toEqual([]);
+});
+
+test('every custom property a style sheet reads is declared somewhere', () => {
+  const tokens = readFileSync(join(SRC, 'styles', 'tokens.css'), 'utf8');
+  const sources = [
+    tokens,
+    ...sheets.map((path) => readFileSync(path, 'utf8')),
+    // Screens set some properties inline (style={{ '--tile-width': … }}).
+    ...files(SRC, '.tsx').map((path) => readFileSync(path, 'utf8')),
+    ...files(SRC, '.ts').map((path) => readFileSync(path, 'utf8')),
+  ].join('\n');
+  const declared = new Set([
+    ...[...sources.matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]),
+    ...[...sources.matchAll(/['"`](--[\w-]+)['"`]/g)].map((m) => m[1]),
+  ]);
+  const unknown = new Set<string>();
+  for (const path of sheets) {
+    const css = readFileSync(path, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    for (const m of css.matchAll(/var\(\s*(--[\w-]+)\s*([,)])/g)) {
+      // A var() with a fallback may name a property that is set only sometimes.
+      if (m[2] === ',' || declared.has(m[1])) continue;
+      unknown.add(`${relative(SRC, path).replaceAll('\\', '/')}: ${m[1] ?? ''}`);
+    }
+  }
+  expect([...unknown]).toEqual([]);
+});

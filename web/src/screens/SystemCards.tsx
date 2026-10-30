@@ -12,6 +12,7 @@ import type { Device, Health } from '../api/types';
 import { Badge } from '../components/Badge';
 import { BottomSheet } from '../components/BottomSheet';
 import { Icon } from '../components/Icon';
+import { InfoTip } from '../components/InfoTip';
 import {
   cameraStates,
   formatAge,
@@ -286,9 +287,12 @@ export function SystemCards({
       </section>
       {devices.length > 0 && (
         <section className={styles.systemCard} aria-labelledby={`${columnId}-cameras`}>
-          <h2 id={`${columnId}-cameras`} className={styles.cardTitle}>
-            Cameras ({devices.length})
-          </h2>
+          <div className={styles.cardTitleLine}>
+            <h2 id={`${columnId}-cameras`} className={styles.cardTitle}>
+              Cameras ({devices.length})
+            </h2>
+            <InfoTip about="Cameras">With alerts also counts cameras listed above.</InfoTip>
+          </div>
           <ul className={styles.cardStates}>
             {[
               ...STATE_ORDER.filter((state) => ALWAYS_LISTED.has(state) || states[state] > 0),
@@ -307,7 +311,6 @@ export function SystemCards({
               </li>
             ))}
           </ul>
-          <p className={styles.cardNote}>With alerts also counts cameras listed above.</p>
           {!noResolutionKnown(devices) && (
             <>
               <h3 id={`${columnId}-resolution`} className={styles.cardSubtitle}>

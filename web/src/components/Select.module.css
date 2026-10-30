@@ -75,7 +75,7 @@
  */
 .list {
   position: fixed;
-  z-index: 60;
+  z-index: var(--z-menu);
   box-sizing: border-box;
   max-width: calc(100vw - 2 * var(--space-2));
   max-height: min(calc(8 * var(--size-list-row) + 2 * var(--space-1)), var(--select-room, 100vh));

@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Plus } from 'lucide-react';
 import { useApi } from '../../api/context';
 import { usePermissions } from '../../api/permissions';
 import type { Invite, UserSummary } from '../../api/types';
-import { ActionLinks, StatusText, type StatusWordTone } from '../../components/ActionLinks';
+import { StatusText, type StatusWordTone } from '../../components/ActionLinks';
 import { Badge } from '../../components/Badge';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { Icon } from '../../components/Icon';
+import { InfoTip } from '../../components/InfoTip';
 import { Modal, ModalActions } from '../../components/Modal';
 import { SettingNote } from '../../components/SettingRow';
 import { Status } from '../../components/Status';
@@ -260,11 +263,28 @@ export function UsersSection({ onDirty }: { onDirty?: (dirty: boolean) => void }
   return (
     <div className={panelOpen && !phone ? settingsStyles.dockedRoom : undefined}>
       <div className={styles.stackGap}>
-        <SettingNote>
-          Everyone who can sign in to this server. Full is an administrator; the other levels watch,
-          and Custom chooses what each person may do.
-        </SettingNote>
-        {phone ? (
+        <div className={styles.listHead}>
+          <h3 className={styles.listTitle}>Users</h3>
+          {users !== null && <span className={styles.listCount}>{users.length}</span>}
+          <InfoTip about="Users">
+            Everyone who can sign in to this server. Full is an administrator; the other levels
+            watch, and Custom chooses what each person may do.
+          </InfoTip>
+          {!phone && (
+            <Button
+              variant="primary"
+              aria-haspopup="dialog"
+              className={styles.listEnd}
+              onClick={() => {
+                choose('new');
+              }}
+            >
+              <Icon icon={Plus} />
+              Add user
+            </Button>
+          )}
+        </div>
+        {phone && (
           <Button
             block
             aria-haspopup="dialog"
@@ -275,18 +295,6 @@ export function UsersSection({ onDirty }: { onDirty?: (dirty: boolean) => void }
           >
             Add user
           </Button>
-        ) : (
-          <ActionLinks>
-            <Button
-              variant="link"
-              aria-haspopup="dialog"
-              onClick={() => {
-                choose('new');
-              }}
-            >
-              Add user
-            </Button>
-          </ActionLinks>
         )}
         {problem !== null && (
           <p role="alert" className={styles.danger}>

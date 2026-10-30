@@ -746,7 +746,7 @@ test('resetting one setting keeps what was typed in another', async () => {
   await screen.findByText('Settings saved');
   const post = await type(user, form, 'Post-roll', '20');
 
-  await user.click(getResetButton(form, 'Pre-roll', 'Reset Pre-roll to default: 5 s'));
+  await user.click(getResetButton(form, 'Pre-roll', 'Reset Pre-roll to default: 5 sec'));
 
   expect(within(form).getByRole('spinbutton', { name: 'Pre-roll' })).toHaveValue(5);
   expect(post).toHaveValue(20);
