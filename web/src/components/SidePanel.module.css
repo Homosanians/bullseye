@@ -2,7 +2,7 @@
 .layer {
   position: fixed;
   inset: var(--size-topbar) 0 0 0;
-  z-index: 90;
+  z-index: var(--z-panel);
   display: flex;
   justify-content: flex-end;
 }
@@ -33,7 +33,7 @@
   top: var(--size-topbar);
   right: 0;
   bottom: 0;
-  z-index: 30;
+  z-index: var(--z-docked);
   height: auto;
 }
 

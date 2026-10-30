@@ -178,7 +178,7 @@
   position: fixed;
   right: var(--space-4);
   bottom: calc(var(--space-4) + var(--shell-bottom));
-  z-index: 50;
+  z-index: var(--z-toast);
 }
 
 /* The panel's overview: the picture, the readings, the soft link, the facts and the actions. */

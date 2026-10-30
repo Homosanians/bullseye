@@ -16,7 +16,7 @@
 /* Out of the grid and out of sight until it has the focus. */
 .skipLink {
   position: absolute;
-  z-index: 100;
+  z-index: var(--z-overlay);
   top: var(--space-2);
   left: var(--space-2);
   padding: var(--space-2) var(--space-3);

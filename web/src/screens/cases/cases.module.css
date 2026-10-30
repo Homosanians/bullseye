@@ -341,7 +341,7 @@
 }
 
 .spinning {
-  animation: clip-spin 1s linear infinite;
+  animation: clip-spin var(--motion-spin) linear infinite;
 }
 
 @keyframes clip-spin {
@@ -499,7 +499,7 @@
   position: fixed;
   right: var(--space-4);
   bottom: calc(var(--space-4) + var(--shell-bottom));
-  z-index: 60;
+  z-index: var(--z-toast);
 }
 
 /* A text action is as tall as a control, so that a finger finds it. */

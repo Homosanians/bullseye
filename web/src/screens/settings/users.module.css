@@ -11,7 +11,7 @@
   background: var(--color-accent-subtle);
   color: var(--color-text-accent);
   font-size: var(--font-size-sm);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   line-height: 1;
   text-transform: uppercase;
 }
@@ -79,7 +79,7 @@
   display: block;
   margin-bottom: var(--space-1-5);
   color: var(--color-text-secondary);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
 }
 
 .scope {
