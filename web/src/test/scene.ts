@@ -131,3 +131,34 @@ export function distortedPlace(along: number, k: number, r = FRAME_WIDTH / 2): n
   }
   return d;
 }
+
+/**
+ * A scene that repeats across: posts of a fence every `period` pixels (a quarter of it wide), over faint texture (`texture` its
+ * strength), with a few unique blobs in the part of the scene the tests look at (x 400 to 1100, y 300 to 556). The whole-picture
+ * correlation finds a peak at every multiple of the period, nearly alike, as a real fence or a row of posts gives (2026-10-30: the
+ * Dahua's pan refused as `low_confidence` though the peak it found was right).
+ */
+export function postsScene(
+  seed: number,
+  { period = 56, texture = 0.04 } = {},
+): (x: number, y: number) => number {
+  const faint = texturedScene(seed);
+  const random = seeded(seed + 1000);
+  const blobs = Array.from({ length: 5 }, () => ({
+    x: 420 + random() * 660,
+    y: 320 + random() * 216,
+    r: 5 + random() * 6,
+    v: random() < 0.5 ? -0.2 : 0.2,
+  }));
+  return (x, y) => {
+    const phase = ((x % period) + period) % period;
+    // A post with soft edges (two pixels each side), so that a fraction of a pixel still means something.
+    const edge = Math.min(phase, period / 4 - phase);
+    const post = phase < period / 4 ? 0.3 * Math.min(1, Math.max(0, edge / 2 + 0.5)) : 0;
+    let value = 0.35 + post + texture * (faint(x, y) - 0.5) * 4;
+    for (const blob of blobs) {
+      if ((x - blob.x) ** 2 + (y - blob.y) ** 2 < blob.r * blob.r) value += blob.v;
+    }
+    return value;
+  };
+}

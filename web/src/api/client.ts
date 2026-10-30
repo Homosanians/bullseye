@@ -141,6 +141,7 @@ import type {
   PtzSelfTest,
   PtzZoomRequest,
   PtzCalibrationAxis,
+  PtzCalibrationDirection,
   PtzCalibrationMeasured,
   PtzCalibrationPoint,
   PtzCalibrationRefused,
@@ -312,20 +313,26 @@ export interface ApiClient {
   startPtzCalibration(deviceId: string): Promise<PtzCalibrationStart>;
   /**
    * Turns the camera from the start along one axis by `scale` of the usual turn (0.1 to 1.5); `refused`, why the last measurement
-   * from the picture was refused, for the box's log.
+   * from the picture was refused, for the box's log; `direction`, the way to turn as the person sees it (without it, toward the
+   * end of the range with more room). The answer says the way it turned and how much of the turn the camera made.
    */
   stepPtzCalibration(
     deviceId: string,
     axis: PtzCalibrationAxis,
     scale?: number,
     refused?: PtzCalibrationRefused,
+    direction?: PtzCalibrationDirection,
   ): Promise<PtzCalibrationStep>;
-  /** Where the old middle went (0..1 from the top left): the box stores the share and returns the camera to the start. */
+  /**
+   * Where the old middle went (0..1 from the top left): the box stores the share and returns the camera to the start.
+   * `averageWith`: the share the axis measured turned the other way; the mean of the two is stored.
+   */
   pointPtzCalibration(
     deviceId: string,
     axis: PtzCalibrationAxis,
     point: { x: number; y: number },
     measured?: PtzCalibrationMeasured,
+    averageWith?: number,
   ): Promise<PtzCalibrationPoint>;
   /**
    * Returns the camera to the start and lets go: on Done, on Cancel and when the view is left half-way. `refused`: why the last
@@ -994,19 +1001,21 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     startPtzCalibration(deviceId) {
       return call('POST devices/{id}/ptz/calibration/start', deviceId, undefined);
     },
-    stepPtzCalibration(deviceId, axis, scale, refused) {
+    stepPtzCalibration(deviceId, axis, scale, refused, direction) {
       return call('POST devices/{id}/ptz/calibration/step', deviceId, {
         axis,
         ...(scale === undefined ? {} : { scale }),
         ...(refused === undefined ? {} : { refused }),
+        ...(direction === undefined ? {} : { direction }),
       });
     },
-    pointPtzCalibration(deviceId, axis, point, measured) {
+    pointPtzCalibration(deviceId, axis, point, measured, averageWith) {
       return call('POST devices/{id}/ptz/calibration/point', deviceId, {
         axis,
         x: point.x,
         y: point.y,
         ...(measured === undefined ? {} : { measured }),
+        ...(averageWith === undefined ? {} : { averageWith }),
       });
     },
     async endPtzCalibration(deviceId, refused) {

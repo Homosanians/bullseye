@@ -5858,8 +5858,20 @@
                           "string"
                         ],
                         "format": "double"
+                      },
+                      "direction": {
+                        "type": [
+                          "null",
+                          "string"
+                        ]
                       }
                     }
+                  },
+                  "direction": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
                   }
                 }
               }
@@ -6087,8 +6099,23 @@
                           "string"
                         ],
                         "format": "double"
+                      },
+                      "direction": {
+                        "type": [
+                          "null",
+                          "string"
+                        ]
                       }
                     }
+                  },
+                  "averageWith": {
+                    "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+                    "type": [
+                      "null",
+                      "number",
+                      "string"
+                    ],
+                    "format": "double"
                   }
                 }
               }
@@ -6285,6 +6312,12 @@
                           "string"
                         ],
                         "format": "double"
+                      },
+                      "direction": {
+                        "type": [
+                          "null",
+                          "string"
+                        ]
                       }
                     }
                   }
@@ -13302,7 +13335,8 @@
       "PtzCalibrationPointModel": {
         "required": [
           "axis",
-          "share"
+          "share",
+          "measured"
         ],
         "type": "object",
         "properties": {
@@ -13310,6 +13344,14 @@
             "type": "string"
           },
           "share": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "measured": {
             "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
             "type": [
               "number",
@@ -13324,7 +13366,8 @@
           "panShare",
           "tiltShare",
           "panCalibrated",
-          "tiltCalibrated"
+          "tiltCalibrated",
+          "swapAxes"
         ],
         "type": "object",
         "properties": {
@@ -13349,17 +13392,33 @@
           },
           "tiltCalibrated": {
             "type": "boolean"
+          },
+          "swapAxes": {
+            "type": "boolean"
           }
         }
       },
       "PtzCalibrationStepModel": {
         "required": [
-          "axis"
+          "axis",
+          "direction",
+          "reached"
         ],
         "type": "object",
         "properties": {
           "axis": {
             "type": "string"
+          },
+          "direction": {
+            "type": "string"
+          },
+          "reached": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
           }
         }
       },

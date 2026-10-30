@@ -4,6 +4,7 @@ import {
   distortedViewOf,
   flatFrame,
   noiseFrame,
+  postsScene,
   texturedScene,
   viewOf,
 } from '../test/scene';
@@ -13,6 +14,10 @@ import {
   FRAME_WIDTH,
   MAX_SHIFT,
   MIN_CONFIDENCE,
+  MIN_PEAK_SCORE,
+  PRIOR_ACROSS,
+  PRIOR_HIGH,
+  PRIOR_LOW,
   MIN_PATCH_MATCH,
   caughtUp,
   holdsStill,
@@ -232,21 +237,21 @@ describe('where the old middle went, through a wide lens', () => {
 describe('judging a shift measured over a turn', () => {
   const clear = { confidence: 10 };
   test('a clear pan along the picture is used as it is', () => {
-    expect(judgeShift({ dx: -0.15, dy: 0.01, ...clear }, 'pan')).toEqual({
+    expect(judgeShift({ dx: -0.15, dy: 0.01, ...clear }, 'x')).toEqual({
       ok: true,
       dx: -0.15,
       dy: 0.01,
     });
-    expect(judgeShift({ dx: 0, dy: 0.2, ...clear }, 'tilt')).toMatchObject({ ok: true });
+    expect(judgeShift({ dx: 0, dy: 0.2, ...clear }, 'y')).toMatchObject({ ok: true });
   });
 
   test.each([
-    [{ dx: -0.15, dy: 0, confidence: 1.5 }, 'pan', 'unclear'],
-    [{ dx: -0.15, dy: 0, confidence: Number.NaN }, 'pan', 'unclear'],
-    [{ dx: 0.01, dy: 0, ...clear }, 'pan', 'small'],
-    [{ dx: -0.15, dy: 0.1, ...clear }, 'pan', 'across'],
-    [{ dx: 0.1, dy: 0.15, ...clear }, 'tilt', 'across'],
-    [{ dx: -0.38, dy: 0, ...clear }, 'pan', 'far'],
+    [{ dx: -0.15, dy: 0, confidence: 1.5 }, 'x', 'unclear'],
+    [{ dx: -0.15, dy: 0, confidence: Number.NaN }, 'x', 'unclear'],
+    [{ dx: 0.01, dy: 0, ...clear }, 'x', 'small'],
+    [{ dx: -0.15, dy: 0.1, ...clear }, 'x', 'across'],
+    [{ dx: 0.1, dy: 0.15, ...clear }, 'y', 'across'],
+    [{ dx: -0.38, dy: 0, ...clear }, 'x', 'far'],
   ] as const)('%o on %s is refused as %s', (estimate, axis, reason) => {
     expect(judgeShift(estimate, axis)).toEqual({ ok: false, reason });
   });
@@ -254,13 +259,104 @@ describe('judging a shift measured over a turn', () => {
   test('the fine turn may move the picture further, up to its own limit', () => {
     expect(MAX_SHIFT).toBe(0.35);
     expect(FINE_MAX_SHIFT).toBe(0.45);
-    expect(judgeShift({ dx: -0.4, dy: 0, ...clear }, 'pan', FINE_MAX_SHIFT)).toMatchObject({
+    expect(judgeShift({ dx: -0.4, dy: 0, ...clear }, 'x', FINE_MAX_SHIFT)).toMatchObject({
       ok: true,
     });
-    expect(judgeShift({ dx: 0, dy: 0.47, ...clear }, 'tilt', FINE_MAX_SHIFT)).toEqual({
+    expect(judgeShift({ dx: 0, dy: 0.47, ...clear }, 'y', FINE_MAX_SHIFT)).toEqual({
       ok: false,
       reason: 'far',
     });
+  });
+});
+
+describe('the shift looked for around where the turn should have put it', () => {
+  /*
+   * A row of posts every 64 pixels over faint texture, with heavy noise: the whole-picture correlation finds a peak at each
+   * multiple of the period nearly alike, as the Dahua's fence did (2026-10-30: pan refused as low_confidence, its peak right).
+   */
+  const fence = postsScene(5, { period: 64, texture: 0.01 });
+  const turn = -0.126;
+  const fenceBefore = viewOf(fence, 400, 300, { noise: 0.05, seed: 1 });
+  const fenceAfter = viewOf(fence, 400 - turn * FRAME_WIDTH, 300, { noise: 0.05, seed: 2 });
+
+  test('the window is 0.4 to 2.5 times the prior along it, the same way, and 6% of the picture across', () => {
+    expect([PRIOR_LOW, PRIOR_HIGH, PRIOR_ACROSS]).toEqual([0.4, 2.5, 0.06]);
+  });
+
+  test('a repeating scene the old confidence refuses is recovered within a pixel, and the centre patch agrees', () => {
+    expect(estimateShift(fenceBefore, fenceAfter).confidence).toBeLessThan(MIN_CONFIDENCE);
+
+    const guided = estimateShift(fenceBefore, fenceAfter, { dx: turn, dy: 0 }, MAX_SHIFT);
+    expect(guided.guided).toBe(true);
+    expect(Math.abs((guided.dx - turn) * FRAME_WIDTH)).toBeLessThan(1);
+    expect(Math.abs(guided.dy * FRAME_HEIGHT)).toBeLessThan(1);
+    expect(guided.confidence).toBeGreaterThanOrEqual(MIN_PEAK_SCORE);
+    expect(judgeShift(guided, 'x')).toMatchObject({ ok: true });
+
+    const middle = matchCentre(fenceBefore, fenceAfter, guided);
+    expect(middle.ok).toBe(true);
+    if (middle.ok) {
+      expect(Math.abs((middle.dx - turn) * FRAME_WIDTH)).toBeLessThan(1);
+      expect(middle.match).toBeGreaterThanOrEqual(MIN_PATCH_MATCH);
+    }
+  });
+
+  test('a prior a share in use too large or too small still finds the true shift inside its window', () => {
+    for (const prior of [turn * 0.5, turn * 2]) {
+      const guided = estimateShift(fenceBefore, fenceAfter, { dx: prior, dy: 0 }, MAX_SHIFT);
+      expect(Math.abs((guided.dx - turn) * FRAME_WIDTH)).toBeLessThan(1);
+      expect(judgeShift(guided, 'x')).toMatchObject({ ok: true });
+    }
+  });
+
+  test.each([
+    [{ dx: -0.126, dy: 0 }, 1, 101],
+    [{ dx: 0.275, dy: 0 }, 2, 102],
+    [{ dx: 0, dy: 0.2 }, 3, 103],
+  ])(
+    'unrelated pictures stand out nowhere in the window of %o and are refused',
+    (prior, first, second) => {
+      for (const [a, b] of [
+        [noiseFrame(first), noiseFrame(second)],
+        [
+          viewOf(texturedScene(first), 0, 0, { noise: 0.02 }),
+          viewOf(texturedScene(second), 0, 0, { noise: 0.02, seed: 3 }),
+        ],
+      ] as const) {
+        const guided = estimateShift(a, b, prior, FINE_MAX_SHIFT);
+        expect(guided.confidence).toBeLessThan(MIN_PEAK_SCORE);
+        expect(judgeShift(guided, prior.dx === 0 ? 'y' : 'x', FINE_MAX_SHIFT)).toMatchObject({
+          ok: false,
+        });
+      }
+    },
+  );
+
+  test('a picture that moved clearly but well past the window is off the prior', () => {
+    const before = viewOf(scene, 400, 300, { noise: 0.02, seed: 1 });
+    const after = viewOf(scene, 400 + 0.25 * FRAME_WIDTH, 300, { noise: 0.02, seed: 2 });
+    const guided = estimateShift(before, after, { dx: -0.05, dy: 0 }, MAX_SHIFT);
+    expect(guided.offPrior).toBe(true);
+    expect(judgeShift(guided, 'x')).toEqual({ ok: false, reason: 'offPrior' });
+  });
+
+  test('a picture that moved the other way to the prior is off it too', () => {
+    const before = viewOf(scene, 400, 300, { noise: 0.02, seed: 1 });
+    const after = viewOf(scene, 400 - 0.12 * FRAME_WIDTH, 300, { noise: 0.02, seed: 2 });
+    expect(judgeShift(estimateShift(before, after, { dx: -0.12, dy: 0 }), 'x')).toEqual({
+      ok: false,
+      reason: 'offPrior',
+    });
+  });
+
+  test('a guided shift is judged by its peak score, not by the old ratio', () => {
+    expect(judgeShift({ dx: -0.12, dy: 0, confidence: 2, guided: true }, 'x')).toEqual({
+      ok: false,
+      reason: 'unclear',
+    });
+    expect(
+      judgeShift({ dx: -0.12, dy: 0, confidence: MIN_PEAK_SCORE, guided: true }, 'x'),
+    ).toMatchObject({ ok: true });
   });
 });
 
