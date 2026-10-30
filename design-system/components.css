@@ -325,10 +325,11 @@ button, input, select { font: inherit; letter-spacing: inherit; color: inherit; 
 .setting-row__control { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: var(--space-2); min-height: var(--size-control); }
 .setting-row__note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); font-size: var(--font-size-sm);
   line-height: var(--line-height-sm); color: var(--color-text-tertiary-small); }
-.setting-group { padding: var(--space-2) var(--space-5); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-card); background: var(--color-surface-raised); }
+.setting-group { padding: var(--space-4) var(--space-5); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-card); background: var(--color-surface-raised); }
 .setting-group + .setting-group { margin-top: var(--space-4); }
 .setting-group--plain { padding: 0; border: 0; background: none; }
-.setting-group__title { display: flex; align-items: center; min-height: var(--size-control); margin: var(--space-3) 0 0; font-size: var(--font-size-md);
+.setting-group--plain .setting-group__title { margin-top: var(--space-3); }
+.setting-group__title { display: flex; align-items: center; min-height: var(--size-control); margin: 0; font-size: var(--font-size-md);
   font-weight: var(--font-weight-bold); color: var(--color-text-primary); }
 .setting-group__title .link { margin-left: auto; font-weight: var(--font-weight-regular); }
 .setting-subheading { margin: var(--space-6) 0 var(--space-2); font-size: var(--font-size-md); font-weight: var(--font-weight-bold); color: var(--color-text-primary); }
