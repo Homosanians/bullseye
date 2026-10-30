@@ -554,7 +554,9 @@ public static class ControlApp
         builder.Services.AddSingleton<IPushSender>(services => new WebPushSender(
             services.GetRequiredService<IHttpClientFactory>(),
             services.GetRequiredService<VapidSigner>(),
-            () => services.GetRequiredService<AccountStore>().ListUsers().FirstOrDefault(user => user.Role == Bullseye.Control.Domain.Access.Role.Admin && !string.IsNullOrEmpty(user.Email))?.Email,
+            () => WebPushSender.ContactOf(
+                services.GetRequiredService<AccountStore>().ListUsers().FirstOrDefault(user => user.Role == Bullseye.Control.Domain.Access.Role.Admin && !string.IsNullOrEmpty(user.Email))?.Email,
+                services.GetRequiredService<MailServerStore>().Read()?.FromAddress),
             services.GetRequiredService<PushHosts>().Extra,
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>()));
