@@ -138,7 +138,8 @@ export function PushDevicesCard() {
       );
       // The box removes a device the push service keeps refusing; the list shows what is left.
       if (answer.failed > 0) {
-        setDevices(await api.listPushDevices());
+        // Only a refresh: when it fails, the old list stays and the test's answer is still told.
+        await api.listPushDevices().then(setDevices, () => undefined);
       }
     });
 
