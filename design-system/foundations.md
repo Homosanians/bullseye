@@ -55,6 +55,7 @@ Controls, rows and buttons `--size-control` (32; 44 on touch), compact `--size-c
 - Shadows only on what floats: `--shadow-pill` (selected pill), `--shadow-popover` (tips, menus), `--shadow-toast`, `--shadow-panel`, `--shadow-modal`. A ring (`0 0 0 2px`) or an inset edge may be written out.
 - Blur only on chrome over a picture (`--blur-chrome`, with `thumb-overlay`) or behind a dialog (`--blur-scrim`), inside `@supports (backdrop-filter: blur(1px))`. Never on a page surface: it costs frames over live video.
 - No gradients, glows or pulses in the UI chrome.
+- Scrollbars: a 4 px thumb (`--size-scrollbar-thumb`) in a `--size-scrollbar` room, `--color-scrollbar`, the full width and `--color-scrollbar-hover` under the pointer; no track, no arrows (`base.css`). Never style one scrollbar on its own.
 
 ## Layers
 

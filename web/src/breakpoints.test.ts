@@ -71,7 +71,7 @@ test('every media query on width in the style sheets uses a breakpoint, or one o
   for (const file of [
     ...styleSheets('src'),
     '../design-system/tokens.css',
-    '../design-system/components.css',
+    '../design-system/history/components.css',
   ]) {
     const css = readFileSync(file, 'utf8');
     for (const match of css.matchAll(/\((?:min|max)-width:\s*(\d+)px\)/g)) {

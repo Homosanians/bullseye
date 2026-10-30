@@ -1,0 +1,944 @@
+import {
+  Bell,
+  Camera,
+  CircleCheck,
+  Cog,
+  Folder,
+  HardDrive,
+  Info,
+  Mail,
+  Search,
+  SlidersHorizontal,
+  Video,
+} from 'lucide-react';
+import { useMemo, useState, type ReactNode } from 'react';
+import { ActionLinks, StatusText } from '../components/ActionLinks';
+import { Badge } from '../components/Badge';
+import { Button, useConfirmation } from '../components/Button';
+import { Callout } from '../components/Callout';
+import { Card } from '../components/Card';
+import { Checkbox } from '../components/Checkbox';
+import { Chip } from '../components/Chip';
+import { Collapsible } from '../components/Collapsible';
+import { Group, Groups, Section } from '../components/Grouping';
+import { Icon } from '../components/Icon';
+import { InfoTip } from '../components/InfoTip';
+import { NumberField } from '../components/NumberField';
+import { RadioGroup } from '../components/Radio';
+import { SearchField } from '../components/SearchField';
+import { SegmentedControl } from '../components/SegmentedControl';
+import { Select } from '../components/Select';
+import { SettingGroup, SettingRow, SettingSubheading } from '../components/SettingRow';
+import { Severity } from '../components/Severity';
+import { Skeleton, SkeletonGroup } from '../components/Skeleton';
+import { Slider } from '../components/Slider';
+import { StatusDot } from '../components/StatusDot';
+import { Switch } from '../components/Switch';
+import { Table } from '../components/Table';
+import { Tabs } from '../components/Tabs';
+import { TextInput } from '../components/TextInput';
+import { Toast, ToastRow } from '../components/Toast';
+import { UsageBar } from '../components/UsageBar';
+import styles from './designSystem.module.css';
+
+/*
+ * The design system as a page: every token read live from tokens.css and every component drawn
+ * by its own code, in both themes. Built into design-system/index.html (npm run ds:build), so it
+ * opens from the folder with a double click. Rules are in design-system/*.md; this page shows them.
+ */
+
+type Theme = 'system' | 'light' | 'dark';
+
+function useTheme(): [Theme, (theme: Theme) => void] {
+  // index.html starts dark: the owner's main reference.
+  const [theme, setTheme] = useState<Theme>('dark');
+  const choose = (next: Theme) => {
+    const root = document.documentElement;
+    if (next === 'system') delete root.dataset.theme;
+    else root.dataset.theme = next;
+    setTheme(next);
+  };
+  return [theme, choose];
+}
+
+/** A token's value as the browser resolves it now, so the page follows the theme. */
+function useTokenValues(names: readonly string[], theme: Theme): Record<string, string> {
+  // The theme is set on <html> before the render that reads it.
+  return useMemo(() => {
+    const style = getComputedStyle(document.documentElement);
+    return Object.fromEntries(names.map((name) => [name, style.getPropertyValue(name).trim()]));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- read again when the theme changes
+  }, [names, theme]);
+}
+
+const COLOURS: readonly { group: string; names: readonly string[] }[] = [
+  {
+    group: 'Surfaces, back to front',
+    names: [
+      '--color-surface-page',
+      '--color-surface-raised',
+      '--color-surface-menu',
+      '--color-surface-bar',
+      '--color-surface-control',
+      '--color-surface-chip',
+      '--color-surface-hover',
+      '--color-surface-selected',
+      '--color-surface-pill',
+    ],
+  },
+  {
+    group: 'Text',
+    names: [
+      '--color-text-primary',
+      '--color-text-secondary',
+      '--color-text-tertiary-small',
+      '--color-text-placeholder',
+      '--color-text-accent',
+      '--color-text-success',
+      '--color-text-warning',
+      '--color-text-danger',
+    ],
+  },
+  {
+    group: 'Lines',
+    names: ['--color-border', '--color-border-control', '--color-focus-ring'],
+  },
+  {
+    group: 'Accent and action',
+    names: [
+      '--color-accent',
+      '--color-accent-fill',
+      '--color-accent-hover',
+      '--color-accent-subtle',
+      '--color-danger-fill',
+    ],
+  },
+  {
+    group: 'Status: dots, icons, fills',
+    names: [
+      '--color-status-success',
+      '--color-status-info',
+      '--color-status-warning',
+      '--color-status-danger',
+      '--color-status-neutral',
+    ],
+  },
+  {
+    group: 'Callouts and states',
+    names: [
+      '--color-surface-warning',
+      '--color-surface-danger',
+      '--color-surface-offline',
+      '--color-skeleton',
+      '--color-scrollbar',
+    ],
+  },
+  {
+    group: 'Data series',
+    names: [
+      '--color-series-1',
+      '--color-series-2',
+      '--color-series-3',
+      '--color-series-4',
+      '--color-series-5',
+    ],
+  },
+  {
+    group: 'Over a picture',
+    names: ['--color-thumb-overlay', '--color-scrim', '--color-surface-inverse'],
+  },
+];
+
+const ALL_COLOURS = COLOURS.flatMap((group) => group.names);
+const SPACES = [
+  '--space-0-5',
+  '--space-1',
+  '--space-1-5',
+  '--space-2',
+  '--space-3',
+  '--space-4',
+  '--space-5',
+  '--space-6',
+  '--space-8',
+  '--space-10',
+] as const;
+const SIZES = [
+  '--size-control-sm',
+  '--size-control',
+  '--size-menu-item',
+  '--size-touch',
+  '--size-setting-row',
+] as const;
+const RADII = ['--radius-control', '--radius-card', '--radius-round'] as const;
+const SHADOWS = [
+  '--shadow-pill',
+  '--shadow-popover',
+  '--shadow-toast',
+  '--shadow-panel',
+  '--shadow-modal',
+] as const;
+const LAYERS = [
+  '--z-sticky',
+  '--z-docked',
+  '--z-popup',
+  '--z-menu',
+  '--z-panel',
+  '--z-toast',
+  '--z-overlay',
+  '--z-float',
+  '--z-fullscreen',
+] as const;
+const MOTIONS = ['--motion-fast', '--motion-base', '--motion-slow'] as const;
+const TOKENS = [...ALL_COLOURS, ...SPACES, ...SIZES, ...RADII, ...SHADOWS, ...LAYERS, ...MOTIONS];
+
+const NAV: readonly { group: string; items: readonly [string, string][] }[] = [
+  {
+    group: 'Foundations',
+    items: [
+      ['colour', 'Colour'],
+      ['type', 'Type'],
+      ['spacing', 'Spacing and grouping'],
+      ['sizes', 'Sizes and radii'],
+      ['elevation', 'Elevation and blur'],
+      ['layers', 'Layers'],
+      ['motion', 'Motion'],
+      ['icons', 'Icons'],
+      ['layout', 'Layout and breakpoints'],
+    ],
+  },
+  {
+    group: 'Components',
+    items: [
+      ['atoms', 'Atoms'],
+      ['molecules', 'Molecules'],
+      ['organisms', 'Organisms'],
+    ],
+  },
+  {
+    group: 'Patterns',
+    items: [
+      ['settings', 'Settings card'],
+      ['options', 'Options panel'],
+      ['feedback', 'Feedback'],
+    ],
+  },
+];
+
+function Block({
+  id,
+  title,
+  rule,
+  children,
+}: {
+  id: string;
+  title: string;
+  rule: string;
+  children: ReactNode;
+}) {
+  return (
+    <section id={id} className={styles.section} aria-labelledby={`${id}-title`}>
+      <h2 id={`${id}-title`} className={styles.sectionTitle}>
+        {title}
+      </h2>
+      <p className={styles.rule}>{rule}</p>
+      {children}
+    </section>
+  );
+}
+
+function Sub({ children }: { children: string }) {
+  return <h3 className={styles.sub}>{children}</h3>;
+}
+
+export function DesignSystemPage() {
+  const [theme, setTheme] = useTheme();
+  const values = useTokenValues(TOKENS, theme);
+  const value = (name: string) => values[name] ?? '';
+
+  return (
+    <div className={styles.shell}>
+      <nav className={styles.nav} aria-label="Design system">
+        <div className={styles.brand}>Bullseye design system</div>
+        {NAV.map((group) => (
+          <div key={group.group}>
+            <div className={styles.navGroup}>{group.group}</div>
+            {group.items.map(([id, label]) => (
+              <a key={id} href={`#${id}`} className={styles.navLink}>
+                {label}
+              </a>
+            ))}
+          </div>
+        ))}
+      </nav>
+      <main className={styles.main}>
+        <header className={styles.head}>
+          <h1 className={styles.title}>Design system</h1>
+          <div className={styles.headEnd}>
+            <SegmentedControl
+              label="Theme"
+              variant="track"
+              options={[
+                { value: 'system', label: 'System' },
+                { value: 'light', label: 'Light' },
+                { value: 'dark', label: 'Dark' },
+              ]}
+              value={theme}
+              onChange={setTheme}
+            />
+          </div>
+          <p className={styles.lead}>
+            Every value on this page is read from tokens.css and every component is drawn by the
+            app&rsquo;s own code. The rules are in the Markdown files beside this page.
+          </p>
+        </header>
+
+        <Block
+          id="colour"
+          title="Colour"
+          rule="Pick by role, never by look. Text passes 4.5:1, edges and dots 3:1, in both themes."
+        >
+          {COLOURS.map((group) => (
+            <div key={group.group}>
+              <Sub>{group.group}</Sub>
+              <div className={styles.grid}>
+                {group.names.map((name) => (
+                  <div key={name} className={styles.swatch}>
+                    <span className={styles.chip} style={{ background: `var(${name})` }} />
+                    <span className={styles.swatchText}>
+                      <span className={styles.swatchName} title={name}>
+                        {name.replace('--color-', '')}
+                      </span>
+                      <span className={styles.caption}>{value(name)}</span>
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </Block>
+
+        <Block
+          id="type"
+          title="Type"
+          rule="Lato. Two sizes for the interface (14 and 12), two weights. Larger only for a panel title or a figure read at a glance."
+        >
+          {(
+            [
+              ['Readout · readout / bold', 'readout', 'bold', 'primary', '12 cameras'],
+              ['Panel title · lg / bold', 'lg', 'bold', 'primary', 'Recording'],
+              ['Title · md / bold', 'md', 'bold', 'primary', 'What to notify'],
+              ['Body · md / regular', 'md', 'regular', 'secondary', 'Footage is kept for 30 days.'],
+              ['Label · md / regular', 'md', 'regular', 'secondary', 'Live quality'],
+              ['Section heading · sm / bold', 'sm', 'bold', 'tertiary-small', 'For everyone'],
+              ['Small · sm / regular', 'sm', 'regular', 'tertiary-small', 'Read at 12:03'],
+            ] as const
+          ).map(([role, size, weight, colour, sample]) => (
+            <div key={role} className={styles.typeRow}>
+              <span className={styles.caption}>{role}</span>
+              <span
+                style={{
+                  fontSize: `var(--font-size-${size})`,
+                  lineHeight: `var(--line-height-${size})`,
+                  fontWeight: `var(--font-weight-${weight})`,
+                  color: `var(--color-text-${colour})`,
+                }}
+              >
+                {sample}
+              </span>
+            </div>
+          ))}
+        </Block>
+
+        <Block
+          id="spacing"
+          title="Spacing and grouping"
+          rule="4 px base. Inside a group --space-row (4); between groups --space-group (20); a section heading 8 over its first group. Screens set no margins of their own."
+        >
+          {SPACES.map((name) => (
+            <div key={name} className={styles.scaleRow}>
+              <span className={styles.mono}>
+                {name} · {value(name)}
+              </span>
+              <span className={styles.bar} style={{ width: `var(${name})` }} />
+            </div>
+          ))}
+        </Block>
+
+        <Block
+          id="sizes"
+          title="Sizes and radii"
+          rule="Controls are 32 px with a mouse and 44 px on touch: the tokens change, the layouts do not. Never fix a height in px."
+        >
+          <div className={styles.row}>
+            {SIZES.map((name) => (
+              <div
+                key={name}
+                className={styles.box}
+                style={{ height: `var(${name})`, padding: '0 var(--space-3)' }}
+              >
+                {name.replace('--size-', '')} · {value(name)}
+              </div>
+            ))}
+          </div>
+          <Sub>Radii</Sub>
+          <div className={styles.row}>
+            {RADII.map((name) => (
+              <div key={name} className={styles.stack} style={{ gap: 'var(--space-1)' }}>
+                <span className={styles.radius} style={{ borderRadius: `var(${name})` }} />
+                <span className={styles.caption}>{name.replace('--radius-', '')}</span>
+              </div>
+            ))}
+          </div>
+        </Block>
+
+        <Block
+          id="elevation"
+          title="Elevation and blur"
+          rule="Cards are flat: a border on a raised surface. Only what floats has a shadow. Blur only on chrome over a picture."
+        >
+          <div className={styles.grid}>
+            {SHADOWS.map((name) => (
+              <div key={name} className={styles.elevation} style={{ boxShadow: `var(${name})` }}>
+                {name.replace('--shadow-', '')}
+              </div>
+            ))}
+          </div>
+          <Sub>Chrome over a picture</Sub>
+          <div className={styles.picture}>
+            <span className={styles.overlayChrome}>
+              <StatusDot tone="success" /> Gate · Live
+            </span>
+            <span className={styles.overlayChrome}>thumb-overlay + blur-chrome</span>
+          </div>
+        </Block>
+
+        <Block
+          id="layers"
+          title="Layers"
+          rule="One ladder for whatever lies over the page. A component's own stacking stays under 20."
+        >
+          {LAYERS.map((name) => (
+            <div key={name} className={styles.scaleRow}>
+              <span className={styles.mono}>{name}</span>
+              <span className={styles.caption}>{value(name)}</span>
+            </div>
+          ))}
+        </Block>
+
+        <Block
+          id="motion"
+          title="Motion"
+          rule="Short and optional. Fast for a state in place, base for appearing, slow for travelling. Hover grows, never pulses. Reduced motion: no travel."
+        >
+          <MotionDemo values={values} />
+        </Block>
+
+        <Block
+          id="icons"
+          title="Icons"
+          rule="Lucide through Icon, stroke 1.25, currentColor. 20 px; 24 in the rail; 16 and 12 inline. An icon alone has a name and a tooltip."
+        >
+          <div className={styles.icons}>
+            {[
+              Video,
+              Camera,
+              Bell,
+              Mail,
+              Search,
+              SlidersHorizontal,
+              HardDrive,
+              Folder,
+              Cog,
+              Info,
+            ].map((glyph, index) => (
+              <Icon key={index} icon={glyph} />
+            ))}
+          </div>
+        </Block>
+
+        <Block
+          id="layout"
+          title="Layout and breakpoints"
+          rule="Three layouts, five tiers. Numbers live in breakpoints.ts; a sheet repeats them and a test refuses any other."
+        >
+          <table className={styles.table}>
+            <thead>
+              <tr>
+                <th>Tier</th>
+                <th>Width</th>
+                <th>Navigation</th>
+                <th>What changes</th>
+              </tr>
+            </thead>
+            <tbody>
+              {[
+                ['Phone', '< 600', 'Bottom bar', 'One column, sheets, 44 px targets'],
+                ['Tablet', '600 – 1023', 'Icon rail', 'Panels are modal, rows compact'],
+                ['Laptop', '1024 – 1439', 'Rail', 'Panels dock from 1230'],
+                ['Desktop', '1440 – 1919', 'Rail', 'The reference size'],
+                ['TV / wall', '≥ 1920, 4K ≥ 2560', 'Rail', 'Live grid 4 and 5 columns'],
+              ].map((row) => (
+                <tr key={row[0]}>
+                  {row.map((cell) => (
+                    <td key={cell}>{cell}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Block>
+
+        <Atoms />
+        <Molecules />
+        <Organisms />
+        <SettingsPattern />
+        <OptionsPattern />
+        <FeedbackPattern />
+      </main>
+    </div>
+  );
+}
+
+function MotionDemo({ values }: { values: Record<string, string> }) {
+  const [on, setOn] = useState(false);
+  return (
+    <div className={styles.stack}>
+      <div>
+        <Button
+          onClick={() => {
+            setOn((was) => !was);
+          }}
+        >
+          Play
+        </Button>
+      </div>
+      {MOTIONS.map((name) => (
+        <div key={name} className={styles.scaleRow}>
+          <span className={styles.mono}>
+            {name} · {values[name] ?? ''}
+          </span>
+          <div className={styles.motionTrack} data-on={on ? '' : undefined}>
+            <span className={styles.motionDot} style={{ transitionDuration: `var(${name})` }} />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Atoms() {
+  const [on, setOn] = useState(true);
+  const [off, setOff] = useState(false);
+  const [checked, setChecked] = useState(true);
+  const [radio, setRadio] = useState('days');
+  const [slider, setSlider] = useState(60);
+  const [number, setNumber] = useState('30');
+  const saving = useConfirmation();
+  return (
+    <Block
+      id="atoms"
+      title="Atoms"
+      rule="The smallest parts. One primary button per view; a secondary always shows its edge."
+    >
+      <Sub>Buttons</Sub>
+      <div className={styles.panel}>
+        <div className={styles.row}>
+          <Button variant="primary">Add camera</Button>
+          <Button>Cancel</Button>
+          <Button variant="text">Not now</Button>
+          <Button variant="link">Open in timeline</Button>
+          <Button variant="linkDanger">Remove</Button>
+          <Button variant="destructive">Remove camera</Button>
+          <Button variant="primary" disabled>
+            Save
+          </Button>
+          <Button
+            variant="primary"
+            confirmed={saving.confirmed}
+            onClick={() => {
+              saving.confirm('Saved');
+            }}
+          >
+            Save
+          </Button>
+          <span className={styles.caption}>The last one: press it.</span>
+        </div>
+      </div>
+      <Sub>Fields</Sub>
+      <div className={styles.panel}>
+        <div className={styles.grid}>
+          <TextInput label="Name" defaultValue="Gate" />
+          <TextInput
+            label="Address"
+            variant="outline"
+            defaultValue="192.0.2"
+            error="Enter a complete address"
+          />
+          <SearchField />
+          <NumberField label="Days kept" value={number} onChange={setNumber} unit="days" />
+          <Select
+            label="Time zone"
+            options={[
+              { value: 'utc', label: 'UTC' },
+              { value: 'berlin', label: 'Europe/Berlin' },
+            ]}
+          />
+          <Slider
+            label="Confidence"
+            value={slider}
+            onChange={setSlider}
+            formatValue={(v) => `${String(v)} %`}
+          />
+        </div>
+      </div>
+      <Sub>Choices</Sub>
+      <div className={styles.panel}>
+        <div className={styles.row}>
+          <Checkbox
+            label="Record audio"
+            checked={checked}
+            onChange={(event) => {
+              setChecked(event.target.checked);
+            }}
+          />
+          <Checkbox label="Mixed" indeterminate checked={false} onChange={() => undefined} />
+          <Checkbox label="Disabled" disabled checked={false} onChange={() => undefined} />
+          <Switch label="Seamless tiles" checked={on} onChange={setOn} />
+          <Switch label="Dim while catching up" checked={off} onChange={setOff} />
+          <RadioGroup
+            label="Keep"
+            options={[
+              { value: 'days', label: 'For a number of days' },
+              { value: 'forever', label: 'Indefinitely' },
+            ]}
+            value={radio}
+            onChange={setRadio}
+          />
+        </div>
+      </div>
+      <Sub>Marks and states</Sub>
+      <div className={styles.panel}>
+        <div className={styles.row}>
+          <Badge>Labs</Badge>
+          <Badge variant="subtle">New</Badge>
+          <Chip label="Ada" avatar onRemove={() => undefined} />
+          <StatusDot tone="success" label="Online" />
+          <StatusDot tone="info" label="Connecting" />
+          <StatusDot tone="warning" label="Needs attention" />
+          <StatusDot tone="danger" label="Offline" />
+          <StatusDot tone="neutral" label="Not checked" />
+          <StatusText tone="success">Online</StatusText>
+          <StatusText tone="danger">Unreachable</StatusText>
+          <Severity level={3} />
+          <InfoTip about="Pre-roll">Footage kept from before an event starts.</InfoTip>
+        </div>
+      </div>
+      <Sub>Skeleton</Sub>
+      <div className={styles.panel}>
+        <SkeletonGroup label="Loading events…">
+          <div className={styles.stack} style={{ gap: 'var(--space-2)' }}>
+            <Skeleton shape="line" width="40%" />
+            <Skeleton shape="line" width="70%" />
+            <div className={styles.row}>
+              <Skeleton shape="block" width={160} height={90} />
+              <Skeleton shape="block" width={160} height={90} />
+              <Skeleton shape="round" width={32} height={18} />
+            </div>
+          </div>
+        </SkeletonGroup>
+      </div>
+    </Block>
+  );
+}
+
+function Molecules() {
+  const [quality, setQuality] = useState('auto');
+  const [range, setRange] = useState('1d');
+  const [tab, setTab] = useState('timeline');
+  return (
+    <Block
+      id="molecules"
+      title="Molecules"
+      rule="Atoms combined for one job. Two to four short choices are a segmented control; more is a Select."
+    >
+      <div className={styles.stack}>
+        <div className={styles.panel}>
+          <div className={styles.stack}>
+            <SegmentedControl
+              label="Live quality"
+              variant="track"
+              fill
+              options={[
+                { value: 'auto', label: 'Auto' },
+                { value: 'high', label: 'High' },
+                { value: 'low', label: 'Low' },
+              ]}
+              value={quality}
+              onChange={setQuality}
+            />
+            <SegmentedControl
+              label="Range"
+              options={[
+                { value: '1d', label: '1D' },
+                { value: '1w', label: '1W' },
+                { value: '1m', label: '1M' },
+              ]}
+              value={range}
+              onChange={setRange}
+            />
+            <Tabs
+              label="Panel"
+              idBase="ds-tabs"
+              tabs={[
+                { value: 'timeline', label: 'Timeline' },
+                { value: 'detections', label: 'Detections' },
+              ]}
+              value={tab}
+              onChange={setTab}
+            />
+            <ActionLinks>
+              <Button variant="link">Create new</Button>
+              <Button variant="link">Manage</Button>
+            </ActionLinks>
+          </div>
+        </div>
+        <Callout tone="info">Recording starts once the camera answers.</Callout>
+        <Callout tone="warning">This camera&rsquo;s clock is 12 s off.</Callout>
+        <Callout tone="danger" action={<Button variant="link">Replace login</Button>}>
+          The login of this camera cannot be opened.
+        </Callout>
+        <div className={styles.panel}>
+          <UsageBar
+            label="Storage"
+            segments={[
+              {
+                key: 'rec',
+                label: 'Recordings',
+                value: 1.2,
+                color: 'var(--color-usage-recordings)',
+              },
+              { key: 'other', label: 'Other data', value: 0.4, color: 'var(--color-usage-other)' },
+              { key: 'free', label: 'Free', value: 2, color: 'var(--color-usage-free)' },
+            ]}
+            format={(v) => `${v.toFixed(1)} TB`}
+          />
+        </div>
+        <Collapsible title="Advanced">
+          <p className={styles.empty}>Rows that most people never change.</p>
+        </Collapsible>
+      </div>
+    </Block>
+  );
+}
+
+interface Camera {
+  name: string;
+  status: 'Online' | 'Offline';
+  model: string;
+}
+
+const CAMERAS: readonly Camera[] = [
+  { name: 'Dune', status: 'Online', model: 'Bullet 4K' },
+  { name: 'Gantry', status: 'Online', model: 'Dome 2K' },
+  { name: 'Workshop', status: 'Offline', model: 'Dome 2K' },
+];
+
+function Organisms() {
+  const [selected, setSelected] = useState<string | null>('Gantry');
+  return (
+    <Block
+      id="organisms"
+      title="Organisms"
+      rule="Whole blocks of a screen. Never a hand-made table or card."
+    >
+      <div className={styles.stack}>
+        <div className={styles.grid}>
+          <Card title="Cameras" icon={Camera}>
+            <span className={styles.caption}>A titled block on a dashboard.</span>
+          </Card>
+          <Card
+            title="Storage"
+            icon={HardDrive}
+            status={<StatusDot tone="success" label="Healthy" />}
+          >
+            <span className={styles.caption}>With a state after its title.</span>
+          </Card>
+        </div>
+        <div className={styles.panel}>
+          <Table
+            label="Cameras"
+            columns={[
+              {
+                key: 'dot',
+                header: 'Status',
+                hideHeader: true,
+                kind: 'dot',
+                render: (row: Camera) => (
+                  <StatusDot
+                    tone={row.status === 'Online' ? 'success' : 'danger'}
+                    label={row.status}
+                  />
+                ),
+              },
+              { key: 'name', header: 'Name', render: (row: Camera) => row.name },
+              {
+                key: 'status',
+                header: 'Status',
+                render: (row: Camera) => (
+                  <StatusText tone={row.status === 'Online' ? 'success' : 'danger'}>
+                    {row.status}
+                  </StatusText>
+                ),
+              },
+              { key: 'model', header: 'Model', render: (row: Camera) => row.model },
+            ]}
+            rows={CAMERAS}
+            rowKey={(row) => row.name}
+            selection={{ columnKey: 'name', selectedKey: selected, onSelect: setSelected }}
+          />
+        </div>
+      </div>
+    </Block>
+  );
+}
+
+function SettingsPattern() {
+  const [mode, setMode] = useState('always');
+  const [audio, setAudio] = useState(true);
+  const [days, setDays] = useState('30');
+  const saving = useConfirmation();
+  return (
+    <Block
+      id="settings"
+      title="Settings card"
+      rule="Label left, control right. Explanations behind the (i). A card with its own Save puts it in the card's footer, under a hairline."
+    >
+      <SettingGroup
+        title="Recording"
+        info="How and when footage is written."
+        footer={
+          <>
+            <Button
+              variant="primary"
+              confirmed={saving.confirmed}
+              onClick={() => {
+                saving.confirm('Saved');
+              }}
+            >
+              Save
+            </Button>
+            <Button variant="link">Send a test</Button>
+          </>
+        }
+      >
+        <SettingRow label="Recording mode" info="Always records; Never keeps nothing.">
+          <SegmentedControl
+            label="Recording mode"
+            variant="track"
+            options={[
+              { value: 'always', label: 'Always' },
+              { value: 'never', label: 'Never' },
+            ]}
+            value={mode}
+            onChange={setMode}
+          />
+        </SettingRow>
+        <SettingRow label="Record audio">
+          <Switch label="Record audio" hideLabel checked={audio} onChange={setAudio} />
+        </SettingRow>
+        <SettingSubheading info="Rows most people never change.">Advanced</SettingSubheading>
+        <SettingRow label="Days kept" note="High quality ≈ 4.3 days">
+          <NumberField label="Days kept" hideLabel value={days} onChange={setDays} unit="days" />
+        </SettingRow>
+      </SettingGroup>
+    </Block>
+  );
+}
+
+function OptionsPattern() {
+  const [columns, setColumns] = useState('auto');
+  const [labels, setLabels] = useState('hover');
+  const [seamless, setSeamless] = useState(true);
+  const [dim, setDim] = useState(false);
+  return (
+    <Block
+      id="options"
+      title="Options panel"
+      rule="A popover of choices (View options): sections with a quiet heading and a divider between them; labels 14 px; choices first, switches last as one group; words left, switch right."
+    >
+      <div className={styles.optionsPanel}>
+        <h3 className={styles.optionsTitle}>View options</h3>
+        <Groups>
+          <Section title="This browser">
+            <Group label="Columns">
+              <SegmentedControl
+                label="Columns"
+                variant="track"
+                fill
+                options={[
+                  { value: 'auto', label: 'Auto (3)' },
+                  { value: '1', label: '1' },
+                  { value: '2', label: '2' },
+                  { value: '3', label: '3' },
+                ]}
+                value={columns}
+                onChange={setColumns}
+              />
+            </Group>
+          </Section>
+          <Section title="For everyone">
+            <Group label="Labels">
+              <SegmentedControl
+                label="Labels"
+                variant="track"
+                fill
+                options={[
+                  { value: 'always', label: 'Always' },
+                  { value: 'hover', label: 'On hover' },
+                  { value: 'off', label: 'Off' },
+                ]}
+                value={labels}
+                onChange={setLabels}
+              />
+            </Group>
+            <Group>
+              <Switch
+                labelPlacement="start"
+                label="Seamless tiles"
+                checked={seamless}
+                onChange={setSeamless}
+              />
+              <Switch
+                labelPlacement="start"
+                label="Dim the picture while catching up"
+                checked={dim}
+                onChange={setDim}
+              />
+            </Group>
+          </Section>
+        </Groups>
+      </div>
+    </Block>
+  );
+}
+
+function FeedbackPattern() {
+  return (
+    <Block
+      id="feedback"
+      title="Feedback"
+      rule="Quiet, where the eye already is, gone when seen. A save confirms on its button; a result away from the eye is a toast; the first load is a skeleton; empty is one line."
+    >
+      <div className={styles.stack}>
+        <Toast title="Settings saved">
+          <ToastRow done icon={CircleCheck}>
+            Dune
+          </ToastRow>
+        </Toast>
+        <div className={styles.panel}>
+          <p className={styles.empty}>No alerts today.</p>
+        </div>
+      </div>
+    </Block>
+  );
+}

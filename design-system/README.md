@@ -2,7 +2,9 @@
 
 Sleek, dense, quiet: a dark-first NVR interface in the manner of the reference, with our own tokens, components and icons. Light matches dark.
 
-**Read this page, then only the one file your change needs.** Values live only in `tokens.css`; these pages say which token to use and why, never its value. The in-app gallery (`#/gallery`, `#/gallery/settings`, dev builds) shows every component live in both themes.
+**To look at it: open `index.html` in this folder** (a double click; no server). It shows every token and component, drawn by the app's own code, in light and dark. Rebuild it after changing a token or a component: `npm run ds:build` in `web/`.
+
+**Agents: read this page, then only the one file your change needs.** Values live only in `tokens.css`; these pages say which token to use and why, never its value.
 
 ## Where to look
 
@@ -11,7 +13,7 @@ Sleek, dense, quiet: a dark-first NVR interface in the manner of the reference, 
 | Any colour, type, spacing, size, radius, shadow, blur, motion, layer, icon | [foundations.md](foundations.md) |
 | Anything that must work on a phone, tablet, laptop, desktop or TV | [layout.md](layout.md) |
 | Which component to use, or adding one | [components.md](components.md) |
-| Settings, forms, dialogs, side panels, grouping | [patterns/settings.md](patterns/settings.md) |
+| Settings, forms, dialogs, side panels, grouping, options panels, card footers | [patterns/settings.md](patterns/settings.md) |
 | Saving, toasts, loading, skeletons, empty and error states | [patterns/feedback.md](patterns/feedback.md) |
 | Live, Playback, the timeline, the stage bar, PTZ, phone Live | [patterns/live-timeline.md](patterns/live-timeline.md) (long: search it for the rule you need) |
 | Devices, the camera panel, dense tables | [patterns/devices.md](patterns/devices.md) |
@@ -37,6 +39,7 @@ Sleek, dense, quiet: a dark-first NVR interface in the manner of the reference, 
 ## Checks before a UI change is done
 
 - `npx vitest run src/styles` (tokens in sync, the guard, contrast) and the touched components' tests.
+- A token or a component changed: `npm run ds:build`, and look at `index.html`.
 - Look at it in both themes at 360, 768, 1280 and 1920 px wide (layout.md); nothing scrolls sideways but strips and tables.
 - Keyboard: every control reachable, a visible focus ring, Escape closes the innermost layer.
 - Review against the list in [components.md](components.md#review-checklist).
@@ -49,4 +52,6 @@ Sleek, dense, quiet: a dark-first NVR interface in the manner of the reference, 
 
 ## Files
 
-`tokens.css` (the source; the app's `web/src/styles/tokens.css` is a copy), `components.css` and `specimen.html` (the plain-HTML specimen of the first design), `verification/` (renders behind the history), `history/`.
+- `index.html` and `page/`: the built page (from `web/src/designSystem/`; never edit by hand).
+- `tokens.css`: the source of every value; the app's `web/src/styles/tokens.css` is a copy.
+- `history/`: the first measurements, the old plain-HTML specimen and its `components.css`; `verification/`: renders behind them. Not maintained.

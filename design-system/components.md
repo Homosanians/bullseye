@@ -39,7 +39,7 @@ All in `web/src/components` unless a path is given. The props are documented in 
 | `UsageBar` | A segmented share with its legend |
 | `Collapsible` | "Advanced" sections and cards |
 | `CheckboxTree` | A multi-select with a parent ("All cameras"), optional extra columns |
-| `SettingRow`, `SettingGroup`, `SettingSubheading`, `SettingResetButton` | Every setting: label left, control right, reset on the label line |
+| `SettingRow`, `SettingGroup`, `SettingSubheading`, `SettingResetButton` | Every setting: label left, control right, reset on the label line; `SettingGroup footer` for a card's own actions |
 | `KeyValueList` | Facts in a panel |
 | `ConfirmDialog`, `ConfirmAction` | A destructive action that asks first, Cancel focused |
 
@@ -65,7 +65,7 @@ Shared outside `components/`: `EventGlyph` (`events/`), `StillImage` (one pictur
 1. Check this list and the gallery; extend an existing one if it is the same job.
 2. Build it from tokens only, with its states: hover, focus-visible, pressed, disabled, invalid, loading, empty; light and dark; touch.
 3. Accessible name, role and keyboard; a test next to it.
-4. Add it to the gallery and one line here (atom, molecule or organism).
+4. Add it to `web/src/designSystem/DesignSystemPage.tsx` and one line here (atom, molecule or organism), then `npm run ds:build`.
 
 ## Review checklist
 

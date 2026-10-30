@@ -20,5 +20,5 @@
     "checkJs": false,
     "noEmit": true
   },
-  "include": ["src", "e2e", "e2e-full", "scripts", "*.ts", "*.js"]
+  "include": ["src", "e2e", "e2e-full", "scripts", "design-system-page", "*.ts", "*.js"]
 }
