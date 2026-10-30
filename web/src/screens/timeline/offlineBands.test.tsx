@@ -10,9 +10,11 @@ import { positionOf, spanOf, type ScaleView } from '../timeScale';
 import {
   BAND_LABEL_PX,
   clearOf,
+  gapBetween,
   layoutBands,
   OfflineBands,
   PLAYHEAD_PILL_HALF_PX,
+  TIME_LABEL_HALF_PX,
 } from './OfflineBands';
 import { clipBands, labelTop, useOfflineBands, type OfflineBand } from './useOfflineBands';
 
@@ -309,4 +311,43 @@ test('an outage begun days before the view still covers it and is asked for with
   const listing = asked.find((url) => url.includes('bullseye_offline')) ?? '';
   expect(listing).not.toMatch(/[?&]from=/);
   expect(listing).toMatch(/[?&]to=/);
+});
+
+test('on the scale side the label moves to the nearest gap between time labels', () => {
+  // Time labels every 40 px from 20 (each 8 px either side): gaps of 24 px, e.g. 268 to 292.
+  const ticks = [20, 60, 100, 140, 180, 220, 260, 300, 340, 380, 420, 460, 500, 540, 580];
+  // Centred, the words would start at 292 - 8 = 284 (over the label at 300); the nearest gap
+  // with room is 268 to 292, so they start at 276 (their own box 276 to 292).
+  expect(gapBetween(284, 16, 0, 600, ticks, null)).toBe(276);
+  // Wherever they land, their box overlaps no time label.
+  for (const at of [0, 37, 150, 284, 410, 583]) {
+    const place = gapBetween(at, 16, 0, 600, ticks, null);
+    expect(place).not.toBeNull();
+    const top = place ?? 0;
+    for (const y of ticks) {
+      expect(top + 16 <= y - TIME_LABEL_HALF_PX || top >= y + TIME_LABEL_HALF_PX).toBe(true);
+    }
+  }
+  // No gap with room (labels 16 px apart): none, and the centre is kept.
+  expect(gapBetween(50, 16, 0, 100, [10, 26, 42, 58, 74, 90], null)).toBeNull();
+  // The gap the chip takes is skipped: the nearest other one, below it.
+  expect(gapBetween(284, 16, 0, 600, ticks, { from: 260, to: 300 })).toBe(308);
+
+  // Drawn on the scale's side: the words of a band centred over a time label move into a gap.
+  render(
+    <OfflineBands
+      bands={[band(at('12:00'), at('13:30'))]}
+      footage={[]}
+      view={VIEW}
+      height={HEIGHT}
+      inset={INSET}
+      horizontal={false}
+      side="scale"
+      timeLabels={[300]}
+    />,
+  );
+  // Centred they would start at 292 (over 292 to 308); the nearest gap is above the label.
+  expect(screen.getByTestId('offline-band-label').style.top).toBe(
+    `${String(300 - TIME_LABEL_HALF_PX - BAND_LABEL_PX + INSET)}px`,
+  );
 });

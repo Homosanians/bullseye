@@ -77,23 +77,32 @@ test('scrolling along a long band keeps its words in view, once', async ({ page 
       .toBe(true);
     await expect(lost).toHaveCount(1);
     // The words and the band's gray they lie in, read in one frame.
-    const { words, bands } = await lost.evaluate((element) => {
+    const { words, bands, times } = await lost.evaluate((element) => {
       const rectOf = (one: Element) => {
         const rect = one.getBoundingClientRect();
         return { top: rect.top, bottom: rect.bottom };
       };
+      const scale = document.querySelector('[role="slider"][aria-label="Time on the scale"]');
       return {
         words: rectOf(element),
         bands: [...document.querySelectorAll('[data-testid="offline-band"]')].map(rectOf),
+        // The scale's time labels ("12:30 PM", "1 PM"), its own spans.
+        times: [...(scale?.children ?? [])]
+          .filter((one) => /^\d{1,2}(:\d\d)?\s?(AM|PM)?$/.test(one.textContent.trim()))
+          .map(rectOf),
       };
     });
     expect(words.top).toBeGreaterThanOrEqual(box.y - 1);
     expect(words.bottom).toBeLessThanOrEqual(box.y + box.height + 1);
     const home = bands.find((band) => words.top >= band.top - 1 && words.bottom <= band.bottom + 1);
     expect(home).toBeDefined();
-    // Centred along the band's part on screen (owner), unless that would cover the playhead's pill
-    // (12 px either side of its line) or the gap's chip beside it (64 px its way, here in the
-    // words' column): then just clear of them, the least way.
+    // Centred along the band's part on screen (owner); on the scale's side (no pictures here) moved
+    // to the nearest gap between time labels, hiding none; and clear of the playhead's pill (12 px
+    // either side of its line) and the gap's chip (64 px its way), the least way.
+    expect(times.length).toBeGreaterThan(0);
+    const hidesNone = times.every(
+      (time) => words.bottom <= time.top + 0.5 || words.top >= time.bottom - 0.5,
+    );
     // The playhead may be off the view: then there is nothing to keep clear of.
     const playhead = page.getByTestId('playhead');
     const line = (await playhead.count()) > 0 ? (await boxOf(playhead)).y : Number.NaN;
@@ -103,7 +112,8 @@ test('scrolling along a long band keeps its words in view, once', async ({ page 
     const besideThem = edges.some(
       (edge) => Math.abs(words.bottom - edge) <= 2 || Math.abs(words.top - edge) <= 2,
     );
-    expect(centred || besideThem).toBe(true);
+    expect(centred || besideThem || hidesNone).toBe(true);
+    expect(hidesNone).toBe(true);
   }
 });
 

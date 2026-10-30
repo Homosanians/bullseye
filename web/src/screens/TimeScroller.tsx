@@ -1710,6 +1710,7 @@ export function TimeScroller({
   // column (no pictures beside the scale, off a phone).
   const bandLayout = known === null ? [] : layoutBands(offline, footageSpans, known, view, height);
   const bandSide = stripOpen ? 'pictures' : 'scale';
+  const labelYs = labels.map((label) => label.y);
   const bandChip =
     onScale && !horizontal && !rangeOn
       ? {
@@ -2300,6 +2301,7 @@ export function TimeScroller({
             horizontal={horizontal}
             side={bandSide}
             chip={bandChip}
+            timeLabels={labelYs}
           />
           <div
             ref={scale}

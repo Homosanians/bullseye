@@ -94,6 +94,50 @@ export function clearOf(
   );
 }
 
+/** Half a time label's height down a standing scale (`--line-height-sm`, centred on its moment). */
+export const TIME_LABEL_HALF_PX = 8;
+
+/**
+ * The place nearest `at` for words `labelPx` long in a gap between the scale's time labels (each
+ * `TIME_LABEL_HALF_PX` either side of its `labelYs` moment), inside the visible part of a band and
+ * clear of `avoid`; null when no gap has room. On the scale's side the words never hide a time label.
+ */
+export function gapBetween(
+  at: number,
+  labelPx: number,
+  visibleTop: number,
+  visibleBottom: number,
+  labelYs: readonly number[],
+  avoid: { from: number; to: number } | null,
+): number | null {
+  const edges = [...labelYs].sort((a, b) => a - b);
+  const gaps: [number, number][] = [];
+  let from = -Infinity;
+  for (const y of edges) {
+    gaps.push([from, y - TIME_LABEL_HALF_PX]);
+    from = y + TIME_LABEL_HALF_PX;
+  }
+  gaps.push([from, Infinity]);
+  let best: number | null = null;
+  const consider = (place: number, start: number, end: number) => {
+    if (place < start || place + labelPx > end) return;
+    if (avoid !== null && place + labelPx > avoid.from && place < avoid.to) return;
+    if (best === null || Math.abs(place - at) < Math.abs(best - at)) best = place;
+  };
+  for (const [gapStart, gapEnd] of gaps) {
+    const start = Math.max(gapStart, visibleTop);
+    const end = Math.min(gapEnd, visibleBottom);
+    if (end - start < labelPx) continue;
+    // Nearest to `at` in this gap, and either side of the chip where it lies in the gap.
+    consider(Math.min(Math.max(at, start), end - labelPx), start, end);
+    if (avoid !== null) {
+      consider(avoid.to, start, end);
+      consider(avoid.from - labelPx, start, end);
+    }
+  }
+  return best;
+}
+
 /**
  * The gray of the bands, across the whole timeline body (the scale, its coverage line, the
  * marks' column and the pictures), under all of them and never in the way of a press.
@@ -144,12 +188,15 @@ export function OfflineBandLabels({
   horizontal,
   side,
   chip,
+  timeLabels = [],
 }: {
   layout: readonly BandLayout[];
   height: number;
   inset: number;
   horizontal: boolean;
   side: 'pictures' | 'scale';
+  /** Where the time labels are (their moments, in pixels down the view): kept clear on the scale's side. */
+  timeLabels?: readonly number[];
   /** The playhead on a standing scale, and whether a gap's chip beside it shares the words' column. */
   chip: { atPx: number; flip: boolean; chip?: boolean } | null;
 }) {
@@ -186,13 +233,13 @@ export function OfflineBandLabels({
         }
         let along = piece.top + piece.size / 2;
         if (!row) {
-          const clear = clearOf(
-            labelTop(piece.wholeTop, piece.wholeBottom, 0, height, labelPx),
-            labelPx,
-            piece.top,
-            piece.top + piece.size,
-            avoid,
-          );
+          const centre = labelTop(piece.wholeTop, piece.wholeBottom, 0, height, labelPx);
+          const top = piece.top;
+          const bottom = piece.top + piece.size;
+          // On the scale's side the words lie among the time labels: in the nearest gap between them.
+          const between =
+            side === 'scale' ? gapBetween(centre, labelPx, top, bottom, timeLabels, avoid) : null;
+          const clear = between ?? clearOf(centre, labelPx, top, bottom, avoid);
           // No room in the band beside the chip or the pill: just past them, still once and in view.
           along =
             clear ??
@@ -228,6 +275,7 @@ export function OfflineBands({
   horizontal,
   side = 'pictures',
   chip = null,
+  timeLabels = [],
 }: {
   bands: readonly OfflineBand[];
   footage: { startMs: number; endMs: number }[];
@@ -238,6 +286,7 @@ export function OfflineBands({
   horizontal: boolean;
   side?: 'pictures' | 'scale';
   chip?: { atPx: number; flip: boolean } | null;
+  timeLabels?: readonly number[];
 }) {
   const layout = layoutBands(bands, footage, known, view, height);
   return (
@@ -250,6 +299,7 @@ export function OfflineBands({
         horizontal={horizontal}
         side={side}
         chip={chip}
+        timeLabels={timeLabels}
       />
     </>
   );
