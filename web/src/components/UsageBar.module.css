@@ -86,9 +86,14 @@
   margin-left: auto;
 }
 
-/* A segment's detail, on a line of its own under its row in the popover. */
+/*
+ * A segment's detail, on a line of its own right under its row in the popover. The row's 8 px gap
+ * is for the dot, the name and the figure side by side only: the wrapped detail line sits tight
+ * under its name (no row gap), and the next row is further away (`.popover`'s gap).
+ */
 .popoverRow:has(.detail) {
   flex-wrap: wrap;
+  row-gap: 0;
   height: auto;
   min-height: var(--line-height-lg);
 }
@@ -98,6 +103,7 @@
   padding-left: var(--space-4);
   color: var(--color-text-tertiary-small);
   font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
 }
 
 .dot {
@@ -122,6 +128,9 @@
   z-index: 40;
   top: calc(100% + var(--space-1));
   left: 50%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-row);
   min-width: 240px;
   padding: var(--space-3);
   border: var(--border-width) solid var(--color-border);
@@ -140,8 +149,9 @@
   opacity: 1;
 }
 
+/* 8 px to the first row, with the popover's gap. */
 .popoverTitle {
-  margin-bottom: var(--space-2);
+  margin-bottom: var(--space-1);
   font-weight: var(--font-weight-bold);
   color: var(--color-text-primary);
 }
