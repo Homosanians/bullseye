@@ -441,6 +441,41 @@ message StreamStatus {
   int32 audio_channels = 25;
   // Audio frames dropped before the disk (D5).
   int64 audio_frames_dropped = 26;
+  // Audio frames received from the camera since the stream was started. Absent or 0: none, or a
+  // media core older than the field.
+  int64 audio_frames_received = 27;
+  // The audio's bits per second over the last seconds. Absent until two audio frames were
+  // received, and from a media core older than the field.
+  optional double audio_bits_per_second = 28;
+  // Silent audio frames written into recordings where the camera sent none (D9), since the
+  // stream was started.
+  int64 audio_frames_filled = 29;
+  // True while the segment being written has an audio track: recording.audio is in effect for
+  // this stream. False or absent: the audio is not recorded now.
+  bool audio_recorded = 30;
+  // Live audio listeners given the camera's audio as it came (codec=pass), not through a transcode.
+  int32 audio_listeners = 31;
+  // The live audio transcodes of this stream that run now, one per target. Empty: none runs.
+  repeated AudioTranscodeStatus audio_transcodes = 32;
+}
+
+// One live audio transcode of a stream (D8): what it makes, for how many listeners, at what cost.
+message AudioTranscodeStatus {
+  // The MSE codec string it encodes to, such as opus.
+  string target = 1;
+  // The rate of what it makes in hertz (48000 for Opus).
+  int32 audio_sample_rate = 2;
+  // The channels of what it makes.
+  int32 audio_channels = 3;
+  // The bits per second it has made since it started, measured on its output. Absent until it
+  // has made audio.
+  optional double bits_per_second = 4;
+  // How many live listeners hold it now. 0 while it waits to stop after its last one left.
+  int32 listeners = 5;
+  // The time its encoder has taken since it started, in seconds.
+  double cpu_seconds = 6;
+  // How long it has run, in milliseconds.
+  int64 running_ms = 7;
 }
 
 // How bad an alert is.

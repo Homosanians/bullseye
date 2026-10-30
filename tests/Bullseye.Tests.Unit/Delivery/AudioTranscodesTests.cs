@@ -98,6 +98,31 @@ public sealed class AudioTranscodesTests : IDisposable
     }
 
     [Fact]
+    public async Task The_stats_list_a_streams_running_transcodes_with_their_listeners_output_and_time()
+    {
+        using AudioTranscodes transcodes = Transcodes();
+        AudioHub source = Source(out _);
+        using IAudioPipeLease one = transcodes.Acquire("gate", StreamRole.Main, source, TranscodingPipeTests.Pcma, AudioTranscodes.Opus)!;
+        using IAudioPipeLease two = transcodes.Acquire("gate", StreamRole.Main, source, TranscodingPipeTests.Pcma, AudioTranscodes.Opus)!;
+        using AudioSubscription heard = (await one.SubscribeAsync(From))!;
+        using IAudioPipeLease other = transcodes.Acquire("gate", StreamRole.Sub, Source(out _), TranscodingPipeTests.Pcma, AudioTranscodes.Opus)!;
+        _time.Advance(TimeSpan.FromSeconds(4));
+
+        AudioTranscodeStats stats = Assert.Single(transcodes.Stats("gate", StreamRole.Main, source));
+
+        Assert.Equal((AudioTranscodes.Opus, 48_000, 1, 2), (stats.Target, stats.SampleRate, stats.Channels, stats.Listeners));
+        Assert.Equal(TimeSpan.FromSeconds(4), stats.Running);
+        Assert.True(stats.Cpu >= TimeSpan.Zero);
+
+        // The backlog's second, measured on what came out: Opus at its 24 kbit/s, give or take what VBR does.
+        Assert.InRange(stats.BitsPerSecond!.Value, 8_000, 64_000);
+
+        // A hub the stream has replaced is not this stream's audio any more.
+        Assert.Empty(transcodes.Stats("gate", StreamRole.Main, Source(out _)));
+        Assert.Empty(transcodes.Stats("yard", StreamRole.Main, source));
+    }
+
+    [Fact]
     public async Task The_transcode_stops_ten_seconds_after_its_last_listener()
     {
         using AudioTranscodes transcodes = Transcodes();

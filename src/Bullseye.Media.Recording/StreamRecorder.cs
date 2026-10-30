@@ -297,6 +297,9 @@ public sealed class StreamRecorder
     /// <summary>True while audio frames are of use: <see cref="RecordAudio"/> is on, or the open segment has an audio track. May be read from any thread.</summary>
     public bool WantsAudio => RecordAudio || Volatile.Read(ref _audioSegmentOpen) != 0;
 
+    /// <summary>True while the segment being written has an audio track: what <c>recording.audio</c> does now. May be read from any thread.</summary>
+    public bool RecordsAudio => Volatile.Read(ref _audioSegmentOpen) != 0;
+
     /// <summary>What the recorder did with audio. May be read from any thread.</summary>
     public AudioRecorderCounters AudioCounters => new(
         Volatile.Read(ref _audioFramesWritten),

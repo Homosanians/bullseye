@@ -156,7 +156,11 @@ interface Held {
 const OFF_NOTE = 'This stream carries no audio. Turn it on to add the camera’s audio to it.';
 const NO_TURN_ON_NOTE = 'This stream carries no audio, and the camera does not let ONVIF add it.';
 
-export function createMockPhase1e(env: Phase1eEnv): { handlers: Phase1eHandlers } {
+export function createMockPhase1e(env: Phase1eEnv): {
+  handlers: Phase1eHandlers;
+  /** What a camera stream carries as audio now, as `GET devices/{id}/audio` lists it. */
+  streamAudio: (cameraId: string, role: StreamRole) => StreamAudio;
+} {
   /** Per camera and stream, what the encoder holds; made on first use. */
   const held = new Map<string, Held>();
   const heldOf = (cameraId: string, role: StreamRole): Held => {
@@ -260,6 +264,7 @@ export function createMockPhase1e(env: Phase1eEnv): { handlers: Phase1eHandlers 
   };
 
   return {
+    streamAudio: streamOf,
     handlers: {
       'GET devices/{id}/audio': (_request, id) =>
         refusal(id, (camera) => env.mayWatch(camera)) ?? ok(200, cameraAudio(id)),

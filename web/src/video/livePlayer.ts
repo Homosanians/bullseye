@@ -214,6 +214,19 @@ interface Line {
   audio: LiveAudio | null;
 }
 
+/** The sound of the picture on screen, as `LivePlayer.soundReading` reads it. */
+export interface LiveSoundReading {
+  /** What the socket sent, in MSE's spelling; null before it said. */
+  codec: string | null;
+  /** The rate and channels its init segment says; null before it came. */
+  sampleRate: number | null;
+  channels: number | null;
+  /** Where the audio's own buffer ends, and the video's, in seconds of the player's timeline. */
+  audioEnd: number | null;
+  videoEnd: number | null;
+  playhead: number;
+}
+
 interface Attached {
   player: MsePlayer;
   index: 0 | 1;
@@ -275,6 +288,27 @@ export class LivePlayer {
   /** How far behind real time the picture on screen is, in seconds (Task 73's delivery lead); null while it is not known. For the stats overlay. */
   liveLatencySeconds(): number | null {
     return this.current?.player.liveLatencySeconds() ?? null;
+  }
+
+  /**
+   * The sound of the picture on screen, for the stats overlay: the codec its socket sent (MSE's
+   * spelling), where its own buffer and the video's end, and the playhead, in seconds of the
+   * player's timeline; null without sound. Each buffer is read on its own: the element's
+   * `buffered` is only where the two overlap.
+   */
+  soundReading(): LiveSoundReading | null {
+    const current = this.current;
+    const feed = current?.audio ?? null;
+    if (current === null || feed === null) return null;
+    const video = current.player.buffered;
+    return {
+      codec: feed.codec,
+      sampleRate: feed.format?.sampleRate ?? null,
+      channels: feed.format?.channels ?? null,
+      audioEnd: feed.bufferedEnd,
+      videoEnd: video && video.length > 0 ? video.end(video.length - 1) : null,
+      playhead: this.options.videos[current.index].currentTime,
+    };
   }
 
   start(): void {

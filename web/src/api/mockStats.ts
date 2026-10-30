@@ -1,14 +1,49 @@
-import type { DeviceStream, StreamStats } from './types';
+import type { DeviceStream, StreamAudio, StreamAudioStats, StreamStats } from './types';
+
+/** G.711 is transcoded to Opus for a browser that cannot play it; the mock has one such listener. */
+function mockAudioStats(audio: StreamAudio, seconds: number): StreamAudioStats | null {
+  if (audio.state !== 'on' || audio.codec === null) return null;
+  const rate = audio.sampleRate ?? 8000;
+  const g711 = audio.codec === 'PCMA' || audio.codec === 'PCMU';
+  return {
+    codec: audio.codec,
+    sampleRate: rate,
+    channels: audio.channels ?? 1,
+    bitrateKbps: g711 ? (rate * 8) / 1000 : 32,
+    framesReceived: seconds * 50,
+    framesFilled: 0,
+    framesDropped: 0,
+    recorded: audio.recordable,
+    listeners: g711 ? 0 : 1,
+    transcodes: g711
+      ? [
+          {
+            target: 'opus',
+            sampleRate: 48_000,
+            channels: 1,
+            bitrateKbps: 24.1,
+            listeners: 1,
+            cpuSecondsPerSecond: 0.004,
+          },
+        ]
+      : [],
+  };
+}
 
 /**
  * What the mock says of a stream for the stats overlay: the figures the stream was measured at,
  * a little over a socket or two, and a box that is not busy. The numbers move with the clock so
- * that a poll differs from the one before.
+ * that a poll differs from the one before. `audio` is what the stream carries as audio.
  */
-export function mockStreamStats(stream: DeviceStream, nowMs: number): StreamStats {
+export function mockStreamStats(
+  stream: DeviceStream,
+  nowMs: number,
+  audio: StreamAudio | null = null,
+): StreamStats {
   const fps = stream.frameRate ?? 25;
   const seconds = Math.floor((nowMs % 3_600_000) / 1000);
   return {
+    audio: audio === null ? null : mockAudioStats(audio, seconds),
     role: stream.role,
     state: stream.state,
     at: new Date(nowMs).toISOString(),

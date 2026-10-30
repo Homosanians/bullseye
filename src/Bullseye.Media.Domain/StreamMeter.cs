@@ -77,8 +77,18 @@ public sealed class StreamMeter
     public void Add(AccessUnit unit)
     {
         ArgumentNullException.ThrowIfNull(unit);
-        long ticks = unit.Time.Ticks;
-        int bytes = unit.Data.Length;
+        Add(unit.Time.Ticks, unit.Data.Length, unit.IsKeyframe);
+    }
+
+    /// <summary>An audio frame: measured as a frame that is never a keyframe, so its meter has rates and no GOP.</summary>
+    public void Add(AudioUnit unit)
+    {
+        ArgumentNullException.ThrowIfNull(unit);
+        Add(unit.Time.Ticks, unit.Data.Length, keyframe: false);
+    }
+
+    private void Add(long ticks, int bytes, bool keyframe)
+    {
         lock (_gate)
         {
             if (_frames.Count > 0 && (ticks < _lastTicks || Minus(ticks, _lastTicks) > _windowTicks))
@@ -90,7 +100,7 @@ public sealed class StreamMeter
             _frames.Enqueue((ticks, bytes));
             _bytesInWindow += bytes;
             _frameCount++;
-            if (unit.IsKeyframe)
+            if (keyframe)
             {
                 _keyframes.Enqueue(ticks);
                 _newestKeyframe = ticks;

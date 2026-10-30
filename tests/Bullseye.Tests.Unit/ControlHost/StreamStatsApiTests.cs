@@ -98,6 +98,47 @@ public class StreamStatsApiTests
     }
 
     [Fact]
+    public async Task Stream_stats_carry_the_audio_ingest_and_the_running_transcodes()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        Wire.StreamStatus stream = MainStream(host.Time.GetUtcNow().ToUnixTimeMilliseconds());
+        stream.AudioCodec = "PCMA";
+        stream.AudioSampleRate = 8000;
+        stream.AudioChannels = 1;
+        stream.AudioBitsPerSecond = 64_049;
+        stream.AudioFramesReceived = 3_000;
+        stream.AudioFramesFilled = 25;
+        stream.AudioFramesDropped = 2;
+        stream.AudioRecorded = true;
+        stream.AudioListeners = 1;
+        stream.AudioTranscodes.Add(new Wire.AudioTranscodeStatus { Target = "opus", AudioSampleRate = 48_000, AudioChannels = 1, BitsPerSecond = 24_310, Listeners = 2, CpuSeconds = 0.6, RunningMs = 60_000 });
+        host.Media.Status = new Wire.StatusReply { Streams = { stream } };
+
+        JsonElement audio = Read(await host.Client.GetStringAsync(Path)).GetProperty("audio");
+
+        Assert.Equal("PCMA", audio.GetProperty("codec").GetString());
+        Assert.Equal((8000, 1), (audio.GetProperty("sampleRate").GetInt32(), audio.GetProperty("channels").GetInt32()));
+        Assert.Equal(64, audio.GetProperty("bitrateKbps").GetDouble());
+        Assert.Equal((3_000, 25, 2), (audio.GetProperty("framesReceived").GetInt64(), audio.GetProperty("framesFilled").GetInt64(), audio.GetProperty("framesDropped").GetInt64()));
+        Assert.True(audio.GetProperty("recorded").GetBoolean());
+        Assert.Equal(1, audio.GetProperty("listeners").GetInt32());
+        JsonElement transcode = Assert.Single(audio.GetProperty("transcodes").EnumerateArray());
+        Assert.Equal("opus", transcode.GetProperty("target").GetString());
+        Assert.Equal((48_000, 1, 2), (transcode.GetProperty("sampleRate").GetInt32(), transcode.GetProperty("channels").GetInt32(), transcode.GetProperty("listeners").GetInt32()));
+        Assert.Equal(24.3, transcode.GetProperty("bitrateKbps").GetDouble());
+        Assert.Equal(0.01, transcode.GetProperty("cpuSecondsPerSecond").GetDouble());
+    }
+
+    [Fact]
+    public async Task A_stream_without_audio_has_no_audio_stats()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        host.Media.Status = new Wire.StatusReply { Streams = { MainStream(host.Time.GetUtcNow().ToUnixTimeMilliseconds()) } };
+
+        Assert.Equal(JsonValueKind.Null, Read(await host.Client.GetStringAsync(Path)).GetProperty("audio").ValueKind);
+    }
+
+    [Fact]
     public async Task The_relay_lists_the_open_live_sockets_of_this_stream_only()
     {
         await using ControlHostFixture host = await HostAsync();
